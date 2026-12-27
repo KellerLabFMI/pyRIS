@@ -72,8 +72,8 @@ def test_opto_line_on_the_auxiliary_board(tmp_path, start):
     w = MainWindow(e)
     try:
         w.show()
-        assert w.nav.item(PAGES.index("Calibration")).isHidden() and not w.nav.item(PAGES.index("Stim")).isHidden()
-        w.nav.setCurrentRow(PAGES.index("Stim"))
+        assert w.page_list.item("Calibration").isHidden() and not w.page_list.item("Stim").isHidden()
+        w.show_page("Stim")
         w.stim.select("opto")
         for _ in range(10):
             app.processEvents()
@@ -506,6 +506,7 @@ def test_a_settings_file_of_a_two_photon_setup_opens_its_engine(tmp_path, monkey
     monkeypatch.setattr(QtWidgets, "QApplication", lambda *a: app)
     monkeypatch.setattr("labstyle.apply_style", lambda app: None)
     monkeypatch.setattr("pyris.gui.base_window.tell_unexpected_errors", lambda: None)
+    monkeypatch.setattr("pyris.gui.report_window.offer_crash", lambda: None)  # asks, if a pyRIS of another test was killed
     file = tmp_path / "rig.yaml"
     for text, engine in (("rig: {engine: twophoton}", "twophoton"), ("save_folder: data", "widefield")):
         file.write_text(text, encoding="utf-8")

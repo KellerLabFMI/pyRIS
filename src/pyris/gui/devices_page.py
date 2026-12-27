@@ -74,7 +74,6 @@ class _TestRow:
 
 
 class TestPanel(theme.Panel):
-    detachable = False  # leaving the page switches the lights off, so it stays on the page
     """Switch every output by hand, to check wiring and light sources while nothing is running."""
 
     __test__ = False  # not a test class for pytest
@@ -167,6 +166,11 @@ class TestPanel(theme.Panel):
         except Exception as error:
             self.status.set("error", str(error))
 
+    def hideEvent(self, ev):
+        """Nothing stays lit behind the user's back, also when this panel goes back from its own window while another page is open."""
+        super().hideEvent(ev)
+        QtCore.QTimer.singleShot(0, self, lambda: self.isVisible() or self.all_off())  # on its way into another window it is hidden for a moment
+
     def all_off(self):
         """Lights, triggers and galvos; manual shutters stay as they are."""
         if self.engine.state != "idle" or not self.rows:
@@ -222,7 +226,7 @@ class DevicesPage(QtWidgets.QWidget):
                 (self.cfg["laser"].get("com_port") or "port found by itself")
             card("laser", laser_label(self.cfg), laser_addr)
         for j, led in enumerate(self.cfg["leds"]):
-            card(f"led{j}", led["name"], led.get("do_line", ""))
+            card(f"led{j}", led["name"], "board of the Listener" if engine.leds_apart else led.get("do_line", ""))
         for sh in self.cfg.get("shutters") or []:
             card(f"sh:{sh['name']}", sh["name"], f"{sh.get('line', '')} · {sh.get('mode', 'auto')}")
         row = QtWidgets.QHBoxLayout()
@@ -318,6 +322,11 @@ class DevicesPage(QtWidgets.QWidget):
             source = e.led_sources.get(j)
             if source is not None and not source.connected and e.state != "starting":
                 c.set("error", "Source not set", "Its current source did not answer. See the log.")
+                continue
+            if e.leds_apart:
+                problem, on = e.led_link.not_ready(), e.job is not None and any(x["led"] == j for x in e.channels)
+                c.set("error" if problem and not on else "ok" if on else "idle", "Not ready" if problem and not on else "In use" if on else "Off",
+                      problem or "Switched by the Listener")
                 continue
             if source is None and not self.cfg["leds"][j].get("do_line"):
                 c.set("idle", "Not switched", "No line of the board: it is switched by hand")

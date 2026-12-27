@@ -16,9 +16,10 @@ from labstyle import SIZE, Panel, set_kind
 
 from .. import rigs as rigs_mod
 from ..drivers import NONE, OPTIONAL, SIMULATED, catalogue, devices, found
-from ..engine import newrig
+from ..engine import computer, newrig
 from ..engine.config import installed_cameras
 from . import theme
+from .machine_panel import MachinePanel
 
 PAGES = ("Setup", "Devices", "Lines and ports", "Save")
 NOT_CHOSEN = "Not chosen yet"
@@ -38,6 +39,7 @@ class RigDialog(QtWidgets.QDialog):
         self.fields = {}  # path of a wire -> (place, input, its status)
         self.wrong = {}  # path of a wire -> what is wrong with what is typed there
         self.on_computer: dict = {}
+        self.this_computer = None  # computer.Here, as soon as it is known
         self.setWindowTitle(f"pyRIS: change the setup {self.name}" if path else "pyRIS: new setup")
         self.setMinimumSize(860, 640)
         gap = SIZE["gap"]
@@ -90,10 +92,7 @@ class RigDialog(QtWidgets.QDialog):
                 item.widget().deleteLater()
 
     def _setup_page(self):
-        page = QtWidgets.QWidget()
-        lay = QtWidgets.QVBoxLayout(page)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(SIZE["gap"])
+        page, lay = self._scroll()
         self.engine_box = QtWidgets.QComboBox()
         for engine, made in rigs_mod.ENGINES.items():
             if made is not None:
@@ -109,15 +108,83 @@ class RigDialog(QtWidgets.QDialog):
             self.name_edit.setEnabled(False)
         self.name_edit.textChanged.connect(self._check)
         self.title_edit.textChanged.connect(self._check)
-        lay.addWidget(theme.form_field("What the setup does", self.engine_box))
+        self.machine = MachinePanel(self.name, self.cfg["rig"] if self.cfg else None)
+        self.machine.changed.connect(self._check)
+        lay.addWidget(self.machine)
+        lay.addWidget(theme.form_field("What its devices are for (one kind at a time; the others of this machine are setups that it opens as pages)", self.engine_box))
         lay.addWidget(theme.form_field("Short name, also the name of its folder", self.name_edit))
         lay.addWidget(theme.form_field("Title in the list of setups", self.title_edit))
         lay.addStretch(1)
         return page
 
     def _devices_page(self):
-        area, self.devices_lay = self._scroll()
-        return area
+        page = QtWidgets.QWidget()
+        lay = QtWidgets.QVBoxLayout(page)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(SIZE["gap"])
+        self.devices_area, self.devices_lay = self._scroll()
+        lay.addWidget(self.devices_area, 1)
+        lay.addWidget(self._computer_panel())  # below the list, so that it is seen while devices are chosen
+        return page
+
+    # ------------------------------------------------------------------ the computer for these devices
+    def _computer_panel(self) -> Panel:
+        panel = Panel("Recommended computer")
+        panel.setToolTip("For this setup alone, at the highest speed of its devices. Nothing is refused because of it")
+        self.no_camera = theme.label("Shown when the camera is chosen.")
+        panel.body.addWidget(self.no_camera)
+        self.computer_table = QtWidgets.QWidget()
+        grid = QtWidgets.QGridLayout(self.computer_table)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(2 * SIZE["gap"])
+        grid.setVerticalSpacing(4)
+        for c, stretch in enumerate((2, 5, 4)):
+            grid.setColumnStretch(c, stretch)
+        for c, words in enumerate(("Recommended", "This computer"), 1):
+            grid.addWidget(theme.label(words), 0, c)
+        self.computer_rows = []
+        for r in range(1, 4):
+            row = theme.label(), QtWidgets.QLabel(), theme.Status("busy", "")
+            for c, w in enumerate(row):
+                grid.addWidget(w, r, c)
+            self.computer_rows.append(row)
+        panel.body.addWidget(self.computer_table)
+        self._in_thread(computer.here, self._know_computer, "this computer")
+        return panel
+
+    def _know_computer(self, here):
+        self.this_computer = here or computer.Here()
+        if self.cfg is not None:
+            self._recommend()
+
+    def _recommend(self):
+        wanted = computer.wanted(self.cfg)
+        self.no_camera.setVisible(wanted is None)
+        self.computer_table.setVisible(wanted is not None)
+        if wanted is None:
+            return
+        here = self.this_computer.rows(wanted) if self.this_computer else [("busy", "")] * 3
+        for (what, words, status), (name, text, why), now in zip(self.computer_rows, wanted.rows, here):
+            what.setText(name)
+            words.setText(text)
+            status.set(*now)
+            for w in (what, words):
+                w.setToolTip(why)
+
+    def _in_thread(self, ask, take, name: str) -> None:
+        """take(what ask() gave), in the thread of the window. None if it failed."""
+        out: list = []
+        thread = threading.Thread(target=lambda: out.append(ask()), name=name, daemon=True)
+        thread.start()
+        timer = QtCore.QTimer(self)
+
+        def look():
+            if not thread.is_alive():
+                timer.stop()
+                timer.deleteLater()
+                take(out[0] if out else None)
+        timer.timeout.connect(look)
+        timer.start(50)
 
     def _wires_page(self):
         page = QtWidgets.QWidget()
@@ -183,6 +250,10 @@ class RigDialog(QtWidgets.QDialog):
                 self.cfg = newrig.empty(engine)
             self.name = self.name_edit.text().strip()
             self.cfg["rig"]["title"] = self.title_edit.text().strip()
+            for key, value in self.machine.about().items():
+                self.cfg["rig"].pop(key, None)
+                if value is not None:
+                    self.cfg["rig"][key] = value
         if self.page < len(PAGES) - 1:
             self._show(self.page + 1)
         else:
@@ -197,6 +268,8 @@ class RigDialog(QtWidgets.QDialog):
             quiet = not name  # nothing was typed yet
             if not problem:
                 quiet, problem = not title, "Enter a title." if not title else newrig.check_public(title)
+            if not problem:
+                quiet, problem = False, self.machine.wrong()
             self.next_btn.setEnabled(not problem)
             self.msg.set("error", problem) if problem and not quiet else self.msg.clear()
             return
@@ -219,6 +292,7 @@ class RigDialog(QtWidgets.QDialog):
             if known.get(kind):
                 self.devices_lay.addWidget(self._entries_panel(kind, known[kind]))
         self.devices_lay.addStretch(1)
+        self._recommend()
 
     def _kind_panel(self, kind, known) -> Panel:
         panel = Panel(catalogue.kind_name(kind))
@@ -248,7 +322,7 @@ class RigDialog(QtWidgets.QDialog):
             for n in range(1, len(self.cfg["cameras"]) + 1):
                 number.addItem(f"{n} camera" + ("s" if n > 1 else ""), n)
             number.setCurrentIndex(number.findData(len(installed_cameras(self.cfg))))
-            number.currentIndexChanged.connect(lambda _i: newrig.set_cameras(self.cfg, number.currentData()))
+            number.currentIndexChanged.connect(lambda _i: self._set_cameras(number.currentData()))
             panel.body.addWidget(theme.form_field("How many of them", number))
         return panel
 
@@ -258,6 +332,11 @@ class RigDialog(QtWidgets.QDialog):
             self.cfg["hardware"]["opto"] = chosen is not None
         newrig.choose(self.cfg, kind, chosen or "")
         self._describe(box, what)
+        self._recommend()
+
+    def _set_cameras(self, n):
+        newrig.set_cameras(self.cfg, n)
+        self._recommend()
 
     @staticmethod
     def _describe(box, what):
@@ -312,7 +391,7 @@ class RigDialog(QtWidgets.QDialog):
         self._refill()
 
     def _refill(self):
-        bar = self.pages.currentWidget().verticalScrollBar()
+        bar = self.devices_area.verticalScrollBar()
         at = bar.value()
         self._fill_devices()
         self._check()
@@ -433,18 +512,7 @@ class RigDialog(QtWidgets.QDialog):
         """In a thread: the drivers may take some seconds to answer."""
         self.look_btn.setEnabled(False)
         self.found.set("busy", "Looking for NI boards and COM ports")
-        here: dict = {}
-        thread = threading.Thread(target=lambda: here.update(found.here()), name="look on this computer", daemon=True)
-        thread.start()
-        timer = QtCore.QTimer(self)
-
-        def look():
-            if not thread.is_alive():
-                timer.stop()
-                timer.deleteLater()
-                self._looked(here)
-        timer.timeout.connect(look)
-        timer.start(50)
+        self._in_thread(found.here, self._looked, "look on this computer")
 
     def _looked(self, here):
         self.look_btn.setEnabled(True)

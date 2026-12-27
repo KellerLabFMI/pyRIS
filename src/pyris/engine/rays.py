@@ -133,6 +133,42 @@ def turn_to(elements: list[dict], i: int, pos, towards) -> None:
     move(elements, i, pos, about, math.acos(float(np.clip(was @ towards, -1, 1))))
 
 
+def passes(e: dict, nm: float) -> bool:
+    """Whether a filter or dichroic lets this wavelength through."""
+    if e.get("bands"):
+        return any(low <= nm <= high for low, high in e["bands"])
+    return e["low"] <= nm <= e["high"] if e["kind"] == "filter" else nm >= e["edge"]
+
+
+def set_bands(e: dict, bands: list) -> None:
+    """[[from, to]] in nm that a filter or dichroic lets through. One band of a filter, or all above the edge of a dichroic, go into its fields; else
+    it gets `bands`."""
+    top = KINDS["filter"][1]["high"][0][3]
+    e.pop("bands", None)
+    if not bands:
+        return
+    if e["kind"] == "filter":
+        e["low"], e["high"] = map(float, bands[0])
+    else:
+        e["edge"] = float(bands[0][0])
+    if len(bands) > 1 or (e["kind"] == "dichroic" and bands[0][1] < top):
+        e["bands"] = [[float(low), float(high)] for low, high in bands]
+
+
+def _extras(saved: dict, e: dict) -> dict:
+    """What an element may have besides the fields of its kind."""
+    out = {}
+    if int(saved.get("group") or 0) > 0:
+        out["group"] = int(saved["group"])
+    if e["kind"] in ("filter", "dichroic") and isinstance(saved.get("bands"), list):
+        bands = [[float(low), float(high)] for low, high in saved["bands"]]
+        if bands and np.isfinite(bands).all():
+            out["bands"] = bands
+    if isinstance(saved.get("assumed"), list):
+        out["assumed"] = [k for k in ("pos", *KINDS[e["kind"]][1]) if k in saved["assumed"]]
+    return out
+
+
 def read(saved) -> list[dict]:
     """The elements of a file. What cannot be understood is left out; numbers out of range go to the nearest one that is allowed."""
     out = []
@@ -146,8 +182,8 @@ def read(saved) -> list[dict]:
             if not np.isfinite(list(fields.values())).all():
                 continue
             fields |= {k: e.get(k) for k in CHOICES.get(e["kind"], {})}
-            group = int(e.get("group") or 0)
-            out.append({**new(e["kind"], pos, towards, str(e.get("name") or ""), **fields), **({"group": group} if group > 0 else {})})
+            own = new(e["kind"], pos, towards, str(e.get("name") or ""), **fields)
+            out.append({**own, **_extras(e, own)})
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
     return out
@@ -182,6 +218,8 @@ def edited(elements: list[dict], i: int, key: str, value) -> None:
     """One field gets a new value. An objective in focus on a sample stays in focus on it when its focal length changes,
     and the lenses of a beam expander stay as far apart as it takes for a parallel beam."""
     e = elements[i]
+    if key in (e.get("assumed") or ()):
+        e["assumed"] = [k for k in e["assumed"] if k != key]
     before = focal_length(e)
     e[key] = value
     f = focal_length(e)
@@ -197,36 +235,6 @@ def edited(elements: list[dict], i: int, key: str, value) -> None:
     pos, front = np.array(e["pos"]), np.array(e["dir"])
     if any(s["kind"] == "sample" and np.linalg.norm(pos + before * front - s["pos"]) < 0.05 for s in elements):
         e["pos"] = [round(float(v), 4) for v in pos + (before - f) * front]
-
-
-def example(two_photon: bool = False, led_nm: float = 470, emission_nm: float = 525, laser_nm: float = 930, sensor_px: int = 2048) -> list[dict]:
-    """Where a user starts: a usual microscope, not one of the lab."""
-    up, down, right, left = (0, 0, 1), (0, 0, -1), (1, 0, 0), (-1, 0, 0)
-    if two_photon:
-        return [
-            new("laser", (-295, 0, 190), down, "Imaging laser", nm=laser_nm, size=4),
-            new("scanner", (-295, 0, 130), (1, 0, 1)),
-            new("lens", (-255, 0, 130), right, "Scan lens", f=40, size=30),
-            new("lens", (-55, 0, 130), right, "Tube lens", f=160, size=40),
-            new("mirror", (0, 0, 130), (-1, 0, -1), size=50),
-            new("dichroic", (0, 0, 65), (1, 0, -1), "Primary dichroic", size=45, edge=700),
-            new("objective", (0, 0, 12.5), down, mag=16, na=0.8),
-            new("sample", (0, 0, 0), up, nm=emission_nm, size=0.6),
-            new("lens", (60, 0, 65), right, "Collection lens", f=30, size=30),
-            new("filter", (80, 0, 65), right, "Emission filter", size=30, low=max(emission_nm - 25, 200), high=emission_nm + 25),
-            new("detector", (102.86, 0, 65), left, "PMT", size=12)]
-    return [
-        new("led", (-175, 0, 75), right, nm=led_nm, size=2),
-        new("lens", (-155, 0, 75), right, "Collector", f=20, size=25),
-        new("iris", (-115, 0, 75), right, "Field iris", size=8),
-        new("filter", (-78, 0, 75), right, "Excitation filter", low=max(led_nm - 20, 200), high=led_nm + 20),
-        new("lens", (-40, 0, 75), right, "Condenser lens", f=75, size=30),
-        new("dichroic", (0, 0, 75), (-1, 0, -1), size=40, edge=round((led_nm + emission_nm) / 2)),
-        new("objective", (0, 0, 20), down, mag=10, na=0.5),
-        new("sample", (0, 0, 0), up, nm=emission_nm, size=2.4),
-        new("filter", (0, 0, 110), up, "Emission filter", size=36, low=max(emission_nm - 25, 200), high=emission_nm + 25),
-        new("lens", (0, 0, 140), up, "Tube lens", f=100, size=40),
-        new("camera", (0, 0, 240), down, size=round(sensor_px * 6.5e-3, 1))]
 
 
 # ---------------------------------------------------------------------------- rays in space
@@ -269,7 +277,7 @@ def trace(elements: list[dict], start, towards, nm: float, tilt=0.0, beyond: flo
             m = np.flatnonzero(alive & (which == k))
             stopped = np.linalg.norm(p[m] - c, axis=1) > clear
             kind = e["kind"]
-            if kind == "filter" and not e["low"] <= nm <= e["high"]:
+            if kind == "filter" and not passes(e, nm):
                 stopped[:] = True
             elif kind in ENDS:
                 arrived[m[~stopped]] = True
@@ -287,7 +295,7 @@ def trace(elements: list[dict], start, towards, nm: float, tilt=0.0, beyond: flo
                     after = np.where(fails[:, None], 0, after)
                     stopped |= fails
                 d[m] = ahead + after
-            elif kind in ("mirror", "scanner") or (kind == "dichroic" and nm < e["edge"]):
+            elif kind in ("mirror", "scanner") or (kind == "dichroic" and not passes(e, nm)):
                 turned = d[m] - 2 * (d[m] @ n)[:, None] * n
                 if kind == "scanner" and only in (None, j):
                     turned = _swing(turned, d[m], n, np.radians(e["scan"]) * tilt[m])

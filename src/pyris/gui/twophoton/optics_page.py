@@ -8,7 +8,7 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
 from ...engine import optics as om
-from ...engine import rays
+from ...engine import ray_start
 from ...engine.twophoton import optics as tp
 from .. import theme
 from ..optics_tab import NONE, OpticsTab
@@ -146,8 +146,8 @@ class OpticsPage(OpticsTab):
         self._save()
         self.refresh()
 
-    def _ray_example(self):
-        return rays.example(two_photon=True, emission_nm=self._emission_nm(self.channels()), laser_nm=self.wavelength() or 930)
+    def _ray_start(self):
+        return ray_start.two_photon(self.cfg, self.optics, self.wavelength())
 
     # ---- curves and assessment
     def _evaluate(self):

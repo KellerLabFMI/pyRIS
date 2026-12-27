@@ -28,6 +28,9 @@ The settings are on the left and all in view on a 1080p screen.
 | Recording | duration, save folder, and whether the live view goes on while recording |
 
 - **Live** uses the real timing: triggered by the board, with alternating LEDs.
+- **Register** (above the images) takes the movement of the animal out of the images on screen, as on the [two-photon setups](two-photon.md#images); each camera
+  by itself. Display only: the files, *Snapshot*, the traces and the brain areas use the images as they come. An image with opto targets is not registered, because the
+  laser goes to places on the sensor.
 - **Traces:** the strip shows the mean intensity of each channel over the last minute. It comes from the preview frames and is display only.
   During a recording the [stimulation](stimulation.md#beside-the-traces) is shown below it.
 - **Snapshot** saves the frames on screen as 16-bit PNG in `snapshots`, in the folder for the details of recordings.
@@ -80,6 +83,14 @@ for that long. A lower ROI reads out faster and gives more light.
 
 The camera runs at its own rate, and its exposure output switches the LEDs through the board, frame by frame. Not possible with sequential
 mode or opto stimulation. Settings, Cameras, *Frames are started by* (`board.frames_started_by`).
+
+Only one LED, on during the whole recording: Channels, *Single channel*, choose the LED, and Mode *Simultaneous* with *LEDs on continuously*. This needs
+no exposure output, and it also works with small boards such as USB-6001 and USB-6009, which cannot switch LEDs with the frames. With one camera
+for several LEDs the file has the suffix of the LED, for example `ch405`.
+
+**The LEDs are at the Listener.** If the board of the Main cannot switch LEDs with the frames, the board of a Listener can: Settings, *LEDs are switched by*
+(`board.leds_by`). The exposure output of the camera and the LEDs are then connected to the Listener's board. pyRIS must be open on the Listener; if it is not,
+imaging does not start and says why. While it images, the Listener compares the light of every exposure with its channel, and the Main tells what did not fit.
 
 ## Brain areas
 
@@ -154,7 +165,9 @@ With a fluorescent slide it finds which galvo volts belong to which camera pixel
 - **Light path:** a diagram of the upright microscope. The beams have the colour they carry, and each element shows its transmission curve.
   Drag the elements; their places are kept per microscope. It follows the hardware live: LEDs on or pulsed, laser armed or firing, shutters
   open or closed (`shutters:` in `rig.yaml`, automatic or manual), cameras live or recording.
-- **Ray diagram:** a small optics simulator to try a layout before building it. It starts with an example, not with the optics of the setup.
+- **Ray diagram:** a small optics simulator to try a layout before building it. It starts from the light path of this setup: its
+  LEDs, filters, dichroics and cameras. Distances, focal lengths and the objective are not in the light path. They are assumed, and marked so until you
+  type in the real ones. It follows the light path until you change something, from then on your layout is kept. *Start again* goes back to the light path.
   - *Add* an LED, a laser, a sample that fluoresces, lenses, objective, iris, mirror, scan mirror, dichroic, filter, camera or detector, and
     click where it should stand. Drag it to move it.
   - *XY scan head*, *Beam expander* and *Beam condenser* are two mirrors or lenses that move and turn as one. The two lenses stay at the right

@@ -14,7 +14,7 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, icon, set_kind
 
-from ...drivers import choices
+from ...drivers import choices, devices
 from ...engine.auxrec.settings import LONGEST_S, START_IN
 from ...engine.config import START_OUT
 from ...engine.ephys.engine import ARMED
@@ -22,7 +22,7 @@ from ...engine.ephys.host import called
 from ...engine.ephys.settings import LOWEST_MS, RECORDED, check, kind
 from ...engine.files import SOURCES, SPACE, FolderWatch
 from ...engine.manipulator import INWARD, NAMES
-from .. import theme
+from .. import pages_part, theme
 from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
 from ..detach import seen
@@ -43,7 +43,7 @@ from .starter import MAIN, ask_to_end, roles
 from .traces import Traces
 from .views import CellAnswers, ElectrodeAnswers, Signals
 
-PAGES = {"ePhys": "ephys", "Stim": "lightning", "Channels": "channels", "Devices": "plug", "Settings": "gear"}  # name: icon
+PAGES = {"ePhys": "ephys", "Stim": "lightning", "Channels": "bnc", "Devices": "plug", "Settings": "gear"}  # name: icon
 
 BY_HAND = "From the manual of the amplifier. Not used if the amplifier tells it"
 
@@ -136,7 +136,8 @@ def _electrode_sections(cfg: dict) -> list[tuple]:
             F(("electrodes", "block_ms"), "Read at once", "float", lo=0.5, hi=1000, decimals=1, suffix=" ms",
               tip="While the closed loop is on, less is read at once: see its acceptable delay"),
             F(("electrodes", "impedance_hz"), "Impedances are measured at", "float", lo=20, hi=5000, decimals=0, suffix=" Hz"),
-            F(("electrodes", "library"), "Folder with the maker's libraries", tip="Open Ephys board only. Empty: where Open Ephys has put them")]),
+            F(("electrodes", "library"), "Folder with the maker's libraries", tip="Open Ephys board, and Neuropixels with imec's library. Empty: where Open Ephys has put them")]),
+        *_probe_section(cfg),
         ("Stimulator", ("stimulator",), RESTART, [
             F(("stimulator", "limit_ua"), "Highest current of an electrode, µA", "number", tip="For the electrodes that are used. More is refused. Empty: not "
               "known, then a real headstage gives no current"),
@@ -153,6 +154,33 @@ def _electrode_sections(cfg: dict) -> list[tuple]:
             F(("lines", "start_line"), START_OUT, tip="High while a recording runs that was started here. " + line),
             *([F(("lines", "device"), "Board of the pulse outputs", tip="Name in NI MAX")] if cfg["pulse_outputs"] else [])]),
     ]
+
+
+def _probe_section(cfg: dict) -> list[tuple]:
+    """Only for a setup with a Neuropixels probe."""
+    name = cfg["hardware"]["electrodes"]
+    if not (devices("electrodes")[name].driver if name in devices("electrodes") else name).startswith("neuropixels"):
+        return []
+    from ...drivers.neuropixels import COLOURS, GAINS, REFERENCES, SITES
+
+    def which(key, words, most):
+        return F(("neuropixels", key), words, "choice", [(None, "The only one with a probe"), *((n, f"{n}") for n in range(1, most + 1))])
+    gains, sites = [(g, f"{g}") for g in GAINS], [(0, "None"), *((n, f"{n}") for n in range(1, SITES + 1))]
+    ones = "Probes 1.0 and Opto only"
+    return [("Neuropixels probe", ("neuropixels",), RESTART, [
+        F(("neuropixels", "basestation"), "Basestation", tip="Slot in the PXIe chassis, or serial number of the OneBox or XDAQ. Empty: the only one with a probe"),
+        which("port", "Port", 4), which("dock", "Dock at the headstage", 2),
+        F(("neuropixels", "electrodes"), "Electrodes", tip="Counted from 0 at the tip: 384-767. For four shanks with the shank: 1:0-95, 2:0-95, 3:0-95, 4:0-95. "
+          "Empty: the 384 nearest to the tip"),
+        F(("neuropixels", "reference"), "Reference", "choice", [(r, r.capitalize()) for r in REFERENCES], tip="Tip 2 to 4: that of another shank. Ground: only "
+          "newer probes 2.0"),
+        F(("neuropixels", "ap_gain"), "Gain of the spike band", "choice", gains, tip=ones),
+        F(("neuropixels", "lfp_gain"), "Gain of the LFP band", "choice", gains, tip=ones),
+        F(("neuropixels", "ap_from_300_hz"), "Spike band only from 300 Hz", "bool", tip=ones),
+        F(("neuropixels", "calibration"), "Folder with its calibration", tip="The files that imec sends for each probe. Empty: the folder CalibrationInfo of Open Ephys"),
+        F(("neuropixels", "without_calibration"), "Use it without calibration", "bool", tip="Only for trying: the size of the signals is then not right"),
+        *(F(("neuropixels", f"{c}_site"), f"Site for {c} light", "choice", sites, tip="Neuropixels Opto only. Counted from the tip. The lasers are switched on the "
+            "page Stimulation") for c in COLOURS)])]
 
 
 class EphysWindow(BaseWindow):
@@ -219,15 +247,17 @@ class EphysWindow(BaseWindow):
         right.add(self.signals, share=5)
         right.add(self.answers, share=3)
         self.live_view.cover = NoView(page, (self.signals, self.answers))
-        self.devices = DevicesPage(engine, self._connect_all)
+        self.devices, self.channels = DevicesPage(engine, self._connect_all), ChannelsPage(engine)
+        self._tested_on = None  # the page of these two on which an output was switched on by hand
         self.stim_views, self.tip, self.stim = {}, None, None
         if engine.stim.keys():
             self._build_stim_views()
-        if "Stim" in self.PAGES:
+        if "Stim" in self.PAGES and "Stim" not in self.added:  # else a locked page: this board cannot stimulate
             self.stim = StimPage(engine, self.stim_views, [(self.tip, tuple(self.stim_views))])
             self.stim.parts_made.connect(self.detach.restore)
-        for w in (page, *([self.stim] if self.stim else []), ChannelsPage(engine), self.devices,
-                  SettingsPage(engine, sections=sections(self.cfg, host is not None and engine.host.here == "imaging"), check=check,
+        for w in (page, *([self.stim] if self.stim else []), self.channels, self.devices,
+                  SettingsPage(engine, sections=[*sections(self.cfg, host is not None and engine.host.here == "imaging"), *([pages_part.SECTION] if host is None else [])],
+                               check=check, parts={"Pages": pages_part.PagesPart(self)} if host is None else None,
                                on_applied=self._applied)):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
@@ -547,8 +577,12 @@ class EphysWindow(BaseWindow):
             w.setEnabled(state != "recording")
         if self._new_log_entries():
             self.devices.log.refresh()
-        if e.testing and not seen(self.devices):
-            self._do(e.tests_off)  # nothing stays on behind the user's back
+        if not e.testing:
+            self._tested_on = None
+        else:
+            self._tested_on = self._tested_on or next((p for p in (self.devices, self.channels) if seen(p)), None)
+            if self._tested_on is None or not seen(self._tested_on):
+                self._do(e.tests_off)  # nothing stays on behind the user's back
         self._show_list()
         words = {"starting": ("busy", "Connecting"), "live": ("idle", "Listening, not saving"), "recording": ("active", "Recording")}
         if e.measuring:
@@ -576,6 +610,8 @@ class EphysWindow(BaseWindow):
                 self.stim.update_state()
             if seen(self.devices):
                 self.devices.update_status()
+            if seen(self.channels) and self.live_view.due("channels"):
+                self.channels.update_state()
             for w in (*self.stim_views.values(), *([self.tip] if self.tip else [])):
                 if w.isVisible():
                     w.update_state()

@@ -47,6 +47,7 @@ class Desk:
         self.folder, self.dummy = folder, dummy
         self.start_folder, self.rests, self.say, self.networks_here = Path(start), rests, say, Path(networks_here or networks.COPIES)
         self.kept = Path(kept or sources.KEPT)
+        networks.bring_over()
         self.scales: dict | None = None  # settings with the sizes of a pixel that were entered or found, for files that do not say it (zlayout.um_for)
         self.game, self.me, self.own_folder = "spines", "", ""
         self.error = ""
@@ -149,6 +150,8 @@ class Desk:
         network = self.network
         if network:
             return f"Proposals by the network of {network[1].get('at') or 'the lab'}"
+        if own := networks.at_hand(self.networks_here, self.game):
+            return f"Proposals by the network {own.stem} on this computer"
         return "Proposals by the networks that come with pyRIS" if networks.WITH_PYRIS.get(self.game) else "No network yet: nothing is proposed"
 
     def shares(self) -> dict:
@@ -353,7 +356,7 @@ class Desk:
         if not found or self.rests():  # to look them up may have taken long
             return
         s = min(reversed(found), key=lambda s: (count[s.setup, files.recording_of(files.name_for(s.base, 0))], of_setup[s.setup]))
-        proposing = networks.with_those_of_pyris(self.network[0] if self.network else networks.here(self.networks_here, self.game), self.game)
+        proposing = networks.with_those_of_pyris(self.network[0] if self.network else networks.at_hand(self.networks_here, self.game), self.game)
         context = mp.get_context("spawn")
         self._news = context.Queue()
         self._source = s

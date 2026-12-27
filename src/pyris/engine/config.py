@@ -9,6 +9,7 @@ make the program run fully simulated.
 from __future__ import annotations
 
 import copy
+import json
 import os
 from pathlib import Path
 
@@ -71,6 +72,7 @@ DEFAULTS: dict = {
     # pco.edge 4.2 CL sensor model. The line time is read from the camera when it opens;
     # the value here is used by the simulator and for planning without a camera.
     "sensor": {
+        "pixel_um": None,  # size of a pixel, from the file of the camera in devices/; only for the ray diagram
         "width": 2048,
         "height": 2048,
         "line_time_us": 9.76,  # fast scan (272 MHz), about 100 Hz full frame
@@ -107,6 +109,9 @@ DEFAULTS: dict = {
         # board: a trigger from the board starts every frame. camera: the camera has no trigger and runs at its own
         # rate; its exposure output (camera_exposure_in) then plays the LED pattern of each frame
         "frames_started_by": "board",
+        # board: this one. listener: the board of a Listener, for LEDs in turn if this board has no clock for its lines (ledswitch.py). The
+        # LEDs and the camera's exposure output are then wired there, and leds.do_line is not used. Only with frames_started_by: camera
+        "leds_by": "board",
         "camera_trigger_lines": ["port0/line0", "port0/line1"],
         "trigger_pulse_us": 100,
         "laser_line": "port0/line4",
@@ -210,6 +215,7 @@ DEFAULTS: dict = {
         "signals_keep_percent": 1,  # data viewer: share of the samples of EEG, LFP and so on that is drawn, lowest and highest value of each stretch
         "ephys_traces": {},  # data viewer: which signals are shown, and where (gui/ephys_traces.py)
         "responses": {},  # data viewer: the mean around each trigger, its baseline and times (engine/responses.py)
+        "spikes": {},  # data viewer: for each channel its indicator and decay time, for the estimated spikes (gui/spikes.py)
         "linked_computers": True,  # data viewer: also what Main and Listeners have saved on their own computers (engine/linked.py)
         "page_names": False,  # page list on the left: names next to the icons, or icons only
         "page_order": [],  # as the user has put the pages. Empty: the usual order
@@ -217,15 +223,18 @@ DEFAULTS: dict = {
         "windows": [],  # parts in windows of their own, and where (gui/detach.py)
         "borders": [],  # borders between panels that were dragged (gui/borders.py)
         "live_rate_hz": 10,  # at most, per channel while recording; lowered when the recording is behind
+        "register": False,  # Imaging: the movement of the animal is taken out of the images on screen (engine/registration.py)
     },
     "simulation": {
         "prerendered": False,  # hand out copies of a few drawn frames: keeps up with the full data rate
         "lose_frames": [],  # image numbers the simulated cameras do not deliver (tests)
         "fails_at": {},  # {camera: image number} with which the simulated camera gives up (tests)
         "not_connected": [],  # "camera 1", "board": a simulated device that cannot be opened (tests)
+        "board_clock": True,  # False: the simulated board sets its lines by software only, like a USB-6009 (tests)
         "missed_triggers": {},  # {camera: [trigger numbers]} the simulated camera ignores (tests)
         "true_volts_to_px": [[180.0, 8.0, 1024.0], [-6.0, 175.0, 1024.0]],
         "spot_sigma_px": 6.0,
+        "moves_px": 0,  # how far the animal moves (to try the registration of the live images)
     },
 }
 
@@ -253,16 +262,30 @@ def camera_timed(cfg: dict) -> bool:
     return by == "camera"
 
 
+def leds_apart(cfg: dict) -> bool:
+    """The LEDs are switched by the board of a Listener (ledswitch.py)."""
+    by = cfg["board"].get("leds_by", "board")
+    if by not in ("board", "listener"):
+        raise ValueError(f"board.leds_by is board or listener, not {by}.")
+    if by == "listener" and not camera_timed(cfg):
+        raise ValueError("board.leds_by: listener needs a camera that runs at its own rate (board.frames_started_by: camera).")
+    return by == "listener"
+
+
 def stands_in(cfg: dict) -> bool:
     """A setup from the start window that runs simulated: a line that nobody has entered yet is taken as if it were there. Only while the
     program runs, never in the settings, so that it cannot get into a rig file or a profile and from there to real hardware."""
     return bool(cfg.get("_simulate")) and bool((cfg.get("rig") or {}).get("made_in_pyris"))
 
 
+def board_simulated(cfg: dict) -> bool:
+    return bool(cfg.get("_simulate")) or cfg["hardware"].get("board") == "simulated"
+
+
 def exposure_inputs(cfg: dict) -> list[str]:
     """Counter input terminal of each camera's exposure output ('' = not wired)."""
     ins = list(cfg["board"].get("camera_exposure_in") or [])
-    if stands_in(cfg) and camera_timed(cfg):
+    if camera_timed(cfg) and (stands_in(cfg) or leds_apart(cfg) and board_simulated(cfg)):
         ins = [ins[i] if i < len(ins) and ins[i] else "a simulated input" for i in range(len(cfg["cameras"]))]
     return [str(ins[i]).strip() if i < len(ins) and ins[i] else "" for i in range(len(cfg["cameras"]))]
 
@@ -331,7 +354,7 @@ def complete(cfg: dict) -> dict:
     return cfg
 
 
-PARTS = ("vrcontrol", "vr", "eeg")  # folders in that of a setup: programs with settings of their own that belong to it (rigs.py)
+PARTS = ("vrcontrol", "vr", "eeg", "behaviour")  # folders in that of a setup: programs with settings of their own that belong to it (rigs.py)
 
 
 def _above(path: Path) -> Path | None:
@@ -360,13 +383,33 @@ LAB_REPO = "lab-config"  # the lab's private repository on GitHub, and the folde
 START_OUT = "pyRIS start trigger out"  # name of board.recording_trigger_line in the window
 
 
+LAB_COPY = REPO_ROOT / "data" / "lab-config"  # of the common one on a file server (lab_shared.py), and in shared.json where that is
+_shared: str | None = None  # None: not read yet
+
+
+def shared_lab(again: bool = False) -> str:
+    """The folder of the lab-config that all computers of the lab share, if one was chosen in the start window and LAB_CONFIG names no other one."""
+    global _shared
+    if os.environ.get("LAB_CONFIG"):
+        return ""
+    if _shared is None or again:
+        try:
+            _shared = str(json.loads((LAB_COPY / "shared.json").read_text(encoding="utf-8"))["folder"])
+        except (OSError, ValueError, KeyError, TypeError):
+            _shared = ""
+    return _shared
+
+
 def private_folder() -> Path:
+    """Where the private settings are read. Of a common lab-config it is the copy on this computer."""
+    if shared_lab():
+        return LAB_COPY / "pyris"
     return Path(os.environ.get("LAB_CONFIG") or REPO_ROOT.parent / LAB_REPO) / "pyris"
 
 
 def private_file(path: Path) -> Path | None:
-    """The private file that belongs to this rig file: pyris/rigs/<setup>/rig.yaml in the clone of LAB_REPO, which is
-    beside the pyRIS folder or where LAB_CONFIG says. None for a settings file outside rigs/."""
+    """The private file that belongs to this rig file: pyris/rigs/<setup>/rig.yaml in LAB_REPO, which is chosen in the start
+    window, beside the pyRIS folder or where LAB_CONFIG says. None for a settings file outside rigs/."""
     folder = private_folder()
     own = path.resolve()
     if not own.is_relative_to(REPO_ROOT / "rigs"):
@@ -380,13 +423,22 @@ def private_file(path: Path) -> Path | None:
 def private_missing(path: Path) -> str:
     """What to do if the private settings of this setup are not on this computer, or an empty text."""
     whole = whole_setup(path) or path
-    file = private_file(whole)
-    if file is None or file.is_file():
+    file, folder = private_file(whole), private_folder()
+    if file is None:
+        return ""
+    empty = file.is_file() and bool((read_yaml(file).get("rig") or {}).get("template"))  # from lab_config.py, and nobody has filled it in
+    if file.is_file() and not empty:
         return ""
     if around_part(whole):  # what is said about the computer holds for all that runs on it
         return private_missing(around_part(whole))
-    return (f"The private settings of this setup are missing: {file}\nClone KellerLabFMI/{LAB_REPO} beside the pyRIS "
-            "folder, or name its folder in the environment variable LAB_CONFIG. Without them no hardware is used.")
+    if shared_lab():  # name the one in which something can be entered
+        file = Path(shared_lab()) / "pyris" / file.relative_to(folder)
+    if empty:
+        return (f"The private settings of this setup are still a template: {file}\nEnter what is private about it and delete the line "
+                "template: true. Until then no hardware is used.")
+    return (f"The private settings of this setup are missing: {file}\nChoose the lab-config of your lab in the start window, or make "
+            f"one there. Or clone KellerLabFMI/{LAB_REPO} beside the pyRIS folder, or name its folder in the environment variable LAB_CONFIG. "
+            "Without them no hardware is used.")
 
 
 LAB_KEYS = ("stack_id_folder", "current_stack_id_file", "mouse_folder")  # not the user's choice once the private settings have them

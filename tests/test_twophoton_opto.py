@@ -24,6 +24,7 @@ from pyris.engine.twophoton.engine import TwoPhotonEngine  # noqa: E402
 from pyris.engine.calibration import GalvoCalibration  # noqa: E402
 from pyris.engine.twophoton.head import nominal_calibration, simulated_head  # noqa: E402
 from pyris.engine.twophoton.opto import make_pulses, turn_round, write_stim  # noqa: E402
+from pyris.engine.twophoton.scan import make_plan  # noqa: E402
 from pyris.engine.twophoton.settings import TWOPHOTON  # noqa: E402
 
 RATE = 24000.0
@@ -105,7 +106,9 @@ def test_scan_head_aims_at_targets(cfg):
 
 def test_pulses_of_one_file(cfg, tmp_path):
     p = make_pulses(OptoPlan(events=[event(0.99, n_pulses=2, freq_hz=50)]), cfg, RATE)[0]  # lines 23760 and 24240
-    assert write_stim(tmp_path / "a.csv", p, 400, 0, 60) == 1 and write_stim(tmp_path / "b.csv", p, 400, 60, 60) == 1
+    scan = make_plan(cfg)
+    assert scan.roi[3] == 400
+    assert write_stim(tmp_path / "a.csv", p, scan, 0, 60) == 1 and write_stim(tmp_path / "b.csv", p, scan, 60, 60) == 1
     row = next(csv.DictReader(open(tmp_path / "b.csv", encoding="utf-8")))
     assert (row["on_s"], row["on_frame"], row["on_line"], row["off_line"], row["pulse"]) == ("0.010000", "0", "240", "200", "2")
     assert row["off_frame"] == "1"
@@ -412,9 +415,8 @@ def test_line_on_the_auxiliary_board(tmp_path):
         w.show()
         e.wait_ready()
         assert "laser" not in e.links and e.opto_on_aux and not e.has_opto and cfg["laser"]["wavelength_nm"] == 637
-        i = PAGES.index("Stim")
-        assert not w.nav.item(i).isHidden()
-        w.nav.setCurrentRow(i)
+        assert not w.page_list.item("Stim").isHidden()
+        w.show_page("Stim")
         for _ in range(20):
             app.processEvents()
             time.sleep(0.02)
@@ -423,7 +425,7 @@ def test_line_on_the_auxiliary_board(tmp_path):
         app.processEvents()
         view = w.stim.views["opto"]
         assert w.opto is None and "auxiliary computer" in view.elsewhere.text() and not view.controls.isVisible()
-        w.nav.setCurrentRow(PAGES.index("Acquire"))
+        w.show_page("Acquire")
         app.processEvents()
         assert w.laser.opto is None  # nor does the laser panel have controls
         e.opto_plan.events = [event(0.1, n_pulses=1)]
@@ -483,7 +485,7 @@ def test_the_page(tmp_path, head):
         until(lambda: e.state == "idle")
         light(e)
         o = w.opto
-        w.nav.setCurrentRow(PAGES.index("Stim"))
+        w.show_page("Stim")
         assert o.target_panel.isVisible() == head and o.et.isColumnHidden(E_COLS.index("targets")) != head
         w.acq.duration.setValue(1.0)
         e.set_regions([Region("R1", "circle", 250, 130, radius=8, aspect=0.5),

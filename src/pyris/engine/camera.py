@@ -19,6 +19,7 @@ from .device import Driver
 
 class Camera(Driver):
     name = "camera"
+    most_memory = float("inf")  # bytes that its images may take in the driver; else as many as sensor.fifo_frames says
 
     def __init__(self, cfg: dict, index: int):
         self.cfg = cfg

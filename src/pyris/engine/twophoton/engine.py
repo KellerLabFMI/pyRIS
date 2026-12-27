@@ -61,9 +61,10 @@ NAMES = {"scanner": "Scanner", "digitizer": "Digitizer", "detector": "PMTs", "im
 
 
 @commands(but=("poll", "read_leader", "latest_frame", "device_state", "power_mw", "opto_pulses", "light_state", "position",
-               "shown_position", "way_to", "plan", "roi_from_drawing", "update_display", "bytes_of",
+               "shown_position", "way_to", "plan", "roi_from_drawing", "update_display", "set_registered", "regions_now", "bytes_of",
                "check_depths", "check_channels", "check_space", "need_stage_control", "finished_files", "wait_ready", "wait_idle"))
 class TwoPhotonEngine(StartsUp):
+    DRIFT_EVERY_S = 0.5  # at most so often the ROIs are told where the animal is
     SILENT_S = 30  # at the end of the program: the acquisition process gives no sign of life
     READING_MAX_WAITING = 10  # frames waiting: playback pauses
 
@@ -84,6 +85,7 @@ class TwoPhotonEngine(StartsUp):
         self.layer = 0  # on screen
         self.live_limit: float | None = None  # see limit_live
         self.flicker = {"mode": "off", "times": []}  # of the monitor; off at every start
+        self.resonance_since: float | None = None  # time.monotonic() when the resonant scanner went on; None: it is off
         self.opto_plan = OptoPlan()  # pulses of the opto laser in the next recording; never kept for the next start
         self.has_opto, self.opto_on_aux = plays_opto(cfg), on_aux(cfg)  # by pyRIS; by the auxiliary computer
         self.kinds = tuple(k for k in drivers.kinds(cfg) if k != "power_meter" and (k != "laser" or self.has_opto))
@@ -141,6 +143,7 @@ class TwoPhotonEngine(StartsUp):
         ctx = mp.get_context("spawn")
         max_px = int(cfg["scan"]["pixels"]) * int(cfg["scan"]["lines"])
         self.previews = [BinPreview(None, max_px, create=True) for _ in self.channels]
+        self.registering, self.drift, self._drift_told = False, (0, 0), 0.0  # set_registered
         self._seq = [-1] * len(self.previews)
         self.world = ctx.Array("d", len(WORLD), lock=False)
         self.commands, self.status_q, self._steps = ctx.Queue(), ctx.Queue(), ctx.Queue()
@@ -312,6 +315,23 @@ class TwoPhotonEngine(StartsUp):
         if self.calibration_outdated and any(ev.targets for ev in plan.events):
             return None, ["the settings of the scanner have changed since the scan head was calibrated. Calibrate it again."], []
         return make_pulses(plan, self.cfg, scan.line_rate_hz, duration_s, self.calibration)
+
+    def set_resonance(self, on: bool) -> None:
+        """The resonant scanner alone. It stays on until this or the end of the program; a scan and the monitor flicker turn it on, too."""
+        self._need("scanner")
+        if not self.resonant:
+            raise ValueError("This setup has no resonant scanner.")
+        if not on:
+            if self.job is not None or self.state != "idle":
+                raise RuntimeError("The resonant scanner cannot be turned off while images are taken. Press Stop first.")
+            if flicker.is_timed(self.flicker["mode"], self.cfg):
+                raise RuntimeError("The pulses of the resonant scanner are the clock of the monitor flicker. Turn the flicker off first.")
+        self._swings(on)  # corrected when the board refuses
+        self.commands.put(("resonance", on))
+        self._note(f"Resonant scanner {'on' if on else 'off'}")
+
+    def _swings(self, on: bool) -> None:
+        self.resonance_since = (self.resonance_since or time.monotonic()) if on else None
 
     def set_flicker(self, mode: str) -> None:
         """Of the monitor: off (lit all the time), flicker or dark. It goes on between the scans."""
@@ -724,6 +744,14 @@ class TwoPhotonEngine(StartsUp):
                 plan.warnings += warnings
         return scan, plan
 
+    def set_averaging(self, lines: int, frames: int, pixel_us: float | None = None) -> None:
+        """For the next scan. pixel_us: dwell time, only with two galvos."""
+        self._not_recording("Averaging")
+        self.cfg["acquisition"].update(line_average=int(lines), frame_average=int(frames))
+        if pixel_us is not None and not self.resonant:
+            self.cfg["acquisition"]["pixel_us"] = float(pixel_us)
+            set_timing(self.cfg)
+
     def set_line_offset(self, samples: int) -> None:
         """Samples added to the start delay, so that the lines of both directions fit. At once in live view."""
         self._not_recording("The line offset")
@@ -735,6 +763,9 @@ class TwoPhotonEngine(StartsUp):
 
     def line_offset_from(self, images) -> int:
         """The offset at which the two directions would fit in these images: of the running live view, without the flyback."""
+        if self.job and self.job["scan"].line_average > 1:
+            raise RuntimeError("Each line on the screen is now the mean of both scan directions, so their offset cannot be seen. Set Line averaging to "
+                               "Off, measure, and set it again.")
         first = int(self.cfg["scan"]["flyback_lines"])
         shift, sure = max((line_shift(a, first) for a in images), key=lambda x: x[1], default=(0.0, 0.0))
         if sure < 0.25:
@@ -754,13 +785,31 @@ class TwoPhotonEngine(StartsUp):
         if self.state == "recording" if recording is None else recording:
             on, hz = bool(d["live_during_recording"]) and self.live_limit != 0, float(d["live_rate_hz"])
             hz = min(hz, self.live_limit or hz)
-        return {"on": on, "hz": hz, "average": int(self.cfg["acquisition"]["average"]), "layer": self.layer, **extra}
+        average = int(self.cfg["acquisition"]["average"])
+        if self.registering and self.job:  # the rest is averaged after the images were moved; of one image on screen to the next the animal hardly moves
+            average = min(average, max(1, round(self.job["scan"].rate_hz / max(hz, 0.1))))
+        return {"on": on, "hz": hz, "average": average, "layer": self.layer, **extra}
 
     def update_display(self) -> None:
         """After a change of the averaging, the layer on screen, or the live view during recording."""
         if self.job:
             more = {} if self.regions else self._traced(self.job["scan"])
             self.commands.put(("display", self._display(**more)))
+
+    def set_registered(self, on: bool, drift=(0, 0)) -> None:
+        """The images on screen are registered (engine/registration.py). drift: (lines, pixels) by which they are moved, without what is fast: the ROIs, which are
+        drawn on them, read their live traces there. Called again and again."""
+        drift = tuple(drift) if on else (0, 0)
+        now = time.monotonic()
+        if (bool(on), drift) == (self.registering, self.drift) or on == self.registering and now - self._drift_told < self.DRIFT_EVERY_S:
+            return
+        self.registering, self.drift, self._drift_told = bool(on), drift, now
+        if self.job:
+            self.commands.put(("display", self._display(**self._traced(self.job["scan"]))))
+
+    def regions_now(self) -> list:
+        """The ROIs where their cells are in the images as they come."""
+        return [moved(r, -self.drift[1], -self.drift[0]) for r in self.regions] if any(self.drift) else self.regions
 
     def set_live_during_recording(self, on: bool) -> None:
         self.cfg["display"]["live_during_recording"] = bool(on)
@@ -781,7 +830,7 @@ class TwoPhotonEngine(StartsUp):
 
     def _in_frame(self, scan) -> list:
         _, _, w, h = scan.roi
-        return [moved(r, -scan.roi[0], -scan.roi[1]) for r in self.regions] or \
+        return [moved(r, -scan.roi[0], -scan.roi[1]) for r in self.regions_now()] or \
             [Region("Whole image", "rect", w / 2, h / 2, width=w, height=h, layer=self.layer)]
 
     def _traced(self, scan) -> dict:
@@ -818,6 +867,10 @@ class TwoPhotonEngine(StartsUp):
             raise RuntimeError(f"Not possible now ({self.state}).")
         self._not_touring()
         self._not_measuring_power()
+
+    def _timing(self) -> dict:
+        """Two galvos: what follows from the dwell time of a pixel, for the devices in the acquisition process."""
+        return {} if self.resonant else {k: self.cfg["digitizer"][k] for k in ("samples_per_pixel", "sample_rate_mhz", "start_delay")}
 
     def _begin(self, scan, kind, **job) -> dict:
         self._run += 1
@@ -856,7 +909,7 @@ class TwoPhotonEngine(StartsUp):
                 self.job = None
                 raise
         self.state = "live"
-        self.commands.put(("start", {"run": job["run"], "plan": scan, "pulses": pulses, "means": list(means),
+        self.commands.put(("start", {"run": job["run"], "plan": scan, "pulses": pulses, "means": list(means), "timing": self._timing(),
                                      "line_offset": self.cfg["acquisition"]["line_offset"],
                                      "display": self._display(**self._traced(scan))}))
         return job
@@ -936,6 +989,7 @@ class TwoPhotonEngine(StartsUp):
                               session=dict(self.session), at_start=self._settings_now(), segments_done=0, writing=threading.Lock())
             part = self._add_part(job, names)
             start = {"run": job["run"], "plan": scan, "pulses": plan.pulses, "rounds": plan.rounds, "sizes": [n * scan.layers for n in plan.files],
+                     "timing": self._timing(),
                      "line_offset": self.cfg["acquisition"]["line_offset"], "part": self._part_spec(job, part),
                      "display": self._display(True, **self._traced(scan))}
             self.before_start()
@@ -1246,7 +1300,7 @@ class TwoPhotonEngine(StartsUp):
     def _write_pulses(self, job, part, frames: int) -> int:
         """Those that began in this file with so many frames, and the plan behind them."""
         names, scan = part["names"], job["scan"]
-        n = write_stim(names["stim"], job["pulses"], scan.roi[3], part["first"] * scan.layers, frames)
+        n = write_stim(names["stim"], job["pulses"], scan, part["first"] * scan.layers, frames)
         job["opto_plan"].save(names["opto"])
         if self.calibration:
             self.calibration.save(names["calibration"])
@@ -1297,7 +1351,7 @@ class TwoPhotonEngine(StartsUp):
                                  "gain_percent": s.gains})
         opto = None
         if job["pulses"] is not None:
-            p, high = job["pulses"], scan.roi[3]
+            p = job["pulses"]
             opto = {"events": len(job["opto_plan"].events), "pulses": len(p.on), "pulses_in_this_file": None,
                     "laser": cfg["laser"]["name"], "wavelength_nm": cfg["laser"]["wavelength_nm"], "power_mw": p.power_mw,
                     "only_in_turn_round": p.turn_us is not None, "turn_round_us": p.turn_us, "mean_power_in_pulse_mw": p.mean_mw,
@@ -1464,6 +1518,8 @@ class TwoPhotonEngine(StartsUp):
                 job["errors"].append(data)
                 job["stop"].set()
                 self.make_safe()
+        elif kind == "resonance":
+            self._swings(data)
         elif kind == "flicker":
             if data["error"]:
                 self.flicker = {"mode": "off", "times": []}

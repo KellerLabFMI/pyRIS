@@ -2,7 +2,7 @@
 
 **On this page:** [The setups](#the-setups) · [Installing and starting](#installing-and-starting) · [Private settings](#private-settings) ·
 [Where the settings are](#where-the-settings-are) · [Cooling](#cooling-of-the-cameras) · [Swapping a device](#swapping-a-device) · [Adding a device](#adding-a-device) ·
-[Adding a setup](#adding-a-setup)
+[Adding a setup](#adding-a-setup) · [The computer](#the-computer)
 
 ## The setups
 
@@ -12,25 +12,28 @@
 | rig1-wf-2c-aux | auxiliary inputs beside rig1-wf-2c, NI board, on a computer of its own | auxiliary recorder | simulated only | [list](../rigs/rig1-wf-2c-aux/TODO.md) |
 | rig1-wf-2c-aux, part vrcontrol | optical mouse at the ball and analog outputs beside rig1-wf-2c, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig1-wf-2c-aux/vrcontrol/TODO.md) |
 | rig1-wf-optostim | widefield, one pco.edge 4.2 CLHS, 470 and 530 nm, Coherent OBIS with Thorlabs galvos | widefield | simulated only, wiring entered in part | [list](../rigs/rig1-wf-optostim/TODO.md) |
-| rig1-wf-optostim-aux | rotary encoder at the ball and analog outputs beside rig1-wf-optostim, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig1-wf-optostim-aux/TODO.md) |
+| rig1-wf-optostim-aux | rotary encoder at the ball and analog outputs beside rig1-wf-optostim, on the same computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig1-wf-optostim-aux/TODO.md) |
 | rig1-wf-optostim-photometry | fibre photometry beside rig1-wf-optostim: OBIS 405 and 561 nm in turn, one detector (Newport 2151) | fibre photometry with a detector | simulated only, inputs and timing not known | [list](../rigs/rig1-wf-optostim-photometry/TODO.md) |
 | rig1-wf-1c-4x | four widefield setups A to D on one computer, each with a pco.panda, its own USB NI board and a 470 nm LED | widefield, four times | simulated only, wiring entered in part | [list](../rigs/rig1-wf-1c-4x/TODO.md) |
 | rig1-wf-1c-4x-aux | for each of the setups A to D a rotary encoder at the ball and analog outputs of its own two boards | VR controller, four times | simulated only, sensors and lines to be checked | [list](../rigs/rig1-wf-1c-4x-aux/TODO.md) |
 | rig1-wf-1c-4x-aux, part vr | for each of the setups A to D two flat LCD displays that meet in a V in front of the mouse | virtual reality, four times | simulated only, displays to be measured | [list](../rigs/rig1-wf-1c-4x-aux/vr/TODO.md) |
 | rig2-wf-1c | widefield, one pco.edge 4.2 CL, 470 and 405 nm | widefield | simulated only, planned wiring entered | [list](../rigs/rig2-wf-1c/TODO.md) |
-| rig2-wf-1c, part eeg | EEG on the computer of rig2-wf-1c, Open Ephys acquisition board, sync pulse from an NI board | ePhys | simulated only, start trigger to be checked | [list](../rigs/rig2-wf-1c/eeg/TODO.md) |
-| rig2-wf-1c-aux | rotary encoder at the ball and analog outputs beside rig2-wf-1c, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig2-wf-1c-aux/TODO.md) |
+| rig2-wf-1c, part eeg | EEG on Listener 1 of rig2-wf-1c, Open Ephys acquisition board, sync pulse from an NI board | ePhys | simulated only, start trigger to be checked | [list](../rigs/rig2-wf-1c/eeg/TODO.md) |
+| rig2-wf-1c-aux | Listener 1 beside rig2-wf-1c: auxiliary inputs, NI board; the EEG is a page of it | auxiliary recorder | simulated only, inputs to be entered | [list](../rigs/rig2-wf-1c-aux/TODO.md) |
+| rig2-wf-1c-aux, part vrcontrol | rotary encoder at the ball and analog outputs beside rig2-wf-1c, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig2-wf-1c-aux/vrcontrol/TODO.md) |
 | rig2-2p | two-photon, resonant scanner, two PMTs, PXIe-7965R, MCM5000 stage | two-photon | simulated only, hardware to be checked | [list](../rigs/rig2-2p/TODO.md) |
 | rig2-2p-aux | optical mouse at the ball and analog outputs beside rig2-2p, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig2-2p-aux/TODO.md) |
 | rig4-2p | two-photon, resonant scanner, two PMTs, PXIe-7975R, MCM5000 stage | two-photon | simulated only, hardware to be checked | [list](../rigs/rig4-2p/TODO.md) |
 | rig4-2p-aux | auxiliary inputs beside rig4-2p, NI board | auxiliary recorder | simulated only, inputs known | [list](../rigs/rig4-2p-aux/TODO.md) |
 | rig4-2p-aux, part vrcontrol | sensor at the ball and analog outputs beside rig4-2p | VR controller | simulated only, sensor and outputs to be checked | [list](../rigs/rig4-2p-aux/vrcontrol/TODO.md) |
 | rig4-2p-aux, part vr | projector for the toroidal screen of rig4-2p | virtual reality | simulated only, projector and board to be checked | [list](../rigs/rig4-2p-aux/vr/TODO.md) |
-| rig4-ephys | patch clamp beside rig4-2p, NI board of its own | ePhys | simulated only, board not known yet, amplifier to be confirmed | [list](../rigs/rig4-ephys/TODO.md) |
+| rig4-ephys | patch clamp beside rig4-2p, NI board of its own | ePhys | planned, not installed yet; simulated only | [list](../rigs/rig4-ephys/TODO.md) |
 | rig8-wf-2c | widefield, two channels on one Photometrics Prime 95B | widefield | planned; simulated only | [list](../rigs/rig8-wf-2c/TODO.md) |
-| rig8-wf-2c-aux | auxiliary computer beside rig8-wf-2c, with the XDAQ of xdaq-lfp | none yet | planned; cannot be opened yet | [list](../rigs/rig8-wf-2c-aux/TODO.md) |
+| rig8-wf-2c-aux | auxiliary computer beside rig8-wf-2c, with the XDAQ of xdaq-lfp | auxiliary recorder | planned; simulated only | [list](../rigs/rig8-wf-2c-aux/TODO.md) |
 | xdaq-lfp | electrodes with an XDAQ, 16-channel headstage, on rig8-wf-2c-aux | ePhys | planned; simulated only, records only so far | [list](../rigs/xdaq-lfp/TODO.md) |
 | rig8-fiber | [fiber photometry](fiber.md), one Photometrics Prime 95B, 595 nm LED, Coherent OBIS 473 nm with Thorlabs galvos | fiber | simulated only, wiring to be entered | [list](../rigs/rig8-fiber/TODO.md) |
+| surgery-wf-epi | widefield, the epifluorescence microscope of the surgery room, one Point Grey GS3-U3-32S4M-C, two LEDs switched by hand | widefield | simulated only, no driver for the camera yet | [list](../rigs/surgery-wf-epi/TODO.md) |
+| surgery-iron-maiden | one colour camera DFK 22AUC03 in the surgery room | widefield | simulated only, no driver for the camera yet | [list](../rigs/surgery-iron-maiden/TODO.md) |
 | behaviour-camera | the [behaviour camera](behaviour-camera.md): a USB camera on the auxiliary computer of an imaging setup | behaviour camera | simulated only, computer, camera and lines to be entered | [list](../rigs/behaviour-camera/TODO.md) |
 
 ## Installing and starting
@@ -44,6 +47,8 @@
 | Open Ephys acquisition board | `uv sync` | the libraries that the Open Ephys program installs |
 | Micromanipulator with the SM-5 | `uv sync` | its control box at a serial port |
 | XDAQ | `uv sync --extra xdaq` | the maker's driver; Thunderbolt 3 or USB4 |
+| Neuropixels at a PXIe basestation or OneBox | `uv sync` | [Windows, Open Ephys with its plugin *Neuropixels PXI*, the calibration of the probe](ephys.md#neuropixels-probes) |
+| Neuropixels 2.0 at an XDAQ | `uv sync --extra xdaq` | the maker's driver, the calibration of the probe |
 | behaviour camera | `uv sync --extra behaviour` (adds PyAV and ONNX Runtime) | NI-IMAQdx (NI Vision Acquisition Software) |
 | every setup | | NI-DAQmx driver, and the [private settings](#private-settings) |
 
@@ -63,11 +68,23 @@ settings. On any other PC it offers all setups, with simulated devices.
 
 ### Pages and computers
 
-A setup can be spread over two computers. *Imaging*, *Electrophysiology*, *Auxiliary recorder*, *Behaviour camera* and *VR controller* are in the list of pages on both, and
-each can be opened only on the computer that has its device. On a locked page the mouse shows which device it expects, on which computer, and which one this is.
+Setups are grouped by room. A setup has one **Main** machine, which starts the recordings, and any number of **Listeners** with a number, which follow its start signal. The
+start window asks for the room, the setup and which of its machines this is.
+
+The modules of a setup are *Imaging*, *Electrophysiology*, *Stimulation*, *VR controller*, *Behaviour*, *Training* and *Auxiliary recorder*. Each is on one machine only. All
+machines show all modules: those of another machine are locked and stand below the others, and the mouse shows on which machine they are. *Data viewer*, *Recordings*,
+*Channels*, *Devices* and *Settings* can be opened on every machine. *Quests* and *Optics* need no device, so every machine of a setup can have them: they are switched on or
+off for each machine in *Settings, Pages*. On a Listener, *Optics* has the filters and dyes of the setup from the files on that computer (not those in a user profile of the Main),
+and does not show what is lit at the moment. `rig.room`, `rig.setup` and `rig.machines` in the `rig.yaml` of the Main say which machine has which
+modules (`engine/machines.py`).
+
+**A name for a machine:** *Name machine* in the start window gives a machine a name of your own instead of *Main* or *Listener 1*. It is then used in the start window, in the top bar
+and where a locked page says on which machine it is; resting the mouse on it shows the role and the name of the computer. The name is kept on that computer in `rigs/aliases.yaml`, which
+git ignores. For all computers it can be entered in the private settings of the Main: `rig: {aliases: {main: ..., 1: ...}}`.
 
 - **The auxiliary computer of a setup** is one setup, named after it with `-aux`: rig4-2p and rig4-2p-aux. Its `rig.yaml` is the auxiliary recorder. The VR controller and
-  the virtual reality on the same computer are its parts, in the folders `vrcontrol` and `vr`, and a page of the recorder. Where the inputs of the recorder are not known yet,
+  the virtual reality on the same computer are its parts, in the folders `vrcontrol` and `vr`, and a page of the recorder. So is the behaviour camera (folder `behaviour`)
+  of [rig1-wf-2c-aux](../rigs/rig1-wf-2c-aux/behaviour/TODO.md) and [rig2-wf-1c-aux](../rigs/rig2-wf-1c-aux/behaviour/TODO.md). Where the inputs of the recorder are not known yet,
   the `rig.yaml` is that of the VR controller. A part can be opened alone: `--rig "rig4-2p-aux vrcontrol"`. Settings, profiles and private settings under the names from before
   24 December 2026 (rig4-aux, rig4-vrcontrol) are still used: `engine/renamed.py`.
 - **Which setups belong together** is in the `rig.yaml` of the imaging setup, or chosen in *Settings, Computers*: `auxrec: {rig4-2p-aux: aux}`,
@@ -83,7 +100,8 @@ each can be opened only on the computer that has its device. On a locked page th
 ### Log files
 
 Each start of the program writes a file in `logs/` of the pyRIS folder: what was pressed, each command with its result or error, what was sent
-to the devices, and all messages. **Send it along when something went wrong.** Old files are deleted.
+to the devices, and all messages. Old files are deleted. When something went wrong, use
+[*Report…*](window.md#reporting-an-error); the file itself has folders and names in it, so never attach it to an issue.
 
 The command line shows in short what is done (`Stage: moving to a location`). With `--debug` it shows everything that goes into the log file.
 
@@ -92,6 +110,16 @@ The command line shows in short what is done (`Stage: moving to a location`). Wi
 pyRIS holds nothing that could not be public. What belongs to the lab is in the private repository
 [lab-config](https://github.com/KellerLabFMI/lab-config). Clone it beside the pyRIS folder, or name its folder in the environment variable
 `LAB_CONFIG`. Its README says how to do that without a login.
+
+**One folder for all computers:** press *Choose lab-config* in the start window and choose the folder on the file server. No clone on each computer is needed.
+
+- Each computer keeps a copy in `data/lab-config`, brought up to date when pyRIS starts. If the server does not answer within 3 s, the copy is used and the
+  start window says so.
+- Enter everything in the common folder, never in the copy. A change counts from the next start of pyRIS on, never during a recording.
+- `LAB_CONFIG` comes before the chosen folder, and that before a clone beside pyRIS.
+
+**A lab without one:** choose a folder there and press *Make a template here*. It gets a README that says what belongs where, `lab.yaml`, and a file for each
+setup with examples behind a `#`. Existing files are never changed. A file counts as missing until its line `template: true` is deleted.
 
 It has a `pyris/rigs/<setup>/rig.yaml` for each setup, which is merged over the file of the same name here and may have any of its settings.
 
@@ -158,7 +186,7 @@ the devices in `devices/` one after the other at the start, takes the first that
 - **Only a line, without a program of its own** (an LED, a sensor on an analog input): a file in `devices/` with `kind: led` or `kind: signal` and
   an `entry`, which a setup gets in this list of its `rig.yaml`.
 
-What the lab has, and what of it is in `devices/`: [Hardware of the lab](lab-hardware.md).
+What the lab has, and what of it is in `devices/`: [Hardware of the lab](lab-hardware.md). The NI cards one by one, with what is still to be looked up: [NI DAQ cards](ni-cards.md).
 
 **Two-photon scan heads:** the scanner says which mirrors it has (`scan.mirrors` in its file), and the digitizer has to fit it. See
 [Scan mirrors](two-photon.md#scan-mirrors).
@@ -171,7 +199,7 @@ In each file, `what` says in one sentence what the device is for, and `tried: tr
 
 1. Choose what it does (widefield, two-photon, ...), a short name and a title.
 2. Choose its devices from those that pyRIS supports. What you do not know yet can stay open. For an LED that is not in the list, take LED of
-   another wavelength and enter it.
+   another wavelength and enter it. Below the list pyRIS says which [computer](#the-computer) it recommends for them.
 3. Enter the lines and ports that you know. Look on this computer lists its NI boards and COM ports; it opens and switches nothing.
 4. Save. The setup is in the list at once, with simulated devices.
 
@@ -190,3 +218,36 @@ In each file, `what` says in one sentence what the device is for, and `tried: tr
 - **Several setups on one computer** (rig1-wf-1c-4x): make a folder for each in the setup's folder, `A/rig.yaml` and so on, that says only
   what is different: camera serial number, board, save folder. See
   [Several setups in one window](widefield.md#several-setups-in-one-window).
+
+## The computer
+
+While you choose the devices of a new setup, *Recommended computer* shows processor, memory and disk for them, and beside it what this computer has.
+It only informs: nothing is refused. It is also written into the `TODO.md` of the setup.
+
+| Setup | Processor | Memory | Disk for recordings | One hour at full speed |
+|---|---|---|---|---|
+| one pco.edge 4.2 | 8 cores | 64 GB | NVMe SSD, 4 TB, 1.0 GB/s | 3.0 TB |
+| two pco.edge 4.2 | 8 cores | 128 GB | NVMe SSD, 8 TB, 2.0 GB/s | 6.0 TB |
+| one pco.panda 4.2 | 8 cores | 64 GB | NVMe SSD, 2 TB, 0.4 GB/s | 1.2 TB |
+| one Prime 95B | 8 cores | 32 GB | SSD, 1 TB | 0.4 TB |
+| two-photon | 8 cores | 32 GB | SSD, 1 TB | 0.3 TB |
+| fibre photometry with a camera, electrophysiology, behaviour camera, virtual reality | 8 cores | 32 GB | SSD, 1 TB | up to 0.14 TB |
+| auxiliary recorder, VR controller, photometry with a detector | 4 cores | 32 GB | SSD, 1 TB | below 1 GB |
+
+- **For one setup alone.** If several run on the same computer, add up the disk speed and the memory beyond 16 GB.
+- **Computed** from the size and the shortest frame time of the devices: the data rate, at full speed and full size, and with it the disk (20 % faster than the
+  data, room for an hour). Smaller regions and lower rates need less.
+- **Memory:** 16 GB for Windows and pyRIS, and twice what can wait in memory: up to 2000 images in the driver of a pco camera (1 GB for a Photometrics
+  camera) and 4 GB for the disk, for each camera. At least 32 GB. The 16 GB, the factor of two and the 32 GB are estimates.
+- **Processor:** an estimate. Measured, with simulated devices: 4 processors were enough for two cameras (170 MB/s) and 40 channels of EEG with a closed
+  loop, see [Electrophysiology](ephys.md).
+- **What the makers ask for:** pco an Intel Core i7 and more than 8 GB ([pco.edge](https://www.excelitas.com/file-download/download/public/102439?filename=pco_edge_3_1__4_2__4_2_LT_and_5_5_User_Manual.pdf),
+  [pco.panda](https://www.excelitas.com/sites/default/files/assets/product/document/26662.pdf)); Photometrics 4 to 6 cores or more at 3 GHz, 64 GB in its two examples
+  and an NVMe SSD of its own for the images
+  ([list](https://www.teledynevisionsolutions.com/support/support-center/technical-guidance/photometrics/recommended-pc-specifications/)); Open Ephys
+  4 cores at 3 GHz for 32 channels, 1 GB per 32 channels and an SSD ([list](https://open-ephys.github.io/acq-board-docs/User-Manual/Hardware-requirements.html)).
+- **Disk speed:** many SSDs slow down after a minute of writing. What counts is the *sustained* write speed. pyRIS does not measure that of this computer.
+  A disk for each camera also works. See [Disk speed](widefield.md#disk-speed).
+- **Not included:** a graphics card, and free slots for frame grabber and NI boards.
+
+The rules are in `engine/computer.py`.

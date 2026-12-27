@@ -31,6 +31,7 @@ STATUS_KINDS = ("ok", "warning", "error", "idle", "active")
 
 
 DEFAULT = "graphite"  # for whoever has not chosen another one
+LOGO = "carbon"  # the logo has the colours of this theme: gui/logo, docs/logo, and the opening film while the user is not known
 _LAB_COLORS = dict(COLOR)
 THEMES = yaml.safe_load((Path(__file__).parent / "themes.yaml").read_text(encoding="utf-8"))
 _worn = DEFAULT
@@ -516,7 +517,7 @@ def default_color(suffix: str) -> str:
     """Pseudocolour of a channel named after its emission wavelength (ch525 green, ch610 red)."""
     m = re.search(r"[4-9]\d\d", suffix or "")
     if m is None:
-        return IMAGE_COLORMAP_DEFAULT
+        return next((c for c in ("red", "green", "blue") if re.search(rf"\b{c}\b", suffix or "", re.IGNORECASE)), IMAGE_COLORMAP_DEFAULT)  # of a colour image
     nm = int(m.group())
     return "blue" if nm < 490 else "green" if nm < 565 else "yellow" if nm < 590 else "red"
 
@@ -592,11 +593,11 @@ def _draw_own(name: str, role: str) -> QtGui.QPixmap | None:
     return pix
 
 
-def own_icon(name: str, role: str = "text") -> QtGui.QIcon:
-    """An icon for a button from gui/icons; grey while the button is disabled, accent colour while it is on."""
+def own_icon(name: str, role: str = "text", on: str = "accent") -> QtGui.QIcon:
+    """An icon for a button from gui/icons; grey while the button is disabled, in the colour role `on` while it is on."""
     out = QtGui.QIcon(_own_pixmap(name, role))
     out.addPixmap(_own_pixmap(name, "text_disabled"), QtGui.QIcon.Mode.Disabled)
-    out.addPixmap(_own_pixmap(name, "accent"), QtGui.QIcon.Mode.Normal, QtGui.QIcon.State.On)
+    out.addPixmap(_own_pixmap(name, on), QtGui.QIcon.Mode.Normal, QtGui.QIcon.State.On)
     return out
 
 

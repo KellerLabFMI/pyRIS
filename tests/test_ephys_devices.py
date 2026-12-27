@@ -149,3 +149,21 @@ def test_a_board_that_is_not_there_is_looked_for_again(make, monkeypatch):  # no
     w.devices.connect_btn.click()
     w.until(lambda: "Running" in words(w.devices.cards["patch"]))  # and it listens again
     assert opened and not w.devices.connect_btn.isEnabled()
+
+
+def test_inputs_and_outputs_are_tested_on_the_channels_page(make):  # noqa: F811
+    w = make(ELECTRODES, started_by="here", hardware=TWO, lines=LINES, pulse_outputs=LASER)
+    w.show_page("Channels")
+    page, tests = w.channels, w.channels.inputs
+    w.until(lambda: tests.table.item(0, 2).text().endswith("uV") and w.stop_btn.isEnabled())
+    page.table.setCurrentCell(3, 0)
+    assert tests.table.currentRow() == 3
+    sync = page.tests.rows["line:sync"]
+    assert not sync.button.isEnabled()
+    w.stop_btn.click()
+    w.until(lambda: sync.button.isEnabled())
+    sync.button.click()
+    w.until(lambda: sync.button.text() == "Switch off" and w.engine.testing and w._tested_on is page)
+    w.show_page("Devices")  # which has the same outputs: leaving a page switches off all the same
+    w.until(lambda: not w.engine.testing)
+    assert "Press Listen" in tests.status.text() and w.problem_text() == ""

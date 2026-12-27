@@ -23,7 +23,7 @@ with the real device yet.
 | Camera at the eye, face or body | `camera-ni-max` | settings files of four setups; which camera is where is not known | [Behaviour camera](behaviour-camera.md) |
 | Signals of the auxiliary recorder | `signal-*` | settings files of all setups | 37 signals with the names that the analysis looks for: running, lick, air puff, reward, photodiode, ECT, TMS, EEG and others |
 
-Cameras, boards, scanners, PMTs, stage, power control and the other lasers and LEDs were there before.
+Cameras, boards, scanners, PMTs, stage, power control and the other lasers and LEDs were there before. The NI cards have a list of their own: [NI DAQ cards](ni-cards.md).
 
 ## Running sensor of each setup
 
@@ -31,7 +31,7 @@ Cameras, boards, scanners, PMTs, stage, power control and the other lasers and L
 |---|---|---|
 | rig4-2p | optical mouse | [the VR controller of rig4-2p-aux](../rigs/rig4-2p-aux/vrcontrol/TODO.md) |
 | rig2-2p | optical mouse | [rig2-2p-aux](../rigs/rig2-2p-aux/TODO.md) |
-| rig2-wf-1c | rotary encoder | [rig2-wf-1c-aux](../rigs/rig2-wf-1c-aux/TODO.md) |
+| rig2-wf-1c | rotary encoder | [the VR controller of rig2-wf-1c-aux](../rigs/rig2-wf-1c-aux/vrcontrol/TODO.md) |
 | rig1-wf-2c | optical mouse | [the VR controller of rig1-wf-2c-aux](../rigs/rig1-wf-2c-aux/vrcontrol/TODO.md) |
 | rig1-wf-optostim | rotary encoder | [rig1-wf-optostim-aux](../rigs/rig1-wf-optostim-aux/TODO.md) |
 | rig1-wf-1c-4x | four rotary encoders | [rig1-wf-1c-4x-aux](../rigs/rig1-wf-1c-4x-aux/TODO.md), four independent ones |

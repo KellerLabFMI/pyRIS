@@ -210,7 +210,7 @@ def test_page(tmp_path):
         wait(lambda: w.power_note.isVisible())  # on the Acquire page: not measured today
         w._live()
         wait(lambda: e.state == "live")
-        w.nav.setCurrentRow(PAGES.index("Laser power"))
+        w.show_page("Laser power")
         p.step.setValue(20)
         wait(lambda: not m.problems())
         wait(lambda: not p.go.isEnabled() and "tick the box" in p.state.text())  # the sensor has to be there
@@ -229,7 +229,7 @@ def test_page(tmp_path):
         assert p.table.item(0, 0).text()[:10] == time.strftime("%Y-%m-%d") and not p.there.isChecked()
         w.nav.setCurrentRow(0)
         wait(lambda: not w.power_note.isVisible() and "mW at the sample" in w.laser.power_words.text())
-        w.nav.setCurrentRow(PAGES.index("Laser power"))
+        w.show_page("Laser power")
         p.meter_btn.click()
         wait(lambda: m.connected and p.meter_btn.text() == "Disconnect meter" and "mW" in p.meter_state.text())
         p.meter_btn.click()

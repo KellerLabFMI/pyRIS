@@ -8,7 +8,7 @@ from PySide6 import QtWidgets
 
 from pyris import rigs
 from pyris.drivers import found
-from pyris.engine import config, newrig, profiles
+from pyris.engine import computer, config, machines, newrig, profiles
 from pyris.engine.config import load_config
 from pyris.gui.profile_dialog import ProfileDialog
 from pyris.gui.rig_dialog import NOT_SET, RigDialog
@@ -181,7 +181,7 @@ def test_start_window_shows_the_new_setup(folder, app, monkeypatch):
         return self.result()
     monkeypatch.setattr(RigDialog, "exec", use)
     d.new_rig_btn.click()
-    assert d.rig_box.currentText() == "second: Second" and d.cfg_path == folder / "second" / "rig.yaml"
+    assert d.setup_box.currentText() == "Second" and d.room_box.currentText() == "Other" and d.cfg_path == folder / "second" / "rig.yaml"
     assert d.change_rig_btn.isEnabled() and d.simulate and not d.sim_box.isEnabled() and d.open_btn.isEnabled()
     d.open_btn.click()  # the user is new there and gets a profile
     assert d.chosen == "Anna" and profiles.names(d.cfg_path) == ["Anna"]
@@ -197,3 +197,80 @@ def test_made_setup_is_offered_beside_those_of_this_computer(folder, app):
     assert [r.id for r in offered] == ["own", "made"] and (rig, simulate) == ("own", False)
     rigs.remember("made", False, folder)
     assert rigs.preselect(rigs.rigs(), folder, "pc-1")[1:] == ("made", True)
+
+
+def test_recommended_computer_follows_the_devices(folder, app, monkeypatch):
+    monkeypatch.setattr(computer, "here", lambda: computer.Here(16, 31.9, "D:", 2e12))
+    d = RigDialog()
+    d.engine_box.setCurrentIndex(d.engine_box.findData("widefield"))
+    d.name_edit.setText("rig9-wf")
+    d.title_edit.setText("Widefield, test")
+    d.next_btn.click()
+    assert d.computer_table.isHidden() and not d.no_camera.isHidden()
+    pick(d, "device camera", "pco-edge-42-cl")
+    assert not d.computer_table.isHidden() and d.no_camera.isHidden()
+    (_, _, cores), (_, memory, has), (_, _, disk) = d.computer_rows
+    end = time.monotonic() + 20
+    while d.this_computer is None and time.monotonic() < end:
+        app.processEvents()
+    assert memory.text() == "64 GB" and (cores.text(), has.text()) == ("16 cores", "32 GB") and "2.0 TB free on D:" in disk.text()
+    pick(d, "number of cameras", 2)
+    assert memory.text() == "128 GB" and d.next_btn.isEnabled()  # it only informs
+    for _ in range(3):
+        d.next_btn.click()
+    todo = (folder / "rig9-wf" / "TODO.md").read_text(encoding="utf-8")
+    assert "- Memory: 128 GB." in todo and "D:" not in todo  # nothing about this computer
+
+
+def test_a_listener_is_offered_only_the_modules_that_are_free(folder, app, tmp_path):
+    other = tmp_path / "other" / "rigs" / "rig9-wf"  # the pyRIS of the Main machine
+    other.mkdir(parents=True)
+    (other / "rig.yaml").write_text(yaml.safe_dump({"rig": {"title": "Widefield", "engine": "widefield", "room": "rig8", "machines": {
+        "main": ["imaging", "stim"], 1: {"opens": "rig9-aux", "modules": ["vr"]}}}}), encoding="utf-8")
+    d = RigDialog()
+    m = d.machine
+    d.engine_box.setCurrentIndex(d.engine_box.findData("auxrec"))
+    d.name_edit.setText("rig9-second")
+    d.title_edit.setText("Second auxiliary computer")
+    assert d.next_btn.isEnabled()
+    m.role.setCurrentIndex(1)
+    assert not d.next_btn.isEnabled() and "Main machine first" in d.msg.text()
+
+    def look(where):
+        m.folder.setText(str(where))
+        m.look()
+        end = time.monotonic() + 20
+        while m.found.busy() and time.monotonic() < end:
+            app.processEvents()
+    look(tmp_path / "nowhere")
+    assert "no pyRIS" in m.found.text() and not d.next_btn.isEnabled()
+    look(tmp_path / "other")
+    assert m.of.currentData() == "rig9-wf" and m.number.value() == 2  # 1 is taken
+    assert [k for k, box in m.boxes.items() if not box.isEnabled()] == ["imaging", "stim", "vr"] and m.boxes["vr"].text() == "VR controller (on Listener 1)"
+    m.number.setValue(1)
+    assert not d.next_btn.isEnabled() and "already" in d.msg.text()
+    m.number.setValue(2)
+    m.boxes["auxrec"].setChecked(True)
+    for _ in range(4):
+        assert d.next_btn.isEnabled(), d.msg.text()
+        d.next_btn.click()
+    setup, machine = machines.find(rigs.setups(), "rig9-second")
+    assert (setup.id, setup.room, setup.title, machine.words, machine.modules) == ("rig9-wf", "rig8", "Widefield", "Listener 2", ("auxrec",))
+    assert [x.words for x in setup.machines] == ["Main", "Listener 1", "Listener 2"]
+    assert "It is on Listener 1 of Widefield" in machines.lock_reasons(rigs.setups(), "rig9-second")["VR"]
+    assert str(tmp_path / "other") not in (folder / "rig9-second" / "rig.yaml").read_text(encoding="utf-8")  # paths are private
+    again = RigDialog(path=folder / "rig9-second" / "rig.yaml").machine
+    assert again.listener and again.number.value() == 2 and again.modules() == ["auxrec"] and again.wrong() == ""
+
+
+def test_a_main_machine_in_a_room(folder, app):
+    d = RigDialog()
+    d.engine_box.setCurrentIndex(d.engine_box.findData("widefield"))
+    d.name_edit.setText("surgery-wf")
+    d.title_edit.setText("Epifluorescence")
+    d.machine.room.setCurrentIndex(d.machine.room.findData("surgery"))
+    d.machine.boxes["imaging"].setChecked(True)
+    for _ in range(4):
+        d.next_btn.click()
+    s = rigs.setups()["surgery-wf"]
+    assert (s.room, s.title, s.machines[0].modules) == ("surgery", "Epifluorescence", ("imaging",))

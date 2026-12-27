@@ -2,10 +2,10 @@
 
 What the two-photon and the widefield window have in common. The auxiliary recorder and the VR controller have fewer pages.
 
-**On this page:** [Parts of the window](#parts-of-the-window) · [Starting and closing](#starting-and-closing) · [Profiles](#profiles) ·
+**On this page:** [Parts of the window](#parts-of-the-window) · [Starting and closing](#starting-and-closing) · [Reporting an error](#reporting-an-error) · [Profiles](#profiles) ·
 [Images and contrast](#images-and-contrast) · [Which channels are saved](#which-channels-are-saved) · [Recording](#recording) ·
 [Mouse ID and notes](#mouse-id-and-notes) · [Devices and test outputs](#devices-and-test-outputs) · [Settings](#settings) ·
-[Data viewer for any folder](#data-viewer-for-any-folder) · [Borders between panels](#borders-between-panels) · [Windows of their own](#windows-of-their-own) · [Look](#look)
+[Data viewer for any folder](#data-viewer-for-any-folder) · [Files of other microscopes, and NWB](#files-of-other-microscopes-and-nwb) · [Borders between panels](#borders-between-panels) · [Windows of their own](#windows-of-their-own) · [Look](#look)
 
 ## Parts of the window
 
@@ -17,7 +17,7 @@ From top to bottom:
 | Top bar, right | how busy the computer is, see below |
 | Problem strip | every error and every data problem, in red, until you press Acknowledge: lost frames, a refused start, a device error, settings that could not be saved |
 | Main buttons | Record (also possible during Live, which it ends first), Live, Stop, Snapshot |
-| Page list, left | the pages as icons. Rest the mouse on one for its name; the button above them or Ctrl+B shows all names. Drag a page up or down to put it elsewhere (or right click, *Move up*, *Move down*, *Usual order*); the order is kept in your profile |
+| Page list, left | the pages as icons. Rest the mouse on one for its name; the button above them or Ctrl+B shows all names. The usual order is the same on every computer. Drag a page up or down to put it elsewhere (or right click, *Move up*, *Move down*, *Usual order*); the order is kept in your profile. A page whose device is not here is locked and always stands below the others; the mouse shows on which machine it is. *Channels*, *Devices* and *Settings* are apart, at the lower border. *Quests* and *Optics* can be on every machine of a setup, and are switched on or off for each machine in *Settings, Pages*; *Quests* waits while its computer records |
 | Footer | frames, rate, write queue, dropped frames (counted while recording), free disk |
 
 Red means an error or data at risk, nothing else. A text that ends in "…" is shown in full when the mouse rests on it.
@@ -45,10 +45,24 @@ drive of the save folder, and below it the MB/s that all programs together write
 - **Closing:** a checklist shows every step of the shutdown: settings kept, files closed, lights and lasers off, shutters closed, every
   device released. Green is done and confirmed. Red is failed, with what to check.
 - Both close by themselves after 2 s if all is well, and stay open if a step failed.
-- The iris of the logo opens at the start and closes at the end, for about a second. A click skips it.
+- The iris of the logo opens at the start and closes at the end, for about a second. A click skips it. It is violet until a user is chosen,
+  and closes in the accent colour of that user's theme.
 - **Size of the window:** the first time you use a window it fills the screen (maximised). Make it smaller, or move it, and update your profile: it
   then opens like that, on the same monitor. *Train models*, the *Data viewer* for any folder and several setups in one window belong to no profile; they
   open as you last closed them on this computer.
+
+## Reporting an error
+
+- **After an error:** press *Report…* in the red problem strip. **After a crash:** the next start of pyRIS asks whether you want to report it.
+- A window shows the report: the error, where in the program it happened, the last steps, the versions and the setup. Say what you did, change what you like, and
+  press *Open on GitHub*. The browser opens with the report as a new issue; it is sent when you press *Create* there, with your own GitHub account. pyRIS sends
+  nothing by itself.
+- **Everybody can read the issues.** Folders, servers, computers, users, mice, recordings, stack IDs and serial numbers are taken out before you see the text, and
+  once more from what you write. Look through it all the same: pyRIS cannot know every name.
+- **While something is recorded** the report can be written, but the browser opens only when the recording has ended.
+- On a computer without a browser or GitHub account, *Copy* takes the text along.
+
+![The report of a problem](screenshots/report.png)
 
 ## Users, profiles and themes
 
@@ -133,6 +147,16 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 - **Brain regions in the data viewer:** the regions that were saved with a widefield recording, as ROIs. See [Brain areas](widefield.md#brain-areas).
 - **Responses in the data viewer:** if a recording has stimulation, digital inputs or events, a button beside the traces shows the
   [mean response around each trigger](stimulation.md#mean-response-around-each-trigger), for the ROIs and for all other signals.
+- **Estimated spikes in the data viewer** (button *Estimate spikes* beside the traces): when each ROI was active, from its calcium trace. They are only made when
+  you press it, and the next recording begins without them. Draw an ROI on a cell and choose the *Indicator* of each channel, which sets its decay time. The
+  channels can have different ones, for example GCaMP6f and jRGECO1a. Those the lab has used come first. *None* is for a channel without calcium, and
+  *Other* for a decay time of your own.
+  - A spike makes the light jump up, and it decays with a known time. The plot shows the jumps that explain the trace best (OASIS, without any penalty).
+  - Every frame counts, so *Downsample to* goes to 100 % while the button is on, and back afterwards. Long recordings then take a while to read.
+  - The decay need not be exact: a factor of two hardly changes the result. Two frames per decay time are the least it needs.
+  - **It is no count of spikes.** How much light one spike gives is not known, so do not compare the height between cells. Noise also gives small jumps.
+  - Light from around the cell (neuropil) is not taken off. In widefield an ROI holds many cells, and the plot shows their activity together.
+  - The button is there for time series, not for z series. It is for the screen only, nothing is saved.
 - **Average in the data viewer:** the images are the mean of so many frames (1 to 200), up to the one that is chosen, as in the live view of the two-photon. For
   widefield, two-photon and fiber recordings, all channels alike, also as ΔF/F. Every frame of the file counts, whatever *Downsample to* leaves out. The file and
   the traces keep every frame.
@@ -158,7 +182,7 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 
 The Devices page has a card for each device, with its address and status, *Connect all*, and the log with INFO, WARN and ERROR.
 
-*Test outputs* switches light sources, shutters and trigger lines by hand to check the wiring. All of them go off when you leave the
+*Test outputs*, on the page *Channels*, switches light sources, shutters and trigger lines by hand to check the wiring. All of them go off when you leave the
 page or start Live or a recording.
 
 ![Devices](screenshots/devices.png)
@@ -192,6 +216,37 @@ that belongs to no setup. The page *Data viewer* of every imaging setup is the s
 - What only a setup has: its flips of the view (without a setup images are shown as in the files) and the recordings of linked computers.
 - While a program on the same computer records, the viewer waits. On a setup, finished files of the running recording can be seen meanwhile.
 
+## Files of other microscopes, and NWB
+
+The data viewer also opens recordings that were not made with pyRIS. Choose their folder above the list, or use *Open file*. Images,
+ROIs, traces, ΔF/F, z series with their check, *Average each depth*, *Deconvolve*, *Hologram* and *3D*, and the search for cells work as with recordings of pyRIS.
+The files are only read.
+
+| | Files | Tried with |
+|---|---|---|
+| Bruker two-photon (Prairie View) | the `.xml` of the recording, or any file of a cycle, with the `.ome.tif` images beside it; the voltage recording becomes signals | real files |
+| Zeiss | `.czi`; `.lsm` | `.czi`: real files |
+| Nikon | `.nd2` | real files |
+| TIFF | `.tif`, `.tiff`, `.btf`: OME, ImageJ, ScanImage, MetaMorph (`.stk`), plain ones, and numbered files with one image each | ImageJ: a real file; others: files made by the tests |
+| Leica | `.lif`, `.lof` | not with a real file |
+| Olympus | `.oib`, `.oif` with its folder | `.oif`: real files |
+| Imaris | `.ims`, from version 5.5 on | files made by the tests |
+| NWB | `.nwb`: image series, all signals with a time, trials | real files with signals; images: files made by the tests |
+
+- **Time series or z series?** If there are more times than depths, each depth is a time series, and *Layer* chooses it, as with a piezo. Otherwise it is
+  a z series, or several one after the other. ImageJ calls all images "slices" if nobody has told it what they are: more than 200 without a step in z are taken
+  for times. Positions, scenes and the images of a Leica project are chosen with *Layer*, too.
+- **Size of a pixel, step in z and frame rate** come from the file. What the file does not say stays unknown, and the line above the images says so.
+- **Values** of 8 and 16 bits stay as they are. Others (32 bits, decimals) are shown in 16 bits, multiplied by a power of ten if needed; the line above the images says
+  by how much. ΔF/F does not change by it.
+- **Whole slides** and other images above 67 million pixels are shown at a smaller size, if the file has one.
+- **Bruker:** the voltage recording is lined up with the first image of its cycle if the scan has started it, otherwise only roughly, by the times in the `.xml`. The
+  signals line says which. Raw data that Prairie View has not converted to TIFF yet cannot be opened. Pulses of *Mark Points* are not shown.
+- **NWB:** signals and images have the times of the file, counted from the first image. Trials can be chosen as events, for the mean response around them. Images are
+  taken as [time, x, y], as the standard says; a file that has them the other way round is seen mirrored at its diagonal. Not shown: ROI masks, spike times,
+  and images that are in a file beside it.
+- **In the list,** a TIFF counts as a recording if it has more than one image. Figures and masks are left out.
+
 ## Borders between panels
 
 - Drag the short line between two panels or images; they change their sizes when you let go. A double click on it brings back the usual ones.
@@ -201,7 +256,8 @@ that belongs to no setup. The page *Data viewer* of every imaging setup is the s
 
 ## Windows of their own
 
-- Right click on an image, a plot, a panel, or a page in the list on the left, and choose *Detach*.
+- Right click on an image, a plot, a panel, a table or a log, or on a page in the list on the left, and choose *Detach*. This works on every page of
+  every window, also in *Train models*, the *Data viewer*, *Spine3D* and *Hologram*, and in the overview of several setups.
 - Any number of them can be out, in any size, maximised or full screen (F11, Esc goes back), on any monitor.
 - The arrow into the frame, or closing the window, returns it to its place, in its old size.
 - Windows that come close snap to each other or to the main window.
