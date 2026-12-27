@@ -1039,6 +1039,23 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
 - The outlines and regions are drawn once, in mm. A move of the points only changes the transform of the two items.
 - *Not taken over from LabVIEW:* the mean of every region during the recording, which it could calculate; the traces are in the data viewer afterwards.
 
+## Recordings of people (engine/human/, gui/human/)
+
+Issue #665; for users: `docs/human-recordings.md`. Only the data viewer reads such files, and pyRIS never controls a scanner.
+
+- *Files.* nibabel reads the images, MNE-Python the EEG. Both are loaded with the first such file, by `human.library`, which says what to install. MNE's list of packages is without matplotlib
+  (`pyproject.toml`), because that needs Pillow; `tests/test_human.py` reads a file with both blocked. A `.h5` of DeepLabCut is read with h5py; the names in it are pickled, and the reader allows no classes, so nothing in it is run.
+- *What belongs together* is in `together.json` beside the choices of the data viewer, one entry for each recording with a list of files. Without an entry, the names of BIDS count (`together.beside`, `events_beside`).
+- *Clocks.* The time is that of the images. `by_pulses` fits a line through all pulses of the scanner, which gives the offset and the speed of the EEG's clock, and says how far the pulses are from it.
+- *Artefacts.* The mean of the 25 volumes around each one is taken off it, without itself, scaled to fit; then the same with 21 heartbeats. Beats are found relative to the seconds around them, because the ECG in the scanner changes its size.
+- *The map* is a linear model for each voxel with the expected response, its slow drifts (cosines below 1/128 Hz) and noise that follows the volume before (AR(1), one number for the brain). The limit is Bonferroni's for the
+  voxels of the brain: strict, and right without assumptions about smoothness.
+- *The surface* is drawn in NumPy (`surface.draw`), as the 3D view of spines, because the computers of the setups have no graphics card: about 0.15 s for the 327,000 corners of the template. While it is turned, at half size. A corner shows
+  the strongest voxel within 10 mm below it.
+- *The template* is fitted to the outline of the brain by turning, moving and stretching along three axes (9 numbers), only where the images have the brain. `template.fit` returns how far both are apart, and the window shows it.
+- *Sources.* The model of the head (three layers, from fsaverage) is made in a process of its own, so that it can be stopped, and kept in `data/heads/models` for the same electrodes. The noise is what was before the events.
+- *Threads.* `gui/human/work.py` does one thing after the other for each window. The newest wish of a kind counts, and `wait()` inside the calculations holds while anything is recorded.
+
 ## Files that are written anew, and unexpected errors
 
 - Settings, profiles, optics, calibrations, the map of the stage, the logs of power and PSF and the file for auxiliary programs go through

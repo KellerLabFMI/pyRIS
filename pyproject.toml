@@ -119,6 +119,13 @@ vr-screen = [
 find-cells-spines = [
     "onnxruntime",
 ]
+# Shows recordings of people in the data viewer: nibabel reads fMRI, mne reads EEG and finds its sources, av reads videos, onnxruntime follows body parts in them.
+human-fmri-eeg = [
+    "av",
+    "mne>=1.13.2,<1.14",
+    "nibabel>=5.4,<6",
+    "onnxruntime",
+]
 
 [project.scripts]
 pyris = "pyris.main:main"
@@ -153,6 +160,13 @@ requires-dist = ["dataclass-wizard>=0.36.0", "pylibxdaq==0.9.*", "numpy", "rich"
 name = "nd2"
 version = "0.12.1"
 requires-dist = ["numpy>=1.26.4", "typing-extensions>=4.6.0"]
+
+# mne asks for matplotlib (and that for Pillow, see above) only for its own figures, which pyRIS does not use: it reads files and calculates without it
+# (tests/test_human.py). For 1.13.2 only: another version brings it along until somebody has looked at its code.
+[[tool.uv.dependency-metadata]]
+name = "mne"
+version = "1.13.2"
+requires-dist = ["decorator>=5.1", "jinja2>=3.1", "lazy-loader>=0.3", "numpy>=1.26,<3", "packaging", "pooch>=1.5", "scipy>=1.13", "tqdm>=4.66"]
 
 [build-system]
 requires = ["hatchling"]

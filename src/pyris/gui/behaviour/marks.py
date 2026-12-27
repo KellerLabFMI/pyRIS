@@ -35,17 +35,21 @@ class Marks:
         self.pupil = QtWidgets.QGraphicsEllipseItem()
         self.pupil.setPen(pg.mkPen(theme.SET2[0], width=2))
         self.points = pg.ScatterPlotItem(size=size, hoverable=True, tip=lambda x, y, data: data)
-        for item in (self.pupil, self.points):
+        self.lines = pg.PlotCurveItem(pen=pg.mkPen(theme.SET2[1], width=2), connect="pairs")  # between the joints of a person
+        for item in (self.pupil, self.lines, self.points):
             view.addItem(item, ignoreBounds=True)
 
-    def show(self, parts, places, outline: tuple | None = None) -> None:
-        """places: x and y of each part, the middle of the first pixel is 0. NaN: it has no mark. outline: x, y, long axis, short axis, angle of the pupil."""
+    def show(self, parts, places, outline: tuple | None = None, joints=()) -> None:
+        """places: x and y of each part, the middle of the first pixel is 0. NaN: it has no mark. outline: x, y, long axis, short axis, angle of the pupil.
+        joints: pairs of parts (their numbers) with a line between them."""
         spots = []
         for k in np.flatnonzero(np.isfinite(places[:, 0])).tolist():
             symbol, color = mark_of(k)
             x, y = places[k, :2] + 0.5  # the middle of a pixel, which is drawn half a pixel from its corner
             spots.append({"pos": (x, y), "symbol": symbol, "brush": pg.mkBrush(color), "pen": pg.mkPen(theme.current().window), "data": words_of(parts[k])})
         self.points.setData(spots)
+        ends = [k for pair in joints for k in pair if np.isfinite(places[list(pair), 0]).all()]
+        self.lines.setData(*(places[ends, :2].T + 0.5 if ends else np.zeros((2, 0))))
         self.pupil.setVisible(outline is not None)
         if outline:
             x, y, long, short, angle = outline
