@@ -13,7 +13,7 @@ All files of one recording share the name `S1-T<stackID>`.
 
 | Folder | What is in it |
 |---|---|
-| save folder of the Imaging page | the movies with their settings (`.wid` and `.wii`, `.bin` and `.ini`, or `.tif` and `.h5`), and what is switched on in Settings, *Storage*: `_acq.json` and the compressed copy |
+| save folder of the Imaging page | the movies with their settings (`.wid` and `.wii`, `.bin` and `.ini`, `.tif` and `.h5`, or [`.nwb`](#images-straight-into-nwb) alone), and what is switched on in Settings, *Storage*: `_acq.json` and the compressed copy |
 | folder for the details of recordings (`records_folder`; Settings, *General*) | everything else, in subfolders of 1000 stack IDs: `data/records/350/S1-T350012_rois.json` |
 
 - **Each program has its own save folder**, on its Imaging or Record page: widefield, two-photon and the auxiliary recorder. It is kept with
@@ -182,11 +182,29 @@ Several programs record under one stack ID, each on its own computer and into it
 
 ## NWB files
 
-A setup [made in pyRIS](setups-and-devices.md#adding-a-setup) also gets one file of each recording in the format of [Neurodata Without Borders](https://nwb.org),
-`S1-T350012.nwb`, in the save folder. Programs that read NWB open it, and so does the data viewer. The setups in `rigs/` keep their files as they are. Settings,
+A setup [made in pyRIS](setups-and-devices.md#adding-a-setup) works with [NWB](https://nwb.org) from the start. The setups in `rigs/` keep their files as they are.
+
+### Images straight into NWB
+
+Each channel is recorded into one file that needs no other beside it: `S1-T350012_ch525.nwb`, instead of `.wid` and `.wii`, or `.bin` and `.ini`. Settings, *Storage*,
+*Record images straight into NWB* changes it.
+
+- **What is in it:** the images, and in `general/pyris/settings` everything that the `.wii` or `.ini` says. If images were lost, `general/pyris/frames` says which.
+- **As fast as the usual files:** the file is made with room for all images before the first one comes. During the recording only the images are written.
+- **After a crash** the file opens with all images that were written. Beside a file that is not closed yet there is a small `.nwb.places`.
+- **Images are [image, line, pixel]**, as the camera or the scanner gives them, and the dimensions are labelled so. NWB has [image, x, y]: a program that does not look at the
+  labels shows them mirrored at the diagonal. In the file of the whole recording, below, they are turned.
+- **A name with a number at its end** (`_ch525_2.nwb`) has the images that were more than planned. The data viewer shows both as one movie.
+- **Windows** reserves the room for all planned images when the file is made. What is not used is given back at the end.
+- The lab's MATLAB functions for `.wid` and `.bin` do not read these files; `h5read` does. Fiber recordings are not recorded into NWB.
+
+### One file of the whole recording
+
+Such a setup also gets one file of each recording in the format of [Neurodata Without Borders](https://nwb.org),
+`S1-T350012.nwb`, in the save folder. Programs that read NWB open it, and so does the data viewer. Settings,
 *General* changes it for a setup.
 
-- **When:** after the recording. pyRIS records into the raw files as always, because an NWB file cannot be read any more if the program is killed while it is written.
+- **When:** after the recording. Signals, videos and images are recorded into files of their own first.
   Until it is complete it is called `.nwb.partial`.
 - **What is in it:** images, signals and pulses with their times, and every original file, losslessly compressed. A video (`.avi`) stays beside it.
 - **Checked before it gets its name:** pyRIS reads it back and compares every original by its [checksum](#checksums). If one differs, there is no file, and pyRIS says so.
@@ -218,7 +236,7 @@ uv run pyris-combine --restore S1-T350012.h5 --out <folder>
 ```
 
 - **As NWB for other programs:** `--nwb` makes the [NWB file](#nwb-files), with the images in it.
-- **The images of the microscope** (`.wid`, `.bin`) stay files of their own, to be deleted as before once their Adata file is made and checked. The `.h5` has their name,
+- **The images of the microscope** (`.wid`, `.bin`, `_ch525.nwb`) stay files of their own, to be deleted as before once their Adata file is made and checked. The `.h5` has their name,
   checksum and the time of every image, also when they are gone. With `--images` they are put into it, losslessly compressed.
 - **Nothing is lost:** every other original comes out of the file again, byte for byte. This is tried before the file gets its name; until then it ends in `.h5.partial`.
 - **One clock:** time 0 is the start trigger, by the clock of the images. Nothing is resampled: every signal keeps its samples, and gets a start and a rate in the time of

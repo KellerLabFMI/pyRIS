@@ -181,3 +181,16 @@ def test_the_data_viewer_says_that_a_recording_was_cut_off(tmp_path):
     w._shut(False)  # as after a kill: never finished
     rec = Recording(find_recordings(tmp_path)[0])
     assert rec.n == 5 and "cut off" in rec.problems[0]
+
+
+def test_lost_images_are_noted_in_the_file(tmp_path):
+    r, _ = _recorder(tmp_path, 10, 10)
+    for i in range(8):
+        lost = i in (2, 5)
+        r.put(0, np.zeros(SHAPE, np.uint16) if lost else _image(i), {"frame": i, "counter": "" if lost else i + 1, "arrival": "" if lost else i * 0.02, "status": "blank" if lost else "ok"})
+    r.close()
+    assert r.error is None and [p.name for p in tmp_path.iterdir()] == ["S1-T5_ch525.nwb"]
+    movie = open_movie(tmp_path / "S1-T5_ch525.nwb")
+    assert np.flatnonzero(movie.blank).tolist() == [2, 5] and movie.n == 8
+    with h5py.File(movie.path) as f:
+        assert f["general/pyris/frames/camera_counter"][:].tolist() == [1, 2, -1, 4, 5, -1, 7, 8]

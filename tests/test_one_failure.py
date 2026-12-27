@@ -4,6 +4,7 @@ import json
 import os
 import signal
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -11,6 +12,7 @@ import pytest
 from pyris import rigs
 from pyris.engine.config import load_config
 from pyris.engine.engine import Engine
+from pyris.engine.playback import open_movie
 from pyris.engine.widfile import WidReader
 
 SIZE = [0, 0, 256, 256]
@@ -86,6 +88,20 @@ def test_the_process_of_a_camera_dies(make):
     again = e.start_recording(duration_s=1)
     result = e.wait_idle(40)
     assert all(c["written"] == again["frames"] for c in result["channels"].values()) and not result["problems"], result
+
+
+def test_the_nwb_file_of_a_camera_process_that_dies_is_closed(make):
+    e = make()
+    e.cfg["storage"]["record_nwb"] = True
+    got = e.start_recording(duration_s=3)
+    poll(e, lambda: e.cam_progress[1].get("received", 0) > 5)
+    os.kill(e.cam_proc[1].pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+    result = e.wait_idle(40)
+    good, bad = (c["suffix"] for c in e.cfg["cameras"][:2])
+    raw = {p.stem.split("_")[1]: p for p in Path(e.cfg["save_folder"]).rglob("S*-T*.nwb")}
+    assert set(raw) == {good, bad} and not list(Path(e.cfg["save_folder"]).rglob("*.places"))
+    assert open_movie(raw[good]).n == got["frames"] == result["channels"][good]["written"]
+    assert 0 < open_movie(raw[bad]).n < got["frames"]
 
 
 def test_files_after_a_camera_failed_name_only_the_other(make, monkeypatch, tmp_path):
