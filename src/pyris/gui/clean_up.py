@@ -112,7 +112,7 @@ class CleanUp(QtWidgets.QWidget):
         self._fill([(p.name, p.about, cleanup.size_words(p.size), f"{p.files:,}", f"\n{p.folder}") for p in found.parts])
         if chosen >= 0:
             self.table.selectRow(chosen)
-        self.advice.set("warning", found.problem())
+        self.advice.set("warning" if found.problem() else "", found.problem())
         freed = "" if self._freed is None else f"{cleanup.size_words(self._freed)} deleted. "
         can_go = f"{cleanup.size_words(found.can_go)} can be deleted" if found.leftovers else "Nothing to clean up"
         self.status.set("ok" if self._freed is not None else "idle", f"{freed}All together {cleanup.size_words(found.size)}. {can_go}.")
