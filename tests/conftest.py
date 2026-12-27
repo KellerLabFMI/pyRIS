@@ -114,6 +114,16 @@ def own_quests(tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def own_log(tmp_path_factory):
+    """No test finds a pyRIS that did not close, on this computer or in a test before: the start would ask about it, and nobody answers."""
+    from pyris.engine import journal
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(journal, "FOLDER", tmp_path_factory.mktemp("logs"))
+        patch.setattr(journal, "crashes", [])
+        yield
+
+
+@pytest.fixture(autouse=True)
 def own_notes(tmp_path_factory):
     """No test leaves notes about its recordings on this computer, or in the folder that all setups share. Gives the folder used instead."""
     from pyris.engine import notes
