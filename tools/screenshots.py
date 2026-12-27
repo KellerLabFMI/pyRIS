@@ -146,8 +146,7 @@ class Program:
         print("  ", name, flush=True)
 
     def page(self, name: str, wait: float = 0.6) -> None:
-        from pyris.gui.main_window import PAGES
-        self.w.nav.setCurrentRow(PAGES.index(name))
+        self.w.show_page(name)
         pump(wait)
 
     def idle(self) -> None:
@@ -521,7 +520,6 @@ def fpbase(p: Program) -> None:
 def four_setups(shots: Path) -> None:
     """rig1-wf-1c-4x: several setups in one window."""
     from pyris import rigs
-    from pyris.gui.main_window import PAGES
     from pyris.gui.units_window import UnitsWindow
     name = "rig1-wf-1c-4x"
     folder = WORK / name
@@ -563,7 +561,7 @@ def four_setups(shots: Path) -> None:
         if any(problems):
             raise RuntimeError(problems)
         a = w.wins["A"]
-        a.nav.setCurrentRow(PAGES.index("Playback"))
+        a.show_page("Playback")
         pump(1.0)
         page = a.playback
         mouse = Mouse(page.panels[0])
@@ -580,12 +578,12 @@ def four_setups(shots: Path) -> None:
             if not p.auto.isChecked():
                 p.auto.click()
         shot("four_setups_playback")
-        a.nav.setCurrentRow(PAGES.index("Optics"))
+        a.show_page("Optics")
         for i, name in enumerate(("optics", "lightpath")):
             a.optics.show_view(i)
             pump(0.5)
             shot(f"four_setups_{name}")
-        a.nav.setCurrentRow(PAGES.index("Acquire"))
+        a.show_page("Acquire")
         w.tabs.setCurrentIndex(0)
         w.tiles["C"].box.setChecked(True)
         a.cfg["acquisition"]["roi"] = [512, 512, 1024, 1024]
@@ -681,8 +679,7 @@ class TwoPhoton:
             left[max(j - 4, 0):j + 5, max(i - 6, 0):i + 7] = 0
 
     def page(self, name: str) -> None:
-        from pyris.gui.twophoton.window import PAGES
-        self.w.nav.setCurrentRow(PAGES.index(name))
+        self.w.show_page(name)
         pump(0.6)
 
     def shot(self, name: str, widget=None) -> None:
@@ -1086,7 +1083,7 @@ def ephys(shots: Path) -> None:
         pump(0.3)
         w.grab().save(str(shots / "ephys_cell.png"))
         w.engine.manipulator.take()
-        w.nav.setCurrentRow(w.PAGES.index("Stim"))
+        w.show_page("Stim")
         pump(0.5)
         w.grab().save(str(shots / "ephys_stim.png"))
         for box, name in ((Requirements(w.engine.stim, "patch", 10.0, True, w), "ephys_timing"), (w.rules.what_it_needs(1.0), "ephys_loop_needs")):
@@ -1408,11 +1405,11 @@ def ephys_dbs(shots: Path) -> None:
         s.arm("dbs")
         w.stim_views["dbs"].fill(2)
         w.rules.fill(0)
-        w.nav.setCurrentRow(w.PAGES.index("Stim"))
+        w.show_page("Stim")
         until(lambda: w.engine.state == "recording", "the recording")
         pump(4)
         w.grab().save(str(shots / "ephys_dbs.png"))
-        w.nav.setCurrentRow(0)
+        w.show_page("ePhys")
         w.parts.setCurrentIndex(w.part_names.index("Closed loop"))
         pump(1)
         w.stack.currentWidget().ensureWidgetVisible(w.rules.form)
@@ -1428,7 +1425,7 @@ def stim(shots: Path) -> None:
     """The Stim page of the auxiliary recorder: ECT and TMS in one experiment, the opto line not used; photoconversion; sound; tTIS and tDCS; then a module with the function generator. The lines are examples."""
     from pyris.engine.auxrec.engine import AuxRecEngine
     from pyris.engine.config import load_config
-    from pyris.gui.auxrec.window import PAGES, AuxRecWindow
+    from pyris.gui.auxrec.window import AuxRecWindow
     cfg = load_config(ROOT / "rigs" / "rig4-2p-aux" / "rig.yaml")
     cfg.update(_simulate=True, _path=str(WORK / "stim.yaml"), save_folder=str(WORK / "stim"), test_stack_id_folder=str(WORK / "stim_ids"))
     cfg["simulation"].update(first_s=60)
@@ -1445,7 +1442,7 @@ def stim(shots: Path) -> None:
         s.change("tms", start_delay_s=4.0, pulses_per_burst=3, inter_hz=5.0, train_on_s=2.0, train_off_s=1.0, trains=2)
         s.arm("ect")
         s.arm("tms")
-        w.nav.setCurrentRow(PAGES.index("Stim"))
+        w.show_page("Stim")
         w.stim.select("tms")
         pump(6)  # the top bar has its first numbers after a few seconds
         w.grab().save(str(shots / "stim.png"))
