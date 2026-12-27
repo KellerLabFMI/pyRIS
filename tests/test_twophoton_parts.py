@@ -227,7 +227,7 @@ def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
 
     class Port:
         def __init__(self, *a, **k):
-            self.at = {"1": 0, "3": 2560}  # steps. The encoder of motor 1 has 2 counts for 25.6 of them, that of motor 3 has 10
+            self.at = {"1": 128000, "3": 230400}  # steps, 5 and 9 mm from the zero. The encoder of motor 1 has 2 counts for 25.6 of them, that of motor 3 has 10
 
         def reset_input_buffer(self): ...
 
@@ -251,8 +251,8 @@ def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
         def close(self): ...
     monkeypatch.setattr(serial, "Serial", Port)
     cfg["stage"]["com_port"] = "COM9"
-    cfg["stage"]["axes"]["x"].update(motor=1, counts=2.0, steps=25.6, min=-500, max=500)
-    cfg["stage"]["axes"]["z_fine"].update(motor=3, counts=10.0, steps=25.6, invert=True, min=-500, max=500)
+    cfg["stage"]["axes"]["x"].update(motor=1, counts=2.0, steps=25.6, min=3000, max=7000)
+    cfg["stage"]["axes"]["z_fine"].update(motor=3, counts=10.0, steps=25.6, invert=True, min=-12000, max=-6000)
     cfg["hardware"]["stage"] = "mcm5000"
     for shared, why in ((None, "shared_line"), (True, "same serial line")):
         cfg["stage"]["shared_line"] = shared
@@ -261,18 +261,22 @@ def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
     assert not sent
     cfg["stage"]["shared_line"] = False
     stage = drivers.connect(cfg, "stage")[0]
-    assert stage.axes == ("x", "z_fine") and stage.position() == {"x": 0, "z_fine": -100}
-    stage.move_to({"x": 10.0, "z_fine": 50.0})
-    assert "/1A256R\r" in sent and "/3A-1280R\r" in sent and stage.position() == {"x": 10, "z_fine": 50}
+    assert stage.axes == ("x", "z_fine") and stage.position() == {"x": 5000, "z_fine": -9000}
+    with pytest.raises(RuntimeError, match="Take control"):
+        stage.move_to({"x": 5010.0})
+    stage.take()
+    stage.move_to({"x": 5010.0, "z_fine": -8950.0})
+    assert "/1A128256R\r" in sent and "/3A229120R\r" in sent and stage.position() == {"x": 5010, "z_fine": -8950}
     n = len(sent)
-    with pytest.raises(ValueError):
-        stage.move_to({"x": 10.0, "z_fine": 501.0})
+    for beyond in (-5999.0, -8499.0):  # its travel, and the room since it was taken
+        with pytest.raises(ValueError):
+            stage.move_to({"x": 5010.0, "z_fine": beyond})
     assert len(sent) == n  # refused before anything moved
     stage.d["axes"]["x"]["steps"] = 2.0  # one number for both, which would send x to a thirteenth of the way
     with pytest.raises(RuntimeError, match="its steps and its encoder differ"):
-        stage.move_to({"z_fine": 40.0, "x": 20.0})
+        stage.move_to({"z_fine": -8960.0, "x": 5020.0})
     stage.d["axes"]["x"]["steps"] = 25.6
-    assert not any(c[2] == "A" for c in sent[n:]) and stage.position() == {"x": 10, "z_fine": 50}  # the other axis neither
+    assert not any(c[2] == "A" for c in sent[n:]) and stage.position() == {"x": 5010, "z_fine": -8950}  # the other axis neither
     assert not any(c[2] in "Zz" for c in sent)  # never home, which goes through the whole travel, and never a new zero
 
     # Stop has to be confirmed
