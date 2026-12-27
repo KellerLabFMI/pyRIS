@@ -68,7 +68,7 @@ drive of the save folder, and below it the MB/s that all programs together write
 
 ## Requesting a feature
 
-Is something missing in pyRIS, or a device that you have? Press the light bulb in the bar at the top of the window (also in the start window and in the data viewer), or
+Is something missing in pyRIS, or a device that you have? Press the light bulb at the top of the window (also in the start window and in the data viewer), or
 *Not listed? Request it* while you define a new setup. Say in the title and the text what you wish for, and press *Open on GitHub*. It goes the same way as the report of an
 error: you send it with your own GitHub account, everybody can read it, and what is private is taken out.
 

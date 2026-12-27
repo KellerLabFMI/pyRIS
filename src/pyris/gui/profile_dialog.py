@@ -153,7 +153,7 @@ class ProfileDialog(QtWidgets.QDialog):
         self.starting = current is None
         self.rigs, self.simulate = {r.id: r for r in rigs}, simulate
         self.setWindowTitle("pyRIS: choose user and setup" if self.starting else "pyRIS: choose a profile")
-        self.setMinimumSize(620, 520)
+        self.setMinimumSize(660, 520)
         gap = SIZE["gap"]
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(2 * gap, 2 * gap, 2 * gap, 2 * gap)
@@ -176,7 +176,8 @@ class ProfileDialog(QtWidgets.QDialog):
     # ------------------------------------------------------------------ first step: the user
     def _build_user_step(self):
         w, lay = self._page()
-        lay.addWidget(QtWidgets.QLabel("Who are you?"))
+        self.request_btn = RequestButton()
+        lay.addLayout(theme.side_by_side((QtWidgets.QLabel("Who are you?"), 1), (self.request_btn, 0)))  # the lower row is full
         lay.addWidget(theme.label("Your theme is the same on every setup. All other settings are yours on each setup.", wrap=True))
         self.user_list = QtWidgets.QListWidget()
         set_kind(self.user_list, "sidelist")
@@ -214,8 +215,6 @@ class ProfileDialog(QtWidgets.QDialog):
         self.next_btn.clicked.connect(self._next)
         row.addWidget(self.new_user_btn)
         row.addWidget(self.delete_user_btn)
-        self.request_btn = RequestButton()
-        row.addWidget(self.request_btn)
         row.addStretch(1)
         if self.starting:
             row.addWidget(self.clean_btn)
