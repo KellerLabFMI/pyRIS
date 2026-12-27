@@ -151,7 +151,7 @@ def mcm5000(tmp_path, monkeypatch, **stage):
     cfg = make(tmp_path)
     cfg["stage"].update(shared_line=True, com_port="COM9", **stage)
     for a, x in cfg["stage"]["axes"].items():
-        x.update({"x": {"motor": 1, "counts": 25.6}, "z_fine": {"motor": 3, "counts": 25.6, "invert": True}}.get(a, {"motor": None}), min=None, max=None)
+        x.update({"x": {"motor": 1, "counts": 25.6}, "z_fine": {"motor": 3, "counts": 25.6, "invert": True}}.get(a, {"motor": None}), steps=None, min=None, max=None)
     return drivers.named(cfg, "stage")(cfg)
 
 
