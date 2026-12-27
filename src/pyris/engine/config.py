@@ -33,7 +33,8 @@ DEFAULTS: dict = {
     "stack_id_folder": "",
     "test_stack_id_folder": "data/stackid_test",
     "stack_id_first": 350000,  # where an empty folder starts
-    "current_stack_id_file": "data/current_stackid.json",  # for an auxiliary program that records along
+    # For an auxiliary program that records along. Only for a settings file outside rigs/: setups have it in the shared folder of the Main (shared.py)
+    "current_stack_id_file": "data/current_stackid.json",
     # Everything about a recording that is not the movie or its .wii / .ini: frame lists, stimulation, ROIs, snapshots (files.py).
     "records_folder": "data/records",
     # The first day of every mouse: its image with the points on the brain (brainmap.py). A folder with one folder per user, and in it one per mouse; the same
@@ -65,7 +66,7 @@ DEFAULTS: dict = {
         # board of the auxiliary computer; pyRIS then leaves laser and galvos alone, and the Stim page says so.
         "opto_from": "imaging",
     },
-    # Two cameras. 'suffix' becomes the file name suffix (S1-T123_ch525.wid).
+    # Two cameras; a rig file can have any number, all of one model. 'suffix' becomes the file name suffix (S1-T123_ch525.wid).
     # 'led' is the index of the LED that excites the fluorophore this camera records.
     # 'fan_speed', 'temperature_c': cooling, set on the Devices page as far as the camera has it; empty: left as it is.
     # 'installed': False = this rig does not have the camera; the others keep their numbers.
@@ -258,6 +259,12 @@ def installed_cameras(cfg: dict) -> list[int]:
     return [i for i, c in enumerate(cfg["cameras"]) if c.get("installed", True)]
 
 
+def light_places(cfg: dict) -> list[int]:
+    """Where the state of each LED is in the array that board and cameras share (engine.static_state): two before the laser, any others after the
+    places of the cameras."""
+    return [j if j < 2 else 3 + 2 * len(cfg["cameras"]) + j for j in range(len(cfg["leds"]))]
+
+
 def camera_timed(cfg: dict) -> bool:
     """The cameras have no trigger and run at their own rate; the board follows their exposure output."""
     by = cfg["board"].get("frames_started_by", "board")
@@ -391,10 +398,18 @@ def around_part(path: Path) -> Path | None:
     return _above(path) if kind_of(path.parent.name) else None
 
 
-def _beside(path: Path) -> Path | None:
+def beside(path: Path) -> Path | None:
     """The rig file of the setup, if this is a part that records by itself beside it: with stack IDs of its own (lightpath.py). None for all others."""
     setup = around_part(path)
     return setup if setup is not None and (read_yaml(path).get("rig") or {}).get("beside") else None
+
+
+def own_numbers(path: Path) -> str:
+    """What the name of the file with the running stack ID ends with, for an imaging program beside a setup on an optical path of its own. Both can record at
+    once, and who listens to the one must not read the number of the other. Empty for all others: they share one file."""
+    rig = read_yaml(path).get("rig") or {}
+    apart = beside(path) is not None and lightpath.path_of(rig["beside"]) == lightpath.SEPARATE
+    return f"-{path.parent.name}" if apart and rig.get("engine", "widefield") in ("widefield", "twophoton", "fiber") else ""
 
 
 def setup_id(path: Path) -> str:
@@ -469,11 +484,15 @@ LAB_KEYS = ("stack_id_folder", "current_stack_id_file", "mouse_folder")  # not t
 
 
 def apply_lab(cfg: dict, path: Path) -> dict:
-    """What the private settings say about LAB_KEYS comes before saved settings and profiles, which may hold an older value."""
-    files = [read_yaml(private_file(p)) for p in (whole_setup(path) or _beside(path), path) if p is not None]
+    """What the private settings say about LAB_KEYS comes before saved settings and profiles, which may hold an older value. The file with the running stack ID
+    is never a user's choice: it is in the shared folder of the Main."""
+    from . import shared
+    files = [read_yaml(private_file(p)) for p in (whole_setup(path) or beside(path), path) if p is not None]
     cfg["_lab"] = [k for k in LAB_KEYS if any(k in f for f in files)]
     rig = read_rig(path)
     cfg.update({k: rig[k] for k in cfg["_lab"]})
+    if "current_stack_id_file" in rig and (file := shared.stack_id_file(path)) is not None:
+        cfg["current_stack_id_file"] = file
     return cfg
 
 
@@ -498,7 +517,7 @@ def read_rig(path: Path) -> dict:
     """Defaults and rig file. Files of a setup are in its own folder unless the rig file says otherwise.
     A unit of a larger setup has what the rig file above says, and over it what its own file says.
     Over each of them comes its private file."""
-    data, setup = {}, _beside(path)
+    data, setup = {}, beside(path)
     if setup is not None:  # its numbers and mice are those of the setup, and its files go where those of the setup go
         whole = _merge(read_yaml(setup), read_yaml(private_file(setup)))
         data = {k: whole[k] for k in (*LAB_KEYS, "save_folder", "records_folder") if k in whole}
@@ -512,11 +531,9 @@ def read_rig(path: Path) -> dict:
         base = complete(copy.deepcopy(base))
         blank(base)
     cfg = _merge(base, data)
-    if setup is not None and lightpath.path_of(rig.get("beside")) == lightpath.SEPARATE and "current_stack_id_file" in cfg \
-            and rig.get("engine", "widefield") in ("widefield", "twophoton", "fiber"):  # they write it, all others read that of the setup
-        # both can record at once, and who listens to the one must not read the number of the other
+    if "current_stack_id_file" in cfg and (end := own_numbers(path)):
         file = Path(cfg["current_stack_id_file"])
-        cfg["current_stack_id_file"] = file.with_name(f"{file.stem}-{path.parent.name}{file.suffix}").as_posix()
+        cfg["current_stack_id_file"] = file.with_name(f"{file.stem}{end}{file.suffix}").as_posix()
     if path.name == "rig.yaml":
         if "optics_file" not in data:
             cfg["optics_file"] = _short(path.with_name("optics.yaml"))

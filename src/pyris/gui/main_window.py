@@ -45,7 +45,7 @@ from .stim_trace import StimStrip, StimSwitch
 from .triggers import share
 from labstyle import SIZE, plot_pen
 
-from . import pages_part, theme
+from . import pages_part, shared_part, theme
 from .reset_view import ResetView
 
 CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "single": "Single channel",
@@ -74,7 +74,9 @@ class _SettingsColumn(QtWidgets.QScrollArea):
     message needs lines, so that every setting stays in view; only a very low window scrolls."""
 
     DIAGRAM = (72, 130)  # px, lowest and full height
+    ROW = 13  # px for each camera and LED: with more than two of each the diagram gets higher
     diagram = None
+    rows = 4
 
     def __init__(self):
         super().__init__()
@@ -89,7 +91,7 @@ class _SettingsColumn(QtWidgets.QScrollArea):
         lay = w.layout()
         width = self.viewport().width()
         need = lay.heightForWidth(width) if lay.hasHeightForWidth() else lay.sizeHint().height()
-        low, full = self.DIAGRAM
+        low, full = (max(px, self.ROW * self.rows + 26) if self.rows > 4 else px for px in self.DIAGRAM)
         height = max(low, min(full, self.viewport().height() - (need - self.diagram.height())))
         if height != self.diagram.height():
             self.diagram.setFixedHeight(height)
@@ -157,8 +159,12 @@ class MainWindow(BaseWindow):
         sensor = (self.engine.sensor.width, self.engine.sensor.height)
         self.panels = [ImagePanel("", sensor) for _ in range(self.engine.n_slots)]  # see _label_panels
         self.ref = self.engine.installed[0]  # the camera on which regions and targets are drawn
-        for p in self.panels:
-            images.add(p, share=1)
+        rows_ = [images]
+        if len(self.panels) > 3:  # two rows
+            both = images.add(Borders(UP, "image rows"), share=1)
+            rows_ = [both.add(Borders(SIDE, f"images {k}"), share=1) for k in (1, 2)]
+        for i, p in enumerate(self.panels):
+            rows_[i * len(rows_) // len(self.panels)].add(p, share=1)
             p.color_chosen.connect(self._color_chosen)
         self._build_beside_images(images)
         self.panels[self.ref].clicked.connect(self._image_clicked)
@@ -237,8 +243,9 @@ class MainWindow(BaseWindow):
 
     def _settings_page(self, sections=None, **more) -> SettingsPage:
         return SettingsPage(self.engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
-                            sections=[*(sections or default_sections(self.cfg)), computers.SECTION, share.section(), pages_part.SECTION],
-                            parts={"Computers": computers.ComputersPart(self.cfg, self.HERE), "Pages": pages_part.PagesPart(self), "Triggers": share.State(self.link_state)}, **more)
+                            sections=[*(sections or default_sections(self.cfg)), shared_part.SECTION, computers.SECTION, share.section(), pages_part.SECTION],
+                            parts={shared_part.NAME: shared_part.SharedPart(self.cfg), "Computers": computers.ComputersPart(self.cfg, self.HERE),
+                                   "Pages": pages_part.PagesPart(self), "Triggers": share.State(self.link_state)}, **more)
 
     @property
     def optics(self) -> OpticsTab:
@@ -413,6 +420,7 @@ class MainWindow(BaseWindow):
         self.diag = pg.PlotWidget(axisItems={"bottom": _MsAxis()})
         self.diag.setFixedHeight(_SettingsColumn.DIAGRAM[1])
         self.left_scroll.diagram = self.diag
+        self.left_scroll.rows = len(self.engine.installed) + len(self.cfg["leds"])
         self.diag.hideAxis("left")
         self.diag.setMouseEnabled(x=True, y=False)
         self.reset_diag = ResetView(self._whole_diagram)
@@ -549,7 +557,7 @@ class MainWindow(BaseWindow):
         self.folder_free = theme.Status(short=True)  # when every camera uses this folder
         v.addWidget(self.folder_free)
         self.cam_folder_box = QtWidgets.QWidget()
-        box = QtWidgets.QHBoxLayout(self.cam_folder_box)
+        box = QtWidgets.QGridLayout(self.cam_folder_box)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(SIZE["gap"])
         self.cam_folders, self.cam_free = [], []
@@ -559,7 +567,8 @@ class MainWindow(BaseWindow):
             self.cam_folders.append(edit)
             self.cam_free.append(theme.Status(short=True))
             cell = theme.form_field(f"Folder of camera {i} ({cam['suffix']})", folder_row(edit), self.cam_free[-1])
-            box.addWidget(cell, 1, QtCore.Qt.AlignmentFlag.AlignTop)
+            box.addWidget(cell, i // 2, i % 2, QtCore.Qt.AlignmentFlag.AlignTop)
+            box.setColumnStretch(i % 2, 1)
             cell.setVisible(i in self.engine.installed)
         self.cam_folder_box.setVisible(self.split_folders.isChecked())
         self.split_folders.toggled.connect(self.cam_folder_box.setVisible)

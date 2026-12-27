@@ -20,7 +20,7 @@ from ...engine.files import SPACE, FolderWatch
 from ...engine.optics import load_optics
 from ...engine.twophoton.devices import locked
 from ...engine.twophoton.settings import check_channels, pmt_name
-from .. import computers, pages_part, theme
+from .. import computers, pages_part, shared_part, theme
 from ..auxrec.page import AuxRecPage
 from ..behaviour.page import BehaviourPage
 from ..base_window import BaseWindow
@@ -340,14 +340,15 @@ class TwoPhotonWindow(BaseWindow):
         self.calibration = CalibrationPart(self.engine)
         self.stage_values = [StageValuesPart(self.engine, axes, self._stage_values_entered) for axes in (("x", "y", "rotation"), ("z_fine", "z_coarse"))]
         below = {"Stage": self.calibration, "Stage x, y, rotation": self.stage_values[0], "Stage z": self.stage_values[1],
+                 shared_part.NAME: shared_part.SharedPart(self.cfg),
                  "Computers": computers.ComputersPart(self.cfg, self.HERE), "Pages": pages_part.PagesPart(self),
                  "Triggers": share.State(self.link_state)}
         self.resonance = ResonancePart(self.engine, self._problem) if self.engine.resonant else None
         if self.resonance:
             below["Scanner"] = self.resonance
         return SettingsPage(self.engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
-                            sections=[*sections(self.cfg), computers.SECTION, share.section(), pages_part.SECTION], check=check_channels, before_save=self._may_save,
-                            on_applied=self._applied, parts=below)
+                            sections=[*sections(self.cfg), shared_part.SECTION, computers.SECTION, share.section(), pages_part.SECTION],
+                            check=check_channels, before_save=self._may_save, on_applied=self._applied, parts=below)
 
     def _profile_optics(self):
         return self.optics.optics if self.optics_place.made else self._optics_then
