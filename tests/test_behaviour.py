@@ -993,7 +993,7 @@ def test_recorded_files_are_followed_again_and_can_be_played(tmp_path, capsys):
     assert (camera.width, camera.height) == (300, 200) and (got[12][0] == got[0][0]).all() and [n for _, n, _ in got] == list(range(13))
 
 
-@pytest.mark.parametrize("kind, off", [("avi", 0.5), ("eye", 0.001)])
+@pytest.mark.parametrize("kind, off", [("avi", 0.5), ("eye", 0.0011)])  # .eye: the last of three decimals can be rounded the other way
 def test_the_values_beside_the_video_are_those_that_are_found_in_it_afterwards(make, tmp_path, kind, off):
     """Video and values in parallel, as it comes: both can be compared before the video is left out."""
     assert (BEHAVIOUR["save"]["images"], BEHAVIOUR["save"]["format"]) == ("all", "avi")
