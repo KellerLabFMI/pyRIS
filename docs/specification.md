@@ -79,7 +79,7 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
   startup checklist gets a line for it and the log a warning. The line stops nothing. Simulated devices are never in it.
 - **First use of an untested device** (`engine/firstuse.py`, `drivers/checks.yaml`, `gui/firstuse_window.py`): `drivers.connect()` gives a stage, manipulator, laser or power control without `tried: true` a
   `first_use` limit before it is opened. The base classes ask it at each order and refuse, never clip, what is above `most` of the checks that have not worked yet. The answers count for one state of the driver:
-  its code, its wiring and its scales. The window sends nothing to a device but Stop. See [Untested devices](setups-and-devices.md#untested-devices).
+  its code, its wiring and its scales. The window sends nothing to a device but Stop. See [Untested devices](devices.md#untested-devices).
 - **Stages on a COM port** (`drivers/serial_stage.py`): motor numbers, travel and counts per µm have to be entered, else the port is not opened. If a move is refused or an answer is missing, all axes
   are stopped. None is ever sent home from here. `ZERO_BY_HAND`: can somebody give the controller a new zero at its panel? Then the zero has to lie away from the travel, as with the MCM5000
   (`zero_too_near`). It is false only where the maker's manual rules it out (MPC-200, MCM3000, Zaber).
@@ -105,13 +105,13 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
   (`newrig.refusal`), and never falls back to simulated ones. One that is not the checked device is named in the log.
 - **Details and limits** (`drivers/details.py`, `gui/device_details.py`): of every device, in the window for a new setup on hover, below the choice and in a window of
   their own. They come from its file in `devices/`, the `note` of its driver and, for NI boards, `drivers/ni_models.py`. Nothing is refused because of them.
-  How they are written: [Details and limits of a device](setups-and-devices.md#details-and-limits-of-a-device).
+  How they are written: [Details and limits of a device](developing.md#details-and-limits-of-a-device).
 - **What a device needs** (`drivers/needs.py`): other devices, settings and rates that a chosen device needs and the setup does not have, told in a window at the choice,
-  below the device and on the last page. See [What a device needs from the others](setups-and-devices.md#what-a-device-needs-from-the-others).
+  below the device and on the last page. See [What a device needs from the others](developing.md#what-a-device-needs-from-the-others).
 - **Only hardware of this lab** (`drivers/lab_devices.py`): what the page Devices offers at first, from the lab-config. A filter only; nothing about a lab is in pyRIS.
-  See [The hardware of your lab](setups-and-devices.md#the-hardware-of-your-lab).
+  See [Show only the hardware of your lab](lab-config.md#show-only-the-hardware-of-your-lab).
 - **Recommended computer** (`engine/computer.py`): cores, memory and disk for the chosen devices, shown on the page Devices of the window for a new setup beside what
-  this computer has, and written into `TODO.md`. It never refuses anything. Rules and sources: [The computer](setups-and-devices.md#the-computer).
+  this computer has, and written into `TODO.md`. It never refuses anything. Rules and sources: [Which computer](new-setup.md#which-computer).
 
 ### Cameras
 

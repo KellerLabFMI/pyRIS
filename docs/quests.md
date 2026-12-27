@@ -1,104 +1,133 @@
 # Quests
 
-A page of pyRIS with three short labelling games. The networks that find spines, cells and body parts learn from the answers, one network of
-each kind for the whole lab.
+Three short labelling games. The networks that find spines, cells and body parts learn from the answers, one network of each kind for the whole lab.
 
 | Game | What is asked about | Images from |
 |---|---|---|
-| **Spine by me** | dendritic spines | z series of the two-photon microscopes |
-| **Ring any cells?** | cells | time series of the two-photon microscopes |
-| **Say cheese** | the edge of the pupil, eye, ears, paws, whiskers and other body parts | videos of the behaviour cameras |
+| **Spine by me** | dendritic spines | [z series](z-series.md) of the two-photon microscopes |
+| **Ring any cells?** | cells | [time series](cells.md) of the two-photon microscopes |
+| **Say cheese** | the edge of the pupil, eye, ears, paws, whiskers and other body parts | videos of the [behaviour cameras](behaviour-camera.md) |
 
-*Quests* is in the list of pages of the widefield, the two-photon and the fiber window. It needs no hardware: any computer with pyRIS will do.
-**Train models** in the start window opens it without a setup, together with a page to [train the networks](#train-from-pyris).
+It needs no hardware: any computer with pyRIS will do. Open the page *Quests* in the imaging window, or press **Train models** in the start window, which needs no setup.
 
-**On this page:** [Play](#play) · [A spine from three sides](#a-spine-from-three-sides) · [The shape of a spine](#the-shape-of-a-spine) · [Feeling adventurous?](#feeling-adventurous) · [Whose images](#whose-images) · [While something is recorded](#while-something-is-recorded) · [The shared folder](#the-shared-folder) ·
-[Train from pyRIS](#train-from-pyris) · [The networks learn](#the-networks-learn) · [Who uses the networks](#who-uses-the-networks)
+| Section | |
+|---|---|
+| [Play](#play) | keys and answers |
+| [Spine by me](#spine-by-me) | three sides, 3D, shapes, VR |
+| [Correct an outline](#correct-an-outline) | *Feeling adventurous?* |
+| [Whose images](#whose-images) | and what happens while something is recorded |
+| [Train the networks](#train-from-pyris) | by a click, or [by hand](#the-networks-learn) |
+| [Who uses the networks](#who-uses-the-networks) | where they work for you |
 
 ## Play
-
-*Quests* opens with three buttons, one for each quest. *All quests* at the top left brings you back to them; a round that you have begun goes on where you left it.
 
 pyRIS marks what it believes to be a spine, a cell or a body part, and asks about one mark after the other. A round has 20 images, and ends with confetti.
 
 | Key | Answer |
 |---|---|
-| Arrow right, or Enter | yes |
-| Arrow left | no |
-| Arrow down | cannot tell. It is no mistake: such a mark is left out of the training |
-| Backspace | takes the last answer back |
-| T | hides the marks, until you press it again. Held down: as long as you hold it (H does it as well) |
-| 3 | another view. *Spine by me*: between the three views and [3D](#in-3d). *Ring any cells?*: the picture in the middle, with mean, maximum and activity together, or only the maximum (N does it as well) |
+| **Arrow right**, or Enter | yes |
+| **Arrow left** | no |
+| **Arrow down** | cannot tell. It is no mistake: such a mark is left out of the training |
+| **Backspace** | takes the last answer back |
+| Space | skips this image |
+| T | hides the marks |
+| 3 | another view |
+
+After the last mark it asks whether one is missing. If so, click it; the arrow to the right says that none is.
+
+*All quests* at the top left brings you back to the three games; a round goes on where you left it. **Options** at the top right has your name, whose images you see, how many are answered, and when the next network comes.
+
+<details>
+<summary>All keys</summary>
+
+A small keyboard above the contrast shows what each key does at this moment. The button in its corner brings it back and hides it.
+
+| Key | |
+|---|---|
+| T, H | hides the marks, until you press it again. Held down: as long as you hold it |
+| 3, N | *Spine by me*: between the three views and [3D](#in-3d). *Ring any cells?*: the picture in the middle, with mean, maximum and activity together, or only the maximum |
 | Q | yes |
 | Q, W, E, R | *Spine by me*: yes, and its [shape](#the-shape-of-a-spine): stubby, thin, mushroom, filopodium |
 | F | no. At the end: none is missing |
 | D | cannot tell |
-| A | the tools of [Feeling adventurous?](#feeling-adventurous) |
-| Space | skips this image, without an answer (S does it as well) |
+| A | the tools of [Feeling adventurous?](#correct-an-outline) |
+| Space, S | skips this image, without an answer |
 
-After the last mark it asks whether one is missing. If so, click it; the arrow to the right says that none is. In *Spine by me* you can then choose the shape of the spine that you clicked, and
-the mouse wheel turns through the depths. The choices *Deconvolved*, *Background removed* and *3D* stay there; in 3D, click in the picture of one depth to the right.
+</details>
 
-**A small keyboard** above the contrast shows what each key does at this moment; keys without a function are grey, and the keys can be clicked as well. It is there for 20 seconds when you
-are new to a quest. The button in its corner brings it back and hides it. In a small window there is no room for it. The keys do the same in all three quests, as far as they have a meaning there.
+<details>
+<summary>The pictures of Ring any cells?</summary>
 
-In *Ring any cells?* you are asked about at most 8 cells of an image: the 5 clearest, and some of the others. The rest has a dashed outline at the end: click those that are cells.
+- A cell is shown in the mean image, in the image of the activity, and between them in a picture of mean, maximum projection and activity together, with its ΔF/F over time. A small picture shows what is around.
+- **Mean, maximum and activity together:** each of the three is made even first, so a dim cell is seen beside a bright one, and a silent one beside an active one. The search for cells in the Data viewer uses the same picture. *Only maximum* below it shows the maximum projection of the time series as it is.
+- You are asked about at most 8 cells of an image: the 5 clearest, and some of the others. The rest has a dashed outline at the end: click those that are cells.
 
-- **Contrast:** every picture is as bright as what is asked about needs it. *Auto* and the two limits, below the right picture, are those of all images in pyRIS.
-- **The pictures:** a spine [from three sides](#a-spine-from-three-sides); a cell in the mean image, in the image of the activity, and between them in a
-  picture of mean, maximum projection and activity together, with its ΔF/F over time. A small picture shows what is around.
-- **Mean, maximum and activity together** (*Ring any cells?*, in the middle): each of the three is made even first, which means: how far a pixel is above what is around it, in units of how
-  much the brightness varies there. So a dim cell is seen beside a bright one, and a silent one beside an active one. The search for cells in the Data viewer uses the same picture.
-  *Only maximum* below it, or 3, shows the maximum projection of the time series as it is.
-- **Options**, at the top right, has the rest: your name, whose images you see, how many images of each setup are
-  answered, and when the next network comes.
+</details>
 
-Your name stands in the names of your answers. You see each image once, first those that nobody has answered; every eighth is one that somebody else has answered, to see
-how often two people say the same.
+You see each image once, first those that nobody has answered. Every eighth is one that somebody else has answered, to see how often two people say the same.
 
-## A spine from three sides
+## Spine by me
 
-While *Spine by me* asks about a mark, four short lines point at it in each picture:
+### A spine from three sides
+
+Four short lines point at the mark in each picture:
 
 | Picture | What it shows |
 |---|---|
 | **From above, all depths** | the brightest of all depths. The dendrite runs from left to right |
-| **Along the dendrite**, below it | z from top to bottom: a cut parallel to the dendrite, about 4 times as wide as it is |
+| **Along the dendrite**, below it | z from top to bottom: a cut parallel to the dendrite |
 | **Across**, beside it | z from left to right: a cut across the dendrite at the mark |
 | **This depth**, at the right | the image of one depth. The mouse wheel shows the others |
 
-A spine that points straight up or down can hardly be told from a swelling of the dendrite from above. In the two cuts it stands out from it. That needs small steps in z:
-1 µm or less is better than 2 µm.
+**Why the two cuts?** From above, a spine that points straight up or down can hardly be told from a swelling of the dendrite. In the cuts it stands out from it. That needs small steps in z: 1 µm or less is better than 2 µm.
 
-So *Spine by me* also asks about **bright spots on a dendrite**, at most one for each image: there a spine may point straight up or down, but the dendrite may just as well be thicker, or something
-may pass above or below. No network has marked these places. They are chosen by their brightness from above alone, so spines above and below the dendrite count the same.
-Say *Cannot tell* if the two cuts and 3D do not show it: then nothing is learned from it.
+So you are also asked about **bright spots on a dendrite**, at most one for each image. No network has marked these. Say *Cannot tell* if the cuts and 3D do not show it.
 
-- **z is drawn at 10.8 % of its length** in the two cuts, because the microscope blurs so much more in z: a dendrite looks about round then. The bar gives real µm in z.
+- **z is drawn at 10.8 % of its length** in the cuts, because the microscope blurs so much more in z. The bar gives real µm.
 - **Deconvolved:** what the microscope has blurred is put back. The PSF is found in the images themselves; hold the mouse on the box to see how large it is, or why there is none.
-- **Background removed:** what lies between the bright structures of each depth is taken away. The dendrites themselves are left out when it is measured, so they keep their light.
+- **Background removed:** what lies between the bright structures of each depth is taken away.
 
 ### In 3D
 
-Choose **3D** below the pictures, or press 3, to see what is around the mark from every side. It is shown twice, side by side:
+**3D** below the pictures, or the key 3, shows the surroundings of the mark twice, side by side. Drag to turn, wheel to zoom, right button to move, double click for the first view.
 
-- **Reconstruction:** the dendrites and the marks as solid shapes. The mark that is asked about is white, the others have the colour of spines. A mark to which you said no is left out.
-- **Hologram:** the images themselves, seen through, with the contrast and the colours of the other pictures.
+- **Hologram:** the images themselves, seen through.
+- **Reconstruction:** the dendrites and the marks as solid shapes. The mark that is asked about is white. An axon can be among the dendrites, and a dim dendrite can be missing.
 
-Drag to turn, wheel to zoom, right button to move, and a double click goes back to the first view. Both move together, whichever you take. The four lines point at the mark from
-wherever you look. Question, answers and arrow keys stay the same, and the image of one depth stays at the right. Both show 9 µm to each side and 12 µm up and down.
+**If the two differ, believe the hologram.** Everything here is only to look at: the network learns from the images as they were recorded. Untick *Control the z-spread* to see how long everything really looks in z.
 
-pyRIS follows the bright lines in the images for the reconstruction, so an axon can be among the dendrites, and a dim dendrite can be missing. **If the two differ, believe the hologram.**
+### The shape of a spine
 
-**Control the z-spread** is on at first: z is drawn at 10.8 % of its length. Untick it to see how long everything really looks in z.
+Click a drawing or press its letter, and you say in one step that it is a spine and which shape it has. If the shape is not clear, press the arrow to the right.
 
-*Deconvolved* and *Background removed* change the hologram too. The reconstruction is always made from the clearest images. Untick them to see what was recorded. They are only to look at: the network learns from the images as they were recorded, averaged over the frames of each depth.
-Questions that were made before have no such views, and show the depth of the mark with the one before and the one after.
+| | Stubby (Q) | Thin (W) | Mushroom (E) | Filopodium (R) |
+|---|---|---|---|---|
+| Looks | short and thick, almost without a neck | long thin neck, small head | large head on a neck | long and thin, without a head |
+| Length (µm) | 0.85 (0.61 to 1.32) | 2.0 (1.5 to 2.5) | 2.3 (2.0 to 2.7) | 1.7 (1.1 to 2.1) |
+| Neck length (µm) | 0.15 (0.10 to 0.20) | 1.3 (0.9 to 1.8) | 1.2 (0.8 to 1.6) | |
+| Head diameter (µm) | 0.44 (0.35 to 0.56) | 0.44 (0.39 to 0.49) | 0.70 (0.64 to 0.78) | |
+| Volume (µm³) | 0.05 (0.02 to 0.10) | 0.06 (0.04 to 0.08) | 0.21 (0.17 to 0.29) | 0.04 (0.02 to 0.05) |
+| Surface (µm²) | 0.77 (0.46 to 1.44) | 1.1 (0.9 to 1.4) | 2.5 (2.1 to 3.0) | 0.84 (0.54 to 1.0) |
+| Spines measured | 235 | 2,884 | 575 | 44 |
+
+> **These sizes are to compare with only.** Your image cannot show them: a neck is thinner than the focus of a two-photon microscope, so small heads look much larger than they are. In the cortex the shapes also run into each other ([Ofer et al. 2021](https://doi.org/10.1002/dneu.22829)). If you cannot decide, say so.
+
+The shapes are saved with your answer. No network learns from them yet.
+
+<details>
+<summary>Where the sizes come from</summary>
+
+The median, and the range of the middle half, of 3,738 spines in the somatosensory cortex of one young adult mouse. They were measured for pyRIS in the open electron microscopy of [Kasthuri et al. 2015](https://doi.org/10.1016/j.cell.2015.06.054), with [this script](https://github.com/KellerLabFMI/pyRIS/blob/38d9d144/tools/quests/cortex_spines.py) from an earlier version of pyRIS. Nobody has said there which shape a spine has, so usual rules decide:
+
+- **Stubby:** the neck is shorter than 0.25 µm. This limit was chosen for pyRIS.
+- **Mushroom:** the head has a diameter of at least 0.6 µm ([Harris et al. 1992](https://doi.org/10.1523/JNEUROSCI.12-07-02685.1992)). A smaller head on a neck is **thin**.
+- **Filopodium:** more than 3 times as long as wide, and nowhere 1.5 times as wide as its neck; close to the rule of [Vardalaki et al. 2022](https://doi.org/10.1038/s41586-022-05483-6). There are few in an adult mouse, so these sizes are the least certain.
+
+</details>
 
 ### In a VR headset
 
-**VR**, beside *3D*, shows the dendrite in a Meta Quest 3, with **all its marks at once**: you answer them in any order, move them and add those that are missing, with your hands. The headset is
-connected as for [the hologram](two-photon.md#in-a-vr-headset): a window shows the address and the code. While you play there, the page shows how far you are.
+**VR**, beside *3D*, shows the dendrite in a Meta Quest 3, with **all its marks at once**. You answer them in any order, move them and add missing ones with your hands. The headset is connected as for [the hologram](z-series.md#in-a-vr-headset). Tried in an emulated headset only.
 
 | In the headset | With a controller | With bare hands |
 |---|---|---|
@@ -111,109 +140,103 @@ connected as for [the hologram](two-photon.md#in-a-vr-headset): a window shows t
 | take back | press the stick | *Take back* on the panel |
 | hold and turn the dendrite | grip; both grips make it larger or smaller | pinch where nothing is bright |
 
-A ring in short pieces is not answered yet, a whole one is a spine, two halves are not clear, a cross is none. A mark that you set or move goes to the brightest place beside the tip. The panel at the right
-has the four [shapes](#the-shape-of-a-spine), for the spine that you answered or touched last, the choices *Longer dendrites*, *Reconstruction*, *Deconvolved*, *Background removed* and *Control the z-spread*, and *Next open mark*, *Hide marks*, *Skip this one*, and the contrast. At the end choose *Done, none missing*, or *Done, not sure* if a spine may have no mark. Marks that you leave open are not learned from.
+At the end choose *Done, none missing*, or *Done, not sure* if a spine may have no mark. Marks that you leave open are not learned from.
 
-- **Longer dendrites** (tick it on the page or in the headset): up to about 44 µm of a dendrite in one piece instead of an image of 17 µm. pyRIS makes these from your z series when you ask for them, which
-  can take a minute, and shows them only in VR. What is more than 5 µm away from the dendrite is not shown, and nothing is learned from it.
-- **Reconstruction** (tick it on the page or in the headset): the dendrite and its spines as solid shapes, green and pink, in place of the images, as [in 3D](#in-3d). All marks are there but those that you
-  have said are none, so a mark is no proof of a spine. You can answer, move and add marks there too: a new one goes to the brightest place of the images, although you do not see them. A longer dendrite is
-  shown alone, without those that cross or branch off. **If the two differ, believe the images.**
-- **Compare it with the screen:** answers from VR are saved under your name with `-vr`, for example `Anna-vr`. Every eighth image is one that
-  has an answer already, so some of them also come on the screen, and it can be seen if you say the same there.
-- **The shape** of a spine is not asked for each one in VR: a spine without one is saved as *shape unclear*.
-- **VR shows no more than was recorded.** The microscope blurs z most, so a spine that points straight up or down is as uncertain there as on the screen.
+<details>
+<summary>Signs, longer dendrites, reconstruction, how answers from VR are saved</summary>
+
+- **Signs:** a ring in short pieces is not answered yet, a whole one is a spine, two halves are not clear, a cross is none. A mark that you set or move goes to the brightest place beside the tip.
+- **Longer dendrites:** up to about 44 µm of a dendrite in one piece instead of an image of 17 µm. pyRIS makes these from your z series when you ask for them, which can take a minute, and shows them only in VR. What is more than 5 µm away from the dendrite is not shown, and nothing is learned from it.
+- **Reconstruction:** the dendrite and its spines as solid shapes in place of the images. All marks are there but those that you have said are none, so a mark is no proof of a spine. **If the two differ, believe the images.**
+- **Saved under your name with `-vr`,** for example `Anna-vr`, so that answers from VR and from the screen can be compared. A spine without a shape is saved as *shape unclear*.
+- **VR shows no more than was recorded.** A spine that points straight up or down is as uncertain there as on the screen.
 - *Back to the screen* keeps what you said about this image, and you go on with the rest. A longer dendrite is put back.
-- It was tried in an emulated headset only, not yet in a real one.
 
-## The shape of a spine
+</details>
 
-*Spine by me* asks in one step whether something is a spine and which shape it has. Click a drawing or press its letter. If it is a spine, but its shape is not clear, press the arrow to
-the right, or *Spine, shape unclear*. The drawings are all to one scale. Hold the mouse on one to see its usual sizes. When you are new, all are
-shown for 20 seconds:
+## Correct an outline
 
-| | Stubby (Q) | Thin (W) | Mushroom (E) | Filopodium (R) |
-|---|---|---|---|---|
-| Looks | short and thick, almost without a neck | long thin neck, small head | large head on a neck | long and thin, without a head |
-| Length (µm) | 0.85 (0.61 to 1.32) | 2.0 (1.5 to 2.5) | 2.3 (2.0 to 2.7) | 1.7 (1.1 to 2.1) |
-| Neck length (µm) | 0.15 (0.10 to 0.20) | 1.3 (0.9 to 1.8) | 1.2 (0.8 to 1.6) | |
-| Head diameter (µm) | 0.44 (0.35 to 0.56) | 0.44 (0.39 to 0.49) | 0.70 (0.64 to 0.78) | |
-| Volume (µm³) | 0.05 (0.02 to 0.10) | 0.06 (0.04 to 0.08) | 0.21 (0.17 to 0.29) | 0.04 (0.02 to 0.05) |
-| Surface (µm²) | 0.77 (0.46 to 1.44) | 1.1 (0.9 to 1.4) | 2.5 (2.1 to 3.0) | 0.84 (0.54 to 1.0) |
-| Spines measured | 235 | 2,884 | 575 | 44 |
+Without this a "yes" means the outline as it is drawn. **Feeling adventurous?** (A) opens tools to put it right before you answer.
 
-**Where the sizes come from:** they are the median, and the range of the middle half, of 3,738 spines in the somatosensory cortex of a mouse. They were measured for pyRIS in the open electron
-microscopy of [Kasthuri et al. 2015](https://doi.org/10.1016/j.cell.2015.06.054), with [this script](https://github.com/KellerLabFMI/pyRIS/blob/38d9d144/tools/quests/cortex_spines.py) from an earlier version of pyRIS. It is one piece of tissue of one young adult mouse. Nobody has said there
-which shape a spine has, so usual rules decide:
+| Tool | What it does |
+|---|---|
+| Click | draws the outline from there |
+| Drag, or Shift and an arrow key | moves the outline |
+| V and C, or + and − | enlarges and shrinks it, by a pixel. In *Ring any cells?* the mouse wheel does it as well |
+| **Draw** (B) | a new outline by hand: in one stroke, or corner by corner. A double click ends it, the right mouse button takes the last corner back, Esc gives up |
+| **Remove** (X) | this is no cell or no spine: its outline goes |
+| **Reset** (Z) | the outline as it was proposed |
+| Backspace | takes the last change back |
 
-- **Stubby:** the neck is shorter than 0.25 µm. This limit was chosen for pyRIS.
-- **Mushroom:** the head has a diameter of at least 0.6 µm ([Harris et al. 1992](https://doi.org/10.1523/JNEUROSCI.12-07-02685.1992)). A smaller head on a neck is **thin**.
-- **Filopodium:** more than 3 times as long as wide, and nowhere 1.5 times as wide as its neck; close to the rule of [Vardalaki et al. 2022](https://doi.org/10.1038/s41586-022-05483-6). There are few in an
-  adult mouse, so these sizes are the least certain.
+At the end, a click on a cell or spine that has an outline chooses it to be put right, and a click where none is adds one. In *Say cheese* a click puts a body part right anyway.
 
-**They are to compare with only.** Nothing is measured in your image, and it cannot show these sizes: a neck is thinner than the focus of a two-photon microscope, and the focus is
-several µm long in z, so volumes, surfaces and small heads look much larger than they are. In the cortex the shapes also run into each other
-([Ofer et al. 2021](https://doi.org/10.1002/dneu.22829), in the same tissue): if you cannot decide, say so.
+<details>
+<summary>How the outline is found after one click</summary>
 
-A missing spine that you click at the end can get its shape too: the four drawings are for the one that you clicked last. The shapes are saved with your answer. No network learns from them yet: the training of the spine network uses yes, no and
-cannot tell, as before.
+- **A cell:** the outline expands from there until it comes to the edge of the cell, as the network has seen it when it looked for the cells. The brightness and the usual size of the cells in this image count as well. Measured on public recordings in which people have outlined the cells: of the area that is in either outline, that of the person or this one, 68 % is in both (a circle of the usual size: 63 %; all pixels in a box above the best brightness limit: 52 %).
+- **A spine:** the outline spreads from the brightest place there to all sides, up to 0.8 µm, until the light has gone down to 60 % or gets brighter again. So it ends in the dip before the dendrite. On made-up spines of known size beside a dendrite, 64 % of the area that is in either was in both. On real spines it has not been compared with outlines of people yet.
+- A drawn outline of a spine counts in each depth in which it is bright. An outline takes nothing from another cell that has one already. It is saved as it is seen: a numbered mask, from which Cellpose learns.
 
-## Feeling adventurous?
-
-This button above the answers (A) opens tools to put right what is proposed, before you answer. They stay open until you close them. Without them a "yes" means the
-outline as it is drawn.
-
-| | Ring any cells? | Spine by me |
-|---|---|---|
-| Click | draws the outline from there | the same: from above, or in the depth of the picture at the right |
-| Drag, or Shift and an arrow key | moves the outline | the same |
-| V and C, or + and − | enlarges and shrinks it, by a pixel. The mouse wheel does it as well | the same, in each depth of the spine. The wheel shows the other depths |
-| **Draw** (B) | a new outline by hand: in one stroke, or corner by corner. A double click ends it, the right mouse button takes the last corner back, Esc gives up | the same. The spine then has this outline in each depth in which it is bright |
-| **Remove** (X) | this is no cell: its outline goes | this is no spine: its outline goes |
-| **Reset** (Z) | the outline as it was proposed | the same |
-| Backspace | takes the last change back | the same |
-
-The buttons have icons only; the mouse on one shows its name, and the [small keyboard](#play) has the words too.
-
-At the end, a click on a cell or spine that has an outline chooses it (blue) to be put right or removed, and a click where none is adds one. In *Say cheese* a click puts a body part right anyway.
-
-**After one click on a cell** the outline expands from there, until it comes to the edge of the cell. Where that is, the network has said when it looked for the cells: of each pixel,
-whether it belongs to a cell, and in which direction its middle is. The brightness and the usual size of the cells in this image count as well, so there is a sensible outline
-also where hardly anything can be seen. How well it fits was measured on public recordings in which people have outlined the cells: of the area that is in either outline, that of the
-person or this one, 68 % is in both (a circle of the usual size: 63 %; all pixels in a box above the best brightness limit: 52 %). If it is wrong, draw it.
-
-**After one click on a spine** the outline spreads from the brightest place there to all sides, up to 0.8 µm, until the light has gone down to 60 % or gets brighter again. So it ends in the
-dip before the dendrite, although the dendrite is brighter. Where nothing stands out it is a round one. On made-up spines of known size beside a dendrite, 64 % of the area that is in either
-was in both. On real spines it has not been compared with outlines of people yet: your corrected ones will show it.
-
-An outline takes nothing from another cell that has one already. It is saved as it is seen: a numbered mask, from which Cellpose learns.
+</details>
 
 ## Whose images
 
-- **All setups of the lab, in turn:** every pyRIS enters its finished recordings in a list in the shared folder. The next image comes from the setup with the fewest answers.
-  So the network sees all of them: the cameras look at the mouse from different sides, some closer than others, and each microscope has its own pixels. New images are
-  made of the newest 200 recordings of each setup.
-  A recording on a file server can be used everywhere. One on the disk of a setup can only be read there, so its images are made when somebody opens *Quests* at that setup;
-  from then on everybody sees them.
+- **All setups of the lab, in turn:** every pyRIS enters its finished recordings in a list in the [shared folder](#the-shared-folder). The next image comes from the setup with the fewest answers, so the network sees all of them.
 - **A folder of your own:** any folder with recordings, three levels deep.
 
-New images are made of the recordings while you play. The recordings are only read. The first images come with pyRIS, in the folder `quests/`: 24 with
-spines and 10 of mice from the side. Everybody can see them, so they tell nothing of the recording that they come from. Cells come only from your recordings.
+New images are made while you play; the recordings are only read. The first images come with pyRIS: 24 with spines and 10 of mice from the side. Cells come only from your recordings.
 
-## While something is recorded
+<details>
+<summary>Recordings on the disk of a setup</summary>
 
-Recordings come first. While this computer records, in this pyRIS or in another one, the page does nothing at all: the game pauses, no file is read, and the
-process that makes images is ended at once, within a tenth of a second. Afterwards the same image goes on, and answers that were given before are saved. Nothing of the
-page is loaded before somebody opens it, and not during a recording either.
+A recording on a file server can be used everywhere. One on the disk of a setup can only be read there, so its images are made when somebody opens *Quests* at that setup; from then on everybody sees them. New images are made of the newest 200 recordings of each setup.
 
-When you go to another page, for example to the live view, the game rests too: no new images are made until you come back. Your answers are still saved.
+</details>
 
-To play while a setup records, open pyRIS on another computer.
+### While something is recorded
 
-## The shared folder
+**Recordings come first.** While this computer records, the page does nothing at all: the game pauses, no file is read, and the process that makes images is ended within a tenth of a second. Afterwards the same image goes on. To play while a setup records, open pyRIS on another computer.
 
-`quest_folder` in the lab's private `rigs/lab.yaml` ([private settings](setups-and-devices.md#private-settings)). The public file has a dummy, a folder of pyRIS on the same
-computer. `quest_parts` in the same file are the body parts that *Say cheese* asks about beside those that its network finds already.
+## Train from pyRIS
+
+Press **Train models** in the start window, on a computer with a graphics card, and open the page *Training*. It shows for each game how many images are answered, how far a training is, on this or on another computer, and how good the networks so far are.
+
+- ***Train now*** learns from all answers so far. The new network is used only if it is [clearly better](#the-networks-learn).
+- ***Train by itself after enough new answers*:** as long as the window is open, a training begins after 100 new images of a game, later after a quarter more. ***New images before a training*** sets another number, for all computers of the lab.
+- ***Stop*** ends a training, and switches *Train by itself* off. The networks so far stay as they are.
+- ***Choose the first network*:** spines and cells need [one to begin with](#the-first-network).
+
+**The programs for the training** are not part of pyRIS: about 3 GB to download, 9 GB on the disk. The page says if they are missing. *Install* fetches them from conda-forge into `pyris_training/programs` in the folder of the user. It needs micromamba, or a conda that is there already.
+
+While this computer records, nothing is trained on it.
+
+## Who uses the networks
+
+The newest one is used without choosing a file. It needs `uv sync --extra find-cells-spines`, with the other extras of the setup.
+
+| Where | What it does |
+|---|---|
+| [3D view of a z series](z-series.md#spine3d) | finds dendrites and spines as soon as the z series is shown |
+| [Data viewer, time series](cells.md) | finds the cells, which become ROIs |
+| Quests | proposes the marks |
+| [Behaviour camera](body-tracking.md) | only when its file is chosen there |
+
+A tick box switches the automatic search off, and a file can be chosen instead. Nothing is searched while something is recorded. Each computer has its own copy, so a file server that is away stops nothing.
+
+**To take a network back,** delete its `.json` in `<game>/networks` of the shared folder: from then on everybody uses the one before it.
+
+## For the person who looks after it
+
+### The shared folder
+
+`quest_folder` in the lab's [private settings](lab-config.md). The public file has a dummy, a folder on the same computer. `quest_parts` in the same file are the body parts that *Say cheese* asks about beside those that its network finds already.
+
+If the folder cannot be reached, the page says so and keeps the answers. Those that are left when pyRIS is closed wait on this computer (`data/quest_answers`) and go to the folder the next time.
+
+<details>
+<summary>What is in the folder</summary>
+
+`<game>` is `spines`, `cells` or `pose`. What is in the files: `src/pyris/engine/quests/files.py`.
 
 | In the folder | What it is |
 |---|---|
@@ -225,96 +248,55 @@ computer. `quest_parts` in the same file are the body parts that *Say cheese* as
 | `dendrites/<setup>/` | dendrites that were chosen and corrected in the 3D window: images (`.npz`) and the lines of each person (`.json`), see `src/pyris/engine/twophoton/corrected.py` |
 | `settings.json` | how many new images it takes until a network learns |
 
-`<game>` is `spines`, `cells` or `pose`. What is in the files: `src/pyris/engine/quests/files.py`.
+</details>
 
-If the folder cannot be reached, the page says so and keeps the answers. Those that are left when pyRIS is closed wait on this computer (`data/quest_answers`) and go to the
-folder the next time the page is open.
+### The networks learn
 
-## Train from pyRIS
-
-Start pyRIS, choose who you are, and press **Train models** in place of *Next*. No setup is needed, and no device is used. The window has two pages: *Quests*, and *Training*.
-Use a computer with a graphics card for the training; to play, any will do.
-
-*Training* shows for each game how many images are answered and by whom, how far a training is, on this or on another computer, and all networks so far with what they
-found in recordings that were kept out of the training.
-
-- **Train now** learns from all answers so far, however few are new. The new network is used only if it is clearly better, as always (see below).
-- **Train by itself after enough new answers:** as long as the window is open, a training begins after 100 new images of a game, later after a quarter more. You can play meanwhile.
-- **New images before a training:** another number in place of these 100. It stands in the shared folder and counts for each game, on all computers of the lab. *Train now* does not wait for them.
-- **Stop** ends a training, and switches *Train by itself* off. Closing the window ends it too, after a question. The networks so far stay as they are.
-- **Choose the first network:** spines and cells need one to begin with (see below).
-
-While this computer records, nothing is trained on it. A training that was ended for that begins anew afterwards.
-
-**The programs for the training** are not part of pyRIS (see [their environment](#the-networks-learn)): about 3 GB to download, 9 GB on the disk, and more for the cache of the installer. The page says if they are missing. *Install* fetches them from
-conda-forge into `pyris_training/programs` in the folder of the user; it needs micromamba, or a conda that is there already. The button beside it copies the command. An
-environment that was made by hand with the name `quests` is found by itself; any other one can be chosen.
-
-## The networks learn
-
-One program trains all three. The page *Training* starts it. It can also be started by hand, on a computer with a graphics card, in a copy of pyRIS, and then goes on until Ctrl+C:
+One program trains all three. The page *Training* starts it. By hand, it goes on until Ctrl+C and looks into the folder every minute:
 
 ```
 python tools/quests/trainer.py <shared folder>
 ```
 
-It looks into the folder every minute. It trains a network as soon as 100 images of its game are answered, and again after every 100 more, later after a quarter more. The page
-*Training* sets [another number](#train-from-pyris).
+**A new network is used only if it is clearly better.** One of five places in the brain (for the cameras: one of five recordings) is never trained with. The old and the new network are compared there. Instead of 100 errors, the new one may make 86 at most, and it has to find at least nine tenths of what the old one finds.
 
-- **A new network is used only if it is clearly better.** One of five places in the brain (for the cameras: one of five recordings) is never trained with. The old and the new
-  network are compared there. So answers in at least two recordings are needed, and at least 30 spines, cells or points to find in those that are kept apart. A small difference
-  can be chance: instead of 100 errors, it may make 86 at most. And it has to find at least nine tenths of what the old one finds: a network that marks hardly anything is seldom wrong.
-- It takes at least 5 spines and 5 marks that are none, or 10 images with body parts.
-- **Spines get [a second look](two-photon.md#the-network) as well.** Your answers also say which marks of a network are spines, and from that it is learned to weigh each mark
-  once more. It needs far fewer answers than a network. So each training compares three: the network in use, the same one with a second look learned from all answers, and
-  the new one with its own.
+<details>
+<summary>What it takes, and what else is learned</summary>
+
+- Answers in at least two recordings, and at least 30 spines, cells or points to find in those that are kept apart. At least 5 spines and 5 marks that are none, or 10 images with body parts.
+- **Spines get [a second look](z-series.md#the-network) as well.** Your answers also say which marks of a network are spines, and from that it is learned to weigh each mark once more. It needs far fewer answers than a network. So each training compares three: the network in use, the same one with a second look learned from all answers, and the new one with its own.
 - The newest answer to an image counts.
-- A cell whose outline a person has put right is learned with that outline. The answers also say how each one came about, so one can see what this work is worth:
-  `python tools/cellpose/training.py LABELS OLD.onnx NEW --turns 4`, and the same with `--proposed`, which learns the outlines as they were before. `overlap` in the results says how
-  well the outlines of the networks fit those of the people.
+- A cell whose outline a person has put right is learned with that outline. To see what this work is worth: `python tools/cellpose/training.py LABELS OLD.onnx NEW --turns 4`, and the same with `--proposed`, which learns the outlines as they were before. `overlap` in the results says how well the outlines of the networks fit those of the people.
 - If this computer begins to record, the training is ended, and begins anew afterwards.
 - Several computers can look at the same folder. With `--once` the program ends when nothing is left to do, for example as a job of a cluster.
 - Its own files are in `pyris_training/quests` in the folder of the user (`--work` for another one).
 
-**The first network.** Body parts need none. Spines and cells are trained further from a network that is there already, which is put into the folder once:
+**Tried so far,** on Windows with a GTX 1080: spines with the answers of a person (84 images, 15 minutes, 4.5 GB of its memory), and cells with made-up answers (48 images, 7 minutes, 3.7 GB). Body parts only with made-up answers and without a graphics card.
+
+</details>
+
+### The first network
+
+Body parts need none. Spines and cells are trained further from a network that is there already, which is put into the folder once, on the page *Training* or by hand:
 
 ```
 python tools/quests/trainer.py <shared folder> --begin spines DeepD3_32F.h5
 python tools/quests/trainer.py <shared folder> --begin cells cells.onnx
 ```
 
-For spines that is a network of [DeepD3](https://github.com/ankilab/DeepD3). For cells it is one of [Cellpose](https://github.com/MouseLand/cellpose) 3, made with
-`tools/cellpose/export_model.py`, with its `.pth` beside it. The networks that come with Cellpose were trained with images under CC-BY-NC, so neither they nor those that
-are trained further from them are in this repository.
+- **Spines:** a network of [DeepD3](https://github.com/ankilab/DeepD3).
+- **Cells:** one of [Cellpose](https://github.com/MouseLand/cellpose) 3, made with `tools/cellpose/export_model.py`, with its `.pth` beside it. The networks that come with Cellpose were trained with images under CC-BY-NC, so neither they nor those that are trained further from them are in this repository.
 
-**Its environment** has PyTorch, DeepLabCut 3 and Cellpose 3. All of it comes from conda-forge; `--override-channels` keeps the `defaults` channel out, for which the lab has
-no license. With [micromamba](https://mamba.readthedocs.io/en/latest/installation/micromamba-installation.html), about 3 GB on Windows:
+### The environment by hand
+
+PyTorch, DeepLabCut 3 and Cellpose 3, all from conda-forge. `--override-channels` keeps the `defaults` channel out, which needs a license. With [micromamba](https://mamba.readthedocs.io/en/latest/installation/micromamba-installation.html):
 
 ```
 micromamba create -n quests -c conda-forge --override-channels python=3.11 "deeplabcut>=3.0" cellpose=3.1 "pytorch=2.5.*=cuda126*" onnx onnxruntime h5py
 micromamba run -n quests python tools/quests/trainer.py <shared folder>
 ```
 
-PyTorch 2.5 also runs on cards from before 2018 (GTX 10). Newer cards may need a newer one.
-
-**Tried so far,** on Windows with a GTX 1080: spines with the answers of a person (84 images, 15 minutes, 4.5 GB of its memory), and cells with made-up answers (48 images,
-7 minutes, 3.7 GB). Body parts only with made-up answers and without a graphics card.
-
-## Who uses the networks
-
-The newest one is used without choosing a file. It needs the extra `find-cells-spines` (`uv sync --extra find-cells-spines`, with the other extras of the setup). Each computer has its own copy, which
-it renews only while it does not record, so a file server that is away stops nothing.
-
-| Where | What it does |
-|---|---|
-| [3D view of a z series](two-photon.md#spine3d-dendrites-and-spines-of-a-z-series) | finds dendrites and spines as soon as the z series is shown |
-| [Data viewer, time series](two-photon.md#rois-of-cells-found-by-themselves-experimental) | finds the cells, which become ROIs |
-| Quests | proposes the marks |
-| [Behaviour camera](behaviour-camera.md) | only when its file is chosen there |
-
-A tick box switches the automatic search off, and a file can be chosen instead. Nothing is searched while something is recorded.
-
-**To take a network back,** delete its `.json` in `<game>/networks`: from then on everybody uses the one before it.
+An environment with the name `quests` is found by the page *Training*; any other one can be chosen there. PyTorch 2.5 also runs on cards from before 2018 (GTX 10). Newer cards may need a newer one.
 
 ### The folder models
 
@@ -322,8 +304,8 @@ All networks on a computer are in the folder `models` of pyRIS. Copy a network t
 
 | In `models` | What it is |
 |---|---|
-| `spines/`, `cells/` | networks of your own, used as long as the shared folder has none for this game. If there are several `.onnx` files, the last by name counts, so name them by date, as the training does (`2026-12-25_083200.onnx`). Folders in there are not looked at |
-| `behaviour/` | those of the [behaviour camera](behaviour-camera.md#networks-that-come-with-pyris), to choose from in its window: two come with pyRIS, and those that were trained with clicked images are put there |
+| `spines/`, `cells/` | networks of your own, used as long as the shared folder has none for this game. If there are several `.onnx` files, the last by name counts, so name them by date, as the training does (`2026-12-25_083200.onnx`) |
+| `behaviour/` | those of the [behaviour camera](body-tracking.md#networks-that-come-with-pyris), to choose from in its window |
 | `from_quests/` | copies of the newest ones in the shared folder. pyRIS makes and deletes them, so put nothing there |
 
-Git leaves out all but the two that come with pyRIS: networks of the lab do not belong into this repository.
+Git leaves out all but the two that come with pyRIS.

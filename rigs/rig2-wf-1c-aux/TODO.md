@@ -13,7 +13,7 @@ Boards in NI MAX of this computer (picture of 26 December 2026): NI PCIe-6363 De
       the inputs. An `.ach` file of a recording has them. Each signal has a file `devices/signal-*.yaml`. Until then `rig.yaml` has the start signal and
       the running speed without an input, so that only simulated devices can be used
 - [ ] The channel EEGsync, which gets the sync pulse of the EEG, is missing in `rig.yaml`
-- [ ] Share the folder of the Main (rig2-wf-1c) once in Windows and look at *Settings, Main and Listeners* on this computer: [how](../../docs/setups-and-devices.md#main-and-listeners-on-several-computers)
+- [ ] Share the folder of the Main (rig2-wf-1c) once in Windows and look at *Settings, Main and Listeners* on this computer: [how](../../docs/several-computers.md#connect-them)
 - [ ] Behaviour camera: [its own list](behaviour/TODO.md)
 
 **Stimulation (Stim page)**

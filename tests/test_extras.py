@@ -20,7 +20,7 @@ def test_a_device_is_named_after_its_kind_and_maker():
     assert not wrong, f"{wrong}: call an extra <kind>-<maker or model>, the kind as its folder in src/pyris/drivers/, or add it to FUNCTIONS here."
 
 
-@pytest.mark.parametrize("page", ["README.md", "docs/setups-and-devices.md"])
+@pytest.mark.parametrize("page", ["README.md", "docs/installing.md"])
 def test_every_name_is_in_the_tables(page):
     rows = [line for line in (ROOT / page).read_text(encoding="utf-8").splitlines() if line.lstrip().startswith("|")]
     listed = {name for row in rows for name in re.findall(r"uv sync --extra ([\w-]+)", row)}

@@ -8,12 +8,12 @@ methods of its papers, read on 24 December 2026. LabVIEW sources can be old or w
 
 ## In pyRIS
 
-Each device is a file in `devices/`, which a setup names in its `rig.yaml` ([Setups and devices](setups-and-devices.md)). None of the new ones has been used
+Each device is a file in `devices/`, which a setup names in its `rig.yaml` ([Devices](devices.md)). None of the new ones has been used
 with the real device yet.
 
 | Device | File | Found at | Notes |
 |---|---|---|---|
-| Optical mouse at the ball | `usb-mouse` | rig4-2p, rig2-2p, rig1-wf-2c | [calibrated](auxiliary-and-vr.md#calibrating-the-ball) by turning the ball |
+| Optical mouse at the ball | `usb-mouse` | rig4-2p, rig2-2p, rig1-wf-2c | [calibrated](vr-controller.md#calibrate-the-ball) by turning the ball |
 | Rotary encoder at the ball | `rotary-encoder` | rig1-wf-optostim, rig1-wf-1c-4x, rig2-wf-1c | speed as a voltage; calibrated in the same way |
 | Cobolt 561 nm laser | `cobolt-561` | rig1-wf-2c and rig2-wf-1c, earlier | power over a COM port; its TTL line moves a physical shutter, whose opening and closing time has to be entered |
 | Coherent OBIS 405 and 561 nm | `obis-405`, `obis-561` | rig1-wf-optostim, fibre photometry | 405 nm also for photoconversion |

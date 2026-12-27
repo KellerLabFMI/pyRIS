@@ -1,6 +1,6 @@
 """Nothing private in this public repository: no computer names, no user names, no servers, no folders of the lab's computers.
 
-They belong in the lab's private settings (docs/setups-and-devices.md). The rules are general, because the names themselves must not be here
+They belong in the lab's private settings (docs/lab-config.md). The rules are general, because the names themselves must not be here
 either. On a computer of the lab its own name, its user, and what the private settings beside pyRIS name are looked for too; on GitHub
 only the general rules work. Pictures are not read. A failure says file and line, not what was found: the log on GitHub is public.
 """
