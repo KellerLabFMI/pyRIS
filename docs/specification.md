@@ -462,6 +462,13 @@ For users: [Triggers](triggers.md).
   trigger, which each sees at its own input. The delay that is shown is the age of the sample at the other computer, plus half of the way there and back, measured every second; a live value brings its age in the same way.
 - **Behaviour events** (`engine/events/control.py`): lines of `valves` (air puff, water) and of `own_events`, opened by a `Valves` driver of their own for a time that the board counts. A line that
   the training, a module or another output has is refused. The reader puts an event into a queue; a thread of its own opens the valve. The file is written with those of the recording, by the thread that ends them.
+- **From outside of pyRIS** (`outside.py`, `engine/auxrec/outside.py`; issue #605): another program (`drivers/exchange/`, [Bonsai](bonsai.md)) and a board with a clock of its own (`drivers/behaviour_board/`,
+  [Harp Behavior board](harp.md)). Only setups with `hardware.exchange` or `hardware.behaviour_board` have them or show their settings; both are `none` by default. What comes is a `Series` of the `Hub` (`Inlet`), so it can only
+  start what the user has armed; an event is a pulse of 5 for 20 ms, because a trigger looks for a level. nan as long as there is no connection. The reader of the board only notes how many samples there are and lays messages
+  into a queue. A thread of `Outside` sends, and `SideFile` (`auxrec/sidefile.py`) writes the rows in a thread per file, under a temporary name like the `.lvd`; a full queue or a disk that fails costs rows, which is told
+  as a problem of the recording. The stack ID follows the start as a message of its own, because the start must not wait for it. OSC (`osc.py`) is written from its specification. pyRIS is the server, so that the computers that may
+  connect are chosen here. The exchange is not simulated together with the devices: a workflow can be tried without hardware.
+- **Harp** (`drivers/harp_behavior.py`): one connection for valves and inputs. An output only opens as a pulse of the board, after the board has said back the length and that the pulse is on.
 - **Not run on a board.** What to check: `rigs/rig4-2p-aux/TODO.md`.
 
 ## 6b. Optics (engine/optics.py, gui/optics_tab.py)

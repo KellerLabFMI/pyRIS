@@ -15,6 +15,8 @@
   drivers/behaviour_camera/, trigger_in/, pulse_in/
                     of the behaviour camera: classes of engine.behaviour.device
   drivers/led_switch/  LEDs of a Main that a Listener switches: classes of engine.ledswitch.LedSwitch
+  drivers/exchange/, behaviour_board/
+                    another program such as Bonsai, and a board with a clock of its own: classes of engine.triggers.outside
   drivers/patch/, electrodes/, lines/
                     of the ePhys page: classes of engine.ephys.device
   drivers/amplifier/  amplifiers for patch clamp that tell their settings: classes of engine.ephys.amplifier.AmplifierDevice
@@ -58,7 +60,7 @@ from ..engine.config import REPO_ROOT, YAML_LOADER
 WIDEFIELD = ("camera", "board", "laser")
 KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "power_meter",
          "analog_in", "ball", "analog_out", "modulation", "pulse_out", "sound_out", "valves", "patch", "amplifier", "electrodes", "lines", "manipulator",
-         "vr_screen", "vr_position", "vr_marker", "behaviour_camera", "trigger_in", "pulse_in", "led_switch")
+         "vr_screen", "vr_position", "vr_marker", "behaviour_camera", "trigger_in", "pulse_in", "led_switch", "exchange", "behaviour_board")
 ENTRY_KINDS = ("led", "signal")  # not under `hardware`: they are an entry in a list of the rig file, led with or without a driver
 KIND_NAMES = {"camera": "Camera", "board": "Board for triggers and lights", "laser": "Opto laser", "scanner": "Scanner",
               "digitizer": "Digitizer", "detector": "Detectors", "imaging_laser": "Imaging laser", "power": "Laser power control", "stage": "Stage",
@@ -69,8 +71,9 @@ KIND_NAMES = {"camera": "Camera", "board": "Board for triggers and lights", "las
               "manipulator": "Micromanipulator", "vr_screen": "Screen of the virtual reality",
               "vr_position": "Input for the position", "vr_marker": "Marker outputs",
               "behaviour_camera": "Behaviour camera", "trigger_in": "Input for the start signal",
-              "pulse_in": "Inputs for copies of the stimulation", "led_switch": "Board that switches the LEDs of the Main", "led": "Light source", "signal": "Signal"}
-OPTIONAL = ("pulse_out", "sound_out", "valves", "amplifier", "lines", "manipulator", "pulse_in", "led_switch")  # a setup is complete without them
+              "pulse_in": "Inputs for copies of the stimulation", "led_switch": "Board that switches the LEDs of the Main",
+              "exchange": "Exchange with another program", "behaviour_board": "Behaviour board with inputs", "led": "Light source", "signal": "Signal"}
+OPTIONAL = ("pulse_out", "sound_out", "valves", "amplifier", "lines", "manipulator", "pulse_in", "led_switch", "exchange", "behaviour_board")  # a setup is complete without them
 DEVICE_FOLDER = REPO_ROOT / "devices"
 SIMULATED = "simulated"
 AUTO = "auto"
@@ -159,7 +162,8 @@ def choices(kind: str) -> list[tuple[str, str]]:
 
 
 def is_simulated(cfg: dict, kind: str) -> bool:
-    return bool(cfg.get("_simulate")) or cfg["hardware"][kind] == SIMULATED
+    """With simulated devices everything is, but for another program: a workflow can be tried without any hardware."""
+    return bool(cfg.get("_simulate")) and kind != "exchange" or cfg["hardware"][kind] == SIMULATED
 
 
 def named(cfg: dict, kind: str) -> type:

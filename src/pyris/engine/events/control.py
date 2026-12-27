@@ -480,6 +480,8 @@ class BehaviourEvents:
                 now = self._now()
                 self.journal.given.append(Given(now, key, self.name(key), line, ms, trigger and trigger[1], by, trigger[2] if trigger else 0))
                 self.counts[key] = self.counts.get(key, 0) + 1
+                if self._since is not None:
+                    self.e.outside.given(self.name(key), (now - self._since) / self._rate)
                 if trigger is not None:
                     late = self.e.link.since(trigger[0]) if self._far(key) else (now - trigger[0]) / self._rate
                     self.delays_ms.setdefault(key, deque(maxlen=200)).append(1000 * late)

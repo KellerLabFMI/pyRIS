@@ -15,6 +15,7 @@ from labstyle import SIZE, icon, plot_pen, set_kind
 
 from ...engine.files import SPACE, FolderWatch
 from ...drivers import choices
+from ...engine.auxrec.outside import there
 from ...engine.auxrec.settings import LONGEST_S, START_IN, check, saves
 from ...engine.sampling import SHORT_US, n_channels, what_to_know, whole
 from .. import computers, pages_part, shared_part, theme
@@ -39,6 +40,8 @@ OF_PROGRAM = ("Acquire", "ePhys", "Behaviour", "VR", "Training", "Channels")  # 
 # Training and Channels as pages of its own (all_pages.py)
 
 
+BONSAI, HARP = "Bonsai", "Harp board"  # in the settings
+ENCODER = [("off", "Not used"), ("position", "All counts together"), ("displacement", "Counts since the last value")]
 RATE = ("analog_in", "sample_rate_hz")
 FILES_FOLLOW = ("No limit of its own for the length of a file: a new one begins with each file of the main program. The limit is set there "
                 "(Settings, Storage, Limit the length of a file).")
@@ -58,6 +61,30 @@ class RateTip(LimitTip):
         hz, limits, n = self.rate.value(), self.engine.limits, len(self.engine.cfg["channels"])
         self.field.say(self.field.label + (f" (up to {whole(limits.fastest(n))} with {n_channels(n)})" if limits else ""))
         self.set(what_to_know(n, hz, limits) if hz > 1e6 / SHORT_US or self.engine.rate_problem(n, hz) else ())
+
+
+def outside_sections(cfg: dict) -> list[tuple]:
+    """What a setup can have beside the recorder (engine/auxrec/outside.py), only where it has it."""
+    out, hardware = [], cfg["hardware"]
+    if there(cfg, "exchange"):
+        out.append((BONSAI, ("hardware", "bonsai"), RESTART, [
+            F(("hardware", "exchange"), "Exchange with another program", "choice", choices("exchange")),
+            F(("bonsai", "from"), "Computers that may connect",
+              tip="Names in the network, with ; between them. localhost: Bonsai on this computer. All others are refused."),
+            F(("bonsai", "port"), "Port", "int", lo=1024, hi=65535, tip="The same as in CreateTcpClient in Bonsai. The firewall has to let it through."),
+            F(("bonsai", "sends"), "Traces that Bonsai gets",
+              tip="Their names as in the list Trace, with ; between them. all: every one. Start, stop and triggers are always told."),
+            F(("bonsai", "every_ms"), "At least between two values of a trace", "float", lo=5, hi=60000, decimals=0, suffix=" ms"),
+            F(("bonsai", "values"), "Values that Bonsai will send",
+              tip="Names with ; between them, so that you can choose them as a trigger before Bonsai is open. Others are added as they come."),
+            F(("bonsai", "events"), "Events that Bonsai will send", tip="Names with ; between them. An event is a pulse of 5 for 20 ms in its trace.")]))
+    if there(cfg, "behaviour_board") or str(hardware.get("valves")).startswith("harp"):
+        out.append((HARP, ("hardware", "harp"), RESTART, [
+            F(("hardware", "behaviour_board"), "Inputs of the board", "choice", choices("behaviour_board")),
+            F(("harp", "port"), "Serial port", tip="As in the device manager, for example COM5. Its valves (Settings, Training) are at the same port."),
+            F(("harp", "analog"), "Read its analog inputs", "bool", tip="Up to 1000 values a second, each of them in the file."),
+            F(("harp", "encoder"), "Encoder at port 2", "choice", ENCODER)]))
+    return out
 
 
 def sections(cfg: dict) -> list[tuple]:
@@ -86,6 +113,7 @@ def sections(cfg: dict) -> list[tuple]:
               tip="Their names in the network, with ; between them. There, Give the data has to be on (Settings, Triggers). localhost: other pyRIS programs on this computer. "
                   "Empty: only what this program records."),
             *share.fields()]),
+        *outside_sections(cfg),
         ("Board", ("hardware", "analog_in"), RESTART, [
             F(("hardware", "analog_in"), "Board", "choice", choices("analog_in")),
             F(("analog_in", "device"), "Name in NI MAX"),
@@ -131,6 +159,10 @@ class AuxRecWindow(BaseWindow):
         self.rate_tip = RateTip(engine, next(f for _, _, _, fields in parts for f in fields if f.path == RATE))
         below = {"Board": self.rate_tip, "General": theme.Status("idle", FILES_FOLLOW), "Triggers": share.State(engine.link_state)}
         self.traces_tip = below["Triggers"]
+        self.outside_tips = {}
+        for name, kind in ((BONSAI, "exchange"), (HARP, "behaviour_board")):
+            if there(self.cfg, kind):
+                below[name] = self.outside_tips[name] = share.State(lambda kind=kind: engine.outside.state(kind))
         if host is None:
             parts = [*parts, shared_part.SECTION, computers.SECTION, pages_part.SECTION]
             below[shared_part.NAME] = shared_part.SharedPart(self.cfg)

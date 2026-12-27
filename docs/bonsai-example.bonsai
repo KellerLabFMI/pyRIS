@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WorkflowBuilder Version="2.9.3" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:osc="clr-namespace:Bonsai.Osc;assembly=Bonsai.Osc" xmlns:rx="clr-namespace:Bonsai.Reactive;assembly=Bonsai.Core" xmlns="https://bonsai-rx.org/2018/workflow">
+  <Description>An example for pyRIS: when a recording starts, it sends the event go, 2 s later. Open pyRIS first.</Description>
+  <Workflow>
+    <Nodes>
+      <Expression xsi:type="Combinator">
+        <Combinator xsi:type="osc:CreateTcpClient">
+          <osc:Name>pyRIS</osc:Name>
+          <osc:HostName>localhost</osc:HostName>
+          <osc:Port>46721</osc:Port>
+          <osc:NoDelay>true</osc:NoDelay>
+        </Combinator>
+      </Expression>
+      <Expression xsi:type="osc:ReceiveMessage">
+        <osc:Address>/pyris/recording/start</osc:Address>
+        <osc:TypeTag>f</osc:TypeTag>
+        <osc:Connection>pyRIS</osc:Connection>
+      </Expression>
+      <Expression xsi:type="Combinator">
+        <Combinator xsi:type="rx:Delay">
+          <rx:DueTime>PT2S</rx:DueTime>
+        </Combinator>
+      </Expression>
+      <Expression xsi:type="osc:SendMessage">
+        <osc:Connection>pyRIS</osc:Connection>
+        <osc:Address>/bonsai/event/go</osc:Address>
+      </Expression>
+      <Expression xsi:type="osc:ReceiveMessage">
+        <osc:Address>/pyris/recording/name</osc:Address>
+        <osc:TypeTag>is</osc:TypeTag>
+        <osc:Connection>pyRIS</osc:Connection>
+      </Expression>
+      <Expression xsi:type="osc:ReceiveMessage">
+        <osc:Address>/pyris/value/Recorder/Running</osc:Address>
+        <osc:TypeTag>ff</osc:TypeTag>
+        <osc:Connection>pyRIS</osc:Connection>
+      </Expression>
+    </Nodes>
+    <Edges>
+      <Edge From="1" To="2" Label="Source1" />
+      <Edge From="2" To="3" Label="Source1" />
+    </Edges>
+  </Workflow>
+</WorkflowBuilder>

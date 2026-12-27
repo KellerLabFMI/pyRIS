@@ -49,7 +49,7 @@ def joined(cfg: dict) -> dict:
     """The settings of the training, each output with its line."""
     s = copy.deepcopy(cfg["lick_training"])
     for o, wired in cfg["valves"].items():
-        s["outputs"][o].update(wired)
+        s["outputs"][o].update(wired, board=cfg["hardware"].get("valves", "simulated"))
     return s
 
 
@@ -79,14 +79,12 @@ def _spouts(s: dict) -> list[str]:
 
 def output_problem(name: str, o: dict) -> str:
     """Why this output cannot be opened, or an empty text."""
-    from .valves import split_line
+    from .valves import line_problem
     words = OUTPUTS[name]
     if not str(o["line"]).strip():
         return f"{words}: its line is not entered."
-    try:
-        split_line(o["line"])
-    except ValueError as error:
-        return f"{words}: {error}"
+    if why := line_problem(o["line"], float(o["ms"]), o.get("board", "simulated")):
+        return f"{words}: {why}"
     if not float(o["ms"]) > 0:
         return f"{words}: enter how long it is open."
     if float(o["ms"]) > float(o["longest_ms"]):

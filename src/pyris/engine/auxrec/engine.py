@@ -43,6 +43,7 @@ from ..vrcontrol import status
 from .device import input_problem
 from .follower import Follower
 from .lvdfile import LvdWriter, write_ach
+from .outside import Outside
 from .settings import check, saves
 from .start_signal import Teller, name_for
 from .splitter import Splitter
@@ -128,6 +129,7 @@ class AuxRecEngine(StartsUp):
         self.stim = AuxStim(self, FOLLOWS_S)  # the modules of the Stim page
         self.training = LickTraining(self)  # the Training page
         self.events = BehaviourEvents(self)  # on that page as well
+        self.outside = Outside(self)  # another program such as Bonsai, and a board with a clock of its own
         self.giver: Giver | None = None  # of the data of this program, to other computers; both are made with the board
         self.others: Others | None = None  # what other computers record
         vr = str(cfg["vr_controller_file"]).strip()
@@ -177,6 +179,7 @@ class AuxRecEngine(StartsUp):
                 self.others = Others(t["from"], int(t["port"]), self._link_begins, self._link_block, self._msg)
         except (OSError, ValueError) as error:
             self._msg(f"The data cannot be shared with other computers: {error}", "ERROR")
+        threading.Thread(target=self.outside.open, name="open what is outside", daemon=True).start()  # a board that does not answer takes seconds
 
     @property
     def link(self) -> Taker | None:
@@ -273,6 +276,7 @@ class AuxRecEngine(StartsUp):
         self.stim.listen()
         self.training.listen()
         self.events.listen()
+        self.outside.listen(rate)
         with self._lock:
             self._bin = max(1, round(2 * rate / SHOWN_HZ))
             self._shown_rate = 2 * rate / self._bin if self._bin > 1 else rate
@@ -431,6 +435,7 @@ class AuxRecEngine(StartsUp):
         for other in (self.others, self.giver):
             if other is not None:
                 other.close()
+        self.outside.close()
         valves = ""
         for part in (self.events, self.training):
             try:
@@ -478,7 +483,7 @@ class AuxRecEngine(StartsUp):
             while not halt.is_set():
                 if self.host is not None and self.simulated:
                     self.device.led = self.host.running()  # in place of the wire
-                self.device.block = quick if self.stim.looks or self.events.looks or self.giver is not None and self.giver.asked else self._block
+                self.device.block = quick if self.stim.looks or self.events.looks or self.giver is not None and self.giver.asked or self.outside.looks else self._block
                 block = self.device.read()
                 high = block[:, k] > float(trigger["threshold_v"])
                 if tells is not None:
@@ -492,6 +497,7 @@ class AuxRecEngine(StartsUp):
                 self.events.feed(block, self.device.rate, since)
                 if self.giver is not None:
                     self.giver.give(block, first, since)
+                self.outside.feed(block, self.device.rate, since)
                 first += len(block)
                 self.training.feed(block)
                 parts.append(block)
@@ -518,6 +524,7 @@ class AuxRecEngine(StartsUp):
             self.stim.ended()
             self.events.ended()
             self.training.ended()
+            self.outside.ended()
             blocks.put(reason)  # what was read before is still written
             if reason:
                 self._msg(f"Not listening any more: {reason}", "ERROR")
@@ -616,6 +623,8 @@ class AuxRecEngine(StartsUp):
             except OSError as error:
                 self._failed(f, error)
         self.current, self.saved_s = f.base, 0.0
+        if f.writer is not None:
+            self.outside.begin(part, self._saves_to / f.base, rate)
 
     def _failed(self, f, error):
         f.failed = True
@@ -646,6 +655,7 @@ class AuxRecEngine(StartsUp):
     def _end(self, part):
         f = self._files.pop(part)
         f.look.fell.set()
+        self.outside.end(part)
         self._finish.put(f)
         self._recording -= 1
 
@@ -729,6 +739,7 @@ class AuxRecEngine(StartsUp):
                     (folder / f"{name}.ach").unlink(missing_ok=True)
                     f.problems.append(f"could not be renamed to {name}: {error}")
         self._write_vrd(f, folder)
+        f.problems += self.outside.complete(f.part, folder / f.base)
         trigger, stim = f.trigger, self.stim.of_file(f.part.rise)
         if f.writer is not None and f.training is not None:
             try:
