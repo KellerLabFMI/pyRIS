@@ -89,6 +89,7 @@ class Device(types.SimpleNamespace):
 
 class XDAQ:
     lose = failure = None
+    steps = {100: (30 | 20 << 7, 0x77), 1000: (98 | 1 << 7, 0xAA)}  # nA: registers 34 and 35 of an RHS2116
 
     def __init__(self, ports):
         self.ports = [Port(portNumber=p, streams=[types.SimpleNamespace(available=k < ports.get(p, 0), sid=2 * p + k) for k in range(2)]) for p in range(4)]
@@ -119,6 +120,7 @@ class XDAQ:
         for k, c in enumerate(chips):
             for at, way in ((85, "negative"), (101, "positive")):
                 aux[at:at + 16, 0, k, 0] += np.array([self.currents.get(c, {}).get(f"{way}CurrentMagnitude{e}", 0) for e in range(16)], np.uint16)
+            aux[74:76, 0, k, 0] = self.steps.get(self.currents.get(c, {}).get("step"), (0, 0))
         return types.SimpleNamespace(aux=aux)
 
     def resetSequencers(self):
@@ -307,6 +309,15 @@ def test_the_currents_and_times_go_to_their_electrodes_and_nowhere_else(make):
     d.deaf = {5}
     with pytest.raises(RuntimeError, match="has not taken the currents"):
         b.load([one, pair])
+    d.deaf, d.steps = set(), {100: (30 | 20 << 7, 0x77), 1000: (15, 0xFF)}  # the magnitudes are right, but each step has 10 instead of 1 uA
+    with pytest.raises(RuntimeError, match="size of the steps"):
+        b.load([one])
+
+
+def test_the_steps_of_the_current_are_those_of_intans_data_sheet():
+    from pyris.drivers.electrodes.xdaq import STEP_REGISTERS
+    from pyris.engine.ephys.electrical import STEPS_UA
+    assert set(STEP_REGISTERS) == set(STEPS_UA)
 
 
 def test_triggers_that_a_killed_program_has_left_on_are_switched_off_first(make):
