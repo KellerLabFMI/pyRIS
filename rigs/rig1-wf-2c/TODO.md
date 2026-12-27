@@ -51,7 +51,8 @@ The LEDs are on an Arduino on COM5 now (its sketch has 470 nm on pin 3 and 565 n
 
 - [x] Main dichroic: Semrock FF395/495/610-Di01-25x36 (told on 27 December 2026; bands from the [data sheet](https://photonics.laser2000.co.uk/products/light-delivery-and-control/microscopy-filters/individual-filters/all-microscopy-filters/395-495-610-nm-brightline-triple-edge-standard-epi-fluorescence-dichroic-beamsplitter/))
 - [ ] It reflects 570-596 nm, and at 565 nm it is on an edge that the data sheet does not give: import its measured curve
-- [ ] Excitation filters of both LEDs, camera splitter, emission filters: still an example
+- [x] Excitation filter of LED 565: passes 553.8-581.2 nm (half maximum), measured with a spectrometer. Its part number is not known
+- [ ] Excitation filter of LED 470, camera splitter, emission filters: still an example
 
 **Measure on the rig**
 

@@ -49,7 +49,7 @@ def test_two_cameras():
     assert named(e, "Semrock FF395/495/610-Di01")["bands"] and named(e, "ET470/40x")["low"] == pytest.approx(450, abs=1)
     assert any("combined" in n for n in notes)
     example = next(n for n in notes if "example" in n)
-    assert "ET470/40x" in example and "Semrock" not in example  # only the dichroic is entered
+    assert "ET470/40x" in example and "Semrock" not in example and "LED 565" not in example  # these two are entered
     assert "bands" not in named(e, "Semrock FF395/495/610-Di01")["assumed"] and "low" in named(e, "ET470/40x")["assumed"]
 
 

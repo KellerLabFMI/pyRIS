@@ -4,7 +4,8 @@
 current: Widefield dual camera
 microscopes:
 - name: Widefield dual camera
-  notes: 'The main dichroic is the one on the rig, all other filters are still an example: edit them here. Its data sheet gives
+  notes: 'The main dichroic and the filter of LED 565 are those on the rig, all others are still an example: edit them here. The band of
+    the filter is the half maximum of the light behind it, read off a picture of a spectrometer (27 December 2026). The data sheet of the dichroic gives
     reflection at 354-385, 465-483 and 570-596 nm and transmission at 403-446, 502-552 and 620-750 nm. The edges at 455.5 and 561 nm
     are the middle between two of these, not measured.'
   components:
@@ -13,11 +14,12 @@ microscopes:
     bands:
     - - 450
       - 490
-  - name: ET560/40x
+  - name: LED 565 filter 554-581
     type: bandpass
     bands:
-    - - 540
-      - 580
+    - - 553.8
+      - 581.2
+    edge_nm: 2.2
   - name: Semrock FF395/495/610-Di01
     type: multiband
     bands:
@@ -55,7 +57,7 @@ microscopes:
       - 667.5
   led_filters:
     '0': ET470/40x
-    '1': ET560/40x
+    '1': LED 565 filter 554-581
   main_dichroic: Semrock FF395/495/610-Di01
   camera_paths:
     '0':
