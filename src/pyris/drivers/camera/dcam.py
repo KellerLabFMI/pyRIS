@@ -3,7 +3,7 @@
 Checked against navigate (TheDeanLab, devices/APIs/hamamatsu), which runs these cameras with the same properties and values, and Hamamatsu's manual of the
 ORCA-Flash4.0 V3 for the times. In pylablib setup_ext_trigger(invert=False) sets the falling edge, so the trigger is set property by property here.
 
-Raw data: the correction of defective pixels is switched off. The number of a frame is the count of those received, with the gaps that the stamp of the
+Raw data: the correction of defective pixels is switched off, unless the user has chosen it. The number of a frame is the count of those received, with the gaps that the stamp of the
 camera shows. A frame that is lost before the first one arrives cannot be seen.
 
 Not yet run with a real one. CHECK there: that the first frame belongs to the first trigger; the delay from trigger to exposure; the exposure output; and
@@ -21,8 +21,9 @@ EXPOSURE_TIME, FRAME_INTERVAL, LINE_INTERVAL = 0x001F0110, 0x00403820, 0x0040385
 READOUT_TIME, MIN_TRIGGER_INTERVAL = 0x00403010, 0x00403050
 PIXEL_BITS, PIXEL_TYPE, MONO16 = 0x00420130, 0x00420270, 2
 OUTPUT_KIND, OUTPUT_POLARITY, STAMP_PRODUCER = 0x001C0160, 0x001C0120, 0x00410A20
-SENSOR_MODE, AREA, GLOBAL_EXPOSURE, DELAYED = 0x00400210, 1, 0x001F0300, 3  # all rows, one after the other; a trigger starts the first row, not all together
-INTERNAL, EXTERNAL, EDGE, NORMAL, POSITIVE, OFF = 1, 2, 1, 1, 2, 1
+SENSOR_MODE, AREA = 0x00400210, 1  # all rows, one after the other
+GLOBAL_EXPOSURE, DELAYED, TOGETHER = 0x001F0300, 3, 5  # a trigger starts the first row, or all rows (global reset)
+INTERNAL, EXTERNAL, EDGE, NORMAL, POSITIVE, OFF, ON = 1, 2, 1, 1, 2, 1, 2
 EXPOSURE, ANY_ROW = 2, 6  # kinds of the output: all rows expose, any row exposes
 STAMPED = (3, 4, 5)  # the driver, the frame grabber or the camera counts the frames
 STAMPS = 65536  # some count with 16 bit
@@ -68,13 +69,20 @@ class DcamCamera(PylablibCamera):
                 raise RuntimeError(f"the camera did not take {value} for {p.name}, it has {p.get_value()}")
 
     def _prepare(self):
-        for number, usual in ((SENSOR_MODE, AREA), (GLOBAL_EXPOSURE, DELAYED)):  # a camera keeps what another program has set, for a light sheet for example
+        together = self.sensor["shutter"] == "reset"
+        for number, wanted in ((SENSOR_MODE, AREA), (GLOBAL_EXPOSURE, TOGETHER if together else DELAYED)):  # a camera keeps what another program has set
             p = self._property(number)
-            if p is not None and p.writable and usual in p.ivalues:
-                self._set(number, usual)
-        fastest = self._property(READOUT_SPEED)
-        if fastest is not None and fastest.writable:
-            self._set(READOUT_SPEED, int(fastest.max))
+            if p is not None and p.writable and wanted in p.ivalues:
+                self._set(number, wanted)
+            elif wanted == TOGETHER:
+                raise RuntimeError("this camera cannot start all its rows together (global reset)")
+        speeds, wanted = self._property(READOUT_SPEED), self.sensor.get("speed")  # 1 is the slowest
+        if speeds is not None and speeds.writable:
+            if wanted and int(wanted) > speeds.max:
+                raise RuntimeError(f"the camera has only {speeds.max:g} readout speeds")
+            self._set(READOUT_SPEED, int(wanted or speeds.max))
+        elif wanted:
+            raise RuntimeError("the camera does not let its readout speed be chosen")
         self._set(PIXEL_BITS, 16, needed=False)  # another program can have left it at 8 or 12
         self._set(PIXEL_TYPE, MONO16, needed=False)
         self._stamped = self._ask(STAMP_PRODUCER) in STAMPED
@@ -95,7 +103,8 @@ class DcamCamera(PylablibCamera):
     def _settings(self, mode):
         self._count = None
         self.check_readout(self._ask(READOUT_TIME))
-        self._set(DEFECT_CORRECT, OFF, needed=False)
+        correct = bool(self.sensor.get("defects"))
+        self._set(DEFECT_CORRECT, ON if correct else OFF, needed=correct)
         self._set(TRIGGER_MODE, NORMAL, needed=False)
         self._set(TRIGGER_SOURCE, EXTERNAL if mode == "external" else INTERNAL)
         exposure = self._property(EXPOSURE_TIME)

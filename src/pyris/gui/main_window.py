@@ -17,7 +17,7 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..engine.config import fast_mode, resolve_path, top_count
+from ..engine.config import resolve_path, top_count, unusual_modes
 from ..engine.ephys.drawing import FULL
 from ..engine.files import drive_use, file_minutes, recording_folders
 from ..engine.optics import load_optics, wavelength_color
@@ -601,10 +601,11 @@ class MainWindow(BaseWindow):
         self.compression_note = theme.Status(short=True)
         v.addWidget(self.compression_note)
         self._show_compression()
-        if fast := fast_mode(self.cfg):  # changed only by a restart
-            self.fast_note = theme.Status("active", f"Faster readout with {fast['bits']} bits is on", short=True)
-            self.fast_note.setToolTip(f"A pixel is full at {top_count(self.cfg):,} counts. Change it in Settings, Cameras.")
-            v.addWidget(self.fast_note)
+        if modes := unusual_modes(self.cfg):  # changed only by a restart
+            self.mode_note = theme.Status("active", f"Camera: {', '.join(modes.values())}", short=True)
+            self.mode_note.setToolTip("\n".join([*(f"{what}: {mode}" for what, mode in modes.items()),
+                                                 f"A pixel is full at {top_count(self.cfg):,} counts. Change it in Settings, Cameras."]))
+            v.addWidget(self.mode_note)
         self.live_rec = QtWidgets.QCheckBox("Live view")
         self.live_rec.setChecked(bool(self.cfg["display"].get("live_during_recording", True)))
         self.live_rec.setToolTip("Update the images while recording. They are copies for the display; the files are "

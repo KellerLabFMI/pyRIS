@@ -25,7 +25,7 @@ def gap(sched, cfg) -> tuple[int, int, int]:
     rate = sched.sample_rate_hz
     margin, pulse, closing = (int(round(float(ms) * 1e-3 * rate))
                               for ms in (cfg["fiber"]["margin_ms"], cfg["fiber"]["pulse_ms"], closing_ms(cfg)))
-    dark = sched.exposure_ticks + sched.readout_ticks
+    dark = sched.exposing_ticks
     return dark + margin // 2, pulse, sched.cycle_ticks - dark - pulse - closing - margin
 
 

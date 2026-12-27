@@ -13,7 +13,11 @@ settings:
     pixel_um: 6.5
     line_time_us: 11.4  # combined gain, from 43 Hz at full frame
     bits: 16
-    fast_mode: {bits: 11, line_time_us: 5.14}  # high gain, from 95 Hz at full frame: a pixel is full with 10,000 instead of 45,000 electrons
+    modes:  # all of its data sheet
+      Readout:
+        "Combined gain, 16 bit": {}  # 43 Hz at full frame
+        "High gain, 11 bit": {bits: 11, line_time_us: 5.14, note: "High gain: a pixel is full with 10,000 instead of 45,000 electrons."}  # 95 Hz at full frame
+        "Correlated multi-sampling, 12 bit": {bits: 12, note: "Correlated multi-sampling: the least noise, and a pixel is full with 1,000 instead of 45,000 electrons."}
     dual_half_readout: false
     roi_x_step: 4  # CHECK: the camera may take finer steps
     roi_y_step: 4

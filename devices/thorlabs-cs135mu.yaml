@@ -14,7 +14,12 @@ settings:
     pixel_um: 4.8
     line_time_us: 5.90  # from 165.5 Hz at full frame; the value that the camera reports is used
     bits: 10
-    fast_mode: {}
+    shutter: global
+    modes:
+      Gain: {number: gain_db, lo: 0, hi: 48, unit: dB, note: "Gain makes dim images brighter, and a pixel is full with less light."}
+      Hot pixels:
+        "As measured": {}
+        "Corrected": {hot_pixels: true, note: "The camera replaces pixels: the images are no longer raw data."}
     dual_half_readout: false
     roi_x_step: 16  # the smallest region of the CS135MU is 16 x 2 (manual). CHECK the steps of this one: a region that it does not take is refused
     roi_y_step: 2

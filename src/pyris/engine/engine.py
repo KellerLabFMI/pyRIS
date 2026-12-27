@@ -29,8 +29,8 @@ from .board import exposure_inputs, hand_outputs, sine_problem
 from .calibration import GalvoCalibration, calibrate, grid_points
 from .. import drivers
 from .brainmap import BrainMap
-from .config import (START_OUT, board_simulated, camera_timed, check_save_folder, fast_mode, installed_cameras, leds_apart, on_aux, pixel_bits, plays_opto, resolve_path, rig_name,
-                     save_session, save_overrides)
+from .config import (START_OUT, board_simulated, camera_modes, camera_timed, check_save_folder, fits_mode, installed_cameras, leds_apart, on_aux, pixel_bits, plays_opto, resolve_path, rig_name,
+                     save_session, save_overrides, unusual_modes)
 from .journal import commands
 from .files import camera_folder, check_disks, file_minutes, recording_folders, recording_names, records_folder
 from .guard import Guard
@@ -338,12 +338,15 @@ class Engine(StartsUp):
             if lines.camera_trigger[c] is None and not self.camera_timed:
                 raise RuntimeError(f"{name} has no trigger line (Settings, Cameras).")
 
-    def _say_readout(self, i: int) -> None:
-        """Only if the faster readout is switched on: that it is used, or that this camera has none."""
-        if self.cfg["sensor"].get("fast_readout"):
-            fast = fast_mode(self.cfg)
-            self._msg(f"Camera {i}: faster readout with {fast['bits']} bits, {fast['line_time_us']:g} µs per row" if fast else
-                      f"Camera {i} has no faster readout with fewer bits: it reads with {pixel_bits(self.cfg)} bits (Settings, Cameras).", "INFO" if fast else "WARN")
+    def _say_modes(self, i: int) -> None:
+        """Only what is not the usual mode of the camera, and what was chosen but this camera does not have."""
+        if modes := unusual_modes(self.cfg):
+            self._msg(f"Camera {i}: " + ", ".join(f"{what} {mode}" for what, mode in modes.items()))
+        has = self.cfg["sensor"].get("modes") or {}
+        for what, mode in (self.cfg["sensor"].get("chosen") or {}).items():
+            if mode not in ("", None) and not (what in has and fits_mode(has[what], mode)):
+                self._msg(f"Camera {i} has no {what} {mode}: it runs " + (f"with {camera_modes(self.cfg)[what]}" if what in has else "as usual")
+                          + " (Settings, Cameras).", "WARN")
 
     def _handle(self, src: str, kind: str, data) -> None:
         if kind == "closed":
@@ -367,7 +370,7 @@ class Engine(StartsUp):
                     self.sensor.width, self.sensor.height = data["sensor"]
                 self._msg(f"Camera {i} ({self.cfg['cameras'][i]['suffix']}): {data['model']}"
                           + (f", exposure output: {data['exposure_output']}" if data.get("exposure_output") else ""))
-                self._say_readout(i)
+                self._say_modes(i)
                 self._cooling_problem(i)
             elif kind == "cooling":
                 self.cam_info[i]["cooling"] = data
@@ -957,6 +960,8 @@ class Engine(StartsUp):
                 }
                 if (bits := pixel_bits(job["cfg"])) != 16:  # only then, so that the usual files stay as they were
                     extra["Bits_per_pixel"] = bits
+                if modes := unusual_modes(job["cfg"]):
+                    extra["Camera_modes"] = "; ".join(f"{what}: {mode}" for what, mode in modes.items())
                 if job["n_files"] > 1:
                     extra.update(File_of_recording=f"{part['index'] + 1} of {job['n_files']}",
                                  First_StackID=job["parts"][0]["stack"], First_frame_in_recording=part["first"])
@@ -1441,6 +1446,7 @@ class Engine(StartsUp):
                       **({"leds_seen_by_listener": self.led_link.report()} if self.led_link is not None else {}),
                       **self._frame_times(job)},
             "roi_sensor": (params.roi or full_roi(self.sensor)).as_list(), "binning": params.binning,
+            "camera_modes": camera_modes(cfg),
             "cameras": [dict(cfg["cameras"][c], info=self.cam_info[c]) for c in job["cams"]],
             "leds": cfg["leds"], "led_sources": job["led_sources"], "laser": self.laser.status(),
             "opto_from": cfg["hardware"]["opto_from"] if self.has_opto or self.opto_on_aux else None,

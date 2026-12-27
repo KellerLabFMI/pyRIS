@@ -67,7 +67,7 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
   asked. Its state is saved as `led_sources` in `_acq.json`. When the program closes, its output goes off.
 - COM ports are not probed. Only a port whose USB description names the laser is opened.
 - `hardware.usual_camera` (with `camera: auto`): tried first; its sensor is used for planning until a camera has answered,
-  and for the simulated one. Every camera file sets the same keys (tested), so nothing of the last camera is left.
+  and for the simulated one. Every camera file sets the same keys (tested), or they go back to the defaults, so nothing of the last camera is left.
 - The NI board is refused at the start if it cannot play digital lines from a hardware clock (`do_max_rate`).
 - Two cameras of different models are reported as an error: the timing is computed for one sensor.
 - `rig.engine` chooses engine and window (`ENGINES` in `rigs.py`), so another kind of setup does not touch this engine.
@@ -80,11 +80,18 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
 - **Hamamatsu and Andor cameras** (`drivers/pylablib_camera.py`): each value is read back after it was set. A region, exposure or frame rate that the camera cannot do is refused instead of
   taking the nearest one, and so is a camera that reads more slowly than the settings say, because then the light of one channel would fall into the images of the other. The counter starts
   at 1 in each recording; with Hamamatsu it has the gaps that the stamp of the camera shows. Andor's driver does not say which images are gone when its memory is full: the recording ends with an error then.
-- **Thorlabs cameras** (`drivers/camera/thorlabs.py`): own calls of the maker's library, because those of pylablib need numba. The same checks (`drivers/checked_camera.py`). Their global shutter is
-  planned like a rolling one: right, but slower than possible with lights in turn.
+- **Thorlabs cameras** (`drivers/camera/thorlabs.py`): own calls of the maker's library, because those of pylablib need numba. The same checks (`drivers/checked_camera.py`).
 - **Basler and FLIR for imaging** (`drivers/camera/genicam.py`, on `drivers/genicam.py`, which the behaviour cameras use too): FLIR puts its 12 bits at the upper end of 16. They are moved down, and
   every image is checked for bits below them, so that nothing is lost and no calculation in the camera goes unseen.
-- **`sensor.bits`**: how many bits of a pixel the camera uses, 16 for most. `pixel_bits(cfg)` takes the faster readout into account. `Bits_per_pixel` is in the `.wii` only if there are fewer than 16.
+- **`sensor.bits`**: how many bits of a pixel the camera uses, 16 for most. `pixel_bits(cfg)` takes the chosen modes into account. `Bits_per_pixel` is in the `.wii` only if there are fewer than 16.
+- **Modes of a camera** (`sensor.modes` in its file, `sensor.chosen` in the settings): each mode is a set of sensor settings that takes the place of the usual ones (`config.sensor(cfg)`); planning, drivers,
+  windows and files all read them there. A choice can also be a number with its limits (gain). The driver sets the mode, reads it back, and refuses to start if the camera did not take it.
+  `OF_ONE_CAMERA` in `drivers/__init__.py` goes back to the defaults when another camera is applied.
+- **Shutters** (`sensor.shutter`): `rolling`, `global`, `reset` (`engine/timing.py`). `Schedule.first_ticks` and `last_ticks` are the times from the first to the last row at the start and at the end of the
+  exposure. The check of the light goes through every start and, with a global reset, every length of a row.
+- **pco.edge 5.5 with Camera Link**: `raw_columns` refuses a region that would come compressed, and the driver looks for the table (`get_active_lookup_table`) after arming and after the start of the recording,
+  because pco's driver may choose it only then.
+- **Time per row of a pco camera**: the one that the camera says is taken only within 5 % of the one in its file. It is made for light sheets, and could be that of another speed.
 - Camera, light sources and laser can be changed in Settings (from `drivers.choices` and `devices("led")`, never a list of its own). An LED
   is replaced at its place in `leds` and keeps its line, so that the length of the list never changes. What belonged to one camera or laser
   only (serial number, cooling, trigger delay, name, wavelength, port) is cleared with it.
@@ -110,7 +117,7 @@ pco.edge 4.2 CLHS (fibre optic): as the Camera Link version, with 9.68 µs per r
 274 instead of 272 MHz. The driver takes the pixel rate of the camera nearest to the one in `devices/`, within 2 %.
 
 Prime 95B: rules from FiberQuest's tests: port 0, speed 1, gain 1 is the only 16 bit mode; speed 0 has 12 bit with three
-gains, of which pyRIS takes the first, "Full well" (only with `sensor.fast_readout`, never tried; other models: the fastest entry of PyVCAM's table with these bits, and a run is
+gains (chosen as a mode, never tried; other models: the fastest entry of PyVCAM's table with these bits and this gain, the slowest one with `speed: slow`, and a run is
 prepared at the start to ask for the time per row: a Kinetix has two readouts with 16 bit, one of them 16 times slower); clearing "Never"; ask the camera
 nothing but frames while it runs (its readout time, asked then, ends the run); all filters in the camera off, or no start.
 

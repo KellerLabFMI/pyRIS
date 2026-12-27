@@ -228,7 +228,8 @@ other programs that run the same device, and tried with imitations only. They ar
 | Device | Sources of the driver | To check first |
 |---|---|---|
 | Hamamatsu ORCA-Flash4.0 V3, ORCA-Fusion, ORCA-Fusion BT | Hamamatsu's manuals, navigate, pylablib | first trigger and first frame, delay from trigger to exposure |
-| Andor Zyla 4.2, Sona and Marana 4.2B-11 | Andor's hardware guides, Micro-Manager, pylablib | the same |
+| Andor Zyla 4.2 and 5.5, Neo 5.5, Sona and Marana 4.2B-11 | Andor's hardware guides, Micro-Manager, pylablib | the same |
+| pco.edge 5.5 (Camera Link, Camera Link HS, USB) | pco's user and interface manuals, its Python package, the driver of the ESRF (Lima), pylablib | the same, the name that it gives, the change of the shutter, the level of the exposure output with the global shutter |
 | Photometrics Kinetix, Kinetix22, Prime BSI, Prime BSI Express | data sheets, PVCAM's manual, PyVCAM, navigate; the driver of the Prime 95B | the same, the time per row, whether the next exposure can start during the readout |
 | Thorlabs Kiralux CS505MU, CS235MU, CS135MU, Quantalux CS2100M | Thorlabs' manual, Micro-Manager, pylablib | the same, the numbers of the images, binning, steps of a region |
 | Basler ace acA1920-155um, FLIR Blackfly S BFS-U3-51S5M | Basler's documentation, FLIR's data sheet, Micro-Manager | the same, the level of the exposure output, binning, steps of a region |
@@ -245,8 +246,8 @@ other programs that run the same device, and tried with imitations only. They ar
 - **Dispersion compensation** (DeepSee of the InSight) stays as it is set in the maker's program.
 - **Lights with a TTL input** (CoolLED, Lumencor, Thorlabs DC2200, Prizmatix) need no driver: take *LED of another wavelength* and enter its line.
 - **Not supported on purpose:** the older Sutter MP-285 controller. It can crash when its knob box is used while a computer talks to it (documentation of ACQ4).
-- **Bits per pixel.** The Hamamatsu, Andor and Photometrics cameras are read with 16 bit (the latter also with the
-  [faster readout](widefield.md#faster-readout-with-fewer-bits)), the Kiralux, Basler and FLIR cameras with 12 (CS135MU: 10): a pixel of those is full at 4,095 or 1,023 counts. The live view, its warning and the
+- **Bits per pixel.** The Hamamatsu, Andor, pco and Photometrics cameras are read with 16 bit, the Kiralux, Basler and FLIR cameras with 12 (CS135MU: 10), unless
+  [another mode](widefield.md#modes-of-the-camera) is chosen: a pixel with 12 bit is full at 4,095 counts, with 10 bit at 1,023. The live view, its warning and the
   `.wii` go by that (`sensor.bits` in the file of the camera). A camera that gives another number of bits is refused.
 - **Thorlabs cameras** need a longer trigger pulse than pyRIS gives by itself: *Settings*, *Board*, *Camera trigger pulse*, 200 µs. pyRIS says so if it is too short.
 - **Basler and FLIR cameras**: the trigger goes to their opto-isolated input (Basler *Line 1*, FLIR *Line 0*), the exposure output is the opto-isolated one (*Line 2*, *Line 1*). Through the

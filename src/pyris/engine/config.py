@@ -92,8 +92,18 @@ DEFAULTS: dict = {
         "trigger_delay_us": 0,  # measured camera trigger delay, shifts LED windows
         "fifo_frames": 2000,  # frames buffered in the driver
         "bits": 16,  # how many bits of a pixel the camera uses, from its file in devices/. In the files every pixel has 16
-        "fast_mode": {},  # from the file of the camera in devices/: bits and line_time_us of its faster readout; {}: it has none
-        "fast_readout": False,  # True: use it. Fewer bits, so a pixel is full with less light (Settings, Cameras)
+        # rolling: the rows start one after the other. global: all start and end together. reset: all start together and end one after the other
+        "shutter": "rolling",
+        "start_delay_rows": 1,  # from the trigger until the first row exposes, at most, in rows
+        "min_exposure_rows": None,  # the exposure is at least the readout and so many rows; None: no such limit
+        "max_exposure_ms": None,
+        "raw_columns": None,  # with more of them (after binning) the camera compresses the pixels with loss; None: never
+        "frame_overhead_rows": 0,  # as frame_overhead_us, for what takes the camera a number of rows
+        # from the file of the camera in devices/: what its maker lets one choose, {Shutter: {Rolling: {}, Global: {shutter: global}}}. What stands behind
+        # a choice takes the place of the values here (sensor()). The first of each is used if nothing is chosen. Or a number:
+        # {Gain: {number: gain_db, lo: 0, hi: 36, unit: dB}}, where lo is used if nothing is entered
+        "modes": {},
+        "chosen": {},  # {Shutter: Global} (Settings, Cameras)
     },
     "leds": [
         # 'suffix' names the file of this LED's channel in multiplexed (one camera) recordings;
@@ -262,15 +272,43 @@ def installed_cameras(cfg: dict) -> list[int]:
     return [i for i, c in enumerate(cfg["cameras"]) if c.get("installed", True)]
 
 
-def fast_mode(cfg: dict) -> dict:
-    """The faster readout with fewer bits (bits, line_time_us) if it is switched on and this camera has it, else {}."""
+def camera_modes(cfg: dict) -> dict:
+    """The mode of the camera wherever its maker offers a choice: {Shutter: Rolling, Gain: 0.0}. What was chosen for another camera does not count."""
     s = cfg["sensor"]
-    return (s.get("fast_mode") or {}) if s.get("fast_readout") else {}
+    chosen = s.get("chosen") or {}
+    return {what: chosen[what] if fits_mode(of, chosen.get(what)) else usual_mode(of) for what, of in (s.get("modes") or {}).items()}
+
+
+def usual_mode(of: dict):
+    """Of one choice in the camera's file: the first, or the lowest number."""
+    return float(of["lo"]) if "number" in of else next(iter(of))
+
+
+def fits_mode(of: dict, value) -> bool:
+    if "number" in of:
+        return isinstance(value, (int, float)) and of["lo"] <= value <= of["hi"]
+    return value in of
+
+
+def unusual_modes(cfg: dict) -> dict:
+    """Those that are not the usual ones of this camera, as words: {Shutter: Global, Gain: 6 dB}."""
+    of = cfg["sensor"].get("modes") or {}
+    return {what: f"{mode:g} {of[what].get('unit', '')}".strip() if "number" in of[what] else mode
+            for what, mode in camera_modes(cfg).items() if mode != usual_mode(of[what])}
+
+
+def sensor(cfg: dict) -> dict:
+    """The settings of the camera's sensor, as they are in the modes that are chosen."""
+    s = dict(cfg["sensor"])
+    for what, mode in camera_modes(cfg).items():
+        of = cfg["sensor"]["modes"][what]
+        s.update({of["number"]: mode} if "number" in of else of[mode] or {})
+    return s
 
 
 def pixel_bits(cfg: dict) -> int:
     """How many bits of a pixel the camera uses. In the files every pixel has 16."""
-    return int(fast_mode(cfg).get("bits") or cfg["sensor"].get("bits") or 16)
+    return int(sensor(cfg).get("bits") or 16)
 
 
 def top_count(cfg: dict) -> int:
@@ -279,8 +317,8 @@ def top_count(cfg: dict) -> int:
 
 
 def line_time_us(cfg: dict) -> float:
-    """Time in which the camera reads one row, in the mode that is switched on."""
-    return float(fast_mode(cfg).get("line_time_us", cfg["sensor"]["line_time_us"]))
+    """Time in which the camera reads one row, in the modes that are chosen."""
+    return float(sensor(cfg)["line_time_us"])
 
 
 def light_places(cfg: dict) -> list[int]:

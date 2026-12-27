@@ -13,7 +13,12 @@ settings:
     pixel_um: 6.5
     line_time_us: 5  # Dynamic Range mode
     bits: 16
-    fast_mode: {bits: 8, line_time_us: 0.836}  # Speed mode: a pixel is full with 200 instead of 15,000 electrons
+    modes:  # all of its data sheet
+      Readout:
+        "Dynamic Range, 16 bit": {}
+        "Sensitivity, 12 bit": {bits: 12, line_time_us: 4.71, note: "Sensitivity: a pixel is full with 1,000 instead of 15,000 electrons."}
+        "Speed, 8 bit": {bits: 8, line_time_us: 0.836, note: "Speed: a pixel is full with 200 instead of 15,000 electrons."}
+        "Sub-Electron, 16 bit": {line_time_us: 80.12, speed: slow, note: "Sub-Electron: the least noise, and a pixel is full with 1,000 instead of 15,000 electrons."}
     dual_half_readout: false
     roi_x_step: 4  # CHECK: the camera may take finer steps
     roi_y_step: 4
