@@ -108,6 +108,7 @@ class EphysTraces(QtCore.QObject):
         self.channel, self.other = SignalChoice("Signals"), theme.ShortCombo(12)
         self.channel.changed.connect(lambda names: self._chosen(self._key, names))
         self.other.setAccessibleName("Over the signal")
+        self.other.help = "This is drawn over the chosen signal, with its axis at the right"
         self.other.setMaximumWidth(220)
         self.other.activated.connect(lambda _i: self._chosen("other", self.other.currentData()))
         self.filter = FilterChoice(self.state["filters"])

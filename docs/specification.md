@@ -39,6 +39,10 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
   a recording, the frames of each depth and the full result of the frame check are then kept nowhere.
 - Everything else about a recording (`_frames.csv`, `_stim.csv`, `_opto.yaml`, calibration, `_rois.json` with its images, snapshots) is in
   `records_folder`, in subfolders of 1000 stack IDs (`engine/files.py`), so it is found from the name of a movie, also if the movie was moved.
+- `_framelog.csv` (`storage.frame_details`, off by default, on in `newrig.empty`; `engine/framelog.py`): a row for each saved frame. Writer threads only append a note
+  to a list; a thread of its own makes the rows and writes them every 0.5 s. Two-photon: the acquisition process sends number, end and lost scans of its frames in
+  batches, and the engine joins them with the time-stamped answers of the devices (`Link.readings`, `twophoton/framedetails.py`). Widefield: in the camera
+  process (`recorder.FrameDetails`). Fiber recordings have the times of every image in `_aux.h5`. `framelog.add_table` puts it into an open NWB file as `TimeIntervals`.
 - While a recording runs, Python's search for unused objects is off in the camera processes, and online compression
   leaves the disk alone for 10 s whenever more than 4 frames wait.
 - After Stop or at the end, a camera that still writes waiting frames says so four times a second. The engine gives up a
@@ -1644,6 +1648,9 @@ that thread for the first z series, and the 3D window when it is first opened: s
   measurements, and gives way to one. It is used for 15 rounds at most, a measured one for 40: further ones only drew dark lines beside
   the dendrites. Rather too wide than too narrow: 20 % too narrow brought much less in made-up images, 40 % too wide did no harm to them as a whole.
   On 42 real z series (2 µm steps, no beads to compare with) 35 gave one, 7.1 to 9.4 µm in z and 0.9 to 1.2 µm sideways; the others had 6 to 11 good fits of the 12 that are needed.
+- Large stacks: `sharpen.py` holds two copies of the stack beside its images, and `psf_guess.py` looks at more than 100 million voxels in parts. `sharpen.room_for` asks for the free memory
+  before any is taken, and leaves 1.5 GB, because a computer without free memory gets slow for a recording, too. The program that shows the images reads them depth by depth.
+- What a file of another microscope does not say about its depths is asked (`Layout.step_known`), never assumed. `OtherMovie.as_depths` makes a z series of images that the file calls nothing or times.
 - *A second look at each mark* (`secondlook.py`). In the lab's z series the public network is as sure of many an edge of a dendrite as of a spine. What tells them apart is what it says
   there in mirror images and in the depths above and below, and how near a dendrite is: five numbers, weighed by a logistic regression, because a few hundred answers bear no
   more. How bright, round or wide the mark is in the image, and whether it stands apart, added nothing. In 200 places of recordings that it had not learned from, it put the spine before
@@ -2225,7 +2232,8 @@ Shreyas, 2026-12-24: the EEG recorded so far with Open Ephys and HACER-MAN has t
 - **Driver for SpikeGadgets** (issue #535; `drivers/electrodes/spikegadgets.py`): reads the Main Control Unit over Ethernet, as Trodes does, whose published source (GPL-3.0 or later)
   describes the protocol. Not through Trodes and its network interface, because that would put a second program between the board and the file, with a delay for the closed loop and
   possible losses that pyRIS cannot see. One UDP packet is one sample, so 30,000 of them come per second; they are taken in the thread that reads the board, out of 64 MB that the
-  system keeps for it. Tried only against an imitation: 1024 electrodes at 30 kHz for 20 s over the network interface of one Linux computer, none lost, with a fifth of one core.
+  system keeps for it. The port is opened only at the network card that leads to the unit. Windows allows that although Trodes has the port at all cards, and tells neither, so
+  pyRIS first asks Windows which program has the port (`drivers/udp_ports.py`), only while it connects. Tried only against an imitation: 1024 electrodes at 30 kHz for 20 s over the network interface of one Linux computer, none lost, with a fifth of one core.
   How long the head of a packet is depends on the headstage; the driver looks at some packets before it listens and refuses what does not fit. A damaged packet counts as lost and
   does not end the recording.
 - **The rest of the SpikeGadgets hardware** (issue #574; the bytes in `drivers/spikegadgets.py`, the USB socket as a driver of its own, `spikegadgets_usb.py`, which only

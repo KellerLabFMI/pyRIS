@@ -23,9 +23,8 @@ class Downsample(QtWidgets.QWidget):
         row.addWidget(theme.label("Downsample to"))
         self.box = theme.ShortCombo(8)
         self.box.setAccessibleName("Downsample the signals to")
-        self.box.help = ("Share of the samples that is drawn: the lowest and the highest value of each stretch, so that no spike is left out. "
-                         "The files and the closed loop have every sample. Slow signals are drawn with all of theirs: there is never less than "
-                         "one point for two pixels.")
+        self.box.help = ("Share of the samples that is drawn, with the lowest and highest of each stretch, so no spike is lost. "
+                         "The files keep every sample")
         for p in KEEP_PERCENT:
             self.box.addItem(f"{p}%", p)
         self.box.setCurrentIndex(max(0, self.box.findData(shown.get(KEY, KEEP_PERCENT[-1]))))

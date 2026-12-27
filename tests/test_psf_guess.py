@@ -81,6 +81,38 @@ def test_too_few_depths_and_empty_images_give_none():
     assert not psf_guess.guess(np.ones((9, 4, 4), np.float32), (2.0, 0.5, 0.5))
 
 
+def confocal(depths, step_um=0.3, psf=(0.8, 0.28), seed=2):
+    """Thin lines that go on above and below what was recorded, with pixels of 0.1 µm."""
+    rng, size = np.random.default_rng(seed), np.array((step_um, 0.1, 0.1))
+    beyond = int(1.5 / step_um)
+    light = np.zeros((depths + 2 * beyond, 300, 300), np.float32)
+    along = np.arange(-60, 60, 0.05)[:, None]
+    for _ in range(45):
+        turn = rng.uniform(0, np.pi)
+        at = ((rng.random(3) * light.shape * size + along * (rng.normal(0, 0.05), np.sin(turn), np.cos(turn))) / size).round().astype(int)
+        light[tuple(at[((at >= 0) & (at < light.shape)).all(1)].T)] += rng.uniform(0.5, 1.5)
+    light = ndimage.gaussian_filter(light, np.array((psf[0], psf[1], psf[1])) / sharpen.FWHM / size)
+    return rng.poisson(light / np.percentile(light, 99.7) * 400 + 60).astype(np.float32)[beyond:beyond + depths], tuple(size)
+
+
+def test_a_shallow_stack_of_a_confocal_microscope():
+    """4 µm deep: enough for a PSF of 0.8 µm, but not for one as long as the stack."""
+    images, size = confocal(14)
+    got = psf_guess.guess(images, size)
+    assert got.fwhm_um[0] == pytest.approx(0.8, rel=0.15) and got.fwhm_um[1] == pytest.approx(0.28, rel=0.15), got
+    images, size = confocal(9, psf=(2.4, 0.5))
+    got = psf_guess.guess(images, size)
+    assert not got and ("not deep enough" in got.why or "too few thin" in got.why), got
+
+
+def test_a_large_stack_is_looked_at_in_parts(monkeypatch):
+    images, size = tissue(1.0)
+    whole, done = psf_guess.guess(images, size), []
+    monkeypatch.setattr(psf_guess, "PART", images.size / 2.5)
+    got = psf_guess.guess(images, size, lambda k, of: done.append(k / of))
+    assert np.allclose(got.fwhm_um, whole.fwhm_um, rtol=0.1) and done == sorted(done) and done[-1] <= 1, (got, whole)
+
+
 def viewed(folder, images, size):
     np.savez(folder / "images.npz", images=images, size_um=size)
     plan = reconstruct.Plan("a.bin", "", zlayout.Layout(1, tuple(np.arange(len(images)) * size[0]), um_per_px=(size[2], size[1])), guess_psf=True, scene=False)

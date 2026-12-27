@@ -349,6 +349,9 @@ class FiberEngine(Engine):
         return problems + ([self.stim_error] if self.stim_error else []), exposures
 
     # ------------------------------------------------------------------ files
+    def _details_spec(self, job, part, e) -> dict:
+        return {}  # the _aux.h5 has the times of every image
+
     def _file_names(self, cfg, stack, chans) -> dict:
         names = recording_names(cfg, stack, [e["suffix"] for e in chans], [e["camera"] for e in chans])
         while any((names["folder"] / f"{names['base']}{end}").exists() for end in ("_config.h5", "_aux.h5")):

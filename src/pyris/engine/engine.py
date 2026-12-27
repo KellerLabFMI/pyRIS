@@ -31,7 +31,7 @@ from .. import drivers
 from .brainmap import BrainMap
 from .confocal.control import Confocal, present as confocal_kinds
 from .config import (START_OUT, board_simulated, camera_modes, camera_timed, check_save_folder, fits_mode, installed_cameras, leds_apart, on_aux, pixel_bits, plays_opto, resolve_path, rig_name,
-                     save_session, save_overrides, unusual_modes)
+                     save_session, save_overrides, top_count, unusual_modes)
 from .journal import commands
 from .endings import raw_ending, said
 from .files import camera_folder, check_disks, file_minutes, recording_folders, recording_names, records_folder
@@ -1021,10 +1021,22 @@ class Engine(StartsUp):
                 if job["cfg"].get("raw_ending") and (own := said(names[f"wid{k}"].suffix, ".wid")):
                     extra["Raw_ending"] = own
                 outputs.append({"wid": str(names[f"wid{k}"]), "wii": str(names[f"wii{k}"]),
-                                "frames_csv": str(names[f"frames{k}"]), "wii_extra": extra})
+                                "frames_csv": str(names[f"frames{k}"]), "wii_extra": extra, **self._details_spec(job, part, e)})
             out[c] = {"index": part["index"], "unit": part["unit"], "first": part["first"], "outputs": outputs,
                       "lost_file": str(resolve_path(self.cfg, self.cfg["lost_frames_folder"]) / f"{names['base']}_camera{c}.txt")}
         return out
+
+    def _details_spec(self, job, part, e) -> dict:
+        """What the camera process needs for the table of each frame (../framelog.py): times in ticks from the first trigger of this file."""
+        if not job["cfg"]["storage"]["frame_details"]:
+            return {}
+        sched = job["schedule"]
+        start, timed = part["first"] * sched.cycle_ticks, not job["gen"].camera_waits
+        pulses = {"opto": [(on - start, off - start) for on, off, *_ in job["table"].log], **{p.module: [(a - start, b - start) for a, b in zip(p.on, p.off)] for p in job["stim"]}}
+        return {"details": {"path": str(part["names"][f"details{e['channel']}"]), "rate": sched.sample_rate_hz, "cycle": sched.cycle_ticks,
+                            "trigger": e["trigger"], "exposure": round(sched.exposure_s * sched.sample_rate_hz),
+                            "full": top_count(job["cfg"]),
+                            "pulses": {k: v for k, v in pulses.items() if v} if timed else {}}}
 
     LATE_S = 1.0  # so long the frames wait in memory for a stack ID; then the recording goes on in the same file
 

@@ -158,7 +158,8 @@ class Switches(QtWidgets.QWidget):
         lay.addLayout(row)
         self.solid.toggled.connect(self._other_view)
         self.short_z = QtWidgets.QCheckBox("Control the z-spread")
-        self.short_z.setToolTip(f"Ticked: z is drawn at {100 * Z_DRAWN:.3g}\u00a0% of its length, because the microscope blurs so much more in z")
+        self.short_z.setToolTip(f"Only for viewing: z is drawn at {100 * Z_DRAWN:.3g}\u00a0% of its length. The data really have a larger spread in z, from the blur of the "
+                                "microscope, and are not changed")
         self.sharp, self.flat = QtWidgets.QCheckBox("Deconvolved"), QtWidgets.QCheckBox("Background removed")
         self.flat.setToolTip("What lies between the bright structures of a depth is taken away, so that the dendrite and its spines stay bright on a dark ground")
         for b in (self.sharp, self.flat, self.short_z):

@@ -124,6 +124,7 @@ the details of the recordings (events, ROIs, frame lists) share the folder for t
 | `_acq.json` | optional, off by default. Everything: schedule, ROI, board clock, devices, result of the frame checks |
 | `.h5` | optional: a lossless compressed copy beside the `.wid`, verified against it. The Imaging page says when it is on |
 | `_chXXX_frames.csv` | only when frames were lost. Per frame: camera counter (gaps are lost frames), arrival time, and whether it is a blank one in the place of a lost frame |
+| `_chXXX_framelog.csv` | optional (Settings, *Storage*, *Save the details of each frame in a table*): on for new setups, off for those of the lab. One row for each frame: begin and end, camera counter, arrival, blank or not, saturated pixels, and how long the opto laser or another stimulation was on in it |
 | `_stim.csv` | every laser pulse: time, target, galvo volts, power, and the frame of each camera |
 | `_miniscope.csv` | only of a [miniscope](miniscope.md#files): per image its times, the orientation of the head, light, gain and focus |
 | `_ch525-corrected.wid`, `.wii`, `.csv` | only if it was asked for in the data viewer: a [corrected copy](miniscope.md#corrected-copy) of a miniscope recording |
@@ -145,6 +146,7 @@ One pair of `.bin` and `.ini` per channel, in the format of the present program.
 | `_ch525.ini`, `_ch610.ini` | settings, see below |
 | `_acq.json` | optional, off by default. Everything: plan, changes during the recording, depths, laser power and gain, stage positions, devices, result of the frame checks |
 | `_frames.csv` of each movie | only when frames were lost: which ones. A blank frame is in the place of each, so the times stay right |
+| `_framelog.csv` | optional (Settings, *Storage*, *Save the details of each frame in a table*): on for new setups, off for those of the lab. One row for each frame: begin and end, blank or not, scans averaged, stage, depth, piezo, laser power, wavelength and shutter, gain of the PMTs, saturated pixels, light of the opto laser. See [two-photon.md](two-photon.md#details-of-each-frame) |
 | `_rois.json` | saved locations, stage position and mouse |
 | `_ref_ch525.png`, `_ref_ch610.png` | the mean image of each channel (and piezo layer), as 16-bit PNG |
 | `_stim.csv`, `_opto.yaml` | only with opto stimulation: every pulse with its time, frame and line; the plan |

@@ -25,6 +25,7 @@ import time
 
 from .exposure_log import BLANK
 from .framevalues import ValuesFile
+from .framelog import FrameLog, Share, saturated
 from .lostframes import LostFrames
 from .widfile import WidWriter, check_counters, write_wii
 
@@ -38,6 +39,30 @@ def open_writer(output: dict):
     return WidWriter(output["wid"])
 
 
+class FrameDetails(FrameLog):
+    """The details of each frame of one movie. A note: the row of the frame and its pixels at the highest value. d: Engine._details_spec."""
+
+    def __init__(self, d: dict, first: int):
+        self.d, self.first, self.tick = d, first, None  # tick: of the first exposure, if the board has seen them
+        self.light = {name: Share(*zip(*rows)) for name, rows in d["pulses"].items()}
+        super().__init__(d["path"], ["frame", "start_s", "stop_s", "status", "camera_counter", "camera_time_s", "arrival_s", "exposure_tick",
+                                     "saturated_px", *(f"{name}_ms" for name in self.light)], self._rows)
+
+    def _rows(self, notes):
+        rate, exposure = self.d["rate"], self.d["exposure"]
+        for row, full in notes:
+            n, tick = row["frame"] - self.first, row.get("tick")
+            if tick is not None:
+                self.tick = tick if self.tick is None else self.tick
+                begin = tick - self.tick
+            else:
+                begin = n * self.d["cycle"] + self.d["trigger"] if self.tick is None else None
+            known = begin is not None
+            yield [n, round(begin / rate, 6) if known else None, round((begin + exposure) / rate, 6) if known else None, row["status"], row["counter"],
+                   row.get("camera_time"), "" if row["arrival"] == "" else round(row["arrival"], 6), tick, full,
+                   *(round(1000 * s.within(begin, begin + exposure) / rate, 4) for s in self.light.values())]
+
+
 class _Part:
     def __init__(self, spec: dict, last_counter: int | None):
         self.index = spec["index"]
@@ -45,6 +70,7 @@ class _Part:
         self.before: _Part | None = None  # while channels still write into it
         self.outputs = spec["outputs"]
         self.writers = [open_writer(o) for o in self.outputs]
+        self.details = [FrameDetails(o["details"], self.first) if "details" in o else None for o in self.outputs]
         self.rows = [[] for _ in self.outputs]
         self.values = [ValuesFile(o["values_csv"], o.get("values_more")) if o.get("values_csv") else None for o in self.outputs]
         self.lost = LostFrames(spec["lost_file"])  # numbers in this file; before a gap in the counter: of the next frame
@@ -233,6 +259,8 @@ class Recorder:
         if part.values[k] is not None and (problem := part.values[k].add(row["frame"] - part.first, row)):
             self.send("note", problem)
         part.rows[k].append(row)
+        if part.details[k] is not None:
+            part.details[k].put((row, 0 if row["status"] == BLANK else saturated(frame, part.details[k].d["full"])))
         if row["status"] == BLANK:
             self._blank += 1
             part.lost.add(row["frame"] - part.first)
@@ -249,6 +277,9 @@ class Recorder:
             self.send("part_checked", {"index": part.index, "lost": result["lost"]})
             error = None
             t = time.perf_counter()
+            for details in filter(None, part.details):
+                if problem := details.close():
+                    self.send("note", f"{problem}. The images are not affected.")
             for k, o in enumerate(part.outputs):
                 try:
                     part.writers[k].close(wait_for_disk=not self._writer.is_alive())

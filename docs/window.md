@@ -250,6 +250,7 @@ The files are only read.
 | TIFF | `.tif`, `.tiff`, `.btf`: OME, ImageJ, ScanImage, MetaMorph (`.stk`), plain ones, and numbered files with one image each | ImageJ: a real file; others: files made by the tests |
 | Leica | `.lif`, `.lof` | not with a real file |
 | Olympus | `.oib`, `.oif` with its folder | `.oif`: real files |
+| Femtonics (MESc, MES) | `.mesc`, and `.mes` of MES up to version 7 | `.mesc`: short real time series; everything else: made-up files |
 | Imaris | `.ims`, from version 5.5 on | files made by the tests |
 | Trodes (SpikeGadgets) | `.rec`: electrodes, digital and analog inputs, motion sensors | files made by the tests |
 | NWB | `.nwb`: image series, all signals with a time, trials | real files with signals; images: files made by the tests |
@@ -257,12 +258,20 @@ The files are only read.
 - **Time series or z series?** If there are more times than depths, each depth is a time series, and *Layer* chooses it, as with a piezo. Otherwise it is
   a z series, or several one after the other. ImageJ calls all images "slices" if nobody has told it what they are: more than 200 without a step in z are taken
   for times. Positions, scenes and the images of a Leica project are chosen with *Layer*, too.
-- **Size of a pixel, step in z and frame rate** come from the file. What the file does not say stays unknown, and the line above the images says so.
+- **Show as z series:** a file that names no frame rate may hold depths and not times, as a plain TIFF does. The button below the images shows them as a z series, once you have entered the step in z.
+  It counts until another file is opened; the file is not changed.
+- **Size of a pixel, step in z and frame rate** come from the file. What the file does not say stays unknown, and the line above the images says so. *Deconvolve* asks for what it needs of it.
 - **Values** of 8 and 16 bits stay as they are. Others (32 bits, decimals) are shown in 16 bits, multiplied by a power of ten if needed; the line above the images says
   by how much. ΔF/F does not change by it.
 - **Whole slides** and other images above 67 million pixels are shown at a smaller size, if the file has one.
 - **Bruker:** the voltage recording is lined up with the first image of its cycle if the scan has started it, otherwise only roughly, by the times in the `.xml`. The
   signals line says which. Raw data that Prairie View has not converted to TIFF yet cannot be opened. Pulses of *Mark Points* are not shown.
+- **Femtonics:** each measurement (`MUnit`, in `.mes` files `DF`) of the file is a *Layer*, those that MESc keeps as a reference come last. Values and the way up are those of MESc: some files have
+  the values upside down, others with the dark level of the detector. Where that makes some negative, they are halved, so that all fit into 16 bits.
+  - *Line and point scans:* the line of each time is shown at least 16 pixels high, so that ROIs can be drawn on it. *Chessboards and ribbons:* the ROIs lie side by side in one
+    image, as in the file. *Volumes and several layers:* each depth is a time series.
+  - Analog inputs and all other curves of a `.mesc` file become signals. Their names begin with the measurement, and those of the first one shown are lined up with its images.
+  - If MESc paused during a recording, the line above the images says when and for how long. ROIs drawn in MESc are not shown.
 - **NWB:** signals and images have the times of the file, counted from the first image. Trials can be chosen as events, for the mean response around them. Images are
   taken as [time, x, y], as the standard says; a file that has them the other way round is seen mirrored at its diagonal. Not shown: ROI masks, spike times,
   and images that are in a file beside it.
