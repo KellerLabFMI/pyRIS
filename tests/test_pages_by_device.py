@@ -155,9 +155,12 @@ def test_electrophysiology_and_recorder_on_the_imaging_computer_record_together(
     assert aux.engine.recordings[0]["base"] == "S1-T1" and w.problem_text() == ""
 
 
-def test_the_photometry_of_a_setup_can_be_taken_out_in_the_window(app, tmp_path, monkeypatch):
+def test_the_photometry_of_a_setup_can_be_taken_out_in_the_window(monkeypatch):
     """rig1-wf-optostim has it as a part. A user who does not need it needs no file for that."""
+    from PySide6 import QtWidgets
+
     from pyris.gui import computers
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     saved = []
     monkeypatch.setattr(computers, "save_overrides", lambda cfg, sections: saved.append(sections))
     cfg = load_config(rigs.rigs()["rig1-wf-optostim"].path, session=False)
@@ -169,6 +172,7 @@ def test_the_photometry_of_a_setup_can_be_taken_out_in_the_window(app, tmp_path,
     assert saved == [{"auxrec": {"rig1-wf-optostim": None}}] and streams.places(cfg, "auxrec") == {}
     assert ("auxrec", "rig1-wf-optostim") in computers.ComputersPart(cfg, "imaging").boxes  # it can be put back
     part.deleteLater()
+    app.processEvents()
 
 
 def test_a_device_that_does_not_answer_locks_its_page_until_it_does(start, monkeypatch):
