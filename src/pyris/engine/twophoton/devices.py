@@ -19,6 +19,7 @@ WORLD = ("x", "y", "z_fine", "z_coarse", "rotation", "power", "gain0", "gain1", 
          "focus", "focus_at", "focus_live",  # of a focus lens: where it shall be, where it is, does the scanner move it?
          "mirror_zero", "mirror_on",  # MEMS mirror whose amplifier the lens driver switches (mems.enabled_by_lens): scanner at 0 V; amplifier on
          "power_at", "second", "power_live",  # timed modulator (beam.py): the power that the scanner plays now, that of the second laser, does it play at all?
+         "slm_wanted", "slm_shown",  # numbers of the patterns of the light modulator (slm.py): which one the scan needs, which one is there; -1: none
          "grid")  # simulated: a slide with a grid is under the objective (distortion.py)
 AXES = ("x", "y", "z_fine", "z_coarse", "rotation")
 
@@ -81,6 +82,7 @@ class Scanner(Device):
 
     mirrors = (RESONANT,)
     problem = ""  # why it cannot go on; the acquisition then ends
+    keeper = None  # of the holograms in this run (slm.py)
     calm = False  # the next scan is a time series, during which nobody moves the focus
     flicker_problem = ""  # why the monitor flicker stopped; a scan goes on
 
@@ -126,6 +128,7 @@ class Digitizer(Device):
     mirrors = (RESONANT,)
     line_offset = 0  # samples, on top of digitizer.start_delay
     pulses = None  # of the opto laser in this run: only the simulated one looks at them
+    keeper = None
 
     def set_line_offset(self, samples: int) -> None:
         """Brings the two scan directions in line. Also while it runs."""

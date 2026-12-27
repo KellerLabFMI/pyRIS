@@ -27,7 +27,7 @@ DEVICE_KEYS = ("hardware", "cameras", "sensor", "leds", "led_limits", "board", "
                "calibration", "channels", "scan", "scanner", "piezo", "digitizer", "detectors", "detector",
                 "flicker", "imaging_laser", "power", "stage", "analog_in", "trigger", "ball", "outputs", "stim_modules", "stim_lines",
                 "pulse_out", "sound_out", "valves", "bonsai", "harp", "lights", "modulation", "patch", "amplifier", "pulse_outputs", "electrodes", "lines", "manipulator",
-                "commutator", "stimulator", "ephys", "auxrec", "behaviour", "vr", "camera", "disk", "pinhole", "focus", "splitter", "fret")
+                "commutator", "stimulator", "ephys", "auxrec", "behaviour", "vr", "camera", "disk", "pinhole", "focus", "splitter", "fret", "slm")
 NOT_KEPT = {"mouse_id": "", "notes": ""}  # of session_info
 MAIN = "Standard"
 

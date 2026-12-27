@@ -108,6 +108,7 @@ The setups that come with pyRIS, those of the Keller lab, are listed with their 
 | [Fluorescence lifetimes](docs/flim.md) | FLIM on new two-photon setups: photon timing units, cables, calibration, the window for lifetimes |
 | [FRET and FRAP](docs/fret-frap.md) | for new two-photon setups: the ratio of two channels live and in recordings, its calibration; bleaching with the opto laser or the imaging beam, and the recovery |
 | [Imaging laser switched with the mirrors](docs/two-photon.md#imaging-laser-switched-together-with-the-mirrors) | for new two-photon setups with a Pockels cell or AOM: two lasers in turn, stimulation with the imaging beam, gates of PMTs |
+| [Many targets at once](docs/two-photon.md#many-targets-at-once-with-a-light-modulator) | for new two-photon setups with a light modulator (SLM): holographic stimulation; untested |
 | [Training](docs/training.md) | water and air puffs for licks: the Training page of the auxiliary recorder |
 | [Stimulation](docs/stimulation.md) | the Stimulation page: opto, ECT, TMS, DBS, transcranial, tTIS and tDCS stimulation, the page Sensory stimuli with sound and air puffs, and which computer gives the pulses |
 | [Triggers and behaviour events](docs/triggers.md) | start a stimulation, an air puff, water or your own event by any recorded trace, or by a script of your own |

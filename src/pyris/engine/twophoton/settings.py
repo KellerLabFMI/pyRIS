@@ -54,6 +54,7 @@ TWOPHOTON: dict = {
         "opto": True,
         "opto_from": "imaging",  # board with the line of its pulses. aux: that of the auxiliary computer, which then controls the laser
         "pinhole": "none",  # for confocal imaging with one photon (engine/confocal/pinhole.py)
+        "slm": "none",  # a light modulator that splits the beam of the opto laser into one spot for each target (slm.py)
         "opto_scan_head": False,  # True: the opto laser has galvos of its own and is aimed at targets. Else it lights the whole field
     },
     "channels": [{"suffix": "ch525"}, {"suffix": "ch610"}],  # one per detector; the suffix ends the file name
@@ -292,6 +293,31 @@ TWOPHOTON: dict = {
         "mark_average": 30,  # frames of the images between the spots
         "tolerance_um": 10.0,  # a calibration whose spots fit worse is refused
     },
+    "slm": {  # holographic stimulation, only with hardware.slm (slm.py)
+        "pixels": None,  # width, height
+        "pitch_um": None,  # size of a pixel
+        "focal_mm": None,  # of the objective, divided by the magnification with which the SLM is imaged onto its back aperture
+        "beam_mm": None,  # diameter (1/e²) of the beam on the SLM; None: lit evenly
+        "index": 1.33,  # of what is under the objective
+        "two_pi_level": 256,  # grey value for 2π at the wavelength of the laser; 256: 0 to 255 are 0 to 2π
+        "correction_file": "",  # .bmp of its maker that makes it flat
+        "library_folder": "",
+        "lut_file": "",  # Meadowlark
+        "monitor": None,  # number of the screen that it is
+        "write_ms": 100.0,  # a pattern is on the SLM so long after it was given to it, at most
+        "settle_ms": 150.0,  # until the liquid crystal has followed: 2 to 145 ms, by model and wavelength (see its data sheet)
+        "ahead_s": 0.5,  # the pulses are given to the board so far ahead, and with them it is decided whether they get light
+        "zero_order_um": 15.0,  # no target nearer than this to the middle, where the light goes that is not bent
+        "field_um": None,  # farthest from the middle; None: as far as the pixels allow
+        "max_z_um": 100.0,  # farthest above and below the imaging plane
+        "z_scale": None,  # measured: real depth / calculated depth, negative if they go in opposite directions. None: only targets in the imaging plane
+        "max_mw_per_target": 30.0,  # at the sample; refused above. laser.max_power_mw is the limit of all targets together
+        "efficiency": [],  # [[µm from the middle, relative power], ...] measured; empty: calculated from the size of the pixels
+        "spiral_v": 0.0,  # with a scan head too: all spots together move in a spiral of this radius. 0: they stand still
+        "spiral_turns": 5.0,  # in one pulse
+        "calibration_file": "hologram_calibration.yaml",  # beside the rig file: µm of the hologram <-> pixels of the full two-photon field
+        "half_range_um": 100.0,  # calibration: from the middle to the outer spots
+    },
     "acquisition": {
         "type": "time",  # time | z | time_z
         "duration_s": 300.0,
@@ -484,6 +510,8 @@ TWOPHOTON: dict = {
         "line_offset": 0,  # the offset at which the simulated lines are in line (tests)
         "tissue_at": [0.0, 0.0, 0.0, 0.0],  # x, y, z, turn: the mouse is mounted differently (tests, trying it out)
         "scan_head": [4.0, 1.06, 14.0, -9.0],  # how the simulated scan head is mounted: turned, scaled, shifted in x and y (pixels)
+        "slm": [-5.0, 1.04, 9.0, 6.0],  # how the simulated hologram lies in the field: turned, scaled, shifted in x and y (pixels)
+        "slm_late_s": 0.0,  # the simulated light modulator is slower than it says (tests)
         "mw_at_full": 180.0,  # under the objective at 930 nm
         "room_light_mw": 0.05,  # on the sensor of the simulated power meter
         "bead_um": 0.2,  # of the simulated slide, which is there while the scan is zoomed

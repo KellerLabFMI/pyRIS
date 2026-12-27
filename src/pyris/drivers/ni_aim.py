@@ -14,9 +14,11 @@ Not tried on hardware. CHECK with the laser off or blocked, on an oscilloscope: 
 also when the resonant mirror is stopped during a pulse; and how long the galvos take for the longest move (galvo.settle_us)."""
 
 import threading
+import time
 
 import numpy as np
 
+from ..engine.twophoton import slm
 from ..engine.twophoton.beam import modulator_volts, same_beam
 
 
@@ -24,7 +26,11 @@ class AimOutput:
     AHEAD_S, CHUNK_S = 4.0, 0.5
     STILL_S = 0.3  # without a clock for so long, the outputs are switched off
 
-    def __init__(self, cfg, pulses, per_line=1):
+    def __init__(self, cfg, pulses, per_line=1, keeper=None):
+        """keeper: of the holograms (slm.py), if the modulator makes the pulses."""
+        self.keeper = keeper
+        if keeper is not None:
+            self.AHEAD_S, self.CHUNK_S = float(cfg["slm"]["ahead_s"]), slm.CHUNK_S
         self.g, self.d, self.pulses, self.per_line = cfg["galvo"], cfg["laser"], pulses, per_line
         self.aims, self.dims = pulses.galvo_v is not None, self.d["power_control"] == "analog"
         self.total = pulses.lines + 2  # the last ones are dark and parked
@@ -52,7 +58,8 @@ class AimOutput:
             volts = np.vstack([p.galvo_v, [self.g["park_v"]]])  # before the first move: k is -1
             rows += list(np.where((lines < self.total - 1)[:, None], volts[k], self.g["park_v"]).T)
         if self.dims:
-            rows.append(level_volts(self.d, p.level(lines, self.d["gate"] == "modulator")))
+            mw = p.level(lines, self.d["gate"] == "modulator")
+            rows.append(level_volts(self.d, mw if self.keeper is None else np.where(self.keeper.lit(first, end), mw, 0.0)))
         return np.stack(rows)
 
     def _channels(self, t):
@@ -92,17 +99,22 @@ class AimOutput:
         self.sent = end
 
     def _feed(self, task, chunk):
-        last, still = 0, 0.0
+        last, moved = 0, time.monotonic()
         try:
-            while not self._end.wait(0.05):
+            while not self._end.wait(0.05 if self.keeper is None else slm.LOOK_S):
                 if task.is_task_done():  # raises what went wrong on the board
                     return
                 out = task.out_stream.total_samp_per_chan_generated
-                still = still + 0.05 if out == last and out else 0.0
-                last = out
+                now = time.monotonic()
+                if out != last or not out:
+                    moved = now
+                still, last = now - moved, out
+                if self.keeper is not None:
+                    self.keeper.played(out // self.per_line)
                 if still > self.STILL_S:
                     raise RuntimeError("the clock of the scanner has stopped")
-                while self.sent < self.total and task.out_stream.space_avail >= min(chunk, self.total - self.sent) * self.per_line and not self._end.is_set():
+                while self.sent < self.total and task.out_stream.space_avail >= min(chunk, self.total - self.sent) * self.per_line \
+                        and (self.keeper is None or self.sent + chunk - out // self.per_line <= self.AHEAD_S * self.pulses.line_rate_hz) and not self._end.is_set():
                     self._write(task, self.sent, min(self.total, self.sent + chunk))
         except Exception as error:
             if not self._end.is_set():

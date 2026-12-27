@@ -19,7 +19,7 @@ import numpy as np
 
 from ...engine.config import plays_opto
 from ...engine.device import Wire
-from ...engine.twophoton import gate
+from ...engine.twophoton import gate, slm
 from ...engine.twophoton.beam import same_beam, timed, why_not
 from ...engine.twophoton.devices import Device, Scanner, do_all
 from ...engine.twophoton.flicker import is_timed, pattern, problem
@@ -60,8 +60,12 @@ class PulseOutput:
     AHEAD_S, CHUNK_S = 8.0, 1.0
     TICK_S = 200e-9
 
-    def __init__(self, s, pulses, cfg=None, light=True):
-        """cfg: for the gates of the PMTs, which are further lines of the same task. light False: only these, the laser has no line."""
+    def __init__(self, s, pulses, cfg=None, light=True, keeper=None):
+        """cfg: for the gates of the PMTs, which are further lines of the same task. light False: only these, the laser has no line. keeper: of the
+        holograms (slm.py)."""
+        self.keeper = keeper
+        if keeper is not None:
+            self.AHEAD_S, self.CHUNK_S = float(cfg["slm"]["ahead_s"]), slm.CHUNK_S
         self.dev, self.line, self.pulses = s["device"], f"{s['device']}/{s['opto_line']}" if light else "", pulses
         self.cfg, self.gates = cfg, gates_on(cfg, s["device"]) if cfg is not None and pulses.turn_us is None else []
         self.lines = [*([self.line] if light else []), *(line for line, _ in self.gates)]
@@ -72,8 +76,12 @@ class PulseOutput:
         self._end = threading.Event()
         self._thread = None
 
+    def lit(self, first, end):
+        """Lines with light, of those that the board gets now."""
+        return self.pulses.gate(first, end) if self.keeper is None else self.keeper.lit(first, end)
+
     def samples(self, first, end):
-        gate = self.pulses.gate(first, end)
+        gate = self.lit(first, end)
         return gate if self.per_line == 1 else np.column_stack([gate, np.zeros_like(gate)]).ravel()
 
     def rows(self, first, end):
@@ -117,6 +125,14 @@ class PulseOutput:
         self._thread = threading.Thread(target=self._feed, args=(t, chunk), name="opto pulses", daemon=True)
         self._thread.start()
 
+    def _soon(self, task, chunk):
+        """With holograms: are these lines played within AHEAD_S? What the board has taken into its own memory counts as not played."""
+        if self.keeper is None:
+            return True
+        played = task.out_stream.total_samp_per_chan_generated // self.per_line
+        self.keeper.played(played)
+        return self.sent + chunk - played <= self.AHEAD_S * self.pulses.line_rate_hz
+
     def _output(self, counter):
         return f"/{self.dev}/{counter.capitalize()}InternalOutput"
 
@@ -136,9 +152,9 @@ class PulseOutput:
 
     def _feed(self, task, chunk):
         try:
-            while self.sent < self.total and not self._end.wait(0.1):
+            while self.sent < self.total and not self._end.wait(0.1 if self.keeper is None else slm.LOOK_S):
                 task.is_task_done()  # raises what went wrong on the board
-                while self.sent < self.total and task.out_stream.space_avail >= chunk * self.per_line:
+                while self.sent < self.total and task.out_stream.space_avail >= chunk * self.per_line and self._soon(task, chunk):
                     end = min(self.total, self.sent + chunk)
                     task.write(self.rows(self.sent, end), auto_start=False)
                     self.sent = end
@@ -375,6 +391,7 @@ class NiResonant(Scanner):
         return not same_beam(self.cfg) and (self.cfg["laser"]["power_control"] != "analog" or self.cfg["laser"]["gate"] == "ttl")
 
     def _can_aim(self, pulses):
+        self.keeper = slm.Keeper(pulses, self.world) if pulses.patterns else None
         if AimOutput.needed(self.cfg, pulses):
             missing = AimOutput.missing(self.cfg, pulses.galvo_v is not None)
             if missing:
@@ -395,7 +412,7 @@ class NiResonant(Scanner):
     def _start_output(self, pulses, kind, *more):
         """The digital lines of the pulses: the laser and the gates of the PMTs, as far as there are any."""
         if pulses is not None and (self._gated or pulses.turn_us is None and gate.gated(self.cfg)):
-            self.output = kind(self.s, pulses, *more, cfg=self.cfg, light=self._gated)
+            self.output = kind(self.s, pulses, *more, cfg=self.cfg, light=self._gated, keeper=self.keeper if self._gated else None)
             self.output.start()
 
     def _stop_light(self):
@@ -470,7 +487,7 @@ class NiResonant(Scanner):
         t.write(data, auto_start=False)
         t.start()  # moves with the first line pulse
         if AimOutput.needed(self.cfg, pulses):  # before the gate: no light goes where nobody has aimed
-            self.aim = AimOutput(self.cfg, pulses)
+            self.aim = AimOutput(self.cfg, pulses, keeper=None if self._gated else self.keeper)
             self.aim.start()
         if timed(self.cfg):
             self.light = LightOutput(self.cfg, self.world, plan, self.calm)

@@ -171,6 +171,37 @@ def _gates(cfg: dict) -> list:
             F(("detector", "gate_longest_ms"), "Gates: closed at most (longer is refused, ms)", "number", tip="From the data sheet of the PMT. Empty: no limit")]
 
 
+def _slm(cfg: dict) -> list:
+    unit = devices("slm").get(cfg["hardware"]["slm"])
+    known = unit.settings.get("slm", {}) if unit is not None else {}  # what the file of the unit says cannot be another way
+    return [F(("slm", "library_folder"), "Folder of its maker's library", tip="Meadowlark on a PCIe card: with Blink_C_wrapper.dll and .h. Hamamatsu on USB: with hpkSLMdaLV.dll"),
+            F(("slm", "lut_file"), "Meadowlark: LUT file", tip="For this unit and the wavelength of the laser"),
+            F(("slm", "monitor"), "Connected as a screen: its number", "number", tip="1 is the main screen of the PC, which it must not be"),
+            *([] if "pixels" in known else [F(("slm", "pixels"), "Pixels: width, height", "pair")]),
+            *([] if "pitch_um" in known else [F(("slm", "pitch_um"), "Size of a pixel (µm)", "number")]),
+            F(("slm", "two_pi_level"), "Grey value for 2π", "float", lo=1, hi=256, decimals=0, tip="At the wavelength of the laser, from the papers of the unit. 256: 0 to 255 are 0 to 2π"),
+            F(("slm", "correction_file"), "Picture that makes it flat (.bmp)", tip="Comes with most units, for one wavelength. Empty: none"),
+            F(("slm", "focal_mm"), "Focal length of the objective / magnification (mm)", "number",
+              tip="The magnification with which the modulator is imaged onto the back aperture of the objective: 2 if the image there is twice as large"),
+            F(("slm", "beam_mm"), "Diameter of the beam on it (1/e², mm)", "number", tip="Empty: lit evenly"),
+            F(("slm", "index"), "Refractive index under the objective", "float", lo=1, hi=2, decimals=3),
+            F(("slm", "max_mw_per_target"), "Highest power at one target (refused above)", "float", lo=0, hi=1000, suffix=" mW",
+              tip="At the sample. The maximum power of the laser (Laser) is the limit of all targets together"),
+            F(("slm", "zero_order_um"), "No target nearer to the middle than", "float", lo=0, hi=1000, suffix=" µm",
+              tip="There goes the light that is not bent. It has to be blocked in the light path"),
+            F(("slm", "field_um"), "No target farther from the middle than (µm)", "number", tip="Empty: as far as the pixels allow"),
+            F(("slm", "max_z_um"), "No target farther from the imaging plane than", "float", lo=0, hi=2000, suffix=" µm"),
+            F(("slm", "z_scale"), "Real depth / calculated depth", "number", tip="Measured with a thin fluorescent layer. Negative if they go in opposite directions. Empty: only targets "
+              "in the imaging plane"),
+            F(("slm", "write_ms"), "A pattern is written within", "float", lo=0, hi=10000, suffix=" ms", tip="pyRIS says after a run if it took longer"),
+            F(("slm", "settle_ms"), "The liquid crystal follows within", "float", lo=0, hi=10000, suffix=" ms", tip="From its data sheet, at the wavelength of the laser. As a screen: with "
+              "what its electronics need"),
+            F(("slm", "ahead_s"), "Pulses are given to the board ahead by", "float", lo=0.1, hi=10, decimals=2, suffix=" s",
+              tip="Shorter: faster from one group of targets to the next. Longer is safer on a slow computer"),
+            *([F(("slm", "spiral_v"), "Scan head: radius of a spiral of all spots (V)", "float", lo=0, hi=10, decimals=3, suffix=" V", tip="0: the spots stand still"),
+               F(("slm", "spiral_turns"), "Scan head: turns of the spiral in a pulse", "float", lo=0.5, hi=1000)] if cfg["hardware"]["opto_scan_head"] else [])]
+
+
 def sections(cfg: dict) -> list[tuple]:
     chosen, detectors = devices("detector").get(cfg["hardware"]["detector"]), []
     silicon = chosen is not None and chosen.driver == "hamamatsu_c11204"
@@ -328,6 +359,7 @@ def sections(cfg: dict) -> list[tuple]:
             F(("galvo", "limit_v"), "Limit (±)", "float", lo=0, hi=10, suffix=" V"),
             F(("galvo", "park_v"), "Park position x, y (V), outside the field", "pair"),
             F(("galvo", "settle_us"), "Settle time", "float", lo=0, hi=100000, decimals=0, suffix=" µs", tip="Dark while the galvos move")])] if aims else []),
+        *([("Light modulator", ("slm",), RESTART, _slm(cfg))] if cfg["hardware"].get("slm", "none") != "none" else []),
         *([("Photon timing unit", ("lifetime",), RESTART, _lifetime(cfg))] if cfg["hardware"]["lifetime"] != "none" else []),
         *([("FRET", ("fret",), RESTART, [
             F(("fret", "offered"), "FRET as the ratio of two channels", "bool", tip="Shows the button FRET above the images. Donor and acceptor are chosen in its window")])]

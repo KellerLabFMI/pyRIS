@@ -1,0 +1,11 @@
+# Data sheet 1920 x 1200 (E and S series), 10/24: 15.36 x 9.60 mm, 60 Hz over HDMI, 8 bits (E) or 10 bits (S; pyRIS gives 8). At 1064 nm the liquid crystal follows
+# within 33 ms; its electronics come on top of that: slm.settle_ms. Not run on a rig yet.
+name: Meadowlark SLM 1920 x 1200 on HDMI
+what: "Splits the beam of the stimulation laser into one spot for each target; connected as a screen"
+kind: slm
+driver: monitor
+automatic: false
+settings:
+  slm:
+    pixels: [1920, 1200]
+    pitch_um: 8.0

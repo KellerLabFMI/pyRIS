@@ -30,12 +30,12 @@ class PixelPulseOutput(PulseOutput):
     """The TTL input of the opto laser, on a hardware timed digital line with one sample per pixel, clocked by the galvos' samples. The light in
     the turn of every line needs no counters here."""
 
-    def __init__(self, s, pulses, plan, cfg=None, light=True):
-        super().__init__({**s, "line_clock_in": f"/{s['device']}/ao/SampleClock"}, pulses, cfg, light)
+    def __init__(self, s, pulses, plan, cfg=None, light=True, keeper=None):
+        super().__init__({**s, "line_clock_in": f"/{s['device']}/ao/SampleClock"}, pulses, cfg, light, keeper)
         self.per_line, self.pixel_us = plan.roi[2] + plan.turn_px, plan.pixel_us
 
     def samples(self, first, end):
-        gate = self.pulses.gate(first - 1, end)[:, None]
+        gate = self.lit(first - 1, end)[:, None]
         if self.pulses.turn_us is None:
             return np.repeat(gate[1:], self.per_line)
         begin, length = self.pulses.turn_us
@@ -135,7 +135,7 @@ class NiGalvos(NiResonant):
             if self.s["pixel_clock_out"]:
                 from nidaqmx.constants import Signal
                 t.export_signals.export_signal(Signal.SAMPLE_CLOCK, str(self.s["pixel_clock_out"]))
-            self.aim = AimOutput(self.cfg, pulses, plan.roi[2] + plan.turn_px)
+            self.aim = AimOutput(self.cfg, pulses, plan.roi[2] + plan.turn_px, None if self._gated else self.keeper)
             self.aim.start()
         self._start_output(pulses, PixelPulseOutput, plan)
         t.start()

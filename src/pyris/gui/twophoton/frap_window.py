@@ -13,7 +13,7 @@ from labstyle import SIZE
 
 from ...engine import frap
 from ...engine.opto import StimEvent
-from ...engine.twophoton import fret, gate
+from ...engine.twophoton import fret, gate, slm
 from ...engine.twophoton.beam import same_beam
 from .. import tables, theme
 from ..downsample import KEEP_PERCENT
@@ -24,9 +24,10 @@ E_COLUMNS = ("ROI", "Efficiency (%)")
 DRAWN = 3000  # points
 
 
-def event_of(d: dict, targets: list, settle_us: float, fading_ms: float = 0.0) -> StimEvent:
-    """One bleach: in every pass the laser goes over all targets, each for d["pulse_ms"]. fading_ms: the light goes on for so long after the end of a pulse."""
-    n = len(targets)
+def event_of(d: dict, targets: list, settle_us: float, fading_ms: float = 0.0, together: bool = False) -> StimEvent:
+    """One bleach: in every pass the laser goes over all targets, each for d["pulse_ms"]. fading_ms: the light goes on for so long after the end of a pulse.
+    together: a hologram lights all targets at the same time."""
+    n = 1 if together else len(targets)
     pulse = float(d["pulse_ms"]) * n
     period = pulse + fading_ms + 2 * settle_us / 1000 + 1.0
     return StimEvent(float(d["before_s"]), list(targets), pulse_ms=pulse, freq_hz=1000 / period, n_pulses=int(d["passes"]), power_mw=float(d["power_mw"]), label=frap.LABEL)
@@ -38,7 +39,7 @@ class FrapDialog(QtWidgets.QDialog):
     def __init__(self, cfg: dict, targets: list, parent=None):
         super().__init__(parent)
         self.setWindowTitle("FRAP")
-        self.d, n = cfg["frap"], len(targets)
+        self.d, n, together = cfg["frap"], len(targets), slm.present(cfg)
         form = QtWidgets.QFormLayout(self)
         about = theme.label(f"The {'imaging beam' if same_beam(cfg) else 'opto laser'} bleaches {n} target{'s' * (n > 1)}: {', '.join(targets)}. {'While it does so the images are dark.' if same_beam(cfg) else 'The images go on before, during and after it.'}\n\n"
                             "Leave some of the structure unbleached, and have another one in the image that is not lit: it shows how much the imaging itself bleaches.\n\n"
@@ -53,7 +54,7 @@ class FrapDialog(QtWidgets.QDialog):
                 ("before_s", "Images before", 0.5, 3600, 1, " s", "The light before the bleach is what the recovery is compared with"),
                 ("pulse_ms", "Light for each target", 0.1, 10000, 1, " ms", "In every pass"),
                 ("passes", "Passes", 1, 1000, 0, "", "So often over all targets"),
-                ("power_mw", "Power", 0.1, float(cfg["laser"]["max_power_mw"]), 1, " mW", "At the sample"),
+                ("power_mw", "Power at each target" if together else "Power", 0.1, float(cfg["slm"]["max_mw_per_target"] if together else cfg["laser"]["max_power_mw"]), 1, " mW", "At the sample"),
                 ("after_s", "Images after", 1, 86400, 1, " s", "At least four times the half-time of the recovery")):
             box = self.fields[key] = QtWidgets.QDoubleSpinBox() if decimals else QtWidgets.QSpinBox()
             box.setRange(low, high)

@@ -765,6 +765,43 @@ lines are on the board that gives the light, so they switch with it.
 - Some modules are open without a voltage, others closed. pyRIS cannot tell, and refuses a gate without this answer.
 - PMTs without a gate stay on. pyRIS says so before a bleach.
 
+## Many targets at once, with a light modulator
+
+For new setups, not tried with a real one yet. A spatial light modulator (SLM) in the path of the stimulation laser splits its beam into one spot for each target (a hologram), so all targets of an
+event get their light at the same time. *Hologram* in the Data viewer is something else: a 3D view of z series.
+
+![Page Stimulation with holograms](screenshots/twophoton_holograms.png)
+
+**What it needs:** a stimulation laser of its own (not the imaging beam), and an SLM that is imaged onto the back aperture of the objective. A
+[modulator](#uncaging-and-stimulation-of-single-spines-or-cells) for this laser (Pockels cell or AOM) is needed for events with different numbers of targets or powers. Galvos behind the SLM are not
+needed; if there are any (*scan head of its own*), they stand still or move all spots together in a small spiral during each pulse (Settings, **Light modulator**).
+
+| SLM | Connection |
+|---|---|
+| Meadowlark, 1024 x 1024 (HSP, UHSP) and others with the present Blink library | PCIe card, with the maker's library |
+| Hamamatsu X15213 | USB with the maker's library, or DVI as a screen |
+| Meadowlark 1920 x 1200, HOLOEYE PLUTO-2.1, and any other one that Windows shows as a screen | HDMI, DVI, DisplayPort |
+
+Before the first use:
+
+1. **Block the light that is not bent** (zero order) in the light path. It stays in the middle and is strong. pyRIS refuses targets nearer than 15 µm to it.
+2. Ask the maker whether your laser is within what the SLM stands. pyRIS does not know its power or its pulses on the SLM.
+3. Enter the settings in Settings, **Light modulator**: above all the focal length of the objective divided by the magnification with which the SLM is imaged onto it.
+4. Compare the power of one spot with a power meter under the objective, near the middle and at the edge. Far from the middle an SLM is weaker; pyRIS calculates how much from the size of its
+   pixels, or uses measured values (`slm.efficiency` in the rig file).
+5. Press *Calibrate…* on the Opto stimulation page, with a slide that bleaches. It finds which place of the hologram is which pixel of the image.
+
+Then draw targets or take them from the ROIs, and put several into one event.
+
+- **Power** of an event is that of each target. pyRIS makes the spots equal, sets the laser so that no target gets more than you entered, and saves what each one got. Two limits hold: for each target
+  (30 mW at first), and for all together, the maximum power of the laser.
+- **One spot for each target**, at its middle. The size of a target does not count.
+- **Depth:** targets above and below the imaging plane are possible once `Real depth / calculated depth` has been measured.
+- **From one group of targets to the next** it takes about 1 s in the dark with the first settings; the SLM itself needs 2 to 150 ms. The pattern is changed only between pulses, and a pulse gets light
+  only if its pattern is on the SLM. If the SLM is late, the pulse stays dark, pyRIS says so, and the `_stim.csv` file has `light` 0 for it.
+- Pulses with the same targets can follow each other as fast as without an SLM.
+- The `_stim.csv` file has one row for each target of a pulse.
+
 ## Monitor flicker
 
 The monitor in front of the animal is dark while pixels are recorded and lit while the scanner turns round, so its light stays out of

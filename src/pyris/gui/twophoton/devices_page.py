@@ -32,7 +32,8 @@ class DevicesPage(QtWidgets.QWidget):
                    "detector": ", ".join(d.get("com_port") or d["gain_line"] for d in cfg["detectors"]),
                    **{k: cfg[k]["com_port"] for k in ("imaging_laser", "power", "stage", "laser")},
                    "lifetime": cfg["lifetime"]["serial"] or "found by itself",
-                   "pinhole": "wheel" if cfg["pinhole"]["library_folder"] else "set by hand"}
+                   "pinhole": "wheel" if cfg["pinhole"]["library_folder"] else "set by hand",
+                   "slm": f"screen {cfg['slm']['monitor']}" if cfg["slm"]["monitor"] else "found by itself"}
         self.cards = {}
         for k in engine.kinds:
             name = cfg[k]["name"] if k in ("imaging_laser", "laser") else NAMES[k]
@@ -79,6 +80,8 @@ class DevicesPage(QtWidgets.QWidget):
                                               enumerate(zip(s.get("on", []), s.get("gain", []))))
         if k == "pinhole":
             return "ok", "Connected", f"{label}, " + (f"{s['um']:g} µm" if s.get("um") else "size not known")
+        if k == "slm":
+            return ("active", "Pattern shown", label) if s.get("shown") == "pattern" else ("ok", "Connected", f"{label}, nothing is bent")
         if k == "laser":
             return ("warning" if s.get("emission") else "ok", "Emission on" if s.get("emission") else "Connected",
                     f"{label}, {s.get('power_mw', 0):.1f} mW (max {s.get('max_mw', 0):.0f} mW)")

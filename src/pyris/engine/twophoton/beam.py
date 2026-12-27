@@ -36,7 +36,7 @@ def same_beam(cfg: dict) -> bool:
 
 def aims(cfg: dict) -> bool:
     """Events have targets."""
-    return bool(cfg["hardware"].get("opto_scan_head")) or same_beam(cfg)
+    return bool(cfg["hardware"].get("opto_scan_head")) or same_beam(cfg) or cfg["hardware"].get("slm", "none") != "none"
 
 
 def lasers(cfg: dict) -> int:
@@ -45,7 +45,7 @@ def lasers(cfg: dict) -> int:
 
 def why_not(cfg: dict) -> str:
     """Why this setup cannot switch its imaging laser as its settings say, or an empty text."""
-    p, mirrors = cfg["power"], cfg["scan"]["mirrors"]
+    mirrors = cfg["scan"]["mirrors"]
     if same_beam(cfg) and mirrors != GALVOS:
         return "Stimulation with the imaging beam needs two galvos: a resonant or MEMS mirror cannot stand still at a target (laser.beam)."
     if (same_beam(cfg) or lasers(cfg) == 2) and not timed(cfg):

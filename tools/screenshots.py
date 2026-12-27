@@ -1131,6 +1131,45 @@ def twophoton_one_beam(shots: Path) -> None:
         p.close()
 
 
+def twophoton_holograms(shots: Path) -> None:
+    """A light modulator in the path of the opto laser: all targets of an event at the same time."""
+    from pyris.engine.calibration import calibrate, grid_points
+    from pyris.engine.opto import OptoTarget, StimEvent
+    from pyris.engine.twophoton import head, slm
+
+    def set_up(rig):
+        rig.setdefault("rig", {})["made_in_pyris"] = True
+        rig["hardware"].update(slm="meadowlark-slm-1024", laser="uncaging-laser", opto=True)
+        rig.setdefault("laser", {}).update(name="Stimulation laser", power_control="analog", analog_line="ao2", mw_at_full=300.0, max_power_mw=200.0, wavelength_nm=1040)
+        rig["slm"] = {"focal_mm": 9.0}
+    p = TwoPhoton(shots, change=set_up)
+    try:
+        w, e = p.w, p.engine
+        um = grid_points((0.0, 0.0), 100.0, 5)
+        marks = [{"x": x, "y": y, "sx": x, "sy": y, "snr": 99.0, "amp": 1.0} for x, y in slm.simulated_field(e.cfg, um).tolist()]
+        fit = calibrate(um, [marks], 0, "poly2", 1.0)
+        fit.made_with = head.geometry(e.cfg)
+        e.set_calibration(fit)
+        p.go(z_fine=150.0)
+        p.live(2)
+        p.regions_on_cells(8)
+        w._stop()
+        p.idle()
+        optics, plan = slm.Optics.of(e.cfg), w.opto.plan
+        at = [(float(r.x), float(r.y)) for r in e.regions]
+        near = [xy for xy, place in zip(at, fit.pixels_to_volts(at)) if not slm.problem_at(e.cfg, optics, place)]
+        plan.targets = [OptoTarget(f"Cell {k + 1}", "point", *xy) for k, xy in enumerate(near[:6])]
+        names = [t.name for t in plan.targets]
+        plan.events = [StimEvent(1.0, names[:3], pulse_ms=10, freq_hz=20, n_pulses=10, power_mw=5), StimEvent(3.0, names[3:], pulse_ms=10, freq_hz=20, n_pulses=10, power_mw=5),
+                       StimEvent(6.0, names, pulse_ms=10, freq_hz=20, n_pulses=10, power_mw=5)]
+        w.opto.refresh()
+        p.page("Stim")
+        pump(1)
+        p.shot("twophoton_holograms")
+    finally:
+        p.close()
+
+
 def _training(w, shots: Path) -> None:
     """The page Training while a mouse learns to lick for one of two gratings. The lines are examples."""
     from pyris.engine.licks.settings import KIND
@@ -2130,7 +2169,7 @@ def triggered(rig: dict) -> None:
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, brain_areas, playback, other_pages, modes, files_and_profiles)),
             "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
-WINDOWS = {f.__name__: f for f in (any_folder, auxrec, behaviour, hologram, stim, triggers, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, playback_camera, playback_responses, four_setups, manipulator, quests, train_models, twophoton, twophoton_fret, twophoton_one_beam,
+WINDOWS = {f.__name__: f for f in (any_folder, auxrec, behaviour, hologram, stim, triggers, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, playback_camera, playback_responses, four_setups, manipulator, quests, train_models, twophoton, twophoton_fret, twophoton_one_beam, twophoton_holograms,
                                    twophoton_images, twophoton_locations, twophoton_power, twophoton_psf, twophoton_miniscope, twophoton_scan_head, twophoton_viewer, vr, vrcontrol)}
 PARTS = (*PROGRAMS, *WINDOWS)
 

@@ -9,6 +9,7 @@ pulses, and repeats. Two kinds of setup:
 
   imaging beam     (laser.beam: imaging) the imaging laser itself goes to the targets, with two galvos and a timed modulator. No calibration; the
                    lines during which it is away from the image are dark (beam.py).
+  hologram         (hardware.slm) a light modulator splits the opto laser into one spot for each target of an event, all at the same time (slm.py).
 
 Times are counted in lines of the scanner from the first line of the recording, so every pulse is at a known line of a known
 frame. The scanner driver plays them on the line clock; nothing is timed by the computer.
@@ -27,7 +28,7 @@ import numpy as np
 from ..calibration import GalvoCalibration
 from ..laser import shortest_pulse_us, shutter_ms
 from ..opto import OptoPlan, expand
-from . import beam, gate
+from . import beam, gate, slm
 from .scan import GALVOS, MEMS, ScanPlan, pixel_time, turn_pixels
 
 LEAD_S = 0.001  # a modulator is at its level so long before the gate opens
@@ -52,6 +53,9 @@ class Pulses:
     galvo_v: np.ndarray | None = None
     mw: np.ndarray | None = None  # power of each pulse, with a modulator (laser.power_control: analog). None: power_mw for all
     visit: beam.Visit | None = None  # with the imaging beam: its exact times and ways. on and off are then the lines that the light touches
+    patterns: tuple = ()  # holograms (slm.Pattern)
+    which: np.ndarray | None = None  # for each pulse the number of its pattern
+    show_from: int = 0  # number of the first pattern in this run, as the scan asks for it
     marks: bool = False  # bleached into a slide to calibrate the scan head (head.py)
 
     @property
@@ -157,7 +161,7 @@ def _imaging_beam(plan, cfg, line_rate_hz, duration_s, nm, curves) -> tuple[Puls
 def _own_laser(plan, cfg, line_rate_hz, duration_s, calibration) -> tuple[Pulses | None, list, list]:
     if cfg["scan"]["mirrors"] == MEMS and plan.events:
         return None, ["pulses of the opto laser are not possible yet with a MEMS mirror."], []
-    head = bool(cfg["hardware"].get("opto_scan_head"))
+    head = beam.aims(cfg)
     errors, warnings, turn = _wrong(plan, cfg, line_rate_hz, head), [], None
     analog = cfg["laser"].get("power_control") == "analog"
     if analog and cfg["laser"]["gate"] == "modulator":  # it cannot be switched twice in a line
@@ -171,9 +175,12 @@ def _own_laser(plan, cfg, line_rate_hz, duration_s, calibration) -> tuple[Pulses
     elif plan.events:
         warnings.append("The opto laser is also on while lines are recorded: expect bright stripes in the images during the pulses.")
     if head and calibration is None and plan.events:
-        errors.append("the scan head is not calibrated to the two-photon field yet.")
+        errors.append(f"the {'hologram' if slm.present(cfg) else 'scan head'} is not calibrated to the two-photon field yet.")
     if errors or not plan.events:
         return None, errors, warnings
+    if slm.present(cfg):
+        pulses, errors, more = _holograms(plan, cfg, line_rate_hz, duration_s, calibration, turn, analog)
+        return pulses, errors, warnings + more
     if head:
         table, errors = expand(plan, calibration, line_rate_hz, cfg["galvo"], cfg["laser"], duration_s)
         if errors:
@@ -183,7 +190,16 @@ def _own_laser(plan, cfg, line_rate_hz, duration_s, calibration) -> tuple[Pulses
         return Pulses(on, off, event, repeat, pulse, names, line_rate_hz, float(max(table.powers_used)), turn,
                       tuple(r[5:10] for r in table.log), table.galvo_t, table.galvo_v, np.array([r[10] for r in table.log], float) if analog else None), [], warnings
 
-    spans, parts, names = [], [], []
+    columns, names, errors = _pulses_of(plan, line_rate_hz, duration_s)
+    if errors:
+        return None, errors, warnings
+    each = np.array([float(ev.power_mw) for ev in plan.sorted_events()])
+    return Pulses(*columns, names, line_rate_hz, float(each.max()), turn, mw=each[columns[2]] if analog else None), [], warnings
+
+
+def _pulses_of(plan, line_rate_hz, duration_s) -> tuple[list, tuple, list]:
+    """([on, off, event, repeat, pulse], names of the events, errors), if no pulse is divided over several points."""
+    spans, parts, names, errors = [], [], [], []
     for k, ev in enumerate(plan.sorted_events()):
         names.append(_name(ev, k))
         length, n = max(1, round(ev.pulse_ms / 1000 * line_rate_hz)), np.arange(ev.n_pulses)
@@ -198,11 +214,88 @@ def _own_laser(plan, cfg, line_rate_hz, duration_s, calibration) -> tuple[Pulses
     late = max(spans, key=lambda s: s[1])
     if duration_s is not None and late[1] > round(duration_s * line_rate_hz):
         errors.append(f"{late[2]} ends at {late[1] / line_rate_hz:.2f} s, after the recording ({duration_s:g} s).")
+    return [np.concatenate(c) for c in zip(*sorted(parts, key=lambda p: p[0][0]))], tuple(names), list(dict.fromkeys(errors))
+
+
+def _holograms(plan, cfg, line_rate_hz, duration_s, calibration, turn, analog) -> tuple[Pulses | None, list, list]:
+    """All targets of an event at the same time, each with its power."""
+    columns, names, errors = _pulses_of(plan, line_rate_hz, duration_s)
+    patterns, number, events = [], {}, plan.sorted_events()
+    for k, ev in enumerate(events):
+        found = [plan.target(n) for n in ev.targets]
+        if not found or None in found:
+            errors.append(f"{_name(ev, k)}: " + ("it has no targets." if not found else "one of its targets does not exist."))
+            continue
+        if len(set(ev.targets)) < len(found):
+            errors.append(f"{_name(ev, k)}: a target is in it twice.")
+            continue
+        try:
+            px = [(t.x, t.y) for t in found]
+            pattern = slm.make_pattern(cfg, [t.name for t in found], px, calibration.pixels_to_volts(px), [float(t.z_um) for t in found], float(ev.power_mw))
+        except ValueError as error:
+            errors.append(f"{_name(ev, k)}: {error}")
+            continue
+        if pattern not in patterns:
+            patterns.append(pattern)
+        number[k] = patterns.index(pattern)
     if errors:
-        return None, list(dict.fromkeys(errors)), warnings
-    columns = [np.concatenate(c) for c in zip(*sorted(parts, key=lambda p: p[0][0]))]
-    each = np.array([float(ev.power_mw) for ev in plan.sorted_events()])
-    return Pulses(*columns, tuple(names), line_rate_hz, float(each.max()), turn, mw=each[columns[2]] if analog else None), [], warnings
+        return None, errors, []
+    which = np.array([number[int(k)] for k in columns[2]])
+    pulses = hologram_pulses(cfg, columns, names, line_rate_hz, turn, tuple(patterns), which, analog)
+    if isinstance(pulses, str):
+        return None, [pulses], []
+    weak = [f"{p.names[i]} gets {p.got[i]:.3g} of {p.mw[i]:.3g} mW" for p in patterns for i in range(len(p.names)) if p.got[i] < slm.UNEVEN * p.mw[i]]
+    return pulses, [], [f"The hologram is uneven: {', '.join(weak[:4])}{' and others' if len(weak) > 4 else ''}."] if weak else []
+
+
+def hologram_pulses(cfg, columns, names, line_rate_hz, turn, patterns, which, analog, marks=False) -> Pulses | str:
+    """The pulses, or in words why they are not possible."""
+    on, off = columns[:2]
+    power, most = np.array([p.laser_mw for p in patterns]), float(cfg["laser"]["max_power_mw"])
+    if analog and cfg["laser"]["mw_at_full"] is not None:
+        most = min(most, float(cfg["laser"]["mw_at_full"]))
+    if power.max() > most:
+        p = patterns[int(power.argmax())]
+        return f"{len(p.names)} targets with {p.mw[0]:g} mW each need {power.max():.3g} mW of the laser, more than {most:g} mW."
+    if not analog and power.max() > 1.01 * power.min():
+        return (f"The events need different powers of the laser ({power.min():.3g} to {power.max():.3g} mW), because their targets differ in number or place. That takes a "
+                "modulator (laser.power_control); without one the power is set once for a recording.")
+    change = np.flatnonzero(np.diff(which)) + 1
+    gap, needed = (on[change] - off[change - 1]) / line_rate_hz, slm.change_s(cfg)
+    if len(gap) and gap.min() < needed:
+        return (f"The light modulator needs {needed:.2f} s in the dark from one group of targets to the next, and here there are only {max(0.0, gap.min()):.2f} s "
+                "(Settings, Light modulator).")
+    galvo_t = galvo_v = None
+    if cfg["hardware"].get("opto_scan_head"):
+        got = _spiral(cfg, on, off, line_rate_hz)
+        if isinstance(got, str):
+            return got
+        galvo_t, galvo_v = got
+    return Pulses(*columns, names, line_rate_hz, float(power.max()), turn, galvo_t=galvo_t, galvo_v=galvo_v, mw=power[which] if analog else None,
+                  patterns=patterns, which=which, marks=marks)
+
+
+def _spiral(cfg, on, off, line_rate_hz):
+    """(lines, volts) of the scan head: from the middle outwards during each pulse, at the middle between them. Or in words why not."""
+    g, radius, n_turns = cfg["galvo"], float(cfg["slm"]["spiral_v"]), float(cfg["slm"]["spiral_turns"])
+    middle, settle = np.array(g["center_v"], float), math.ceil(float(g["settle_us"]) * 1e-6 * line_rate_hz)
+    if not (radius >= 0 and n_turns > 0 and np.all(np.abs(middle) + radius <= float(g["limit_v"]))):
+        return f"The spiral needs more than ±{float(g['limit_v']):g} V on the galvos of the scan head, or its settings are not possible (slm.spiral_v)."
+    if on[0] < settle:
+        return "The first pulse comes before the scan head is at its place."
+    if not radius:
+        return np.array([0]), middle[None]
+    if len(on) > 1 and (on[1:] - off[:-1]).min() < settle:
+        return f"Between two pulses the scan head needs {float(g['settle_us']):g} µs to go back to the middle of the spiral (galvo.settle_us)."
+    if (off - on).min() < 8 * n_turns:
+        return f"A pulse is too short for a spiral with {n_turns:g} turns: it needs {8 * n_turns / line_rate_hz * 1000:.2g} ms or more."
+    t, v = [np.array([0])], [middle[None]]
+    for a, b in zip(on, off):
+        part = np.arange(b - a) / (b - a)
+        angle = 2 * np.pi * n_turns * np.sqrt(part)  # the same time for each area
+        t += [np.arange(a, b), np.array([b])]
+        v += [middle + radius * np.sqrt(part)[:, None] * np.column_stack([np.cos(angle), np.sin(angle)]), middle[None]]
+    return np.concatenate(t), np.vstack(v)
 
 
 def _name(ev, k: int) -> str:
@@ -213,6 +306,8 @@ def _wrong(plan: OptoPlan, cfg: dict, line_rate_hz: float, head: bool) -> list[s
     """What is wrong with the events themselves."""
     out = []
     limit, line_ms = float(cfg["laser"]["max_power_mw"]), 1000 / line_rate_hz
+    if slm.present(cfg):  # what the events say is for each target
+        limit = min(limit, float(cfg["slm"]["max_mw_per_target"]))
     analog = cfg["laser"].get("power_control") == "analog"
     if analog and not beam.same_beam(cfg) and cfg["laser"]["mw_at_full"] is not None:
         limit = min(limit, float(cfg["laser"]["mw_at_full"]))
@@ -244,14 +339,15 @@ def _wrong(plan: OptoPlan, cfg: dict, line_rate_hz: float, head: bool) -> list[s
         elif ev.repeats > 1 and ev.repeat_interval_s <= ev.train_s():
             out.append(f"{name}: it is repeated every {ev.repeat_interval_s:g} s, but takes {ev.train_s():g} s.")
     powers = sorted({float(ev.power_mw) for ev in plan.events})
-    if len(powers) > 1 and not analog:
+    if len(powers) > 1 and not analog and not slm.present(cfg):
         out.append(f"use one power for all events: it is set over USB before the recording ({', '.join(f'{p:g}' for p in powers)} mW).")
     return out
 
 
-def write_stim(path, pulses: Pulses, scan: ScanPlan, first_frame: int, frames: int) -> int:
+def write_stim(path, pulses: Pulses, scan: ScanPlan, first_frame: int, frames: int, dark=()) -> int:
     """Every pulse that began in one file of the recording. Times count from the first line of that file; frames from 0, as they
-    are in the .bin file (piezo layers in turn); lines from 0, with those of the flyback. With the imaging beam also when the image is dark (dark_from_s to dark_to_s). Returns how many."""
+    are in the .bin file (piezo layers in turn); lines from 0, with those of the flyback. With the imaging beam also when the image is dark (dark_from_s to dark_to_s). With holograms one row for each target of a pulse; dark: numbers of the pulses that got no light
+    (light 0). Returns how many."""
     first = first_frame * scan.frame_average * scan.swept_lines
     (on_frame, on_line), (off_frame, off_line) = scan.place_of(pulses.on), scan.place_of(pulses.off)
     p, exact = pulses.visit, (pulses.on, pulses.off)
@@ -262,8 +358,12 @@ def write_stim(path, pulses: Pulses, scan: ScanPlan, first_frame: int, frames: i
     with open(path, "w", encoding="utf-8", newline="") as f:
         f.write("on_s,off_s,on_frame,on_line,off_frame,off_line,event,repeat,pulse,power_mw,mean_power_mw"
                 + (",target,x_px,y_px,galvo_x_v,galvo_y_v" if pulses.spots else "")
+                + (",target,x_px,y_px,z_um,light" if pulses.patterns else "")
                 + (",dark_from_s,dark_to_s" if p is not None else "") + "\n")
         for k in own:
+            if pulses.patterns:
+                f.write("".join(_rows_of(pulses, k, first, on_frame[k] - first_frame, on_line[k], off_frame[k] - first_frame, off_line[k], k not in dark)))
+                continue
             mw = pulses.mw_of(k)
             a, b = float(exact[0][k]) - first, float(exact[1][k]) - first
             name = pulses.names[pulses.event[k]].replace('"', "'")
@@ -277,3 +377,10 @@ def write_stim(path, pulses: Pulses, scan: ScanPlan, first_frame: int, frames: i
                 f.write("".join(f",{(v[away[k]] / p.per_line - first) / pulses.line_rate_hz:.6f}" for v in (p.leave, p.back)))
             f.write("\n")
     return len(own)
+
+
+def _rows_of(pulses, k, first, on_frame, on_line, off_frame, off_line, light):
+    p, name = pulses.patterns[pulses.which[k]], pulses.names[pulses.event[k]].replace('"', "'")
+    for target, (x, y), z, mw in zip(p.names, p.px, p.z_um, p.got):
+        yield (f"{(pulses.on[k] - first) / pulses.line_rate_hz:.6f},{(pulses.off[k] - first) / pulses.line_rate_hz:.6f},{on_frame},{on_line},{off_frame},{off_line},"
+               f"\"{name}\",{pulses.repeat[k] + 1},{pulses.pulse[k] + 1},{mw:.4g},{mw * pulses.share:.4g},{target},{x:.2f},{y:.2f},{z:g},{int(light)}\n")

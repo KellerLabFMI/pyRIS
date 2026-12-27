@@ -1,0 +1,11 @@
+# Data sheet PLUTO-2.1: 15.36 x 8.64 mm, 60 Hz over HDMI, 8 bits (versions NIR-113 for 730 to 940 nm and NIR-149 for 1000 to 1100 nm stand more power). How fast the liquid
+# crystal follows is not in it: measure it. Not run on a rig yet.
+name: HOLOEYE PLUTO-2.1
+what: "Splits the beam of the stimulation laser into one spot for each target; connected as a screen"
+kind: slm
+driver: monitor
+automatic: false
+settings:
+  slm:
+    pixels: [1920, 1080]
+    pitch_um: 8.0

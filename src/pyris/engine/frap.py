@@ -40,6 +40,8 @@ def bleaches(path) -> list[Bleach]:
                 mw = float(row.get("power_mw") or 0)
             except (KeyError, TypeError, ValueError):
                 continue
+            if row.get("light") == "0":  # of a hologram that was not there in time
+                continue
             old = found.get(key)
             who = (row["target"],) if row.get("target") else ()
             found[key] = [a, b, who, mw] if old is None else [min(a, old[0]), max(b, old[1]), old[2] + tuple(w for w in who if w not in old[2]), max(mw, old[3])]
