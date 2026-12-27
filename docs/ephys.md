@@ -10,7 +10,7 @@ simulated devices, never with a real board (issue #116).
 It is also a page of the imaging programs and of the auxiliary recorder, see [below](#as-a-page-of-the-imaging-program).
 
 **On this page:** [As a page](#as-a-page-of-the-imaging-program) · [Devices](#devices-and-wiring) · [Patch clamp](#patch-clamp) · [Electrodes](#electrodes) · [Micromanipulator](#micromanipulator) · [Recording](#recording) ·
-[Events](#events) · [Spike sorting](#spike-sorting) · [Neuropixels probes](#neuropixels-probes) · [Closed loop](#closed-loop) · [Around an event](#around-an-event) · [Files](#files) · [What comes from Open Ephys](#what-comes-from-open-ephys)
+[Events](#events) · [Spike sorting](#spike-sorting) · [Movable tetrodes](#movable-tetrodes) · [Neuropixels probes](#neuropixels-probes) · [Closed loop](#closed-loop) · [Around an event](#around-an-event) · [Files](#files) · [What comes from Open Ephys](#what-comes-from-open-ephys)
 
 ## As a page of the imaging program
 
@@ -304,7 +304,7 @@ computer. The lowest and the highest value of each stretch are kept, so no spike
 ## Spike sorting
 
 The units are found by the program from the first spikes (500, *Learns from*); the user only says how many there may be at most. Each spike after
-that gets the unit that it fits, or none. *Learn units again* starts anew, for example after the electrode was moved. The raw data are always
+that gets the unit that it fits, or none. *Learn units again* starts anew, for example after the electrode was [moved](#movable-tetrodes). The raw data are always
 saved whole, so any other sorting is possible later.
 
 **Tetrodes:** the spikes of four electrodes that see the same cells are sorted together. *Add one for each tetrode* (tab *Events*, if tetrodes are recorded) makes a detector
@@ -326,6 +326,28 @@ for about a minute, the waveforms of the last 2000 spikes. For an older spike yo
 | Peak | how low the unit goes on the electrode where it is largest. In the window that of the mean waveform, in the file the mean of all its spikes. Of the filtered signal |
 | Width | from the lowest value of the mean waveform to the highest one after it. Empty if that comes later than the waveform ends (1 ms, *after_ms*). The filter changes it a little |
 | < 2 ms | how many of the intervals between its spikes are shorter than 2 ms. Many mean that the unit has the spikes of several cells. The detector finds no second spike within 1.5 ms (*timeout_ms*), so this number is low also for a bad unit: look at the shortest intervals of the plot, too |
+
+## Movable tetrodes
+
+For a drive on the head whose tetrodes are moved by turning screws. You turn them by hand and enter it; pyRIS keeps how far each one was turned and how deep it is by that, for
+each mouse over all days. **It moves nothing.** It is off at first: tick *Log how far each tetrode is turned* in *Settings*, *Movable tetrodes*. The page then has the tab
+*Depth*.
+
+1. Enter the *Mouse ID* and press *Open log*. In an imaging program the ID is taken over from the page Imaging.
+2. For a new mouse, enter how many tetrodes there are, how far one turn moves them (the pitch of the screws, from the maker of the drive) and the depth at which they are now. Press *Begin the log*.
+3. After you have turned a screw, click on its tetrode, choose the *Turns* or type them (`1/8`, `1 1/4`, `0.25`), and press *Turned deeper* or *Turned back up*. With Ctrl or Shift you choose
+   several tetrodes that were turned by the same amount.
+
+- **The table** has for each tetrode its electrodes, the turns of today and since the log began, its depth, and when it was turned last.
+- **A wrong entry:** choose it in *Log* and press *Take back*. It stays in the log, marked, but does not count.
+- **Set depth…** if you know where a tetrode really is, for example from what it records. Later turns count from there.
+- **The depth is computed from the turns.** The brain can be pushed along for a while and come back later, and a screw can have play, so the true depth may be another one.
+- **The electrodes** of *Tetrode 3* are those of the detector with this name (tab *Events*), or else the third four in the order of the page Channels.
+- **After a tetrode was moved**, press [*Learn units again*](#spike-sorting) for it: its units have other shapes now.
+- **With each recording:** `tetrodes` in `S1-T350012_tetrode_ephys.json` has the mouse, and turns and depth of each tetrode at the start and at the end. If no log is open, or that of another mouse
+  than the one entered on the page Imaging, the recording is made without them, and a message says so.
+- **Where the log is:** in the folder of the mouse, `<user>/<mouse>/pyRIS/<date>_<setup>_tetrodes.json`, one file for each day and setup. It is written on this computer first and then copied to
+  the server (*Settings*, *Mouse folder*). A file of an earlier day is never changed.
 
 ## Closed loop
 

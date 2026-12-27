@@ -124,7 +124,8 @@ def test_an_eeg_recording_as_it_was_with_open_ephys(make, tmp_path, process):
 
 
 def test_the_start_trigger_at_a_digital_input_is_exact(make, tmp_path):
-    e = make(cfg=load_config(rigs.rigs()["xdaq-lfp"].path), simulation={"first_s": 5.0, "high_s": 1.0})  # late: before it, the stack ID of the main program has to be read once
+    e = make(cfg=load_config(rigs.rigs()["xdaq-lfp"].path), simulation={"first_s": 5.0, "high_s": 4.0})
+    # late: before it, the stack ID of the main program has to be read once. Long: the new one is read while it is high, also if the computer is held up
     assert e.label == "Simulated electrodes"  # no NI board is opened without a line for it
     e.listen()
     until(lambda: e.recordings)
@@ -132,9 +133,9 @@ def test_the_start_trigger_at_a_digital_input_is_exact(make, tmp_path):
     e.settle()
     assert e.recordings[0]["problems"] == []
     r = oefile.read(tmp_path / "raw" / "S1-T1_LFP")
-    assert r["data"].shape == (round(1.75 * 30000), 18) and r["times"][0] == 4.5
+    assert r["data"].shape == (round(4.75 * 30000), 18) and r["times"][0] == 4.5
     changes, at = np.load(tmp_path / "raw" / "S1-T1_LFP_DIs.npy"), np.load(tmp_path / "raw" / "S1-T1_LFP_DIt.npy")
-    assert changes.tolist() == [1, -1] and at.tolist() == [5.0, 6.0]
+    assert changes.tolist() == [1, -1] and at.tolist() == [5.0, 9.0]
 
 
 def test_started_here_with_pulses_for_the_events(make, tmp_path):

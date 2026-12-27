@@ -35,6 +35,7 @@ from ..triggers import share
 from .cell_panel import CellPanel
 from .channels_page import ChannelsPage
 from .devices_page import DevicesPage
+from .drive_panel import DrivePanel
 from .electrode_panel import ElectrodePanel
 from .fields import Fields, Item
 from .lists import ACCEPTABLE, DetectorList, RuleList
@@ -137,6 +138,17 @@ def _electrode_sections(cfg: dict) -> list[tuple]:
             F(("electrodes", "impedance_hz"), "Impedances are measured at", "float", lo=20, hi=5000, decimals=0, suffix=" Hz"),
             F(("electrodes", "library"), "Folder with the maker's libraries", tip="Open Ephys board, and Neuropixels with imec's library. Empty: where Open Ephys has put them")]),
         *_probe_section(cfg),
+        ("Movable tetrodes", ("tetrode_drive",), "For tetrodes that are moved by turning screws by hand. pyRIS then has a tab Depth, where each turn is "
+         "entered, and saves their depths with every recording.", [
+            F(("tetrode_drive", "on"), "Log how far each tetrode is turned", "bool"),
+            F(("tetrode_drive", "tetrodes"), "Tetrodes that can be moved", "number", tip="Offered when the log of a mouse begins"),
+            F(("tetrode_drive", "um_per_turn"), "One turn moves a tetrode by, µm", "number", tip="The pitch of the screws. Offered when the log of a mouse "
+              "begins; a log that has begun keeps its own")]),
+        ("Mouse folder", ("mouse_folder", "mouse_folder_local", "mouse_folder_keep_days"), RESTART, [
+            F(("mouse_folder",), "Folder of the mice on the server", tip="With the logs of the tetrodes. Empty: that of the imaging program around this page, "
+              "or none"),
+            F(("mouse_folder_local",), "Folder on this computer", tip="Everything is written here first and then copied to the server"),
+            F(("mouse_folder_keep_days",), "Delete on this computer when not used for", "int", lo=1, hi=3650, suffix=" days")]),
         ("Stimulator", ("stimulator",), RESTART, [
             F(("stimulator", "limit_ua"), "Highest current of an electrode, µA", "number", tip="For the electrodes that are used. More is refused. Empty: not "
               "known, then a real headstage gives no current"),
@@ -222,9 +234,10 @@ class EphysWindow(BaseWindow):
         self.source = CellPanel(engine, self._change, self._problem) if self.engine.cell else \
             ElectrodePanel(engine, self._change, self._problem, self._listen)
         self.detectors, self.rules = DetectorList(engine, self._change), RuleList(engine, self._change)
+        self.drive = None if self.engine.cell else DrivePanel(engine, self._problem)
         done = RecordingsPanel(("name", "started", "duration", "status"), "Made since the program started, newest first", kind="Recordings since the start")
         self.table = done.table
-        parts = {"Cell": self.source} if self.engine.cell else {"Electrodes": self.source, "Impedances": self.source.impedance_panel}
+        parts = {"Cell": self.source} if self.engine.cell else {"Electrodes": self.source, "Impedances": self.source.impedance_panel, "Depth": self.drive}
         parts.update({"Events": self.detectors, "Closed loop": self.rules, "Recordings": done})
         self.part_names = tuple(parts)
         for name, w in parts.items():
@@ -235,6 +248,8 @@ class EphysWindow(BaseWindow):
             area.setWidget(w)
             self.parts.addTab(name)
             self.stack.addWidget(area)
+        if self.drive:
+            self.parts.setTabVisible(self.part_names.index("Depth"), engine.drive.on)
         self.parts.currentChanged.connect(self._part)
         self.left = lay
         self._build_recording()
@@ -653,6 +668,8 @@ class EphysWindow(BaseWindow):
     def _draw(self, busy):
         for w in (self.source, self.detectors, self.rules):
             w.update_status()
+        if self.drive:
+            self._show_drive()
         if about := self.engine.about:  # of a board for electrodes
             self.parts.setTabVisible(self.part_names.index("Impedances"), bool(about["can_measure"]))
         now = self.engine.now
@@ -670,6 +687,11 @@ class EphysWindow(BaseWindow):
         if seen(self.main_page) and self.live_view.due("signals"):
             self.signals.draw()
             self.answers.draw()
+
+    def _show_drive(self) -> None:
+        self.parts.setTabVisible(self.part_names.index("Depth"), self.engine.drive.on)
+        if self.engine.drive.on or self.engine.drive.used:
+            self.drive.update_status()
 
     def _show_list(self):
         done = self.engine.recordings

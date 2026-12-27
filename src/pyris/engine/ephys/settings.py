@@ -215,6 +215,14 @@ ELECTRODES: dict = {
     "stim": {"added": ["dbs"], "use": [], "dbs": {"sites": []}, "transcranial": {"sites": []}},  # modules of the page Stimulation: shown, used by the
     # experiment, their sites
     "stim_lines": {},  # these modules have none
+    # Tetrodes that somebody moves by turning screws by hand: drive.py. How far each was turned is kept for each mouse
+    "tetrode_drive": {"on": False,
+                      "tetrodes": None,  # how many, and the way of one turn: offered when the log of a mouse begins. null: not known
+                      "um_per_turn": None},
+    "mouse_folder": "",  # on the server, with the log of each mouse. Empty: that of the program around this page, or only on this computer
+    "mouse_folder_local": "data/mice_ephys",  # written first, then copied to mouse_folder
+    "mouse_folder_keep_days": 30,  # what was not used for so long is deleted here, if it is in mouse_folder
+    "test_mouse_folder": "data/mice_test_ephys",  # simulated devices
     "event_detectors": [],
     "closed_loop": {"on": False, "latency_ms": LATENCY_MS, "rules": []},
 }
@@ -257,6 +265,15 @@ def uses_lines(cfg: dict) -> bool:
 def electrodes(cfg: dict) -> list[str]:
     """Names of the channels that are electrodes."""
     return [c["name"] for c in cfg["channels"] if input_of(c)[0] == "amp"] if kind(cfg) == "electrodes" else []
+
+
+MOST_TETRODES = 128
+
+
+def tetrodes(cfg: dict) -> list[list[str]]:
+    """The electrodes by fours, in the order of the channels."""
+    names = electrodes(cfg)
+    return [names[i:i + 4] for i in range(0, len(names) - 3, 4)]
 
 
 REFERENCES = {"": "Headstage reference (as recorded)", "all": "Mean of all electrodes", "some": "Mean of these"}  # to choose from, live and later
@@ -410,6 +427,9 @@ def _check_electrodes(cfg: dict, names: list[str]) -> None:
         if cfg["stimulator"][key] is not None:
             number(cfg["stimulator"][key], words, 0, above=True)
     number(cfg["stimulator"]["recovery_ms"], "The time for the charge that is left in ms", 0, 100)
+    for key, words, high in (("tetrodes", "The number of movable tetrodes", MOST_TETRODES), ("um_per_turn", "The way of one turn in µm", 5000)):
+        if cfg["tetrode_drive"][key] is not None:
+            number(cfg["tetrode_drive"][key], words, 0, high, above=True)
     for key in ("blue_site", "red_site"):
         number(cfg["neuropixels"][key], "The site for light of the probe", 0, 14)
     if missing := [n for n in reference(cfg) if n not in electrodes(cfg)]:

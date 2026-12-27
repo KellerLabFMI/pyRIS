@@ -242,7 +242,7 @@ def test_what_comes_around_an_event(make):
 # ------------------------------------------------------------------ electrodes
 def test_electrodes_are_listened_to_and_recorded(make):
     w = make(ELECTRODES, hardware={**ELECTRODES["hardware"], "lines": "simulated"}, lines={**ELECTRODES["lines"], "sync": "Dev2/port0/line0"})
-    assert [w.parts.tabText(k) for k in range(w.parts.count())] == ["Electrodes", "Impedances", "Events", "Closed loop", "Recordings"]
+    assert [w.parts.tabText(k) for k in range(w.parts.count()) if w.parts.isTabVisible(k)] == ["Electrodes", "Impedances", "Events", "Closed loop", "Recordings"]
     w.until(lambda: w.source.found.text() == "A1: 32 electrodes" and w.source.sync.text() == "Sync pulse on Dev2/port0/line0")
     assert w.source.values["high_hz"].text() == "7,500 Hz"
     w.until(lambda: w.state_shown() == ("active", "Recording") and w.rec_name.text() == "S1-T1")
