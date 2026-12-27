@@ -666,6 +666,28 @@ def test_the_noise_is_measured_and_large_voxels_are_not_sharpened():
     assert np.allclose(flat[:3], sharpen.sharpen(seen, (5, 0.1, 0.1), (0, 0.6, 0.6), 5)[0][:3])
 
 
+def test_a_stack_too_large_for_the_free_memory_is_not_begun(monkeypatch):
+    """Said before the memory is taken: without any left, the computer would get slow for a recording as well."""
+    _, seen = blurred((3.0, 0.6, 0.6))
+    need = 8 * seen.size
+    monkeypatch.setattr(sharpen, "free_memory", lambda: sharpen.SPARE + need - 1)
+    with pytest.raises(ValueError, match="too large for the free memory"):
+        sharpen.sharpen(seen, SIZE, (3.0, 0.6, 0.6))
+    monkeypatch.setattr(sharpen, "free_memory", lambda: sharpen.SPARE + need)
+    assert sharpen.sharpen(seen, SIZE, (3.0, 0.6, 0.6), 1)[1] == 1
+
+
+def test_the_sharpening_takes_two_copies_of_the_stack():
+    import tracemalloc
+    seen = np.random.default_rng(0).poisson(50, (40, 300, 300)).astype(np.float32)
+    tracemalloc.start()
+    try:
+        sharpen.sharpen(seen, SIZE, (3.0, 0.6, 0.6), 2)
+        assert tracemalloc.get_traced_memory()[1] < 2.6 * seen.nbytes
+    finally:
+        tracemalloc.stop()
+
+
 # ---------------------------------------------------------------------- the view
 def test_the_view_from_all_sides():
     a = np.zeros((10, 50, 60), np.float32)
