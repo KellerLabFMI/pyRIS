@@ -322,6 +322,7 @@ TIPS = {
     "flicker.counter": "A counter of the board that nothing else uses. It times when the monitor is lit",
     "flicker.line": "The digital output that switches the monitor in step with the scanner, so that its light does not get into the images",
     "led_switch.device": "The name that the board has in NI MAX, for example Dev1",
+    "brainflow.serial_port": "Of the dongle or the cable of the amplifier, for example COM3. Empty: it has none",
     "lines.device": "The board that gives the pulses for light sources, by its name in NI MAX, for example Dev1",
     "lines.start_line": "The digital output that goes up when a recording starts here, for the other computers",
     "patch.start_line": "The digital output that goes up when a recording starts here, for the other computers",

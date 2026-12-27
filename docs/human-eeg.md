@@ -7,7 +7,9 @@ auxiliary recorder, behaviour cameras, stimulation. All of it has only run with 
 program before you begin. The amplifier has to be one that its maker made for people, on its battery or isolated from the mains. Nothing else at the mains
 may touch the person. The checks for the first use of a device begin with these points.
 
-    uv sync --extra human-eeg      # BrainFlow and the Lab Streaming Layer
+    uv sync --extra human-eeg --extra person-stimuli
+
+The first part is for BrainFlow and the Lab Streaming Layer, the second for the stimuli that pyRIS shows itself.
 
 ## Amplifiers
 
@@ -21,7 +23,71 @@ may touch the person. The checks for the first use of a device begin with these 
 connected amplifier tells. `EEG1`, `EEG2` ... are its electrodes, `AUX1`, `AUX2` ... all else that it sends (trigger, light sensor, acceleration), each with its unit.
 Reference and ground are entered in Settings, *Person*; they go into the files.
 
-## Events of the stimuli
+## Stimuli from pyRIS
+
+pyRIS shows pictures and gives sounds to the person, on **a flat screen or projector** or in **a VR headset** (Meta Quest 3), and writes each trial into the EEG
+recording. Choose the screen or headset and the sound card in *New setup* beside the amplifier, or later in Settings, *Stimuli for a person*. The setup then has the page
+**Sensory stimuli**. None of it has been tried in front of a person yet: go through the checks for the first use.
+
+**Before anybody looks: ask about epilepsy.** Pictures that flicker between 3 and 60 Hz can start a seizure in people with photosensitive epilepsy. pyRIS says so when a
+protocol does that; it does not know the person.
+
+### Protocols
+
+Each one fills in the conditions, their order and their times. All of it can be changed, and is saved with every recording.
+
+| Protocol | What | For |
+|---|---|---|
+| Checkerboard | black and white change places every 2 to 4 s | the response to a change that cannot be expected |
+| Checkerboard, twice a second | 15°, checks of 1°, 2 reversals per second | the usual pattern reversal |
+| Left and right half | a checkerboard 7° beside the dot | where in the visual cortex |
+| Gratings, contrast | 5 to 80 % | the dependence on contrast |
+| Movement with halts | a grating that moves for 10 to 15 s and stands still for 0.5 s | halts of visual flow |
+| Sound oddball | 1000 Hz, and 1200 Hz in 10 % of the trials, after at least 5 standards | mismatch negativity |
+| Visual oddball | two directions, 20 % rare | P300 |
+
+### Viewing distance and size
+
+All sizes and places are in degrees of the visual field, from the place straight ahead of the eyes, where the fixation dot is. For a screen this needs three measures:
+the **viewing distance** from the eyes to the picture, and its **width and height**, measured on the screen, not taken from the data sheet. pyRIS shows nothing before they are
+entered. If the eyes are not in front of the middle, enter that too. The distance has to stay as it is: use a chin rest, or measure it again for each person.
+In a headset the sizes follow from its lenses. *Distance of the picture* is how far away it seems; *held to the head* keeps the picture at the same place of the
+visual field, *in the room* lets the person look around.
+
+### Luminance
+
+The contrast is that of Michelson, around the grey between the trials. For a true contrast the **gamma** of the screen has to be right: measure black, grey and white with a luminance
+meter, and change the gamma until the grey is halfway. Switch off what the screen or projector does to improve pictures. The brightest luminance is only written into the files.
+
+### Sound
+
+Levels are in dB SPL at the ear, so they need a **calibration**: play a quiet tone, measure it at the headphones, and enter in *Level at full scale* what it would be at the largest value.
+Before that pyRIS plays nothing. Leave the volume of the computer as it is afterwards. Nothing above *Not louder than* is played, 85 dB at first and never more than 100 dB.
+
+### When a picture is really there
+
+The markers have the time at which the computer gave the picture to the screen, or at which the headset says that it shows it. The screen itself is later, by some 10 to 50 ms, which no program can know.
+For exact times:
+
+- **Light sensor:** *Field for a light sensor* is a corner that is white during each trial. Put a photodiode on it, and its signal to an auxiliary input of the amplifier.
+- **Pulse in the sound:** the right channel of the sound card can give a pulse with each event, for an input of the amplifier. The person then hears the left channel only.
+- Pictures that came late are counted, shown on the page and written into the log.
+
+The stimuli run in a process of their own, so neither the window nor the recording can delay them, and the recording goes on if they fail.
+
+### The headset
+
+The page shows an address and a code. Open the address in the browser of the headset, enter the code, put it on the person and let them press *Begin*. No app is needed. Both have
+to be in the same network, or be connected by a USB cable. The headset gets the whole plan before the first trial and shows it by its own clock, which is compared with that of the computer again and again; the
+page says how well it is known. The strap presses on electrodes at the back of the head: look at the signals before you begin.
+
+### Together with a recorder and a behaviour camera
+
+In *New setup*, choose electrodes as what the setup mainly records, and add the auxiliary recorder and the behaviour camera. The EEG then starts the recordings of all of them, and all
+get the same stack ID. For the start signal such a setup needs an NI board: *Digital lines*, with **pyRIS start trigger out** wired to the Shutter channel of the recorder and the start input of the camera.
+What the person does on a keypad, a pedal or a treadmill is recorded at the inputs of the auxiliary recorder. *Sync pulse* of the same board, at an auxiliary input of the amplifier and at the recorder, lines up both files.
+
+## Events of the stimuli from another program
 
 There are two ways. Use both when milliseconds matter.
 

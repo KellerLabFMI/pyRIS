@@ -145,7 +145,7 @@ def look(picture: dict, size: tuple[int, int]) -> np.ndarray:
         pattern = np.where((np.floor(p / side) + np.floor(q / side)) % 2 < 1, 1.0, -1.0)
     light = np.repeat((picture["grey"] * (1 + picture["contrast"] * picture["over"] * pattern * inside))[..., None], 3, axis=2)
     *color, radius = picture["fixation"]
-    light[np.hypot(right, up) <= radius] = color
+    light[np.hypot(right, up) < radius] = color
     sx, sy, sensor = picture["sensor"]
     if sensor:
         light[((0.5 - sx * x) * width <= sensor) & ((0.5 - sy * y) * height <= sensor)] = picture["sensor_on"]

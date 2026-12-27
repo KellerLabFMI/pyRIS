@@ -49,7 +49,7 @@ def light(p: vec2) -> vec3:
         if aside.x <= sensor.z and aside.y <= sensor.z:
             return vec3(sensor_on)
     at: vec2 = direction(p)
-    if length(at) <= fixation.w:
+    if length(at) < fixation.w:
         return fixation.xyz
     q: vec2 = at - place
     off: float = length(q) if shape == 0 else max(max(q.x, -q.x), max(q.y, -q.y))

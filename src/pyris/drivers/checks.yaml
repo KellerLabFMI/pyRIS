@@ -37,6 +37,7 @@ packages:
   pycbsdk: {name: pycbsdk, install: uv sync --extra electrodes-blackrock, maker: Network connection to the instrument of Blackrock}
   brainflow: {name: brainflow, install: uv sync --extra human-eeg, maker: "Driver of the dongle or Bluetooth, as the maker of the amplifier says"}
   pylsl: {name: pylsl, install: uv sync --extra human-eeg}
+  sounddevice: {name: sounddevice, install: uv sync --extra person-stimuli}
 
 kinds:
   any:
@@ -313,6 +314,32 @@ kinds:
       - {id: place, do: "Start the virtual reality.", see: "It fills the right screen, turned the right way."}
       - {id: smooth, do: "Let the picture move at a steady speed for 1 minute.", see: "It moves evenly, no picture is left out.", ask: "Pictures per second"}
       - {id: stop, do: "Press Stop.", see: "The screen shows its resting picture."}
+
+  person_screen:
+    before:
+      - "Nobody wears the headset, or looks at the screen, until a check asks for it"
+      - "Whoever looks has been asked about epilepsy, and knows how to stop: look away, or take the headset off"
+    checks:
+      - {id: place, do: "Start the protocol Checkerboard on the page Sensory stimuli.", see: "It is on the right screen, fills it, and is turned the right way."}
+      - {id: size, do: "Measure a checkerboard of 10° on the screen with a ruler, or compare it in the headset with something of known size.", see: "On a screen 17.5 cm for each metre of viewing distance.", ask: "Measured, expected"}
+      - {id: grey, do: "Measure the luminance of black, of the grey and of white in the middle.", see: "The grey is halfway between black and white.", ask: "Three values in cd/m²"}
+      - {id: smooth, do: "Run Movement with halts for 5 minutes.", see: "It moves evenly, and pyRIS tells of no late pictures.", ask: "Late pictures"}
+      - {id: delay, do: "Record a light sensor at the screen together with the markers, for 200 trials.", see: "The picture comes after its marker by the same time in each trial.", ask: "ms, shortest and longest"}
+      - {id: stop, do: "Press Stop stimuli during a trial.", see: "Grey at once. The recording goes on."}
+      - {id: person, do: "Look at it yourself, before anybody else does.", see: "Nothing is unpleasant, and the dot is easy to look at.", risk: true}
+
+  person_sound:
+    before:
+      - "Nobody wears the headphones until a check asks for it"
+      - "The volume of the computer is at its lowest"
+      - "I know how to silence it by hand"
+    checks:
+      - {id: limit, do: "Enter a level above the limit.", see: "pyRIS refuses it."}
+      - {id: level, do: "Play a quiet tone of 1000 Hz and measure it at the headphones with a sound level meter.", see: "The level that is entered in pyRIS.", ask: "Entered, measured in dB SPL", risk: true}
+      - {id: steps, do: "The same 10 and 20 dB louder.", see: "So much louder on the meter.", ask: "Three values in dB SPL", risk: true}
+      - {id: delay, do: "Record the sound, by a microphone or a cable, together with its markers, for 200 trials.", see: "It comes after its marker by the same time in each trial.", ask: "ms, shortest and longest", risk: true}
+      - {id: stop, do: "Press Stop stimuli during a tone.", see: "Silence at once.", risk: true}
+      - {id: person, do: "Listen yourself, before anybody else does.", see: "No clicks, nothing too loud.", risk: true}
 
   disk:
     before:

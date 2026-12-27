@@ -2313,6 +2313,14 @@ Shreyas, 2026-12-24: the EEG recorded so far with Open Ephys and HACER-MAN has t
   the makers' programs speak it and stimulus programs send markers through it; Recorder directly, because its blocks are numbered and its markers have a sample. A gap is filled by the
   number of the packet, which goes from 0 to 255 for most; where the time says that more than one round is missing, the rounds are added. `EphysBoard.markers` gives events in words with
   their sample, counted from the start of listening. The files of BrainVision are written beside the `.dat` at the end (`brainvision.py`), not instead of it: they are text, and both descriptions fit the same samples.
+- **Stimuli for a person** (issue #664; `engine/person/`, `drivers/person_screen/`, `drivers/person_sound/`; for users: `docs/human-eeg.md`). A part of the electrodes' program and not the virtual
+  reality of the mice: that one follows a ball and has no trials. `plan.py` makes the whole order with all times from one number (seed) before the first trial, so what is shown never waits for anything, and
+  the files have it. A process of its own shows it (`show.py`); it ends by itself if pyRIS has crashed. The picture is one shader in Python (`field.py`), translated for the screen and for the browser of the headset;
+  `plan.look` works out the same with numpy, for the picture in the window and to test the shader against. Sizes are angles, azimuth and elevation from the eye, not flat: at 25° a check drawn flat would be 20 % too large.
+  The headset draws by its own clock and tells when; the offset of the clocks is that of the quickest answer of the last ones. No sound is given without a calibration, and none above the limit: refused, not made quieter.
+  The settings cannot be changed while stimuli run, because the files have one set for each recording.
+- **EEG or a cell leads a setup without imaging** (`shared.led_by_a_board`): the recorder and the camera beside it read the stack ID in the shared folder of this setup, as they do from an imaging. With simulated devices
+  they follow it through `ephys/host.Led` in place of the wire.
 - **Lost samples** (`drivers/counted.py`): the boards number their samples. Missing ones are filled with the last value and counted; a gap of more
   than 10 s ends listening with a message.
 - **Reference** only in the window and for the detectors, never in the file: a mean that was taken off cannot be put back.

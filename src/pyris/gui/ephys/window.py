@@ -39,13 +39,14 @@ from .drive_panel import DrivePanel
 from .electrode_panel import ElectrodePanel
 from .fields import Fields, Item
 from .lists import ACCEPTABLE, DetectorList, RuleList
+from .person_page import PersonPage
 from .protocol_view import ProtocolView
 from .sites_view import SitesView
 from .starter import MAIN, ask_to_end, roles
 from .traces import Traces
 from .views import CellAnswers, ElectrodeAnswers, Signals
 
-PAGES = {"Ephys": "ephys", "Stim": "lightning", "Channels": "bnc", "Devices": "plug", "Settings": "gear"}  # name: icon
+PAGES = {"Ephys": "ephys", "VR": "virtual-reality", "Stim": "lightning", "Channels": "bnc", "Devices": "plug", "Settings": "gear"}  # name: icon
 
 BY_HAND = "From the manual of the amplifier. Not used if the amplifier tells it"
 
@@ -170,6 +171,12 @@ def _electrode_sections(cfg: dict) -> list[tuple]:
                 F(("person", "reference"), "Reference electrode", tip="Its place, for example A1. pyRIS only writes it into the files"),
                 F(("person", "ground"), "Ground electrode", tip="Its place, for example Fpz. pyRIS only writes it into the files"),
                 F(("person", "markers"), "Marker stream", tip="Of the Lab Streaming Layer, from PsychoPy or another program for stimuli: its name, or * for all. Empty: none")]),
+            ("Stimuli for a person", ("hardware", "person_stimuli"), "What is shown, and when, is set on the page Sensory stimuli. " + RESTART, [
+                F(("hardware", "person_screen"), "Screen, projector or VR headset", "choice", choices("person_screen")),
+                F(("person_stimuli", "screen", "monitor"), "Number of the screen", "int", lo=0, hi=16, tip="Of the screens of this computer, 1 is the first. The stimuli fill it, "
+                  "so not that of pyRIS. 0: not entered. A VR headset needs none"),
+                F(("hardware", "person_sound"), "Sound card", "choice", choices("person_sound"), tip="A VR headset has its own sound"),
+                F(("person_stimuli", "sound", "device"), "Its name", tip="A part of it is enough, as Windows lists it. Empty: the usual one of the computer")]),
             _lines_section(cfg, line)]
     return [
         ("Board", ("hardware", "electrodes"), RESTART, [
@@ -248,12 +255,12 @@ def _other_makers(cfg: dict) -> list[tuple]:
             F((f, "serial_number"), "Serial number", tip="Only if several are connected"),
             F((f, "other_info"), "Further information", tip="What BrainFlow calls other_info, for some amplifiers"),
             F((f, "rate_hz"), "Sampling rate, if a command changes it", "float", lo=0, hi=20000, decimals=0, suffix=" Hz", tip="0: the usual one of this amplifier. A wrong one is noticed after 20 s"),
-            F((f, "timeout_s"), "It is looked for", "int", lo=1, hi=600, suffix=" s"),
+            F((f, "timeout_s"), "It is looked for", "int", lo=1, hi=600, suffix=" s", tip="So long pyRIS waits for the answer of the amplifier"),
             F((f, "commands"), "Commands before the start", tip="As the maker describes them, with spaces between them. /2 lets a Cyton send its analog inputs instead of the acceleration")])],
         "lsl": [("Lab Streaming Layer", ("lsl",), RESTART, [
             F(("lsl", "stream"), "Name of the stream", tip="As the program of the amplifier calls it. Empty: the only one of type EEG"),
             F(("lsl", "source_id"), "Its source", tip="Only if several streams have the same name"),
-            F(("lsl", "unit"), "Unit of the electrodes", "choice", [("", "As the stream says, otherwise µV"), ("uV", "µV"), ("mV", "mV"), ("V", "V")])])],
+            F(("lsl", "unit"), "Unit of the electrodes", "choice", [("", "As the stream says, otherwise µV"), ("uV", "µV"), ("mV", "mV"), ("V", "V")], tip="Only if the stream names a wrong unit or none")])],
         "brainvision_rda": [("BrainVision Recorder", ("brainvision",), RESTART, [
             F(("brainvision", "address"), "Computer with Recorder", tip="127.0.0.1 is this one"),
             F(("brainvision", "port"), "Port", "int", lo=1, hi=65535, tip="51244: samples of 32 bits. pyRIS reads only these")])],
@@ -311,7 +318,7 @@ class EphysWindow(BaseWindow):
 
     def __init__(self, engine, host=None):
         """host: the window with the page ephys (page.py) that shows this one. Its page Stim has the stimulation then."""
-        self.PAGES = tuple(p for p in PAGES if p != "Stim" or engine.stim.keys() and host is None)
+        self.PAGES = tuple(p for p in PAGES if (p != "Stim" or engine.stim.keys() and host is None) and (p != "VR" or engine.person))
         self.PAGE_ICONS = tuple(PAGES[p] for p in self.PAGES)
         super().__init__(engine, host)
         self.resize(1700, 1050)
@@ -378,7 +385,8 @@ class EphysWindow(BaseWindow):
         if "Stim" in self.PAGES and "Stim" not in self.added:  # else a locked page: this board cannot stimulate
             self.stim = StimPage(engine, self.stim_views, [(self.tip, tuple(self.stim_views))])
             self.stim.parts_made.connect(self.detach.restore)
-        for w in (page, *([self.stim] if self.stim else []), self.channels, self.devices,
+        self.person = PersonPage(engine, self._change, self._problem) if engine.person else None
+        for w in (page, *([self.person] if self.person else []), *([self.stim] if self.stim else []), self.channels, self.devices,
                   SettingsPage(engine, sections=[*sections(self.cfg, host is not None and engine.host.here == "imaging"),
                                                  *([shared_part.SECTION, share.section(), pages_part.SECTION] if host is None else [])],
                                check=check, parts={shared_part.NAME: shared_part.SharedPart(self.cfg), "Pages": pages_part.PagesPart(self),
@@ -667,6 +675,8 @@ class EphysWindow(BaseWindow):
         """What is not connected is looked for again."""
         if self.engine.device_error:
             self._listen()
+        if self.engine.person:
+            self.engine.person.connect()
         if (m := self.engine.manipulator) and not m.connected and not m.starting:
             self._do(m.connect)
 
@@ -744,6 +754,8 @@ class EphysWindow(BaseWindow):
         self.live_view.instead(state == "recording", min(1.0, total / longest) if longest else around, saved)
         if now - self._drawn > self.DRAWN_S:
             self._drawn = now
+            if self.person and seen(self.person):
+                self.person.update_state()
             if self.stim and seen(self.stim):
                 self.stim.update_state()
             if seen(self.devices):
