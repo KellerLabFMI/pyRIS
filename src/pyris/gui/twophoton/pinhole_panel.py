@@ -10,6 +10,7 @@ class PinholePanel(theme.Panel):
         super().__init__("Pinhole")
         self.engine = engine
         self.size = theme.ShortCombo()
+        self.size.help = "Smaller: sharper in depth, but with less light. 1 Airy unit is a good start"
         self.size.activated.connect(self._choose)
         self.words = theme.StateDot("busy", "Connecting")
         self.body.addLayout(theme.side_by_side((theme.form_field("Diameter", self.size), 1), (self.words, 2)))

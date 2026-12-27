@@ -178,6 +178,7 @@ class Tools(QtWidgets.QStackedWidget):
                 row.addWidget(b)
             row.addStretch(1)
             self.addWidget(page)
+        self.suit("spines")
 
     @staticmethod
     def _button(icon: str, name: str) -> QtWidgets.QPushButton:
@@ -386,7 +387,7 @@ class QuestsPage(QtWidgets.QWidget):
         self.best = theme.label("", wrap=True)
         g.body.addWidget(self.best)
         self.again_btn = QtWidgets.QPushButton("Play another round")
-        self.again_btn.setToolTip("Key: Enter")
+        self.again_btn.setToolTip("The next images of the same quest. Key: Enter")
         self.again_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
         self.again_btn.clicked.connect(self.another_round)
         g.body.addWidget(self.again_btn)

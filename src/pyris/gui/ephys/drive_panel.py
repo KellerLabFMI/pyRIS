@@ -81,6 +81,7 @@ class DrivePanel(QtWidgets.QWidget):
             box.setSuffix(" µm")
         p.body.addLayout(theme.side_by_side(*cells))
         self.begin_btn = QtWidgets.QPushButton("Begin the log")
+        self.begin_btn.setToolTip("Starts the log of the depths for this mouse, with the numbers above")
         self.begin_btn.clicked.connect(lambda: self._try(lambda: self.drive.begin(self.count.value(), self.pitch.value(), self.start.value())))
         p.body.addLayout(theme.side_by_side((theme.label(""), 1), (self.begin_btn, 0)))
         return p

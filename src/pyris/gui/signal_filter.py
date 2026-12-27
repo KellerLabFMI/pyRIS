@@ -29,8 +29,8 @@ class _Row(QtCore.QObject):
         self.reference, self.names = QtWidgets.QComboBox(), QtWidgets.QLineEdit()
         for key, name in REFERENCES.items():
             self.reference.addItem(name, key)
-        self.reference.setToolTip("A mean is taken off all of these electrodes, before the filter. Headstage reference: each electrode against the reference "
-                                  "input of its headstage, as it was recorded. That is a ground reference only if this input was connected to ground")
+        self.reference.setToolTip("A mean is taken off all of these electrodes, before the filter. Headstage reference: as recorded, each "
+                                  "electrode against the reference input of its headstage")
         self.reference.setAccessibleName(f"Reference of {words}")
         self.reference.activated.connect(self._reference_chosen)
         self.names.setToolTip("Electrodes, with commas between them. One alone is the reference itself")

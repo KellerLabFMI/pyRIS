@@ -25,8 +25,7 @@ from ...engine.ephys.waiting import Waiting
 from .. import theme
 
 
-MAIN = ("Main starts every recording: it takes the stack ID and gives the start trigger.\n"
-        "A listener waits for it and records along, with the same stack ID.")
+MAIN = "Main starts every recording and takes its stack ID. A listener records along on its trigger."
 
 
 def roles(main: str, listeners) -> str:
@@ -86,8 +85,7 @@ class Starter(theme.ShortCombo):
 
     def _as_choice(self, box) -> None:
         box.setAccessibleName("Main and listener")
-        box.help = (f"{MAIN}\nRecord starts them all, whichever is main. If it is on the auxiliary computer, press Record there and Listen here, and set "
-                    "the same there.")
+        box.help = f"{MAIN} If it is another computer, press Listen here"
         for words, name in self._names():
             box.addItem(words, name)
         box.setCurrentIndex(max(0, box.findData(self.cfg.get("started_by", ""))))
@@ -155,7 +153,7 @@ class Starter(theme.ShortCombo):
 
     def show_record(self, words: str, images: bool, ready: bool) -> None:
         """On the Record button. words: if the imaging is main, images: a channel is ticked, ready: the imaging could start now."""
-        late, tip = self._connecting(), ""
+        late, tip = self._connecting(), self.win.RECORD_TIP
         if g := self.recording:
             words, ready = f"End {called(g.cfg)} recording", self.engine.state != "recording"
         elif self.elsewhere:

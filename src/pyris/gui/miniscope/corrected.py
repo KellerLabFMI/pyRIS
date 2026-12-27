@@ -26,6 +26,7 @@ class CorrectedCopy(QtWidgets.QWidget):
         self.status = theme.Status()
         row.addWidget(self.status, 1)
         self.button = QtWidgets.QPushButton(MAKE)
+        self.button.setToolTip(TIP)
         self.button.clicked.connect(self._pressed)
         row.addWidget(self.button)
         self.timer = QtCore.QTimer(self, interval=250)  # also while another page is shown
@@ -53,7 +54,7 @@ class CorrectedCopy(QtWidgets.QWidget):
         running = self.job is not None and self.job.running()
         words = STOP if running else SHOW if self.job is not None and self.job.finished else MAKE
         self.button.setText(words)
-        self.button.setToolTip(TIP if words == MAKE else "")
+        self.button.setToolTip({MAKE: TIP, STOP: "Ends the calculation. The recording itself stays as it is"}.get(words, "Opens the copy that was made"))
         self.button.setVisible(words != MAKE or self._movie is not None)
 
     def _pressed(self) -> None:

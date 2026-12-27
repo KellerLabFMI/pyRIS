@@ -43,6 +43,7 @@ class OwnerDialog(QtWidgets.QDialog):
                 words += "The ID is not like AB_261224_001, so it does not say whose mouse it is. Enter the user name."
         v.addWidget(theme.label(words, "", wrap=True, whole=True))
         self.user = QtWidgets.QComboBox()
+        self.user.setToolTip("Whose mouse it is. Its places, ROIs and reference images are kept in the folder of this user")
         self.user.setEditable(not several)
         self.user.setMinimumWidth(320)
         self.user.setAccessibleName("User")
@@ -55,6 +56,8 @@ class OwnerDialog(QtWidgets.QDialog):
         v.addWidget(theme.form_field("User", self.user))
         self.buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Cancel)
         self.ok = self.buttons.addButton("Open" if several else "Make folder", QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
+        self.ok.setToolTip("Opens the folder of this mouse" if several else "Makes a folder for this mouse at this user")
+        self.buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Cancel).setToolTip(theme.LEAVE)
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
         v.addWidget(self.buttons)

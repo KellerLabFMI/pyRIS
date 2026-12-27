@@ -22,6 +22,7 @@ class PagesPart(QtWidgets.QWidget):
             if page not in win.PAGES:
                 continue
             box = self.boxes[page] = QtWidgets.QCheckBox(f"{page} on this machine")
+            box.setToolTip("Without the tick this page is not shown on this computer. Nothing is deleted")
             box.setChecked(page_switch.is_on(win.cfg, page))
             box.toggled.connect(lambda on, page=page: self._switch(page, on))
             lay.addWidget(box)

@@ -17,7 +17,7 @@ class FocusPanel(theme.Panel):
         self.planes = QtWidgets.QSpinBox()
         self.planes.setRange(1, focus.MAX_PLANES)
         self.planes.setToolTip("1: every frame is at the depth of the first plane")
-        self.first, self.last = self._depth(), self._depth()
+        self.first, self.last = self._depth("Depth of the first plane"), self._depth("Depth of the last plane. The others are equally far apart in between")
         self.shown = QtWidgets.QSpinBox()
         self.shown.setToolTip("The images on the screen are of this plane. All planes are recorded.")
         for box, key in ((self.planes, "planes"), (self.first, "from_um"), (self.last, "to_um"), (self.shown, "shown")):
@@ -34,8 +34,9 @@ class FocusPanel(theme.Panel):
         self.update_state(None)
 
     @staticmethod
-    def _depth():
+    def _depth(tip):
         box = QtWidgets.QDoubleSpinBox()
+        box.setToolTip(tip)
         box.setRange(-10000, 10000)
         box.setDecimals(1)
         box.setSuffix(" µm")

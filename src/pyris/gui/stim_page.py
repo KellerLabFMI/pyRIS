@@ -97,6 +97,7 @@ class ModuleView(QtWidgets.QWidget):
         fields.setSpacing(SIZE["gap"])
         for signal, words in m.signals.items():
             e = self.edits[signal] = QtWidgets.QLineEdit()
+            e.setToolTip("The output of the board to which this input of the device is connected")
             e.setPlaceholderText("not set, for example " + (m.example or ("port0/line8" if stim.here == "imaging" else "Dev4/ao14" if m.board == "sound_out" else "Dev1/port0/line8 or Dev1/ao3")))
             e.textEdited.connect(lambda _: self._edited())
             fields.addWidget(theme.form_field(words, e))
@@ -107,6 +108,8 @@ class ModuleView(QtWidgets.QWidget):
         b.addWidget(self.line_fields)
         self.wiring_note = theme.Status()
         self.cancel_btn, self.apply_btn = QtWidgets.QPushButton("Cancel"), QtWidgets.QPushButton("Apply")
+        self.cancel_btn.setToolTip(theme.CANCEL)
+        self.apply_btn.setToolTip(theme.APPLY)
         self.cancel_btn.clicked.connect(self.load)
         self.apply_btn.clicked.connect(self._apply)
         b.addLayout(theme.side_by_side((self.wiring_note, 1), (self.cancel_btn, 0), (self.apply_btn, 0)))
@@ -321,6 +324,7 @@ class StimPage(QtWidgets.QWidget):
         self._list_modules()
         self.list_panel.body.addLayout(grid)
         self.add_btn = QtWidgets.QPushButton("Add module")
+        self.add_btn.setToolTip("Puts a stimulation device on the list, or makes a module of your own")
         self.add_btn.setIcon(theme.own_icon("plus"))
         self.add_menu = QtWidgets.QMenu(self.add_btn)
         self.add_menu.setToolTipsVisible(True)
@@ -393,6 +397,8 @@ class StimPage(QtWidgets.QWidget):
         self.grid.setColumnStretch(0, 1)
         for r, key in enumerate(self.keys):
             button, use = QtWidgets.QPushButton(), QtWidgets.QPushButton()
+            button.setToolTip("Shows the settings of this module at the right")
+            use.setToolTip("Whether the module gives its pulses in recordings")
             button.clicked.connect(lambda _, k=key: self.select(k))
             use.clicked.connect(lambda _, k=key: self._use(k))
             self.buttons[key], self.use_btns[key], self.states[key] = button, use, theme.Status(short=True)

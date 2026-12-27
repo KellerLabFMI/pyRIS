@@ -40,6 +40,7 @@ class RoiBar(QtWidgets.QWidget):
         lay.addStretch(1)
         self.layer_label = theme.label("Layer")
         self.layer = QtWidgets.QComboBox()
+        self.layer.setToolTip("The piezo layer in which ROIs are drawn and shown")
         self.layer.currentIndexChanged.connect(self._layer_chosen)
         lay.addWidget(self.layer_label)
         lay.addWidget(self.layer)

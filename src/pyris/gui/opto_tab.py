@@ -129,11 +129,14 @@ class OptoTab(QtWidgets.QWidget):
         row = self.target_row = QtWidgets.QHBoxLayout()
         for shape, text in (("point", "Add point"), ("circle", "Add circle"), ("rect", "Add rectangle")):
             b = QtWidgets.QPushButton(text)
+            b.setToolTip("Then click on the live image to place it. " + ("The laser stands still there" if shape == "point" else "The laser scans its area"))
             b.clicked.connect(lambda _, s=shape: self.place_requested.emit(s))
             row.addWidget(b)
         self.del_target = QtWidgets.QPushButton("Delete target")
+        self.del_target.setToolTip("Deletes the chosen target")
         self.del_target.clicked.connect(self._delete_target)
         self.aim_btn = QtWidgets.QPushButton("Aim galvos here")
+        self.aim_btn.setToolTip("Sends the mirrors to the chosen target. The laser stays off")
         self.aim_btn.clicked.connect(self._aim)
         self.test_btn = QtWidgets.QPushButton("Test pulse 50 ms")
         self.test_btn.setToolTip("One pulse on the selected target, timed by the board, at the power of the target's "
@@ -160,14 +163,19 @@ class OptoTab(QtWidgets.QWidget):
         add.setToolTip("Times count from the first frame.")
         add.clicked.connect(self._add_event)
         dele = QtWidgets.QPushButton("Delete events")
+        dele.setToolTip("Deletes the chosen rows of the sequence")
         dele.clicked.connect(self._delete_events)
         gen = QtWidgets.QPushButton("Generate sequence…")
+        gen.setToolTip("Makes many events at once, at regular or given times")
         gen.clicked.connect(self._generate)
         load = QtWidgets.QPushButton("Load plan…")
+        load.setToolTip("Reads targets and events from a file that was saved here")
         load.clicked.connect(self._load)
         save = QtWidgets.QPushButton("Save plan…")
+        save.setToolTip("Writes targets and events to a file, to use them again")
         save.clicked.connect(self._save)
         check = QtWidgets.QPushButton("Check plan")
+        check.setToolTip("Tests whether laser, mirrors and board can do this sequence. Nothing is switched on")
         check.clicked.connect(self.check)
         for b in (add, dele, gen, load, save, check):
             row.addWidget(b)
@@ -515,32 +523,37 @@ class SequenceDialog(QtWidgets.QDialog):
             self.targets.addItem(n)
             self.targets.item(self.targets.count() - 1).setSelected(True)
         self.order = QtWidgets.QComboBox()
+        self.order.setToolTip("Sequential: as in the list. Random: another order in each block")
         self.order.addItems(["sequential", "random"])
         if names is not None:
             form.addRow("Targets (one event each)", self.targets)
             form.addRow("Order in each block", self.order)
 
-        def spin(v, lo, hi, dec=3, step=1.0):
+        def spin(v, lo, hi, tip, dec=3, step=1.0):
             s = QtWidgets.QDoubleSpinBox()
+            s.setToolTip(tip)
             s.setRange(lo, hi)
             s.setDecimals(dec)
             s.setSingleStep(step)
             s.setValue(v)
             return s
 
-        self.start = spin(5.0, 0, 1e5)
-        self.interval = spin(10.0, 0.01, 1e5)
+        self.start = spin(5.0, 0, 1e5, "Counted from the first frame of the recording")
+        self.interval = spin(10.0, 0.01, 1e5, "From the start of one event to the start of the next")
         self.repeats = QtWidgets.QSpinBox()
+        self.repeats.setToolTip("How many times all of this is given")
         self.repeats.setRange(1, 10000)
         self.repeats.setValue(5)
         self.seed = QtWidgets.QSpinBox()
+        self.seed.setToolTip("The same number gives the same random order again")
         self.seed.setRange(0, 2 ** 31 - 1)
-        self.pulse = spin(10.0, 0.01, 1e4)
-        self.freq = spin(20.0, 0.01, 1000)
+        self.pulse = spin(10.0, 0.01, 1e4, "How long the laser is on for each pulse")
+        self.freq = spin(20.0, 0.01, 1000, "How fast the pulses of an event follow each other")
         self.npulses = QtWidgets.QSpinBox()
+        self.npulses.setToolTip("How many pulses each event has")
         self.npulses.setRange(1, 100000)
         self.npulses.setValue(20)
-        self.power = spin(5.0, 0, 1000)
+        self.power = spin(5.0, 0, 1000, "Power of the laser during a pulse. More than the limit in Settings is refused")
         self.at = QtWidgets.QLineEdit()
         self.at.setPlaceholderText("for example 5, 12.5, 40")
         self.at.setToolTip("Start of every event, in seconds from the first frame. Empty: at a regular interval, as below."
@@ -554,6 +567,7 @@ class SequenceDialog(QtWidgets.QDialog):
                          ("Pulses per event", self.npulses), ("Power (mW)", self.power)):
             form.addRow(label, w)
         self.replace = QtWidgets.QCheckBox("Replace the current events")
+        self.replace.setToolTip("Off: the new events are added to those that are there")
         self.replace.setChecked(True)
         form.addRow(self.replace)
         bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Ok
@@ -561,6 +575,8 @@ class SequenceDialog(QtWidgets.QDialog):
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         self.ok = bb.button(QtWidgets.QDialogButtonBox.StandardButton.Ok)
+        self.ok.setToolTip("Puts these events into the table")
+        bb.button(QtWidgets.QDialogButtonBox.StandardButton.Cancel).setToolTip(theme.LEAVE)
         form.addRow(bb)
 
     def times(self) -> list[float] | None:

@@ -31,9 +31,9 @@ PULSES = (
     Field("pulses_per_burst", "Pulses per burst", lo=1, hi=1000, decimals=0, tip="1: single pulses at the inter burst frequency"),
     Field("intra_hz", "Intra burst frequency", " Hz", lo=0.001, tip="Pulses within a burst"),
     Field("inter_hz", "Inter burst frequency", " Hz", lo=0.001, tip="Bursts within a train"),
-    Field("train_on_s", "Train on", " s", lo=0.001),
+    Field("train_on_s", "Train on", " s", lo=0.001, tip="How long each train of pulses lasts"),
     Field("train_off_s", "Train off", " s", tip="Pause after each train"),
-    Field("trains", "Number of trains", lo=1, hi=100000, decimals=0))
+    Field("trains", "Number of trains", lo=1, hi=100000, decimals=0, tip="How many trains are given one after the other, with the pause between them"))
 
 
 class Module:

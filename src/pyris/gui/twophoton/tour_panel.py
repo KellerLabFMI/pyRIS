@@ -50,19 +50,19 @@ class TourPanel(theme.Panel):
         self.rounds.setToolTip("How often all ticked locations are visited, one after the other")
         self.rounds.valueChanged.connect(self.check)
         self.take = QtWidgets.QPushButton("Take present")
-        self.take.setToolTip("Give the selected locations the present settings: kind of recording, times and z positions of the Acquisition panel, "
-                             "laser power and gain. If the z range does not reach a location, it is moved to have that location in its middle.")
+        self.take.setToolTip("Gives the selected locations the present settings: kind, times, z positions, laser power and gain. A z range that "
+                             "does not reach a location is moved to have it in the middle")
         self.take.clicked.connect(self._take)
         self.same = QtWidgets.QPushButton("Same for all")
         self.same.setToolTip("Give all locations the settings of the selected one. A z range is moved along with the depth of the location.")
         self.same.clicked.connect(self._same)
         self.follow = QtWidgets.QCheckBox("Follow drift")
-        self.follow.setToolTip("Images are taken around each location in the first round. In later rounds the stage first goes to where the tissue is now. "
-                               "This needs Calibrate at Find reference once, and gives each location some more seconds of light.")
+        self.follow.setToolTip("In later rounds the stage first goes to where the tissue is now. Needs Calibrate at Find reference once, "
+                               "and some more seconds of light at each location")
         self.follow.toggled.connect(self.check)
         self.pulses = QtWidgets.QPushButton("Take pulses")
-        self.pulses.setToolTip("Give the selected locations the targets and pulses that the Stimulation page shows now, for example uncaging at some spines. "
-                               "As soon as one location has its own, nothing is stimulated at the others. Clear the field to remove them.")
+        self.pulses.setToolTip("Gives the selected locations the targets and pulses of the Stimulation page. As soon as one location has its own, "
+                               "nothing is stimulated at the others. Clear the field to remove them")
         self.pulses.clicked.connect(self._take_pulses)
         self.go = QtWidgets.QPushButton("Go to")
         self.go.setIcon(theme.own_icon("go-to"))
@@ -135,6 +135,7 @@ class TourPanel(theme.Panel):
         tick = t.cellWidget(i, 0)
         if tick is None:
             tick = QtWidgets.QCheckBox()
+            tick.setToolTip("With the tick this location is part of the next round")
             tick.clicked.connect(lambda on, i=i: self._ticked(i, on))
             t.setCellWidget(i, 0, tick)
         tick.setAccessibleName(f"Record at {p.name}")
@@ -146,6 +147,7 @@ class TourPanel(theme.Panel):
         box = t.cellWidget(i, 2)
         if box is None:
             box = theme.ShortCombo()
+            box.help = "What is recorded at this location"
             box.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)
             for key, (words, icon, tip) in KINDS.items():
                 box.addItem(theme.own_icon(icon), words, key)

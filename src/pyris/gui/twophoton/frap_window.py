@@ -67,6 +67,7 @@ class FrapDialog(QtWidgets.QDialog):
         box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Cancel)
         self.go = box.addButton("Plan", QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
         self.go.setToolTip("Puts the bleach into the sequence and sets the length of the recording. Nothing is lit before you press Record")
+        box.button(QtWidgets.QDialogButtonBox.StandardButton.Cancel).setToolTip(theme.LEAVE)
         box.accepted.connect(self.accept)
         box.rejected.connect(self.reject)
         form.addRow(box)
@@ -125,10 +126,12 @@ class FrapWindow(QtWidgets.QWidget):
         self.kind.setToolTip("FRET efficiency: the acceptor was bleached, and the donor got brighter by the energy that it no longer gives away. Choose the channel of the donor")
         f.addRow("Result", self.kind)
         self.bleach = QtWidgets.QComboBox()
+        self.bleach.setToolTip("Which bleach of this recording, if there were several")
         for b in self.bleaches:
             self.bleach.addItem(f"{b.name} at {b.start_s:.2f} s" + (f" ({', '.join(b.targets)})" if b.targets else ""))
         f.addRow("Bleach", self.bleach)
         self.channel = QtWidgets.QComboBox()
+        self.channel.setToolTip("The channel whose light is measured")
         for k, m in enumerate(self.rec.movies):
             self.channel.addItem(m.suffix, k)
         f.addRow("Channel", self.channel)
@@ -141,6 +144,7 @@ class FrapWindow(QtWidgets.QWidget):
         self.zero.setDecimals(1)
         self.zero.setSuffix(" counts")
         self.zero.setKeyboardTracking(False)
+        self.zero.setToolTip("Counts of the channel without fluorescence. They are taken off")
         self.zero.setAccessibleName("Background in counts")
         f.addRow("Background", theme.side_by_side((self.back, 1), (self.zero, 1)))
         self.kind.currentIndexChanged.connect(self._again)

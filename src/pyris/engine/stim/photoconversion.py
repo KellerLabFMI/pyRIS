@@ -43,9 +43,9 @@ class Photoconversion(Module):
         Field("below_cm_s", "Only when slower than", " cm/s", start=0.5, tip="Speed of the mouse when the visual stimulus begins"),
         Field("above_cm_s", "Only when faster than", " cm/s", start=2.0, tip="Speed of the mouse when the visual flow halts"),
         Field("x1_v", "Place 1, X", " V", lo=-5, hi=5, start=0.0, tip="Voltage of the mirror. The light goes to place 1 first"),
-        Field("y1_v", "Place 1, Y", " V", lo=-5, hi=5, start=0.0),
-        Field("x2_v", "Place 2, X", " V", lo=-5, hi=5, start=0.0),
-        Field("y2_v", "Place 2, Y", " V", lo=-5, hi=5, start=0.0),
+        Field("y1_v", "Place 1, Y", " V", lo=-5, hi=5, start=0.0, tip="Voltage of the mirror at this place"),
+        Field("x2_v", "Place 2, X", " V", lo=-5, hi=5, start=0.0, tip="Voltage of the mirror at this place"),
+        Field("y2_v", "Place 2, Y", " V", lo=-5, hi=5, start=0.0, tip="Voltage of the mirror at this place"),
         Field("sides_hz", "Both places in turn at", " Hz", hi=200, start=60.0, tip="60 Hz: 8.3 ms at each place. 0: only place 1"))
     _shown = {TIMES: (), RUNNING: ("cm_per_v", "rise_cm_s", "rest_cm_s"), VISUAL: ("cm_per_v", "below_cm_s"), MISMATCH: ("cm_per_v", "above_cm_s")}
 

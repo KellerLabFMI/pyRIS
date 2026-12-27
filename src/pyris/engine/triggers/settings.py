@@ -14,7 +14,7 @@ GOES = {ABOVE: "Goes above", BELOW: "Goes below", BETWEEN: "Comes between"}
 HERE, LINK = "here", "link"  # the recorder of this computer, or that of another one
 
 FIELDS = (
-    Field("goes", "When the trace", choices=GOES, start=ABOVE),
+    Field("goes", "When the trace", choices=GOES, start=ABOVE, tip="A trigger is given when the trace crosses the value below in this direction"),
     Field("level_v", "Level", " V", lo=-10, hi=10, start=2.0, tip="The trigger comes when the trace passes this level. What it is already when it is armed starts nothing"),
     Field("to_v", "And", " V", lo=-10, hi=10, start=5.0, tip="The trace has to be between both"),
     Field("stays_ms", "And stays for", " ms", hi=10000, decimals=1, start=5.0, tip="So long before it counts. Keeps out glitches; the trigger comes later by this time"),
