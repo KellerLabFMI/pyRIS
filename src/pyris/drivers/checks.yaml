@@ -592,7 +592,7 @@ drivers:
       - No animal is connected
       - "I know the highest voltage that the inputs take, and stay below it"
     checks:
-      - {id: empty, do: "No headstage connected: measure the voltage at the port while pyRIS tries to connect, and after it.", see: "Never above 10 V, and 0 V after the message that no headstage answers.", ask: "Highest volts, volts after it", risk: true}
+      - {id: empty, do: "No headstage connected: measure the voltage at the port while pyRIS tries to connect, and after it.", see: "Never above 10 V, and 0 V after the message that no headstage answers.", ask: "Highest volts, volts after it"}
       - {id: volts, do: "Connect the headstage and let pyRIS find the voltage. Compare with Bonsai for the same cable.", see: "Both are the same within 0.3 V.", ask: "pyRIS, Bonsai", risk: true}
       - {id: noise, do: "Inputs shorted: listen.", see: "Low even noise on all 64 channels.", ask: "Noise in µV", risk: true}
       - {id: known, do: "Put a small known sine on the inputs (below 1 mV).", see: "Right amplitude, frequency and order of the channels.", ask: "Put in, shown", risk: true}
