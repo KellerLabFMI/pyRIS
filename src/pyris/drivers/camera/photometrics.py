@@ -12,11 +12,14 @@ import time
 import numpy as np
 
 from ...engine.camera import Camera
-from ...engine.config import installed_cameras
+from ...engine.config import installed_cameras, line_time_us, pixel_bits
 from ...engine.device import Wire
 from ...engine.timing import SensorModel
 
-PORT, SPEED, GAIN = 0, 1, 1  # the only combination with 16 bit on the Prime 95B (measured)
+PRIME_95B = "GS144BSI"  # its chip, the only name it gives
+# port, speed, gain of the Prime 95B by bits, as its table says (read from the camera with FiberQuest). 16 bit was used there, 12 bit was not. Of
+# the three gains with 12 bit this is "Full well": the one in which a pixel takes the most light
+MODES = {16: (0, 1, 1), 12: (0, 0, 1)}
 FAILED_AFTER_S = 3.0  # free running: "not active" this long after the last frame is an error
 
 
@@ -37,6 +40,7 @@ class PhotometricsCamera(Camera):
     def __init__(self, cfg: dict, index: int, **_):
         super().__init__(cfg, index)
         self.cam = self.pvc = self.const = None
+        self.readout = MODES.get(pixel_bits(cfg))  # port, speed, gain; open() looks for those of another model
         self._running = False
         self._last = 0.0  # time of the last frame
 
@@ -51,23 +55,39 @@ class PhotometricsCamera(Camera):
                                f"{len(names)} Photometrics cameras found: only one can be used")
         self.cam = PvCamera.select_camera(names[0])
         self.cam.open()
-        self.cam.readout_port, self.cam.speed, self.cam.gain = PORT, SPEED, GAIN  # in this order (PyVCAM)
-        if int(self.cam.bit_depth) != 16:
-            raise RuntimeError(f"the camera reads {self.cam.bit_depth} bit with port {PORT}, speed {SPEED}, gain {GAIN}, "
-                               "not 16: another model needs other values")
         self.sensor_width, self.sensor_height = (int(v) for v in self.cam.sensor_size)
         # the camera only gives its chip as a name (GS144BSI for the Prime 95B)
         model = f"{getattr(self.cam, 'chip_name', '')}".strip()
         self.check_identity(model)
+        bits = pixel_bits(self.cfg)
+        if PRIME_95B not in model:
+            self.readout = self._fastest(bits)
+        if self.readout is None:
+            raise RuntimeError(f"the camera has no readout with {bits} bit")
+        self._set_readout()
+        if int(self.cam.bit_depth) != bits:
+            raise RuntimeError("the camera reads {} bit with port {}, speed {}, gain {}, not {}".format(self.cam.bit_depth, *self.readout, bits))
         info = {"model": f"Photometrics {model}", "sensor": (self.sensor_width, self.sensor_height),
                 # never asked from the camera: before a start its readout time is wrong, during a run the question
                 # ends the run (measured)
-                "line_time_s": float(self.cfg["sensor"]["line_time_us"]) * 1e-6, "serial": str(self.cam.serial_no)}
+                "line_time_s": line_time_us(self.cfg) * 1e-6, "serial": str(self.cam.serial_no)}
         info.update(self._asked(offset_counts=lambda: float(self.cam.adc_offset)))  # only shown
         ins = self.cfg["board"].get("camera_exposure_in") or []
         if self.index < len(ins) and ins[self.index]:
             info["exposure_output"] = "expose out = Any Row (up when the first row starts)"
         return info
+
+    def _fastest(self, bits: int) -> tuple | None:
+        """Port, speed and gain of the fastest readout with so many bits, from the table that PyVCAM reads when it opens the camera; of its gains the
+        first. CHECK with each new model."""
+        found = [(speed["pixel_time"], port["port_value"], speed["speed_index"], gain["gain_index"])
+                 for port in self.cam.port_speed_gain_table.values()
+                 for speed in port.values() if isinstance(speed, dict)
+                 for gain in speed.values() if isinstance(gain, dict) and int(gain["bit_depth"]) == bits]
+        return min(found)[1:] if found else None
+
+    def _set_readout(self) -> None:
+        self.cam.readout_port, self.cam.speed, self.cam.gain = self.readout  # in this order (PyVCAM)
 
     def _raw_data_only(self) -> None:
         on = []
@@ -100,7 +120,7 @@ class PhotometricsCamera(Camera):
             shortest = (max(self.exposure_s, read) if s.readout_overlap else self.exposure_s + read) + s.frame_overhead_s
             self.exposure_s += max(0.0, 1.0 / self.fps - shortest)
         cam = self.cam
-        cam.readout_port, cam.speed, cam.gain = PORT, SPEED, GAIN
+        self._set_readout()
         self._raw_data_only()
         # "Any Row" is up while any row exposes: its rising edge is the exposure start of the frame
         cam.exp_out_mode = self.const.EXPOSE_OUT_ANY_ROW

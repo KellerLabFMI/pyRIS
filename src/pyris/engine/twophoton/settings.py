@@ -191,8 +191,9 @@ TWOPHOTON: dict = {
         # it, pyRIS moves nothing and does not even open a real stage: two senders garble each other's commands. false: only one can
         # ever send. Settings, Stage: "Move the stage with pyRIS"
         "shared_line": None,
-        # counts_per_um (rotation: per degree), and the travel that is allowed. z is depth: larger is deeper.
-        "axes": {a: {"motor": None, "counts": None, "invert": False, "min": None, "max": None}
+        # counts of the encoder and steps of the motor per µm (rotation: per degree): the position is read in counts and moves are ordered in steps, which
+        # are not alike (Iris: x 2 and 25.6). And the travel that is allowed. z is depth: larger is deeper.
+        "axes": {a: {"motor": None, "counts": None, "steps": None, "invert": False, "min": None, "max": None}
                  for a in ("x", "y", "z_fine", "z_coarse", "rotation")},
         "tolerance": 1.0,  # µm: a go-to has arrived
         "tolerance_deg": 0.1,

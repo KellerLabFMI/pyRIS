@@ -7,6 +7,8 @@ import numpy as np
 from ...engine.twophoton import lens
 from ...engine.twophoton.devices import Stage
 
+# number, counts of the encoder and steps of the motor per µm or degree, as in Iris
+MOTORS = {"x": (1, 2.0, 25.6), "y": (2, 2.0, 25.6), "z_fine": (3, -10.0, -25.6), "rotation": (4, 873.0, 23728.1), "z_coarse": (5, 1.0, 5.0)}
 START = {"x": 0.0, "y": 0.0, "z_fine": 150.0, "z_coarse": 0.0, "rotation": 0.0}
 
 
@@ -38,6 +40,10 @@ class SimulatedStage(Stage):
     def position(self):
         self._go_on()
         return dict(self.at)
+
+    def counts(self):
+        at = self.position()
+        return {m: (round(at[a] * counts), round(at[a] * steps)) for a, (m, counts, steps) in MOTORS.items() if a in at}
 
     def _stop(self):
         self._go_on()
