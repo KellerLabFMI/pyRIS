@@ -2,7 +2,7 @@
 
 **On this page:** [The setups](#the-setups) · [Installing and starting](#installing-and-starting) · [Private settings](#private-settings) ·
 [Where the settings are](#where-the-settings-are) · [Cooling](#cooling-of-the-cameras) · [Swapping a device](#swapping-a-device) · [Adding a device](#adding-a-device) ·
-[Adding a setup](#adding-a-setup)
+[Adding a setup](#adding-a-setup) · [The computer](#the-computer)
 
 ## The setups
 
@@ -47,6 +47,8 @@
 | Open Ephys acquisition board | `uv sync` | the libraries that the Open Ephys program installs |
 | Micromanipulator with the SM-5 | `uv sync` | its control box at a serial port |
 | XDAQ | `uv sync --extra xdaq` | the maker's driver; Thunderbolt 3 or USB4 |
+| Neuropixels at a PXIe basestation or OneBox | `uv sync` | [Windows, Open Ephys with its plugin *Neuropixels PXI*, the calibration of the probe](ephys.md#neuropixels-probes) |
+| Neuropixels 2.0 at an XDAQ | `uv sync --extra xdaq` | the maker's driver, the calibration of the probe |
 | behaviour camera | `uv sync --extra behaviour` (adds PyAV and ONNX Runtime) | NI-IMAQdx (NI Vision Acquisition Software) |
 | every setup | | NI-DAQmx driver, and the [private settings](#private-settings) |
 
@@ -218,7 +220,7 @@ In each file, `what` says in one sentence what the device is for, and `tried: tr
 
 1. Choose what it does (widefield, two-photon, ...), a short name and a title.
 2. Choose its devices from those that pyRIS supports. What you do not know yet can stay open. For an LED that is not in the list, take LED of
-   another wavelength and enter it.
+   another wavelength and enter it. Below the list pyRIS says which [computer](#the-computer) it recommends for them.
 3. Enter the lines and ports that you know. Look on this computer lists its NI boards and COM ports; it opens and switches nothing.
 4. Save. The setup is in the list at once, with simulated devices.
 
@@ -237,3 +239,36 @@ In each file, `what` says in one sentence what the device is for, and `tried: tr
 - **Several setups on one computer** (rig1-wf-1c-4x): make a folder for each in the setup's folder, `A/rig.yaml` and so on, that says only
   what is different: camera serial number, board, save folder. See
   [Several setups in one window](widefield.md#several-setups-in-one-window).
+
+## The computer
+
+While you choose the devices of a new setup, *Recommended computer* shows processor, memory and disk for them, and beside it what this computer has.
+It only informs: nothing is refused. It is also written into the `TODO.md` of the setup.
+
+| Setup | Processor | Memory | Disk for recordings | One hour at full speed |
+|---|---|---|---|---|
+| one pco.edge 4.2 | 8 cores | 64 GB | NVMe SSD, 4 TB, 1.0 GB/s | 3.0 TB |
+| two pco.edge 4.2 | 8 cores | 128 GB | NVMe SSD, 8 TB, 2.0 GB/s | 6.0 TB |
+| one pco.panda 4.2 | 8 cores | 64 GB | NVMe SSD, 2 TB, 0.4 GB/s | 1.2 TB |
+| one Prime 95B | 8 cores | 32 GB | SSD, 1 TB | 0.4 TB |
+| two-photon | 8 cores | 32 GB | SSD, 1 TB | 0.3 TB |
+| fibre photometry with a camera, electrophysiology, behaviour camera, virtual reality | 8 cores | 32 GB | SSD, 1 TB | up to 0.14 TB |
+| auxiliary recorder, VR controller, photometry with a detector | 4 cores | 32 GB | SSD, 1 TB | below 1 GB |
+
+- **For one setup alone.** If several run on the same computer, add up the disk speed and the memory beyond 16 GB.
+- **Computed** from the size and the shortest frame time of the devices: the data rate, at full speed and full size, and with it the disk (20 % faster than the
+  data, room for an hour). Smaller regions and lower rates need less.
+- **Memory:** 16 GB for Windows and pyRIS, and twice what can wait in memory: up to 2000 images in the driver of a pco camera (1 GB for a Photometrics
+  camera) and 4 GB for the disk, for each camera. At least 32 GB. The 16 GB, the factor of two and the 32 GB are estimates.
+- **Processor:** an estimate. Measured, with simulated devices: 4 processors were enough for two cameras (170 MB/s) and 40 channels of EEG with a closed
+  loop, see [Electrophysiology](ephys.md).
+- **What the makers ask for:** pco an Intel Core i7 and more than 8 GB ([pco.edge](https://www.excelitas.com/file-download/download/public/102439?filename=pco_edge_3_1__4_2__4_2_LT_and_5_5_User_Manual.pdf),
+  [pco.panda](https://www.excelitas.com/sites/default/files/assets/product/document/26662.pdf)); Photometrics 4 to 6 cores or more at 3 GHz, 64 GB in its two examples
+  and an NVMe SSD of its own for the images
+  ([list](https://www.teledynevisionsolutions.com/support/support-center/technical-guidance/photometrics/recommended-pc-specifications/)); Open Ephys
+  4 cores at 3 GHz for 32 channels, 1 GB per 32 channels and an SSD ([list](https://open-ephys.github.io/acq-board-docs/User-Manual/Hardware-requirements.html)).
+- **Disk speed:** many SSDs slow down after a minute of writing. What counts is the *sustained* write speed. pyRIS does not measure that of this computer.
+  A disk for each camera also works. See [Disk speed](widefield.md#disk-speed).
+- **Not included:** a graphics card, and free slots for frame grabber and NI boards.
+
+The rules are in `engine/computer.py`.

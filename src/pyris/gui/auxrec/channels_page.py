@@ -13,6 +13,8 @@ from ...engine import profiles
 from ...engine.config import save_overrides
 from ...engine.sampling import n_channels, whole
 from .. import tables, theme
+from ..borders import SIDE, Borders
+from ..input_tests import InputTests
 
 COLUMNS = ("show", "save", "name", "input", *ABOUT)
 HEADERS = ("Show", "Save", "Name", "Input", "Values", "Key", "Description")
@@ -86,8 +88,10 @@ class ChannelsPage(QtWidgets.QWidget):
         self.cfg, self.engine, self.changed = engine.cfg, engine, changed
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        panel = theme.Panel("Channels")
-        lay.addWidget(panel)
+        columns = Borders(SIDE, "columns")
+        lay.addWidget(columns)
+        panel = columns.add(theme.Panel("Channels"), share=1)
+        self.inputs = columns.add(InputTests(engine, self._read, "Changed channels: after Apply."), 460)
         panel.body.addWidget(theme.label(
             "In the order in which they are in the file. Values, key and description are only written to the .ach file.", wrap=True))
         self.table = QtWidgets.QTableWidget()
@@ -98,6 +102,7 @@ class ChannelsPage(QtWidgets.QWidget):
         for c in range(INPUT, len(COLUMNS)):
             self.table.setItemDelegateForColumn(c, self.typed)
         self.table.itemChanged.connect(self._typed)
+        self.table.setWordWrap(False)  # the whole text is in the tooltip
         self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.verticalHeader().setDefaultSectionSize(SIZE["control_height"] + 4)
         head = self.table.horizontalHeader()
@@ -135,7 +140,15 @@ class ChannelsPage(QtWidgets.QWidget):
             b.clicked.connect(lambda _=False, do=do: do())
             row.addWidget(b)
         panel.body.addLayout(row)
+        self.table.currentCellChanged.connect(lambda r, *_: self.inputs.choose(self._text(r, INPUT)))
         self.load()
+
+    def _read(self, seconds: float, column: int | None):
+        t, v = self.engine.latest(seconds)
+        return t, v if column is None else v[:, column:column + 1]
+
+    def update_state(self) -> None:
+        self.inputs.update_state()
 
     def showEvent(self, ev):
         super().showEvent(ev)
