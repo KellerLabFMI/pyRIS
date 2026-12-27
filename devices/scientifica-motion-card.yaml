@@ -7,3 +7,11 @@ settings:
   stage:
     name: Scientifica
     baud: 38400  # 9600 is tried too
+details:
+  Connection: "COM port"
+  Versions: "2 and 3"
+limits:
+  - "Close LinLab: only one program can have the port."
+  - "pyRIS moves it only if its zero lies away from the allowed travel."
+  - "No program can tell which axis moves the image where: enter motor, direction and travel of each. An axis without them is not moved."
+  - "Check the direction of z with small moves, without a sample."

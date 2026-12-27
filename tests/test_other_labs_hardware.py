@@ -176,7 +176,7 @@ def test_rotation_mount(first_checks_done, monkeypatch, model, per_deg):
     c.at += round(5 * per_deg)
     assert not power.arrived()
     power.close()
-    assert c.at == round(10 * per_deg) and c.closed
+    assert c.at == round(10 * per_deg) and c.closed  # dark first, then closed
     drivers.connect(cfg_of("power", "thorlabs-rotation-mount", zero_deg=10.0), "power")
     assert c.homes == 1  # it still knows its zero
 

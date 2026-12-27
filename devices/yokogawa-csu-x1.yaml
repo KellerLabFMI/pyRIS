@@ -6,3 +6,9 @@ driver: yokogawa_x1
 automatic: false
 settings:
   disk: {name: Yokogawa CSU-X1, min_rpm: 1500, max_rpm: 10000, images_per_turn: 12, baud: 115200}
+details:
+  Connection: "COM port"
+  Speed: "1500 to 10,000 rpm"
+  Images in one turn: "12"
+limits:
+  - "The basic model turns only with 1800 rpm."

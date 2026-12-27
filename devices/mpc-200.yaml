@@ -8,3 +8,12 @@ settings:
   stage:
     name: MPC-200
     baud: 128000
+details:
+  Connection: "COM port"
+  Axes: "x, y, z of the drive that is chosen at the box"
+limits:
+  - "While it moves, its position is not known, and it takes no command but Stop."
+  - "It ignores moves of less than 1 µm: pyRIS refuses them."
+  - "The older MP-285 controller is not supported: it can crash when its knob box is used meanwhile."
+  - "No program can tell which axis moves the image where: enter motor, direction and travel of each. An axis without them is not moved."
+  - "Check the direction of z with small moves, without a sample."

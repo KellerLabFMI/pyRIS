@@ -8,3 +8,11 @@ settings:
   imaging_laser:
     name: ALCOR 920
     fixed_nm: 920
+details:
+  Wavelength: "920 nm"
+  Pulses: "80 MHz, shorter than 130 fs (1.5 W), 100 fs (2.5 W) or 120 fs (4 W)"
+  Dispersion compensation: "set in the maker's program"
+limits:
+  - "Switched on by hand: pyRIS cannot see whether it is on. It moves a shutter in its beam only if you enter a line for one."
+  - "Fast power control only with the option XSight, an AOM inside the laser."
+source: https://photonics.laser2000.co.uk/wp-content/uploads/2020/08/ALCOR-Datasheet-10-22.pdf

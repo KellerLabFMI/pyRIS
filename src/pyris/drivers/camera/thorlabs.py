@@ -24,7 +24,8 @@ from pathlib import Path
 
 import numpy as np
 
-from ...engine.config import pixel_bits
+from ...engine.config import camera_timed, pixel_bits
+from ...engine.device import Need
 from ..checked_camera import CheckedCamera, ring_frames, same_serial
 
 LIBRARY = "thorlabs_tsi_camera_sdk.dll"
@@ -76,6 +77,9 @@ class ThorlabsCamera(CheckedCamera):
     driver, title = "thorlabs", "Thorlabs scientific camera"
     name = "Thorlabs"
     most_memory = 2.0e9  # the library takes no more (pylablib)
+    needs = (Need(f"A trigger pulse of more than {SHORTEST_PULSE_US} µs: this camera may miss shorter ones.",
+                  lambda cfg, beside: float(cfg["board"]["trigger_pulse_us"]) > SHORTEST_PULSE_US, applies=lambda cfg: not camera_timed(cfg),
+                  fix=(("board", "trigger_pulse_us"), 200, "Set 200 µs")),)
 
     def __init__(self, cfg: dict, index: int, **_):
         super().__init__(cfg, index)

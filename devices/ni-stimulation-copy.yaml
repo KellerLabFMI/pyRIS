@@ -4,3 +4,6 @@ kind: pulse_in
 driver: ni
 automatic: false
 settings: {}
+limits:
+  - "A digital input sees a pulse only from 2.2 V on."
+  - "Without port0 of an X or M Series board, a short pulse between two looks is missed."

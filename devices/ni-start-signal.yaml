@@ -4,3 +4,5 @@ kind: trigger_in
 driver: ni
 automatic: false
 settings: {}
+limits:
+  - "The line is looked at by software, so the start is known only to some milliseconds."

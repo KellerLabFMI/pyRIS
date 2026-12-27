@@ -4,3 +4,8 @@ kind: ball
 driver: visa_mouse
 automatic: false
 settings: {}
+details:
+  Software: "NI-VISA, with a driver for this mouse made by NI's Driver Wizard"
+limits:
+  - "Its counts for one cm have to be calibrated."
+  - "Another model of mouse needs a driver of its own."

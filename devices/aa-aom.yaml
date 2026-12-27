@@ -7,3 +7,12 @@ automatic: false
 settings:
   power:
     limit_v: [0.0, 5.0]
+details:
+  Input: "0 to 5 V, 50 ohm (up to 110 MHz)"
+  Rise time: "shorter than 20 ns (40 MHz), 10 ns (80 MHz) or 8 ns (110 MHz)"
+limits:
+  - "Not for a driver of 180 MHz or more: its input takes 1 V at most."
+  - "Its input has 50 ohm, too little for an NI output: use an amplifier, or order it with 500 ohm."
+  - "Its voltages with the least and the most light have to be measured and entered."
+  - "It needs a free analog output of an NI board."
+source: https://velocimetry.net/downloads/MODAXX-1-2W.pdf

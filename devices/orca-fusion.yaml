@@ -34,3 +34,9 @@ settings:
     timestamp: none  # the number comes with each frame
     readout_overlap: false  # edge trigger: exposure, then readout
     frame_overhead_us: 0  # as rows, above
+details:
+  Software: "Hamamatsu DCAM-API"
+  Connection: "CoaXPress or USB 3"
+limits:
+  - "Over USB 3 only 32 images per second at full frame, over CoaXPress 89."
+  - "Two of them on one computer: not known whether Hamamatsu's driver allows it, because pyRIS runs each camera in a process of its own."

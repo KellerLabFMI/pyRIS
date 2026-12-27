@@ -8,3 +8,11 @@ settings:
   imaging_laser:
     name: FemtoFiber ultra 920
     fixed_nm: 920
+details:
+  Wavelength: "920 nm"
+  Pulses: "80 MHz; 8 MHz with its pulse picker"
+  Power control: "AOM inside the laser"
+limits:
+  - "Switched on by hand: pyRIS cannot see whether it is on. It moves a shutter in its beam only if you enter a line for one."
+  - "The voltage for its AOM is in its manual: enter it before the laser is on."
+source: https://www.toptica.com/products/femtosecond-lasers/femtofiber-ultra-920

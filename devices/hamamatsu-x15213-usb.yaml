@@ -9,3 +9,16 @@ settings:
   slm:
     pixels: [1272, 1024]
     pitch_um: 12.5
+details:
+  Image: "1272 x 1024 pixels of 12.5 µm"
+  Wavelength: "by version, for example 1050 nm (-03) or 1000 to 1550 nm (-08)"
+  Response: "27 and 83 ms (-03), 13 and 145 ms (-08)"
+  Connection: "USB 2.0"
+limits:
+  - "Ask the maker how much light it stands before you let a pulsed laser in."
+  - "Its controller has to be set to USB with the maker's program."
+  - "Enter the grey value for 2π at the wavelength of the laser: it is in the papers of the unit."
+  - "The light that it does not bend stays in the middle: block it in the light path. Targets near it are refused."
+  - "The pattern changes only in the dark. A pulse whose pattern is not there in time stays dark."
+  - "Without a modulator for the laser, all patterns of a recording have to need the same power."
+source: https://www.hamamatsu.com/content/dam/hamamatsu-photonics/sites/documents/99_SALES_LIBRARY/lpd/x15213_E.pdf

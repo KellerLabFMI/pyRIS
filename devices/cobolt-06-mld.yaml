@@ -9,3 +9,8 @@ automatic: false
 settings:
   laser:
     min_pulse_us: 20  # the laser itself follows 10 MHz (manual D0951-C)
+details:
+  Connection: "USB or RS-232"
+  Digital input: "off below 0.8 V, on above 2 V, 2 kΩ, up to 10 MHz"
+limits:
+  - "An older laser (5 V) shines at once when its key is turned: block the beam."

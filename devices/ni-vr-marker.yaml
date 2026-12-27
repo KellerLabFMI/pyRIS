@@ -4,3 +4,5 @@ kind: vr_marker
 driver: ni
 automatic: false
 settings: {}
+limits:
+  - "Set by software just after a picture was taken. For the exact time put a photodiode at the screen."

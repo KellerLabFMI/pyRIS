@@ -32,3 +32,10 @@ settings:
     timestamp: binary
     readout_overlap: true
     frame_overhead_us: 20
+details:
+  Connection: "USB 3"
+  Software: "pco.sdk"
+limits:
+  - "30 images per second at full frame: a third of the versions with Camera Link HS."
+  - "A change of the shutter starts the camera anew, which takes more than 10 s."
+source: https://www.excelitas.com/file-download/download/public/102439?filename=pco_edge_3_1__4_2__4_2_LT_and_5_5_User_Manual.pdf

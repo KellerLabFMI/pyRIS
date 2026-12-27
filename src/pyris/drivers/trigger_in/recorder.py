@@ -8,11 +8,14 @@ from __future__ import annotations
 
 from ...engine.auxrec.start_signal import Hearer, name_for
 from ...engine.behaviour.device import TriggerIn
+from ...engine.device import Need
+from ..needs import program
 
 
 class RecorderTriggerIn(TriggerIn):
     driver, title = "recorder", "Auxiliary recorder on this computer"
     timed = True
+    needs = (Need("The auxiliary recorder on this computer: tick it on the first page, or choose a start signal at an NI board.", program("auxrec")),)
     _hears = None
 
     def open(self) -> str:
