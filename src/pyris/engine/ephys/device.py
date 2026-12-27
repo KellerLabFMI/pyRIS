@@ -3,15 +3,17 @@
 
 from __future__ import annotations
 
+import copy
 import math
 
 import numpy as np
 
+from ... import drivers
 from ..device import Driver
 from ..sampling import InputLimits
 from ..stim.precision import BoardLimits
 from . import amplifier
-from .settings import input_of
+from .settings import ELECTRODES, input_of
 
 CATCH_UP_S = 0.02  # at most so much is read at once by a program that is late
 SIMULATED_SCALE = {"mV": 100.0, "pA": 1000.0}  # units per V at the inputs
@@ -49,6 +51,10 @@ class EphysBoard(Driver):
     def per_bit(self, channel: dict) -> float:
         """Units of the channel for 1 in the file."""
         raise NotImplementedError
+
+    def place(self, channel: dict) -> dict:
+        """What else the description of the raw data says about this channel: where on the probe its electrode is, if the board knows it."""
+        return {}
 
     def start(self) -> None:
         """Start sampling."""
@@ -149,6 +155,7 @@ class ElectrodeBoard(EphysBoard):
     """A board with headstages: amplifiers beside the electrodes that send numbers. What 1 in the file means is a property of the chip."""
 
     opens_s = 60  # it may take so long to open
+    channels: tuple = ()  # that a new setup gets with this board; empty: those of the settings
     can_measure = False  # impedances
     can_stimulate = False
     # What the stimulator says about the samples of the last read(), one bit for each site that was loaded: is the current on; did the voltage not
@@ -169,6 +176,11 @@ class ElectrodeBoard(EphysBoard):
         """What the board has set and found: {"headstages": [words], "low_hz", "high_hz", "dsp_hz"}, for the window and the settings file."""
         raise NotImplementedError
 
+    def no_lfp(self) -> None:
+        """For the boards without a probe that gives its LFP band by itself."""
+        if any(kind == "lfp" for kind, _, _ in self.inputs):
+            raise RuntimeError("This board has no LFP band of its own (lfp). It is in the signal of the electrode.")
+
     def impedances(self, hz: float) -> tuple[dict, list]:
         """{input: (ohm, degrees)}, and the shunts: [(input, the other input or GROUND, how much of the voltage of one is also at the other, 0 to 1)].
         Only while not sampling."""
@@ -187,6 +199,13 @@ class ElectrodeBoard(EphysBoard):
     def halt(self) -> None:
         """No current any more, at once, and all triggers off. What is loaded stays."""
         raise NotImplementedError
+
+
+def usual_channels(name: str) -> list[dict]:
+    """The channels of a new setup with this board: a device, a driver, or none yet."""
+    device = drivers.devices("electrodes").get(name)
+    driver = device.driver if device else name
+    return copy.deepcopy(list(driver in drivers.drivers("electrodes") and drivers.load("electrodes", driver).channels or ELECTRODES["channels"]))
 
 
 class LineBoard(Driver, Outputs):
