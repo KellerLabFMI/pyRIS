@@ -12,7 +12,7 @@ hardware:
   trigger_in: recorder-start-signal  # channel Shutter of the auxiliary recorder on this computer, its input is not known yet
   pulse_in: ni-stimulation-copy  # its lines: Settings, Stimulation
 
-# camera.name: its name in NI MAX, and current_stack_id_file: in the lab's private settings, not here.
+# camera.name: its name in NI MAX: in the lab's private settings, not here. The file with the running stack ID is found through the Main's shared folder.
 
 trigger:  # only for a wire of its own (trigger_in: ni-start-signal)
   device: Dev1

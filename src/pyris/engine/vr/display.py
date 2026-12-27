@@ -24,7 +24,7 @@ from .tunnels import LFMTunnel, Tunnel2D
 
 KINDS = ("vr_screen", "vr_position", "vr_marker")
 NUMBERS = ("pictures", "late", "rate_hz", "units", "volts", "shown", "on", "condition", "showing", "slowest_ms", "spread_v",
-           "heading_deg", "length", "interval_s")
+           "heading_deg", "length", "interval_s", "at")  # at: when they were written (perf_counter)
 
 
 class Shared:
@@ -36,6 +36,7 @@ class Shared:
     def put(self, **values) -> None:
         for name, value in values.items():
             self._numbers[NUMBERS.index(name)] = float(value)
+        self._numbers[NUMBERS.index("at")] = time.perf_counter()
 
     def get(self) -> dict:
         return dict(zip(NUMBERS, self._numbers[:]))

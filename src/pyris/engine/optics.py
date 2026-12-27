@@ -342,7 +342,12 @@ def example_optics(cfg: dict) -> dict:
         return next((f for f in DEFAULT_OPTICS["microscopes"][0]["led_filters"].values()
                      if any(lo <= nm <= hi for lo, hi in filters[f]["bands"])), None)
     m["led_filters"] = {str(j): for_led(j, led) for j, led in enumerate(leds)}
-    if len(cams) < 2:
+    if len(cams) > 2:  # no example for the order of their splitters: that has to be entered
+        out["current"] = m["name"] = "Filters not entered"
+        m["camera_paths"] = {str(i): {"splitter": None, "splitter_use": "transmit", "emission": None} for i in cams}
+        used = {cfg["cameras"][i]["suffix"] for i in cams}
+        sample["fluorophores"] = {s: d for s, d in sample["fluorophores"].items() if s in used}
+    elif len(cams) < 2:
         out["current"] = m["name"] = "Example, filters not entered"
         m["components"].remove(filters["Camera splitter 565 LP"])
         m["camera_paths"] = {str(i): {"splitter": None, "splitter_use": "transmit",
@@ -383,6 +388,21 @@ def save_optics(cfg: dict, optics: dict) -> None:
                "# Bands in nm. type: bandpass | multiband | longpass | shortpass | dichroic (transmits above\n"
                "# 'edge', reflects below) | measured. od = blocking outside the bands.\n"
                + yaml.safe_dump(optics, sort_keys=False, allow_unicode=True))
+
+
+def splitters(path: dict) -> list[tuple]:
+    """[(name, transmit | reflect)] of the dichroics between the sample and this camera, in the order of the light. With more than two cameras the light
+    meets one after the other: 'more' has those behind the first one."""
+    steps = [path, *(path.get("more") or [])]
+    return [(s["splitter"], s.get("splitter_use") or "transmit") for s in steps if s.get("splitter")]
+
+
+def splitter_order(paths: dict) -> list[str]:
+    """All splitters of these cameras, as the light meets them."""
+    out = []
+    for names in sorted(([n for n, _ in splitters(p)] for p in paths.values()), key=len, reverse=True):
+        out += [n for n in names if n not in out]
+    return out
 
 
 def microscope(optics: dict, name: str | None = None) -> dict:
@@ -492,9 +512,9 @@ def light_paths(cfg: dict, scope: dict) -> Paths:
     for i in range(len(cfg["cameras"])):
         t = main.transmission() if main is not None else ones.copy()
         cp = scope.get("camera_paths", {}).get(str(i), {})
-        sp = comps.get(cp.get("splitter") or "")
-        if sp is not None:
-            t = t * (sp.reflection() if cp.get("splitter_use", "transmit") == "reflect" else sp.transmission())
+        for name, use in splitters(cp):
+            if name in comps:
+                t = t * (comps[name].reflection() if use == "reflect" else comps[name].transmission())
         em = comps.get(cp.get("emission") or "")
         if em is not None:
             t = t * em.transmission()

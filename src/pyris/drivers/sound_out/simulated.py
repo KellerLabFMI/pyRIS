@@ -13,14 +13,21 @@ class SimulatedSoundOut(SoundOut):
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)
         self.plays: list = []
+        self.on_call: dict = {}
+        self.fired: list[str] = []  # names, since load()
         self._t0 = None
 
     def open(self) -> str:
         return self.label
 
-    def load(self, plays) -> None:
+    def load(self, plays, on_call=None) -> None:
         self.end()
-        self.plays = list(plays)
+        self.plays, self.on_call, self.fired = list(plays), dict(on_call or {}), []
+
+    def fire(self, name) -> bool:
+        assert name in self.on_call
+        self.fired.append(name)
+        return True
 
     def saw_start(self) -> None:
         if self.plays and self._t0 is None:
@@ -33,4 +40,4 @@ class SimulatedSoundOut(SoundOut):
         return min(max(int(p.off[-1]) for p in self.plays), now)
 
     def end(self) -> None:
-        self.plays, self._t0 = [], None
+        self.plays, self.on_call, self._t0 = [], {}, None

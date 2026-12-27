@@ -39,6 +39,7 @@ from .scan import FiberScan, moved, result_for_config
 @commands(but=("poll", "plan", "expand_opto", "light_state", "region", "in_image", "new_samples", "new_stim_events", "protocol_problems",
                "fibers_outside", "scan_moved", "trial_words", "fiber_volts", "aim_known"))
 class FiberEngine(Engine):
+    QUICK = True
     WATCH_S = 1.0  # the laser is asked for its state this often
     RECONNECT_S = 5.0
     LIVE_BUFFER_S = 0.3  # aiming by hand reaches the mirrors after this time
@@ -421,6 +422,7 @@ class FiberEngine(Engine):
     def run_fiber_scan(self) -> None:
         """Find the galvo voltages of every fiber with the laser at the power set by hand."""
         self._require_idle()
+        self._require_light()
         self._require_devices({0})
         rois = [r for r in self.fibers if not r.is_background]
         if not rois:
@@ -612,6 +614,8 @@ class FiberEngine(Engine):
             raise ValueError(f"{volts[0]:.2f}, {volts[1]:.2f} V is outside the galvo limits (±{limit:g} V).")
         if self.state == "calibrating" or (self.job or {}).get("protocol"):
             raise RuntimeError("The program moves the mirrors now.")
+        if on:
+            self._require_light()
         self._require_devices(())
         if self.job is not None and getattr(self.job.get("gen"), "follows", None) is not None:
             raise RuntimeError("In this recording the board only follows the exposures of the camera: aim before it.")
@@ -625,6 +629,10 @@ class FiberEngine(Engine):
         self.hand_volts, self.hand_laser = tuple(volts), on
         if off:
             self._laser_off()
+
+    @property
+    def light_in_use(self) -> str:
+        return super().light_in_use or ("the laser is switched on by hand" if self.hand_laser else "")
 
     def light_state(self) -> dict:
         out = super().light_state()

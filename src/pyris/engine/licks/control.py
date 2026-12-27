@@ -140,7 +140,7 @@ class LickTraining:
     def _line_problems(self, o: str) -> list[str]:
         """A line belongs to one part of the program."""
         line, stim = self.cfg["valves"][o]["line"].strip().strip("/"), self.e.stim
-        out = []
+        out = [f"{OUTPUTS[o]}: {line} is used by {event}, a behaviour event that is armed. Disarm it."] if (event := self.e.events.clash(line)) else []
         for key in stim.keys():
             for used in stim.lines(key).values():
                 if used.strip("/").lower() == line.lower():
@@ -170,6 +170,9 @@ class LickTraining:
         for other, o in self.cfg["valves"].items():
             if line and other != output and o["line"].strip("/").lower() == line.strip("/").lower():
                 raise ValueError(f"{line} is the line of {OUTPUTS[other]}.")
+        for own in self.cfg["own_events"].values():
+            if line and own and own["line"].strip("/").lower() == line.strip("/").lower():
+                raise ValueError(f"{line} is the line of {own['name']}.")
         self.cfg["valves"][output]["line"] = line
         save_overrides(self.cfg, {"valves": copy.deepcopy(self.cfg["valves"])})
         self.e._msg(f"{OUTPUTS[output]}: {f'its line is {line}' if line else 'no line'}.")

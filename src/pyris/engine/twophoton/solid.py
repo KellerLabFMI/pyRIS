@@ -8,11 +8,13 @@ other to look like one smooth shape. They are drawn as finely as the screen show
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from scipy import ndimage
 from scipy.spatial import cKDTree
+
+from .render import Scene
 
 SMOOTH_UM = 0.8  # neighbours along a dendrite share their depth and thickness
 SMOOTH_SPINE_UM = 0.4
@@ -23,6 +25,8 @@ LIGHT = np.array([-0.40, -0.52, -0.75], np.float32)  # from above on the left, t
 CLOSE = 0.25  # of their radius: of balls that are nearer to each other than this one is enough
 MOST = 18_000_000  # points of balls in one picture
 AT_ONCE = 500_000  # of them
+SOFT_UM, SOFT = 0.36, 3.0  # so wide is the edge of a shape in the points of a scene, or so many of them: they lie apart, and it looks smooth only if they get brighter slowly
+LIMITS = 0.45, 0.95  # of the contrast of such points: the headset draws a surface at a tenth of the way from the first to the second one, so in the middle of that edge
 GREY = np.repeat(np.arange(256)[:, None], 3, 1)
 
 
@@ -101,6 +105,36 @@ def make(dendrites: np.ndarray, spines: np.ndarray, size_um, flat: np.ndarray, t
     balls = np.concatenate([a, b])
     places = balls[:, 2::-1] - extent[::-1] / 2
     return Solid(extent, np.column_stack([places, balls[:, 3]]).astype(np.float32), np.concatenate([na, -nb]), flat)
+
+
+def scenes(solid: Solid, like: Scene) -> tuple[Scene, Scene]:
+    """Dendrites and spines as points in the box of this scene of the same stack, for the headset."""
+    at = solid.balls[:, 2::-1] * (like.z_drawn, 1, 1) + like.extent_um / 2
+    balls = np.column_stack([at, solid.balls[:, 3]])
+    return filled(balls[solid.numbers > 0], like), filled(balls[solid.numbers < 0], like)
+
+
+def filled(balls: np.ndarray, like: Scene) -> Scene:
+    """balls: [ball, (z, y, x, radius)] in µm as they are drawn, from the corner of the scene. Brightest inside, half as bright at the surface."""
+    n = np.maximum(1, np.rint(like.extent_um / like.cube_um)).astype(int)
+    cube, out = like.extent_um / n, np.zeros(n, np.uint8)
+    soft = max(SOFT_UM, SOFT * like.cube_um)
+    balls = np.asarray(balls, float).reshape(-1, 4)
+    balls = balls[np.argsort(-balls[:, 3], kind="stable")]  # of those that are nearer to each other than half a point the largest is enough
+    balls = balls[np.sort(np.unique(np.floor(balls[:, :3] / cube * 2).astype(int), axis=0, return_index=True)[1])]
+    for *at, r in balls:
+        low = np.maximum(0, np.ceil((np.array(at) - r - soft / 2) / cube - 0.5)).astype(int)
+        high = np.minimum(n, np.floor((np.array(at) + r + soft / 2) / cube - 0.5).astype(int) + 1)
+        if (high <= low).any():
+            continue
+        dz, dy, dx = (((np.arange(a, b) + 0.5) * c - v) ** 2 for a, b, c, v in zip(low, high, cube, at))
+        far = np.sqrt(dz[:, None, None] + dy[:, None] + dx)
+        part = out[tuple(slice(a, b) for a, b in zip(low, high))]
+        np.maximum(part, (np.clip((r - far) / soft + 0.5, 0, 1) * 255).astype(np.uint8), out=part)
+    places = np.argwhere(out)
+    values = out[tuple(places.T)]
+    order = np.argsort(values, kind="stable")
+    return replace(like, points=(places[order, ::-1] - (n[::-1] - 1) / 2).astype(np.float32), values=values[order], surfaces={}, short=None, solid=None)
 
 
 def draw(solid: Solid, turn: np.ndarray, colors: dict, size: tuple, px_um: float, middle_um=(0.0, 0.0), flat: bool = True, table: np.ndarray | None = None, background=(0, 0, 0),

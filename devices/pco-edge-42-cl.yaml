@@ -10,6 +10,7 @@ settings:
   sensor:
     width: 2048
     height: 2048
+    pixel_um: 6.5
     line_time_us: 9.76  # fast scan; the value that the camera reports is used when it does
     dual_half_readout: true
     roi_x_step: 20  # user manual 7.3 (4 only with the Soft-ROI option of the pco driver)

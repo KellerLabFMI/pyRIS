@@ -22,7 +22,7 @@ from ...engine.ephys.host import called
 from ...engine.ephys.settings import LOWEST_MS, RECORDED, check, kind
 from ...engine.files import SOURCES, SPACE, FolderWatch
 from ...engine.manipulator import INWARD, NAMES
-from .. import pages_part, theme
+from .. import pages_part, shared_part, theme
 from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
 from ..detach import seen
@@ -31,6 +31,7 @@ from ..manipulator_panel import ManipulatorPanel
 from ..recording_list import RecordingsPanel
 from ..settings_page import RESTART, SettingsPage, _Field as F, file_limit
 from ..stim_page import StimPage
+from ..triggers import share
 from .cell_panel import CellPanel
 from .channels_page import ChannelsPage
 from .devices_page import DevicesPage
@@ -51,9 +52,7 @@ BY_HAND = "From the manual of the amplifier. Not used if the amplifier tells it"
 def sections(cfg: dict, imaging: bool = False) -> list[tuple]:
     """imaging: as a page of an imaging program, whose own page Settings has what counts for all its recordings."""
     return [
-        ("General", ("file_prefix", "records_folder", "current_stack_id_file", "stack_id_folder", "min_free_disk_gb"), RESTART, [
-            F(("current_stack_id_file",), "File with the stack ID of the running recording",
-              tip="Written by the main program, the one that starts the recordings, and read by the listeners. Usually on the NAS"),
+        ("General", ("file_prefix", "records_folder", "stack_id_folder", "min_free_disk_gb"), RESTART, [
             F(("stack_id_folder",), "Folder with the stack IDs", tip="Only needed if this is the main program, the one that starts the recordings"),
             F(("records_folder",), "Folder for events and settings of the recordings", tip="The save folder gets only the raw data"),
             F(("file_prefix",), "File name prefix"),
@@ -187,6 +186,7 @@ class EphysWindow(BaseWindow):
     DRAWN_S = 0.06
 
     host_state = None  # in the top bar of the window that this one is a page of
+    partners = None  # among_boards
     ALONE_S = 2.0  # so long after the start of its recording the start trigger is missing for certain
 
     def __init__(self, engine, host=None):
@@ -256,8 +256,10 @@ class EphysWindow(BaseWindow):
             self.stim = StimPage(engine, self.stim_views, [(self.tip, tuple(self.stim_views))])
             self.stim.parts_made.connect(self.detach.restore)
         for w in (page, *([self.stim] if self.stim else []), self.channels, self.devices,
-                  SettingsPage(engine, sections=[*sections(self.cfg, host is not None and engine.host.here == "imaging"), *([pages_part.SECTION] if host is None else [])],
-                               check=check, parts={"Pages": pages_part.PagesPart(self)} if host is None else None,
+                  SettingsPage(engine, sections=[*sections(self.cfg, host is not None and engine.host.here == "imaging"),
+                                                 *([shared_part.SECTION, share.section(), pages_part.SECTION] if host is None else [])],
+                               check=check, parts={shared_part.NAME: shared_part.SharedPart(self.cfg), "Pages": pages_part.PagesPart(self),
+                                                   "Triggers": share.State(self.link_state)} if host is None else None,
                                on_applied=self._applied)):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
@@ -324,7 +326,12 @@ class EphysWindow(BaseWindow):
 
     def _who_names(self) -> list[tuple]:
         kind_ = called(self.cfg)
-        return [(roles("Imaging", [kind_]), "trigger"), (roles(kind_, ["Imaging"]), "here")]
+        if self.partners is None:
+            return [(roles("Imaging", [kind_]), "trigger"), (roles(kind_, ["Imaging"]), "here")]
+        first, *others = self.partners()
+        if self.engine.main is not None:  # another board of this window is the main one
+            return [(roles(first, [kind_]), "trigger"), (f"{kind_} by itself", "here")]
+        return [(f"{kind_} waits for another computer", "trigger"), (roles(kind_, [first, *others]), "here")]
 
     def _recorder_changed(self, key: str, value) -> None:
         if key != "file_ending":
@@ -345,6 +352,12 @@ class EphysWindow(BaseWindow):
             self._show_who()
             self.detectors.show_kind()
         self.recorder.show_values({"file_ending": self.cfg["file_ending"]})
+
+    def among_boards(self, partners) -> None:
+        """partners(): what is recorded with this board, without imaging (mixed_window.py): on the first one all others, on these the first one."""
+        self.partners = partners
+        for i, (words, _) in enumerate(self._who_names()):
+            self.who.setItemText(i, words)
 
     def show_starter(self, box) -> None:
         """In place of the choice of this window: that of the imaging program around it."""
@@ -603,7 +616,8 @@ class EphysWindow(BaseWindow):
         self.counter.setText(saved)
         self._show_clock(total if state == "recording" else 0)
         longest = float(self.cfg["recorder"]["longest_s"]) if e.alone else 0
-        self.live_view.instead(state == "recording", min(1.0, total / longest) if longest else self.host.done_share() if self.host else None, saved)
+        around = self.host.done_share() if self.host and e.host.engine is self.host.engine else None
+        self.live_view.instead(state == "recording", min(1.0, total / longest) if longest else around, saved)
         if now - self._drawn > self.DRAWN_S:
             self._drawn = now
             if self.stim and seen(self.stim):

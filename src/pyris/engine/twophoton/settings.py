@@ -6,8 +6,10 @@ None and empty texts stand for what is not known: a driver refuses to start with
 import re
 
 from ..stim.settings import stim_defaults
+from ..triggers.share import SHARE
 
 TWOPHOTON: dict = {
+    "traces": dict(SHARE),  # what other computers may take for triggers: engine/triggers/share.py
     **stim_defaults(),  # stim_lines, stim: the modules of the Stim page
     "save_folder": "data",
     "stack_id_folder": "",
@@ -22,6 +24,7 @@ TWOPHOTON: dict = {
     "vr": {},  # and for the virtual reality and the VR controller: {rig4-2p-aux: aux}
     "behaviour": {},  # and for the behaviour camera: {behaviour-camera: aux}
     "started_by": "",  # who starts a recording: empty the imaging, or the name of one of these setups. See gui/ephys/starter.py
+    "follows": {},  # setup of a page: which imaging it records along with, if there are several kinds: either, or the name of one. See gui/mixed_window.py
     "ephys_folders": "",  # for the data viewer: where ePhys, auxiliary recorder, photometry and behaviour camera of other computers save, with ; in between
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost. Deleted at its end if none were
     # Origin, places, ROIs and reference images of every mouse: see mouse.py. A folder with one folder per user, and in it one per
@@ -280,6 +283,7 @@ TWOPHOTON: dict = {
     },
     "hologram": {  # data viewer, any z series in 3D (gui/twophoton/hologram_window.py)
         "way": "brightest",  # see hologram.WAYS
+        "deconvolved": False,  # with the PSF of the setup, if one was measured, else inferred from the images
         "corrected": True,  # movement in x and y is taken out; off: the plain mean of the frames of each depth
         "low": {"brightest": 25, "through": 20, "solid": 40}, "high": 90,  # %, Auto contrast: what is darker is left out, what is brighter has full light
         "own": {},  # contrast that was set by hand: {"channel, way": [Auto contrast, low, high, gamma]}, 0 to 255

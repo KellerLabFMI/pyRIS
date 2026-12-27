@@ -12,8 +12,7 @@ this list is done.
 - [x] GratingID: the voltages in `rig.yaml` are those of `movgrating_VR.py` in `VR_core` (revision 627), the lab's main version: 0° is 3.5 V.
       Only the copy in `VR_EEG`, for the EEG setup, puts out 0.5 V less
 - [ ] Model of the board (its name is Dev2). Is `terminal: RSE` right for all inputs? The `.ach` files do not say it
-- [ ] `current_stack_id_file` in the lab's private settings: the file that the main program writes, in a folder that both computers reach. The same
-      path for rig4-2p, which writes it, and for this setup, which reads it
+- [ ] Share the folder of the Main (rig4-2p) once in Windows and look at *Settings, Main and Listeners* on this computer: [how](../../docs/setups-and-devices.md#main-and-listeners-on-several-computers)
 
 **To check with the real board**
 
@@ -55,7 +54,7 @@ The pulses are played by Dev2 and started by the start trigger. The driver (`dri
       it can be used. Until somebody has chosen it, `events.visual.channel` is empty and this choice is refused
 - [ ] Photoconversion at mismatch: is `Perturbation` 1 V while the visual flow is halted (`events.mismatch`)?
 - [ ] Photoconversion at events needs the running signal in cm per volt: calibrate the ball, then enter it on the Stim page
-- [ ] Photoconversion at events: record the laser trigger on an input and measure how long after the event the light comes (expected: up to 0.1 s)
+- [ ] Photoconversion at events: record the laser trigger on an input and measure how long after the event the light comes (expected: up to about 10 ms)
 - [ ] Photoconversion with mirrors: no lines are known here (**placeholders**). They would need two analog outputs of Dev2 that the VR controller does not use
 - [ ] The start trigger of the recording on `/Dev2/PFI0` (`rms.trigger_playback`), the same signal as the channel `shutter`: is it there?
 - [ ] Opto: `Dev2/ao3` (`rms.AO_opto`), 0 or 5 V to the laser's TTL input. Is it a digital input, or does the voltage set the power? In the second case
@@ -89,3 +88,16 @@ The pulses are played by Dev2 and started by the start trigger. The driver (`dri
 - [ ] White noise of the air puffer (`airpuffer.noise_output`, `Dev2/ao1`): the VR controller gives the visual flow on this output, so pyRIS does not use it for noise
 - [ ] Sound: T junction from the sound output to an input of the auxiliary recorder (which one?). At 1000 samples per second 4, 8, 16 and 32 kHz can look like a flat
       line there: another rate, for example 1100 Hz, shows when a sound was on
+
+**Triggers and behaviour events** (nothing of this has run on a board; first without an animal)
+
+- [ ] Delay: a pulse generator to an input of the recorder, a module that waits for this trace, and its line to an oscilloscope. How long from the edge to the pulse? Expected: up to about 10 ms.
+      Compare with the delay that the page shows
+- [ ] The same while all channels are recorded and the imaging runs: no sample may be missing in the `.lvd`
+- [ ] Reading the inputs every 5 ms: does Dev1 deliver them in time for an hour? If the program falls behind, raise `analog_in.trigger_block_ms`
+- [ ] A module on a digital line and one on an analog output of Dev2, each with its own trigger, at the same time: does the board start each one alone?
+- [ ] The same module again and again, 1000 times: is each trigger followed by its pulses, and is the line low in between?
+- [ ] Behaviour events: which lines have the air puff and the water spouts (same question as for the training)? None is entered until somebody knows
+- [ ] Behaviour events: *Give once*, *Stop all events* and closing the program, with the valve connected and by eye
+- [ ] Values of Main as triggers (Settings, *Triggers*, on both computers): which network connects them, and do the firewalls let the ports 46711 to 46713 through? Then a ROI as trigger: measure the
+      delay from a flash on the detectors to the pulse with an oscilloscope, and compare it with what the table of the script says

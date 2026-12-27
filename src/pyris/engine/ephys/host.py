@@ -35,6 +35,9 @@ def here(cfg: dict, computer: str) -> list[str]:
     return [name for name, place in places(cfg).items() if streams.is_here(known.get(name), place, computer, simulate)]
 
 
+EITHER = "either"  # in the setting `follows`: the page records along with whichever imaging starts
+
+
 class Host:
     """What the ePhys engine takes from the program around it."""
 
@@ -42,11 +45,38 @@ class Host:
 
     def __init__(self, engine, here: str):
         """here: imaging | aux, the computer that this program is for."""
-        self.engine, self.cfg, self.here = engine, engine.cfg, here
+        self.engine, self.here = engine, here  # engine: the one that is followed now
+        self.programs: dict = {}  # name -> engine, if several kinds of imaging are open in one setup (gui/mixed_window.py)
+        self.choice = EITHER  # or the name of the only one that is followed
+
+    @property
+    def cfg(self) -> dict:
+        return self.engine.cfg
+
+    def among(self, programs: dict, choice: str) -> None:
+        """Several kinds of imaging can start this page. choice: EITHER, or the name of one of them."""
+        now = next((name for name, e in self.programs.items() if e is self.engine), "")
+        self.programs = dict(programs)
+        if self.engine not in self.programs.values():  # opened again, with another profile
+            self.engine = self.programs.get(now) or next(iter(self.programs.values()))
+        self.choice = choice if choice in self.programs else EITHER
+        if self.choice != EITHER:
+            self.engine = self.programs[self.choice]
+
+    def begins(self, engine) -> bool:
+        """This program is about to record. False: this page does not record along, because it follows another one or is still busy with it."""
+        if self.programs and engine is not self.engine:
+            if self.choice != EITHER or self.recording():
+                return False
+            self.engine = engine
+        return engine is self.engine
 
     def leader(self) -> dict | None:
         """Stack ID of the running recording, as stackid.read_current."""
-        return self.engine.read_leader()
+        engine = self.engine
+        if self.programs and not engine.told:  # its file is about an earlier recording, which the page may not have seen
+            return None
+        return engine.read_leader()
 
     def numbers(self) -> tuple[dict, bool] | None:
         """(settings, test) for stackid.take_next, None if this program takes none: the auxiliary recorder only follows."""
@@ -62,8 +92,9 @@ class Host:
 
     def behind(self) -> bool:
         """Images of the running recording wait for the disk."""
-        said = [*getattr(self.engine, "cam_progress", ()), getattr(self.engine, "progress", {})]
-        return self.recording() and any(max(p.get("peak", 0), p.get("queue", 0)) > self.MAX_WAITING for p in said)
+        return any(e.state == "recording" and any(max(p.get("peak", 0), p.get("queue", 0)) > self.MAX_WAITING
+                                                  for p in (*getattr(e, "cam_progress", ()), getattr(e, "progress", {})))
+                   for e in self.programs.values() or (self.engine,))
 
     def folder(self, source: str) -> str:
         """As entered in the program around it, for this kind of source or for all."""
@@ -76,14 +107,14 @@ class Host:
 
 def source_of(cfg: dict) -> str:
     """The source of raw data in files.SOURCES that this ePhys setup is, or an empty text."""
-    source = "patch" if cfg["rig"].get("engine") == "ephys" else str(cfg.get("file_ending", "")).lower()
+    source = "patch" if cfg["rig"].get("engine") == "ephys" else str(cfg.get("file_ending", "")).lower().rstrip("0123456789")  # LFP2: another board
     return source if source in SOURCES else ""
 
 
 def called(cfg: dict) -> str:
     """What this ePhys setup records, in a word: EEG, Patch clamp, LFP, Tetrodes, or the ending of its files if that is another one. Also of the
-    auxiliary recorder and the behaviour camera."""
-    recorder = {"auxrec": "Auxiliary recorder", "behaviour": "Behaviour camera"}.get(cfg["rig"].get("engine"))
+    auxiliary recorder, the photometry and the behaviour camera."""
+    recorder = {"auxrec": "Auxiliary recorder", "photometry": "Fibre photometry", "behaviour": "Behaviour camera"}.get(cfg["rig"].get("engine"))
     return recorder or SOURCES.get(source_of(cfg)) or str(cfg["file_ending"])
 
 

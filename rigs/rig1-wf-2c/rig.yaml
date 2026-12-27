@@ -17,7 +17,6 @@ rig:
   ready: false  # the lines below are NOT yet plugged in like this: TODO.md. true once rewired; until then only simulated devices
 save_folder: data
 stack_id_folder: ''  # the lab's folder on the NAS: in the lab's private settings; empty: test numbers of this computer
-current_stack_id_file: data/current_stackid.json  # the running stack ID, for an auxiliary program that records along
 file_prefix: S1-T
 min_free_disk_gb: 20
 hardware:  # auto: the first device of devices/ that answers. Or the name of a file there, or simulated
@@ -164,6 +163,9 @@ simulation:
   spot_sigma_px: 6.0
 
 # The Stim page. from: imaging (this computer) or aux; a line that is not here is a placeholder, never driven. To confirm: TODO.md
+# Modules that the Stimulation page shows from the start; the user adds others there
+stim: {added: [ect, tms]}
+
 stim_lines:  # lines of the auxiliary computer in the LabVIEW settings (GK_RIG01_2CX.ini)
   ect: {from: aux, trigger: Dev1/port0/line7}  # ECT_trig.DOout; no line for the EEG relay is named
   tms: {from: aux, trigger: Dev1/port0/line0}  # the default of TMS_stim.vi, not in the settings file

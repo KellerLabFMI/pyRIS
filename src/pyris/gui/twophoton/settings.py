@@ -116,12 +116,10 @@ def sections(cfg: dict) -> list[tuple]:
                   F(("stage", "axes", a, "max"), f"{AXES[a]}: highest position", "number"),
                   F(("stage", "axes", a, "invert"), f"{AXES[a]}: other direction", "bool")]
     return [
-        ("General", ("file_prefix", "stack_id_folder", "current_stack_id_file", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
+        ("General", ("file_prefix", "stack_id_folder", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
             F(("file_prefix",), "File name prefix"),
             F(("stack_id_folder",), "Folder with the lab's stack IDs",
               tip="On the NAS, the same for all setups. Empty: test numbers of this computer."),
-            F(("current_stack_id_file",), "File with the running stack ID",
-              tip="Written before each recording starts, for the listeners: programs that record along."),
             F(("records_folder",), "Folder for the details of recordings",
               tip="Frame lists of recordings that lost frames, stimulation, ROIs, snapshots. The save folder gets only the movies with their settings. "
                   "Recordings made before a change are then found only without these."),
@@ -132,8 +130,8 @@ def sections(cfg: dict) -> list[tuple]:
             *(F(("hardware", k), NAMES[k], "choice", choices(k), off=_other_heads(cfg, k)) for k in kinds(cfg)),
             F(("hardware", "opto"), "An optogenetic laser is on this setup", "bool"),
             F(("hardware", "opto_from"), "The opto stimulation line is on", "choice",
-              [("imaging", "Imaging board, controlled by pyRIS"), ("aux", "Auxiliary board, controlled by the auxiliary computer")],
-              tip="On the auxiliary board: pyRIS leaves the laser alone, and only the Stimulation page says so."),
+              [("imaging", "Main: the board of the imaging"), ("aux", "Listener: the board of the auxiliary recorder")],
+              tip="On the Listener: pyRIS leaves the laser alone here, and only the Stimulation page says so."),
             F(("hardware", "opto_scan_head"), "The optogenetic laser has a scan head of its own", "bool",
               tip="Then the Opto stimulation page has targets. Without one the laser lights the whole field.")]),
         ("Mouse folder", ("mouse_folder", "mouse_folder_local", "mouse_folder_keep_days", "iris"), RESTART, [

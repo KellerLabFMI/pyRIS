@@ -424,7 +424,7 @@ def test_line_on_the_auxiliary_board(tmp_path):
         w.stim.select("opto")
         app.processEvents()
         view = w.stim.views["opto"]
-        assert w.opto is None and "auxiliary computer" in view.elsewhere.text() and not view.controls.isVisible()
+        assert w.opto is None and "on Listener 1: control it there" in view.elsewhere.text() and not view.controls.isVisible()
         w.show_page("Acquire")
         app.processEvents()
         assert w.laser.opto is None  # nor does the laser panel have controls
