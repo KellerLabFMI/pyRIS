@@ -90,7 +90,7 @@ class ChannelsPage(QtWidgets.QWidget):
             b.clicked.connect(lambda _=False, do=do: do())
             row.addWidget(b)
         panel.body.addLayout(row)
-        self.table.itemChanged.connect(lambda item: self._names() if item.column() == 0 else None)
+        self.table.itemChanged.connect(lambda item: self._names(True) if item.column() == 0 else None)
         self.table.currentCellChanged.connect(lambda r, *_: self.inputs.choose(self._text(r, 1)))
         self.load()
 
@@ -132,6 +132,7 @@ class ChannelsPage(QtWidgets.QWidget):
 
     def _usual(self) -> None:
         """All electrodes of the headstage if the board tells them, else those that a new setup with this board gets, in place of all that are in the table."""
+        filling = QtCore.QSignalBlocker(self.table)  # the chosen channels are looked for once, when all are there
         self.table.setRowCount(0)
         name = self._wanted()["hardware"]["electrodes"]
         found = self.engine.about.get("electrodes", {}) if name == self.cfg["hardware"]["electrodes"] else {}
@@ -139,19 +140,20 @@ class ChannelsPage(QtWidgets.QWidget):
         inputs = [f"{headstage}-{k}" for headstage, count in found.items() for k in range(1, count + 1)]
         for c in found_all or [{"name": f"CH{k}", "input": i, "units": UNITS["amp"]} for k, i in enumerate(inputs, 1)] or usual_channels(name):
             self._add(c)
+        filling.unblock()
         self._names()
 
     def _text(self, r: int, c: int) -> str:
         item = self.table.item(r, c)
         return item.text().strip() if item is not None else ""
 
-    def _names(self) -> None:
+    def _names(self, renamed: bool = False) -> None:
         """A chosen channel is followed when it gets another name. When it is taken out, nothing is chosen, which cannot be applied."""
         names = [n for r in range(self.table.rowCount()) if (n := self._text(r, 0))]
         for key, box in self.boxes.items():
             now, at = box.currentText(), box.currentIndex()
             words = names if self.cell or key != "trigger" else [*(f"TTL{k}" for k in range(1, 17) if not of_person(self.cfg)), NO_CHANNEL, *names]
-            same = len(words) == box.count()
+            same = renamed and len(words) == box.count()
             box.clear()
             box.addItems(words)
             box.setCurrentIndex(at if same else words.index(now) if now in words else -1)

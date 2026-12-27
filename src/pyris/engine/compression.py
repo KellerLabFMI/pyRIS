@@ -195,7 +195,8 @@ def online_worker(wid_path: str, done_file: str, codec: str, level: int, delete_
     """Compress and check one file of a recording that may still be running."""
     try:
         out = compress_wid(wid_path, codec=codec, level=level, follow_done_file=done_file, wait=wait)
-        ok, ended = verify(wid_path, out, wait), os.path.exists(done_file)
+        ended = os.path.exists(done_file)  # asked before the check: from then on nothing is added that the check would not see
+        ok = verify(wid_path, out, wait)
         try:
             os.remove(done_file)
         except OSError:

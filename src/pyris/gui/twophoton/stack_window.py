@@ -1392,7 +1392,7 @@ class StackWindow(QtWidgets.QWidget):
                 self._note = "ok", f"Saved in {reconstruct.save(folder, to, plan, result, lambda: self.waits() and not self._ends)}"
             except Exception as error:
                 self._note = "error", f"Not saved: {error}"
-                self.engine._msg(f"3D view of {rec.base} not saved: {error}", "error")  # the window may be closed, or show another recording
+                self.engine._msg(f"3D view of {rec.base} not saved: {error}", "ERROR")  # the window may be closed, or show another recording
         self._note = "busy", "Saving"
         self._saving = threading.Thread(target=run, name="save 3D", daemon=True)
         self._saving.start()

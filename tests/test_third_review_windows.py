@@ -117,6 +117,20 @@ def test_a_trigger_channel_is_followed_or_asked_for(make_ephys):  # noqa: F811
     assert "not in the table any more" in p.msg.text() and "_pending" not in w.cfg
 
 
+def test_the_usual_channels_keep_what_was_chosen_by_its_name(make_ephys):  # noqa: F811
+    from pyris.engine.ephys.settings import ELECTRODES
+    w = make_ephys(ELECTRODES, started_by="here")
+    p, box = w.pages.widget(2), w.pages.widget(2).boxes["trigger"]
+    names = [p.table.item(r, 0).text() for r in range(p.table.rowCount())]
+    box.setCurrentText(names[1])
+    new = [{"name": n, "input": f"ai{k}", "units": "mV"} for k, n in enumerate(reversed(names))]  # as many, in another order
+    w.engine.about["channels"] = new
+    p._usual()
+    assert box.currentText() == names[1] and p.table.rowCount() == len(names)
+    p.table.item(0, 0).setText("Another name")  # the signals work again
+    assert "Another name" in [box.itemText(k) for k in range(box.count())]
+
+
 def test_a_second_spectrum_with_the_same_file_name_keeps_the_first(tmp_path):
     from pyris.gui.optics_tab import OpticsTab
     folder, new = tmp_path / "spectra", tmp_path / "new" / "dye.csv"

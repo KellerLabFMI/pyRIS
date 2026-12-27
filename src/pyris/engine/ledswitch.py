@@ -533,6 +533,7 @@ class LedSwitchHost:
         self._pass_on()
         if not self.process.is_alive():
             self.process = None
+            self._pass_on()  # what it said last
             self.tell("The process that switches the LEDs of the Main has ended: check that they are off, then restart pyRIS here.", "ERROR")
 
     def close(self) -> None:

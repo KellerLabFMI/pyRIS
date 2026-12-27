@@ -239,7 +239,7 @@ def expand(plan: OptoPlan, calibration, rate_hz: float, galvo_cfg: dict, laser_c
             errors.append(f"{tag}: power {ev.power_mw} mW is outside 0..{max_mw:g} mW. {laser_cfg.get('why') or '(max in config)'}")
             continue
         if not (0 < ev.freq_hz < np.inf and 0 < ev.pulse_ms < np.inf and ev.n_pulses >= 1):  # nor what is not a number
-            errors.append(f"{tag}: frequency and number of pulses must be positive.")
+            errors.append(f"{tag}: frequency, length and number of pulses must be positive.")
             continue
         # from point to point, with the steps of the longest way between two of them
         settle = one_step * (steps.longest(volts, round_trip=True) if steps else 1)

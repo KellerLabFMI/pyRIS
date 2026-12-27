@@ -143,6 +143,11 @@ def test_the_end_of_the_led_process_is_heard(monkeypatch):
     host.process = SimpleNamespace(is_alive=lambda: False, join=lambda s: host.status.put(("failed", "could not be switched off")))
     host.close()
     assert told == [("ERROR", "could not be switched off")] and host.process is None
+    # said and ended between two looks
+    told.clear()
+    host.process = SimpleNamespace(is_alive=lambda: host.status.put(("failed", "could not be switched off")))
+    host.poll()
+    assert told[0] == ("ERROR", "could not be switched off") and "has ended" in told[1][1]
 
 
 def test_names_with_a_comma_stay_in_their_column(tmp_path):
@@ -175,6 +180,21 @@ def test_the_raw_movie_is_deleted_only_when_the_recorder_has_closed_it(tmp_path,
     compression.online_worker(str(raw), str(raw) + ".done", "gzip", 1, True, says)
     _, _, d = says.get_nowait()
     assert d["ok"] and raw.exists() != ended and ("raw deleted" in d["message"]) == ended
+
+
+def test_a_recorder_that_comes_back_during_the_check_keeps_its_movie(tmp_path, monkeypatch):
+    """The copy has ended because nothing came for long. If the recorder writes on and ends after the check has read the movie, the copy lacks these images."""
+    monkeypatch.setattr(compression, "SILENT_S", 0.3)
+    raw, says, check = movie(tmp_path / "a.wid"), queue.Queue(), compression.verify
+
+    def late(*what):
+        ok = check(*what)
+        raw.write_bytes(raw.read_bytes() * 2)
+        (tmp_path / "a.wid.done").touch()
+        return ok
+    monkeypatch.setattr(compression, "verify", late)
+    compression.online_worker(str(raw), str(raw) + ".done", "gzip", 1, True, says)
+    assert raw.exists() and "raw kept" in says.get_nowait()[2]["message"]
 
 
 def test_the_copy_does_not_wait_for_ever_for_a_movie_that_never_began(tmp_path, monkeypatch):
