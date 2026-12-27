@@ -609,7 +609,7 @@ class FiberEngine(Engine):
 
     def _by_hand(self, volts, on: bool) -> None:
         limit = float(self.cfg["galvo"]["limit_v"])
-        if not max(abs(v) for v in volts) <= limit:  # nor what is not a number
+        if not all(abs(v) <= limit for v in volts):  # nor what is not a number
             raise ValueError(f"{volts[0]:.2f}, {volts[1]:.2f} V is outside the galvo limits (±{limit:g} V).")
         if self.state == "calibrating" or (self.job or {}).get("protocol"):
             raise RuntimeError("The program moves the mirrors now.")
