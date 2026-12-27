@@ -67,6 +67,11 @@ class DotLog(QtWidgets.QPlainTextEdit):
             block = block.next()
 
 
+WAYS_HELP = {"explog": "Only recordings that are in the ExpLog, to the user and mouse that it says",
+             "calliopy": "All chosen recordings, by Calliopy without the ExpLog",
+             "pyris": "Without Calliopy, by what pyRIS knows of user and mouse. It also takes the place of a Calliopy\nthat has no primary_backup yet, if Lab-Config does not enforce Calliopy"}
+
+
 class BackupPanel(theme.Panel):
     def __init__(self, cfgs):
         """cfgs(): the settings of all programs in this window, for their save folders."""
@@ -77,9 +82,7 @@ class BackupPanel(theme.Panel):
         self.by = QtWidgets.QComboBox()
         self._enforced = False  # Lab-Config allows only Calliopy, as the list says at the moment
         self.by.setAccessibleName("Backup by")
-        self.by.setToolTip("Calliopy with ExpLog: only recordings that are in the ExpLog, to the user and mouse that it says.\n"
-                           "Calliopy without ExpLog: all chosen recordings.\npyRIS alone: without Calliopy, by what pyRIS knows of user and mouse. It also\n"
-                           "takes the place of a Calliopy that has no primary_backup yet, if Lab-Config does not enforce Calliopy")
+        self.by.setToolTip("Who makes the backup. Each choice in the list says on hover what it takes")
         self.why = ""  # this way cannot be used here
         self.way = theme.Status()
         self.way.hide()
@@ -90,9 +93,11 @@ class BackupPanel(theme.Panel):
         self.which = QtWidgets.QComboBox()
         self.which.addItems([TODAY, WEEK, ALL, IDS])
         self.which.setAccessibleName("Recordings")
+        self.which.setToolTip("Which recordings are backed up or checked: by their day, all, or by their stack IDs")
         self.ids = QtWidgets.QLineEdit()
         self.ids.setPlaceholderText("350012, 350020-350031")
         self.ids.setAccessibleName("Stack IDs")
+        self.ids.setToolTip("Numbers and ranges of stack IDs, with commas between them")
         self.ids_error = QtWidgets.QLabel()
         self.ids_error.hide()
         self.whole = QtWidgets.QCheckBox("Compare whole files")
@@ -162,6 +167,7 @@ class BackupPanel(theme.Panel):
             for key, name in calliopy_backup.WAYS.items():
                 if key != "pyris" or not self._enforced:
                     self.by.addItem(name, key)
+                    self.by.setItemData(self.by.count() - 1, WAYS_HELP[key], QtCore.Qt.ItemDataRole.ToolTipRole)
             self.by.setCurrentIndex(max(0, self.by.findData(self._usual())))
 
     def way_now(self) -> str:
