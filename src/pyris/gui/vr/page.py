@@ -1,4 +1,4 @@
-"""The page VR controller of an imaging program and of the auxiliary recorder: a list to choose the screen of the mouse (dome, or two flat displays in a V),
+"""The view VR controller of an imaging program and of the auxiliary recorder: a list to choose the screen of the mouse (dome, or two flat displays in a V),
 and below it what is shown there and the VR controller with the ball. Which setups these are: engine/vr/host.py.
 
 They are the windows of the separate programs (window.py, units_window.py, vrcontrol/), each with its engine in a process of its own, so that neither the images nor
