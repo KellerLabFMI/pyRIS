@@ -1,11 +1,11 @@
 """The table of the test coverage (tools/coverage_note.py)."""
 
-import importlib.util
+import sys
 from pathlib import Path
 
-spec = importlib.util.spec_from_file_location("coverage_note", Path(__file__).parents[1] / "tools" / "coverage_note.py")
-note = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(note)
+sys.path.insert(0, str(Path(__file__).parents[1] / "tools"))
+
+import coverage_note as note
 
 
 def report(**files):
@@ -27,6 +27,7 @@ def test_only_every_line_is_100_percent():
 def test_a_night_is_added_and_the_same_commit_replaced(tmp_path):
     note.add(tmp_path, report(**FILES), "a" * 40, "2026-12-27", failed=True)
     assert "Not all tests passed" in (tmp_path / "README.md").read_text(encoding="utf-8")
+    assert "tests: not all passing" in (tmp_path / "tests.svg").read_text(encoding="utf-8")
     note.add(tmp_path, report(**FILES), "a" * 40, "2026-12-27", failed=False)
     note.add(tmp_path, report(**{"src/pyris/main.py": (10, 9)}), "b" * 40, "2026-12-28", failed=False)
     text = (tmp_path / "README.md").read_text(encoding="utf-8")
@@ -34,3 +35,4 @@ def test_a_night_is_added_and_the_same_commit_replaced(tmp_path):
     nights = text.split("## Night by night")[1]
     assert nights.index("bbbbbbb") < nights.index("aaaaaaa") and nights.count("aaaaaaa") == 1 and "72.5 %" in nights
     assert "90 %" in (tmp_path / "coverage.svg").read_text(encoding="utf-8")
+    assert "tests: passing on Windows and Linux" in (tmp_path / "tests.svg").read_text(encoding="utf-8")

@@ -7,7 +7,13 @@
 
 Acquisition and control software across all lab setups: two-photon, widefield, ePhys, fibre photometry and everything else.
 
+[![Tests of the last night](https://raw.githubusercontent.com/KellerLabFMI/pyRIS/coverage/tests.svg)](https://github.com/KellerLabFMI/pyRIS/tree/coverage#night-by-night)
 [![Test coverage](https://raw.githubusercontent.com/KellerLabFMI/pyRIS/coverage/coverage.svg)](https://github.com/KellerLabFMI/pyRIS/tree/coverage)
+[![license: GPL-3.0](docs/badges/license.svg)](LICENSE)
+[![python: 3.12](docs/badges/python.svg)](#try-it)
+[![platform: Windows | Linux (simulated devices)](docs/badges/platform.svg)](docs/setups-and-devices.md#installing-and-starting)
+[![NWB: opens in the data viewer](docs/badges/nwb.svg)](docs/window.md#files-of-other-microscopes-and-nwb)
+[![documentation: read](docs/badges/documentation.svg)](#read-more)
 
 One program for all of them. It recognises the setup it runs on and the hardware that is there.
 

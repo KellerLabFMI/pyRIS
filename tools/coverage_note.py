@@ -1,4 +1,5 @@
-"""Keeps how much of pyRIS the tests ran: a table per folder, a line per night in a history, and the picture in the README.
+"""Keeps how much of pyRIS the tests ran: a table per folder, a line per night in a history, and the badges
+"test coverage" and "tests" of the README.
 
     coverage json -o coverage.json
     python tools/coverage_note.py coverage.json --commit 1a2b3c4 --date 2026-12-27 --history folder
@@ -12,6 +13,8 @@ import argparse
 import csv
 import json
 from pathlib import Path, PurePosixPath
+
+from badges import RED, VIOLET, badge
 
 FIELDS = ["date", "commit", "folder", "lines", "covered", "tests"]
 ALL = "all"
@@ -57,7 +60,8 @@ def add(folder: Path, report: dict, commit: str, date: str, failed: bool) -> Non
         w.writerows(rows)
     (folder / "README.md").write_text(readme(folders, report, rows, commit, date, failed), encoding="utf-8")
     lines, covered = folders[ALL]
-    (folder / "coverage.svg").write_text(picture(percent(covered, lines)), encoding="utf-8")
+    (folder / "coverage.svg").write_text(badge("test coverage", f"{int(percent(covered, lines))} %"), encoding="utf-8")
+    (folder / "tests.svg").write_text(badge("tests", "not all passing", RED) if failed else badge("tests", "passing on Windows and Linux", VIOLET), encoding="utf-8")
 
 
 def readme(folders: dict, report: dict, rows: list[dict], commit: str, date: str, failed: bool) -> str:
@@ -78,14 +82,6 @@ def readme(folders: dict, report: dict, rows: list[dict], commit: str, date: str
             for r in [r for r in rows if r["folder"] == ALL][-SHOWN:][::-1]]
     out += ["", "Written by `tools/coverage_note.py`. All values: [history.csv](history.csv).", ""]
     return "\n".join(out)
-
-
-def picture(value: float) -> str:
-    text = f"{int(value)} %"
-    return ('<svg xmlns="http://www.w3.org/2000/svg" width="138" height="20" role="img" aria-label="test coverage: ' + text + '">'
-            '<rect width="138" height="20" rx="3" fill="#555"/><path d="M96 0h39a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3H96z" fill="#5b4a9e"/>'
-            '<g fill="#fff" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11" text-anchor="middle">'
-            f'<text x="48" y="14">test coverage</text><text x="117" y="14">{text}</text></g></svg>\n')
 
 
 def main() -> None:
