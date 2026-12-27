@@ -352,7 +352,9 @@ def test_lines_are_brought_in_line(tmp_path, wrong_us):
         e.flim.show_again()
         until(e, lambda: e.flim.view is not None and e.flim.view.scans > 60)
         e.flim.align()
-        assert e.flim.d["shift_us"] == pytest.approx(0, abs=0.01)
+        # one laser pulse: a line of the simulated scanner lasts exactly 5000 pulses, so its start is known only to half a pulse, always to the same side. A real
+        # mirror is never in step with the laser, and the mean over many lines finds the start more exactly
+        assert e.flim.d["shift_us"] == pytest.approx(0, abs=0.0125)
         e.stop()
         e.wait_idle(20)
     finally:
