@@ -57,9 +57,14 @@ def _lists(engine: str) -> frozenset:
                      if w.path.split(".")[1] == "*")
 
 
+OWN_ONLY = {("miniscope", "camera")}  # (engine, kind): only devices that name this engine
+
+
 def fits(device: Device, engine: str) -> bool:
     if device.entry:
         return set(device.entry) <= _lists(engine)
+    if device.engines or (engine, device.kind) in OWN_ONLY:
+        return engine in device.engines
     return device.kind in defaults(engine)["hardware"]
 
 

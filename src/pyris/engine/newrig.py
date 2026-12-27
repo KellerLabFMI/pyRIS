@@ -27,7 +27,7 @@ from .config import DEFAULT_CONFIG_PATH, LAB_KEYS, LAB_REPO, _merge, camera_time
 from .ephys.device import usual_channels
 from .savefile import read_bytes, write_text
 
-IMAGING = ("widefield", "twophoton", "fiber")
+IMAGING = ("widefield", "twophoton", "fiber", "miniscope")
 RECORDERS = ("auxrec", "photometry")
 FOLLOWERS = ("ephys", "electrodes", "behaviour", "vr", "vrcontrol")  # pages in the window of the imaging or of the auxiliary recorder
 AGAIN = (*IMAGING, *RECORDERS, "ephys", "electrodes", "behaviour")  # a setup can have several of these; one VR page has all screens
@@ -104,7 +104,7 @@ def empty(engine: str) -> dict:
         cfg["hardware"][kind] = not_chosen(engine, kind)
     if "opto" in cfg["hardware"]:
         cfg["hardware"]["opto"] = False
-    if "leds" in cfg:
+    if "leds" in cfg and engine != "miniscope":  # a miniscope has its own light
         cfg["leds"] = []
     if engine == "widefield":
         set_cameras(cfg, 1)

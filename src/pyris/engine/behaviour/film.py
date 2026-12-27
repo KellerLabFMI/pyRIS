@@ -29,13 +29,14 @@ import numpy as np
 from ..ephys.trace import Nothing, Timed
 from ..stim.rows import rows_of_files
 from .eyefile import FIRST, POINT, open_eye
+from .arena import UNITS as OF_ARENA
 from .trackers import PUPIL, SHAPE
 from .video import AviImages
 
 FILE = re.compile(r"_([^\W_]+)(?:(?:_repaired)?\.avi|_points\.csv|\.json)|(?:_few)?\.(eye[^\W_]*)", re.IGNORECASE)
 NOT_THESE = {"acq", "rois"}  # .json files of the imaging programs
 PROGRAM = "pyRIS behaviour camera"
-UNITS = {"pupil_diameter": "px", "pupil_long_axis": "px", "pupil_short_axis": "px", "pupil_angle": "°"}
+UNITS = {"pupil_diameter": "px", "pupil_long_axis": "px", "pupil_short_axis": "px", "pupil_angle": "°", **OF_ARENA}
 
 
 def cameras_of(folder, base: str) -> list[Path]:
@@ -108,7 +109,7 @@ class Camera(Timed):
         self.channels = [*((_in_words(c), UNITS.get(c, "")) for c in others), *((f"{_in_words(p)} {c}", "px") for p in parts for c in "xy"),
                          *((f"{_in_words(p)} likelihood", "") for p in parts)]
         edge = tracking.get("pupil_points") or ()
-        self.at_first = [k for k, c in enumerate(others) if c == SHAPE[0]] + [a + 2 * k + i for k, p in enumerate(parts) if p not in edge for i in (0, 1)]
+        self.at_first = [k for k, c in enumerate(others) if c == SHAPE[0] or c in OF_ARENA] + [a + 2 * k + i for k, p in enumerate(parts) if p not in edge for i in (0, 1)]
         self.part = {c: (c - a) // 2 if c < b else c - b for c in range(a, len(self.channels))}
         if PUPIL in parts:
             self.part.update({k: parts.index(PUPIL) for k, c in enumerate(others) if c.startswith(PUPIL)})

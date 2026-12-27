@@ -10,6 +10,7 @@
   Recorder   the auxiliary recorder (.lvd and .ach, see auxrec/lvdfile.py), also of the LabVIEW program AuxRec
   Fibers     the traces of a fiber recording (_aux.h5, see fiber/fiberfile.py)
   Lights     fibre photometry with a detector (_photometry.csv, see photometry/engine.py)
+  Head       head orientation, light and focus of a miniscope (_miniscope.csv, see framevalues.py)
   Camera     body parts, pupil and images of the behaviour camera (see behaviour/film.py)
 
 Times are s from the start trigger of the images, as in their traces. That trigger is recorded by the board, so the beginning is exact to a sample (or to
@@ -417,12 +418,41 @@ class Lights(Timed):
         self.stretch, self.words, self.exact, self.known = r.stretch, r.words, r.exact, r.known
 
 
+class Head(Timed):
+    """The table of a miniscope: how the head was held, and light, focus and trigger input. One line for each saved image, so it is in line with the images."""
+
+    kind, ENDING = "Miniscope", "_miniscope.csv"
+    SHOWN = (("heading", "Heading", "°"), ("pitch", "Pitch", "°"), ("roll", "Roll", "°"), ("led_percent", "Light", "%"), ("focus", "Focus", ""), ("trigger", "Trigger input", ""))
+
+    def __init__(self, table):
+        from ..framevalues import read
+        from ..miniscope.orientation import unwrapped
+        self.path = Path(table)
+        got = read(self.path)
+        if not got.get("time_s"):
+            raise Nothing(f"{self.path.name} is empty")
+        at = np.array(got["time_s"], float)
+        there = [(name, words, unit) for name, words, unit in self.SHOWN if name in got]
+        values = np.array([[float(v) if v != "" else np.nan for v in got[name]] for name, _, _ in there]).T
+        if there[0][0] == "heading":
+            values[:, 0] = unwrapped(values[:, 0])
+            self.at_first = [0, 1, 2]
+        self.channels = [(words, unit) for _, words, unit in there]
+        step = float(np.median(np.diff(at))) if len(at) > 1 else 0.0
+        self._fill((at - at[0])[:, None], values, float(at[-1] - at[0]) + step)
+
+    def line_up(self, seconds, of="") -> None:
+        self.stretch = seconds / self._high if seconds and not of and self._high else 1.0
+        self.words, self.exact = "In line with the images: one value for each", True
+
+
 def folders_of(text: str) -> list[Path]:
     """The setting ephys_folders: one or several, with ; between them."""
     return [Path(f.strip()) for f in str(text or "").split(";") if f.strip()]
 
 
-KINDS = ((Board, "_*.oebin", "the ePhys data"), (Fibers, "_aux.h5", "the traces of the fibers"), (Lights, "_photometry.csv", "the fibre photometry"))
+KINDS = ((Board, "_*.oebin", "the ePhys data"), (Fibers, "_aux.h5", "the traces of the fibers"), (Lights, "_photometry.csv", "the fibre photometry"),
+         (Head, "_miniscope.csv", "the head orientation"))
 
 
 def _lvd_of(folder: Path, base: str) -> list[Path]:

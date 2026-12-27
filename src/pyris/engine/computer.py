@@ -105,6 +105,8 @@ def _cameras(cfg: dict) -> tuple[float, float] | None:
     width, height = (whole.width, whole.height) if cfg["rig"]["engine"] != "fiber" else cfg["acquisition"]["roi"][2:]  # only the ends of the fibres
     in_driver = min(2.0 * whole.width * whole.height * int(cfg["sensor"]["fifo_frames"]), drivers.load("camera", known.driver).most_memory)
     fps = 1 / (sensor.readout_s(height) + sensor.frame_overhead_s)
+    if rates := (cfg["cameras"][0].get("scope") or {}).get("rates"):  # a miniscope has only these
+        fps = max(map(float, rates))
     return n * 2.0 * width * height * fps, n * (in_driver + WRITE_QUEUE)
 
 

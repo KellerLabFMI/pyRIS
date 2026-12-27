@@ -33,6 +33,7 @@ class Camera(Driver):
         self.mode = "internal"
         self.fps = 20.0  # frames of this camera per second, of all its channels together
         self.frame_time_s = None  # start of the last frame's exposure on the camera's own clock, if it says it
+        self.values = None  # what the camera says about the last frame besides the image, {name: number or word}: kept for every frame (framevalues.py)
         self.period_s = None  # internal: the frame period that the camera says it has, if it can say it
 
     # --- to implement -------------------------------------------------
@@ -91,6 +92,13 @@ class Camera(Driver):
             except Exception:
                 pass
         return out
+
+    def adjust(self, settings: dict) -> None:
+        """Settings that can change while frames come (a miniscope: led_percent, gain, focus). They hold for the next runs too."""
+
+    def news(self) -> list[str]:
+        """What the user should know since the last call, for example that the connection was broken for a while."""
+        return []
 
     def backlog(self) -> int:
         """Frames waiting in the driver when the last frame was read (0 if not known)."""

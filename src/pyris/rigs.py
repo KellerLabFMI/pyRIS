@@ -41,13 +41,14 @@ ENGINES = {
     "electrodes": ("pyris.engine.ephys.engine:EphysEngine", "pyris.gui.ephys.window:EphysWindow"),  # EEG, LFP: the same, with headstages
     "vr": ("pyris.engine.vr.engine:VREngine", "pyris.gui.vr.window:VRWindow"),
     "fiber": ("pyris.engine.fiber.engine:FiberEngine", "pyris.gui.fiber.window:FiberWindow"),
+    "miniscope": ("pyris.engine.miniscope.engine:MiniscopeEngine", "pyris.gui.miniscope.window:MiniscopeWindow"),
     "photometry": ("pyris.engine.photometry.engine:PhotometryEngine", "pyris.gui.photometry.window:PhotometryWindow"),
     "behaviour": ("pyris.engine.behaviour.engine:BehaviourEngine", "pyris.gui.behaviour.window:BehaviourWindow"),
 }
 ENGINE_NAMES = {"widefield": "widefield", "twophoton": "two-photon", "auxrec": "auxiliary recorder",
                 "vrcontrol": "VR controller", "vr": "virtual reality", "photometry": "fibre photometry with a detector",
                 "ephys": "patch clamp", "electrodes": "EEG, LFP and other electrodes",
-                "fiber": "fibre photometry", "behaviour": "behaviour camera"}
+                "fiber": "fibre photometry", "miniscope": "miniscope", "behaviour": "behaviour camera"}
 
 
 LINKS = ("ephys", "auxrec", "vr", "behaviour")  # sections of a rig file that name other setups: engine/streams.py

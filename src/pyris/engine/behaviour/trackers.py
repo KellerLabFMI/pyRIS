@@ -8,6 +8,7 @@
                          -> (points [parts x (x, y, likelihood)], others): in pixels of the camera image, NaN where nothing was found
     at_a_time            for so many images look() may be at work at the same time, in threads of their own (tracking.py)
     use(settings)        takes settings in LIGHT without a new start
+    t                    if it is there, it is set to the time of an image in s before place()
 
 A pupil is the point PUPIL and the values SHAPE, whatever finds it. A new one is a new class here and a name in settings.METHODS. Body parts that
 were clicked are followed beside any of them, and with a pupil the values of face.py are measured (WithClicked).
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from .arena import Arena
 from .clicked import MOST_LOOKS, Clicked
 from .face import Face
 from .frames import MOST_PARTS
@@ -161,6 +163,7 @@ class PupilAndPad:
 class WithClicked:
     """What the method finds, and after it the body parts that were clicked and that the method does not know, and the values of face.py if it finds a
     pupil."""
+    t = None
 
     def __init__(self, tracker, settings: dict, width: int, height: int):
         """tracker: None if there is only what was clicked."""
@@ -194,6 +197,8 @@ class WithClicked:
 
     def place(self, image: np.ndarray, seen, number: int = 0, saved=None):
         """number: of the image, as the camera counts. saved: the part of it that is saved. Both are only for the values of face.py."""
+        if hasattr(self.tracker, "t"):
+            self.tracker.t, self.t = self.t, None
         points, others = (np.zeros((0, 3)), ()) if self.tracker is None else self.tracker.place(image, seen)
         if len(others) < len(self.others):
             x, y, _ = points[self.parts.index(PUPIL)]
@@ -213,7 +218,7 @@ class WithClicked:
         return {p: tuple(at) for p, at in zip(self.tracker.parts, self.tracker.look(image)[0].tolist()) if p != PUPIL}
 
 
-_CLASSES = {"network": Network, "pupil": PupilAndPad}
+_CLASSES = {"network": Network, "pupil": PupilAndPad, "arena": Arena}
 
 
 def _method(settings: dict, width: int, height: int):
@@ -223,7 +228,7 @@ def _method(settings: dict, width: int, height: int):
     dark = np.zeros((height, width), np.uint8)
     for _ in range(2):  # the first image takes longer than the others: it should not be one of a recording
         tracker.place(dark, tracker.look(dark))
-    return _CLASSES[settings["method"]](settings, width, height) if settings["method"] == "pupil" else tracker  # it remembers the last image
+    return _CLASSES[settings["method"]](settings, width, height) if settings["method"] != "network" else tracker  # these remember the last image
 
 
 def load(settings: dict, width: int, height: int):
