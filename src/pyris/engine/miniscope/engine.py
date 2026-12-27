@@ -3,7 +3,7 @@
 What comes on top:
   light, gain, focus   sent to the camera process, also while a recording runs; what was set is saved with every frame
   a table per file     <recording>_miniscope.csv in the records folder: for every frame its number in the DAQ, its time, the trigger input, the orientation of the
-                       head and the settings (engine/framevalues.py)
+                       head as the sensor gave it and as angles, and the settings (engine/framevalues.py)
   head orientation     the last minutes of it for the window (new_poses)
 
 Without an NI board (hardware.board: no-board) the computer's clock says when a recording ends; the frames are the camera's in any case."""
@@ -13,6 +13,7 @@ from __future__ import annotations
 import math
 from collections import deque
 from dataclasses import replace
+from functools import partial
 
 import numpy as np
 
@@ -88,10 +89,13 @@ class MiniscopeEngine(Engine):
     def _part_specs(self, job, part) -> dict:
         out = super()._part_specs(job, part)
         about, s = record_folder(records_folder(job["cfg"]), part["names"]["base"]), self._settings()
+        held = list(self.cfg["miniscope"]["held_level"])
         for spec in out.values():
             for o in spec["outputs"]:
                 o["values_csv"] = str(about / f"{part['names']['base']}_{FILE}")
-                o["wii_extra"].update(Bits_per_pixel=8, LED_percent=f"{s['led_percent']:g}", Gain=s["gain"], Focus=f"{s['focus']:g}")
+                o["values_more"] = partial(orientation.columns, held)
+                o["wii_extra"].update(Bits_per_pixel=8, LED_percent=f"{s['led_percent']:g}", Gain=s["gain"], Focus=f"{s['focus']:g}",
+                                      Neuron_px=f"{self.cfg['miniscope']['neuron_px']:g}")
         return out
 
     def _handle(self, src, kind, data) -> None:

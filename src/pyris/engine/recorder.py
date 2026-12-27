@@ -46,7 +46,7 @@ class _Part:
         self.outputs = spec["outputs"]
         self.writers = [open_writer(o) for o in self.outputs]
         self.rows = [[] for _ in self.outputs]
-        self.values = [ValuesFile(o["values_csv"]) if o.get("values_csv") else None for o in self.outputs]
+        self.values = [ValuesFile(o["values_csv"], o.get("values_more")) if o.get("values_csv") else None for o in self.outputs]
         self.lost = LostFrames(spec["lost_file"])  # numbers in this file; before a gap in the counter: of the next frame
         self.counters: list[int] = []
         self.last_counter = last_counter  # of the frame before this part: a loss between two files is seen

@@ -12,7 +12,9 @@ from pathlib import Path
 class ValuesFile:
     FLUSH = 100  # frames: so many lines at most are missing after a crash
 
-    def __init__(self, path):
+    def __init__(self, path, more=None):
+        """more(values): further columns that are computed from the others, as {name: value}."""
+        self.more = more
         self.path, self._file, self._names, self._failed, self._n = Path(path), None, None, False, 0
 
     def add(self, frame: int, row: dict) -> str:
@@ -21,6 +23,8 @@ class ValuesFile:
             return ""
         try:
             values = row.get("values") or {}
+            if values and self.more is not None:
+                values = {**values, **self.more(values)}
             if self._file is None:
                 if not values:
                     return ""

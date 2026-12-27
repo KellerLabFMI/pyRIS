@@ -48,6 +48,16 @@ def level(q, held) -> np.ndarray:
     return _times(_times(_times(back, q), (w, -x, -y, -k)), z)
 
 
+def columns(held, values: dict) -> dict:
+    """heading, pitch and roll of one frame, for its line in the table (engine/framevalues.py). Empty where the sensor said nothing that can be right."""
+    if "qw" not in values:
+        return {}
+    q = [[values["qw"], values["qx"], values["qy"], values["qz"]]]
+    if not values.get("sound", 1):
+        return dict.fromkeys(NAMES, "")
+    return dict(zip(NAMES, map(float, angles(level(q, held) if held else q)[0])))
+
+
 def unwrapped(heading) -> np.ndarray:
     """A heading that goes on beyond 360 degrees instead of jumping, for a line in a graph. Missing values stay missing."""
     out = np.array(heading, float)
