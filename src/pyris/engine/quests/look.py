@@ -45,11 +45,18 @@ def _gamma(share: float, wanted: float, game: str) -> float:
     return float(np.clip(np.log(wanted) / np.log(np.clip(share, 1e-3, 0.999)), GAMMA[game], 1.0))
 
 
+def depth_limits(images: np.ndarray) -> np.ndarray:
+    """[depth, (value that is black, value that is white)]: they are one image, so one black and one white for all."""
+    ends = np.tile(np.percentile(images, (DARKEST, BRIGHTEST)), (len(images), 1))
+    ends[:, 1] = np.maximum(ends[:, 1], ends[:, 0] + 1e-6)
+    return ends
+
+
 def limits(play: Play) -> tuple[np.ndarray, float]:
     """([picture, (value that is black, value that is white)], gamma)"""
     q = play.q
-    if q.game == "spines":  # its depths are one image: one black and one white for all
-        ends = np.tile(np.percentile(q.image, (DARKEST, BRIGHTEST)), (len(q.image), 1))
+    if q.game == "spines":
+        ends = depth_limits(q.image)
     else:
         ends = np.array([np.percentile(picture, (DARKEST, BRIGHTEST)) for picture in q.image])
     ends[:, 1] = np.maximum(ends[:, 1], ends[:, 0] + 1e-6)

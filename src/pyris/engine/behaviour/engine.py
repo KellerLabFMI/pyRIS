@@ -533,7 +533,7 @@ class BehaviourEngine(StartsUp):
         if self.host is not None:
             return self.host.leader()
         if self.stack_id_file is None:
-            raise RuntimeError("no file with the stack ID is set")
+            raise RuntimeError("the shared folder of the Main is not known")
         return stackid.read_current(self.stack_id_file)
 
     def stack_id_state(self) -> tuple[str, str]:
@@ -541,7 +541,7 @@ class BehaviourEngine(StartsUp):
         if self.simulated and self.host is None:
             return "ok", "Simulated Main computer, test stack IDs"
         if not self.tells_ids:
-            return "warning", "No file with the stack ID is set"
+            return "warning", "The shared folder of the Main is not known"
         if self.follower.error:
             return "error", f"The stack ID of the Main computer cannot be read: {self.follower.error}"
         return ("ok", "Takes the stack ID of the Main computer") if self.follower.known else ("idle", "Not read yet")
@@ -580,7 +580,7 @@ class BehaviourEngine(StartsUp):
             raise RuntimeError(problem)
         self._check_disk()
         if not self.tells_ids:
-            self._msg("No file with the stack ID is set: recordings will only get temporary names.", "WARN")
+            self._msg("The shared folder of the Main is not known (Settings, Main and Listeners): recordings will only get temporary names.", "WARN")
         self.follower.restart()
         self._halt = halt = threading.Event()
         self._main_thread = threading.Thread(target=self._look_before, args=(halt,), name="stack ID", daemon=True)

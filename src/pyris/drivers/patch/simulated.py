@@ -133,8 +133,9 @@ class SimulatedPatch(PatchBoard):
         out = np.empty((n, len(self._inputs)))
         noise = {self.cfg["patch"]["vm"]: 0.1, self.cfg["patch"]["im"]: 4.0}
         wired = {c["input"]: c for c in self.cfg["channels"]}  # an amplifier may change what comes to an input
+        open_ = iter([c for c in self.cfg["channels"] if not c["input"]])  # not entered yet, in a setup made in the start window
         for k, at in enumerate(self._inputs):
-            name = (channel := wired[at])["name"]
+            name = (channel := wired[at] if at else next(open_))["name"]
             v = signals.get(name, np.zeros(n)) + self.rng.normal(0, noise.get(name, 0.002), n)
             out[:, k] = v * float(channel["gain"]) / self.units_per_volt(channel)
         self.pos += n

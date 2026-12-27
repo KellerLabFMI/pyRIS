@@ -21,7 +21,6 @@ Known, from the settings file of the LabVIEW programs (GK_RIG01_STM.ini, revisio
 - [ ] Is power set in Coherent Connection, or should pyRIS set it? Then `device: obis-405` and `device: obis-561` with the `com_port` of each. A laser answers only
       one program at a time
 - [ ] Highest power of each laser that is allowed at the fibre (`max_power_mw`, now 50 mW)
-- [ ] `current_stack_id_file` in the lab's private settings of rig1-wf-optostim, below `parts:` under `photometry:`
 
 **To check with the real devices**
 

@@ -11,11 +11,12 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 from pathlib import Path
 
 import yaml
 
-from . import renamed
+from . import lightpath, renamed
 from .savefile import write_text
 from .stim.settings import stim_defaults
 from .triggers.share import SHARE
@@ -32,7 +33,8 @@ DEFAULTS: dict = {
     "stack_id_folder": "",
     "test_stack_id_folder": "data/stackid_test",
     "stack_id_first": 350000,  # where an empty folder starts
-    "current_stack_id_file": "data/current_stackid.json",  # for an auxiliary program that records along
+    # For an auxiliary program that records along. Only for a settings file outside rigs/: setups have it in the shared folder of the Main (shared.py)
+    "current_stack_id_file": "data/current_stackid.json",
     # Everything about a recording that is not the movie or its .wii / .ini: frame lists, stimulation, ROIs, snapshots (files.py).
     "records_folder": "data/records",
     # The first day of every mouse: its image with the points on the brain (brainmap.py). A folder with one folder per user, and in it one per mouse; the same
@@ -47,6 +49,7 @@ DEFAULTS: dict = {
     "vr": {},  # and for the virtual reality and the VR controller: {rig4-2p-aux: aux}
     "behaviour": {},  # and for the behaviour camera: {behaviour-camera: aux}
     "started_by": "",  # who starts a recording: empty the imaging, or the name of one of these setups. See gui/ephys/starter.py
+    "follows": {},  # setup of a page: which imaging it records along with, if there are several kinds: either, or the name of one. See gui/mixed_window.py
     "ephys_folders": "",  # for the data viewer: where ePhys, auxiliary recorder, photometry and behaviour camera of other computers save, with ; in between
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost (engine/lostframes.py)
     "file_prefix": "S1-T",
@@ -63,7 +66,7 @@ DEFAULTS: dict = {
         # board of the auxiliary computer; pyRIS then leaves laser and galvos alone, and the Stim page says so.
         "opto_from": "imaging",
     },
-    # Two cameras. 'suffix' becomes the file name suffix (S1-T123_ch525.wid).
+    # Two cameras; a rig file can have any number, all of one model. 'suffix' becomes the file name suffix (S1-T123_ch525.wid).
     # 'led' is the index of the LED that excites the fluorophore this camera records.
     # 'fan_speed', 'temperature_c': cooling, set on the Devices page as far as the camera has it; empty: left as it is.
     # 'installed': False = this rig does not have the camera; the others keep their numbers.
@@ -256,6 +259,12 @@ def installed_cameras(cfg: dict) -> list[int]:
     return [i for i, c in enumerate(cfg["cameras"]) if c.get("installed", True)]
 
 
+def light_places(cfg: dict) -> list[int]:
+    """Where the state of each LED is in the array that board and cameras share (engine.static_state): two before the laser, any others after the
+    places of the cameras."""
+    return [j if j < 2 else 3 + 2 * len(cfg["cameras"]) + j for j in range(len(cfg["leds"]))]
+
+
 def camera_timed(cfg: dict) -> bool:
     """The cameras have no trigger and run at their own rate; the board follows their exposure output."""
     by = cfg["board"].get("frames_started_by", "board")
@@ -356,7 +365,21 @@ def complete(cfg: dict) -> dict:
     return cfg
 
 
-PARTS = ("vrcontrol", "vr", "eeg", "photometry", "behaviour")  # folders in that of a setup: programs with settings of their own that belong to it (rigs.py)
+# folders in that of a setup: programs with settings of their own that belong to it (rigs.py). Those made in the start window are called like their engine
+PARTS = ("vrcontrol", "vr", "eeg", "widefield", "twophoton", "fiber", "ephys", "electrodes", "auxrec", "photometry", "behaviour")
+_PART = re.compile(rf"({'|'.join(PARTS)})(-[2-9])?")  # widefield-2: a second one of this kind in the same setup
+
+
+def kind_of(name: str) -> str:
+    """Which of PARTS this folder is, also for a second one of the same kind. Empty: none, so it is a unit."""
+    found = _PART.fullmatch(name)
+    return found[1] if found else ""
+
+
+def part_files(folder: Path) -> list[Path]:
+    """The rig files of the parts in the folder of a setup, in the order of PARTS."""
+    files = [p for p in folder.glob("*/rig.yaml") if kind_of(p.parent.name)]
+    return sorted(files, key=lambda p: (PARTS.index(kind_of(p.parent.name)), p.parent.name))
 
 
 def _above(path: Path) -> Path | None:
@@ -367,12 +390,26 @@ def _above(path: Path) -> Path | None:
 def whole_setup(path: Path) -> Path | None:
     """The rig file above this one, if this is one unit of a setup that has several (rigs/<setup>/A/rig.yaml). None for a part: it does not have
     the settings of the setup that it is in."""
-    return None if path.parent.name in PARTS else _above(path)
+    return None if kind_of(path.parent.name) else _above(path)
 
 
 def around_part(path: Path) -> Path | None:
     """The rig file of the setup that this part is in (rigs/<setup>/vrcontrol/rig.yaml)."""
-    return _above(path) if path.parent.name in PARTS else None
+    return _above(path) if kind_of(path.parent.name) else None
+
+
+def beside(path: Path) -> Path | None:
+    """The rig file of the setup, if this is a part that records by itself beside it: with stack IDs of its own (lightpath.py). None for all others."""
+    setup = around_part(path)
+    return setup if setup is not None and (read_yaml(path).get("rig") or {}).get("beside") else None
+
+
+def own_numbers(path: Path) -> str:
+    """What the name of the file with the running stack ID ends with, for an imaging program beside a setup on an optical path of its own. Both can record at
+    once, and who listens to the one must not read the number of the other. Empty for all others: they share one file."""
+    rig = read_yaml(path).get("rig") or {}
+    apart = beside(path) is not None and lightpath.path_of(rig["beside"]) == lightpath.SEPARATE
+    return f"-{path.parent.name}" if apart and rig.get("engine", "widefield") in ("widefield", "twophoton", "fiber") else ""
 
 
 def setup_id(path: Path) -> str:
@@ -509,11 +546,15 @@ LAB_KEYS = ("stack_id_folder", "current_stack_id_file", "mouse_folder")  # not t
 
 
 def apply_lab(cfg: dict, path: Path) -> dict:
-    """What the private settings say about LAB_KEYS comes before saved settings and profiles, which may hold an older value."""
-    files = [read_private(p) for p in (whole_setup(path), path) if p is not None]
+    """What the private settings say about LAB_KEYS comes before saved settings and profiles, which may hold an older value. The file with the running stack ID
+    is never a user's choice: it is in the shared folder of the Main."""
+    from . import shared
+    files = [read_private(p) for p in (whole_setup(path) or beside(path), path) if p is not None]
     cfg["_lab"] = [k for k in LAB_KEYS if any(k in f for f in files)]
     rig = read_rig(path)
     cfg.update({k: rig[k] for k in cfg["_lab"]})
+    if "current_stack_id_file" in rig and (file := shared.stack_id_file(path)) is not None:
+        cfg["current_stack_id_file"] = file
     return cfg
 
 
@@ -538,7 +579,10 @@ def read_rig(path: Path) -> dict:
     """Defaults and rig file. Files of a setup are in its own folder unless the rig file says otherwise.
     A unit of a larger setup has what the rig file above says, and over it what its own file says.
     Over each of them come its private settings."""
-    data = {}
+    data, setup = {}, beside(path)
+    if setup is not None:  # its numbers and mice are those of the setup, and its files go where those of the setup go
+        whole = _merge(read_yaml(setup), read_private(setup))
+        data = {k: whole[k] for k in (*LAB_KEYS, "save_folder", "records_folder") if k in whole}
     for p in (whole_setup(path), path):
         if p is not None:
             data = _merge(_merge(data, read_yaml(p)), read_private(p))
@@ -549,6 +593,9 @@ def read_rig(path: Path) -> dict:
         base = complete(copy.deepcopy(base))
         blank(base)
     cfg = _merge(base, data)
+    if "current_stack_id_file" in cfg and (end := own_numbers(path)):
+        file = Path(cfg["current_stack_id_file"])
+        cfg["current_stack_id_file"] = file.with_name(f"{file.stem}{end}{file.suffix}").as_posix()
     if path.name == "rig.yaml":
         if "optics_file" not in data:
             cfg["optics_file"] = _short(path.with_name("optics.yaml"))

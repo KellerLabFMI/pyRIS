@@ -109,6 +109,26 @@ to the devices, and all messages. Old files are deleted. When something went wro
 
 The command line shows in short what is done (`Stage: moving to a location`). With `--debug` it shows everything that goes into the log file.
 
+## Main and Listeners on several computers
+
+The Main keeps one small folder, `data/shared` in its pyRIS folder, with all that its Listeners need: the running stack ID, where each machine saves, and which
+machine has which modules. A Listener is told only where this folder is, and adds its own details there.
+
+1. **On the Main:** start pyRIS once with its setup. *Settings, Main and Listeners* shows the folder. Share it in Windows (Properties, Sharing, Advanced Sharing)
+   under the name `pyRIS`. The Windows users of the Listeners need the permission Change in the sharing, and Modify on the page Security. pyRIS shares nothing by itself.
+2. **On each Listener:** nothing, if the private settings name the computer of the Main (`rig.computers`): it looks at `\\<computer>\pyRIS`. Otherwise enter the
+   folder when you make the setup, or in *Settings, Main and Listeners*. The same page says whether the folder can be reached and written to. Start pyRIS
+   again after a change.
+
+- The Main knows its Listeners from the same folder: the page lists each with its computer, its modules and where it saves. A Listener that was made on its own computer
+  counts for the locked pages of the Main from its next start on. Of two that have the same number or module, the one that told last counts. To take one out, delete its file in
+  `data/shared/<setup>/setups/`.
+- Share only this folder, not all of pyRIS: the Listeners write into it, and nobody else should be able to change the program of the Main.
+- What is entered is kept on that computer, in `rigs/shared_folders.yaml`, which git ignores. For all Listeners of a Main it can be in the private settings of the Main,
+  `rig: {shared_folder: ...}`.
+- The save folders are shared separately, to read only is enough: the *Data viewer* then shows the recordings of all machines.
+- The lab's stack IDs come from the NAS (`stack_id_folder`), and only the Main needs that folder.
+
 ## Private settings
 
 pyRIS holds nothing that could not be public. What belongs to the lab is in the private repository
@@ -146,7 +166,7 @@ parts:
 
 | Private repository | Here |
 |---|---|
-| network folders (`stack_id_folder`, `current_stack_id_file`, `mouse_folder`) | devices |
+| network folders (`stack_id_folder`, `mouse_folder`) | devices |
 | Windows names of the PCs (`rig.computers`) | wiring and ports |
 | save folders, other folders and files on a PC (`digitizer.bitfile`) | limits, `ready` |
 
@@ -155,7 +175,7 @@ parts:
   (`data/users_dummy_server`), and the start window warns of it. At the first start with the real folder everything is copied to it.
 - **If the file of a setup is missing,** its hardware is not used, and the start dialog says what to do. `--simulate` works without it, and
   so does `--config`, which reads only the file it names.
-- **The three network folders** cannot be changed on the Settings page, and no profile keeps them, once the private settings have them. So a
+- **These network folders** cannot be changed on the Settings page, and no profile keeps them, once the private settings have them. So a
   new address there reaches every user.
 - **Passwords and tokens** go into neither repository, but into environment variables of the PC. pyRIS needs none today.
 
@@ -218,9 +238,11 @@ In each file, `what` says in one sentence what the device is for, and `tried: tr
 
 **In the start window:** choose the user, press Next, then New setup beside the list of setups.
 
-1. Choose what it does (widefield, two-photon, ...), a short name and a title.
+1. Choose what it does (widefield, two-photon, ...), what else is on this computer ([several kinds in one setup](#several-kinds-in-one-setup)), a short
+   name and a title.
 2. Choose its devices from those that pyRIS supports. What you do not know yet can stay open. For an LED that is not in the list, take LED of
-   another wavelength and enter it. Below the list pyRIS says which [computer](#the-computer) it recommends for them.
+   another wavelength and enter it. A widefield setup can have up to eight [cameras on one optical path](widefield.md#three-or-more-cameras).
+   Below the list pyRIS says which [computer](#the-computer) it recommends for them.
 3. Enter the lines and ports that you know. Look on this computer lists its NI boards and COM ports; it opens and switches nothing.
 4. Save. The setup is in the list at once, with simulated devices.
 
@@ -230,7 +252,8 @@ In each file, `what` says in one sentence what the device is for, and `tried: tr
 - **Saved as** `rigs/<short name>/rig.yaml` and `TODO.md`, on this computer only. Commit the folder and open a pull request to give it to the lab.
 - **The name of the computer** goes into the clone of the [private settings](#private-settings), never into the setup. Commit it there.
 - **User profiles** made before a line was entered take it over, except where the user has set something else.
-- Only setups made in this window can be changed there. pyRIS writes their `rig.yaml` anew, so comments in it are lost.
+- Only setups made in this window can be changed there. pyRIS writes their `rig.yaml` anew, so comments in it are lost. To a setup written by hand,
+  *Add equipment* in the same place adds devices; its own `rig.yaml` stays as it is.
 
 **By hand:**
 
@@ -239,6 +262,44 @@ In each file, `what` says in one sentence what the device is for, and `tried: tr
 - **Several setups on one computer** (rig1-wf-1c-4x): make a folder for each in the setup's folder, `A/rig.yaml` and so on, that says only
   what is different: camera serial number, board, save folder. See
   [Several setups in one window](widefield.md#several-setups-in-one-window).
+
+## Several kinds in one setup
+
+Any kinds can be combined under *Also on this computer*, when a setup is made or later, when new equipment comes. Each kind has its own devices, lines,
+settings and `TODO.md`, in a folder of its own inside that of the setup. There are two ways in which a further kind goes with the setup, and pyRIS chooses:
+
+| Further kind | Where it is | Recordings |
+|---|---|---|
+| Patch clamp, EEG and other electrodes, behaviour camera, VR, VR controller, one auxiliary recorder | a page in the window of the imaging (without imaging: of the auxiliary recorder) | with those of the imaging, same stack ID |
+| Patch clamp, EEG, other electrodes, several of them **without imaging** | windows beside each other, in one window | with those of the first one, same stack ID |
+| A second kind of imaging, and whatever else has no window to be a page of | beside it, in the same window, with a page of its own | its own, with its own stack IDs |
+
+For two kinds of imaging you say whether they share the optical path:
+
+- **Shared** (widefield and two-photon through one objective): only one of them can be active. While one is in live view or recording, or has a light or a
+  PMT switched on, pyRIS refuses to start the other one and says why. This holds for a start by a trigger too. The PMTs have to be switched off before the
+  widefield can start, because its light can destroy them. Switching off is always possible.
+- **Separate:** both can record at the same time. *Record* on the page *Overview* starts everything that is ticked, one after the other; there is no
+  common clock. Each recording has its own stack ID. If one of them cannot start, for example because the disk is too full for both, the others go on.
+
+What to know:
+
+- Two kinds cannot have the same line, port or camera. The same NI board for two kinds is possible only if they use different parts of it (analog
+  inputs, analog outputs, digital lines). pyRIS warns, and it has not been tried.
+- **Which imaging a page records along with:** with several kinds of imaging, the patch clamp, electrodes, behaviour camera and auxiliary recorder of the
+  setup each have a choice beside their buttons: *Follows either imaging* (the usual one), or one of them only. They start with it, stop with it and take its
+  stack ID. If both imagings record at the same time, a page stays with the one that began first until that ends. The choice is kept in the profile.
+- **The cable for it:** the start trigger of each imaging that a page follows has to reach *pyRIS start trigger in* of its board. Two outputs must not simply be
+  joined at one input: use an OR gate, or follow the one whose cable is there. If the signal is missing, the page of the ePhys says that it is not recorded.
+- A program that listens on another computer follows both kinds of imaging on a shared path, and only the first one on separate paths.
+- **Without imaging,** for example EEG with deep electrodes and a patch clamp: the kind that the setup was made as is the Main, the others are Listeners. Its *Record* starts
+  all, and all files have the same stack ID. Each board has an ending of its own for its files (`_EEG`, `_LFP`, `_patch`; `_LFP2` for a second one of a kind). Real boards need
+  the cable from *pyRIS start trigger out* of the Main to *pyRIS start trigger in* of each Listener. In the window of a board you can also let it record by itself.
+- A kind whose lines are not checked stays closed while the others use their hardware.
+- **The same kind twice,** such as two widefield microscopes: *Add a second one* below the list, up to nine of a kind, each with a name, devices, lines and
+  settings of its own. Two that use the same model of camera need the serial numbers, or pyRIS does not use their hardware: nothing else tells the cameras
+  apart. A second patch clamp is one more board on the page Electrophysiology; a second behaviour camera or auxiliary recorder has a window beside the others and
+  waits for its start trigger by itself. The VR has no second one, because its page has all screens.
 
 ## The computer
 

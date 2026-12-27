@@ -65,7 +65,7 @@ class Finder:
         if not parts:
             return np.array(places, float).reshape(-1, 3)
         way = np.concatenate([parts[0], *(p[1:] for p in parts[1:])])
-        way = _evenly(way)
+        way = evenly(way)
         smooth = ndimage.gaussian_filter1d(way, SMOOTH / EVERY, axis=0, mode="nearest")
         smooth[[0, -1]] = way[[0, -1]]
         return smooth
@@ -90,13 +90,13 @@ class Finder:
                     break  # back where it was
                 way = self._on(half[-1], half[-1] - half[max(0, len(half) - 9)], [self._at(p) for p in half[-60:]])
             halves.append(half)
-        return self.points(_evenly(np.array(halves[1][::-1] + halves[0][1:])))
+        return self.points(evenly(np.array(halves[1][::-1] + halves[0][1:])))
 
     def along(self, line) -> list:
         """Points along the dendrite over which a line of (y, x) was drawn."""
         line = np.array(line, float)
         a, b = (np.array(self.place(*line[k])) for k in (0, -1))
-        return self.points(_evenly(self._between(a, b, line)))
+        return self.points(evenly(self._between(a, b, line)))
 
     @staticmethod
     def points(way) -> list:
@@ -149,7 +149,7 @@ class Finder:
         box, size = self.light[tuple(slice(*v) for v in zip(low, high))], self.size.copy()
         if line is not None:
             free = np.ones(box.shape[1:], bool)
-            at = (_evenly(np.column_stack([np.zeros(len(line)), line]))[:, 1:] / size[1:] - low[1:]).astype(int)
+            at = (evenly(np.column_stack([np.zeros(len(line)), line]))[:, 1:] / size[1:] - low[1:]).astype(int)
             free[tuple(np.clip(at, 0, np.array(free.shape) - 1).T)] = False
             box = np.where(ndimage.distance_transform_edt(free, sampling=size[1:]) <= CORRIDOR, box, -1e9)
         by = max(1, int(np.ceil(np.sqrt(box.size / MOST))))
@@ -187,7 +187,7 @@ def _back(came, end, shape) -> np.ndarray:
     return np.stack(np.unravel_index(at[::-1], shape), 1)
 
 
-def _evenly(way: np.ndarray) -> np.ndarray:
+def evenly(way: np.ndarray) -> np.ndarray:
     gone = np.concatenate([[0], np.cumsum(np.sqrt(((np.diff(way, axis=0) * (IN_Z, 1, 1)) ** 2).sum(1)))])
     keep = np.concatenate([[True], np.diff(gone) > 0])
     n = max(2, int(np.ceil(gone[-1] / EVERY)) + 1)
@@ -211,7 +211,7 @@ def near(ways, around_um: float, shape, size_um) -> np.ndarray:
     """1 around the ways, 0 where all are far. From the corner of these images."""
     k = around_um / (around_um + DEEPER)  # what is deeper counts as nearer
     size, seeds = np.array(size_um, float) * (k, 1, 1), np.ones(shape, bool)
-    at = np.floor(np.concatenate([_evenly(np.asarray(w, float)) for w in ways]) / size_um).astype(int)
+    at = np.floor(np.concatenate([evenly(np.asarray(w, float)) for w in ways]) / size_um).astype(int)
     seeds[tuple(np.clip(at, 0, np.array(shape) - 1).T)] = False
     far = ndimage.distance_transform_edt(seeds, sampling=size)
     return np.clip((around_um - far) / SOFT, 0, 1).astype(np.float32)
