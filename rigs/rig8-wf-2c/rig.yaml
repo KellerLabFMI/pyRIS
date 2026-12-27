@@ -27,5 +27,8 @@ acquisition:
   channel_mode: multiplexed  # one camera, the two LEDs alternate frame by frame, one file for each
   mode: minimal_crosstalk
 
+# Modules that the Stimulation page shows from the start; the user adds others there
+stim: {added: [dbs, tdcs, ttis]}
+
 # Setups for electrophysiology that record together with this one: on which computer the board is (imaging or aux). Page ePhys, Boards
 ephys: {xdaq-lfp: aux}  # planned: the XDAQ is on rig8-wf-2c-aux

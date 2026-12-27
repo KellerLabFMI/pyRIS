@@ -165,7 +165,9 @@ With a fluorescent slide it finds which galvo volts belong to which camera pixel
 - **Light path:** a diagram of the upright microscope. The beams have the colour they carry, and each element shows its transmission curve.
   Drag the elements; their places are kept per microscope. It follows the hardware live: LEDs on or pulsed, laser armed or firing, shutters
   open or closed (`shutters:` in `rig.yaml`, automatic or manual), cameras live or recording.
-- **Ray diagram:** a small optics simulator to try a layout before building it. It starts with an example, not with the optics of the setup.
+- **Ray diagram:** a small optics simulator to try a layout before building it. It starts from the light path of this setup: its
+  LEDs, filters, dichroics and cameras. Distances, focal lengths and the objective are not in the light path. They are assumed, and marked so until you
+  type in the real ones. It follows the light path until you change something, from then on your layout is kept. *Start again* goes back to the light path.
   - *Add* an LED, a laser, a sample that fluoresces, lenses, objective, iris, mirror, scan mirror, dichroic, filter, camera or detector, and
     click where it should stand. Drag it to move it.
   - *XY scan head*, *Beam expander* and *Beam condenser* are two mirrors or lenses that move and turn as one. The two lenses stay at the right

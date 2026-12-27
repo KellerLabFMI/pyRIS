@@ -10,6 +10,7 @@ settings:
   sensor:
     width: 1200
     height: 1200
+    pixel_um: 11
     line_time_us: 20.56  # measured with FiberQuest: 12.336 ms for 600 rows
     dual_half_readout: false
     roi_x_step: 4  # CHECK: the camera may take finer steps

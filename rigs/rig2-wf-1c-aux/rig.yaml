@@ -32,6 +32,9 @@ channels:  # The board and the inputs are not known: TODO.md. More signals are a
   - {name: Shutter, input: "", values: "[0 1]", key: "[closed,open]", description: "Digital shutter signal, triggers 2P and aux recording"}
   - {name: Running, input: "", values: "[-10:0.1:10]", key: analog, description: Running speed encoded as a virtual position - diff to get speed}
 
+# Modules that the Stimulation page shows from the start; the user adds others there
+stim: {added: [ect, tms]}
+
 # Stimulation: the modules of the Stimulation page whose lines are on this computer, as in ../rig2-wf-1c/rig.yaml. A line that is not here is a
 # placeholder: never driven.
 pulse_out:
