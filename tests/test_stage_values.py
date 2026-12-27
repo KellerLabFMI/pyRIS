@@ -237,7 +237,7 @@ def test_part_of_the_settings(engine):
         p.update_state()
         assert "motor 3, 10 counts and 25.6 steps per µm" in p.status.text() and p.use.isVisible() and not p.go.isVisible()
         p.use.click()
-        fields = {f.path[-1]: f for f in w.settings.fields["Stage z"] if f.path[2] == "z_fine"}
+        fields = {f.path[-1]: f for f in w.settings.fields["Stage z"] if f.path[:3] == ("stage", "axes", "z_fine")}
         assert fields["motor"].value() == 3 and fields["invert"].value() is True and not p.use.isEnabled()
     finally:
         w.close()
