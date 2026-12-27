@@ -345,6 +345,9 @@ def defaults(engine: str) -> dict:
     if engine == "fiber":
         from .fiber.settings import FIBER
         return FIBER
+    if engine == "miniscope":
+        from .miniscope.settings import MINISCOPE
+        return MINISCOPE
     if engine == "photometry":
         from .photometry.settings import PHOTOMETRY
         return PHOTOMETRY
@@ -366,7 +369,7 @@ def complete(cfg: dict) -> dict:
 
 
 # folders in that of a setup: programs with settings of their own that belong to it (rigs.py). Those made in the start window are called like their engine
-PARTS = ("vrcontrol", "vr", "eeg", "widefield", "twophoton", "fiber", "ephys", "electrodes", "auxrec", "photometry", "behaviour")
+PARTS = ("vrcontrol", "vr", "eeg", "widefield", "twophoton", "fiber", "miniscope", "ephys", "electrodes", "auxrec", "photometry", "behaviour")
 _PART = re.compile(rf"({'|'.join(PARTS)})(-[2-9])?")  # widefield-2: a second one of this kind in the same setup
 
 
@@ -409,7 +412,7 @@ def own_numbers(path: Path) -> str:
     once, and who listens to the one must not read the number of the other. Empty for all others: they share one file."""
     rig = read_yaml(path).get("rig") or {}
     apart = beside(path) is not None and lightpath.path_of(rig["beside"]) == lightpath.SEPARATE
-    return f"-{path.parent.name}" if apart and rig.get("engine", "widefield") in ("widefield", "twophoton", "fiber") else ""
+    return f"-{path.parent.name}" if apart and rig.get("engine", "widefield") in ("widefield", "twophoton", "fiber", "miniscope") else ""
 
 
 def setup_id(path: Path) -> str:
@@ -635,7 +638,7 @@ def load_config(path: str | Path | None = None, session: bool = True) -> dict:
 
 SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "storage", "display", "session_info", "psf", "recorder",
                 "feedback", "perturbation", "playback", "stim", "seal", "protocol", "command", "event_detectors", "closed_loop",
-                "fiber", "photometry", "tracking", "training", "save", "exposure_ms")
+                "fiber", "miniscope", "photometry", "tracking", "training", "save", "exposure_ms")
 
 
 SESSION_KEYS += ("brain", "save_folders",  # of the sources with a folder of their own, see files.raw_folder

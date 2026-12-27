@@ -90,6 +90,7 @@ class Device:
     what: str = ""  # what it is for, in one sentence
     tried: bool = False  # has pyRIS been used with a real one?
     entry: dict = field(default_factory=dict)  # of ENTRY_KINDS: {list of the rig file: the entry for it}
+    engines: list = field(default_factory=list)  # only for setups with one of these engines; empty: for all that have this kind
 
 
 def kinds(cfg: dict) -> tuple:
@@ -146,11 +147,15 @@ def _read(folder: Path) -> dict:
     return out
 
 
-def choices(kind: str) -> list[tuple[str, str]]:
-    """(value, words) for the settings."""
+def choices(kind: str, engine: str = "") -> list[tuple[str, str]]:
+    """(value, words) for the settings. engine: of the setup; without it, devices for one engine only are left out."""
+    from .catalogue import fits
     out = [(NONE, "None") if kind in OPTIONAL else (AUTO, "Found automatically"), (SIMULATED, "Simulated")]
-    out += [(d.id, d.name) for d in devices(kind).values()]
-    return out + [(n, f"{n} (driver only)") for n in drivers(kind) if n != SIMULATED]
+    known = devices(kind).values()
+    here = [d for d in known if (fits(d, engine) if engine else not d.engines)]
+    elsewhere = {d.driver for d in known} - {d.driver for d in here}
+    out += [(d.id, d.name) for d in here]
+    return out + [(n, f"{n} (driver only)") for n in drivers(kind) if n != SIMULATED and n not in elsewhere]
 
 
 def is_simulated(cfg: dict, kind: str) -> bool:

@@ -1,0 +1,303 @@
+"""The driver of the miniscope against an imitated Miniscope DAQ, and how it is spoken to. No real one was tried."""
+
+import copy
+import csv
+import queue
+import time
+
+import numpy as np
+import pytest
+
+from pyris import drivers
+from pyris.drivers.camera.miniscope import MiniscopeCamera, _Lost
+from pyris.engine.config import complete, defaults
+from pyris.engine.framevalues import ValuesFile, read
+from pyris.engine.miniscope import orientation, protocol
+
+W = H = 608
+
+
+def unpack(words):
+    """What the DAQ makes of the three words of a packet, as its firmware does: the length is in the second byte, unless the lowest bit of the address is set."""
+    b = [v for w in words for v in (w & 0xFF, w >> 8)]
+    return [b[0] & 0xFE, *b[1:]] if b[0] & 1 else [b[0], *b[2:1 + b[1]]]
+
+
+class Daq:
+    """A Miniscope DAQ with a V4. Packets take effect after the next frame, as in the real one."""
+
+    def __init__(self):
+        self.there, self.answers, self.refuses = True, True, False
+        self.frame, self.jump, self.speed, self.trigger = 65530, 0, 0.02, 0  # the number goes round soon
+        self.quaternion = (1.0, 0.0, 0.0, 0.0)
+        self.words, self.waiting, self.got = {}, [], []
+        self.recording = None
+        self.led = 0  # of 255, as sent: 255 is dark
+        self.opened = 0
+
+    # what cv2.VideoCapture has
+    def grab(self):
+        time.sleep(self.speed)
+        if not self.there or not self.answers:
+            return False
+        self.frame += 1 + self.jump
+        self.jump = 0
+        self.got += self.waiting
+        for p in self.waiting:
+            if p[:2] == [0x20, 0x01]:
+                self.led = p[2]
+        self.waiting = []
+        return True
+
+    def retrieve(self):
+        raw = np.zeros((1, 2 * W * H), np.uint8)
+        raw[0, ::2], raw[0, 1::2] = 255 - self.led, 77  # brightness, colour
+        return True, raw
+
+    def set(self, name, value):
+        if not self.there or self.refuses:
+            return False
+        if name == protocol.RECORDING:
+            self.recording = value
+            return True
+        self.words[name] = int(value)
+        if name == protocol.WORDS[2]:
+            self.waiting.append(unpack([self.words[n] for n in protocol.WORDS]))
+        return True
+
+    def get(self, name):
+        if name == protocol.FRAME_NUMBER:
+            return float(self.frame & 0xFFFF)
+        if name == protocol.TRIGGER:
+            return float(self.trigger)
+        return float(round(self.quaternion[protocol.QUATERNION.index(name)] * 16384) & 0xFFFF)
+
+    def release(self):
+        self.opened -= 1
+
+
+class Camera(MiniscopeCamera):
+    def _capture(self):
+        self._props = {n: n for n in {*protocol.WORDS, *protocol.QUATERNION}}
+        if not self.daq.there:
+            raise _Lost("no Miniscope DAQ is found on USB")
+        self.daq.opened += 1
+        return self.daq
+
+
+@pytest.fixture
+def cam(monkeypatch):
+    monkeypatch.setattr("pyris.drivers.camera.miniscope.AGAIN_S", (0.05,))
+    monkeypatch.setattr("pyris.drivers.camera.miniscope.RATE_WAIT_S", 0.0)
+    monkeypatch.setattr("pyris.drivers.camera.miniscope.BROKEN_S", 0.1)
+    cfg = complete(copy.deepcopy(defaults("miniscope")))
+    drivers.apply(cfg, "miniscope-v4-bno")
+    c = Camera(cfg, 0)
+    c.daq = Daq()
+    yield c
+    c.close()
+
+
+def started(cam, percent=50.0, fps=30):
+    cam.open()
+    cam.adjust({"led_percent": percent})
+    cam.configure([0, 0, W, H], 1, 1 / fps, "internal", fps)
+    cam.start()
+
+
+def frames(cam, n):
+    out, end = [], time.monotonic() + 30
+    while len(out) < n:
+        assert time.monotonic() < end, "the frames do not come"
+        got = cam.read(0.2)
+        if got is not None:
+            out.append((*got, dict(cam.values)))
+    return out
+
+
+def until(done, seconds=30):
+    end = time.monotonic() + seconds
+    while not done():
+        assert time.monotonic() < end, "took too long"
+        time.sleep(0.005)
+
+
+# ---------------------------------------------------------------------------- how it is spoken to
+def test_packets_arrive_as_they_were_meant():
+    for packet in ([0xC0, 0x22, 0x02], [0xFE, 0x00], [0x20, 0x05, 0x00, 0xCC, 0x00, 0xE1], [0xEE, 0x08, 0x7F, 0x02]):
+        assert unpack(protocol.words(packet)) == packet
+    for wrong in ([0xC0], [0xC1, 1], [0xC0, 256], [0xC0, -1], [0xC0] * 7):
+        with pytest.raises(ValueError):
+            protocol.words(wrong)
+    assert protocol.fill([0x20, "high", "low"], 0x1234) == [0x20, 0x12, 0x34]
+    with pytest.raises(ValueError):
+        protocol.fill([0x20, "value"], 256)
+
+
+def test_a_loss_is_told_once_and_a_number_read_too_late_is_none():
+    count = protocol.LossCounter(before=[65530, 65531, 65532])
+    assert [count.add(n & 0xFFFF) for n in range(65533, 65545)] == [0] * 12  # past 65535
+    late = protocol.LossCounter(before=[1, 2, 3])
+    assert sum(late.add(n) for n in (4, 6, 6, 7, 9, 9, 10, 11)) == 0  # already the number of the next one
+    lost = protocol.LossCounter(before=[1, 2, 3])
+    assert [lost.add(n) for n in (4, 5, 8, 9, 10, 11, 12)] == [0, 0, 0, 0, 2, 0, 0]
+
+
+def test_every_model_has_what_the_driver_sends():
+    found = [d for d in drivers.devices("camera").values() if d.driver == "miniscope"]
+    assert {d.id for d in found} == {"miniscope-v4", "miniscope-v4-bno"}
+    for d in found:
+        cfg = complete(copy.deepcopy(defaults("miniscope")))
+        drivers.apply(cfg, d.id)
+        c = MiniscopeCamera(cfg, 0)
+        for packets in (*(c._light(v) for v in (0, 33.3, 100)), *(c._gain(g) for g in c.scope["gains"]), *(c._rate(r) for r in c.scope["rates"]),
+                        *(c._focus(v) for v in (-127, 0, 127)), c.scope["init"]):
+            assert packets and all(unpack(protocol.words(p)) == list(p) for p in packets)
+        assert c._light(0)[0][-1] == 255 and c._light(100)[0][-1] == 0  # turned round in the miniscope
+        assert not d.automatic and d.engines == ["miniscope"]  # never opened while another camera is looked for
+
+
+# ---------------------------------------------------------------------------- the driver
+def test_images_values_and_order_of_the_first_commands(cam):
+    started(cam)
+    got = frames(cam, 5)
+    image, _, values = got[0]
+    assert image.shape == (H, W) and image.dtype == np.uint16 and len(np.unique(image)) == 1 and image[0, 0] in (127, 128)
+    assert [n for _, n, _ in got] == [1, 2, 3, 4, 5]
+    assert values["led_percent"] == 50 and values["qw"] == 1 and values["sound"] == 1 and values["time_s"] == 0
+    assert [v["daq_frame"] for _, _, v in got] == [(got[0][2]["daq_frame"] + k) & 0xFFFF for k in range(5)]
+    sent = cam.daq.got
+    assert sent[:2] == [list(p) for p in protocol.SLOW_LINK]  # nothing else gets through before
+    assert sent[2:2 + len(cam.scope["init"])] == [list(p) for p in cam.scope["init"]]
+    assert cam.daq.recording == 1
+
+
+def test_the_light_is_off_unless_images_are_wanted(cam):
+    cam.open()
+    cam.adjust({"led_percent": 80})
+    time.sleep(0.2)
+    assert cam.daq.led == 255  # before the first Live
+    cam.configure([0, 0, W, H], 1, 0.03, "internal", 30)
+    cam.start()
+    frames(cam, 2)
+    assert cam.daq.led == 51
+    cam.stop()
+    until(lambda: cam.daq.led == 255 and cam.daq.recording == 0)
+    cam.start()
+    frames(cam, 2)
+    cam.close()
+    assert cam.daq.led == 255 and cam.daq.opened == 0
+
+
+def test_light_gain_and_focus_change_while_it_records(cam):
+    started(cam, 10)
+    frames(cam, 2)
+    cam.adjust({"led_percent": 100, "gain": "High", "focus": -127})
+    until(lambda: cam.daq.led == 0)
+    until(lambda: [0xEE, 0x08, 0, 0x02] in cam.daq.got and [0x20, 0x05, 0x00, 0xCC, 0, 36] in cam.daq.got)
+    last = frames(cam, 40)[-1]
+    assert last[0].max() == 255 and last[2]["led_percent"] == 100 and last[2]["gain"] == "High"
+    with pytest.raises(ValueError):
+        cam.adjust({"gain": "Highest"})
+    with pytest.raises(ValueError):
+        cam.adjust({"led_percent": 101})
+    assert cam.settings["led_percent"] == 100 and cam.settings["gain"] == "High"
+
+
+def test_lost_frames_leave_a_gap_in_the_numbers(cam):
+    started(cam)
+    frames(cam, 3)
+    cam.daq.jump = 4
+    numbers = [n for _, n, _ in frames(cam, 15)]
+    assert numbers[-1] - numbers[0] == 14 + 4
+
+
+def test_a_cable_that_comes_loose_does_not_end_the_recording(cam):
+    started(cam, 40)
+    frames(cam, 3)
+    cam.daq.there = False
+    until(lambda: any("nothing any more" in n for n in cam._news))
+    cam.daq.got, cam.daq.led, cam.daq.words = [], 200, {}  # as after power on
+    cam.daq.there = True
+    until(lambda: any("connected again" in n for n in cam._news))
+    while not cam.frames.empty():
+        before = cam.frames.get()[1]
+    first = frames(cam, 1)[0]
+    assert cam.daq.led == 153 and cam.daq.got[:2] == [list(p) for p in protocol.SLOW_LINK]
+    assert first[1] > 6 and first[2]["time_s"] > 0.1  # the gap was counted from the time
+    assert len(cam.news()) == 2 and not cam.news()
+
+
+def test_what_is_missing_is_said(cam):
+    cam.daq.there = False
+    with pytest.raises(RuntimeError, match="no Miniscope DAQ"):
+        cam.open()
+
+
+def test_a_daq_without_a_miniscope_is_said(cam):
+    cam.daq.answers = False
+    with pytest.raises(RuntimeError, match="is the miniscope at its cable"):
+        cam.open()
+
+
+def test_a_light_that_cannot_be_switched_off_is_said(cam):
+    started(cam)
+    frames(cam, 2)
+    cam.daq.there = False
+    cam.stop()
+    assert any("could not be switched off" in n for n in cam.news())
+
+
+def test_what_it_cannot_do_is_refused(cam):
+    for roi, binning, mode, fps in (([0, 0, 304, 608], 1, "internal", 30), ([0, 0, W, H], 2, "internal", 30), ([0, 0, W, H], 1, "external", 30),
+                                    ([0, 0, W, H], 1, "internal", 17)):
+        with pytest.raises((RuntimeError, ValueError)):
+            cam.configure(roi, binning, 0.03, mode, fps)
+
+
+def test_a_reader_that_is_late_loses_frames_by_number_and_holds_nothing_up(cam):
+    cam.frames = queue.Queue(maxsize=3)
+    started(cam)
+    until(lambda: cam.frames.full())
+    time.sleep(0.2)
+    numbers = [n for _, n, _ in frames(cam, 8)]
+    assert numbers[:3] == [1, 2, 3] and numbers[3] > 4
+
+
+# ---------------------------------------------------------------------------- orientation, table of values
+def test_angles_there_and_back():
+    for h, p, r in ((0, 0, 0), (90, 10, -20), (350, -45, 170), (180, 80, 5)):
+        np.testing.assert_allclose(orientation.angles(orientation.from_angles(h, p, r))[0], (h, p, r), atol=1e-6)
+    assert np.isnan(orientation.angles([(np.nan,) * 4])).all() and np.isnan(orientation.angles([(0, 0, 0, 0)])).all()
+
+
+def test_the_tilt_of_the_sensor_is_taken_out():
+    """The sensor sits tilted on the head. Held level at any heading, the angles of the head come out, with the heading from there."""
+    tilt = orientation.from_angles(0, 25, -10)
+    def sensor(*head):
+        return orientation._times(orientation.from_angles(*head), tilt)
+    held = sensor(70, 0, 0)
+    np.testing.assert_allclose(orientation.angles(orientation.level([held], held))[0], 0, atol=1e-6)
+    for turn, pitch, roll in ((30, 0, 0), (0, 20, 0), (0, 0, 15), (40, -20, 10)):
+        got = orientation.angles(orientation.level([sensor(70 + turn, pitch, roll)], held))[0]
+        np.testing.assert_allclose((got - (turn, pitch, roll) + 180) % 360, 180, atol=1e-6)
+
+
+def test_heading_without_jumps():
+    np.testing.assert_allclose(orientation.unwrapped([350, 359, np.nan, 5, 15]), [350, 359, np.nan, 365, 375])
+
+
+def test_table_of_values(tmp_path):
+    f = ValuesFile(tmp_path / "new" / "a_miniscope.csv")
+    assert not f.add(0, {"counter": 1, "values": {"time_s": 0.0, "gain": "Low"}}) and not f.add(1, {"counter": 2, "values": {"time_s": 0.05, "gain": "High"}}) and not f.close()
+    with open(tmp_path / "new" / "a_miniscope.csv", newline="") as file:
+        assert len(list(csv.reader(file))) == 3
+    got = read(tmp_path / "new" / "a_miniscope.csv")
+    assert list(got["time_s"]) == [0, 0.05] and list(got["gain"]) == ["Low", "High"]
+
+
+def test_a_table_that_cannot_be_written_is_told_once(tmp_path):
+    (tmp_path / "file").write_text("")
+    f = ValuesFile(tmp_path / "file" / "a.csv")
+    said = [f.add(k, {"counter": k, "values": {"x": k}}) for k in range(5)] + [f.close()]
+    assert sum(bool(s) for s in said) == 1

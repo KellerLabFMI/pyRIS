@@ -26,14 +26,14 @@ def cfg_with(camera, usual=""):
 
 # ---------------------------------------------------------------------------- cameras
 def test_cameras_say_the_same_things_so_that_nothing_of_the_last_one_is_left():
-    keys = [{(s, k) for s, v in d.settings.items() for k in v} for d in drivers.devices("camera").values()]
+    keys = [{(s, k) for s, v in d.settings.items() for k in v} for d in drivers.devices("camera").values() if not d.engines]
     assert len(keys) >= 3 and all(k == keys[0] for k in keys)
 
 
 def test_usual_camera_is_tried_first_and_simulated():
     cfg = cfg_with("auto", "prime-95b")
     assert drivers._candidates(cfg, "camera")[0][0].id == "prime-95b"
-    assert len(drivers._candidates(cfg, "camera")) == len(drivers.devices("camera"))  # the others can still be found
+    assert len(drivers._candidates(cfg, "camera")) == len([d for d in drivers.devices("camera").values() if not d.engines])  # the others can still be found
     cfg["_simulate"] = True
     cam, info, device = drivers.connect(cfg, "camera")
     assert cam.simulated and device == "prime-95b" and info["sensor"] == (1200, 1200)

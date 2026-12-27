@@ -985,8 +985,11 @@ class MainWindow(BaseWindow):
             if got is not None and got.key == key and i in self._last_frames:
                 roi, binning = self._live_region()
                 if got.images[0].shape == (roi[3] // binning, roi[2] // binning):
-                    self.panels[i].show_frame(got.images[0], roi, binning, {**info, "frame": got.number,
-                                                                            "moved": got.clear and (-got.by[1] * binning, -got.by[0] * binning)})
+                    self.panels[i].show_frame(got.images[0], roi, binning, {**info, "frame": got.number, **self._moved(got, binning)})
+
+    def _moved(self, got, binning: int) -> dict:
+        """For the words below the image."""
+        return {"moved": got.clear and (-got.by[1] * binning, -got.by[0] * binning)}
 
     def _register_switched(self, on: bool) -> None:
         if not on:  # the images as they come

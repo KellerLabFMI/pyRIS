@@ -159,6 +159,7 @@ def file_limit(without: str = NO_LIMIT, longer: str = GOES_ON) -> list[_Field]:
 
 def default_sections(cfg):
     """(name, top-level keys saved, note, [fields] or a custom builder name)."""
+    engine = (cfg.get("rig") or {}).get("engine") or "widefield"
     cams = []
     for i, _ in enumerate(cfg["cameras"]):
         cams += [_Field(("cameras", i, "installed"), f"Camera {i} is on this rig", "bool"),
@@ -217,8 +218,8 @@ def default_sections(cfg):
                    tip="Only for folders that are not found by themselves. Those of the linked computers are, if they are shared in Windows. "
                        "The save folders of ePhys, auxiliary recorder, photometry, behaviour camera, and the folder of the ePhys program for events and settings, with ; between them. The data viewer then shows all of it in line with the images."),
             _Field(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
-            _Field(("hardware", "camera"), "Cameras", "choice", choices("camera")),
-            _Field(("hardware", "board"), "Board", "choice", choices("board")),
+            _Field(("hardware", "camera"), "Cameras", "choice", choices("camera", engine)),
+            _Field(("hardware", "board"), "Board", "choice", choices("board", engine)),
             _Field(("hardware", "laser"), "Laser", "choice", choices("laser")),
             _Field(("hardware", "opto"), "Opto stimulation is on this rig (laser and galvos)", "bool",
                    tip="Off: the program works without laser and galvos, hides their pages, and does not use the "
