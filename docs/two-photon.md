@@ -810,6 +810,7 @@ Before the first use:
 4. Compare the power of one spot with a power meter under the objective, near the middle and at the edge. Far from the middle an SLM is weaker; pyRIS calculates how much from the size of its
    pixels, or uses measured values (`slm.efficiency` in the rig file).
 5. Press *Calibrate…* on the Opto stimulation page, with a slide that bleaches. It finds which place of the hologram is which pixel of the image.
+6. Go through its checklist on the page Devices (*Try untested devices…*). Until its first checks have worked, pyRIS refuses more than 10 % of the highest power of the laser.
 
 Then draw targets or take them from the ROIs, and put several into one event.
 

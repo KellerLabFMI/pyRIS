@@ -5,6 +5,7 @@ import json
 import os
 import time
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -17,14 +18,13 @@ from test_twophoton_engine import details, light  # noqa: E402
 from test_twophoton_mirrors import new_setup  # noqa: E402
 
 from pyris.engine.opto import OptoTarget, StimEvent  # noqa: E402
-from pyris.engine.playback import Region  # noqa: E402
+from pyris.engine.playback import BinMovie, Region  # noqa: E402
 from pyris.engine.twophoton import fret  # noqa: E402
-from pyris.engine.twophoton.binfile import BinReader, read_ini  # noqa: E402
 from pyris.engine.twophoton.engine import TwoPhotonEngine  # noqa: E402
 
 
-@pytest.fixture
-def start(tmp_path, monkeypatch):
+@pytest.fixture(params=[False, True], ids=["bin", "nwb"])  # nwb: as new setups record
+def start(request, tmp_path, monkeypatch):
     """start(change of the settings, simulation) gives (window, engine, wait): two galvos and a modulator that is switched with them."""
     from labstyle import apply_plot_style, apply_style
     from pyris.gui.twophoton.window import TwoPhotonWindow
@@ -33,7 +33,7 @@ def start(tmp_path, monkeypatch):
     apply_plot_style()
     monkeypatch.setattr(QtWidgets.QMessageBox, "question", staticmethod(lambda *a, **k: QtWidgets.QMessageBox.StandardButton.Yes))
     monkeypatch.setattr(QtWidgets.QMessageBox, "warning", staticmethod(lambda *a, **k: pytest.fail(a[2])))
-    open_ones = []
+    open_ones, nwb = [], request.param
 
     def wait(true, seconds=40):
         end = time.monotonic() + seconds
@@ -48,6 +48,7 @@ def start(tmp_path, monkeypatch):
         cfg["hardware"]["power"] = "conoptics-pockels"
         cfg["power"].update(timed=True, mw_at_full={930: 100.0})
         cfg["power"]["analog_line"] = "Dev1/ao3"
+        cfg["storage"].update(record_nwb=nwb, frame_details=True)
         change(cfg)
         cfg["simulation"].update(**{"noise": 1, "zero": [120.0, 35.0], **simulation})
         e = TwoPhotonEngine(cfg)
@@ -64,6 +65,20 @@ def start(tmp_path, monkeypatch):
             wait(lambda: e.state == "idle")
         w.close()
     app.processEvents()
+
+
+def movie(path, layer=0):
+    """One channel as the data viewer reads it, .bin or .nwb."""
+    if path.endswith(".nwb"):
+        from pyris.engine.nwbmovie import Images
+        return BinMovie(path, layer, images=Images(path))
+    return BinMovie(path, layer)
+
+
+def table(e):
+    """The details of each frame."""
+    file = max(Path(e.cfg["records_folder"]).rglob("*_framelog.csv"), key=lambda f: f.name)
+    return list(csv.DictReader(open(file, encoding="utf-8")))
 
 
 def two(cfg):
@@ -106,10 +121,12 @@ def test_two_lasers_from_the_panel_to_the_ratio(start, monkeypatch):
     wait(lambda: e.state == "recording")
     wait(lambda: e.state == "idle")
     m = details(e)
-    ini = read_ini(m["files"]["ch525"].replace(".bin", ".ini"))
+    ini = movie(m["files"]["ch525"]).info
     assert (ini["piezo.nbrlayers"], ini["pyris.scan.lasers"], ini["pyris.scan.second_wavelength_nm"], ini["pyris.scan.second_power_mw"]) == ("2", "2", "1040", "7.5")
     assert ini["pyris.fret_direct"] == "0.25" and ini["pyris.piezo_movement"] == "none"
-    first, second = (BinReader(m["files"]["ch525"], 2, k).frame(3).astype(float) for k in (0, 1))
+    first, second = (movie(m["files"]["ch525"], k)._bin.frame(3).astype(float) for k in (0, 1))
+    rows = table(e)
+    assert {(x["layer"], x["laser_nm"], x["power_percent"], x["power_mw"]) for x in rows} == {("1", "930", "15", "15"), ("2", "1040", "15", "7.5")}
     assert first[10:].mean() > second[10:].mean() + 10  # the donor is dark with the second laser
     page = opened(w, wait)
     assert [page.layer.itemText(k) for k in range(2)] == ["930 nm", "1040 nm"]
@@ -185,11 +202,13 @@ def test_stimulation_and_frap_with_the_imaging_beam(start):
     wait(lambda: e.state == "idle")
     assert e.last_result["problems"] == []
     m = details(e)
-    stim = next(p for p in (__import__("pathlib").Path(e.cfg["records_folder"])).rglob("*_stim.csv"))
+    stim = next(p for p in Path(e.cfg["records_folder"]).rglob("*_stim.csv"))
     rows = list(csv.DictReader(open(stim, encoding="utf-8")))
     assert len(rows) == 4 and float(rows[0]["on_s"]) == pytest.approx(0.5, abs=1e-5) and m["opto"]["with_imaging_beam"] and m["opto"]["wavelength_nm"] == 930
     json.dumps(m["opto"])
-    b = BinReader(m["files"]["ch525"])
+    b = movie(m["files"]["ch525"])._bin
+    lit = [float(x["opto_ms"]) for x in table(e)]
+    assert sum(lit) == pytest.approx(4 * 2, abs=0.02) and 0 < sum(v > 0 for v in lit) <= 8
     r, lines = rows[0], b.shape[0]
     frame, line = int(r["on_frame"]), int(r["on_line"])
     image = b.frame(frame)

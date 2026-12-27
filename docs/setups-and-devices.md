@@ -64,7 +64,7 @@
 | SpikeGadgets Main Control Unit at USB | `uv sync` | [the D2XX driver of FTDI](ephys.md#at-the-usb-socket) |
 | behaviour camera | `uv sync --extra behaviour-camera` (adds PyAV, ONNX Runtime and Harvesters) | the software of the camera's maker ([Basler, FLIR, Allied Vision](behaviour-camera.md#cameras-of-basler-flir-and-allied-vision)), or NI-IMAQdx (NI Vision Acquisition Software) |
 | optical mouse at the ball (VR controller) | `uv sync --extra ball-mouse` (adds pyvisa) | NI-VISA, and the driver for this mouse |
-| virtual reality on a projector or on displays | `uv sync --extra vr-screen` (adds GLFW and ModernGL) | |
+| virtual reality on a projector or on displays; a light modulator that is a screen of the PC | `uv sync --extra vr-screen` (adds GLFW and ModernGL) | |
 | finding cells and spines in the Data viewer and in Quests | `uv sync --extra find-cells-spines` (adds ONNX Runtime) | |
 | every setup | | NI-DAQmx driver, and the [private settings](#private-settings) |
 
@@ -264,9 +264,10 @@ other programs that run the same device, and tried with imitations only. They ar
 | Vortran Stradus (stimulation) | Vortran's manual and its note on modulation, vortran_laser, navigate | the start, its power reading while it is dark |
 
 - **Two-photon lasers with a second beam** (Discovery, Spectra-Physics InSight): pyRIS does not open the second beam. The page Devices says when it is open, and it is closed with the program.
-- **Two-photon lasers of one wavelength, and any other without a driver** (Coherent Axon, Spark ALCOR, Toptica FemtoFiber ultra, Fidelity, Monaco): choose *Two-photon laser
-  run by hand*. The laser is switched on, and its shutter moved, at the laser; pyRIS needs its wavelength and says everywhere that it cannot see its shutter. The microscope
-  should have a shutter of its own (`scanner.shutter_line`). A modulator inside the laser is the device *Acousto-optic modulator*: enter its voltage with the least and the
+- **Two-photon lasers of one wavelength, and any other without a driver** (Coherent Axon, Spark ALCOR, Toptica FemtoFiber ultra, Fidelity, Monaco): choose *Laser of
+  one wavelength, or run by hand*. The laser is switched on at the laser; pyRIS needs its wavelength. With a shutter in its beam on a digital output (`imaging_laser.shutter_line`)
+  pyRIS opens and closes that one. Without it the shutter is moved by hand, pyRIS says everywhere that it cannot see it, and the microscope should have a shutter of its own
+  (`scanner.shutter_line`). A modulator inside the laser is the device *Acousto-optic modulator*: enter its voltage with the least and the
   most light, for Axon TPC and ALCOR XSight between 0 and 5 V.
 - **Dispersion compensation** (DeepSee of the InSight and the Mai Tai, Chameleon Vision, Discovery) stays as it is set in the maker's program, unless "Set its
   dispersion compensation in pyRIS" is ticked in Settings, Imaging laser. Then the Laser panel shows it, within the limits that the laser gives for its wavelength.
@@ -317,7 +318,8 @@ press *Create* on GitHub. Please report too when everything works.
 | Stage | moves of at most 10 µm or 1° | 100 µm or 5°, then 1,000 µm or 10° until Stop, the limits and the hand control are checked |
 | Micromanipulator | moves inwards of at most 10 µm; the way out is always free | 100 µm, then 1,000 µm |
 | Laser, also those of the photometry | 10 % of its highest power | the highest power in *Settings* |
-| Two-photon laser power | 5 %; no z series that raises the power above it | the highest power in *Settings* |
+| Two-photon laser power, also that of a second laser and of pulses with the imaging beam | 5 %; no z series that raises the power above it | the highest power in *Settings* |
+| Light modulator for holograms | 10 % of the highest power of the stimulation laser | the highest power in *Settings* |
 
 - The checklist itself moves, lights and switches nothing. It only has a Stop button.
 - A check with a risk opens only when all checks above it are done, none has failed, everything is ticked, the device answers and nothing is recorded.

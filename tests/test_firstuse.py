@@ -16,7 +16,7 @@ from pyris.engine.firstuse import FAILS, SKIPPED, WORKS
 from pyris.engine.twophoton.devices import Power, Stage
 
 MOVES_OR_LIGHTS = ("laser", "imaging_laser", "power", "stage", "manipulator", "scanner", "detector", "board", "led", "analog_out", "modulation", "pulse_out",
-                   "valves", "electrodes", "patch", "lines", "sound_out", "led_switch", "vr_marker", "disk", "pinhole",
+                   "valves", "electrodes", "patch", "lines", "sound_out", "led_switch", "vr_marker", "disk", "pinhole", "slm",
                    "lifetime", "behaviour_board")
 
 
@@ -62,7 +62,7 @@ def test_every_check_is_complete_and_what_can_do_damage_has_safeguards():
         assert all(a[u] <= b[u] for a, b in zip(most, most[1:]) for u in a if u in b), f"{kind}: small steps come first"
     for kind in MOVES_OR_LIGHTS:
         assert any(c.get("risk") for c in file["kinds"][kind]["checks"]), kind
-    for kind in ("stage", "manipulator", "laser", "power"):
+    for kind in ("stage", "manipulator", "laser", "power", "slm"):
         assert any(c.get("most") for c in file["kinds"][kind]["checks"]), kind
     for name, own in file["drivers"].items():
         kind, _, driver = name.partition("/")
@@ -172,6 +172,40 @@ def test_a_stage_makes_small_moves_first(cfg, trial):
     trial.set(check(trial, "again"), FAILS)  # a failure, also a late one: as at the beginning
     with pytest.raises(ValueError, match="at most 10 µm"):
         s.move_to({"x": 0})
+
+
+def test_light_through_a_modulator_that_nobody_has_tried_stays_low(cfg):
+    """The second laser and the pulses with the imaging beam go through the modulator of the imaging laser, and a hologram over the light modulator."""
+    from types import SimpleNamespace as N
+
+    from pyris.engine.twophoton.engine import TwoPhotonEngine
+    cfg["second_laser"].update(present=True, mw_at_full=50.0, max_power_mw=50.0)
+    p = Power(cfg)
+    p.first_use = firstuse.limit(cfg, "power", "pockels_cell", None)
+    p.check_second(5)
+    with pytest.raises(ValueError, match="at most 5"):
+        p.check_second(6)
+    cfg["laser"]["max_power_mw"] = 40.0
+    modulator = N(first_use=firstuse.limit(cfg, "slm", "monitor", None))
+    e = N(links={"power": N(driver=p), "slm": N(driver=modulator)}, cfg=cfg)
+
+    def pulses(percent=None, patterns=(), mw=0.0):
+        return N(visit=None if percent is None else N(percent=[1, percent]), patterns=patterns, power_mw=mw)
+    TwoPhotonEngine._check_first_use(e, pulses(5))
+    TwoPhotonEngine._check_first_use(e, pulses(patterns=("one",), mw=4.0))
+    with pytest.raises(ValueError, match="at most 5"):
+        TwoPhotonEngine._check_first_use(e, pulses(6))
+    with pytest.raises(ValueError, match="at most 10"):
+        TwoPhotonEngine._check_first_use(e, pulses(patterns=("one",), mw=5.0))
+    do(p.first_use.trial), do(modulator.first_use.trial)
+    TwoPhotonEngine._check_first_use(e, pulses(80, ("one",), 40.0))
+
+
+def test_the_checks_of_the_power_can_be_done_in_their_order(cfg):
+    """The whole curve is measured before the checks of the modulator: none of these may hold the power down until then."""
+    trial = firstuse.limit(cfg, "power", "pockels_cell", None).trial
+    do(trial, "curve")
+    assert trial.most() == {}
 
 
 def test_laser_power_stays_low(cfg):

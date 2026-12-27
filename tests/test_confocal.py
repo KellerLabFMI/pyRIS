@@ -513,6 +513,16 @@ def test_everything_is_off_at_the_end(make):
     assert not any(d.connected for d in (disk, laser, power))
 
 
+@pytest.mark.parametrize("line, told", [("", "Close it by hand"), ("Dev1/port0/line5", "Shutter closed")])
+def test_what_is_said_of_the_shutter_of_a_laser_run_by_hand(make, line, told):
+    e = make(lambda cfg: (cfg["hardware"].update(imaging_laser="fixed-laser"), cfg.update(_simulate=True),
+                          cfg["imaging_laser"].update(fixed_nm=920, shutter_line=line)))
+    poll(e, lambda: e.confocal.state("imaging_laser"))
+    assert shutter(e) is (False if line else None)
+    done = e.shutdown()
+    assert told in next(item.text for item in done.items if item.name == "Imaging laser")
+
+
 # ------------------------------------------------------------------ setups
 @pytest.mark.parametrize("rig", RIGS)
 def test_no_setup_of_the_lab_has_any_of_it(rig):
@@ -527,8 +537,9 @@ def test_no_setup_of_the_lab_has_any_of_it(rig):
 def test_power_and_laser_have_the_settings_that_their_drivers_know():
     """Those of the two-photon setups: a key that a new driver there needs must not be missing here."""
     ours, theirs = defaults("widefield"), defaults("twophoton")
+    with_mirrors = {"curve", "timed", "clock_in", "dark_return", "ahead_s", "ahead_recording_s"}  # a camera setup has no mirrors to switch it with (beam.py)
     for kind in ("power", "imaging_laser"):
-        assert set(theirs[kind]) == set(ours[kind])
+        assert set(theirs[kind]) - with_mirrors == set(ours[kind])
 
 
 def test_a_setup_without_it_has_no_part_of_it(tmp_path):

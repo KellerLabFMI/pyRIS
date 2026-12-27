@@ -27,9 +27,10 @@ class FretCalibration(StageJob):
         return self.e.cfg["fret"]
 
     @property
-    def own_shutter(self) -> bool:
+    def has_shutter(self) -> bool:
         """pyRIS can close the shutter of the imaging laser, and the laser says whether it is closed."""
-        return bool(self.e.cfg["imaging_laser"]["own_shutter"]) and self.e.links["imaging_laser"].state.get("shutter") is not None
+        link = self.e.links["imaging_laser"]
+        return link.driver.has_shutter(self.e.cfg["imaging_laser"]) and link.state.get("shutter") is not None
 
     def now(self) -> tuple[list, float]:
         """(gain of each PMT, wavelength)."""
@@ -67,7 +68,7 @@ class FretCalibration(StageJob):
         if what == "direct" and (not self.two_lasers or min(self.powers()) <= 0):
             raise RuntimeError("Start the live view with two lasers in turn first, both with the power that you will record with.")
         if what == "zero":
-            if not blocked and not self.own_shutter:
+            if not blocked and not self.has_shutter:
                 raise RuntimeError("pyRIS cannot close the shutter of this laser: close it by hand first.")
         elif wrong := fret.fits(self.d["zero"], self.now()[0]):
             raise RuntimeError(f"Measure the zero first: it was {wrong}.")

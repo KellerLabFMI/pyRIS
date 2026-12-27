@@ -197,7 +197,7 @@ class TwoPhotonEngine(StartsUp):
             dev, _, found = drivers.connect(self.cfg, kind, **links)
             drivers.apply(self.cfg, found)
             lens.set_reach(self.cfg)
-            if kind in SWITCHED and (kind != "imaging_laser" or self.cfg["imaging_laser"]["own_shutter"]):
+            if kind in SWITCHED and (kind != "imaging_laser" or dev.has_shutter(self.cfg["imaging_laser"])):
                 self.guard.add(kind, self._msg)
             if kind == "stage" and dev.released == NOT_TAKEN:
                 if self._released != NOT_TAKEN:  # connected again
@@ -490,6 +490,7 @@ class TwoPhotonEngine(StartsUp):
     def _arm_opto(self, pulses: Pulses) -> Pulses:
         """Power and emission before the start. Its TTL line stays low until the first pulse, so there is no light yet. With holograms the first pattern is
         on the light modulator before that."""
+        self._check_first_use(pulses)
         if pulses.patterns:
             pulses = self._first_pattern(pulses)
 
@@ -503,6 +504,14 @@ class TwoPhotonEngine(StartsUp):
             self.make_safe()
             raise RuntimeError(f"Opto laser: {str(error) or 'no answer'}") from None
         return pulses
+
+    def _check_first_use(self, pulses: Pulses) -> None:
+        """What the laser itself does not know of: the light also goes through the modulator of the imaging laser, or over the light modulator, and their first
+        checks may not be done (firstuse.py)."""
+        if pulses.visit is not None and len(pulses.visit.percent) and (first := getattr(self.links["power"].driver, "first_use", None)):
+            first.check("Power of a pulse", float(max(pulses.visit.percent)), "percent")
+        if pulses.patterns and (first := getattr(self.links["slm"].driver, "first_use", None)):
+            first.check("Laser power on the light modulator", 100 * pulses.power_mw / float(self.cfg["laser"]["max_power_mw"]), "percent")
 
     def _first_pattern(self, pulses: Pulses) -> Pulses:
         self._need("slm")
@@ -1466,7 +1475,8 @@ class TwoPhotonEngine(StartsUp):
     def _details_of(self, job, part) -> FrameDetails:
         if part.get("details") is None:
             part["details"] = FrameDetails(part["names"]["details"], self.cfg, self.links, job["scan"], job["plan"], job["channels"],
-                                           [self.channels.index(s) for s in job["channels"]], part["first"])
+                                           [self.channels.index(s) for s in job["channels"]], part["first"],
+                                           lambda: set(job.get("dark_pulses", ())))
         return part["details"]
 
     def _lost_file(self, names) -> Path:
@@ -2017,8 +2027,8 @@ class TwoPhotonEngine(StartsUp):
         def link(kind, done, look):
             return NAMES[kind], lambda item: self._end_link(self.links[kind], done, look)
         steps = [("Scan", self._end_scan)]
-        shutter = ("Its shutter is closed; the laser itself stays on, warm" if self.cfg["imaging_laser"]["own_shutter"] else
-                   "As it was: pyRIS cannot close its shutter. Close it by hand")
+        shutter = ("As it was: pyRIS cannot close its shutter. Close it by hand" if shutter_words(self.links["imaging_laser"].state) == "by hand" else
+                   "Its shutter is closed; the laser itself stays on, warm")
         steps += [link(kind, done, look) for kind, done, look in (
             ("imaging_laser", shutter, "Check that its shutter is closed."),
             ("power", "0 %", "Check the laser power before the next scan."),

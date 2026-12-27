@@ -513,6 +513,7 @@ def engine(tmp_path):
     def start(late=0.0):
         c = with_slm(make(tmp_path))
         c["simulation"]["slm_late_s"] = late
+        c["storage"].update(record_nwb=True, frame_details=True)  # as new setups record
         c["scan"]["resonance_hz"] = 12000
         c["galvo"].update(mark_average=6, mark_ms=200.0, grid=4)
         e = TwoPhotonEngine(c)
@@ -564,6 +565,9 @@ def test_recording_with_holograms(engine, tmp_path, late):
     m = details(e)
     rows = list(csv.DictReader(open(next(tmp_path.rglob("*_stim.csv")), encoding="utf-8")))
     assert len(rows) == 3 + 6 and len(m["opto"]["holograms"]) == 2 and m["opto"]["holograms"][1]["targets"] == ["A", "B"]
+    log = max(tmp_path.rglob("*_framelog.csv"), key=lambda f: f.name)
+    lit = sum(float(x["opto_ms"]) for x in csv.DictReader(open(log, encoding="utf-8")))
+    assert lit == pytest.approx(1000 * sum(float(x["off_s"]) - float(x["on_s"]) for x in [*rows[:3], *rows[3::2]] if x["light"] == "1"), abs=0.1)
     if late:
         assert "without light" in " ".join(r["problems"]) and [x["light"] for x in rows] == ["1"] * 3 + ["0"] * 6
     else:

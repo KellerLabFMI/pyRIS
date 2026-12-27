@@ -354,7 +354,7 @@ class FretWindow(QtWidgets.QWidget):
     # ------------------------------------------------------------------ calibration
     def _measure(self, key):
         job = self.source.job
-        by_hand = key == "zero" and not job.own_shutter
+        by_hand = key == "zero" and not job.has_shutter
         if (key != "zero" or by_hand) and QtWidgets.QMessageBox.question(self, "FRET", ASK[key]) != QtWidgets.QMessageBox.StandardButton.Yes:
             return
         try:

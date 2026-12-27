@@ -1,6 +1,6 @@
-# femtoTrain, Fidelity, ALCOR, Goji and others, and diodes for confocal imaging. The laser itself is switched on at its own controls.
-name: Laser of one wavelength
-what: "Any pulsed or continuous laser that is not tuned; pyRIS opens a shutter in its beam if it has a line"
+# femtoTrain, Fidelity, Monaco, Goji and others, diodes for confocal imaging, and every laser without a driver. The laser is switched on at its own controls.
+name: Laser of one wavelength, or run by hand
+what: "Any pulsed or continuous laser that pyRIS has no driver for; pyRIS opens a shutter in its beam if it has a line"
 kind: imaging_laser
 driver: fixed
 automatic: false

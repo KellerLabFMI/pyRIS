@@ -2,10 +2,9 @@
 name: Toptica FemtoFiber ultra 920
 what: "Laser of 920 nm for two-photon imaging, switched on by hand; take the AOM as laser power control, with the voltage from its manual"
 kind: imaging_laser
-driver: by_hand
+driver: fixed
 automatic: false
 settings:
   imaging_laser:
     name: FemtoFiber ultra 920
-    nm: 920
-    own_shutter: false
+    fixed_nm: 920

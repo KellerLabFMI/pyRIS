@@ -214,7 +214,16 @@ class Detector(Device):
 
 class ImagingLaser(Device):
     """The tuneable laser: wavelength and its own shutter. It is not switched off when the program closes, because it
-    needs long to warm up; its shutter is closed."""
+    needs long to warm up; its shutter is closed.
+
+    talks: False for a laser that is run by hand, of which pyRIS knows only the wavelength that was entered."""
+
+    talks = True
+
+    @staticmethod
+    def has_shutter(d: dict) -> bool:
+        """Whether pyRIS can close a shutter of it, with these settings (imaging_laser)."""
+        return True
 
     def __init__(self, cfg, world=None):
         super().__init__(cfg, world)
@@ -307,6 +316,8 @@ class Power(Device):
             raise RuntimeError("This setup has no second imaging laser.")
         if not 0 <= percent <= 100:
             raise ValueError(f"Power {percent:g} % is outside 0 to 100 %.")
+        if self.first_use:  # its modulator is switched by the same driver
+            self.first_use.check("Power of the second laser", percent, "percent")
         if percent and not d["mw_at_full"]:
             raise ValueError("Measure the power of the second laser at the sample with the most light first, and enter it (second_laser.mw_at_full).")
         mw = percent / 100 * float(d["mw_at_full"] or 0)
