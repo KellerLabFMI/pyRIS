@@ -274,6 +274,7 @@ TWOPHOTON: dict = {
     },
     "hologram": {  # data viewer, any z series in 3D (gui/twophoton/hologram_window.py)
         "way": "brightest",  # see hologram.WAYS
+        "deconvolved": False,  # with the PSF of the setup, if one was measured, else inferred from the images
         "corrected": True,  # movement in x and y is taken out; off: the plain mean of the frames of each depth
         "low": {"brightest": 25, "through": 20, "solid": 40}, "high": 90,  # %, Auto contrast: what is darker is left out, what is brighter has full light
         "own": {},  # contrast that was set by hand: {"channel, way": [Auto contrast, low, high, gamma]}, 0 to 255

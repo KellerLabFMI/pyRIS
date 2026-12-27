@@ -81,7 +81,8 @@ def test_a_wish_is_looked_at_before_it_is_taken():
     assert of(done=3, way="solid", channels={"a": [0.2, 0.7, 1.5], "b": None}) == {"done": 3, "way": "solid", "channels": {"a": (0.2, 0.7, 1.5), "b": None}}
     assert of(done=3) == {"done": 3, "channels": {}}
     assert of(done=1, channels={"a": [0.9, 0.1, 1000]})["channels"]["a"] == pytest.approx((0.9, 0.92, 10))
-    for bad in ({}, {"done": "1"}, {"done": 1, "way": "other"}, {"done": 1, "channels": [1]}, {"done": 1, "channels": {"a": [1, 2]}},
+    assert of(done=1, choices={"sharp": True})["choices"] == {"sharp": True}
+    for bad in ({}, {"done": "1"}, {"done": 1, "choices": [1]}, {"done": 1, "choices": {"sharp": 1}}, {"done": 1, "way": "other"}, {"done": 1, "channels": [1]}, {"done": 1, "channels": {"a": [1, 2]}},
                 {"done": 1, "channels": {"a": ["x", 1, 1]}}, {"done": 1, "channels": {"a": [float("nan"), 1, 1]}}):
         with pytest.raises(ValueError):
             of(**bad)
@@ -256,6 +257,14 @@ def test_the_window_offers_what_the_hologram_shows(tmp_path, viewer, monkeypatch
     ask(offer, "/wish", body=json.dumps({"done": 6, "channels": {strip.channel: None}}))
     pump(lambda: state()["done"] == 6)
     assert strip.auto.isChecked() and state()["channels"][0]["low"] == pytest.approx(0.4) and state()["number"] == number  # the points were never sent again
+    # how the images are made: ticks on the panel there. The present stack stays until the others are there
+    assert state()["choices"] == [["corrected", "Movement corrected", True], ["sharp", "Deconvolved", False], ["short", w.short_z.text(), False]]
+    ask(offer, "/wish", body=json.dumps({"done": 7, "choices": {"sharp": True}}))
+    ask(offer, "/wish", body=json.dumps({"done": 8, "choices": {"short": True}}))
+    pump(lambda: state()["done"] == 8 and state()["words"].startswith("Deconvolving"))
+    assert w.sharp.isChecked() and w.short_z.isChecked() and [on for *_, on in state()["choices"]] == [True] * 3
+    pump(lambda: not w.jobs and not state()["words"])
+    assert w._plan.sharpened and state()["number"] > number and state()["z_drawn"] == pytest.approx(render.Z_DRAWN)
     viewer.held[0] = True
     pump(lambda: h.status.text().startswith("Waits"))
     assert state() == {"waits": True} and not h.cable.isEnabled()

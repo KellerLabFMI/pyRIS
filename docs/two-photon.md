@@ -271,6 +271,9 @@ no network and no graphics card. To look for spines use [Spine3D](#spine3d-dendr
   the next. *As recorded* shows the plain mean of the frames of each depth. If the check still runs, this one is there first.
   Once both were calculated you can switch at once, from the same side: a structure that is
   straight in one and jagged or blurred in the other shows what the movement does. The text at the lower left says how much was found.
+- **Deconvolved** takes the blur of the microscope out of the images as far as the noise allows, in x, y and z together ([how](#averaging-and-deconvolving-a-z-series)). It uses the PSF that was measured on this
+  setup, or infers one from the images if there is none; the text at the lower left says which one, and its widths. Some of the spread in z stays. The mean images are there first, and once both
+  were calculated you can switch at once. It is ticked by itself if *Deconvolve* is on in the data viewer.
 - **Downsampled, for a quick view** is on at first: only some frames of each depth are used (600 in all, at least 8 of each depth), evenly over its time. Untick it to use
   all of them, which gives less noise. The present picture stays until then. With 30 depths of 200 frames (750 x 400 pixels) and 4 cores, the first picture came after 2 s, the
   corrected one after 15 s (8 s of it for the check), and that of all frames took 43 s.
@@ -289,7 +292,7 @@ no network and no graphics card. To look for spines use [Spine3D](#spine3d-dendr
 - **Click a place** to see where it is; the data viewer goes to its depth.
 - **Save picture** writes what you see as a `.png` file.
 
-It shows the mean image of each depth, deconvolved if *Deconvolve* is on in the data viewer. After a change there press *Hologram* again. Each channel is brightened by itself: do not compare the brightness of two channels, or measure any, in it. The scale bar holds for the middle of the stack:
+It shows the mean image of each depth. Each channel is brightened by itself: do not compare the brightness of two channels, or measure any, in it. The scale bar holds for the middle of the stack:
 what is nearer looks larger. Files of Iris do not say the size of a pixel: enter it on the left. Recordings are only read, and while anything is recorded nothing is
 calculated or drawn.
 
@@ -317,6 +320,7 @@ card in the computer, and nothing is sent to a server elsewhere.
 | Turn like a turntable | stick left, right |
 | Contrast of a channel | point at the panel on the right and pull with the trigger or a pinch: lower and upper limit in the histogram, gamma, *Auto* |
 | Move the panel, put it away | grip while you point at it, or trigger or pinch beside its buttons; *Hide* |
+| Movement corrected, deconvolved, z-spread | the ticks on the panel. The computer calculates it, which the panel says; until then the stack stays as it is |
 | Other way of showing | A or X, or the panel |
 | Back to the start | B or Y, *Back to the start* on the panel, or the button of the headset that brings things in front of you |
 | Help, leave | *Help* and *Leave* on the panel. The first time the help is there for a minute |

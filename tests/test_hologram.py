@@ -2,6 +2,7 @@
 
 import os
 import time
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -334,6 +335,48 @@ def test_movement_in_x_and_y_is_shown_corrected_or_as_recorded(tmp_path, viewer)
     pump(lambda: w.working.isVisible())
     w.working.stop_btn.click()
     assert w.movement.currentData() and w._scenes() is corrected and w._plan in w._kept
+
+
+def test_deconvolved_or_not(tmp_path, viewer):
+    path, _ = recording(tmp_path / "data")
+    w, pump, deconvolve = viewer.open(path), viewer.pump, viewer.page.deconvolve
+    pump(lambda: w.view._image is not None and not w.jobs)
+    plain, cfg = w._scenes(), viewer.engine.cfg["hologram"]
+    assert not w.sharp.isChecked() and "Not deconvolved." in w.checked.text()
+    w.sharp.click()  # no PSF was measured, and this small stack shows too little to infer one: it is said
+    assert w._plan.guess_psf
+    pump(lambda: not w.jobs and "Not deconvolved, because it shows too few" in w.checked.text())
+
+    deconvolve.psf = {"id": "beads", "fwhm_um": (0.3, 0.3, 2.0)}  # the one that was measured comes first
+    w.sharp.click()
+    assert w._scenes() is plain and not w.jobs and not cfg["deconvolved"]  # at once
+    w.sharp.click()
+    assert w._scenes() is plain and w.jobs  # it stays on screen until the other one is there
+    steps = set()
+    pump(lambda: steps.add(w.jobs[0].step if w.jobs else "") or w._scenes() is not plain and not w.jobs)
+    sharp = w._scenes()
+    assert "read" not in steps  # the images were read before
+    assert cfg["deconvolved"] and w._plan.psf_um == (2.0, 0.3, 0.3) and not w._plan.guess_psf and w._plan.depths_in_line
+    assert "Deconvolved with the measured PSF (0.30 µm sideways, 2.0 µm in z)." in w.checked.text()
+    assert np.array_equal(sharp[0].extent_um, plain[0].extent_um) and not np.array_equal(sharp[0].points, plain[0].points)
+    w.sharp.click()
+
+    w._kept = {plan: kept for plan, kept in w._kept.items() if not plan.sharpened}  # stopped on the way: what is on screen stays, and the choice says so
+    w.sharp.click()
+    pump(lambda: w.working.isVisible())
+    w.working.stop_btn.click()
+    assert not w.sharp.isChecked() and w._scenes() is plain and not cfg["deconvolved"]
+    folders = [job.folder for jobs in w._read.values() for job in jobs]
+    assert folders and all(f.is_dir() for f in folders)
+    w.close()
+    assert not any(f.exists() for f in folders)
+
+    w.sharp.setChecked(True)  # opened with it: the plain one is there first
+    viewer.page.hologram_btn.click()
+    pump(lambda: w._scenes() and not w.jobs)
+    assert [plan.sharpened for plan in w._kept] == [False, True] and w._plan.sharpened
+    worse, words = w._sharp_words(replace(w._plan, guess_psf=True), [{"psf_um": (7.9, 0.93, 0.93), "rounds": 15, "why": ""}])
+    assert worse and "PSF inferred from the images (0.93 µm sideways, 7.9 µm in z)" in words and "beads" in words
 
 
 def test_some_frames_of_each_depth_and_several_depths_at_once(tmp_path):

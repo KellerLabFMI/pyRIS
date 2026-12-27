@@ -337,6 +337,7 @@ function bring() {
   if (other) { first = true; if (!session) home([0, 0, 0], [0, 0, 0, 1]); }
   ready();
 }
+let boxes = [], busy = "";   // ticks on the panel for how the images are made; what the computer calculates
 /* What the computer says about the look. Not while it does not yet know what was set here. */
 function adopt(now) {
   if (now.tables) {
@@ -356,6 +357,8 @@ function adopt(now) {
   const newest = now.channels.map(c => ({ ...c, own: c.gamma, ...(later && mine.has(c.key) ? (({ low, high, gamma, auto }) => ({ low, high, gamma, auto }))(mine.get(c.key)) : {}) }));
   if (JSON.stringify(newest) !== JSON.stringify(channels)) { channels = newest; dirty = panel.stale = true; }
   adoptMarks(now);
+  if (!later && JSON.stringify(now.choices || []) !== JSON.stringify(boxes)) { boxes = now.choices || []; dirty = panel.stale = true; }
+  if ((now.words || "") !== busy) { busy = now.words || ""; dirty = panel.stale = true; }
   if (!later && now.way !== way) { way = now.way; dirty = panel.stale = true; }
   if (what) for (const k of ["cut", "depths", "turn", "by_depth", "ways"]) if (String(what[k]) !== String(now[k])) { what[k] = now[k]; dirty = true; }
 }
@@ -658,7 +661,8 @@ const panel = Object.assign(board(0.42, 900), { open: true, stale: true });
 function paintPanel(now) {
   if (!panel.stale) return;
   const room = session && session.environmentBlendMode !== "opaque", W = panel.px, left = 36, wide = W - 2 * left, ROW = 212;
-  const bare = marks && [...hands.keys()].some(i => !i.gamepad), rows = marks ? 2 * 72 + (bare ? 72 : 0) : 0, ticks = marks ? 72 * Math.ceil(marks.choices.length / 2) : 0;
+  const bare = marks && [...hands.keys()].some(i => !i.gamepad), rows = marks ? 2 * 72 + (bare ? 72 : 0) : 0, choices = marks ? marks.choices : boxes, working = !marks && choices.length > 0;
+  const ticks = 72 * Math.ceil(choices.length / 2) + (working ? 44 : 0);   // with a line for what is calculated: so nothing jumps
   const kinds = marks && marks.kinds.length ? 170 : 0, above = marks ? 132 + rows + 12 : 0;
   const high = above + kinds + ticks + (ticks ? 14 : 0) + (panel.open ? 96 + (rebuilt() ? 174 : channels.filter(c => !c.shape).length * ROW) + 174 + (rebuilt() && marks ? 0 : 92) + (room ? 76 : 0) : 96), parts = [];
   const add = (tall, key, draw) => parts.push({ high: tall, key: JSON.stringify([high, ...key]), paint: (g, y) => {
@@ -706,14 +710,15 @@ function paintPanel(now) {
       });
     });
   }
-  if (ticks) add(ticks + 14, [marks.choices], ({ g, y, box, text, areas }) => {
-    marks.choices.forEach(([key, words, on], k) => {
+  if (ticks) add(ticks + 14, [choices, busy], ({ g, y, box, text, areas }) => {
+    choices.forEach(([key, words, on], k) => {
       const w = (wide + 12) / 2, x = left + (k % 2) * w, top = y + 4 + 72 * (k >> 1);
       box(x, top + 14, 32, 32, color(on ? "--accent" : "--control"), color(on ? "--accent" : "--border"));
       if (on) { g.beginPath(); g.moveTo(x + 7, top + 31); g.lineTo(x + 14, top + 38); g.lineTo(x + 26, top + 22); g.lineWidth = 4; g.strokeStyle = color("--on-accent"); g.stroke(); }
       text(words, x + 46, top + 41, "--text", 30, "left", w - 64);
-      areas.push({ x, y: top, w: w - 12, h: 60, act: () => choice(key, !marks.choices.find(c => c[0] === key)[2]) });
+      areas.push({ x, y: top, w: w - 12, h: 60, act: () => marks ? choice(key, !marks.choices.find(c => c[0] === key)[2]) : tickBox(key, !boxes.find(c => c[0] === key)[2]) });
     });
+    if (working) text(busy || "After a change the computer needs some seconds", left, y + ticks - 12, "--text2", 26, "left", wide);
     g.fillStyle = color("--border"); g.fillRect(left, y + ticks + 10, wide, 2);
   });
   add(96, [panel.open, rebuilt()], ({ y, text, button }) => {
@@ -783,9 +788,12 @@ function set(channel, change) {
   ask({ channels: { [ch.key]: change ? [ch.low, ch.high, ch.gamma] : null } });
 }
 function choose(key) { way = key; ask({ way: key }); }
+function tickBox(key, on) { boxes = boxes.map(c => c[0] === key ? [c[0], c[1], on] : c); ask({ choices: { [key]: on } }); }
 function ask(what) {
   dirty = panel.stale = true; sent = Math.max(Date.now(), sent + 1);
+  const before = (wish || {}).choices;
   wish = { ...wish, ...what, done: sent, channels: { ...(wish || {}).channels, ...what.channels } };
+  if (what.choices) wish.choices = { ...before, ...what.choices };
   soon(80);
 }
 /* ---------------------------------------------------------------- hands and controllers. On black nothing else would show where they are */
@@ -1045,7 +1053,13 @@ async function follow() {
       const mine = wish; wish = null;
       let taken = false;
       try { const r = await get("/wish", { method: "POST", body: JSON.stringify(mine) }); taken = r.ok || r.status === 400; if (r.status === 400) sent = 0; }
-      finally { if (!taken) wish = { ...mine, ...wish, channels: { ...mine.channels, ...(wish || {}).channels } }; }
+      finally {
+        if (!taken) {
+          const choices = { ...mine.choices, ...(wish || {}).choices };
+          wish = { ...mine, ...wish, channels: { ...mine.channels, ...(wish || {}).channels } };
+          if (Object.keys(choices).length) wish.choices = choices;
+        }
+      }
     }
     const fresh = edits.filter(e => e.id > posted).slice(0, 40);
     if (fresh.length) {   // in their order. Those that were not taken are sent again

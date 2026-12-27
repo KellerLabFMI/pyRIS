@@ -104,6 +104,8 @@ class Shown:
 
     marks: Marks | None = None
     ways: tuple = ()  # (one of WAYS, words): those that can be chosen, if not all of them
+    choices: tuple = ()  # (key, name, whether it is on): how the images are made, to be switched on and off
+    words: str = ""  # what is being calculated
 
     @property
     def tables(self) -> bytes:
@@ -162,6 +164,8 @@ def about(shown: Shown) -> dict:
            "turn": np.asarray(shown.turn, float).ravel().tolist(), "by_depth": shown.by_depth is not None, "ways": [list(w) for w in shown.ways], "fade": FADE, "block": BLOCK,
            "channels": [{"key": c.key, "name": c.name, "low": float(c.limits[0]), "high": float(c.limits[1]), "gamma": float(c.gamma), "auto": bool(c.auto)} | ({"shape": True} if c.shape else {})
                         for c in shown.channels[:CHANNELS]]}
+    if shown.choices:
+        out |= {"choices": [list(c) for c in shown.choices], "words": shown.words}
     if shown.channels:
         first = shown.channels[0].scene
         out |= {"box": (first.extent_um[::-1] / first.cube_um).tolist(), "cube_um": float(first.cube_um), "z_drawn": float(first.z_drawn),
@@ -174,7 +178,7 @@ def about(shown: Shown) -> dict:
 
 
 def wish_in(data: bytes) -> dict:
-    """{"done": number, "way": one of WAYS, "channels": {key: (low, high, gamma), None for Auto contrast}}, the last two only if they are wished.
+    """{"done": number, "way": one of WAYS, "channels": {key: (low, high, gamma), None for Auto contrast}, "choices": {key: whether it is on}}, only what is wished.
     ValueError: it is not one."""
     said = json.loads(data)
     if not isinstance(said, dict) or type(said.get("done")) is not int:
@@ -184,6 +188,11 @@ def wish_in(data: bytes) -> dict:
         if said["way"] not in WAYS:
             raise ValueError("no such way")
         out["way"] = said["way"]
+    if "choices" in said:
+        choices = said["choices"]
+        if not isinstance(choices, dict) or len(choices) > CHANNELS or not all(type(on) is bool for on in choices.values()):
+            raise ValueError("no choices")
+        out["choices"] = choices
     channels = said.get("channels", {})
     if not isinstance(channels, dict) or len(channels) > 4 * CHANNELS:
         raise ValueError("no channels")
@@ -406,6 +415,8 @@ class Offer:
         with self._lock:
             before = self._wishes or {"channels": {}}
             self._wishes = {**before, **new, "channels": before["channels"] | new["channels"]}
+            if "choices" in before:
+                self._wishes["choices"] = before["choices"] | new.get("choices", {})
         return True
 
     def _edit(self, data: bytes) -> bool:
