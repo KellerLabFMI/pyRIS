@@ -106,7 +106,7 @@ def _patch_sections() -> list[tuple]:
 def _manipulator_section(cfg: dict) -> tuple:
     def limit(key, words, suffix, tip=""):
         return F(("manipulator", key), words, "float", lo=1, hi=20000, decimals=0, suffix=suffix, tip=tip)
-    name = cfg["hardware"]["manipulator"]
+    name = cfg["hardware"].get("manipulator")
     in_network = (devices("manipulator")[name].driver if name in devices("manipulator") else name) == "ump"
     number = "Number of {} in the control box" if not in_network else "{} is the axis"
     units = [(None, "Not used"), *((n, str(n)) for n in range(1, 10))]

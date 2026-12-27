@@ -34,7 +34,8 @@ def budget(sched, cfg) -> str:
     r = sched.sample_rate_hz / 1000
     _, pulse, spare = gap(sched, cfg)
     closing = f"shutter closing {closing_ms(cfg):g} ms + " if closing_ms(cfg) else ""
-    used = (f"Exposure {sched.exposure_ticks / r:g} ms + readout {sched.readout_ticks / r:.1f} ms + laser pulse {pulse / r:g} ms + "
+    readout = (sched.exposing_ticks - sched.exposure_ticks) / r  # 0 with a global shutter: all rows end together
+    used = (f"Exposure {sched.exposure_ticks / r:g} ms + {f'readout {readout:.1f} ms + ' if readout else ''}laser pulse {pulse / r:g} ms + "
             f"{closing}margin {float(cfg['fiber']['margin_ms']):g} ms")
     longest = (sched.exposure_ticks + spare) / r
     if spare < 0:
