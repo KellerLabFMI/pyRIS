@@ -542,3 +542,20 @@ def test_the_window_of_the_lab_setups_has_no_button(tmp_path):
     assert not hasattr(w, "lifetime_btn") and "Photon timing unit" not in [s[0] for s in sections(e.cfg)]
     w.close()
     app.processEvents()
+
+
+@pytest.mark.parametrize("name", UNITS)
+def test_a_new_setup_with_a_photon_timing_unit(tmp_path, name):
+    """As in the window for a new setup: the unit is chosen, its wires are asked for, and the setup opens with simulated devices."""
+    from pyris.engine import newrig
+    cfg = newrig.empty("twophoton")
+    assert cfg["hardware"]["lifetime"] == "none"
+    newrig.choose(cfg, "lifetime", name)
+    path = tmp_path / "rig9-2p" / "rig.yaml"
+    path.parent.mkdir()
+    newrig.write(path, cfg)
+    cfg = load_config(path)
+    asked = {".".join(map(str, p.path)) for p in catalogue.places(cfg) if p.kind == "lifetime"}
+    assert cfg["hardware"]["lifetime"] == name and {"lifetime.laser_mhz", "lifetime.inputs.0", "lifetime.line_marker", "lifetime.sync_level_mv"} <= asked
+    assert ("lifetime.zero_cross_mv" in asked) == (name == "timeharp260")
+    assert drivers.kinds(cfg).count("lifetime") == 1
