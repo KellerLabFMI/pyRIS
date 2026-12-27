@@ -115,10 +115,12 @@ def _rate(cfg: dict) -> float:
     engine = cfg["rig"]["engine"]
     if engine == "twophoton":
         from .twophoton import mems
-        from .twophoton.scan import make_plan
+        from .twophoton.scan import by_laser, make_plan
         cfg = copy.deepcopy(cfg)
         for kind in ("scanner", "digitizer"):
             drivers.apply(cfg, cfg["hardware"][kind])
+        if by_laser(cfg):  # what is not entered yet
+            cfg["imaging_laser"]["pulse_mhz"], cfg["power"]["max_pulse_nj"] = cfg["imaging_laser"]["pulse_mhz"] or 1.0, cfg["power"]["max_pulse_nj"] or 1.0
         try:
             plan = make_plan(cfg)
         except ValueError:  # the values of a MEMS mirror are not entered yet, or do not fit: as for a simulated one

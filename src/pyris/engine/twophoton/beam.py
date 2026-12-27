@@ -93,12 +93,13 @@ def modulator_volts(d: dict, share, where: str = "power") -> np.ndarray:
     return zero + (full - zero) * (share if d.get("curve") == "line" else 2 / np.pi * np.arcsin(np.sqrt(share)))
 
 
-def percent_for(power: dict, mw, nm: float, curves: dict | None = None) -> np.ndarray:
-    """Percent of the modulator for these powers at the sample, from what was measured. ValueError where that is not known or not enough."""
+def percent_for(power: dict, mw, nm: float, curves: dict | None = None, share: float = 1.0) -> np.ndarray:
+    """Percent of the modulator for these powers at the sample, from what was measured. ValueError where that is not known or not enough.
+    share: of the time with light while it was measured (devices.lit_share). A beam that stays at a target is lit all the time, so there it is more."""
     p = np.linspace(0, float(power["max_percent"]), 1001)
     if mw_at(power, 100, nm, curves) is None:
         raise ValueError(f"the power at the sample was not measured at {nm:g} nm: do that first (Laser power page).")
-    there = np.maximum.accumulate([mw_at(power, v, nm, curves) for v in p])
+    there = np.maximum.accumulate([mw_at(power, v, nm, curves) for v in p]) / share
     mw = np.asarray(mw, float)
     if not np.all((mw >= 0) & (mw <= there[-1])):
         raise ValueError(f"the imaging laser gives at most {there[-1]:.4g} mW at the sample at {nm:g} nm.")

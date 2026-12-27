@@ -29,6 +29,7 @@ from ..calibration import GalvoCalibration
 from ..laser import shortest_pulse_us, shutter_ms
 from ..opto import OptoPlan, expand
 from . import beam, gate, slm
+from .devices import check_pulse, lit_share
 from .scan import GALVOS, MEMS, ScanPlan, pixel_time, turn_pixels
 
 LEAD_S = 0.001  # a modulator is at its level so long before the gate opens
@@ -149,8 +150,9 @@ def _imaging_beam(plan, cfg, line_rate_hz, duration_s, nm, curves) -> tuple[Puls
     on, off, event, repeat, pulse = (np.array(c) for c in zip(*((r[0], r[1], names.index(r[2]), r[3], r[4]) for r in rows)))
     mw = np.array([r[10] for r in rows], float)
     try:
-        visit = beam.visit(on, off, [r[8:10] for r in rows], beam.percent_for(cfg["power"], mw, nm or 0, curves),
+        visit = beam.visit(on, off, [r[8:10] for r in rows], beam.percent_for(cfg["power"], mw, nm or 0, curves, lit_share(cfg)),
                            max(1, round(float(galvo["settle_us"]) * 1e-6 * rate)), lag, per_line)
+        check_pulse(cfg, float(visit.percent.max()), nm or 0)
     except ValueError as error:
         return None, [str(error)[0].upper() + str(error)[1:]], []
     dark = float((visit.back - visit.leave).sum()) / rate

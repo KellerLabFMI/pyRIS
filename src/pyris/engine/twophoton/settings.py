@@ -161,6 +161,11 @@ TWOPHOTON: dict = {
         "inputs": ["", ""],  # one per detector, for example ai0
         "input_range_v": 10.0,  # + and -
         "input_rate_mhz": 1.0,  # samples of each input; those of a pixel are averaged
+        # Lasers with few pulses, as for three photons: one sample for each pulse, and the mirrors on the same clock (drivers/ni_laser_clock.py)
+        "clock": "board",  # board: the inputs run at input_rate_mhz | laser: at imaging_laser.pulse_mhz, given by the laser itself. Two galvos only
+        "clock_in": "",  # terminal with one TTL pulse for each pulse of light, for example /Dev1/PFI0
+        "clock_counters": ["", ""],  # two free counters of the board: the first one delays the pulses, the second one counts them
+        "clock_delay_us": 0.1,  # from the edge of that TTL pulse to the sample: where the signal of the detector is highest
         "polarity": None,  # 1: more light gives a higher voltage. -1: a lower one
         "buffer_s": 2.0,
     },
@@ -198,6 +203,8 @@ TWOPHOTON: dict = {
         "com_port": "",
         "baud": 9600,
         "fixed_nm": None,  # wavelength of a laser that pyRIS does not talk to
+        "pulse_mhz": None,  # pulses of light per µs that reach the sample, behind a pulse picker. For the energy of a pulse, and digitizer.clock
+        "attenuation_um": None,  # depth over which the light that reaches the focus falls to 1/e, for its energy there. None: not estimated
         "min_nm": 690,
         "max_nm": 1040,
         "shutter_line": "",  # a shutter in the beam of such a laser. Empty: pyRIS can neither move nor see its shutter
@@ -210,6 +217,8 @@ TWOPHOTON: dict = {
         "max_percent": 100.0,  # of the light that the modulator lets through at most; refused above
         "max_power_mw": 75.0,  # at the sample; refused above, once it was measured (Laser power page) or mw_at_full is entered
         "mw_at_full": {},  # {wavelength in nm: mW at the sample at 100 %}, measured. Not needed with the Laser power page
+        "max_pulse_nj": None,  # energy of a pulse at the surface of the sample; refused above. None: only the limit in mW
+        "max_focus_nj": None,  # the same at the focus, estimated from its depth; refused above. None: no such limit
         "zero_deg": None,  # rotation stage: angle of the half-wave plate with the least light
         "counts_per_deg": None,
         "motor": 1,
@@ -236,6 +245,7 @@ TWOPHOTON: dict = {
         "curve": "sine",
         "mw_at_full": None,  # at the sample with the most light, measured
         "max_power_mw": 75.0,  # refused above
+        "pulse_mhz": None, "max_pulse_nj": None,  # as those of the imaging laser
     },
     "stage": {
         "name": "Stage",

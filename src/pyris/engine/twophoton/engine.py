@@ -44,7 +44,7 @@ from ..triggers.quick import Quick
 from . import beam, flicker, fret, lens, slm
 from .acquisition import Acquisition, plan_acquisition
 from .binfile import ini_values, scan_block, write_frames_csv
-from .devices import AXES, LOCKED, NOT_TAKEN, WORLD, check_power, locked, measured_nm, mw_at, shutter_words
+from .devices import AXES, LOCKED, NOT_TAKEN, WORLD, check_light, depth_um, locked, measured_nm, mw_at, pulse_nj, reaches_focus, shutter_words
 from .finder import Finder
 from .fretjob import FretCalibration
 from .gridslide import GridSlide
@@ -72,10 +72,11 @@ NAMES = {"scanner": "Scanner", "digitizer": "Digitizer", "detector": "PMTs", "im
          "pinhole": "Pinhole", "slm": "Light modulator"}
 
 
-@commands(but=("poll", "read_leader", "latest_frame", "device_state", "power_mw", "opto_pulses", "light_state", "position",
+@commands(but=("poll", "read_leader", "latest_frame", "device_state", "power_mw", "pulse_nj", "focus_nj", "opto_pulses", "light_state", "position",
                "shown_position", "way_to", "plan", "roi_from_drawing", "update_display", "set_registered", "set_corrected", "change_correction", "regions_now", "bytes_of",
                "check_depths", "check_channels", "check_space", "still_needs", "need_stage_control", "finished_files", "wait_ready", "wait_idle"))
 class TwoPhotonEngine(StartsUp):
+    FOCUS_ROOM = 1.1  # so much more than the limit at the focus is left on while the stage moves: its position is an estimate, too
     DRIFT_EVERY_S = 0.5  # at most so often the ROIs are told where the animal is
     SILENT_S = 30  # at the end of the program: the acquisition process gives no sign of life
     READING_MAX_WAITING = 10  # frames waiting: playback pauses
@@ -331,9 +332,47 @@ class TwoPhotonEngine(StartsUp):
         lo, hi = sorted((now, wanted))
         return [now, wanted, *(v for v in measured_nm(self.cfg["power"], self.cfg.get("_power_curves")) if lo < v < hi)]
 
-    def _check_light(self, percent: float, wanted: float | None = None) -> None:
+    def _check_light(self, percent: float, wanted: float | None = None, z_um: float | None = None) -> None:
+        self._note_depth()
         for nm in self._on_the_way(wanted):
-            check_power(self.cfg["power"], percent, nm, self.cfg.get("_power_curves"))
+            check_light(self.cfg, percent, nm, z_um)
+
+    def set_surface(self, here: bool = True) -> None:
+        """The surface of the sample is in focus now (or: forget it). For the depth of the focus, and with it the energy of a pulse there. Not kept: the next
+        animal has another one."""
+        at = self.position()
+        if here and "z_fine" not in at and "z_coarse" not in at:
+            raise RuntimeError("The position of the stage in z is not known.")
+        self.cfg["_surface_um"] = depth(at) if here else None
+        self._note_depth()
+        self._note(f"Surface of the sample at {depth(at):.1f} µm" if here else "Surface of the sample not known", key="surface")
+
+    def _note_depth(self) -> None:
+        at = self.position()
+        self.cfg["_z_um"] = depth(at) if "z_fine" in at or "z_coarse" in at else None
+
+    @property
+    def depth_um(self) -> float | None:
+        """Of the focus below the surface, without the piezo."""
+        self._note_depth()
+        return depth_um(self.cfg)
+
+    def focus_nj(self, percent: float) -> float | None:
+        """About the energy of a pulse at the focus. None: not known."""
+        nj = self.pulse_nj(percent)
+        return None if nj is None or self.depth_um is None or not self.cfg["imaging_laser"].get("attenuation_um") else nj * reaches_focus(self.cfg)
+
+    def _watch_focus(self) -> None:
+        """The stage went up while there was light, perhaps by hand: at the focus a pulse has more energy there. A z series was checked before, with all its depths."""
+        self._note_depth()
+        most, job = self.cfg["power"].get("max_focus_nj"), self.job
+        if most is None or job is None or job["stop"].is_set() or job.get("leader") is not None:
+            return
+        nj = self.pulse_nj(float(self.links["power"].state.get("percent") or 0.0))
+        if nj is not None and nj * reaches_focus(self.cfg) > self.FOCUS_ROOM * float(most):
+            self._msg(f"Stopped, because the stage went up: a pulse has about {nj * reaches_focus(self.cfg):.3g} nJ at the focus there, and {float(most):g} nJ are allowed "
+                      "(power.max_focus_nj). Lower the laser power first.", "ERROR")
+            self.stop()
 
     def set_laser_shutter(self, is_open: bool) -> None:
         """The laser's own shutter. The one of the microscope follows the scan."""
@@ -345,6 +384,10 @@ class TwoPhotonEngine(StartsUp):
     def power_mw(self, percent: float) -> float | None:
         """mW at the sample, None where it was not measured."""
         return mw_at(self.cfg["power"], percent, self.wavelength_nm, self.cfg.get("_power_curves"))
+
+    def pulse_nj(self, percent: float) -> float | None:
+        """Energy of a pulse at the surface of the sample. None: the power was not measured, or the number of pulses is not entered."""
+        return pulse_nj(self.cfg, self.power_mw(percent))
 
     def set_power(self, percent: float) -> None:
         if not 0 <= percent <= float(self.cfg["power"]["max_percent"]):
@@ -545,7 +588,7 @@ class TwoPhotonEngine(StartsUp):
         return {"state": self.state, "scanning": self.state in ("live", "recording"),
                 "nm": float(laser.get("wavelength_nm") or 0), "laser_shutter": laser.get("shutter", False) not in (False, 0),
                 "laser_shutter_words": shutter_words(laser),
-                "percent": round(percent, 1), "mw": self.power_mw(percent) if laser else None,
+                "percent": round(percent, 1), "mw": self.power_mw(percent) if laser else None, "nj": self.pulse_nj(percent) if laser else None,
                 "pmts": [bool(on) for on in pmt.get("on", [])] or [False] * len(self.channels),
                 "opto": bool(opto.get("emission")), "opto_mw": float(opto.get("power_mw") or 0)}
 
@@ -1213,6 +1256,8 @@ class TwoPhotonEngine(StartsUp):
             if "z_fine" not in stage.state["axes"]:
                 raise RuntimeError("The stage has no fine z axis.")
             self.check_depths(plan, self.position())
+            if not z["power_on"]:  # the same power everywhere, so its highest place counts
+                self._check_light(float(self.links["power"].state.get("percent") or 0.0), z_um=min(plan.depths))
         self.check_space(self.bytes_of(scan, plan) + (self.flim.bytes_for(plan.seconds) if self.flim else 0))
         if plan.pulses is not None:
             self._need("laser")
@@ -1422,6 +1467,9 @@ class TwoPhotonEngine(StartsUp):
                  "wavelength_nm": now["imaging_laser"].get("wavelength_nm", "not known"),
                  "laser_power_percent": now["power"].get("percent", "not known"),
                  "laser_power_mw": now["power_mw"] if now["power_mw"] is not None else "not measured",
+                 **({} if now.get("pulse_nj") is None else {"laser_pulse_nj": round(now["pulse_nj"], 4), "laser_pulse_mhz": cfg["imaging_laser"]["pulse_mhz"]}),
+                 **({} if now.get("focus_nj") is None else {"laser_pulse_nj_at_focus": round(now["focus_nj"], 4), "attenuation_um": cfg["imaging_laser"]["attenuation_um"]}),
+                 **({} if now.get("depth_um") is None else {"depth_below_surface_um": round(now["depth_um"], 1)}),
                  "laser_power_measured": (self.sample_power.log.last(now["imaging_laser"].get("wavelength_nm") or 0) or {}).get("measured", "never")}
         if now.get("pinhole"):
             um, airy = now["pinhole"].get("um"), now["pinhole"].get("airy")
@@ -1443,6 +1491,7 @@ class TwoPhotonEngine(StartsUp):
                     break
             if first.power is not None:
                 extra.update(laser_power_percent=round(first.power, 3), laser_power_mw="differs with depth")
+                extra.update({k: "differs with depth" for k in ("laser_pulse_nj", "laser_pulse_nj_at_focus") if k in extra})
             now = {**now, "detector": {"gain": first.gains or now["detector"].get("gain")}}
             extra.update(z_start_um=job["plan"].depths[0], z_stop_um=job["plan"].depths[-1], z_depths=len(job["plan"].depths))
         if self.flim and self.flim.record and self.flim.connected:
@@ -1568,6 +1617,8 @@ class TwoPhotonEngine(StartsUp):
         for k in ("imaging_laser", "power", "detector"):
             out.setdefault(k, {})
         out["power_mw"] = self.power_mw(float(out["power"].get("percent", 0)))
+        percent = float(out["power"].get("percent", 0))
+        out.update({k: v for k, v in (("pulse_nj", self.pulse_nj(percent)), ("focus_nj", self.focus_nj(percent)), ("depth_um", self.depth_um)) if v is not None})
         out["stage"] = self._stage_info()
         out["monitor_flicker"] = {"mode": self.flicker["mode"], "lit_dark_lit_dark_us": list(self.flicker["times"])}
         return out
@@ -1712,6 +1763,7 @@ class TwoPhotonEngine(StartsUp):
         self.tour.poll()
         self.sample_power.poll()
         self._follow_focus()
+        self._watch_focus()
         if self.state == "starting":
             self._check_start()
         elif not self.process.is_alive() and "digitizer" in self.scan_state and "error" not in self.scan_state["digitizer"]:
@@ -1819,6 +1871,11 @@ class TwoPhotonEngine(StartsUp):
                 self.flicker = {"mode": "off", "times": []}
                 self._note("Monitor flicker stopped, lit all the time")
                 self._msg(f"Monitor flicker: {data['error']}", "ERROR")
+        elif kind == "laser_clock":
+            entered = float(self.cfg["imaging_laser"]["pulse_mhz"])
+            if abs(data / entered - 1) > 0.001:
+                self._msg(f"The laser gives {data:.6g} MHz, and {entered:g} MHz are entered (imaging_laser.pulse_mhz). The times of the frames are calculated with "
+                          "what is entered, so enter the counted value.", "WARN")
         elif kind == "running":
             if self.flim and self.flim.run and self.flim.run["run"] == data["run"]:
                 self.flim.run["dark"] = data["dark"]

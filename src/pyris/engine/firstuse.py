@@ -311,7 +311,9 @@ def limits(cfg: dict, kind: str) -> tuple[str, str]:
         return (f"Highest power at each target: {number(cfg['slm']['max_mw_per_target'])} mW, of the laser for all together: "
                 f"{number(cfg['laser']['max_power_mw'])} mW"), ""
     if kind == "power":
-        return f"Highest power at the sample: {number(cfg['power']['max_power_mw'])} mW, at most {number(cfg['power']['max_percent'])} %", ""
+        pulse = cfg["power"].get("max_pulse_nj")
+        return (f"Highest power at the sample: {number(cfg['power']['max_power_mw'])} mW" + (f" and {number(pulse)} nJ in a pulse" if pulse else "")
+                + f", at most {number(cfg['power']['max_percent'])} %"), ""
     if kind == "scanner" and cfg["scan"]["mirrors"] == "mems":
         m = cfg["mems"]
         asked = {"min_hz": "lowest frequency", "max_hz": "highest frequency", "fast_limit_v": "limit of the fast axis", "slow_limit_v": "limit of the slow axis"}

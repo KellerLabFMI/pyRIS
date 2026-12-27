@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ...drivers import catalogue, choices, devices, drivers, kinds, load, named
 from ...engine.twophoton.engine import NAMES
-from ...engine.twophoton.scan import GALVOS, MEMS, MIRRORS, RESONANT, why_not
+from ...engine.twophoton.scan import BOARD, GALVOS, LASER, MEMS, MIRRORS, RESONANT, by_laser, why_not
 from ..ephys_traces import SETTING as EPHYS_FOLDERS
 from ..image_panel import FLIP_NOTE
 from ..settings_page import LIVE, RESTART, _Field as F, file_limit, nwb_file, own_ending, record_nwb
@@ -96,11 +96,20 @@ def _lens(cfg: dict) -> list:
 
 def _digitizer(cfg: dict) -> list:
     if cfg["scan"]["mirrors"] != RESONANT:
+        laser = by_laser(cfg)
         return [F(("digitizer", "inputs"), "Analog inputs of the detectors, in their order", "list", tip="On the board of the scanner, for example ai0, ai1"),
                 F(("digitizer", "polarity"), "More light gives", "choice", [(None, "not known"), (1, "a higher voltage"), (-1, "a lower voltage")]),
                 F(("digitizer", "input_range_v"), "Range of the inputs (±)", "float", lo=0.05, hi=10, suffix=" V"),
-                F(("digitizer", "input_rate_mhz"), "Samples of each input", "float", lo=0.01, hi=100, decimals=3, suffix=" MS/s",
-                  tip="A pixel has a whole number of them, which are averaged"),
+                *([F(("digitizer", "clock"), "The inputs are read", "choice", [(BOARD, "All the time"), (LASER, "Once for each pulse of the laser")],
+                     tip="With each pulse for lasers of a few MHz or less, as for three photons. The mirrors then move on the same pulses")]
+                  if cfg["scan"]["mirrors"] == GALVOS else []),
+                *([F(("digitizer", "clock_in"), "Pulses of the laser: terminal", tip="For example /Dev1/PFI0. A TTL output of the laser with one pulse for each pulse of light, "
+                                                                                    "also while its shutter is closed"),
+                   F(("digitizer", "clock_counters"), "Two free counters for these pulses", "list", tip="For example ctr0, ctr1"),
+                   F(("digitizer", "clock_delay_us"), "From such a pulse to the sample", "float", lo=0.02, hi=100, decimals=2, suffix=" µs",
+                     tip="Change it in small steps until the image is brightest")] if laser else
+                  [F(("digitizer", "input_rate_mhz"), "Samples of each input", "float", lo=0.01, hi=100, decimals=3, suffix=" MS/s",
+                     tip="A pixel has a whole number of them, which are averaged")]),
                 F(("digitizer", "buffer_s"), "Buffer", "float", lo=0.1, hi=60, suffix=" s")]
     known = devices("digitizer").get(cfg["hardware"]["digitizer"])
     if (known.driver if known else cfg["hardware"]["digitizer"]) == "alazar":
@@ -158,6 +167,16 @@ def _lifetime(cfg: dict) -> list:
             *(F(("lifetime", "serials", k), f"Board {k + 1}: serial number", tip="Only with several boards") for k in range(len(cfg["lifetime"]["serials"])))]
 
 
+def _pulses() -> list:
+    """Of the imaging laser. For lasers with few pulses, where the mean power does not say how strong each one is."""
+    return [F(("imaging_laser", "pulse_mhz"), "Pulses of light at the sample (MHz)", "number", tip="Behind the pulse picker. 1 MHz is one pulse per µs"),
+            F(("power", "max_pulse_nj"), "Highest energy of a pulse at the surface (nJ)", "number", tip="Refused above. mW divided by MHz. Empty: only the limit in mW"),
+            F(("power", "max_focus_nj"), "Highest energy of a pulse at the focus (nJ)", "number",
+              tip="Refused above. Estimated from the depth of the focus and the length below. Empty: no such limit"),
+            F(("imaging_laser", "attenuation_um"), "The light at the focus falls to 1/e every (µm)", "number",
+              tip="Effective attenuation length of your tissue at this wavelength. Empty: the energy at the focus is not estimated")]
+
+
 def _timed(cfg: dict) -> list:
     """A modulator that is switched together with the mirrors, and a second laser. Only for setups made with pyRIS."""
     curves, second = (("sine", "As a squared sine (Pockels cell, AOM)"), ("line", "In proportion")), cfg["second_laser"]["present"]
@@ -182,7 +201,9 @@ def _timed(cfg: dict) -> list:
                F(("second_laser", "limit_v"), "Second laser: lowest and highest voltage (V)", "pair", tip="Nothing outside is ever sent to its modulator"),
                F(("second_laser", "curve"), "Second laser: the light follows the voltage", "choice", curves),
                F(("second_laser", "mw_at_full"), "Second laser: power at the sample with the most light (mW)", "number", tip="Measured with a power meter"),
-               F(("second_laser", "max_power_mw"), "Second laser: highest power at the sample (refused above)", "float", lo=0, hi=1000, suffix=" mW")]
+               F(("second_laser", "max_power_mw"), "Second laser: highest power at the sample (refused above)", "float", lo=0, hi=1000, suffix=" mW"),
+               F(("second_laser", "pulse_mhz"), "Second laser: pulses of light at the sample (MHz)", "number"),
+               F(("second_laser", "max_pulse_nj"), "Second laser: highest energy of a pulse at the surface (nJ)", "number", tip="Refused above. Empty: only the limit in mW")]
               if second else [])]
 
 
@@ -340,6 +361,7 @@ def sections(cfg: dict) -> list[tuple]:
                F(("imaging_laser", "shutter_line"), "Shutter in its beam: line", tip="High = open. Empty: pyRIS moves no shutter of this laser")]),
             F(("power", "max_percent"), "Highest power (refused above)", "float", lo=0, hi=100, suffix=" %"),
             F(("power", "max_power_mw"), "Highest power at the sample (refused above)", "float", lo=0, hi=1000, suffix=" mW"),
+            *(_pulses() if made else []),
             F(("power", "com_port"), "Rotation stage: serial port"),
             F(("power", "zero_deg"), "Rotation stage: angle with the least light (°)", "number"),
             F(("power", "counts_per_deg"), "Rotation stage: counts per degree", "number"),

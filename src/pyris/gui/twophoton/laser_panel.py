@@ -59,6 +59,16 @@ class LaserPanel(theme.Panel):
         v.addLayout(theme.side_by_side((wavelength, 0), (theme.form_field(self.power_words, self.power), 1)))
         v.addLayout(theme.side_by_side((self.shutter, 0), (self.laser_state, 1)))
 
+        # ---- the depth of the focus, for the energy of a pulse there
+        self.surface = None
+        if cfg["imaging_laser"].get("pulse_mhz") and cfg["imaging_laser"].get("attenuation_um"):
+            self.surface = QtWidgets.QPushButton("Surface is here")
+            self.surface.setToolTip("Click while the surface of the brain is in focus. pyRIS then knows how deep the focus is, and estimates the energy of a pulse there")
+            self.surface.clicked.connect(lambda: self._try(self.engine.set_surface))
+            self.surface.setFixedWidth(150)
+            self.deep = theme.ElidedLabel()
+            v.addLayout(theme.side_by_side((self.surface, 0), (self.deep, 1)))
+
         # ---- a second laser that takes turns with it
         self.second = None
         if cfg["second_laser"]["present"]:
@@ -224,9 +234,12 @@ class LaserPanel(theme.Panel):
         self.power.setEnabled(power.connected)
         if not in_use(self.power):
             show_value(self.power, percent)
-        mw = self.engine.power_mw(percent)
-        self.power_words.setText("Laser power" + (f", {mw:.1f} mW at the sample" if mw is not None else
+        mw, nj = self.engine.power_mw(percent), self.engine.pulse_nj(percent)
+        self.power_words.setText("Laser power" + (f", {mw:.1f} mW" + (f", {nj:.3g} nJ per pulse" if nj is not None else "") + " at the sample" if mw is not None else
                                                   ", mW at the sample not measured"))
+        if self.surface is not None:
+            deep, there = self.engine.depth_um, self.engine.focus_nj(percent)
+            self.deep.setText("Depth not known" if deep is None else f"{deep:.0f} µm deep" + (f", about {there:.2g} nJ at the focus" if there is not None else ""))
         if self.second is not None:
             d, now = self.engine.cfg["second_laser"], float(power.state.get("second", 0.0))
             self.turns.setEnabled(self.engine.state != "recording")

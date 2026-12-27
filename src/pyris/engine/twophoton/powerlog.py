@@ -8,8 +8,8 @@ the shutter closed, and taken away.
 <power_meter.folder>/laser_power_log.csv  a line for every reading of all of them, written anew each time
 
 The newest usable measurement of a wavelength then says how many mW a percentage is (devices.mw_at): on the screen, in the files of the
-recordings, and for the limit power.max_power_mw. During a measurement that limit does not hold, because the light goes into the sensor
-and no animal is there; the limit then is what the sensor takes.
+recordings, and for the limits power.max_power_mw and max_pulse_nj. During a measurement these limits do not hold, because the light goes into the
+sensor and no animal is there; the limit then is what the sensor takes.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ from ... import drivers
 from ..config import resolve_path, rig_name
 from ..journal import commands
 from ..savefile import replace as replace_file, write_text
+from .beam import lit, timed
 from .devices import NEAR_NM, shutter_words
 from .stagejob import Cancelled, StageJob
 
@@ -35,7 +36,7 @@ FIRST_MAX = 20.0  # %: the first step above 0 while no measurement says how much
 MAX_OFF = 0.03  # of the highest reading: farther off a straight line is said
 
 
-@commands(name="power.log", but=("read", "last", "curves", "for_recording"))
+@commands(name="power.log", but=("read", "last", "curves", "lit", "for_recording"))
 class PowerLog:
     """All measurements of one setup, the newest first."""
 
@@ -95,6 +96,13 @@ class PowerLog:
                 out[d["wavelength_nm"]] = [[p["percent"], p["mw"]] for p in d["points"]]
         return out
 
+    def lit(self) -> dict:
+        """{wavelength: share of the time in which there was light}, for the same measurements: less than 1 if a modulator was dark in the turns of the mirrors."""
+        out = {}
+        for nm in self.curves():
+            out[nm] = float(next(d for d in self.entries if d["usable"] and d["wavelength_nm"] == nm).get("lit") or 1.0)
+        return out
+
     def for_recording(self, nm: float | None) -> dict | None:
         d = self.last(nm) if nm else None
         if d is None:
@@ -129,6 +137,7 @@ class PowerMeasurement(StageJob):
         self._typed: queue.Queue = queue.Queue()
         self._finish = self.with_meter = False
         self._live = ""  # wanted, on, end, or "error: ..."; see poll()
+        self._lit = 1.0  # share of the time with light, in the scan of the measurement
         self._log = None
 
     @property
@@ -146,7 +155,7 @@ class PowerMeasurement(StageJob):
 
     def use(self) -> None:
         """What the log says holds from now on."""
-        self.e.cfg["_power_curves"] = self._log.curves()
+        self.e.cfg["_power_curves"], self.e.cfg["_power_lit"] = self._log.curves(), self._log.lit()
 
     def set_usable(self, name: str, usable: bool, why: str = "") -> None:
         try:
@@ -244,6 +253,7 @@ class PowerMeasurement(StageJob):
                 if scan is None:
                     raise RuntimeError(" ".join(plan.errors))
                 self._job = self.e._start_live(scan)
+                self._lit = float(lit(scan, self.e.cfg)[0].mean()) if timed(self.e.cfg) else 1.0
                 self._live = "on"
             except Exception as error:
                 self._live = f"error: {error}"
@@ -405,7 +415,7 @@ class PowerMeasurement(StageJob):
         off = deviation(points)
         entry = {"measured": started, "rig": rig_name(e.cfg), "simulated": [k for k in e.kinds if drivers.is_simulated(e.cfg, k)],
                  "wavelength_nm": round(nm, 1), "points": points, "source": "power meter" if self.with_meter else "typed",
-                 "meter": self.meter.label if self.with_meter else "", "room_mw": round(room, 4), "ended": ended,
+                 "meter": self.meter.label if self.with_meter else "", "room_mw": round(room, 4), "ended": ended, "lit": round(self._lit, 4),
                  "laser_w": laser.get("output_w"), "off_line": None if off is None else round(off, 4),
                  "experimenter": e.session.get("experimenter", ""), "note": note, "usable": not dark,
                  "why_not": "no light reached the sensor" if dark else ""}

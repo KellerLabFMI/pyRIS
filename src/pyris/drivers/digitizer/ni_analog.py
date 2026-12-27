@@ -5,11 +5,16 @@ starts these. Frame n begins n frames after the first sample, and later by the s
 a pixel are averaged; those of the turns at the end of the lines are dropped. A MEMS mirror is not equally fast everywhere, so there the pixels
 have different numbers of samples (mems.edges).
 
+With digitizer.clock at laser there is one sample for each pulse of the laser instead, on the ticks that drivers/ni_laser_clock.py makes of them for the inputs
+and the galvos. The scanner starts them once both are ready (go). All inputs have to be read at the same time then, so a board that goes from one input to the
+next can only have one detector.
+
 The numbers of the pixels are those of the board (16 bit, input_range_v is 32767), not volts. Nothing is lost silently: a buffer that
 overflows ends the scan.
 
 Not tried on hardware. CHECK on the first setup: the sign of the signal (digitizer.polarity), and that the amplifiers of the detectors are as
-fast as a pixel.
+fast as a pixel. With the pulses of the laser they have to be slow enough that the board meets the light of a pulse, and fast enough that it is gone
+before the next one.
 """
 
 import time
@@ -19,15 +24,23 @@ import numpy as np
 from ...engine.device import Wire
 from ...engine.twophoton.devices import Digitizer, turn_lines
 from ...engine.twophoton import mems
-from ...engine.twophoton.scan import GALVOS, MEMS
-from .. import devices
+from ...engine.twophoton.scan import BOARD, GALVOS, LASER, MEMS, by_laser
+from .. import devices, ni_laser_clock
 from ..scanner.ni_galvos import same_rate
 
 
 def _any_rate(cfg):
     """The device in devices/ does not say it."""
     device = devices("digitizer").get(cfg["hardware"].get("digitizer"))
-    return device is None or "input_rate_mhz" not in device.settings.get("digitizer", {})
+    return not _by_laser(cfg) and (device is None or "input_rate_mhz" not in device.settings.get("digitizer", {}))
+
+
+def _two_galvos(cfg):
+    return cfg["scan"]["mirrors"] == GALVOS
+
+
+def _by_laser(cfg):
+    return _two_galvos(cfg) and by_laser(cfg)
 
 
 class NiAnalog(Digitizer):
@@ -39,6 +52,16 @@ class NiAnalog(Digitizer):
         Wire("digitizer.input_range_v", "Range of the inputs (± V)", "number", start=True),
         Wire("digitizer.input_rate_mhz", "Samples of each input (MS/s)", "number", start=True, applies=_any_rate,
              hint="As many as the board can do. A pixel has a whole number of them, which are averaged"),
+        Wire("digitizer.clock", "The inputs are read", "choice", start=True, applies=_two_galvos,
+             options=((BOARD, "all the time"), (LASER, "once for each pulse of the laser")),
+             hint="With each pulse for lasers of a few MHz or less, as for three photons"),
+        Wire("digitizer.clock_in", "Pulses of the laser", "terminal", full=True, applies=_by_laser,
+             hint="A TTL output of the laser with one pulse for each pulse of light, also while its shutter is closed"),
+        Wire("digitizer.clock_counters.*", "Free counter for the pulses of the laser", "counter", applies=_by_laser),
+        Wire("digitizer.clock_delay_us", "From such a pulse to the sample (µs)", "number", start=True, applies=_by_laser, hint="Where the image is brightest"),
+        Wire("imaging_laser.pulse_mhz", "Pulses of light at the sample (MHz)", "number", applies=_by_laser, hint="Behind the pulse picker. 1 MHz is one per µs"),
+        Wire("power.max_pulse_nj", "Highest energy of a pulse at the surface of the sample (nJ)", "number", applies=_by_laser,
+             hint="mW divided by MHz. Choose it for the shallowest depth that you image: there most of it reaches the focus"),
     )
 
     def __init__(self, cfg, world=None):
@@ -49,15 +72,22 @@ class NiAnalog(Digitizer):
     def open(self):
         self.check_mirrors()
         self.need(self.cfg["scanner"], "scanner", "device")
-        self.need(self.d, "digitizer", "polarity", "input_range_v", "input_rate_mhz")
+        self.need(self.d, "digitizer", "polarity", "input_range_v", *(["input_rate_mhz"] if not by_laser(self.cfg) else []))
         self.inputs = [str(v or "") for v in self.d["inputs"]][:len(self.cfg["channels"])]
         if len(self.inputs) < len(self.cfg["channels"]) or not all(self.inputs):
             raise RuntimeError("not entered in the rig file: digitizer.inputs, one for each detector")
         if self.d["polarity"] not in (1, -1):
             raise RuntimeError("digitizer.polarity has to be 1 or -1.")
         import nidaqmx.system
-        product = nidaqmx.system.Device(self.device).product_type
+        board = nidaqmx.system.Device(self.device)
+        product = board.product_type
         self.check_identity(product)
+        if by_laser(self.cfg):
+            if ni_laser_clock.missing(self.cfg):
+                raise RuntimeError(f"not entered in the rig file: {', '.join(ni_laser_clock.missing(self.cfg))}")
+            if len(self.inputs) > 1 and not board.ai_simultaneous_sampling_supported:
+                raise RuntimeError(f"NI {product} reads one input after the other, so only one of them would meet the light of a pulse. With digitizer.clock at "
+                                   "laser it can have one detector; two need a board that reads all inputs at once.")
         self.label = f"NI {product} ({self.device}), {', '.join(self.inputs)}"
         self.connected = True
 
@@ -84,11 +114,14 @@ class NiAnalog(Digitizer):
         t = self.task = nidaqmx.Task()
         for name in self.inputs[:plan.channels]:
             t.ai_channels.add_ai_voltage_chan(f"{self.device}/{name}", min_val=-limit, max_val=limit)
-        t.timing.cfg_samp_clk_timing(rate, sample_mode=AcquisitionType.CONTINUOUS,
-                                     samps_per_chan=int(max(rate * room_s, 3 * self.per_frame)))
-        same_rate(t, rate, setting)
+        room = int(max(rate * room_s, 3 * self.per_frame))
+        if by_laser(self.cfg):
+            t.timing.cfg_samp_clk_timing(rate * 1.05, source=ni_laser_clock.output(self.cfg), sample_mode=AcquisitionType.CONTINUOUS, samps_per_chan=room)
+        else:
+            t.timing.cfg_samp_clk_timing(rate, sample_mode=AcquisitionType.CONTINUOUS, samps_per_chan=room)
+            same_rate(t, rate, setting)
         self.reader = AnalogUnscaledReader(t.in_stream)
-        t.start()  # and with it the mirrors
+        t.start()  # and with it the mirrors, if the board itself is the clock
 
     def set_line_offset(self, samples):
         """Also while it runs: from the next frame on."""

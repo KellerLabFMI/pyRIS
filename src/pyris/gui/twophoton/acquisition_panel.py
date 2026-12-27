@@ -8,7 +8,7 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE
 
 from ...engine.twophoton.devices import LOCKED
-from ...engine.twophoton.scan import GALVOS, MOST_FRAMES, MOST_LINES, RESONANT, pixel_time
+from ...engine.twophoton.scan import GALVOS, MOST_FRAMES, MOST_LINES, RESONANT, by_laser, input_mhz, pixel_time
 from ...engine.twophoton.settings import pmt_name
 from ...engine.twophoton.stage import depth
 from .. import theme
@@ -81,10 +81,10 @@ class AcquisitionPanel(theme.Panel):
         v.addLayout(theme.side_by_side(self.duration_cell, theme.form_field("Longest file", self.max_file)))
 
         # ---- averaging and dwell time
-        per_us = float(cfg["digitizer"]["input_rate_mhz"])
+        per_us = input_mhz(cfg) or 1.0
         self.dwell = _number(1 / per_us, max(1 / per_us, float(cfg["scan"]["turn_us"]) / 2), pixel_time(cfg), " µs", decimals=2,
                              tip="How long the beam stays on each pixel. Longer: less noise, fewer frames per second, more light on each place. "
-                                 "All samples of the PMTs during this time are averaged.")
+                                 + ("It is a whole number of pulses of the laser." if by_laser(cfg) else "All samples of the PMTs during this time are averaged."))
         self.dwell.setSingleStep(1 / per_us)
         self.lines_avg = _number(1, MOST_LINES, int(a["line_average"]), " times", decimals=0,
                                  tip="Each line is scanned so many times in turn, and the mean is shown and saved. The frame rate falls by as much. "

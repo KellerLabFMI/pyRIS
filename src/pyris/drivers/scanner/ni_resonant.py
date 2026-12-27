@@ -545,11 +545,11 @@ class NiResonant(Scanner):
             self.piezo_at = volts
             time.sleep(float(self.cfg["piezo"]["settle_ms"]) / 1000)  # before the scan; no frame is timed by this
 
+    def _blade(self, is_open):
+        write_lines([f"{self.s['device']}/{self.s['shutter_line']}"], [is_open])
+
     def set_shutter(self, is_open):
-        import nidaqmx
-        with nidaqmx.Task() as t:
-            t.do_channels.add_do_chan(f"{self.s['device']}/{self.s['shutter_line']}")
-            t.write(bool(is_open), auto_start=True)
+        self._blade(is_open)
         if is_open != self.is_open:  # the way of the blade; no frame is timed by this
             time.sleep(float(self.s["shutter_open_ms"]) / 1000)
         self.is_open = bool(is_open)

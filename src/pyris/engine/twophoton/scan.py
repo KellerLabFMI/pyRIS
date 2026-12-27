@@ -27,6 +27,9 @@ RESONANT, GALVOS, MEMS = "resonant_galvo", "galvo_galvo", "mems"
 MIRRORS = {RESONANT: "Resonant x, galvo y", GALVOS: "Two galvos", MEMS: "MEMS mirror"}
 MOST_LINES, MOST_FRAMES = 32, 200  # that are averaged
 STEADY, STEPS = "steady", "steps"  # acquisition.piezo_movement: how the piezo goes through the layers
+BOARD, LASER = "board", "laser"  # digitizer.clock: what says when the inputs are read
+CLOCK_LEAST_US = 0.02  # LASER: shortest delay that a counter of the board can make
+CLOCK_REST_US = 0.1  # and the time that it needs after the delay, before the next pulse of the laser: it would miss that one
 
 
 @dataclass(frozen=True)
@@ -128,10 +131,47 @@ def why_not(cfg: dict, mirrors: str) -> str:
     return ""
 
 
+def by_laser(cfg: dict) -> bool:
+    """The inputs are read once for each pulse of the laser, and the mirrors move on the same clock (digitizer.clock)."""
+    return cfg["digitizer"].get("clock") == LASER
+
+
+def input_mhz(cfg: dict) -> float:
+    """Samples of each input per µs. 0: nobody has entered how many pulses the laser gives."""
+    return float((cfg["imaging_laser"]["pulse_mhz"] or 0) if by_laser(cfg) else cfg["digitizer"]["input_rate_mhz"])
+
+
+def clock_wrong(cfg: dict) -> str:
+    """Why the laser cannot be the clock as the settings say, or an empty text."""
+    d = cfg["digitizer"]
+    if d.get("clock", BOARD) not in (BOARD, LASER):
+        return f"digitizer.clock: {d['clock']!r} is not {BOARD} or {LASER}."
+    if not by_laser(cfg):
+        return ""
+    if cfg["scan"]["mirrors"] != GALVOS:
+        return "The detectors can be read with the pulses of the laser only with two galvos: other mirrors have a clock of their own (digitizer.clock)."
+    if cfg["second_laser"]["present"] and int(cfg["acquisition"].get("lasers") or 1) == 2:
+        return "Two lasers in turn are not possible while the detectors are read with the pulses of one of them (digitizer.clock)."
+    mhz, delay = input_mhz(cfg), float(d["clock_delay_us"])
+    if not mhz > 0:
+        return "Enter how many pulses per second the laser gives (imaging_laser.pulse_mhz): the detectors are read with them (digitizer.clock)."
+    if not cfg["power"]["max_pulse_nj"]:
+        return "Enter the highest energy of a pulse at the sample (power.max_pulse_nj): with few pulses each one is strong, also at little power."
+    most = 1 / mhz - CLOCK_REST_US
+    if most < CLOCK_LEAST_US:
+        return f"{mhz:g} MHz are too many pulses to read the detectors with each of them: at most {1 / (CLOCK_REST_US + CLOCK_LEAST_US):.3g} MHz (digitizer.clock)."
+    if not CLOCK_LEAST_US <= delay <= most + 1e-9:
+        return f"From a pulse of the laser to the sample {CLOCK_LEAST_US:g} to {most:.3g} µs are possible, not {delay:g} µs (digitizer.clock_delay_us)."
+    return ""
+
+
 def pixel_time(cfg: dict) -> float:
-    """Two galvos: dwell time of a pixel in µs, as chosen for the acquisition, else that of the setup."""
+    """Two galvos: dwell time of a pixel in µs, as chosen for the acquisition, else that of the setup. With the pulses of the laser as clock it is the
+    time of the nearest whole number of pulses, at least one."""
     chosen = cfg["acquisition"]["pixel_us"]
-    return float(cfg["scan"]["pixel_us"] if chosen is None else chosen)
+    chosen = float(cfg["scan"]["pixel_us"] if chosen is None else chosen)
+    mhz = input_mhz(cfg) if by_laser(cfg) else 0
+    return max(1, round(chosen * mhz)) / mhz if mhz > 0 and chosen > 0 else chosen
 
 
 def line_rate(cfg: dict) -> float:
@@ -165,13 +205,13 @@ def set_timing(cfg: dict) -> None:
     if scan["mirrors"] == MEMS:
         mems.set_timing(cfg)
     if scan["mirrors"] == GALVOS and pixel_time(cfg) > 0:
-        per_pixel = max(1, round(pixel_time(cfg) * float(d["input_rate_mhz"])))
+        per_pixel = max(1, round(pixel_time(cfg) * input_mhz(cfg)))
         rate = per_pixel / pixel_time(cfg)
         d.update(samples_per_pixel=per_pixel, sample_rate_mhz=rate, start_delay=round(float(scan["mirror_lag_us"]) * rate))
 
 
 def _check_galvos(cfg: dict) -> None:
-    pixel, rate = pixel_time(cfg), float(cfg["digitizer"]["input_rate_mhz"])
+    pixel, rate = pixel_time(cfg), input_mhz(cfg)
     if pixel <= 0 or rate <= 0:
         raise ValueError("The time for a pixel and the rate of the inputs have to be more than 0 (acquisition.pixel_us, digitizer.input_rate_mhz).")
     if pixel * rate < 1 - 1e-9 or abs(pixel * rate - round(pixel * rate)) > 1e-6:
@@ -224,7 +264,7 @@ def plain_plan(cfg: dict) -> ScanPlan:
 def make_plan(cfg: dict) -> ScanPlan:
     from . import beam  # it needs this module itself
     check_channels(cfg)
-    wrong = why_not(cfg, cfg["scan"]["mirrors"]) or beam.why_not(cfg)
+    wrong = why_not(cfg, cfg["scan"]["mirrors"]) or beam.why_not(cfg) or clock_wrong(cfg)
     if wrong:
         raise ValueError(wrong)
     scan, a, piezo = cfg["scan"], cfg["acquisition"], cfg["piezo"]

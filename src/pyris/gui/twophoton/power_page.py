@@ -7,6 +7,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE, icon
 
+from ...engine.twophoton.devices import limit_mw
 from ...engine.twophoton.powerlog import is_today
 from .. import tables, theme
 from ..borders import SIDE, UP, Borders
@@ -152,7 +153,7 @@ class PowerPage(QtWidgets.QWidget):
         self.curve = self.plot.plot(pen=pg.mkPen(t.accent, width=2), symbol="o", symbolSize=7, symbolPen=None, symbolBrush=pg.mkBrush(t.accent))
         self.limit = pg.InfiniteLine(angle=0, pen=pg.mkPen(t.text, width=1, style=QtCore.Qt.PenStyle.DashLine),
                                      label="Limit for animals: {value:g} mW", labelOpts={"position": 0.2, "color": t.text})
-        self.limit.setValue(float(self.engine.cfg["power"]["max_power_mw"]))
+        self.limit.setValue(limit_mw(self.engine.cfg))
         self.plot.addItem(self.limit)
         both = QtWidgets.QHBoxLayout()
         both.setSpacing(SIZE["gap"])
@@ -335,5 +336,5 @@ class PowerPage(QtWidgets.QWidget):
 
     def refresh(self):
         d = self._entry()
-        self.limit.setValue(float(self.engine.cfg["power"]["max_power_mw"]))
+        self.limit.setValue(limit_mw(self.engine.cfg))
         self.fill_log(select=d["id"] if d else None)
