@@ -116,6 +116,11 @@ def _live(rig: str, images, show) -> dict:
         out[f"memory {rig}, MB"] = memory_mb()
     except ImportError:
         pass
+    began = time.perf_counter()
+    for page in window.PAGES:  # each for the first time: many are built only then
+        window.show_page(page)
+        app.processEvents()
+    out[f"all pages {rig}, s"] = time.perf_counter() - began
     print(RESULT + json.dumps(out), flush=True)
     _end(engines)
 
@@ -205,6 +210,105 @@ def measure_behaviour():
     _end(engines)
 
 
+def _signals(rig: str, start, has_data, pause: float = 0.01, what: str = "signals") -> None:
+    """Opening a window with traces, and drawing them while the simulated devices send. has_data(engine, window): there is something to draw. pause: in s, so
+    long that something new has come each time."""
+    took, app, engines, window = _window(rig)
+    engine, window.DRAWN_S = engines[0], 0
+    window.timer.stop()
+    end = time.monotonic() + 60
+
+    def update():
+        began = time.perf_counter()
+        window._tick()
+        app.processEvents()
+        return (time.perf_counter() - began) * 1000
+    while engine.state == "starting" and time.monotonic() < end:
+        update()
+        time.sleep(0.01)
+    start(window)
+    while not has_data(engine, window):
+        if time.monotonic() > end:
+            raise SystemExit(f"Nothing comes from the simulated devices: {engine.state}, {window.problem_text()}")
+        update()
+        time.sleep(0.01)
+    ms = []
+    for _ in range(90):
+        time.sleep(pause)
+        ms.append(update())
+    from pyris.engine.pace import memory_mb
+    print(RESULT + json.dumps({f"open {rig}, s": took, f"live {what} {rig}, ms": sorted(ms[30:])[30], f"memory {rig}, MB": memory_mb()}), flush=True)
+    _end(engines)
+
+
+def _listens(window) -> None:
+    if window.engine.state == "idle":
+        window._listen()
+
+
+def measure_fiber():
+    from pyris.engine.fiber.simulation import CENTRES
+    from pyris.engine.fiber.traces import Roi
+
+    def start(window):
+        window.engine.set_fibers([Roi(f"f{i}", *CENTRES[i], 20, number=i + 1) for i in (0, 4)])
+        window.fibers_panel.show_fibers()
+        window.fibers_panel.changed.emit()
+        window._live()
+    _signals("rig8-fiber", start, lambda e, w: len(w.traces_page.numbers) > 30, pause=0.05)
+
+
+def measure_miniscope():
+    """No setup of the lab has one, so it is made as in the start window."""
+    from pyris import rigs
+    from pyris.engine import newrig
+    rigs.RIG_FOLDER = Path(tempfile.gettempdir()) / "rigs"
+    cfg = newrig.empty("miniscope")
+    for kind, device in (("camera", "miniscope-v4-bno"), ("board", "no-board"), ("commutator", "open-ephys-commutator")):
+        newrig.choose(cfg, kind, device)
+    newrig.write(rigs.RIG_FOLDER / "miniscope" / "rig.yaml", cfg)
+    _signals("miniscope", lambda w: w._live(), lambda e, w: e.state == "live" and e.latest_frame(0) is not None, pause=0.05, what="images")
+
+
+def measure_electrodes():
+    _signals("xdaq-lfp", _listens, lambda e, w: e.state == "live" and e.now.get("behind_ms") is not None)
+
+
+def measure_patch_clamp():
+    _signals("rig4-ephys", _listens, lambda e, w: e.state == "live" and e.now.get("behind_ms") is not None)
+
+
+def measure_recorder():
+    _signals("rig1-wf-2c-aux", _listens, lambda e, w: e.state in ("live", "recording") and len(e.latest(5)[0]) > 0)
+
+
+def measure_windows():
+    """The windows without a setup."""
+    began = time.perf_counter()
+    from PySide6 import QtWidgets
+
+    from labstyle import apply_plot_style, apply_style
+    app = QtWidgets.QApplication(sys.argv[:1])
+    apply_style(app)
+    apply_plot_style()
+    from pyris.gui.viewer_window import ViewerWindow
+    out, windows = {}, []
+
+    def opened(name, make):
+        nonlocal began
+        windows.append(make())
+        windows[-1].show()
+        app.processEvents()
+        app.processEvents()
+        out[f"open {name}, s"], began = time.perf_counter() - began, time.perf_counter()
+    opened("data viewer", ViewerWindow)
+    from pyris.gui.quests.window import TrainWindow
+    opened("Train models", TrainWindow)
+    print(RESULT + json.dumps(out), flush=True)
+    sys.stdout.flush()
+    os._exit(0)
+
+
 def _shortest(f, times: int) -> float:
     out = []
     for _ in range(times):
@@ -275,6 +379,123 @@ def measure_files():
         out["Playback, trace of a ROI, ms"] = _shortest(trace, 5) * 1000
     finally:
         player.shutdown()
+    return out
+
+
+def measure_keeping_up():
+    """What has to be done again and again while a recording runs, faster than the data come."""
+    import datetime
+
+    import numpy as np
+    from pyris.engine.auxrec.lvdfile import LvdWriter
+    from pyris.engine.config import load_config
+    from pyris.engine.ephys import detectors, oefile
+    from pyris.engine.fiber.traces import Roi as Fiber, roi_means
+    from pyris.engine.miniscope.background import without
+    from pyris.engine.registration import Reference
+    from pyris.engine.timing import AcqParams, Roi, SensorModel, solve
+    from pyris.engine.waveforms import Generator, OutputLines
+    folder, rng, out = Path(tempfile.gettempdir()), np.random.default_rng(0), {}
+
+    # 10 s of 16 channels at 10 kHz, in blocks of 0.1 s
+    block, number = rng.normal(size=(1000, 16)), iter(range(1000))
+
+    def lvd():
+        w = LvdWriter(folder / f"{next(number)}.lvd", 10000, 16, datetime.datetime(2026, 1, 1), 10)
+        for _ in range(100):
+            w.write(block)
+        w.close()
+    out["write 10 s .lvd, ms"] = _shortest(lvd, 5) * 1000
+    # 10 s of 64 electrodes at 30 kHz, in blocks of 5 ms
+    electrodes = rng.normal(0, 50, (150, 64)).astype(np.int16)
+    names = [{"name": f"CH{k + 1}", "units": "uV", "per_bit": 0.195} for k in range(64)]
+
+    def electrode_file():
+        w = oefile.StreamWriter(folder / f"S1-T{next(number)}", "EEG", 30000, names, 0, "test", "Rhythm Data")
+        for _ in range(2000):
+            w.write(electrodes)
+        w.close()
+    out["write 10 s of 64 electrodes, ms"] = _shortest(electrode_file, 5) * 1000
+
+    cfg = load_config("does-not-exist.yaml")
+    schedule = solve(AcqParams(mode="minimal_crosstalk", exposure_s=9e-3, roi=Roi(424, 470, 1200, 1108)), SensorModel())
+    gen = Generator(schedule, OutputLines.from_config(cfg), None, park_v=cfg["galvo"]["park_v"])
+    out["output of the board for 10 s, ms"] = _shortest(lambda: [gen.chunk(k * 10000, 10000) for k in range(100)], 5) * 1000
+
+    # The closed loop: a tetrode at 30 kHz with spikes, in blocks of 8 samples, as with an answer within 1 ms
+    signal = rng.normal(0, 10, (6 * 30000, 4))
+    for at in range(300, len(signal) - 100, 600):
+        signal[at:at + 12] -= 150 * np.hanning(12)[:, None]
+
+    def loop(kind, columns):
+        detector = detectors.make({"name": kind, "kind": kind, "on": True}, 30000.0)
+        x = signal[:, :columns]
+        for a in range(0, 4 * 30000, 8):
+            detector.feed(x[a:a + 8], a)
+        n = 2 * 30000 // 8
+        began = time.perf_counter()
+        for a in range(4 * 30000, 4 * 30000 + 8 * n, 8):
+            detector.feed(x[a:a + 8], a)
+        return time.perf_counter() - began
+    for kind, words in (("spikes", "spikes of a tetrode"), ("band", "strength of a band"), ("phase", "phase")):
+        out[f"closed loop, 2 s, {words}, ms"] = min(loop(kind, 4 if kind == "spikes" else 1) for _ in range(3)) * 1000
+
+    frame = rng.integers(0, 4000, (1200, 1920)).astype(np.uint16)
+    fibers = [Fiber(str(k), 200 + 180 * (k % 8), 200 + 250 * (k // 8), 60, number=k + 1) for k in range(24)]
+    roi_means(frame, fibers)
+    out["24 fibres in 100 frames, ms"] = _shortest(lambda: [roi_means(frame, fibers) for _ in range(100)], 5) * 1000
+
+    tissue = np.repeat(np.repeat(rng.gamma(0.5, 100, (110, 110)), 6, 0), 6, 1).astype(np.uint16)
+    images = [tissue[y:y + 600, x:x + 600] for y, x in ((20, 20), (22, 17), (18, 23), (21, 21))]
+    reference = Reference()
+    for image in images * 10:
+        reference.find({0: image})
+    out["Register, 20 images, ms"] = _shortest(lambda: [reference.find({0: image}) for image in images * 5], 5) * 1000
+    out["miniscope, background of 20 images, ms"] = _shortest(lambda: [without(image, 12.0) for image in images * 5], 5) * 1000
+    return out
+
+
+def measure_analysis():
+    """What the data viewer calculates, and what is done with the files after a recording."""
+    import numpy as np
+    from pyris.engine import combine, compression
+    from pyris.engine.responses import Window, of_trace
+    from pyris.engine.spikes import estimate
+    from pyris.engine.twophoton import cellactivity, hologram, render, sharpen
+    from pyris.engine.widfile import WidWriter, write_wii
+    from scipy import ndimage
+    folder, rng, out = Path(tempfile.gettempdir()), np.random.default_rng(0), {}
+
+    trace = np.convolve(rng.random(60000) < 0.01, np.exp(-np.arange(90) / 20))[:60000] * 200 + rng.normal(1000, 10, 60000)
+    out["Estimate spikes, 60000 frames, ms"] = _shortest(lambda: estimate(trace, 30.0, 0.7), 3) * 1000
+    window = Window(2.0, 5.0, 2.0, 0.0, 1.0)
+    out["mean response to 300 stimuli, 10 ROIs, ms"] = _shortest(lambda: [of_trace(trace, 30.0, np.arange(10, 1910, 6.33), window) for _ in range(10)], 5) * 1000
+
+    pieces = rng.normal(100, 10, (120, 200, 300)).astype(np.float32)
+    for k in range(20):
+        y, x = 20 + 40 * (k // 7), 20 + 40 * (k % 7)
+        pieces[5 * k:5 * k + 8, y:y + 10, x:x + 10] += 60
+    out["cells by their activity, ms"] = _shortest(lambda: cellactivity.find(pieces, (1.0, 1.0), 12.0, likely=0.2), 3) * 1000
+
+    volume = np.zeros((40, 256, 256), np.float32)
+    volume[tuple(rng.integers(0, n, 400) for n in volume.shape)] = 1000
+    volume = ndimage.gaussian_filter(volume, (1.5, 2, 2)) + rng.random(volume.shape).astype(np.float32) * 0.2
+    scene = render.make_scene(volume, (2.0, 0.5, 0.5))
+    out["Hologram, one view, ms"] = _shortest(lambda: hologram.draw([scene], render.turned(20, 30), hologram.Look("through"), [(0, 255, 0)]), 5) * 1000
+
+    out["Deconvolve, 5 rounds, ms"] = _shortest(lambda: sharpen.sharpen(volume, (2.0, 0.5, 0.5), (4.0, 1.0, 1.0), rounds=5), 3) * 1000
+
+    records = folder / "recording"
+    records.mkdir()
+    base = "S1-T350001"
+    w = WidWriter(records / f"{base}_ch525.wid")
+    for _ in range(100):
+        w.write(rng.poisson(800, (512, 512)).astype(np.uint16))
+    w.close()
+    write_wii(records / f"{base}_ch525.wii", 10.0, 10, [0, 0, 512, 512], (512, 512))
+    out["compress 100 frames, ms"] = _shortest(
+        lambda: compression.compress_wid(records / f"{base}_ch525.wid", folder / f"{time.perf_counter_ns()}.h5"), 3) * 1000
+    out["one file for a recording, ms"] = _shortest(lambda: combine.combine(base, [records], folder, images=True, again=True, say=lambda *_: None), 3) * 1000
     return out
 
 
@@ -352,6 +573,18 @@ class Comparison:
 
 
 # ------------------------------------------------------------------ what the values say; also for tools/speed_note.py
+OPENING, LIVE = ("open ", "start to ", "all pages "), ("live ", "points of an image ")
+RECORDING = ("write ", "output of the board", "closed loop", "24 fibres", "Register", "miniscope, background")
+GROUPS = ("Opening", "Live view", "Memory", "While recording", "Data viewer and finished files")
+
+
+def group(name: str) -> str:
+    """Which of GROUPS this measurement belongs to, so that the long list is easier to read."""
+    if name.endswith(", MB") or name.startswith("memory "):
+        return GROUPS[2]
+    return next((g for g, starts in zip(GROUPS[:2] + GROUPS[3:], (OPENING, LIVE, RECORDING)) if name.startswith(starts)), GROUPS[-1])
+
+
 def more(best: dict, than: str) -> list[str]:
     """The names of what is much more now than in that version ("old" or "fixed")."""
     return [name for name, v in best.items()
@@ -367,7 +600,11 @@ def table(best: dict, fixed: bool) -> str:
         return "–" if x is None else f"{x:.2f} {unit}" if unit == "s" else f"{x:.1f} {unit}" if x < 100 else f"{x:.0f} {unit}"
     slower, crept = more(best, "old"), more(best, "fixed")
     lines = [f"| | Before | Now | Change |{' Since the fixed version |' if fixed else ''} |", f"|---|---:|---:|---:|{'---:|' if fixed else ''}---|"]
-    for name, v in best.items():
+    last = None
+    for name, v in sorted(best.items(), key=lambda x: GROUPS.index(group(x[0]))):
+        if len(best) > 10 and group(name) != last:
+            last = group(name)
+            lines.append(f"| **{last}** | | | |{' |' if fixed else ''} |")
         what, unit = name.rsplit(", ", 1)
         old, new = v["old"], v["new"]
         verdict = "new" if old is None else "not measured any more" if new is None else "**much more**" if name in slower else \
