@@ -16,7 +16,7 @@ from pathlib import Path
 
 import yaml
 
-from . import lightpath, renamed
+from . import labformats, lightpath, renamed
 from .savefile import write_text
 from .stim.settings import stim_defaults
 from .triggers.share import SHARE
@@ -577,14 +577,24 @@ def prefix_problem(prefix) -> str:
             "because the stack ID follows. For example S1-T or Mouse-.")
 
 
+def lab_file(path: Path) -> Path | None:
+    """pyris/rigs/lab.yaml in LAB_REPO, which holds for all setups. None for a settings file outside rigs/."""
+    return private_file(REPO_ROOT / "rigs" / "lab.yaml") if private_file(path) is not None else None
+
+
 def lab_wide(path: Path) -> dict:
-    """What pyris/rigs/lab.yaml in LAB_REPO says about the settings of this rig file: so far only how the files of all recordings of the lab begin."""
-    file = private_file(REPO_ROOT / "rigs" / "lab.yaml") if private_file(path) is not None else None
-    prefix = read_yaml(file).get("file_prefix")
-    if prefix is None:
-        return {}
-    if problem := prefix_problem(prefix):
-        raise ValueError(f"{file} cannot be used: {problem}")
+    """What lab_file says about the settings of this rig file: how the files of all recordings of the lab begin. Its file formats are looked at too, but
+    entered only in apply_lab, because a saved setting must not hide them."""
+    file = lab_file(path)
+    lab = read_yaml(file)
+    try:
+        labformats.settings(lab)
+        if (prefix := lab.get("file_prefix")) is None:
+            return {}
+        if problem := prefix_problem(prefix):
+            raise ValueError(problem)
+    except ValueError as error:
+        raise ValueError(f"{file} cannot be used: {error}") from None
     return {"file_prefix": str(prefix)}
 
 
@@ -596,6 +606,7 @@ def apply_lab(cfg: dict, path: Path) -> dict:
     is never a user's choice: it is in the shared folder of the Main."""
     from . import shared
     files = [read_private(p) for p in (whole_setup(path) or beside(path), path) if p is not None]
+    cfg["_lab_formats"] = labformats.apply(cfg, read_yaml(lab_file(path)), files)
     rig = read_rig(path)
     if "file_prefix" in rig:
         files.append(lab_wide(path))

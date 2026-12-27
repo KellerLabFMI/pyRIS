@@ -23,12 +23,13 @@ def make(tmp_path):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     made = []
 
-    def make(tracking=None, **simulation):
+    def make(tracking=None, lab=(), **simulation):
         cfg = copy.deepcopy(BEHAVIOUR)
         cfg.update(save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0, _path=str(tmp_path / "rig.yaml"))
         cfg["training"]["labels_folder"] = str(tmp_path / "labels")
         cfg["simulation"].update({"first_s": 1.0, "high_s": 1.5, "period_s": 60.0, **simulation})
         cfg["tracking"].update(tracking or {"model": "example"})
+        cfg["_lab_formats"] = list(lab)
         w = BehaviourWindow(BehaviourEngine(cfg))
         made.append(w)
         w.show()
@@ -60,6 +61,12 @@ def record_by_hand(w):
 def drawn(line) -> int:
     """Points of a trace: none before its first drawing."""
     return 0 if line.xData is None else len(line.xData)
+
+
+def test_a_file_format_of_the_lab_is_locked(make):
+    w = make(lab=("save.format", "save.quality"))
+    w.until(lambda: w.state_shown() == ("idle", "Listening, not saving") and w.what.isEnabled())
+    assert not w.format.isEnabled() and "lab-config" in w.format.help
 
 
 def test_it_listens_by_itself_records_with_the_signal_and_shows_the_points(make):

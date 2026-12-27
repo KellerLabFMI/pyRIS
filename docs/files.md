@@ -6,6 +6,27 @@
 The files of the auxiliary recorder are described [with that program](auxiliary-and-vr.md#auxiliary-recorder), those of ePhys
 [there](ephys.md#files), those of the behaviour camera [on its page](behaviour-camera.md#files).
 
+## Standard formats of a lab
+
+A lab can enter its file formats once for all setups, under `formats` in `pyris/rigs/lab.yaml` of its [private settings](setups-and-devices.md#private-settings):
+
+```yaml
+formats:
+  compressed_copy: none
+  details_file: false
+  behaviour_video: normal
+```
+
+| Entry | Values | In the window |
+|---|---|---|
+| `compressed_copy` | `none`, `zstd`, `gzip`: a lossless `.h5` beside the `.wid`, made while recording. Whether the `.wid` is deleted afterwards stays a setting of its own | Settings, *Storage* |
+| `details_file` | `true`, `false`: `_acq.json` with all details beside the movies | Settings, *Storage* |
+| `behaviour_video` | `finest`, `normal`, `coarse` (`.avi`), `uncompressed` (`.eye`) | *File format* on the page of the behaviour camera |
+
+- An entry counts from the next start of pyRIS on, for every setup that has the setting. It comes before Settings and profiles, and the input is locked.
+- What is not entered stays the choice of each user. A setup with the setting in its own private `rig.yaml` keeps that one.
+- A value that does not exist is told when pyRIS starts. An entry that this version does not know is not used, and the start window says so.
+
 ## Where they are
 
 All files of one recording share the name `S1-T<stackID>`.

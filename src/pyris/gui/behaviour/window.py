@@ -16,12 +16,14 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE, icon, plot_pen, set_kind
 
 from ...drivers import choices
+from ...engine import labformats
 from ...engine.auxrec.settings import START_IN
 from ...engine.behaviour.engine import FREE
 from ...engine.behaviour.settings import FOLDER, FORMATS, LOOKS, METHODS, NETWORKS, format_of, offered, present
 from ...engine.behaviour.small import part_of
 from ...engine.behaviour.trackers import PUPIL, SHAPE
 from ...engine.behaviour.training import set_name
+from ...engine.config import LAB_REPO
 from ...engine.files import SPACE, FolderWatch
 from .. import pages_part, shared_part, tables, theme
 from ..auxrec.page import as_page
@@ -336,6 +338,8 @@ class BehaviourWindow(BaseWindow):
         if format_of(save) not in FORMATS:  # another quality, from the rig.yaml
             self.format.addItem(f"Motion JPEG (.avi), quality {save['quality']}", format_of(save))
         self.format.activated.connect(self._format_chosen)
+        if labformats.fixed(self.cfg, "save", "format"):
+            self.format.help = f"Set for the lab in {LAB_REPO}: change it there."
         g.body.addWidget(theme.form_field("File format", self.format))
         g.body.addLayout(theme.side_by_side(theme.form_field("Saved are", self.what), self.every_field, theme.form_field("Exposure", self.exposure)))
         self.few_note = theme.Status("warning", "Body parts cannot be followed again later in images that were not saved.")
@@ -836,6 +840,8 @@ class BehaviourWindow(BaseWindow):
             clear.setEnabled(not recording)
         for w in (self.format, self.what, self.every, self.method, self.looks, self.model_field, *(box for key, box in self.numbers.items() if key not in FREE)):
             w.setEnabled(not recording)
+        if labformats.fixed(self.cfg, "save", "format"):
+            self.format.setEnabled(False)
         if e.tracker and (e.tracker["parts"], e.tracker["others"]) != (self._parts, self._others):
             self._make_plots(e.tracker["parts"], e.tracker["others"])
         self._show_edge()
