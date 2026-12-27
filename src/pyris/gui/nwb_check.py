@@ -160,7 +160,7 @@ class CheckWindow(QtWidgets.QDialog):
         gone, problems = nwb.delete_separate(self.check, self.cfg)
         for text in (*(f"deleted  {name}" for name in gone), *problems):
             self.log.appendPlainText(text)
-        self.status.set("warning" if problems else "ok", f"{len(gone)} separate files deleted." + (f" {len(problems)} problems, see the log." if problems else ""))
+        self.status.set("warning" if problems else "ok", f"Separate files deleted: {len(gone)}." + (f" Problems: {len(problems)}, see the log." if problems else ""))
         self._may_delete("Check the file again first")
         self.deleted.emit()
 

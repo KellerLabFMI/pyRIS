@@ -278,6 +278,9 @@ def test_the_separate_files_go_only_when_all_is_safe(images, quick, backup):
     good = copy.read_bytes()
     copy.write_bytes(good[:-1] + bytes([good[-1] ^ 1]))
     assert "not the same" in nwb.why_not_without(checked(file, copy=copy), on)
+    from pyris.engine import checksums
+    log = (out / f"{BASE}_check.log").read_text(encoding="utf-8")
+    assert f"DIFFERENT  backup {copy}  BLAKE3 {checksums.of(copy)}" in log and f"DIFFERENT  {file.name}  BLAKE3 {checksums.of(file)}" in log
     copy.write_bytes(good)
     check = checked(file, copy=copy)
     copy.write_bytes(good[:-1])  # damaged after the check
@@ -348,7 +351,7 @@ def test_the_window_of_the_check(images, quick, monkeypatch, backup, answer):
     monkeypatch.setattr(QtWidgets.QMessageBox, "exec", lambda box: next(b.click() for b in box.buttons() if b.text().replace("&", "") == answer))
     w.delete.click()
     if answer == "Delete":
-        seen(lambda: "deleted." in w.status.text())
+        seen(lambda: "deleted: " in w.status.text())
         assert set(files_in(out)) == {file.name, f"{BASE}_acq.json"} and not w.delete.isEnabled()
     else:
         app.processEvents()
