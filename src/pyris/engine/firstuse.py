@@ -202,7 +202,9 @@ def _print(cfg: dict, kind: str, driver: str) -> str:
 def _sources(kind: str, driver: str) -> tuple[str, ...]:
     """The code of a driver, with what it shares with others in drivers/."""
     from ..drivers import load
-    files = {inspect.getsourcefile(c) for c in load(kind, driver).__mro__ if c.__module__.startswith("pyris.drivers.")}
+    own = {c.__module__ for c in load(kind, driver).__mro__ if c.__module__.startswith("pyris.drivers.")}
+    used = {getattr(x, "__module__", None) or "" for m in own for x in vars(sys.modules[m]).values() if inspect.isclass(x) or inspect.isfunction(x)}
+    files = {sys.modules[m].__file__ for m in own | {m for m in used if m.startswith("pyris.drivers.")}}
     return tuple(Path(f).read_text(encoding="utf-8") for f in sorted(files))
 
 

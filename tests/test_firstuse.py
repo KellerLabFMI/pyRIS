@@ -75,6 +75,10 @@ def test_every_driver_can_be_looked_at(cfg):
                 assert firstuse._code(kind, driver)
 
 
+def test_what_a_driver_shares_with_others_counts_too():
+    assert "harvesters" in firstuse._code("behaviour_camera", "genicam")  # in drivers/genicam.py
+
+
 # ------------------------------------------------------------------ the order
 def test_a_risk_opens_only_after_everything_before_it(trial):
     small, middle = check(trial, "small"), check(trial, "middle")

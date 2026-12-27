@@ -22,6 +22,7 @@ packages:
   pco: {name: pco, install: uv sync --extra hardware, maker: pco.sdk and the Silicon Software ME4 Camera Link runtime}
   pyvcam: {name: pyvcam, install: uv sync --extra photometrics, maker: PVCAM runtime of Photometrics, library: pvcam64}
   pylablib: {name: pylablib-lightweight, install: uv sync --extra cameras}
+  harvesters: {name: harvesters, install: uv sync --extra behaviour, maker: "Software of the camera's maker with its GenTL producer (Basler pylon, FLIR Spinnaker, Vimba X)"}
   pyvisa: {name: pyvisa, install: uv sync --extra vrcontrol, maker: NI-VISA, library: visa64}
   pyxdaq: {name: pyxdaq, install: uv sync --extra xdaq, maker: XDAQ driver of KonteX}
   pylibxdaq: {name: pylibxdaq, install: uv sync --extra xdaq, maker: XDAQ driver of KonteX}
