@@ -22,6 +22,7 @@ import math
 import numpy as np
 
 CLOCK_HZ = 100e6  # of the NI boards (X series): the rates are this, divided by a whole number
+LEAST_RAMP_MS = 50.0  # a mirror that starts or stops faster rings, and can break
 PER_OUTPUT = 4  # samples of the inputs for one of the outputs
 MOST_OUTPUT_HZ = 3.34e6  # two outputs of the NI boards (X series)
 ASSUMED = {"frequency_hz": 2000.0, "min_hz": 1.0, "max_hz": 1e5, "fast_v": 3.0, "slow_first_v": -3.0, "slow_last_v": 3.0, "fast_limit_v": 4.0,
@@ -108,6 +109,8 @@ def check(cfg: dict) -> None:
     m, fill, pixels = known(cfg), float(cfg["mems"]["fill"]), int(cfg["scan"]["pixels"])
     if not 0.3 <= fill <= 1:
         raise ValueError("The used share of a line has to be 0.3 to 1 (mems.fill).")
+    if not float(m["ramp_ms"]) >= LEAST_RAMP_MS:
+        raise ValueError(f"The MEMS mirror has to start and stop slowly, in {LEAST_RAMP_MS:g} ms or more (mems.ramp_ms). Faster can break it.")
     samples, f = line_samples(cfg), frequency(cfg)
     lo, hi = float(m["min_hz"]), float(m["max_hz"])
     if not lo <= f <= hi:
@@ -148,7 +151,7 @@ def waveforms(plan, m: dict, phase: int = 0) -> dict:
                               round(phase / PER_OUTPUT))}
     for v, axis in zip(out.values(), ("fast", "slow")):
         most = float(m[f"{axis}_limit_v"])
-        if np.abs(v).max() > most + 1e-9:
+        if not np.abs(v).max() <= most + 1e-9:  # so that "not a number" is refused too
             raise ValueError(f"The {axis} axis of the MEMS mirror would get {np.abs(v).max():.3g} V; {most:g} V are allowed (mems.{axis}_limit_v).")
     return out
 

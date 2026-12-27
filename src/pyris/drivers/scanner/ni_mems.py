@@ -258,7 +258,10 @@ class NiMems(NiGalvos):
         if task is None:
             return
         self._ending.set()
-        begun = task.out_stream.total_samp_per_chan_generated > 0 if not self.trouble else False
+        try:
+            begun = not self.trouble and task.out_stream.total_samp_per_chan_generated > 0
+        except Exception:  # it has failed, and the thread has not seen that yet. The task must be closed all the same: only then the mirror gets 0 V
+            begun = False
         if self._thread is not None:
             ahead = float(self.m["ahead_recording_s" if self.calm else "ahead_s"])
             self._thread.join(timeout=ahead + float(self.m["ramp_ms"]) / 1000 + 2 if begun else 0.2)

@@ -58,7 +58,7 @@ def _scanner(cfg: dict) -> list:
                    F(("mems", "phase_us"), "The fast axis follows its voltage after", "float", lo=0, hi=10000, suffix=" µs",
                      tip="Up to half a period near the resonance. Then Line offset on the Imaging page"),
                    F(("mems", "fill"), "Used share of each line", "float", lo=0.3, hi=1, decimals=2, tip="The mirror turns at its ends, where nothing is recorded"),
-                   F(("mems", "ramp_ms"), "Slow start and stop", "float", lo=0, hi=10000, suffix=" ms", tip="The shutter is closed meanwhile"),
+                   F(("mems", "ramp_ms"), "Slow start and stop", "float", lo=50, hi=10000, suffix=" ms", tip="The shutter is closed meanwhile"),
                    F(("mems", "enable_line"), "Amplifier: digital line that switches it on"),
                    F(("mems", "fast_filter"), "Amplifier: counter for the filter clock of the fast axis"),
                    F(("mems", "slow_filter"), "Amplifier: counter for the filter clock of the slow axis")]

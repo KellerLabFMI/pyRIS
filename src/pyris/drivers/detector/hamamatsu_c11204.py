@@ -27,6 +27,7 @@ VOLT, KELVIN_V = 1.812e-3, 1.907e-5  # for each count: of the output, and of the
 SQUARE, STRAIGHT = 1.507e-3, 5.225e-2  # for each count of the temperature factors
 SUPPLY_V = (40.0, 90.0)  # what a C11204-01 can give
 SENSIBLE_C = (-10.0, 60.0)
+MOST_CORRECTION_V = 5.0  # for the temperature: about 2 V are usual (54 mV for each °C). More means that the factors in the supply are wrong
 STEP_V = 0.01  # a smaller correction is not sent
 
 
@@ -121,7 +122,11 @@ class HamamatsuC11204(Detector):
         square_hot, square_cold, hot, cold, middle = self.factors[k]
         off = celsius_now - middle
         square, straight = (square_hot, hot) if off > 0 else (square_cold, cold)
-        return low + (high - low) * percent / 100 + (square * SQUARE * off ** 2 + straight * STRAIGHT * off) / 1000
+        more = (square * SQUARE * off ** 2 + straight * STRAIGHT * off) / 1000
+        if not abs(more) <= MOST_CORRECTION_V:
+            raise RuntimeError(f"{self.d[k]['name']}: its supply asks for {more:+.1f} V because of the temperature ({celsius_now:.0f} °C); up to "
+                               f"{MOST_CORRECTION_V:g} V are allowed. The temperature factors in the supply look wrong.")
+        return low + (high - low) * percent / 100 + more
 
     def _send(self, k, percent, t):
         v = self.volts(k, percent, t)
@@ -135,9 +140,12 @@ class HamamatsuC11204(Detector):
         self._send(k, percent, self._state(k)[2])
 
     def _write_on(self, k, on):
-        if on and self._state(k)[1]:
+        _, tripped, t = self._state(k) if on else (False, False, 0.0)
+        if tripped:
             raise RuntimeError(f"{self.d[k]['name']} was switched off by its supply: too much current. Look for light that reaches it, then switch "
                                "the supply off and on and connect it again.")
+        if on:
+            self._send(k, self.gain[k], t)  # never with the voltage that is stored in the supply
         self.supplies[k].ask("HON" if on else "HOF")
 
     def status(self):

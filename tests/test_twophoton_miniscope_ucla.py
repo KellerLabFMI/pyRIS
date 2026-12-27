@@ -209,6 +209,7 @@ class Port:
 
     def __init__(self, name, baud, bytesize, parity, stopbits, **k):
         assert (baud, bytesize, parity, stopbits) == (38400, 8, "E", 1)
+        self.factor = 1034  # 54 mV per degree
         self.on, self.tripped, self.vb, self.t, self.open, self.answer, self.garbled = True, False, None, 25.0, True, b"", False
         Port.all[name] = self
 
@@ -226,7 +227,7 @@ class Port:
         elif command == "HPO":
             more = f"{self.on + 2 * self.tripped + 8:04X}{0:04X}{0:04X}{0:04X}{temperature:04X}"
         elif command == "HRT":
-            more = f"{0:04X}{0:04X}{1034:04X}{1034:04X}{0:04X}{round((1.035 - 5.5e-3 * 25) / 1.907e-5):04X}"  # 54 mV per degree
+            more = f"{0:04X}{0:04X}{self.factor:04X}{self.factor:04X}{0:04X}{round((1.035 - 5.5e-3 * 25) / 1.907e-5):04X}"
         body = b"\x02" + (command.lower() + more).encode() + b"\x03"
         self.answer = body + b"%02X\r" % (sum(body) & 255)
 
@@ -290,6 +291,21 @@ def test_silicon_detectors_that_do_not_answer_properly(cfg, ports):
     cfg["detectors"][0]["highest_v"] = None
     with pytest.raises(RuntimeError, match="highest_v"):
         drivers.connect(cfg, "detector")
+
+
+def test_silicon_detectors_never_get_an_unknown_or_a_senseless_voltage(cfg, ports):
+    d = connect_detectors(cfg)
+    a = ports["COM5"]
+    a.vb, a.t, d.sent[0] = 70.0, 26.0, None  # what is stored in the supply
+    d.set_on(0, True)
+    assert a.on and a.vb == pytest.approx(52.054, abs=5e-3)
+    d.factors[0][2] = 0xFFFF  # 3.4 V per degree
+    a.t = 30.0
+    with pytest.raises(RuntimeError, match="look wrong"):
+        d.set_gain(0, 10.0)
+    assert a.vb < 53
+    d.factors[0][2] = 1034
+    d.close()
 
 
 # ------------------------------------------------------------------ the fast mirror of MINI2P

@@ -46,7 +46,7 @@ def curve(cfg: dict) -> np.ndarray:
     if (steps[:, 1] <= 0).any() or not ((steps[:, 0] > 0).all() or (steps[:, 0] < 0).all()):
         raise ValueError("The curve of the focus lens has to go in one direction: to each depth belongs one voltage (lens.curve).")
     lo, hi = (float(cfg["lens"][k]) for k in ("lowest_v", "highest_v"))
-    if at[:, 0].min() < lo or at[:, 0].max() > hi:
+    if not (lo <= at[:, 0].min() and at[:, 0].max() <= hi):
         raise ValueError(f"The curve of the focus lens needs {at[:, 0].min():g} to {at[:, 0].max():g} V; {lo:g} to {hi:g} V are allowed (lens.lowest_v, highest_v).")
     return at
 

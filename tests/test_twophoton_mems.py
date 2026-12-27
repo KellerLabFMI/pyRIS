@@ -66,7 +66,8 @@ def test_the_frequency_is_one_that_the_clock_can_do(cfg):
 
 
 @pytest.mark.parametrize("change, words", [({"frequency_hz": 2300}, "Outside it can break"), ({"fast_limit_v": 1.9}, "fast axis"), ({"slow_limit_v": 2.9}, "slow axis"),
-                                           ({"phase_us": 700}, "one period"), ({"fill": 0.1}, "share"), ({"slow_last_v": None}, "mems.slow_last_v")])
+                                           ({"phase_us": 700}, "one period"), ({"fill": 0.1}, "share"), ({"slow_last_v": None}, "mems.slow_last_v"),
+                                           ({"ramp_ms": 0}, "slowly"), ({"fast_limit_v": float("nan")}, "fast axis"), ({"fast_v": float("nan")}, "fast axis")])
 def test_what_could_break_the_mirror_is_refused(cfg, change, words):
     cfg["mems"].update(change)
     with pytest.raises(ValueError, match=words):
@@ -276,6 +277,27 @@ def test_a_failure_of_the_board_ends_the_scan(cfg, monkeypatch):
     assert board.levels["Dev1/port0/line7"] is False and board.volts["Dev1/ao0"] == 0
 
 
+def test_the_mirror_gets_0_v_also_if_the_failure_shows_only_at_the_end(cfg, monkeypatch):
+    Board(monkeypatch)
+    scanner = opened(cfg)[0]
+    scanner.start(make_plan(cfg))
+    task, closed = scanner.task, []
+
+    class Failed:
+        @property
+        def total_samp_per_chan_generated(self):
+            raise RuntimeError("underflow")
+
+        def close(self):
+            closed.append(True)
+    failed = Failed()
+    failed.out_stream = failed
+    scanner.task = failed
+    scanner.stop()
+    assert closed and scanner.task is None
+    task.close()
+
+
 def test_refused_before_the_mirror_gets_a_voltage(cfg, monkeypatch):
     board = Board(monkeypatch)
     for key, value, words in (("fast_limit_v", 1.0, "fast axis"), ("frequency_hz", 2600, "can break"), ("fast_v", None, "mems.fast_v"), ("slow_filter_hz", None, "filter clock")):
@@ -296,6 +318,10 @@ def test_curve_of_the_lens(cfg):
         cfg["lens"]["curve"] = curve
         with pytest.raises(ValueError, match=words):
             lens.curve(cfg)
+    cfg["lens"].update(curve=[[0, 0], [5, 10]], highest_v=float("nan"))
+    with pytest.raises(ValueError, match="allowed"):
+        lens.curve(cfg)
+    cfg["lens"]["highest_v"] = 10.0
     cfg["lens"]["curve"], cfg["scan"]["mirrors"] = [[0, 0], [5, 10]], RESONANT
     with pytest.raises(ValueError, match="MEMS"):
         make_plan(cfg)
