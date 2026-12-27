@@ -1,7 +1,8 @@
 """I2C and digital lines of an NI USB-8451 or USB-8452, through NI's own library ni845x.dll (Windows, installed with the NI-845x driver).
 
-Not tried on hardware. CHECK on the first one: the calls of the digital lines. Those of I2C are the ones that the control script of the UCLA 2P
-Miniscope uses (github.com/golshanilab/UCLA_2P_Miniscope); those of the lines are named here as in NI's manual, and no program was found that uses them.
+The calls are those of NI's header ni845x.h; I2C is set up as in the control script of the UCLA 2P Miniscope (github.com/golshanilab/UCLA_2P_Miniscope).
+
+Not tried on hardware. CHECK on the first one: that a line set as output drives what it is connected to.
 """
 
 from __future__ import annotations
@@ -50,7 +51,8 @@ class Ni845x:
         self._call("I2cWrite", self._device, self._config, ctypes.c_uint32(len(data)), (ctypes.c_uint8 * len(data))(*data))
 
     def as_output(self, line: int) -> None:
-        """Line of port 0. The others stay inputs."""
+        """Line of port 0, driven high and low. The others stay inputs."""
+        self._call("DioSetDriverType", self._device, ctypes.c_uint8(0), ctypes.c_uint8(1))  # push-pull
         self._call("DioSetPortLineDirectionMap", self._device, ctypes.c_uint8(0), ctypes.c_uint8(1 << line))
 
     def set_line(self, line: int, high: bool) -> None:
