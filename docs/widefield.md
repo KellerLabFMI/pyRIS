@@ -4,7 +4,7 @@ What it drives:
 
 - one or more cameras (pco.edge 4.2, pco.panda or Photometrics Prime 95B): one channel per camera, or several channels on one camera
 - LEDs with a TTL input (up to 1 kHz). LED drivers with USB (Thorlabs DC22) are put into TTL mode at a set current when the program starts
-- optionally an opto laser (Coherent OBIS, or any laser with a TTL input), aimed by a Thorlabs galvo scan head
+- optionally an opto laser (Coherent OBIS, Cobolt, Omicron LuxX, Vortran Stradus, or any laser with a TTL input), aimed by a Thorlabs galvo scan head
 - one NI board, the master clock for every camera trigger, LED, laser pulse and galvo sample
 
 What all windows share (top bar, contrast, profiles, data viewer, settings) is described in [The window](window.md). The files are
@@ -98,20 +98,36 @@ The pco.edge 4.2 is a rolling-shutter camera: its rows start one after the other
 for the full chip). All rows expose together only for the camera's exposure less the readout, and in minimal-crosstalk mode the LED is lit
 for that long. A lower ROI reads out faster and gives more light.
 
-### Faster readout with fewer bits
+### Modes of the camera
 
-Settings, Cameras, *Faster readout with fewer bits per pixel* (`sensor.fast_readout`). It is **off on every setup**, and is used after a restart. Only for a camera that has
-such a mode (`fast_mode` in its file in `devices/`); for the others the tick box is grey.
+Settings, Cameras, *Modes of the camera*: everything that the maker lets one choose, as far as its documents say what it does. The first of each list is the usual one, and is used
+on every setup until somebody chooses another. A choice is used after a restart, stays with the camera (another camera begins with its usual modes), and is written
+into the `.wii` file (`Camera_modes`). Below the lists pyRIS says what follows: the time for a row, and at how many counts a pixel is full.
+**Only the usual modes of the lab's own cameras are meant for its recordings; no other mode was tried with a real camera yet.**
 
-| | Prime 95B, 16 bits (usual) | Prime 95B, 12 bits |
-|---|---|---|
-| Time per row | 20.56 µs | 10.42 µs (manual, not measured) |
-| Full frame, data sheet | 41 per second | 82 per second |
-| A pixel is full at | about 80,000 electrons, 65,535 counts | about 10,000 electrons, 4,095 counts |
+| Camera | What can be chosen |
+|---|---|
+| pco.edge 4.2 | fast or slow scan; correction of hot pixels |
+| pco.edge 5.5 | rolling shutter, global shutter or global reset, each with its speeds; correction of hot pixels |
+| pco.panda 4.2 | nothing: it has one mode |
+| Hamamatsu ORCA-Flash4.0 V3, Fusion, Fusion BT | speed of the scan; rolling shutter or global reset; correction of defective pixels |
+| Andor Zyla 4.2 and 5.5, Neo 5.5, Sona and Marana 4.2B-11 | speed; 16 bits or 12 bits with low noise or a high well; rolling shutter, global shutter (5.5) or global clear (Zyla 4.2); filters |
+| Photometrics Prime 95B, Prime BSI (Express), Kinetix, Kinetix22 | every readout of the data sheet, with its bits and its gain |
+| Thorlabs Kiralux, Quantalux | gain in dB (Kiralux); correction of hot pixels |
+| Basler acA1920-155um, FLIR BFS-U3-51S5M | 12 or 8 bits; gain in dB |
 
-Use it if the frame rate is not enough and the image is not bright. The counts of the two modes cannot be compared. The `.wid` file has the same format, with 16 bits
-for every pixel; the `.wii` file then says `Bits_per_pixel = 12`. A pco.edge 4.2 or pco.panda 4.2 has no faster mode: their full speed is with 16 bits.
-**Not yet tried with a real camera.**
+- **Fewer bits** are faster with some cameras (Prime 95B at 12 bits: 82 instead of 41 full frames per second), but a pixel is full with less light, and its counts cannot be compared with
+  those of another mode. The `.wid` file has 16 bits for every pixel in any case; the `.wii` then says `Bits_per_pixel`.
+- **Rolling shutter:** the light of each channel is on while all rows expose. The camera has to be open longer than the light, by its readout time.
+- **Global shutter:** all rows start and end together, so the light can be on for the whole exposure, and light during the readout hardly reaches the image (to a small part it does: see the
+  maker's data sheet). The exposure has to last at least as long as the readout, the next one waits for the end of the readout, and there is more noise.
+- **Global reset** (Andor: global clear): all rows start together, but end one after the other. Every row gets the same light only if it is on while all of them expose, so pyRIS refuses *Sequential*
+  and warns about LEDs that stay on.
+- **Corrections in the camera** replace pixels: the images are then no longer raw data. They are off, except for the hot pixels of the pco cameras, which stay as the camera is set.
+- **pco.edge 5.5 with Camera Link:** at full speed the cable takes only 1,920 columns as raw data. With more the camera compresses 16 to 12 bits, with a small loss. pyRIS refuses that, unless
+  the mode *all columns, compressed* is chosen.
+- **A pco.edge starts anew when its shutter is changed.** Connecting then takes about 15 seconds, once.
+- Left out: overlap of exposure and readout of the Andor cameras (it needs another kind of trigger), 8 and 12 bits of the Hamamatsu cameras, light sheet modes.
 
 ### Cameras without a trigger input
 

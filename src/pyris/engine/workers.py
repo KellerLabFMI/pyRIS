@@ -278,6 +278,10 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
                 cam.cam_cfg.update(cmd[1] or {})
                 send("cooling", cam.cooling() if cmd[1] is None else cam.cool())
             continue
+        if cmd[0] == "adjust":
+            if cam is not None and info is not None:
+                adjust(cam, cmd[1], send)
+            continue
         if cmd[0] == "target_mode":
             if hasattr(cam, "target_mode"):
                 cam.target_mode = bool(cmd[1])
@@ -321,11 +325,42 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
             send("closed", problem)
 
 
+def adjust(cam, settings, send) -> None:
+    """A value that the camera refuses must not end a recording: it is said, and the old one stays."""
+    try:
+        cam.adjust(settings)
+    except Exception as error:
+        send("note", f"Camera {cam.index}: {error}")
+
+
+class ValueFeed:
+    """What the camera says about each frame, for the window: a few times per second, together."""
+
+    EVERY_S = 0.1
+
+    def __init__(self, send):
+        self.send, self._waiting, self._t = send, [], 0.0
+
+    def add(self, frame_no: int, values: dict) -> None:
+        self._waiting.append((frame_no, values))
+        now = time.perf_counter()
+        if now - self._t > self.EVERY_S:
+            self._t = now
+            self.flush()
+
+    def flush(self) -> None:
+        waiting, self._waiting = self._waiting, []
+        if waiting:
+            self.send("values", waiting)
+
+
 def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, check_counters,
              exposure_queue=None, static_state=None, alone=None, quick=None):
     from .exposure_log import FrameAssigner, first_image
     from .recorder import Recorder, info_writer
 
+    if job.get("adjust"):
+        cam.adjust(job["adjust"])
     camera_timed = job["mode"] == "internal"  # the camera runs at its own rate, and the board follows it
     cam.configure(job["roi"], job["binning"], job["exposure_s"], job["mode"], job.get("camera_fps", job.get("fps", 20.0)))
     record = job.get("record")
@@ -411,6 +446,8 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
                 recorder.add_part(cmd[1])
             elif cmd[0] == "target_mode" and hasattr(cam, "target_mode"):
                 cam.target_mode = bool(cmd[1])
+            elif cmd[0] == "adjust":
+                adjust(cam, cmd[1], send)
             elif cmd[0] == "rois" and tap is not None:
                 tap.set(*cmd[1:])
             elif cmd[0] == "preview":
@@ -433,7 +470,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
             except queue.Empty:
                 return
 
-    spots = []
+    spots, feed = [], ValueFeed(send)
     background = None
     loop_error = None
     waiting = (lambda: max(recorder.queue.qsize(), cam.backlog())) if record else (lambda: 0)
@@ -467,6 +504,8 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
             if n_target is not None and received >= n_target:
                 break
             commands()  # does not wait
+            for text in cam.news():
+                send("note", f"Camera {index}: {text}")
             if stop_requested:
                 # drain what the driver already has, briefly (at most 2 s, also if triggers go on)
                 if stop_at is None:
@@ -492,11 +531,13 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
             if record:
                 arrival.append(time.perf_counter() - t0)
                 if assigner is not None:
-                    assigner.add_frame(frame, counter, arrival[-1])
+                    assigner.add_frame(frame, counter, arrival[-1], cam.values)
                 else:
                     # blocks only if ~4 GB are waiting; the driver FIFO keeps buffering
                     emit(out_k, frame, {"frame": (received - 1) // n_out, "counter": int(counter),
-                                        "arrival": arrival[-1], "status": "ok", "camera_time": cam.frame_time_s})
+                                        "arrival": arrival[-1], "status": "ok", "camera_time": cam.frame_time_s, "values": cam.values})
+            if cam.values:
+                feed.add(counters[-1] - counters[0] + 1, cam.values)
             if seen_at is not None:
                 static_state[seen_at] = counters[-1] - counters[0] + 1  # with those that were lost on the way
             if tap is not None:
@@ -546,6 +587,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
     result.update(check_counters(counters))
     if tap is not None:
         tap.flush()
+    feed.flush()
     feeder.close()
     result["live_view_slowed"] = feeder.slowed
     if feeder.error:

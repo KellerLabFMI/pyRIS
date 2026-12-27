@@ -112,7 +112,7 @@ class ManipulatorPanel(theme.Panel):
         self.speed.setSuffix(" µm/s")
         self.speed.setAccessibleName("Speed")
         self.speed.setToolTip(f"At most {float(s['fastest_in_um_s']):g} µm/s inwards and {float(s['fastest_um_s']):g} µm/s back. "
-                              "Never faster than the slow speed that is set at the control box")
+                              "A Luigs & Neumann never goes faster than the slow speed that is set at its control box")
         self.to_field, self.to_words = QtWidgets.QWidget(), theme.label("Go in by")
         cell = QtWidgets.QVBoxLayout(self.to_field)
         cell.setContentsMargins(0, 0, 0, 0)

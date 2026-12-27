@@ -105,6 +105,8 @@ def _cameras(cfg: dict) -> tuple[float, float] | None:
     width, height = (whole.width, whole.height) if cfg["rig"]["engine"] != "fiber" else cfg["acquisition"]["roi"][2:]  # only the ends of the fibres
     in_driver = min(2.0 * whole.width * whole.height * int(cfg["sensor"]["fifo_frames"]), drivers.load("camera", known.driver).most_memory)
     fps = 1 / (sensor.readout_s(height) + sensor.frame_overhead_s)
+    if rates := (cfg["cameras"][0].get("scope") or {}).get("rates"):  # a miniscope has only these
+        fps = max(map(float, rates))
     return n * 2.0 * width * height * fps, n * (in_driver + WRITE_QUEUE)
 
 
@@ -112,11 +114,19 @@ def _rate(cfg: dict) -> float:
     """Bytes per s of a setup without imaging cameras."""
     engine = cfg["rig"]["engine"]
     if engine == "twophoton":
+        from .twophoton import mems
         from .twophoton.scan import make_plan
         cfg = copy.deepcopy(cfg)
         for kind in ("scanner", "digitizer"):
             drivers.apply(cfg, cfg["hardware"][kind])
-        plan = make_plan(cfg)
+        try:
+            plan = make_plan(cfg)
+        except ValueError:  # the values of a MEMS mirror are not entered yet, or do not fit: as for a simulated one
+            if cfg["scan"]["mirrors"] != "mems":
+                raise
+            cfg["mems"].update(dict.fromkeys(mems.ASSUMED))
+            cfg["_simulate"], cfg["digitizer"]["input_rate_mhz"] = True, 10.0
+            plan = make_plan(cfg)
         return plan.frame_bytes * plan.frame_rate_hz * plan.channels
     if engine in ("ephys", "electrodes"):
         from .ephys.host import needs
