@@ -220,8 +220,10 @@ def test_devices_refuse_what_is_outside_and_what_is_not_entered(cfg):
 
 
 def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
+    import time
+
     import serial
-    sent = []
+    sent, times = [], []
 
     class Port:
         def __init__(self, *a, **k):
@@ -232,6 +234,7 @@ def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
         def write(self, data):
             text = data.decode()
             sent.append(text)
+            times.append(time.monotonic())
             m, c = text[1], text[2:].strip()
             if c == "?8R":
                 self.answer = f"/0{round(self.at[m] / 12.8) if m == '1' else round(self.at[m] / 2.56)}R\r"
@@ -274,6 +277,8 @@ def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
 
     # Stop has to be confirmed
     stage.stop()
+    assert sent[-2:] == ["/3TR\r", "/1TR\r"]  # z first: it can touch something
+    assert min(b - a for a, b in zip(times, times[1:])) > 0.045  # as Iris and Thorlabs' own program: the controller gets 50 ms for each command
     lost = [2]
     ask = stage._ask
 

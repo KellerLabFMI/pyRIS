@@ -28,7 +28,7 @@ def split_output(line: str) -> tuple[str, str]:
 
 
 class SoundOut(Driver):
-    """Sounds on outputs of one card, on its own clock. They wait for the start trigger and come once."""
+    """Sounds on outputs of one card, on its own clock. They wait for the start trigger and come once, or come whenever they are called."""
 
     def __init__(self, cfg: dict, **_):
         self.cfg = cfg
@@ -42,8 +42,13 @@ class SoundOut(Driver):
         """Find the card. Returns its name. Its outputs are not touched before load()."""
         raise NotImplementedError
 
-    def load(self, plays) -> None:
-        """plays: stim.control.Play. All outputs go to 0 V; the sounds begin with the next start trigger."""
+    def load(self, plays, on_call: dict | None = None) -> None:
+        """plays: stim.control.Play. All outputs go to 0 V; the sounds begin with the next start trigger.
+        on_call: name -> its plays, in their place: they come with every fire(name)."""
+        raise NotImplementedError
+
+    def fire(self, name: str) -> bool:
+        """Play these sounds once, now. False: those of the last call are not over, and nothing was given."""
         raise NotImplementedError
 
     def saw_start(self) -> None:

@@ -1,4 +1,4 @@
-"""Events in the inputs of the auxiliary recorder at which photoconversion gives its light: running onset, visual onset, mismatch."""
+"""Events in the inputs of the auxiliary recorder: running onset, visual onset, mismatch. As triggers: engine/triggers/."""
 
 from __future__ import annotations
 

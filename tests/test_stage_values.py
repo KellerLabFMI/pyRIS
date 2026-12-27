@@ -142,6 +142,22 @@ def test_moving_stage_is_not_read(engine, monkeypatch):
     assert "did not agree" in read(e, j.begin, "x", "counts", hands_off=True) and j.wanted == "start"
 
 
+def test_a_motor_at_its_very_end_tells_no_position(engine, monkeypatch):
+    e, j = engine, engine.stage_values
+    e.cfg["stage"]["axes"]["x"].update(motor=1, counts=2.0, steps=25.6)
+    now = {}
+    monkeypatch.setattr(j, "_counts", lambda: dict(now))
+    j.begin("x", "travel")
+    now.update({3: (-50, -50)})  # motor 1 answers UL or LL there
+    assert "move it back a little" in read(e, j.read, hands_off=True) and j.wanted == "one end"
+    now[1] = (1000, 12800)
+    assert not read(e, j.read, hands_off=True) and j.wanted == "other end"
+    del now[1]
+    assert "move it back a little" in read(e, j.read, hands_off=True) and j.wanted == "other end"
+    now[1] = (-1000, -12800)
+    assert not read(e, j.read, hands_off=True) and (j.found.low, j.found.high) == (-500, 500)
+
+
 def test_an_answer_for_the_display_of_the_box_is_not_taken(engine, monkeypatch):
     """The box stays connected, and its display asks for the position too."""
     j = engine.stage_values

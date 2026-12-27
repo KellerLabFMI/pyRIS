@@ -16,6 +16,8 @@ class SimulatedPulseOut(PulseOut):
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)
         self.plays: list = []
+        self.on_call: dict = {}
+        self.fired: list[str] = []  # names, since load()
         self._t0 = None
         self._loaded = False
         self.failure = ""  # set by a test: the board has run dry
@@ -26,24 +28,25 @@ class SimulatedPulseOut(PulseOut):
     def limits(self) -> BoardLimits:
         return BoardLimits(self.label, 1e6, 900e3, 32, 4)  # those of a small X Series board
 
-    def load(self, plays, at_once=False) -> None:
+    def load(self, plays, on_call=None) -> None:
         self.end()
-        self.fired = 0
-        self.plays, self._loaded = list(plays), True
+        self.fired = []
+        self.plays, self.on_call, self._loaded = list(plays), dict(on_call or {}), True
 
     def saw_start(self) -> None:
         if self._loaded and self._t0 is None:
             self._t0 = time.perf_counter()
 
-    def fire(self) -> None:
-        self._t0 = time.perf_counter()
-        self.fired += 1
+    def fire(self, name) -> bool:
+        assert name in self.on_call
+        self.fired.append(name)  # when they are over is worked out by engine/auxrec/stim.py: here the time may be faster than on the wall
+        return True
 
     def problem(self) -> str:
         return self.failure
 
     def played(self) -> int:
-        if not self._loaded or self._t0 is None:
+        if not self._loaded or self._t0 is None or not self.plays:
             return 0
         return min(self.length(self.plays), int((time.perf_counter() - self._t0) * float(self.cfg["simulation"]["speed"]) * self.rate))
 

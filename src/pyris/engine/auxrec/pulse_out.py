@@ -15,6 +15,7 @@ from ..stim.own import wave
 from ..stim.precision import BoardLimits
 
 HIGH_V = 5.0  # of a trigger that is given by an analog output; low is 0 V
+LONGEST_ON_CALL_S = 60.0  # the pulses of a module that waits for a trigger are in the memory of the board as a whole
 _LINE = re.compile(r"^/?([A-Za-z]\w*)/(port0/line(?:[0-9]|[12][0-9]|3[01])|ao[0-9])$")
 
 
@@ -30,8 +31,14 @@ def is_digital(line: str) -> bool:
     return split_line(line)[1].startswith("port")
 
 
+def parts_of(plays) -> set[bool]:
+    """The parts of the board that these pulses need, True for the digital lines, False for the analog outputs. Each part has one clock, so it either follows
+    the start trigger or waits to be called, and plays the pulses of one module at a time when it is called."""
+    return {is_digital(p.line) for p in plays}
+
+
 class PulseOut(Driver):
-    """Pulses on lines of one board, on its own clock. They wait for the start trigger and come once."""
+    """Pulses on lines of one board, on its own clock. They wait for the start trigger and come once, or come whenever they are called."""
 
     def __init__(self, cfg: dict, **_):
         self.cfg = cfg
@@ -47,13 +54,13 @@ class PulseOut(Driver):
         """What this board can do. Called after open()."""
         raise NotImplementedError
 
-    def load(self, plays, at_once: bool = False) -> None:
+    def load(self, plays, on_call: dict | None = None) -> None:
         """plays: stim.control.Play, each on a line of its own. All lines go low; the pulses begin with the next start trigger.
-        at_once: they do not wait for it, but come with every fire()."""
+        on_call: name -> its plays, which do not wait for it, but come with every fire(name). They are on other parts of the board (parts_of) than plays."""
         raise NotImplementedError
 
-    def fire(self) -> None:
-        """Play the pulses once, now. Those of the last call have to be over."""
+    def fire(self, name: str) -> bool:
+        """Play these pulses once, now. False: a part of the board that they need still plays, and nothing was given."""
         raise NotImplementedError
 
     def saw_start(self) -> None:

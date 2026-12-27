@@ -156,7 +156,7 @@ def test_the_function_generator(aux, app):  # noqa: F811
     p = StimPage(e, {})
     try:
         p.show()
-        p.new_btn.click()
+        p.new_module()
         app.processEvents()
         g, key = p.generator, p.shown
         assert g.isVisible() and key.startswith("own_") and p.plan.isVisible()  # seen before it is used

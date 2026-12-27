@@ -188,6 +188,8 @@ in Settings, *Stage x, y, rotation* and *Stage z*, finds this. You move the stag
 5. *Enter in the settings*. It holds from the next start.
 
 **Travel:** press *Measure travel*, go to one end that is safe, *Read*, go to the other end, *Read*. An end is as far as nothing touches, not as far as the motor goes.
+Where the motor goes no farther, the controller tells no position: move back a little, then *Read*. If the zero is set again at the touch panel of the controller, the travel and the saved
+places are no longer true: measure again.
 
 **Zero after power off:** the travel and the saved places are only right if the controller keeps its count. *Check the zero* reads it before and after you switch the
 controller off and on. First raise the objective, because z may sink without power.
@@ -525,12 +527,8 @@ pyRIS has no network in it, because those that come with Cellpose were trained w
    with the network, and puts a `.pth` beside it, with which it can be trained further.
 3. On the computer with pyRIS: `uv sync --extra spines` (with the other extras of the setup), then choose the file in the window.
 
-Before anybody has marked cells, `tools/cellpose/firstlabels.py` makes labels of those on which several searches agree, and `tools/cellpose/review.py` shows
-the doubtful ones on sheets, to say by eye which are cells. `tools/cellpose/training.py` trains a network further with these labels and with those of people,
-and compares the new one with the old one at places that it was never trained with; with `--turns 4` each place is once kept apart, and the network that stays
-learns from all of them. `tools/cellpose/blind.py` then shows the cells that only one of the two finds, mixed, so that somebody can say which are cells
-without knowing whose they are. `tools/cellpose/compare.py` compares networks and settings without any marks: by how many cells are found again in another
-recording of the same place.
+`tools/cellpose/training.py` trains a network further with the cells that people have marked on the page [Quests](quests.md), and compares the new one with the
+old one at places that it was never trained with; with `--turns 4` each place is once kept apart, and the network that stays learns from all of them.
 
 ## Opto stimulation
 

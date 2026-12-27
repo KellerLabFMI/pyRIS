@@ -33,6 +33,7 @@ SAME = 50  # counts: after the controller was off
 NEXT = {"counts": ("start", "away", "back"), "travel": ("one end", "other end"), "zero": ("before", "after")}
 HANDS_OFF = ("Reading sends to the controller too. First take the hands off the control box and close Iris, so that nothing gives the stage an order "
              "meanwhile. Then say so here.")
+AT_END = "At the very end of its travel a motor tells none: move it back a little, then read again."
 READINGS = 4  # at most, until two in a row agree
 
 
@@ -237,7 +238,7 @@ class StageValues:
     def _take(self, now: dict, steps: dict) -> None:
         c = self.course
         if c.readings and now.keys() != c.readings[0].keys():
-            raise RuntimeError("Not the same motors answered as before. Read again.")
+            raise RuntimeError(f"Not the same motors told their position as before. {AT_END}")
         readings = [*c.readings, now]
         if c.kind == "counts" and len(readings) > 1:
             here = (c.readings[0], c.steps[0]), (readings[1], [*c.steps, steps][1])
@@ -248,7 +249,7 @@ class StageValues:
         elif c.kind == "travel":
             motor, counts, invert = self.travel(c.axis)
             if motor not in now:
-                raise RuntimeError(f"Motor {motor} does not answer.")
+                raise RuntimeError(f"Motor {motor} does not tell its position. {AT_END}")
             if len(readings) > 1:
                 ends = [r[motor] for r in readings]
                 if abs(ends[1] - ends[0]) < LEAST:

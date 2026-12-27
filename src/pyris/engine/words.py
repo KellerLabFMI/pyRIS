@@ -8,7 +8,7 @@ from __future__ import annotations
 
 OWNERS = {"finder": "Reference", "pixel_size": "Size of a pixel", "stage_values": "Stage", "psf": "PSF", "psf.log": "PSF", "tour": "Several locations", "sample_power": "Laser power",
           "power.log": "Laser power", "head": "Opto scan head", "map": "Stage", "mouse": "Mouse", "job": "Stage", "playback": "Data viewer",
-          "stim": "Stimulation", "manipulator": "Micromanipulator"}
+          "stim": "Stimulation", "events": "Behaviour events", "manipulator": "Micromanipulator"}
 
 WORDS = {
     "start_live": "Acquisition: live view",
@@ -54,11 +54,28 @@ WORDS = {
     "stim.create": "Stimulation: new module",
     "stim.edit": "Stimulation: module {key} is now {name}, {output}",
     "stim.remove": "Stimulation: module {key} deleted",
+    "stim.add": "Stimulation: module {key} added",
+    "stim.take_off": "Stimulation: module {key} taken off the page",
+    "stim.set_trigger": "Stimulation: trigger of {key} set",
     "stim.arm": None,
     "stim.disarm": None,
     "stim.abort": None,
     "stim.for_recording": None,
     "stim.recorded": None,
+    # behaviour events: what is armed and what was given they say themselves
+    "events.add": "Behaviour events: {key} added",
+    "events.take_off": "Behaviour events: {key} taken off the page",
+    "events.change": None,
+    "events.set_trigger": "Behaviour events: trigger of {key} set",
+    "events.set_line": "Behaviour events: line of {key} is {line}",
+    "events.create": "Behaviour events: new event",
+    "events.edit": "Behaviour events: {key} is now {name}",
+    "events.remove": "Behaviour events: {key} deleted",
+    "events.arm": None,
+    "events.disarm": None,
+    "events.stop": None,
+    "events.give": "Behaviour events: {key} by hand",
+    "events.close": None,
     # VR controller: it says itself what runs
     "start": None,
     "start_playback": None,
