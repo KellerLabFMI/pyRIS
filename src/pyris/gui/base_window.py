@@ -594,7 +594,8 @@ class BaseWindow(QtWidgets.QMainWindow):
         box.show()
 
     def _save_folder_tip(self, movie, settings):
-        return (f"Gets only the movies ({movie}) with their settings ({settings}).\nEverything else about a recording is in "
+        kinds = "the movies with their settings inside (.nwb)" if self.cfg["storage"].get("record_nwb") else f"the movies ({movie}) with their settings ({settings})"
+        return (f"Gets only {kinds}.\nEverything else about a recording is in "
                 f"{records_folder(self.cfg)} (Settings, General).")
 
     def _group(self, title):
@@ -604,6 +605,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         return g
 
     def _stop(self):
+        self._record_pending, self._live_pending = None, False  # what waited for the end of the live view does not start any more
         if self.starter is not None and self.starter.stop():
             return
         if self.engine.state == "recording" and self.engine.job:

@@ -307,6 +307,9 @@ def limits(cfg: dict, kind: str) -> tuple[str, str]:
         return f"Longest way {number(s['longest_um'])} µm, deepest {number(s['deepest_um'])} µm below the surface", ""
     if kind == "laser":
         return f"Highest power: {number(cfg['laser']['max_power_mw'])} mW", ""
+    if kind == "slm":
+        return (f"Highest power at each target: {number(cfg['slm']['max_mw_per_target'])} mW, of the laser for all together: "
+                f"{number(cfg['laser']['max_power_mw'])} mW"), ""
     if kind == "power":
         return f"Highest power at the sample: {number(cfg['power']['max_power_mw'])} mW, at most {number(cfg['power']['max_percent'])} %", ""
     if kind == "scanner" and cfg["scan"]["mirrors"] == "mems":

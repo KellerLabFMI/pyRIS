@@ -65,7 +65,7 @@ WIDEFIELD = ("camera", "board", "laser")
 KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "power_meter", "lifetime",
          "analog_in", "ball", "analog_out", "modulation", "pulse_out", "sound_out", "valves", "patch", "amplifier", "electrodes", "lines", "manipulator",
          "vr_screen", "vr_position", "vr_marker", "behaviour_camera", "trigger_in", "pulse_in", "led_switch", "exchange", "behaviour_board", "commutator",
-         "disk", "pinhole")
+         "disk", "pinhole", "slm")
 ENTRY_KINDS = ("led", "signal")  # not under `hardware`: they are an entry in a list of the rig file, led with or without a driver
 KIND_NAMES = {"camera": "Camera", "board": "Board for triggers and lights", "laser": "Opto laser", "scanner": "Scanner",
               "digitizer": "Digitizer", "detector": "Detectors", "imaging_laser": "Imaging laser", "power": "Laser power control", "stage": "Stage",
@@ -77,9 +77,9 @@ KIND_NAMES = {"camera": "Camera", "board": "Board for triggers and lights", "las
               "vr_position": "Input for the position", "vr_marker": "Marker outputs",
               "behaviour_camera": "Behaviour camera", "trigger_in": "Input for the start signal",
               "pulse_in": "Inputs for copies of the stimulation", "led_switch": "Board that switches the LEDs of the Main",
-              "exchange": "Exchange with another program", "behaviour_board": "Behaviour board with inputs", "commutator": "Commutator that turns with the head", "disk": "Spinning disk", "pinhole": "Pinhole of the scan head",
+              "exchange": "Exchange with another program", "behaviour_board": "Behaviour board with inputs", "commutator": "Commutator that turns with the head", "disk": "Spinning disk", "pinhole": "Pinhole of the scan head", "slm": "Light modulator for holograms",
               "led": "Light source", "signal": "Signal"}
-OPTIONAL = ("lifetime", "pulse_out", "sound_out", "valves", "amplifier", "lines", "manipulator", "pulse_in", "led_switch", "exchange", "behaviour_board", "commutator", "disk", "pinhole")  # a setup is complete without them
+OPTIONAL = ("lifetime", "pulse_out", "sound_out", "valves", "amplifier", "lines", "manipulator", "pulse_in", "led_switch", "exchange", "behaviour_board", "commutator", "disk", "pinhole", "slm")  # a setup is complete without them
 OF_ONE_CAMERA = ("speed", "shutter", "start_delay_rows", "min_exposure_rows", "max_exposure_ms", "raw_columns", "frame_overhead_rows", "modes")  # not in every camera's file
 DEVICE_FOLDER = REPO_ROOT / "devices"
 SIMULATED = "simulated"

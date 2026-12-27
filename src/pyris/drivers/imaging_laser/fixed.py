@@ -1,21 +1,34 @@
-"""A pulsed or continuous laser of one wavelength (fibre lasers near 920, 1030, 1040 or 1064 nm, laser diodes) that pyRIS does not talk to. Only a shutter in
-its beam is moved, by a digital output; without one the shutter of the laser is a matter for the user, and pyRIS says so."""
+"""A pulsed or continuous laser that pyRIS does not talk to: it is switched on at the laser or in its maker's program. For lasers of one wavelength (Coherent
+Axon, Fidelity and Monaco, Spark ALCOR, Toptica FemtoFiber ultra, laser diodes), and for every other one without a driver.
+
+Only a shutter in its beam is moved, by a digital output. Without one the shutter of the laser is a matter for the user, and pyRIS never says that it is
+closed, because it cannot see it. What keeps the light of a two-photon laser from the sample are then the shutter of the microscope (scanner.shutter_line)
+and the laser power control. Many of these lasers have a modulator inside with an input of 0 to 5 V: that is the device `aom` for the laser power.
+
+pyRIS takes the wavelength from the settings: the power at the sample and the PSF are kept for each wavelength.
+"""
 
 from ...engine.device import Wire
 from ...engine.twophoton.devices import ImagingLaser
 
 
 class FixedLaser(ImagingLaser):
-    driver, title = "fixed", "Laser of one wavelength"
+    driver, title = "fixed", "Laser of one wavelength, or run by hand"
+    note = "Without a shutter line pyRIS cannot close the shutter of this laser. A two-photon microscope then needs a shutter of its own."
+    talks = False
     wiring = (Wire("imaging_laser.fixed_nm", "Wavelength of the laser (nm)", "number"),
               Wire("imaging_laser.shutter_line", "Shutter in its beam (high = open)", "do", needed=False, full=True,
                    hint="Empty: pyRIS moves no shutter. Not a line that switches the light with the frames: that is the TTL input of a light source"))
     task, shutter = None, None
 
+    @staticmethod
+    def has_shutter(d):
+        return bool(d["shutter_line"])
+
     def open(self):
         self.need(self.d, "imaging_laser", "fixed_nm")
         self.d = {**self.d, "min_nm": self.d["fixed_nm"], "max_nm": self.d["fixed_nm"]}
-        if self.d.get("shutter_line"):
+        if self.has_shutter(self.d):
             import nidaqmx
             self.task = nidaqmx.Task()
             try:

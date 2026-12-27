@@ -92,9 +92,13 @@ def rows_of_files(folders, base: str, modules=MODULES, cfg: dict | None = None) 
         path = next((p for f in dict.fromkeys(map(Path, folders)) if (p := f / f"{base}_{ending}.csv").exists()), None)
         if path is None:
             continue
-        groups = {}
+        groups, before = {}, None
         with open(path, encoding="utf-8", newline="") as f:
             for r in csv.DictReader(f):
+                if "light" in r:  # holograms: a row for each target of a pulse, and pulses that got no light
+                    again, before = r["on_s"] == before, r["on_s"]
+                    if again or r["light"] == "0":
+                        continue
                 groups.setdefault((r.get("module", "opto"), r.get("signal", "trigger")), []).append(r)
         for (key, signal), rs in groups.items():
             try:

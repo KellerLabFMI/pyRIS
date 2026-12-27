@@ -20,7 +20,7 @@ KNOWN = "The file says the size of a pixel: {:.3g} × {:.3g} µm. An estimate ca
 ENTERED = "In use: {:.3g} × {:.3g} µm, as entered. This file does not say it."
 UNKNOWN = "This file does not say the size of a pixel. Lengths, volumes, deconvolution and the search for spines depend on it."
 WAITS = "Something is being recorded. It goes on by itself afterwards."
-FILES = "Two-photon recordings (*.bin);;All files (*)"
+FILES = "Two-photon recordings (*.bin *.nwb);;All files (*)"
 
 
 def show(parent, before, *what) -> "ScaleWindow":
@@ -110,7 +110,7 @@ class ScaleWindow(QtWidgets.QDialog):
         for key, words in (("before", "Before"), ("x", "Moved along x"), ("y", "Moved along y")):
             edit = QtWidgets.QLineEdit()
             edit.setToolTip("A recording of this place, " + ("before the stage was moved" if key == "before" else f"after a move along {key}"))
-            edit.setPlaceholderText("Recording (.bin)")
+            edit.setPlaceholderText("Recording (.bin or .nwb)")
             edit.textChanged.connect(self._entered)
             choose = QtWidgets.QPushButton("Choose")
             choose.setToolTip("Choose the file of this recording")

@@ -19,11 +19,11 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..engine.config import resolve_path
 from ..engine.files import record_folder, recording_folders, stack_id_of
-from ..engine import viewing
+from ..engine import frap, viewing
 from ..engine.formats import KINDS as KINDS_OF_OTHERS
 from ..engine.listing import MOST, Listing
 from ..engine.playback import MEDIAN_FRAMES, Region, divide_by_median, find_recordings
-from ..engine.twophoton import stackcheck
+from ..engine.twophoton import fret, stackcheck
 from ..engine.twophoton.deconvolve import depths_in
 from ..engine.twophoton.rois import moved
 from ..engine.twophoton.settings import channel_words
@@ -63,6 +63,8 @@ STACK_TIP = "Show this z series in 3D, and find its dendrites and spines"
 AS_DEPTHS, AS_TIMES = "Show as z series", "Show as time series"
 AS_DEPTHS_TIP = "This file names no frame rate. If its images are depths and not times, they can be deconvolved and seen in 3D"
 CELLS, CELLS_TIP = "Auto ROIs (experimental)", "Let a network look for the cells of this time series and make ROIs of them"
+FRET_TIP = "Ratio of the acceptor and the donor of this recording: image and traces of the ROIs, with what was measured for its gains and wavelength"
+FRAP_TIP = "How the light comes back after the bleach: half-time and mobile fraction of the ROIs, or the FRET efficiency from a bleached acceptor"
 PICTURE_TIP = "The whole recording in one image in which cells stand out: mean, maximum and activity together, or the frames as they were recorded. Display only."
 
 
@@ -495,6 +497,15 @@ class PlaybackPage(QtWidgets.QWidget):
         self.cells_btn.clicked.connect(self._show_cells)
         self.cells_btn.hide()
         row.addWidget(self.cells_btn)
+        self.fret_btn, self.frap_btn = QtWidgets.QPushButton("FRET"), QtWidgets.QPushButton("FRAP")
+        self.fret_btn.setToolTip(FRET_TIP)
+        self.frap_btn.setToolTip(FRAP_TIP)
+        self.fret_btn.clicked.connect(self._show_fret)
+        self.frap_btn.clicked.connect(self._show_frap)
+        self.fret_window = self.frap_window = None  # of this recording
+        for w in (self.fret_btn, self.frap_btn):
+            w.hide()
+            row.addWidget(w)
         self._brain_names: set[str] = set()
         self.brain_btn = QtWidgets.QPushButton("Brain regions")
         self.brain_btn.setToolTip("The regions on the brain that were saved with this recording, as ROIs")
@@ -878,6 +889,7 @@ class PlaybackPage(QtWidgets.QWidget):
         if self.scale_window is not None:
             self.scale_window.close()  # of the recording before
         self.cells_btn.setVisible(_is_series(rec, self._layout))
+        self._offer_ratios(rec)
         self.depths_btn.setVisible(self._may_be_depths())
         self.depths_btn.setText(AS_DEPTHS if self._layout is None else AS_TIMES)
         self.depths_btn.setToolTip(AS_DEPTHS_TIP if self._layout is None else "They are times after all")
@@ -992,6 +1004,30 @@ class PlaybackPage(QtWidgets.QWidget):
             self.hologram_window = HologramWindow(self)
             join(self, "Hologram", self.hologram_window)
         self.hologram_window.open(self._rec)
+
+    def _offer_ratios(self, rec) -> None:
+        """FRET: of a recording that names donor and acceptor. FRAP: of one with a bleach. The windows belong to one recording."""
+        if self.fret_window is not None:
+            self.fret_window.end()
+        for w in (self.fret_window, self.frap_window):
+            if w is not None:
+                w.close()
+                w.deleteLater()
+        self.fret_window = self.frap_window = None
+        self.fret_btn.setVisible(fret.of_recording(rec) is not None)
+        self.frap_btn.setVisible(self._layout is None and frap.offered(rec, self.engine.cfg))
+
+    def _show_fret(self):
+        if self.fret_window is None:
+            from .twophoton.fret_window import FileSource, FretWindow
+            self.fret_window = FretWindow(FileSource(self), self)
+        self.fret_window.open()
+
+    def _show_frap(self):
+        if self.frap_window is None:
+            from .twophoton.frap_window import FrapWindow
+            self.frap_window = FrapWindow(self, self)
+        self.frap_window.open()
 
     def _find_cells(self, rec):
         """Of a time series that is shown now, by itself; None: this is none."""
@@ -1771,8 +1807,11 @@ class PlaybackPage(QtWidgets.QWidget):
             self.deconvolve.tick()
             self._offer(self.stack_btn, self.stack_window, STACK_TIP)
             self._offer(self.hologram_btn, self.hologram_window, HOLOGRAM_TIP)
+        if self._rec is not None:
+            self._offer(self.fret_btn, self.fret_window, FRET_TIP)
         if self._rec is not None and self._layout is None:
             self._offer(self.cells_btn, self.cells_window, CELLS_TIP)
+            self._offer(self.frap_btn, self.frap_window, FRAP_TIP)
             if self._cells_later and self.cells_btn.isEnabled():
                 self._find_cells(self._rec)
         if self._rec is None or busy:

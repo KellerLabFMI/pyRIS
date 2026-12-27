@@ -46,6 +46,7 @@ class OptoTarget:
     fill: str = "center"
     spacing_px: float = 20.0
     aspect: float = 1.0  # height / width in pixels of what is round or square in the tissue (two-photon: pixels are not square)
+    z_um: float = 0.0  # below the imaging plane; only a hologram reaches other depths
 
     def points(self) -> list[tuple[float, float]]:
         if self.aspect == 1.0:

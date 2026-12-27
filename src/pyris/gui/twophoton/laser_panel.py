@@ -27,6 +27,8 @@ def in_use(slider: SliderWithBox) -> bool:
 
 
 class LaserPanel(theme.Panel):
+    changed = QtCore.Signal()  # the plan of the scan is another one
+
     def __init__(self, engine):
         super().__init__("Laser and detectors")
         self.engine = engine
@@ -57,6 +59,23 @@ class LaserPanel(theme.Panel):
         v.addLayout(theme.side_by_side((wavelength, 0), (theme.form_field(self.power_words, self.power), 1)))
         v.addLayout(theme.side_by_side((self.shutter, 0), (self.laser_state, 1)))
 
+        # ---- a second laser that takes turns with it
+        self.second = None
+        if cfg["second_laser"]["present"]:
+            d = cfg["second_laser"]
+            self.turns = QtWidgets.QCheckBox("Two lasers in turn")
+            self.turns.setChecked(int(cfg["acquisition"]["lasers"]) == 2)
+            self.turns.setToolTip(f"One frame with the {cfg['imaging_laser']['name']}, the next one with {d['name']}, and so on: each has half of the frames. "
+                                  "Off: the second laser stays dark")
+            self.turns.clicked.connect(self._turns)
+            self.second_words = theme.ElidedLabel(d["name"])
+            self.second = SliderWithBox(0, 100, 0, 0.5, "%")
+            self.second.setToolTip("Power of the second laser. More than its limit in Settings is refused")
+            self.second.value_changed.connect(self._second)
+            field = theme.form_field(self.second_words, self.second)
+            self.turns.setFixedWidth(150)
+            v.addLayout(theme.side_by_side((self.turns, 0), (field, 1)))
+
         # ---- its dispersion compensation
         self.dispersion = None
         if cfg["imaging_laser"]["dispersion"]:
@@ -86,7 +105,7 @@ class LaserPanel(theme.Panel):
 
         # ---- opto laser
         self.opto = None
-        if engine.has_opto:
+        if engine.has_opto and not engine.same_beam:  # the imaging laser itself needs no switch of its own
             nm = float(cfg["laser"].get("wavelength_nm") or 0)
             self.opto = self._toggle("Opto laser", "Emission of the optogenetic laser. Light comes only with the pulses of the Stimulation page; a recording "
                                      "with pulses switches it on by itself. Off after Stop and when pyRIS closes", lambda on: self.engine.set_opto(on, self.opto_mw.value()),
@@ -160,6 +179,16 @@ class LaserPanel(theme.Panel):
         if not self.status.isHidden():
             show_value(self.power, self.engine.links["power"].state.get("percent", 0.0))
 
+    def _second(self, percent):
+        self._try(lambda: self.engine.set_second_power(percent))
+        if not self.status.isHidden():
+            show_value(self.second, self.engine.links["power"].state.get("second", 0.0))
+
+    def _turns(self, on):
+        self._try(lambda: self.engine.set_lasers(2 if on else 1))
+        self.turns.setChecked(int(self.engine.cfg["acquisition"]["lasers"]) == 2)
+        self.changed.emit()
+
     def _opto_power(self, mw):
         if self.opto.isChecked():
             self._try(lambda: self.engine.set_opto(True, mw))
@@ -198,6 +227,15 @@ class LaserPanel(theme.Panel):
         mw = self.engine.power_mw(percent)
         self.power_words.setText("Laser power" + (f", {mw:.1f} mW at the sample" if mw is not None else
                                                   ", mW at the sample not measured"))
+        if self.second is not None:
+            d, now = self.engine.cfg["second_laser"], float(power.state.get("second", 0.0))
+            self.turns.setEnabled(self.engine.state != "recording")
+            self.second.setEnabled(power.connected)
+            if not in_use(self.second):
+                show_value(self.second, now)
+            mw = self.engine.second_mw(now)
+            self.second_words.setText(d["name"] + (f", {float(d['nm']):g} nm" if d["nm"] else "")
+                                      + (f", {mw:.1f} mW at the sample" if mw is not None else ", mW at the sample not measured"))
         for k, (on, gain) in enumerate(self.pmts):
             for w in (on, gain):
                 w.setEnabled(pmt.connected)

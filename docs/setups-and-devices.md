@@ -64,7 +64,7 @@
 | SpikeGadgets Main Control Unit at USB | `uv sync` | [the D2XX driver of FTDI](ephys.md#at-the-usb-socket) |
 | behaviour camera | `uv sync --extra behaviour-camera` (adds PyAV, ONNX Runtime and Harvesters) | the software of the camera's maker ([Basler, FLIR, Allied Vision](behaviour-camera.md#cameras-of-basler-flir-and-allied-vision)), or NI-IMAQdx (NI Vision Acquisition Software) |
 | optical mouse at the ball (VR controller) | `uv sync --extra ball-mouse` (adds pyvisa) | NI-VISA, and the driver for this mouse |
-| virtual reality on a projector or on displays | `uv sync --extra vr-screen` (adds GLFW and ModernGL) | |
+| virtual reality on a projector or on displays; a light modulator that is a screen of the PC | `uv sync --extra vr-screen` (adds GLFW and ModernGL) | |
 | finding cells and spines in the Data viewer and in Quests | `uv sync --extra find-cells-spines` (adds ONNX Runtime) | |
 | every setup | | NI-DAQmx driver, and the [private settings](#private-settings) |
 
@@ -256,16 +256,18 @@ other programs that run the same device, and tried with imitations only. They ar
 | PI C-884 and C-863 with motor stages | PI's drivers for EPICS and Micro-Manager, Odemis, the manual of the C-863.12 | *Stop*, direction of z. Find its reference position and switch its motors on in PIMikroMove first |
 | Thorlabs Elliptec ELL14 with a half-wave plate | pylablib, Micro-Manager | the angle with the least light. It turns once when pyRIS connects; pyRIS closes a shutter first, and without one does not connect it |
 | Thorlabs K10CR1, or PRM1-Z8 at a KDC101 or TDC001, with a half-wave plate | Thorlabs' protocol as pylablib sends it | the same; after its power was off it turns to its zero, for up to a minute |
-| Acousto-optic modulator on an analog output | the same driver as the Pockels cell | voltages with the least and the most light |
+| Pockels cells with a Conoptics amplifier (302RM, 302A, 275, 25A), AOMs with a driver of AA Opto-Electronic, Gooch & Housego, IntraAction or Isomet, any other modulator on an analog output | the makers' data sheets | its input (50 Ω needs an amplifier), voltages with the least and the most light, [mirrors and modulator together on an oscilloscope](two-photon.md#imaging-laser-switched-together-with-the-mirrors) |
+| Light modulators (SLM) for holographic stimulation: Meadowlark on PCIe, Hamamatsu X15213, HOLOEYE PLUTO-2.1, any that is a screen of the PC | the makers' data sheets; the meaning of the library calls from slmsuite (MIT) | with the laser blocked: how long a pattern takes; with a power meter: the light is in the spots, not in the zero order; [the steps before the first use](two-photon.md#many-targets-at-once-with-a-light-modulator) |
 | Coherent Chameleon Discovery | Coherent's manual, ACQ4 | the form of its answers |
 | Cobolt 06-MLD and 06-DPL (stimulation) | Cobolt's manual of the 12 V series, pycobolt, Cobolt's adapter for Micro-Manager | that it stays dark while it starts, how long the start takes |
 | Omicron LuxX, LuxX+, PhoxX (stimulation) | data sheet of the LuxX+, Omicron's adapter for Micro-Manager, navigate; Omicron's list of commands is not public | the start, the enable input |
 | Vortran Stradus (stimulation) | Vortran's manual and its note on modulation, vortran_laser, navigate | the start, its power reading while it is dark |
 
 - **Two-photon lasers with a second beam** (Discovery, Spectra-Physics InSight): pyRIS does not open the second beam. The page Devices says when it is open, and it is closed with the program.
-- **Two-photon lasers of one wavelength, and any other without a driver** (Coherent Axon, Spark ALCOR, Toptica FemtoFiber ultra, Fidelity, Monaco): choose *Two-photon laser
-  run by hand*. The laser is switched on, and its shutter moved, at the laser; pyRIS needs its wavelength and says everywhere that it cannot see its shutter. The microscope
-  should have a shutter of its own (`scanner.shutter_line`). A modulator inside the laser is the device *Acousto-optic modulator*: enter its voltage with the least and the
+- **Two-photon lasers of one wavelength, and any other without a driver** (Coherent Axon, Spark ALCOR, Toptica FemtoFiber ultra, Fidelity, Monaco): choose *Laser of
+  one wavelength, or run by hand*. The laser is switched on at the laser; pyRIS needs its wavelength. With a shutter in its beam on a digital output (`imaging_laser.shutter_line`)
+  pyRIS opens and closes that one. Without it the shutter is moved by hand, pyRIS says everywhere that it cannot see it, and the microscope should have a shutter of its own
+  (`scanner.shutter_line`). A modulator inside the laser is the device *Acousto-optic modulator*: enter its voltage with the least and the
   most light, for Axon TPC and ALCOR XSight between 0 and 5 V.
 - **Dispersion compensation** (DeepSee of the InSight and the Mai Tai, Chameleon Vision, Discovery) stays as it is set in the maker's program, unless "Set its
   dispersion compensation in pyRIS" is ticked in Settings, Imaging laser. Then the Laser panel shows it, within the limits that the laser gives for its wavelength.
@@ -316,7 +318,8 @@ press *Create* on GitHub. Please report too when everything works.
 | Stage | moves of at most 10 µm or 1° | 100 µm or 5°, then 1,000 µm or 10° until Stop, the limits and the hand control are checked |
 | Micromanipulator | moves inwards of at most 10 µm; the way out is always free | 100 µm, then 1,000 µm |
 | Laser, also those of the photometry | 10 % of its highest power | the highest power in *Settings* |
-| Two-photon laser power | 5 %; no z series that raises the power above it | the highest power in *Settings* |
+| Two-photon laser power, also that of a second laser and of pulses with the imaging beam | 5 %; no z series that raises the power above it | the highest power in *Settings* |
+| Light modulator for holograms | 10 % of the highest power of the stimulation laser | the highest power in *Settings* |
 
 - The checklist itself moves, lights and switches nothing. It only has a Stop button.
 - A check with a risk opens only when all checks above it are done, none has failed, everything is ticked, the device answers and nothing is recorded.
@@ -365,7 +368,8 @@ In each file, `what` says in one sentence what the device is for, and `tried: tr
 3. Enter the lines and ports that you know. Look on this computer lists its NI boards and COM ports; it opens and switches nothing.
 4. Save. The setup is in the list at once, with simulated devices.
 
-- **Each recording also becomes an [NWB file](files.md#nwb-files)**, which programs of other laboratories can read. Settings, *General* switches it off.
+- **Images are recorded [straight into NWB](files.md#images-straight-into-nwb)**, one file per channel with its settings inside. Settings, *Storage* switches it off.
+- **Each recording also becomes one [NWB file](files.md#one-file-of-the-whole-recording)**, which programs of other laboratories can read. Settings, *General* switches it off.
 - **A line that nobody has entered is empty** and pyRIS does not use it. It is never filled with a line of another setup.
 - **The hardware is used** once everything needed is entered and somebody has ticked in Change setup that it was checked at the setup. After a
   change of a device or line it has to be ticked again.

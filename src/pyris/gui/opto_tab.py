@@ -26,7 +26,7 @@ from . import tables, theme
 from .reset_view import ResetView
 
 # column of a plan: its heading
-T_HEADS = {"name": "Name", "shape": "Shape", "x": "x (px)", "y": "y (px)", "radius": "Radius (px)", "width": "Width (px)", "height": "Height (px)",
+T_HEADS = {"name": "Name", "shape": "Shape", "x": "x (px)", "y": "y (px)", "z_um": "Depth (µm)", "radius": "Radius (px)", "width": "Width (px)", "height": "Height (px)",
            "fill": "Fill", "spacing_px": "Spacing (px)"}
 E_HEADS = {"start_s": "Start (s)", "targets": "Targets", "pulse_ms": "Pulse (ms)", "freq_hz": "Frequency (Hz)", "n_pulses": "Pulses",
            "power_mw": "Power (mW)", "repeats": "Repeats", "repeat_interval_s": "Repeat every (s)", "dwell_us": "Dwell (µs)", "label": "Label"}
@@ -148,6 +148,7 @@ class OptoTab(QtWidgets.QWidget):
         tl.addLayout(row)
         self.tt = QtWidgets.QTableWidget()
         tables.set_up(self.tt, T_HEADS.values(), [T_HEADS[k] for k in T_COLS if k not in ("name", "shape", "fill")])
+        self.tt.setColumnHidden(T_COLS.index("z_um"), True)  # only holograms reach other depths
         self.tt.itemChanged.connect(self._targets_edited)
         self.tt.itemSelectionChanged.connect(self.changed.emit)
         tl.addWidget(self.tt)

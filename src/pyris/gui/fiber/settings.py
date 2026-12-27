@@ -5,7 +5,7 @@ from __future__ import annotations
 from .. import settings_page
 from ..settings_page import LIVE, _Field
 
-NOT_HERE = ("online_compression", "codec", "level", "delete_raw_after_verify")
+NOT_HERE = ("record_nwb", "online_compression", "codec", "level", "delete_raw_after_verify")
 
 
 def sections(cfg) -> list:

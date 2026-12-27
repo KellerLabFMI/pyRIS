@@ -218,8 +218,9 @@ DEFAULTS: dict = {
     },
     "storage": {
         "save_details": False,  # an _acq.json with all details beside each recording
+        "record_nwb": False,  # the images go straight into one .nwb file per channel that has its settings in it, instead of .wid and .wii (nwbmovie.py)
         "frame_details": False,  # times, camera counter and stimulation for each frame: engine/framelog.py. New setups have it on (newrig.py)
-        "online_compression": False,  # compress in a background process that follows the raw file
+        "online_compression": False,  # of the .wid: compress in a background process that follows the raw file
         "codec": "zstd",  # zstd (Blosc2) | gzip (readable by plain MATLAB h5read)
         "level": 1,  # higher levels gained 0-3 % on real recordings and are much slower
         "delete_raw_after_verify": False,

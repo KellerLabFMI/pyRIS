@@ -18,6 +18,8 @@ from .scan import MIRRORS, RESONANT
 WORLD = ("x", "y", "z_fine", "z_coarse", "rotation", "power", "gain0", "gain1", "on0", "on1", "shutter", "beam", "nm",
          "focus", "focus_at", "focus_live",  # of a focus lens: where it shall be, where it is, does the scanner move it?
          "mirror_zero", "mirror_on",  # MEMS mirror whose amplifier the lens driver switches (mems.enabled_by_lens): scanner at 0 V; amplifier on
+         "power_at", "second", "power_live",  # timed modulator (beam.py): the power that the scanner plays now, that of the second laser, does it play at all?
+         "slm_wanted", "slm_shown",  # numbers of the patterns of the light modulator (slm.py): which one the scan needs, which one is there; -1: none
          "grid")  # simulated: a slide with a grid is under the objective (distortion.py)
 AXES = ("x", "y", "z_fine", "z_coarse", "rotation")
 
@@ -80,6 +82,7 @@ class Scanner(Device):
 
     mirrors = (RESONANT,)
     problem = ""  # why it cannot go on; the acquisition then ends
+    keeper = None  # of the holograms in this run (slm.py)
     calm = False  # the next scan is a time series, during which nobody moves the focus
     flicker_problem = ""  # why the monitor flicker stopped; a scan goes on
 
@@ -125,6 +128,7 @@ class Digitizer(Device):
     mirrors = (RESONANT,)
     line_offset = 0  # samples, on top of digitizer.start_delay
     pulses = None  # of the opto laser in this run: only the simulated one looks at them
+    keeper = None
 
     def set_line_offset(self, samples: int) -> None:
         """Brings the two scan directions in line. Also while it runs."""
@@ -210,7 +214,16 @@ class Detector(Device):
 
 class ImagingLaser(Device):
     """The tuneable laser: wavelength and its own shutter. It is not switched off when the program closes, because it
-    needs long to warm up; its shutter is closed."""
+    needs long to warm up; its shutter is closed.
+
+    talks: False for a laser that is run by hand, of which pyRIS knows only the wavelength that was entered."""
+
+    talks = True
+
+    @staticmethod
+    def has_shutter(d: dict) -> bool:
+        """Whether pyRIS can close a shutter of it, with these settings (imaging_laser)."""
+        return True
 
     def __init__(self, cfg, world=None):
         super().__init__(cfg, world)
@@ -277,11 +290,12 @@ class Power(Device):
     angle, a Pockels cell over its voltage."""
 
     light_while_opening = False
+    with_mirrors = False  # a voltage of a board says how much light there is, so it can be played together with the mirrors (power.timed)
 
     def __init__(self, cfg, world=None):
         super().__init__(cfg, world)
         self.d = cfg["power"]
-        self.percent = 0.0
+        self.percent = self.second = 0.0
 
     def check(self, percent: float) -> None:
         if not 0 <= percent <= float(self.d["max_percent"]):
@@ -295,6 +309,27 @@ class Power(Device):
         self._write(float(percent) / 100)
         self.percent = float(percent)
 
+    def check_second(self, percent: float) -> None:
+        """Of the second laser (second_laser)."""
+        d = self.cfg["second_laser"]
+        if not d["present"]:
+            raise RuntimeError("This setup has no second imaging laser.")
+        if not 0 <= percent <= 100:
+            raise ValueError(f"Power {percent:g} % is outside 0 to 100 %.")
+        if self.first_use:  # its modulator is switched by the same driver
+            self.first_use.check("Power of the second laser", percent, "percent")
+        if percent and not d["mw_at_full"]:
+            raise ValueError("Measure the power of the second laser at the sample with the most light first, and enter it (second_laser.mw_at_full).")
+        mw = percent / 100 * float(d["mw_at_full"] or 0)
+        if mw > float(d["max_power_mw"]):
+            raise ValueError(f"{percent:g} % are {mw:.3g} mW at the sample; {float(d['max_power_mw']):g} mW are allowed (second_laser.max_power_mw).")
+
+    def set_second(self, percent: float) -> None:
+        """The scanner plays its modulator: this is only what is wanted."""
+        self.check_second(percent)
+        self._tell(second=percent)
+        self.second = float(percent)
+
     @staticmethod
     def phase(fraction: float) -> float:
         """0 to 1: how far from the least to the most light (45 degrees of the plate, or the voltage of the cell)."""
@@ -307,11 +342,12 @@ class Power(Device):
         return True
 
     def status(self) -> dict:
-        return {"percent": self.percent, "arrived": self.arrived()}
+        return {"percent": self.percent, "arrived": self.arrived(), "second": self.second}
 
     def close(self) -> None:
         try:
             if self.connected:
+                self._tell(second=0)
                 self.set_percent(0.0)
         finally:
             super().close()

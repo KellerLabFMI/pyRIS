@@ -46,7 +46,7 @@ class FiberEngine(Engine):
     EMISSION_S = 20.0  # an OBIS can take several seconds from the command to the light
 
     def __init__(self, cfg: dict):
-        cfg["storage"]["online_compression"] = False  # its formats are not those of .wid
+        cfg["storage"].update(online_compression=False, record_nwb=False)  # its formats are not those of .wid
         cfg["raw_ending"] = ""  # TIFF stays TIFF
         self.fibers: list = []  # traces.Roi in sensor pixels
         self.fiber_set = ""  # the name that recordings get; it says if the set was changed

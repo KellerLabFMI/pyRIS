@@ -1,0 +1,9 @@
+# Isomet, drivers of the series 230: 1 V for the full depth, 50 ohm, DC coupled. Not run on a rig yet.
+name: Isomet AOM, driver 230
+what: "AOM with a driver of the series 230, 0 to 1 V. Its input has 50 ohm: use an amplifier"
+kind: power
+driver: pockels_cell
+automatic: false
+settings:
+  power:
+    limit_v: [0.0, 1.0]

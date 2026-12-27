@@ -52,14 +52,14 @@ def _folders() -> dict:
                 lost_frames_folder=str(folder / "lost"))
 
 
-def _window(rig: str):
-    """A setup as main.py opens it, with simulated devices. Gives (seconds until it is drawn, application, engine, window)."""
+def _window(rig: str, **settings):
+    """A setup as main.py opens it, with simulated devices. settings: such as storage={...}, those that this version has. Gives (seconds until it is drawn, application, engine, window)."""
     began = time.perf_counter()
     from PySide6 import QtWidgets
 
     from labstyle import apply_plot_style, apply_style
     from pyris import rigs
-    app = QtWidgets.QApplication(sys.argv[:1])
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
     apply_style(app)
     apply_plot_style()
     known = rigs.rigs()[rig]
@@ -71,6 +71,8 @@ def _window(rig: str):
         from pyris.engine.config import load_config
         cfg = load_config(known.path)
         cfg.update(_simulate=True, **_folders())
+        for part, values in settings.items():
+            cfg[part].update({k: v for k, v in values.items() if k in cfg[part]})
         engines = [rigs.load_class(known.engine)(cfg)]
         window = rigs.load_class(known.engine, window=True)(engines[0])
     window.resize(1920, 1010)
@@ -290,6 +292,100 @@ def measure_behaviour():
     _end(engines)
 
 
+def measure_live_while_recording():
+    """How long after its arrival in the computer an image is on the screen: live view alone, and while each kind of file is recorded. In turns, there and back."""
+    _took, app, engines, window = _window(_made("two-cameras", "widefield", cameras=2), storage={"record_nwb": True})
+    engine, storage, seconds = engines[0], engines[0].cfg["storage"], 4
+    came, shown = {}, {}
+    latest = engine.latest_frame
+
+    def get(i):
+        at = int(engine.previews[i].head[6]) / 1e9
+        got = latest(i)
+        if got is not None:
+            came[i] = at
+        return got
+    engine.latest_frame = get
+
+    def until(done, most, delays=None):
+        end = time.perf_counter() + most
+        while not done() and time.perf_counter() < end:
+            app.processEvents()
+            if delays is not None:
+                delays += [(time.perf_counter() - at) * 1000 for at in came.values()]
+            came.clear()
+            time.sleep(0.0005)
+    kinds = ["live view", "live view while recording .wid", *(["live view while recording .nwb"] if "record_nwb" in storage else [])]
+    until(lambda: False, 3)  # the processes of the cameras load what they need
+    for kind in kinds + kinds[::-1]:
+        if kind == "live view":
+            engine.start_live()
+        else:
+            storage["record_nwb"] = kind.endswith(".nwb")
+            engine.start_recording(duration_s=seconds + 1)
+        until(lambda: False, 1)
+        until(lambda: False, seconds - 1, shown.setdefault(kind, []))
+        lost = [] if kind == "live view" else engine.job["parts"][0]["results"]
+        if kind == "live view":
+            engine.stop()
+        until(lambda: engine.state == "idle", 60)
+        if engine.state != "idle" or lost and any(r["lost"] or r["write_error"] for r in lost.values()):
+            raise SystemExit(f"{kind}: the recording was not as it should be: {lost}")
+    out = {}
+    if min(map(min, shown.values())) > 1e4:
+        raise SystemExit("This version does not say when an image came")
+    for kind, delays in shown.items():
+        delays.sort()
+        out[f"{kind}: image on the screen after, ms"] = delays[len(delays) // 2]
+        out[f"{kind}: 95 % of the images after, ms"] = delays[int(0.95 * (len(delays) - 1))]
+    print(RESULT + json.dumps(out), flush=True)
+    _end(engines)
+
+
+def measure_tracking_while_recording():
+    """How long after the arrival of an image of the behaviour camera its points are known, and how many images per second are followed: alone, and while
+    two widefield cameras record each kind of file on the same computer. With a real network, that of the mouse from the side."""
+    import numpy as np
+    _took, app, cameras, _w = _window(_made("behaviour", "behaviour"), simulation={"first_s": 1e6})  # it gets no start signal: a recording of its own would come now and then
+    _took, app, engines, _w2 = _window(_made("two-cameras", "widefield", cameras=2), storage={"record_nwb": True})
+    tracking, engine, storage, seconds = cameras[0], engines[0], engines[0].cfg["storage"], 5
+
+    def until(done, most):
+        end = time.perf_counter() + most
+        while not done() and time.perf_counter() < end:
+            app.processEvents()
+            time.sleep(0.001)
+        return done()
+    tracking.set_tracking(on=True, method="network", model="models/behaviour/mouse_from_the_side.onnx", binning=2)
+    until(lambda: False, 3)
+    if not until(lambda: tracking.tracking_status == "ready" and len(tracking._points) > 20, 60):
+        raise SystemExit(f"The tracking does not follow: {tracking.tracking_state()[1]}")
+    kinds = ["tracking", "tracking while recording .wid", *(["tracking while recording .nwb"] if "record_nwb" in storage else [])]
+    delays, rates = {k: [] for k in kinds}, {k: [] for k in kinds}
+    for kind in kinds + kinds[::-1]:
+        if kind != "tracking":
+            storage["record_nwb"] = kind.endswith(".nwb")
+            engine.start_recording(duration_s=seconds + 1)
+            until(lambda: False, 1)
+        began = time.perf_counter()
+        until(lambda: False, seconds - 1)
+        got = [p for p in list(tracking._points) if p[0] >= began]
+        delays[kind] += [p[1] for p in got]
+        rates[kind].append(len(got) / (seconds - 1))
+        lost = engine.job["parts"][0]["results"] if kind != "tracking" else {}
+        if not until(lambda: engine.state == "idle", 60) or any(r["lost"] or r["write_error"] for r in lost.values()):
+            raise SystemExit(f"{kind}: the recording was not as it should be: {lost}")
+    out = {}
+    for kind in kinds:
+        if not delays[kind]:
+            raise SystemExit(f"{kind}: no points")
+        out[f"{kind}: points after, ms"] = float(np.median(delays[kind]))
+        out[f"{kind}: 95 % of the points after, ms"] = float(np.percentile(delays[kind], 95))
+        out[f"{kind}: from one followed image to the next, ms"] = 1000 / float(np.mean(rates[kind]))
+    print(RESULT + json.dumps(out), flush=True)
+    _end([*cameras, *engines])
+
+
 def _signals(rig: str, start, has_data, pause: float = 0.01, what: str = "signals") -> None:
     """Opening a window with traces, and drawing them while the simulated devices send. has_data(engine, window): there is something to draw. pause: in s, so
     long that something new has come each time."""
@@ -432,7 +528,6 @@ def measure_find_reference():
 def measure_files():
     """Writing: what the process of a camera has to do per frame, into the cache of the system. Reading: Playback."""
     import numpy as np
-    from pyris.engine.playback import Player, Region
     from pyris.engine.twophoton.binfile import BinWriter
     from pyris.engine.widfile import WidWriter
     folder, rng = Path(tempfile.gettempdir()), np.random.default_rng(0)
@@ -450,8 +545,24 @@ def measure_files():
     out["write 200 frames .bin, ms"] = _shortest(
         lambda: write(lambda at: BinWriter(at, (400, 750)), folder / "S2-T1_ch525.bin", lines, 200), 5) * 1000
     path.with_suffix(".wii").write_text("FrameRate=100\n", encoding="utf-8")
+    out |= _viewer(path, "Playback")
+    try:
+        from pyris.engine.nwbmovie import NwbWriter
+        from pyris.engine.playback import NwbMovie  # noqa: F401
+    except ImportError:
+        return out
+    path = folder / "S1-T2_ch525.nwb"
+    w = NwbWriter(path, "ch525", frames[0].shape, 100, 100.0, {})
+    out["write 100 frames .nwb, ms"] = _shortest(lambda: [w.write(frames[i % 4]) for i in range(100)], 1) * 1000
+    w.close(False)
+    w.finish({})
+    return out | _viewer(path, "Playback of .nwb")
 
-    player = Player()
+
+def _viewer(path: Path, called: str) -> dict:
+    """The answers of the data viewer: opening, the next images, one from anywhere, the trace of a ROI."""
+    from pyris.engine.playback import Player, Region
+    out, player = {}, Player()
 
     def until(done, pause=0.0005):
         end = time.perf_counter() + 60
@@ -460,21 +571,25 @@ def measure_files():
             assert not errors and time.perf_counter() < end, errors or "Playback does not answer"
             time.sleep(pause)
 
-    def show(n):
-        for i in range(n):
+    def show(frames):
+        for i in frames:
             player.request(i)
             until(player.take_frames, 0)  # a pause lasts about as long as a frame takes, and would be what is measured
-    try:
+
+    def open_it():
         player.open(str(path))
-        until(player.take_frames)
-        out["Playback, 20 frames, ms"] = _shortest(lambda: show(20), 10) * 1000
+        until(player.take_frames, 0)
+    try:
+        out[f"{called}, open, ms"] = _shortest(open_it, 5) * 1000
+        out[f"{called}, 20 frames, ms"] = _shortest(lambda: show(range(20)), 10) * 1000
+        out[f"{called}, 20 frames from anywhere, ms"] = _shortest(lambda: show([37 * i % 100 for i in range(1, 21)]), 10) * 1000
         rois = iter([Region(name, "circle", x, 300, radius=20) for name, x in zip("abcde", range(200, 700, 100))])
 
         def trace():
             roi = next(rois)  # a new one each time, because a trace is calculated once
             player.set_regions([roi])
             until(lambda: (t := player.trace(0, roi)) and t.complete)
-        out["Playback, trace of a ROI, ms"] = _shortest(trace, 5) * 1000
+        out[f"{called}, trace of a ROI, ms"] = _shortest(trace, 5) * 1000
     finally:
         player.shutdown()
     return out
@@ -685,6 +800,9 @@ def measure_spikegadgets_driver():
     unit = t.Unit(electrodes=256)
     patch.setattr(t.sg, "socket", unit.socket)
     patch.setattr(t.sg, "select", unit.select)
+    if hasattr(t.sg, "udp_ports"):  # not in versions before #637
+        patch.setattr(t.sg.udp_ports, "own_address", lambda *_: "192.168.0.2")
+        patch.setattr(t.sg.udp_ports, "program_at", lambda *_: "")
     board = t.sg.SpikeGadgets(t.settings(*(f"H1-{k + 1}" for k in range(256))))
     board.open()
     board.start()
@@ -925,7 +1043,7 @@ class Comparison:
 
 # ------------------------------------------------------------------ what the values say; also for tools/speed_note.py
 LAB = re.compile(r" rig\d|^start to ")  # a setup of the lab by its name, and the whole program, which opens one
-OPENING, LIVE = ("open ", "all pages "), ("live ", "points of an image ")
+OPENING, LIVE = ("open ", "all pages "), ("live ", "points of an image ", "tracking")
 RECORDING = ("write ", "read ", "output of the board", "closed loop", "24 fibres", "Register", "miniscope, background", "distortion of", "average lines",
              "photometry, two", "arena, ", "two galvos", "MEMS mirror", "FLIR")
 GROUPS = ("Setups of the lab", "Modules: opening", "Modules: live view", "Modules: memory", "Modules: while recording", "Modules: data viewer and finished files")

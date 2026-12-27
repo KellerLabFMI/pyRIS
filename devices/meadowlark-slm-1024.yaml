@@ -1,0 +1,11 @@
+# Data sheet HSP/UHSP 1024 x 1024, rev. 08/22: 17.4 mm, 8 bits, 488 to 1650 nm by version. At 1064 nm the liquid crystal follows within 5.5 ms (HSP)
+# or 2.0 ms (UHSP): slm.settle_ms. The highest intensity is not in it: ask the maker before a pulsed laser is let in. Not run on a rig yet.
+name: Meadowlark SLM 1024 x 1024 (HSP, UHSP)
+what: "Splits the beam of the stimulation laser into one spot for each target; on a PCIe card, over the maker's library"
+kind: slm
+driver: meadowlark
+automatic: false
+settings:
+  slm:
+    pixels: [1024, 1024]
+    pitch_um: 17.0
