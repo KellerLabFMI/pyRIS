@@ -442,7 +442,7 @@ class RigDialog(QtWidgets.QDialog):
 
     def _show(self, page: int) -> None:
         self.pages.setCurrentIndex(page)
-        self.head.setText(f"{PAGES[page]} (step {page + 1} of {len(PAGES)})")
+        self.head.setText(f"{page + 1} of {len(PAGES)}: {PAGES[page]}")
         self.help.setText(("Everything can be changed later, except the first kind and the short name. Equipment can be added at any time.",
                            "Choose the hardware from what pyRIS supports. What you do not know yet can stay open.",
                            "Enter only what you know. What is empty is shown as not set, and pyRIS does not use it.",
