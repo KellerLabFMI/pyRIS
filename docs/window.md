@@ -243,6 +243,7 @@ The files are only read.
 | Leica | `.lif`, `.lof` | not with a real file |
 | Olympus | `.oib`, `.oif` with its folder | `.oif`: real files |
 | Imaris | `.ims`, from version 5.5 on | files made by the tests |
+| Trodes (SpikeGadgets) | `.rec`: electrodes, digital and analog inputs, motion sensors | files made by the tests |
 | NWB | `.nwb`: image series, all signals with a time, trials | real files with signals; images: files made by the tests |
 
 - **Time series or z series?** If there are more times than depths, each depth is a time series, and *Layer* chooses it, as with a piezo. Otherwise it is
@@ -257,6 +258,9 @@ The files are only read.
 - **NWB:** signals and images have the times of the file, counted from the first image. Trials can be chosen as events, for the mean response around them. Images are
   taken as [time, x, y], as the standard says; a file that has them the other way round is seen mirrored at its diagonal. Not shown: ROI masks, spike times,
   and images that are in a file beside it.
+- **Trodes:** also recordings of loggers without a cable, once Trodes or its *DataLoggerGUI* has made a `.rec` file of them. The electrodes are named by their nTrode, `3-1` is the first one of
+  nTrode 3; of the other inputs, those that were displayed in Trodes are there. A Trodes file has no images. Missing samples, as of a radio link, leave a gap at the right
+  time, and a message says how many. A recording in several parts is opened part by part. Position tracking and spikes that Trodes keeps in files beside it are not shown.
 - **In the list,** a TIFF counts as a recording if it has more than one image. Figures and masks are left out.
 
 ## Borders between panels
