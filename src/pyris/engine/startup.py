@@ -30,6 +30,7 @@ class StartsUp:
         self._startup = c
         try:
             c.work(*self._startup_steps())
+            self._tell_untested(c)
         finally:
             self._startup_over.set()
         for item in c.failed:  # the devices have told their errors already: no second entry in the problem strip
@@ -39,6 +40,14 @@ class StartsUp:
         elif not c.failed:
             self._msg("Startup check: everything is there, all outputs are in their start state.")
         return c
+
+    def _tell_untested(self, c: Checklist) -> None:
+        """That a driver answers does not mean that it does the right thing: whoever is there should look at it."""
+        from ..drivers import untested
+        names = list(untested(self.cfg).values())
+        if names:
+            c.add_untested(names)
+            self._msg(f"Untested: pyRIS has not been used with a real one yet of {', '.join(names)}. Check what it does before you rely on it.", "WARN")
 
     def _end_startup(self) -> None:
         """First of all when the program closes: two checklists must not switch the same devices."""

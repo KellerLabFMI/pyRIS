@@ -1,0 +1,9 @@
+name: ASI Tiger
+what: "Controller of ASI's modular stages, on a COM port"
+kind: stage
+driver: asi
+automatic: false
+settings:
+  stage:
+    name: Tiger
+    baud: 115200

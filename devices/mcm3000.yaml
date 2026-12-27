@@ -1,0 +1,9 @@
+name: Thorlabs MCM3000
+what: "Three-axis controller of Thorlabs' Cerna microscopes and focus modules, on a COM port"
+kind: stage
+driver: mcm3000
+automatic: false
+settings:
+  stage:
+    name: MCM3000
+    baud: 460800
