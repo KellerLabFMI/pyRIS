@@ -746,8 +746,10 @@ after a restart because devices are opened at start.
 - Emission is switched on only after every check of a run has passed, and off again if its start fails. A laser that
   does not confirm "off" is reported as an error (its TTL line is low all the same).
 - Manual laser in the calibration tab is off by default and marked CAUTION; it uses the power set there.
+- Page Channels (`gui/in_out.py`): the tabs Inputs and Outputs (Shreyas, 2026-12-27), filled when the page is first seen, because that loads the drivers. `catalogue.in_and_out`
+  makes the lists from the `wiring` of the drivers and `Engine.outputs`; a terminal or counter that gives a signal has `gives` in its `Wire`. `catalogue.device_of` names the board.
 - Test outputs (page Channels, `Engine.outputs`, `set_output`; also of the ephys, there through `Core.test`): every digital output by hand, only while idle. They go
-  off when the page is left and before every run. The button shows the state the board has confirmed.
+  off when the tab or the page is left and before every run. The button shows the state the board has confirmed.
 - Function generator (same panel, `engine/function_generator.py`): each output that is on can have a wave. The board plays them all from its sample clock
   (`HandWaves`), not a timer; exceptions, for a look at a wire only: boards without a clock for their digital lines, and the start trigger and sync pulse of the
   ephys, which software sets (up to 5 Hz). `limits()` has a highest frequency and a shortest time high or low for each kind of output; beyond them a wave
@@ -758,7 +760,7 @@ after a restart because devices are opened at start.
   up to 20 Hz (a choice, not from a data sheet) and with jumps up to `galvo.max_step_v`. An axis without a wave waits at the centre. The laser stays as it is, so off
   unless it is switched on by hand. Afterwards the galvos are parked.
 - Test inputs (`gui/input_tests.py`, Channels pages of the auxiliary recorder and of the ephys): only looks at what is read anyway, four times per second and only while the page is
-  seen; with a closed loop that needs the computer as rarely as the other plots (`live_view.due`). The outputs of the ephys are on that page too.
+  seen; with a closed loop that needs the computer as rarely as the other plots (`live_view.due`). The outputs of the ephys are on the other tab.
 - The test pulse of the Opto page is a board waveform (`pulse_generator`), so its length does not depend on the window.
 - **If the program crashes or is killed, a recording goes on to its planned end** (`engine/alone.py`, `tests/test_alone.py`), because the cameras, the board and the two-photon
   scan have processes of their own. They notice within a second that the window is gone. A small window (`gui/alone_panel.py`) then tells until when it records, and has a
@@ -1845,7 +1847,7 @@ main program; files as before (`.lvd`). Song detection, playback, error handling
   at the start of listening the driver decides, so that a wrong number of a board never keeps a setup from recording.
 - **Trigger channel**: the window calls it "pyRIS start trigger in". Its name in the `.ach` file stays (`shutter`): the analysis programs of the
   lab look for the channel by that name.
-- **Channels**: `show` and `save` of each channel (Shreyas, 2026-12-24). All are sampled; the writer picks the columns to save, as they were
+- **Channels**: `show` and `save` of each channel (Shreyas, 2026-12-24). In the window, ticking Save also ticks Show (Shreyas, 2026-12-27). All are sampled; the writer picks the columns to save, as they were
   when the recording began, and the `.ach` file numbers only those. The trigger channel is always saved. `use_channels` changes them without a
   restart: listening stops and starts again, and if the board refuses, the old channels are used again. Names come from `devices/signal-*.yaml`; others
   are kept in `own_signals`. Playback in the VR controller needs its channels in the file.

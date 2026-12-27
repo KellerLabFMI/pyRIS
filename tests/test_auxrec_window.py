@@ -363,6 +363,38 @@ def test_the_highest_rate_is_beside_the_sampling_rate(window, tmp_path):
 
 
 @no_recording
+def test_what_is_saved_is_also_shown(window):
+    w = window
+    w.until(lambda: w.engine.listening)
+    page = w.channels
+    show, save = (page.table.cellWidget(1, c).tick for c in (0, 1))
+    save.click()
+    show.click()
+    assert not save.isChecked() and not show.isChecked()
+    page.apply()
+    assert w.shown == [0]
+    show, save = (page.table.cellWidget(1, c).tick for c in (0, 1))
+    save.click()
+    assert show.isChecked()
+    page.apply()
+    assert w.shown == [0, 1] and w.cfg["channels"][1]["save"]
+    show, save = (page.table.cellWidget(1, c).tick for c in (0, 1))
+    show.click()  # saved and not seen is possible too
+    assert save.isChecked() and not show.isChecked()
+
+
+@no_recording
+def test_the_device_stands_beside_the_input(window):
+    from PySide6 import QtCore
+    page = window.channels
+    head = page.table.horizontalHeader()
+    assert [page.table.horizontalHeaderItem(head.logicalIndex(v)).text() for v in range(3, 6)] == ["Input", "Device", "Values"]
+    assert "simulated" in page.table.item(0, 7).text() and not page.table.item(0, 7).flags() & QtCore.Qt.ItemFlag.ItemIsEditable
+    window.show_page("Channels")
+    assert [page.parts.tabs.tabText(k) for k in range(2)] == ["Inputs", "Outputs"]
+
+
+@no_recording
 def test_inputs_are_tested_beside_the_table_of_the_channels(window):
     w = window
     w.show_page("Channels")

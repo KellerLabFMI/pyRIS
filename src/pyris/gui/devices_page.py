@@ -175,7 +175,7 @@ class TestPanel(theme.Panel):
     __test__ = False  # not a test class for pytest
     HEADINGS = {"light": "Light sources", "shutter": "Shutters", "trigger": "Triggers and markers", "galvo": "Galvos", "pulse": "Pulse outputs"}
     WORDS = ("For checking wiring and light sources while nothing runs. An output stays on, or goes on and off with its function generator, until you switch it "
-             "off, leave this page, or start Live or a recording.")
+             "off, leave this tab or page, or start Live or a recording.")
 
     def __init__(self, engine):
         super().__init__("Test outputs")

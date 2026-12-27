@@ -47,7 +47,7 @@ micromanipulator.
   board is not read. A line stays high until you switch it off, a pulse output gives one pulse of 0.1 s. With the
   [function generator](window.md#devices-and-test-outputs) a pulse output gives a train of 1 minute, up to 1000 Hz and timed by the board; the sync pulse goes up to
   5 Hz and the start trigger to 1 Hz, both timed by the computer. All go off when you leave the page, and before the
-  program listens again. A start trigger given by hand starts the other programs as a real one does. They are also on the page *Channels*, below *Test inputs*:
+  program listens again. A start trigger given by hand starts the other programs as a real one does. They are also on the page *Channels*, tab *Outputs*. The tab *Inputs* has *Test inputs*:
   what each input reads now, its lowest and highest value in the last 2 s, and the signal of the one you choose. The inputs are only read while the program listens.
 - The command to a cell and the current of electrodes are not among them. For the first use a [seal test](#patch-clamp), for the second a train on the page Stimulation.
 - **Log:** what happened, with the time.

@@ -254,7 +254,7 @@ class AuxRecWindow(BaseWindow):
         before = (QtWidgets.QWidget(), self.ephys) if host is None else ()  # images: never on this computer, so the page is empty and locked
         self.behaviour, self.sensory = (BehaviourPage(self), SensoryPage(self, self.stim)) if host is None else (None, None)
         self.vr = self.sensory and self.sensory.vr
-        self.channels = ChannelsPage(engine, self._channels_changed)
+        self.channels = ChannelsPage(engine, self._channels_changed, own_page=host is None)
         own = (self.behaviour, self.stim, self.sensory, self.training, self.channels) if host is None else (self.stim, self.log)
         for w in (*before, page, *own, self.settings):
             self.pages.addWidget(w)

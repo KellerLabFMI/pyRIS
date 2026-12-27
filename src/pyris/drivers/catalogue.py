@@ -7,6 +7,7 @@ to every engine with a board that has a wire for its list; what has to be entere
 from __future__ import annotations
 
 import copy
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -146,6 +147,92 @@ def places(cfg: dict, only: str | None = None) -> list[Place]:
                 needed = w.needed(cfg) if callable(w.needed) else w.needed
                 out.setdefault(path, Place(w, path, kind, f"{name}: {w.label}" if name else w.label, bool(needed)))
     return list(out.values())
+
+
+@dataclass(frozen=True)
+class Line:
+    """One input or output for the page Channels."""
+    name: str
+    line: str  # as it is entered, without the name of the board; empty: not entered
+    device: str  # the board, because a setup can have several: Dev1 (NI PCIe-6363)
+    what: str  # what is connected there
+
+
+BOARD_OF = {"board": "board", "scanner": "scanner", "modulation": "modulation", "analog_in": "analog_in", "patch": "patch", "led_switch": "led_switch",
+            "lines": "lines"}  # kind of device: section of the settings with the name of its board
+_WITH_BOARD = re.compile(r"/?((?!port\d)[A-Za-z]\w*)/(.+)", re.IGNORECASE)  # Dev1/port0/line2, but not port0/line2
+
+
+def device_of(cfg: dict, kind: str, line: str = "") -> str:
+    """The board with this line, by its name in NI MAX and its model, or the device if it has no such name."""
+    named, own = _WITH_BOARD.fullmatch(line), str((cfg.get(BOARD_OF.get(kind)) or {}).get("device") or "")
+    name = named[1] if named else own
+    if kind not in cfg["hardware"] or (name and kind not in BOARD_OF) or (named and own and named[1].lower() != own.lower()):  # another board than that of this kind
+        return name
+    model = "simulated" if is_simulated(cfg, kind) else _model(cfg, kind)
+    name = name or ("not entered" if kind in BOARD_OF else "")
+    return f"{name} ({model})" if name and model else name or model
+
+
+def _model(cfg: dict, kind: str) -> str:
+    chosen = expected(cfg, kind)
+    return devices()[chosen].name if chosen in devices() else ""
+
+
+def _direction(wire: Wire) -> str:
+    if wire.kind in ("ao", "do", "do_timed") or wire.gives:
+        return "out"
+    return "in" if wire.kind in ("ai", "di", "terminal") else ""  # a counter inside the board has no wire
+
+
+def in_and_out(cfg: dict, switched=()) -> tuple[list[Line], list[Line]]:
+    """The inputs, without those of the list `channels`, and the outputs. switched: Engine.outputs(), those that the panel Test outputs has. They are
+    there also with simulated devices, whose lines nobody has to enter."""
+    ways: dict = {"in": [], "out": []}
+    recorded = {str(c.get("input") or "").lower() for c in cfg.get("channels") or [] if isinstance(c, dict)}
+    for p in places(cfg):
+        way = _direction(p.wire)
+        value = str(p.value(cfg) or "")
+        if way and p.path[0] != "channels" and not (p.wire.kind == "ai" and value.lower() in recorded):
+            ways[way].append((p, value))
+    hidden, out = set(), []
+    for o in switched:
+        same = next((k for k, (p, value) in enumerate(ways["out"]) if k not in hidden and
+                     (value and value in o["line"].split(", ") or not value and not o["line"] and p.label.startswith(o["name"]))), None)
+        p = None if same is None else ways["out"][same][0]
+        hidden.add(same)
+        kind = p.kind if p else next((k for k in ("board", "patch", "lines") if k in cfg["hardware"]), "")
+        out.append(_line(cfg, kind, o["name"], o["line"], p.wire.label if p and p.wire.label != o["name"] else ""))
+    out += [_of(cfg, p, value) for k, (p, value) in enumerate(ways["out"]) if k not in hidden]
+    return [_of(cfg, p, value) for p, value in ways["in"]], out + _stimulation(cfg)
+
+
+def _line(cfg: dict, kind: str, name: str, line: str, what: str) -> Line:
+    named = _WITH_BOARD.fullmatch(line)
+    return Line(name, named[2] if named else line, device_of(cfg, kind, line), what)
+
+
+def _of(cfg: dict, p: Place, line: str) -> Line:
+    entry = p.label.removesuffix(p.wire.label).rstrip(": ")
+    if not entry and p.path[0] == "led_switch" and p.path[-2] == "leds":
+        entry = str(p.path[-1])  # the name of the LED
+    return _line(cfg, p.kind, entry or p.wire.label, line, p.wire.label if entry else "")
+
+
+def _stimulation(cfg: dict) -> list[Line]:
+    """Lines of an auxiliary computer that belong to the pages for stimulation and training. Only those that are entered; they are tried there."""
+    from ..engine.licks.settings import OUTPUTS
+    from ..engine.stim.modules import MODULES
+    if "pulse_out" not in cfg["hardware"]:
+        return []
+    out = []
+    for key, entered in (cfg.get("stim_lines") or {}).items():
+        m = MODULES.get(key)
+        for signal, words in (m.signals if m else {}).items():
+            if line := str((entered or {}).get(signal) or "").strip():
+                out.append(_line(cfg, m.board, f"{m.name}: {words}", line, f"Switched on the page {m.page}"))
+    return out + [_line(cfg, "valves", OUTPUTS[k], line, "Switched on the page Training")
+                  for k, v in (cfg.get("valves") or {}).items() if k in OUTPUTS and (line := str(v.get("line") or "").strip())]
 
 
 def choices_of(cfg: dict, kind: str, path: str) -> list[tuple]:

@@ -12,17 +12,20 @@ from ...engine.auxrec.settings import ABOUT, START_IN, always_saved, known_signa
 from ...engine import profiles
 from ...engine.config import save_overrides
 from ...engine.sampling import n_channels, whole
+from ...drivers import catalogue
 from .. import tables, theme
 from ..borders import SIDE, Borders
+from ..in_out import DEVICE_TIP, InOut
 from ..input_tests import InputTests
 
 COLUMNS = ("show", "save", "name", "input", *ABOUT)
-HEADERS = ("Show", "Save", "Name", "Input", "Values", "Key", "Description")
-TIPS = {"show": "Draw this channel on the Record page", "save": "Write this channel to the .lvd and .ach files",
+HEADERS = ("Show", "Save", "Name", "Input", "Values", "Key", "Description", "Device")  # the device is shown beside the input
+TIPS = {"show": "Draw this channel on the Record page", "save": "Write this channel to the .lvd and .ach files. Ticking it also ticks Show",
         "name": "Choose a known signal, or type a new name: it stays in the list", "input": "Input of the board, for example ai5",
-        "values": "Only written to the .ach file", "key": "Only written to the .ach file",
+        "values": "Limits and steps of the signal, for example [0 5] or [-10:0.1:10]. Only written to the .ach file", "key": "Only written to the .ach file",
         "description": "Only written to the .ach file"}
 SHOW, SAVE, NAME, INPUT = range(4)
+DEVICE = len(COLUMNS)
 
 
 class _Name(QtWidgets.QComboBox):
@@ -82,14 +85,19 @@ class _Typed(tables._Cells):
 
 
 class ChannelsPage(QtWidgets.QWidget):
-    def __init__(self, engine, changed=lambda sections: None):
-        """changed: called when the engine uses other channels, with the sections of the settings that were saved."""
+    def __init__(self, engine, changed=lambda sections: None, own_page: bool = True):
+        """own_page: with the tabs Inputs and Outputs. Without: the inputs only, for the page of the window around it (all_pages.py).
+        changed: called when the engine uses other channels, with the sections of the settings that were saved."""
         super().__init__()
         self.cfg, self.engine, self.changed = engine.cfg, engine, changed
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         columns = Borders(SIDE, "columns")
-        lay.addWidget(columns)
+        if own_page:
+            self.parts = InOut((engine,), columns)
+            lay.addWidget(self.parts)
+        else:
+            lay.addWidget(columns)
         panel = columns.add(theme.Panel("Channels"), share=1)
         self.inputs = columns.add(InputTests(engine, self._read, "Changed channels: after Apply."), 460)
         panel.body.addWidget(theme.label(
@@ -98,6 +106,8 @@ class ChannelsPage(QtWidgets.QWidget):
         tables.set_up(self.table, HEADERS)
         for c, key in enumerate(COLUMNS):
             self.table.horizontalHeaderItem(c).setToolTip(TIPS[key])
+        self.table.horizontalHeaderItem(DEVICE).setToolTip(DEVICE_TIP)
+        self.device = catalogue.device_of(self.cfg, "analog_in") or "not entered"
         self.typed = _Typed(self.table)
         for c in range(INPUT, len(COLUMNS)):
             self.table.setItemDelegateForColumn(c, self.typed)
@@ -106,8 +116,10 @@ class ChannelsPage(QtWidgets.QWidget):
         self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.verticalHeader().setDefaultSectionSize(SIZE["control_height"] + 4)
         head = self.table.horizontalHeader()
-        for c, width in enumerate((62, 62, 210, 90, 130, 260)):
+        for c, width in enumerate((62, 62, 210, 90, 130, 180)):
             self.table.setColumnWidth(c, width)
+        head.moveSection(DEVICE, INPUT + 1)
+        self.table.setColumnWidth(DEVICE, 170)
         head.setStretchLastSection(True)
         panel.body.addWidget(self.table, 1)
         self.fastest = theme.Status()
@@ -196,6 +208,8 @@ class ChannelsPage(QtWidgets.QWidget):
             lay.addWidget(tick, 0, QtCore.Qt.AlignmentFlag.AlignCenter)
             cell.tick = tick
             tick.installEventFilter(self)
+            if col == SAVE:  # what is saved is also seen, unless Show is taken off again
+                tick.clicked.connect(lambda on, show=self.table.cellWidget(r, SHOW).tick: show.setChecked(True) if on else None)
             self.table.setCellWidget(r, col, cell)
         known = known_signals(self.cfg)
         name = _Name(known, c.get("name", ""))
@@ -211,6 +225,10 @@ class ChannelsPage(QtWidgets.QWidget):
             item = QtWidgets.QTableWidgetItem(str(c.get(COLUMNS[col]) or ""))
             item.setToolTip(f"{item.text()}\nClick the pencil to change it".strip())
             self.table.setItem(r, col, item)
+        device = QtWidgets.QTableWidgetItem(self.device)
+        device.setFlags(device.flags() & ~QtCore.Qt.ItemFlag.ItemIsEditable)
+        device.setToolTip(f"{self.device}\n{DEVICE_TIP}")
+        self.table.setItem(r, DEVICE, device)
         self.table.blockSignals(False)
         if channel is None:
             self.table.setCurrentCell(r, NAME)

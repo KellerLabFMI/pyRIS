@@ -201,11 +201,21 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 
 ## Devices and test outputs
 
+The page *Channels* has the tabs **Inputs** and **Outputs**. Each lists all lines of this program, with the board of each (*Device*: its name in NI MAX and its model),
+because a setup can have several boards.
+
+- *Inputs*: if the auxiliary recorder runs in this window, its channels are here, with names, values, key and description that
+  you can change ([how](auxiliary-and-vr.md)). *Other inputs* are read by the devices and not recorded, such as the exposure output of a camera. A recorder on another computer has its
+  inputs on its own page *Channels*.
+- *Outputs*: all lines that the boards give, and *Test outputs* beside them. Outputs that this panel does not have are tried where they are used: stimulation and valves on their pages,
+  the scanner and detectors of a two-photon microscope with *Live*.
+
 The Devices page has a card for each device, with its address and status, *Connect all*, and the log with INFO, WARN and ERROR.
 *Try untested devices…* is a checklist for devices that pyRIS has never been used with, and ends in a report: see [Untested devices](setups-and-devices.md#untested-devices).
 
-*Test outputs*, on the page *Channels*, switches light sources, shutters and trigger lines by hand to check the wiring. All of them go off with *All off*, when you
-leave the page, and before Live or a recording.
+*Test outputs*, on the tab *Outputs*, switches light sources, shutters and trigger lines by hand to check the wiring. All of them go off with *All off*, when you
+leave the tab or the page, and before Live or a recording. To see an output at an input of the recorder, take the panel into a window of its own: it stays on
+as long as that is seen.
 
 Each output has a **function generator**: choose a wave in place of *Steady*, enter its numbers below, and press *Start*. Several outputs can run at the same time,
 each with its own wave. A changed number applies at once; all waves then begin anew together.

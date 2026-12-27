@@ -266,6 +266,7 @@ def test_test_outputs_go_off_when_nobody_sees_them_any_more(app, start):
     calls, tests = [], w.devices.tests
     tests.all_off = lambda: calls.append(1)
     w.show_page("Channels")
+    w.added_pages["Channels"].tabs.setCurrentIndex(1)
     w.detach.take_out(tests)
     app.settle()
     w.show_page("Recordings")
