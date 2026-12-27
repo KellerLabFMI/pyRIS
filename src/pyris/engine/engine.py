@@ -39,6 +39,7 @@ from .guard import Guard
 from .laser import MissingLaser, NoLaser
 from .optics import laser_label
 from .notes import Notes
+from .nwbmovie import beside, recover, takes_all_room
 from .playback import Player
 from .stim.control import ImagingStim, write_given
 from .shutdown import Checklist, NotUsed, end_process, files_told, wait_for
@@ -869,12 +870,12 @@ class Engine(StartsUp):
                 job["wii_exposure_s"] = sched.light_s
                 job["record"] = {"part": specs[c], "frames_per_file": per_file, "n_frames": n_cycles * len(es),
                                  "frames_per_channel": n_cycles, "saved": [k for k, e in enumerate(es) if e in by_cam[c]],
-                                 "done_marker": bool(self.cfg["storage"]["online_compression"])}
+                                 "done_marker": self.compresses}
             self.cam_cmd[c].put(("start", job))
         self.state = "recording"
         self._start_run(gen)
         self._write_planned(self.job, part)
-        if self.cfg["storage"]["online_compression"]:
+        if self.compresses:
             self._start_compressors(self.job, [e["channel"] for e in saved])
         self._sign_in(self.job, part)
         files = f", in {self.job['n_files']} files" if self.job["n_files"] > 1 else ""
@@ -900,8 +901,9 @@ class Engine(StartsUp):
         job = self.job
         if self.state != "recording" or not job:
             return []
+        has_room = sum(p["frames"] for p in job["parts"]) if takes_all_room(job["cfg"]) else 0
         return [(camera_folder(job["cfg"], e["camera"]), job["frame_bytes"]
-                 * max(0, job["n_frames"] - int(self.cam_progress[e["camera"]].get("written", 0))))
+                 * max(0, job["n_frames"] - max(has_room, int(self.cam_progress[e["camera"]].get("written", 0)))))
                 for e in job["channels"]]
 
     READING_MAX_WAITING = 4  # frames waiting in a camera or for the disk: playback pauses
@@ -1021,7 +1023,7 @@ class Engine(StartsUp):
                 if job["n_files"] > 1:
                     extra.update(File_of_recording=f"{part['index'] + 1} of {job['n_files']}",
                                  First_StackID=job["parts"][0]["stack"], First_frame_in_recording=part["first"])
-                if job["cfg"].get("raw_ending") and (own := said(names[f"wid{k}"].suffix, ".wid")):
+                if job["cfg"].get("raw_ending") and names[f"wid{k}"].suffix != ".nwb" and (own := said(names[f"wid{k}"].suffix, ".wid")):
                     extra["Raw_ending"] = own
                 outputs.append({"wid": str(names[f"wid{k}"]), "wii": str(names[f"wii{k}"]),
                                 "frames_csv": str(names[f"frames{k}"]), "wii_extra": extra, **self._details_spec(job, part, e)})
@@ -1235,6 +1237,11 @@ class Engine(StartsUp):
                 self.stop()
                 raise TimeoutError(problem)
 
+    @property
+    def compresses(self) -> bool:
+        """A compressed copy is made while recording. Only of .wid files."""
+        return bool(self.cfg["storage"]["online_compression"]) and not self.cfg["storage"].get("record_nwb")
+
     def _start_compressors(self, job, channels):
         """One low-priority process per channel; it gets the files of the recording one after the other."""
         from .compression import online_queue
@@ -1368,6 +1375,17 @@ class Engine(StartsUp):
                 self._msg(f"Camera {c} ({self.cfg['cameras'][c]['suffix']}) gets no frames. Is its trigger cable "
                           f"on {self.cfg['board']['camera_trigger_lines'][c]}, and its trigger input on?", "ERROR")
 
+    def _recover_nwb(self, job) -> None:
+        """The end of the files that a camera process left open because it was killed."""
+        for part in job["parts"]:
+            for e in job["channels"]:
+                movie = part["names"][f"wid{e['channel']}"]
+                if movie.suffix == ".nwb" and beside(movie).exists() and not self.cam_proc[e["camera"]].is_alive():
+                    try:
+                        recover(movie)
+                    except (OSError, KeyError, ValueError, RuntimeError) as error:
+                        self._msg(f"{movie.name} could not be closed: {error}", "ERROR")
+
     def _finish_recording(self) -> None:
         job = self.job
         self._laser_off()
@@ -1375,6 +1393,7 @@ class Engine(StartsUp):
             self.cam_cmd[c].put(("stop",))
         for q in (job.get("compress") or {}).values():
             q.put(None)
+        self._recover_nwb(job)
         started = [p for p in job["parts"] if p["started"]]
         for p in job["parts"]:
             if not p["started"]:

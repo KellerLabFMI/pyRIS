@@ -7,7 +7,8 @@ finishes the old file (flush to disk, frames csv, .wii), so neither the camera n
 A part is one file per channel of this camera, under one stack ID:
   {"index": 0, "outputs": [{"wid", "wii", "frames_csv", "wii_extra"}, ...],
    "lost_file": the temporary file of lostframes.py}
-The frames csv is written only if frames were lost. An output with "values_csv" also gets what the camera says about every frame (framevalues.py).
+The frames csv is written only if frames were lost. Of a .nwb it is inside, as the settings are (nwbmovie.py). An output with "values_csv" also gets what the
+camera says about every frame (framevalues.py).
 The first part comes with the job; the engine sends each next one well before it is needed.
 
 The frames are counted in units of the longest file. Each unit after the first is either the beginning of a new part
@@ -22,20 +23,32 @@ from __future__ import annotations
 import queue
 import threading
 import time
+from functools import partial
 
 from .exposure_log import BLANK
 from .framevalues import ValuesFile
 from .framelog import FrameLog, Share, saturated
 from .lostframes import LostFrames
-from .widfile import WidWriter, check_counters, write_wii
+from .widfile import WidWriter, check_counters, wii_values, write_wii
 
 
-def open_writer(output: dict):
-    """The writer of one movie: write(frame), frames, close(wait_for_disk). One that also has write_row(row) and
+def in_nwb(output: dict) -> bool:
+    """The images and their settings go into one file."""
+    return str(output["wid"]).endswith(".nwb")
+
+
+def open_writer(output: dict, info=None):
+    """info: the InfoWriter of the recording, for a file that has its settings inside.
+
+    The writer of one movie: write(frame), frames, close(wait_for_disk). One that also has write_row(row) and
     finish(extra) keeps the frame list and the details of the recording in files of its own (fiber/fiberfile.py)."""
     if "fiber" in output:
         from .fiber.fiberfile import FiberWriter
         return FiberWriter(output["wid"], output["wii"], **output["fiber"])
+    if in_nwb(output):
+        from .nwbmovie import NwbWriter
+        extra = output["wii_extra"]
+        return NwbWriter(output["wid"], extra["Channel"], info.frame_shape, extra["Frames_planned"], info.fps, info.values(extra))
     return WidWriter(output["wid"])
 
 
@@ -64,12 +77,12 @@ class FrameDetails(FrameLog):
 
 
 class _Part:
-    def __init__(self, spec: dict, last_counter: int | None):
+    def __init__(self, spec: dict, last_counter: int | None, info=None, ahead=None):
         self.index = spec["index"]
         self.first = spec["first"]  # its first frame, counted from the start of the recording
         self.before: _Part | None = None  # while channels still write into it
         self.outputs = spec["outputs"]
-        self.writers = [open_writer(o) for o in self.outputs]
+        self.writers = ahead.take() if ahead else [open_writer(o, info) for o in self.outputs]
         self.details = [FrameDetails(o["details"], self.first) if "details" in o else None for o in self.outputs]
         self.rows = [[] for _ in self.outputs]
         self.values = [ValuesFile(o["values_csv"], o.get("values_more")) if o.get("values_csv") else None for o in self.outputs]
@@ -102,7 +115,7 @@ class Recorder:
     STUCK_S = 120.0  # nothing written for so long: the disk or the network does not answer any more
 
     def __init__(self, first: dict, frames_per_file: int, max_queue: int, send, write_info, done_marker=False):
-        """write_info(path, extra) writes the .wii; send(kind, data) reports to the engine."""
+        """write_info(path, extra) writes the .wii, see InfoWriter; send(kind, data) reports to the engine."""
         self.per_file = int(frames_per_file)
         self.send = send
         self.write_info = write_info
@@ -114,6 +127,7 @@ class Recorder:
         self._last_counter = None
         self._missing = self._blank = 0  # so far
         self._specs: dict[int, dict] = {}  # unit -> what the engine said about it
+        self._ahead: dict = {}  # unit -> its files
         self._more = threading.Condition()
         self._part_of: dict[int, _Part] = {}  # unit -> the part that has its frames
         self._open: list[_Part] = []
@@ -137,6 +151,9 @@ class Recorder:
             part = self._part_of.get(unit)
             if part is None:
                 self._specs[unit] = spec
+                if not spec.get("goes_on") and any(in_nwb(o) for o in spec["outputs"]):
+                    from .nwbmovie import Ahead
+                    self._ahead[unit] = Ahead(*(partial(open_writer, o, self.write_info) for o in spec["outputs"]))
                 self._more.notify_all()
             elif spec.get("goes_on"):  # it did so already
                 part.changed(spec["outputs"])
@@ -180,13 +197,15 @@ class Recorder:
         while self._open:
             self._finish.put(self._open.pop(0))
         self._finish.put(None)
+        for ahead in self._ahead.values():
+            ahead.discard()
         while self._finisher.is_alive():
             self._finisher.join(0.05)
             tell()
 
     # ---------------- writer thread
     def _begin(self, unit: int, spec: dict) -> _Part:
-        part = _Part({"first": unit * self.per_file, **spec}, self._last_counter)
+        part = _Part({"first": unit * self.per_file, **spec}, self._last_counter, self.write_info, self._ahead.pop(unit, None))
         part.before = self._open[-1] if self._open else None
         self._open.append(part)
         self._part_of[unit] = part
@@ -285,13 +304,15 @@ class Recorder:
                     part.writers[k].close(wait_for_disk=not self._writer.is_alive())
                     if part.values[k] is not None and (problem := part.values[k].close()):
                         self.send("note", problem)
-                    if result["lost"]:
+                    if result["lost"] and not in_nwb(o):
                         self._write_rows(o["frames_csv"], part.rows[k], part.first)
                     extra = dict(o.get("wii_extra", {}))
                     extra["Frames_saved"] = part.writers[k].frames
                     extra["Frames_blank"] = result["blank_per_channel"][k]
                     extra["Frames_missing_camera_counter"] = result["missing"]
-                    if hasattr(part.writers[k], "finish"):
+                    if in_nwb(o):
+                        part.writers[k].finish(self.write_info.values(extra), self._columns(part.rows[k]) if result["lost"] else None)
+                    elif hasattr(part.writers[k], "finish"):
                         part.writers[k].finish(result)
                     else:
                         self.write_info(o["wii"], extra)
@@ -309,6 +330,15 @@ class Recorder:
                                     "write_error": error, "finish_s": round(time.perf_counter() - t, 3)})
 
     @staticmethod
+    def _columns(rows) -> dict:
+        """What _write_rows writes, for the file that has it inside. A number that there is not: -1, nan."""
+        out = {"blank": [int(r["status"] == BLANK) for r in rows], "camera_counter": [-1 if r["counter"] == "" else int(r["counter"]) for r in rows],
+               "arrival_s": [float("nan") if r["arrival"] == "" else float(r["arrival"]) for r in rows]}
+        if any("tick" in r for r in rows):
+            out["exposure_tick"] = [int(r["tick"]) if r.get("tick", "") != "" else -1 for r in rows]
+        return out
+
+    @staticmethod
     def _write_rows(path, rows, first_frame: int):
         with open(path, "w", encoding="utf-8") as f:
             # status: ok, or blank = all-zero frame put where a trigger gave no frame (exposure log).
@@ -321,13 +351,26 @@ class Recorder:
                 f.write(f"{r['frame'] - first_frame},{r['counter']},{a},{r['status']}" + (f",{r.get('tick', '')}" if ticks else "") + "\n")
 
 
-def info_writer(job: dict, frame_shape, exposure_log: bool):
-    """write_info for Recorder: the .wii with what the camera job knows."""
-    def write(path, extra):
-        if exposure_log:
+class InfoWriter:
+    """write_info for Recorder: the .wii with what the camera job knows, or the same values for a file that has them inside."""
+
+    def __init__(self, job: dict, frame_shape, exposure_log: bool):
+        self.job, self.frame_shape, self.exposure_log = job, tuple(frame_shape), exposure_log
+
+    @property
+    def fps(self) -> float:
+        return self.job["fps"]
+
+    def _about(self, extra: dict) -> tuple:
+        extra = dict(extra)
+        if self.exposure_log:
             extra["Exposure_log"] = "camera exposure output"
         else:
             extra.pop("Frames_blank", None)
-        write_wii(path, job["fps"], job.get("wii_exposure_s", job["exposure_s"]) * 1e3, job["roi"], frame_shape,
-                  extra)
-    return write
+        return self.fps, self.job.get("wii_exposure_s", self.job["exposure_s"]) * 1e3, self.job["roi"], self.frame_shape, extra
+
+    def values(self, extra: dict) -> dict:
+        return dict(wii_values(*self._about(extra)))
+
+    def __call__(self, path, extra: dict) -> None:
+        write_wii(path, *self._about(extra))

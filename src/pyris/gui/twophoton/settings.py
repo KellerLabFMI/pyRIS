@@ -7,7 +7,7 @@ from ...engine.twophoton.engine import NAMES
 from ...engine.twophoton.scan import GALVOS, MEMS, MIRRORS, RESONANT, why_not
 from ..ephys_traces import SETTING as EPHYS_FOLDERS
 from ..image_panel import FLIP_NOTE
-from ..settings_page import LIVE, RESTART, _Field as F, file_limit, nwb_file, own_ending
+from ..settings_page import LIVE, RESTART, _Field as F, file_limit, nwb_file, own_ending, record_nwb
 
 AXES = {"x": "x", "y": "y", "z_fine": "Fine z", "z_coarse": "Coarse z", "rotation": "Rotation"}
 
@@ -307,7 +307,7 @@ def sections(cfg: dict) -> list[tuple]:
             F(("psf", "middle"), "Measure beads only in this middle part of the lines", "float", lo=0.1, hi=1, decimals=2,
               tip="A resonant scanner is slower near the ends of the lines, so the pixels are narrower there")]),
         ("Storage", ("storage",), LIVE, [
-            *file_limit(),
+            *file_limit(), record_nwb(".bin and .ini"),
             F(("storage", "max_lost_percent"), "Stop at the next file if more frames than this were lost", "float", lo=0,
               hi=100, suffix=" %"),
             F(("storage", "save_details"), "Save all details of each recording in a file beside the movies (_acq.json)", "bool",

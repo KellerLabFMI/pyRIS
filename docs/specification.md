@@ -328,7 +328,7 @@ to arrival order and says so.
 
 ## 5. Compression
 
-The `.wid` is always written. Online compression (off by default, switched on in Settings, *Storage*; the Imaging page only says that it is on) is a separate low-priority process that reads the
+The `.wid` is always written, unless images go straight into NWB (5a), which has no compressed copy. Online compression (off by default, switched on in Settings, *Storage*; the Imaging page only says that it is on) is a separate low-priority process that reads the
 growing file from disk; if the CPU cannot keep up it simply finishes later, so it can never drop
 frames. Output HDF5, one chunk per frame, Blosc2-zstd with bit shuffle (about 2x on simulated data;
 real data will differ) or gzip (readable by plain MATLAB). Each copy is verified byte for byte
@@ -336,7 +336,8 @@ against the `.wid` before the raw file may be deleted (off by default).
 
 ## 5a. Notes, and one file of all computers (engine/notes.py, engine/combine.py)
 
-- The raw formats stay. An `.h5` that is being written the usual way cannot be opened any more if the program is killed, a `.wid` can; so nothing is recorded into an `.h5`.
+- The raw formats stay. An `.h5` that is being written the usual way cannot be opened any more if the program is killed, a `.wid` can. So the HDF5 library is never at work
+  while images are recorded: see the next part.
 - An engine calls `notes.sign_in` once a recording runs and `notes.sign_out` when its files are closed. Both only put it into a list and never raise. The thread first
   writes to `data/recording_notes/waiting`, then the checksums (it gives up as soon as `helpers.recording()`), then to the shared folder.
 - A listener signs in as soon as it knows the stack ID. A recording without one has no notes.
@@ -350,6 +351,19 @@ against the `.wid` before the raw file may be deleted (off by default).
   time stamp. What does not fit is not used, and `clocks/<name>` says so.
 - NWB: the lab's part is in `general/pyris`. pynwb does not read a file with a group of its own in `/scratch`.
 - Every engine test that looks at its files with `found_of` also combines them, and compares what is restored (tests/test_recorded.py).
+
+### Images straight into NWB (engine/nwbmovie.py)
+
+- `storage.record_nwb`, on for setups made in the start window (`newrig.empty`), off everywhere else, not for fibers.
+- pynwb makes the file with room for the planned images (one chunk per image, allocated at once, never filled) and closes it. The writer thread then writes each image as plain bytes
+  at its place, as into a `.wid`. At the end h5py shortens the data set. The list of the places is in front of the images, so that the room behind the last one is given back.
+- Making a file takes 0.04 to 0.15 s, so the next file of a recording is made in a thread when its stack ID is known (`Ahead`), and deleted if it is not needed.
+- More images than planned (no stack ID for the next file) go into `_2.nwb`.
+- Another thread notes about once a second how many images there are. After a kill, `recover` looks for the last image that is not empty and closes the file.
+- Images are not turned to [image, x, y] during a recording: that cost a third of the speed at the disk. `combine.py` turns them.
+- The data viewer reads the images as plain bytes too (`Images`). HDF5 is only asked once where they are.
+- Free space: on Windows the planned files have their room already (`takes_all_room`), so it is not counted twice.
+- `tools/performance.py` measures the data viewer, the live view and the live tracking for both kinds of file.
 
 ### NWB file of each recording (engine/nwb.py)
 

@@ -18,6 +18,7 @@ from pyris.engine import combine, framelog, newrig, notes, recorded
 from pyris.engine.calibration import GalvoCalibration, fit_map
 from pyris.engine.config import defaults, load_config
 from pyris.engine.engine import Engine
+from pyris.engine.nwbmovie import Images
 from pyris.engine.opto import OptoTarget, StimEvent
 from pyris.engine.recorder import FrameDetails
 from pyris.engine.twophoton.binfile import BinReader, read_ini
@@ -67,8 +68,9 @@ def test_on_for_new_setups(folder):  # noqa: F811
         newrig.write(path, first_of_each(engine))
         assert load_config(path)["storage"]["frame_details"] is True and newrig.read(path)["storage"]["frame_details"] is True
         old = path.read_text(encoding="utf-8")
-        assert "storage:\n  frame_details: true\n" in old
-        path.write_text(old.replace("storage:\n  frame_details: true\n", ""), encoding="utf-8")  # made before there was the switch
+        assert "  frame_details: true\n" in old
+        old = old.replace("  frame_details: true\n", "")
+        path.write_text(old if "  record_nwb: true\n" in old else old.replace("storage:\n", ""), encoding="utf-8")  # made before there was the switch
         assert load_config(path)["storage"]["frame_details"] is False and newrig.read(path)["storage"]["frame_details"] is False
 
 
@@ -92,11 +94,14 @@ def test_without_it_nothing_is_different(tmp_path):
 
 
 # ------------------------------------------------------------------ two-photon
-@pytest.mark.parametrize("raw", ["", "raw"])
+@pytest.mark.parametrize("raw", ["", "raw", "nwb"])
 def test_two_photon_each_frame_and_the_nwb_file(two_photon, tmp_path, raw):
-    """raw: an ending of its own for the raw files."""
+    """raw: an ending of its own for the raw files; nwb: the images straight into NWB."""
     e = two_photon(lose_frames=[60, 61])
-    e.cfg["raw_ending"] = raw
+    if raw == "nwb":
+        e.cfg["storage"]["record_nwb"] = True
+    else:
+        e.cfg["raw_ending"] = raw
     e.cfg["storage"].update(max_lost_percent=100, max_file_min=0.5 / 60)
     e.cfg["acquisition"]["duration_s"] = 1.0
     e.start_recording()
@@ -109,8 +114,8 @@ def test_two_photon_each_frame_and_the_nwb_file(two_photon, tmp_path, raw):
     found = tables_of(tmp_path)
     assert len(found) == 2  # one for each stack ID
     rows = [r for t in found.values() for r in t]
-    movies = [BinReader(p) for p in sorted((tmp_path / "data").glob(f"*_ch525.{raw or 'bin'}"))]
-    assert [len(t) for t in found.values()] == [m.n for m in movies]
+    movies = [len(Images(p)) if raw == "nwb" else BinReader(p).n for p in sorted((tmp_path / "data").glob(f"*_ch525.{raw or 'bin'}"))]
+    assert [len(t) for t in found.values()] == movies
     for t in found.values():
         assert [int(r["frame"]) for r in t] == list(range(len(t)))
         np.testing.assert_allclose([float(r["start_s"]) for r in t], np.arange(len(t)) / 200, atol=2e-6)
@@ -190,10 +195,10 @@ def test_readings_have_the_time_of_the_answer():
 
 
 # ------------------------------------------------------------------ widefield
-@pytest.mark.parametrize("mode, wired", [("separate", False), ("multiplexed", True)])
-def test_widefield(tmp_path, mode, wired):
+@pytest.mark.parametrize("mode, wired, nwb", [("separate", False, False), ("multiplexed", True, False), ("separate", False, True)])
+def test_widefield(tmp_path, mode, wired, nwb):
     cfg = _cfg(tmp_path, mode)
-    cfg["storage"].update(frame_details=True, max_file_min=1 / 60)
+    cfg["storage"].update(frame_details=True, record_nwb=nwb, max_file_min=1 / 60)
     if wired:
         cfg["board"]["camera_exposure_in"] = ["PFI0", "PFI1"]
     e = Engine(cfg)

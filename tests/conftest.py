@@ -1,12 +1,29 @@
 """For all tests."""
 
 import gc
+import multiprocessing
 import os
 import sys
+import time
 
 import pytest
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # as in pyris/main.py: numpy is not loaded yet
+
+
+@pytest.fixture(autouse=True)
+def processes_have_ended():
+    """A test ends the processes that it has started. One that goes on slows down all later tests, and it may be that a window or an engine of pyRIS does not end."""
+    before = multiprocessing.active_children()
+    yield
+    left = [p for p in multiprocessing.active_children() if p not in before]
+    end = time.monotonic() + 60  # a busy computer takes its time
+    for p in left:
+        p.join(max(0, end - time.monotonic()))
+    left = [p for p in left if p.is_alive()]
+    for p in left:
+        p.kill()
+    assert not left, f"still running: {', '.join(p.name for p in left)}"
 
 
 @pytest.fixture(autouse=True)

@@ -1,5 +1,6 @@
 """Several kinds of recording in one setup: chosen in the start window, added to a setup that exists, and only one at a time on a shared optical path."""
 
+import threading
 import time
 from pathlib import Path
 
@@ -498,6 +499,33 @@ def test_a_listener_knows_the_last_stack_id_when_it_listens(electrophysiology, a
     first, other = w.wins["electrodes"], w.wins["ephys"]
     until(app, lambda: w._ready_for("rec_btn") == [first] and other.engine.state == "live")
     first.engine.record()
+    until(app, lambda: other.engine.current_stack_id())
+    assert other.engine.current_stack_id() == first.engine.current_stack_id()
+
+
+def test_a_listener_sees_the_start_although_its_first_samples_come_late(electrophysiology, app, monkeypatch):  # noqa: F811
+    from pyris.engine.ephys import core, engine
+    listen, go = core.Core.listen, threading.Event()
+
+    def busy(self, *args):  # its program has told that it listens, and then the computer has something else to do
+        about, tell = listen(self, *args), self.tell
+
+        def told(kind, content=None):
+            tell(kind, content)
+            if kind == "done":
+                self.tell = tell
+                go.wait(30)
+        if not self.here:
+            self.tell = told
+        return about
+    monkeypatch.setattr(core.Core, "listen", busy)
+    monkeypatch.setattr(engine.EphysEngine, "PROCESS", False)
+    w = electrophysiology("ephys", ["electrodes"], {"electrodes": "xdaq-core2"})
+    first, other = w.wins["ephys"], w.wins["electrodes"]
+    first.engine.record()
+    until(app, lambda: first.engine.runs)
+    time.sleep(0.1)  # within this time the listener is told
+    go.set()
     until(app, lambda: other.engine.current_stack_id())
     assert other.engine.current_stack_id() == first.engine.current_stack_id()
 

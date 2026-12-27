@@ -366,7 +366,8 @@ In each file, `what` says in one sentence what the device is for, and `tried: tr
 3. Enter the lines and ports that you know. Look on this computer lists its NI boards and COM ports; it opens and switches nothing.
 4. Save. The setup is in the list at once, with simulated devices.
 
-- **Each recording also becomes an [NWB file](files.md#nwb-files)**, which programs of other laboratories can read. Settings, *General* switches it off.
+- **Images are recorded [straight into NWB](files.md#images-straight-into-nwb)**, one file per channel with its settings inside. Settings, *Storage* switches it off.
+- **Each recording also becomes one [NWB file](files.md#one-file-of-the-whole-recording)**, which programs of other laboratories can read. Settings, *General* switches it off.
 - **A line that nobody has entered is empty** and pyRIS does not use it. It is never filled with a line of another setup.
 - **The hardware is used** once everything needed is entered and somebody has ticked in Change setup that it was checked at the setup. After a
   change of a device or line it has to be ticked again.
