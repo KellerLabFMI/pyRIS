@@ -29,7 +29,7 @@ class DevicesPage(QtWidgets.QWidget):
         sim = [k for k in engine.kinds if is_simulated(cfg, k)]
         where = {"scanner": cfg["scanner"]["device"], "digitizer": cfg["digitizer"]["resource"],
                  "detector": ", ".join(d["gain_line"] for d in cfg["detectors"]),
-                 **{k: cfg[k]["com_port"] for k in ("imaging_laser", "power", "stage", "laser")}}
+                 **{k: cfg[k]["com_port"] for k in ("imaging_laser", "power", "stage", "laser")}, "pinhole": "wheel" if cfg["pinhole"]["library_folder"] else "set by hand"}
         self.cards = {}
         for k in engine.kinds:
             name = cfg[k]["name"] if k in ("imaging_laser", "laser") else NAMES[k]
@@ -74,6 +74,8 @@ class DevicesPage(QtWidgets.QWidget):
         if k == "detector":
             return "ok", "Connected", ", ".join(f"{pmt_name(e.cfg, i)} {'on' if on else 'off'} at {g:g} %" for i, (on, g) in
                                               enumerate(zip(s.get("on", []), s.get("gain", []))))
+        if k == "pinhole":
+            return "ok", "Connected", f"{label}, " + (f"{s['um']:g} µm" if s.get("um") else "size not known")
         if k == "laser":
             return ("warning" if s.get("emission") else "ok", "Emission on" if s.get("emission") else "Connected",
                     f"{label}, {s.get('power_mw', 0):.1f} mW (max {s.get('max_mw', 0):.0f} mW)")

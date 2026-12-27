@@ -19,6 +19,8 @@
                     of the ePhys page: classes of engine.ephys.device
   drivers/amplifier/  amplifiers for patch clamp that tell their settings: classes of engine.ephys.amplifier.AmplifierDevice
   drivers/manipulator/  micromanipulators for pipettes and electrodes: classes of engine.manipulator.ManipulatorDevice
+  drivers/disk/      spinning disk units in front of a camera: classes of engine.confocal.device.Disk
+  drivers/pinhole/   pinholes of a scan head: classes of engine.confocal.pinhole.Pinhole
   drivers/vr_screen/, vr_position/, vr_marker/  of the virtual reality: classes of engine.vr.device
 
 A new driver is a new file here, called like the `driver` name of the one class in it. Nothing else has to be changed. Its `wiring` lists
@@ -58,7 +60,7 @@ from ..engine.config import REPO_ROOT, YAML_LOADER
 WIDEFIELD = ("camera", "board", "laser")
 KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "power_meter",
          "analog_in", "ball", "analog_out", "modulation", "pulse_out", "sound_out", "valves", "patch", "amplifier", "electrodes", "lines", "manipulator",
-         "vr_screen", "vr_position", "vr_marker", "behaviour_camera", "trigger_in", "pulse_in", "led_switch")
+         "vr_screen", "vr_position", "vr_marker", "behaviour_camera", "trigger_in", "pulse_in", "led_switch", "disk", "pinhole")
 ENTRY_KINDS = ("led", "signal")  # not under `hardware`: they are an entry in a list of the rig file, led with or without a driver
 KIND_NAMES = {"camera": "Camera", "board": "Board for triggers and lights", "laser": "Opto laser", "scanner": "Scanner",
               "digitizer": "Digitizer", "detector": "Detectors", "imaging_laser": "Imaging laser", "power": "Laser power control", "stage": "Stage",
@@ -69,8 +71,9 @@ KIND_NAMES = {"camera": "Camera", "board": "Board for triggers and lights", "las
               "manipulator": "Micromanipulator", "vr_screen": "Screen of the virtual reality",
               "vr_position": "Input for the position", "vr_marker": "Marker outputs",
               "behaviour_camera": "Behaviour camera", "trigger_in": "Input for the start signal",
-              "pulse_in": "Inputs for copies of the stimulation", "led_switch": "Board that switches the LEDs of the Main", "led": "Light source", "signal": "Signal"}
-OPTIONAL = ("pulse_out", "sound_out", "valves", "amplifier", "lines", "manipulator", "pulse_in", "led_switch")  # a setup is complete without them
+              "pulse_in": "Inputs for copies of the stimulation", "led_switch": "Board that switches the LEDs of the Main",
+              "disk": "Spinning disk", "pinhole": "Pinhole of the scan head", "led": "Light source", "signal": "Signal"}
+OPTIONAL = ("pulse_out", "sound_out", "valves", "amplifier", "lines", "manipulator", "pulse_in", "led_switch", "disk", "pinhole")  # a setup is complete without them
 DEVICE_FOLDER = REPO_ROOT / "devices"
 SIMULATED = "simulated"
 AUTO = "auto"
@@ -90,6 +93,11 @@ class Device:
     what: str = ""  # what it is for, in one sentence
     tried: bool = False  # has pyRIS been used with a real one?
     entry: dict = field(default_factory=dict)  # of ENTRY_KINDS: {list of the rig file: the entry for it}
+
+
+def optional(engine_hardware: dict, kind: str) -> bool:
+    """Is a setup with these default devices complete without this kind? A pulsed laser is needed by a scan head, not by a camera."""
+    return kind in OPTIONAL or engine_hardware.get(kind) == NONE
 
 
 def kinds(cfg: dict) -> tuple:

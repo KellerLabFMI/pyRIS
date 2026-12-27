@@ -10,6 +10,8 @@ class SimulatedImagingLaser(ImagingLaser):
 
     def open(self):
         self._sim_open("imaging_laser")
+        if not self.d["max_nm"]:
+            self.d = {**self.d, "min_nm": 690, "max_nm": 1040}
         self.label = "simulated tuneable laser"
         self.nm, self.shutter, self.ready_at = 930.0, False, 0.0
         self._tell(nm=self.nm, beam=False)

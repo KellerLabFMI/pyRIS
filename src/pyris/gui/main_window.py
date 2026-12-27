@@ -145,6 +145,13 @@ class MainWindow(BaseWindow):
         self.left.setContentsMargins(0, 0, 4, 0)
         self.left.setSpacing(8)
         self._build_timing()
+        self.confocal = None
+        if engine.confocal is not None:
+            from .confocal_panel import ConfocalPanel
+            self.confocal = ConfocalPanel(engine)
+            self.confocal.changed.connect(self._disk_changed)
+            self.confocal.exposure_wanted.connect(self._take_exposure)
+            self.left.addWidget(self.confocal)
         self._build_channels()
         self._build_roi()
         self._build_recording()
@@ -435,6 +442,16 @@ class MainWindow(BaseWindow):
             w.editingFinished.connect(self._update_timing)
         for w in (self.enforce_exp, self.enforce_fps):
             w.toggled.connect(self._update_timing)
+
+    def _disk_changed(self):
+        if self.engine.state != "recording":
+            self._update_timing()
+
+    def _take_exposure(self, ms: float):
+        """An exposure that fits the disk."""
+        self.enforce_exp.setChecked(True)
+        self.exp.setValue(ms)
+        self._update_timing()
 
     def _build_channels(self):
         a = self.cfg["acquisition"]
@@ -1191,6 +1208,8 @@ class MainWindow(BaseWindow):
             self.live_view.instead(state == "recording", self.done_share(), self.counter.text())
             self.stim.update_state()
             self.sensory.update_state()
+            if self.confocal is not None:
+                self.confocal.update_state(self._sched)
         busy = state != "idle"
         self.live_btn.setEnabled(not busy and bool(self._sched and self._sched.ok))
         self._show_record()

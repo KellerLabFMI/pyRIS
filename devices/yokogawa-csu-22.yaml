@@ -1,0 +1,8 @@
+# 12 images per turn: from its 1000 images/s at 5000 rpm.
+name: Yokogawa CSU-22
+what: "Older spinning disk unit up to 5000 rpm, set by hand"
+kind: disk
+driver: by_hand
+automatic: false
+settings:
+  disk: {name: Yokogawa CSU-22, min_rpm: 1800, max_rpm: 5000, images_per_turn: 12}

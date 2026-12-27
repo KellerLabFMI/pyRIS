@@ -17,6 +17,7 @@ from pathlib import Path
 import yaml
 
 from . import lightpath, renamed
+from .confocal.settings import DISK, LASER, POWER
 from .savefile import write_text
 from .stim.settings import stim_defaults
 from .triggers.share import SHARE
@@ -65,7 +66,14 @@ DEFAULTS: dict = {
         # Where the stimulation line of the laser is. imaging: on the board that runs the imaging, played by pyRIS. aux: on the
         # board of the auxiliary computer; pyRIS then leaves laser and galvos alone, and the Stim page says so.
         "opto_from": "imaging",
+        # Only of setups with a spinning disk or a pulsed laser in front of a camera (engine/confocal/)
+        "disk": "none",
+        "imaging_laser": "none",
+        "power": "none",
     },
+    "disk": DISK,
+    "imaging_laser": LASER,
+    "power": POWER,
     # Two cameras; a rig file can have any number, all of one model. 'suffix' becomes the file name suffix (S1-T123_ch525.wid).
     # 'led' is the index of the LED that excites the fluorophore this camera records.
     # 'fan_speed', 'temperature_c': cooling, set on the Devices page as far as the camera has it; empty: left as it is.

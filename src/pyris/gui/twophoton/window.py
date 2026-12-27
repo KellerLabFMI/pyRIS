@@ -166,6 +166,11 @@ class TwoPhotonWindow(BaseWindow):
         self.left.setSpacing(SIZE["gap"])
         self.laser = LaserPanel(engine)
         self.left.addWidget(self.laser)
+        self.pinhole = None
+        if "pinhole" in engine.kinds:
+            from .pinhole_panel import PinholePanel
+            self.pinhole = PinholePanel(engine)
+            self.left.addWidget(self.pinhole)
         self.acq = AcquisitionPanel(engine, self._problem)
         self.acq.changed.connect(self._settings_changed)
         self.left.addWidget(self.acq)
@@ -856,6 +861,8 @@ class TwoPhotonWindow(BaseWindow):
             self.live_view.instead(state == "recording", self.done_share(), self.counter.text())
             for w in (self.laser, self.scan_box, self.flicker, self.acq, self.stage, self.locations, self.tour):
                 w.update_state()
+            if self.pinhole is not None:
+                self.pinhole.update_state()
             self._update_laid()
             if self.opto:
                 self.opto.update_state()
