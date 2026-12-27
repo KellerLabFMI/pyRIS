@@ -33,7 +33,7 @@ that is there, records on one computer or on several together, and keeps all fil
 | **Fibre photometry** | with a [camera](docs/fiber.md) for many fibres, or with a [detector](docs/photometry.md) for one |
 | **Stimulation** | [opto, ECT, TMS, DBS, transcranial, tTIS and tDCS](docs/stimulation.md), started by hand, by a plan or by [any recorded trace](docs/triggers.md) |
 | **Behaviour** | [camera with live tracking](docs/behaviour-camera.md) of body parts, [running and virtual reality](docs/auxiliary-and-vr.md), sound and air puffs, [training with licks](docs/training.md) |
-| **Looking at data** | [data viewer](docs/window.md#data-viewer-for-any-folder) for recordings of pyRIS, [other microscopes, TIFF and NWB](docs/window.md#files-of-other-microscopes-and-nwb): ROIs, ΔF/F, spikes, responses to stimuli, z series in 3D |
+| **Looking at data** | [data viewer](docs/window.md#data-viewer-for-any-folder) for recordings of pyRIS, [other microscopes, TIFF and NWB](docs/window.md#files-of-other-microscopes-and-nwb), [fMRI, EEG and videos of people](docs/human-recordings.md): ROIs, ΔF/F, spikes, responses to stimuli, z series in 3D |
 | **Networks** | [short labelling games](docs/quests.md) that teach networks to find spines, cells and body parts |
 
 Recording comes first: display and analysis give way, so that they never cost a frame or delay a signal.
@@ -146,6 +146,7 @@ The setups that come with pyRIS, those of the Keller lab, are listed with their 
 | [Fibre photometry with a detector](docs/photometry.md) | lights in turn through one fibre, one trace for each |
 | [Ephys](docs/ephys.md) | patch clamp, EEG and other electrodes, detection of events, spike sorting, closed loop |
 | [Behaviour camera](docs/behaviour-camera.md) | record the mouse and follow body parts live with DeepLabCut |
+| [Recordings of people](docs/human-recordings.md) | fMRI, EEG and DeepLabCut files in the data viewer, lined up with each other, and the brain in 3D |
 | [Quests](docs/quests.md) | labelling spines, cells and body parts as short games, and the networks that learn from the answers |
 | [Files](docs/files.md) | every output file, compression, stack IDs |
 | [Setups and devices](docs/setups-and-devices.md) | hardware and state of each setup, several computers, private settings, how to add a device or a setup |

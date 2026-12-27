@@ -65,7 +65,7 @@ class TogetherWindow(QtWidgets.QWidget):
         self.add_btn = self._button("Add file", "An EEG file, a result of DeepLabCut or a video. Several cameras: add one after the other. No file is changed", self._add, "folder-open")
         self.remove_btn = self._button("Take out", "It is not shown with this recording any more. The file itself stays", self._remove)
         self.follow_btn = self._button("Follow body parts", "Finds 17 body parts of one person in the chosen video, with the ready-made network of DeepLabCut", self._follow)
-        row = theme.side_by_side(self.add_btn, self.remove_btn, self.follow_btn)
+        row = theme.side_by_side((self.add_btn, 0), (self.remove_btn, 0), (self.follow_btn, 0))
         row.addStretch(1)
         body.addLayout(row)
         return p
@@ -116,7 +116,7 @@ class TogetherWindow(QtWidgets.QWidget):
             box.toggled.connect(self._changed)
             form.addRow(box)
         self.show_btn = self._button("Show with these choices", "Reads the files again and shows them so. The choices are kept for this recording", self.apply)
-        row = theme.side_by_side(self.show_btn)
+        row = theme.side_by_side((self.show_btn, 0))
         row.addStretch(1)
         p.body.addLayout(row)
         self.one = p

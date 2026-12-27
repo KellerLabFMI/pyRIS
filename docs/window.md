@@ -257,6 +257,8 @@ The files are only read.
 | Trodes (SpikeGadgets) | `.rec`: electrodes, digital and analog inputs, motion sensors | files made by the tests |
 | NWB | `.nwb`: image series, all signals with a time, trials | real files with signals; images: files made by the tests |
 
+fMRI, EEG and results of DeepLabCut have [a page of their own](human-recordings.md).
+
 - **Time series or z series?** If there are more times than depths, each depth is a time series, and *Layer* chooses it, as with a piezo. Otherwise it is
   a z series, or several one after the other. ImageJ calls all images "slices" if nobody has told it what they are: more than 200 without a step in z are taken
   for times. Positions, scenes and the images of a Leica project are chosen with *Layer*, too.
