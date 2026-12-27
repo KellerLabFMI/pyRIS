@@ -363,7 +363,7 @@ def test_each_place_has_its_own_uncaging(tmp_path, monkeypatch):
         # a place that is not recognised gets no light
         a.record["opto"] = {"plan": spots(("S1", 300, 150)), "rounds": [1, 3]}
         n = len(metas(e))
-        drifting(e, monkeypatch, {"x": 900.0, "y": 700.0})
+        drifting(e, monkeypatch, {"x": -800.0, "y": -900.0})  # not (900, 700): what the simulated sample has there looks a little like this place
         e.tour.start([a], rounds=2, follow=True)
         e.wait_idle(120)
         assert "cannot be aimed" in e.tour.error and len(metas(e)) == n + 1

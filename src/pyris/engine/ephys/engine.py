@@ -54,8 +54,6 @@ from ..files import SPACE, check_folders, file_minutes, record_folder, records_f
 from ..journal import commands
 from ..manipulator import Manipulator, has_one
 from ..notes import Notes
-from ..person.engine import PersonStimuli
-from ..person.engine import has_one as has_stimuli
 from ..shutdown import Checklist, NotUsed, end_process, wait_for
 from ..startup import StartsUp
 from ..stim.rows import Row, forms_of, name_of
@@ -208,7 +206,10 @@ class EphysEngine(StartsUp):
         self._amplified: list[tuple] = []  # since the start of listening: (sample, what it told)
         self._changing = threading.RLock()  # it changes the settings, and so does the window
         self._start_core()
-        self.person = PersonStimuli(cfg, self._msg, self._mark, self) if of_person(cfg) and has_stimuli(cfg) else None
+        self.person = None
+        if of_person(cfg):
+            from ..person.engine import PersonStimuli, has_one  # with the virtual reality: no other setup needs it
+            self.person = PersonStimuli(cfg, self._msg, self._mark, self) if has_one(cfg) else None
         self._led = self.simulated and (main is not None or host is not None and cfg["started_by"] == "trigger")
         if self._led:
             threading.Thread(target=self._follow_host, name="start trigger", daemon=True).start()
