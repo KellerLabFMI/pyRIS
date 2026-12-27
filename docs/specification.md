@@ -333,7 +333,9 @@ against the `.wid` before the raw file may be deleted (off by default).
   galvo settle time (300 µs) at each hop.
 - Checks before the start: targets exist, galvo volts within limits, power ≤ `laser.max_power_mw`,
   pulses fit the train, events do not overlap and end inside the recording, a calibration exists.
-  Different powers per event need analog power control; over USB one power is set per recording.
+  Different powers per event need analog power control (`laser.power_control: analog`); over USB one power is set per recording.
+- `laser.input` names the input of the laser at which the TTL line is plugged in. The drivers of `drivers/serial_laser.py` set the laser to it, read it back, and look for light
+  while the line is low. With an analog power the laser itself is set to the highest power allowed.
 - Option `blank_laser_during_led`: laser pulses only while no LED is on.
 - The pulses are part of the board stream, so every pulse is at a known tick and frame (`_stim.csv`).
 

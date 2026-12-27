@@ -241,9 +241,20 @@ other programs that run the same device, and tried with imitations only. They ar
 | Thorlabs Elliptec ELL14 with a half-wave plate | pylablib, Micro-Manager | the angle with the least light. It turns once when pyRIS connects; pyRIS closes a shutter first, and without one does not connect it |
 | Acousto-optic modulator on an analog output | the same driver as the Pockels cell | voltages with the least and the most light |
 | Coherent Chameleon Discovery | Coherent's manual, ACQ4 | the form of its answers |
+| Cobolt 06-MLD and 06-DPL (stimulation) | Cobolt's manual of the 12 V series, pycobolt, Cobolt's adapter for Micro-Manager | that it stays dark while it starts, how long the start takes |
+| Omicron LuxX, LuxX+, PhoxX (stimulation) | data sheet of the LuxX+, Omicron's adapter for Micro-Manager, navigate; Omicron's list of commands is not public | the start, the enable input |
+| Vortran Stradus (stimulation) | Vortran's manual and its note on modulation, vortran_laser, navigate | the start, its power reading while it is dark |
 
 - **Two-photon lasers with a second beam** (Discovery, Spectra-Physics InSight): pyRIS does not open the second beam. The page Devices says when it is open, and it is closed with the program.
 - **Dispersion compensation** (DeepSee of the InSight) stays as it is set in the maker's program.
+- **Stimulation lasers that the board switches** (Cobolt 06, Omicron, Stradus): *Settings*, *Laser*, *Light follows* says at which input of the laser the TTL line is plugged in, and *Power is
+  set by* whether the laser itself or an analog voltage of the board makes the power. Before each use pyRIS sets the laser to that input and reads it back. Then it switches the
+  emission on while its line is low, and looks at the laser's own power reading: if there is light, the cable is at another input or at none, and the laser goes off again.
+  - *Cobolt 06*: input of 2 kΩ. The older 06-DPL (5 V) is refused, because its modulated light can only be set as a current in mA: set it in Cobolt's program and take *Laser with TTL only*.
+    Faster modulation by the current is not offered, because the power is then not known.
+  - *Omicron*: the *digital* input takes 25 mA (200 Ω), more than many boards give; the *enable* input takes 2.5 mA, is dark between the pulses and lets the laser hold its power. A LuxX without
+    a plus may have no digital input.
+  - *Stradus*: its digital input has 50 Ω, so a line driver has to stand between the board and the laser. It takes whole mW only. Its light can come 5 s after its command: pyRIS waits for it.
 - **Lights with a TTL input** (CoolLED, Lumencor, Thorlabs DC2200, Prizmatix) need no driver: take *LED of another wavelength* and enter its line.
 - **Not supported on purpose:** the older Sutter MP-285 controller. It can crash when its knob box is used while a computer talks to it (documentation of ACQ4).
 - **Bits per pixel.** The Hamamatsu, Andor, pco and Photometrics cameras are read with 16 bit, the Kiralux, Basler and FLIR cameras with 12 (CS135MU: 10), unless
