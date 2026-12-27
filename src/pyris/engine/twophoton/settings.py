@@ -263,6 +263,9 @@ TWOPHOTON: dict = {
         "shared_line": None,
         # counts of the encoder and steps of the motor per µm (rotation: per degree): the position is read in counts and moves are ordered in steps, which
         # are not alike (Iris: x 2 and 25.6). And the travel that is allowed. z is depth: larger is deeper.
+        # Fine z on a controller of its own: that controller (a name in devices/) and its port. Empty: one controller has all axes
+        "z_device": "",
+        "z_com_port": "",
         "axes": {a: {"motor": None, "counts": None, "steps": None, "invert": False, "min": None, "max": None}
                  for a in ("x", "y", "z_fine", "z_coarse", "rotation")},
         "tolerance": 1.0,  # µm: a go-to has arrived

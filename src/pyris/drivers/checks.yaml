@@ -504,6 +504,8 @@ drivers:
     note: Close LinLab before you start pyRIS. A wrong scale would show here as 10 times too far.
   stage/zaber:
     note: "Home it in the program of Zaber first, with the objective taken out. pyRIS never sends it home."
+  stage/kinesis:
+    note: "Home it in Kinesis or at its panel first, with the objective taken out. pyRIS never sends it home. Close Kinesis before you start pyRIS."
   stage/pi:
     note: "An axis that does not know where it is stays refused. Do its reference move in PIMikroMove, with the objective taken out. pyRIS never starts one."
   manipulator/scientifica:

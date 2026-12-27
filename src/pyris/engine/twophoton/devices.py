@@ -606,6 +606,10 @@ class Stage(Device):
     def position(self) -> dict:
         raise NotImplementedError
 
+    def of_axis(self, axis: str) -> Stage:
+        """The controller of this axis: another one if fine z has its own (drivers/two_stages.py)."""
+        return self
+
     def counts(self) -> dict:
         """What every motor of the controller counts, also one that is entered for no axis: motor -> (encoder, steps that were ordered, or None if it
         does not tell them). Moves nothing."""

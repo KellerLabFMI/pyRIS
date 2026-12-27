@@ -200,6 +200,8 @@ TIPS = {
     "detector.volts_at_100": "What the board gives for the full gain. It must not be more than the detector's sheet allows",
     "stage.com_port": SERIAL_PORT,
     "stage.baud": BAUD,
+    "stage.z_device": "Where fine z has a controller of its own. The motor number of fine z is then the one at that controller",
+    "stage.z_com_port": "The port of the second controller. If either of the two moves without an order from pyRIS, both are stopped",
     "stage.tolerance": "A move counts as finished when the stage is this close to its goal",
     "stage.plane_um": "Saved places within this depth are drawn on the map as in the present plane; others as above or below it",
     "stage.calibration_um": "How far the stage moves to measure how it lies to the image. The same part of the brain has to stay in view",

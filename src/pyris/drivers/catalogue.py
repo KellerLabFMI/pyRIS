@@ -12,7 +12,7 @@ from functools import lru_cache
 
 from ..engine.config import defaults, has_opto
 from ..engine.device import Wire
-from . import KIND_NAMES, KINDS, SIMULATED, Device, _candidates, devices, drivers, expected, is_simulated, kinds, load, optional
+from . import KIND_NAMES, KINDS, SIMULATED, Device, _candidates, devices, drivers, each_stage, expected, is_simulated, kinds, load, optional
 
 
 @dataclass(frozen=True)
@@ -119,7 +119,8 @@ def drivers_of(cfg: dict):
     """(kind, driver) of what the rig file names. With `auto` it is any that can be found."""
     for kind in present(cfg):
         if cfg["hardware"][kind] != SIMULATED:
-            yield from dict.fromkeys((kind, driver) for _, driver in _candidates({**cfg, "_simulate": False}, kind))
+            each = each_stage({**cfg, "_simulate": False}) if kind == "stage" else [{**cfg, "_simulate": False}]
+            yield from dict.fromkeys((kind, driver) for c in each for _, driver in _candidates(c, kind))
     for name in dict.fromkeys(led.get("driver") for led in cfg.get("leds") or []):
         if name:
             yield "led", name
