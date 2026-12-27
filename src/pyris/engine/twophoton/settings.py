@@ -63,6 +63,7 @@ TWOPHOTON: dict = {
         "mirror_types": ["resonant_galvo", "galvo_galvo", "mems"],  # what the scan head of this setup can be; others are refused
         "pixel_us": 2.0,  # two galvos: time for a pixel, until acquisition.pixel_us is chosen
         "turn_us": 200.0,  # two galvos: to turn round at the end of each line, where nothing is recorded
+        "turn_recorded_percent": 0,  # but for this share of it, at most 80: a line is shorter then, and its outer pixels get more light than those in the middle
         "mirror_lag_us": 100.0,  # two galvos: by so much they follow their voltage late; brings the two directions in line
         "resonance_hz": 12000,  # 12000 or 8000: lines are recorded in both directions, so twice as many per second
         "pixels": 750,  # of the full field

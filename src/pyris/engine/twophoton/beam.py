@@ -194,7 +194,7 @@ def lit(plan: ScanPlan, cfg: dict) -> np.ndarray:
     if plan.mirrors != GALVOS:  # a line begins somewhat after its pulse, so one line on both sides stays lit
         on = ~((in_frame >= 1) & (in_frame < flyback - 1)) if dark else np.ones(lines, bool)
         return np.stack([on & (turn == k) for k in range(plan.lasers)])
-    w, a_line = plan.roi[2], plan.roi[2] + plan.turn_px
+    w, a_line = plan.sweep_px, plan.line_px
     late, margin = round(float(cfg["scan"]["mirror_lag_us"]) / plan.pixel_us), max(1, plan.turn_px // 4)
     at = (np.arange(lines * a_line) - late + margin) % (lines * a_line)  # when the mirrors are where their voltage was
     line, pixel = np.divmod(at, a_line)

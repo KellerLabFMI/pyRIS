@@ -36,7 +36,7 @@ class PixelPulseOutput(PulseOutput):
 
     def __init__(self, s, pulses, plan, each=1, cfg=None, light=True, keeper=None):
         super().__init__({**s, "line_clock_in": f"/{s['device']}/ao/SampleClock"}, pulses, cfg, light, keeper)
-        self.per_line, self.pixel_us = (plan.roi[2] + plan.turn_px) * each, plan.pixel_us / each
+        self.per_line, self.pixel_us = plan.line_px * each, plan.pixel_us / each
 
     def samples(self, first, end):
         gate = self.lit(first - 1, end)[:, None]
@@ -153,7 +153,7 @@ class NiGalvos(NiResonant):
             if self.s["pixel_clock_out"]:
                 from nidaqmx.constants import Signal
                 t.export_signals.export_signal(Signal.SAMPLE_CLOCK, str(self.s["pixel_clock_out"]))
-            self.aim = AimOutput(self.cfg, pulses, (plan.roi[2] + plan.turn_px) * each, None if self._gated else self.keeper)
+            self.aim = AimOutput(self.cfg, pulses, plan.line_px * each, None if self._gated else self.keeper)
             self.aim.start()
         self._start_output(pulses, PixelPulseOutput, plan, each)
         t.start()

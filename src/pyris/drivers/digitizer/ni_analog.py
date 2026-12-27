@@ -24,7 +24,7 @@ import numpy as np
 from ...engine.device import Wire
 from ...engine.twophoton.devices import Digitizer, turn_lines
 from ...engine.twophoton import mems
-from ...engine.twophoton.scan import BOARD, GALVOS, LASER, MEMS, by_laser
+from ...engine.twophoton.scan import BOARD, GALVOS, LASER, MEMS, by_laser, edges
 from .. import devices, ni_laser_clock
 from ..scanner.ni_galvos import same_rate
 
@@ -100,12 +100,16 @@ class NiAnalog(Digitizer):
         room_s, setting = float(self.d["buffer_s"]), "scan.pixel_us"
         if plan.mirrors == MEMS:
             self.edges, self.per_line, rate = mems.edges(plan), plan.line_samples, mems.rate_hz(self.cfg)
+            self.swept = self.per_line
             room_s, setting = room_s + float(self.cfg["mems"]["ramp_ms"]) / 1000, "digitizer.input_rate_mhz"  # nobody reads until the mirror swings
         else:
             self.per_pixel = int(self.d["samples_per_pixel"])
-            self.per_line = (plan.roi[2] + plan.turn_px) * self.per_pixel
+            self.per_line = plan.line_px * self.per_pixel
+            self.swept = plan.sweep_px * self.per_pixel
+            if plan.edge_px:
+                self.edges = edges(plan, self.per_pixel)
             rate = self.per_pixel * 1e6 / plan.pixel_us
-        self.latest = (1 + (self.edges is not None)) * self.per_line  # a MEMS mirror can be late by a whole period
+        self.latest = (1 + (plan.mirrors == MEMS)) * self.per_line  # a MEMS mirror can be late by a whole period
         self.per_frame = self.per_line * plan.roi[3]
         self.set_line_offset(self.line_offset)
         self.n, self.filled = 0, 0  # the next frame; samples of it that are here
@@ -149,7 +153,7 @@ class NiAnalog(Digitizer):
             mean = lines[:, :, :w * self.per_pixel].reshape(c, h, w, self.per_pixel).sum(axis=3, dtype=np.int32) / np.float32(self.per_pixel)
         else:
             mean, first = np.empty((c, h, w), np.float32), self.n * h % 2  # is the first line one of those that go back?
-            for k, e in ((first, self.edges), (1 - first, self.per_line - self.edges[::-1])):  # there and back
+            for k, e in ((first, self.edges), (1 - first, self.swept - self.edges[::-1])):  # there and back
                 mean[:, k::2] = np.add.reduceat(lines[:, k::2, :e[-1]], e[:-1], axis=2, dtype=np.int32) / np.diff(e).astype(np.float32)
         out = np.clip(np.rint(int(self.d["polarity"]) * mean), -32768, 32767).astype(np.int16)
         self.filled -= self.per_frame

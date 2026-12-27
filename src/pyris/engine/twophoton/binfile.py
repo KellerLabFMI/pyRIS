@@ -196,7 +196,9 @@ def scan_block(cfg: dict, scan, plan, saved, now: dict, um_per_px) -> dict:
     if scan.mirrors != RESONANT:  # a file that does not say it is from a resonant and a galvo mirror
         out.update(mirrors=scan.mirrors, pixel_us=scan.pixel_us)
         out.update({"mems_hz": scan.line_rate_hz / 2, "mems_fill": scan.fill, "mems_phase_us": float(cfg["mems"]["phase_us"])} if scan.mirrors == MEMS else
-                   {"turn_us": scan.turn_px * scan.pixel_us, "mirror_lag_us": float(cfg["scan"]["mirror_lag_us"])})
+                   {"turn_us": (scan.turn_px + 2 * scan.edge_px) * scan.pixel_us, "mirror_lag_us": float(cfg["scan"]["mirror_lag_us"])})
+        if scan.edge_px:  # the mirror slows down there, so the outer pixels had more time than pixel_us
+            out["turn_recorded_us"] = 2 * scan.edge_px * scan.pixel_us
     elif details:  # the same for all pixels: what differs along a line is the way that the mirror makes meanwhile
         out["dwell_us"] = int(cfg["digitizer"]["samples_per_pixel"]) / float(cfg["digitizer"]["sample_rate_mhz"])
     if scan.planes_um:

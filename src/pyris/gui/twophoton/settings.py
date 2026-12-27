@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ...drivers import catalogue, choices, devices, drivers, kinds, load, named
 from ...engine.twophoton.engine import NAMES
-from ...engine.twophoton.scan import BOARD, GALVOS, LASER, MEMS, MIRRORS, RESONANT, by_laser, why_not
+from ...engine.twophoton.scan import BOARD, GALVOS, LASER, MEMS, MIRRORS, MOST_TURN_PERCENT, RESONANT, by_laser, why_not
 from ..ephys_traces import SETTING as EPHYS_FOLDERS
 from ..image_panel import FLIP_NOTE
 from ..settings_page import LIVE, RESTART, _Field as F, file_limit, nwb_file, own_ending, record_nwb
@@ -29,6 +29,8 @@ def _scanner(cfg: dict) -> list:
     if galvos:
         first += [F(("scan", "turn_us"), "Turn at the end of each line", "float", lo=1, hi=10000, suffix=" µs",
                     tip="Nothing is recorded meanwhile. Shorter is faster, but the galvos have to follow: see their manual"),
+                  F(("scan", "turn_recorded_percent"), "Record during this share of the turn", "float", lo=0, hi=MOST_TURN_PERCENT, decimals=0, suffix=" %",
+                    tip="A frame is faster then. At its left and right edge the image gets more light: twice as much with 50 %"),
                   F(("scan", "mirror_lag_us"), "The mirrors follow their voltage after", "float", lo=0, hi=10000, suffix=" µs",
                     tip="Brings the two scan directions in line, together with Line offset on the Acquire page")]
     elif mems:
