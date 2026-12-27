@@ -899,6 +899,7 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
 - The branch `coverage` has the result (`tools/coverage_note.py`): the percentage per folder and the files with most lines left in its `README.md`,
   every night in `history.csv`. The page of the run has a report with every line (`coverage-lines`).
 - Lines in processes that pyRIS starts count too. A process that is killed writes nothing, so the true value is a little higher.
+- Linux draws the virtual reality without a graphics card (extra `vr`). `engine/vr/scene.py` is left out: it runs only on the card, never in Python.
 - Low values are expected for `drivers/`: the tests have only simulated devices. A covered line was run, which does not mean that its result was checked.
 - By hand: `uv run --group coverage --extra twophoton --extra behaviour coverage run tools/part_of_tests.py 1/1`, then `coverage combine` and `coverage report`.
 

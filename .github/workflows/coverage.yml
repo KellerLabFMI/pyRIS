@@ -43,16 +43,17 @@ jobs:
     env:
       QT_QPA_PLATFORM: offscreen
       UV_NO_SYNC: "1"
-      COVERAGE_FILE: ${{ github.workspace }}/part.data
     steps:
       - uses: actions/checkout@v7
       - if: ${{ matrix.system != 'windows-2022' }}
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1  # for Qt
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1  # for Qt, and to draw the virtual reality without a graphics card
       - if: ${{ matrix.system == 'windows-2022' }}
         shell: bash
         run: echo "QT_QPA_FONTDIR=C:/Windows/Fonts" >> "$GITHUB_ENV"
+      - shell: bash  # outside the repository, whose files test_nothing_private.py reads
+        run: echo "COVERAGE_FILE=$RUNNER_TEMP/part.data" >> "$GITHUB_ENV"
       - run: pipx install uv
-      - run: uv sync --locked --extra twophoton --extra behaviour --group coverage
+      - run: uv sync --locked --extra twophoton --extra behaviour ${{ matrix.system != 'windows-2022' && '--extra vr' || '' }} --group coverage
       - run: uv run coverage run tools/part_of_tests.py ${{ matrix.part }}/4 -ra --durations=15
       - if: ${{ !cancelled() }}  # also what the tests ran before one failed
         run: uv run coverage combine
@@ -60,7 +61,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: part-${{ matrix.system }}-${{ matrix.part }}
-          path: part.data
+          path: ${{ runner.temp }}/part.data
           retention-days: 3
 
   note:
