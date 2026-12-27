@@ -117,7 +117,9 @@ def _folder_name(text: str) -> str:
 
 
 def _name(prefix: str):
-    return re.compile(rf"({re.escape(prefix)}(\d+))(?=[._])")
+    """Of a file of a recording: 1 the recording, 2 its stack ID. With another prefix too: a laboratory may have changed it, and its older recordings must not be
+    passed over. No more than 7 digits then: 8 are a date."""
+    return re.compile(rf"((?:{re.escape(prefix)}(?=\d+[._])|(?=[A-Za-z0-9])[A-Za-z0-9-]{{0,29}}[A-Za-z-](?=\d{{1,7}}[._]))(\d+))(?=[._])")
 
 
 def _json(path) -> dict:

@@ -257,6 +257,20 @@ def test_a_nwb_is_always_copied_also_when_it_is_all_that_is_left(lab):
     assert run("backup", cfg).result[0] == "ok" and all((t / "S1-T350012.nwb").exists() for t in there)
 
 
+def test_recordings_with_an_older_prefix_are_not_passed_over(lab):
+    cfg, data, (a, _) = lab
+    for name in ("Keller-T350013_ch525.wid", "M350012_ch525.wid", "snapshot-20261227_1200.png", "aux_20261225_043100.lvd", "notes.txt", "x_350012.txt"):
+        put(data / name, name.encode())
+    cfg["file_prefix"] = "Lab-2-R"
+    put(data / "Lab-2-R350012_ch525.wid", b"new")
+    job = run("backup", cfg)
+    assert job.result[0] == "ok" and set(job.done) == {"S1-T350012", "S1-T350013", "Keller-T350013", "M350012", "Lab-2-R350012"}, text(job)
+    assert (a / "Zoe" / "AB_1" / "S1-T350012_ch525.wid").exists() and (a / "Zoe" / "AB_2" / "Keller-T350013_ch525.wid").exists()
+    names = {p.name for p in a.rglob("*") if p.is_file()}
+    assert not names & {"snapshot-20261227_1200.png", "aux_20261225_043100.lvd", "notes.txt", "x_350012.txt"}
+    assert run("check", cfg).result[0] == "ok"
+
+
 def test_a_recording_that_is_left_out_is_not_noted_as_backed_up(lab):
     cfg, data, _ = lab
     put(data / "S1-T350099.h5", b"all of it")

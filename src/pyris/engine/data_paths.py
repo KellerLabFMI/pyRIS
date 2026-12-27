@@ -8,7 +8,7 @@
        "stack_id_folders": ["..."], "written": "2026-12-26T18:30:00"}, ...]}
 
 - Every program of a setup is in it, Main and Listeners, with all folders that it saves into. It is written whenever a window opens or a folder is changed.
-- All files of a recording begin with file_prefix and its stack ID, then . or _, whatever their format. Folders of details have a folder for each 1000 stack IDs too.
+- All files of a recording begin with file_prefix and its stack ID, then . or _, whatever their format. Older ones may have another prefix. Folders of details have a folder for each 1000 stack IDs too.
 - "here": false is a program on another computer, as that one has told it (linked.py). Its path is the shared folder, empty if it is not shared. Such a
   computer may be recording: each computer backs up its own files, so a backup reads only what is here.
 - Programs with simulated devices are not in it.
