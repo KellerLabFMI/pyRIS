@@ -23,6 +23,12 @@ PAIR = {"electrode": "A1-20", "back": "A1-22", "current_ua": 40.0, "phase_us": 2
         "pulses_per_burst": 3, "intra_hz": 100.0, "train_on_s": 1.0, "start_delay_s": 0.5}
 
 
+def loop(e) -> dict:
+    """The state of the closed loop. The first one comes a moment after the electrodes are listened to."""
+    until(lambda: "loop" in e.now)
+    return e.now["loop"]
+
+
 def armed(e, dbs=(DBS,), transcranial=(PAIR,)):
     for key, sites in (("dbs", dbs), ("transcranial", transcranial)):
         if sites:
@@ -284,7 +290,7 @@ def test_what_no_current_is_given_for_is_in_the_file(make, tmp_path):  # noqa: F
     e.stim.use("dbs", False)
     e.listen()
     e.record()
-    until(lambda: e.now["loop"]["failed"] > 2)
+    until(lambda: loop(e)["failed"] > 2)
     e.end_recording()
     until(lambda: len(e.recordings) == 1)
     assert {what for *_, what in rules_of(tmp_path)} == {"failed: DBS A1-7 is not armed"}
@@ -293,8 +299,8 @@ def test_what_no_current_is_given_for_is_in_the_file(make, tmp_path):  # noqa: F
     e.record()
     until(lambda: e.stim.given() and e.stim.given()[0][0] >= 8)
     e.stim.abort()
-    failed = e.now["loop"]["failed"]
-    until(lambda: e.now["loop"]["failed"] > failed + 2)
+    failed = loop(e)["failed"]
+    until(lambda: loop(e)["failed"] > failed + 2)
     e.end_recording()
     until(lambda: len(e.recordings) == 2)
     assert rules_of(tmp_path, "S1-T2")[-1][2] == "failed: DBS A1-7 gives no current any more, because Stop was pressed"
@@ -305,7 +311,7 @@ def test_nothing_begins_after_the_closed_loop_was_switched_off(make, tmp_path): 
     e.stim.arm("dbs")
     e.listen()
     e.record()
-    until(lambda: e.now["loop"]["done"] == 1)
+    until(lambda: loop(e)["done"] == 1)
     e.apply({"closed_loop": {**e.cfg["closed_loop"], "on": False}})
     time.sleep(0.6)
     e.end_recording()

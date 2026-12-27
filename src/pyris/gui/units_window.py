@@ -25,6 +25,7 @@ from .devices_page import StopDialog
 from .image_panel import ImagePanel
 from .main_window import MainWindow
 from .problem_strip import ProblemStrip
+from .report_window import RequestButton
 from .resources_bar import ResourcesBar
 from .shutdown_panel import shut_down
 from .startup_panel import opened, start_up
@@ -210,6 +211,8 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
         row.addSpacing(SIZE["padding"])
         self.title = QtWidgets.QLabel(f"pyRIS {rig.id}" + (" (simulated)" if simulate else ""))
         row.addWidget(self.title)
+        self.request_btn = RequestButton(lambda: next((w.cfg for w in self.wins.values()), None))
+        row.addWidget(self.request_btn)
         outer.addWidget(bar)
         self.pages = QtWidgets.QStackedWidget()
         outer.addWidget(self.pages, 1)

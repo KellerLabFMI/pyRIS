@@ -30,7 +30,7 @@ Or have a clone of it beside the folder of pyRIS on every computer, or name its 
 
 | Where | What belongs there |
 |---|---|
-| `pyris/rigs/lab.yaml` | what holds for all setups: the folders on the file server for users, Quests and backups |
+| `pyris/rigs/lab.yaml` | what holds for all setups: how the names of all recordings begin (`file_prefix`), the standard file formats (`formats`), the folders on the file server for users, Quests and backups |
 | `pyris/rigs/<setup>/rig.yaml` | one file for each computer, named after the setup that it opens: the name of the computer, network folders, serial numbers, files on it |
 | section `parts:` in it | what is private about the other programs on this computer: VR controller, behaviour camera, EEG, one of several cameras |
 | `pyris/brain-map/` | own outlines of cortical areas for the widefield setups, if the lab has any |
@@ -49,7 +49,27 @@ Devices, wiring and limits are not private: they stay in pyRIS.
 """
 
 LAB = """# What holds for all setups of this lab. It comes over rigs/lab.yaml of pyRIS, where every setting is explained.
-# These are examples: take the # away and enter a folder that exists and can be written to from every setup. No passwords here.
+# These are examples: take the # away and enter the value of your lab. A folder has to exist, and every setup must be able to write to it. No passwords here.
+
+# How the names of all recordings begin; the stack ID follows: S1-T350012_ch525.wid. Letters, digits and -, not a digit at the end. Without this line it is S1-T,
+# or what is entered in Settings. Recordings that were made with another one can still be opened.
+# file_prefix: 'S1-T'
+
+# The standard file formats, for all setups. What is entered here can no longer be changed in the windows; without a line it is as in Settings or on the page.
+# One line for each source of data. An ending of your own for the names of the raw files: {format: wid, ending: raw}, in versions of pyRIS that have it.
+# formats:
+#   widefield: wid  # with .wii
+#   miniscope: wid  # with .wii
+#   two_photon: bin  # with .ini
+#   fibers: tif  # with _config.h5 and _aux.h5
+#   photometry: lvd  # with .ach and _photometry.csv
+#   auxiliary_recorder: lvd  # with .ach
+#   patch_clamp: dat  # with .npy and .oebin
+#   electrodes: dat  # EEG, LFP, tetrodes, Neuropixels, with .npy and .oebin
+#   behaviour_camera: avi  # Motion JPEG, about 10 times smaller. Or avi_finest (4 times), avi_coarse (20 times), eye (uncompressed)
+#   compressed_copy: none  # a lossless .h5 beside the raw images of a widefield camera, made while recording. Or zstd (fast, MATLAB needs a plugin), gzip (plain h5read)
+#   details_file: false  # true makes a text file with all details beside the images (_acq.json)
+#   nwb_file: false  # true makes one .nwb file of each recording, after it, with all its files in it. The raw files stay
 
 # The users with their profiles and themes.
 # user_folder: '//server/share/pyris-users'

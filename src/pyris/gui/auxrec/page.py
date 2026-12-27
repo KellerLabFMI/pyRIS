@@ -37,7 +37,11 @@ class AuxRecPage(QtWidgets.QWidget):
             self.refused = str(error)
             win._problem(f"{self.WORDS}: {error}")
         if self.guest is not None:
-            lay.addWidget(self.guest)
+            lay.addWidget(self.content())
+
+    def content(self) -> QtWidgets.QWidget:
+        """What the page shows, once something is open."""
+        return self.guest
 
     def _open(self) -> None:
         win, simulate = self.win, bool(self.win.cfg.get("_simulate"))

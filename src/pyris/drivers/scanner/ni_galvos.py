@@ -146,8 +146,9 @@ class NiGalvos(NiResonant):
             do_all(lambda: self.set_shutter(False), self._end_task, lambda: self._volts(["galvo_x", "galvo_y"], [park, park]), self._piezo_back)
 
 
-def same_rate(task, rate):
+def same_rate(task, rate, setting="scan.pixel_us"):
     """The board divides its clock by a whole number. A rate that it can only come near to would move the image sideways, a little more in every line."""
     got = float(task.timing.samp_clk_rate)
     if abs(got / rate - 1) > 1e-9:
-        raise RuntimeError(f"the board cannot do {rate:g} samples per second, only {got:.10g}: choose another time for a pixel (scan.pixel_us)")
+        raise RuntimeError(f"the board cannot do {rate:g} samples per second, only {got:.10g}: "
+                           + ("choose another time for a pixel (scan.pixel_us)" if setting == "scan.pixel_us" else f"choose another rate ({setting})"))

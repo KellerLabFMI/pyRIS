@@ -289,6 +289,11 @@ def test_another_theme_while_the_program_runs(app, tmp_path, monkeypatch, answer
         assert w.next_profile == ("Anna" if answer == "Open again now" else None)
         assert w.isVisible() == (answer != "Open again now")
         assert not profiles.load("Anna", path).get("theme")  # it is no setting of the setup
+        if w.isVisible():
+            assert [a.text() for a in w.checksum_menu.actions() if a.isChecked()] == ["BLAKE3"]
+            next(a for a in w.checksum_menu.actions() if a.text() == "SHA-256").trigger()
+            assert users.checksum("Anna", root) == "sha256" and users.theme("Anna", root) == "chalk" and not w._profile_changed()
+            assert [a.text() for a in w.checksum_menu.actions() if a.isChecked()] == ["SHA-256"]
     finally:
         w._may_close = True
         w.close()

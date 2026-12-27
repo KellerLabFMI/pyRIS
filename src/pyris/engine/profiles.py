@@ -27,7 +27,7 @@ DEVICE_KEYS = ("hardware", "cameras", "sensor", "leds", "led_limits", "board", "
                "calibration", "channels", "scan", "scanner", "piezo", "digitizer", "detectors", "detector",
                 "flicker", "imaging_laser", "power", "stage", "analog_in", "trigger", "ball", "outputs", "stim_modules", "stim_lines",
                 "pulse_out", "sound_out", "valves", "lights", "modulation", "patch", "amplifier", "pulse_outputs", "electrodes", "lines", "manipulator",
-                "stimulator", "ephys", "auxrec", "behaviour", "vr", "camera")
+                "commutator", "stimulator", "ephys", "auxrec", "behaviour", "vr", "camera")
 NOT_KEPT = {"mouse_id": "", "notes": ""}  # of session_info
 MAIN = "Standard"
 
@@ -113,6 +113,11 @@ def snapshot(cfg: dict) -> dict:
     out = {k: copy.deepcopy(v) for k, v in cfg.items() if not k.startswith("_")}
     out.update(copy.deepcopy(cfg.get("_pending") or {}))
     for *path, key in fixed_settings(cfg):
+        at = out
+        for k in path:
+            at = at[k]
+        at.pop(key, None)
+    for *path, key in (setting.split(".") for setting in cfg.get("_lab_formats", ())):
         at = out
         for k in path:
             at = at[k]

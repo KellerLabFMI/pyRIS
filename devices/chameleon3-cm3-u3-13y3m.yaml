@@ -1,0 +1,7 @@
+name: FLIR Chameleon3 CM3-U3-13Y3M
+what: USB 3 camera for the behaviour of the mouse, 149 images per second at full size, through GenICam
+kind: behaviour_camera
+driver: genicam
+match: CM3-U3-13Y3M
+automatic: false
+settings: {}

@@ -38,7 +38,7 @@ Beside the traces of the auxiliary recorder, each program gives its newest value
 | Imaging, two-photon | mean of each ROI, for each channel; without ROIs that of the whole image | every frame. None while the display pauses for the recording |
 | Imaging, fibers | mean of each fiber | every frame |
 | [Electrophysiology](ephys.md) and patch clamp | every channel as the mean of 1 ms; how often each detector has found something | 1000 per second |
-| [Behaviour camera](behaviour-camera.md) | x, y and how sure the tracking is, for each body part, and what follows from them, such as the pupil | every image that is tracked |
+| [Behaviour camera](behaviour-camera.md) | x, y and how sure the tracking is, for each body part, and what follows from them, such as the pupil | every image that is tracked. A network that is slower than the camera gives them 3 s late, unless [all images](behaviour-camera.md#which-images-are-saved) are saved or its *Highest rate* is low enough |
 | [VR controller](auxiliary-and-vr.md) | running, visual flow, rotation, perturbation, in volts | about 80 per second |
 | Virtual reality | stimulus on, condition, position, and so on | every picture |
 | Photometry | the detector for each light | every pulse of a light |

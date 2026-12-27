@@ -142,7 +142,7 @@ def test_a_file_that_cannot_be_finished_ends_the_recording(make):
 
 def test_files_that_are_finished_can_be_looked_at_while_it_records(make):
     e = make(short_files)
-    e.start_recording(duration_s=5)
+    e.start_recording(duration_s=30)  # until it is stopped below, also on a slow computer
     assert e.finished_files() == [] and e._playback_waits()  # none is complete yet
     poll(e, lambda: len(e.finished_files()) >= 2)
     newest, first = e.finished_files()[-2:]

@@ -35,6 +35,11 @@ def _exposure_needed(cfg: dict) -> bool:
     return camera_timed(cfg) and not leds_apart(cfg) and cfg["acquisition"]["channel_mode"] == "multiplexed"
 
 
+def _own_light(cfg: dict) -> bool:
+    """A miniscope starts its frames itself and has its own light: the board only gives signals to others."""
+    return (cfg.get("rig") or {}).get("engine") == "miniscope"
+
+
 class NiBoard(Board):
     """Not yet run on the rig. Points to check there are marked CHECK."""
 
@@ -43,12 +48,12 @@ class NiBoard(Board):
             "into port0. On a board without a clock for its digital lines (USB-6001, USB-6009) only the lines entered here are outputs.")
     wiring = (
         Wire("board.device", "Name in NI MAX", "board"),
-        Wire("board.frames_started_by", "Each frame is started by", "choice", start=True,
+        Wire("board.frames_started_by", "Each frame is started by", "choice", start=True, applies=lambda cfg: not _own_light(cfg),
              options=(("board", "the board, on the camera's trigger input"), ("camera", "the camera itself, at its own rate"))),
         Wire("board.camera_trigger_lines.*", "Trigger input of the camera", "do_timed", applies=lambda cfg: not camera_timed(cfg)),
-        Wire("board.camera_exposure_in.*", "Exposure output of the camera", "terminal", needed=_exposure_needed,
+        Wire("board.camera_exposure_in.*", "Exposure output of the camera", "terminal", needed=_exposure_needed, applies=lambda cfg: not _own_light(cfg),
              hint="A PFI input of this board. It switches the LEDs of a camera that runs at its own rate, and finds lost frames"),
-        Wire("leds.*.do_line", "TTL input of the light", "do_timed", applies=lambda cfg: not leds_apart(cfg)),
+        Wire("leds.*.do_line", "TTL input of the light", "do_timed", applies=lambda cfg: not leds_apart(cfg) and not _own_light(cfg)),
         Wire("shutters.*.line", "TTL input of the shutter", "do_timed"),
         Wire("board.laser_line", "TTL input of the opto laser", "do_timed", applies=plays_opto),
         Wire("board.galvo_x", "Galvo x", "ao", applies=plays_opto),

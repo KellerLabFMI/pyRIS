@@ -28,8 +28,16 @@ class Mcm3000(SerialStage):
     def _channel(self, axis) -> int:
         return int(self._motor(axis)) - 1
 
+    def _counted(self, motor):
+        try:
+            return self._encoder(motor - 1, f"motor {motor}")
+        except RuntimeError:  # not every slot of the controller has a motor
+            return None
+
     def _count(self, axis) -> int:
-        channel = self._channel(axis)
+        return self._encoder(self._channel(axis), axis)
+
+    def _encoder(self, channel, axis) -> int:
         self.port.reset_input_buffer()
         self.port.write(struct.pack("<HB3x", 0x040A, channel))
         raw = self.port.read(12)

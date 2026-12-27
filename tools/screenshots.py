@@ -419,6 +419,10 @@ def modes(p: Program) -> None:
     p.shot("report", w.problems.report)
     w.problems.report.close()
     w.problems.clear()
+    w.request_btn.click()
+    until(lambda: w.request_btn.window_.report is not None, "the request")
+    p.shot("request", w.request_btn.window_)
+    w.request_btn.window_.close()
 
     # a folder of its own for each camera
     w.split_folders.click()
@@ -608,14 +612,14 @@ class TwoPhoton:
 
     MOUSE = "AB_261224_001"
 
-    def __init__(self, shots: Path, tissue=(0, 0, 0, 0), change=lambda rig: None):
+    def __init__(self, shots: Path, tissue=(0, 0, 0, 0), change=lambda rig: None, name="rig2-2p"):
         from pyris.engine.config import load_config
         from pyris.engine.twophoton.engine import TwoPhotonEngine
         from pyris.gui.twophoton.window import TwoPhotonWindow
-        self.shots, work = shots, WORK / "rig2-2p"
+        self.shots, work = shots, WORK / name
         folder = work.relative_to(ROOT).as_posix()
         work.mkdir(exist_ok=True)
-        rig = yaml.safe_load((ROOT / "rigs" / work.name / "rig.yaml").read_text(encoding="utf-8"))
+        rig = yaml.safe_load((ROOT / "rigs" / "rig2-2p" / "rig.yaml").read_text(encoding="utf-8"))
         rig.update(save_folder=f"{folder}/data", test_stack_id_folder=f"{folder}/ids", records_folder=f"{folder}/records", min_free_disk_gb=1,
                    current_stack_id_file=f"{folder}/current.json", optics_file=f"{folder}/optics.yaml",
                    test_mouse_folder=f"{folder}/mice")
@@ -958,6 +962,30 @@ def twophoton_psf(shots: Path) -> None:
             raise RuntimeError(e.psf.error)
         pump(1.5)
         p.shot("twophoton_psf")
+    finally:
+        p.close()
+
+
+def twophoton_miniscope(shots: Path) -> None:
+    """A setup that the lab does not have: the grid slide on the page Image distortion."""
+    def change(rig):
+        rig["hardware"].update(scanner="mini2p-mems-l", digitizer="ni-analog-pmts", stage="focus-lens", opto=False)
+        rig["scan"].update(mirror_types=["mems"], pixels=256, lines=256, um_per_px=[1.7, 1.7], regions=False)
+        rig.setdefault("digitizer", {})["input_rate_mhz"] = 3.5
+        rig.setdefault("acquisition", {}).update(roi=None, layers=1)
+    p = TwoPhoton(shots, change=change, name="rig9-miniscope")
+    try:
+        p.page("Image distortion")
+        until(lambda: p.w.distortion_place.page is not None, "the page")
+        page, grid = p.w.distortion_place.page, p.engine.distortion
+        page.live.click()
+        until(lambda: p.engine.state == "live" and page.take.isEnabled(), "the grid")
+        pump(1)
+        page.take.click()
+        until(lambda: grid.number and not grid.busy and p.engine.state == "idle", "the crossings")
+        page.keep.click()
+        pump(1)
+        p.shot("twophoton_distortion")
     finally:
         p.close()
 
@@ -2001,13 +2029,15 @@ PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, brain_areas, playback
             "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
 WINDOWS = {f.__name__: f for f in (any_folder, auxrec, behaviour, hologram, stim, triggers, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, playback_camera, playback_responses, four_setups, manipulator, quests, train_models, twophoton,
-                                   twophoton_images, twophoton_locations, twophoton_power, twophoton_psf, twophoton_scan_head, twophoton_viewer, vr, vrcontrol)}
+                                   twophoton_images, twophoton_locations, twophoton_power, twophoton_psf, twophoton_miniscope, twophoton_scan_head, twophoton_viewer, vr, vrcontrol)}
 PARTS = (*PROGRAMS, *WINDOWS)
 
 
 def main() -> None:
     global WORK
     from labstyle import apply_plot_style, apply_style
+    from pyris.engine import journal
+    from pyris.gui.actions import Actions
     a = argparse.ArgumentParser(description=__doc__)
     a.add_argument("folder", nargs="?")
     a.add_argument("--parts", default="", help=", ".join(PARTS))
@@ -2033,6 +2063,8 @@ def main() -> None:
     try:
         shots = WORK / "shots"
         shots.mkdir(parents=True)
+        journal.start(folder=WORK / "logs")  # its end is in the picture of a report
+        actions = Actions(QtWidgets.QApplication.instance())  # noqa: F841 (it lives as long as this name)
         for name, change, steps in (PROGRAMS[k] for k in parts if k in PROGRAMS):
             p = Program(WORK / name, shots, change)
             try:
@@ -2058,6 +2090,7 @@ def main() -> None:
             shutil.copy(shots / name, docs / name)
         print(len(new), "pictures in", out)
     finally:
+        journal.stop()
         shutil.rmtree(WORK, ignore_errors=True)
 
 

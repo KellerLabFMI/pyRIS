@@ -11,12 +11,13 @@ from PySide6 import QtCore, QtWidgets
 
 from .. import rigs as rigs_mod
 from ..engine import optics as om
-from ..engine import aliases, journal, lab_shared, machines, profiles, users
+from ..engine import aliases, checksums, journal, lab_shared, machines, profiles, users
 from ..engine.config import load_config
 from ..engine.renamed import new_name
 from labstyle import SIZE, icon, set_kind
 
 from . import theme
+from .report_window import RequestButton
 
 NO_USER = "No user (settings of the setup)"
 SHOWN = 6  # differences listed before "and N more"
@@ -89,8 +90,12 @@ def ask_alias(parent, setup, machine) -> bool:
     return True
 
 
+SUMS = {"blake3": "fastest, recommended", "sha256": "slower, but Windows can check it without pyRIS",
+        "both": "slowest, two independent checks"}
+
+
 class NewUser(QtWidgets.QDialog):
-    """Name and theme of a new user. The program shows the chosen theme at once, if preview is on."""
+    """Name, theme and kind of checksum of a new user. The program shows the chosen theme at once, if preview is on."""
 
     def __init__(self, parent, cfg_path, preview: bool = True):
         super().__init__(parent)
@@ -106,14 +111,22 @@ class NewUser(QtWidgets.QDialog):
         lay.addWidget(theme.form_field("Name", self.edit))
         lay.addWidget(problem)
         lay.addWidget(theme.label("Theme, the same on every setup. It can be changed later with the profile button.", wrap=True))
-        self.choices = {}
+        self.choices, self.sums = {}, {}
+        themes, sums = QtWidgets.QButtonGroup(self), QtWidgets.QButtonGroup(self)
         for name, t in theme.THEMES.items():
             b = QtWidgets.QRadioButton(f"{t['title']}: {t['about']}")
             b.setIcon(theme.theme_icon(name))
             b.setIconSize(QtCore.QSize(64, 40))
             b.toggled.connect(lambda on, n=name: on and self._choose(n))
             self.choices[name] = b
+            themes.addButton(b)
             lay.addWidget(b)
+        lay.addWidget(theme.label("Checksums show whether a recorded file is still what it was.", wrap=True))
+        for kind, words in SUMS.items():
+            b = self.sums[kind] = QtWidgets.QRadioButton(f"{checksums.CHOICES[kind]}: {words}")
+            sums.addButton(b)
+            lay.addWidget(b)
+        self.sums[checksums.USUAL].setChecked(True)
         row, self.ok = _buttons(self, "Create user")
         lay.addLayout(row)
         _name_field(self.edit, problem, self.ok, lambda name: users.check_name(name) or (
@@ -129,7 +142,8 @@ class NewUser(QtWidgets.QDialog):
     def ask(self) -> str:
         """The name of the user, who exists then, or an empty text."""
         if self.exec() == QtWidgets.QDialog.DialogCode.Accepted:
-            users.save(self.edit.text().strip(), self.theme, self.root)
+            kind = next(k for k, b in self.sums.items() if b.isChecked())
+            users.save(self.edit.text().strip(), self.theme, self.root, kind)
             return self.edit.text().strip()
         if self.preview:
             theme.wear(QtWidgets.QApplication.instance(), self.before)
@@ -152,7 +166,7 @@ class ProfileDialog(QtWidgets.QDialog):
         self.starting = current is None
         self.rigs, self.simulate = {r.id: r for r in rigs}, simulate
         self.setWindowTitle("pyRIS: choose user and setup" if self.starting else "pyRIS: choose a profile")
-        self.setMinimumSize(620, 520)
+        self.setMinimumSize(660, 520)
         gap = SIZE["gap"]
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(2 * gap, 2 * gap, 2 * gap, 2 * gap)
@@ -175,7 +189,8 @@ class ProfileDialog(QtWidgets.QDialog):
     # ------------------------------------------------------------------ first step: the user
     def _build_user_step(self):
         w, lay = self._page()
-        lay.addWidget(QtWidgets.QLabel("Who are you?"))
+        self.request_btn = RequestButton()
+        lay.addLayout(theme.side_by_side((QtWidgets.QLabel("Who are you?"), 1), (self.request_btn, 0)))  # the lower row is full
         lay.addWidget(theme.label("Your theme is the same on every setup. All other settings are yours on each setup.", wrap=True))
         self.user_list = QtWidgets.QListWidget()
         set_kind(self.user_list, "sidelist")

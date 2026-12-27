@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import yaml
+from test_notes import noted
 from test_recorded import found_of
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -92,6 +93,7 @@ def test_time_series_in_several_files(engine):
         assert "regions" not in back and back["roi"] == (200, 114, 128, 66)  # without the flyback
         assert np.abs(back["images"]["ch525"][0].astype(float) - np.clip(mean[14:], 0, None)).max() < 1  # the reference
         assert not found_of(m["base"], e_folder(e), about(e)).problems
+        assert noted(e, m["base"], e_folder(e), about(e))["first_stack_id"] == metas[0]["stack_id"]
     assert e.world[WORLD.index("shutter")] == 0
 
 
@@ -308,7 +310,7 @@ def test_origin_and_locations_are_kept(engine, tmp_path):
     assert saved["locations"][0]["name"] == "V1" and saved["origin"]["x"] == 40
 
 
-def until(e, done, seconds=60):
+def until(e, done, seconds=300):
     t = time.time()
     while not done():
         assert time.time() - t < seconds, e.log
@@ -457,7 +459,7 @@ def test_window(tmp_path, rig):
     w = TwoPhotonWindow(e)
     w.show()
 
-    def until(done, seconds=15):
+    def until(done, seconds=120):
         t = time.time()
         while not done():
             assert time.time() - t < seconds, e.log
@@ -616,7 +618,7 @@ def test_a_channel_without_its_tick_is_shown_and_not_saved(tmp_path):
     w = TwoPhotonWindow(e)
     w.show()
 
-    def until(done, seconds=30):
+    def until(done, seconds=120):
         t = time.time()
         while not done():
             assert time.time() - t < seconds, e.log

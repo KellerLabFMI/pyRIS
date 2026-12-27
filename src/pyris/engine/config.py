@@ -16,7 +16,7 @@ from pathlib import Path
 
 import yaml
 
-from . import lightpath, renamed
+from . import labformats, lightpath, renamed
 from .savefile import write_text
 from .stim.settings import stim_defaults
 from .triggers.share import SHARE
@@ -53,6 +53,8 @@ DEFAULTS: dict = {
     "ephys_folders": "",  # for the data viewer: where ePhys, auxiliary recorder, photometry and behaviour camera of other computers save, with ; in between
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost (engine/lostframes.py)
     "file_prefix": "S1-T",
+    "raw_ending": "",  # of the names of the raw files, for example raw. Empty: the usual one, .wid. See engine/endings.py
+    "nwb": False,  # after each recording all its files in one .nwb file too, see engine/nwb.py. Setups made in the start window have it
     "min_free_disk_gb": 20,
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
     "optics_file": "config/optics.yaml",  # a rig file without this line keeps it in its own folder
@@ -91,8 +93,19 @@ DEFAULTS: dict = {
         "frame_overhead_us": 20,  # extra time per frame on top of max(exposure, readout)
         "trigger_delay_us": 0,  # measured camera trigger delay, shifts LED windows
         "fifo_frames": 2000,  # frames buffered in the driver
-        "fast_mode": {},  # from the file of the camera in devices/: bits and line_time_us of its faster readout; {}: it has none
-        "fast_readout": False,  # True: use it. Fewer bits, so a pixel is full with less light (Settings, Cameras)
+        "bits": 16,  # how many bits of a pixel the camera uses, from its file in devices/. In the files every pixel has 16
+        # rolling: the rows start one after the other. global: all start and end together. reset: all start together and end one after the other
+        "shutter": "rolling",
+        "start_delay_rows": 1,  # from the trigger until the first row exposes, at most, in rows
+        "min_exposure_rows": None,  # the exposure is at least the readout and so many rows; None: no such limit
+        "max_exposure_ms": None,
+        "raw_columns": None,  # with more of them (after binning) the camera compresses the pixels with loss; None: never
+        "frame_overhead_rows": 0,  # as frame_overhead_us, for what takes the camera a number of rows
+        # from the file of the camera in devices/: what its maker lets one choose, {Shutter: {Rolling: {}, Global: {shutter: global}}}. What stands behind
+        # a choice takes the place of the values here (sensor()). The first of each is used if nothing is chosen. Or a number:
+        # {Gain: {number: gain_db, lo: 0, hi: 36, unit: dB}}, where lo is used if nothing is entered
+        "modes": {},
+        "chosen": {},  # {Shutter: Global} (Settings, Cameras)
     },
     "leds": [
         # 'suffix' names the file of this LED's channel in multiplexed (one camera) recordings;
@@ -159,9 +172,14 @@ DEFAULTS: dict = {
     "laser": {
         "name": "OBIS 594",
         "com_port": "",
+        "wavelength_nm": 0,  # 0: from its name
         "max_power_mw": 50.0,
         "min_pulse_us": 20,
         "switched_by": "modulation",  # what its TTL line does: modulation | shutter (in the beam, see engine/laser.py)
+        "input": "digital",  # of the laser, where that line is plugged in: digital | enable, each also with _analog (drivers/serial_laser.py)
+        "power_control": "usb",  # usb: set in the laser before a recording | analog: a voltage of the board, also from pulse to pulse
+        "analog_line": "",  # its output
+        "analog_v_per_mw": 0.0,  # 0: 5 V at max_power_mw
         "shutter_open_ms": 0.0,  # from the edge of the TTL until the light is full; 0: not measured
         "shutter_close_ms": 0.0,  # until it is gone
     },
@@ -261,15 +279,43 @@ def installed_cameras(cfg: dict) -> list[int]:
     return [i for i, c in enumerate(cfg["cameras"]) if c.get("installed", True)]
 
 
-def fast_mode(cfg: dict) -> dict:
-    """The faster readout with fewer bits (bits, line_time_us) if it is switched on and this camera has it, else {}."""
+def camera_modes(cfg: dict) -> dict:
+    """The mode of the camera wherever its maker offers a choice: {Shutter: Rolling, Gain: 0.0}. What was chosen for another camera does not count."""
     s = cfg["sensor"]
-    return (s.get("fast_mode") or {}) if s.get("fast_readout") else {}
+    chosen = s.get("chosen") or {}
+    return {what: chosen[what] if fits_mode(of, chosen.get(what)) else usual_mode(of) for what, of in (s.get("modes") or {}).items()}
+
+
+def usual_mode(of: dict):
+    """Of one choice in the camera's file: the first, or the lowest number."""
+    return float(of["lo"]) if "number" in of else next(iter(of))
+
+
+def fits_mode(of: dict, value) -> bool:
+    if "number" in of:
+        return isinstance(value, (int, float)) and of["lo"] <= value <= of["hi"]
+    return value in of
+
+
+def unusual_modes(cfg: dict) -> dict:
+    """Those that are not the usual ones of this camera, as words: {Shutter: Global, Gain: 6 dB}."""
+    of = cfg["sensor"].get("modes") or {}
+    return {what: f"{mode:g} {of[what].get('unit', '')}".strip() if "number" in of[what] else mode
+            for what, mode in camera_modes(cfg).items() if mode != usual_mode(of[what])}
+
+
+def sensor(cfg: dict) -> dict:
+    """The settings of the camera's sensor, as they are in the modes that are chosen."""
+    s = dict(cfg["sensor"])
+    for what, mode in camera_modes(cfg).items():
+        of = cfg["sensor"]["modes"][what]
+        s.update({of["number"]: mode} if "number" in of else of[mode] or {})
+    return s
 
 
 def pixel_bits(cfg: dict) -> int:
     """How many bits of a pixel the camera uses. In the files every pixel has 16."""
-    return int(fast_mode(cfg).get("bits", 16))
+    return int(sensor(cfg).get("bits") or 16)
 
 
 def top_count(cfg: dict) -> int:
@@ -278,8 +324,8 @@ def top_count(cfg: dict) -> int:
 
 
 def line_time_us(cfg: dict) -> float:
-    """Time in which the camera reads one row, in the mode that is switched on."""
-    return float(fast_mode(cfg).get("line_time_us", cfg["sensor"]["line_time_us"]))
+    """Time in which the camera reads one row, in the modes that are chosen."""
+    return float(sensor(cfg)["line_time_us"])
 
 
 def light_places(cfg: dict) -> list[int]:
@@ -368,6 +414,9 @@ def defaults(engine: str) -> dict:
     if engine == "fiber":
         from .fiber.settings import FIBER
         return FIBER
+    if engine == "miniscope":
+        from .miniscope.settings import MINISCOPE
+        return MINISCOPE
     if engine == "photometry":
         from .photometry.settings import PHOTOMETRY
         return PHOTOMETRY
@@ -389,7 +438,7 @@ def complete(cfg: dict) -> dict:
 
 
 # folders in that of a setup: programs with settings of their own that belong to it (rigs.py). Those made in the start window are called like their engine
-PARTS = ("vrcontrol", "vr", "eeg", "widefield", "twophoton", "fiber", "ephys", "electrodes", "auxrec", "photometry", "behaviour")
+PARTS = ("vrcontrol", "vr", "eeg", "widefield", "twophoton", "fiber", "miniscope", "ephys", "electrodes", "auxrec", "photometry", "behaviour")
 _PART = re.compile(rf"({'|'.join(PARTS)})(-[2-9])?")  # widefield-2: a second one of this kind in the same setup
 
 
@@ -432,7 +481,7 @@ def own_numbers(path: Path) -> str:
     once, and who listens to the one must not read the number of the other. Empty for all others: they share one file."""
     rig = read_yaml(path).get("rig") or {}
     apart = beside(path) is not None and lightpath.path_of(rig["beside"]) == lightpath.SEPARATE
-    return f"-{path.parent.name}" if apart and rig.get("engine", "widefield") in ("widefield", "twophoton", "fiber") else ""
+    return f"-{path.parent.name}" if apart and rig.get("engine", "widefield") in ("widefield", "twophoton", "fiber", "miniscope") else ""
 
 
 def setup_id(path: Path) -> str:
@@ -565,7 +614,40 @@ def private_missing(path: Path) -> str:
             "Without them no hardware is used.")
 
 
-LAB_KEYS = ("stack_id_folder", "current_stack_id_file", "mouse_folder")  # not the user's choice once the private settings have them
+PREFIX = re.compile(r"(?=[A-Za-z0-9])[A-Za-z0-9-]{0,29}[A-Za-z-]")
+
+
+def prefix_problem(prefix) -> str:
+    """Why the files of recordings cannot begin with this, or an empty text. Behind the prefix comes the stack ID, and behind that _ or . with what the file is:
+    the names are taken apart at these places again, whatever the prefix (files.stack_id_of, playback, listing, recorded)."""
+    if PREFIX.fullmatch(str(prefix)):
+        return ""
+    return (f"File name prefix {str(prefix)!r}: use letters, digits and - (at most 30), beginning with a letter or digit and not ending with a digit, "
+            "because the stack ID follows. For example S1-T or Mouse-.")
+
+
+def lab_file(path: Path) -> Path | None:
+    """pyris/rigs/lab.yaml in LAB_REPO, which holds for all setups. None for a settings file outside rigs/."""
+    return private_file(REPO_ROOT / "rigs" / "lab.yaml") if private_file(path) is not None else None
+
+
+def lab_wide(path: Path) -> dict:
+    """What lab_file says about the settings of this rig file: how the files of all recordings of the lab begin. Its file formats are looked at too, but
+    entered only in apply_lab, because a saved setting must not hide them."""
+    file = lab_file(path)
+    lab = read_yaml(file)
+    try:
+        labformats.settings(lab)
+        if (prefix := lab.get("file_prefix")) is None:
+            return {}
+        if problem := prefix_problem(prefix):
+            raise ValueError(problem)
+    except ValueError as error:
+        raise ValueError(f"{file} cannot be used: {error}") from None
+    return {"file_prefix": str(prefix)}
+
+
+LAB_KEYS = ("stack_id_folder", "current_stack_id_file", "mouse_folder", "file_prefix")  # not the user's choice once the private settings have them
 
 
 def apply_lab(cfg: dict, path: Path) -> dict:
@@ -573,8 +655,11 @@ def apply_lab(cfg: dict, path: Path) -> dict:
     is never a user's choice: it is in the shared folder of the Main."""
     from . import shared
     files = [read_private(p) for p in (whole_setup(path) or beside(path), path) if p is not None]
-    cfg["_lab"] = [k for k in LAB_KEYS if any(k in f for f in files)]
+    cfg["_lab_formats"] = labformats.apply(cfg, read_yaml(lab_file(path)), files)
     rig = read_rig(path)
+    if "file_prefix" in rig:
+        files.append(lab_wide(path))
+    cfg["_lab"] = [k for k in LAB_KEYS if any(k in f for f in files)]
     cfg.update({k: rig[k] for k in cfg["_lab"]})
     if "current_stack_id_file" in rig and (file := shared.stack_id_file(path)) is not None:
         cfg["current_stack_id_file"] = file
@@ -601,16 +686,21 @@ def read_yaml(path: Path | None) -> dict:
 def read_rig(path: Path) -> dict:
     """Defaults and rig file. Files of a setup are in its own folder unless the rig file says otherwise.
     A unit of a larger setup has what the rig file above says, and over it what its own file says.
-    Over each of them come its private settings."""
-    data, setup = {}, beside(path)
+    Over each of them come its private settings, and what they do not say is taken from the ones for the whole lab (lab_wide)."""
+    data, setup, lab = {}, beside(path), lab_wide(path)
     if setup is not None:  # its numbers and mice are those of the setup, and its files go where those of the setup go
-        whole = _merge(read_yaml(setup), read_private(setup))
+        own = read_private(setup)
+        whole = _merge(read_yaml(setup), own)
+        lab = {k: v for k, v in lab.items() if k not in own}
         data = {k: whole[k] for k in (*LAB_KEYS, "save_folder", "records_folder") if k in whole}
     for p in (whole_setup(path), path):
         if p is not None:
-            data = _merge(_merge(data, read_yaml(p)), read_private(p))
+            own = read_private(p)
+            data = _merge(_merge(data, read_yaml(p)), own)
+            lab = {k: v for k, v in lab.items() if k not in own}
     rig = data.get("rig") or {}
     base = defaults(rig.get("engine", "widefield"))
+    data.update({k: v for k, v in lab.items() if k in base})  # not for a program that saves nothing, such as the virtual reality
     if rig.get("made_in_pyris"):  # newrig.py: a line that nobody has entered is empty, also one that a later version of the program adds
         from ..drivers.catalogue import blank
         base = complete(copy.deepcopy(base))
@@ -658,7 +748,7 @@ def load_config(path: str | Path | None = None, session: bool = True) -> dict:
 
 SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "storage", "display", "session_info", "psf", "recorder",
                 "feedback", "perturbation", "playback", "stim", "seal", "protocol", "command", "event_detectors", "closed_loop",
-                "fiber", "photometry", "tracking", "training", "save", "exposure_ms")
+                "fiber", "miniscope", "photometry", "tracking", "training", "save", "exposure_ms")
 
 
 SESSION_KEYS += ("brain", "save_folders",  # of the sources with a folder of their own, see files.raw_folder

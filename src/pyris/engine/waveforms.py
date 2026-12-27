@@ -249,7 +249,7 @@ class Generator:
             m = np.zeros(n, dtype=bool)
             for cam in s.cameras:
                 a = cam["trigger"]
-                m |= (np.mod(ph - a, s.cycle_ticks) < s.exposure_ticks + s.readout_ticks)
+                m |= (np.mod(ph - a, s.cycle_ticks) < s.exposing_ticks)
             do |= (m & valid).astype(np.uint32) << np.uint32(self.lines.marker)
 
         if self.active_signal and self.lines.active is not None:
@@ -416,7 +416,7 @@ def calibration_generator(schedule: Schedule, lines: OutputLines, volts: np.ndar
     Returns the generator and the number of frames per camera.
     """
     s = schedule
-    on_len = s.exposure_ticks + s.readout_ticks
+    on_len = s.exposing_ticks
     n_points = len(volts)
     on, off, gt, gv = [], [], [], []
     trig = s.cameras[0]["trigger"]

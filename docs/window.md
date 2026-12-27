@@ -2,7 +2,7 @@
 
 What the two-photon and the widefield window have in common. The auxiliary recorder and the VR controller have fewer pages.
 
-**On this page:** [Parts of the window](#parts-of-the-window) · [Starting and closing](#starting-and-closing) · [Reporting an error](#reporting-an-error) · [Cleaning up](#cleaning-up) · [Profiles](#profiles) ·
+**On this page:** [Parts of the window](#parts-of-the-window) · [Starting and closing](#starting-and-closing) · [Reporting an error](#reporting-an-error) · [Requesting a feature](#requesting-a-feature) · [Cleaning up](#cleaning-up) · [Profiles](#profiles) ·
 [Images and contrast](#images-and-contrast) · [Which channels are saved](#which-channels-are-saved) · [Recording](#recording) ·
 [Mouse ID and notes](#mouse-id-and-notes) · [Devices and test outputs](#devices-and-test-outputs) · [Settings](#settings) ·
 [Data viewer for any folder](#data-viewer-for-any-folder) · [Files of other microscopes, and NWB](#files-of-other-microscopes-and-nwb) · [Borders between panels](#borders-between-panels) · [Windows of their own](#windows-of-their-own) · [Look](#look)
@@ -60,9 +60,19 @@ drive of the save folder, and below it the MB/s that all programs together write
 - **Everybody can read the issues.** Folders, servers, computers, users, mice, recordings, stack IDs and serial numbers are taken out before you see the text, and
   once more from what you write. Look through it all the same: pyRIS cannot know every name.
 - **While something is recorded** the report can be written, but the browser opens only when the recording has ended.
-- On a computer without a browser or GitHub account, *Copy* takes the text along.
+- **The end of the log,** its last 100 lines up to the error, stands below the report. It is too long for a link, so pyRIS copies it when GitHub opens: select the marked line
+  there and press Ctrl+V. If you do not want it in the issue, delete the marked line in pyRIS or on GitHub.
+- On a computer without a browser or GitHub account, *Copy* takes the text along, with the end of the log.
 
 ![The report of a problem](screenshots/report.png)
+
+## Requesting a feature
+
+Is something missing in pyRIS, or a device that you have? Press the light bulb at the top of the window (also in the start window and in the data viewer), or
+*Not listed? Request it* while you define a new setup. Say in the title and the text what you wish for, and press *Open on GitHub*. It goes the same way as the report of an
+error: you send it with your own GitHub account, everybody can read it, and what is private is taken out.
+
+![A request for a feature](screenshots/request.png)
 
 ## Cleaning up
 
@@ -208,7 +218,7 @@ page or start Live or a recording.
   stay.
 - A grey setting belongs to a device: change it in `devices/`.
 
-![Settings](screenshots/settings_1_cameras.png)
+![Settings](screenshots/settings_2_cameras.png)
 
 ## Data viewer for any folder
 
@@ -244,6 +254,7 @@ The files are only read.
 | Leica | `.lif`, `.lof` | not with a real file |
 | Olympus | `.oib`, `.oif` with its folder | `.oif`: real files |
 | Imaris | `.ims`, from version 5.5 on | files made by the tests |
+| Trodes (SpikeGadgets) | `.rec`: electrodes, digital and analog inputs, motion sensors | files made by the tests |
 | NWB | `.nwb`: image series, all signals with a time, trials | real files with signals; images: files made by the tests |
 
 - **Time series or z series?** If there are more times than depths, each depth is a time series, and *Layer* chooses it, as with a piezo. Otherwise it is
@@ -258,6 +269,9 @@ The files are only read.
 - **NWB:** signals and images have the times of the file, counted from the first image. Trials can be chosen as events, for the mean response around them. Images are
   taken as [time, x, y], as the standard says; a file that has them the other way round is seen mirrored at its diagonal. Not shown: ROI masks, spike times,
   and images that are in a file beside it.
+- **Trodes:** also recordings of loggers without a cable, once Trodes or its *DataLoggerGUI* has made a `.rec` file of them. The electrodes are named by their nTrode, `3-1` is the first one of
+  nTrode 3; of the other inputs, those that were displayed in Trodes are there. A Trodes file has no images. Missing samples, as of a radio link, leave a gap at the right
+  time, and a message says how many. A recording in several parts is opened part by part. Position tracking and spikes that Trodes keeps in files beside it are not shown.
 - **In the list,** a TIFF counts as a recording if it has more than one image. Figures and masks are left out.
 
 ## Borders between panels

@@ -61,6 +61,9 @@ class Scientifica(SerialStage):
     def _count(self, motor) -> int:
         return self._number("P" + "XYZ"[int(motor) - 1])
 
+    def _counted(self, motor):
+        return self._count(motor) * type(self).COUNTS / self.COUNTS
+
     def _read_counts(self):
         return {a: self._count(self._motor(a)) for a in self.axes}
 

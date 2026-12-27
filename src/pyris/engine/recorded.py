@@ -19,6 +19,7 @@ from pathlib import Path
 import numpy as np
 
 from . import formats
+from .endings import format_of
 from .stim.modules import MODULES
 from .stim.rows import Row, rows_of_files
 
@@ -30,6 +31,8 @@ WHAT = [(re.compile(ending + "$", re.IGNORECASE), words) for ending, words in (
     (r"_config\.h5", "Fibers: settings, ROIs and trials"),
     (r"_aux\.h5", "Fibers: traces, and the time of every image"),
     (r"_([^_.]+)\.h5", "Images, {0}, compressed copy"),
+    (r"_check\.log", "Checks of the file with everything of the recording"),  # nwbcheck.py
+    (r"\.h5", "All files of the recording in one"),  # combine.py
     (r"\.tif", "Images of the fibers"),
     (r"_([^_.]+)\.(?:wii|ini)", "Settings of the images, {0}"),
     (r"_acq\.json", "All details of the recording"),
@@ -46,9 +49,13 @@ WHAT = [(re.compile(ending + "$", re.IGNORECASE), words) for ending, words in (
     (r"_([^_.]+)_events\.csv", "Events and spikes, {0}"),
     (r"_([^_.]+)_units\.csv", "Firing rate and other numbers of each unit, {0}"),
     (r"_photometry\.csv", "Fibre photometry: every pulse of light"),
+    (r"_miniscope\.csv", "Miniscope: time, head orientation, light, gain and focus of every image"),
+    (r"_([^_.]+)-corrected\.csv", "How far each image of the corrected copy was moved, {0}"),
     (CAMERA + r"(?:_repaired)?\.avi", "Images of the behaviour camera, {0}"),
+    (r"_few\.([^\W_]+)", "A few images of the behaviour camera, {0}, uncompressed"),
     (r"\.(eye[^\W_]*)", "Images of the behaviour camera, {0}, uncompressed"),
     (CAMERA + r"_times\.csv", "Time of every image of the behaviour camera, {0}"),
+    (CAMERA + r"_exposures\.csv", "Exposure of every image of the behaviour camera, {0}"),
     (CAMERA + r"_points(?:_\d+)?\.csv", "Body parts and pupil, {0}"),
     (CAMERA + r"_tracked\.csv", "Body parts and pupil, followed again after the recording, {0}"),
     (r"_([^_.]+)_ephys\.json", "Settings of the {0}"),
@@ -77,7 +84,7 @@ def what_is(name: str, beside=()) -> str:
     """What a file is, in words. beside: the names of the files with which it is in a folder."""
     stem, ending = os.path.splitext(name)
     if (kind := formats.KINDS.get(ending.lower())) and ending != ".xml" and not (ending == ".tif" and (not beside or any(stem + end in beside for end in formats.OF_FIBERS))):
-        return f"Images, {kind[0]}" if ending != ".nwb" else "Everything of the session, NWB"
+        return {".nwb": "Everything of the session, NWB", ".rec": "Electrodes and other inputs, Trodes"}.get(ending.lower(), f"Images, {kind[0]}")
     if ending == ".xml" and any(n.startswith(f"{stem}_Cycle") for n in beside):
         return "All details of the recording, Bruker Prairie View"
     for ending, words in WHAT:
@@ -101,7 +108,8 @@ def files_of(base: str, folders) -> list[Path]:
         for name in names:
             if name == base or others and name.startswith(others) or base_of(name) == base or what_is(name) == OTHER:
                 out.setdefault(folder / name)
-    return sorted(out, key=lambda path: (next((k for k, (ending, _) in enumerate(WHAT) if ending.search(path.name)), len(WHAT)), path.name))
+    names = {path: path.stem + format_of(path) for path in out}
+    return sorted(out, key=lambda path: (next((k for k, (ending, _) in enumerate(WHAT) if ending.search(names[path])), len(WHAT)), path.name))
 
 
 @dataclass
@@ -136,7 +144,7 @@ def _trials(path) -> list[Row]:
 
 def stimulation(base: str, folders, sources, modules=MODULES, cfg=None) -> list[Row]:
     """All pulses of the recording, whichever program gave them, by the clock of the images."""
-    from .ephys.trace import places_of
+    from .ephys.trace import Board, places_of
     out, places = [], places_of(base, folders)
     clocks = {s.path.parent: s.from_start for s in sources if s.kind == "Aux"}
 
@@ -148,7 +156,7 @@ def stimulation(base: str, folders, sources, modules=MODULES, cfg=None) -> list[
     for folder in places:
         add(rows_of_files([folder], base, modules, cfg), *([clocks[folder]] if folder in clocks else []))
     for s in sources:
-        for folder in places if s.path.suffix == ".dat" else ():
+        for folder in places if isinstance(s, Board) else ():
             add(rows_of_files([folder], f"{base}_{s.kind}", modules, cfg), s.from_start)
     if not any(r.name == MODULES["opto"].name for r in out):
         for path in (p for f in places if (p := f / f"{base}_config.h5").exists()):
@@ -156,8 +164,10 @@ def stimulation(base: str, folders, sources, modules=MODULES, cfg=None) -> list[
     return out
 
 
-def everything(base: str, folders, modules=MODULES, cfg=None, seconds: float | None = None, zero: float = 0.0, tell=lambda found: None) -> Found:
-    """seconds: how long the images lasted, None if there are none. zero: when they began, by the clock of the signals in the same file (NWB). tell: called with what is there already, before the slow parts."""
+def everything(base: str, folders, modules=MODULES, cfg=None, seconds: float | None = None, zero: float = 0.0, tell=lambda found: None,
+               line_up=lambda sources: None) -> Found:
+    """seconds: how long the images lasted, None if there are none. zero: when they began, by the clock of the signals in the same file (NWB). tell: called
+    with what is there already, before the slow parts. line_up: called with the sources, for those whose files do not say when the start trigger came: lineup.py."""
     from .ephys.trace import find
     out = Found()
     out.sources, out.problems = find(base, folders, zero)
@@ -167,6 +177,7 @@ def everything(base: str, folders, modules=MODULES, cfg=None, seconds: float | N
             s.line_up(seconds)
         elif leading is not None and s is not leading:  # without images the first board is the clock
             s.line_up(leading.high_s, f"with the {leading.kind} it was")
+    line_up(out.sources)
     try:
         out.stim = stimulation(base, folders, out.sources, modules, cfg)
     except (OSError, ValueError, KeyError) as error:
