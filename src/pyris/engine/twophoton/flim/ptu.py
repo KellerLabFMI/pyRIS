@@ -8,12 +8,13 @@ number of records is missing in it, and the size of the file says it.
 from __future__ import annotations
 
 import json
-import os
 import struct
 import time
 from pathlib import Path
 
 import numpy as np
+
+from ...growing import GrowingFile
 
 EMPTY, BOOL, INT, FLOAT, TIME, TEXT = 0xFFFF0008, 0x00000008, 0x10000008, 0x20000008, 0x21000008, 0x4001FFFF
 DETAILS = "pyRIS_Details"
@@ -49,17 +50,19 @@ class PtuWriter:
             self._at[name] = len(data)
             data += piece
             self._room = len(piece) - 48
-        self.f = open(self.path, "xb", buffering=1 << 22)  # noqa: SIM115 - never over another file
-        self.f.write(data + _tag("Header_End", EMPTY))
+        self._f, self._closed = GrowingFile(self.path), False
+        self._f.append(data + _tag("Header_End", EMPTY))
 
     def write(self, records: np.ndarray) -> None:
-        self.f.write(np.asarray(records, "<u4").data)
+        """If the disk does not take them (OSError), they can be given again."""
+        self._f.append(np.ascontiguousarray(records, "<u4"))
         self.records += len(records)
 
     def close(self, details: dict | None = None, pulse_s: float | None = None) -> None:
         """pulse_s: time from one counted pulse to the next, as the lines have shown it."""
-        if self.f.closed:
+        if self._closed:
             return
+        self._closed = True
         try:
             self._put("TTResult_NumberOfRecords", struct.pack("<q", self.records))
             if pulse_s:
@@ -69,14 +72,11 @@ class PtuWriter:
                 if len(text) >= self._room:
                     raise ValueError("the details of the photon file do not fit into it")
                 self._put(DETAILS, text.ljust(self._room, b"\0"), 48)
-            self.f.flush()
-            os.fsync(self.f.fileno())
         finally:
-            self.f.close()
+            self._f.close()
 
     def _put(self, name, data, after=40) -> None:
-        self.f.seek(self._at[name] + after)
-        self.f.write(data)
+        self._f.write_at([(self._at[name] + after, data)], self._f.size)
 
 
 def read_header(path) -> tuple[dict, int]:

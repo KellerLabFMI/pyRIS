@@ -15,9 +15,12 @@ from pyris.engine.nwbmovie import NwbWriter
 from pyris.engine.recorder import InfoWriter, Recorder
 from pyris.engine.twophoton import worker
 from pyris.engine.twophoton.binfile import BinReader
+from pyris.engine.twophoton.flim import ptu
+from pyris.engine.twophoton.flim import worker as flim
 from pyris.engine.twophoton.scan import make_plan
 from pyris.engine.widfile import WidReader
 from test_behaviour import record as film
+from test_behaviour import until
 from test_nwbmovie import _all, _image, _put, _valid
 from test_nwbmovie import _recorder as _nwb
 from test_twophoton_faults import make
@@ -239,6 +242,39 @@ def test_an_older_file_is_never_written_over(tmp_path):
     with pytest.raises(FileExistsError):
         insist(growing.NewText(tmp_path / "a.ini", "new"))
     assert (tmp_path / "a.ini").read_text() == "old"
+
+
+def _photons(tmp_path, told):
+    unit = {"model": "", "serial": "1", "record_type": 0x00010306, "resolution_ps": 25.0, "divider": 1, "sync_hz": 80_000_000, "line_marker": 1, "frame_marker": 0}
+    return flim.Writer(ptu.PtuWriter(tmp_path / "a.ptu", unit, {"pixels": 8, "lines": 8}), told.append)
+
+
+def test_a_file_of_photons_goes_on(tmp_path, monkeypatch):
+    disk, told, records = Disk(monkeypatch, growing.GrowingFile), [], np.arange(20_000, dtype=np.uint32)
+    disk.at = 3
+    w = _photons(tmp_path, told)
+    for piece in np.split(records, 20):
+        w.put(piece)
+        time.sleep(0.001)
+    w.finish()
+    w.file.close()
+    assert disk.failed == 3 and not w.error and np.array_equal(np.concatenate(list(ptu.read_records(tmp_path / "a.ptu"))), records)
+    assert len(told) == 2 and ptu.read_header(tmp_path / "a.ptu")[0]["TTResult_NumberOfRecords"] == 20_000
+
+
+def test_photons_that_wait_for_a_disk_do_not_fill_the_memory(tmp_path, monkeypatch):
+    disk = Disk(monkeypatch, growing.GrowingFile)
+    disk.at, disk.bad = 2, 10**9
+    monkeypatch.setattr(flim.Writer, "LAST_S", 0.2)
+    w = _photons(tmp_path, [])
+    w.most = 40_000
+    w.put(np.zeros(1000, np.uint32))
+    until(lambda: w._insist.trouble)
+    with pytest.raises(RuntimeError, match="memory for waiting photons is full.*No space left"):
+        for _ in range(20):
+            w.put(np.zeros(1000, np.uint32))
+    w.finish()
+    assert "No space left" in w.error
 
 
 @pytest.mark.parametrize("save", [{}, {"format": "avi"}, {"images": "some", "some_every_s": 1e-6}])
