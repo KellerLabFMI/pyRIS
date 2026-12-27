@@ -24,7 +24,8 @@ HISTORY = "https://github.com/KellerLabFMI/pyRIS/tree/speed-history"
 def comment(result: dict) -> str:
     best, fixed = result["values"], result["fixed"]
     slower, crept = performance.more(best, "old"), performance.more(best, "fixed")
-    lines = [f"**Speed of this merge** against `master` before it ({result['before']}), on one computer of GitHub with simulated devices.", "",
+    lines = [f"**Speed of this merge** against `master` before it ({result['before']}), with simulated devices. What is compared was measured on",
+             "the same computer of GitHub.", "",
              performance.table(best, bool(fixed)), "",
              f"Much slower than before: {performance.names(slower)}. A person has reviewed it." if slower else "Nothing is much slower than before."]
     if crept:
