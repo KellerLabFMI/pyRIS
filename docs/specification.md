@@ -100,6 +100,8 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
 - **Details and limits** (`drivers/details.py`, `gui/device_details.py`): of every device, in the window for a new setup on hover, below the choice and in a window of
   their own. They come from its file in `devices/`, the `note` of its driver and, for NI boards, `drivers/ni_models.py`. Nothing is refused because of them.
   How they are written: [Details and limits of a device](setups-and-devices.md#details-and-limits-of-a-device).
+- **Only hardware of this lab** (`drivers/lab_devices.py`): what the page Devices offers at first, from the lab-config. A filter only; nothing about a lab is in pyRIS.
+  See [The hardware of your lab](setups-and-devices.md#the-hardware-of-your-lab).
 - **Recommended computer** (`engine/computer.py`): cores, memory and disk for the chosen devices, shown on the page Devices of the window for a new setup beside what
   this computer has, and written into `TODO.md`. It never refuses anything. Rules and sources: [The computer](setups-and-devices.md#the-computer).
 

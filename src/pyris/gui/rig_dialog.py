@@ -9,6 +9,7 @@ the files are written by engine/newrig.py. No device is opened here.
 from __future__ import annotations
 
 import copy
+import html
 import threading
 from pathlib import Path
 
@@ -17,7 +18,7 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE, Panel, set_kind
 
 from .. import rigs as rigs_mod
-from ..drivers import NONE, OPTIONAL, SIMULATED, catalogue, devices, found
+from ..drivers import NONE, OPTIONAL, SIMULATED, catalogue, devices, found, lab_devices
 from ..engine import computer, lightpath, newrig, shared, streams
 from ..engine.behaviour import several as several_cameras
 from ..engine.config import installed_cameras, kind_of, load_config
@@ -30,6 +31,7 @@ PAGES = ("Setup", "Devices", "Lines and ports", "Save")
 NOT_CHOSEN = "Not chosen yet"
 NOT_SET = "Not set, not used"
 UNKNOWN = "Not known yet"
+NONE_OF_LAB = "None of these is known in this lab. Untick Only hardware of this lab to see all that pyRIS supports."
 
 
 # engine -> module of the machine that has it (engine/machines.py)
@@ -315,10 +317,27 @@ class RigDialog(QtWidgets.QDialog):
         lay.setSpacing(SIZE["gap"])
         self.kind_tabs = [self._tabs(), self._tabs()]
         lay.addWidget(self.kind_tabs[0])
+        lay.addWidget(self._lab_box())
         self.devices_area, self.devices_lay = self._scroll()
         lay.addWidget(self.devices_area, 1)
         lay.addWidget(self._computer_panel())  # below the list, so that it is seen while devices are chosen
         return page
+
+    def _lab_box(self) -> QtWidgets.QCheckBox:
+        """On whenever the lab-config says what the lab has."""
+        self.lab = lab_devices.of_lab()
+        self.lab_box = QtWidgets.QCheckBox("Only hardware of this lab")
+        self.lab_box.setEnabled(bool(self.lab.devices))
+        self.lab_box.setChecked(bool(self.lab.devices))
+        tip = ("From the lab-config: the devices of the lab's setups, and the list devices in pyris/rigs/lab.yaml. Without the tick all that pyRIS supports is shown"
+               if self.lab.devices else "The lab-config of this computer does not say what your lab has, so all that pyRIS supports is shown. "
+               "Enter the list devices in its pyris/rigs/lab.yaml")
+        self.lab_box.setToolTip("<qt>" + "<br>".join(html.escape(words) for words in (tip, *self.lab.problems)) + "</qt>")
+        self.lab_box.toggled.connect(lambda _on: self._refill())
+        return self.lab_box
+
+    def _offered(self, known: list) -> list:
+        return [d for d in known if self.lab.has(d.id)] if self.lab_box.isChecked() else known
 
     # ------------------------------------------------------------------ the computer for these devices
     def _computer_panel(self) -> Panel:
@@ -545,14 +564,15 @@ class RigDialog(QtWidgets.QDialog):
         box.addItem("None" if kind in OPTIONAL else NOT_CHOSEN, "")
         if opto:
             box.addItem("None: no opto stimulation", None)
-        for d in known:
+        offered = self._offered(known)
+        for d in offered:
             box.addItem(d.words, d.id)
         now = self.cfg["hardware"][kind]
         if opto and not self.cfg["hardware"]["opto"]:
             box.setCurrentIndex(1)
         elif now not in (SIMULATED, NONE):
-            if box.findData(now) < 0:  # chosen in the settings: found automatically, or a driver alone
-                box.addItem(now, now)
+            if box.findData(now) < 0:  # not of this lab; or chosen in the settings: found automatically, or a driver alone
+                box.addItem(devices()[now].words if now in devices() else now, now)
             box.setCurrentIndex(box.findData(now))
         hover_in(box)
         what = self.lines[kind] = DeviceLines(lambda: self.cfg)
@@ -560,6 +580,8 @@ class RigDialog(QtWidgets.QDialog):
         box.currentIndexChanged.connect(lambda _i: self._choose(kind, box))
         panel.body.addWidget(box)
         panel.body.addWidget(what)
+        if known and not offered:
+            panel.body.addWidget(theme.label(NONE_OF_LAB, wrap=True))
         if kind == "camera" and self.cfg["rig"]["engine"] == "widefield":
             number = QtWidgets.QComboBox()
             number.setObjectName("number of cameras")
@@ -595,6 +617,10 @@ class RigDialog(QtWidgets.QDialog):
             panel.body.addLayout(row)
         if not self.cfg[place]:
             panel.body.addWidget(theme.label(NOT_CHOSEN))
+        known = self._offered(known)
+        if not known:
+            panel.body.addWidget(theme.label(NONE_OF_LAB, wrap=True))
+            return panel
         row = QtWidgets.QHBoxLayout()
         box = QtWidgets.QComboBox()
         box.setObjectName(f"add {kind}")

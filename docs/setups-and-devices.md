@@ -323,13 +323,30 @@ A device needs at least one detail or limit (`tests/test_device_details.py`).
 After *Look on this computer* the page *Lines and ports* says for each board that is entered what it has and whether it fits. A model that is not in the
 list is asked for its values; what it does not tell is never a reason to call it unfit. Nothing is refused because of it.
 
+### The hardware of your lab
+
+*Only hardware of this lab* in the window for a new setup offers
+
+- every device that a setup of the lab names in its `rig.yaml`. A setup is the lab's if its computer has a private file in the lab-config that is filled in;
+- every device in the list `devices` of `pyris/rigs/lab.yaml` there, for what is on the shelf, or what a setup only finds by itself (`auto`):
+
+  ```yaml
+  devices: [kinetix, ni-pcie-6363, obis-473]  # names of the files in devices/, without .yaml
+  ```
+
+- and what needs no further hardware: signals, and the other tasks of an NI board as soon as the lab has one.
+
+It is only a filter: a device that is chosen already stays. Without a lab-config, or if nothing is known, everything is shown. The list never goes into pyRIS
+itself, which is public.
+
 ## Adding a setup
 
 **In the start window:** choose the user, press Next, then New setup beside the list of setups.
 
 1. Choose what it does (widefield, two-photon, ...), what else is on this computer ([several kinds in one setup](#several-kinds-in-one-setup)), a short
    name and a title.
-2. Choose its devices from those that pyRIS supports. What you do not know yet can stay open. For an LED that is not in the list, take LED of
+2. Choose its devices. *Only hardware of this lab* is ticked as long as the [lab-config says what the lab has](#the-hardware-of-your-lab); without the tick
+   you see everything that pyRIS supports. What you do not know yet can stay open. For an LED that is not in the list, take LED of
    another wavelength and enter it. In the lists, hover over a device to read its details and limits; the most important limits also stand below what
    you chose, and *Details* opens all of them. A widefield setup can have up to eight [cameras on one optical path](widefield.md#three-or-more-cameras).
    Below the list pyRIS says which [computer](#the-computer) it recommends for them.
