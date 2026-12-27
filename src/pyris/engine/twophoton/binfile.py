@@ -178,6 +178,7 @@ def scan_block(cfg: dict, scan, plan, saved, now: dict, um_per_px) -> dict:
         "channels": [c["suffix"] for c in cfg["channels"]],
         "saved_channels": list(saved),
         "pmt_gain_percent": [float(v) for v in gains],  # in the order of the channels; z series: at its first depth, like the power
+        **({"pmt_by_hand": [d.get("by_hand") or "not entered" for d in cfg["detectors"]]} if now["detector"] and not gains else {}),  # pyRIS does not set them
         "pmt_on": [bool(v) for v in now["detector"].get("on") or []],
         "wavelength_nm": now["imaging_laser"].get("wavelength_nm", 0),
         "laser_power_percent": float(now["power"].get("percent", 0) if first.power is None else first.power),

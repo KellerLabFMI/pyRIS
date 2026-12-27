@@ -103,7 +103,11 @@ class LaserPanel(theme.Panel):
 
         # ---- PMTs
         self.pmts = []
-        for k in range(len(cfg["detectors"])):
+        if engine.pmts_by_hand:
+            words = theme.ElidedLabel()
+            words.setText("Detectors: switched and set by hand", detail="pyRIS cannot see whether they are on. Switch them off by hand before the room light goes on")
+            v.addWidget(words)
+        for k in range(len(cfg["detectors"])) if not engine.pmts_by_hand else ():
             on = self._toggle(pmt_name(cfg, k), f"Switch {pmt_name(cfg, k)} on or off", lambda x, k=k: self.engine.set_pmt(k, x),
                               theme.LitButton())
             gain = SliderWithBox(0, float(cfg["detector"]["max_percent"]), 0, 1.0, "%")

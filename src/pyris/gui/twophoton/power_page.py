@@ -114,7 +114,7 @@ class PowerPage(QtWidgets.QWidget):
         self.covers = [self._nm_spin(i) for i in (0, 1)]
         self.covers_row = theme.form_field("Sensor measures from, to", theme.side_by_side(*((w, 1) for w in self.covers)))
         v.addWidget(self.covers_row)
-        self.there = QtWidgets.QCheckBox("The sensor is under the objective, no animal")
+        self.there = QtWidgets.QCheckBox("The sensor is under the objective, no animal" + (", detectors switched off" if self.engine.pmts_by_hand else ""))
         self.there.setToolTip("Asked for each measurement, because the power goes above the limit for animals")
         v.addWidget(self.there)
         self.go = QtWidgets.QPushButton("Measure")

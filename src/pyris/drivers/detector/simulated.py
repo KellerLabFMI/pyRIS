@@ -1,6 +1,7 @@
 """Simulated PMTs."""
 
 from ...engine.twophoton.devices import Detector
+from .. import named
 
 
 class SimulatedDetector(Detector):
@@ -8,7 +9,14 @@ class SimulatedDetector(Detector):
 
     def open(self):
         self._sim_open("detector")
-        self.label = "simulated PMTs"
+        self.by_hand = named(self.cfg, "detector").by_hand
+        self.label = "simulated detectors that are set by hand" if self.by_hand else "simulated PMTs"
+        if self.by_hand:
+            self.gain, self.on = [], []
+            for k in range(len(self.d)):  # somebody has switched them on
+                self._write_gain(k, 50.0)
+                self._write_on(k, True)
+            return
         for k in range(len(self.d)):
             self._write_on(k, False)
 

@@ -213,7 +213,7 @@ class OpticsPage(OpticsTab):
         else:
             words = "imaging laser not connected"
         on = [c["name"] for c, x in zip(self.channels(), state["pmts"]) if x]
-        words += "; " + (", ".join(on) + " on" if on else "PMTs off")
+        words += "; " + (", ".join(on) + " on" if on else "detectors switched by hand" if None in state["pmts"] else "PMTs off")
         if state["opto"]:
             words += f"; opto laser on, {state['opto_mw']:g} mW"
         head = {"live": "Live view", "recording": "Recording"}.get(state["state"], "Idle")

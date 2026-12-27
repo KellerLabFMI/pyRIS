@@ -169,6 +169,8 @@ class AcquisitionPanel(theme.Panel):
         self.comp_gain = QtWidgets.QCheckBox("PMT gain follows depth")
         self.comp_gain.setToolTip("From the values at start to those at stop, in a straight line")
         self.comp_gain.setChecked(bool(z["gain_on"]))
+        if engine.pmts_by_hand:
+            self.comp_gain.hide()
         row = theme.side_by_side((self.comp_power, 0), (self.comp_gain, 0))
         row.addStretch(1)
         zl.addLayout(row)

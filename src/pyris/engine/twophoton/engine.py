@@ -167,6 +167,8 @@ class TwoPhotonEngine(StartsUp):
         self.player = Player(busy=self._playback_waits, gentle=lambda: self.state == "recording",
                              folders=lambda: recording_folders(self.cfg), records=lambda: records_folder(self.cfg))
 
+        if self.pmts_by_hand:
+            cfg["zseries"]["gain_on"] = False  # chosen when there were others
         ctx = mp.get_context("spawn")
         max_px = int(cfg["scan"]["pixels"]) * int(cfg["scan"]["lines"])
         self.previews = [BinPreview(None, max_px, create=True) for _ in self.channels]
@@ -424,6 +426,11 @@ class TwoPhotonEngine(StartsUp):
         self.links["pinhole"].do(lambda d: d.choose(um), "pinhole")
         self._note(f"Pinhole {um:g} µm")
 
+    @property
+    def pmts_by_hand(self) -> bool:
+        """pyRIS can neither switch nor set the detectors, nor see whether they are on."""
+        return drivers.named(self.cfg, "detector").by_hand
+
     def set_gain(self, k: int, percent: float) -> None:
         self._not_compensated("gain_on", "The PMT gain")
         self._not_on_the_way()
@@ -589,7 +596,7 @@ class TwoPhotonEngine(StartsUp):
                 "nm": float(laser.get("wavelength_nm") or 0), "laser_shutter": laser.get("shutter", False) not in (False, 0),
                 "laser_shutter_words": shutter_words(laser),
                 "percent": round(percent, 1), "mw": self.power_mw(percent) if laser else None, "nj": self.pulse_nj(percent) if laser else None,
-                "pmts": [bool(on) for on in pmt.get("on", [])] or [False] * len(self.channels),
+                "pmts": [None if self.pmts_by_hand else False] * len(self.channels) if not pmt.get("on") else [bool(on) for on in pmt["on"]],  # None: not known
                 "opto": bool(opto.get("emission")), "opto_mw": float(opto.get("power_mw") or 0)}
 
     def _not_recording(self, what):
@@ -1250,6 +1257,8 @@ class TwoPhotonEngine(StartsUp):
         self._check_light(float(self.links["power"].state.get("percent") or 0.0))  # the limit may be known only since it was set
         z = settings["zseries"]
         if plan.uses_z:
+            if z["gain_on"] and self.pmts_by_hand:
+                raise RuntimeError("The gain cannot follow the depth: the detectors are set by hand on this setup.")
             self._need("stage", *(["power"] if z["power_on"] else []), *(["detector"] if z["gain_on"] else []))
             stage = self.links["stage"]
             self.need_stage_control()
@@ -1835,7 +1844,9 @@ class TwoPhotonEngine(StartsUp):
                 told.add(k)
                 self._msg(f"{NAMES[k]}: {s['label']}" if s["connected"] else f"{NAMES[k]} not connected: {s['error']}",
                           "INFO" if s["connected"] else "ERROR")
-                if k == "detector" and s["connected"]:
+                if k == "detector" and s["connected"] and self.pmts_by_hand:
+                    self._msg("pyRIS cannot see whether the detectors are on. Switch them off by hand before the room light goes on, and before a new sample.", "WARN")
+                elif k == "detector" and s["connected"]:
                     for i, d in enumerate(self.cfg["detectors"]):  # the gain is ready, the PMT stays off
                         self.set_gain(i, float(d["default_percent"]))
         if len(told) == len(self.kinds):
@@ -2058,7 +2069,8 @@ class TwoPhotonEngine(StartsUp):
     def _start_detector(self, item) -> str:
         look = "Check that the PMTs are off before the room light goes on."
         label = self._opened("detector", look)
-
+        if self.pmts_by_hand:
+            return f"{label}: pyRIS cannot see whether they are on"
         self._told_to("detector", lambda d: d.dark(), look)
         return f"{label}: all off"
 
@@ -2089,7 +2101,7 @@ class TwoPhotonEngine(StartsUp):
         steps += [link(kind, done, look) for kind, done, look in (
             ("imaging_laser", shutter, "Check that its shutter is closed."),
             ("power", "0 %", "Check the laser power before the next scan."),
-            ("detector", "Off, gain 0", "Check that the PMTs are off before the room light goes on."),
+            ("detector", "As they were: switch them off by hand before the room light goes on" if self.pmts_by_hand else "Off, gain 0", "Check that the PMTs are off before the room light goes on."),
             ("laser", "Emission off", "Check that it is off."),
             ("slm", "Nothing is bent", "")) if kind in self.links]
         if self.sample_power.meter is not None:

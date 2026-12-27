@@ -170,7 +170,12 @@ def turn_lines(lines: np.ndarray, first_line: int = 0) -> np.ndarray:
 
 
 class Detector(Device):
-    """The PMTs, or silicon detectors. Gain in % of the highest control voltage, as the lab's present program gives it."""
+    """The PMTs, or silicon detectors. Gain in % of the highest control voltage, as the lab's present program gives it.
+
+    by_hand: pyRIS can neither switch nor set them, nor see whether they are on. `gain` and `on` are empty then."""
+
+    by_hand = False
+    BY_HAND = "The detectors are switched and set by hand on this setup."
 
     def __init__(self, cfg, world=None):
         super().__init__(cfg, world)
@@ -180,6 +185,8 @@ class Detector(Device):
         self.on = [False] * len(self.d)
 
     def check_gain(self, percent: float) -> None:
+        if self.by_hand:
+            raise RuntimeError(self.BY_HAND)
         if not 0 <= percent <= self.max_percent:
             raise ValueError(f"PMT gain {percent:g} % is outside 0 to {self.max_percent:g} % (detector.max_percent).")
 
@@ -189,14 +196,19 @@ class Detector(Device):
         self.gain[k] = float(percent)
 
     def set_on(self, k: int, on: bool) -> None:
+        if self.by_hand:
+            raise RuntimeError(self.BY_HAND)
         self._write_on(k, bool(on))
         self.on[k] = bool(on)
 
     def dark(self) -> None:
-        """All off, the gains stay."""
-        do_all(*(lambda k=k: self.set_on(k, False) for k in range(len(self.d))))
+        """All off, the gains stay. Nothing with detectors that are switched by hand: who calls it has to say so."""
+        if not self.by_hand:
+            do_all(*(lambda k=k: self.set_on(k, False) for k in range(len(self.d))))
 
     def all_off(self) -> None:
+        if self.by_hand:
+            return
         do_all(self.dark,
                *(lambda k=k: self.set_gain(k, 0.0) for k in range(len(self.d))))
 

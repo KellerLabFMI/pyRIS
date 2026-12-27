@@ -256,7 +256,7 @@ def _slm(cfg: dict) -> list:
 
 def sections(cfg: dict) -> list[tuple]:
     chosen, detectors = devices("detector").get(cfg["hardware"]["detector"]), []
-    silicon = chosen is not None and chosen.driver == "hamamatsu_c11204"
+    silicon, by_hand = chosen is not None and chosen.driver == "hamamatsu_c11204", named(cfg, "detector").by_hand
     for k, d in enumerate(cfg["detectors"]):
         detectors += [F(("detectors", k, "name"), f"Detector {k + 1}: name", tip="Shown with the channel in brackets"),
                       F(("channels", k, "suffix"), f"Detector {k + 1}: channel",
@@ -266,8 +266,10 @@ def sections(cfg: dict) -> list[tuple]:
                          F(("detectors", k, "lowest_v"), f"{d['name']}: voltage at a gain of 0 %", "number", tip="At 25 °C: the breakdown voltage on its sheet"),
                          F(("detectors", k, "highest_v"), f"{d['name']}: voltage at a gain of 100 % (refused above)", "number", tip="At 25 °C")]
                         if silicon else
+                        [F(("detectors", k, "by_hand"), f"{d['name']}: set by hand at its supply", tip="For example 7 kV, 300 V. Written into the files")] if by_hand else
                         [F(("detectors", k, "gain_line"), f"{d['name']}: gain output"), F(("detectors", k, "on_line"), f"{d['name']}: on/off line")])]
-    detectors += [*(F(("detectors", k, "default_percent"), f"{d['name']}: gain at the start", "float", lo=0, hi=100, suffix=" %")
+    detectors += [] if by_hand else [
+                  *(F(("detectors", k, "default_percent"), f"{d['name']}: gain at the start", "float", lo=0, hi=100, suffix=" %")
                     for k, d in enumerate(cfg["detectors"])),
                   F(("detector", "max_percent"), "Highest gain (refused above)", "float", lo=0, hi=100, suffix=" %"),
                   *([] if silicon else [F(("detector", "volts_at_100"), "Control voltage at 100 %", "float", lo=0, hi=10, suffix=" V")])]

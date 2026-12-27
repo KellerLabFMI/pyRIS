@@ -469,6 +469,18 @@ drivers:
       - {id: curve, do: "Move the slide by known steps and find the focus again with the lens.", see: "The lens moves by the same steps.", ask: "Steps of slide and lens", risk: true}
       - {id: slow, do: "Go from one end to the other and watch Live.", see: "The image stands still after the time in Settings.", ask: "Time in ms", risk: true}
       - {id: series, do: "Record a z series of the slide.", see: "The beads are at the right depths.", risk: true}
+  detector/by_hand:
+    instead: true
+    note: "pyRIS neither sets these detectors nor sees whether they are on."
+    before:
+      - The room is dark and the laser shutter is closed
+      - "I know the highest gain or voltage of these detectors, and what makes their supply switch off"
+      - I can switch them off by hand
+    checks:
+      - {id: order, do: "Switch on one detector, the others stay off, and start the live view with the shutter closed.", see: "Its noise is in the channel of the right name."}
+      - {id: sign, do: "Laser power at 0: let a little light of a lamp into the closed box, or image a fluorescent slide with little power.", see: "More light gives larger values. If not, change the direction in Settings, Detectors.", risk: true}
+      - {id: range, do: "Raise the laser power in small steps on a fluorescent slide.", see: "The values rise evenly and do not stop at the end of the range of the inputs.", ask: "Highest value", risk: true}
+
   detector/hamamatsu_c11204:
     instead: true
     note: "The supplies give up to 90 V, and switch it on by themselves when they get power. Keep the detectors dark until pyRIS is connected."

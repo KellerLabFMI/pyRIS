@@ -187,9 +187,10 @@ TWOPHOTON: dict = {
     },
     "detectors": [  # one per channel
         {"name": "PMT 1", "gain_line": "", "on_line": "", "default_percent": 50.0,
+         "by_hand": "",  # of a detector that pyRIS does not set: what somebody has set at its supply, for the files
          "com_port": "", "lowest_v": None, "highest_v": None,  # of silicon detectors: their supply, and its voltages at a gain of 0 and 100 %
          "gate_line": "", "gate_closed": ""},  # of a PMT with a gate (gate.py): digital line, and at which level it sees nothing: high | low
-        {"name": "PMT 2", "gain_line": "", "on_line": "", "default_percent": 50.0, "com_port": "", "lowest_v": None, "highest_v": None, "gate_line": "", "gate_closed": ""},
+        {"name": "PMT 2", "gain_line": "", "on_line": "", "default_percent": 50.0, "by_hand": "", "com_port": "", "lowest_v": None, "highest_v": None, "gate_line": "", "gate_closed": ""},
     ],
     "detector": {
         "volts_at_100": 1.0,  # as in Iris
