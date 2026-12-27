@@ -16,7 +16,7 @@ from ..signal_choice import SignalChoice
 from .pause import Pause
 from .views import StimRows, fixed
 
-STEP = {"V": 6.0, "mV": 4000.0, "0/1": 1.5, "g": 3.0, "deg/s": 500.0, "steps": 10000.0}  # from one line to the next, for inputs that are no electrodes
+STEP = {"V": 6.0, "mV": 4000.0, "0/1": 2.5, "g": 3.0, "deg/s": 500.0, "steps": 10000.0}  # from one line to the next, for inputs that are no electrodes
 ROW = 14  # pixels that a name needs
 LEFT = 72  # and their width
 BELOW = 42  # height of the time axis
