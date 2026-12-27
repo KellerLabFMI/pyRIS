@@ -1,0 +1,9 @@
+name: Scientifica Motion Card
+what: "Controller of Scientifica's SliceScope and HyperScope stages, version 2 or 3, on a COM port"
+kind: stage
+driver: scientifica
+automatic: false
+settings:
+  stage:
+    name: Scientifica
+    baud: 38400  # 9600 is tried too

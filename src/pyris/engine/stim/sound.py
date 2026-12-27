@@ -69,6 +69,7 @@ def waveform(shape: str, volts: float, n: int, rate: float, which: int = 0) -> n
 
 class Sound(Module):
     key, name = "sound", "Sound"
+    sensory = True
     about = "Tones or white noise from a sound card, through an amplifier to a speaker. The volts of each tone come from the calibration with a microphone."
     signals = {"trigger": "Sound output"}
     board = "sound_out"

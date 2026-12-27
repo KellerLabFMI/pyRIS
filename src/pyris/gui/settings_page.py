@@ -12,7 +12,7 @@ from PySide6 import QtCore, QtWidgets
 from ..drivers import catalogue, choices, devices, drivers, fixed_settings
 from ..engine import newrig
 from ..engine.config import LAB_REPO, START_OUT, complete, defaults, has_opto, installed_cameras, save_overrides
-from . import tables, theme
+from . import clean_up, tables, theme
 from .ephys_traces import SETTING as EPHYS_FOLDERS
 from .pages import Room
 
@@ -203,7 +203,7 @@ def default_sections(cfg):
              _Field(("sensor", "fifo_frames"), "Driver buffer", "int", lo=10, hi=100000, suffix=" frames")]
     leds = []
     for j, _ in enumerate(cfg["leds"]):
-        leds += [_Field(("leds", j), f"LED {j}: light source", "light", [(d.id, d.name) for d in devices("led").values()],
+        leds += [_Field(("leds", j), f"LED {j}: light source", "light", [(d.id, d.words) for d in devices("led").values()],
                         tip="From the devices that pyRIS knows. It fills in the fields below; the line and a file suffix of your own stay."),
                  _Field(("leds", j, "name"), f"LED {j}: name"),
                  _Field(("leds", j, "do_line"), f"LED {j}: TTL line"),
@@ -380,6 +380,8 @@ class SettingsPage(QtWidgets.QWidget):
         lay.addStretch(1)
 
         self.sections = sections or default_sections(self.cfg)
+        if "Pages" in (parts or {}):  # the settings of a whole program, not of a page in it
+            self.sections, parts = [*self.sections, clean_up.SECTION], {**parts, clean_up.SECTION[0]: clean_up.CleanUp()}
         self.fields, self._loading = {}, True
         for name, _keys, _note, spec in self.sections:
             self.nav.addItem(name)

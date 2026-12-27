@@ -13,11 +13,11 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, Panel
 
-from ..engine.shutdown import DONE, FAILED, RUNNING, UNUSED, WAITING
+from ..engine.shutdown import DONE, FAILED, RUNNING, UNTESTED, UNUSED, WAITING
 from . import theme
 
 SHOWN = {WAITING: ("idle", "Waiting"), RUNNING: ("busy", "Running"), DONE: ("ok", "Done"), FAILED: ("error", "Failed"),
-         UNUSED: ("idle", "Not used")}
+         UNUSED: ("idle", "Not used"), UNTESTED: ("warning", "Untested")}
 
 
 class _List(QtWidgets.QWidget):

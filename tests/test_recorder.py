@@ -122,6 +122,20 @@ def test_losses_belong_to_their_file(tmp_path):
     assert [d["first_bad"] for kind, d in sent if kind == "part_done"][2] == 0
 
 
+def test_triggers_without_an_image_count_as_lost_also_when_the_camera_skipped_no_number(tmp_path):
+    """The engine ends a recording by this number. A blank image stands in for each, and the .wii says how many."""
+    r, _, infos = _recorder(tmp_path, 10, 2)
+    counter = 0
+    for c in range(20):
+        blank = c in (4, 5, 9)
+        counter += not blank
+        r.put(c % 2, _frame(0 if blank else c), {"frame": c // 2, "counter": "" if blank else counter, "arrival": "", "status": BLANK if blank else "ok"})
+    r.close()
+    assert r.lost == 3 and r.written == [10, 10]
+    said = {k: infos[str(tmp_path / f"p0_c{k}.wii")] for k in (0, 1)}
+    assert [(said[k]["Frames_saved"], said[k]["Frames_blank"], said[k]["Frames_missing_camera_counter"]) for k in (0, 1)] == [(10, 1, 0), (10, 2, 0)]
+
+
 def test_the_engine_is_asked_and_can_be_late(tmp_path):
     r, sent, _ = _recorder(tmp_path, 5)
     for i in range(7):
