@@ -3,6 +3,9 @@
 Images: 8 bits per pixel, which the DAQ sends as the brightness of a YUY2 video. They are taken as they are. Windows would turn them into colours and back, which
 changes the values, so the raw bytes are asked for (Media Foundation). `cameras.0.read_with: directshow` reads them the way the makers' program does it, with that change.
 
+Two kinds of firmware: that of the makers, spoken to through the settings of a USB camera (Registers), and that of Open Ephys (Unit), see engine/miniscope/protocol.py.
+Which one the DAQ has is found out at each connection.
+
 Only on Windows: Linux keeps what it once read from a USB camera's settings, so that frame numbers and head orientation would stand still.
 
 One thread has the connection for as long as the program runs, also between recordings, because the DAQ passes on commands only while frames come. The light is on only
@@ -27,6 +30,7 @@ import numpy as np
 from ...engine.camera import Camera
 from ...engine.device import Wire
 from ...engine.miniscope import protocol
+from ..usb_extension import ExtensionUnit
 
 SKIP = 4  # frames after a command until it surely shows in the image: the DAQ passes it on after the next one
 WAIT_WORD_S = 0.0002  # between two words of a packet: the DAQ is slow in taking them (at least 0.1 ms)
@@ -37,6 +41,8 @@ SILENT_S = 5.0  # without any orientation of the head until it is told
 BROKEN_S = 1.0  # without a frame, on top of three frame periods
 RATE_AFTER_S = 5.0  # images of this time are counted to see whether the frame rate is the one that was set
 RATE_OFF = 0.05  # told if it is off by more than this part
+EVERY = 4  # images: the orientation is read only so often if all the reading holds up the images
+SLOW = 0.95  # images that come, as a part of those that should: below it they are too few
 AGAIN_S = (1.0, 2.0, 5.0)  # waits before the next tries to connect; then always the last one
 
 
@@ -44,10 +50,76 @@ class _Lost(Exception):
     pass
 
 
+class Registers:
+    """The makers' firmware: commands and answers through contrast, gamma and so on. The answers are asked for after the image has come. Each question takes time of the
+    DAQ and of the USB port; on some computers (USB controllers of version xHCI 1.2) they held up the images: github.com/open-ephys/bonsai-miniscope/issues/48."""
+
+    exact, words = False, "the makers' firmware"
+
+    def __init__(self, cap, props):
+        self.cap, self.props = cap, props
+
+    def send(self, packets) -> None:
+        for k, packet in enumerate(packets, 1):
+            for name, word in zip(protocol.WORDS, protocol.words(packet)):
+                if not self.cap.set(self.props[name], word):
+                    raise _Lost("the DAQ refused a command (is its firmware the makers' one?)")
+                time.sleep(WAIT_WORD_S)
+            if not k % PAUSE_AFTER:
+                time.sleep(PAUSE_S)
+
+    def sync(self, on: bool) -> None:
+        if not self.cap.set(self.props[protocol.RECORDING], int(on)) and on:
+            raise _Lost("a command was refused")
+        time.sleep(WAIT_WORD_S)
+
+    def number(self) -> int:
+        return int(self.cap.get(self.props[protocol.FRAME_NUMBER])) & 0xFFFF
+
+    def orientation(self) -> list:
+        return [self.cap.get(self.props[name]) for name in protocol.QUATERNION]
+
+    def inputs(self) -> dict:
+        return {"trigger": int(self.cap.get(self.props[protocol.TRIGGER]) != 0)}
+
+    def close(self) -> None:
+        pass
+
+
+class Unit:
+    """The firmware of Open Ephys, 1.1 and later. What it says about an image is in the image."""
+
+    exact = True
+
+    def __init__(self, unit, version: bytes):
+        self.unit, self.words = unit, f"the firmware {'.'.join(map(str, version))} of Open Ephys"
+
+    def send(self, packets) -> None:
+        packets = list(packets)
+        for k in range(0, len(packets), protocol.AT_ONCE):
+            self._write(protocol.PACKETS, protocol.together(packets[k:k + protocol.AT_ONCE]))
+
+    def sync(self, on: bool) -> None:
+        try:
+            self._write(protocol.FLAGS, bytes([int(on), 0]))
+        except _Lost:
+            if on:
+                raise
+
+    def _write(self, control: int, data: bytes) -> None:
+        try:
+            self.unit.write(control, data)
+        except OSError as error:
+            raise _Lost(f"the DAQ refused a command: {error}") from None
+
+    def close(self) -> None:
+        self.unit.close()
+
+
 class MiniscopeCamera(Camera):
     driver, title = "miniscope", "Miniscope on a Miniscope DAQ (USB)"
     wiring = (Wire("cameras.*.usb_path", "Which one, if several Miniscope DAQs are connected (part of its path in the Device Manager)", "text", needed=False),)
-    note = ("The Miniscope DAQ must have its present firmware (the makers' program says which one it has). Close that program: only one can use the DAQ.")
+    note = ("The Miniscope DAQ needs the present firmware of its makers, or that of Open Ephys. Close their programs: only one can use the DAQ.")
     name = "Miniscope"
 
     def __init__(self, cfg: dict, index: int, trigger_queue=None, static_state=None):
@@ -67,6 +139,12 @@ class MiniscopeCamera(Camera):
         self._problem = ""
         self._delivers = False
         self._skip = 0
+        self._daq = None  # Registers or Unit
+        self._firmware = ""
+        self._path = ""  # of the DAQ on USB
+        self._every, self._pose, self._age = 1, None, 0  # the orientation is read with every so many images; the last one, and how many images ago
+        self._begun, self._came, self._given = None, 0, 0  # images that came since then, and that the DAQ counted
+        self._before, self._slow = None, False  # number of the last one; whether it was told that they are too few
         self._still = 0  # frames in a row with the same number
         self._last_number = None
         self._numbers: deque = deque(maxlen=9)  # of the DAQ, of frames that are not delivered
@@ -82,7 +160,7 @@ class MiniscopeCamera(Camera):
         if self._problem or not self._ready.is_set():
             self._over.set()
             raise RuntimeError(self._problem or "the DAQ does not answer")
-        return {"model": self.name, "sensor": (self.sensor_width, self.sensor_height), "line_time_s": 0, "serial": 0}
+        return {"model": f"{self.name}, {self._firmware}", "sensor": (self.sensor_width, self.sensor_height), "line_time_s": 0, "serial": 0}
 
     def adjust(self, settings: dict) -> None:
         """led_percent, led2_percent, gain, focus: at once, also while frames come."""
@@ -104,6 +182,7 @@ class MiniscopeCamera(Camera):
         self.roi, self.binning, self.exposure_s, self.mode = [int(v) for v in roi], 1, float(exposure_s), mode
         with self._changed:
             self.fps = float(fps)
+            self._begun, self._slow = None, False
             self._send(packet)
         self.period_s = 1 / self.fps
 
@@ -113,7 +192,7 @@ class MiniscopeCamera(Camera):
         with self._changed:
             self._send(self._lights())
             self._numbers.clear()
-            self._count, self._last_at, self._t0, self._rate_seen = 0, None, None, False
+            self._count, self._last_at, self._t0 = 0, None, None
             self._sound_at, self._silent = None, False  # when the last orientation came that can be right; whether it was told that none comes
             self._delivers, self._skip = True, SKIP
 
@@ -220,7 +299,7 @@ class MiniscopeCamera(Camera):
                 with self._changed:
                     self._dark()
                 if self._grab(cap):  # the DAQ sends its packets after a frame
-                    self._empty(cap)
+                    self._empty()
                     self._grab(cap)
         except Exception as error:
             self._problem = f"{type(error).__name__}: {error}"
@@ -229,8 +308,10 @@ class MiniscopeCamera(Camera):
         finally:
             self._release(cap)
 
-    @staticmethod
-    def _release(cap) -> None:
+    def _release(self, cap) -> None:
+        daq, self._daq = self._daq, None
+        if daq is not None:
+            daq.close()
         if cap is not None:
             cap.release()
 
@@ -248,6 +329,7 @@ class MiniscopeCamera(Camera):
             raise _Lost("no Miniscope DAQ is found on USB" + (f" at {wanted}" if wanted else ""))
         if len(found) > 1:
             raise _Lost(f"{len(found)} Miniscope DAQs are connected: enter which one is meant (cameras.{self.index}.usb_path)")
+        self._path = str(found[0].path or "")
         # the number that OpenCV wants is counted within one way of reading
         return found[0].index % 100
 
@@ -275,22 +357,37 @@ class MiniscopeCamera(Camera):
             raise _Lost("the Miniscope DAQ does not open; is another program using it?")
         return cap
 
+    def _spoken_to(self, cap):
+        """Which firmware it is."""
+        unit, version = None, b""
+        try:
+            unit, version = self._unit()
+        except OSError as error:
+            self._news.append(f"It cannot be seen which firmware the Miniscope DAQ has ({error}); it is taken for the makers' one.")
+        if unit is None:
+            return Registers(cap, self._props)
+        if self.cam_cfg.get("read_with", "media foundation") != "media foundation":
+            unit.close()
+            raise RuntimeError(f"with the firmware of Open Ephys, cameras.{self.index}.read_with has to be media foundation: else what it writes into the images is lost")
+        return Unit(unit, version)
+
+    def _unit(self):
+        return ExtensionUnit.find(self._path, protocol.UNIT, protocol.VERSION, 3) if self._path else (None, b"")
+
     def _connect(self):
         """Open it and set everything. The frames that come meanwhile are thrown away."""
         cap = self._capture()
         try:
+            self._daq, self._pose = self._spoken_to(cap), None
+            self._firmware = f"DAQ with {self._daq.words}"
             self._grab(cap)  # begins the stream; without the miniscope's link there may be no frame yet
             for _ in range(2):  # pomidaq sends it twice, because the first may come before the chip at the other end is awake
-                for packet in protocol.link(float(self.scope["pixel_clock_mhz"])):
-                    self._write(cap, packet)
+                self._daq.send(protocol.link(float(self.scope["pixel_clock_mhz"])))
                 there = self._grab(cap)
             if not there:
                 raise _Lost("the Miniscope DAQ is there, but no image comes; is the miniscope at its cable?")
             self._wait(cap, RATE_WAIT_S)
-            for k, packet in enumerate(self.scope["init"], 1):
-                self._write(cap, packet)
-                if not k % PAUSE_AFTER:
-                    time.sleep(PAUSE_S)
+            self._daq.send(self.scope["init"])
             self._wait(cap, 0)
             with self._changed:
                 self._commands.clear()
@@ -299,13 +396,14 @@ class MiniscopeCamera(Camera):
                 self._commands.append(("record", False))  # on again with the first image that is wanted
                 self._skip = SKIP
                 self._numbers.clear()  # those of the DAQ may have begun anew
-            self._empty(cap)
+            self._begun = None
+            self._empty()
             self._wait(cap, 0)
-            if self._image(cap) is None:
+            if self._image(cap)[0] is None:
                 raise _Lost("an image could not be read")
             # its size and form are looked at before a recording depends on them
         except BaseException:
-            cap.release()
+            self._release(cap)
             raise
         return cap
 
@@ -321,43 +419,38 @@ class MiniscopeCamera(Camera):
     def _grab(self, cap) -> bool:
         return bool(cap.grab())
 
-    def _write(self, cap, packet) -> None:
-        for name, word in zip(protocol.WORDS, protocol.words(packet)):
-            if not cap.set(self._props[name], word):
-                raise _Lost("the DAQ refused a command (is its firmware the makers' one?)")
-            time.sleep(WAIT_WORD_S)
-
-    def _empty(self, cap) -> None:
+    def _empty(self) -> None:
         while True:
+            packets, sync = [], None
             with self._changed:
                 if not self._commands:
                     self._sent.set()
                     return
-                what = self._commands.popleft()
-            if what[0] == "record":
-                self._sync(cap, what[1])
-            else:
-                self._write(cap, what)
+                while self._commands and sync is None:
+                    what = self._commands.popleft()
+                    if what[0] == "record":  # the Sync Output of the DAQ: while it is on, its level changes at the end of every frame
+                        sync = what[1]
+                    else:
+                        packets.append(what)
+            if packets:
+                self._daq.send(packets)
+            if sync is not None:
+                self._daq.sync(sync)
 
-    def _sync(self, cap, on: bool) -> None:
-        """The Sync Output of the DAQ: while it is on, its level changes at the end of every frame."""
-        if not cap.set(self._props[protocol.RECORDING], int(on)) and on:
-            raise _Lost("a command was refused")
-        time.sleep(WAIT_WORD_S)
-
-    def _image(self, cap) -> np.ndarray | None:
-        """None: this one cannot be read. Windows does that now and then."""
+    def _image(self, cap) -> tuple[np.ndarray | None, tuple | None]:
+        """(the image, what is told in it). None: this one cannot be read. Windows does that now and then."""
         ok, raw = cap.retrieve()
         w, h = self.sensor_width, self.sensor_height
         if not ok or raw is None:
-            return None
+            return None, None
         if raw.dtype != np.uint8:
             raise RuntimeError(f"the images have another form than expected ({raw.dtype})")
         if raw.ndim == 3 and raw.shape == (h, w, 3):  # grey, given in three equal colours
-            return raw[:, :, 1].copy()
+            return raw[:, :, 1].copy(), None
         if raw.size != 2 * w * h:
             raise RuntimeError(f"the images have another size than {w} x {h}: {raw.shape}. Is this another model?")
-        return raw.reshape(-1)[::2].reshape(h, w).copy()  # every second byte is the brightness
+        raw = raw.reshape(-1)
+        return raw[::2].reshape(h, w).copy(), protocol.told(raw) if self._daq.exact else None  # every second byte is the brightness
 
     def _stream(self, cap) -> None:
         loss, last = None, time.perf_counter()
@@ -368,42 +461,90 @@ class MiniscopeCamera(Camera):
                 time.sleep(0.02)
                 continue
             at = time.perf_counter()
-            number = int(cap.get(self._props[protocol.FRAME_NUMBER])) & 0xFFFF
-            self._look_at_number(number)
+            frame = told = None
+            if self._daq.exact:
+                frame, told = self._image(cap)
+                number = told[0] if told else None
+            else:
+                number = self._daq.number()
+                if self.scope.get("head_orientation"):  # also between recordings, to see whether the images come fast enough with it
+                    self._read_orientation()
+            if number is not None:
+                self._look_at_number(number)
+                self._look_at_speed(at, number)
             with self._changed:
                 wanted, light = self._delivers and self._skip <= 0, dict(self.settings)
                 first = self._delivers and self._skip == 1  # the next one
                 if self._delivers and self._skip > 0:
                     self._skip -= 1
             if first:  # at once after this frame has ended: the first change of the Sync Output is then that of the first image that counts
-                self._sync(cap, True)
+                self._daq.sync(True)
             if wanted:
                 if loss is None:
-                    loss = protocol.LossCounter(self._numbers)
-                frame = self._image(cap)
+                    loss = protocol.ExactCounter() if self._daq.exact else protocol.LossCounter(self._numbers)
+                if not self._daq.exact:
+                    frame, _ = self._image(cap)
                 if frame is not None:  # else it counts as lost, by the number of the next one
                     last = at
-                    self._deliver(cap, frame, at, number, loss, light)
+                    self._deliver(frame, told, at, number, loss, light)
                 elif at - last > BROKEN_S + 3 / self.fps:
                     raise _Lost("no image can be read")
             else:
                 last = at
-                self._numbers.append(number)
+                if number is not None:
+                    self._numbers.append(number)
                 loss = None
             if self._commands:
-                self._empty(cap)
+                self._empty()
 
     def _look_at_number(self, number: int) -> None:
         self._still = self._still + 1 if number == self._last_number else 0
         self._last_number = number
         if self._still == STILL:
             self._news.append("The frame number of the DAQ stands still: images that get lost are not noticed, and the head orientation may be an old one. "
-                              + ("Is the firmware of the DAQ the makers' one?" if sys.platform == "win32" else "pyRIS can read them only on Windows."))
+                              + ("This firmware of the DAQ is not known to pyRIS." if sys.platform == "win32" else "pyRIS can read them only on Windows."))
 
-    def _deliver(self, cap, frame, at: float, number: int, loss, light: dict) -> None:
-        values = {"daq_frame": number, "trigger": int(cap.get(self._props[protocol.TRIGGER]) != 0)}
+    def _read_orientation(self) -> None:
+        self._age += 1
+        if self._pose is None or self._age >= self._every:
+            self._pose, self._age = self._daq.orientation(), 0
+
+    def _look_at_speed(self, at: float, number: int) -> None:
+        """Do the images come as fast as they should, also between recordings? If not, less is asked of the DAQ; if that does not help, it is said once for this rate."""
+        ahead, self._before = (number - self._before) & 0xFFFF if self._before is not None else 1, number
+        if self._begun is None or ahead > 1000:  # the rate was just set, or the DAQ counts anew
+            self._begun, self._came, self._given = at, -SKIP, 0
+            return
+        self._came += 1
+        if self._came <= 0:
+            self._begun, self._given = at, 0
+            return
+        self._given += ahead
+        if at - self._begun < RATE_AFTER_S:
+            return
+        came, given = self._came / (at - self._begun), self._given / (at - self._begun)
+        self._begun, self._came, self._given = at, 0, 0
+        few, other = came < SLOW * self.fps, abs(given / self.fps - 1) > RATE_OFF
+        if few and not self._daq.exact and self.scope.get("head_orientation") and self._every == 1:
+            self._every = EVERY
+            self._news.append(f"Only {came:.1f} of {self.fps:g} images per second come. The head orientation is read with every {EVERY}th image from now on, because on some computers "
+                              "reading it holds up the images. The firmware of Open Ephys for the DAQ does not have this problem.")
+        elif other and not self._slow:
+            self._slow = True
+            self._news.append(f"The miniscope gives {given:.1f} images per second, not the {self.fps:g} that are set: a recording gets the number of images that was "
+                              "planned and takes longer or shorter. The time of every image is in _miniscope.csv.")
+        elif few and not self._slow:
+            self._slow = True
+            self._news.append(f"Only {came:.1f} of {given:.1f} images per second arrive. Try another USB 3 port, best one on another USB controller, and close other programs.")
+
+    def _deliver(self, frame, told, at: float, number: int, loss, light: dict) -> None:
+        if told:
+            _, ms, inputs, words = told
+            values = {"daq_frame": number, "daq_ms": ms, "trigger": inputs & 1, "digital_in_1": inputs >> 1 & 1}
+        else:
+            values, words = {"daq_frame": number, **self._daq.inputs()}, self._pose
         if self.scope.get("head_orientation"):
-            q, sound = protocol.quaternion([cap.get(self._props[name]) for name in protocol.QUATERNION])
+            q, sound = protocol.quaternion(words)
             sound = sound and self._still < STILL
             if sound or self._sound_at is None:
                 self._sound_at = at
@@ -411,19 +552,14 @@ class MiniscopeCamera(Camera):
             elif not self._silent and at - self._sound_at > SILENT_S:
                 self._silent = True
                 self._news.append("No orientation of the head comes from the miniscope: a commutator does not turn with it. Look at its cable, and whether this model has the sensor.")
-            values.update(zip(("qw", "qx", "qy", "qz"), q), sound=int(sound))
+            values.update(zip(("qw", "qx", "qy", "qz"), q), sound=int(sound), q_age=0 if told else self._age)
         missing = loss.add(number)
         if self._t0 is None:
             self._t0 = at
-        elif not loss.known:  # the first one after a new connection
+        elif not loss.known or missing is None:  # the first one after a new connection, or the DAQ has begun to count anew
             missing = max(0, round((at - self._last_at) * self.fps) - 1)
         loss.known, self._last_at = True, at
         self._count += 1 + missing
-        if not self._rate_seen and at - self._t0 >= RATE_AFTER_S:
-            self._rate_seen, rate = True, (self._count - 1) / (at - self._t0)
-            if abs(rate / self.fps - 1) > RATE_OFF:
-                self._news.append(f"The miniscope gives {rate:.1f} images per second, not the {self.fps:g} that are set: a recording gets the number of images that was "
-                                  "planned and takes longer or shorter. The time of every image is in _miniscope.csv.")
         values.update(time_s=at - self._t0, clock_s=at, **light)
         try:
             self.frames.put_nowait((frame, self._count, values))

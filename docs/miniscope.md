@@ -17,11 +17,29 @@ What all windows share (top bar, contrast, profiles, settings) is described in [
 | Part | What works |
 |---|---|
 | miniscope | a UCLA Miniscope, see [Models](#models) |
-| DAQ | Miniscope DAQ, USB 3, with the makers' [firmware](https://github.com/Aharoni-Lab/Miniscope-DAQ-Cypress-firmware). Not known: whether the newer firmware of Open Ephys, which their Bonsai package of 2026 needs, still takes the same commands |
+| DAQ | Miniscope DAQ, USB 3, with the makers' [firmware](https://github.com/Aharoni-Lab/Miniscope-DAQ-Cypress-firmware). or with that of Open Ephys, see [Firmware](#firmware-of-the-daq) |
 | computer | Windows. Linux keeps old values of a USB camera's settings, so that lost images and the head orientation would be wrong; pyRIS says so there |
 | commutator | none, a passive one, or one with a motor: Open Ephys (coax and SPOC), or a stepper motor with a driver EZHR17EN |
 | camera above the arena | any that the [behaviour camera](behaviour-camera.md) can use |
 | NI board | not needed. Only for a start signal to other computers, and for stimulation |
+
+### Firmware of the DAQ
+
+pyRIS sees by itself which firmware the DAQ has, and shows it with the camera.
+
+| | Makers | [Open Ephys](https://open-ephys.github.io/miniscope-docs/Hardware-Guide/miniscope-daq/firmware-update.html), 1.1 and later |
+|---|---|---|
+| Number, inputs, head orientation of an image | asked for after it came; can be those of the next image | written into the image: they belong to it |
+| Lost images | certain after three more images | certain at once |
+| Time of the DAQ (`daq_ms`) | no | yes, in whole ms |
+| Other programs | makers' program, pomidaq, older Bonsai packages | Bonsai package 0.4 and later. Not known whether the makers' program still works |
+| Models | all | Open Ephys names the V4 and the MiniCAM; whether the others work is not known |
+
+- **If images come too slowly**: with the makers' firmware some computers (USB controllers of version xHCI 1.2) do not reach 30 images/s, because the head orientation
+  is asked for with every image ([report](https://github.com/open-ephys/bonsai-miniscope/issues/48)). pyRIS compares the images that arrive with the rate that is set, also while nothing is recorded. If
+  they are too few, it asks only with every fourth image and says so; `q_age` tells how many images old an orientation is. Wait some seconds after the start or after a change of the frame rate, before
+  you record.
+- The firmware of Open Ephys is not open source. What pyRIS knows of it comes from the code of their Bonsai package. *Media foundation* is needed with it.
 
 ### Models
 
@@ -38,7 +56,7 @@ All have 8 bits per pixel and one DAQ, whose [firmware](https://github.com/Aharo
 - **Two LEDs**: each has its own light, but both are on together. There is one image of both, not one of each.
 - **MiniLFOV**: the names of some rates and gains in the makers' settings do not agree with the data sheet of the sensor. Those are left out. With all pixels the makers' settings say 14
   images/s, but at the pixel clock given there it is about 10. A movie then has 100 MB/s.
-- pyRIS counts the images of the first 5 s and says so if the rate is off by more than 5 %.
+- pyRIS counts the images all the time and says so if the rate is off by more than 5 %.
 - A model without head orientation has no [commutator](#commutator) that follows.
 
 Install pyRIS with `uv sync --extra miniscope`, for a camera above the arena also `--extra behaviour`. Close the makers' program: only one program can have the DAQ.
@@ -103,6 +121,7 @@ Values that the sensor marks as unsound are left empty.
 - It turns too far, or not far enough (motor with a driver of its own): *Turns of the motor for one of the cable* is wrong. The cable would twist more and more.
 
 The panel says by how many turns the cable is twisted. That counts from *Cable is free now*: pyRIS cannot see the cable. The arrows turn it by a quarter turn.
+An Open Ephys commutator ignores the computer while somebody uses its buttons: press *Cable is free now* after that.
 If the commutator fails, it stands still, the window says so, and the recording goes on.
 
 ## The animal in its arena
@@ -114,9 +133,22 @@ Choose the method *One animal in an arena from above* for place, speed and direc
 
 - **Sync Output** of the DAQ changes its level at the end of every image. pyRIS switches it on so that the first edge of a recording belongs to the first saved image. Record it with the
   auxiliary recorder (signal *Images of the miniscope*): it is the best clock for the images. After a cable that came loose it begins anew.
+- **`daq_ms`** (firmware of Open Ephys) is the clock of the DAQ. It does not depend on what the computer is doing, but on nothing else that is recorded, either.
 - **`time_s`** in `_miniscope.csv` says when each image reached the computer, from the start of the camera; **`clock_s`** is the same on the clock that all processes of pyRIS share. Both are
-  later than the exposure by a lag that nobody has measured yet, and less regular than the Sync Output.
+  later than the exposure, see below, and less regular than the Sync Output.
 - The camera above the arena starts with the image that reached the computer, so it is late by that lag.
+
+**How late is an image?** Computed from the makers' settings, not measured. In a V4 the light is collected during the whole time from one image to the next, and the image is sent to the computer after
+that. 608 x 608 pixels at 16.6 million pixels/s take 22 ms, a little more with the pauses between lines. So the end of the exposure is at least 22 ms before the Sync Output changes, and its middle half a frame earlier:
+
+| Images/s | Middle of the exposure before the edge of the Sync Output |
+|---|---|
+| 30 | about 39 ms |
+| 20 | about 47 ms |
+| 10 | about 72 ms |
+
+`time_s` and `clock_s` are later by the way through USB and Windows, which is different on each computer. pyRIS corrects none of this in the files. To measure all of it: let a board switch an LED in front
+of the miniscope, record its signal and the Sync Output with the auxiliary recorder, and look in which image it is seen, and how bright.
 
 ## Files
 
@@ -128,8 +160,9 @@ The movies are `.wid` and `.wii` as those of the [widefield](files.md), 8-bit va
 |---|---|
 | `frame`, `camera_counter`, `daq_frame` | number in the movie from 0, of the image since the start, and in the DAQ |
 | `time_s`, `clock_s` | see above |
-| `trigger` | level of the trigger input of the DAQ |
-| `qw`, `qx`, `qy`, `qz`, `sound` | quaternion as the sensor gave it, and whether it can be trusted |
+| `daq_ms`, `digital_in_1` | only with the firmware of Open Ephys: time of the DAQ in ms, level of its second digital input |
+| `trigger` | level of the trigger input of the DAQ (*Dig. In 0*) |
+| `qw`, `qx`, `qy`, `qz`, `sound`, `q_age` | quaternion as the sensor gave it, whether it can be trusted, and how many images ago it was read |
 | `heading`, `pitch`, `roll` | degrees, with the level that was held. Heading from 0 to 360 |
 | `led_percent`, `gain`, `focus` | as set when the image came. `led2_percent` too, if there are two LEDs |
 
