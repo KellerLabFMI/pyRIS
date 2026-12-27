@@ -98,6 +98,7 @@ A setup runs with simulated devices until somebody has checked its wiring and sa
 and small steps, before the first recording.
 
 If something goes wrong, press [*Report…*](docs/window.md#reporting-an-error). It takes private names out of the report and opens it as an issue on GitHub.
+A security problem is better reported [privately](SECURITY.md).
 
 ## Hardware
 

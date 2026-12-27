@@ -59,6 +59,7 @@ drive of the save folder, and below it the MB/s that all programs together write
   nothing by itself.
 - **Everybody can read the issues.** Folders, servers, computers, users, mice, recordings, stack IDs and serial numbers are taken out before you see the text, and
   once more from what you write. Look through it all the same: pyRIS cannot know every name.
+- **A security problem** does not belong in a public issue. Report it [privately](../SECURITY.md).
 - **While something is recorded** the report can be written, but the browser opens only when the recording has ended.
 - **The end of the log,** its last 100 lines up to the error, stands below the report. It is too long for a link, so pyRIS copies it when GitHub opens: select the marked line
   there and press Ctrl+V. If you do not want it in the issue, delete the marked line in pyRIS or on GitHub.
