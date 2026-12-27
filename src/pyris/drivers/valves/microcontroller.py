@@ -20,7 +20,7 @@ MARGIN_S = 0.002  # after an opening and its pause, before the next one of the s
 
 class MicrocontrollerValves(Valves):
     driver, title = "microcontroller", "Microcontroller"
-    wiring = (Wire("microcontroller.port", "Serial port of the microcontroller", "com"),
+    wiring = (Wire("microcontroller.port", "Serial port of the microcontroller", "com", hint="As in the device manager, for example COM5"),
               *(Wire(f"valves.{key}.line", f"Output of {words}", "text", needed=False, hint="MCU/pin5")
                 for key, words in (("water_a", "the water valve A"), ("water_b", "the water valve B"), ("puff", "the air puff"), ("cue", "the cue"))))
     note = "It needs the firmware of pyRIS: docs/microcontrollers.md. A pin cannot drive a valve: it needs a transistor or a valve driver, and a resistor of 10 kΩ from the pin to ground. Measure each output with an oscilloscope before a mouse is there."

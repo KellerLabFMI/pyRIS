@@ -227,16 +227,16 @@ def _other_makers(cfg: dict) -> list[tuple]:
             F(("intan", "command_port"), "Port for commands", "int", lo=1, hi=65535, tip="As in RHX: Network, Remote TCP Control"),
             F(("intan", "data_port"), "Port for samples", "int", lo=1, hi=65535, tip="As in RHX: Network, Remote TCP Control, Data Output, Waveform")])],
         "blackrock": [("Blackrock", ("blackrock",), RESTART, [
-            F(("blackrock", "device"), "Instrument", "choice", list(BLACKROCK.items())),
+            F(("blackrock", "device"), "Instrument", "choice", list(BLACKROCK.items()), tip="Which one is connected. With two Gemini Hubs: the one to record"),
             F(("blackrock", "filtered"), "Take the filtered signal", "bool", tip="Only at 30 kHz: behind the filter that is set in the instrument. Off: the raw signal. Lower "
               "rates are always filtered")])],
         "onix": [("ONIX", ("onix",), "The wrong voltage breaks a headstage. pyRIS switches a port on only if the headstage is entered here, and off again if another one is "
                   "there. " + RESTART, [
-            F(("onix", "port"), "Port with the headstage", "choice", [("A", "A"), ("B", "B")]),
-            F(("onix", "headstage"), "Headstage", "choice", [("", "Not entered: no voltage"), *((h, h) for h in ONIX_HEADSTAGES)]),
+            F(("onix", "port"), "Port with the headstage", "choice", [("A", "A"), ("B", "B")], tip="At the breakout board. pyRIS gives voltage only to this one"),
+            F(("onix", "headstage"), "Headstage", "choice", [("", "Not entered: no voltage"), *((h, h) for h in ONIX_HEADSTAGES)], tip="The one that is really at this port. Its voltage is on before pyRIS can ask who is there"),
             F(("onix", "volts"), "Voltage at the port", "number", tip=f"From {ONIX_VOLTS[0]:g} to {ONIX_VOLTS[1]:g} V. Empty: pyRIS finds what this cable needs, as the maker's "
               "software does. More than 5.5 V at the headstage itself can break it"),
-            F(("onix", "analog_range_v"), "Range of the analog inputs", "choice", [(r, f"\u00b1{r:g} V") for r in ONIX_RANGES])])],
+            F(("onix", "analog_range_v"), "Range of the analog inputs", "choice", [(r, f"\u00b1{r:g} V") for r in ONIX_RANGES], tip="Of all 12. A smaller range has finer steps")])],
     }.get(_driver_of(cfg), [])
 
 

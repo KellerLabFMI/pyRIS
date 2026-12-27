@@ -86,7 +86,7 @@ class Alazar(Digitizer):
         Wire("digitizer.polarity", "More light gives", "choice", options=((1, "a higher voltage"), (-1, "a lower voltage"))),
         Wire("digitizer.input_range_v", "Range of the inputs (± V)", "number", start=True),
         Wire("digitizer.sample_rate_mhz", "Samples of each input (MS/s)", "number", start=True, hint="With an external clock: its frequency"),
-        Wire("digitizer.samples_per_pixel", "Samples of a pixel, which are averaged", "number", start=True),
+        Wire("digitizer.samples_per_pixel", "Samples of a pixel, which are averaged", "number", start=True, hint="More give less noise, as long as a line fits into half a period of the scanner"),
         Wire("digitizer.start_delay", "Start delay (samples)", "number", start=True, hint="Brings the two scan directions in line"),
         Wire("alazar.rearm_samples", "Samples until the card is ready for the next trigger", "number", hint="Re-arm time in its data sheet"),
         Wire("alazar.sync_in", "Pulse of the resonant scanner, on its NI board", "terminal", full=True, hint="One per period"),

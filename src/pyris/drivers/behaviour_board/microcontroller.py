@@ -32,7 +32,7 @@ def signals(cfg: dict) -> list[Signal]:
 
 class MicrocontrollerBoard(BehaviourBoard):
     driver, title = "microcontroller", "Microcontroller"
-    wiring = (Wire("microcontroller.port", "Serial port of the microcontroller", "com"),)
+    wiring = (Wire("microcontroller.port", "Serial port of the microcontroller", "com", hint="As in the device manager, for example COM5"),)
     note = "Its inputs become traces for triggers. They are saved beside each recording with the time of its clock. Most of these boards take at most 3.3 V at an input."
 
     def __init__(self, cfg: dict, **more):
