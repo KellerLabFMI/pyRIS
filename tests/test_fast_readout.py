@@ -90,6 +90,9 @@ class Fake:
 
     def finish(self): ...
 
+    def check_param(self, which):  # it has no choice of the way in which its rows are read
+        return False
+
     def get_param(self, which):  # another model is asked for its time per row
         return {"line time": 20560}[which]
 
@@ -98,7 +101,7 @@ class Fake:
 def camera(monkeypatch):
     pkg, pvc, const, cam = (types.ModuleType(n) for n in ("pyvcam", "pyvcam.pvc", "pyvcam.constants", "pyvcam.camera"))
     pvc.init_pvcam = pvc.uninit_pvcam = lambda: None
-    const.PARAM_SCAN_LINE_TIME, const.EXT_TRIG_EDGE_RISING, const.EXP_RES_ONE_MICROSEC = "line time", 1, 1
+    const.PARAM_SCAN_LINE_TIME, const.PARAM_SCAN_MODE, const.EXT_TRIG_EDGE_RISING, const.EXP_RES_ONE_MICROSEC = "line time", "scan mode", 1, 1
     cam.Camera = Fake
     pkg.pvc, pkg.constants, pkg.camera = pvc, const, cam
     for m in (pkg, pvc, const, cam):

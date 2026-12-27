@@ -17,6 +17,7 @@ from ..engine.renamed import new_name
 from labstyle import SIZE, icon, set_kind
 
 from . import theme
+from .report_window import RequestButton
 
 NO_USER = "No user (settings of the setup)"
 SHOWN = 6  # differences listed before "and N more"
@@ -152,7 +153,7 @@ class ProfileDialog(QtWidgets.QDialog):
         self.starting = current is None
         self.rigs, self.simulate = {r.id: r for r in rigs}, simulate
         self.setWindowTitle("pyRIS: choose user and setup" if self.starting else "pyRIS: choose a profile")
-        self.setMinimumSize(620, 520)
+        self.setMinimumSize(660, 520)
         gap = SIZE["gap"]
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(2 * gap, 2 * gap, 2 * gap, 2 * gap)
@@ -175,7 +176,8 @@ class ProfileDialog(QtWidgets.QDialog):
     # ------------------------------------------------------------------ first step: the user
     def _build_user_step(self):
         w, lay = self._page()
-        lay.addWidget(QtWidgets.QLabel("Who are you?"))
+        self.request_btn = RequestButton()
+        lay.addLayout(theme.side_by_side((QtWidgets.QLabel("Who are you?"), 1), (self.request_btn, 0)))  # the lower row is full
         lay.addWidget(theme.label("Your theme is the same on every setup. All other settings are yours on each setup.", wrap=True))
         self.user_list = QtWidgets.QListWidget()
         set_kind(self.user_list, "sidelist")
