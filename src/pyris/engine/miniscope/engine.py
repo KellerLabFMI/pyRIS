@@ -18,6 +18,8 @@ from functools import partial
 
 import numpy as np
 
+from ... import drivers
+from ..commutator import Commutator
 from ..engine import Engine
 from ..files import record_folder, records_folder
 from ..journal import commands
@@ -27,7 +29,7 @@ RATES = (2, 5, 10, 15, 20, 25, 30)
 FILE = "miniscope.csv"
 
 
-@commands(but=("poll", "plan", "expand_opto", "light_state", "new_poses", "rates", "gains", "angles", "focus_most"))
+@commands(but=("poll", "plan", "expand_opto", "light_state", "new_poses", "rates", "gains", "angles", "focus_most", "start_signal"))
 class MiniscopeEngine(Engine):
     def __init__(self, cfg: dict):
         cfg["board"]["frames_started_by"] = "camera"  # it has no trigger input for frames
@@ -38,6 +40,7 @@ class MiniscopeEngine(Engine):
         self._file = -1  # of the running recording, to which the last image belongs
         self._last_image = 0.0
         super().__init__(cfg)
+        self.commutator = Commutator(cfg, self._msg) if "commutator" in drivers.kinds(cfg) and self.head_orientation else None
 
     top_count = 255  # the largest value of a pixel: 8 bits, in files of 16
 
@@ -106,6 +109,8 @@ class MiniscopeEngine(Engine):
 
     def _handle(self, src, kind, data) -> None:
         if kind == "values" and src.startswith("cam"):
+            if self.commutator is not None:
+                self.commutator.look([(v["qw"], v["qx"], v["qy"], v["qz"]) for _, v in data if "qw" in v and v.get("sound", 1)])
             for number, v in data:
                 self._image_came(number - 1, v["clock_s"])
                 if "qw" in v:
@@ -169,3 +174,11 @@ class MiniscopeEngine(Engine):
         if on and self.pose is None:
             raise RuntimeError("The head orientation is not known yet. Start Live first.")
         self.cfg["miniscope"]["held_level"] = [float(v) for v in self.pose] if on else []
+        if self.commutator is not None:
+            self.commutator.level_changed()
+
+    def shutdown(self, *args, **kw):
+        out = super().shutdown(*args, **kw)
+        if self.commutator is not None:
+            self.commutator.close()
+        return out

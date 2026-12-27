@@ -11,6 +11,7 @@ from labstyle import SliderWithBox
 
 from ...engine.miniscope.background import without
 from .. import theme
+from ..commutator_panel import CommutatorPanel
 from ..head_panel import HeadPanel
 from ..main_window import MainWindow
 from . import settings
@@ -74,6 +75,8 @@ class MiniscopeWindow(MainWindow):
         v.addWidget(self.light_state)
         self.timing_status = theme.StatusList(short=True)
         v.addWidget(self.timing_status)
+        if e.commutator is not None:
+            self.left.addWidget(CommutatorPanel(e.commutator))
         # the camera exposes all the time: there is no timing to draw or to say
         self.timing_text, self.diag = theme.ElidedLabel(), QtWidgets.QWidget(self)
         self.timing_text.setParent(self)

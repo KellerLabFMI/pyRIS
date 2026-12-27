@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from ..commutator import DEFAULTS as COMMUTATOR
 from ..config import DEFAULTS, _merge
 
 MINISCOPE = _merge(DEFAULTS, {
     "camera_folders": [""],
-    "hardware": {"opto": False, "usual_camera": "miniscope-v4-bno"},
+    "hardware": {"opto": False, "usual_camera": "miniscope-v4-bno", "commutator": "none"},
+    "commutator": dict(COMMUTATOR),
     "cameras": [{"suffix": "ch525", "serial": 0, "interface": "", "led": 0, "installed": True,
                  "scope": {},  # what the model needs to be sent, from its file in devices/
                  "usb_path": "",  # which Miniscope DAQ, if there are several
