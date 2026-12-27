@@ -1,0 +1,447 @@
+"""Fluorescence lifetimes: records, places in the image, decays, the recording with a simulated unit, and the units of PicoQuant with a stand-in for their library."""
+
+import ctypes
+import os
+import time
+
+import numpy as np
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from test_twophoton_engine import light, make
+
+from pyris import drivers, rigs
+from pyris.drivers import catalogue
+from pyris.drivers.lifetime import simulated as sim
+from pyris.engine.config import load_config
+from pyris.engine.playback import Region
+from pyris.engine.twophoton.engine import TwoPhotonEngine
+from pyris.engine.twophoton.flim import decay, ptu
+from pyris.engine.twophoton.flim.images import Collector, masks
+from pyris.engine.twophoton.flim.records import Decoder, Placer, encode, raster_of
+from pyris.engine.twophoton.scan import make_plan
+
+
+def pieces(records, rng, n=7):
+    """As a unit gives them: cut anywhere."""
+    return np.split(records, np.sort(rng.integers(0, len(records), n)))
+
+
+# ------------------------------------------------------------------ records
+def test_records_come_back_as_they_were():
+    rng = np.random.default_rng(1)
+    pulse = np.sort(rng.integers(0, 300_000, 5000))
+    pulse[2000:] += 5_000_000  # a long pause: one record says several overflows
+    dtime, source = rng.integers(0, 1 << 15, 5000), rng.integers(0, 60, 5000)
+    special = rng.random(5000) < 0.05
+    source = np.where(special, rng.integers(1, 16, 5000), source)
+    d, got = Decoder(), []
+    for r in pieces(encode(pulse, dtime, source, special), rng, 40):
+        got.append(d.feed(r))
+    for name, wanted in (("pulse", pulse[~special]), ("dtime", dtime[~special]), ("input", source[~special]), ("marker", pulse[special]), ("bits", source[special])):
+        assert np.array_equal(np.concatenate([getattr(b, name) for b in got]), wanted), name
+    before = np.concatenate([b.before + sum(len(x.pulse) for x in got[:k]) for k, b in enumerate(got)])
+    assert np.array_equal(before, np.cumsum(~special)[special])
+
+
+# ------------------------------------------------------------------ places
+def scene(tmp_path, **lifetime):
+    cfg = make(tmp_path)
+    cfg["scan"]["resonance_hz"] = 12000
+    cfg["acquisition"].update(roi=None, layers=1)
+    cfg["lifetime"].update(lifetime)
+    return cfg, make_plan(cfg)
+
+
+def unit_of(cfg, resolution=25.0, divider=1):
+    return {"resolution_ps": resolution, "divider": divider, "line_marker": cfg["lifetime"]["line_marker"], "frame_marker": cfg["lifetime"]["frame_marker"]}
+
+
+def stripes(plan):
+    out = np.zeros(plan.shape)
+    out[20:60, 100:103] = 1.0
+    out[200:220, 640:700] = 0.5
+    out[390:, 5:9] = 0.8
+    return out
+
+
+def collect(cfg, plan, records, unit, sync=80e6, regions=(), sine=False):
+    raster = raster_of(plan, cfg["digitizer"], 0, cfg["lifetime"], sine)
+    d, p = Decoder(), Placer(plan, raster, unit, sync)
+    c = Collector(plan, decay.Clock(unit["resolution_ps"], 1e9 / sync, unit["divider"]), [0, None], masks(regions, plan), None)
+    for r in pieces(records, np.random.default_rng(0)):
+        placed = p.feed(d.feed(r))
+        if placed is not None:
+            c.add(placed)
+    return c.view(), p
+
+
+def taken(cfg, plan, image, bound=0.0, sync=80.0, frames=4, resolution=25.0, drop=(), half=False, mirror_hz=None, frame_marks=False):
+    """Records of a scan. half: the unit times every second laser pulse. mirror_hz: the mirror is not as fast as the settings say."""
+    rng = np.random.default_rng(3)
+    raster = raster_of(plan, cfg["digitizer"], 0, cfg["lifetime"])
+    n = frames * plan.swept_lines
+    t, late = sim.photons(rng, image, np.full(plan.shape, bound), plan, raster, 0, n)
+    lines = np.arange(n) * raster.line_us
+    if mirror_hz:
+        k = np.floor(t / raster.line_us)
+        real = 1e6 / (2 * mirror_hz)
+        t, lines = t + k * (real - raster.line_us), np.arange(n) * real
+    marks = lines[::plan.swept_lines] if frame_marks else ()
+    lines = np.delete(lines, list(drop))
+    pulse, dtime, what, special = sim.records(t, late, lines, 1, sync, resolution, 0, marks, 2)
+    if half:  # a time counts from the last pulse with an even number
+        dtime = dtime + np.where(special == 0, pulse % 2, 0) * round(1e6 / sync / resolution)
+        pulse = pulse // 2 * (2 if half == "all" else 1)
+    return encode(pulse, dtime, what, special), len(late)
+
+
+def test_photons_are_at_their_pixels(tmp_path):
+    cfg, plan = scene(tmp_path)
+    image = stripes(plan)
+    records, n = taken(cfg, plan, image, frames=40)
+    view, placer = collect(cfg, plan, records, unit_of(cfg))
+    got = view.counts[0]
+    assert got.sum() > 0.985 * n and placer.missed == 0 and view.scans == pytest.approx(40)
+    # a line pulse is only known to the laser pulse, 12.5 ns; a pixel lasts 20 ns
+    near = np.maximum(np.maximum(np.roll(image, 1, 1), np.roll(image, -1, 1)), image) > 0
+    assert got[~near].sum() < 0.002 * n
+    # whole width of each stripe, as its edges are blurred
+    full, half, last = got[20:60, 98:105].sum() / 120, got[200:220, 638:702].sum() / 1200, got[390:, 3:11].sum() / 40
+    assert half / full == pytest.approx(0.5, abs=0.04) and last / full == pytest.approx(0.8, abs=0.1)
+
+
+@pytest.mark.parametrize("half", ["all", "timed"])
+def test_a_unit_that_times_every_second_pulse(tmp_path, half):
+    """TimeHarp 260 with an 80 MHz laser. Whether its records count all pulses or only the timed ones shows in the lines."""
+    cfg, plan = scene(tmp_path)
+    image = stripes(plan)
+    records, n = taken(cfg, plan, image, half=half)
+    view, placer = collect(cfg, plan, records, unit_of(cfg, divider=2))
+    assert placer.pulse_us == pytest.approx(0.0125 if half == "all" else 0.025)
+    near = sum(np.roll(image, k, 1) for k in (-2, -1, 0, 1, 2)) > 0
+    assert view.counts[0].sum() > 0.97 * n and view.counts[0][~near].sum() < 0.002 * n
+    assert decay.fit(view.decays[0, 0], view.clock).taus[0] == pytest.approx(sim.FREE_NS, rel=0.03)
+
+
+def test_missing_line_pulses_do_not_shift_the_image(tmp_path):
+    cfg, plan = scene(tmp_path)
+    image = stripes(plan)
+    whole, n = taken(cfg, plan, image, mirror_hz=12019)
+    holes, _ = taken(cfg, plan, image, mirror_hz=12019, drop=(30, 31, 32, 205, 700, 1100))
+    a, _ = collect(cfg, plan, whole, unit_of(cfg))
+    b, placer = collect(cfg, plan, holes, unit_of(cfg))
+    assert placer.missed == 6 and a.counts.sum() > 0.985 * n
+    assert np.abs(a.counts - b.counts).sum() < 0.03 * n and np.array_equal(a.counts.sum(axis=2) > 0, b.counts.sum(axis=2) > 0)
+
+
+def test_a_frame_pulse_corrects_the_lines(tmp_path):
+    """Pulses that the time between lines does not show: here the unit begins in the middle of the scan."""
+    cfg, plan = scene(tmp_path, frame_marker=2)
+    image = stripes(plan)
+    records, n = taken(cfg, plan, image, drop=range(10), frame_marks=True)
+    view, placer = collect(cfg, plan, records, unit_of(cfg))
+    assert placer.slipped >= 1 and view.counts[0][image == 0].sum() < 0.35 * n
+    wrong = scene(tmp_path / "x", frame_marker=0) if (tmp_path / "x").mkdir() is None else None
+    without, _ = collect(wrong[0], plan, records, unit_of(wrong[0]))
+    assert without.counts[0][image > 0].sum() < 0.6 * view.counts[0][image > 0].sum()
+
+
+def test_pulses_that_are_not_those_of_the_lines_are_refused(tmp_path):
+    cfg, plan = scene(tmp_path)
+    records, _ = taken(cfg, plan, stripes(plan), drop=range(0, 1600, 2))  # one for each period of the mirror
+    view, placer = collect(cfg, plan, records, unit_of(cfg))
+    assert view is None and "every 83.3 µs" in placer.problem and "41.7 µs" in placer.problem
+
+
+def test_places_as_the_mirror_moves(tmp_path):
+    cfg, plan = scene(tmp_path)
+    even = raster_of(plan, cfg["digitizer"], 0, cfg["lifetime"])
+    sine = raster_of(plan, cfg["digitizer"], 0, cfg["lifetime"], sine=True)
+    t = even.delay_us + (np.arange(750) + 0.5) * even.pixel_us
+    there, back = np.zeros(750, bool), np.ones(750, bool)
+    assert np.array_equal(even.place(t, there), np.arange(750)) and np.array_equal(even.place(t, back), np.arange(750)[::-1])
+    x = sine.place(t, there)
+    assert x[0] == 0 and x[-1] == 749 and x[375] == 375 and np.array_equal(sine.place(t, back), 749 - x)
+    phase = np.pi * (t - t.mean()) / sine.line_us
+    assert np.abs(x + 0.5 - (375 + 375 * np.sin(phase) / np.sin(np.pi * 375 * even.pixel_us / sine.line_us))).max() <= 0.51
+
+
+# ------------------------------------------------------------------ lifetimes
+def times(rng, n, share=0.0, tau=(2.6, 0.8), t0=2.0, sigma=0.12):
+    short = rng.random(n) < share * tau[1] / (share * tau[1] + (1 - share) * tau[0])
+    return (t0 + rng.normal(0, sigma, n) + rng.exponential(1.0, n) * np.where(short, tau[1], tau[0])) % 12.5
+
+
+@pytest.mark.parametrize("resolution", [1.0, 5.0, 25.0, 80.0, 250.0])
+def test_a_known_lifetime_is_found(resolution):
+    """With the resolutions of all the units; the light of a pulse is not over when the next one comes."""
+    clock = decay.Clock(resolution, 12.5)
+    d = (times(np.random.default_rng(1), 200_000) / clock.resolution).astype(int)
+    counts = np.bincount(clock.bin_of[d], minlength=clock.bins)
+    f = decay.fit(counts, clock)
+    assert f.taus[0] == pytest.approx(2.6, abs=0.04) and abs(f.taus[0] - 2.6) < 5 * f.errors["tau1"] and 0.6 < f.chi2 < 1.6
+    assert f.t0 == pytest.approx(2.0, abs=0.03) and f.expected.sum() == pytest.approx(counts.sum())
+    z = np.exp(1j * clock.omega * clock.times[d]).mean()
+    r = decay.response_from(z, 2.6, clock.omega)
+    assert r.t0_ns == pytest.approx(2.0, abs=0.03) and decay.tau_of(*decay.corrected(z.real, z.imag, r, clock.omega), clock.omega) == pytest.approx(2.6, abs=0.01)
+
+
+def test_the_bound_share_with_known_lifetimes():
+    """As for a FRET sensor: both lifetimes are known, and a ROI has few photons."""
+    clock = decay.Clock(25.0, 12.5)
+    for share in (0.2, 0.6):
+        d = (times(np.random.default_rng(2), 20_000, share) / clock.resolution).astype(int)
+        f = decay.fit(np.bincount(clock.bin_of[d], minlength=clock.bins), clock, 2, {"tau1": 2.6, "tau2": 0.8, "t0": 2.0, "sigma": 0.12})
+        assert f.amounts[1] == pytest.approx(share, abs=0.04) and f.tau_mean == pytest.approx(2.6 - 1.8 * share, abs=0.07)
+        assert f.taus == [2.6, 0.8] and set(f.errors) == {"share2", "background"}
+
+
+def test_background_and_few_photons():
+    clock, rng = decay.Clock(25.0, 12.5), np.random.default_rng(3)
+    d = (np.concatenate([times(rng, 50_000), rng.uniform(0, 12.5, 25_000)]) / clock.resolution).astype(int)
+    f = decay.fit(np.bincount(clock.bin_of[d], minlength=clock.bins), clock)
+    assert f.taus[0] == pytest.approx(2.6, abs=0.1) and f.background == pytest.approx(1 / 3, abs=0.03)
+    z = np.exp(1j * clock.omega * clock.times[d]).mean()  # the angle does not change
+    assert decay.tau_of(*decay.corrected(z.real, z.imag, decay.Response(2.0, 0.12), clock.omega), clock.omega) == pytest.approx(2.6, abs=0.1)
+    known = {"t0": 2.0, "sigma": 0.12, "background": 0.0}
+    small = [decay.fit(np.bincount(clock.bin_of[(times(rng, 300) / clock.resolution).astype(int)], minlength=clock.bins), clock, 1, known).taus[0] for _ in range(60)]
+    assert np.mean(small) == pytest.approx(2.6, abs=0.1)
+    with pytest.raises(ValueError, match="too few"):
+        decay.fit(np.ones(clock.bins), clock)
+
+
+# ------------------------------------------------------------------ the file
+def test_a_file_of_photons(tmp_path):
+    unit = {"model": "TimeHarp 260 P", "serial": "1", "record_type": 0x00010306, "resolution_ps": 25.0, "divider": 2, "sync_hz": 80_000_000, "line_marker": 1, "frame_marker": 0}
+    path, records = tmp_path / "a_photons.ptu", np.arange(3_000_000, dtype=np.uint32)
+    w = ptu.PtuWriter(path, unit, {"pixels": 750, "lines": 400, "segments": []})
+    w.write(records[:10])
+    w.write(records[10:])
+    w.f.flush()
+    assert sum(len(r) for r in ptu.read_records(path)) == 3_000_000  # as after a crash
+    w.close({"pixels": 750, "lines": 400, "segments": [[0, 5, None]]}, 12.5e-9)
+    tags, _ = ptu.read_header(path)
+    assert tags["TTResult_NumberOfRecords"] == 3_000_000 and tags["TTResultFormat_TTTRRecType"] == 0x00010306 and tags["HW_Type"] == "TimeHarp 260 P"
+    assert tags["MeasDesc_GlobalResolution"] == 12.5e-9 and tags["MeasDesc_Resolution"] == pytest.approx(25e-12) and ptu.details_of(path)["segments"] == [[0, 5, None]]
+    assert np.array_equal(np.concatenate(list(ptu.read_records(path))), records)
+    with pytest.raises(FileExistsError):
+        ptu.PtuWriter(path, unit, {"pixels": 1, "lines": 1})
+    (tmp_path / "b.ptu").write_bytes(b"something else")
+    with pytest.raises(ValueError):
+        ptu.read_header(tmp_path / "b.ptu")
+
+
+# ------------------------------------------------------------------ recording with a simulated unit
+def with_unit(tmp_path, **kw):
+    cfg = make(tmp_path, **kw)
+    cfg["hardware"]["lifetime"] = "simulated"
+    return cfg
+
+
+@pytest.fixture
+def engine(tmp_path):
+    e = TwoPhotonEngine(with_unit(tmp_path))
+    e.wait_ready()
+    yield e
+    e.shutdown()
+
+
+def until(e, true, seconds=15):
+    end = time.monotonic() + seconds
+    while not true():
+        assert time.monotonic() < end
+        e.poll()
+        time.sleep(0.01)
+
+
+def test_a_recording_with_its_photons(engine):
+    e = engine
+    light(e)
+    e.start_recording("a note")
+    r = e.wait_idle(30)
+    until(e, lambda: e.flim.finished)
+    f = e.flim.finished
+    assert r["problems"] == [] and r["frames"] == 100 and f["problem"] == "" and f["photons"] > 10_000
+    path = f["path"]
+    d = ptu.details_of(path)
+    assert d["segments"] == [[0, 100, None]] and d["pixels"] == 128 and d["lines"] == 80 and path.endswith("_photons.ptu")
+    assert os.path.dirname(path) == e.cfg["save_folder"] and f["missed_lines"] == 0
+    assert sum(int(np.count_nonzero(x < 1 << 31)) for x in ptu.read_records(path)) == f["photons"]
+
+
+def test_live_view_and_lifetimes(engine, tmp_path):
+    e = engine
+    light(e)
+    e.flim.calibrate(decay.Response(sim.T0_NS, sim.SIGMA_NS, "known"))
+    e.start_live()
+    until(e, lambda: e.flim.count >= 4)
+    v = e.flim.view
+    f = decay.fit(v.decays[0, 0], v.clock)
+    assert sim.BOUND_NS < f.tau_mean < sim.FREE_NS + 0.1 and e.flim.courses and e.flim.finished is None
+    tau, n = v.tau(0, e.flim.response, 3)
+    assert tau.shape == v.counts[0].shape and np.nanmedian(tau[n > 30]) > 1.0
+    e.set_regions([Region("R1", "circle", 250, 130, radius=8)])
+    until(e, lambda: e.flim.view is not None and "R1" in e.flim.view.names)
+    until(e, lambda: any(c[2] == "R1" for c in e.flim.courses))
+    path = tmp_path / "times.csv"
+    e.flim.save_courses(path)
+    head, *rows = path.read_text(encoding="utf-8").splitlines()
+    assert head == "time_s,channel,roi,photons_in_5_s,lifetime_ns" and len(rows) == len(e.flim.courses) and any(",R1," in r for r in rows)
+    e.stop()
+    e.wait_idle(20)
+
+
+def test_images_go_on_without_the_unit(engine):
+    e = engine
+    light(e)
+    e.flim.process.terminate()
+    e.flim.process.join(5)
+    e.poll()
+    e.start_recording()
+    r = e.wait_idle(30)
+    assert r["frames"] == 100 and any("photon" in p for p in r["problems"])
+
+
+def test_the_lab_setups_have_nothing_of_it(tmp_path):
+    for rig in ("rig2-2p", "rig4-2p"):
+        cfg = load_config(rigs.RIG_FOLDER / rig / "rig.yaml")
+        assert cfg["hardware"]["lifetime"] == "none" and "lifetime" not in drivers.kinds(cfg)
+        assert not [p for p in catalogue.places(cfg) if p.kind == "lifetime"]
+    e = TwoPhotonEngine(make(tmp_path))
+    try:
+        assert e.flim is None and "lifetime" not in e.kinds
+    finally:
+        e.shutdown()
+
+
+# ------------------------------------------------------------------ the units of PicoQuant, with a stand-in for their library
+class Library:
+    """Does what the maker's demo programs expect of it. Notes every call."""
+
+    def __init__(self, prefix, model, serials=("0123456",), inputs=2, base_ps=25.0, records=(), sync=80_000_000):
+        self.prefix, self.model, self.serials, self.inputs, self.base, self.sync = prefix, model, serials, inputs, base_ps, sync
+        self.calls, self.flags, self.waiting, self.binning = [], 0, [np.asarray(r, np.uint32) for r in records], 0
+
+    def __getattr__(self, name):
+        if not name.startswith(self.prefix + "_"):
+            raise AttributeError(name)
+        name = name[len(self.prefix) + 1:]
+
+        def f(*args):
+            plain = [a.value if isinstance(a, ctypes.c_int) else a for a in args]
+            self.calls.append((name, *[a for a in plain if isinstance(a, int)]))
+            return getattr(self, "do_" + name, lambda *a: 0)(*plain)
+        return f
+
+    def do_OpenDevice(self, i, serial):
+        if i >= len(self.serials):
+            return -1
+        serial.value = self.serials[i].encode()
+        return 0
+
+    def do_GetErrorString(self, words, code):
+        words.value = b"a word of the maker"
+        return 0
+
+    def do_GetHardwareInfo(self, i, model, part, version):
+        model.value = self.model.encode()
+        return 0
+
+    @staticmethod
+    def put(ref, value):
+        ref._obj.value = value
+        return 0
+
+    def do_GetNumOfInputChannels(self, i, n):
+        return self.put(n, self.inputs)
+
+    def do_SetBinning(self, i, b):
+        self.binning = b
+        return 0
+
+    def do_GetResolution(self, i, r):
+        return self.put(r, self.base * 2 ** self.binning)
+
+    def do_GetSyncRate(self, i, r):
+        return self.put(r, self.sync)
+
+    def do_GetCountRate(self, i, n, r):
+        return self.put(r, 1000 * (n + 1))
+
+    def do_GetWarnings(self, i, w):
+        return self.put(w, 0)
+
+    def do_GetFlags(self, i, f):
+        return self.put(f, self.flags)
+
+    def do_CTCStatus(self, i, c):
+        return self.put(c, 0)
+
+    def do_ReadFiFo(self, i, buffer, *rest):
+        r = self.waiting.pop(0) if self.waiting else np.empty(0, np.uint32)
+        ctypes.memmove(buffer, r.ctypes.data, r.nbytes)
+        return self.put(rest[-1], len(r))
+
+
+UNITS = {"timeharp260": ("TH260", "TimeHarp 260 P", 25.0), "multiharp150": ("MH", "MultiHarp 150 4P", 5.0), "picoharp330": ("PH330", "PicoHarp 330", 1.0)}
+
+
+def unit(tmp_path, monkeypatch, name, library=None, **settings):
+    prefix, model, base = UNITS[name]
+    cls = drivers.load("lifetime", name)
+    library = library or Library(prefix, model, base_ps=base)
+    monkeypatch.setattr(cls, "_load", lambda self: library)
+    cfg = make(tmp_path)
+    cfg["scan"]["resonance_hz"] = 12000
+    cfg["lifetime"].update({"sync_level_mv": -100, "input_level_mv": -50, **settings})
+    return cls(cfg), library
+
+
+@pytest.mark.parametrize("name", UNITS)
+def test_a_unit_opens_measures_and_closes(tmp_path, monkeypatch, name):
+    a, b = np.arange(5, dtype=np.uint32), np.arange(7, dtype=np.uint32)
+    prefix, model, base = UNITS[name]
+    u, library = unit(tmp_path, monkeypatch, name, Library(prefix, model, base_ps=base, records=(a, b)))
+    u.open()
+    assert u.connected and u.serial == "0123456" and u.model == model
+    assert u.divider == (2 if name == "timeharp260" else 1) and ("SetSyncDiv", 0, u.divider) in library.calls
+    assert u.resolution_ps == base and u.resolution_ps * 32768 >= 12_500 * u.divider  # the finest one that still covers a period
+    names = [c[0] for c in library.calls]
+    assert names.index("OpenDevice") < names.index("Initialize") < names.index("SetSyncDiv") < names.index("SetMarkerEnable")
+    assert ("Initialize", 0, 3) == next(c for c in library.calls if c[0] == "Initialize")[:3] and ("SetMarkerEnable", 0, 1, 0, 0, 0) in library.calls
+    assert ("SetInputCFD" in names) == (name == "timeharp260") and ("SetSyncTrgMode" in names) == (name == "picoharp330")
+    assert u.rates() == {"sync": 80_000_000, "inputs": [1000, 2000]}
+    u.start(None)
+    assert np.array_equal(u.read(), a) and np.array_equal(u.read(), b) and len(u.read()) == 0
+    for flag, words in ((0x2, "too slow"), (u.dropped, "too much light"), (0x10, "hardware")):
+        library.flags = flag
+        with pytest.raises(RuntimeError, match=words):
+            u.read()
+    u.close()
+    names = [c[0] for c in library.calls]
+    assert names.count("StartMeas") == names.count("StopMeas") == 1 and names[-1] == "CloseDevice"
+
+
+def test_what_a_unit_refuses(tmp_path, monkeypatch):
+    def refuses(words, folder, name="multiharp150", library=None, **settings):
+        (tmp_path / folder).mkdir()
+        u, lib = unit(tmp_path / folder, monkeypatch, name, library, **settings)
+        with pytest.raises(RuntimeError, match=words):
+            u.open()
+        return lib
+    refuses("lifetime", "a", sync_level_mv=None)
+    refuses("input", "b", inputs=[1, 9])
+    refuses("no PicoQuant MultiHarp 150 found", "c", library=Library("MH", "x", serials=()))
+    two = refuses("2 units found", "d", library=Library("MH", "MultiHarp 150 4P", serials=("1", "2")))
+    assert [c for c in two.calls if c[0] == "CloseDevice"] == [("CloseDevice", 0), ("CloseDevice", 1)]
+    refuses("negative", "e", "timeharp260", sync_level_mv=100)
+    refuses("line_marker", "f", line_marker=0)
+
+
+def test_the_library_is_named_when_it_is_missing(tmp_path):
+    cfg = make(tmp_path)
+    cfg["lifetime"].update(sync_level_mv=-100, input_level_mv=-50, library=str(tmp_path))
+    with pytest.raises(RuntimeError, match="cannot be loaded"):
+        drivers.load("lifetime", "multiharp150")(cfg).open()

@@ -695,7 +695,7 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world, quic
                             gc.disable()  # else it stops all threads now and then while a recording runs
                             run.writer.parts.put(data["part"])
                         run.start()
-                        tell("running", {"run": data["run"]})
+                        tell("running", {"run": data["run"], "dark": run.dark})
                     elif run is not None and kind == "segment":
                         run.arm(data)
                     elif run is not None and kind == "line_offset":

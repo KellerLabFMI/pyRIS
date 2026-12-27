@@ -47,6 +47,7 @@ TWOPHOTON: dict = {
         "stage": "simulated",
         "power_meter": "simulated",  # for the power at the sample; connected only when it is used
         "laser": "simulated",  # the optogenetic laser
+        "lifetime": "none",  # a photon timing unit for fluorescence lifetimes (flim/). Only setups that name one have anything of it
         "opto": True,
         "opto_from": "imaging",  # board with the line of its pulses. aux: that of the auxiliary computer, which then controls the laser
         "opto_scan_head": False,  # True: the opto laser has galvos of its own and is aimed at targets. Else it lights the whole field
@@ -253,6 +254,30 @@ TWOPHOTON: dict = {
         "sensor_max_mw": None,  # the most that the sensor takes: the measurement ends before it
         "settle_s": 2.0,  # after each step; a thermal sensor is slow
         "readings": 10,  # averaged at each step
+    },
+    "lifetime": {  # fluorescence lifetime imaging, only with hardware.lifetime (flim/)
+        "laser_mhz": 80.0,  # pulses of the laser
+        "inputs": [1, 2],  # of the unit, for each detector; 0: not connected
+        "line_marker": 1,  # marker input with one pulse for each line
+        "frame_marker": 0,  # with one at the start of each frame; 0: none
+        "marker_edge": "rising",
+        "sync_level_mv": None,  # trigger levels: they depend on the detectors and the laser
+        "input_level_mv": None,
+        "sync_edge": "falling",
+        "input_edge": "falling",
+        "zero_cross_mv": -10,  # TimeHarp 260 P
+        "sync_divider": 0,  # 0: as small as the unit allows for this laser
+        "sync_offset_ps": 0,
+        "input_offset_ps": 0,
+        "serial": "",
+        "library": "",
+        "shift_us": 0.0,  # the unit gets the line pulse by so much earlier than the digitizer (Align in the window for lifetimes)
+        "calibration": {},  # t0_ns, sigma_ns: when the light of a pulse arrives, and its spread. Measured in the window for lifetimes
+        "seconds": 5.0,  # the images are made from the photons of this time
+        "sine": False,  # places as the mirror moves, instead of the pixels of the .bin files
+        "tau_ns": [1.0, 3.5],  # colours of the image
+        "least_photons": 20,  # pixels with fewer have no colour
+        "smooth": 3,  # lifetime of a pixel from so many pixels in each direction
     },
     "psf": {  # point spread function, measured with fluorescent beads (psf.py)
         "folder": "data/psf",  # all measurements and their log
