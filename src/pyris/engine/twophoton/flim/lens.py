@@ -53,6 +53,8 @@ class PhaseFinder:
     BINS, SIZE = 64, 8  # parts of the period; pixels that are taken together
     ENOUGH = 50_000
     KEEPS = 0.98  # of what it knows, each time that it forgets
+    APART = 6  # bins nearer to each other than this are alike anyway, wherever the turn is
+    AROUND = 3  # the best place is the top of a curve through so many scores on each side
 
     def __init__(self, shape):
         self.wide, self.across = shape[1], -(-shape[1] // self.SIZE)
@@ -89,10 +91,10 @@ class PhaseFinder:
         a, power = one @ two.T, alike @ lit.T.astype(float)  # power: of a bin, at the places that are lit in the other one too
         a, power = a + a.T, power + power.T
         there = [(c - 1 - k) % n for c in range(n)]  # the turn is at c / 2 bins; bin k covers k to k + 1, and lies opposite to c - 1 - k
-        scores = np.array([a[k, o].sum() / max(power[k, o].sum(), 1e-12) for o in there])
-        c = int(np.argmax(scores))
-        s = scores[[(c - 1) % n, c, (c + 1) % n]]
-        bend = s[0] - 2 * s[1] + s[2]
-        found = float(c + (0.5 * (s[0] - s[2]) / bend if bend < 0 else 0.0)) / 2 / n
+        far = [np.abs((k - o + n // 2) % n - n // 2) >= self.APART for o in there]
+        scores = np.array([a[k[u], o[u]].sum() / max(power[k[u], o[u]].sum(), 1e-12) for o, u in zip(there, far)])
+        c, x = int(np.argmax(scores)), np.arange(-self.AROUND, self.AROUND + 1)
+        bend, slope, _ = np.polyfit(x, scores[(c + x) % n], 2)
+        found = float(c + (np.clip(-slope / 2 / bend, x[0], x[-1]) if bend < 0 else 0.0)) / 2 / n
         ways = [found % 1.0, (found + 0.5) % 1.0]
         return min(ways, key=lambda p: abs((p - near + 0.5) % 1.0 - 0.5)), float(np.clip(scores[c], 0, 1))
