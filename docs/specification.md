@@ -750,6 +750,12 @@ after a restart because devices are opened at start.
   makes the lists from the `wiring` of the drivers and `Engine.outputs`; a terminal or counter that gives a signal has `gives` in its `Wire`. `catalogue.device_of` names the board.
 - Test outputs (page Channels, `Engine.outputs`, `set_output`; also of the ephys, there through `Core.test`): every digital output by hand, only while idle. They go
   off when the tab or the page is left and before every run. The button shows the state the board has confirmed.
+- Outputs with a `risk` (`engine/auxrec/hand_tests.py`, `engine/twophoton/hand_tests.py`, those that a user has added): `set_output` refuses them without `sure`, which the panel gives only
+  after both dialogs of `gui/risk_dialog.py` (Shreyas, 2026-12-27). One at a time, 60 s at most (`TRAIN_S`). The auxiliary recorder plays them from the memory of its board. Those of the scanner's board
+  belong to its driver in the acquisition process, which also ends the time.
+- Table of the outputs (`gui/in_out.py`, `engine/line_edits.py`): names and descriptions are in `line_notes`, lines at their place in the settings, outputs that a user has added in `extra_outputs` (one that was
+  removed is None), signals of the function generator in `test_signals`, filters in `channels_shown`. All go through `save_overrides`, so into the profile of the user on this setup. Changes of a device wait
+  in `_pending` for a restart.
 - Function generator (same panel, `engine/function_generator.py`): each output that is on can have a wave. The board plays them all from its sample clock
   (`HandWaves`), not a timer; exceptions, for a look at a wire only: boards without a clock for their digital lines, and the start trigger and sync pulse of the
   ephys, which software sets (up to 5 Hz). `limits()` has a highest frequency and a shortest time high or low for each kind of output; beyond them a wave
@@ -799,7 +805,7 @@ after a restart because devices are opened at start.
   profile is changed, the same kind of panel shows that every device is there and every output in its start state. Widefield: line
   assignments, lights, shutters and board, LED drivers (TTL mode at their set current), opto laser off, each camera. Two-photon: scanner
   (shutter closed, galvo parked, resonance off), imaging laser shutter, laser power 0, PMTs off, opto laser off, digitizer, stage.
-  Auxiliary recorder: its board; its stimulation lines are not touched before a module is armed.
+  Auxiliary recorder: its board; its stimulation lines are not touched before a module is armed or somebody tries one by hand.
   - The devices open by themselves when the engine is made, and their drivers switch off what they can while they open. The steps wait
     for that (60 s at most), switch off once more and take only a confirmed answer as done.
   - It never moves a stage, never homes one and never opens a shutter. (A Thorlabs rotation mount for the laser power turns once while it opens, because it cannot know its angle; the laser's shutter is closed before.) The check itself sends nothing to the stage;

@@ -16,9 +16,10 @@ from .. import rigs
 from ..drivers import NONE, catalogue, is_simulated, title
 from ..engine import machines, profiles, users
 from ..engine.config import has_opto, load_config, rig_name, setup_id, whole_setup
-from . import tables, theme
+from ..engine.line_edits import addable
+from . import theme
 from .borders import SIDE, Borders
-from .devices_page import _Card
+from .devices_page import TestPanel, _Card
 from .firstuse_window import TryButton
 from .in_out import InOut
 from .later import Later
@@ -154,9 +155,31 @@ class Channels(QtWidgets.QWidget):
         self.recorder = getattr(getattr(window, "auxrec", None), "guest", None)
         self.recorded = getattr(self.recorder, "channels", None)
         engines = (window.engine,) if self.recorded is None else (window.engine, self.recorder.engine)
-        self.parts = InOut(engines, self.recorded, self.tests)
+        panels = [p for p in (self.tests or self._panel(window.engine), self._panel(self.recorder.engine, "Test stimulation and valves") if self.recorded is not None else None) if p]
+        self.tests = panels[0] if panels else None
+        self.parts = InOut(engines, self.recorded, self._stacked(panels), panels=tuple(panels), recorder=self.recorded)
         self.tabs = self.parts.tabs
         self._lay.addWidget(self.parts)
+
+    @staticmethod
+    def _panel(engine, title: str = "Test outputs"):
+        """None if this program has no output that can be tried."""
+        if not callable(getattr(engine, "set_output", None)):
+            return None
+        panel = TestPanel(engine, title, by_itself=True)
+        return panel if panel.rows or addable(engine) else None
+
+    @staticmethod
+    def _stacked(panels: list):
+        if len(panels) < 2:
+            return panels[0] if panels else None
+        out = QtWidgets.QWidget()
+        lay = QtWidgets.QVBoxLayout(out)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(SIZE["gap"])
+        for p in panels:
+            lay.addWidget(p, 1)
+        return out
 
 
 class Devices(QtWidgets.QWidget):

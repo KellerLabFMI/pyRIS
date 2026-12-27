@@ -1,6 +1,7 @@
 name: "Lick detector"
 what: "High while the tongue touches the spout"
 kind: signal
+module: Training
 entry:
   channels:
     name: "Lick"  # as in the lab's .ach files: the analysis looks for it

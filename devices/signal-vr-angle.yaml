@@ -1,6 +1,7 @@
 name: "Heading in the virtual reality"
 what: "Where the animal is heading in the tunnel"
 kind: signal
+module: VR controller
 entry:
   channels:
     name: "VRangle"  # as in the lab's .ach files: the analysis looks for it

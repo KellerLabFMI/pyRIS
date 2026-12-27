@@ -1,6 +1,7 @@
 name: "Start signal of the recording"
 what: "High during a recording of the main program; the auxiliary recorder records along"
 kind: signal
+module: Imaging
 entry:
   channels:
     name: "shutter"  # as in the lab's .ach files: the analysis looks for it

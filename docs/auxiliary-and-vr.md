@@ -39,8 +39,9 @@ imaging, an EEG or an ephys recorder, on the same computer or on another one.
     new name. A new name stays in your list.
   - The trigger channel is always saved and keeps its name in the file (`shutter`), because the analysis programs look for it.
   - *Test inputs*, beside the table, shows what each input reads now, its lowest and highest value in the last 2 s, and the signal of the one you choose, to check
-    the wires. It needs the program to listen, and shows a new channel once it is applied. The tab *Outputs* lists the lines for stimulation and valves; they are
-    not switched there but on their own pages.
+    the wires. It needs the program to listen, and shows a new channel once it is applied. The tab *Outputs* lists the lines for stimulation and valves, and *Test outputs* beside
+    them switches each by hand, after [two warnings](window.md#outputs-that-can-do-damage). Press *Stop listening* first.
+  - *Device* and *Module* above the table show only the inputs of one board or one part of the setup.
   - The table, the trigger and your own names are in the user profile that is open, or in `settings.yaml` of the setup if there is none.
 - **Sampling rate:** in Settings, *Board*. The highest rate that the connected board can give is above this field, and below the table of the Channels page, where it follows the
   table while you add and remove channels. Most boards read their inputs one after the other, so it is shared by all channels in the table, also by those that are neither shown nor saved. A

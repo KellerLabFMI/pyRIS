@@ -27,6 +27,7 @@ def hand_outputs(lines: OutputLines) -> dict:
     out = {f"camera:{i}": b for i, b in enumerate(lines.camera_trigger)}
     out.update(recording=lines.recording, active=lines.active, marker=lines.marker)
     out.update({f"shutter:{n}": lines.shutters[n]["bit"] for n in lines.auto_shutters()})
+    out.update({key: bit for key, (_, bit) in lines.own.items()})
     return {k: b for k, b in out.items() if b is not None}
 
 

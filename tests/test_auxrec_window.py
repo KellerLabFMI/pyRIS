@@ -388,7 +388,7 @@ def test_the_device_stands_beside_the_input(window):
     from PySide6 import QtCore
     page = window.channels
     head = page.table.horizontalHeader()
-    assert [page.table.horizontalHeaderItem(head.logicalIndex(v)).text() for v in range(3, 6)] == ["Input", "Device", "Values"]
+    assert [page.table.horizontalHeaderItem(head.logicalIndex(v)).text() for v in range(3, 7)] == ["Input", "Device", "Module", "Values"]
     assert "simulated" in page.table.item(0, 7).text() and not page.table.item(0, 7).flags() & QtCore.Qt.ItemFlag.ItemIsEditable
     window.show_page("Channels")
     assert [page.parts.tabs.tabText(k) for k in range(2)] == ["Inputs", "Outputs"]

@@ -207,8 +207,17 @@ because a setup can have several boards.
 - *Inputs*: if the auxiliary recorder runs in this window, its channels are here, with names, values, key and description that
   you can change ([how](auxiliary-and-vr.md)). *Other inputs* are read by the devices and not recorded, such as the exposure output of a camera. A recorder on another computer has its
   inputs on its own page *Channels*.
-- *Outputs*: all lines that the boards give, and *Test outputs* beside them. Outputs that this panel does not have are tried where they are used: stimulation and valves on their pages,
-  the scanner and detectors of a two-photon microscope with *Live*.
+- *Outputs*: all lines that the boards give, and *Test outputs* beside them.
+- *Device* and *Module* above each table show only the lines of one board or one part of the setup, such as *Shutters* or *Light sources*.
+- The pencils change the name, the line, the board and the description; then press *Apply*. A name or a description counts at once, also in *Test outputs*. A line or a board
+  of a device counts after a restart; lines for stimulation and valves at once. A line that another output has is refused. Where all lines of a device are on one
+  board, another board counts for all of them.
+- *Add output*: a line of your own with a name, for whatever you connect, or a line that pyRIS knows and that has none yet. It is low except when you try it in
+  *Test outputs*. On the board of the stimulation it is also a module of the page *Stimulation*, where it gets its pulses. *Remove* asks once. What a device needs, such as the line of an LED,
+  goes only with the device (*Change setup* in the start window).
+- All of this, what the function generators are set to, and the two filters are kept in the open user profile: for this user on this setup. Without a profile they are in `settings.yaml` of the
+  setup. After a start nothing is on because of it. If somebody changes a cable, each profile that has a line of its own has to be changed too; the start window shows where a profile
+  differs from the setup.
 
 The Devices page has a card for each device, with its address and status, *Connect all*, and the log with INFO, WARN and ERROR.
 *Try untested devices…* is a checklist for devices that pyRIS has never been used with, and ends in a report: see [Untested devices](setups-and-devices.md#untested-devices).
@@ -232,6 +241,28 @@ each with its own wave. A changed number applies at once; all waves then begin a
 - Each pulse of the start trigger starts a recording in every program that listens, as a real one does.
 - A board without a clock for its digital lines (USB-6001, USB-6009) gives waves of up to 5 Hz, timed by the computer.
 - Inputs have no function generator: the board only reads them.
+
+### Outputs that can do damage
+
+The outputs of a two-photon microscope, the lines for stimulation, the valves, and the outputs that you have added can damage a device or give a stimulus that nobody expects. Each of them is
+switched on only after two questions: a warning, which recommends to disconnect the line from everything (*I understand*), and *Are you sure you want to continue?* Enter and Escape mean no.
+You are asked again after you have left the page.
+
+- One of them at a time, and for 1 minute at most. All go off before Live, listening and a recording.
+- Not while the recorder listens, and not while a stimulation is armed.
+- Two-photon: the shutter opens only while the shutter of the laser is closed or its power is 0 %, because the beam stands still. Nothing else can be tried while a PMT is on. The mirrors of a
+  MEMS scan head are not in the panel, because a wave that is not made for them breaks them.
+
+| Output | Limits |
+|---|---|
+| Laser shutter | 5 Hz, its opening time |
+| Galvos | their voltage limit, 100 Hz; square and ramps 20 Hz |
+| Piezo | its voltage limits, sine or triangle, 5 Hz |
+| Monitor lines, TTL of the opto laser, own outputs at the scanner board | 5 Hz, 50 ms |
+| Stimulation, digital | 1000 Hz, 0.1 ms |
+| Stimulation with a current or a mirror, own analog outputs | 0.1 V |
+| Sound | one tone of 2 s, 0.1 V |
+| Valves | 5 Hz, never longer than *longest* on the page Training |
 
 ![Devices](screenshots/devices.png)
 

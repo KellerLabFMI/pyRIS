@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from PySide6 import QtCore, QtWidgets
 
+from . import theme
+
 
 def _side(number: bool):
     side = QtCore.Qt.AlignmentFlag.AlignRight if number else QtCore.Qt.AlignmentFlag.AlignLeft
@@ -36,6 +38,39 @@ class _Cells(QtWidgets.QStyledItemDelegate):
         text.rect = option.rect.adjusted(self.SPACE, 0, -self.SPACE - room, 0)
         super().paint(painter, text, index)
 
+
+class Typed(_Cells):
+    """Cells with text, and a pencil beside it: a click on that, or a double click on the text, opens a field to type in."""
+
+    SIZE_PX, GAP = 16, 8
+
+    def __init__(self, table):
+        super().__init__(table, ())
+        self.pencil = theme.own_icon("pencil", "text_secondary")
+
+    def pencil_at(self, option, index) -> QtCore.QRect:
+        """Behind the text, or at the right end of the cell where the text is longer."""
+        cell, words = option.rect, option.fontMetrics.horizontalAdvance(index.data() or "")
+        x = min(cell.left() + 8 + (words + self.GAP if words else 0), cell.right() - self.SPACE - self.SIZE_PX)
+        return QtCore.QRect(x, cell.center().y() - self.SIZE_PX // 2 + 1, self.SIZE_PX, self.SIZE_PX)
+
+    def paint(self, painter, option, index):
+        at = self.pencil_at(option, index)
+        text = QtWidgets.QStyleOptionViewItem(option)
+        super().paint(painter, text, index, room=self.SIZE_PX + self.GAP)
+        self.pencil.paint(painter, at)
+
+    def editorEvent(self, event, model, option, index):
+        if event.type() == QtCore.QEvent.Type.MouseButtonRelease and event.button() == QtCore.Qt.MouseButton.LeftButton and \
+                self.pencil_at(option, index).adjusted(-4, -6, 4, 6).contains(event.position().toPoint()):
+            QtCore.QTimer.singleShot(0, self.parent(), lambda at=QtCore.QPersistentModelIndex(index): self.open(at))  # after the click is over
+            return True
+        return super().editorEvent(event, model, option, index)
+
+    def open(self, at) -> None:
+        if at.isValid():
+            self.parent().setCurrentCell(at.row(), at.column())
+            self.parent().editItem(self.parent().item(at.row(), at.column()))
 
 SPACE = _Cells.SPACE
 

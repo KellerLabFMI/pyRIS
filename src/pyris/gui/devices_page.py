@@ -9,9 +9,10 @@ from labstyle import StatusDot, icon, set_kind
 
 from ..drivers import is_simulated, kinds, untested
 from ..engine.board import exposure_inputs
+from ..engine.config import save_overrides
 from ..engine.function_generator import LEAST_HZ, NAMES, TRAIN_S, Limits
 from ..engine.optics import laser_label
-from . import theme
+from . import risk_dialog, theme
 from .borders import SIDE, Borders
 from .cooling_panel import CoolingPanel
 from .firstuse_window import TryButton
@@ -61,9 +62,10 @@ class _TestRow:
 
     STAYS = "Steady"
 
-    def __init__(self, out, grid, row, most, switch, changed):
-        """most: function_generator.Limits. switch(row): the button was pressed; changed(row): another wave while the output is on."""
-        self.key, self.kind, self.name = out["key"], out["kind"], out["name"]
+    def __init__(self, out, grid, row, most, switch, changed, kept=None):
+        """most: function_generator.Limits. switch(row): the button was pressed; changed(row): another wave, also while the output is on.
+        kept: signal() of the last time."""
+        self.out, self.key, self.kind, self.name = out, out["key"], out["kind"], out["name"]
         self.dot = StatusDot("idle", "Off")
         self.button = QtWidgets.QPushButton("Switch on")
         self.button.setAccessibleName(f"Switch {out['name']}")
@@ -78,9 +80,11 @@ class _TestRow:
         self.shape.setToolTip(self._tip(out))
         self.shape.setEnabled(self.has_line)
         if self.kind != "galvo":
-            self.shape.addItem("One pulse" if self.kind == "pulse" else self.STAYS, None)
+            self.shape.addItem({"pulse": "One pulse", "valve": "One opening", "sound": "One tone"}.get(self.kind, self.STAYS), None)
         for shape in most.shapes:
             self.shape.addItem(NAMES[shape], shape)
+        if self.shape.count() == 1:  # nothing to choose
+            self.shape.setEnabled(False)
         self.hz = self._box("Frequency", " Hz", 1.0, "Periods per second")
         self.width = self._box("Pulse length", " ms", 100.0, "How long the output is high in each period")
         self.amplitude = self._box("Amplitude", " V", 1.0, "The axis moves this far to either side of the offset")
@@ -97,22 +101,51 @@ class _TestRow:
         self.shape.activated.connect(self._chosen)
         for b in self._used():
             b.editingFinished.connect(self._changed)
-        grid.addWidget(QtWidgets.QLabel(out["name"]), row, 0)
+        self.title = QtWidgets.QLabel(out["name"])
+        if out.get("risk"):
+            self.title.setToolTip(out["risk"])
+        grid.addWidget(self.title, row, 0)
         grid.addWidget(theme.label(out["line"] or "no line", "numbers"), row, 1)
         grid.addWidget(self.shape, row, 2)
         grid.addWidget(self.dot, row, 3)
         grid.addWidget(self.button, row, 4)
         grid.addWidget(self.numbers, row + 1, 0, 1, 5)
         self.limit(most)
-        self.amplitude.setValue(min(1.0, most.limit_v - abs(most.centre_v)))
+        self.amplitude.setValue(min(1.0, most.room_v))
+        self._start = self.signal()
+        self._kept = kept
+        self.restore()
         self._fields()
+
+    def restore(self) -> None:
+        """The signal of the last time, within the limits of now."""
+        if self._kept and (k := self.shape.findData(self._kept.get("shape"))) >= 0:
+            self.shape.setCurrentIndex(k)
+            self.limit(self.most)
+            for name, box in self._numbers().items():
+                if name in self._kept:
+                    box.setValue(float(self._kept[name]))
+
+    def taken(self) -> None:
+        """The user has changed it: what was kept counts no more."""
+        self._kept = None
+
+    def _numbers(self) -> dict:
+        return {"hz": self.hz, **({"amplitude_v": self.amplitude, "offset_v": self.offset} if self.kind == "galvo" else {"width_ms": self.width})}
+
+    def signal(self) -> dict | None:
+        """What is chosen, to be kept. None: as at first."""
+        now = {"shape": self.shape.currentData(), **{name: box.value() for name, box in self._numbers().items()}}
+        return None if now == getattr(self, "_start", None) else now
 
     def _tip(self, out) -> str:
         if out["key"] in ("recording", "line:start"):
             return "Steady, or a function generator. Each pulse starts a recording in every program that listens"
         if self.kind == "pulse":
             return f"One pulse of 0.1 s, or a function generator for {TRAIN_S:g} s"
-        return "The function generator: what the mirror does" if self.kind == "galvo" else "Steady, or a function generator: the output goes on and off by itself"
+        if self.shape.isEnabled() is False or self.kind == "sound":
+            return "This output has no function generator"
+        return "The function generator: what the mirror or the piezo does" if self.kind == "galvo" else "Steady, or a function generator: the output goes on and off by itself"
 
     def _box(self, name, unit, value, tip):
         box = QtWidgets.QDoubleSpinBox()
@@ -130,10 +163,10 @@ class _TestRow:
     def limit(self, most) -> None:
         """What may be entered. Whether the numbers fit together is told by the engine."""
         self.most = most
-        self.hz.setRange(LEAST_HZ, most.highest_hz(self.shape.currentData() or most.shapes[0]))
+        self.hz.setRange(LEAST_HZ, most.highest_hz(self.shape.currentData() or (most.shapes or ("square",))[0]))
         self.width.setRange(most.shortest_ms, 1000 / LEAST_HZ)
-        self.amplitude.setRange(0.01, max(0.01, most.limit_v))
-        self.offset.setRange(-most.limit_v, most.limit_v)
+        self.amplitude.setRange(0.01, max(0.01, (most.limit_v - most.lowest_v) / 2))
+        self.offset.setRange(most.lowest_v, most.limit_v)
 
     def _fields(self) -> None:
         shape = self.shape.currentData()
@@ -160,7 +193,8 @@ class _TestRow:
     def show(self, on, enabled):
         self.button.setEnabled(enabled and self.has_line)
         words = {"shutter": ("Open", "Closed", "Close", "Open"), "galvo": ("Moving", "Still", "Stop", "Move"),
-                 "pulse": ("On", "Off", "Give a pulse", "Give a pulse")}.get(self.kind, ("On", "Off", "Switch off", "Switch on"))
+                 "pulse": ("On", "Off", "Give a pulse", "Give a pulse"), "valve": ("Open", "Closed", "Close", "Open once"),
+                 "sound": ("On", "Off", "Stop", "Give a tone")}.get(self.kind, ("On", "Off", "Switch off", "Switch on"))
         if self.kind != "galvo" and self.shape.currentData() is not None:
             words = ("Running", words[1], "Stop", "Start")
         if (on, words) != (self.on, self._words):
@@ -173,31 +207,62 @@ class TestPanel(theme.Panel):
     """Switch every output by hand, or let the function generator do it, to check wiring and light sources while nothing is running."""
 
     __test__ = False  # not a test class for pytest
-    HEADINGS = {"light": "Light sources", "shutter": "Shutters", "trigger": "Triggers and markers", "galvo": "Galvos", "pulse": "Pulse outputs"}
+    HEADINGS = {"light": "Light sources", "shutter": "Shutters", "trigger": "Triggers and markers", "galvo": "Galvos", "pulse": "Pulse outputs", "scanner": "Scanner", "detector": "PMTs",
+                "stim": "Stimulation", "sound": "Sound", "valve": "Valves", "own": "Own outputs"}
     WORDS = ("For checking wiring and light sources while nothing runs. An output stays on, or goes on and off with its function generator, until you switch it "
              "off, leave this tab or page, or start Live or a recording.")
 
-    def __init__(self, engine):
-        super().__init__("Test outputs")
+    RISKY = ("For checking the wiring while nothing runs. These outputs can damage a device or give a stimulus: two warnings come before each is switched on. One at a "
+             "time, for 1 minute at most, and off when you leave this tab or page, or start Live, listening or a recording.")
+
+    OWN = "One that you have added asks twice, and ends after 1 minute."
+    NOTHING = "No output to try yet. Add one below the table."
+
+    def __init__(self, engine, title: str = "Test outputs", by_itself: bool = False):
+        """by_itself: no window calls update_state()."""
+        super().__init__(title)
         self.engine = engine
-        v = theme.body_layout(self)
+        self._sure: set = set()  # outputs whose warnings were confirmed since this page was opened
+        self._timer = QtCore.QTimer(self, interval=200) if by_itself else None
+        if by_itself:
+            self._timer.timeout.connect(self.update_state)
+        v = self.body_of = theme.body_layout(self)
         about = theme.label(self.WORDS, wrap=True)
         about.setMinimumHeight(2 * about.fontMetrics().lineSpacing())  # the page has to know its height, or the fields below are cut on a small screen
         v.addWidget(about)
+        self.about, self.rows, self.power, self._given = about, {}, None, {}  # _given: output -> the wave that the engine was told last
+        self._clock = self._has_clock()
+        self.status = theme.Status()
+        self._keep = QtCore.QTimer(self, interval=1000, singleShot=True)  # the signals are kept in the profile a moment after the last change
+        self._keep.timeout.connect(self._save_signals)
+        self.outputs = QtWidgets.QWidget()
+        v.addWidget(self.outputs)
+        self._fill()
+        v.addWidget(self.status)
+        self.off = QtWidgets.QPushButton("All off")
+        self.off.setToolTip("Switches off every output of this panel at once")
+        self.off.clicked.connect(self.all_off)
+        v.addLayout(theme.side_by_side((self.off, 0), (QtWidgets.QWidget(), 1)))
+        v.addStretch(1)
+        self.update_state()
+
+    def _fill(self) -> None:
         grid = QtWidgets.QGridLayout()
         grid.setHorizontalSpacing(12)
         grid.setVerticalSpacing(6)
         grid.setColumnStretch(0, 1)
-        self.rows = {}
-        self.power = None
-        self._given = {}  # output: the wave that the engine was told last
-        self._clock = self._has_clock()
-        self.status = theme.Status()
+        grid.setContentsMargins(0, 0, 0, 0)
+        self.outputs.setLayout(grid)
+        self.rows, self.power, self._given = {}, None, {}
         try:
-            outputs = engine.outputs()
+            outputs = self.engine.outputs()
         except ValueError as error:  # two outputs on one line: also told in the problem strip
             outputs = []
             self.status.set("error", str(error))
+        risky = [bool(o.get("risk")) for o in outputs]
+        words = self.RISKY if risky and all(risky) else f"{self.WORDS} {self.OWN}" if any(risky) else self.WORDS if outputs else self.NOTHING
+        self.about.setText(words)
+        self.about.setMinimumHeight((2 if words == self.WORDS else 3) * self.about.fontMetrics().lineSpacing())
         r = 0
         for kind, heading in self.HEADINGS.items():
             outs = [o for o in outputs if o["kind"] == kind]
@@ -206,21 +271,42 @@ class TestPanel(theme.Panel):
             grid.addWidget(theme.label(heading), r, 0, 1, 5)
             r += 1
             for o in outs:
-                self.rows[o["key"]] = _TestRow(o, grid, r, self._limits(o["key"]), self._switch, self._wave_changed)
+                self.rows[o["key"]] = _TestRow(o, grid, r, self._limits(o["key"]), self._switch, self._wave_changed, (self.engine.cfg.get("test_signals") or {}).get(o["key"]))
                 r += 2
                 if o["key"] == "laser":
-                    self.power = self._field(grid, r, "Laser power", 0, float(engine.laser.status()["max_mw"]), " mW",
-                                             float(engine.cfg["calibration"]["laser_power_mw"]),
+                    self.power = self._field(grid, r, "Laser power", 0, float(self.engine.laser.status()["max_mw"]), " mW",
+                                             float((self.engine.cfg.get("test_signals") or {}).get("laser_mw") or self.engine.cfg["calibration"]["laser_power_mw"]),
                                              "Used when the laser is switched on here")
+                    self.power.editingFinished.connect(self._keep.start)
                     r += 1
-        v.addLayout(grid)
-        v.addWidget(self.status)
-        self.off = QtWidgets.QPushButton("All off")
-        self.off.setToolTip("Switches off every output of this panel at once")
-        self.off.clicked.connect(self.all_off)
-        v.addLayout(theme.side_by_side((self.off, 0), (QtWidgets.QWidget(), 1)))
-        v.addStretch(1)
+
+    def rebuild(self) -> None:
+        """Outputs were added, removed, or have another line. Whoever changes them has switched all off."""
+        self._save_signals()
+        old, self.outputs = self.outputs, QtWidgets.QWidget()
+        self.body_of.replaceWidget(old, self.outputs)
+        old.hide()
+        old.deleteLater()
+        self._sure.clear()  # another line: the warnings count for it anew
+        self._fill()
+        self.off.show()
         self.update_state()
+
+    def _save_signals(self) -> None:
+        """What each function generator is set to, for this user on this setup. Nothing is on because of it after the next start."""
+        self._keep.stop()
+        cfg = self.engine.cfg
+        now = {k: s for k, s in (cfg.get("test_signals") or {}).items() if k not in self.rows}
+        now.update({key: s for key, row in self.rows.items() if (s := row.signal()) is not None})
+        if self.power is not None and self.power.value() != float(cfg["calibration"]["laser_power_mw"]):
+            now["laser_mw"] = self.power.value()
+        if now == (cfg.get("test_signals") or {}):
+            return
+        try:
+            save_overrides(cfg, {"test_signals": now})
+            cfg["test_signals"] = now
+        except OSError as error:
+            self.status.set("warning", f"The signals were not saved: {error}")
 
     def _has_clock(self) -> bool:
         return getattr(self.engine, "board_clock", True)
@@ -249,38 +335,70 @@ class TestPanel(theme.Panel):
 
     def _wave_changed(self, row):
         """Applies at once to an output that is on. One pulse is only given with the button."""
+        row.taken()
+        self._keep.start()
         wave = row.wave()
         if row.on and wave != self._given.get(row.key):
             self._set(row, wave is not None or row.kind != "pulse")
 
     def _set(self, row, on):
-        wave = row.wave() if on else None
+        wave, risky = row.wave() if on else None, bool(row.out.get("risk"))
+        if on and risky and row.key not in self._sure:
+            if not risk_dialog.confirmed(self, {**row.out, "name": row.title.text()}):
+                return
+            if not self.isVisible():  # the page was left meanwhile
+                return
+            self._sure.add(row.key)
         try:
-            self.engine.set_output(row.key, on, self.power.value() if self.power else None, wave=wave)
+            self.engine.set_output(row.key, on, self.power.value() if self.power else None, wave=wave, **({"sure": row.key in self._sure} if risky else {}))
             self._given[row.key] = wave
             self.status.clear()
         except Exception as error:
             self.status.set("error", str(error))
 
+    def rename(self, names: dict) -> None:
+        """key of an output -> what the user calls it (table of the page Channels)."""
+        for key, row in self.rows.items():
+            row.title.setText(names.get(key) or row.name)
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        if self._timer is not None:
+            self._timer.start()
+            self.update_state()
+
+    def _left(self):
+        if not self.isVisible():
+            self._save_signals()
+            self._sure.clear()
+            if self._timer is not None:
+                self._timer.stop()
+            self.all_off()
+
     def hideEvent(self, ev):
         """Nothing stays lit behind the user's back, also when this panel goes back from its own window while another page is open."""
         super().hideEvent(ev)
-        QtCore.QTimer.singleShot(0, self, lambda: self.isVisible() or self.all_off())  # on its way into another window it is hidden for a moment
+        QtCore.QTimer.singleShot(0, self, self._left)  # on its way into another window it is hidden for a moment
 
     def all_off(self):
         """Lights, triggers and galvos; manual shutters stay as they are, unless a function generator moves them."""
         if self.engine.state != "idle" or not self.rows:
             return
-        self.engine.tests_off()
-        self.status.clear()
+        try:
+            self.engine.tests_off()
+            self.status.clear()
+        except Exception as error:
+            self.status.set("error", f"An output may still be on: {error}")
 
     def update_state(self):
         if not self.rows:
+            self.off.hide()
             return
         if self._clock != self._has_clock():  # known once the board is open
             self._clock = self._has_clock()
             for key, row in self.rows.items():
                 row.limit(self._limits(key))
+                row.restore()
         ready = self.engine.state == "idle" and self.engine.board_ok
         any_on = False
         for o in self.engine.outputs():

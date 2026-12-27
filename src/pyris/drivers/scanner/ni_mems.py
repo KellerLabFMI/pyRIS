@@ -128,7 +128,7 @@ class NiMems(NiGalvos):
         try:
             if self.connected:
                 self._tell(focus_live=0)
-                do_all(self.stop, lambda: self._enable(False), self._filters_off, self.monitor.close)
+                do_all(self.tests_off, self.stop, lambda: self._enable(False), self._filters_off, self.monitor.close)
         finally:
             self.connected = False
 

@@ -35,7 +35,7 @@ from .config import (START_OUT, board_simulated, camera_modes, camera_timed, che
 from .journal import commands
 from .endings import raw_ending, said
 from .files import camera_folder, check_disks, file_minutes, recording_folders, recording_names, records_folder
-from .function_generator import Limits, limits, problem, words
+from .function_generator import OWN_RISK, TRAIN_S, Limits, check_sure, limits, problem, words
 from .guard import Guard
 from .laser import MissingLaser, NoLaser
 from .optics import laser_label
@@ -87,6 +87,7 @@ class Engine(StartsUp):
         self.run_id = 0  # number of the last board run, kept with its job: a message about an earlier run must not touch the present one
         self.board_label = ""
         self.board_static = {}
+        self._own_until = {}  # an output with a `risk` that was switched on by hand -> when its time is over
         self._shone = -lightpath.ANSWER_S  # when a light was last switched on by hand: the board answers a moment later
         self.board_ok = False
         self.board_clock = True  # False: the board sets its digital lines by software only, known once it is open
@@ -303,9 +304,17 @@ class Engine(StartsUp):
         if self.board_ok and self.job is None and not self._ending and not self.board_proc.is_alive():
             self._board_ended()
         self._check_job()
+        self._end_own()
         if self.confocal is not None:
             self.confocal.poll()
         return out
+
+    def _end_own(self) -> None:
+        """The time of an output with a `risk` is over. A run or make_safe() has switched it off already."""
+        if self._own_until and self.state != "idle":
+            self._own_until = {}
+        for key in [k for k, until in self._own_until.items() if time.monotonic() >= until]:
+            self.set_output(key, False)
 
     def _read_messages(self) -> list[tuple]:
         out = []
@@ -1625,8 +1634,11 @@ class Engine(StartsUp):
                  **{f"camera:{i}": f"Camera {i} trigger" for i in self.installed}}
         out += [{"key": k, "name": names[k], "bit": b, "kind": "trigger", "on": bool(tests.get(k))}
                 for k, b in hand_outputs(lines).items() if k in names]
+        out += [{"key": k, "name": name, "bit": b, "kind": "own", "on": bool(tests.get(k))} for k, (name, b) in lines.own.items()]
         for o in out:
             o["line"] = "" if o["bit"] is None else f"port0/line{o['bit']}"
+            if o["key"] in lines.own:
+                o["risk"] = OWN_RISK
         if self.has_opto:
             out += [{"key": f"galvo:{a}", "name": f"Galvo {a}", "bit": None, "kind": "galvo",
                      "line": self.cfg["board"][f"galvo_{a}"], "on": f"galvo:{a}" in (st.get("waves") or {})} for a in "xy"]
@@ -1636,14 +1648,15 @@ class Engine(StartsUp):
         """Of the function generator for one of the outputs()."""
         return limits(self.cfg, key, OutputLines.from_config(self.cfg).shutters, self.board_clock)
 
-    def set_output(self, key: str, on: bool, power_mw: float | None = None, wave: dict | None = None) -> None:
-        """Switch one output by hand (test panel). power_mw: for the laser. wave: it goes up and down by itself (function_generator.py), else it
+    def set_output(self, key: str, on: bool, power_mw: float | None = None, wave: dict | None = None, sure: bool = False) -> None:
+        """Switch one output by hand (test panel). power_mw: for the laser. sure: both warnings were confirmed, for one with a `risk`. wave: it goes up and down by itself (function_generator.py), else it
         stays on; a galvo without one moves on a slow sine around the calibration centre."""
         o = next((o for o in self.outputs() if o["key"] == key), None)
         if o is None:
             raise ValueError(f"No output called {key}.")
         if not o["line"]:
             raise ValueError(f"{o['name']} has no line.")
+        check_sure(o, on, sure)
         kind, _, name = key.partition(":")
         if kind == "galvo" and wave is None:
             wave = {"shape": "sine", "hz": 1.0, "amplitude_v": 1.0}
@@ -1652,6 +1665,13 @@ class Engine(StartsUp):
         elif wave is not None and (why := problem(wave, self.wave_limits(key))):  # before anything is switched
             raise ValueError(f"{o['name']}: {why}")
         waves = {key: wave}
+        if o.get("risk"):  # one of them at a time
+            others = [k for k in self._own_until if k != key] if on else []
+            waves.update(dict.fromkeys(others))
+            self.set_static(tests={**dict.fromkeys(others, False), key: bool(on)}, waves=waves)
+            self._own_until = {key: time.monotonic() + TRAIN_S} if on else {k: t for k, t in self._own_until.items() if k != key}
+            self._msg(f"Test: {o['name']} ({o['line']}) {words(wave) if wave else 'on' if on else 'off'}" + (f", for {TRAIN_S:g} s at most" if on else ""))
+            return
         if kind == "led":
             self.set_static(leds={int(name): bool(on)}, waves=waves)
         elif kind == "laser":
@@ -1867,6 +1887,7 @@ class Engine(StartsUp):
     def make_safe(self, keep_shutters: bool = True) -> None:
         """LEDs and laser off, galvos parked. Manual shutters stay as the user set them unless
         keep_shutters is False (errors and closing the program close them)."""
+        self._own_until = {}
         self.board_cmd.put(("safe", keep_shutters))
         self._laser_off()
 

@@ -32,8 +32,10 @@ SHUTTER_HZ, SHUTTER_MS = 5.0, 20.0  # it moves: a blade that never rests gets ho
 START_HZ, START_MS = 1.0, 50.0  # whatever listens to the start trigger begins a recording each time
 SOFTWARE_HZ, SOFTWARE_MS = 5.0, 50.0  # set by the computer
 GALVO_HZ, JUMP_HZ = 100.0, 20.0
+PIEZO_HZ = 5.0  # it carries the objective
 LEAST_HZ = 0.1
-TRAIN_S = 60.0  # the counters of the ephys play a train of this length
+OWN_RISK = "pyRIS does not know what is connected to this output. It gets 5 V."  # of one that the user has added
+TRAIN_S = 60.0  # the counters of the ephys play a train of this length. What needs the warnings (Risk) is switched off after it
 
 
 @dataclass(frozen=True)
@@ -45,6 +47,16 @@ class Limits:
     limit_v: float = 0.0
     centre_v: float = 0.0
     step_v: float = 0.0  # galvos: the largest step
+    low_v: float | None = None  # None: -limit_v
+
+    @property
+    def lowest_v(self) -> float:
+        return -self.limit_v if self.low_v is None else self.low_v
+
+    @property
+    def room_v(self) -> float:
+        """The largest amplitude around the centre."""
+        return min(self.limit_v - self.centre_v, self.centre_v - self.lowest_v)
 
     def highest_hz(self, shape: str) -> float:
         return self.jump_hz if self.limit_v and shape in JUMPS else self.max_hz
@@ -83,8 +95,9 @@ def problem(wave: dict, most: Limits) -> str:
         return f"{NAMES[shape]}: {LEAST_HZ:g} to {highest:g} Hz here, not {hz:g} Hz."
     if most.limit_v:
         amplitude, offset = float(wave["amplitude_v"]), float(offset_of(wave, most))
-        if not amplitude > 0 or not abs(offset) + amplitude <= most.limit_v:
-            return f"±{amplitude:g} V around {offset:g} V is outside the galvo limits (±{most.limit_v:g} V)."
+        if not amplitude > 0 or not (most.lowest_v <= offset - amplitude and offset + amplitude <= most.limit_v):
+            limits_ = f"the galvo limits (±{most.limit_v:g} V)" if most.low_v is None else f"the limits of this output ({most.low_v:g} to {most.limit_v:g} V)"
+            return f"±{amplitude:g} V around {offset:g} V is outside {limits_}."
         if shape in JUMPS and 2 * amplitude > most.step_v:
             return f"{NAMES[shape]}: its jump of {2 * amplitude:g} V is more than the largest step of the galvos ({most.step_v:g} V)."
         return ""
@@ -100,6 +113,28 @@ def offset_of(wave: dict, most: Limits) -> float:
 
 def high_ms(wave: dict) -> float:
     return float(wave.get("width_ms") or 0) if wave["shape"] == "pulses" else 500 / float(wave["hz"])
+
+
+def one_period(wave: dict, rate: float) -> np.ndarray:
+    """The volts of one period, for a board that repeats them. It begins at the offset, or at one end with the shapes in JUMPS."""
+    n = max(2, round(rate / float(wave["hz"])))
+    return float(wave["offset_v"]) + float(wave["amplitude_v"]) * ANALOG[wave["shape"]](np.arange(n) / n)
+
+
+def pulses(wave: dict | None, rate: float, seconds: float = TRAIN_S) -> tuple[np.ndarray, np.ndarray]:
+    """(first high sample, first low sample) of all pulses in this time. None: high from its beginning to its end."""
+    n = round(seconds * rate)
+    if wave is None:
+        return np.zeros(1, np.int64), np.full(1, n, np.int64)
+    period = max(2, round(rate / float(wave["hz"])))
+    on = np.arange(0, n - period + 1, period, dtype=np.int64)
+    return on, on + min(period - 1, max(1, round(high_ms(wave) * rate / 1000)))
+
+
+def check_sure(out: dict, on: bool, sure: bool) -> None:
+    """An output with a `risk` is only switched on by somebody who has read the warnings (gui/risk_dialog.py). RuntimeError otherwise."""
+    if on and out.get("risk") and not sure:
+        raise RuntimeError(f"{out['name']}: {out['risk']} It is only switched on by hand after both warnings were confirmed.")
 
 
 def words(wave: dict) -> str:

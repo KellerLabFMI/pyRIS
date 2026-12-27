@@ -71,7 +71,7 @@ def test_inputs_and_outputs_of_the_imaging_and_the_recorder_in_one_window(opened
     w.show_page("Channels")
     page = w.pages.currentWidget()
     assert page.tabs.currentIndex() == 0 and page.recorded.isVisible() and not page.tests.isVisible()
-    others, outputs = ([[t.item(r, c).text() for c in range(4)] for r in range(t.rowCount())] for t in (page.parts.inputs.table, page.parts.outputs.table))
+    others, outputs = ([[t.item(r, c).text() for c in (0, 1, 2, 4)] for r in range(t.rowCount())] for t in (page.parts.inputs.table, page.parts.outputs.table))
     assert others == [["Camera 0", "PFI1", "Dev6 (simulated)", "Exposure output of the camera"]]
     assert ["LED 470", "port0/line2", "Dev6 (simulated)", "TTL input of the light"] in outputs
     assert ["405 nm", "ao0", "Dev4 (simulated)", "Modulation input of the light"] in outputs  # another board
