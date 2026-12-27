@@ -468,7 +468,9 @@ For users: [Triggers](triggers.md).
   into a queue. A thread of `Outside` sends, and `SideFile` (`auxrec/sidefile.py`) writes the rows in a thread per file, under a temporary name like the `.lvd`; a full queue or a disk that fails costs rows, which is told
   as a problem of the recording. The stack ID follows the start as a message of its own, because the start must not wait for it. OSC (`osc.py`) is written from its specification. pyRIS is the server, so that the computers that may
   connect are chosen here. The exchange is not simulated together with the devices: a workflow can be tried without hardware.
-- **Harp** (`drivers/harp_behavior.py`): one connection for valves and inputs. An output only opens as a pulse of the board, after the board has said back the length and that the pulse is on.
+- **Harp** (`drivers/harp_behavior.py`; settings, limits and what fits together: `engine/licks/harpboard.py`): one connection for valves and inputs. An output only opens as a pulse of the board, after the board has said back the length and that the pulse is on.
+  That holds for lights and tones (PWM) too. A servo motor is the exception: the board cannot time its way back, so a timer of the driver sends it, and Stop at once. Camera triggers begin and end with the recording, in the thread
+  of the driver: the reader of the recorder only sets a flag. What the board does by itself (camera triggers, motors, copies) is switched off at the connection and at the end. Nothing here is used for imaging: its clock is the board of the setup.
 - **Not run on a board.** What to check: `rigs/rig4-2p-aux/TODO.md`.
 
 ## 6b. Optics (engine/optics.py, gui/optics_tab.py)

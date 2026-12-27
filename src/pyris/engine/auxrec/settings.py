@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ..events.settings import BEHAVIOUR_EVENTS, OWN_EVENTS
+from ..licks.harpboard import SETTINGS as HARP_BOARD
 from ..licks.settings import LICK_TRAINING, VALVES
 from ..stim.settings import stim_defaults
 from ..triggers.share import SHARE
@@ -81,11 +82,7 @@ AUXREC: dict = {
         "events": "",
     },
     # The Harp Behavior board: for its outputs (hardware.valves) and its inputs (hardware.behaviour_board)
-    "harp": {
-        "port": "",  # COM5
-        "analog": False,  # True: its analog inputs too, up to 1000 times a second
-        "encoder": "off",  # off | position | displacement: the encoder at its port 2
-    },
+    "harp": {**HARP_BOARD},
     # In the order in which they are in the file. values, key and description only go into the .ach file. show: False, not drawn in the
     # window; save: False, sampled but not in the files (the trigger channel is always saved). Neither has to be there.
     "channels": [

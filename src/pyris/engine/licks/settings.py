@@ -8,6 +8,8 @@ from __future__ import annotations
 import copy
 import math
 
+from .harpboard import bare
+
 SPOUTS = {"a": "Spout A", "b": "Spout B"}
 OUTPUTS = {"water_a": "Water A", "water_b": "Water B", "puff": "Air puff", "cue": "Cue"}
 WATER = ("water_a", "water_b")
@@ -49,7 +51,7 @@ def joined(cfg: dict) -> dict:
     """The settings of the training, each output with its line."""
     s = copy.deepcopy(cfg["lick_training"])
     for o, wired in cfg["valves"].items():
-        s["outputs"][o].update(wired, board=cfg.get("hardware", {}).get("valves", "simulated"))
+        s["outputs"][o].update(wired, board=cfg.get("hardware", {}).get("valves", "simulated"), harp=cfg.get("harp"))
     return s
 
 
@@ -83,7 +85,7 @@ def output_problem(name: str, o: dict) -> str:
     words = OUTPUTS[name]
     if not str(o["line"]).strip():
         return f"{words}: its line is not entered."
-    if why := line_problem(o["line"], float(o["ms"]), o.get("board", "simulated")):
+    if why := line_problem(o["line"], float(o["ms"]), o.get("board", "simulated"), o.get("harp")):
         return f"{words}: {why}"
     if not float(o["ms"]) > 0:
         return f"{words}: enter how long it is open."
@@ -128,8 +130,8 @@ def problems(s: dict, channels: list[str]) -> list[str]:
     for o in OUTPUTS:
         if o in gives:
             out.append(output_problem(o, s["outputs"][o]))
-        if line := s["outputs"][o]["line"].strip().strip("/").lower():
-            lines.setdefault(line, []).append(OUTPUTS[o])
+        if s["outputs"][o]["line"].strip():
+            lines.setdefault(bare(s["outputs"][o]["line"]), []).append(OUTPUTS[o])
     cue, delay = s["outputs"]["cue"], float(s["delay_s"])
     if "cue" in gives and "/port0/" in cue["line"] and float(cue["ms"]) > 1000 * delay and \
             any("/port0/" in s["outputs"][o]["line"] for o in gives - {"cue"}):

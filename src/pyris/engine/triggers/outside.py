@@ -75,6 +75,9 @@ class BehaviourBoard(Driver):
     def start(self) -> None:
         """What comes is taken from now on. First the state of the inputs."""
 
+    def recording(self, on: bool) -> None:
+        """A recording has begun or ended. Called by the reader of the recorder: only takes note of it."""
+
     @property
     def connected(self) -> bool:
         return False

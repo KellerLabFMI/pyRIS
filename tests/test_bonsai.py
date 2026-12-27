@@ -313,6 +313,15 @@ def test_the_simulated_ones_give_traces(aux):
     until(lambda: (got := hub.at([time.perf_counter()], ["Harp Behavior board: Encoder"])[0, 0]) == got)
 
 
+def test_the_harp_board_gives_camera_triggers_in_a_recording(aux, tmp_path):
+    e = aux(first_s=2.0, high_s=1.0, behaviour_board="simulated", harp={"camera0": "recording", "camera0_hz": 100})
+    until(lambda: e.recordings, 40)
+    rows = list(csv.DictReader(next((tmp_path / "data").rglob("*_harp.csv")).open(encoding="utf-8")))
+    times = [float(r["time_s"]) for r in rows if r["input"] == "Camera 0"]
+    assert 80 < len(times) < 125 and 0 <= times[0] < 0.2 and times[-1] < 1.3
+    assert [int(r["value"]) for r in rows if r["input"] == "Camera 0"] == list(range(1, len(times) + 1))
+
+
 # ------------------------------------------------------------------ only for setups that ask for it
 @pytest.mark.parametrize("name", sorted(rigs.rigs()))
 def test_no_setup_of_the_lab_has_them(name):
@@ -327,12 +336,13 @@ def test_the_settings_of_both_only_where_they_are(tmp_path):
     from PySide6 import QtWidgets
 
     from pyris.engine.auxrec.settings import AUXREC
-    from pyris.gui.auxrec.window import BONSAI, HARP, AuxRecWindow, sections
+    from pyris.gui.auxrec.window import BONSAI, HARP, HARP_OUT, AuxRecWindow, sections
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     cfg = copy.deepcopy(AUXREC)
     cfg.update(save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0, _path=str(tmp_path / "rig.yaml"))
-    assert not {BONSAI, HARP} & {s[0] for s in sections(cfg)}  # a setup without them does not even show their settings
+    assert not {BONSAI, HARP, HARP_OUT} & {s[0] for s in sections(cfg)}  # a setup without them does not even show their settings
     cfg["hardware"].update(exchange="simulated", behaviour_board="simulated")
+    assert HARP_OUT not in {s[0] for s in sections(cfg)} and HARP_OUT in {s[0] for s in sections({**cfg, "hardware": {**cfg["hardware"], "valves": "harp-behavior-valves"}})}
     w = AuxRecWindow(AuxRecEngine(cfg))
     try:
         w.show()
@@ -341,6 +351,11 @@ def test_the_settings_of_both_only_where_they_are(tmp_path):
             tip = w.outside_tips[name]
             tip.look()
             assert word in tip.text()
+        two = {**cfg["harp"], "camera0": "always", "copy_ir1": "DO0"}
+        with pytest.raises(ValueError, match="DO0 has two uses"):
+            w._check({**cfg, "harp": two})
+        with pytest.raises(ValueError, match="more than the 30 mA"):
+            w._check({**cfg, "hardware": {**cfg["hardware"], "valves": "harp-behavior-valves"}, "harp": {**cfg["harp"], "led0_ma": 50}})
     finally:
         w._may_close = True
         w.close()

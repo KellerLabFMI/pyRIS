@@ -43,7 +43,7 @@ Beside the traces of the auxiliary recorder, each program gives its newest value
 | Virtual reality | stimulus on, condition, position, and so on | every picture |
 | Photometry | the detector for each light | every pulse of a light |
 | [Bonsai](bonsai.md), if the setup has it | values and events that a workflow sends | whenever one comes |
-| [Harp Behavior board](harp.md), if the setup has one | nose ports, digital and analog inputs, encoder | every change; analog values up to 1000 per second |
+| [Harp Behavior board](harp.md), if the setup has one | nose ports, digital and analog inputs, encoder, camera triggers | every change; analog values up to 1000 per second |
 
 - **The program must be open:** a page in the same window, or a program on [another computer](#data-of-other-computers). Its values are then in the list *Trace*, and in the table of the script.
 - **The table has all sources,** or only the one that you choose above it. How late each one is stands in its line, measured while you look, see [How late](#how-late).

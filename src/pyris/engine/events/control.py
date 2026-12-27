@@ -23,6 +23,7 @@ from pathlib import Path
 from ... import drivers
 from ..config import save_overrides
 from ..journal import commands
+from ..licks.harpboard import bare
 from ..licks.settings import OUTPUTS
 from ..licks.settings import given as given_by
 from ..licks.valves import split_line
@@ -176,7 +177,7 @@ class BehaviourEvents:
     def _same_line(self, key: str, line: str) -> str:
         """Which other event or output of the training has it."""
         wired = [(k, OUTPUTS[k], o["line"]) for k, o in self.cfg["valves"].items()] + [(k, o["name"], o["line"]) for k, o in self.cfg["own_events"].items() if o]
-        return next((name for k, name, used in wired if k != key and _bare(used) == _bare(line)), "")
+        return next((name for k, name, used in wired if k != key and bare(used) == bare(line)), "")
 
     # ------------------------------------------------------------------ events of the user
     def _keep_own(self, key: str, what: dict | None) -> None:
@@ -241,14 +242,14 @@ class BehaviourEvents:
         stim, training = self.e.stim, self.e.training
         for k in stim.keys():
             for used in stim.lines(k).values():
-                if _bare(used) == _bare(line):
+                if bare(used) == bare(line):
                     out.append(f"{line} is the line of {stim.modules[k].name} (page {stim.modules[k].page}).")
                 elif k in stim.armed and _same_clock(used, line):
                     out.append(f"{stim.modules[k].name} is armed on port0 of the same board, which has one clock for all its lines. Use a counter output, such as Dev1/ctr0.")
         run = training.run
         if run is not None:
             for used in (run.s["outputs"][o]["line"] for o in given_by(run.s)):
-                if _bare(used) == _bare(line) or _same_clock(used, line):
+                if bare(used) == bare(line) or _same_clock(used, line):
                     out.append(f"The training that runs uses {used}.")
         return out
 
@@ -256,7 +257,7 @@ class BehaviourEvents:
         """For the other users of lines: which armed event has this line or its clock, or an empty text."""
         for k in self.armed:
             used = self.wired(k)["line"]
-            if _bare(used) == _bare(line) or _same_clock(used, line):
+            if bare(used) == bare(line) or _same_clock(used, line):
                 return self.name(k)
         return ""
 
@@ -516,11 +517,7 @@ class BehaviourEvents:
         return " | ".join(dict.fromkeys(f"{name}: {rule}" for _, _, _, name, rule, _ in held)) or "by hand"
 
 
-def _bare(line: str) -> str:
-    return str(line).strip().strip("/").lower() or "-"
-
-
 def _same_clock(a: str, b: str) -> bool:
     """Both on port0 of the same board."""
-    a, b = _bare(a), _bare(b)
+    a, b = bare(a), bare(b)
     return "/port0/" in a and "/port0/" in b and a.split("/")[0] == b.split("/")[0]

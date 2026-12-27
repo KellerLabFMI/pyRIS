@@ -23,7 +23,7 @@ def problems(name: str, wired: dict, s: dict, cfg: dict, traces=None) -> list[st
     out, t = [], s["trigger"]
     if not str(wired["line"]).strip():
         out.append("Its line is not set.")
-    elif why := line_problem(wired["line"], float(s["ms"]), cfg["hardware"].get("valves", "simulated")):
+    elif why := line_problem(wired["line"], float(s["ms"]), cfg["hardware"].get("valves", "simulated"), cfg.get("harp")):
         out.append(why)
     if not float(s["ms"]) > 0:
         out.append("Enter how long it is open.")

@@ -1,5 +1,5 @@
 name: Harp Behavior board, water and air puffs
-what: "The 12 V and the digital outputs of a Harp Behavior board, for the valves of the Training page of the auxiliary recorder. The board times each opening"
+what: "The 12 V, digital, LED and PWM outputs of a Harp Behavior board, and servo motors, for the Training page of the auxiliary recorder. The board times each opening, but not the motors"
 kind: valves
 driver: harp
 automatic: false

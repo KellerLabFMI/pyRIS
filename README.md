@@ -107,7 +107,7 @@ The setups that come with pyRIS, those of the Keller lab, are listed with their 
 | [Stimulation](docs/stimulation.md) | the Stimulation page: opto, ECT, TMS, DBS, transcranial, tTIS and tDCS stimulation, the page Sensory stimuli with sound and air puffs, and which computer gives the pulses |
 | [Triggers and behaviour events](docs/triggers.md) | start a stimulation, an air puff, water or your own event by any recorded trace, or by a script of your own |
 | [Bonsai](docs/bonsai.md) | exchange values, events and triggers with a workflow of Bonsai |
-| [Harp Behavior board](docs/harp.md) | its valves and inputs beside the auxiliary recorder; untested |
+| [Harp Behavior board](docs/harp.md) | its valves, lights, tones, servo motors, inputs and camera triggers beside the auxiliary recorder; untested |
 | [Widefield](docs/widefield.md) | the widefield window: imaging modes, opto stimulation, optics, several setups in one window |
 | [Fiber photometry](docs/fiber.md) | the fiber window: fibers, fiber scan, stimulation protocols |
 | [The window](docs/window.md) | what all share: contrast, profiles, data viewer, settings, detached windows, reporting an error |

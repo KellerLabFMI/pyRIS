@@ -90,6 +90,8 @@ class Outside:
             self.files[kind], self._inlets[kind] = file, inlet
             setattr(self, attribute, device)
             device.start()
+            if kind == "behaviour_board":
+                self._recording()
             self.e._msg(f"{label}.")
         if self._thread is None and self._inlets:
             self._thread = threading.Thread(target=self._run, name="outside", daemon=True)
@@ -138,11 +140,12 @@ class Outside:
         """Returns at once, and never raises. since: the sample at which the recording began, None: none runs."""
         now = time.perf_counter()
         self._seen = self._seen[0] + len(block), now, rate
-        if self.exchange is None or not len(block):
+        if not len(block):
             return
         self._last = block[-1], now
         if since != self._since:
             before, self._since = self._since, since
+            self._recording()
             if before is not None:
                 self._tell("/pyris/recording/stop", (self._seen[0] - before) / rate)
             if since is not None:
@@ -151,8 +154,13 @@ class Outside:
     def ended(self) -> None:
         """Listening has stopped, and a recording with it."""
         since, self._since, self._last = self._since, None, None
+        self._recording()
         if since is not None:
             self._tell("/pyris/recording/stop", (self._seen[0] - since) / self._seen[2])
+
+    def _recording(self) -> None:
+        if (board := self.board) is not None:
+            board.recording(self._since is not None)
 
     def _tell(self, address: str, *values) -> None:
         """Also in the reader of the board: the row for the file is written by the thread here."""

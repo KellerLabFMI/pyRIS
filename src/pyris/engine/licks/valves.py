@@ -9,11 +9,12 @@ import re
 import threading
 
 from ..device import Driver
+from . import harpboard
 
 HARP = "Harp"  # the board of drivers/valves/harp.py, in place of the name of an NI board
 HARP_MS = 65535  # it counts whole ms
 _LINE = re.compile(r"^/?([A-Za-z]\w*)/(port0/line(?:[0-9]|[12][0-9]|3[01])|ctr[0-7])$")
-_HARP_LINE = re.compile(rf"^({HARP})/(SupplyPort[0-2]|DOPort[0-2]|DO[0-3])$")
+_HARP_LINE = re.compile(rf"^({HARP})/(SupplyPort[0-2]|DOPort[0-2]|DO[0-3]|PWM[0-3]|Servo[23]|LED[01]|RGB[01])$")
 
 
 def split_line(line: str) -> tuple[str, str]:
@@ -28,8 +29,8 @@ def takes_harp(line: str) -> bool:
     return split_line(line)[0] == HARP
 
 
-def line_problem(line: str, ms: float, board: str) -> str:
-    """Why this board cannot open this line for so long, or an empty text. board: driver or device of cfg["hardware"]["valves"]."""
+def line_problem(line: str, ms: float, board: str, harp_settings: dict | None = None) -> str:
+    """Why this board cannot open this line for so long, or an empty text. board: driver or device of cfg["hardware"]["valves"]; harp_settings: cfg["harp"]."""
     try:
         harp = takes_harp(line)
     except ValueError as error:
@@ -38,7 +39,15 @@ def line_problem(line: str, ms: float, board: str) -> str:
         return f"{line} is not an output of the board that is chosen for the valves (Settings, Training)."
     if harp and float(ms) > 0 and (float(ms) != int(ms) or ms > HARP_MS):
         return f"The Harp board opens for whole ms up to {HARP_MS:,}, not for {float(ms):g} ms."
-    return ""
+    return harpboard.output_problem(split_line(line)[1], harp_settings) if harp and harp_settings else ""
+
+
+def line_tip(cfg: dict) -> str:
+    """For the field of a line."""
+    if str(cfg["hardware"].get("valves")).startswith("harp"):
+        return ("Output of the Harp board: Harp/SupplyPort0 to 2, Harp/DOPort0 to 2, Harp/DO0 to 3, Harp/PWM0 to 3, Harp/LED0 or 1, Harp/RGB0 or 1, Harp/Servo2 or 3. "
+                "How they are is in Settings, Harp outputs")
+    return "A counter, for example Dev1/ctr0, or port0 of an X Series board, for example Dev1/port0/line8"
 
 
 def is_counter(line: str) -> bool:

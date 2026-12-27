@@ -17,6 +17,7 @@ from ...engine.files import SPACE, FolderWatch
 from ...drivers import choices
 from ...engine.auxrec.outside import there
 from ...engine.auxrec.settings import LONGEST_S, START_IN, check, saves
+from ...engine.licks.harpboard import COPIES, LIMITS, output_problems, problems
 from ...engine.sampling import SHORT_US, n_channels, what_to_know, whole
 from .. import computers, pages_part, shared_part, theme
 from ..base_window import BaseWindow
@@ -40,8 +41,10 @@ OF_PROGRAM = ("Acquire", "ePhys", "Behaviour", "VR", "Training", "Channels")  # 
 # Training and Channels as pages of its own (all_pages.py)
 
 
-BONSAI, HARP = "Bonsai", "Harp board"  # in the settings
+BONSAI, HARP, HARP_OUT = "Bonsai", "Harp board", "Harp outputs"  # in the settings
 ENCODER = [("off", "Not used"), ("position", "All counts together"), ("displacement", "Counts since the last value")]
+CAMERA = [("off", "None"), ("recording", "In each recording"), ("always", "All the time")]
+COPY = [("none", "Nowhere"), *((o, o) for o in ("DIO0", "DIO1", "DIO2", "DO0", "DO1", "DO2", "DO3"))]
 RATE = ("analog_in", "sample_rate_hz")
 FILES_FOLLOW = ("No limit of its own for the length of a file: a new one begins with each file of the main program. The limit is set there "
                 "(Settings, Storage, Limit the length of a file).")
@@ -83,7 +86,36 @@ def outside_sections(cfg: dict) -> list[tuple]:
             F(("hardware", "behaviour_board"), "Inputs of the board", "choice", choices("behaviour_board")),
             F(("harp", "port"), "Serial port", tip="As in the device manager, for example COM5. Its valves (Settings, Training) are at the same port."),
             F(("harp", "analog"), "Read its analog inputs", "bool", tip="Up to 1000 values a second, each of them in the file."),
-            F(("harp", "encoder"), "Encoder at port 2", "choice", ENCODER)]))
+            F(("harp", "encoder"), "Encoder at port 2", "choice", ENCODER),
+            F(("harp", "poke_ms"), "Pause after a change of an input", "int", hi=LIMITS["poke_ms"][1], suffix=" ms", tip="A beam that flickers then gives one change, not many. 0: none."),
+            F(("harp", "dio"), "Read the lines DIO0 to DIO2 of the ports", "bool"),
+            *(f for k in range(2) for f in (
+                F(("harp", f"camera{k}"), f"Triggers for camera {k}, at DO{k}", "choice", CAMERA, tip="The board gives them and tells the time of each one. In a recording they begin some ms after its start."),
+                F(("harp", f"camera{k}_hz"), f"Rate of camera {k}", "int", lo=LIMITS["camera_hz"][0], hi=LIMITS["camera_hz"][1], suffix=" Hz"))),
+            *(F(("harp", key), f"Copy of {words}", "choice", COPY, tip="The board gives the same signal at this output by itself, without the computer in between.") for key, words in COPIES.items()),
+            F(("harp", "timestamp"), "Tell the time of its clock at port 2", "bool", tip="Serial pulses once a second, for a device that is not from Harp.")]))
+    if str(hardware.get("valves")).startswith("harp"):
+        out.append((HARP_OUT, ("harp",), RESTART, harp_outputs()))
+    return out
+
+
+def harp_outputs() -> list:
+    """How its lights, tones and motors are. When they come is set like for a valve, with their lines (Training page)."""
+    def field(key, words, limits, suffix, tip="", **more):
+        lo, hi = LIMITS[limits]
+        return F(("harp", key), words, "int", lo=lo, hi=hi, suffix=suffix, tip=tip, **more)
+
+    servo = "What the motor can take, from its data sheet. pyRIS refuses everything beyond."
+    out = [field("servo_shortest_us", "Servo motors, shortest pulse allowed", "servo_us", " µs", servo), field("servo_longest_us", "Servo motors, longest pulse allowed", "servo_us", " µs", servo)]
+    for k in (2, 3):
+        out += [field(f"servo{k}_rest_us", f"Servo{k} at rest", "servo_us", " µs", "Even numbers. It goes there when it is armed, after each time and with Stop."),
+                field(f"servo{k}_out_us", f"Servo{k} when given", "servo_us", " µs", "Even numbers.")]
+    for k in range(2):
+        out += [field(f"led{k}_most_ma", f"LED{k}, highest current allowed", "led_most_ma", " mA", "What the LED can take, from its data sheet."), field(f"led{k}_ma", f"LED{k}, current", "led_ma", " mA")]
+    out += [F(("harp", f"rgb{k}"), f"RGB{k}, colour", tip="Red, green and blue from 0 to 255, for example 0, 255, 0.") for k in range(2)]
+    for k in range(4):
+        out += [field(f"pwm{k}_hz", f"PWM{k}, frequency", "pwm_hz", " Hz"), field(f"pwm{k}_duty", f"PWM{k}, share of the time that it is high", "pwm_duty", " %")]
+    out.append(field("servo_period_us", "Servo motors, period", "period_us", " µs", "20,000 µs for most motors."))
     return out
 
 
@@ -314,6 +346,11 @@ class AuxRecWindow(BaseWindow):
         same = all(cfg[a].get(b) == self.cfg[a].get(b) for a, b in (("hardware", "analog_in"), ("analog_in", "device")))
         if same and (problem := self.engine.rate_problem(len(self.cfg["channels"]), float(cfg["analog_in"]["sample_rate_hz"]))):
             raise ValueError(problem)
+        wrong = problems(cfg["harp"]) if there(cfg, "behaviour_board") else []
+        if str(cfg["hardware"].get("valves")).startswith("harp"):
+            wrong += output_problems(cfg["harp"])
+        if wrong:
+            raise ValueError(wrong[0])
 
     def _channels_changed(self, sections: dict | None):
         """The engine uses other channels now. sections: what was saved of them, None if that failed."""
