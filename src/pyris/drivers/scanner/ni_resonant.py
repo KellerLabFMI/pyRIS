@@ -24,6 +24,20 @@ from ...engine.twophoton.flicker import is_timed, pattern, problem
 from ...engine.twophoton.scan import waveforms
 
 
+def ticks(tasks, counter, delay, period, n, trigger, high_s=200e-9):
+    """n ticks after every trigger, the first one after the delay. The task that makes them goes to the end of `tasks`, also if it fails."""
+    import nidaqmx
+    from nidaqmx.constants import AcquisitionType
+    t = nidaqmx.Task()
+    tasks.append(t)
+    c = t.co_channels.add_co_pulse_chan_time(counter, initial_delay=delay, low_time=period - high_s, high_time=high_s)
+    c.co_enable_initial_delay_on_retrigger = True
+    t.timing.cfg_implicit_timing(sample_mode=AcquisitionType.FINITE, samps_per_chan=n)
+    t.triggers.start_trigger.cfg_dig_edge_start_trig(trigger)
+    t.triggers.start_trigger.retriggerable = True
+    t.start()
+
+
 class PulseOutput:
     """The TTL input of the opto laser, on a hardware timed digital line of the scanner's board.
 
@@ -83,18 +97,7 @@ class PulseOutput:
         return f"/{self.dev}/{counter.capitalize()}InternalOutput"
 
     def _ticks(self, counter, delay, period, n, trigger):
-        """n ticks after every trigger, the first one after the delay."""
-        import nidaqmx
-        from nidaqmx.constants import AcquisitionType
-        t = nidaqmx.Task()
-        self.tasks.append(t)
-        c = t.co_channels.add_co_pulse_chan_time(f"{self.dev}/{counter}", initial_delay=delay, low_time=period - self.TICK_S,
-                                                 high_time=self.TICK_S)
-        c.co_enable_initial_delay_on_retrigger = True
-        t.timing.cfg_implicit_timing(sample_mode=AcquisitionType.FINITE, samps_per_chan=n)
-        t.triggers.start_trigger.cfg_dig_edge_start_trig(trigger)
-        t.triggers.start_trigger.retriggerable = True
-        t.start()
+        ticks(self.tasks, f"{self.dev}/{counter}", delay, period, n, trigger, self.TICK_S)
 
     def _feed(self, task, chunk):
         try:

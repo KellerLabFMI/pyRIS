@@ -83,6 +83,8 @@ These fields are on the Imaging page, under *Acquisition*. They hold for the liv
 | Resonant x, galvo y | 750 x 400 pixels at 60 Hz | rig2-2p and rig4-2p |
 | Two galvos | 750 x 400 pixels at about 1.5 Hz with 2 µs for a pixel; smaller fields are faster, in x too | for new setups. Simulated and tested against a stand-in for the NI board, never run on hardware |
 
+A resonant mirror can also be read by an [AlazarTech digitizer](other-boards.md#alazartech) in place of the FPGA card; untested.
+
 rig2-2p and rig4-2p have no other mirrors, so two galvos are grey there (Settings, *Scanner*). `scan.mirror_types` in their `rig.yaml` says it.
 
 **A new setup with two galvos:** in the start window choose *Two galvos on an NI board* as scanner and *Analog inputs of the scanner's NI board* as

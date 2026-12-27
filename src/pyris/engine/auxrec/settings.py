@@ -32,7 +32,7 @@ AUXREC: dict = {
     "test_stack_id_folder": "data/stackid_test",  # simulated devices take their numbers here
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
     "hardware": {
-        "analog_in": "simulated",  # ni | labjack | mcc | simulated
+        "analog_in": "simulated",  # ni | labjack | mcc | ced | simulated
         "pulse_out": "simulated",  # ni | simulated: the lines of the stimulation. Opened only when a module of the Stim page is armed
         "sound_out": "simulated",  # ni-pci-6738 | ni | simulated: the sound card. Opened only when sound is armed
         "valves": "simulated",  # ni | harp-behavior-valves | microcontroller | labjack | mcc | bpod | simulated: water and air puffs of the training. Opened only when the training starts or a valve is tested
@@ -92,6 +92,13 @@ AUXREC: dict = {
     # Boards that are not from NI: docs/other-boards.md. Empty: the only one that is connected
     "labjack": {"device": ""},  # serial number, IP address or name
     "mcc": {"device": ""},  # serial number
+    "ced": {
+        "number": 0,  # of the 1401; 0: the first one that is found
+        "input_range_v": 5.0,  # + and -, as set in the 1401 itself with the program Try1401. A wrong one gives wrong volts
+        "inputs": None,  # how many it has; None: 16 of a Power1401, 4 of a Micro1401, without expansion
+        "clock_mhz": None,  # of its clock "H"; needed only for a 1401 that pyRIS does not know
+        "library": "",  # path of the library, if it is not where the software of CED puts it
+    },
     "bpod": {"port": ""},  # COM6
     # In the order in which they are in the file. values, key and description only go into the .ach file. show: False, not drawn in the
     # window; save: False, sampled but not in the files (the trigger channel is always saved). Neither has to be there.

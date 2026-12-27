@@ -159,6 +159,21 @@ TWOPHOTON: dict = {
         "polarity": None,  # 1: more light gives a higher voltage. -1: a lower one
         "buffer_s": 2.0,
     },
+    # An AlazarTech digitizer (docs/other-boards.md). Its inputs (letters), range, rate, samples of a pixel, start delay and polarity are in "digitizer"
+    "alazar": {
+        "system": 1, "board": 1,  # as AlazarDSO counts them
+        "clock": "internal",  # internal | external | external slow (TTL): for example the pulses of the laser. digitizer.sample_rate_mhz is then its frequency
+        "coupling": "DC",  # DC | AC
+        "impedance_ohm": 50,  # 50 | 1000000
+        "bandwidth_limit": False,
+        "trigger_range": "5 V",  # 5 V | 2.5 V | 1 V | TTL: what the trigger input of this card has
+        "trigger_level_v": 1.5,
+        "rearm_samples": None,  # after a record, until the card takes the next trigger: in its data sheet
+        "sync_in": "",  # terminal of the scanner's board with one pulse per period of the resonant scanner
+        "counter": "",  # of the same board: makes the line clock, which also triggers the card
+        "delay_us": 0.0,  # from the pulse to the first tick of the line clock; the pulse has to come when the mirror turns round
+        "delay_counter": "",  # needed for it
+    },
     "detectors": [  # one per channel
         {"name": "PMT 1", "gain_line": "", "on_line": "", "default_percent": 50.0,
          "com_port": "", "lowest_v": None, "highest_v": None},  # of silicon detectors: their supply, and its voltages at a gain of 0 and 100 %

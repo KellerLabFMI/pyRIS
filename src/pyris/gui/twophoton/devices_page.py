@@ -27,7 +27,7 @@ class DevicesPage(QtWidgets.QWidget):
         v = theme.body_layout(p)
         v.setSpacing(8)
         sim = [k for k in engine.kinds if is_simulated(cfg, k)]
-        address = {"scanner": cfg["scanner"]["device"], "digitizer": cfg["digitizer"]["resource"],
+        address = {"scanner": cfg["scanner"]["device"], "digitizer": f"system {cfg['alazar']['system']}, board {cfg['alazar']['board']}" if str(cfg["hardware"]["digitizer"]).startswith("alazar") else cfg["digitizer"]["resource"],
                    "detector": ", ".join(d.get("com_port") or d["gain_line"] for d in cfg["detectors"]),
                    **{k: cfg[k]["com_port"] for k in ("imaging_laser", "power", "stage", "laser")}}
         self.cards = {}

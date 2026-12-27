@@ -59,6 +59,8 @@
 | [LabJack](other-boards.md#labjack), inputs and valves | `uv sync --extra analog-in-labjack` (adds labjack-ljm) | the maker's LJM library |
 | [Measurement Computing](other-boards.md#measurement-computing), inputs and valves | `uv sync --extra analog-in-mcc` (adds mcculw or uldaq) | InstaCal with the Universal Library, or libuldaq |
 | [Bpod](other-boards.md#bpod) | `uv sync` | its firmware 22 or 23 |
+| [CED Power1401 or Micro1401](other-boards.md#ced-1401), inputs | `uv sync` | the software of CED |
+| [AlazarTech digitizer](other-boards.md#alazartech), two-photon | `uv sync --extra twophoton` | the maker's driver |
 | Neuropixels at a PXIe basestation or OneBox | `uv sync` | [Windows, Open Ephys with its plugin *Neuropixels PXI*, the calibration of the probe](ephys.md#neuropixels-probes) |
 | Neuropixels 2.0 at an XDAQ | `uv sync --extra xdaq` | the maker's driver, the calibration of the probe |
 | SpikeGadgets Main Control Unit | `uv sync` | [a network card of its own](ephys.md#spikegadgets) |

@@ -103,10 +103,15 @@ def outside_sections(cfg: dict) -> list[tuple]:
         out.append((HARP_OUT, ("harp",), RESTART, harp_outputs()))
     if mcu.chosen(cfg, "behaviour_board") or mcu.chosen(cfg, "valves"):
         out.append((MICRO, ("hardware", "microcontroller"), RESTART, micro_fields()))
-    if others := [F(path, words, tip=tip) for name, path, words, tip in (
-            ("labjack", ("labjack", "device"), "LabJack", "Serial number, IP address or name. Empty: the only one that is connected."),
-            ("mcc", ("mcc", "device"), "Measurement Computing board", "Serial number. Empty: the only one that is connected."),
-            ("bpod", ("bpod", "port"), "Serial port of the Bpod", "As in the device manager, for example COM6. Close the Bpod software first.")
+    if others := [F(path, words, kind, tip=tip) for name, path, words, tip, kind in (
+            ("labjack", ("labjack", "device"), "LabJack", "Serial number, IP address or name. Empty: the only one that is connected.", "text"),
+            ("mcc", ("mcc", "device"), "Measurement Computing board", "Serial number. Empty: the only one that is connected.", "text"),
+            ("ced", ("ced", "number"), "CED 1401", "Its number, if there are several. 0: the first one that is found.", "int"),
+            ("ced", ("ced", "input_range_v"), "CED 1401: range of its inputs (± V)", "As set in the 1401 with the program Try1401 of CED: 5 or 10. A wrong one gives wrong volts.", "number"),
+            ("ced", ("ced", "inputs"), "CED 1401: number of its inputs", "Only with an expansion. Empty: 16 of a Power1401, 4 of a Micro1401.", "number"),
+            ("ced", ("ced", "clock_mhz"), "CED 1401: its clock H (MHz)", "Only for a 1401 that pyRIS does not know.", "number"),
+            ("ced", ("ced", "library"), "CED 1401: library", "Path of use1401's library, if it is not where the software of CED puts it.", "text"),
+            ("bpod", ("bpod", "port"), "Serial port of the Bpod", "As in the device manager, for example COM6. Close the Bpod software first.", "text")
     ) if any(str(hardware.get(kind)).startswith(name) for kind in ("valves", "analog_in"))]:
         out.append((OTHER, tuple(dict.fromkeys(f.path[0] for f in others)), RESTART, others))
     return out

@@ -339,7 +339,7 @@ def test_no_setup_of_the_lab_has_them(name):
         cfg = load_config(path)
         assert {cfg["hardware"].get(k, "none") for k in ("exchange", "behaviour_board")} == {"none"}
         assert not str(cfg["hardware"].get("valves", "")).startswith("harp") and "harp" not in path.read_text(encoding="utf-8").lower()
-        assert not {str(cfg["hardware"].get(k, "")).split("-")[0] for k in ("valves", "analog_in")} & {"microcontroller", "labjack", "mcc", "bpod"}
+        assert not {str(cfg["hardware"].get(k, "")).split("-")[0] for k in ("valves", "analog_in")} & {"microcontroller", "labjack", "mcc", "ced", "bpod"}
 
 
 def test_the_settings_of_both_only_where_they_are(tmp_path):
@@ -357,7 +357,7 @@ def test_the_settings_of_both_only_where_they_are(tmp_path):
     def names(**hardware):
         return {s[0] for s in sections({**cfg, "hardware": {**cfg["hardware"], "behaviour_board": "none", **hardware}})} & {HARP, HARP_OUT, MICRO, OTHER}
     assert names(behaviour_board="microcontroller-inputs") == names(valves="microcontroller-valves") == {MICRO}
-    assert names(valves="bpod-valves") == names(analog_in="labjack-inputs") == names(valves="mcc") == {OTHER} and names(valves="ni") == set()
+    assert names(valves="bpod-valves") == names(analog_in="labjack-inputs") == names(analog_in="ced-inputs") == names(valves="mcc") == {OTHER} and names(valves="ni") == set()
     w = AuxRecWindow(AuxRecEngine(cfg))
     try:
         w.show()

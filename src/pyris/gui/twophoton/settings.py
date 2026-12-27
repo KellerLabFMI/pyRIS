@@ -102,12 +102,39 @@ def _digitizer(cfg: dict) -> list:
                 F(("digitizer", "input_rate_mhz"), "Samples of each input", "float", lo=0.01, hi=100, decimals=3, suffix=" MS/s",
                   tip="A pixel has a whole number of them, which are averaged"),
                 F(("digitizer", "buffer_s"), "Buffer", "float", lo=0.1, hi=60, suffix=" s")]
+    known = devices("digitizer").get(cfg["hardware"]["digitizer"])
+    if (known.driver if known else cfg["hardware"]["digitizer"]) == "alazar":
+        return _alazar()
     return [F(("digitizer", "resource"), "FPGA card"), F(("digitizer", "bitfile"), "Bitfile"),
             F(("digitizer", "signature"), "Signature of the bitfile"),
             F(("digitizer", "start_delay"), "Start delay (brings both scan directions in line)", "int", lo=0, hi=100000,
               suffix=" samples"),
             F(("digitizer", "packing"), "Two channels in one FIFO word", "choice",
               [("", "not known"), ("interleaved", "one after the other"), ("two_int16", "two 16 bit halves")]),
+            F(("digitizer", "buffer_s"), "Buffer", "float", lo=0.1, hi=60, suffix=" s")]
+
+
+def _alazar() -> list:
+    """A card of AlazarTech. What it cannot do, its library refuses."""
+    return [F(("digitizer", "inputs"), "Inputs of the detectors, in their order", "list", tip="Letters of the card, for example A, B"),
+            F(("digitizer", "polarity"), "More light gives", "choice", [(None, "not known"), (1, "a higher voltage"), (-1, "a lower voltage")]),
+            F(("digitizer", "input_range_v"), "Range of the inputs (±)", "float", lo=0.04, hi=40, decimals=3, suffix=" V", tip="One that this card has"),
+            F(("alazar", "coupling"), "Coupling of the inputs", "choice", [("DC", "DC"), ("AC", "AC")]),
+            F(("alazar", "impedance_ohm"), "Impedance of the inputs", "choice", [(50, "50 Ω"), (1000000, "1 MΩ")]),
+            F(("alazar", "bandwidth_limit"), "Limit the bandwidth of the inputs", "bool"),
+            F(("alazar", "clock"), "Sample clock", "choice", [("internal", "of the card"), ("external", "from outside"), ("external slow", "from outside, slow (TTL)")],
+              tip="From outside: for example the pulses of the laser"),
+            F(("digitizer", "sample_rate_mhz"), "Samples of each input", "float", lo=1, hi=10000, decimals=3, suffix=" MS/s", tip="With a clock from outside: its frequency"),
+            F(("digitizer", "samples_per_pixel"), "Samples of a pixel, which are averaged", "int", lo=1, hi=1000),
+            F(("digitizer", "start_delay"), "Start delay (brings both scan directions in line)", "int", lo=0, hi=1000000, suffix=" samples"),
+            F(("alazar", "rearm_samples"), "Ready for the next trigger after (samples)", "number", tip="Re-arm time in the data sheet of the card"),
+            F(("alazar", "trigger_range"), "Range of the trigger input", "choice", [(k, k) for k in ("5 V", "2.5 V", "1 V", "TTL")]),
+            F(("alazar", "trigger_level_v"), "Level of the trigger", "float", lo=-5, hi=5, decimals=2, suffix=" V"),
+            F(("alazar", "sync_in"), "Pulse of the resonant scanner", tip="Terminal of the scanner's NI board, for example /Dev1/PFI0"),
+            F(("alazar", "counter"), "Counter that makes the line clock", tip="Of the scanner's NI board, for example ctr0. A cable takes its output to the trigger input of the card."),
+            F(("alazar", "delay_us"), "Line clock later than the pulse by", "float", lo=0, hi=1000, decimals=2, suffix=" µs", tip="Only if the pulse does not come where the mirror turns round"),
+            F(("alazar", "delay_counter"), "Second counter, for this delay"),
+            F(("alazar", "system"), "System", "int", lo=1, hi=16), F(("alazar", "board"), "Board", "int", lo=1, hi=16, tip="As the program AlazarDSO counts them"),
             F(("digitizer", "buffer_s"), "Buffer", "float", lo=0.1, hi=60, suffix=" s")]
 
 
@@ -203,7 +230,7 @@ def sections(cfg: dict) -> list[tuple]:
             F(("flicker", "clock_in"), "Pulses of the resonant scanner, one per period", tip="Terminal of the board, for example /Dev2/PFI2"),
             F(("flicker", "counter"), "Counter", tip="A free one of the board, for example ctr2. Not one of the opto laser's"),
             F(("flicker", "margin_us"), "Calculated times: dark before and after the pixels for", "float", lo=0, hi=20, suffix=" µs")]),
-        ("Digitizer", ("digitizer",), RESTART, _digitizer(cfg)),
+        ("Digitizer", ("digitizer", "alazar"), RESTART, _digitizer(cfg)),
         ("Detectors", ("detectors", "detector", "channels"), RESTART, detectors),
         ("Image view", ("display",), f"{FLIP_NOTE} {LIVE}", [
             F(("display", "flip_x"), "Flip the PMT images left to right (view only, not the saved files)", "bool"),
