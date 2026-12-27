@@ -1,7 +1,7 @@
 # Rig 4 with its real scanner, FPGA card and PMTs, and WITHOUT stage, piezo and wave plate: pyRIS cannot move any of them.
 # Copy it as rig.yaml into a folder of its own outside pyRIS, because settings are saved beside it, and enter digitizer.bitfile in the copy: the lab's
 # private settings do not reach a file outside pyRIS. The name of the folder is shown and saved:
-#   uv run --extra twophoton python -m pyris.main --config <folder>\bitfile-v0\rig.yaml --profile=
+#   uv run --extra digitizer-ni-flexrio python -m pyris.main --config <folder>\bitfile-v0\rig.yaml --profile=
 # tools/new_bitfile.py makes the same file for another bitfile.
 # Without a port the drivers of stage and wave plate refuse before they open one; without scanner.piezo nothing is written to the piezo.
 # tests/test_twophoton_no_stage.py checks it. The laser power is what was set by hand or in Iris: pyRIS neither knows nor changes it.

@@ -559,7 +559,7 @@ pyRIS runs a network of [DeepD3](https://github.com/ankilab/DeepD3) (Fernholz et
 1. On the computer with DeepD3, in its environment: `pip install tf2onnx onnx onnxruntime`.
 2. `python tools/deepd3/export_model.py DeepD3_lab.h5 --um-per-px 0.094`, with the size of a pixel of the training (x and y if they
    differ; 0 if it was trained with several: the size in the window is used then). The tool compares the new file with the network.
-3. On the computer with pyRIS: `uv sync --extra spines` (with the other extras of the setup), then choose the file in the window.
+3. On the computer with pyRIS: `uv sync --extra find-cells-spines` (with the other extras of the setup), then choose the file in the window.
 
 A network that was trained further is exported in the same way and takes the place of the old one. pyRIS trains it further itself, with the answers of
 "Spine by me" on the page [Quests](quests.md#the-networks-learn).
@@ -636,7 +636,7 @@ pyRIS has no network in it, because those that come with Cellpose were trained w
 1. `pip install onnx onnxruntime onnxscript`
 2. `python tools/cellpose/export_model.py cyto3 --out cyto3.onnx`, or with the file of a network that was trained further. The tool compares the new file
    with the network, and puts a `.pth` beside it, with which it can be trained further.
-3. On the computer with pyRIS: `uv sync --extra spines` (with the other extras of the setup), then choose the file in the window.
+3. On the computer with pyRIS: `uv sync --extra find-cells-spines` (with the other extras of the setup), then choose the file in the window.
 
 `tools/cellpose/training.py` trains a network further with the cells that people have marked on the page [Quests](quests.md), and compares the new one with the
 old one at places that it was never trained with; with `--turns 4` each place is once kept apart, and the network that stays learns from all of them.

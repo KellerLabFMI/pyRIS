@@ -154,7 +154,7 @@ def test_a_long_time_without_a_recording_is_let_go(name, board, monkeypatch):  #
 # ------------------------------------------------------------------ in a recording
 @pytest.mark.parametrize("images", ["all", "some"])
 def test_a_recording_has_the_exposures_of_its_images(make, tmp_path, images):  # noqa: F811
-    pytest.importorskip("av", reason="uv sync --extra behaviour")
+    pytest.importorskip("av", reason="uv sync --extra behaviour-camera")
     e = make(first_s=0.8, period_s=30, lose_frames=[40], save={"format": "avi", "images": images, "some_every_s": 0.5}, exposures={"channel": "Camera 1"})
     until(lambda: e.exposure_state()[0] == "ok")
     until(lambda: e.recordings)

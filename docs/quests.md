@@ -302,7 +302,7 @@ PyTorch 2.5 also runs on cards from before 2018 (GTX 10). Newer cards may need a
 
 ## Who uses the networks
 
-The newest one is used without choosing a file. It needs the extra `spines` (`uv sync --extra spines`, with the other extras of the setup). Each computer has its own copy, which
+The newest one is used without choosing a file. It needs the extra `find-cells-spines` (`uv sync --extra find-cells-spines`, with the other extras of the setup). Each computer has its own copy, which
 it renews only while it does not record, so a file server that is away stops nothing.
 
 | Where | What it does |

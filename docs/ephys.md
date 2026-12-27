@@ -94,7 +94,7 @@ wired to. In the Commander, membrane potential and membrane current have to be a
 | Board | Also needed on the PC |
 |---|---|
 | Open Ephys acquisition board with Open Ephys's own FPGA | the libraries that the Open Ephys program has installed. That program must be closed |
-| XDAQ of KonteX | `uv sync --extra xdaq`, and the maker's driver |
+| XDAQ of KonteX | `uv sync --extra electrodes-xdaq`, and the maker's driver |
 | Neuropixels probe at a PXIe basestation or a OneBox | see [Neuropixels probes](#neuropixels-probes) |
 | Neuropixels 2.0 probe at an XDAQ | the same |
 | SpikeGadgets Main Control Unit | see [SpikeGadgets](#spikegadgets) |
@@ -151,7 +151,7 @@ Inputs, as they are entered on the page *Channels*:
 |---|---|---|
 | PXIe basestation of imec | 1.0; 2.0 with one or four shanks; Opto at its own basestation | Windows, the driver of the PXIe chassis, Open Ephys with its plugin *Neuropixels PXI* (it brings imec's library) |
 | OneBox of imec | 1.0; 2.0 with one or four shanks | Windows, Open Ephys with the same plugin, the driver for the OneBox's USB chip (FTDI D3XX) |
-| XDAQ of KonteX with ports for Neuropixels | 2.0 with one or four shanks | `uv sync --extra xdaq`, and the maker's driver |
+| XDAQ of KonteX with ports for Neuropixels | 2.0 with one or four shanks | `uv sync --extra electrodes-xdaq`, and the maker's driver |
 
 1. Install what is in the table. Open Ephys shows whether the probe answers, and can bring its firmware up to date. Close it before pyRIS listens.
 2. Put the calibration of the probe, which imec sends with it (`<serial number>_gainCalValues.csv`, for 1.0 and Opto also `_ADCCalibration.csv`, for Opto also
@@ -315,7 +315,7 @@ brain. Try the directions without a pipette.
 ### Sensapex uMp
 
 The uMp-3 and the uMp-4 are in a network with their control unit; the computer is connected to the control unit or to the same switch. Install pyRIS with
-`uv sync --extra manipulators`, which brings the maker's library, and allow pyRIS in the firewall. One manipulator can be used at a time.
+`uv sync --extra manipulator-sensapex`, which brings the maker's library, and allow pyRIS in the firewall. One manipulator can be used at a time.
 
 - **To enter** (Settings, *Micromanipulator*): the number that the manipulator has at its control unit, and which of its axes X, Y, Z and D is which. *Approach* is D in a
   uMp-4. In a uMp-3 it is X, tilted by hand; leave *x* at *Not used* then.

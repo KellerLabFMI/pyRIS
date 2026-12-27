@@ -9,7 +9,7 @@ from imitated_cameras import Dcam, Sdk3
 from pyris import drivers
 from pyris.engine.config import DEFAULTS, complete
 
-pytest.importorskip("pylablib", reason="extra cameras")
+pytest.importorskip("pylablib", reason="uv sync --extra camera-hamamatsu")
 
 
 def cfg_of(device, modes=None, **camera):
