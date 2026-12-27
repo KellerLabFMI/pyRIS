@@ -24,7 +24,7 @@ import numpy as np
 from ..calibration import GalvoCalibration
 from ..laser import shortest_pulse_us, shutter_ms
 from ..opto import OptoPlan, expand
-from .scan import GALVOS, turn_pixels
+from .scan import GALVOS, ScanPlan, pixel_time, turn_pixels
 
 MIN_TURN_US = 1.0  # less light per line than this is no stimulation
 
@@ -80,7 +80,7 @@ def turn_round(cfg: dict, line_rate_hz: float) -> tuple[float, float]:
     line, per_us, margin = 1e6 / line_rate_hz, float(d["sample_rate_mhz"]), float(cfg["scanner"]["turn_margin_us"])
     first = (float(d["start_delay"]) + float(cfg["acquisition"]["line_offset"])) / per_us
     if cfg["scan"]["mirrors"] == GALVOS:  # here a narrower region has shorter lines
-        image = line - turn_pixels(cfg) * float(cfg["scan"]["pixel_us"])
+        image = line - turn_pixels(cfg) * pixel_time(cfg)
     else:
         image = int(cfg["scan"]["pixels"]) * int(d["samples_per_pixel"]) / per_us
     length = line - image - 2 * margin
@@ -172,19 +172,20 @@ def _wrong(plan: OptoPlan, cfg: dict, line_rate_hz: float, head: bool) -> list[s
     return out
 
 
-def write_stim(path, pulses: Pulses, lines_per_frame: int, first_frame: int, frames: int) -> int:
+def write_stim(path, pulses: Pulses, scan: ScanPlan, first_frame: int, frames: int) -> int:
     """Every pulse that began in one file of the recording. Times count from the first line of that file; frames from 0, as they
     are in the .bin file (piezo layers in turn); lines from 0, with those of the flyback. Returns how many."""
-    first = first_frame * lines_per_frame
-    own = np.flatnonzero((pulses.on >= first) & (pulses.on < first + frames * lines_per_frame))
+    first = first_frame * scan.frame_average * scan.swept_lines
+    (on_frame, on_line), (off_frame, off_line) = scan.place_of(pulses.on), scan.place_of(pulses.off)
+    own = np.flatnonzero((pulses.on >= first) & (on_frame < first_frame + frames))
     with open(path, "w", encoding="utf-8", newline="") as f:
         f.write("on_s,off_s,on_frame,on_line,off_frame,off_line,event,repeat,pulse,power_mw,mean_power_mw"
                 + (",target,x_px,y_px,galvo_x_v,galvo_y_v" if pulses.spots else "") + "\n")
         for k in own:
             a, b = int(pulses.on[k]) - first, int(pulses.off[k]) - first
             name = pulses.names[pulses.event[k]].replace('"', "'")
-            f.write(f"{a / pulses.line_rate_hz:.6f},{b / pulses.line_rate_hz:.6f},{a // lines_per_frame},{a % lines_per_frame},"
-                    f"{b // lines_per_frame},{b % lines_per_frame},\"{name}\",{pulses.repeat[k] + 1},{pulses.pulse[k] + 1},"
+            f.write(f"{a / pulses.line_rate_hz:.6f},{b / pulses.line_rate_hz:.6f},{on_frame[k] - first_frame},{on_line[k]},"
+                    f"{off_frame[k] - first_frame},{off_line[k]},\"{name}\",{pulses.repeat[k] + 1},{pulses.pulse[k] + 1},"
                     f"{pulses.power_mw:g},{pulses.mean_mw:.4g}")
             if pulses.spots:
                 target, x, y, vx, vy = pulses.spots[k]

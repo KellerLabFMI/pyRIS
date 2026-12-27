@@ -1,0 +1,7 @@
+name: NI PCIe-6363
+what: "X series board: port0/line0 to 31 from a hardware clock, 4 analog outputs, 4 counters. For camera triggers, lights, opto laser and galvos"
+kind: board
+driver: ni
+match: PCIe-6363
+automatic: false  # used only where a rig file names it
+settings: {}

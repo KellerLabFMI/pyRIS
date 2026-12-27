@@ -9,7 +9,7 @@ of each one is:
     vr: {rig4-2p-aux: aux}
     behaviour: {behaviour-camera: aux}
 
-A setup named there stands for its parts too (rigs.py): the VR controller and the virtual reality of rig4-2p-aux.
+A setup named there stands for its parts too (rigs.py): the VR controller and the virtual reality of rig4-2p-aux, the behaviour camera of rig2-wf-1c-aux.
 The setup of an auxiliary recorder needs no such line about the images: it is found from the other side, in the rig files. If the private settings name the computers
 of a setup (`rig.computers`), these count and not the word imaging or aux. The window locks the page of a stream whose device is not here, and shows
 the reason (page_list.py)."""
@@ -54,10 +54,19 @@ def this_computer() -> str:
     return socket.gethostname()
 
 
+def named(cfg: dict, stream: str) -> dict:
+    """What the settings say about this kind of data, and the parts of the setup that say it themselves: `rig: {page: imaging}` in their rig file. So
+    a device can be added to a setup whose own rig file stays as it is. None in the settings takes it out again."""
+    own = rig_name(cfg)
+    parts = {r.setup: r.about["page"] for r in rigs.rigs().values() if own and r.setup == own and r.is_part and r.about.get("page")
+             and r.engine in STREAMS[stream].engines}
+    return {**parts, **(cfg.get(stream) or {})}
+
+
 def places(cfg: dict, stream: str) -> dict:
     """name of the setup -> imaging | aux, for each setup and part that records this. ValueError if the settings are wrong."""
     out, known = {}, rigs.rigs()
-    for name, place in (cfg.get(stream) or {}).items():
+    for name, place in named(cfg, stream).items():
         if place is None:  # taken out again
             continue
         if place not in PLACES:
@@ -69,13 +78,24 @@ def places(cfg: dict, stream: str) -> dict:
 def members(stream: str, name: str, known: dict) -> list[str]:
     """What a setup named in the settings stands for: itself and its parts, those that record this. The name as it is if there is none."""
     name = name if name in known else renamed.new_name(name)
-    return [r.id for r in known.values() if name in (r.id, r.setup) and r.engine in STREAMS[stream].engines] or [name]
+    return [r.id for r in known.values() if r.engine in STREAMS[stream].engines
+            and (name == r.id or name == r.setup and not r.about.get("beside"))] or [name]  # what is beside it has a window of its own
 
 
 def choices(stream: str) -> dict:
     """name -> Rig of the setups that can be named in the settings: without the parts, they go with their setup."""
     known = rigs.rigs()
     return {name: known[name] for name in dict.fromkeys(r.setup for r in known.values() if r.engine in STREAMS[stream].engines)}
+
+
+def offered(stream: str, cfg: dict) -> dict:
+    """The choices that make sense for these settings. The behaviour camera in the folder of another setup is on the computer of that one, so it is
+    left out, and a setup that uses its own needs no other. What the settings name is always there, so that it can be taken out again."""
+    found, named = choices(stream), cfg.get(stream) or {}
+    if stream != "behaviour":
+        return found
+    own = any(place and name in found and found[name].engine != stream for name, place in named.items())
+    return {name: r for name, r in found.items() if name in named or (r.engine == stream and not own)}
 
 
 def title(stream: str, name: str) -> str:

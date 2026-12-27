@@ -50,6 +50,20 @@ def private_settings(tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def only_the_networks_of_pyris(tmp_path_factory):
+    """No test uses the lab's networks, which may be in models/ of this computer. Gives the folder that is used instead."""
+    from pyris.engine.behaviour import settings
+    from pyris.engine.quests import networks
+    folder = tmp_path_factory.mktemp("models")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(networks, "MODELS", folder)
+        patch.setattr(networks, "COPIES", folder / "from_quests")
+        patch.setattr(networks, "BEFORE", folder / "before")
+        patch.setattr(settings, "FOLDER", folder / "behaviour")
+        yield folder
+
+
+@pytest.fixture(autouse=True)
 def last_settings_stay():
     """A window that a test opens from rigs/ does not write its last settings there: they may be those of the setup of this computer."""
     from pyris.engine import config
@@ -108,6 +122,17 @@ def no_other_recording(tmp_path_factory):
         patch.setattr(helpers, "_marks", lambda: folder)
         patch.setattr(helpers, "_here", {})
         patch.setattr(helpers, "_elsewhere", False)
+        yield
+
+
+@pytest.fixture(autouse=True)
+def no_crash_before(tmp_path_factory):
+    """No test starts with the question about a pyRIS that crashed, in a test before or on this computer: nobody would answer, and the tests wait for ever."""
+    from pyris.engine import journal
+    folder = tmp_path_factory.mktemp("logs")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(journal, "FOLDER", folder)
+        patch.setattr(journal, "crashes", [])
         yield
 
 

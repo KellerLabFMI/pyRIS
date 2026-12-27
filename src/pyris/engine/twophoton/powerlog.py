@@ -224,6 +224,7 @@ class PowerMeasurement(StageJob):
         """With the meter if it is connected, else with typed readings. The sensor has to be under the objective."""
         e = self.e
         e._require_idle()
+        e._require_light()
         e._not_finding()
         e._not_calibrating()
         e._need("scanner", "digitizer", "power", "imaging_laser")

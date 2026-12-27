@@ -72,6 +72,7 @@ class OpenEphys(CountedBoard):
     def open(self) -> str:
         if any(k == "dc" for k, _, _ in self.inputs):
             raise RuntimeError("Headstages of this board have no unfiltered signal (dc).")
+        self.no_lfp()
         if (rate := round(self.rate)) not in RATES:
             raise RuntimeError(f"The board cannot take {self.rate:g} samples per second. It can: {', '.join(map(str, RATES))}.")
         self.rate = float(rate)

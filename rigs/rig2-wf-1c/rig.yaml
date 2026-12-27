@@ -13,7 +13,7 @@ rig:
 hardware:
   camera: auto
   usual_camera: pco-edge-42-cl  # tried first, and simulated
-  board: auto
+  board: ni-usb-6009  # NI MAX, 26 December 2026. Lines by software only: so the board of the auxiliary computer switches the LEDs (board.leds_by)
   laser: auto
   opto: false
 cameras:
@@ -23,8 +23,11 @@ board:
   device: Dev3  # board of the imaging computer in the LabVIEW settings (GK_RIG02_WFI.ini)
   recording_trigger_line: port0/line0  # planned: pyRIS start trigger out, to the auxiliary recorder (LabVIEW: wid.trigger, an input; TODO.md)
   frames_started_by: camera  # it has no trigger input in use: it runs at its own rate, and its exposure output switches the LEDs
-  camera_exposure_in: [PFI0, '']  # planned: a copy of the exposure output (TODO.md)
-leds:  # planned: they are on the auxiliary computer's board now and move to this one (TODO.md)
+  # The PCIe-6363 of the auxiliary computer switches both LEDs with the exposures of the camera: led_switch in ../rig2-wf-1c-aux/rig.yaml. With `board`
+  # this computer's board can keep one LED on, without the auxiliary computer; the cable of that LED is then on its do_line below
+  leds_by: listener
+  camera_exposure_in: ['', '']  # the exposure output goes to the auxiliary computer
+leds:  # do_line: only used with leds_by: board
 - {name: LED 470, do_line: port0/line1, suffix: ch525, center_nm: 470, fwhm_nm: 25}
 - {name: LED 405, do_line: port0/line2, suffix: ch405, center_nm: 405, fwhm_nm: 15}
 acquisition:
@@ -47,3 +50,6 @@ auxrec: {rig2-wf-1c-aux: aux}
 
 # The virtual reality and the VR controller that belong to this setup, and on which computer each is (imaging or aux). Page VR controller
 vr: {rig2-wf-1c-aux: aux}
+
+# Its behaviour camera, on the auxiliary computer. Page Behaviour
+behaviour: {rig2-wf-1c-aux: aux}

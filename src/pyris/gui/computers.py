@@ -31,7 +31,7 @@ class ComputersPart(QtWidgets.QWidget):
         for stream in self.streams:
             grid.addWidget(theme.label(f"Setups for {streams.STREAMS[stream].words}"), row, 0, 1, 3)
             row += 1
-            for name in streams.choices(stream):
+            for name in streams.offered(stream, cfg):
                 box = self.boxes[stream, name] = QtWidgets.QComboBox()
                 box.setAccessibleName(f"Computer of {name}")
                 box.addItem("Not used with this setup", None)
@@ -52,7 +52,7 @@ class ComputersPart(QtWidgets.QWidget):
 
     def load(self) -> None:
         for (stream, name), box in self.boxes.items():
-            box.setCurrentIndex(max(0, box.findData((self.cfg.get(stream) or {}).get(name))))
+            box.setCurrentIndex(max(0, box.findData(streams.named(self.cfg, stream).get(name))))
 
     def _chosen(self, stream: str) -> None:
         old = dict(self.cfg.get(stream) or {})

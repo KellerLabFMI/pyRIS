@@ -1,0 +1,7 @@
+name: FLIR (Point Grey) Blackfly BFLY-U3-23S6M
+what: USB 3 camera for the face or the behaviour of the mouse, 1920 x 1200, at most 41 images per second, without a trigger input in use
+kind: behaviour_camera
+driver: imaqdx
+match: BFLY-U3-23S6M
+automatic: false
+settings: {}

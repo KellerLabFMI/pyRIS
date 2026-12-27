@@ -35,9 +35,10 @@ class Task:
         return other is not None and replace(self, psf_um=None, psf_name="", sharp=False) == replace(other, psf_um=None, psf_name="", sharp=False)
 
 
-def _whole_numbers(a: np.ndarray) -> np.ndarray:
+def _whole_numbers(a: np.ndarray, dtype=np.int16) -> np.ndarray:
     """Counts, as the recording has them."""
-    return np.clip(np.round(a), -32768, 32767).astype(np.int16)
+    ends = np.iinfo(dtype)
+    return np.clip(np.round(a), ends.min, ends.max).astype(dtype)
 
 
 class Deconvolution:
@@ -89,7 +90,7 @@ class Deconvolution:
         while len(self._jobs) <= k:
             self._jobs.append(Reconstruction(self.waits))
         movie, self._reads = t.rec.movies[k], k not in self.means
-        self._jobs[k].start(Plan(str(movie.path), str(movie.records or ""), t.layout, t.rec.layer, t.stack, depths_in_line=t.in_line, even_shift=t.in_line,
+        self._jobs[k].start(Plan(movie.source, str(movie.records or ""), t.layout, t.rec.layer, t.stack, depths_in_line=t.in_line, even_shift=t.in_line,
                                  psf_um=t.psf_um if t.sharp and t.psf_um else (0.0, 0.0, 0.0), psf_name=t.psf_name, guess_psf=t.sharp and t.psf_um is None,
                                  found=t.found or stackcheck.Found(((0.0, 0.0),) * len(t.layout.z_um)), threads=THREADS, scene=False), False)
         self.state = self._jobs[k].state
@@ -134,16 +135,16 @@ class Deconvolution:
                 self.state = "waits"
                 return
             self.state = "working"
-            self._loading = threading.Thread(target=self._load, args=(self.task, job.folder), name="averaged images", daemon=True)
+            self._loading = threading.Thread(target=self._load, args=(self.task, job.folder, self.task.rec.movies[self._todo[0]].dtype), name="averaged images", daemon=True)
             self._loading.start()
 
-    def _load(self, task, folder) -> None:
+    def _load(self, task, folder, dtype) -> None:
         try:
             with np.load(folder / "images.npz") as f:
-                z_um, means, sharp = f["z_um"], _whole_numbers(f["images"]), None
+                z_um, means, sharp = f["z_um"], _whole_numbers(f["images"], dtype), None
             if task.sharp:
                 with np.load(folder / "sharp.npz") as f:
-                    sharp = _whole_numbers(f["images"]), int(f["rounds"]), tuple(float(v) for v in f["psf_um"]), str(f["why"])
+                    sharp = _whole_numbers(f["images"], dtype), int(f["rounds"]), tuple(float(v) for v in f["psf_um"]), str(f["why"])
             loaded = z_um, means, sharp
         except Exception as error:  # said in the window, never more
             loaded = f"The averaged images could not be read: {error}"

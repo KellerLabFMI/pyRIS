@@ -8,12 +8,13 @@ import subprocess
 import sys
 import threading
 import time
+import types
 
 import numpy as np
 import pytest
 
 from pyris.engine import compression, recorder, workers
-from pyris.engine.config import DEFAULTS, complete
+from pyris.engine.config import DEFAULTS, complete, load_config
 from pyris.engine.engine import Engine
 from pyris.engine.widfile import WidReader, WidWriter
 
@@ -114,6 +115,18 @@ def test_compression_leaves_the_disk_alone_while_frames_wait(tmp_path):
 
 def test_the_queue_in_memory_is_never_larger_than_4_gb():
     assert 0 < workers._queue_bytes() <= 4e9
+
+
+@pytest.mark.parametrize("free_gb, frames", [(5.3, 94), (112, 2000), (0.1, 16)])
+def test_the_images_in_the_camera_driver_leave_memory_for_the_rest(monkeypatch, free_gb, frames):
+    from pyris.drivers.camera import pco
+    monkeypatch.setattr(pco, "share_of_memory", lambda: 0.15 * free_gb * 1e9)
+    cam = pco.PcoCamera(load_config(), 0)
+    cam.roi, cam.binning = [0, 0, 2048, 2048], 1
+    asked = []
+    cam.cam = types.SimpleNamespace(record=lambda number_of_images, mode: asked.append(number_of_images))
+    cam.start()
+    assert asked == [frames]
 
 
 LOADED = """

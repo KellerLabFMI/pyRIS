@@ -13,6 +13,7 @@ import pytest
 from scipy import ndimage
 
 from pyris.engine.quests import files, look, networks, sources, turns
+from pyris.engine.quests.desk import Desk
 from pyris.engine.quests.files import CLICKED, DRAWN, MOVED, NO, NOT_ASKED, RESIZED, UNSURE, YES, Answer, Entry, Question
 from pyris.engine.quests.newest import Newest
 from pyris.engine.quests.play import CLICK, DONE, MARK, MISSING, Play, on_ellipse
@@ -622,6 +623,42 @@ def test_the_last_network_counts_whatever_the_clock_says(tmp_path, monkeypatch):
         made.write_bytes(b"network %d" % k)
         file = networks.put(tmp_path, "cells", made, {"k": k})
         assert networks.newest(tmp_path, "cells") == (file, {"at": "2026-01-01_120000", "k": k})
+
+
+def test_a_network_in_the_folder_of_pyris_is_used_until_the_shared_folder_has_one(tmp_path, only_the_networks_of_pyris):
+    own, nas, here = only_the_networks_of_pyris / "spines", tmp_path / "nas", tmp_path / "here"
+    (own / "other").mkdir(parents=True)
+    for name in ("2026-01-01_120000.onnx", "2026-01-02_120000.onnx", "2026-01-02_120000.pt", "other/2026-01-03_120000.onnx"):
+        (own / name).write_bytes(name.encode())
+    n = Newest("spines", lambda: False, nas, here)
+    n.LOOK_S = 0.0
+
+    def look():
+        n.look()
+        n._thread.join(10)
+        return n.file
+    assert n.file == own / "2026-01-02_120000.onnx" == look() and Newest("cells", folder=nas, here=here).file is None
+    assert Desk(nas, networks_here=here, kept=tmp_path / "kept").proposed_by() == "Proposals by the network 2026-01-02_120000 on this computer"
+    made = tmp_path / "made.onnx"
+    made.write_bytes(b"of the lab")
+    shared = networks.put(nas, "spines", made, {})
+    assert look().read_bytes() == b"of the lab"
+    shared.with_suffix(".json").unlink()  # it is taken back
+    assert look() == own / "2026-01-02_120000.onnx" and len(list(own.iterdir())) == 4  # nothing is deleted there
+
+
+def test_networks_in_the_old_folder_are_brought_over_and_never_lost(tmp_path, only_the_networks_of_pyris):
+    old, now = networks.BEFORE / "cells", only_the_networks_of_pyris / "cells"
+    old.mkdir(parents=True), now.mkdir()
+    for name in ("a.onnx", "a.pth", "b.onnx", "b.onnx.tmp"):
+        (old / name).write_bytes(b"old " + name.encode())
+    (now / "a.onnx").write_bytes(b"another one")
+    (tmp_path / "nas" / "cells" / "networks").mkdir(parents=True)  # a shared folder without a network: copies of it would be deleted
+    n = Newest("cells", lambda: False, tmp_path / "nas")
+    assert n.file == now / "b.onnx" and (now / "a.onnx").read_bytes() == b"another one" and (old / "a.onnx").read_bytes() == b"old a.onnx"
+    n.look()
+    n._thread.join(10)
+    assert n.file == now / "b.onnx" and {f.name for f in now.iterdir()} == {"a.onnx", "a.pth", "b.onnx"}
 
 
 def test_the_windows_have_the_newest_network_without_waiting(tmp_path):

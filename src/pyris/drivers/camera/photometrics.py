@@ -29,6 +29,7 @@ class PhotometricsCamera(Camera):
     """
 
     driver, title = "photometrics", "Photometrics camera"
+    most_memory = 1e9
     wiring = (Wire("cameras.*.serial", "Serial number", "serial", needed=lambda cfg: len(installed_cameras(cfg)) > 1,
                    hint="With two cameras it tells which one sees which channel"),)
     name = "Photometrics"
@@ -138,7 +139,7 @@ class PhotometricsCamera(Camera):
 
     def start(self) -> None:
         frame_bytes = 2 * self.frame_shape[0] * self.frame_shape[1]
-        n = int(max(16, min(int(self.cfg["sensor"]["fifo_frames"]), 1e9 // frame_bytes)))
+        n = int(max(16, min(int(self.cfg["sensor"]["fifo_frames"]), self.most_memory // frame_bytes)))
         self.cam.start_live(exp_time=int(round(self.exposure_s * 1e6)), buffer_frame_count=n, reset_frame_counter=True)
         self._running = True
         self._last = time.perf_counter()

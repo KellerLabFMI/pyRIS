@@ -8,7 +8,7 @@ from PySide6 import QtWidgets
 
 from pyris import rigs
 from pyris.drivers import found
-from pyris.engine import config, machines, newrig, profiles
+from pyris.engine import computer, config, machines, newrig, profiles
 from pyris.engine.config import load_config
 from pyris.gui.profile_dialog import ProfileDialog
 from pyris.gui.rig_dialog import NOT_SET, RigDialog
@@ -171,7 +171,7 @@ def test_start_window_shows_the_new_setup(folder, app, monkeypatch):
     d = ProfileDialog(known["byhand"].path, rigs=known.values(), simulate=True)
     d._add(d.user_list, "Anna", "Anna", True)
     d.next_btn.click()
-    assert d.steps.currentIndex() == 1 and not d.change_rig_btn.isEnabled()
+    assert d.steps.currentIndex() == 1 and d.change_rig_btn.text() == "Add equipment"
 
     def use(self):
         self.name_edit.setText("second")
@@ -197,6 +197,29 @@ def test_made_setup_is_offered_beside_those_of_this_computer(folder, app):
     assert [r.id for r in offered] == ["own", "made"] and (rig, simulate) == ("own", False)
     rigs.remember("made", False, folder)
     assert rigs.preselect(rigs.rigs(), folder, "pc-1")[1:] == ("made", True)
+
+
+def test_recommended_computer_follows_the_devices(folder, app, monkeypatch):
+    monkeypatch.setattr(computer, "here", lambda: computer.Here(16, 31.9, "D:", 2e12))
+    d = RigDialog()
+    d.engine_box.setCurrentIndex(d.engine_box.findData("widefield"))
+    d.name_edit.setText("rig9-wf")
+    d.title_edit.setText("Widefield, test")
+    d.next_btn.click()
+    assert d.computer_table.isHidden() and not d.no_camera.isHidden()
+    pick(d, "device camera", "pco-edge-42-cl")
+    assert not d.computer_table.isHidden() and d.no_camera.isHidden()
+    (_, _, cores), (_, memory, has), (_, _, disk) = d.computer_rows
+    end = time.monotonic() + 20
+    while d.this_computer is None and time.monotonic() < end:
+        app.processEvents()
+    assert memory.text() == "64 GB" and (cores.text(), has.text()) == ("16 cores", "32 GB") and "2.0 TB free on D:" in disk.text()
+    pick(d, "number of cameras", 2)
+    assert memory.text() == "128 GB" and d.next_btn.isEnabled()  # it only informs
+    for _ in range(3):
+        d.next_btn.click()
+    todo = (folder / "rig9-wf" / "TODO.md").read_text(encoding="utf-8")
+    assert "- Memory: 128 GB." in todo and "D:" not in todo  # nothing about this computer
 
 
 def test_a_listener_is_offered_only_the_modules_that_are_free(folder, app, tmp_path):

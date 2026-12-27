@@ -15,7 +15,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from labstyle import SIZE
 
 from ..engine import rays as rm
-from ..engine.optics import wavelength_color
+from ..engine.optics import parse_bands, wavelength_color
 from . import theme
 from .reset_view import ResetView
 
@@ -32,11 +32,11 @@ UNDO = 50
 
 
 class RayDiagram(QtWidgets.QWidget):
-    changed = QtCore.Signal(object)  # the elements to keep, None: the example again
+    changed = QtCore.Signal(object)  # the elements to keep, None: the light path of the set-up again
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.elements, self._example = [], []
+        self.elements, self._start, self._notes = [], [], []  # _start: made from the light path of this set-up, _notes: what is missing there
         self.selected = 0
         self._undo = []
         self._busy = False
@@ -112,11 +112,11 @@ class RayDiagram(QtWidgets.QWidget):
         self.delete_button.clicked.connect(self._delete)
         self.undo_button = QtWidgets.QPushButton("Undo")
         self.undo_button.clicked.connect(self.undo)
-        self.example_button = QtWidgets.QPushButton("Example")
-        self.example_button.setToolTip("Start again from the example. Undo brings yours back")
-        self.example_button.clicked.connect(self._start_again)
+        self.again_button = QtWidgets.QPushButton("Start again")
+        self.again_button.setToolTip("Start again from the light path of this set-up. Undo brings yours back")
+        self.again_button.clicked.connect(self._start_again)
         col.addLayout(theme.side_by_side(self.add_button, self.delete_button))
-        col.addLayout(theme.side_by_side(self.undo_button, self.example_button))
+        col.addLayout(theme.side_by_side(self.undo_button, self.again_button))
         self.which = QtWidgets.QComboBox()
         self.which.setAccessibleName("Element")
         self.which.currentIndexChanged.connect(self._which_changed)
@@ -130,11 +130,14 @@ class RayDiagram(QtWidgets.QWidget):
         return scroll
 
     # ------------------------------------------------------------------ content
-    def show_setup(self, saved, example: list[dict]):
-        """saved: what was kept for this microscope, None: nothing yet."""
-        elements = copy.deepcopy(example) if saved is None else rm.read(saved)
-        self._example = copy.deepcopy(example)
+    def show_setup(self, saved, start: list[dict], notes=()):
+        """saved: what was kept for this microscope, None: nothing yet. start: shown until then. notes: what is not known about it."""
+        elements = copy.deepcopy(start) if saved is None else rm.read(saved)
+        self._start = copy.deepcopy(start)
+        notes, self._notes = self._notes, list(notes)
         if elements == self.elements:
+            if notes != self._notes and self.isVisible():
+                self._assess()
             return
         self._undo, self.selected = [], 0
         self._placing = ""
@@ -183,7 +186,7 @@ class RayDiagram(QtWidgets.QWidget):
         self._keep()
 
     def _keep(self):
-        self.changed.emit(None if self.elements == self._example else copy.deepcopy(self.elements))
+        self.changed.emit(None if self.elements == self._start else copy.deepcopy(self.elements))
 
     def undo(self):
         if self._undo:
@@ -193,7 +196,7 @@ class RayDiagram(QtWidgets.QWidget):
             self._keep()
 
     def _start_again(self):
-        self._step(lambda: setattr(self, "elements", copy.deepcopy(self._example)))
+        self._step(lambda: setattr(self, "elements", copy.deepcopy(self._start)))
         self._whole()
 
     def _delete(self):
@@ -343,11 +346,15 @@ class RayDiagram(QtWidgets.QWidget):
         name.setAccessibleName("Name")
         name.editingFinished.connect(lambda: self._edited("name", name.text().strip()))
         cells = [theme.form_field("Name", name)]
+        if e.get("bands"):
+            cells.append(self._bands(e))
         for key, ((label, unit, lo, hi, decimals), _default) in rm.KINDS[e["kind"]][1].items():
-            cells.append(self._number(key, label, unit, lo, hi, decimals, e[key]))
+            if e.get("bands") and key in ("low", "high", "edge"):
+                continue
+            cells.append(self._number(key, self._said(e, key, label), unit, lo, hi, decimals, e[key]))
         for key, (label, choices, tip) in rm.CHOICES.get(e["kind"], {}).items():
             cells.append(self._choice(key, label, choices, tip, e[key]))
-        cells += [self._number(k, AXES[k], "mm", -5000, 5000, 2, e["pos"][k])
+        cells += [self._number(k, self._said(e, "pos", AXES[k]), "mm", -5000, 5000, 2, e["pos"][k])
                   for k in range(3) if self.view[3][:, k].any()]
         angle = self._angle(e)
         if angle is None:
@@ -362,6 +369,18 @@ class RayDiagram(QtWidgets.QWidget):
             lay.setContentsMargins(0, 0, 0, 0)
             row.setLayout(lay)
             self.form.addWidget(row)
+
+    @staticmethod
+    def _said(e, key, label) -> str:
+        return f"{label} (assumed)" if key in (e.get("assumed") or ()) else label
+
+    def _bands(self, e):
+        box = QtWidgets.QLineEdit(", ".join(f"{low:g}-{high:g}" for low, high in e["bands"]))
+        box.setToolTip("In nm, for example 500-550, 590-650. A dichroic reflects all others")
+        box.setAccessibleName("Passes")
+        box.editingFinished.connect(lambda: self._edited("bands", box.text()))
+        self.fields["bands"] = box
+        return theme.form_field("Passes (nm)", box)
 
     def _choice(self, key, label, choices, tip, value):
         box = QtWidgets.QComboBox()
@@ -411,8 +430,15 @@ class RayDiagram(QtWidgets.QWidget):
         elif key == "angle":
             across, up = self._across(e), np.eye(3)[self.view[0][1]]
             rm.move(self.elements, self.selected, e["pos"], np.cross(across, up), math.radians(value - self._angle(e)))
+        elif key == "bands":
+            try:
+                rm.set_bands(e, parse_bands(value))
+            except ValueError:
+                self._fill_form()  # as it was
         elif isinstance(key, int):
             e["pos"][key] = value
+            if "pos" in (e.get("assumed") or ()):
+                e["assumed"] = [k for k in e["assumed"] if k != "pos"]
         elif key != "f" or value:  # a lens without a focal length is none
             rm.edited(self.elements, self.selected, key, value)
 
@@ -432,6 +458,10 @@ class RayDiagram(QtWidgets.QWidget):
 
     def _assess(self):
         rows = []
+        if self.elements == self._start:
+            rows += [("idle", note) for note in self._notes]
+        if any(e.get("assumed") for e in self.elements):
+            rows.insert(0, ("warning", "Not measured on this microscope: every value marked (assumed), so also the numbers below. Type in the real ones"))
         for path in self.paths:
             rows.append(("", f"<b>{path.source['name']}</b> " + theme.secondary(f"{path.source['nm']:.0f} nm")))
             rows += path.report()
