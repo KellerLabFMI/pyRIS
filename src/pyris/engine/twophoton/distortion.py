@@ -23,7 +23,6 @@ from collections import OrderedDict
 from dataclasses import asdict, dataclass, field, replace
 
 import numpy as np
-from scipy import ndimage
 
 ORDERS = (1, 2, 3, 4, 5)
 FOLDS = 5
@@ -44,6 +43,7 @@ def _design(uv: np.ndarray, order: int) -> np.ndarray:
 # ------------------------------------------------------------------ the crossings of the grid
 def _smooth(image: np.ndarray, period) -> np.ndarray:
     """Without what is brighter or darker over a wide area, in units of what is usual around each place. period: lines, pixels."""
+    from scipy import ndimage  # slow to load, and every two-photon setup loads this file
     a = ndimage.gaussian_filter(image.astype(np.float32), 0.7)
     a -= ndimage.uniform_filter(a, [int(1.5 * p) | 1 for p in period])
     return a / (np.sqrt(ndimage.uniform_filter(a * a, [int(2.5 * p) | 1 for p in period])) + 1e-3 * float(np.abs(a).max()) + 1e-9)
@@ -52,6 +52,7 @@ def _smooth(image: np.ndarray, period) -> np.ndarray:
 def _directions(image: np.ndarray, lines: float) -> tuple[np.ndarray, np.ndarray]:
     """The two steps of the grid in the middle of the image, in pixels, along x and along y: where the image is most like itself again.
     lines: how many are expected across the image, roughly."""
+    from scipy import ndimage  # slow to load, and every two-photon setup loads this file
     h, w = image.shape
     a = _smooth(image, (h / lines, w / lines))
     part = a[h // 6:h - h // 6, w // 6:w - w // 6]
@@ -149,6 +150,7 @@ def _value(found: list[dict], shape) -> float:
 def _grow(like: np.ndarray, both: np.ndarray, a: np.ndarray, b: np.ndarray) -> list[dict]:
     """From the clearest crossing in the middle to its neighbours, and on from these: each is looked for where the steps around it say, so a grid that
     bends slowly is followed to the edge."""
+    from scipy import ndimage  # slow to load, and every two-photon setup loads this file
     h, w = like.shape
     size = [max(3, int(0.35 * max(abs(a[k]), abs(b[k]))) | 1) for k in (1, 0)]
     edge = 1.5
