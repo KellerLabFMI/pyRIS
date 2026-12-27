@@ -6,6 +6,7 @@ A write that failed is not the end of a recording: the file stays as it was befo
 
 from __future__ import annotations
 
+import io
 import os
 import time
 from pathlib import Path
@@ -72,6 +73,38 @@ class GrowingFile:
                 os.fsync(self._file.fileno())
         finally:
             self._drop()
+
+
+class Pieces(io.RawIOBase):
+    """The file as a library sees it that makes the format (tifffile, FFmpeg). It keeps what is written, and where, until a GrowingFile has taken it."""
+
+    def __init__(self):
+        self.waiting, self.size, self._at = [], 0, 0
+
+    def writable(self):
+        return True
+
+    def seekable(self):
+        return True
+
+    def seek(self, offset, whence=io.SEEK_SET):
+        self._at = offset + {io.SEEK_SET: 0, io.SEEK_CUR: self._at, io.SEEK_END: self.size}[whence]
+        return self._at
+
+    def tell(self):
+        return self._at
+
+    def write(self, data):
+        data = bytes(data)  # the library uses its memory again; bytes are not copied
+        self.waiting.append((self._at, data))
+        self._at += len(data)
+        self.size = max(self.size, self._at)
+        return len(data)
+
+    def put_into(self, file: GrowingFile) -> None:
+        """If the disk does not take it all, this can be called again."""
+        file.write_at(self.waiting, self.size)
+        self.waiting.clear()
 
 
 class Insist:

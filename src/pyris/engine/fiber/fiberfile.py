@@ -11,7 +11,6 @@ the same scripts (docs/fiber.md):
 
 from __future__ import annotations
 
-import io
 import json
 import time
 from dataclasses import asdict, is_dataclass
@@ -23,7 +22,7 @@ import h5py
 import numpy as np
 import tifffile
 
-from ..growing import GrowingFile
+from ..growing import GrowingFile, Pieces
 from .traces import Roi, roi_means
 
 # Written to the header of every movie, so a script can tell how a .tif was recorded.
@@ -52,33 +51,6 @@ def now_text():
 # --- .tif movie --------------------------------------------------------------
 
 
-class _Pieces(io.RawIOBase):
-    """The file as tifffile sees it: keeps what is written, and where."""
-
-    def __init__(self):
-        self.pieces, self.size, self._at = [], 0, 0
-
-    def writable(self):
-        return True
-
-    def seekable(self):
-        return True
-
-    def seek(self, offset, whence=io.SEEK_SET):
-        self._at = offset + {io.SEEK_SET: 0, io.SEEK_CUR: self._at, io.SEEK_END: self.size}[whence]
-        return self._at
-
-    def tell(self):
-        return self._at
-
-    def write(self, data):
-        data = bytes(data)  # tifffile uses its memory again; bytes are not copied
-        self.pieces.append((self._at, data))
-        self._at += len(data)
-        self.size = max(self.size, self._at)
-        return len(data)
-
-
 class TifWriter:
     """Writes the movie as a BigTIFF file, one page per frame, frame by frame. A frame that could not be written because of the disk can be given
     again (growing.Insist).
@@ -99,18 +71,17 @@ class TifWriter:
             }
         )
         self._software = software_name()
-        self._pieces = _Pieces()
+        self._pieces = Pieces()
         self._tif = tifffile.TiffWriter(self._pieces, bigtiff=True)
         self._file = GrowingFile(self.path)
         self._to_disk()
 
     def _to_disk(self):
-        self._file.write_at(self._pieces.pieces, self._pieces.size)
-        self._pieces.pieces.clear()
+        self._pieces.put_into(self._file)
 
     def write(self, frame):
         """Append one frame (2D array, height x width)."""
-        if not self._pieces.pieces:  # else it is a page already, and only the disk did not take it
+        if not self._pieces.waiting:  # else it is a page already, and only the disk did not take it
             try:
                 self._make_page(frame)
             except MemoryError:  # half a page: it cannot be made again
@@ -134,9 +105,7 @@ class TifWriter:
 
     def close(self):
         if self._tif is not None:
-            if self._pieces.pieces:  # the disk did not take the last page, and nobody gives it again
-                self._pieces.pieces.clear()
-            self._file.close(sync=False)
+            self._file.close(sync=False)  # a last page that the disk did not take is not in it, and nothing points to it
             self._tif = None
 
 

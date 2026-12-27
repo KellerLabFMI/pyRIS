@@ -542,7 +542,14 @@ def test_a_recording_is_stopped_while_images_wait(tmp_path, monkeypatch):
     assert len(rows) == len(kept) == ended[0]["images"] >= 20 and ended[0]["problems"] == ["ended before the signal went low: listening was stopped"] and told[-1][0] == "stopped"
 
 
-def test_values_are_still_taken_when_the_few_images_cannot_be_written(tmp_path, monkeypatch):
+@pytest.fixture
+def given_up(monkeypatch):
+    """A disk that fails is not waited for, as some seconds after Stop."""
+    monkeypatch.setattr(Recorder, "LAST_S", -1)
+    monkeypatch.setattr(Recorder, "_nobody_waits", lambda self: True)
+
+
+def test_values_are_still_taken_when_the_few_images_cannot_be_written(given_up, tmp_path, monkeypatch):
     write, followed = EyeWriter.write, []
 
     def full(self, image, *times):
@@ -563,7 +570,7 @@ def test_a_recording_as_a_video_holds_the_same_images(tmp_path):
     images.close()
 
 
-def test_a_disk_that_fails_is_told_and_the_rest_goes_on(tmp_path, monkeypatch):
+def test_a_disk_that_is_given_up_is_told_and_the_rest_goes_on(given_up, tmp_path, monkeypatch):
     write = EyeWriter.write
 
     def full(self, image, *times):
@@ -576,6 +583,15 @@ def test_a_disk_that_fails_is_told_and_the_rest_goes_on(tmp_path, monkeypatch):
     assert sum(m[0] == "error" for m in told if "images are being lost" in str(m[1])) == 1
     recorded, none = [(1, k) for k in range(15)] + [(1, -1)] * 20, (0, -1)  # -1: not saved
     assert [(file, saved) for _, _, file, _, saved in given] == [none] * 5 + recorded + [none] * 20
+
+
+def test_after_stop_a_disk_that_fails_is_not_waited_for_for_ever(tmp_path, monkeypatch):
+    def full(self, image, *times):
+        raise OSError("no space left")
+    monkeypatch.setattr(EyeWriter, "write", full)
+    monkeypatch.setattr(Recorder, "LAST_S", 0.3)
+    _, ended, _, told = record(tmp_path, [(5.5, 100)], stop_at=20.5)
+    assert ended[0]["unsaved"] == ended[0]["images"] >= 15 and told[-1][0] == "stopped" and any(m[0] == "note" and "wait in memory" in m[1] for m in told)
 
 
 def test_a_disk_that_is_too_slow_costs_images_and_not_the_recording(tmp_path, monkeypatch):

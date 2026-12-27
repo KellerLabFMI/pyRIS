@@ -467,6 +467,8 @@ class BehaviourEngine(StartsUp):
             self.follower.may_have_missed(value)
         elif what == "error":
             self._msg(value, "ERROR")
+        elif what == "note":
+            self._msg(value, "WARN")
         elif what == "stopped":
             self._halt.set()
             self.signal_lost = ""

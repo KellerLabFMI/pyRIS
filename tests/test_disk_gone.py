@@ -7,6 +7,8 @@ import numpy as np
 import pytest
 
 from pyris.engine import framelog, growing, recorder
+from pyris.engine.behaviour import video
+from pyris.engine.behaviour.eyefile import read_eye
 from pyris.engine.fiber.fiberfile import read_tif
 from pyris.engine.fiber.traces import Roi
 from pyris.engine.nwbmovie import NwbWriter
@@ -15,6 +17,7 @@ from pyris.engine.twophoton import worker
 from pyris.engine.twophoton.binfile import BinReader
 from pyris.engine.twophoton.scan import make_plan
 from pyris.engine.widfile import WidReader
+from test_behaviour import record as film
 from test_nwbmovie import _all, _image, _put, _valid
 from test_nwbmovie import _recorder as _nwb
 from test_twophoton_faults import make
@@ -236,3 +239,34 @@ def test_an_older_file_is_never_written_over(tmp_path):
     with pytest.raises(FileExistsError):
         insist(growing.NewText(tmp_path / "a.ini", "new"))
     assert (tmp_path / "a.ini").read_text() == "old"
+
+
+@pytest.mark.parametrize("save", [{}, {"format": "avi"}, {"images": "some", "some_every_s": 1e-6}])
+def test_a_behaviour_camera_goes_on(tmp_path, monkeypatch, save):
+    """Nothing is lost, and the files are those of a recording without trouble, but for the times."""
+    disk = Disk(monkeypatch, growing.GrowingFile)
+    disk.at, disk.also = 15, 40
+    began, ended, _, told = film(tmp_path, [(5.5, 45.5)], save=save, follow=lambda f: True)
+    assert disk.failed == 6 and ended[0]["saved"] == 40 and not (ended[0]["unsaved"] or ended[0]["lost"] or ended[0]["problems"])
+    base = tmp_path / began[0]["base"]
+    if save.get("format") == "avi":
+        times, images = video.read_images(f"{base}_eye.avi")
+        assert len(times) == 40 and [round(images[n].mean()) for n in range(40)] == list(range(5, 45))
+        images.close()
+    else:
+        images = read_eye(f"{base}_few.eye" if save else f"{base}.eye")[1]
+        assert [int(image[0, 0]) for image in images] == list(range(5, 45))
+    assert [kind for kind, _ in told if kind in ("note", "error")] == ["note"] * 4 + ["error"]  # the last: this camera ends. Before: each time that it fails, and that it is over
+
+
+def test_a_video_is_the_same_file_after_a_disk_that_failed(tmp_path, monkeypatch):
+    def write(name, insist):
+        w = insist(lambda: video.AviWriter(tmp_path / f"{name}.avi", tmp_path / f"{name}_times.csv", 30.0))
+        for i in range(30):
+            insist(lambda: w.write(np.full((33, 47), 5 * i, np.uint8), i, i, i))
+        insist(w.close)
+        return (tmp_path / f"{name}.avi").read_bytes(), (tmp_path / f"{name}_times.csv").read_bytes()
+    whole = write("whole", lambda do: do())
+    disk = Disk(monkeypatch, growing.GrowingFile)
+    disk.also = 60
+    assert write("again", growing.Insist(lambda text: None, lambda: False)) == whole and disk.failed == 6
