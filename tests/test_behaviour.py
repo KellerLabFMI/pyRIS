@@ -763,6 +763,7 @@ def test_the_pupil_of_a_network_is_saved_and_its_points_can_be_chosen(make, tmp_
 
 def test_what_was_saved_is_kept_when_the_camera_process_dies(make, tmp_path):
     e = make(high_s=30, period_s=60)
+    e.WAITS_S = ()  # by hand here
     until(lambda: (e.current() or {"images": 0})["images"] > 10)
     tracking = e._tracking_process
     os.kill(e._camera_process.pid, signal.SIGTERM)
@@ -772,6 +773,33 @@ def test_what_was_saved_is_kept_when_the_camera_process_dies(make, tmp_path):
     e.connect()
     until(lambda: e.ready and e._tracking_process is not None)
     assert not tracking.is_alive() and e._tracking_process is not tracking  # not one more beside it
+
+
+@pytest.mark.parametrize("how", ["SIGKILL", "SIGSTOP"])
+def test_the_next_recording_is_there_after_the_camera_process_died_or_hung(make, monkeypatch, how):
+    if not hasattr(signal, how):
+        pytest.skip("not on this system")
+    monkeypatch.setattr("pyris.engine.hangs.EVERY_S", 0.1)
+    e = make(high_s=30, period_s=60)
+    e.WAITS_S = (0.1,) * 3
+    until(lambda: (e.current() or {"images": 0})["images"] > 10)
+    os.kill(e._camera_process.pid, getattr(signal, how))
+    until(lambda: e.recordings and e.listening and e.state == "recording")
+    assert "unexpectedly" in e.recordings[0]["problems"][0]
+    assert any("does not answer" in text for *_, text in e.log) == (how == "SIGSTOP")
+    e.stop()
+    until(lambda: len(e.recordings) == 2)
+    assert [p for p in e.recordings[1]["problems"] if "stopped" not in p] == []
+
+
+def test_stop_after_the_camera_process_died_ends_the_tries_to_listen_again(make):
+    e = make(high_s=30, period_s=60)
+    e.WAITS_S = (0.5,) * 3
+    e._camera_process.kill()
+    until(lambda: not e.listening)
+    e.stop()
+    time.sleep(1)
+    assert not e.listening and not e.starting
 
 
 PROGRAM = """

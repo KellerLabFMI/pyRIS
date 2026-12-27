@@ -51,6 +51,7 @@ from ..auxrec.follower import Follower
 from ..config import START_OUT, resolve_path, rig_name, save_session
 from ..endings import raw_ending
 from ..files import SPACE, check_folders, file_minutes, record_folder, records_folder
+from ..hangs import HangWatch
 from ..journal import commands
 from ..manipulator import Manipulator, has_one
 from ..notes import Notes
@@ -122,6 +123,7 @@ class EphysEngine(StartsUp):
     # what ending in the middle of a recording, or a start shortly before, does to a file
     NO_FAULT = ("listening was stopped", "listening started", "listening had only just started")
     ANSWER_S = 15.0  # the process answers a command within this
+    HANGS_S = 30.0  # so long without a sample while it listens: the driver of the board does not return, see hangs.py
     LISTEN_S = 60.0  # and the start of the board
     LOOK_S = 5.0
     FIRST_S = 5.0  # a recording that this board is to start has begun within this, and the program around it follows within this
@@ -194,6 +196,7 @@ class EphysEngine(StartsUp):
         self._disk_at, self._disk_told = 0.0, ""
         self._saves_to = self.folder()
         self._looked_for_old = False
+        self._watch: HangWatch | None = None
         self._heard = self._fewer = 0.0  # when the core has told last that it still writes, and that it has less to write than before
         self._waiting = 0
         self.drawing = Drawing(cfg, self._msg)  # what the windows may draw while the closed loop is on
@@ -268,7 +271,8 @@ class EphysEngine(StartsUp):
         self._core.start()
         if self.PROCESS:
             other.close()  # so that the end of the process is noticed
-        threading.Thread(target=self._hear, args=(self._pipe,), name="hear the core", daemon=True).start()
+        self._watch = watch = HangWatch(self._core, self._hangs) if self.PROCESS else None
+        threading.Thread(target=self._hear, args=(self._pipe, watch), name="hear the core", daemon=True).start()
 
     def _drop_memory(self) -> None:
         memory, self._memory = self._memory, None
@@ -308,13 +312,18 @@ class EphysEngine(StartsUp):
             raise RuntimeError(error)
         return value
 
-    def _hear(self, pipe) -> None:
+    def _hangs(self) -> None:
+        self._msg("The program that reads the board does not answer: it is ended.", "ERROR")
+
+    def _hear(self, pipe, watch: HangWatch | None = None) -> None:
         closed = None
         while True:
             try:
                 kind, content = pipe.recv()
             except (EOFError, OSError):
                 break
+            if watch is not None and not (kind == "alive" and content > self.HANGS_S and self.listening):
+                watch.heard()
             if kind == "closed":
                 closed = content
                 if not self.PROCESS:
@@ -324,6 +333,8 @@ class EphysEngine(StartsUp):
                 getattr(self, f"_on_{kind}")(content)
             except Exception as error:
                 self._msg(f"{type(error).__name__}: {error}", "ERROR")
+        if watch is not None:
+            watch.close()
         self._closed = closed
         for answer in list(self._answers.values()):
             answer.put((None, "The program that reads the board has ended."))
@@ -440,6 +451,9 @@ class EphysEngine(StartsUp):
         number, value, error = content
         if number in self._answers:
             self._answers[number].put((value, error))
+
+    def _on_alive(self, still):
+        """Its reading stands still for so long; see _hear."""
 
     def _on_now(self, content):
         self.now = content
@@ -1450,6 +1464,8 @@ class EphysEngine(StartsUp):
         core, self._core = self._core, None
         if core is None:
             return ""
+        if self._watch is not None:  # from here on see below
+            self._watch.close()
         self._closed = None
         ending, self._ending = self._ending, True  # its end is not unexpected
         try:

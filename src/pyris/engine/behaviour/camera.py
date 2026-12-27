@@ -35,6 +35,7 @@ from typing import NamedTuple
 import numpy as np
 
 from ... import drivers
+from ..hangs import tell_alive
 from ..workers import _high_priority, _keep_awake, _program_gone
 from . import video
 from .eyefile import EyeWriter, TimesWriter, ends
@@ -492,7 +493,7 @@ def camera_worker(cfg: dict, commands, messages, new_image) -> None:
     """commands: ("open",), ("listen", folder, cfg["save"], Frames.shared, Line.shared), ("save", cfg["save"]), ("stop",),
               ("by_hand", on, seconds of the longest file, 0: no limit), ("exposure", ms), ("give", at least so many seconds between two images),
               ("signal", on) for a simulated start signal, ("edges", changes, known) for that of the program around it, ("quit",)
-    messages: those of Recorder, ("opened", {...}), ("not_opened", [why]), ("exposure", ms), ("closed", problem)"""
+    messages: those of Recorder, ("alive", None) every second, ("opened", {...}), ("not_opened", [why]), ("exposure", ms), ("closed", problem)"""
     _high_priority()
     camera = trigger = pulses = recorder = frames = line = None
     alone = False  # the program with the window has gone
@@ -532,6 +533,7 @@ def camera_worker(cfg: dict, commands, messages, new_image) -> None:
         send(("opened", {"camera": camera.label, "trigger": trigger.label, "width": int(camera.width), "height": int(camera.height),
                          "exposure_range": camera.exposure_range()}))
 
+    tell_alive(lambda: send(("alive", None)))
     open_devices()
     while True:
         try:
