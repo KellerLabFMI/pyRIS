@@ -75,9 +75,10 @@ refuses to guess: the device then stays "not found", with the missing setting in
       allowed travel (`min`, `max`; without them the stage is not opened), with Settings, *Stage x, y, rotation* and *Stage z*, *Measure by moving it by hand*. Iris has `stage.z.invert` True. Try the direction of z first,
       with small steps and nothing under the objective. Iris also knows motor 4 (rotation) and 5 (coarse z): are they on this rig?
       Motors, from their labels (of rig2-2p, likely the same here): three Lin Engineering 4418S-51D-02RO, 1 A (likely x, y, fine z), one 5718L-01P-RO, 2.8 A (likely coarse z), one Lin
-      Engineering motor on a 7:1 gearbox, label not readable (likely the rotation). Both types have 200 full steps per turn. In Iris, not measured here, per µm: x and y 2 counts
-      of the encoder and 25.6 steps, fine z 10 and 25.6, coarse z 1 and 5; rotation, per degree, 873 and 23571. The measurement has to come near these.
-      25.6 steps are 2 mm per turn with 256 microsteps, and 23571 are a gear of about 24:1 after the 7:1 gearbox
+      Engineering motor on a 7:1 gearbox, label not readable (likely the rotation). Both types have 200 full steps per turn. The numbers per µm, in Iris and the
+      same in Thorlabs' own program: x and y 2 counts of the encoder and 25.6 steps, fine z 10 and 25.6. z series that Iris recorded fit: fine z arrives within about 0.1 µm.
+      Not as sure, and not entered: rotation, per degree, 873 counts, but 23571 steps in Iris and 23728.1 at Thorlabs; coarse z 1 count and 5 steps, in Iris only.
+      Direction: *Up* in Iris makes the number of fine z larger on both rigs, in pyRIS larger is deeper, so expect `invert: true`
 - [ ] Rotation stage: counts per degree and the angle with the least light (`power.zero_deg`). Iris uses neither: it moves by counts from
       where the plate is. When it starts and finds no valid position, it calls the present one 200000 (`/1z200000R`), so the zero is most
       likely lost when the controller was off. Then `power.zero_deg` would be wrong, and with it the power: pyRIS has to notice this

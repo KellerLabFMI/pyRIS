@@ -101,6 +101,28 @@ def test_counts_travel_and_zero_while_locked(engine):
     assert not read(e, j.read, hands_off=True) and j.zero == "moved"
 
 
+def test_a_measurement_near_what_is_entered_confirms_it(engine):
+    e, j = engine, engine.stage_values
+    x = e.cfg["stage"]["axes"]["x"]
+    x.update(motor=1, counts=2.0, steps=25.6, min=-5.0, max=5.0)
+
+    def measured(by):
+        assert not read(e, j.begin, "x", "counts", hands_off=True)
+        by_hand(e, x=1000.0)
+        assert not read(e, j.read, by, hands_off=True)
+        by_hand(e, x=0.0)
+        assert not read(e, j.read, hands_off=True)
+        return j.found
+    f = measured(1030)  # a caliper is not exact
+    assert f.confirms and (f.counts, f.steps) == (2.0, 25.6)
+    j.use()
+    now = e.cfg["_pending"]["stage"]["axes"]["x"]
+    assert (now["counts"], now["steps"], now["min"], now["max"]) == (2.0, 25.6, -5.0, 5.0)  # and the travel stays
+    assert not measured(1100).confirms
+    now["steps"] = 25.0  # the right counts, but other steps for each of them
+    assert not measured(1000).confirms
+
+
 def test_new_counts_take_out_the_old_travel(engine):
     e, j = engine, engine.stage_values
     e.cfg["stage"]["axes"]["x"].update(motor=1, counts=10.0, min=-5.0, max=5.0)

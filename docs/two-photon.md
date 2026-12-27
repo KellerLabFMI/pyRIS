@@ -153,8 +153,9 @@ in Settings, *Stage x, y, rotation* and *Stage z*, finds this. You move the stag
 2. Move only this axis, with the control box and not at the knob of the motor, by a distance that you measure: with a dial gauge, a caliper, or the scale of a rotation. x and y: a few mm; fine z: 0.5 mm or more, **up**, away from
    the sample; rotation: 10 degrees or more. Enter the distance and press *Read*.
 3. Go back to the start and press *Read*. If there and back differ by more than 2 %, measure again.
-4. Compare with Iris: x and y 2 counts and 25.6 steps per µm, fine z 10 and 25.6, coarse z 1 and 5, rotation 873 and 23571 per degree. If yours are far from these, do not enter
-   them: a go-to would end somewhere else.
+4. If pyRIS says *as entered*, your measurement confirms the numbers of the setup, and they stay, because they are more exact than a distance measured by hand. If not, compare with Iris
+   and Thorlabs' own program: x and y 2 counts and 25.6 steps per µm, fine z 10 and 25.6. The rotation has 873 counts per degree and about 23,600 steps, coarse z 1 and 5 per µm (Iris only).
+   If yours are far from these, do not enter them.
 5. *Enter in the settings*. It holds from the next start.
 
 **Travel:** press *Measure travel*, go to one end that is safe, *Read*, go to the other end, *Read*. An end is as far as nothing touches, not as far as the motor goes.

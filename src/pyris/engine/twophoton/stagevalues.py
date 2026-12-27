@@ -24,6 +24,7 @@ from ..config import save_overrides
 from ..journal import commands
 from .devices import locked
 
+NEAR, ALIKE = 0.05, 0.002  # share by which a measurement may differ from what is entered and still confirm it: counts, and steps for each count
 LEAST = 100  # counts: a move that is shorter says too little
 STILL = 3  # counts, between two readings of a stage that stands
 ALONE = 0.05  # share of the move: another motor that moved by more was moved too
@@ -45,6 +46,7 @@ class Found:
     low: float | None = None
     high: float | None = None
     steps: float | None = None  # as counts; negative if the motor counts against its encoder
+    confirms: bool = False  # what was entered, whose numbers it has: they are more exact than a distance measured by hand
 
 
 @dataclass
@@ -223,6 +225,15 @@ class StageValues:
             raise RuntimeError("No motor answered. Is the controller on, and connected to this computer?")
         raise RuntimeError("The readings did not agree: the stage moves, or something else is sending. Wait until it stands still, then read again.")
 
+    def _confirmed(self, f: Found) -> Found:
+        x = self.entered(self.course.axis)
+        if x.get("motor") is None or int(x["motor"]) != f.motor or not x.get("counts") or not x.get("steps"):
+            return f
+        counts, steps = float(x["counts"]), float(x["steps"])
+        if abs(f.counts / counts - 1) > NEAR or abs((f.steps / f.counts) / (steps / counts) - 1) > ALIKE:
+            return f
+        return replace(f, counts=counts, steps=steps, confirms=True)
+
     def _take(self, now: dict, steps: dict) -> None:
         c = self.course
         if c.readings and now.keys() != c.readings[0].keys():
@@ -233,7 +244,7 @@ class StageValues:
             steps_of(None, *here)
             found = scale(c.axis, readings, c.by, bool(self.entered(c.axis).get("invert")))
             each = steps_of(found.motor, *here)
-            self.found = found if each is None else replace(found, steps=round(each * found.counts, 4))
+            self.found = found if each is None else self._confirmed(replace(found, steps=round(each * found.counts, 4)))
         elif c.kind == "travel":
             motor, counts, invert = self.travel(c.axis)
             if motor not in now:

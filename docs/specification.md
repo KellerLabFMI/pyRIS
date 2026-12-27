@@ -1209,7 +1209,7 @@ locked, `begin` and `read` need `hands_off` for each reading: the user says that
 Two readings in a row, of at most four, have to agree within 3 counts, encoders and steps: an answer that was garbled or meant for the display of the box is not taken. The motor is the one that counted most; if another moved by more than 5 % of it, the measurement is refused. The counts are the mean
 of the way there and the way back; more than 2 % between them is a warning. z has to be moved up, which gives its direction. The travel is what lies between the two ends that the
 user went to. pyRIS reads the encoder and orders steps, and one µm is not the same number of both (Iris: x 2 counts, 25.6 steps), so an axis has `counts` and `steps`, both from
-the same move (`steps_of`). The driver orders a move from the step position that belongs to the present place, so the two need not have the same zero. New counts take out a travel that was entered for others, and without one the real stage is not opened. *Enter in the settings* saves for the next start.
+the same move (`steps_of`). Before a move the driver asks for both. If they put the axis at places that differ by more than `unexpected_um`, it refuses, because wrong numbers or a lost zero would send the stage somewhere else. A measurement within 5 % of the entered counts, and with the same steps for each count, confirms the entered numbers instead of replacing them. New counts take out a travel that was entered for others, and without one the real stage is not opened. *Enter in the settings* saves for the next start.
 
 **Finding a reference again** (`register.py`, `finder.py`).
 

@@ -6,9 +6,9 @@ goes to a position, /<motor>?8R asks for the encoder (answer /0<counts>R), /<mot
 Motor number, counts and steps per µm (rotation: per degree) and the allowed travel of every axis are in the rig file. An axis
 without them is not used, and without any the driver refuses to open.
 
-The encoder counts one thing and A takes another: Iris reads x with 2 counts per µm and moves it with 25.6 steps per µm
-(getPosMCM5000.vi, moveAbsMCM5000.vi). A move is ordered from the step position (?0) that belongs to the present place, so it
-is right also if encoder and steps do not have the same zero.
+The encoder counts one thing and A takes another: x has 2 counts and 25.6 steps per µm, in Iris (getPosMCM5000.vi,
+moveAbsMCM5000.vi) and in Thorlabs' own program. Before a move the steps (?0) have to agree with the encoder. If they do not,
+nothing moves, because A would end somewhere else. The move is ordered from the steps that belong to the present place.
 
 The commands have no checksum. The control box beside the microscope moves the same motors: Stage in
 engine/twophoton/devices.py watches for movement that was not ordered. If the box shares the serial line of this PC, no
@@ -123,8 +123,13 @@ class Mcm5000(Stage):
 
     def _steps_for(self, axis, v):
         """Where the motor has to go for the position v. The steps are asked before and after the encoder, because the axis may be moving."""
-        before, at, after = self._number(axis, 0), self._number(axis) / self._factor(axis), self._number(axis, 0)
-        return round((before + after) / 2 + (v - at) * self._factor(axis, "steps"))
+        per = self._factor(axis, "steps")
+        before, at, after = self._number(axis, 0) / per, self._number(axis) / self._factor(axis), self._number(axis, 0) / per
+        off = max(min(before, after) - at, at - max(before, after))
+        if off > self._margin(axis):
+            raise RuntimeError(f"{axis} does not move: its steps and its encoder differ by {off:.1f} {'degrees' if axis == 'rotation' else 'µm'}, so it would "
+                               "end somewhere else. Check its counts and steps: Settings, Measure by moving it by hand")
+        return round(((before + after) / 2 + v - at) * per)
 
     def _stop(self):
         do_all(*(lambda a=a: self._stop_axis(a) for a in self.axes))

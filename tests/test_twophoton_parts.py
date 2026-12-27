@@ -199,7 +199,7 @@ def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
 
     class Port:
         def __init__(self, *a, **k):
-            self.at = {"1": 700, "3": 2560}  # steps. The encoder of motor 1 has 2 counts for 25.6 of them, and another zero
+            self.at = {"1": 0, "3": 2560}  # steps. The encoder of motor 1 has 2 counts for 25.6 of them, that of motor 3 has 10
 
         def reset_input_buffer(self): ...
 
@@ -208,7 +208,7 @@ def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
             sent.append(text)
             m, c = text[1], text[2:].strip()
             if c == "?8R":
-                self.answer = f"/0{round((self.at[m] - 700) / 12.8) if m == '1' else round(self.at[m] / 2.56)}R\r"
+                self.answer = f"/0{round(self.at[m] / 12.8) if m == '1' else round(self.at[m] / 2.56)}R\r"
             elif c == "?0R":
                 self.answer = f"/0{self.at[m]}R\r"
             else:
@@ -234,11 +234,16 @@ def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
     stage = drivers.connect(cfg, "stage")[0]
     assert stage.axes == ("x", "z_fine") and stage.position() == {"x": 0, "z_fine": -100}
     stage.move_to({"x": 10.0, "z_fine": 50.0})
-    assert "/1A956R\r" in sent and "/3A-1280R\r" in sent and stage.position() == {"x": 10, "z_fine": 50}
+    assert "/1A256R\r" in sent and "/3A-1280R\r" in sent and stage.position() == {"x": 10, "z_fine": 50}
     n = len(sent)
     with pytest.raises(ValueError):
         stage.move_to({"x": 10.0, "z_fine": 501.0})
     assert len(sent) == n  # refused before anything moved
+    stage.d["axes"]["x"]["steps"] = 2.0  # one number for both, which would send x to a thirteenth of the way
+    with pytest.raises(RuntimeError, match="its steps and its encoder differ"):
+        stage.move_to({"z_fine": 40.0, "x": 20.0})
+    stage.d["axes"]["x"]["steps"] = 25.6
+    assert not any(c[2] == "A" for c in sent[n:]) and stage.position() == {"x": 10, "z_fine": 50}  # the other axis neither
     assert not any(c[2] in "Zz" for c in sent)  # never home, which goes through the whole travel, and never a new zero
 
     # Stop has to be confirmed
