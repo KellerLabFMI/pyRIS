@@ -54,7 +54,7 @@ def _main(argv) -> int:
     from labstyle import apply_plot_style, apply_style
 
     from . import rigs
-    from .engine import journal, lab_shared, newrig, profiles, users
+    from .engine import cleanup, journal, lab_shared, newrig, profiles, users
     from .engine.config import load_config, private_missing, setup_id
 
     lab_shared.start()  # the common lab-config, before anything reads it
@@ -154,6 +154,7 @@ def _main(argv) -> int:
     opening.wait(loader.load().is_set)
     if units:
         from .gui.units_window import start
+        cleanup.start(lambda text, level: journal.write(level, text))
         code = start(app, known[setup_id(path)], simulate, steps, user=name, opening=opening)
         users.finish()
         if code == 0:
@@ -162,6 +163,7 @@ def _main(argv) -> int:
     engine_name = known[setup_id(path)].engine if known else load_config(path)["rig"].get("engine", "widefield")
     Engine, Window = rigs.load_class(engine_name), rigs.load_class(engine_name, window=True)
     steps("modules of the setup loaded")
+    size_asked = False
     while True:
         cfg = profiles.load(name, path) if name else load_config(path)
         cfg["_simulate"] = simulate
@@ -185,6 +187,9 @@ def _main(argv) -> int:
         start_up(win.windows)
         opened(win, steps)
         opening.end()
+        if not size_asked:
+            cleanup.start(engine._msg)
+            size_asked = True
         code = app.exec()
         if win.next_profile is None:
             users.finish()

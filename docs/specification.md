@@ -826,6 +826,14 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
   recording runs, nothing waits for a file server: free space is asked in threads (`SPACE`), and starting one of four units looks after the
   others meanwhile (`in_time(meanwhile=)`). The auxiliary recorder keeps the folder that was checked when it began to listen.
 
+## What is in the pyRIS folder (engine/cleanup.py, gui/clean_up.py)
+
+- `look` counts the files of each kind (`KINDS`); a folder with no line of its own is counted under *Recordings and other files*. It takes seconds, so it runs in a thread.
+- `delete` takes only what has the name of a log file of pyRIS, or of a folder made by `helpers.scratch`, and only of a process that has ended. So a new kind of data is
+  safe without a line in this file. Every folder for temporary files has to be made with `helpers.scratch`, whose name holds the number of the process.
+- Links are neither followed nor counted. Both stop at the next file when a recording begins, here, in another pyRIS or after a crash of its program (`alone.running`).
+- Nothing is deleted without a press of the button. `tell` looks once, a minute after the start, and says so above `MUCH_GB`.
+
 ## Log file and command line (engine/journal.py, engine/words.py, gui/actions.py)
 
 - Each start of the program writes one file, `logs/pyris_<date>_<time>_<process>.log` in the pyRIS folder (not in git), in every mode.

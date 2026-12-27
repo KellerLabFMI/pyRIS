@@ -14,7 +14,6 @@ import multiprocessing as mp
 import queue
 import random
 import shutil
-import tempfile
 import threading
 import time
 from collections import Counter
@@ -360,7 +359,7 @@ class Desk:
         context = mp.get_context("spawn")
         self._news = context.Queue()
         self._source = s
-        self._scratch.append(tempfile.mkdtemp(prefix="pyris_quests_"))
+        self._scratch.append(helpers.scratch("quests"))
         process = context.Process(target=making.run, args=(s, str(self.folder), proposing, self._news, self._scratch[-1], self.scales), name="new questions", daemon=True)
         self._stopped = False
         process.start()

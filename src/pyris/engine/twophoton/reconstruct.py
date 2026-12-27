@@ -21,7 +21,6 @@ import multiprocessing as mp
 import os
 import queue
 import shutil
-import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -30,6 +29,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .. import helpers
 from . import dendrite, psf_guess, render, secondlook, sharpen, solid, spines, stackcheck, stacklook, zstack
 from .sideviews import background
 
@@ -315,7 +315,7 @@ class Reconstruction:
         """find: also dendrites and spines. What is there already is not calculated again."""
         self.stop()
         if self._folder is None:
-            self._folder = Path(tempfile.mkdtemp(prefix="pyris_3d_"))
+            self._folder = Path(helpers.scratch("3d"))
         if not plan.same_images(self.plan):
             self._has.clear()
         elif self.plan.found is not None:
