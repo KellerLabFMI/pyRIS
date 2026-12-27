@@ -403,7 +403,8 @@ class Core:
 
     def about(self) -> dict:
         """What a board for electrodes has found and set."""
-        return {} if self.cell else {**self.device.about(), "sample_rate_hz": self.device.rate, "can_measure": self.device.can_measure}
+        return {} if self.cell else {**self.device.about(), "sample_rate_hz": self.device.rate, "can_measure": self.device.can_measure,
+                                      "finds_shunts": self.device.finds_shunts}
 
     def impedances(self) -> tuple[dict, list]:
         """{name of the channel: (ohm, degrees)}, and the shunts: [(name, the other name or GROUND, how much of the voltage of one is also at the other)]"""
@@ -491,7 +492,7 @@ class Core:
 
     def _listen(self) -> dict:
         cfg = self.cfg
-        self.rate, self._lost = self.device.rate, 0
+        self.rate, self._lost, self._silent = self.device.rate, 0, False
         self._inputs, self._parts = [c["input"] for c in cfg["channels"]], {}
         self._order = self._factor = self.per_bit = None
         self.gains(cfg["channels"])
@@ -1096,6 +1097,8 @@ class Core:
             for part in self._parts:
                 part.problems.append(f"the board has left out {lost} samples, they are filled with the last ones before them")
             self.tell("log", (f"The board has left out {lost} samples.", "ERROR"))
+        if self.device.silent or self._silent:
+            self._no_headstage()
         if self._rows:
             rows, self._rows = self._rows, []
             self._note(rows)
@@ -1106,6 +1109,17 @@ class Core:
         if now - self._told >= TELL_S:
             self._told = now
             self.tell("now", self._now())
+
+    def _no_headstage(self) -> None:
+        """The recordings go on: the digital inputs are still right, and the headstage may come back."""
+        if self.device.silent:
+            words = "for a time the headstage did not answer: what is in the file for the electrodes was then not measured"
+            for part in self._parts:
+                if words not in part.problems:
+                    part.problems.append(words)
+        if self.device.silent != self._silent:
+            self._silent = self.device.silent
+            self.tell("log", ("The headstage does not answer. Look at its cable.", "ERROR") if self._silent else ("The headstage answers again.", "INFO"))
 
     def _trouble(self, words: str) -> None:
         """What is wrong, for the user and for the recordings that run. They go on."""

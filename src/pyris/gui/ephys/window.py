@@ -138,7 +138,7 @@ def _electrode_sections(cfg: dict) -> list[tuple]:
               tip="While the closed loop is on, less is read at once: see its acceptable delay"),
             F(("electrodes", "impedance_hz"), "Impedances are measured at", "float", lo=20, hi=5000, decimals=0, suffix=" Hz"),
             F(("electrodes", "library"), "Folder with the maker's libraries", tip="Open Ephys board, and Neuropixels with imec's library. Empty: where Open Ephys has put them")]),
-        *_probe_section(cfg),
+        *_probe_section(cfg), *_spikegadgets_section(cfg),
         ("Movable tetrodes", ("tetrode_drive",), "For tetrodes that are moved by turning screws by hand. pyRIS then has a tab Depth, where each turn is "
          "entered, and saves their depths with every recording.", [
             F(("tetrode_drive", "on"), "Log how far each tetrode is turned", "bool"),
@@ -168,10 +168,27 @@ def _electrode_sections(cfg: dict) -> list[tuple]:
     ]
 
 
+def _driver_of(cfg: dict) -> str:
+    name = cfg["hardware"]["electrodes"]
+    return devices("electrodes")[name].driver if name in devices("electrodes") else name
+
+
+def _spikegadgets_section(cfg: dict) -> list[tuple]:
+    if _driver_of(cfg) not in ("spikegadgets", "spikegadgets_usb"):
+        return []
+    ethernet = [] if _driver_of(cfg) == "spikegadgets_usb" else [
+        F(("spikegadgets", "address"), "Address of the Main Control Unit", tip="In the network. 192.168.0.254 unless somebody has changed it in Trodes"),
+        F(("spikegadgets", "stimulate"), "The headstage may give current", "bool", tip="Needs the maker's Stimulation Headstage Combiner Unit. Nobody has tried it with "
+          "pyRIS: before an animal, look at the current with a resistor on an oscilloscope")]
+    return [("SpikeGadgets", ("spikegadgets",), RESTART, [
+        *ethernet,
+        F(("spikegadgets", "adc_bit_v"), "Volts for 1 at the analog inputs", "number", tip="Of the Environmental Control Unit. The maker does not publish it: "
+          "measure a known voltage. Empty: not known, the analog inputs are then not recorded")])]
+
+
 def _probe_section(cfg: dict) -> list[tuple]:
     """Only for a setup with a Neuropixels probe."""
-    name = cfg["hardware"]["electrodes"]
-    if not (devices("electrodes")[name].driver if name in devices("electrodes") else name).startswith("neuropixels"):
+    if not _driver_of(cfg).startswith("neuropixels"):
         return []
     from ...drivers.neuropixels import COLOURS, GAINS, REFERENCES, SITES
 

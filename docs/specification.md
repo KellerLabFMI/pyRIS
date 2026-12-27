@@ -2120,6 +2120,19 @@ Shreyas, 2026-12-24: the EEG recorded so far with Open Ephys and HACER-MAN has t
   `_onebox.py`, `_xdaq.py`): the order of the steps and the maps of the electrodes follow the plugin of Open Ephys. imec's library is not in the repository, it is loaded from
   where Open Ephys has put it; the XDAQ goes through `pylibxdaq` (MIT), which `pyxdaq` brings. One probe is one board, because every headstage has its own
   clock; samples are numbered by the time that comes with each. Tried only against imitated libraries. No setup uses them, so nothing of them is loaded.
+- **Driver for SpikeGadgets** (issue #535; `drivers/electrodes/spikegadgets.py`): reads the Main Control Unit over Ethernet, as Trodes does, whose published source (GPL-3.0 or later)
+  describes the protocol. Not through Trodes and its network interface, because that would put a second program between the board and the file, with a delay for the closed loop and
+  possible losses that pyRIS cannot see. One UDP packet is one sample, so 30,000 of them come per second; they are taken in the thread that reads the board, out of 64 MB that the
+  system keeps for it. Tried only against an imitation: 1024 electrodes at 30 kHz for 20 s over the network interface of one Linux computer, none lost, with a fifth of one core.
+  How long the head of a packet is depends on the headstage; the driver looks at some packets before it listens and refuses what does not fit. A damaged packet counts as lost and
+  does not end the recording.
+- **The rest of the SpikeGadgets hardware** (issue #574; the bytes in `drivers/spikegadgets.py`, the USB socket as a driver of its own, `spikegadgets_usb.py`, which only
+  replaces the connection). Inputs 9 to 32 are channels of their own, because the column of digital lines in the file has 16 bits. Neuropixels probes are read as Trodes has set
+  them: pyRIS sends them nothing, so it cannot set them wrongly. Pixie384 and Kodama have the chip of a probe 1.0 without a shank: their inputs are the channels of the chip, in the same order, and the
+  number that Trodes uses goes into the description of the raw data. Impedances have no phase, because it is not known where the sine begins. Current: one pattern of the unit for each
+  site, a train that ends by itself; the unit marks the samples in which current flows, which the same check follows as with the XDAQ. The unit does not confirm commands, so the
+  pattern and the step are sent twice; at first all its memories are cleared, because a pattern that Trodes has left there would start together with ours; the stimulator is
+  switched off when the unit is opened, at Stop and at the end. `spikegadgets.stimulate` is false until somebody has looked at the current. Tried only against an imitation.
 - **Lost samples** (`drivers/counted.py`): the boards number their samples. Missing ones are filled with the last value and counted; a gap of more
   than 10 s ends listening with a message.
 - **Reference** only in the window and for the detectors, never in the file: a mean that was taken off cannot be put back.

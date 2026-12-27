@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import ipaddress
 import math
 import re
 
@@ -141,8 +142,9 @@ EPHYS: dict = {
 
 
 # ------------------------------------------------------------------ electrodes: a board with headstages instead of a cell
-# Of the inputs of such a board: an electrode, the same one unfiltered, the LFP band that some probes give beside it, an analog input
-UNITS = {"amp": "uV", "dc": "mV", "lfp": "uV", "adc": "V"}
+# Of the inputs of such a board: an electrode, the same one unfiltered, the LFP band that some probes give beside it, an analog input. Only of a SpikeGadgets
+# unit: a digital line that is recorded as a channel, and the motion sensors of its headstage
+UNITS = {"amp": "uV", "dc": "mV", "lfp": "uV", "adc": "V", "line": "0/1", "acc": "g", "gyro": "deg/s", "mag": "steps"}
 
 
 def _electrode_channels(headstage: str, count: int) -> list[dict]:
@@ -160,7 +162,8 @@ ELECTRODES: dict = {
                 "band_hz": [0.0, 0.0],  # the electrodes are drawn from and to this frequency. 0: no limit
                 "impedance_limit_kohm": 0,  # the names of the electrodes with a lower impedance are green in the table of the impedances. 0: no limit
                 "negative_up": False},
-    "hardware": {"electrodes": "simulated",  # openephys | xdaq | neuropixels_pxi | neuropixels_onebox | neuropixels_xdaq | simulated
+    "hardware": {"electrodes": "simulated",  # openephys | xdaq | neuropixels_pxi | neuropixels_onebox | neuropixels_xdaq | spikegadgets | spikegadgets_usb |
+                 # simulated
                  "lines": "none",  # none | ni | simulated; only opened if one of the lines below is entered
                  "manipulator": "none"},
     "file_ending": "LFP",  # S1-T350012_LFP.dat, see RECORDED
@@ -188,12 +191,19 @@ ELECTRODES: dict = {
         "blue_site": 0,  # Opto: the site from 1 to 14 at which the light of this colour comes out. 0: none
         "red_site": 0,
     },
+    # Only for a Main Control Unit of SpikeGadgets: drivers/electrodes/spikegadgets.py
+    "spikegadgets": {
+        "address": "192.168.0.254",  # of the unit in the network, as it is delivered
+        "adc_bit_v": None,  # volts for 1 at the analog inputs of the Environmental Control Unit. null: not measured yet, they are then not recorded
+        "stimulate": False,  # may the headstage give current? Nobody has tried it with pyRIS: first into a resistor, on an oscilloscope
+    },
     # Taken off the electrodes for the detectors and the display, never in the file. Empty: nothing, they are as the headstage gives them, against its
     # own reference input; all: the mean of all electrodes; or the mean of some, names with commas between them
     "reference": "",
     # In the order in which they are in the file. input: headstage, dash, number of the electrode (A1-7), with dc at its end for the
     # unfiltered signal of a headstage for stimulation (1-7dc), or ADC1 to ADC8 for the analog inputs of the board. P1-7 is channel 7 of a Neuropixels
-    # probe, P1-7lfp its LFP band.
+    # probe, P1-7lfp its LFP band. H1-7 is electrode 7 at a SpikeGadgets unit, DIN9 to DIN32 are digital inputs of its Environmental Control Unit, and ACCX, GYROX,
+    # MAGX (Y, Z) the motion sensors of its headstage.
     "channels": [*_electrode_channels("A1", 32), *ANALOG_INPUTS],
     "trigger": {"channel": "TTL1",  # name of a channel; TTL1 to TTL16: digital input of the board; empty: lines.start_in
                 "threshold": 2.0},
@@ -231,7 +241,8 @@ ELECTRODES: dict = {
 
 RECORDED = ("EEG", "LFP", "tetrode")  # file_ending of electrodes, as the window offers it. Only names and folders differ, never the samples
 
-INPUT = re.compile(r"(?:(?P<headstage>[A-Za-z]?\d+)-(?P<number>\d+)(?P<band>dc|lfp)?|ADC(?P<adc>[1-8]))", re.IGNORECASE)
+INPUT = re.compile(r"(?:(?P<headstage>[A-Za-z]?\d+)-(?P<number>\d+)(?P<band>dc|lfp)?|ADC(?P<adc>[1-8])|"
+                   r"DIN(?P<line>9|[12]\d|3[0-2])|(?P<sensor>ACC|GYRO|MAG)(?P<axis>[XYZ]))", re.IGNORECASE)
 TTL = re.compile(r"TTL([1-9]|1[0-6])")
 LINE = re.compile(r"[\w ]+/port\d+/line\d+", re.IGNORECASE)
 
@@ -247,13 +258,17 @@ def board(cfg: dict) -> dict:
 
 
 def input_of(channel: dict) -> tuple[str, str, int]:
-    """(amp | dc | lfp | adc, headstage, number from 1)"""
+    """(what it is, as in UNITS; headstage; number from 1)"""
     m = INPUT.fullmatch(str(channel.get("input") or "").strip())
     if m is None:
         raise ValueError(f"Channel {channel.get('name')}: {channel.get('input')!r} is no input. For example A1-7 for electrode 7 of headstage A1, "
                          "or ADC1.")
     if m["adc"]:
         return "adc", "", int(m["adc"])
+    if m["line"]:
+        return "line", "", int(m["line"])
+    if m["sensor"]:
+        return m["sensor"].lower(), "", "XYZ".index(m["axis"].upper()) + 1
     if int(m["number"]) < 1:
         raise ValueError(f"Channel {channel.get('name')}: electrodes are counted from 1.")
     return (m["band"] or "amp").lower(), m["headstage"].upper(), int(m["number"])
@@ -435,6 +450,15 @@ def _check_electrodes(cfg: dict, names: list[str]) -> None:
             number(cfg["tetrode_drive"][key], words, 0, high, above=True)
     for key in ("blue_site", "red_site"):
         number(cfg["neuropixels"][key], "The site for light of the probe", 0, 14)
+    if address := str(cfg["spikegadgets"]["address"]).strip():  # empty: as it is delivered
+        try:
+            ipaddress.IPv4Address(address)
+        except ValueError:
+            raise ValueError(f"The address of the SpikeGadgets unit has to be four numbers, such as 192.168.0.254, not {address}.") from None
+    if not isinstance(cfg["spikegadgets"]["stimulate"], bool):
+        raise ValueError("Current from a SpikeGadgets headstage is either allowed or not (true, false).")
+    if cfg["spikegadgets"]["adc_bit_v"] is not None:
+        number(cfg["spikegadgets"]["adc_bit_v"], "Volts for 1 at the analog inputs of SpikeGadgets", 0, 0.1, above=True)
     if missing := [n for n in reference(cfg) if n not in electrodes(cfg)]:
         raise ValueError(f"The reference {missing[0]} is not one of the electrodes.")
     if cfg["started_by"] == "trigger" and not cfg["trigger"]["channel"] and not lines["start_in"]:
