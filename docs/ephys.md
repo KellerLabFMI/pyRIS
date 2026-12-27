@@ -186,7 +186,8 @@ The Main Control Unit (MCU) with a headstage at its cable, for example for tetro
 > at the top of `src/pyris/drivers/electrodes/spikegadgets.py`; first of all, record the same signal with Trodes and with pyRIS.
 
 1. Connect the unit to a network card of its own, not through the building's network. Give the card the address `192.168.0.2` with the subnet mask `255.255.255.0`, and set jumbo
-   packets and its buffers as the [maker describes](https://docs.spikegadgets.com/en/latest/basic/Install.html). The firewall has to let pyRIS receive at UDP port 8200.
+   packets and its buffers as the [maker describes](https://docs.spikegadgets.com/en/latest/basic/Install.html). The firewall has to let pyRIS receive at UDP port 8200, the port to which
+   the unit always sends. pyRIS opens it only at the network card of the unit. If another program has it, for example Trodes, a message names that program.
 2. Set the headstage in Trodes: 30 or 20 kHz, and automatic settling off if you want the signal as it is. pyRIS changes nothing on it. Close Trodes.
 3. Choose *SpikeGadgets Main Control Unit* when you make a [new setup](setups-and-devices.md), or in *Settings*, *Board*, and enter the same sampling rate. It begins with 32 electrodes.
    Once the unit is connected, *Usual channels* on the page *Channels* enters all that the headstage has.
