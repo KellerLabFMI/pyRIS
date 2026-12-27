@@ -7,6 +7,8 @@
 
 Acquisition and control software across all lab setups: two-photon, widefield, ePhys, fibre photometry and everything else.
 
+[![Test coverage](https://raw.githubusercontent.com/KellerLabFMI/pyRIS/coverage/coverage.svg)](https://github.com/KellerLabFMI/pyRIS/tree/coverage)
+
 One program for all of them. It recognises the setup it runs on and the hardware that is there.
 
 > **State:** two-photon and widefield imaging, the auxiliary recorder, the VR controller, patch clamp, EEG and fiber photometry work
@@ -99,6 +101,7 @@ Each imaging setup is followed by its auxiliary computer (`-aux`) and by what el
 
 Read [CLAUDE.md](CLAUDE.md) first: the rules there hold for people and for Claude. The open issues and draft pull requests are the
 work plan. `uv run pytest` runs the tests.
+[How much of the code they run](https://github.com/KellerLabFMI/pyRIS/tree/coverage) is measured every night.
 
 ## Licence
 

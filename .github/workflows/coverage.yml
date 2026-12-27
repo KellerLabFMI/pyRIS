@@ -1,0 +1,87 @@
+# How much of pyRIS the tests run, once a night if master has changed, on Windows and Linux together. The result is in the branch coverage.
+# On its own and not in tests.yml, so that the merge queue does not get slower; no merge depends on it. By hand: Actions, Coverage, Run workflow.
+name: Coverage
+
+on:
+  schedule:
+    - cron: "23 3 * * *"  # UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coverage  # one after the other, they write the same branch
+
+jobs:
+  changed:
+    name: Is there anything new
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      new: ${{ steps.look.outputs.new }}
+    steps:
+      - id: look
+        run: |
+          last=$(curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/coverage/history.csv" | tail -n 1 | cut -d, -f2 || true)
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$last" == "$GITHUB_SHA" ]]; then new=no; else new=yes; fi
+          echo "new=$new" >> "$GITHUB_OUTPUT"
+
+  parts:
+    name: Part of the tests
+    needs: changed
+    if: ${{ needs.changed.outputs.new == 'yes' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [windows-2022, ubuntu-24.04]
+        part: [1, 2, 3, 4]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 60
+    env:
+      QT_QPA_PLATFORM: offscreen
+      UV_NO_SYNC: "1"
+      COVERAGE_FILE: ${{ github.workspace }}/part.data
+    steps:
+      - uses: actions/checkout@v7
+      - if: ${{ matrix.system != 'windows-2022' }}
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1  # for Qt
+      - if: ${{ matrix.system == 'windows-2022' }}
+        shell: bash
+        run: echo "QT_QPA_FONTDIR=C:/Windows/Fonts" >> "$GITHUB_ENV"
+      - run: pipx install uv
+      - run: uv sync --locked --extra twophoton --extra behaviour --group coverage
+      - run: uv run coverage run tools/part_of_tests.py ${{ matrix.part }}/4 -ra --durations=15
+      - if: ${{ !cancelled() }}  # also what the tests ran before one failed
+        run: uv run coverage combine
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: part-${{ matrix.system }}-${{ matrix.part }}
+          path: part.data
+          retention-days: 3
+
+  note:
+    name: Join and write down
+    needs: parts
+    if: ${{ !cancelled() && needs.parts.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write  # the branch coverage. No test runs with this right
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          path: parts
+          pattern: part-*
+      - run: pipx install "coverage>=7.10"
+      - run: |
+          coverage combine parts/*/part.data
+          coverage json -q -o coverage.json
+          coverage html -q
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage-lines
+          path: htmlcov
+      - run: bash .github/coverage_note.sh "$GITHUB_SHA" "${{ needs.parts.result }}"
