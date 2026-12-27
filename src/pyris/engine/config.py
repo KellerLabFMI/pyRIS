@@ -18,11 +18,13 @@ import yaml
 from . import renamed
 from .savefile import write_text
 from .stim.settings import stim_defaults
+from .triggers.share import SHARE
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_CONFIG_PATH = REPO_ROOT / "rigs" / "rig1-wf-2c" / "rig.yaml"
 
 DEFAULTS: dict = {
+    "traces": dict(SHARE),  # what other computers may take for triggers: engine/triggers/share.py
     "save_folder": "data",
     "camera_folders": ["", ""],  # movies of camera 0, 1 in their own folders ("" = save_folder)
     # The folder on the NAS that all setups share, one file per number: see engine/stackid.py. Empty: not in production,
@@ -528,7 +530,7 @@ SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "stor
 
 
 SESSION_KEYS += ("brain", "save_folders",  # of the sources with a folder of their own, see files.raw_folder
-                 "lick_training",
+                 "lick_training", "behaviour_events",
                  "file_ending")  # what a board for electrodes records
 
 

@@ -1436,8 +1436,8 @@ def stim(shots: Path) -> None:
         until(lambda: w.engine.listening and s.high is False, "the recorder")
         s.set_lines("ect", "aux", trigger="Dev2/port0/line8", eeg_off="Dev2/port0/line9")
         s.set_lines("tms", "aux", trigger="Dev2/port0/line10")
-        s.use("ect", True)
-        s.use("tms", True)
+        s.add("ect")
+        s.add("tms")
         s.change("ect", start_delay_s=2.0, pulse_ms=500.0)
         s.change("tms", start_delay_s=4.0, pulses_per_burst=3, inter_hz=5.0, train_on_s=2.0, train_off_s=1.0, trains=2)
         s.arm("ect")
@@ -1453,8 +1453,8 @@ def stim(shots: Path) -> None:
         box.grab().save(str(shots / "stim_timing.png"))
         box.close()
         for key in ("ect", "tms"):
-            s.use(key, False)
-        s.use("opto", True)
+            s.take_off(key)
+        s.add("opto")
         s.set_lines("opto", "aux", trigger="Dev2/ao3", control="Dev2/port0/line11", mismatch="Dev2/port0/line12")
         s.change("opto", when="trials", trials=30, durations_s="1, 2", powers="25, 50, 100", share_with=1, share_mismatch=1, seed=1)
         s.arm("opto")
@@ -1462,8 +1462,8 @@ def stim(shots: Path) -> None:
         w.stim.refresh()
         pump(1)
         w.grab().save(str(shots / "stim_opto_trials.png"))
-        s.use("opto", False)
-        s.use("photoconversion", True)
+        s.take_off("opto")
+        s.add("photoconversion")
         s.set_lines("photoconversion", "aux", trigger="Dev2/port0/line7", galvo_x="Dev2/ao0", galvo_y="Dev2/ao1")
         s.change("photoconversion", when="running", cm_per_v=10.0, x1_v=-0.8, x2_v=0.8)  # the calibration and the places are examples
         s.arm("photoconversion")
@@ -1471,9 +1471,9 @@ def stim(shots: Path) -> None:
         w.stim.refresh()
         pump(1)
         w.grab().save(str(shots / "stim_photoconversion.png"))
-        s.use("photoconversion", False)
+        s.take_off("photoconversion")
         s.set_lines("sound", "aux", trigger="Dev4/ao14")
-        s.use("sound", True)
+        s.add("sound")
         s.change("sound", volts="0.17, 0.45, 0.23, 0.18", level_db=70.0, repeats=3, shuffle=1)  # the level is an example
         s.arm("sound")
         w.stim.select("sound")
@@ -1485,25 +1485,25 @@ def stim(shots: Path) -> None:
         w.stim.refresh()
         pump(1)
         w.grab().save(str(shots / "stim_sound_trains.png"))
-        s.use("sound", False)
+        s.take_off("sound")
         s.set_lines("photoconversion", "aux", galvo_x="", galvo_y="")
         s.set_lines("ttis", "aux", trigger="Dev2/ao0", pair2="Dev2/ao1", ma_per_v_1=1.0, ma_per_v_2=1.0, highest_ma=0.25)  # the stimulators and the limit are examples
-        s.use("ttis", True)
+        s.add("ttis")
         s.change("ttis", ma_1=0.125, ma_2=0.125, blocks=3)
         s.arm("ttis")
         w.stim.select("ttis")
         w.stim.refresh()
         pump(1)
         w.grab().save(str(shots / "stim_ttis.png"))
-        s.use("ttis", False)
+        s.take_off("ttis")
         s.set_lines("tdcs", "aux", trigger="Dev2/ao2", ma_per_v=0.1, highest_ma=0.25)
-        s.use("tdcs", True)
+        s.add("tdcs")
         s.change("tdcs", ma=0.1, on_s=600.0, area_mm2=12.0)
         w.stim.select("tdcs")
         w.stim.refresh()
         pump(1)
         w.grab().save(str(shots / "stim_tdcs.png"))
-        s.use("tdcs", False)
+        s.take_off("tdcs")
         s.set_lines("tdcs", "aux", trigger="")
         w.stim.new_module()
         key = w.stim.shown
@@ -1511,7 +1511,7 @@ def stim(shots: Path) -> None:
         s.set_lines(key, "aux", trigger="Dev2/ao2")
         s.change(key, steps=[{"start_delay_s": 1.0, "shape": "ramp_up", "volts": 4.0, "pulse_ms": 500.0, "inter_hz": 2.0, "train_on_s": 1.5},
                              {"start_delay_s": 1.0, "shape": "raised_sine", "volts": 3.0, "pulse_ms": 100.0, "inter_hz": 10.0, "train_on_s": 2.0}])
-        s.use(key, True)
+        s.add(key)
         s.arm(key)
         w.stim._modules_changed(key)
         w.stim.generator.table.setCurrentCell(1, 0)
@@ -1521,6 +1521,128 @@ def stim(shots: Path) -> None:
         w._may_close = True
         w.close()
         w.deleteLater()
+
+
+def _imaging_of_main():
+    """(engine of rig4-2p with three ROIs, what gives its data to other computers): as on Main, over the network of this computer."""
+    from pyris.engine.config import load_config
+    from pyris.engine.playback import Region
+    from pyris.engine.triggers.link import Giver
+    from pyris.engine.triggers.live import Hub
+    from pyris.engine.twophoton.engine import TwoPhotonEngine
+    cfg = load_config(ROOT / "rigs" / "rig4-2p" / "rig.yaml")
+    folders = {k: str(WORK / "triggers_main" / k) for k in ("save_folder", "records_folder", "lost_frames_folder", "test_stack_id_folder")}
+    cfg.update(_simulate=True, _path=str(WORK / "rig4-2p" / "rig.yaml"), min_free_disk_gb=0, **folders)
+    e = TwoPhotonEngine(cfg)
+    e.wait_ready()
+    e.set_laser_shutter(True)
+    e.set_power(15)
+    for k in range(len(e.channels)):
+        e.set_pmt(k, True)
+    e.set_regions([Region(f"ROI {k + 1}", "circle", x, y, radius=9) for k, (x, y) in enumerate(((250, 130), (330, 220), (180, 300)))])
+    e.start_live()
+    hub = Hub()  # of its own, as in another program
+    hub.offer(e)
+    return e, Giver(0, place="Main", hub=hub)
+
+
+def triggers(shots: Path) -> None:
+    """The Stim page with TMS that waits for a lick, the list of modules to add, the window for a script, and the behaviour events. The lines are examples."""
+    from pyris.engine.behaviour.engine import BehaviourEngine
+    from pyris.engine.triggers.live import hub
+    from pyris.engine.auxrec.engine import AuxRecEngine
+    from pyris.engine.config import load_config
+    from pyris.gui.auxrec.window import AuxRecWindow
+    cfg = load_config(ROOT / "rigs" / "rig4-2p-aux" / "rig.yaml")
+    for name in ("rig4-2p", "rig4-2p-aux"):  # their names say which setup it is
+        (WORK / name).mkdir(parents=True, exist_ok=True)
+    main, giver = _imaging_of_main()
+    polls = QtCore.QTimer(interval=30)  # in place of its window
+    polls.timeout.connect(main.poll)
+    polls.start()
+    cfg.update(_simulate=True, _path=str(WORK / "rig4-2p-aux" / "rig.yaml"), save_folder=str(WORK / "triggers"), test_stack_id_folder=str(WORK / "triggers_ids"))
+    cfg["traces"]["from"] = f"127.0.0.1:{giver.port}"
+    cfg["channels"].append({"name": "Lick", "input": "ai15", "values": "[0 5]", "key": "[off, on]", "description": "Lick detector at the spout"})
+    cfg["simulation"].update(first_s=75, high_s=60)
+    eye = load_config(ROOT / "rigs" / "behaviour-camera" / "rig.yaml")
+    eye.update(_simulate=True, save_folder=str(WORK / "behaviour"), test_stack_id_folder=str(WORK / "behaviour_ids"))
+    eye["tracking"].update(method="pupil", region=[150, 20, 450, 420])
+    eye["tracking"]["pupil"]["pad"] = [20, 290, 160, 160]
+    eye["training"]["labels_folder"] = str(WORK / "behaviour_labels")
+    camera = BehaviourEngine(eye)
+    camera.wait_ready()
+    camera.listen()
+    hub.offer(camera)
+    w = AuxRecWindow(AuxRecEngine(cfg))
+    w.show()
+    try:
+        s, v = w.engine.stim, w.engine.events
+        until(lambda: w.engine.listening and s.high is False, "the recorder")
+        s.set_lines("tms", "aux", trigger="Dev2/port0/line10")
+        s.add("tms")
+        s.change("tms", start_delay_s=0.0, pulses_per_burst=3, inter_hz=5.0, train_on_s=2.0, trains=1)
+        s.set_trigger("tms", starts="trace", channel="Lick", level_v=2.0, gap_s=10.0, after_s=30.0, most=20)
+        s.arm("tms")
+        w.show_page("Stim")
+        w.stim.select("tms")
+        pump(6)
+        w.grab().save(str(shots / "stim_trigger.png"))
+        w.stim._fill_menu()
+        w.stim.add_menu.popup(w.stim.add_btn.mapToGlobal(w.stim.add_btn.rect().bottomLeft()))
+        pump(0.5)
+        page = w.grab()  # the list is a window of its own: drawn where it opens
+        with QtGui.QPainter(page) as paint:
+            paint.drawPixmap(w.stim.add_btn.mapTo(w, w.stim.add_btn.rect().bottomLeft()), w.stim.add_menu.grab())
+        page.save(str(shots / "stim_add_module.png"))
+        w.stim.add_menu.close()
+        w.show_page("Settings")
+        w.settings.nav.setCurrentRow(next(i for i in range(w.settings.nav.count()) if w.settings.nav.item(i).text() == "Triggers"))
+        pump(0.5)
+        w.grab().save(str(shots / "settings_triggers.png"))
+        w.show_page("Stim")
+        s.disarm("tms")
+        w.stim.refresh()
+        fields = w.stim.trigger
+        fields.starts.setCurrentIndex(fields.starts.findData("script"))
+        fields.starts.activated.emit(fields.starts.currentIndex())
+        window = fields.window_of_script
+        window.edit.setPlainText("""SECONDS = 1.0  # so much of each trace
+
+
+def trigger(Lick, Imaging_ROI_2_ch525, new, time_s):
+    "A lick while the second cell is active."
+    licks = Lick[-new:].max() > 2.0
+    cell = Imaging_ROI_2_ch525
+    active = cell[-1] > 1.02 * cell.mean()
+    return licks and active and time_s[-1] > 0
+""")
+        pump(12)  # so much is tried
+        window.try_btn.click()
+        until(lambda: not window._trying, "the try", 60)
+        pump(0.5)
+        window.grab().save(str(shots / "trigger_script.png"))
+        window.close()
+        s.take_off("tms")
+        for key, line, ms, t in (("puff", "Dev1/ctr0", 100.0, {"channel": "Perturbation", "level_v": 0.5, "gap_s": 5.0}), ("water_a", "Dev1/ctr1", 40.0, {"channel": "Lick", "gap_s": 2.0})):
+            v.add(key)
+            v.set_line(key, line)
+            v.change(key, ms=ms)
+            v.set_trigger(key, **t)
+            v.arm(key)
+        w.show_page("Training")
+        w.training.views.setCurrentIndex(1)
+        until(lambda: w.engine.state == "recording" and v.counts.get("puff", 0) > 1, "the events", 120)
+        pump(0.5)
+        w.grab().save(str(shots / "behaviour_events.png"))
+    finally:
+        w._may_close = True
+        w.close()
+        w.deleteLater()
+        hub.withdraw(camera)
+        polls.stop()
+        giver.close()
+        camera.shutdown()
+        main.shutdown()
 
 
 def vr(shots: Path) -> None:
@@ -1874,7 +1996,7 @@ def triggered(rig: dict) -> None:
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, brain_areas, playback, other_pages, modes, files_and_profiles)),
             "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
-WINDOWS = {f.__name__: f for f in (any_folder, auxrec, behaviour, hologram, stim, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, playback_camera, playback_responses, four_setups, manipulator, quests, train_models, twophoton,
+WINDOWS = {f.__name__: f for f in (any_folder, auxrec, behaviour, hologram, stim, triggers, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, playback_camera, playback_responses, four_setups, manipulator, quests, train_models, twophoton,
                                    twophoton_images, twophoton_locations, twophoton_power, twophoton_psf, twophoton_scan_head, twophoton_viewer, vr, vrcontrol)}
 PARTS = (*PROGRAMS, *WINDOWS)
 

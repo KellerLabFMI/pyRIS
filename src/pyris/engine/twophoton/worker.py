@@ -207,8 +207,9 @@ class Display:
     MIN_HZ, HOLD_S, RECOVER_S = 0.5, 5.0, 10.0
     ROOM = 30  # frames that may wait for this thread; more are left out here, never in the file
 
-    def __init__(self, plan, previews, failed=lambda text: None):
-        self.plan, self.previews, self.failed = plan, previews, failed
+    def __init__(self, plan, previews, failed=lambda text: None, quick=None):
+        """quick: gets the ROIs of each volume at once, for triggers (engine/triggers/quick.py)."""
+        self.plan, self.previews, self.failed, self.quick = plan, previews, failed, quick
         self.on, self.hz, self.average, self.layer = True, 20.0, 1, 0
         self.key, self.jobs, self.trace, self._t, self._last = 0, [], deque(), 0.0, deque()
         self._sum = None
@@ -223,7 +224,7 @@ class Display:
         self._thread.start()
 
     def tell(self, d: dict) -> None:
-        self._todo.append((None, d))
+        self._todo.append((None, d, 0.0))
         self._wake.set()
 
     def offer(self, i: int, frame, waiting: int) -> None:
@@ -237,7 +238,7 @@ class Display:
             return
         if self.share < 1 and now - self._changed > self.RECOVER_S:
             self.share, self._changed = min(1.0, self.share * 1.5), now
-        self._todo.append((i, frame))
+        self._todo.append((i, frame, now))
         self._wake.set()
 
     @property
@@ -248,7 +249,7 @@ class Display:
         thread, self._thread = self._thread, None
         if thread is not None:
             self._todo.clear()
-            self._todo.append((None, None))
+            self._todo.append((None, None, 0.0))
             self._wake.set()
             thread.join(timeout=5)
 
@@ -258,11 +259,11 @@ class Display:
             self._wake.wait()
             self._wake.clear()
             while self._todo:
-                i, what = self._todo.popleft()
+                i, what, came = self._todo.popleft()
                 if i is None and what is None:
                     return
                 try:
-                    self.set(what) if i is None else self.frame(i, what)
+                    self.set(what) if i is None else self.frame(i, what, came)
                 except Exception as error:  # what only the screen needs must not end a recording
                     self.failed(str(error) or type(error).__name__)
                     return
@@ -291,7 +292,8 @@ class Display:
             if not same:
                 self._row = [[np.nan] * len(self.jobs) for _ in range(self.plan.channels)]
 
-    def frame(self, i: int, frame) -> None:
+    def frame(self, i: int, frame, came: float = 0.0) -> None:
+        """came: when it was there (perf_counter)."""
         layer = i % self.plan.layers
         for k, job in enumerate(self.jobs):
             if job is not None and job[0] == layer:
@@ -299,7 +301,10 @@ class Display:
                 for c in range(len(cut)):
                     self._row[c][k] = float(cut[c].mean() if job[3] is None else cut[c][job[3]].mean())
         if self.jobs and layer == self.plan.layers - 1:
-            self.trace.append((self.key, (i // self.plan.layers / self.plan.rate_hz, [list(r) for r in self._row])))
+            row = [list(r) for r in self._row]
+            self.trace.append((self.key, (i // self.plan.layers / self.plan.rate_hz, row)))
+            if self.quick is not None:
+                self.quick.offer(self.key, came, row)
         if not self.on or layer != self.layer:
             return
         if i - self._i > 3 * self.plan.layers:  # after a pause: not together with images from before
@@ -396,10 +401,10 @@ class Run:
 
     MOVES_S = 0.2  # two galvos: from the start until they surely move
 
-    def __init__(self, job, scanner, digitizer, previews, tell):
+    def __init__(self, job, scanner, digitizer, previews, tell, quick=None):
         self.plan, self.job, self.tell = job["plan"], job, tell
         self.scanner, self.digitizer = scanner, digitizer
-        self.display = Display(self.plan, previews, lambda text: tell("display_failed", text))
+        self.display = Display(self.plan, previews, lambda text: tell("display_failed", text), quick)
         self.display.set(job.get("display", {}))
         self.total = job.get("rounds")  # to be saved; None: live view
         self.writer = Writer(self.plan, tell, job.get("sizes") or [self.total]) if self.total else None
@@ -594,8 +599,8 @@ class Run:
             self.tell("error", f"The scan did not stop as it should: {p}. Check that the shutter is closed.")
 
 
-def scan_worker(cfg, commands, status, steps, preview_names, max_px, world):
-    """steps: a queue of its own for finished segments and mean images, read by the thread that moves the stage."""
+def scan_worker(cfg, commands, status, steps, preview_names, max_px, world, quick=None):
+    """steps: a queue of its own for finished segments and mean images, read by the thread that moves the stage. quick: see Display."""
     _high_priority()
 
     alone = Alone("Scan", light=True)
@@ -681,7 +686,7 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world):
                     elif kind == "start":
                         end()
                         starting = data["run"]
-                        run = Run(data, device["scanner"], device["digitizer"], previews, tell)
+                        run = Run(data, device["scanner"], device["digitizer"], previews, tell, quick)
                         starting = None
                         if run.writer is not None:
                             _keep_awake(True)

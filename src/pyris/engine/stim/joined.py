@@ -6,8 +6,9 @@ what is on the other computer, comes from the program's own engine.
 
 from __future__ import annotations
 
-OF_ONE = ("place", "is_here", "own_page", "lines", "settings", "cannot", "line_problem", "uses", "use", "change", "set_lines", "problems", "edges", "state",
-          "arm", "disarm", "edit", "remove", "precision", "set_step", "ask_board", "connected")  # methods whose first argument is the module
+OF_ONE = ("place", "where", "is_here", "own_page", "lines", "settings", "cannot", "line_problem", "uses", "use", "change", "set_lines", "problems", "edges", "state",
+          "arm", "disarm", "edit", "remove", "precision", "set_step", "ask_board", "connected", "add", "take_off", "trigger", "waits", "set_trigger", "one",
+          "only_recording", "shapes")  # methods whose first argument is the module
 
 
 class JoinedStim:
@@ -16,7 +17,7 @@ class JoinedStim:
         self._own, self._others = own, list(others)
         self.here = own.here
         for o in self._others:
-            o.here = own.here  # on the same computer
+            o.here, o.places = own.here, own.places  # on the same computer
         for name in OF_ONE:
             setattr(self, name, lambda key, *args, _name=name, **values: getattr(self._of(key), _name)(key, *args, **values))
 
@@ -42,6 +43,10 @@ class JoinedStim:
     def keys(self) -> list[str]:
         own = self._own.keys()
         return [*own, *(k for o in self._others for k in o.keys() if k not in own)]
+
+    def added(self) -> list[str]:
+        """Each part only knows of its own modules."""
+        return [k for p in self.parts for k in p.added() if self._of(k) is p]
 
     def chosen(self) -> list[str]:
         return [k for k in self.keys() if self.uses(k)]
