@@ -6,8 +6,9 @@ allowed travel. pyRIS moves nothing. The user moves one axis with the control bo
   begin(axis, "zero")    reads all motors; then `read` after the controller was switched off and on
   use                    enters what was found in the settings, for the next start
 
-Reading is sending too. While the control box may send on the same serial line (devices.locked), each reading needs the word of the user that nothing else
-can send at that moment: the switch is on this computer, or the box is unplugged.
+Reading is sending too. While the control box may send on the same serial line (devices.locked), each reading needs the word of the user that nobody
+touches the box at that moment and that Iris is closed. The box may stay connected: its display asks for the position, as it did beside Iris. A reading
+counts only if the next one gives the same, so an answer that was garbled, or meant for the display, is not taken.
 
 Not to be found this way: which direction of x, y and the rotation should have the larger numbers (free to choose), and what the controller does not count.
 """
@@ -30,8 +31,9 @@ GOOD = 0.02  # way there and way back differ by less
 AGREE = 0.02  # share: encoder and steps of a move differ by less
 SAME = 250  # counts: after the controller was off
 NEXT = {"counts": ("start", "away", "back"), "travel": ("one end", "other end"), "zero": ("before", "after")}
-ONE_SENDER = ("Reading sends to the controller too. First make sure that only this computer can send: the switch is on this computer, or the control box "
-              "is unplugged. Then say so here.")
+HANDS_OFF = ("Reading sends to the controller too. First take the hands off the control box and close Iris, so that nothing gives the stage an order "
+             "meanwhile. Then say so here.")
+READINGS = 4  # at most, until two in a row agree
 
 
 @dataclass(frozen=True)
@@ -75,6 +77,12 @@ def scale(axis: str, readings: list[dict], by: float, invert: bool) -> Found:
             raise ValueError("It is not back at the start yet.")
     mean = sum(ways) / len(ways)
     return Found(motor, round(mean / by, 4), invert, (max(ways) - min(ways)) / mean)
+
+
+def same(one: dict, other: dict) -> bool:
+    """Two readings, motor: (encoder, steps or None), of a stage that stands."""
+    return one.keys() == other.keys() and all((a is None) == (b is None) and (a is None or abs(a - b) <= STILL)
+                                              for m in one for a, b in zip(one[m], other[m]))
 
 
 def check_steps(motor: int | None, start: tuple, away: tuple) -> None:
@@ -123,8 +131,8 @@ class StageValues:
         return (int(x["motor"]), float(x["counts"]), bool(x.get("invert"))) if x.get("motor") is not None and x.get("counts") else None
 
     # ------------------------------------------------------------------ what the user does
-    def begin(self, axis: str, kind: str, one_sender: bool = False) -> None:
-        self._ready(one_sender or kind == "travel")  # which reads nothing yet: the user goes to the first end
+    def begin(self, axis: str, kind: str, hands_off: bool = False) -> None:
+        self._ready(hands_off or kind == "travel")  # which reads nothing yet: the user goes to the first end
         if kind == "travel" and self.travel(axis) is None:
             raise RuntimeError("First measure the counts of this axis and enter them.")
         self.course, self.found, self.zero, self.used = Course(axis, kind), None, "", False
@@ -133,11 +141,11 @@ class StageValues:
         else:
             self._start()
 
-    def read(self, by: float = 0.0, one_sender: bool = False) -> None:
+    def read(self, by: float = 0.0, hands_off: bool = False) -> None:
         """The stage was moved as `wanted` says. by: how far, for "away"."""
         if not self.wanted:
             raise RuntimeError("Nothing is being measured.")
-        self._ready(one_sender)
+        self._ready(hands_off)
         if self.wanted == "away":
             if not by > 0:
                 raise ValueError("Enter how far it was moved.")
@@ -176,13 +184,13 @@ class StageValues:
             self._thread.join(timeout)
 
     # ------------------------------------------------------------------ reading
-    def _ready(self, one_sender: bool) -> None:
+    def _ready(self, hands_off: bool) -> None:
         if self.busy:
             raise RuntimeError("Wait until it is read.")
         if self.e.state != "idle" or self.e.busy_with:
             raise RuntimeError("Stop the live view first.")
-        if locked(self.e.cfg) and not one_sender:
-            raise RuntimeError(ONE_SENDER)
+        if locked(self.e.cfg) and not hands_off:
+            raise RuntimeError(HANDS_OFF)
 
     def _start(self) -> None:
         self.busy, self.error = "Reading what the motors count", ""
@@ -204,13 +212,17 @@ class StageValues:
         return drivers.named(self.e.cfg, "stage").counts_once(self.e.cfg)
 
     def _still(self) -> tuple[dict, dict]:
-        """(encoders, steps). Two readings that agree: the stage stands, and no answer was garbled."""
-        first, second = self._counts(), self._counts()
-        if not first or not second:
+        """(encoders, steps). Two readings in a row that agree: the stage stands, and no answer was garbled or meant for the display of the box."""
+        before, any_answer = None, False
+        for _ in range(READINGS):
+            now = self._counts()
+            any_answer = any_answer or bool(now)
+            if now and before and same(before, now):
+                return tuple({m: v[k] for m, v in now.items()} for k in (0, 1))
+            before = now
+        if not any_answer:
             raise RuntimeError("No motor answered. Is the controller on, and connected to this computer?")
-        if first.keys() != second.keys() or any(abs(first[m][0] - second[m][0]) > STILL for m in first):
-            raise RuntimeError("Two readings did not agree: the stage moves, or something else is sending. Wait until it stands still, then read again.")
-        return tuple({m: v[k] for m, v in second.items()} for k in (0, 1))
+        raise RuntimeError("The readings did not agree: the stage moves, or something else is sending. Wait until it stands still, then read again.")
 
     def _take(self, now: dict, steps: dict) -> None:
         c = self.course

@@ -143,8 +143,9 @@ with coarse z, then *go to* the kept z.
 pyRIS has to know for each axis which motor it is, how much the motor counts per µm (rotation: per degree), and how far it may go. *Measure by moving it by hand*
 in Settings, *Stage x, y, rotation* and *Stage z*, finds this. You move the stage with the control box; pyRIS only reads what the motors count and moves nothing.
 
-> **Reading is sending too.** While moving the stage with pyRIS is locked, each reading needs your tick that only this computer can send: the A/B switch is on the
-> computer, or the control box is unplugged. Move with the box, wait until the stage stands still, switch over, read, switch back. Close Iris first.
+> **Reading is sending too.** Close Iris first. The control box may stay connected: move with the box, take your hands off it, wait until the stage stands still, then
+> read. While moving the stage with pyRIS is locked, each reading needs your tick that nobody touches the box. If pyRIS says again and again that the readings do not
+> agree, unplug the box for each reading. All this is for reading only: moving with both connected is not safe.
 
 **Counts**
 

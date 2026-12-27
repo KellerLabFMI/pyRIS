@@ -1205,8 +1205,8 @@ comes from, in the heading of this part, which is a line that is there anyway: S
 **Values of the axes, found by hand** (`stagevalues.py`, `gui/twophoton/stage_values.py`, in Settings, Stage x, y, rotation and Stage z). The user moves one axis, pyRIS
 reads the counts of all five motors (`Stage.counts`; `counts_once` if the stage is not open, which opens the port for this reading alone). It sends only `?8` (encoder)
 and `?0` (steps that were ordered). While the stage is
-locked, `begin` and `read` need `one_sender` for each reading: the user says that nothing else can send at that moment; the tick goes out after each. The lock stays as it is.
-Two readings have to agree within 3 counts. The motor is the one that counted most; if another moved by more than 5 % of it, the measurement is refused. The counts are the mean
+locked, `begin` and `read` need `hands_off` for each reading: the user says that nobody touches the control box and that Iris is closed. The box may stay connected, its display and Iris read side by side too; the tick goes out after each. The lock stays as it is.
+Two readings in a row, of at most four, have to agree within 3 counts, encoders and steps: an answer that was garbled or meant for the display of the box is not taken. The motor is the one that counted most; if another moved by more than 5 % of it, the measurement is refused. The counts are the mean
 of the way there and the way back; more than 2 % between them is a warning. z has to be moved up, which gives its direction. The travel is what lies between the two ends that the
 user went to. pyRIS reads the encoder but orders steps, with one number for both: a motor whose encoder and steps
 differ by more than 2 % in the move is refused (`check_steps`). New counts take out a travel that was entered for others, and without one the real stage is not opened. *Enter in the settings* saves for the next start.

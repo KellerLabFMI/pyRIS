@@ -64,62 +64,73 @@ def test_encoder_and_steps_have_to_agree():
 
 def test_counts_travel_and_zero_while_locked(engine):
     e, j = engine, engine.stage_values
-    with pytest.raises(RuntimeError, match="only this computer"):
+    with pytest.raises(RuntimeError, match="hands off the control box"):
         j.begin("z_fine", "counts")
     with pytest.raises(RuntimeError, match="First measure the counts"):
         j.begin("z_fine", "travel")
-    assert not read(e, j.begin, "z_fine", "counts", one_sender=True) and j.wanted == "away"
+    assert not read(e, j.begin, "z_fine", "counts", hands_off=True) and j.wanted == "away"
     by_hand(e, z_fine=-350.0)
-    with pytest.raises(RuntimeError, match="only this computer"):  # each reading anew
+    with pytest.raises(RuntimeError, match="hands off the control box"):  # each reading anew
         j.read(500)
-    assert not read(e, j.read, 500, one_sender=True) and j.wanted == "back"
-    assert "not back" in read(e, j.read, one_sender=True) and j.wanted == "back"
+    assert not read(e, j.read, 500, hands_off=True) and j.wanted == "back"
+    assert "not back" in read(e, j.read, hands_off=True) and j.wanted == "back"
     by_hand(e, z_fine=150.0)
-    assert not read(e, j.read, one_sender=True) and not j.wanted
+    assert not read(e, j.read, hands_off=True) and not j.wanted
     assert (j.found.motor, j.found.counts, j.found.invert, j.found.error) == (3, 25.6, True, 0)
     j.use()
     j.begin("z_fine", "travel")
     by_hand(e, z_fine=1000.0)
-    assert not read(e, j.read, one_sender=True)
+    assert not read(e, j.read, hands_off=True)
     by_hand(e, z_fine=-2000.0)
-    assert not read(e, j.read, one_sender=True)
+    assert not read(e, j.read, hands_off=True)
     j.use()
     saved = yaml.safe_load(Path(e.cfg["_path"]).with_name("settings.yaml").read_text(encoding="utf-8"))
     assert saved["stage"]["axes"]["z_fine"] == {"motor": 3, "counts": 25.6, "invert": True, "min": -2000.0, "max": 1000.0}
     assert e.cfg["stage"]["axes"]["z_fine"]["motor"] is None and e.stage_locked and saved["stage"]["shared_line"] is True  # nothing changes now
 
     # the same motor for another axis
-    assert not read(e, j.begin, "z_coarse", "counts", one_sender=True)
+    assert not read(e, j.begin, "z_coarse", "counts", hands_off=True)
     by_hand(e, z_fine=-1000.0)
-    assert not read(e, j.read, 1000, one_sender=True)
+    assert not read(e, j.read, 1000, hands_off=True)
     by_hand(e, z_fine=-2000.0)
-    assert not read(e, j.read, one_sender=True)
+    assert not read(e, j.read, hands_off=True)
     with pytest.raises(RuntimeError, match="Motor 3 is entered for z fine"):
         j.use()
 
-    assert not read(e, j.begin, "x", "zero", one_sender=True) and not read(e, j.read, one_sender=True) and j.zero == "same"
-    assert not read(e, j.begin, "x", "zero", one_sender=True)
+    assert not read(e, j.begin, "x", "zero", hands_off=True) and not read(e, j.read, hands_off=True) and j.zero == "same"
+    assert not read(e, j.begin, "x", "zero", hands_off=True)
     by_hand(e, x=100.0)
-    assert not read(e, j.read, one_sender=True) and j.zero == "moved"
+    assert not read(e, j.read, hands_off=True) and j.zero == "moved"
 
 
 def test_new_counts_take_out_the_old_travel(engine):
     e, j = engine, engine.stage_values
     e.cfg["stage"]["axes"]["x"].update(motor=1, counts=10.0, min=-5.0, max=5.0)
-    assert not read(e, j.begin, "x", "counts", one_sender=True)
+    assert not read(e, j.begin, "x", "counts", hands_off=True)
     by_hand(e, x=1000.0)
-    assert not read(e, j.read, 1000, one_sender=True)
+    assert not read(e, j.read, 1000, hands_off=True)
     by_hand(e, x=0.0)
-    assert not read(e, j.read, one_sender=True)
+    assert not read(e, j.read, hands_off=True)
     j.use()
     assert e.cfg["_pending"]["stage"]["axes"]["x"] == {"motor": 1, "counts": 25.6, "invert": False, "min": None, "max": None}
 
 
 def test_moving_stage_is_not_read(engine, monkeypatch):
     e, j = engine, engine.stage_values
-    answers = iter([{1: (0, 0)}, {1: (90, 90)}])
+    answers = ({1: (90 * i, 90 * i)} for i in range(9))
     monkeypatch.setattr(j, "_counts", lambda: next(answers))
-    assert "did not agree" in read(e, j.begin, "x", "counts", one_sender=True) and j.wanted == "start"
+    assert "did not agree" in read(e, j.begin, "x", "counts", hands_off=True) and j.wanted == "start"
+
+
+def test_an_answer_for_the_display_of_the_box_is_not_taken(engine, monkeypatch):
+    """The box stays connected, and its display asks for the position too."""
+    j = engine.stage_values
+    good = {1: (100, 100), 3: (-50, -50)}
+    answers = iter([good, {1: (-50, 100), 3: (-50, -50)}, {1: (100, 7000), 3: (-50, -50)}, good])
+    monkeypatch.setattr(j, "_counts", lambda: next(answers))
+    assert "did not agree" in read(engine, j.begin, "x", "counts", hands_off=True) and j.wanted == "start"
+    answers = iter([good, {3: (-50, -50)}, good, good])
+    assert not read(engine, j.begin, "x", "counts", hands_off=True) and j.course.readings == [{1: 100, 3: -50}]
 
 
 def test_closed_controller_is_only_asked_for_its_counts(tmp_path, monkeypatch):

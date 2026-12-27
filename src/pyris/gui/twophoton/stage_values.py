@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PySide6 import QtWidgets
 
-from ...engine.twophoton.stagevalues import GOOD, ONE_SENDER
+from ...engine.twophoton.stagevalues import GOOD, HANDS_OFF
 from .. import theme
 from .settings import AXES
 
@@ -58,8 +58,8 @@ class StageValuesPart(theme.Fold):
         self.axis_field, self.by_field = theme.form_field("Axis", self.axis), theme.form_field("Moved by", self.by)
         v.addWidget(self.axis_field)
         v.addWidget(self.by_field)
-        self.sole = QtWidgets.QCheckBox("Only this computer can send to the stage now")
-        self.sole.setToolTip(ONE_SENDER)
+        self.sole = QtWidgets.QCheckBox("Nobody touches the control box now, and Iris is closed")
+        self.sole.setToolTip(HANDS_OFF)
         self.sole.toggled.connect(lambda _on: self.update_state())
         v.addWidget(self.sole)
         self.starts = {}

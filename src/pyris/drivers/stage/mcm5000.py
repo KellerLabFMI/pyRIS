@@ -95,7 +95,7 @@ class Mcm5000(Stage):
 
     @classmethod
     def counts_once(cls, cfg):
-        """Also while the stage is locked: the caller has asked the user that nothing else sends now. It only asks for positions."""
+        """Also while the stage is locked: the caller has asked the user that nobody touches the control box now. It only asks for positions."""
         import serial
         d = cfg["stage"]
         if not d["com_port"]:
