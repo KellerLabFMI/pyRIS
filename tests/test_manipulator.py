@@ -27,9 +27,9 @@ def until(done, seconds=10):
 def make():
     made = []
 
-    def of(cfg=None, wait=True, quiet=lambda: False, **changes):
+    def of(cfg=None, wait=True, quiet=lambda: False, device="mini-25-sm5", **changes):
         cfg = copy.deepcopy(cfg or ELECTRODES)
-        cfg["hardware"]["manipulator"] = "simulated" if not changes.get("com_port") else "mini-25-sm5"
+        cfg["hardware"]["manipulator"] = "simulated" if not changes.get("com_port") else device
         cfg["manipulator"].update(changes)
         told = []
         m = Manipulator(cfg, lambda text, level="INFO": told.append((level, text)), quiet)

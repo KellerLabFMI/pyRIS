@@ -35,7 +35,7 @@ EPHYS: dict = {
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
     "hardware": {"patch": "simulated",  # ni | simulated
                  "amplifier": "none",  # one that tells its settings: none | simulated | multiclamp-700b. none: they are entered by hand
-                 "manipulator": "none"},  # of the pipette or the electrodes: none | simulated | mini-25-sm5
+                 "manipulator": "none"},  # of the pipette or the electrodes: none | simulated | a device of this kind, as mini-25-sm5
     "file_ending": "patch",  # S1-T350012_patch.dat
     "patch": {
         "device": "Dev1",

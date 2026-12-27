@@ -50,7 +50,7 @@
 | Basler or FLIR camera for imaging | `uv sync --extra cameras` (adds harvesters) | Basler pylon or FLIR Spinnaker, with its GenTL producer |
 | two-photon | `uv sync --extra twophoton` (adds nifpga) | |
 | Open Ephys acquisition board | `uv sync` | the libraries that the Open Ephys program installs |
-| Micromanipulator with the SM-5 | `uv sync` | its control box at a serial port |
+| Luigs & Neumann micromanipulator with the SM-5 or SM-10 | `uv sync` | its control box at a serial port |
 | Scientifica PatchStar, MicroStar or IVM micromanipulator | `uv sync` | its Motion Card at a COM port; LinLab closed |
 | Sensapex uMp-3 or uMp-4 micromanipulator | `uv sync --extra manipulators` (adds the maker's library) | a network cable to its control unit |
 | XDAQ | `uv sync --extra xdaq` | the maker's driver; Thunderbolt 3 or USB4 |
@@ -236,6 +236,7 @@ other programs that run the same device, and tried with imitations only. They ar
 | Thorlabs Kiralux CS505MU, CS235MU, CS135MU, Quantalux CS2100M | Thorlabs' manual, Micro-Manager, pylablib | the same, the numbers of the images, binning, steps of a region |
 | Basler ace acA1920-155um, FLIR Blackfly S BFS-U3-51S5M | Basler's documentation, FLIR's data sheet, Micro-Manager | the same, the level of the exposure output, binning, steps of a region |
 | Kübler 05.2400, Omron or Yumo E6B2-CWZ3E and other rotary encoders with signals A and B | NI's manual, Rigbox, the makers' data sheets | powered with 5 V only; running forward counts forward; the counts of one turn |
+| Luigs & Neumann micromanipulators with the SM-10 | holypipette, LN-Remote, Lnscope-GUI, which gives the contents of the maker's description | without a pipette: numbers and direction of the axes, *Stop* |
 | Scientifica PatchStar, MicroStar and IVM micromanipulators | ACQ4; Scientifica's own list was not available | without a pipette: direction of each axis, that the way along the pipette follows it over some millimetres |
 | Sensapex uMp-3 and uMp-4 micromanipulators | the maker's library and manual, sensapex-py, ACQ4, Ephys Link | nothing mounted: direction of each axis, how far it goes when *Stop* is pressed |
 | Sutter MPC-200 (MOM microscope, MP-285, MP-225, MP-845) | Sutter's manual, ACQ4 | small moves, direction of z |
@@ -243,7 +244,9 @@ other programs that run the same device, and tried with imitations only. They ar
 | ASI MS-2000 and Tiger | ASI's manual, Micro-Manager, navigate | letters of the axes, direction of z |
 | Thorlabs MCM3000 (Cerna microscopes) | Thorlabs' description of the commands, two Python programs | Stop, direction of z |
 | Zaber stages | Zaber's manual, Micro-Manager, zaber-motion | direction of z. Home it in Zaber's program first |
+| PI C-884 and C-863 with motor stages | PI's drivers for EPICS and Micro-Manager, Odemis, the manual of the C-863.12 | *Stop*, direction of z. Find its reference position and switch its motors on in PIMikroMove first |
 | Thorlabs Elliptec ELL14 with a half-wave plate | pylablib, Micro-Manager | the angle with the least light. It turns once when pyRIS connects; pyRIS closes a shutter first, and without one does not connect it |
+| Thorlabs K10CR1, or PRM1-Z8 at a KDC101 or TDC001, with a half-wave plate | Thorlabs' protocol as pylablib sends it | the same; after its power was off it turns to its zero, for up to a minute |
 | Acousto-optic modulator on an analog output | the same driver as the Pockels cell | voltages with the least and the most light |
 | Coherent Chameleon Discovery | Coherent's manual, ACQ4 | the form of its answers |
 | Cobolt 06-MLD and 06-DPL (stimulation) | Cobolt's manual of the 12 V series, pycobolt, Cobolt's adapter for Micro-Manager | that it stays dark while it starts, how long the start takes |
@@ -268,6 +271,9 @@ other programs that run the same device, and tried with imitations only. They ar
   - *Stradus*: its digital input has 50 Ω, so a line driver has to stand between the board and the laser. It takes whole mW only. Its light can come 5 s after its command: pyRIS waits for it.
 - **Lights with a TTL input** (CoolLED, Lumencor, Thorlabs DC2200, Prizmatix) need no driver: take *LED of another wavelength* and enter its line.
 - **Not supported on purpose:** the older Sutter MP-285 controller. It can crash when its knob box is used while a computer talks to it (documentation of ACQ4).
+- **Not supported yet:** micromanipulators of New Scale (MPM). A program can only move them through the maker's Pathfinder, and Ephys Link, which does that, takes a place as reached
+  within 10 µm: too coarse for the small steps and the watch over them that keep a tip safe here. Move them in Pathfinder. And Thorlabs' MCM301, whose published
+  protocol gives two different lengths for the message with the position.
 - **Bits per pixel.** The Hamamatsu, Andor, pco and Photometrics cameras are read with 16 bit, the Kiralux, Basler and FLIR cameras with 12 (CS135MU: 10), unless
   [another mode](widefield.md#modes-of-the-camera) is chosen: a pixel with 12 bit is full at 4,095 counts, with 10 bit at 1,023. The live view, its warning and the
   `.wii` go by that (`sensor.bits` in the file of the camera). A camera that gives another number of bits is refused.
@@ -275,8 +281,10 @@ other programs that run the same device, and tried with imitations only. They ar
 - **Basler and FLIR cameras**: the trigger goes to their opto-isolated input (Basler *Line 1*, FLIR *Line 0*), the exposure output is the opto-isolated one (*Line 2*, *Line 1*). Through the
   USB cable fewer images per second fit with 12 bit than with 8; pyRIS refuses more than the camera says it can do. Other models need a file in `devices/`.
 - **Kinetix with USB** transfers only 39 images per second at full frame (Kinetix22: 70), which pyRIS does not know: plan no more, or use a smaller region.
+- **Thorlabs rotation mounts** have to appear as a COM port: Windows' Device Manager, the USB device, *Advanced*, *Load VCP*. Close Kinesis first.
 - **Zero of the stage.** The controllers of ASI have a button for a new zero, and those of Scientifica may have one. As with the MCM5000, pyRIS then takes control only if the zero lies
-  away from the allowed travel: see [the two-photon page](two-photon.md). At the MPC-200, the MCM3000 and Zaber's stages nobody can set a new zero by hand.
+  away from the allowed travel: see [the two-photon page](two-photon.md). At the MPC-200, the MCM3000, Zaber's stages, and those of PI
+  (as long as their reference mode RON is 1), nobody can set a new zero by hand.
 
 ## Untested devices
 

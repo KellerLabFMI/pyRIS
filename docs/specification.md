@@ -712,7 +712,7 @@ after a restart because devices are opened at start.
   Auxiliary recorder: its board; its stimulation lines are not touched before a module is armed.
   - The devices open by themselves when the engine is made, and their drivers switch off what they can while they open. The steps wait
     for that (60 s at most), switch off once more and take only a confirmed answer as done.
-  - It never moves a stage, never homes one and never opens a shutter. (A Thorlabs Elliptec mount for the laser power turns once while it opens, because it cannot know its angle; the laser's shutter is closed before.) The check itself sends nothing to the stage;
+  - It never moves a stage, never homes one and never opens a shutter. (A Thorlabs rotation mount for the laser power turns once while it opens, because it cannot know its angle; the laser's shutter is closed before.) The check itself sends nothing to the stage;
     its position is read all the time, as before.
   - The gain of the PMTs goes to the start value of the profile (`default_percent`), as before; the PMTs stay off.
   - An opto laser on the auxiliary board is not in the list: pyRIS does not connect to it, and only the Stimulation page speaks of it.
@@ -2221,6 +2221,8 @@ the one of the lab's protocol (Jordan 2021): Luigs & Neumann Mini 25, SM-5.
 - **Driver** (`drivers/manipulator/sm5.py`): from the maker's description of the interface V1.8. The messages are compared in a test with those that
   LandNSM5 (Michael Graupner) and holypipette (Romain Brette) send to real boxes. An answer does not say to which message it belongs, except that to the beginning of a
   connection: after silence everything begins with this one, so that a late answer is not taken for the next one.
+- **SM-10** (`drivers/manipulator/sm10.py`): the same form and numbers of messages without a connection, compared in holypipette, LN-Remote and Lnscope-GUI. An answer names
+  its message, not its axis. After silence a question that is asked nowhere else marks the place from which answers count again; only Stop is sent before that, and then once more.
 - **Sensapex uMp** (`drivers/manipulator/ump.py`, issue #604): the maker's library libum, called with ctypes from their package `sensapex`. The Python part of that package is not
   used: it repeats and corrects moves by itself, up to five times, and frees a stuck axis with a relative step, which moves twice if it arrives twice.
   - The device says whether it still moves (`moves`), how far its axes go (`travel`), how near it comes (`arrived_um`), and keeps to the speed of the way (`keeps_speed`). One that

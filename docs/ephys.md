@@ -215,7 +215,7 @@ With an XDAQ and a headstage for stimulation, any electrode can give current whi
 ## Micromanipulator
 
 It holds the pipette or the electrodes. Known so far: the Mini 25 of Luigs & Neumann with the control box SM-5, as in the lab's
-[protocol for whole-cell recordings](https://doi.org/10.1016/j.xpro.2021.100347), the [Sensapex uMp-3 and uMp-4](#sensapex-ump), and
+[protocol for whole-cell recordings](https://doi.org/10.1016/j.xpro.2021.100347), their manipulators with the present control box SM-10, the [Sensapex uMp-3 and uMp-4](#sensapex-ump), and
 [Scientifica](#scientifica) PatchStar, MicroStar and IVM. They have only been tried with imitated ones. The panel is on the page *Stimulation*, beside the patch clamp or the stimulation through electrodes.
 
 - **The hand control has it** until *Take control* is pressed, and again after *Leave to the hand*. Before that pyRIS moves nothing.
@@ -234,6 +234,11 @@ It holds the pipette or the electrodes. Known so far: the Mini 25 of Luigs & Neu
 
 To enter in the settings: the COM port, the number of each axis in the control box, and in which direction its count goes on the way into the
 brain. Try the directions without a pipette.
+
+### Luigs & Neumann SM-10
+
+The box is at a COM port through its USB socket. It counts the axes of all that is connected to it: a stage can have 1 to 3 and the manipulator 7 to 9, for example. Close the
+maker's program LNconfig first. The speed is the slow positioning speed that is set at the box.
 
 ### Sensapex uMp
 
