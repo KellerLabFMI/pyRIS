@@ -137,6 +137,17 @@ def no_other_recording(tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def no_crash_before(tmp_path_factory):
+    """No test starts with the question about a pyRIS that crashed, in a test before or on this computer: nobody would answer, and the tests wait for ever."""
+    from pyris.engine import journal
+    folder = tmp_path_factory.mktemp("logs")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(journal, "FOLDER", folder)
+        patch.setattr(journal, "crashes", [])
+        yield
+
+
+@pytest.fixture(autouse=True)
 def look_of_the_lab():
     """The theme of one test must not be that of the next."""
     yield
