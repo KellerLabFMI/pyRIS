@@ -65,6 +65,9 @@ def cfg_of(kind, device, **settings):
     return cfg
 
 
+AWAY = {"x": {"min": 2000, "max": 9000}, "y": {"min": -9000, "max": -2000}, "z_fine": {"min": -9000, "max": -2000}}  # from the zero (zero_too_near)
+
+
 def stage(device, counts=None, **axes):
     """x, y and fine z at the motors 1, 2 and 3."""
     axis = {"motor": None, "counts": counts, "invert": False, "min": -5000, "max": 5000}
@@ -147,7 +150,7 @@ class MotionCard(Line):
 
     def __init__(self, monkeypatch):
         super().__init__(monkeypatch)
-        self.at = {"X": 1000, "Y": 2000, "Z": 3000}
+        self.at = {"X": 300000, "Y": -400000, "Z": -500000}
 
     def answer(self, data):
         if self.baudrate != self.baud:
@@ -175,10 +178,11 @@ class MotionCard(Line):
 def test_scientifica_scale_goes_by_the_version_of_the_card(monkeypatch, version, per_um, baud):
     c = MotionCard(monkeypatch)
     c.version, c.baud = version, baud
-    dev = stage("scientifica-motion-card")
-    assert dev.position() == {"x": 1000 / per_um, "y": 2000 / per_um, "z_fine": 3000 / per_um}
-    dev.move_to({"x": 50.0, "z_fine": 20.0})
-    assert c.at == {"X": 50 * per_um, "Y": 2000, "Z": 20 * per_um}
+    c.at = {"X": 3000 * per_um, "Y": -4000 * per_um, "Z": -5000 * per_um}
+    dev = stage("scientifica-motion-card", **AWAY)
+    assert dev.position() == {"x": 3000, "y": -4000, "z_fine": -5000}
+    dev.move_to({"x": 3050.0, "z_fine": -5020.0})
+    assert c.at == {"X": 3050 * per_um, "Y": -4000 * per_um, "Z": -5020 * per_um}
     c.busy = 3
     dev.stop()
     assert c.sent[-1] == b"S\r" and not c.busy
@@ -199,7 +203,7 @@ class Asi(Line):
 
     def __init__(self, monkeypatch):
         super().__init__(monkeypatch)
-        self.at = {"X": 10000.0, "Y": -20000.0, "Z": 5.0}
+        self.at = {"X": 30000.0, "Y": -40000.0, "Z": 50005.0}
 
     def answer(self, data):
         text = data.decode().strip()
@@ -216,10 +220,10 @@ class Asi(Line):
 @pytest.mark.parametrize("device, baud", [("asi-ms-2000", 9600), ("asi-tiger", 115200)])
 def test_asi(monkeypatch, device, baud):
     c = Asi(monkeypatch)
-    dev = stage(device, z_fine={"invert": True})
-    assert dev.position() == {"x": 1000, "y": -2000, "z_fine": -0.5} and c.baudrate == baud
-    dev.move_to({"x": 1010.0, "z_fine": 3.0})
-    assert c.at == {"X": 10100, "Y": -20000, "Z": -30}
+    dev = stage(device, **{**AWAY, "z_fine": {**AWAY["z_fine"], "invert": True}})
+    assert dev.position() == {"x": 3000, "y": -4000, "z_fine": -5000.5} and c.baudrate == baud
+    dev.move_to({"x": 3010.0, "z_fine": -4990.0})
+    assert c.at == {"X": 30100, "Y": -40000, "Z": 49900}
     c.stops = b":N-21\r\n"  # a move was ended by it
     dev.stop()
     c.stops = b":N-1\r\n"
@@ -258,7 +262,7 @@ def test_mcm3000(monkeypatch):
     dev.move_to({"z_fine": 290.0})
     assert c.at[2] == 7424
     dev.stop()
-    assert c.stopped == [0, 1, 2]
+    assert c.stopped == [2, 0, 1]  # z first
     c.drift = 5  # Stop has no answer: only that it stands still shows that it worked
     with pytest.raises(RuntimeError, match="did not stop"):
         dev.stop()
@@ -297,7 +301,7 @@ def test_zaber(monkeypatch):
     dev.move_to({"y": 210.0, "z_fine": 310.0})
     assert c.at == {(1, 1): 1000, (2, 1): 2100, (2, 2): 3100}
     dev.stop()
-    assert [s for s in c.sent if b"stop" in s] == [b"/1 1 stop\n", b"/2 1 stop\n", b"/2 2 stop\n"]
+    assert [s for s in c.sent if b"stop" in s] == [b"/2 2 stop\n", b"/1 1 stop\n", b"/2 1 stop\n"]  # z first
     dev.close()
     c.warning = "WR"
     with pytest.raises(RuntimeError, match="has not been homed"):
@@ -314,6 +318,23 @@ def test_stage_that_shares_its_line_is_not_opened(monkeypatch):
         with pytest.raises(RuntimeError, match="shared_line"):
             drivers.connect(cfg, "stage")
     assert not c.sent
+
+
+@pytest.mark.parametrize("axes, words", [({**AWAY, "x": {"min": 500, "max": 9000}}, "zero of the controller lies in the allowed travel of x"),
+                                         ({**AWAY, "z_fine": {"min": -9000, "max": 100}}, "deeper than the allowed travel of fine z")])
+def test_stage_whose_zero_can_be_set_by_hand(monkeypatch, axes, words):
+    """During a move a new zero shows at the next reading only if it is away from the travel."""
+    c = Asi(monkeypatch)
+    with pytest.raises(RuntimeError, match=words):
+        stage("asi-tiger", **axes)
+    assert not [s for s in c.sent if s.startswith(b"M ")]
+    dev = stage("asi-tiger", **{**AWAY, "z_fine": {**AWAY["z_fine"], "invert": True}})
+    c.at["X"] = 0.0  # somebody pressed ZERO
+    dev.read()
+    assert "moved without an order" in dev.released and "new zero" in dev.released
+    with pytest.raises(RuntimeError):
+        dev.move_to({"x": 3010.0})
+    dev.close()
 
 
 @pytest.mark.parametrize("axes, words", [({"x": {"max": None}}, "max"), ({"y": {"motor": 1}}, "same motor"), ({"y": {"motor": 4}}, "one of 1, 2, 3"),

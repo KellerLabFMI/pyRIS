@@ -74,7 +74,7 @@ settings. On any other PC it offers all setups, with simulated devices.
 Setups are grouped by room. A setup has one **Main** machine, which starts the recordings, and any number of **Listeners** with a number, which follow its start signal. The
 start window asks for the room, the setup and which of its machines this is.
 
-The modules of a setup are *Imaging*, *Electrophysiology*, *Stimulation*, *VR controller*, *Behaviour*, *Training* and *Auxiliary recorder*. Each is on one machine only. All
+The modules of a setup are *Imaging*, *Electrophysiology*, *Stimulation*, *VR controller*, *Behaviour*, *Training* and *Auxiliary recorder*. *VR controller* is a view of the page *Sensory stimuli*, beside the sound, which goes with *Stimulation*, and the air puff, which goes with *Training*. Each is on one machine only. All
 machines show all modules: those of another machine are locked and stand below the others, and the mouse shows on which machine they are. *Data viewer*, *Recordings*,
 *Channels*, *Devices* and *Settings* can be opened on every machine. *Quests* and *Optics* need no device, so every machine of a setup can have them: they are switched on or
 off for each machine in *Settings, Pages*. On a Listener, *Optics* has the filters and dyes of the setup from the files on that computer (not those in a user profile of the Main),
@@ -240,7 +240,9 @@ other programs that run the same device, and tried with imitations only. They ar
 - **Dispersion compensation** (DeepSee of the InSight) stays as it is set in the maker's program.
 - **Lights with a TTL input** (CoolLED, Lumencor, Thorlabs DC2200, Prizmatix) need no driver: take *LED of another wavelength* and enter its line.
 - **Not supported on purpose:** the older Sutter MP-285 controller. It can crash when its knob box is used while a computer talks to it (documentation of ACQ4).
-- **Cameras with fewer than 16 bits** are refused, because pyRIS would not see when an image is saturated.
+- **These cameras are read with 16 bit only.** If one gives fewer, pyRIS refuses it, because it would not see when an image is saturated.
+- **Zero of the stage.** The controllers of ASI have a button for a new zero, and those of Scientifica may have one. As with the MCM5000, pyRIS then takes control only if the zero lies
+  away from the allowed travel: see [the two-photon page](two-photon.md). At the MPC-200, the MCM3000 and Zaber's stages nobody can set a new zero by hand.
 
 ## Untested devices
 

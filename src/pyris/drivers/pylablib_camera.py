@@ -10,7 +10,7 @@ import time
 import numpy as np
 
 from ..engine.camera import Camera
-from ..engine.config import camera_timed, installed_cameras
+from ..engine.config import camera_timed, installed_cameras, line_time_us
 from ..engine.device import Wire
 from ..engine.resources import share_of_memory
 from ..engine.timing import SensorModel
@@ -120,7 +120,7 @@ class PylablibCamera(Camera):
         size, known = tuple(int(v) for v in self.cam.get_detector_size()), (self.sensor_width, self.sensor_height)
         if size != known:  # then the times of the settings are not those of this camera either
             raise RuntimeError(f"{model} has {size[0]} x {size[1]} pixels, the settings are for one with {known[0]} x {known[1]} (sensor)")
-        self.line_s = self._prepare() or float(self.cfg["sensor"]["line_time_us"]) * 1e-6
+        self.line_s = self._prepare() or line_time_us(self.cfg) * 1e-6
         info = {"model": model, "sensor": size, "line_time_s": self.line_s, "serial": serial}
         ins = self.cfg["board"].get("camera_exposure_in") or []
         if self.index < len(ins) and ins[self.index]:

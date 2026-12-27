@@ -5,6 +5,8 @@ by amsikking). Binary messages, lowest byte first, 460800 baud: 0x040A asks for 
 the question is answered. The question whether a motor is busy (0x0480) did not work for the author of thorlabs_MCM3000, so it is not used: after Stop the
 encoder has to stand still.
 
+The knob box has no button for a new zero, only Thorlabs' own program (manual), which cannot have the port while pyRIS has it.
+
 Counts per µm, from Thorlabs' table: 25.6 for LNR50S, PHYS24M, MTM-FN1 and DRV014, 4.72441 for ZFM2020, ZFM2030 and PLS-X, 2 for MMP-2XY.
 
 Not yet run by pyRIS with a real one. CHECK there with small moves, first of all the direction of z, and Stop.
@@ -20,6 +22,7 @@ from ..serial_stage import SerialStage, wiring
 class Mcm3000(SerialStage):
     driver, title = "mcm3000", "Thorlabs MCM3000"
     wiring = wiring("4.72441 for ZFM and PLS-X, 25.6 for LNR50S and PHYS24M, 2 for MMP-2XY", counts_needed=True)
+    ZERO_BY_HAND = False
     STANDS = 1  # count that a standing axis may differ between two readings
 
     def _channel(self, axis) -> int:
@@ -42,9 +45,9 @@ class Mcm3000(SerialStage):
             self.port.write(struct.pack("<HHHHi", 0x0453, 6, 0, self._channel(a), round(c)))
 
     def _stop(self):
-        for a in self.axes:  # all of them first
+        for a in self._z_first():  # all of them first
             self.port.write(struct.pack("<HBBxx", 0x0465, self._channel(a), 1))
-        do_all(*(lambda a=a: self._stands(a) for a in self.axes))
+        do_all(*(lambda a=a: self._stands(a) for a in self._z_first()))
 
     def _stands(self, axis):
         end = time.monotonic() + 1.0

@@ -2,6 +2,7 @@
 
 import copy
 import math
+import os
 import sys
 import time
 import types
@@ -115,7 +116,12 @@ def test_settings_that_cannot_be_used():
 # ------------------------------------------------------------------ the shader
 @pytest.fixture(scope="module")
 def painter():
-    moderngl = pytest.importorskip("moderngl")
+    # GitHub draws it on Linux, without a graphics card: there nothing may be left out without a word
+    missing = pytest.fail if os.environ.get("GITHUB_ACTIONS") and sys.platform == "linux" else pytest.skip
+    try:
+        import moderngl
+    except ImportError:
+        missing("moderngl is not installed (extra vr)")
     for how in ({}, {"backend": "egl"}):
         try:
             context = moderngl.create_standalone_context(require=330, **how)
@@ -123,7 +129,7 @@ def painter():
         except Exception as error:
             why = error
     else:
-        pytest.skip(f"no OpenGL 3.3 on this computer: {why}")
+        missing(f"no OpenGL 3.3 on this computer: {why}")
     return Painter(context)
 
 

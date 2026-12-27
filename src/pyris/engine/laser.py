@@ -72,7 +72,7 @@ class Laser(Driver):
         self.set_emission(False)
 
     def check_power(self, mw: float) -> None:
-        if mw < 0 or mw > self.max_mw:
+        if not 0 <= mw <= self.max_mw:  # nor what is not a number
             why = self.first_use.why("percent") if self.first_use and 0 <= mw <= self._max_mw else ""
             raise ValueError(f"{mw} mW is outside 0..{self.max_mw:g} mW. {why}" if why else
                              f"{mw} mW is outside 0..{self.max_mw} mW (laser.max_power_mw in the config).")

@@ -9,6 +9,8 @@ follow from the "microstep size" in the data sheet of each stage.
 A stage that has lost its reference position (after its power was off) does not know where it is, and pyRIS refuses it. It is never sent home from here,
 because that is a long way with an objective above the animal: home it in Zaber's program.
 
+The knob of a stage has no way to set a new zero (manual of the X-MCC): it is where the home sensor is.
+
 Not yet run with a real one. CHECK there with small moves, first of all the direction of z.
 """
 
@@ -23,6 +25,7 @@ ANSWER = re.compile(r"@(\d\d) (\d) (OK|RJ) (IDLE|BUSY) (\S\S) (.*?)(?::[0-9A-F]{
 class Zaber(SerialStage):
     driver, title = "zaber", "Zaber stage"
     wiring = wiring("1 / its microstep size in µm", counts_needed=True)
+    ZERO_BY_HAND = False
     MOTORS = ()  # any device of the chain
 
     def _address(self, axis) -> tuple:
@@ -60,4 +63,4 @@ class Zaber(SerialStage):
             self._tell(a, f"move abs {round(c)}", moves=True)
 
     def _stop(self):
-        do_all(*(lambda a=a: self._tell(a, "stop") for a in self.axes))
+        do_all(*(lambda a=a: self._tell(a, "stop") for a in self._z_first()))
