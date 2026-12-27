@@ -194,6 +194,7 @@ def test_the_server_is_away(drive, monkeypatch):
         assert not d.server and not d.record()["complete"]
         d.turn(["Tetrode 1"], 1)
         assert depths(d) == [250]
+        until(d.save_again)  # it is written in a thread, and the next one reads the file
     d = opened(drive())
     assert d.server and depths(d) == [250]
 
