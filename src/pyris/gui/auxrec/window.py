@@ -17,7 +17,7 @@ from ...engine.files import SPACE, FolderWatch
 from ...drivers import choices
 from ...engine.auxrec.settings import LONGEST_S, START_IN, check, saves
 from ...engine.sampling import SHORT_US, n_channels, what_to_know, whole
-from .. import computers, pages_part, theme
+from .. import computers, pages_part, shared_part, theme
 from ..base_window import BaseWindow
 from ..behaviour.page import BehaviourPage
 from ..borders import SIDE, Borders
@@ -28,12 +28,13 @@ from ..recording_list import RecordingsPanel
 from ..settings_page import RESTART, SettingsPage, _Field as F
 from ..stim_page import StimPage
 from ..vr.page import VRPlace
+from ..triggers import share
 from .channels_page import ChannelsPage
 from .page import as_page
 from .training_page import TrainingPage
 
 PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Training", "Channels", "Log", "Settings")
-PAGE_ICONS = ("camera", "ephys", "time-series", "mouse", "lightning", "virtual-reality", "drop", "channels", "log", "gear")
+PAGE_ICONS = ("camera", "ephys", "channels", "mouse", "lightning", "virtual-reality", "drop", "bnc", "log", "gear")
 OF_PROGRAM = ("Acquire", "ePhys", "Behaviour", "VR", "Training", "Channels")  # not there when the window is itself a page of an imaging program, which shows
 # Training and Channels as pages of its own (all_pages.py)
 
@@ -61,9 +62,7 @@ class RateTip(LimitTip):
 
 def sections(cfg: dict) -> list[tuple]:
     return [
-        ("General", ("file_prefix", "current_stack_id_file", "vr_controller_file", "vr_stimulus_file", "min_free_disk_gb"), RESTART, [
-            F(("current_stack_id_file",), "File with the stack ID, written by the main program",
-              tip=f"The main program is the one that starts the recordings. It writes this file before {START_IN} rises. Usually on the NAS."),
+        ("General", ("file_prefix", "vr_controller_file", "vr_stimulus_file", "min_free_disk_gb"), RESTART, [
              F(("vr_controller_file",), "File with the settings of the VR controller",
                tip="The VR controller on this computer writes it. The settings go into the .ach file. Empty: there is none."),
             F(("vr_stimulus_file",), "File with what the virtual reality shows",
@@ -82,6 +81,11 @@ def sections(cfg: dict) -> list[tuple]:
         ("Training", ("hardware",), RESTART, [
             F(("hardware", "valves"), "Board with the valves for water and air puffs", "choice", choices("valves"),
               tip="Lines, times and rules are on the Training page.")]),
+        ("Triggers", ("traces",), RESTART, [
+            F(("traces", "from"), "Computers whose data can start something here",
+              tip="Their names in the network, with ; between them. There, Give the data has to be on (Settings, Triggers). localhost: other pyRIS programs on this computer. "
+                  "Empty: only what this program records."),
+            *share.fields()]),
         ("Board", ("hardware", "analog_in"), RESTART, [
             F(("hardware", "analog_in"), "Board", "choice", choices("analog_in")),
             F(("analog_in", "device"), "Name in NI MAX"),
@@ -125,14 +129,17 @@ class AuxRecWindow(BaseWindow):
         self.training = TrainingPage(engine)
         parts = self._sections()
         self.rate_tip = RateTip(engine, next(f for _, _, _, fields in parts for f in fields if f.path == RATE))
-        below = {"Board": self.rate_tip, "General": theme.Status("idle", FILES_FOLLOW)}
+        below = {"Board": self.rate_tip, "General": theme.Status("idle", FILES_FOLLOW), "Triggers": share.State(engine.link_state)}
+        self.traces_tip = below["Triggers"]
         if host is None:
-            parts = [*parts, computers.SECTION, pages_part.SECTION]
+            parts = [*parts, shared_part.SECTION, computers.SECTION, pages_part.SECTION]
+            below[shared_part.NAME] = shared_part.SharedPart(self.cfg)
             below["Pages"] = pages_part.PagesPart(self)
             below["Computers"] = computers.ComputersPart(self.cfg, self.HERE)
         self.settings = SettingsPage(engine, sections=parts, check=self._check, parts=below)
         for changed in (self.settings.nav.currentRowChanged, self.page_list.opened):
             changed.connect(self.rate_tip.work_out)
+            changed.connect(self.traces_tip.look)
         before = (QtWidgets.QWidget(), self.ephys) if host is None else ()  # images: never on this computer, so the page is empty and locked
         self.behaviour, self.vr = (BehaviourPage(self), VRPlace(self)) if host is None else (None, None)
         self.channels = ChannelsPage(engine, self._channels_changed)
@@ -375,6 +382,8 @@ class AuxRecWindow(BaseWindow):
             self._draw(busy)
             self.stim.update_state()
             self.training.update_state()
+            if seen(self.channels) and self.live_view.due("channels"):
+                self.channels.update_state()
         if now - self._disk_t > 2:
             self._disk_t = now
             self._show_slow()

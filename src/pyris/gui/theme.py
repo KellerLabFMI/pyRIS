@@ -31,6 +31,7 @@ STATUS_KINDS = ("ok", "warning", "error", "idle", "active")
 
 
 DEFAULT = "graphite"  # for whoever has not chosen another one
+LOGO = "carbon"  # the logo has the colours of this theme: gui/logo, docs/logo, and the opening film while the user is not known
 _LAB_COLORS = dict(COLOR)
 THEMES = yaml.safe_load((Path(__file__).parent / "themes.yaml").read_text(encoding="utf-8"))
 _worn = DEFAULT
@@ -451,6 +452,16 @@ def form_field(text, widget, error: QtWidgets.QLabel | None = None) -> QtWidgets
     return w
 
 
+def info_sign(words: str) -> QtWidgets.QLabel:
+    """An "i" that says more when the mouse is on it: what stands on a page itself is one or two lines."""
+    sign = QtWidgets.QLabel()
+    sign.setPixmap(icon("info", "text_secondary").pixmap(18, 18))
+    sign.setToolTip("<qt>" + "<br>".join(map(html.escape, words.split("\n"))) + "</qt>")  # as rich text long lines wrap
+    sign.setAccessibleName("More about this")
+    sign.setAccessibleDescription(words)
+    return sign
+
+
 def side_by_side(*cells) -> QtWidgets.QHBoxLayout:
     """Fields in one row: widgets, or (widget, share of the width)."""
     row = QtWidgets.QHBoxLayout()
@@ -579,12 +590,15 @@ def _kept(key: str, make) -> QtGui.QPixmap | None:
     return pix
 
 
+OWN_ICONS = Path(__file__).parent / "icons"
+
+
 def _own_pixmap(name: str, role: str) -> QtGui.QPixmap | None:
     return _kept(f"pyris {name} {COLOR[role]}", lambda: _draw_own(name, role))
 
 
 def _draw_own(name: str, role: str) -> QtGui.QPixmap | None:
-    own = Path(__file__).parent / "icons" / f"{name}.svg"
+    own = OWN_ICONS / f"{name}.svg"
     if not own.exists():
         return None
     pix = QtGui.QPixmap()
@@ -610,7 +624,10 @@ def show_icon(button: QtWidgets.QAbstractButton, name: str) -> None:
 def icon_button(name: str, words: str, clicked, own: bool = True) -> QtWidgets.QPushButton:
     """A square button with only an icon: what it does is its tooltip and its accessible name."""
     b = QtWidgets.QPushButton()
-    b.setIcon(own_icon(name) if own else icon(name))
+    its = own_icon(name) if own else icon(name)
+    if not own:
+        its.addPixmap(icon(name, "text_disabled").pixmap(64), QtGui.QIcon.Mode.Disabled)
+    b.setIcon(its)
     b.setIconSize(QtCore.QSize(18, 18))
     b.setToolTip(words)
     b.setAccessibleName(words.split(".")[0])

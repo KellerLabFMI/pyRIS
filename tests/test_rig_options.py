@@ -69,6 +69,7 @@ def test_opto_line_on_the_auxiliary_board(tmp_path, start):
     e = start(cfg)
     with pytest.raises(RuntimeError, match="auxiliary computer"):
         e.set_static(laser=True)
+    e.stim.add("opto")
     w = MainWindow(e)
     try:
         w.show()
@@ -79,7 +80,7 @@ def test_opto_line_on_the_auxiliary_board(tmp_path, start):
             app.processEvents()
             time.sleep(0.02)
         view = w.stim.views["opto"]
-        assert view.elsewhere.isVisible() and "auxiliary computer" in view.elsewhere.text() and not view.controls.isVisible()
+        assert view.elsewhere.isVisible() and "on the Listener: control it there" in view.elsewhere.text() and not view.controls.isVisible()
         w.stim.buttons["opto"].click()
         assert not e.stim.uses("opto") and w.stim.use_btns["opto"].isHidden()
         e.start_recording(duration_s=0.5)
@@ -506,6 +507,7 @@ def test_a_settings_file_of_a_two_photon_setup_opens_its_engine(tmp_path, monkey
     monkeypatch.setattr(QtWidgets, "QApplication", lambda *a: app)
     monkeypatch.setattr("labstyle.apply_style", lambda app: None)
     monkeypatch.setattr("pyris.gui.base_window.tell_unexpected_errors", lambda: None)
+    monkeypatch.setattr("pyris.gui.report_window.offer_crash", lambda: None)  # asks, if a pyRIS of another test was killed
     file = tmp_path / "rig.yaml"
     for text, engine in (("rig: {engine: twophoton}", "twophoton"), ("save_folder: data", "widefield")):
         file.write_text(text, encoding="utf-8")

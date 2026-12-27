@@ -6,8 +6,10 @@ None and empty texts stand for what is not known: a driver refuses to start with
 import re
 
 from ..stim.settings import stim_defaults
+from ..triggers.share import SHARE
 
 TWOPHOTON: dict = {
+    "traces": dict(SHARE),  # what other computers may take for triggers: engine/triggers/share.py
     **stim_defaults(),  # stim_lines, stim: the modules of the Stim page
     "save_folder": "data",
     "stack_id_folder": "",
@@ -22,6 +24,7 @@ TWOPHOTON: dict = {
     "vr": {},  # and for the virtual reality and the VR controller: {rig4-2p-aux: aux}
     "behaviour": {},  # and for the behaviour camera: {behaviour-camera: aux}
     "started_by": "",  # who starts a recording: empty the imaging, or the name of one of these setups. See gui/ephys/starter.py
+    "follows": {},  # setup of a page: which imaging it records along with, if there are several kinds: either, or the name of one. See gui/mixed_window.py
     "ephys_folders": "",  # for the data viewer: where ePhys, auxiliary recorder, photometry and behaviour camera of other computers save, with ; in between
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost. Deleted at its end if none were
     # Origin, places, ROIs and reference images of every mouse: see mouse.py. A folder with one folder per user, and in it one per
@@ -52,7 +55,7 @@ TWOPHOTON: dict = {
     "scan": {
         "mirrors": "resonant_galvo",  # resonant_galvo | galvo_galvo: see scan.py. The scanner in devices/ says it
         "mirror_types": ["resonant_galvo", "galvo_galvo"],  # what the scan head of this setup can be; others are refused
-        "pixel_us": 2.0,  # two galvos: time for a pixel
+        "pixel_us": 2.0,  # two galvos: time for a pixel, until acquisition.pixel_us is chosen
         "turn_us": 200.0,  # two galvos: to turn round at the end of each line, where nothing is recorded
         "mirror_lag_us": 100.0,  # two galvos: by so much they follow their voltage late; brings the two directions in line
         "resonance_hz": 12000,  # 12000 or 8000: lines are recorded in both directions, so twice as many per second
@@ -100,7 +103,7 @@ TWOPHOTON: dict = {
         "max_layers": 4,
         "um_per_v": None,  # only to show the distance of the layers in µm
         "limit_v": [0.0, 10.0],  # refused outside
-        "retrace_lines": 150,  # it reaches the next layer within this many lines
+        "retrace_lines": 150,  # steady: it goes back within this many lines, the last of a round; steps: it reaches each layer within so many
         "settle_ms": 50,  # before the scan starts, after the piezo was somewhere else
     },
     "digitizer": {
@@ -120,7 +123,7 @@ TWOPHOTON: dict = {
         "cosine": [],  # coefficients of the 80 MHz filter
         "sine": [],
         # Detectors on analog inputs of the scanner's board, for two galvos. samples_per_pixel, sample_rate_mhz and start_delay follow from
-        # scan.pixel_us, input_rate_mhz and scan.mirror_lag_us (scan.set_timing)
+        # the time for a pixel, input_rate_mhz and scan.mirror_lag_us (scan.set_timing)
         "inputs": ["", ""],  # one per detector, for example ai0
         "input_range_v": 10.0,  # + and -
         "input_rate_mhz": 1.0,  # samples of each input; those of a pixel are averaged
@@ -165,8 +168,9 @@ TWOPHOTON: dict = {
         # it, pyRIS moves nothing and does not even open a real stage: two senders garble each other's commands. false: only one can
         # ever send. Settings, Stage: "Move the stage with pyRIS"
         "shared_line": None,
-        # counts_per_um (rotation: per degree), and the travel that is allowed. z is depth: larger is deeper.
-        "axes": {a: {"motor": None, "counts": None, "invert": False, "min": None, "max": None}
+        # counts of the encoder and steps of the motor per µm (rotation: per degree): the position is read in counts and moves are ordered in steps, which
+        # are not alike (Iris: x 2 and 25.6). And the travel that is allowed. z is depth: larger is deeper.
+        "axes": {a: {"motor": None, "counts": None, "steps": None, "invert": False, "min": None, "max": None}
                  for a in ("x", "y", "z_fine", "z_coarse", "rotation")},
         "tolerance": 1.0,  # µm: a go-to has arrived
         "tolerance_deg": 0.1,
@@ -211,18 +215,24 @@ TWOPHOTON: dict = {
         "duration_s": 300.0,
         "roi": None,  # [x0, y0, width, height] in pixels of the full field; ignored without scan.regions
         "layers": 1,  # planes that the piezo visits in turn, frame by frame
-        "piezo_amplitude_v": 4.0,  # from the first to the last layer
-        "piezo_offset_v": 0.0,  # first layer; without layers the piezo stands there
+        "piezo_movement": "steady",  # steady: at one speed through all layers | steps: it stands still at each layer
+        "piezo_amplitude_v": 4.0,  # of the steady movement in one round; the layers are this / layers apart, with steps too
+        "piezo_offset_v": 0.0,  # where the movement begins; without layers the piezo stands there
         "line_offset": 0,  # samples added to digitizer.start_delay: brings the two scan directions in line
         "average": 4,  # frames averaged for the display
+        "pixel_us": None,  # two galvos: dwell time of a pixel; None: scan.pixel_us
+        "line_average": 1,  # resonant mirror: each line is scanned so many times, and the mean is shown and saved
+        "frame_average": 1,  # each frame that is shown and saved is the mean of so many of its layer
         "opto_turn_round": True,  # light of the opto laser only while the scanner turns round, where nothing is recorded
     },
+    # Which of the two the Acquisition panel offers; off: nothing is averaged, whatever acquisition says (scan.averages)
+    "averaging": {"lines": True, "frames": True},
     "zseries": {
         "start_um": None,  # fine + coarse z, as the stage counts them; only fine z moves
         "stop_um": None,
         "step_um": 5.0,
         "frames": 20,  # per depth
-        "settle_frames": 3,  # after each move
+        "settle_frames": 3,  # after each move; as they are scanned, before frames are averaged
         "order": "stacks",  # time_z: stacks (whole stacks, repeated) | depths (a time series at each depth)
         "repeats": 5,
         "interval_s": 60.0,  # from the start of one stack to the start of the next; 0: at once
@@ -274,6 +284,7 @@ TWOPHOTON: dict = {
     },
     "hologram": {  # data viewer, any z series in 3D (gui/twophoton/hologram_window.py)
         "way": "brightest",  # see hologram.WAYS
+        "deconvolved": False,  # with the PSF of the setup, if one was measured, else inferred from the images
         "corrected": True,  # movement in x and y is taken out; off: the plain mean of the frames of each depth
         "low": {"brightest": 25, "through": 20, "solid": 40}, "high": 90,  # %, Auto contrast: what is darker is left out, what is brighter has full light
         "own": {},  # contrast that was set by hand: {"channel, way": [Auto contrast, low, high, gamma]}, 0 to 255

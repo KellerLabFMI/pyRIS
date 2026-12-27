@@ -64,16 +64,22 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Opto pulses: a hardware timed digital line of the scanner's board to the TTL input of the OBIS (`scanner.opto_line`), and two
       free counters (`scanner.opto_counters`) for light in the turn-round only. The present
       auxiliary program gives its opto signal on Dev2/ao3
-- [ ] Piezo: µm per volt (`piezo.um_per_v`) and its limits (`piezo.limit_v`, now 0 to 10 V). Iris does not make steps: it moves the
-      piezo steadily through all layers and back within the last 150 lines (`AO_LineFrame.vi`), so its images are tilted in z. pyRIS stands still at each
-      layer. To be decided which one is wanted
+- [ ] Piezo: µm per volt (`piezo.um_per_v`) and its limits (`piezo.limit_v`, now 0 to 10 V). Iris moves
+      the piezo steadily through all layers and back within the last 150 lines (`AO_LineFrame.vi`). pyRIS does the same since 2026-12-26
+- [ ] Piezo: compare the steady movement with *Stand still at each layer* (`acquisition.piezo_movement: steps`) on the setup: vibration and distortion of
+      the image, and the last 150 lines of the last layer. Then decide whether the steps stay in pyRIS
 - [ ] **MCM5000: the control box sends on the same serial line as this PC** (confirmed 2026-12-24). Two that send at once garble each other's
       commands, which have no checksum. pyRIS therefore does not open the stage (`stage.shared_line: true`), and the lab's present program
       must not be used together with the box either. Needed: a switch or a small filter device that lets only one of them send, first measured
       which pins the box uses and whether it needs the controller's answers. Then `shared_line: false`
-- [ ] MCM5000: motors 1, 2, 3 are x, y and z with 25.6 counts per µm (from Iris, entered in `stage.axes`). To be measured: direction and
-      allowed travel (`min`, `max`; without them the stage is not opened). Iris has `stage.z.invert` True. Try the direction of z first,
+- [ ] MCM5000: motors 1, 2, 3 are x, y and z (counts and steps from Iris, entered in `stage.axes`). To be measured: direction and
+      allowed travel (`min`, `max`; without them the stage is not opened), with Settings, *Stage x, y, rotation* and *Stage z*, *Measure by moving it by hand*. Iris has `stage.z.invert` True. Try the direction of z first,
       with small steps and nothing under the objective. Iris also knows motor 4 (rotation) and 5 (coarse z): are they on this rig?
+      Motors, from their labels (of rig2-2p, likely the same here): three Lin Engineering 4418S-51D-02RO, 1 A (likely x, y, fine z), one 5718L-01P-RO, 2.8 A (likely coarse z), one Lin
+      Engineering motor on a 7:1 gearbox, label not readable (likely the rotation). Both types have 200 full steps per turn. The numbers per µm, in Iris and the
+      same in Thorlabs' own program: x and y 2 counts of the encoder and 25.6 steps, fine z 10 and 25.6. z series that Iris recorded fit: fine z arrives within about 0.1 µm.
+      Rotation, per degree: 873 counts in both, and 23728.1 steps as at Thorlabs (Iris: 23571). Not entered: coarse z, 1 count and 5 steps per µm in Iris; Thorlabs has none.
+      Direction: *Up* in Iris makes the number of fine z larger on both rigs, in pyRIS larger is deeper, so expect `invert: true`
 - [ ] Rotation stage: counts per degree and the angle with the least light (`power.zero_deg`). Iris uses neither: it moves by counts from
       where the plate is. When it starts and finds no valid position, it calls the present one 200000 (`/1z200000R`), so the zero is most
       likely lost when the controller was off. Then `power.zero_deg` would be wrong, and with it the power: pyRIS has to notice this
@@ -121,7 +127,7 @@ refuses to guess: the device then stays "not found", with the missing setting in
       and without a scan, lit after the program was closed. Not while Iris runs its flicker: both would use counter 2 and the same line
 - [ ] `load_bin` and `readini` read a new recording
 - [ ] Auxiliary program: it reads the stack ID from `TempData\ExpIDlocal\ExpID.txt` now; pyRIS writes
-      `current_stack_id_file` (json) and stack IDs from the lab's new folder
+      it into the shared folder of the Main (docs/setups-and-devices.md), and takes stack IDs from the lab's new folder
 
 - [ ] `stack_id_folder`: `StackIDs` on the lab's NAS. It is empty (2026-12-23), the first number is 350000. Enter it in the lab's private settings when the full setup
       passed its tests; until then pyRIS uses test numbers

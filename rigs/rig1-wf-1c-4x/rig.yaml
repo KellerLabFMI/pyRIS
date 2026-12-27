@@ -2,7 +2,7 @@
 # not checked on the setup): work through TODO.md beside this file.
 # rigs/rig1-wf-2c/rig.yaml shows every setting with its explanation; what is not said here has the program's default.
 # Four widefield setups on one computer, A to D: each has its own camera, its own NI board on USB and its own LED.
-# This file holds what they share; <A to D>/rig.yaml what differs. Each is acquired by itself, with its own stack IDs.
+# This file holds what they share; <A to D>/rig.yaml what differs. The VR controllers and the displays are its parts, folders vrcontrol and vr. Each is acquired by itself, with its own stack IDs.
 rig:
   title: "Widefield, four setups A to D, one camera each"
   engine: widefield
@@ -31,4 +31,4 @@ acquisition:
   mode: simultaneous  # one LED: on during the whole recording
 
 # The virtual reality and the VR controller that belong to this setup, and on which computer each is (imaging or aux). Page VR controller
-vr: {rig1-wf-1c-4x-aux: imaging}
+vr: {rig1-wf-1c-4x: imaging}  # its parts vrcontrol and vr

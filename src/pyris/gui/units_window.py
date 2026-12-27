@@ -12,11 +12,11 @@ import math
 from PySide6 import QtCore, QtWidgets
 
 from ..engine import profiles, users
-from ..engine.config import load_config
+from ..engine.config import load_config, top_count
 from ..engine.engine import Engine
 from ..engine.files import camera_folder, check_disks, recording_folders, records_folder, shared_drives
 from ..engine.timing import move_roi
-from ..rigs import unit_problems
+from ..rigs import beside_problems, unit_problems
 from labstyle import SIZE, icon, set_kind
 
 from . import theme
@@ -132,6 +132,7 @@ class _Tile(QtWidgets.QFrame):
         size = (e.sensor.width, e.sensor.height)
         if self.panel.sensor_size != size:
             self.panel.set_sensor_size(*size)
+        self.panel.set_top_count(top_count(win.cfg))
         a = win.cfg["acquisition"]
         self.panel.set_region(a.get("roi"))
         slot = min(win._by_slot, default=0)
@@ -164,12 +165,24 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
     """Widefield setups. Those of another kind have a subclass with their own overview (vrcontrol/units_window.py)."""
 
     TILE = _Tile
-    PAGES = ("All setups",)  # of its own; each setup has a whole window with pages
+    SHARED_VR = True  # one page VR controller for all of them
+    ALL = "All setups"  # the tab of the overview
+    PAGES = (ALL,)  # of its own; each setup has a whole window with pages
+
+    @staticmethod
+    def units_of(rig) -> dict:
+        return rig.units
+
+    @staticmethod
+    def words(name: str) -> str:
+        """What one of them is called."""
+        return f"Setup {name}"
 
     def __init__(self, rig, simulate: bool, user: str | None = None, step=lambda words: None):
         """step: told what begins. user: each setup opens with the profile of this user ("": of no user); None: with what it had last."""
         super().__init__()
         self.rig, self.simulate = rig, simulate
+        self.units = self.units_of(rig)  # name -> rig file
         self.setWindowTitle(f"pyRIS {rig.id}")
         self.resize(1700, 1000)
         self.place = OwnPlace(self, rig.id, profiles.split(user or "")[0], users.folder(rig.path))  # the profiles are those of the single setups
@@ -200,15 +213,15 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
         outer.addWidget(bar)
         self.pages = QtWidgets.QStackedWidget()
         outer.addWidget(self.pages, 1)
-        self.tiles = {name: self.TILE(name) for name in rig.units}
+        self.tiles = {name: self.TILE(name) for name in self.units}
         self.pages.addWidget(self._build_overview())
         self.detach = Detacher(self, self.place.display)
         QtCore.QTimer.singleShot(0, self.detach, self._restore)
-        self.tabs.addTab("All setups")
-        for name in rig.units:
-            self.tabs.addTab(f"Setup {name}")
-            step(f"Setup {name}")
-            self._open_or_plain(name, self._profile_of(user, rig.units[name]))
+        self.tabs.addTab(self.ALL)
+        for name in self.units:
+            self.tabs.addTab(self.words(name))
+            step(self.words(name))
+            self._open_or_plain(name, self._profile_of(user, self.units[name]))
         self.tabs.currentChanged.connect(self._tab_changed)
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._tick)
@@ -246,7 +259,7 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
                                  "and duration.\nSave folder, mouse ID, note and everything on the other pages "
                                  "stay as they are.")
         menu = QtWidgets.QMenu(self.copy_btn)
-        for name in self.rig.units:
+        for name in self.units:
             menu.addAction(f"From setup {name} to the other ticked setups", lambda n=name: self._copy_settings(n))
         menu.addSeparator()
         self.undo_action = menu.addAction("Undo the last copy", self._undo_copy)
@@ -289,18 +302,18 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
     # ------------------------------------------------------------------ the setups
     def _open(self, name: str, profile: str) -> None:
         """Start the engine and the page of one setup, the first time or again with another profile."""
-        path = self.rig.units[name]
+        path = self.units[name]
         cfg = profiles.load(profile, path) if profile else load_config(path)
         cfg["_simulate"] = self.simulate
         profiles.remember(profile, path)
         win = self.new_page(name, cfg)
         win.setParent(self.pages, QtCore.Qt.WindowType.Widget)  # both at once: Qt works out the style of the whole page each time
         win.resources.hide()  # it is above the pages, for all setups
-        at = 1 + list(self.rig.units).index(name)
+        at = 1 + list(self.units).index(name)
         self.wins[name] = win
         self.pages.insertWidget(at, win)
         win.closed.connect(lambda: self._closed(name))
-        if getattr(win, "vr", None) is not None:
+        if self.SHARED_VR and getattr(win, "vr", None) is not None:
             win.vr.share = lambda: (self._vr_page(), name)
         self.page_made(name, win)
         if self.tabs.currentIndex() == at:
@@ -335,7 +348,7 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
 
     def _reopen(self, name: str) -> None:
         old = self.wins.pop(name)
-        if getattr(old, "vr", None) is not None:
+        if self.SHARED_VR and getattr(old, "vr", None) is not None:
             old.vr.let_go()
         self.pages.removeWidget(old)
         old.deleteLater()
@@ -359,7 +372,7 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
             if not profile:
                 raise
             # a damaged profile must not leave the setup without its page
-            self._problem(f"Setup {name}: {error} It was opened without a profile.")
+            self._problem(f"{self.words(name)}: {error} It was opened without a profile.")
             self._open(name, "")
 
     def chosen(self) -> dict:
@@ -599,10 +612,10 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
 
     def _show_states(self) -> None:
         """What the others do is seen on every page."""
-        for i, (name, w) in enumerate(zip(self.rig.units, map(self.wins.get, self.rig.units)), 1):
+        for i, (name, w) in enumerate(zip(self.units, map(self.wins.get, self.units)), 1):
             if w is not None:
                 words = w.state_shown()[1]
-                text = f"Setup {name}" + (f": {words}" if not words.startswith("Idle") else "")
+                text = self.words(name) + (f": {words}" if not words.startswith("Idle") else "")
                 if self.tabs.tabText(i) != text:
                     self.tabs.setTabText(i, text)
 
@@ -643,6 +656,14 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
         ev.accept()
 
 
+def window_of(rig):
+    """The class of the window for this setup, which opens several programs."""
+    if rig.beside:
+        from .mixed_window import MixedWindow
+        return MixedWindow
+    return window_class(rig.engine)
+
+
 def window_class(engine: str):
     if engine == "vrcontrol":
         from .vrcontrol.units_window import VRUnitsWindow
@@ -656,15 +677,15 @@ def window_class(engine: str):
 def start(app, rig, simulate: bool, steps, user: str | None = None, opening=None) -> int:
     """Check that the setups do not share a device, open them, and run until the window is closed. opening: what is seen until then (opening.py)."""
     if not simulate:
-        problems = unit_problems({n: load_config(p) for n, p in rig.units.items()})
+        problems = unit_problems({n: load_config(p) for n, p in rig.units.items()}) if rig.units else beside_problems(rig)
         if problems:
             if opening is not None:
                 opening.hide()
             QtWidgets.QMessageBox.critical(None, f"pyRIS {rig.id}", "\n".join(problems)
-                                           + f"\nEnter it in {rig.folder}/<setup>/rig.yaml.")
+                                           + (f"\nEnter it in {rig.folder}/<setup>/rig.yaml." if rig.units else ""))
             return 1
     steps("modules of the setups loaded")
-    win = window_class(rig.engine)(rig, simulate, user, opening.step if opening is not None else lambda words: None)
+    win = window_of(rig)(rig, simulate, user, opening.step if opening is not None else lambda words: None)
     steps("windows made, processes of the devices started")
     win.place.open()
     win.show()

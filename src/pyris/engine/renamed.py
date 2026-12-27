@@ -1,7 +1,7 @@
 """Setups that had another name. What was saved under the old one goes on under the new one. No Qt in here.
 
 Since 24 December 2026 the computer beside an imaging setup is one setup, named after it with -aux. Before, its auxiliary recorder, its VR controller
-and its virtual reality were setups with names of their own."""
+and its virtual reality were setups with names of their own. Since 27 December 2026 this holds for setups on a single computer too: they have no -aux."""
 
 from __future__ import annotations
 
@@ -9,8 +9,13 @@ from pathlib import Path
 
 from .savefile import write_text
 
-# old folder in rigs/ -> new one
+# old folder in rigs/ -> new one. If a setup had several old names, the latest comes first
 OLD = {
+    # since 27 December 2026: what runs on the computer of an imaging setup is a part of it
+    "rig1-wf-optostim-aux": "rig1-wf-optostim/vrcontrol",
+    "rig1-wf-optostim-photometry": "rig1-wf-optostim/photometry",
+    "rig1-wf-1c-4x-aux/vr": "rig1-wf-1c-4x/vr",
+    "rig1-wf-1c-4x-aux": "rig1-wf-1c-4x/vrcontrol",
     "rig4-aux": "rig4-2p-aux",
     "rig4-vrcontrol": "rig4-2p-aux/vrcontrol",
     "rig4-vr": "rig4-2p-aux/vr",
@@ -18,32 +23,48 @@ OLD = {
     "rig1-wf-2c-vrcontrol": "rig1-wf-2c-aux/vrcontrol",
     "rig2-2p-vrcontrol": "rig2-2p-aux",
     "rig2-wf-1c-vrcontrol": "rig2-wf-1c-aux/vrcontrol",
-    "rig1-wf-optostim-vrcontrol": "rig1-wf-optostim-aux",
-    "rig1-wf-1c-4x-vrcontrol": "rig1-wf-1c-4x-aux",
-    "rig1-wf-1c-4x-vr": "rig1-wf-1c-4x-aux/vr",
+    "rig1-wf-optostim-vrcontrol": "rig1-wf-optostim/vrcontrol",
+    "rig1-wf-1c-4x-vrcontrol": "rig1-wf-1c-4x/vrcontrol",
+    "rig1-wf-1c-4x-vr": "rig1-wf-1c-4x/vr",
     "rig2-eeg": "rig2-wf-1c/eeg",  # since 25 December 2026: a part of its imaging setup
 }
+_LONGEST = sorted(OLD, key=len, reverse=True)  # the parts before the setup that they were in
 
 
 def new_name(name: str) -> str:
     """The present name of a setup or of one of its units ("<setup> A"); any other name as it is."""
-    first, blank, rest = name.partition(" ")
-    return OLD.get(first, first).replace("/", " ") + blank + rest
+    for old in _LONGEST:
+        said = old.replace("/", " ")
+        if name == said or name.startswith(said + " "):
+            return OLD[old].replace("/", " ") + name[len(said):]
+    return name
 
 
-def old_file(file: Path, rigs: Path) -> Path | None:
-    """Where this file of a setup was under the old name. rigs: the folder of all setups."""
-    rel = file.relative_to(rigs).as_posix()
-    for old, new in sorted(OLD.items(), key=lambda x: -len(x[1])):  # the parts before the setup that they are in
+def new_setup(name: str) -> str:
+    """The same for a name in the settings that stands for a setup with all its parts, such as `vr: {rig1-wf-1c-4x-aux: imaging}`."""
+    new = new_name(name)
+    return new.split(" ")[0] if new != name and name.endswith("-aux") else new
+
+
+def old_files(file: Path, rigs: Path) -> list[Path]:
+    """Where this file of a setup can be under old names, the latest first. rigs: the folder of all setups."""
+    rel, out = file.relative_to(rigs).as_posix(), []
+    for new in sorted(set(OLD.values()), key=len, reverse=True):
         if rel.startswith(new + "/"):
-            return rigs / old / rel[len(new) + 1:]
-    return None
+            out += [rigs / old / rel[len(new) + 1:] for old, to in OLD.items() if to == new]
+            break
+    return out
+
+
+def _under(place: str) -> str:
+    """The old folder that this place in rigs/ belongs to, or an empty text."""
+    return next((old for old in _LONGEST if place == old or place.startswith(old + "/")), "")
 
 
 def new_text(text: str) -> str:
     """Saved settings name files in the folder of the setup, for example that of the ball calibration."""
-    for old, new in OLD.items():
-        text = text.replace(f"rigs/{old}/", f"rigs/{new}/")
+    for old in _LONGEST:
+        text = text.replace(f"rigs/{old}/", f"rigs/{OLD[old]}/")
     return text
 
 
@@ -63,7 +84,7 @@ def carry_files(rigs: Path) -> list[str]:
         if not folder.is_dir() or (folder / "rig.yaml").exists() or not (rigs / new / "rig.yaml").exists():
             continue  # a setup that somebody made under this name is not touched
         for file in sorted(folder.rglob("*")):
-            if _copy(file, rigs / new / file.relative_to(folder)):
+            if _under(file.relative_to(rigs).as_posix()) == old and _copy(file, rigs / new / file.relative_to(folder)):
                 done.append(file.relative_to(rigs).as_posix())
     return done
 

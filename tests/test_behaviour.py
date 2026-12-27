@@ -367,6 +367,8 @@ class Camera:
 
 
 class Signal:
+    timed = False
+
     def __init__(self, plan):
         self.plan = plan
 

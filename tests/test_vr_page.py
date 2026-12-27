@@ -11,7 +11,7 @@ from pyris.engine import helpers, streams
 from pyris.engine.config import load_config
 from pyris.engine.vr import host
 
-DOME, FLAT = "rig4-2p-aux vr", "rig1-wf-1c-4x-aux vr"
+DOME, FLAT = "rig4-2p-aux vr", "rig1-wf-1c-4x vr"
 
 
 def settings(rig, **more):
@@ -26,8 +26,8 @@ def test_the_list_has_the_dome_and_the_flat_displays():
 def test_the_screen_and_the_controller_of_the_setup_come_first():
     aux, flat = settings("rig4-2p-aux", _simulate=True), settings("rig1-wf-1c-4x", _simulate=True)
     assert host.usual_screen(aux, "aux") == DOME and host.controller_of(aux, "aux", DOME) == "rig4-2p-aux vrcontrol"
-    assert host.usual_screen(flat, "imaging") == FLAT and host.controller_of(flat, "imaging", FLAT) == "rig1-wf-1c-4x-aux"
-    assert host.controller_of(aux, "aux", FLAT) == "rig1-wf-1c-4x-aux"  # tried with simulated devices
+    assert host.usual_screen(flat, "imaging") == FLAT and host.controller_of(flat, "imaging", FLAT) == "rig1-wf-1c-4x vrcontrol"
+    assert host.controller_of(aux, "aux", FLAT) == "rig1-wf-1c-4x vrcontrol"  # tried with simulated devices
     aux["display"]["vr_screen"] = FLAT
     assert host.usual_screen(aux, "aux") == FLAT
     real = {**aux, "_simulate": False}

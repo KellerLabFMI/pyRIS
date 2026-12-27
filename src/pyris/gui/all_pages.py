@@ -24,8 +24,8 @@ from .log_panel import LogPanel
 from .page_list import MODULES, module_of
 from .recording_list import RecordingsPanel
 
-ICONS = {"Acquire": "camera", "ePhys": "ephys", "Stim": "lightning", "VR": "virtual-reality", "Behaviour": "mouse", "Training": "drop", "Record": "time-series",
-         "Playback": "play", "Recordings": "clipboard", "Channels": "channels", "Devices": "plug", "Settings": "gear",
+ICONS = {"Acquire": "camera", "ePhys": "ephys", "Stim": "lightning", "VR": "virtual-reality", "Behaviour": "mouse", "Training": "drop", "Record": "channels",
+         "Playback": "film-strip", "Recordings": "clipboard", "Channels": "bnc", "Devices": "plug", "Settings": "gear",
          "Optics": "prism", "Quests": "quests"}
 
 
@@ -57,8 +57,7 @@ def _microscope(cfg: dict):
 
 def reasons(window) -> dict:
     """page -> why it is locked: on which machine of the setup it is."""
-    known = rigs.rigs()
-    return machines.lock_reasons(rigs.setups(), _own_setup(window.cfg), lambda opens: known[opens].computers if opens in known else ())
+    return machines.lock_reasons(rigs.setups(), _own_setup(window.cfg), rigs.computers_of)
 
 
 def make(window, page: str) -> QtWidgets.QWidget:

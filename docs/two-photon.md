@@ -38,16 +38,43 @@ described in [Files](files.md#two-photon).
 
 ![Time + z with both channels in one image](screenshots/twophoton_z_series.png)
 
+### Resonant scanner
+
+The first scan turns the resonant scanner on, and it stays on until the program closes. It needs minutes to warm up, so turn it on early: Settings, Scanner,
+*Resonant scanner*, below its amplitude. There it can also be turned off, but not while images are taken or the monitor flickers.
+
 ### Piezo and line offset
 
-- Set the number of piezo layers, the amplitude (volts from the first to the last layer) and the offset (volts of the first layer).
-  With one layer the piezo is off and stands at the offset. Volts outside the limits of the setup are refused.
+- Set the number of piezo layers, the amplitude and the offset. The piezo begins at the offset and moves at one speed through all layers, as in the
+  LabVIEW program. The amplitude is how far it would get in one whole round, so the layers are amplitude / layers apart. In the last 150 lines of
+  the last layer (`piezo.retrace_lines`) it goes back: these lines are not at the depth of the layer. The images are slightly tilted in z.
+- *Stand still at each layer* makes it stop at each layer instead, at the depth that the middle of the image has with the steady movement. It then
+  moves in the first 150 lines of every image.
+- With one layer the piezo is off and stands at the offset. Volts outside the limits of the setup are refused.
 - *Line offset* brings the two scan directions in line, by hand or with *Measure*. It also works during live view.
 
 ### Imaging region
 
 Switched off on rig2-2p and rig4-2p, which always image and record the full field. With `scan.regions: true` in the `rig.yaml` the
 region is drawn on the image, and a thumbnail shows it in the full field. Fewer lines are faster.
+
+### Averaging and pixel dwell time
+
+These fields are on the Imaging page, under *Acquisition*. They hold for the live view and for recordings:
+
+| Field | Shown with | What it does |
+|---|---|---|
+| **Pixel dwell time** | two galvos | How long the beam stays on each pixel. A resonant mirror has a fixed speed, so there is no such field |
+| **Line averaging** | resonant x, galvo y | Each line is scanned up to 32 times in turn, and the mean is one line of the image |
+| **Frame averaging** | both | Up to 200 frames, one after the other (of the same piezo layer), become one |
+
+- The frame rate falls by as much: 60 Hz with 2 times for each line and 3 frames is 10 Hz. The rate on the page and in the `.ini` is that of the averaged frames.
+- **The files hold the averaged frames. The single scans are not kept.** The `.ini` then has `pyris.scan.line_average` and `pyris.scan.frame_average`.
+- *Frames per depth* counts averaged frames. *Frames left out after each move* counts them as the scanner makes them.
+- With line averaging the image is the mean of both scan directions, so the line offset cannot be measured meanwhile; pyRIS says so.
+- *Average* above the images is something else: only the images on the screen, the files keep every frame.
+- **Settings, *Averaging*,** has a tick box for line and one for frame averaging. Without it the field is not shown and nothing is averaged. On
+  rig2-2p and rig4-2p both are off at first.
 
 ## Scan mirrors
 
@@ -62,7 +89,7 @@ rig2-2p and rig4-2p have no other mirrors, so two galvos are grey there (Setting
 digitizer. One NI board moves both mirrors and reads the PMTs, so it needs two analog outputs (a third one for a piezo) and one fast analog input
 for each PMT. The FPGA card of the present setups cannot read such a scan, and pyRIS says so if the two are combined.
 
-- **Enter for these galvos:** time for a pixel, time to turn round at the end of a line, and how late the mirrors follow their voltage. The
+- **Enter for these galvos:** time for a pixel (the start value of *Pixel dwell time*), time to turn round at the end of a line, and how late the mirrors follow their voltage. The
   start values are only a guess that has to be checked with an oscilloscope, first with the laser blocked.
 - **Shutter:** without a resonant mirror the beam stands still between scans. The shutter opens only when the mirrors move and closes before they stop.
   If the board fails, the scan ends, but for some tenths of a second the beam can stand on one place.
@@ -137,6 +164,42 @@ Once only one of the two can send, allow it in Settings, Stage, *Move the stage 
 
 **To put the objective back after adding water:** press *keep this z*, lift the objective with coarse z, add water, lower it roughly
 with coarse z, then *go to* the kept z.
+
+### Find motor, counts and travel by moving the stage by hand
+
+pyRIS has to know for each axis which motor it is, how many counts of the encoder and how many steps of the motor make one µm (rotation: one degree), and how far it may go. The position is read in counts and a move is ordered in steps; they are not alike. *Measure by moving it by hand*
+in Settings, *Stage x, y, rotation* and *Stage z*, finds this. You move the stage with the control box; pyRIS only reads what the motors count and moves nothing.
+
+> **Reading is sending too.** Close Iris first. The control box may stay connected: move with the box, take your hands off it, wait until the stage stands still, then
+> read. While moving the stage with pyRIS is locked, each reading needs your tick that nobody touches the box. If pyRIS says again and again that the readings do not
+> agree, unplug the box for each reading. All this is for reading only: moving with both connected is not safe.
+
+**Counts**
+
+1. Choose the axis and press *Measure counts*. This reads the start.
+2. Move only this axis, with the control box and not at the knob of the motor, by a distance that you measure: with a dial gauge, a caliper, or the scale of a rotation. x and y: a few mm; fine z: 0.5 mm or more, **up**, away from
+   the sample; rotation: 10 degrees or more. Enter the distance and press *Read*.
+3. Go back to the start and press *Read*. If there and back differ by more than 2 %, measure again.
+4. If pyRIS says *as entered*, your measurement confirms the numbers of the setup, and they stay, because they are more exact than a distance measured by hand. If not, compare with Iris
+   and Thorlabs' own program: x and y 2 counts and 25.6 steps per µm, fine z 10 and 25.6. The rotation has 873 counts and 23,728.1 steps per degree (Thorlabs; Iris has 23,571 steps), coarse z 1 and 5 per µm (Iris only).
+   If yours are far from these, do not enter them.
+5. *Enter in the settings*. It holds from the next start.
+
+**Travel:** press *Measure travel*, go to one end that is safe, *Read*, go to the other end, *Read*. An end is as far as nothing touches, not as far as the motor goes.
+Where the motor goes no farther, the controller tells no position: move back a little, then *Read*. If the zero is set again at the touch panel of the controller, the travel and the saved
+places are no longer true: measure again.
+
+**Zero after power off:** the travel and the saved places are only right if the controller keeps its count. *Check the zero* reads it before and after you switch the
+controller off and on. First raise the objective, because z may sink without power.
+
+| | Found this way? |
+| --- | --- |
+| Motor of an axis, counts and steps per µm or degree | Yes. Not more exact than the distance that you measured |
+| Direction | z: yes. x, y and rotation: pyRIS keeps what is entered, because either direction can be the positive one |
+| Allowed travel | Yes, the ends that you choose |
+| Zero kept when switched off | Yes |
+| How the image moves with the stage | No: use *Calibrate* or [Size of a pixel](#measure-the-size-of-a-pixel) |
+| Speed, acceleration, play | No |
 
 ### Measure the size of a pixel
 
@@ -271,6 +334,9 @@ no network and no graphics card. To look for spines use [Spine3D](#spine3d-dendr
   the next. *As recorded* shows the plain mean of the frames of each depth. If the check still runs, this one is there first.
   Once both were calculated you can switch at once, from the same side: a structure that is
   straight in one and jagged or blurred in the other shows what the movement does. The text at the lower left says how much was found.
+- **Deconvolved** takes the blur of the microscope out of the images as far as the noise allows, in x, y and z together ([how](#averaging-and-deconvolving-a-z-series)). It uses the PSF that was measured on this
+  setup, or infers one from the images if there is none; the text at the lower left says which one, and its widths. Some of the spread in z stays. The mean images are there first, and once both
+  were calculated you can switch at once. It is ticked by itself if *Deconvolve* is on in the data viewer.
 - **Downsampled, for a quick view** is on at first: only some frames of each depth are used (600 in all, at least 8 of each depth), evenly over its time. Untick it to use
   all of them, which gives less noise. The present picture stays until then. With 30 depths of 200 frames (750 x 400 pixels) and 4 cores, the first picture came after 2 s, the
   corrected one after 15 s (8 s of it for the check), and that of all frames took 43 s.
@@ -289,9 +355,47 @@ no network and no graphics card. To look for spines use [Spine3D](#spine3d-dendr
 - **Click a place** to see where it is; the data viewer goes to its depth.
 - **Save picture** writes what you see as a `.png` file.
 
-It shows the mean image of each depth, deconvolved if *Deconvolve* is on in the data viewer. After a change there press *Hologram* again. Each channel is brightened by itself: do not compare the brightness of two channels, or measure any, in it. The scale bar holds for the middle of the stack:
+It shows the mean image of each depth. Each channel is brightened by itself: do not compare the brightness of two channels, or measure any, in it. The scale bar holds for the middle of the stack:
 what is nearer looks larger. Files of Iris do not say the size of a pixel: enter it on the left. Recordings are only read, and while anything is recorded nothing is
 calculated or drawn.
+
+### In a VR headset
+
+**VR headset**, below the hologram, shows the same stack in a Meta Quest 3, on black or in the room around you. The browser of the headset draws it, so no app is needed, no graphics
+card in the computer, and nothing is sent to a server elsewhere.
+
+1. Open a z series as a hologram and press *VR headset*. A window shows an address and a code. The headset can load the stack only while this window is open.
+2. Connect the headset, in one of these ways:
+   - **Network:** headset and computer in the same network. It can also be a router of your own without internet, or a laptop outside the lab's network on which pyRIS opens a copy
+     of the recording (*Data viewer* in the start window needs no setup). A computer in several networks lists the address of each: use the one that begins like that of the headset.
+   - **USB cable:** press *Connect by USB cable*, then open `https://localhost:8443` in the headset. This needs no network, but the headset has to be in
+     [developer mode](https://developers.meta.com/vr/documentation/native/android/mobile-device-setup-quest/), for which Meta asks for a registered developer, and the program `adb`
+     (Android SDK Platform-Tools) on the PATH of the computer. Press the button again after the cable was unplugged.
+3. Open the address in the browser of the headset. It warns that it does not know this computer, because pyRIS makes its certificate itself: choose *Advanced*, then *Proceed*.
+4. Enter the code, then choose *Show it on black*. *Show it in the room* leaves the room visible, dimmed to a quarter; the panel in the headset has a slider for it.
+
+| In the headset | |
+|---|---|
+| Hold and turn | trigger or grip of a controller, or pinch with a hand |
+| Larger, smaller | hold with both and move them apart or together |
+| Cut into it | stick up, or *Cut* on the panel; the cut faces you when it begins, then stays in the stack. Stick down takes it back |
+| Look inside | lean your head into the stack. What is right in front of your eyes fades, because nobody can look at it with both eyes |
+| Turn like a turntable | stick left, right |
+| Contrast of a channel | point at the panel on the right and pull with the trigger or a pinch: lower and upper limit in the histogram, gamma, *Auto* |
+| Move the panel, put it away | grip while you point at it, or trigger or pinch beside its buttons; *Hide* |
+| Movement corrected, deconvolved, z-spread | the ticks on the panel. The computer calculates it, which the panel says; until then the stack stays as it is |
+| Other way of showing | A or X, or the panel |
+| Back to the start | B or Y, *Back to the start* on the panel, or the button of the headset that brings things in front of you |
+| Help, leave | *Help* and *Leave* on the panel. The first time the help is there for a minute |
+
+Contrast and way of showing are the same in the hologram and in the headset: what you set in one is set in the other, and pyRIS keeps it like any contrast that is set by hand. Channels, colours,
+depths and a cut of the hologram are seen in the headset about a second later. It shows at most eight channels.
+Large stacks are sent with at most 384 points along the longest side and 16 million in all, half as many with more than four channels. The headset shows
+72 pictures a second. If it cannot keep up, the stack is drawn coarser until it is smooth, and finer again when there is time; words, panel and frame stay sharp. Fewer channels are faster.
+
+If the address does not open: Windows asks once whether Python may be reached from the network, and somebody with administrator rights has to allow it. Some networks keep Wi-Fi and cable apart.
+After ten wrong codes nobody is let in until you press *New code*. **While anything is recorded, nothing is calculated or sent**; the headset keeps what it has loaded,
+and its contrast still works there. The hologram follows after the recording. It was tried in an emulated headset only, not yet in a real one.
 
 ## Size of a pixel
 
@@ -340,7 +444,11 @@ The data viewer shows the button **Spine3D** (experimental) above the images whe
    field is empty, the newest one that was trained with the answers of the page [Quests](quests.md). Untick *By itself, when a z series is shown* if
    you do not want that; then *Find dendrites and spines* starts it. Click a spine, or its
    row in the table, to see which one it is. Other probabilities can be tried without waiting for the network again.
-8. **Save results** writes a new folder `<recording>_<channel>_3d` (chosen dendrites: `..._3d_dendrites`) beside the other records of the recording: `stack.tif` (never sharpened),
+8. **VR headset** shows the same in a Meta Quest 3, connected [as for the hologram](#in-a-vr-headset): everything, or only the chosen dendrites, which are larger and finer there. A or X, or the
+   panel, switches between *Images*, with the dendrites and spines in their colours over them, and *Model*. The window switches as well, and what you change in it is seen in the headset:
+   the ticks below the picture, the contrast, *Control the z-spread*. Dendrites are chosen in the window. The model has no grey picture below it there. Of a whole field, thin spines
+   are only a few points wide: choose dendrites to look at them. It was tried in an emulated headset only.
+9. **Save results** writes a new folder `<recording>_<channel>_3d` (chosen dendrites: `..._3d_dendrites`) beside the other records of the recording: `stack.tif` (never sharpened),
    `stack_sharpened.tif` if the PSF was used, the tables `spines.csv` and
    `dendrites.csv` (spines per µm), and `training_*.tif`: images and masks that can be corrected and used for more training in DeepD3.
 
@@ -462,12 +570,8 @@ pyRIS has no network in it, because those that come with Cellpose were trained w
    with the network, and puts a `.pth` beside it, with which it can be trained further.
 3. On the computer with pyRIS: `uv sync --extra spines` (with the other extras of the setup), then choose the file in the window.
 
-Before anybody has marked cells, `tools/cellpose/firstlabels.py` makes labels of those on which several searches agree, and `tools/cellpose/review.py` shows
-the doubtful ones on sheets, to say by eye which are cells. `tools/cellpose/training.py` trains a network further with these labels and with those of people,
-and compares the new one with the old one at places that it was never trained with; with `--turns 4` each place is once kept apart, and the network that stays
-learns from all of them. `tools/cellpose/blind.py` then shows the cells that only one of the two finds, mixed, so that somebody can say which are cells
-without knowing whose they are. `tools/cellpose/compare.py` compares networks and settings without any marks: by how many cells are found again in another
-recording of the same place.
+`tools/cellpose/training.py` trains a network further with the cells that people have marked on the page [Quests](quests.md), and compares the new one with the
+old one at places that it was never trained with; with `--turns 4` each place is once kept apart, and the network that stays learns from all of them.
 
 ## Opto stimulation
 
@@ -533,7 +637,7 @@ two-photon spectra, a light path with what is lit now, and an assessment of
 
 The filters shown at first are an example and are marked as such.
 
-*Ray diagram* is a small optics simulator, here with laser, scan mirror, scan and tube lens, and a PMT as its example: see
+*Ray diagram* is a small optics simulator, here with the laser, the scan mirrors, scan and tube lens, and the PMTs behind the filters of the light path: see
 [Optics](widefield.md#optics) of the widefield page.
 
 ## Safety

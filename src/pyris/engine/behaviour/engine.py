@@ -127,6 +127,7 @@ class BehaviourEngine(StartsUp):
         self.still: tuple[str, dict] = ("", {})  # what the network found in a still image: its name, {body part: (x, y, likelihood)}
         there = cfg["hardware"]["pulse_in"] != drivers.NONE
         self.pulses = Pulses(i["name"] for i in (pulse_inputs(cfg, drivers.is_simulated(cfg, "pulse_in")) if there else ()))  # of the stimulation
+        self.signal_lost = ""  # why it is not known whether the Main computer records
         self.pulses_from = self.pulses_error = ""  # what reads their inputs, and why it does not
         self.simulated = drivers.is_simulated(cfg, "trigger_in")
         self._simulated_main = tempfile.TemporaryDirectory(prefix="pyris-behaviour-") if self.simulated and host is None else None
@@ -372,12 +373,20 @@ class BehaviourEngine(StartsUp):
             f = self._files[value["file"]]
             f.told = value
             self._finish.put(f)
+        elif what == "signal":
+            self.signal_lost = value
+            if value:
+                self._msg(f"The start signal is not known: {value}. " + ("This recording goes on until the signal is known again, or until Stop."
+                          if self._current is not None and not self._current.by_hand else "Recordings of the Main computer are missed meanwhile."), "ERROR")
+            else:
+                self._msg("The start signal is known again.")
         elif what == "missed":
             self.follower.may_have_missed(value)
         elif what == "error":
             self._msg(value, "ERROR")
         elif what == "stopped":
             self._halt.set()
+            self.signal_lost = ""
             self.listening = False
         elif what == "exposure":
             self.cfg["exposure_ms"] = value
@@ -537,7 +546,7 @@ class BehaviourEngine(StartsUp):
         if self.host is not None:
             return self.host.leader()
         if self.stack_id_file is None:
-            raise RuntimeError("no file with the stack ID is set")
+            raise RuntimeError("the shared folder of the Main is not known")
         return stackid.read_current(self.stack_id_file)
 
     def stack_id_state(self) -> tuple[str, str]:
@@ -545,7 +554,7 @@ class BehaviourEngine(StartsUp):
         if self.simulated and self.host is None:
             return "ok", "Simulated Main computer, test stack IDs"
         if not self.tells_ids:
-            return "warning", "No file with the stack ID is set"
+            return "warning", "The shared folder of the Main is not known"
         if self.follower.error:
             return "error", f"The stack ID of the Main computer cannot be read: {self.follower.error}"
         return ("ok", "Takes the stack ID of the Main computer") if self.follower.known else ("idle", "Not read yet")
@@ -584,7 +593,7 @@ class BehaviourEngine(StartsUp):
             raise RuntimeError(problem)
         self._check_disk()
         if not self.tells_ids:
-            self._msg("No file with the stack ID is set: recordings will only get temporary names.", "WARN")
+            self._msg("The shared folder of the Main is not known (Settings, Main and Listeners): recordings will only get temporary names.", "WARN")
         self.follower.restart()
         self._halt = halt = threading.Event()
         self._main_thread = threading.Thread(target=self._look_before, args=(halt,), name="stack ID", daemon=True)

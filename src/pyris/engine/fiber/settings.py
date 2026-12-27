@@ -12,7 +12,7 @@ FIBER = _merge(DEFAULTS, {
     # suffix: the name of the channel in the window; the files of a fiber recording have none (S1-T350012.tif)
     "cameras": [{"suffix": "fibers", "serial": 0, "interface": "", "led": 0, "installed": True,
                  "offset_counts": 100}],  # what the camera adds to every pixel; only for ΔF/F on the screen
-    "sensor": {"width": 1200, "height": 1200, "line_time_us": 20.56, "dual_half_readout": False, "roi_x_step": 4, "roi_y_step": 4,
+    "sensor": {"width": 1200, "height": 1200, "pixel_um": None, "line_time_us": 20.56, "dual_half_readout": False, "roi_x_step": 4, "roi_y_step": 4,
                "roi_symmetric_vertical": False, "pixel_rate_hz": 0, "timestamp": "none", "readout_overlap": False,
                "frame_overhead_us": 100},
     "leds": [{"name": "LED 595", "do_line": "", "suffix": "fibers", "center_nm": 595, "fwhm_nm": 30}],  # no line: on all the time

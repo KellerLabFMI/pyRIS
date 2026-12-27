@@ -48,7 +48,7 @@ from .files import record_folder
 from .journal import commands
 from .recorded import base_of
 from .runningmean import RunningMean
-from .widfile import HEADER, WidReader, read_wii
+from .widfile import HEADER, MAX_COUNTS, WidReader, read_wii
 
 STAMP_PIXELS = 14
 FIBER_CHANNEL = "fibers"  # a fiber recording has one movie, without a channel in its name, and two files that are no movies
@@ -223,6 +223,12 @@ class Movie:
     def _frames_csv(self) -> Path | None:
         own = self.path.with_name(self.path.stem + "_frames.csv")
         return next((p for p in (own, *([Path(self.records) / own.name] if self.records else [])) if p.exists()), None)
+
+    @property
+    def top_count(self) -> int:
+        """The largest count that the camera could report: the .wii says it if it read with fewer than 16 bits."""
+        bits = str(self.info.get("Bits_per_pixel", ""))
+        return 2 ** int(bits) - 1 if bits.isdigit() else MAX_COUNTS
 
     def _blank_frames(self) -> np.ndarray:
         return self._read_blank(self.n)

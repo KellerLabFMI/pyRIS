@@ -2,7 +2,6 @@
 rig:
   title: Setup B
 save_folder: data/B
-current_stack_id_file: data/B/current_stackid.json
 board:
   device: Dev3  # LabVIEW (GK_RIG01_PIX.ini). Not checked in NI MAX
 cameras:  # serial: tells which of the four cameras this is

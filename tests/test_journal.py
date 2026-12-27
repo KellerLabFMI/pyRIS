@@ -147,20 +147,21 @@ def test_words_belong_to_commands():
     from pyris.engine.behaviour.engine import BehaviourEngine
     from pyris.engine.engine import Engine
     from pyris.engine.ephys.engine import EphysEngine
+    from pyris.engine.events.control import BehaviourEvents
     from pyris.engine.manipulator import Manipulator
     from pyris.engine.auxrec.stim import AuxStim
     from pyris.engine.fiber.engine import FiberEngine
     from pyris.engine.photometry.engine import PhotometryEngine
     from pyris.engine.playback import Player
     from pyris.engine.stim.control import ImagingStim
-    from pyris.engine.twophoton import finder, head, mouse, pixelsize, powerlog, psf, stage, stagejob, tour
+    from pyris.engine.twophoton import finder, head, mouse, pixelsize, powerlog, psf, stage, stagejob, stagevalues, tour
     from pyris.engine.twophoton.engine import TwoPhotonEngine
     from pyris.engine.vrcontrol.engine import VRControlEngine
     owners = {"": (Engine, FiberEngine, TwoPhotonEngine, AuxRecEngine, VRControlEngine, PhotometryEngine, EphysEngine, BehaviourEngine),
-              "finder": (finder.Finder,), "pixel_size": (pixelsize.PixelSize,), "psf": (psf.PsfMeasurement,),
+              "finder": (finder.Finder,), "pixel_size": (pixelsize.PixelSize,), "stage_values": (stagevalues.StageValues,), "psf": (psf.PsfMeasurement,),
               "tour": (tour.Tour,), "sample_power": (powerlog.PowerMeasurement,), "head": (head.HeadCalibration,),
               "map": (stage.StageMap,), "mouse": (mouse.MousePlaces,), "job": (stagejob.StageJob,), "playback": (Player,),
-              "stim": (AuxStim, ImagingStim), "manipulator": (Manipulator,)}
+              "stim": (AuxStim, ImagingStim), "events": (BehaviourEvents,), "manipulator": (Manipulator,)}
     for title in words.WORDS:
         owner, _, method = title.rpartition(".")
         assert any(hasattr(c, method) for c in owners[owner]), title
@@ -213,7 +214,8 @@ def test_what_is_pressed_and_typed(log):
 
 
 # ------------------------------------------------------------------ a program that did not close
-def test_a_crash_is_told_at_the_next_start(tmp_path):
+def test_a_crash_is_told_at_the_next_start(tmp_path, monkeypatch):
+    monkeypatch.setattr(journal, "crashes", [])  # else a later test that starts the program is asked about this crash, and waits for ever
     crash = ("import faulthandler, pathlib, sys\nfrom pyris.engine import journal\n"
              "journal.start(folder=pathlib.Path(sys.argv[1]))\nfaulthandler._sigsegv()")
     subprocess.run([sys.executable, "-c", crash, str(tmp_path)], capture_output=True, timeout=60)

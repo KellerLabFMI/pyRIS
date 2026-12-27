@@ -15,7 +15,7 @@ from itertools import zip_longest
 
 import numpy as np
 
-from .config import START_OUT, camera_timed, plays_opto, stands_in
+from .config import START_OUT, board_simulated, camera_timed, leds_apart, plays_opto, stands_in
 from .opto import PulseTable
 from .timing import Schedule, rest_ticks
 
@@ -118,7 +118,8 @@ class OutputLines:
             camera_trigger=[line_bit(x) if c.get("installed", True) and not camera_timed(cfg) else None
                             for c, x in zip_longest(cfg["cameras"], b["camera_trigger_lines"][:len(cfg["cameras"])],
                                                     fillvalue="")],
-            led=[line_bit(x["do_line"]) for x in cfg["leds"]],
+            # those of a Listener's board are not lines of this one; the simulated board stands for both
+            led=[line_bit(x["do_line"]) if board_simulated(cfg) or not leds_apart(cfg) else None for x in cfg["leds"]],
             laser=line_bit(b["laser_line"]) if plays_opto(cfg) else None,
             marker=line_bit(b.get("frame_marker_line", "")),
             active=line_bit(b.get("acquisition_active_line", "")),

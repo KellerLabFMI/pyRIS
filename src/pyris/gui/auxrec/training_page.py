@@ -1,4 +1,4 @@
-"""The page Training of the auxiliary recorder: water and air puffs for licks (engine/licks/).
+"""The page Training of the auxiliary recorder: water and air puffs for licks (engine/licks/). Its second view has the behaviour events (events_view.py).
 
 On the left the training that runs, its counts, and valves opened by hand. On the right the rules, the lick detectors and the outputs, which cannot be changed meanwhile.
 """
@@ -19,8 +19,10 @@ from .. import tables, theme
 from ..borders import SIDE, Borders
 from ..detach import seen
 from ..stim_generator import number_box
+from .events_view import EventsView
 
 OUTCOMES = {"a": "Lick A", "b": "Lick B", "none": "No lick"}
+VIEWS = ("Training with licks", "Behaviour events")
 KINDS = ("Name", "Begins with", *OUTCOMES.values())
 COUNTS = ("Kind", "Trials", *OUTCOMES.values(), "Other")
 CHANCE = Field("", "Probability", " %", hi=100, decimals=1)
@@ -71,14 +73,29 @@ class TrainingPage(QtWidgets.QWidget):
         self._refused = ""
         self._boxes: list = []  # (widget, path in the settings, factor of the number that is shown)
         self._counted = None
-        lay = QtWidgets.QHBoxLayout(self)
+        lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(SIZE["gap"])
+        self.views = QtWidgets.QTabBar()
+        for words in VIEWS:
+            self.views.addTab(words)
+        self.views.currentChanged.connect(self._view_chosen)
+        lay.addWidget(self.views)
+        self.stack = QtWidgets.QStackedWidget()
+        lay.addWidget(self.stack, 1)
+        self.events: EventsView | None = None  # made when it is opened for the first time
         columns = Borders(SIDE, "training")
-        lay.addWidget(columns)
+        self.stack.addWidget(columns)
         self.locked = [self._trials(), self._gets(), self._detectors(), self._outputs()]  # while it runs
         columns.add(_scrolled(self._run_panel(), self._hand_panel()), 440)
         columns.add(_scrolled(*self.locked), share=1)
         self.refresh()
+
+    def _view_chosen(self, k: int) -> None:
+        if k == 1 and self.events is None:
+            self.events = EventsView(self.engine)
+            self.stack.addWidget(self.events)
+        self.stack.setCurrentIndex(k)
 
     # ------------------------------------------------------------------ fields
     def _bind(self, widget, *path, factor: float = 1.0):
@@ -380,6 +397,9 @@ class TrainingPage(QtWidgets.QWidget):
         """Whatever changes by itself. Called about ten times per second."""
         t = self.training
         if not anew and not seen(self):
+            return
+        if self.views.currentIndex() == 1:
+            self.events.update_state()
             return
         running, hand, listening = t.running, t.by_hand, self.engine.listening
         problems = [] if running else t.problems()

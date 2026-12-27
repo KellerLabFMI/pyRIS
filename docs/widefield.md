@@ -2,7 +2,7 @@
 
 What it drives:
 
-- one or two cameras (pco.edge 4.2, pco.panda or Photometrics Prime 95B): one channel per camera, or two channels on one camera
+- one or more cameras (pco.edge 4.2, pco.panda or Photometrics Prime 95B): one channel per camera, or several channels on one camera
 - LEDs with a TTL input (up to 1 kHz). LED drivers with USB (Thorlabs DC22) are put into TTL mode at a set current when the program starts
 - optionally an opto laser (Coherent OBIS, or any laser with a TTL input), aimed by a Thorlabs galvo scan head
 - one NI board, the master clock for every camera trigger, LED, laser pulse and galvo sample
@@ -50,7 +50,7 @@ Times are per camera. The frame rate is the rate of each channel.
 
 ### Simultaneous
 
-Both cameras expose together and both LEDs are on together. This is the fastest mode.
+All cameras expose together and all LEDs are on together. This is the fastest mode.
 
 ### Minimal crosstalk
 
@@ -73,11 +73,45 @@ other LED goes on, and so on. **The exposure you set is the camera exposure**, a
 - The sample is lit longer: 15.4 ms instead of 9 ms per frame on the 1200 x 1108 ROI.
 - The LED must be steady while it is on.
 
+### Three or more cameras
+
+Several cameras on one optical path, with a dichroic for each further one, record at the same time: one channel, one LED and one `.wid` for each, all with one
+stack ID. Choose how many under *Camera* when you make or change a setup.
+
+| Mode | What happens | Frame rate of each channel, full frame of the pco.edge 4.2, 9 ms |
+|---|---|---|
+| Simultaneous | all cameras expose together, all lights on together: only the filters separate the channels | 99.8 Hz with three cameras |
+| Minimal crosstalk, Sequential | one camera after the other within each cycle, each with its own light | 16.7 Hz with three cameras |
+
+- **All cameras are the same model,** because the timing is computed for one sensor. Their serial numbers say which one sees which channel.
+- **Lines:** each camera needs a line for its trigger and each light one for its TTL input, all on port0 of one board.
+- **Lost frames:** the board can check the exposure output of as many cameras as it has counters: four on an X Series board (PCIe-6363). More can record, without this check.
+- **Disk and memory:** each camera adds its full data rate. *Own folder for each camera* divides them over several drives.
+- **Optics:** enter the splitters of each camera in the order in which the light meets them (*splitter 1*, *splitter 2*). Until then pyRIS computes no crosstalk that means anything.
+- Cameras that run at their own rate cannot record together: the lights can follow only one of them.
+- The new setup window offers up to eight cameras and eight lights. More are possible in `rig.yaml`.
+- Tried with simulated cameras only.
+
 ### Why the readout time matters
 
 The pco.edge 4.2 is a rolling-shutter camera: its rows start one after the other, over the readout time (about 5.4 ms for 1108 rows, 10 ms
 for the full chip). All rows expose together only for the camera's exposure less the readout, and in minimal-crosstalk mode the LED is lit
 for that long. A lower ROI reads out faster and gives more light.
+
+### Faster readout with fewer bits
+
+Settings, Cameras, *Faster readout with fewer bits per pixel* (`sensor.fast_readout`). It is **off on every setup**, and is used after a restart. Only for a camera that has
+such a mode (`fast_mode` in its file in `devices/`); for the others the tick box is grey.
+
+| | Prime 95B, 16 bits (usual) | Prime 95B, 12 bits |
+|---|---|---|
+| Time per row | 20.56 µs | 10.42 µs (manual, not measured) |
+| Full frame, data sheet | 41 per second | 82 per second |
+| A pixel is full at | about 80,000 electrons, 65,535 counts | about 10,000 electrons, 4,095 counts |
+
+Use it if the frame rate is not enough and the image is not bright. The counts of the two modes cannot be compared. The `.wid` file has the same format, with 16 bits
+for every pixel; the `.wii` file then says `Bits_per_pixel = 12`. A pco.edge 4.2 or pco.panda 4.2 has no faster mode: their full speed is with 16 bits.
+**Not yet tried with a real camera.**
 
 ### Cameras without a trigger input
 
@@ -87,6 +121,10 @@ mode or opto stimulation. Settings, Cameras, *Frames are started by* (`board.fra
 Only one LED, on during the whole recording: Channels, *Single channel*, choose the LED, and Mode *Simultaneous* with *LEDs on continuously*. This needs
 no exposure output, and it also works with small boards such as USB-6001 and USB-6009, which cannot switch LEDs with the frames. With one camera
 for several LEDs the file has the suffix of the LED, for example `ch405`.
+
+**The LEDs are at the Listener.** If the board of the Main cannot switch LEDs with the frames, the board of a Listener can: Settings, *LEDs are switched by*
+(`board.leds_by`). The exposure output of the camera and the LEDs are then connected to the Listener's board. pyRIS must be open on the Listener; if it is not,
+imaging does not start and says why. While it images, the Listener compares the light of every exposure with its channel, and the Main tells what did not fit.
 
 ## Brain areas
 
@@ -161,7 +199,9 @@ With a fluorescent slide it finds which galvo volts belong to which camera pixel
 - **Light path:** a diagram of the upright microscope. The beams have the colour they carry, and each element shows its transmission curve.
   Drag the elements; their places are kept per microscope. It follows the hardware live: LEDs on or pulsed, laser armed or firing, shutters
   open or closed (`shutters:` in `rig.yaml`, automatic or manual), cameras live or recording.
-- **Ray diagram:** a small optics simulator to try a layout before building it. It starts with an example, not with the optics of the setup.
+- **Ray diagram:** a small optics simulator to try a layout before building it. It starts from the light path of this setup: its
+  LEDs, filters, dichroics and cameras. Distances, focal lengths and the objective are not in the light path. They are assumed, and marked so until you
+  type in the real ones. It follows the light path until you change something, from then on your layout is kept. *Start again* goes back to the light path.
   - *Add* an LED, a laser, a sample that fluoresces, lenses, objective, iris, mirror, scan mirror, dichroic, filter, camera or detector, and
     click where it should stand. Drag it to move it.
   - *XY scan head*, *Beam expander* and *Beam condenser* are two mirrors or lenses that move and turn as one. The two lenses stay at the right
