@@ -610,6 +610,7 @@ def test_the_window_shows_one_depth_of_the_lens(window):
     f.plane.activated.emit(2)
     wait(lambda: f.saved and f.saved[0].info["plane"] == 1)
     assert 0 < f.saved[0].counts.sum() < 0.5 * whole and e.flim.plane == 1
+    wait(f.live_btn.isEnabled)  # at the next tick of the window; a click before does nothing
     f.live_btn.click()
     e.start_live()
     wait(lambda: e.flim.view is not None and e.flim.view.info["plane"] == 1 and f.depth_btn.isEnabled())
