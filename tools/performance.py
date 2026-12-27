@@ -84,17 +84,27 @@ def _end(engines) -> None:
     os._exit(0)  # a window that asks something must not hold this up
 
 
+def _image(images, i: int, brighter: float):
+    """The i-th image. It is unlike the 63 before it, as those of a camera are: all of them in turns, brighter by so much each time. The histogram
+    is counted every 0.1 s and drawn while it changes. When the images were only repeated, it met the same one again and again if one took about 6.3 ms,
+    was not drawn any more, and the same program was a third quicker than with any other speed (#485)."""
+    turn = i // len(images) % (64 // len(images))
+    return images[i % len(images)] + images[0].dtype.type(turn * brighter)
+
+
 def _live(rig: str, images, show) -> dict:
     """Opening the window, then new images as quickly as they can be drawn."""
     took, app, engines, window = _window(rig)
     window.timer.stop()
     panels = [p for p in window.panels if p.isVisible()]
+    brighter = images[0].std() / 40
 
     def update(i):
+        image = _image(images, i, brighter)
         began = time.perf_counter()
         window._tick()
         for p in panels:
-            show(p, images[i % len(images)], i)
+            show(p, image, i)
         app.processEvents()
         return (time.perf_counter() - began) * 1000
     for i in range(10):
@@ -311,8 +321,8 @@ class Comparison:
         for k in range(n):
             for what in whats:
                 for version in list(self.code)[::1 if k % 2 == 0 else -1]:
-                    print(f"{what}, {version} version", flush=True)
                     got = self.measure(what, self.code[version])
+                    print(f"{what}, {version} version:", ", ".join(f"{k} {v:.4g}" if isinstance(v, float) else f"{k} {v}" for k, v in got.items()), flush=True)
                     if "error" in got:
                         self.errors[what, version] = got["error"]
                         continue

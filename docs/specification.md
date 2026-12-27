@@ -450,15 +450,17 @@ Three more views in the Optics tab (gui/lightpath.py, gui/spectrum_view.py):
   the TTL and goes `shutter_close_ms` after it. Both are measured at the setup; without them no opto plan runs. A pulse is at least as long as the opening, the
   mirrors wait for the closing before they move, and several points in one event are refused.
 - Ray diagram (engine/rays.py, gui/ray_view.py): elements in space (x, y the table, z the height), kept per microscope in optics.yaml under
-  `rays`; without it the example is shown. `trace()` follows rays in space for the drawing and for the light lost at the edge; `Path` unfolds the
+  `rays`; without it the layout follows the light path (engine/ray_start.py, see below). `trace()` follows rays in space for the drawing and for the light lost at the edge; `Path` unfolds the
   axis of each source and calculates planes, magnification, focus and aperture with ray transfer matrices. Thin lenses, ideal for `surface: aspherical`; a spherical one
   bends each ray at both surfaces (Snell's law, N-BK7, no thickness, no dispersion) in `trace()`, while the planes stay those close to the axis. The slope at the
   sample stands for n·sin(angle), so that the pupil of an objective has the radius f·NA. Each source has one wavelength, and a dichroic either
   reflects or passes it. XY scan head, beam expander and beam condenser are two elements
   with the same `group` number: they move, turn and are deleted together. The view *Laid out flat* is the one from the side with the
   depth (y) added to x (`VIEWS` in gui/ray_view.py). Image planes are conjugate to the sample, pupil planes to the back focus of the objective. A two-photon focus is
-  given by the formulas of Zipfel et al. 2003, for an evenly filled pupil. It uses no data of the setup except the first LED, the first
-  channel, the sensor width and the imaging wavelength, for the example. Calculated only while the view is open, and when something is changed.
+  given by the formulas of Zipfel et al. 2003, for an evenly filled pupil. Calculated only while the view is open, and when something is changed.
+  engine/ray_start.py makes the layout from the light path: LEDs, filters, dichroics (`bands`: what passes, where one edge does not say it), splitters, cameras or
+  PMTs, scan mirrors and laser of the setup, and one sample for each colour, at the middle of what reaches its detector. All other values (places, focal lengths,
+  objective, how LEDs are combined) are assumed so that everything is in focus. They stand in `assumed` of the element until the user types in another one.
 - Spectrum explorer: tick any fluorophore, opsin, LED (bare or as delivered at the sample), filter,
   dichroic (T and R), camera detection path or the laser; linear or log scale (blocking), with a
   readout of every ticked curve at the cursor (values below 1 % also as OD).
@@ -1035,14 +1037,25 @@ in both directions, so files, display, ROIs and data viewer are the same. Never 
 - *Waveforms.* x is even while pixels are recorded and turns with an even acceleration in `scan.turn_us`; it goes beyond the field by a quarter of the
   turn, in pixels. y moves to the next line during the turn. The number of lines played is always even, so that the loop has no jump.
 - *Lag.* `scan.mirror_lag_us` takes the place of `digitizer.start_delay`, and `samples_per_pixel` and `sample_rate_mhz` follow from the time for a pixel
+  (`acquisition.pixel_us`, or `scan.pixel_us` until one is chosen; the engine sends them with each scan to the acquisition process)
   (`scan.set_timing`). Line offset, turn-round light of the opto laser and calibration of its scan head then work as with a resonant mirror.
 - *Shutter.* It opens once the board has given samples (`Scanner.moving`), during the first frame. The frames that began before are left out like those of
   `dark_ms`, and the opto pulses are moved by as many lines.
 - *Opto pulses* have one sample per pixel on the clock of the outputs (`PixelPulseOutput`), without counters.
 - *Numbers in the file* are the mean of the samples of a pixel in steps of the board (16 bit), with the sign of `digitizer.polarity`.
 
+**Averaging of lines and frames** (`scan.averages`, `worker.Averager`). `ScanPlan.line_average` scans are one line of the image, `frame_average` frames of a layer
+one frame. Files, display, traces, opto log and all numbers of frames count what is saved; `swept_lines`, `scan_rate_hz` and `look_rate_hz` what the scanner
+makes. The digitizer reads frames of `swept_lines` lines, so the program of the FPGA card stays the same; y galvo and piezo get one value for each swept
+line. The loop adds in whole numbers (int32) and rounds once. If the digitizer lost some scans, their frame is the mean of the others and the program says how
+many such frames there are; a frame of which nothing came is a lost one. Find reference and the size of a pixel use frames before they are averaged; the PSF page and the
+calibration of the opto scan head average nothing. `averaging.lines` and `averaging.frames` switch it off for a setup, whatever `acquisition` says; then plan,
+waveforms and `.ini` are the same as without this function. Never run on hardware.
+
 **The resonant scanner stays on.** The first scan turns it on; it goes off when the program closes, not between scans. So the animal does not
-hear when a scan starts, and the scanner is warm. A control of its own in the window is still to come.
+hear when a scan starts, and the scanner is warm. Its exact frequency depends on the temperature and changes for minutes after it was turned on. *Resonant
+scanner* in Settings, Scanner, below its amplitude, turns it on before the first scan, and off (not while images are taken or the monitor flickers), and says for
+how long it has been on.
 
 **Start of a scan.** The first frame has come 1.94 s after the start of the FPGA card (rig4, 2026-12-23, two bitfiles), and until then the y galvo most likely gets
 no line pulse. The beam must not stand on one line of the sample, so the shutter opens when the first frame has come. The
@@ -1082,10 +1095,13 @@ arrows for x, y and rotation: "right" is to the right on the screen. The curves 
 Nothing that is saved is flipped: `.bin`, ROI and reference files, snapshots. The words "View flipped" stand above each image, and the
 `.ini` notes it (`pyris.view_only_flip_x`, `pyris.view_only_flip_y`).
 
-**Piezo.** Layer k of n stands at offset + amplitude x k / (n - 1) volts, 1 to 4 layers. In the first `piezo.retrace_lines` lines of
-each frame it moves there from the layer before; these lines are not at one depth. With one layer it is off and stands at the offset. After a
-stop it goes back to the first layer. `piezo.um_per_v` is only for showing µm. That the amplitude of the present program is the
-whole way, too, is an assumption.
+**Piezo.** 1 to 4 layers (n). `acquisition.piezo_movement: steady` (default, decided 2026-12-26: less vibration and distortion, and the tilt is smaller
+than that of the cortical surface): it moves from the offset at a speed of amplitude per round, and goes back in the last `piezo.retrace_lines`
+lines of the last layer, as Iris does on rig4 (`AO_LineFrame.vi`). It gets to offset + amplitude x (1 - retrace_lines / lines of the round), which has
+to be inside `piezo.limit_v`. `steps`: it stands still at each layer and moves there in the first `retrace_lines` lines of each frame. Both have layer k (from 0) at
+offset + amplitude x (k + 0.5) / n, for the steady movement in the middle of the frame, so they can be compared at the same depths. With one
+layer it is off and stands at the offset; it also goes back there after a stop. `piezo.um_per_v` is only for showing µm. The movement is saved
+(`pyris.piezo_movement` in the `.ini`, `_acq.json`). That the piezo follows its voltage a little late is not corrected.
 
 **FPGA card.** The values that belong to a bitfile are in `devices/ni5772-*.yaml` with its signature; another bitfile is refused. They
 were read from the source of Iris (r289, June 2020; for rig4 the files of its PC). On the card of rig4, dark frames came at 60.12 per
@@ -1917,7 +1933,11 @@ Shreyas, 2026-12-24: the EEG recorded so far with Open Ephys and HACER-MAN has t
   Board" 0.2.7, through the maker's `liboni`. Checked by running the plugin's own C++ and this driver against one imitated board: identical
   samples in seven cases; the registers differ only where no recording is affected (light on the board, lines out, inputs that are not used).
 - **Driver of the XDAQ** (`drivers/electrodes/xdaq.py`): through the maker's package `pyxdaq` 0.8 (MIT). Tried with the real package against an imitated device.
-- **Lost samples** (`drivers/counted.py`): both boards number their samples. Missing ones are filled with the last value and counted; a gap of more
+- **Drivers for Neuropixels** (issue #486; `drivers/neuropixels.py` with what they share, `drivers/neuropix.py` for imec's library, `drivers/electrodes/neuropixels_pxi.py`,
+  `_onebox.py`, `_xdaq.py`): the order of the steps and the maps of the electrodes follow the plugin of Open Ephys. imec's library is not in the repository, it is loaded from
+  where Open Ephys has put it; the XDAQ goes through `pylibxdaq` (MIT), which `pyxdaq` brings. One probe is one board, because every headstage has its own
+  clock; samples are numbered by the time that comes with each. Tried only against imitated libraries. No setup uses them, so nothing of them is loaded.
+- **Lost samples** (`drivers/counted.py`): the boards number their samples. Missing ones are filled with the last value and counted; a gap of more
   than 10 s ends listening with a message.
 - **Reference** only in the window and for the detectors, never in the file: a mean that was taken off cannot be put back.
 - **Sync pulse** (`sync.py`): high and low for a random time between 0.5 and 1 s, as measured in a recording made with HACER-MAN. It comes from the program,

@@ -47,6 +47,13 @@ The LEDs are on an Arduino on COM5 now (its sketch has 470 nm on pin 3 and 565 n
   mode light on TTL, about 3.2 A shown on the Devices page, dark until the board switches it on, no flash at the start
 - [x] Without galvos the digital outputs run on their own clock: the PCIe-6363 is an X series board, which has one (10)
 
+**Filters** (Optics page, saved as `optics.yaml` here)
+
+- [x] Main dichroic: Semrock FF395/495/610-Di01-25x36 (told on 27 December 2026; bands from the [data sheet](https://photonics.laser2000.co.uk/products/light-delivery-and-control/microscopy-filters/individual-filters/all-microscopy-filters/395-495-610-nm-brightline-triple-edge-standard-epi-fluorescence-dichroic-beamsplitter/))
+- [ ] It reflects 570-596 nm, and at 565 nm it is on an edge that the data sheet does not give: import its measured curve
+- [x] Excitation filter of LED 565: passes 553.8-581.2 nm (half maximum), measured with a spectrometer. Its part number is not known
+- [ ] Excitation filter of LED 470, camera splitter, emission filters: still an example
+
 **Measure on the rig**
 
 - [ ] Test outputs, one after the other (11)

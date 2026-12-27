@@ -10,6 +10,7 @@ from labstyle import SIZE
 
 from ...engine.auxrec.settings import START_IN
 from ...engine.config import save_overrides
+from ...engine.ephys.device import usual_channels
 from ...engine.ephys.settings import check, kind
 from .. import tables, theme
 from ..borders import SIDE, UP, Borders
@@ -22,7 +23,8 @@ NUMBERS = ("per_volt", "gain")
 WORDS = {"patch": "Units per volt: for 1 V at the input with a gain of 1, as in the manual of the amplifier; empty if it is not known yet. The gain is "
                   "what is set at the amplifier. An amplifier that tells its settings (Settings, Amplifier) enters both for the potential and the current.",
          "electrodes": "Inputs: A1-7 is electrode 7 of the headstage A1 (XDAQ: 1-7 for HDMI port 1), in uV. With dc at the end, 1-7dc, the unfiltered signal "
-                       "of a headstage for stimulation, in mV. ADC1 to ADC8 are the analog inputs of the board, in V."}
+                       "of a headstage for stimulation, in mV. ADC1 to ADC8 are the analog inputs of the board, in V. P1-7 is channel 7 of a Neuropixels "
+                       "probe and P1-7lfp its LFP band, if it gives one by itself (1.0 and Opto), in uV."}
 NO_CHANNEL = "Line of the NI board (Settings)"
 
 
@@ -71,7 +73,7 @@ class ChannelsPage(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
         self.msg = theme.Status()
-        for words, do in (("Add channel", self._add), ("Remove channel", self._remove)):
+        for words, do in (("Add channel", self._add), ("Remove channel", self._remove), *(() if self.cell else (("Usual channels", self._usual),))):
             b = QtWidgets.QPushButton(words)
             b.clicked.connect(lambda _=False, do=do: do())
             row.addWidget(b)
@@ -119,6 +121,13 @@ class ChannelsPage(QtWidgets.QWidget):
     def _remove(self) -> None:
         for r in sorted({i.row() for i in self.table.selectedIndexes()}, reverse=True):
             self.table.removeRow(r)
+        self._names()
+
+    def _usual(self) -> None:
+        """Those that a new setup with this board gets, in place of all that are in the table."""
+        self.table.setRowCount(0)
+        for c in usual_channels(self._wanted()["hardware"]["electrodes"]):
+            self._add(c)
         self._names()
 
     def _text(self, r: int, c: int) -> str:

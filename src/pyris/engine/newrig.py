@@ -23,6 +23,7 @@ from . import computer
 from ..drivers import NONE, SIMULATED, catalogue
 from . import lab_shared, profiles, users
 from .config import LAB_KEYS, LAB_REPO, _merge, camera_timed, complete, defaults, installed_cameras, load_config, private_file, read_rig, read_yaml, shared_lab
+from .ephys.device import usual_channels
 from .savefile import read_bytes, write_text
 
 MOST_LIGHTS = 2  # that the widefield engine can switch in turn
@@ -102,7 +103,9 @@ def not_chosen(engine: str, kind: str) -> str:
 
 def choose(cfg: dict, kind: str, device_id: str) -> None:
     """A device for this kind; empty: not chosen yet."""
-    cfg["hardware"][kind] = device_id or not_chosen(cfg["rig"]["engine"], kind)
+    before, cfg["hardware"][kind] = cfg["hardware"][kind], device_id or not_chosen(cfg["rig"]["engine"], kind)
+    if kind == "electrodes" and cfg["channels"] == usual_channels(before):  # not changed by hand
+        cfg["channels"] = usual_channels(cfg["hardware"][kind])
     if kind == "camera" and "usual_camera" in cfg["hardware"]:
         cfg["hardware"]["usual_camera"] = device_id
 
