@@ -40,6 +40,10 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
 - Everything else about a recording (`_frames.csv`, `_stim.csv`, `_opto.yaml`, calibration, `_rois.json` with its images, snapshots) is in
   `records_folder`, in subfolders of 1000 stack IDs (`engine/files.py`), so it is found from the name of a movie, also if the movie was moved.
   Readers look beside the movie first: older recordings have the files there.
+- `_framelog.csv` (`storage.frame_details`, off by default, on in `newrig.empty`; `engine/framelog.py`): a row for each saved frame. Writer threads only append a note
+  to a list; a thread of its own makes the rows and writes them every 0.5 s. Two-photon: the acquisition process sends number, end and lost scans of its frames in
+  batches, and the engine joins them with the time-stamped answers of the devices (`Link.readings`, `twophoton/framedetails.py`). Widefield: in the camera
+  process (`recorder.FrameDetails`). Fiber recordings have the times of every image in `_aux.h5`. `framelog.add_table` puts it into an open NWB file as `TimeIntervals`.
 - While a recording runs, Python's search for unused objects is off in the camera processes, and online compression
   leaves the disk alone for 10 s whenever more than 4 frames wait.
 - After Stop or at the end, a camera that still writes waiting frames says so four times a second. The engine gives up a

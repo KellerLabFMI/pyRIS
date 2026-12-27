@@ -188,6 +188,7 @@ DEFAULTS: dict = {
     },
     "storage": {
         "save_details": False,  # an _acq.json with all details beside each recording
+        "frame_details": False,  # times, camera counter and stimulation for each frame: engine/framelog.py. New setups have it on (newrig.py)
         "online_compression": False,  # compress in a background process that follows the raw file
         "codec": "zstd",  # zstd (Blosc2) | gzip (readable by plain MATLAB h5read)
         "level": 1,  # higher levels gained 0-3 % on real recordings and are much slower

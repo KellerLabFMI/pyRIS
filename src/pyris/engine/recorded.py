@@ -35,6 +35,7 @@ WHAT = [(re.compile(ending + "$", re.IGNORECASE), words) for ending, words in (
     (r"_([^_.]+)\.(?:wii|ini)", "Settings of the images, {0}"),
     (r"_acq\.json", "All details of the recording"),
     (r"(?:_([^_.]+))?_frames\.csv", "Lost and blank images"),
+    (r"(?:_([^_.]+))?_framelog\.csv", "Details of every image: devices, times, stimulation"),
     (r"_ref_([^_.]+)\.png", "Reference image, {0}"),
     (r"_rois\.json", "ROIs, and where the stage was"),
     (r"_brain\.json", "Regions on the brain, and where it was on the images"),

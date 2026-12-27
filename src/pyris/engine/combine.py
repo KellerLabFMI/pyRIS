@@ -54,7 +54,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import checksums, helpers, lineup, notes
+from . import checksums, framelog, helpers, lineup, notes
 from .auxrec.lvdfile import HEAD, read_head
 from .behaviour.eyefile import META, open_eye
 from .behaviour.film import Camera, Video
@@ -615,6 +615,7 @@ def combine(base: str, folders, out=None, noted=(), codec: str = "gzip", level: 
         found = everything(base, list(dict.fromkeys(o.path.parent for o in files.originals.values())), seconds=seconds, line_up=b.line_up)
         files.problems += found.problems
         b.movies(found.sources)
+        framelog.tables(b)
         b.sources(found)
         b.videos()
         b.moments(found.stim, b.file.add_stimulus, "")

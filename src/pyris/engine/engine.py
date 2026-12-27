@@ -965,10 +965,22 @@ class Engine(StartsUp):
                     extra.update(File_of_recording=f"{part['index'] + 1} of {job['n_files']}",
                                  First_StackID=job["parts"][0]["stack"], First_frame_in_recording=part["first"])
                 outputs.append({"wid": str(names[f"wid{k}"]), "wii": str(names[f"wii{k}"]),
-                                "frames_csv": str(names[f"frames{k}"]), "wii_extra": extra})
+                                "frames_csv": str(names[f"frames{k}"]), "wii_extra": extra, **self._details_spec(job, part, e)})
             out[c] = {"index": part["index"], "unit": part["unit"], "first": part["first"], "outputs": outputs,
                       "lost_file": str(resolve_path(self.cfg, self.cfg["lost_frames_folder"]) / f"{names['base']}_camera{c}.txt")}
         return out
+
+    def _details_spec(self, job, part, e) -> dict:
+        """What the camera process needs for the table of each frame (../framelog.py): times in ticks from the first trigger of this file."""
+        if not job["cfg"]["storage"]["frame_details"]:
+            return {}
+        sched = job["schedule"]
+        start, timed = part["first"] * sched.cycle_ticks, not job["gen"].camera_waits
+        pulses = {"opto": [(on - start, off - start) for on, off, *_ in job["table"].log], **{p.module: [(a - start, b - start) for a, b in zip(p.on, p.off)] for p in job["stim"]}}
+        return {"details": {"path": str(part["names"][f"details{e['channel']}"]), "rate": sched.sample_rate_hz, "cycle": sched.cycle_ticks,
+                            "trigger": e["trigger"], "exposure": round(sched.exposure_s * sched.sample_rate_hz),
+                            "full": 2 ** (fast_mode(job["cfg"]) or {"bits": 16})["bits"] - 1,
+                            "pulses": {k: v for k, v in pulses.items() if v} if timed else {}}}
 
     LATE_S = 1.0  # so long the frames wait in memory for a stack ID; then the recording goes on in the same file
 

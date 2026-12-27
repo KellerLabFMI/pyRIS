@@ -76,6 +76,24 @@ These fields are on the Imaging page, under *Acquisition*. They hold for the liv
 - **Settings, *Averaging*,** has a tick box for line and one for frame averaging. Without it the field is not shown and nothing is averaged. On
   rig2-2p and rig4-2p both are off at first.
 
+### Details of each frame
+
+Settings, *Storage*, **Save the details of each frame in a table**. On for setups made in pyRIS, off for those in `rigs/`. `S1-T350012_framelog.csv`, beside the
+other tables of the recording, has a row for each frame of the `.bin`, and grows while the recording runs:
+
+- begin and end by the scan rate, layer, blank or not, how many scans were averaged
+- position of the stage, planned depth of a z series, voltage of the piezo
+- laser power in % and mW, wavelength, shutter, mode lock and output of the laser
+- gain of each PMT, on or off, pixels at the highest value
+- light of the opto laser in this frame, in ms
+
+**The devices are not asked for each frame**: stage and power up to 10 times a second, laser and PMTs twice. A frame gets the last answer before its end, and
+the `..._age_s` columns say how old it is. Power and gain are what was set, not a measurement; mW is calculated from the last measurement with the power meter.
+A stage that pyRIS may not read (`stage.shared_line`) leaves its columns empty.
+
+With the switch on, the `.ini` always has `pyris.scan.line_average`, `frame_average` and, with a resonant mirror, `dwell_us`: the same time for each pixel. The
+[NWB file](files.md#nwb-files) has the table as `twophoton_frames`. The recording never waits for it: if it cannot be written, a warning says so and the images go on.
+
 ## Scan mirrors
 
 | Mirrors | Speed | State |

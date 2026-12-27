@@ -26,11 +26,15 @@ import numpy as np
 
 from ... import drivers
 from .. import savefile
+from ..framelog import saturated
 from ..lostframes import LostFrames
 from ..alone import Alone
 from ..workers import Preview, _high_priority, _keep_awake, _queue_bytes
 from .binfile import BinWriter, ini_time, write_frames_csv, write_ini
 from .scan import GALVOS
+
+
+DETAILS_S = 0.5  # so often the details of the frames go to the program
 
 
 class BinPreview(Preview):
@@ -54,17 +58,17 @@ class Writer(threading.Thread):
         self.limit = max(20, int(_queue_bytes() / (plan.frame_bytes * plan.channels)))
         self.start()
 
-    def put(self, frame) -> None:
-        """frame None: a lost one."""
+    def put(self, frame, note=None) -> None:
+        """frame None: a lost one. note: see framedetails.py."""
         self.max_waiting = max(self.max_waiting, self.q.qsize())
         if self.q.qsize() > self.limit:
             raise RuntimeError("the disk is too slow: the memory for waiting frames is full")
-        self.q.put(("frame", frame))
+        self.q.put(("frame", frame, note))
 
     def finish(self, waiting=lambda: None) -> None:
         """Returns when the files are closed. waiting() is called meanwhile."""
         self.ending.set()
-        self.q.put(("end", None))
+        self.q.put(("end", None, None))
         while self.is_alive():
             self.join(0.5)
             waiting()
@@ -116,6 +120,13 @@ class Writer(threading.Thread):
     def run(self):
         part, files, n, lost, total, count = self._first_part(), [], 0, None, None, None  # count: frames in the mean of each layer
         is_open = False
+        details, told = [], 0.0  # of the frames since they were last sent
+
+        def send_details():
+            nonlocal details, told
+            if details:
+                self.tell("frame_details", {"index": part["index"], "notes": details})
+            details, told = [], time.perf_counter()
 
         def change(new):
             """More of this file than planned. new: what its details have to say now."""
@@ -132,6 +143,7 @@ class Writer(threading.Thread):
                 f.close()
             if not is_open:
                 return
+            send_details()
             problem = self.error
             if part.get("changed"):
                 for ini in part["ini"]:
@@ -148,7 +160,7 @@ class Writer(threading.Thread):
                                     "error": problem})
         try:
             while True:
-                kind, frame = self.q.get()
+                kind, frame, note = self.q.get()
                 if kind == "end":
                     break
                 if self.error:
@@ -176,7 +188,8 @@ class Writer(threading.Thread):
                         write_ini(ini["path"], ini["values"])
                     is_open = True
                     self.tell("part_started", {"index": part["index"]})
-                if frame is None:
+                blank = frame is None
+                if blank:
                     lost.add(n)
                     frame = np.zeros((self.plan.channels, *self.plan.shape), np.int16)
                 elif part["mean_of"][0] <= n < part["mean_of"][1]:
@@ -184,6 +197,10 @@ class Writer(threading.Thread):
                     count[n % self.plan.layers] += 1
                 for f, k in zip(files, part["channels"]):
                     f.write(frame[k])
+                if note is not None:  # after the frame is written
+                    details.append((n, *note, blank, [0 if blank else saturated(frame[k], BinPreview.saturated) for k in part["channels"]]))
+                    if time.perf_counter() - told > DETAILS_S:
+                        send_details()
                 n += 1
                 self.written += 1
                 if n == part["frames"] and self.unit + 1 < len(self.sizes) and not (self._heard(self.unit + 1) or {"goes_on": 1}).get("goes_on"):
@@ -342,6 +359,7 @@ class Averager:
         self.plan = plan
         self.on = plan.line_average > 1 or plan.frame_average > 1
         self.incomplete = 0  # frames that have fewer scans in them than wanted
+        self.scans: dict = {}  # number of a frame that has such -> how many
         self._open: dict = {}  # number of the frame -> [sum, scans in it]
 
     def _lines(self, frame) -> np.ndarray:
@@ -369,7 +387,7 @@ class Averager:
         p, ready = self.plan, []
         turn, layer = divmod(i, p.layers)
         number = turn // p.frame_average * p.layers + layer
-        for old in sorted(k for k in self._open if k < number and self._last(k) < i):  # their last scan was lost
+        for old in sorted(k for k in self._open if k < number and self.ends(k) < i):  # their last scan was lost
             ready.append(self._close(old))
         total = self._lines(frame)
         if number in self._open:
@@ -377,18 +395,20 @@ class Averager:
             self._open[number][1] += 1
         else:
             self._open[number] = [total, 1]
-        if i == self._last(number):
+        if i == self.ends(number):
             ready.append(self._close(number))
         return ready
 
-    def _last(self, number: int) -> int:
+    def ends(self, number: int) -> int:
         """The last scan of a frame."""
         turn, layer = divmod(number, self.plan.layers)
         return ((turn + 1) * self.plan.frame_average - 1) * self.plan.layers + layer
 
     def _close(self, number: int) -> tuple:
         total, n = self._open.pop(number)
-        self.incomplete += n < self.plan.frame_average
+        if n < self.plan.frame_average:
+            self.incomplete += 1
+            self.scans[number] = n
         return number, self._mean(total, n * self.plan.line_average)
 
 
@@ -409,6 +429,7 @@ class Run:
         self.total = job.get("rounds")  # to be saved; None: live view
         self.writer = Writer(self.plan, tell, job.get("sizes") or [self.total]) if self.total else None
         self.averager, self.scanned = Averager(self.plan), 0  # scanned: number of the next frame as the scanner makes it; next: as it is saved
+        self.details = bool(job.get("details"))  # of each frame: framedetails.py
         self.segment, self.next, self.lost, self.saved, self.ended = None, 0, 0, 0, False
         self._t = 0.0
         # the first frames of the card, which do not count
@@ -540,11 +561,12 @@ class Run:
             got, self._last = None, time.monotonic()
         if got is not None:
             scan, scanned = got[0] - self.dark, got[1]
+            begin = time.perf_counter() - (waiting + scan + 1) / self.plan.scan_rate_hz if self.details else 0.0  # of the first scan, by this one
             self._last, self.scanned = time.monotonic(), scan + 1
             for i, frame in self.averager.add(scan, scanned):
                 for k in range(self.next, i):
-                    self._save(k, None)
-                self._save(i, frame)
+                    self._save(k, None, begin)
+                self._save(i, frame, begin)
                 self.next = i + 1
                 self.display.offer(i, frame, waiting + (self.writer.q.qsize() if self.writer else 0))
                 if self.windows:
@@ -570,10 +592,14 @@ class Run:
         for key, rows in self.display.take_traces().items():
             self.tell("traces", {"key": key, "rows": rows})
 
-    def _save(self, i, frame):
+    def _save(self, i, frame, begin=0.0):
         if self.segment is None or not self.segment[1] <= i < self.segment[2]:
             return
-        self.writer.put(frame)
+        if self.details:
+            scans = 0 if frame is None else self.averager.scans.pop(i, self.plan.frame_average)
+            self.writer.put(frame, (i, begin + (self.averager.ends(i) + 1) / self.plan.scan_rate_hz, scans))
+        else:
+            self.writer.put(frame)
         self.saved += 1
         self.lost += frame is None
         if i + 1 == self.segment[2]:

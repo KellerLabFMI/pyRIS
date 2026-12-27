@@ -316,6 +316,9 @@ def default_sections(cfg):
                    tip="A text file with everything pyRIS knows about a recording. Only in this file: session details and notes, devices, "
                        "start time, timing of cameras and LEDs, calibration, and the full result of the frame check.\n"
                        "Off: only the movies and their .wii files are saved."),
+            _Field(("storage", "frame_details"), "Save the details of each frame in a table (_framelog.csv)", "bool",
+                   tip="One row for each frame: its time, the camera counter, saturated pixels, and how long the opto laser or another "
+                       "stimulation was on. The NWB file has the same table."),
             _Field(("storage", "online_compression"), "Make a compressed copy while recording (lossless .h5 beside the .wid)", "bool"),
             _Field(("storage", "codec"), "Codec of the compressed copy", "choice",
                    [("zstd", "zstd (fast, needs the HDF5 plugin in MATLAB)"), ("gzip", "gzip (plain MATLAB h5read)")]),
