@@ -49,8 +49,8 @@ BEHAVIOUR: dict = {
         "quality": 2,  # of the JPEG images: 1 is the best, 31 the smallest. From 5 on, faint whiskers are lost
         "ending": "eye",  # in the names of the files. As in LabVIEW: eye, and eyeR for the right eye. Any other word for other views
     },
-    # Body parts are followed live. This never holds up the recording: an image is saved first, and images are left out here when the
-    # tracking is not fast enough. See docs/behaviour-camera.md.
+    # Body parts are followed live. This never holds up the recording: images are left out here when the tracking is not fast enough, and those are
+    # in the file. See docs/behaviour-camera.md.
     "tracking": {
         "on": True,
         "method": "network",  # network: trained in DeepLabCut on another computer | pupil: pupil and whisker pad, needs no training
