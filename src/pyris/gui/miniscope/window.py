@@ -52,7 +52,9 @@ class MiniscopeWindow(MainWindow):
                               "It is on only in Live and while recording.")
         self.focus = SliderWithBox(-e.focus_most(), e.focus_most(), float(m["focus"]), 1)
         self.focus.setToolTip("Electric lens: steps of its driver, not micrometres. 0 is the middle.")
-        for w in (self.light, self.focus):
+        self.light2 = SliderWithBox(0, 100, float(m["led2_percent"]), 1, "%")
+        self.light2.setToolTip("Second LED, in percent of its highest current. Both are on at the same time: there is one image of both, not one of each.")
+        for w in (self.light, self.light2, self.focus):
             w.value_changed.connect(lambda _: self._send_later.start())
         self.gain = theme.ShortCombo()
         for name in e.gains():
@@ -66,8 +68,13 @@ class MiniscopeWindow(MainWindow):
         self.fps.setCurrentIndex(min(range(self.fps.count()), key=lambda i: abs(self.fps.itemData(i) - float(a["fps"]))))
         self.fps.setToolTip("The rate that the miniscope is set to. It runs by its own clock: the true time of every frame is in the _miniscope.csv.")
         self.fps.currentIndexChanged.connect(self._rate_changed)
-        v.addWidget(theme.form_field("Light", self.light))
-        v.addWidget(theme.form_field("Focus", self.focus))
+        v.addWidget(theme.form_field("Light" if e.lights() == 1 else "LED 1", self.light))
+        for w, words, there in ((self.light2, "LED 2", e.lights() == 2), (self.focus, "Focus", e.focus_most() > 0)):
+            if there:
+                v.addWidget(theme.form_field(words, w))
+            else:
+                w.setParent(self)
+                w.hide()
         v.addLayout(theme.side_by_side(theme.form_field("Gain", self.gain), theme.form_field("Frame rate", self.fps), (self._device_menu(), 0)))
         self.light_state = theme.Status(short=True)
         v.addWidget(self.light_state)
@@ -115,13 +122,14 @@ class MiniscopeWindow(MainWindow):
     def _send(self, *_):
         self._send_later.stop()
         try:
-            self.engine.adjust(led_percent=self.light.value(), gain=self.gain.currentData(), focus=self.focus.value())
+            self.engine.adjust(led_percent=self.light.value(), gain=self.gain.currentData(), focus=self.focus.value(),
+                               led2_percent=self.light2.value() if self.engine.lights() == 2 else None)
         except Exception as error:
             self._problem(f"Miniscope: {error}")
         self._show_light_state()
 
     def _show_light_state(self):
-        dark = self.light.value() == 0
+        dark = self.light.value() == 0 and (self.engine.lights() == 1 or self.light2.value() == 0)
         self.light_state.set("warning" if dark else "idle", "The light is at 0 %: the images stay dark" if dark else "")
         self.light_state.setVisible(dark)
 

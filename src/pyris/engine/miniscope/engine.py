@@ -29,7 +29,7 @@ RATES = (5, 10, 15, 20, 25, 30)
 FILE = "miniscope.csv"
 
 
-@commands(but=("poll", "plan", "expand_opto", "light_state", "new_poses", "rates", "gains", "angles", "focus_most", "start_signal"))
+@commands(but=("poll", "plan", "expand_opto", "light_state", "new_poses", "rates", "gains", "angles", "focus_most", "lights", "start_signal"))
 class MiniscopeEngine(Engine):
     def __init__(self, cfg: dict):
         cfg["board"]["frames_started_by"] = "camera"  # it has no trigger input for frames
@@ -56,18 +56,24 @@ class MiniscopeEngine(Engine):
         return list(self._scope.get("gains") or ("Low", "Medium", "High"))
 
     def focus_most(self) -> float:
+        """0: the lens is moved by hand."""
         return float(self._scope.get("focus_most", 127))
+
+    def lights(self) -> int:
+        """How many LEDs can be set."""
+        return 2 if self._scope.get("led2") else 1
 
     @property
     def head_orientation(self) -> bool:
         """This model has the sensor."""
         return bool(self._scope.get("head_orientation", True))
 
-    def adjust(self, led_percent=None, gain=None, focus=None) -> None:
+    def adjust(self, led_percent=None, gain=None, focus=None, led2_percent=None) -> None:
         """At once, also during a recording."""
-        new = {k: v for k, v in (("led_percent", led_percent), ("gain", gain), ("focus", focus)) if v is not None}
-        if not 0 <= float(new.get("led_percent", 0)) <= 100:
-            raise ValueError(f"The light is 0 to 100 %, not {led_percent:g}.")
+        new = {k: v for k, v in (("led_percent", led_percent), ("gain", gain), ("focus", focus), ("led2_percent", led2_percent)) if v is not None}
+        for percent in (led_percent, led2_percent):
+            if percent is not None and not 0 <= float(percent) <= 100:
+                raise ValueError(f"The light is 0 to 100 %, not {percent:g}.")
         if "gain" in new and gain not in self.gains():
             raise ValueError(f"The gain is one of {', '.join(self.gains())}, not {gain}.")
         if abs(float(new.get("focus", 0))) > self.focus_most():
@@ -79,7 +85,10 @@ class MiniscopeEngine(Engine):
         m = self.cfg["miniscope"]
         gain = m["gain"] if m["gain"] in self.gains() else self.gains()[0]
         most = self.focus_most()
-        return {"led_percent": float(np.clip(m["led_percent"], 0, 100)), "gain": gain, "focus": float(np.clip(m["focus"], -most, most))}
+        out = {"led_percent": float(np.clip(m["led_percent"], 0, 100)), "gain": gain, "focus": float(np.clip(m["focus"], -most, most))}
+        if self.lights() == 2:
+            out["led2_percent"] = float(np.clip(m["led2_percent"], 0, 100))
+        return out
 
     # ------------------------------------------------------------------ timing
     def plan(self, params=None):
@@ -104,6 +113,8 @@ class MiniscopeEngine(Engine):
                 o["values_more"] = partial(orientation.columns, held, nose)
                 o["wii_extra"].update(LED_percent=f"{s['led_percent']:g}", Gain=s["gain"], Focus=f"{s['focus']:g}",
                                       Neuron_px=f"{self.cfg['miniscope']['neuron_px']:g}")
+                if "led2_percent" in s:
+                    o["wii_extra"]["LED2_percent"] = f"{s['led2_percent']:g}"
         return out
 
     def _handle(self, src, kind, data) -> None:

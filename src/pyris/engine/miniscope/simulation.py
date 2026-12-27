@@ -13,7 +13,7 @@ from .orientation import from_angles
 
 CELLS, WIDTH = 80, 5.0  # width: sigma in pixels
 SHARP_AT = 20.0  # focus at which the neurons are sharp
-GAINS = {"Low": 1.0, "Medium": 2.0, "High": 3.5}
+GAINS = {"Low": 1.0, "Medium": 2.0, "High": 3.5, "4x": 4.0, "8x": 8.0, "16x": 16.0, "32x": 32.0}
 
 
 def head(t: float) -> tuple[float, float, float]:
@@ -25,7 +25,10 @@ class MiniscopeWorld:
     def __init__(self, cfg: dict):
         h, w = int(cfg["sensor"]["height"]), int(cfg["sensor"]["width"])
         self.moves = float(cfg["simulation"].get("moves_px", 0))
-        self.settings = {"led_percent": 10.0, "gain": "Low", "focus": 0.0}
+        scope = cfg["cameras"][0].get("scope") or {}
+        self.settings = {"led_percent": 10.0, "gain": "Low", "focus": 0.0, **({"led2_percent": 0.0} if scope.get("led2") else {})}
+        self.turns = bool(scope.get("head_orientation", True))
+        self.sharp_at = SHARP_AT if scope.get("focus_most", 127) else 0.0
         rng = self._rng = np.random.default_rng(7)
         yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
         r2 = ((yy - h / 2) / h) ** 2 + ((xx - w / 2) / w) ** 2
@@ -54,8 +57,8 @@ class MiniscopeWorld:
         self._active = 0.1 + (self._active - 0.1) * math.exp(-dt / 0.8)
         self._active[self._rng.random(CELLS) < 0.15 * dt] += 0.6
         s = self.settings
-        sharp = math.exp(-((s["focus"] - SHARP_AT) / 50) ** 2)
-        bright = 900 * (s["led_percent"] / 100) * GAINS.get(s["gain"], 1.0)
+        sharp = math.exp(-((s["focus"] - self.sharp_at) / 50) ** 2)
+        bright = 900 * ((s["led_percent"] + s.get("led2_percent", 0)) / 100) * GAINS.get(s["gain"], 1.0)
         img = self.background * (1 + 0.06 * math.sin(0.5 * t))
         k = self._k
         for (y, x), a in zip(self.places, 0.25 * sharp * self._active * self._light):
@@ -67,4 +70,5 @@ class MiniscopeWorld:
         return np.clip(np.rint(img), 0, 255).astype(np.uint16)
 
     def values(self, counter: int, t: float) -> dict:
-        return {"daq_frame": counter & 0xFFFF, "trigger": 0, **dict(zip(("qw", "qx", "qy", "qz"), from_angles(*head(t)))), "sound": 1, "time_s": t, "clock_s": time.perf_counter(), **self.settings}
+        pose = {**dict(zip(("qw", "qx", "qy", "qz"), from_angles(*head(t)))), "sound": 1, "q_age": 0} if self.turns else {}
+        return {"daq_frame": counter & 0xFFFF, "trigger": 0, **pose, "time_s": t, "clock_s": time.perf_counter(), **self.settings}

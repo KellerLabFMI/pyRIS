@@ -25,6 +25,7 @@ MINISCOPE = _merge(DEFAULTS, {
     "simulation": {"miniscope": True, "moves_px": 6},
     "miniscope": {
         "led_percent": 10.0,  # of the highest current; 0 is dark
+        "led2_percent": 0.0,  # of a second LED, if the model has one
         "gain": "Low",
         "focus": 0.0,  # of the electric lens
         "neuron_px": 12.0,  # width of a neuron in the image: what is much wider is taken for background
