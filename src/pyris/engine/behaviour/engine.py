@@ -445,7 +445,10 @@ class BehaviourEngine(StartsUp):
             for values in early:
                 self._put_points(*values)
         if f.by_line != self.room.keep_tracking:
+            before = self.room.step.tracking_hz
             self._make_room()
+            if self.room.step.tracking_hz > before:  # it has given way until now, and the log says so
+                self._msg(f"This recording needs the values of every image, so the tracking goes on. {self.room.step.words} from now on.")
         if self.cfg["save"]["images"] != "all" and not f.by_line and self.tracking_status in ("loading", "failed"):
             self._msg(f"{f.base}: the tracking was not ready, so all images are saved.", "WARN")
         threading.Thread(target=self._check_disk, name="free space", daemon=True).start()
