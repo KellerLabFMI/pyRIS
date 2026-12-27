@@ -418,7 +418,8 @@ Press **Deconvolve** to see these means sharpened with the measured [PSF](#psf);
   before can then be deconvolved, too. A measured PSF always takes the place of an inferred one.
 - The inferred PSF is the blur of the thinnest dendrites and axons in the z series, for each channel by itself; its widths are given below the check. It is no measurement: it
   includes the thickness of these processes and what moved while a depth was recorded. In made-up images of thin processes it was within 10 % in z and 20 to 30 % too wide at
-  most sideways; if all processes are 1.5 µm thick or more, nearly half too wide. If there are fewer than 12 thin, bright ones, for example in a dim z series or one of cell bodies, there
+  most sideways; if all processes are 1.5 µm thick or more, nearly half too wide. It works for confocal microscopes as well; the z series needs at least 5 depths and has to be
+  1.5 times as deep as the blur is long. If there are fewer than 12 thin, bright ones, for example in a dim z series or one of cell bodies, there
   is no inferred PSF, and pyRIS says so. In real z series of the lab it was 7 to 9 µm in z and about 1 µm sideways;
   whether that is the PSF of the microscope, only beads can tell.
 - It takes the PSF that the recording names, else the newest one of this setup from before the recording at about its wavelength, else a later one. The tooltip says which.
@@ -426,6 +427,7 @@ Press **Deconvolve** to see these means sharpened with the measured [PSF](#psf);
 - Most of the time goes into reading and lining up all frames: 37 s for 30 depths of 200 frames (750 x 400 pixels) on a computer with 4 cores, of which 2 s for the deconvolution.
 - Files of Iris do not say the size of a pixel: the button asks for it once, and can [find it](#size-of-a-pixel). It can be changed in the 3D window.
 - Nothing is calculated while anything is recorded; it goes on by itself afterwards.
+- A large stack needs a lot of memory: 1.4 GB for 176 million voxels, beside its images. If too little is free, pyRIS says so before it begins.
 
 What it can and cannot do is the same as in [the 3D window](#sharpening-with-the-psf).
 

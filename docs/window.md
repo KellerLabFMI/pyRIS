@@ -260,7 +260,9 @@ The files are only read.
 - **Time series or z series?** If there are more times than depths, each depth is a time series, and *Layer* chooses it, as with a piezo. Otherwise it is
   a z series, or several one after the other. ImageJ calls all images "slices" if nobody has told it what they are: more than 200 without a step in z are taken
   for times. Positions, scenes and the images of a Leica project are chosen with *Layer*, too.
-- **Size of a pixel, step in z and frame rate** come from the file. What the file does not say stays unknown, and the line above the images says so.
+- **Show as z series:** a file that names no frame rate may hold depths and not times, as a plain TIFF does. The button below the images shows them as a z series, once you have entered the step in z.
+  It counts until another file is opened; the file is not changed.
+- **Size of a pixel, step in z and frame rate** come from the file. What the file does not say stays unknown, and the line above the images says so. *Deconvolve* asks for what it needs of it.
 - **Values** of 8 and 16 bits stay as they are. Others (32 bits, decimals) are shown in 16 bits, multiplied by a power of ten if needed; the line above the images says
   by how much. ΔF/F does not change by it.
 - **Whole slides** and other images above 67 million pixels are shown at a smaller size, if the file has one.

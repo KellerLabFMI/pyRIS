@@ -7,6 +7,7 @@ nearly all of it in Windows: neither a window nor a recording waits for it. The 
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import struct
 import sys
@@ -158,6 +159,11 @@ WATCHER = Watcher()
 def share_of_memory() -> float:
     """Bytes that one camera may take for one of its stores: 15 % of what is free now, so that four cameras with two stores each leave some of it.
     No limit if the system does not say (it is asked on Windows only)."""
+    return 0.15 * free_memory() if sys.platform == "win32" else float("inf")
+
+
+def free_memory() -> float:
+    """Bytes of RAM that are free now. No limit if the system does not say."""
     if sys.platform == "win32":
         try:
             import ctypes
@@ -167,8 +173,13 @@ def share_of_memory() -> float:
                     (n, ctypes.c_ulonglong) for n in ("total", "free", "p1", "p2", "v1", "v2", "x")]
             s = Status(length=ctypes.sizeof(Status))
             if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s)):
-                return 0.15 * s.free
+                return float(s.free)
         except Exception:
+            pass
+    else:
+        try:
+            return 1024.0 * int(re.search(r"MemAvailable:\s*(\d+)", Path("/proc/meminfo").read_text())[1])
+        except (OSError, TypeError):
             pass
     return float("inf")
 

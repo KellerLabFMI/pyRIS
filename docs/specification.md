@@ -1650,6 +1650,9 @@ that thread for the first z series, and the 3D window when it is first opened: s
   measurements, and gives way to one. It is used for 15 rounds at most, a measured one for 40: further ones only drew dark lines beside
   the dendrites. Rather too wide than too narrow: 20 % too narrow brought much less in made-up images, 40 % too wide did no harm to them as a whole.
   On 42 real z series (2 µm steps, no beads to compare with) 35 gave one, 7.1 to 9.4 µm in z and 0.9 to 1.2 µm sideways; the others had 6 to 11 good fits of the 12 that are needed.
+- Large stacks: `sharpen.py` holds two copies of the stack beside its images, and `psf_guess.py` looks at more than 100 million voxels in parts. `sharpen.room_for` asks for the free memory
+  before any is taken, and leaves 1.5 GB, because a computer without free memory gets slow for a recording, too. The program that shows the images reads them depth by depth.
+- What a file of another microscope does not say about its depths is asked (`Layout.step_known`), never assumed. `OtherMovie.as_depths` makes a z series of images that the file calls nothing or times.
 - *A second look at each mark* (`secondlook.py`). In the lab's z series the public network is as sure of many an edge of a dendrite as of a spine. What tells them apart is what it says
   there in mirror images and in the depths above and below, and how near a dendrite is: five numbers, weighed by a logistic regression, because a few hundred answers bear no
   more. How bright, round or wide the mark is in the image, and whether it stands apart, added nothing. In 200 places of recordings that it had not learned from, it put the spine before
