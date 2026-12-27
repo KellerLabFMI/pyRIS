@@ -153,7 +153,7 @@ class ProfileDialog(QtWidgets.QDialog):
         self.starting = current is None
         self.rigs, self.simulate = {r.id: r for r in rigs}, simulate
         self.setWindowTitle("pyRIS: choose user and setup" if self.starting else "pyRIS: choose a profile")
-        self.setMinimumSize(620, 520)
+        self.setMinimumSize(660, 520)
         gap = SIZE["gap"]
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(2 * gap, 2 * gap, 2 * gap, 2 * gap)
