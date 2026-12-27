@@ -12,6 +12,9 @@ from ...engine.auxrec.settings import START_IN
 from ...engine.config import save_overrides
 from ...engine.ephys.settings import check, kind
 from .. import tables, theme
+from ..borders import SIDE, UP, Borders
+from ..input_tests import InputTests
+from .devices_page import OutputTests
 
 COLUMNS = (("name", "Name"), ("input", "Input"), ("units", "Units"))
 AMPLIFIER = (("per_volt", "Units per volt"), ("gain", "Gain"))  # only of a board without headstages
@@ -33,8 +36,14 @@ class ChannelsPage(QtWidgets.QWidget):
         self.new = {"units": "V", "per_volt": 1.0, "gain": 1.0} if self.cell else {"units": "uV"}
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        panel = theme.Panel("Channels")
-        lay.addWidget(panel)
+        columns = Borders(SIDE, "columns")
+        lay.addWidget(columns)
+        panel = columns.add(theme.Panel("Channels"), share=1)
+        right = columns.add(Borders(UP, "tests"), 500)
+        self.inputs = right.add(InputTests(engine, self._read, "Changed channels: after a restart."), share=1)
+        self.tests = OutputTests(engine)
+        if self.tests.rows:
+            right.add(self.tests)
         panel.body.addWidget(theme.label(
             "In the order in which they are in the file. " + WORDS[self.kind], wrap=True))
         self.table = QtWidgets.QTableWidget()
@@ -73,7 +82,16 @@ class ChannelsPage(QtWidgets.QWidget):
             row.addWidget(b)
         panel.body.addLayout(row)
         self.table.itemChanged.connect(lambda item: self._names() if item.column() == 0 else None)
+        self.table.currentCellChanged.connect(lambda r, *_: self.inputs.choose(self._text(r, 1)))
         self.load()
+
+    def _read(self, seconds: float, column: int | None):
+        """Every sample, not the picture for the screen: that is kept for the signals on the first page."""
+        return self.engine.latest(seconds, columns=None if column is None else [column])[:2]
+
+    def update_state(self) -> None:
+        self.inputs.update_state()
+        self.tests.update_state()
 
     def _wanted(self) -> dict:
         return {**self.cfg, **(self.cfg.get("_pending") or {})}

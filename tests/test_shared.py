@@ -10,7 +10,7 @@ import yaml
 from PySide6 import QtWidgets
 
 from pyris import rigs
-from pyris.engine import linked, machines, profiles, shared, stackid
+from pyris.engine import ledswitch, linked, machines, profiles, shared, stackid
 from pyris.engine.config import REPO_ROOT, load_config
 from pyris.gui.shared_part import SharedPart
 
@@ -103,6 +103,26 @@ def test_the_stack_id_and_the_save_folders_arrive(two, monkeypatch):
     assert linked.Linked(aux).folder == Path(written).with_name("current_stackid_computers")
     shared.tell(RIGS / AUX / "rig.yaml", shared.place(RIGS / AUX / "rig.yaml"))
     assert yaml.safe_load((far / MAIN / "setups" / f"{AUX}.yaml").read_text(encoding="utf-8"))["computer"] == socket.gethostname()
+
+
+def test_the_leds_are_asked_for_through_it(two):
+    """The Listener of rig 2 switches the LEDs of its Main (ledswitch.py): both have to look into the same folder."""
+    _, far, written = two
+    shared.enter(MAIN, str(far))
+    aux = load_config(RIGS / AUX / "rig.yaml", session=False)
+    aux["hardware"]["led_switch"] = "simulated"
+    main = {**load_config(RIGS / MAIN / "rig.yaml", session=False), "current_stack_id_file": written}
+    link, switcher = ledswitch.LedLink(main), ledswitch.Switcher(aux, lambda *a: None)
+    try:
+        assert ledswitch.letters(aux) == ledswitch.letters(main) == Path(written).with_name("current_stackid_leds")
+        end = time.monotonic() + 20
+        while (why := link.not_ready()) and time.monotonic() < end:
+            switcher.step()
+            time.sleep(0.02)
+        assert why == ""
+    finally:
+        switcher.close()
+        link.close()
 
 
 def test_where_it_is_looked_for(two, tmp_path):

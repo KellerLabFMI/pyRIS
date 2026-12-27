@@ -23,12 +23,12 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import journal, opto as opto_mod, stackid
+from . import journal, ledswitch, opto as opto_mod, stackid
 from .board import exposure_inputs, hand_outputs, sine_problem
 from .calibration import GalvoCalibration, calibrate, grid_points
 from .. import drivers
 from .brainmap import BrainMap
-from .config import (START_OUT, camera_timed, check_save_folder, installed_cameras, on_aux, plays_opto, resolve_path, rig_name,
+from .config import (START_OUT, board_simulated, camera_timed, check_save_folder, installed_cameras, leds_apart, on_aux, plays_opto, resolve_path, rig_name,
                      save_session, save_overrides)
 from .journal import commands
 from .files import camera_folder, check_disks, file_minutes, recording_folders, recording_names, records_folder
@@ -49,6 +49,7 @@ from .workers import Preview, board_worker, camera_worker
                "channels_by_camera", "still_needs", "finished_files", "outputs", "shutters", "light_state", "wait_ready",
                "wait_idle", "ask_cooling", "aim_known"))
 class Engine(StartsUp):
+    leds_apart, led_link = False, None  # the board of a Listener switches the LEDs: ledswitch.py
     CLOSING_S = 10  # at the end of the program: for a process to close its device
 
     def __init__(self, cfg: dict):
@@ -78,6 +79,8 @@ class Engine(StartsUp):
         self.board_static = {}
         self.board_ok = False
         self.board_clock = True  # False: the board sets its digital lines by software only, known once it is open
+        self.leds_apart = leds_apart(cfg)  # a Listener's board switches the LEDs
+        self.led_link = None if not self.leds_apart else ledswitch.NoLink() if board_simulated(cfg) else ledswitch.LedLink(cfg)
         self.job: dict | None = None
         self.channels: list[dict] = []  # channels of the last live view or recording (for the display)
         self.unsaved: set[str] = set()  # suffixes of the channels that the next recording shows but does not save
@@ -309,6 +312,8 @@ class Engine(StartsUp):
         if not self.board_ok or not self.board_proc.is_alive():
             raise RuntimeError(f"The board is not connected{': ' + self.board_error if self.board_error else ''}. "
                                "Check it on the Devices page.")
+        if cams and self.led_link is not None and (problem := self.led_link.not_ready()):
+            raise RuntimeError(problem)
         lines = OutputLines.from_config(self.cfg)
         for c in cams:
             name = f"Camera {c} ({self.cfg['cameras'][c]['suffix']})"
@@ -524,8 +529,9 @@ class Engine(StartsUp):
                "fps": sched.fps}
         if gen.camera_waits:
             n = len(sched.cameras)  # all on one camera (timing._camera_timed_errors)
+            least = gen.burst_ticks if gen.follows is not None else sched.exposure_ticks if self.leds_apart else -2
             job.update(mode="internal", camera_fps=sched.fps * n,
-                       min_period_s=(gen.burst_ticks + 2) / sched.sample_rate_hz if gen.follows is not None else 0.0)
+                       min_period_s=(least + 2) / sched.sample_rate_hz)
         return job
 
     def _generator(self, sched: Schedule, n_cycles: int | None, table=None, dark=False, **kw):
@@ -549,6 +555,8 @@ class Engine(StartsUp):
 
     def _follows(self, cam: int, recording: bool) -> bool:
         """The board plays a pattern for each exposure of this camera, which runs at its own rate."""
+        if self.leds_apart and not board_simulated(self.cfg):
+            return False
         return self.board_clock and bool(exposure_inputs(self.cfg)[cam])
 
     def _start_run(self, gen) -> None:
@@ -559,11 +567,45 @@ class Engine(StartsUp):
             period = self.job.get("period_s")
             if gen.follows is not None and period:
                 gen.period_ticks = period * gen.s.sample_rate_hz
+            if self.led_link is not None and (self.job["cams"] or self.job.get("shown")):
+                self._arm_leds(gen.s, period)
         self._run_board(gen)
         if gen.camera_waits:
             self._wait_for(lambda job: not job["waiting_board"], "The board did not get ready.")
             for c in [*self.job["cams"], *self.job.get("shown", [])]:
                 self.cam_cmd[c].put(("go",))
+
+    def _arm_leds(self, sched, period) -> None:
+        """The Listener gets the LEDs ready. The camera, which would start them, waits."""
+        rate = sched.sample_rate_hz
+        shots = sorted(sched.cameras, key=lambda c: c["trigger"])
+        parts = sched.led_windows[shots[0]["led"]]  # the same in every frame; in two parts if it goes on into the next cycle
+        width, on = sum(b - a for a, b in parts), sum(b - a for a, b in parts) >= sched.cycle_ticks
+        delay = (parts[-1][0] - shots[0]["trigger"]) % sched.cycle_ticks
+        light = ledswitch.Light(tuple(self.cfg["leds"][c["led"]]["name"] for c in shots), float(period or sched.cycle_s / len(shots)),
+                                0.0 if on else delay / rate, 0.0 if on else width / rate)
+        try:
+            self.led_link.ask(light)
+            self._wait_for(lambda job: self.led_link.armed(), "The Listener did not get the LEDs ready.")
+        except Exception as error:
+            if self.job is not None and not self.job.get("stop_requested"):
+                self.job["error"] = str(error)
+                self.stop()
+            raise
+
+    def _watch_leds(self, job) -> None:
+        """What the Listener says about the LEDs of this run is told once. It stops nothing: the frames are there, and the light may be right."""
+        if self.led_link is None or job.get("stop_requested") or not job.get("running_since"):
+            return
+        found = ledswitch.problems(self.led_link.report())
+        if lost := self.led_link.lost():
+            found.append(lost)
+        kinds = {k for k in ("wrong", "unseen", "extra", "blind") if self.led_link.report().get(k)} | ({"lost"} if lost else set())
+        if kinds - job.setdefault("leds_told", set()):  # once for each kind, not again for every exposure
+            job["leds_told"] |= kinds
+            self._msg(f"LEDs: {'; '.join(found)}.", "ERROR")
+        if lost:
+            job["leds_lost"] = lost
 
     def _power_analog(self):
         lc = self.cfg["laser"]
@@ -701,7 +743,9 @@ class Engine(StartsUp):
                               file_gap_s=float(self.cfg["board"].get("recording_trigger_gap_ms", 10)) * 1e-3)
         common = self._job_common(params, sched, gen)
         wired = exposure_inputs(self.cfg) if self.board_clock else [""] * self.n_cams
-        gen.exposure_log = tuple(c for c in by_cam if wired[c])
+        if self.leds_apart:  # the frames go to their channels by the rule of the Listener's board
+            wired = ["by count"] * self.n_cams
+        gen.exposure_log = () if self.leds_apart else tuple(c for c in by_cam if wired[c])
         gen.stim = tuple((line_bit(p.line), p.on, p.off) for p in stim)
         self.before_start()  # nothing is left that could be refused
         self.tests_off()
@@ -732,7 +776,7 @@ class Engine(StartsUp):
             job["preview_hz"] = float(np.clip(float(self.cfg["display"].get("live_rate_hz", 10)), 0.5, 30))
             job["preview_limit"] = self.live_limit
             if c in by_cam:  # otherwise only shown, as in the live view, until the recording ends
-                job["exposure_log"] = bool(wired[c])
+                job["exposure_log"] = wired[c] if self.leds_apart else bool(wired[c])
                 # ExpTime in the .wii is the LED light every row integrates (the exposure setting)
                 job["wii_exposure_s"] = sched.light_s
                 job["record"] = {"part": specs[c], "frames_per_file": per_file, "n_frames": n_cycles * len(es),
@@ -1092,6 +1136,8 @@ class Engine(StartsUp):
             for c in [*self.job.get("cams", []), *self.job.get("shown", [])]:
                 self.cam_cmd[c].put(("stop",))
             self.job["stop_requested"] = time.time()
+        if self.led_link is not None:
+            self.led_link.off()
         if self.state == "live":
             self.job = None
             self.state = "idle"
@@ -1122,6 +1168,7 @@ class Engine(StartsUp):
         if job is None:
             return
         self._check_frames_come(job)
+        self._watch_leds(job)
         if job["kind"] == "record" and not job["cams"] and not job.get("board_done") and not job.get("stop_requested"):
             # no camera says when it is over: the board does, or the clock where the board plays until it is stopped
             timed = job["gen"].total_ticks is None
@@ -1165,7 +1212,11 @@ class Engine(StartsUp):
                     job["board_told"] = True
                     self.board_cmd.put(("stop",))  # it would wait for more exposures, or play for ever
                 # the board's own report belongs to the recording; it comes within a moment
-                if job.get("board_done") or time.time() - job.setdefault("cams_done", time.time()) > 5:
+                if self.led_link is not None and not job.get("leds_off"):
+                    job["leds_off"] = True
+                    self.led_link.off()
+                if job.get("board_done") and (self.led_link is None or self.led_link.ended()) \
+                        or time.time() - job.setdefault("cams_done", time.time()) > 5:
                     self._finish_recording()
         elif job["kind"] == "calibration":
             if set(results) >= set(job["cams"]) or (job.get("error") and job.get("stop_requested")):
@@ -1250,6 +1301,8 @@ class Engine(StartsUp):
         bd = job.get("board_done") or {}
         if bd.get("error"):
             problems.append(f"board: {bd['error']}")
+        if self.led_link is not None:
+            problems += ledswitch.problems(self.led_link.report()) + ([job["leds_lost"]] if job.get("leds_lost") else [])
         exposures = bd.get("exposures") or {}
         for c, r in job["results"].items():
             el = r.get("exposure_log")
@@ -1343,6 +1396,8 @@ class Engine(StartsUp):
                       # low this long before the next file of the recording; up with the first trigger of each
                       "recording_trigger_gap_ticks": gen.file_gap if job["per_file"] < job["n_frames"] else 0,
                       "frames_started_by": cfg["board"].get("frames_started_by", "board"),
+                      "leds_by": cfg["board"].get("leds_by", "board"),
+                      **({"leds_seen_by_listener": self.led_link.report()} if self.led_link is not None else {}),
                       **self._frame_times(job)},
             "roi_sensor": (params.roi or full_roi(self.sensor)).as_list(), "binning": params.binning,
             "cameras": [dict(cfg["cameras"][c], info=self.cam_info[c]) for c in job["cams"]],
@@ -1463,6 +1518,8 @@ class Engine(StartsUp):
         emission on, at power_mw if given."""
         self._require_idle()
         self._require_devices(())
+        if self.leds_apart and leds is not None and any(leds.values() if isinstance(leds, dict) else leds):
+            raise RuntimeError("The LEDs are switched by the Listener: they cannot be tested by hand from here. Use Live with one channel.")
         d = {}
         if tests is not None:
             d["tests"] = tests
@@ -1862,6 +1919,8 @@ class Engine(StartsUp):
         self._ending = True  # nothing is opened any more
         self._end_startup()
         steps = [("Recording", self._end_run), ("Lights, shutters and board", self._end_board)]
+        if self.led_link is not None:
+            steps.append(("LEDs on the Listener", lambda item: self.led_link.close() or "The Listener was told that they are not needed any more"))
         if self.has_opto:
             steps.append(("Opto laser", self._end_laser))
         if self.led_sources:
