@@ -46,8 +46,8 @@ def _folders() -> dict:
                 lost_frames_folder=str(folder / "lost"))
 
 
-def _window(rig: str, **storage):
-    """A setup as main.py opens it, with simulated devices. storage: settings of that name which this version has. Gives (seconds until it is drawn, application, engine, window)."""
+def _window(rig: str, **settings):
+    """A setup as main.py opens it, with simulated devices. settings: such as storage={...}, those that this version has. Gives (seconds until it is drawn, application, engine, window)."""
     began = time.perf_counter()
     from PySide6 import QtWidgets
 
@@ -65,7 +65,8 @@ def _window(rig: str, **storage):
         from pyris.engine.config import load_config
         cfg = load_config(known.path)
         cfg.update(_simulate=True, **_folders())
-        cfg["storage"].update({k: v for k, v in storage.items() if k in cfg["storage"]})
+        for part, values in settings.items():
+            cfg[part].update({k: v for k, v in values.items() if k in cfg[part]})
         engines = [rigs.load_class(known.engine)(cfg)]
         window = rigs.load_class(known.engine, window=True)(engines[0])
     window.resize(1920, 1010)
@@ -130,7 +131,7 @@ def measure_widefield():
 
 def measure_live_while_recording():
     """How long after its arrival in the computer an image is on the screen: live view alone, and while each kind of file is recorded. In turns, there and back."""
-    _took, app, engines, window = _window("rig1-wf-2c", record_nwb=True)
+    _took, app, engines, window = _window("rig1-wf-2c", storage={"record_nwb": True})
     engine, storage, seconds = engines[0], engines[0].cfg["storage"], 4
     came, shown = {}, {}
     latest = engine.latest_frame
@@ -168,6 +169,8 @@ def measure_live_while_recording():
         if engine.state != "idle" or lost and any(r["lost"] or r["write_error"] for r in lost.values()):
             raise SystemExit(f"{kind}: the recording was not as it should be: {lost}")
     out = {}
+    if min(map(min, shown.values())) > 1e4:
+        raise SystemExit("This version does not say when an image came")
     for kind, delays in shown.items():
         delays.sort()
         out[f"{kind}: image on the screen after, ms"] = delays[len(delays) // 2]
@@ -180,8 +183,8 @@ def measure_tracking_while_recording():
     """How long after the arrival of an image of the behaviour camera its points are known, and how many images per second are followed: alone, and while
     two widefield cameras record each kind of file on the same computer. With a real network, that of the mouse from the side."""
     import numpy as np
-    _took, app, cameras, _w = _window("behaviour-camera")
-    _took, app, engines, _w2 = _window("rig1-wf-2c", record_nwb=True)
+    _took, app, cameras, _w = _window("behaviour-camera", simulation={"first_s": 1e6})  # it gets no start signal: a recording of its own would come now and then
+    _took, app, engines, _w2 = _window("rig1-wf-2c", storage={"record_nwb": True})
     tracking, engine, storage, seconds = cameras[0], engines[0], engines[0].cfg["storage"], 5
 
     def until(done, most):
