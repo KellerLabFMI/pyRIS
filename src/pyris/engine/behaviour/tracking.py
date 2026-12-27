@@ -3,10 +3,10 @@
 It runs at low priority and works on the newest images only: what arrives while it has no thread free is left out. The camera process never waits
 for it, and if it ends, the recording goes on. An image comes here after it was saved.
 
+The images of a recording that does not keep them all are followed one after the other instead: they wait in a line (frames.py, Line), which goes first.
+
 A network may work on several images at the same time, if the computer has the cores for it: then more images are followed than one after the other.
 Their points are told in the order of the images all the same.
-
-Where only the values are saved (save.images: none), it takes one image after the other instead, as far back as the shared memory goes.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from typing import NamedTuple
 from ..compression import _set_low_priority
 from ..workers import _program_gone
 from . import trackers
-from .frames import Frame, Frames
+from .frames import Frame, Frames, Line
 
 
 class _Work(NamedTuple):
@@ -32,13 +32,14 @@ class _Work(NamedTuple):
 
 
 class _Tracking:
-    def __init__(self, images: Frames, results: Frames, new_image, messages):
-        self.images, self.results, self.new_image, self.messages = images, results, new_image, messages
+    def __init__(self, images: Frames, line: Line, results: Frames, new_image, messages):
+        self.images, self.line, self.results, self.new_image, self.messages = images, line, results, new_image, messages
         self.tracker, self.settings = None, {}
+        self.saved_part = None  # of the image, as cfg["save"]["region"]
         self.least_s = 0.0  # between two images
         self.most = math.inf  # images at the same time, whatever the tracker can
-        self.every = False  # one image after the other, not the newest one
-        self.after, self.last_t = -1, -1e9  # of the newest image that was taken
+        self.after = self.after_line = -1  # counts of the last images that were taken
+        self.last_t = -1e9  # when the last one that is followed had arrived
         self.work: collections.deque[_Work] = collections.deque()  # oldest first
         self.threads: ThreadPoolExecutor | None = None
 
@@ -74,17 +75,20 @@ class _Tracking:
             self.threads = None
 
     def begin(self) -> None:
-        """The newest image, or every one, as long as there is a thread for it."""
+        """The next image in the line, or if none waits there the newest one, as long as there is a thread for it."""
         while self.tracker is not None and len(self.work) < min(self.most, self.tracker.at_a_time):
-            new = (self.images.next if self.every else self.images.newest)(self.after)
-            if new is None:
-                return
-            if new.t - self.last_t < self.least_s:
-                if not self.every:
-                    return
+            if (new := self.line.next(self.after_line)) is not None:
+                self.after_line = new.count
+                if new.t - self.last_t < self.least_s:
+                    self.line.done(new.count)
+                    continue
+            elif (new := self.images.newest(self.after)) is not None:
                 self.after = new.count
-                continue
-            self.after, self.last_t = new.count, new.t
+                if new.waits or new.t - self.last_t < self.least_s:
+                    return
+            else:
+                return
+            self.last_t = new.t
             self.work.append(_Work(new, time.perf_counter(), self.threads.submit(self.tracker.look, new.image)))
             self.work[-1].seen.add_done_callback(lambda _: self.new_image.release())  # this process goes on at once
 
@@ -93,27 +97,29 @@ class _Tracking:
         while self.work and (all_of_them or self.work[0].seen.done()):
             image, begin, seen = self.work.popleft()
             try:
-                points, others = self.tracker.place(image.image, seen.result())
+                points, others = self.tracker.place(image.image, seen.result(), image.number, self.saved_part)
             except Exception as error:
                 self.failed(error)
                 return
             now = time.perf_counter()
             self.results.put(image.image, image.number, image.t, image.file, image.index, image.saved, points, others)
-            self.messages.put(("points", (image.file, image.index, image.saved, image.t, 1000 * (now - image.t), 1000 * (now - begin), points, others)))
+            self.messages.put(("points", (image.file, image.index, image.saved, image.t, 1000 * (now - image.t), 1000 * (now - begin), points, others,
+                                          image.count if image.waits else -1)))
 
 
-def tracking_worker(images: tuple, results: tuple, new_image, commands, messages) -> None:
-    """images, results: (most pixels, name, places) of the shared memory for the images of the camera, and for those with points.
+def tracking_worker(images: tuple, line: tuple, results: tuple, new_image, commands, messages) -> None:
+    """images, line, results: Frames.shared of the memory for the newest images of the camera, for those that wait, and for those with points.
     new_image: a semaphore, released for each new image.
 
     commands: ("use", cfg["tracking"], (width, height) of the camera image), ("still", its name, an image of that size),
-              ("at_a_time", at most so many images), ("every", whether no image is left out), ("quit",)
+              ("at_a_time", at most so many images), ("saved_part", cfg["save"]["region"]), ("quit",)
     messages: ("loading", None), ("ready", {parts, others, name, network, trained_on, pupil_points, clicked, missing}), ("off", None), ("failed", why),
               ("still", (its name, {body part: (x, y, likelihood)})),
-              ("points", (file, index, saved, t, delay in ms, time it took in ms, points, others))"""
+              ("points", (file, index, saved, t, delay in ms, time it took in ms, points, others, count in the line, or -1))"""
     _set_low_priority()
-    images, results = Frames(*images), Frames(*results)
-    t = _Tracking(images, results, new_image, messages)
+    images, line, results = Frames(*images), Line(*line), Frames(*results)
+    t = _Tracking(images, line, results, new_image, messages)
+    looked = 0.0
     while True:
         try:
             command, *values = commands.get_nowait()
@@ -125,19 +131,21 @@ def tracking_worker(images: tuple, results: tuple, new_image, commands, messages
             t.use(*values)
         elif command == "at_a_time":
             t.most = values[0]
-        elif command == "every":
-            t.every = values[0]
+        elif command == "saved_part":
+            t.saved_part = values[0]
         elif command == "still":
             messages.put(("still", (values[0], {} if t.tracker is None else t.tracker.find_still(values[1]))))
         else:
             if new_image.acquire(timeout=0.2):  # another image, or a thread is ready
                 while new_image.acquire(block=False):
                     pass
-            elif _program_gone():
-                messages.cancel_join_thread()
-                break
+            if (now := time.monotonic()) - looked > 1:
+                looked = now
+                if _program_gone():  # nobody saves the values any more
+                    messages.cancel_join_thread()
+                    break
             t.finish()
             t.begin()
     t.end_threads()
-    images.close()
-    results.close()
+    for memory in (images, line, results):
+        memory.close()
