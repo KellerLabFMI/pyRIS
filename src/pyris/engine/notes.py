@@ -236,7 +236,7 @@ class Notes:
                 about = {"name": path.name, "folder": str(folder), "network": outside}
                 try:
                     before = path.stat()
-                    about.update(bytes=before.st_size, modified=before.st_mtime, **{checksum: checksums.of(path, checksum, between)})
+                    about.update(bytes=before.st_size, modified=before.st_mtime, **checksums.all_of(path, checksums.kinds_of(checksum), between))
                     after = path.stat()
                     if (after.st_size, after.st_mtime) != (before.st_size, before.st_mtime):
                         raise _Later  # something is still written

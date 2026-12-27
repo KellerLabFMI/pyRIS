@@ -328,10 +328,15 @@ against the `.wid` before the raw file may be deleted (off by default).
 - It stops between two pieces of 32 MB while anything is recorded here (`helpers.recording`). Measured on Linux with 4 cores: at most 0.2 s after the start.
 - Chunks are compressed with several cores (`combine._put`) and written as they are; HDF5 itself uses one. What is read back is what decides, not how it was written.
 
+- `combine.examine` compares: each original as it comes out of the file, its checksums from before, and the separate file beside it if there is one. Every check goes
+  into `<base>_check.log`, which is itself no part of the recording (`_is_combined`).
+- The separate files are deleted only by the user (`nwb.delete_separate`), only with `nwb: true`, after a check of this very file (size and time) in which all was right, if the
+  file is complete. Each one must still have the size and time that it had when it was compared.
+
 ### Checksums (engine/checksums.py)
 
 - The kind is that of the user (`users/<user>/user.yaml`), BLAKE3 without a user. It stands as the name of the value, in a note (`"blake3": "..."`) as in the attributes of an original.
-- `combine` checks a file with the kind of its note, and keeps that one. BLAKE2b (20 bytes) is only read. The compressed copy of a `.wid` compares two files with it and keeps nothing.
+- `combine` checks a file with the kinds of its note, and keeps them beside the chosen ones. BLAKE2b (20 bytes) is only read. The compressed copy of a `.wid` compares two files with it and keeps nothing.
 
 ## 6. Opto stimulation (engine/opto.py)
 

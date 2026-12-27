@@ -73,7 +73,8 @@ def recording(tmp_path):
 
 
 def files_in(*folders):
-    return {p.name: p.read_bytes() for f in folders for p in f.iterdir()}
+    """Without the log of the checks."""
+    return {p.name: p.read_bytes() for f in folders for p in f.iterdir() if not p.name.endswith(combine.LOG)}
 
 
 def test_the_files_of_three_computers(recording, tmp_path):
@@ -82,7 +83,7 @@ def test_the_files_of_three_computers(recording, tmp_path):
     out = tmp_path / "out"
     out.mkdir()
     made = whole(BASE, folders, out, say=quiet)
-    assert made == out / f"{BASE}.h5" and [p.name for p in out.iterdir()] == [made.name]
+    assert made == out / f"{BASE}.h5" and sorted(p.name for p in out.iterdir()) == [made.name, f"{BASE}_check.log"]
     assert files_in(*folders) == before  # the originals are untouched
     with NWBHDF5IO(str(made), "r") as io:  # any program for NWB reads it
         f = io.read()
@@ -437,19 +438,21 @@ def test_what_the_programs_have_noted(recording, tmp_path):
 
 
 def test_every_kind_of_checksum(recording, tmp_path):
-    """Each file keeps the kind of its note, also that from before; the others get the chosen one."""
+    """Each file keeps the kind of its note, also that from before, and gets the chosen one."""
     folders, *_ = recording
     def noted(kind, name, folder):
         return {"kind": "imaging", "setup": "rig9", "finished": True, "expects": [], "files": [{"name": name, "folder": str(folder), kind: checksums.of(folder / name, kind)}]}
     told = [noted("blake2b", f"{BASE}_ch525.wid", folders[0]), noted("blake3", f"{BASE}.lvd", folders[1])]
     made = whole(BASE, folders, tmp_path, told, say=quiet, checksum="sha256")
     with h5py.File(made) as f:
-        kinds = {name: checksums.told(g.attrs)[0] for name, g in f["general/pyris/originals"].items()}
-    assert kinds.pop(f"{BASE}_ch525.wid") == "blake2b" and kinds.pop(f"{BASE}.lvd") == "blake3" and set(kinds.values()) == {"sha256"}
+        kinds = {name: tuple(checksums.told(g.attrs)) for name, g in f["general/pyris/originals"].items()}
+    assert kinds.pop(f"{BASE}_ch525.wid") == ("sha256", "blake2b") and kinds.pop(f"{BASE}.lvd") == ("blake3", "sha256") and set(kinds.values()) == {("sha256",)}
     assert all(combine.check(made).values())
     whole(BASE, folders, tmp_path, say=quiet, again=True)  # with another kind it is still seen that nothing is lost
     with h5py.File(made) as f:
-        assert {checksums.told(g.attrs)[0] for g in f["general/pyris/originals"].values()} == {"blake3"}
+        assert {tuple(checksums.told(g.attrs)) for g in f["general/pyris/originals"].values()} == {("blake3",)}
+    whole(BASE, folders, tmp_path, say=quiet, again=True, checksum="both")
+    assert all(set(c.before) == set(c.now) == {"blake3", "sha256"} and c.right for c in combine.examine(made))
     out = tmp_path / "back"
     for path in combine.restore(made, out, say=quiet):
         assert any((folder / path.name).is_file() and (folder / path.name).read_bytes() == path.read_bytes() for folder in folders)

@@ -75,7 +75,7 @@ def go_on(say) -> None:
     """With what is still to be made. Returns at once."""
     global _maker
     with _lock:
-        if _maker is None or not _maker.is_alive():
+        if _maker is None or not _maker.is_alive() or _maker.folder != WAITING:  # the last: in the tests
             if not waiting():
                 return
             _maker = _Maker(say)
@@ -103,7 +103,7 @@ class _Maker(threading.Thread):
                 left = 1
                 time.sleep(60)
             with _lock:
-                if not left and not waiting():
+                if self.folder != WAITING or not left and not waiting():
                     _maker = None if _maker is self else _maker
                     return
             time.sleep(LOOK_S)
@@ -111,7 +111,7 @@ class _Maker(threading.Thread):
     def _look(self) -> int:
         left = waiting()
         for path in left:
-            if helpers.recording() or WAITING != self.folder:  # the second: in the tests
+            if helpers.recording() or WAITING != self.folder:
                 break
             if (request := _read(path)) and self._ready(path, request):
                 self._make(path, request)
@@ -213,6 +213,126 @@ def files_now(r: dict) -> list[list]:
     return sorted(out)
 
 
+# ------------------------------------------------------------------ checked by hand, and without the separate files
+class Check:
+    """Compares a file with its originals once more, and with the separate files beside it, in a process of its own that stops while something is recorded."""
+
+    def __init__(self, file, choice: str):
+        self.file, self.compared, self.total, self.problem, self.done = Path(file), [], 0, "", False
+        self._was = self._state()
+        context = mp.get_context("spawn")
+        self._says = context.Queue()
+        self._process = context.Process(target=_check, args=(str(file), choice, self._says), name="check of an NWB file", daemon=True)
+        self._process.start()
+
+    def _state(self) -> tuple:
+        s = self.file.stat()
+        return s.st_size, s.st_mtime_ns
+
+    def same_file(self) -> bool:
+        """The file is still the one that was checked."""
+        try:
+            return self._state() == self._was
+        except OSError:
+            return False
+
+    def look(self) -> list:
+        """What was compared since the last look."""
+        alive_before, new = self._process.is_alive(), []
+        while not self.done:
+            try:
+                kind, what = self._says.get(timeout=0.01)
+            except (queue.Empty, OSError, EOFError):
+                break
+            if kind == "total":
+                self.total = what
+            elif kind == "compared":
+                new.append(what)
+            else:
+                self.problem, self.done = what, True
+        if not self.done and not alive_before and not new:
+            self.problem, self.done = "The check has ended before it was complete.", True
+        self.compared += new
+        return new
+
+    @property
+    def right(self) -> bool:
+        return self.done and not self.problem and bool(self.compared) and all(c.right for c in self.compared)
+
+    def stop(self) -> None:
+        if self._process.is_alive():
+            self._process.kill()
+        self._process.join(5)
+        self._says.close()
+
+
+def _check(file: str, choice: str, says) -> None:
+    from . import combine
+    from .compression import _set_low_priority
+    _set_low_priority()
+    try:
+        says.put(("total", combine.how_many(file)))
+        lines = []
+        for c in combine.examine(file, choice, apart=True):
+            lines.append(c)
+            says.put(("compared", c))
+        combine.write_log(file, ["Checked again", *lines])
+        says.put(("done", ""))
+    except Exception as error:
+        says.put(("done", f"{type(error).__name__}: {error}"))
+
+
+def separate(check: Check) -> list:
+    """The files beside a checked file that are in it as well, byte for byte."""
+    return [c for c in check.compared if c.apart is not None and c.right]
+
+
+def why_not_without(check: Check, cfg: dict) -> str:
+    """Why the separate files have to stay, or an empty text."""
+    import h5py
+
+    from .combine import OURS
+    if not cfg.get("nwb"):
+        return "This setup keeps its separate files."
+    if check.file.suffix.lower() != ENDING or not check.right:
+        return "Only after a check in which everything was the same."
+    try:
+        with h5py.File(check.file, "r") as f:
+            complete = bool(f[OURS].attrs.get("complete"))
+    except (OSError, KeyError) as error:
+        return f"{check.file.name} cannot be read: {error}"
+    if not complete or any(p.name.removeprefix("test_") == f"{check.file.stem}.json" for p in waiting()):
+        return "Files of another program are still missing in it, or nobody knows whether they are."
+    return "" if separate(check) else "There are no separate files beside it."
+
+
+def delete_separate(check: Check, cfg: dict) -> tuple[list[str], list[str]]:
+    """Deletes what `separate` says: (names, problems). A file that has changed since the check stays, and all stay if the NWB file has."""
+    from .combine import write_log
+    if why := why_not_without(check, cfg):
+        return [], [why]
+    if not check.same_file():
+        return [], [f"{check.file.name} has changed since the check."]
+    with open(check.file, "r+b") as f:  # it is on the disk before anything goes
+        os.fsync(f.fileno())
+    gone, problems = [], []
+    for c in separate(check):
+        try:
+            s = c.apart.stat()
+            if (s.st_size, s.st_mtime_ns) != c.apart_was:
+                problems.append(f"{c.name} has changed since the check, and stays.")
+                continue
+            c.apart.unlink()
+            gone.append(c.name)
+        except OSError as error:
+            problems.append(f"{c.name} stays: {error}")
+    try:
+        write_log(check.file, ["Separate files deleted by the user after this check", *gone, *problems])
+    except OSError as error:
+        problems.append(f"The log could not be saved: {error}")
+    return gone, problems
+
+
 # ------------------------------------------------------------------ in its own process
 def _work(request: str, says) -> None:
     from .compression import _set_low_priority
@@ -261,7 +381,7 @@ def make(path: Path, say=print) -> str:
         shutil.rmtree(left, ignore_errors=True)
     say(f"{base}{ENDING} is being made")
     made = combine(base, folders, out, _notes_of(r), again=(out / f"{base}{ENDING}").exists(), say=lambda text: None, images=True, ending=ENDING,
-                   checksum=checksums.known(r.get("checksum")))
+                   checksum=checksums.known(r.get("checksum")), log=lambda line: say(f"  {line}"))
     with h5py.File(made, "r") as f:
         about = json.loads(f[f"{OURS}/about"][()])
     if about["missing"]:  # it is made again when something of it comes

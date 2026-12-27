@@ -17,9 +17,15 @@ def test_the_kinds_are_what_they_are_called(tmp_path):
 
 
 def test_a_note_says_its_kind():
-    assert checksums.told({"name": "a", "sha256": "12"}) == ("sha256", "12")
-    assert checksums.told({"blake2b": "34"}) == ("blake2b", "34")  # from before
-    assert checksums.told({"name": "a", "error": "gone"}) == ("", "")
+    assert checksums.told({"name": "a", "sha256": "12"}) == {"sha256": "12"}
+    assert checksums.told({"blake2b": "34"}) == {"blake2b": "34"}  # from before
+    assert checksums.told({"name": "a", "error": "gone"}) == {}
+
+
+def test_both_at_once(tmp_path):
+    (tmp_path / "a").write_bytes(b"abc" * 1000)
+    assert checksums.kinds_of("both") == ("blake3", "sha256") and checksums.kinds_of("sha256") == ("sha256",) and checksums.kinds_of(None) == ("blake3",)
+    assert checksums.all_of(tmp_path / "a", checksums.BOTH) == {kind: checksums.of(tmp_path / "a", kind) for kind in checksums.BOTH}
 
 
 def test_the_user_chooses_for_all_setups(tmp_path):
@@ -37,7 +43,7 @@ def test_the_user_chooses_for_all_setups(tmp_path):
     assert checksums.chosen(cfg) == "blake3"
 
 
-@pytest.mark.parametrize("kind", list(checksums.KINDS))
+@pytest.mark.parametrize("kind", list(checksums.CHOICES))
 def test_a_new_user_is_asked(tmp_path, monkeypatch, kind):
     import pyqtgraph as pg
 
