@@ -58,7 +58,7 @@ class _File:
 class Recorder:
     """Works in three threads, and one more for the stimulation. send((what, value)) tells the engine:
 
-    ("live", zero of the clock), ("began", {...}), ("fell", file), ("ended", {...}), ("now", {...}), ("missed", why),
+    ("live", zero of the clock), ("came", images: number, time, file, index, time stamp of the camera of each), ("began", {...}), ("fell", file), ("ended", {...}), ("now", {...}), ("missed", why),
     ("signal", why it is not known, or an empty text), ("error", text), ("stopped", why), ("pulses_from", what they come from), ("pulses", (time, states)), ("pulses_lost", why)"""
 
     WAITING_BYTES = 1e9  # of images that wait for the disk. What comes then is not saved, so that the memory does not fill up; the recording goes on
@@ -72,6 +72,7 @@ class Recorder:
         """give(image, number, t, file, index, saved): the newest image, after it was saved. index, saved: which one it is of this recording and
         in its file, from 0, else -1. pulse_in(): the open device.PulseIn; None: no pulses are followed."""
         self.camera, self.trigger, self.send, self.give, self.pulse_in = camera, trigger, send, give, pulse_in
+        self.tell_images = False  # also those without a time stamp of the camera, for their exposures (exposures.py)
         self.by_hand = False  # a recording without the signal
         self.longest_s = 0.0  # it goes on in a new file after this time. 0: never
         self.give_every_s = 0.0  # at least so long between two images that are given away. inf: none
@@ -101,6 +102,7 @@ class Recorder:
         self._changes: collections.deque = collections.deque()  # (time, SIGNAL | HAND | "", was it seen before), oldest first
         self._looked = 0.0  # the signal is known up to this time
         self._file = self._fell = None
+        self._came: list[tuple] = []
         self._zero = time.perf_counter()  # of the clock in the files
         self._halt = halt = threading.Event()
         images: queue.Queue = queue.Queue()
@@ -225,6 +227,7 @@ class Recorder:
         try:
             while not halt.is_set():
                 got = self.camera.read()
+                stamp = self.camera.stamp
                 now = time.perf_counter()
                 if got is None:
                     if now - last > self.SILENT_S:
@@ -235,7 +238,7 @@ class Recorder:
                     got = (None, *got[1:])
                 else:
                     self._taken += 1
-                images.put(got)
+                images.put((*got, stamp))
         except Exception as error:
             reason = str(error) or type(error).__name__
         finally:
@@ -264,7 +267,7 @@ class Recorder:
                 if isinstance(got, str):
                     reason = got
                     break
-                image, number, t = got  # image None: there was no memory for it
+                image, number, t, stamp = got  # image None: there was no memory for it
                 self._done += image is not None
                 since, held = t, max(0, held - 1)
                 if self._looked < t:
@@ -279,6 +282,8 @@ class Recorder:
                 f = self._file
                 saved = self._save(f, image, t, missing) if f is not None else -1
                 late = max(late, time.perf_counter() - max(since, t))
+                if self.tell_images or stamp is not None and f:
+                    self._came.append((number, t, f.number if f else 0, f.count - 1 if f else -1, stamp))
                 every = f is not None and f.save["images"] == "none"  # nothing else is kept of it
                 if image is not None and (every or images.qsize() <= held and t - given >= self.give_every_s):
                     given = t
@@ -289,8 +294,9 @@ class Recorder:
                     self.fps = (len(times) - 1) / max(times[-1] - times[0], 1e-6)
                     self.send(("now", {"t": t, "fps": self.fps, "lost": self.lost, "high": self.high, "by_hand": self.by_hand,
                                        "images": f.count if f else 0, "bytes": f.images.bytes if f and f.images else 0,
-                                       "waiting": images.qsize(), "late": late}))
+                                       "waiting": images.qsize(), "late": late, "clock": self.camera.clock}))
                     late = 0.0
+                    self._tell_came()
             self._follow_signal(float("inf"))
             if self._file is not None:
                 self._file.problems.append(f"ended before the signal went low: {reason or 'listening was stopped'}")
@@ -345,7 +351,7 @@ class Recorder:
                 self._failed(f, base, error)
         f.base = base
         self.send(("began", {"file": f.number, "folder": str(self.folder), "base": base, "save": f.save, "rise": t, "seen": seen, "by_hand": level == HAND,
-                             "follows": self._fell is not None and t - self._fell <= FOLLOWS_S, "started": started}))
+                             "unix_ns": time.time_ns() - int(1e9 * (time.perf_counter() - t)), "follows": self._fell is not None and t - self._fell <= FOLLOWS_S, "started": started}))
 
     def _failed(self, f, base, error):
         f.failed = True
@@ -380,8 +386,14 @@ class Recorder:
         f.saved_t = t
         return f.images.images - 1
 
+    def _tell_came(self):
+        if self._came:
+            self.send(("came", self._came))
+            self._came = []
+
     def _end(self, fall):
         f = self._file
+        self._tell_came()
         if f.level == SIGNAL:
             self._fell = fall
         self._file = None
@@ -439,6 +451,7 @@ def camera_worker(cfg: dict, commands, messages, new_image) -> None:
             return
         there = cfg["hardware"]["pulse_in"] != drivers.NONE and pulse_inputs(cfg, drivers.is_simulated(cfg, "pulse_in"))
         recorder = Recorder(camera, trigger, send, give, pulse_in if there else None)
+        recorder.tell_images = bool(str(cfg["exposures"]["channel"]).strip())
         send(("opened", {"camera": camera.label, "trigger": trigger.label, "width": int(camera.width), "height": int(camera.height),
                          "exposure_range": camera.exposure_range()}))
 

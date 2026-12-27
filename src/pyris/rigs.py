@@ -187,6 +187,7 @@ def computers_of(name: str) -> tuple:
 
 def _read_all(folder: Path) -> dict:
     out = {}
+    config.lab_wide(config.DEFAULT_CONFIG_PATH)  # a wrong entry for the whole lab is told in the start window, not when a setup opens
     for p in sorted(folder.glob("*/rig.yaml")):
         for file in (p, *part_files(p.parent)):
             rig = read(file)

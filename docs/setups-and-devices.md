@@ -52,7 +52,7 @@
 | XDAQ | `uv sync --extra xdaq` | the maker's driver; Thunderbolt 3 or USB4 |
 | Neuropixels at a PXIe basestation or OneBox | `uv sync` | [Windows, Open Ephys with its plugin *Neuropixels PXI*, the calibration of the probe](ephys.md#neuropixels-probes) |
 | Neuropixels 2.0 at an XDAQ | `uv sync --extra xdaq` | the maker's driver, the calibration of the probe |
-| behaviour camera | `uv sync --extra behaviour` (adds PyAV and ONNX Runtime) | NI-IMAQdx (NI Vision Acquisition Software) |
+| behaviour camera | `uv sync --extra behaviour` (adds PyAV, ONNX Runtime and Harvesters) | the software of the camera's maker ([Basler, FLIR, Allied Vision](behaviour-camera.md#cameras-of-basler-flir-and-allied-vision)), or NI-IMAQdx (NI Vision Acquisition Software) |
 | every setup | | NI-DAQmx driver, and the [private settings](#private-settings) |
 
 Python packages come from PyPI through uv, not conda.
@@ -173,7 +173,7 @@ parts:
 | Windows names of the PCs (`rig.computers`) | wiring and ports |
 | save folders, other folders and files on a PC (`digitizer.bitfile`) | limits, `ready` |
 
-- **For all setups together** there is `pyris/rigs/lab.yaml`. To do: enter `user_folder` there, the folder on the NAS for the users with their
+- **For all setups together** there is `pyris/rigs/lab.yaml`, also for the [prefix of the file names](files.md#where-they-are) (`file_prefix`). To do: enter `user_folder` there, the folder on the NAS for the users with their
   profiles. It must exist and be writable from the PCs of the setups. Until then `rigs/lab.yaml` here names a dummy on the same PC
   (`data/users_dummy_server`), and the start window warns of it. At the first start with the real folder everything is copied to it.
 - **If the file of a setup is missing,** its hardware is not used, and the start dialog says what to do. `--simulate` works without it, and
@@ -336,7 +336,7 @@ settings and `TODO.md`, in a folder of its own inside that of the setup. There a
 
 | Further kind | Where it is | Recordings |
 |---|---|---|
-| Patch clamp, EEG and other electrodes, behaviour camera, VR, VR controller, one auxiliary recorder | a page in the window of the imaging (without imaging: of the auxiliary recorder) | with those of the imaging, same stack ID |
+| Patch clamp, EEG and other electrodes, one or more behaviour cameras, VR, VR controller, one auxiliary recorder | a page in the window of the imaging (without imaging: of the auxiliary recorder) | with those of the imaging, same stack ID |
 | Patch clamp, EEG, other electrodes, several of them **without imaging** | windows beside each other, in one window | with those of the first one, same stack ID |
 | A second kind of imaging, and whatever else has no window to be a page of | beside it, in the same window, with a page of its own | its own, with its own stack IDs |
 
@@ -364,8 +364,8 @@ What to know:
 - A kind whose lines are not checked stays closed while the others use their hardware.
 - **The same kind twice,** such as two widefield microscopes: *Add a second one* below the list, up to nine of a kind, each with a name, devices, lines and
   settings of its own. Two that use the same model of camera need the serial numbers, or pyRIS does not use their hardware: nothing else tells the cameras
-  apart. A second patch clamp is one more board on the page Electrophysiology; a second behaviour camera or auxiliary recorder has a window beside the others and
-  waits for its start trigger by itself. The VR has no second one, because its page has all screens.
+  apart. A second patch clamp is one more board on the page Electrophysiology; a second behaviour camera is one more tab on the page
+  [Behaviour camera](behaviour-camera.md#several-cameras); a second auxiliary recorder has a window beside the others and waits for its start trigger by itself. The VR has no second one, because its page has all screens.
 
 ## The computer
 

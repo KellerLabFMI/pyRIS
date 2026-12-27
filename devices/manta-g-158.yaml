@@ -1,0 +1,7 @@
+name: Allied Vision Manta G-158
+what: Network (GigE) camera for the behaviour of the mouse, whose clock can follow the network (PTP), through GenICam
+kind: behaviour_camera
+driver: genicam
+match: G-158
+automatic: false
+settings: {}
