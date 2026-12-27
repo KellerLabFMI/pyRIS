@@ -430,6 +430,7 @@ class TifMovie(Movie):
             self.problems.append("the recording did not end in the normal way")
         if config.get("stimulation_problem"):
             self.problems.append(str(config["stimulation_problem"]))
+        self._choose(0, None)
         self.blank = self._blank_frames()
 
     def _frames_csv(self) -> Path | None:

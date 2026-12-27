@@ -11,8 +11,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import numpy as np
-
 FOCUS: dict = {
     "name": "Focus",
     "analog_line": "",  # output of the board, e.g. ao2. Empty: this setup has none
@@ -46,6 +44,7 @@ class Steps:
 
     def at(self, t: np.ndarray, move: int, cycle: int) -> np.ndarray:
         """Volts at the ticks t from the first trigger. move: tick in a cycle at which its frames have ended."""
+        import numpy as np
         return np.asarray(self.volts, dtype=float)[np.maximum(0, (t - move) // cycle + 1) % self.planes]
 
 
@@ -66,6 +65,7 @@ def steps(cfg: dict) -> Steps | None:
     if not -10 <= lo < hi <= 10:
         raise ValueError(f"Focus: {lo:g} to {hi:g} V is no range of a board's output (-10 to 10 V).")
     first, last = float(f["from_um"]), float(f["to_um"])
+    import numpy as np  # not at the top: the settings are read before the logo is there
     um = np.linspace(first, last, n)
     if n > 1 and not float(f["settle_ms"]) > 0:
         raise ValueError("Focus: enter the time to settle after a step.")
