@@ -331,6 +331,55 @@ def _letters(attrs, **values):
         attrs[key] = np.array(list(str(value).encode()), np.uint8).view("S1")
 
 
+def _codes(text: str, dtype=np.uint16) -> np.ndarray:
+    return np.array([*text.encode("utf-16-le")[::2], 0], np.uint16) if dtype == np.uint16 else np.frombuffer(text.encode() + b"\0", np.uint8)
+
+
+def _mesc_unit(f, name: str, images, role: int, step: float, offsets=(-786.0, -1170.0), **more):
+    """images [channel, image, line, pixel]"""
+    g = f.create_group(name)
+    g.attrs.update({"XAxisConversionConversionLinearScale": 0.5, "XAxisConversionUnitName": _codes("µm"), "YAxisConversionConversionLinearScale": 0.25,
+                    "YAxisConversionUnitName": _codes("µm", np.uint8), "ZAxisConversionConversionLinearScale": step, "ZAxisGeomRole": role,
+                    "ZAxisConversionUnitName": _codes("µm" if role else "ms"), **more})
+    for c, some in enumerate(images):
+        g.create_dataset(f"Channel_{c}", data=some, chunks=(1, *some.shape[1:]), compression="gzip")
+        g.attrs[f"Channel_{c}_Name"] = _codes(("UG", "UR")[c])
+        if offsets:
+            g.attrs.update({f"Channel_{c}_Conversion_ConversionLinearOffset": offsets[c], f"Channel_{c}_Conversion_ConversionLinearScale": 1.0})
+    return g
+
+
+def test_femtonics(tmp_path):
+    films = np.random.default_rng(2).integers(0, 65536, (2, 9, 12, 16), np.uint16)
+    films[0, 0, 0, :2] = 0, 65535
+    with h5py.File(tmp_path / "a.mesc", "w") as f:
+        g = _mesc_unit(f, "MSession_0/MUnit_2", films, 0, 32.0, Comment=_codes("before\nmore"))
+        times = np.arange(1, 11) * 1_600_000
+        times[4:] += 16_000_000  # ten images long
+        g.create_group("Curve_0")["CurveDataYRawData"] = times
+        g["Curve_0"].attrs["Comment"] = _codes("INPUT;TIMESTAMP")
+        _mesc_unit(f, "MSession_0/MUnit_10", films[:1, :6], 3, 2.0, offsets=None)
+        f.create_group("MSession_0/MUnit_3")  # broken off
+    movies = formats.movies_of(tmp_path / "a.mesc")
+    assert movies[0].layer_names == ["MUnit_2 before", "MUnit_10"] and [m.suffix for m in movies] == ["UG", "UR"]
+    for movie, some, dark in zip(movies, films, (786, 1170)):
+        assert movie.dtype == np.int16 and movie.factor == 0.5
+        assert np.array_equal(np.stack([movie.frame(i) for i in range(movie.n)]), np.round((some.astype(float) - dark) / 2))
+    assert movies[0].fps == pytest.approx(31.25) and movies[0].info["pyris.scan.um_per_px"] == "0.5 0.25" and layout_of(movies[0]) is None
+    assert any("after image 4: later images were taken up to 0.32 s later" in note for note in movies[0].notes)
+    stack, = formats.movies_of(tmp_path / "a.mesc", 1)
+    _same(stack, films[0, :6])
+    layout = layout_of(stack)
+    assert (len(layout.z_um), layout.step_um, layout.stacks) == (6, 2.0, 1) and layout.z_um[-1] == -10 and stack.fps is None
+
+
+def test_other_hdf5_is_not_femtonics(tmp_path):
+    with h5py.File(tmp_path / "a.mesc", "w") as f:
+        f["x"] = 1
+    with pytest.raises(ValueError, match="is not a file of MESc"):
+        formats.movies_of(tmp_path / "a.mesc")
+
+
 def test_imaris(tmp_path):
     images = _images(2, 3, 6, 12, 16)  # time, channel, depth
     with h5py.File(tmp_path / "a.ims", "w") as f:
