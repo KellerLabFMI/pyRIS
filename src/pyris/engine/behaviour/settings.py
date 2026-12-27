@@ -52,7 +52,7 @@ BEHAVIOUR: dict = {
     # tracking is not fast enough. See docs/behaviour-camera.md.
     "tracking": {
         "on": True,
-        "method": "network",  # network: trained in DeepLabCut on another computer | pupil: pupil and whisker pad, needs no training
+        "method": "network",  # network: trained in DeepLabCut on another computer | pupil: pupil and whisker pad | arena: one animal from above. These need no training
         "model": "",  # one of NETWORKS, or the .onnx file made by tools/deeplabcut/export_model.py. Empty: there is none
         "region": None,  # [x, y, width, height] in pixels of the camera image: where to look. None: the whole image
         "binning": 2,  # so many pixels in x and y become one for the tracking. The images are saved at full size all the same
@@ -72,6 +72,12 @@ BEHAVIOUR: dict = {
             "pad": None,  # region of the whisker pad. None: it is not followed
             "max_pad_shift": 20.0,
         },
+        "arena": {  # for the method arena, see arena.py
+            "looks": "dark",  # dark: the animal is darker than the floor | bright
+            "width_cm": 40.0,  # of the region for the tracking, or of the whole image if there is none: from it come all centimetres
+            "length_cm": 8.0,  # of the body, without the tail
+            "min_contrast": 25.0,  # animal against the floor, in grey levels of 255
+        },
     },
     # The images in which body parts were clicked, and the computer that trains networks with them: see training.py
     "training": {
@@ -90,7 +96,9 @@ BEHAVIOUR: dict = {
 FORMATS = {"avi 1": "Motion JPEG (.avi), finest, about 4 times smaller", "avi 2": "Motion JPEG (.avi), about 10 times smaller",
            "avi 5": "Motion JPEG (.avi), coarse, about 20 times smaller", "eye": "Uncompressed (.eye), as from LabVIEW"}  # format and quality
 SMALLER = {"avi 1": 4, "avi 2": 10, "avi 5": 20, "eye": 1}  # so many times, about
-METHODS = {"network": "Network from DeepLabCut", "pupil": "Pupil and whisker pad, without a network"}
+METHODS = {"network": "Network from DeepLabCut", "pupil": "Pupil and whisker pad, without a network",
+           "arena": "One animal in an arena from above, without a network"}
+ANIMALS = {"dark": "Darker than the floor", "bright": "Brighter than the floor"}
 LOOKS = {"bright": "Bright (two-photon laser)", "dark": "Dark (infrared lamp)"}  # of a pupil
 # As tracking.model: those that come with pyRIS. What they find, from what they learned it and how exact they are: docs/behaviour-camera.md
 NETWORKS = {"models/behaviour/pupil.onnx": "Pupil, dark or bright", "models/behaviour/mouse_from_the_side.onnx": "Mouse from the side: snout, ear, eye, tail, paw"}
@@ -151,6 +159,13 @@ def check(cfg: dict) -> None:
         raise ValueError(f"tracking.pupil.looks is bright or dark, not {t['pupil']['looks']!r}.")
     if not 4 <= float(t["pupil"]["min_diameter"]) < float(t["pupil"]["max_diameter"]):
         raise ValueError("The smallest pupil has to be at least 4 pixels, and smaller than the largest one.")
+    arena = t["arena"]
+    if arena["looks"] not in ANIMALS:
+        raise ValueError(f"tracking.arena.looks is dark or bright, not {arena['looks']!r}.")
+    if not 0 < float(arena["length_cm"]) < float(arena["width_cm"]):
+        raise ValueError("The arena has to be wider than the animal is long.")
+    if not 1 <= float(arena["min_contrast"]) <= 255:
+        raise ValueError("The contrast of the animal is between 1 and 255 grey levels.")
     least = SMALLEST * int(t["binning"])
     for name, region, pixels in (("tracking", t["region"], least), ("whisker pad", t["pupil"]["pad"], least), ("saved image", save["region"], 16)):
         if region is not None and (len(region) != 4 or min(region[:2]) < 0 or min(region[2:]) < pixels):

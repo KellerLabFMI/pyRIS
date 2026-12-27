@@ -93,6 +93,7 @@ class _Tracking:
         while self.work and (all_of_them or self.work[0].seen.done()):
             image, begin, seen = self.work.popleft()
             try:
+                self.tracker.t = image.t
                 points, others = self.tracker.place(image.image, seen.result())
             except Exception as error:
                 self.failed(error)

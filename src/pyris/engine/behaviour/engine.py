@@ -635,7 +635,7 @@ class BehaviourEngine(StartsUp):
         return [x0, y0, min(w, round(region[0] + region[2])) - x0, min(h, round(region[1] + region[3])) - y0]
 
     def set_tracking(self, **settings) -> None:
-        """Change settings in cfg["tracking"], those of the method pupil in pupil={...}. During a recording only FREE ones. ValueError or
+        """Change settings in cfg["tracking"], those of the methods pupil and arena in pupil={...} and arena={...}. During a recording only FREE ones. ValueError or
         RuntimeError, and everything stays as it was, if that is not possible."""
         old = self.cfg["tracking"]
         if "region" in settings:
@@ -643,6 +643,8 @@ class BehaviourEngine(StartsUp):
         if "pupil" in settings:
             settings["pupil"] = {**old["pupil"], **settings["pupil"]}
             settings["pupil"]["pad"] = self._cut(settings["pupil"]["pad"])
+        if "arena" in settings:
+            settings["arena"] = {**old["arena"], **settings["arena"]}
         new = {**old, **settings}
         if self.state == "recording" and any(new[k] != old[k] for k in new if k not in FREE):
             raise RuntimeError("Not during a recording. Only the tracking as a whole can be switched on and off now.")
