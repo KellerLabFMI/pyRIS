@@ -292,8 +292,8 @@ With an XDAQ and a headstage for stimulation, any electrode can give current whi
 ## Micromanipulator
 
 It holds the pipette or the electrodes. Known so far: the Mini 25 of Luigs & Neumann with the control box SM-5, as in the lab's
-[protocol for whole-cell recordings](https://doi.org/10.1016/j.xpro.2021.100347), and the [Sensapex uMp-3 and uMp-4](#sensapex-ump). They have only been tried
-with imitated ones. The panel is on the page *Stimulation*, beside the patch clamp or the stimulation through electrodes.
+[protocol for whole-cell recordings](https://doi.org/10.1016/j.xpro.2021.100347), their manipulators with the present control box SM-10, the [Sensapex uMp-3 and uMp-4](#sensapex-ump), and
+[Scientifica](#scientifica) PatchStar, MicroStar and IVM. They have only been tried with imitated ones. The panel is on the page *Stimulation*, beside the patch clamp or the stimulation through electrodes.
 
 - **The hand control has it** until *Take control* is pressed, and again after *Leave to the hand*. Before that pyRIS moves nothing.
 - **Surface is here:** press it when the tip touches the brain. From then on the panel shows the depth, *Go to depth* counts from there, and nothing
@@ -312,6 +312,11 @@ with imitated ones. The panel is on the page *Stimulation*, beside the patch cla
 To enter in the settings: the COM port, the number of each axis in the control box, and in which direction its count goes on the way into the
 brain. Try the directions without a pipette.
 
+### Luigs & Neumann SM-10
+
+The box is at a COM port through its USB socket. It counts the axes of all that is connected to it: a stage can have 1 to 3 and the manipulator 7 to 9, for example. Close the
+maker's program LNconfig first. The speed is the slow positioning speed that is set at the box.
+
 ### Sensapex uMp
 
 The uMp-3 and the uMp-4 are in a network with their control unit; the computer is connected to the control unit or to the same switch. Install pyRIS with
@@ -327,6 +332,17 @@ The uMp-3 and the uMp-4 are in a network with their control unit; the computer i
 - **Also in the settings:** group and address of the network, highest acceleration, soft start, the maker's custom slow speed. What is left empty stays as it is at the control unit.
 - **Only at the control unit:** the calibrations of zero and load, because they drive every axis to its end. Take pipettes and probes off first.
 - **Light:** the position sensors in the axes shine red (manual, 5.5), and the lamp at the back is green while it moves. The brightness that is set at the control unit does not dim the sensors.
+
+### Scientifica
+
+The PatchStar, the MicroStar and the IVM are at a COM port with their Motion Card, version 2 or 3. Close LinLab first: only one program can have the port.
+
+- **To enter** (Settings, *Micromanipulator*): the COM port, and which of its axes X, Y and Z is which.
+- **Along a tilted pipette:** choose *X and Z together* for *Approach*, leave *z* at *Not used*, and enter the angle of the pipette above the horizontal and whether the
+  counts of X and Z go the same way along it. pyRIS then moves both motors in pieces of a few µm. *x* in the panel is where the line of the pipette meets the zero of Z, so
+  it stays the same on the way in.
+- **Speed:** within a piece it is the one set in LinLab or at the hand control; pyRIS never changes it.
+- **Try it without a pipette:** the direction of each axis, and that the way along the pipette follows it over some millimetres.
 
 ## Recording
 

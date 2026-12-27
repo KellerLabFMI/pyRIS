@@ -3,6 +3,7 @@ programs say. A stand-in gives light as a real one would: from its emission, its
 
 import copy
 import re
+import types
 
 import pytest
 
@@ -203,8 +204,10 @@ class Bench:
 def clock(monkeypatch):
     """Time that passes only while the driver waits."""
     now = [0.0]
-    monkeypatch.setattr("pyris.drivers.serial_laser.time.monotonic", lambda: now[0])
-    monkeypatch.setattr("pyris.drivers.serial_laser.time.sleep", lambda s: now.__setitem__(0, now[0] + s))
+    # only the driver's own `time`: threads that an earlier test left would otherwise move this clock too
+    own = types.SimpleNamespace(monotonic=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s))
+    monkeypatch.setattr("pyris.drivers.serial_laser.time", own)
+    monkeypatch.setattr("pyris.drivers.laser.stradus.time", own)
     return now
 
 

@@ -91,7 +91,7 @@ class AndorCamera(PylablibCamera):
         found = any(self._choose(name, fitting) for name in ("GainMode", "SimplePreAmpGainControl"))
         if gain and not found:
             raise RuntimeError(f"the camera has no mode with {bits} bits, {gain}")
-        self._set("PixelEncoding", f"Mono{bits}")  # 12 bits come in 16 too; packed ones would have to be taken apart for each image
+        self._set("PixelEncoding", "Mono16" if bits > 12 else "Mono12")  # 11 and 12 bits come in 16 too; packed ones would have to be taken apart for each image
         depth = self._ask("BitDepth")
         if depth and str(bits) not in str(depth):  # fewer bits would never reach the value at which pyRIS says that an image is saturated
             raise RuntimeError(f"the camera gives {depth} in this mode, and the settings say {bits} bits")
@@ -103,9 +103,7 @@ class AndorCamera(PylablibCamera):
         if self.sensor.get("speed") == "slow" and not chosen:
             raise RuntimeError("the camera does not let its readout speed be chosen")
         self.cam.enable_metadata(False)
-        said = self._ask("RowReadTime")
-        # a Sona 4.2B-11 with 12 bits reads two rows in this time (Andor's hardware guide), and the settings have the time of one
-        return None if said and abs(said / self.line_s - 2) < 0.1 else said
+        return self.time_of_a_row(self._ask("RowReadTime"))  # a Sona 4.2B-11 with 12 bits and a 4.2B-6 with 11 bits read two (Andor's hardware guides)
 
     def _exposure_output(self):
         output = "AuxOut1" if self._feature("AuxOut1") else "AuxiliaryOutSource"

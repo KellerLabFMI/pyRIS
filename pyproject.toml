@@ -75,6 +75,12 @@ miniscope = [
 xdaq = [
     "pyxdaq>=0.8,<0.9",
 ]
+# For a Harp Behavior board: valves, nose pokes and other inputs. It is reached through a serial port at USB.
+harp = [
+    "harp-serial>=0.5,<0.6",
+    "harp-behavior>=3.4,<4",
+]
+
 # For Sensapex micromanipulators: the package brings the maker's library.
 manipulators = [
     "sensapex>=1.504.7,<1.505",
@@ -96,6 +102,8 @@ dev = [
     "packaging",
     "pytest",
     "pylablib-lightweight>=1.4.3,<1.5",  # as the extra cameras: tests/test_common_cameras.py puts imitated cameras below it
+    "harp-serial>=0.5,<0.6",  # as the extra harp: tests/test_harp_board.py puts an imitated board below it
+    "harp-behavior>=3.4,<4",
 ]
 # How much of pyRIS the tests run (.github/workflows/coverage.yml).
 coverage = [

@@ -175,6 +175,11 @@ class TwoPhotonWindow(BaseWindow):
         self.left.setSpacing(SIZE["gap"])
         self.laser = LaserPanel(engine)
         self.left.addWidget(self.laser)
+        self.pinhole = None
+        if "pinhole" in engine.kinds:
+            from .pinhole_panel import PinholePanel
+            self.pinhole = PinholePanel(engine)
+            self.left.addWidget(self.pinhole)
         self.acq = AcquisitionPanel(engine, self._problem)
         self.acq.changed.connect(self._settings_changed)
         self.left.addWidget(self.acq)
@@ -290,6 +295,12 @@ class TwoPhotonWindow(BaseWindow):
         self.overlay_btn.toggled.connect(self._apply_show)
         self.overlay_btn.setVisible(len(self.panels) > 1)
         self.show_row.addWidget(self.overlay_btn)
+        self.lifetimes = None  # its window, once it was opened
+        if engine.flim:
+            self.lifetime_btn = QtWidgets.QPushButton("Lifetimes")
+            self.lifetime_btn.setToolTip("Fluorescence lifetimes from the photon timing unit: image, decays, phasors and ROIs, in a window of their own")
+            self.lifetime_btn.clicked.connect(self._open_lifetimes)
+            self.show_row.addWidget(self.lifetime_btn)
 
         # ---- the other pages
         self.playback = PlaybackPage(engine, self.guests)
@@ -855,7 +866,7 @@ class TwoPhotonWindow(BaseWindow):
                     return
             self._recording_begins()
             if self.acq.across.isChecked():
-                self.engine.tour.start(self.tour.chosen(), self.tour.rounds.value(), self.note())  # _tick sees each recording begin
+                self.engine.tour.start(self.tour.chosen(), self.tour.rounds.value(), self.note(), self.tour.follow.isChecked())  # _tick sees each recording begin
                 self._final = None
             else:
                 self._recording_started(self.engine.start_recording(self.note(), stack=stack))
@@ -885,6 +896,12 @@ class TwoPhotonWindow(BaseWindow):
             self._error(error)
 
     # ------------------------------------------------------------------ timer
+    def _open_lifetimes(self):
+        if self.lifetimes is None:
+            from .flim_window import FlimWindow
+            self.lifetimes = FlimWindow(self.engine, self)
+        self.lifetimes.open()
+
     def _tick(self):
         before = self.engine.state
         self.engine.poll()
@@ -922,6 +939,8 @@ class TwoPhotonWindow(BaseWindow):
             self.live_view.instead(state == "recording", self.done_share(), self.counter.text())
             for w in (self.laser, self.scan_box, self.flicker, self.acq, self.stage, self.locations, self.tour):
                 w.update_state()
+            if self.pinhole is not None:
+                self.pinhole.update_state()
             self._update_laid()
             if self.opto:
                 self.opto.update_state()

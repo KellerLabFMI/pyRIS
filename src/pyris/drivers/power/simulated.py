@@ -16,7 +16,7 @@ class SimulatedPower(Power):
 
     def _write(self, fraction):
         far = abs(self.phase(fraction) - self.phase(self.percent / 100)) * 45  # degrees
-        self._there = time.monotonic() + far / 200 / float(self.cfg["simulation"]["speed"])
+        self._there = time.monotonic() + far / 200 / float(self.cfg["simulation"].get("speed", 1))
         self._tell(power=100 * fraction)
 
     def arrived(self):
