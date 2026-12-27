@@ -224,8 +224,9 @@ class StagePanel(theme.Panel):
                                "The stage does not move and its controller keeps its own count; saved locations stay where they are.")
         self.origin.clicked.connect(self._set_origin)
         if at_z:
-            v.addLayout(theme.side_by_side((theme.form_field("Relative z", self.relative), 0), (self.zero, 0), (QtWidgets.QWidget(), 1)))
-        v.addWidget(self.origin)
+            v.addLayout(theme.side_by_side((theme.form_field("Relative z", self.relative), 0), (self.zero, 0), (self.origin, 1)))  # one row for both
+        else:
+            v.addWidget(self.origin)
 
         self.fold = theme.Fold("Move with pyRIS")
         v.addWidget(self.fold)
