@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...drivers import catalogue, choices, devices, drivers, kinds, load
+from ...drivers import catalogue, choices, devices, drivers, kinds, load, named
 from ...engine.twophoton.engine import NAMES
 from ...engine.twophoton.scan import GALVOS, MEMS, MIRRORS, RESONANT, why_not
 from ..ephys_traces import SETTING as EPHYS_FOLDERS
@@ -234,9 +234,10 @@ def sections(cfg: dict) -> list[tuple]:
             F(("imaging_laser", "name"), "Name"),
             *([F(("imaging_laser", "com_port"), "Serial port"), F(("imaging_laser", "baud"), "Baud rate", "int"),
                F(("imaging_laser", "dispersion"), "Set its dispersion compensation in pyRIS", "bool", tip="For a DeepSee, a Chameleon Vision or a Discovery. "
-                 "Without the tick it stays as set in the maker's program")] if cfg["imaging_laser"]["own_shutter"] else
-              [F(("imaging_laser", "nm"), "Wavelength (nm)", "number", tip="As the laser has it: pyRIS does not ask it. The laser power at the sample "
-                                                                                  "and the PSF are kept for each wavelength")]),
+                 "Without the tick it stays as set in the maker's program")] if named(cfg, "imaging_laser").talks else
+              [F(("imaging_laser", "fixed_nm"), "Wavelength (nm)", "number", tip="As the laser has it: pyRIS does not ask it. The laser power at the sample "
+                                                                                        "and the PSF are kept for each wavelength"),
+               F(("imaging_laser", "shutter_line"), "Shutter in its beam: line", tip="High = open. Empty: pyRIS moves no shutter of this laser")]),
             F(("power", "max_percent"), "Highest power (refused above)", "float", lo=0, hi=100, suffix=" %"),
             F(("power", "max_power_mw"), "Highest power at the sample (refused above)", "float", lo=0, hi=1000, suffix=" mW"),
             F(("power", "com_port"), "Rotation stage: serial port"),
