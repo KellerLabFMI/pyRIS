@@ -156,9 +156,11 @@ class PlaybackPage(QtWidgets.QWidget):
         self.list_row = row = QtWidgets.QHBoxLayout()
         self.refresh_btn = QtWidgets.QPushButton("Refresh list")
         self.refresh_btn.setIcon(icon("arrow-clockwise"))
+        self.refresh_btn.setToolTip("Looks for recordings that were saved in the meantime")
         self.refresh_btn.clicked.connect(lambda: self.refresh())
         self.file_btn = QtWidgets.QPushButton("Open file")
         self.file_btn.setIcon(icon("folder-open"))
+        self.file_btn.setToolTip("Opens one file from anywhere, also of another microscope, TIFF or NWB. It is only read, never changed")
         self.file_btn.clicked.connect(self._choose_file)
         row.addWidget(self.refresh_btn)
         row.addWidget(self.file_btn)
@@ -166,8 +168,8 @@ class PlaybackPage(QtWidgets.QWidget):
         body.addLayout(row)
         row = QtWidgets.QHBoxLayout()
         self.linked_box = QtWidgets.QCheckBox("Include linked computers")
-        self.linked_box.setToolTip("Also list what Main and Listeners have saved on their own computers with the same stack IDs, and show it together with the "
-                                   "data of this one: images, signals, triggers, stimulation, behaviour camera. Nothing there is changed.")
+        self.linked_box.setToolTip("Also lists what Main and Listeners saved on their own computers with the same stack IDs, and shows it together. "
+                                   "Nothing there is changed")
         self.linked_box.setChecked(bool(engine.cfg["display"].get("linked_computers", True)))
         self.linked_box.toggled.connect(self._include_linked)
         row.addWidget(self.linked_box)
@@ -223,17 +225,20 @@ class PlaybackPage(QtWidgets.QWidget):
         bar.setSpacing(gap)
         self.play_btn = QtWidgets.QPushButton("Play")
         self.play_btn.setIcon(icon("play"))
+        self.play_btn.setToolTip("Plays the recording from this frame on, at the chosen speed. Click again to stop")
         self.play_btn.clicked.connect(self._toggle_play)
         bar.addWidget(self.play_btn)
         self._depths: list[int] = []  # go_by_depth: the frame in the middle of each depth
         # slider plus number box; the range changes with every recording and both follow playback
         self.slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
+        self.slider.setToolTip("Drag to go through the recording")
         self.slider.valueChanged.connect(lambda v: self._go(self._depths[v] if self._depths else self._snap(v), by_hand=True))
         bar.addWidget(self.slider, 1)
         self.frame_label = theme.label("Frame")
         bar.addWidget(self.frame_label)
         self.frame_box = QtWidgets.QSpinBox()
         self.frame_box.setKeyboardTracking(False)
+        self.frame_box.setToolTip("Type a number to go there")
         self.frame_box.setMinimumWidth(90)
         self.frame_box.valueChanged.connect(lambda v: self._go(self._depths[v - 1] if self._depths else v - 1, by_hand=True))
         bar.addWidget(self.frame_box)
@@ -262,6 +267,7 @@ class PlaybackPage(QtWidgets.QWidget):
         for s in SPEEDS:
             self.speed.addItem(f"{s:g} x", float(s))
         self.speed.setCurrentIndex(SPEEDS.index(1))
+        self.speed.setToolTip("How fast it is played. 1 x: as fast as it was recorded")
         self.speed.currentIndexChanged.connect(self._speed_changed)
         bar.addWidget(self.speed)
         right.addLayout(bar)
@@ -360,8 +366,8 @@ class PlaybackPage(QtWidgets.QWidget):
         self.average = QtWidgets.QSpinBox()
         self.average.setRange(1, 200)
         self.average.setAccessibleName("Average")
-        self.average.setToolTip("Mean of so many frames, up to the one that is chosen, for the images on screen. Every frame of the file counts, also with "
-                                "Downsample. In a z series only frames of the same depth. The file and the traces keep every frame.")
+        self.average.setToolTip("Shows the mean of so many frames, up to the present one; in a z series only of the same depth. "
+                                "The file and the traces keep every frame")
         self.average.setKeyboardTracking(False)
         self.average.valueChanged.connect(self._average_chosen)
         self.show_images = QtWidgets.QComboBox()
@@ -375,8 +381,8 @@ class PlaybackPage(QtWidgets.QWidget):
         self.straight_btn.setCheckable(True)
         self.straight_btn.setChecked(True)
         self.straight_btn.setIcon(theme.own_icon("distortion"))
-        self.straight_btn.setToolTip("The images without the distortion of the MEMS mirror, as it was measured with a grid slide before this recording. The ROIs stay "
-                                     "on their cells. Only what is shown: the file and the traces are as they were scanned.")
+        self.straight_btn.setToolTip("Takes the measured distortion of the MEMS mirror out of the images on screen. "
+                                     "The file and the traces stay as they were scanned")
         self.straight_btn.toggled.connect(lambda _: self._straighten())
         self.straight_btn.hide()
         self._straight = None  # the correction for the image that is shown
@@ -501,8 +507,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.hint = theme.ElidedLabel()
         row.addWidget(self.hint, 1)
         self.traces_btn = _switch("Show traces", "Hide traces")
-        self.traces_btn.setToolTip("The panel under the images with the traces of the ROIs, the signals of the other devices and the stimulation. It opens by itself "
-                                   "with the first ROI, but not for a z series without a time series")
+        self.traces_btn.setToolTip("The panel under the images: traces of the ROIs, signals of the other devices and the stimulation")
         self.traces_btn.clicked.connect(self._traces_wanted)
         row.addWidget(self.traces_btn)
         return box

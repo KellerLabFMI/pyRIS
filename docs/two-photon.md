@@ -455,8 +455,8 @@ no network and no graphics card. To look for spines use [Spine3D](#spine3d-dendr
 - **Cut into it:** *From the front*, or Shift and wheel, takes away what is nearest to you. *Keep the cut where it is*, then turn the stack to look at the cut from the
   side. *From depth* and *To depth* show only a part of the depths.
 - **Control the z-spread:** along z everything looks longer than it is, because the focus of the microscope is about ten times as long as it is wide. Tick this to draw
-  z at 10.8 % of its length: then dendrites look round, and the stack can be looked at from the side. The value was chosen by eye on z series of the lab; it is not
-  measured. The picture says it, with a bar in real µm for z, and a clicked place is the same one. Cells are drawn flat like this: they are thicker than the blur.
+  z at 10.8 % of its length: then dendrites look round, and the stack can be looked at from the side. It is only for viewing: the data keep their larger spread in z. The value
+  was chosen by eye on z series of the lab; it is not measured. The picture says it, with a bar in real µm for z, and a clicked place is the same one. Cells are drawn flat like this: they are thicker than the blur.
 - Without it, thin structures are sharpest from above. In densely labelled tissue
   *Solid* shows little more than a crust; use *Brightest points* there, or move the lower limit up.
 - **Click a place** to see where it is; the data viewer goes to its depth.
