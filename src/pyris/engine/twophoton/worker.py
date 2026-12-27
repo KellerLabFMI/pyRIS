@@ -729,7 +729,7 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world, quic
                             if "ahead" in data["part"]:
                                 data["part"]["ahead"].take()  # before the scan begins; a folder that cannot be written is found now
                         run.start()
-                        tell("running", {"run": data["run"]})
+                        tell("running", {"run": data["run"], "dark": run.dark})
                     elif run is not None and kind == "segment":
                         run.arm(data)
                     elif run is not None and kind == "line_offset":

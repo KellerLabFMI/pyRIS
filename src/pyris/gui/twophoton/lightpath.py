@@ -67,7 +67,7 @@ class TwoPhotonLightPath(LightPathView):
         # ---- imaging laser: laser, power, shutter, scan head, primary dichroic, objective, sample
         words = f"{nm:.0f} nm" if nm else "wavelength not known"
         if live:
-            words += ", shutter " + ("open" if state["laser_shutter"] else "closed")
+            words += f", shutter {state['laser_shutter_words']}"
         box("laser_2p", *laser, cfg["imaging_laser"]["name"], words, w=170, h=44, click="laser_2p",
             on=ir if live and out else None, tooltip="Imaging laser and its own shutter")
         mw = f"{state['percent']:g} %" + (f", {state['mw']:.1f} mW" if state["mw"] is not None else "") if live else ""

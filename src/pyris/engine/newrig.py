@@ -177,9 +177,10 @@ def new_entry(device, nm: int | None = None) -> tuple[str, dict]:
     """(list of the rig file, the entry of an LED or a signal). nm: wavelength of an LED whose file has none."""
     place, entry = catalogue.entry(device)
     if asks_wavelength(device):
-        if nm is None or not 300 <= nm <= 1100:
-            raise ValueError("Enter a wavelength between 300 and 1100 nm.")
-        entry.update(name=f"LED {nm}", suffix=f"led{nm}", center_nm=nm)
+        most = 1700 if entry.get("laser") else 1100  # of two photons
+        if nm is None or not 300 <= nm <= most:
+            raise ValueError(f"Enter a wavelength between 300 and {most} nm.")
+        entry.update(name=f"{entry['name']} {nm}", suffix=f"{entry['suffix']}{nm}", center_nm=nm)
     return place, entry
 
 

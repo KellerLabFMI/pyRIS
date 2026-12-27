@@ -10,7 +10,7 @@ from .signals import LIMIT_V, STARTED_BY, TIMER
 VRCONTROL: dict = {
     "traces": dict(SHARE),  # what other computers may take for triggers: engine/triggers/share.py
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
-    "hardware": {"ball": "simulated", "analog_out": "simulated",  # visa_mouse | rotary_encoder | simulated; ni | simulated
+    "hardware": {"ball": "simulated", "analog_out": "simulated",  # visa_mouse | rotary_encoder | quadrature_encoder | simulated; ni | simulated
                  "led_switch": "none"},  # ni | simulated | none: see led_switch
     # LEDs of the Main that this computer's board switches with the exposures of the Main's camera (engine/ledswitch.py; there: board.leds_by: listener).
     # exposure_in and leds (name of the LED as in the Main's rig file: output) are PFI terminals; watch: lines of port0 with copies of the same signals
@@ -23,6 +23,14 @@ VRCONTROL: dict = {
         "terminal": "RSE",
         "sample_rate_hz": 1000,
         "dead_band_v": 0.02,  # rotary_encoder: up to this voltage the ball is at rest. CHECK on the setup
+        "encoder": {  # quadrature_encoder: signals A and B at a counter of an NI board
+            "counter": "",  # for example Dev1/ctr0
+            "a_terminal": "",  # for example /Dev1/PFI8. Empty: the usual input of the counter
+            "b_terminal": "",
+            "decoding": "X4",  # X1 | X2 | X4: edges counted for one pulse; two_pulses: A pulses forward, B backward
+            "reversed": False,  # the running animal would count backward
+            "filter_us": 0.0,  # shorter pulses at the inputs are taken for noise. 0: no filter
+        },
         "diameter_cm": 20.0,  # of the ball, only for its calibration. 20 cm is that of the lab's papers
         "calibration_file": "config/ball_calibration.yaml",  # a rig file without this line keeps it in its own folder
     },
@@ -78,6 +86,7 @@ VRCONTROL: dict = {
 }
 
 LONGEST_S = 3600.0
+DECODINGS = ("X1", "X2", "X4", "two_pulses")
 MOST_FACTOR = 10.0  # the output with the factor gives 10 V at most
 
 
@@ -104,6 +113,10 @@ def check(cfg: dict) -> None:
     _number(b["rotation_gain"], "The rotation gain", 0, 40)
     _number(cfg["ball"]["diameter_cm"], "The diameter of the ball", 0.1, 1000)
     _number(cfg["ball"]["dead_band_v"], "The dead band of the encoder", 0, LIMIT_V)
+    e = cfg["ball"]["encoder"]
+    _number(e["filter_us"], "The filter of the encoder", 0, 10000)
+    if e["decoding"] not in DECODINGS:
+        raise ValueError(f"ball.encoder.decoding: {e['decoding']!r} is not one of {', '.join(DECODINGS)}.")
     _number(p["mean_interval_s"], "The mean interval", 0, LONGEST_S)
     _number(p["range_s"], "The range of the interval", 0, float(p["mean_interval_s"]))
     _number(p["duration_s"], "The duration of a perturbation", 0.001, LONGEST_S)

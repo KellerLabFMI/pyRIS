@@ -167,6 +167,7 @@ class PreviewFeeder:
         self.enabled = enabled
         self.error: str | None = None
         self._most = None  # images per second, see limit()
+        self.planes = None  # (planes of a volume, the one that is shown, from 0)
         self._end = [None] * len(previews)  # the newest frame while none is copied
         self._last = [0.0] * len(previews)
         self._slots = [None] * len(previews)
@@ -180,7 +181,7 @@ class PreviewFeeder:
         self._most, self._end = hz, [None] * len(self.previews)
 
     def offer(self, k: int, frame, counter, frame_no: int) -> None:
-        if not self.enabled:
+        if not self.enabled or self.planes and (frame_no - 1) % self.planes[0] != self.planes[1]:
             return
         now = time.perf_counter()
         if self._most == 0:
@@ -456,6 +457,8 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
                 feeder.enabled = bool(cmd[1])
             elif cmd[0] == "preview_limit":
                 feeder.limit(cmd[1])
+            elif cmd[0] == "plane":
+                feeder.planes = cmd[1]
 
     def emit(k, fr, row):
         if k in output_of:
@@ -479,6 +482,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
     feeder = PreviewFeeder(previews, waiting=waiting,
                            max_rate_hz=float(job.get("preview_hz", 30.0)), enabled=bool(job.get("preview", True)))
     feeder.limit(job.get("preview_limit"))
+    feeder.planes = job.get("planes")
     stop_at = None
     if may_start:
         cam.start()
