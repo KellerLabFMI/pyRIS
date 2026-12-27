@@ -11,7 +11,8 @@ So the file can be opened at any moment. After a kill it has its planned length,
 Until it is closed there is a small file beside it (.nwb.places) with the place of each image: with it the images are found even if the inside of the file is damaged.
 
   acquisition/<channel>/data      [image, line, pixel], as the camera gives them. One piece for each image, not compressed
-  general/pyris/settings          attributes: what the .wii says of a .wid
+  general/pyris/settings          attributes: what the .wii says of a .wid, or the .ini of a .bin
+  general/pyris/frames            only if images were lost: a list for each column of the _frames.csv, one value per image. `blank` is 1 where there was none
 
 NWB has its images as [image, x, y]. To swap lines and pixels of each image would cost about a third of the speed at the disk, so that is not done during the recording:
 the dimensions of `data` are labelled (AXES) and its description says it. A program that does not look there shows the images mirrored at their diagonal. The file of the
@@ -29,13 +30,15 @@ from pathlib import Path
 
 import numpy as np
 
-OURS, SETTINGS, WRITTEN = "general/pyris", "general/pyris/settings", "general/pyris/images_written"
+OURS, SETTINGS, WRITTEN, FRAMES = "general/pyris", "general/pyris/settings", "general/pyris/images_written", "general/pyris/frames"
+WIDEFIELD, TWO_PHOTON = "<u2", "<i2"  # the numbers of their images
 PLACES = ".places"  # added to the name of the file while it is open
 NOTE_S = 1.0  # so often it is noted how many images there are
 AXES = ("image", "line", "pixel")  # labels of the dimensions
 
 
-def make(path: Path, channel: str, frame_shape, images: int, fps: float, settings: dict, started=None) -> tuple[list[int], int]:
+def make(path: Path, channel: str, frame_shape, images: int, fps: float, settings: dict,
+         dtype: str = WIDEFIELD) -> tuple[list[int], int]:
     """The whole file, without its images. Returns the place of each image and that of their number, in bytes from the beginning."""
     import h5py
     from hdmf.backends.hdf5.h5_utils import H5DataIO
@@ -44,16 +47,17 @@ def make(path: Path, channel: str, frame_shape, images: int, fps: float, setting
         raise FileExistsError(f"{path.name} is there already")
     n_lines, line_length = frame_shape
     f = NWBFile(session_description=f"Recording {path.stem}", identifier=f"{path.stem} {uuid.uuid4()}",
-                session_start_time=started or datetime.datetime.now().astimezone())
+                session_start_time=datetime.datetime.now().astimezone())  # put right by complete()
     nm = "".join(c for c in channel if c.isdigit())
     light = float(nm) if len(nm) == 3 else np.nan
     device = f.create_device(name="microscope")
     plane = f.create_imaging_plane(name=f"{channel}_plane", device=device, description=f"Channel {channel}", excitation_lambda=np.nan, indicator="not known",
                                    location="not known", imaging_rate=float(fps),
                                    optical_channel=ophys.OpticalChannel(name=channel, description="As in the name of the file", emission_lambda=light))
-    empty = H5DataIO(shape=(1, n_lines, line_length), dtype=np.dtype("<u2"), chunks=(1, n_lines, line_length))
-    f.add_acquisition(ophys.OnePhotonSeries(name=channel, data=empty, imaging_plane=plane, unit="counts", rate=float(fps), starting_time=0.0,
-                                            description="Raw images of the camera, stored as [image, line, pixel]"))
+    empty = H5DataIO(shape=(1, n_lines, line_length), dtype=np.dtype(dtype), chunks=(1, n_lines, line_length))
+    two = dtype == TWO_PHOTON
+    f.add_acquisition((ophys.TwoPhotonSeries if two else ophys.OnePhotonSeries)(name=channel, data=empty, imaging_plane=plane, unit="counts", rate=float(fps), starting_time=0.0,
+                                            description=f"Raw images of the {'scanner' if two else 'camera'}, stored as [image, line, pixel]"))
     with NWBHDF5IO(str(path), "x") as io:
         io.write(f)
     # the list of the places gets one block in front of the images: parts of it between them would keep the room that is not used
@@ -75,7 +79,7 @@ def make(path: Path, channel: str, frame_shape, images: int, fps: float, setting
         how.set_alloc_time(h5py.h5d.ALLOC_TIME_EARLY)
         how.set_fill_time(h5py.h5d.FILL_TIME_NEVER)
         space = h5py.h5s.create_simple((0, n_lines, line_length), (h5py.h5s.UNLIMITED, n_lines, line_length))
-        data = h5py.Dataset(h5py.h5d.create(h.id, name.encode(), h5py.h5t.STD_U16LE, space, how))
+        data = h5py.Dataset(h5py.h5d.create(h.id, name.encode(), h5py.h5t.STD_I16LE if two else h5py.h5t.STD_U16LE, space, how))
         for k, v in about.items():
             data.attrs[k] = v
         for i, axis in enumerate(AXES):
@@ -95,11 +99,11 @@ class NwbWriter:
     """write(frame), frames, close(wait_for_disk), as a WidWriter. finish(settings) after close: what is only known at the end.
     If there are more images than planned it goes on in another file, <name>_2.nwb: the recording never waits for the HDF5 library to make room."""
 
-    def __init__(self, path, channel: str, frame_shape, images: int, fps: float, settings: dict | None = None):
-        self.path, self.channel, self.shape = Path(path), channel, tuple(frame_shape)
+    def __init__(self, path, channel: str, frame_shape, images: int, fps: float, settings: dict | None = None, dtype: str = WIDEFIELD):
+        self.path, self.channel, self.shape, self.dtype = Path(path), channel, tuple(frame_shape), dtype
         self.planned, self.fps, self.settings = max(1, int(images)), float(fps), dict(settings or {})
         self.frames = 0  # in all files
-        self.files: list[list] = []  # [path, images in it]
+        self.files: list[list] = []  # [path, images in it, when the first one came]
         self._f = None
         self._over = threading.Event()
         self._noter = None
@@ -108,12 +112,12 @@ class NwbWriter:
     def _open(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         extra = {"First_frame_in_movie": self.frames} if self.files else {}
-        self._places, self._number_at = make(path, self.channel, self.shape, self.planned, self.fps, {**self.settings, **extra})
-        beside(path).write_text(json.dumps({"shape": self.shape, "dtype": "<u2", "channel": self.channel, "fps": self.fps,
+        self._places, self._number_at = make(path, self.channel, self.shape, self.planned, self.fps, {**self.settings, **extra}, self.dtype)
+        beside(path).write_text(json.dumps({"shape": self.shape, "dtype": self.dtype, "channel": self.channel, "fps": self.fps,
                                             "number_at": self._number_at, "settings": {k: str(v) for k, v in self.settings.items()}, "places": self._places}))
         self._f = open(path, "r+b", buffering=0)
         os.fsync(self._f.fileno())  # the inside of the file is on the disk before the first image
-        self.files.append(now := [path, 0])
+        self.files.append(now := [path, 0, None])
         self._over = threading.Event()
         self._noter = threading.Thread(target=self._note, args=(path, self._number_at, now, self._over), name="images written", daemon=True)
         self._noter.start()
@@ -138,7 +142,9 @@ class NwbWriter:
             self._shut(False)
             self._open(self.path.with_name(f"{self.path.stem}_{len(self.files) + 1}{self.path.suffix}"))
         now = self.files[-1]
-        self._put(self._places[now[1]], memoryview(np.ascontiguousarray(frame, "<u2")).cast("B"))
+        if not now[1]:
+            now[2] = datetime.datetime.now().astimezone()
+        self._put(self._places[now[1]], memoryview(np.ascontiguousarray(frame, self.dtype)).cast("B"))
         now[1] += 1
         self.frames += 1
 
@@ -170,9 +176,48 @@ class NwbWriter:
             self.path.unlink(missing_ok=True)
             beside(self.path).unlink(missing_ok=True)
 
-    def finish(self, settings: dict) -> None:
-        for path, images in self.files:
-            complete(path, settings if path == self.path else {**settings, "Frames_saved": images}, images)
+    def finish(self, settings: dict, frames: dict | None = None) -> None:
+        """settings: what is only known now. frames: the columns of `frames`, with a value for each image."""
+        first = 0
+        for path, images, started in self.files:
+            own = {k: v[first:first + images] for k, v in (frames or {}).items()}
+            complete(path, settings if path == self.path else {**settings, "Frames_saved": images}, images, started, own)
+            first += images
+
+
+class Ahead:
+    """Files that are made in a thread before they are needed, because that takes a moment: the images do not wait for it."""
+
+    def __init__(self, *makers):
+        """Functions without arguments, each gives an NwbWriter."""
+        self.writers, self.error = [], None
+        self._thread = threading.Thread(target=self._make, args=(makers,), name="next files", daemon=True)
+        self._thread.start()
+
+    def _make(self, makers) -> None:
+        try:
+            for make_one in makers:
+                self.writers.append(make_one())
+        except Exception as error:
+            self.error = error
+
+    def take(self) -> list:
+        self._thread.join()
+        if self.error:
+            self.discard()
+            raise self.error
+        return self.writers
+
+    def discard(self) -> None:
+        """The recording ended before."""
+        self._thread.join()
+        for w in self.writers:
+            w.discard()
+
+
+def takes_all_room(cfg: dict) -> bool:
+    """The planned files have their room on the disk already: on Windows as soon as they are made, elsewhere image by image."""
+    return os.name == "nt" and bool(cfg["storage"].get("record_nwb"))
 
 
 def beside(path: Path) -> Path:
@@ -187,6 +232,16 @@ def is_ours(path) -> bool:
             return WRITTEN in f
     except OSError:
         return False
+
+
+def settings_of(path) -> tuple[dict, bool]:
+    """(the settings in this file, whether it is of a two-photon setup). Empty if it cannot be read."""
+    import h5py
+    try:
+        with h5py.File(path, "r") as f:
+            return {k: str(v) for k, v in f[SETTINGS].attrs.items()}, _data(f).dtype == TWO_PHOTON
+    except (OSError, KeyError, StopIteration):
+        return {}, False
 
 
 def _data(f):
@@ -210,8 +265,9 @@ def _last(noted: int, planned: int, is_there, fps: float) -> int:
     return n
 
 
-def complete(path, settings: dict | None = None, images: int | None = None) -> int:
-    """The end of a recording, also of one that was cut off: only the images that were written stay. images: how many, if it is known. Returns their number."""
+def complete(path, settings: dict | None = None, images: int | None = None, started: datetime.datetime | None = None, frames: dict | None = None) -> int:
+    """The end of a recording, also of one that was cut off: only the images that were written stay. images: how many, if it is known. started: when the
+    first one came. frames: see NwbWriter.finish. Returns the number of images."""
     import h5py
     path = Path(path)
     with h5py.File(path, "r+") as f:
@@ -222,6 +278,12 @@ def complete(path, settings: dict | None = None, images: int | None = None) -> i
     with h5py.File(path, "r+") as f:  # again, so that the room behind the images is given back first
         for k, v in (settings or {}).items():
             f[SETTINGS].attrs[k] = str(v)
+        if started:
+            for name in ("session_start_time", "timestamps_reference_time"):
+                f[name][()] = started.isoformat()
+            f[SETTINGS].attrs["Started"] = started.isoformat(timespec="milliseconds")
+        for k, v in (frames or {}).items():
+            f.require_group(FRAMES).create_dataset(k, data=np.asarray(v))
     with h5py.File(path, "r") as f:  # the places are needed until it is known that it can be read
         if len(_data(f)) != n or (n and _data(f)[n - 1].size == 0):
             raise RuntimeError(f"{path.name} was not closed as it should be")
@@ -229,12 +291,28 @@ def complete(path, settings: dict | None = None, images: int | None = None) -> i
     return n
 
 
+def recover(path, lost=()) -> int:
+    """After the process that wrote it has ended unexpectedly: the end of this file. lost: numbers of the images that are blank. One without any image is deleted.
+    Returns the number of images."""
+    import h5py
+    path = Path(path)
+    with h5py.File(path, "r") as f:
+        n = written(f)
+    if not n:
+        path.unlink()
+        beside(path).unlink(missing_ok=True)
+        return 0
+    blank = np.isin(np.arange(n), list(lost)).astype(np.uint8)
+    return complete(path, {"Frames_saved": n}, n, frames={"blank": blank} if blank.any() else None)
+
+
 class Images:
     """The images of a recording: where each is in its file, also in the files with which it went on (_2, _3, ...). They are read as plain bytes, as from a .wid."""
 
-    def __init__(self, path):
+    def __init__(self, path, alone: bool = False):
+        """alone: only this file, not those with which it went on."""
         import h5py
-        path, self.info, self.cut_off = Path(path), {}, False
+        path, self.info, self.cut_off, blank = Path(path), {}, False, []
         self.files: list[Path] = []
         places = []
         while path.exists():
@@ -243,15 +321,16 @@ class Images:
                     raise ValueError(f"{path.name} was not recorded by pyRIS.")
                 data = _data(f)
                 shape = data.shape[1:]
-                if data.chunks != (1, *shape) or data.compression or data.dtype != "<u2":
+                if data.chunks != (1, *shape) or data.compression or data.dtype not in (WIDEFIELD, TWO_PHOTON):
                     raise ValueError(f"{path.name} was changed by another program: its images are not where pyRIS has put them.")
                 if not self.files:
-                    self.shape, self.info = shape, {k: str(v) for k, v in f[SETTINGS].attrs.items()}
+                    self.shape, self.dtype, self.info = shape, data.dtype, {k: str(v) for k, v in f[SETTINGS].attrs.items()}
                 elif shape != self.shape:
                     raise ValueError(f"{path.name} has images of another size.")
                 n = len(data)
                 if beside(path).exists():
                     self.cut_off, n = True, written(f)
+                blank.append(f[f"{FRAMES}/blank"][:n].astype(bool) if f"{FRAMES}/blank" in f else np.zeros(n, bool))
                 at = np.zeros(n, np.int64)
 
                 def note(piece):
@@ -260,10 +339,16 @@ class Images:
                 data.id.chunk_iter(note)
             places += [np.stack([np.full(n, len(self.files)), at], 1)]
             self.files.append(path)
+            if alone:
+                break
             path = self.files[0].with_name(f"{self.files[0].stem}_{len(self.files) + 1}{path.suffix}")
         if not self.files:
             raise FileNotFoundError(f"{path.name} is not there")
-        self.places = np.concatenate(places)
+        self.places, self.blank = np.concatenate(places), np.concatenate(blank)
+
+    @property
+    def two_photon(self) -> bool:
+        return self.dtype == TWO_PHOTON
 
     def __len__(self) -> int:
         return len(self.places)
@@ -283,7 +368,7 @@ class Images:
                 got = f.read(size)
                 if len(got) < size:
                     raise ValueError(f"{self.files[k].name} ends inside image {i}.")
-                yield np.frombuffer(got, "<u2").reshape(y1 - y0, width)
+                yield np.frombuffer(got, self.dtype).reshape(y1 - y0, width)
         finally:
             if f:
                 f.close()

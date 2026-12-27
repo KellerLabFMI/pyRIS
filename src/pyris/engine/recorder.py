@@ -7,7 +7,7 @@ finishes the old file (flush to disk, frames csv, .wii), so neither the camera n
 A part is one file per channel of this camera, under one stack ID:
   {"index": 0, "outputs": [{"wid", "wii", "frames_csv", "wii_extra"}, ...],
    "lost_file": the temporary file of lostframes.py}
-The frames csv is written only if frames were lost.
+The frames csv is written only if frames were lost. Of a .nwb it is inside, as the settings are (nwbmovie.py).
 The first part comes with the job; the engine sends each next one well before it is needed.
 
 The frames are counted in units of the longest file. Each unit after the first is either the beginning of a new part
@@ -22,6 +22,7 @@ from __future__ import annotations
 import queue
 import threading
 import time
+from functools import partial
 
 from .exposure_log import BLANK
 from .lostframes import LostFrames
@@ -48,37 +49,8 @@ def open_writer(output: dict, info=None):
     return WidWriter(output["wid"])
 
 
-class _Ahead:
-    """The files of the next part that take a moment to be made (.nwb), made in a thread before they are needed: the images do not wait for that."""
-
-    def __init__(self, outputs: list[dict], info):
-        self.writers, self.error = [], None
-        self._thread = threading.Thread(target=self._make, args=(outputs, info), name="next files", daemon=True)
-        self._thread.start()
-
-    def _make(self, outputs, info) -> None:
-        try:
-            for o in outputs:
-                self.writers.append(open_writer(o, info))
-        except Exception as error:
-            self.error = error
-
-    def take(self) -> list:
-        self._thread.join()
-        if self.error:
-            self.discard()
-            raise self.error
-        return self.writers
-
-    def discard(self) -> None:
-        """The recording ended before."""
-        self._thread.join()
-        for w in self.writers:
-            w.discard()
-
-
 class _Part:
-    def __init__(self, spec: dict, last_counter: int | None, info=None, ahead: _Ahead | None = None):
+    def __init__(self, spec: dict, last_counter: int | None, info=None, ahead=None):
         self.index = spec["index"]
         self.first = spec["first"]  # its first frame, counted from the start of the recording
         self.before: _Part | None = None  # while channels still write into it
@@ -126,7 +98,7 @@ class Recorder:
         self._last_counter = None
         self._missing = self._blank = 0  # so far
         self._specs: dict[int, dict] = {}  # unit -> what the engine said about it
-        self._ahead: dict[int, _Ahead] = {}  # unit -> its files
+        self._ahead: dict = {}  # unit -> its files
         self._more = threading.Condition()
         self._part_of: dict[int, _Part] = {}  # unit -> the part that has its frames
         self._open: list[_Part] = []
@@ -151,7 +123,8 @@ class Recorder:
             if part is None:
                 self._specs[unit] = spec
                 if not spec.get("goes_on") and any(in_nwb(o) for o in spec["outputs"]):
-                    self._ahead[unit] = _Ahead(spec["outputs"], self.write_info)
+                    from .nwbmovie import Ahead
+                    self._ahead[unit] = Ahead(*(partial(open_writer, o, self.write_info) for o in spec["outputs"]))
                 self._more.notify_all()
             elif spec.get("goes_on"):  # it did so already
                 part.changed(spec["outputs"])
@@ -287,14 +260,14 @@ class Recorder:
             for k, o in enumerate(part.outputs):
                 try:
                     part.writers[k].close(wait_for_disk=not self._writer.is_alive())
-                    if result["lost"]:
+                    if result["lost"] and not in_nwb(o):
                         self._write_rows(o["frames_csv"], part.rows[k], part.first)
                     extra = dict(o.get("wii_extra", {}))
                     extra["Frames_saved"] = part.writers[k].frames
                     extra["Frames_blank"] = result["blank_per_channel"][k]
                     extra["Frames_missing_camera_counter"] = result["missing"]
                     if in_nwb(o):
-                        part.writers[k].finish(self.write_info.values(extra))
+                        part.writers[k].finish(self.write_info.values(extra), self._columns(part.rows[k]) if result["lost"] else None)
                     elif hasattr(part.writers[k], "finish"):
                         part.writers[k].finish(result)
                     else:
@@ -311,6 +284,15 @@ class Recorder:
             self.send("part_done", {"index": part.index, **result, "written": sum(result["written_per_channel"]),
                                     "received": len(part.counters), "max_queue": self.max_fill,
                                     "write_error": error, "finish_s": round(time.perf_counter() - t, 3)})
+
+    @staticmethod
+    def _columns(rows) -> dict:
+        """What _write_rows writes, for the file that has it inside. A number that there is not: -1, nan."""
+        out = {"blank": [int(r["status"] == BLANK) for r in rows], "camera_counter": [-1 if r["counter"] == "" else int(r["counter"]) for r in rows],
+               "arrival_s": [float("nan") if r["arrival"] == "" else float(r["arrival"]) for r in rows]}
+        if any("tick" in r for r in rows):
+            out["exposure_tick"] = [int(r["tick"]) if r.get("tick", "") != "" else -1 for r in rows]
+        return out
 
     @staticmethod
     def _write_rows(path, rows, first_frame: int):

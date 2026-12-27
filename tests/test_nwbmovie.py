@@ -46,6 +46,7 @@ def test_one_file_holds_images_and_settings(tmp_path, saved):
     w.finish({"Frames_saved": w.frames})
     images, settings = _all(path)
     assert len(images) == saved and all(np.array_equal(a, _image(i)) for i, a in enumerate(images))
+    assert bool(settings.pop("Started", "")) == bool(saved)
     assert settings == {"FrameRate": "50", "Images_per_second": "50.0", "LED": "470 nm", "Frames_saved": str(saved)}
     assert _valid(path) == 50 and [p.name for p in tmp_path.iterdir()] == [path.name]
     if saved:
@@ -69,8 +70,8 @@ def test_more_images_than_planned_go_into_another_file(tmp_path):
         w.write(_image(i))
     w.close()
     w.finish({"Frames_saved": w.frames})
-    assert w.frames == 10 and [p.name for p, _ in w.files] == ["a_ch525.nwb", "a_ch525_2.nwb", "a_ch525_3.nwb"]
-    parts = [_all(p) for p, _ in w.files]
+    assert w.frames == 10 and [p.name for p, *_ in w.files] == ["a_ch525.nwb", "a_ch525_2.nwb", "a_ch525_3.nwb"]
+    parts = [_all(p) for p, *_ in w.files]
     assert np.array_equal(np.concatenate([a for a, _ in parts]), [_image(i) for i in range(10)])
     assert [s.get("First_frame_in_movie") for _, s in parts] == [None, "4", "8"]
 

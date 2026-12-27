@@ -61,6 +61,8 @@ from .behaviour.film import Camera, Video
 from .compression import _filter_kwargs, _set_low_priority, h5_to_wid
 from .ephys.trace import Board, Fibers, Lights, Recorder
 from .files import stack_id_of
+from .formats import RECORDED
+from .nwbmovie import TWO_PHOTON, Images, settings_of
 from .playback import FIBER_H5, open_movie
 from .recorded import base_of, everything, files_of
 from .savefile import replace
@@ -70,14 +72,27 @@ from .widfile import HEADER as WID_HEADER
 
 MISSING = "The library for NWB files is not installed. In the folder of pyRIS: uv sync"
 AT_ONCE = 32 * 1024 * 1024  # bytes that are read and compressed at once
-RAW = re.compile(r"\.(wid|bin|tif|lvd|dat|eye\w*|avi)$|_aux\.h5$", re.IGNORECASE)  # data that nobody changes after the recording
+RAW = re.compile(r"\.(wid|bin|tif|lvd|dat|eye\w*|avi|nwb)$|_aux\.h5$", re.IGNORECASE)  # data that nobody changes after the recording
 OURS = "general/pyris"
 SI = {"V": (1.0, "volts"), "mV": (1e-3, "volts"), "uV": (1e-6, "volts"), "µV": (1e-6, "volts"), "pA": (1e-12, "amperes"), "nA": (1e-9, "amperes")}
 MORE = 5  # images that the two-photon scanner makes at the end without saving them, at most
 TEMP = "pyris-combine-"  # how the folder for what is unpacked begins, beside the file that is made
 WHOLE, ARRAY, BESIDE, LEFT = "whole", "array", "beside", "left where it is"  # how an original is kept
 ENDINGS = (".h5", ".nwb")  # of what is made here
+WIDEFIELD, TWOPHOTON, FIBERS = "widefield", "twophoton", "fibers"
 IMAGES = (".wid", ".bin")  # left where they are, if nobody wants them in it
+
+
+def images_in(path: Path) -> str:
+    """What images of pyRIS a file has: of the camera, the scanner, or the fibers. Empty: none."""
+    if RECORDED.fullmatch(path.name):
+        return TWOPHOTON if settings_of(path)[1] else WIDEFIELD
+    return {".wid": WIDEFIELD, ".bin": TWOPHOTON, ".tif": FIBERS}.get(path.suffix.lower(), "")
+
+
+def is_apart(path: Path) -> bool:
+    """Images that stay a file of their own, if nobody wants them in it."""
+    return path.suffix.lower() in IMAGES or bool(RECORDED.fullmatch(path.name))
 
 
 class CombineError(Exception):
@@ -132,6 +147,11 @@ def layout_of(path: Path) -> Layout | None:
             out = Layout(np.dtype("<i2"), BIN_HEADER.unpack(_exactly(f, BIN_HEADER.size)), 0, BIN_HEADER.size)
     elif end == ".tif":
         return _tif(path)
+    elif RECORDED.fullmatch(path.name):  # all but its images is `rest`
+        images = Images(path, alone=True)
+        if not len(images):
+            raise ValueError(f"{path.name} has no data")
+        return Layout(np.dtype(images.dtype), images.shape, len(images), offsets=images.places[:, 1])
     elif end == ".lvd":
         out = Layout(np.dtype(">f8"), (read_head(path)[1],), 0, HEAD)
     elif end == ".dat":
@@ -266,7 +286,7 @@ def collect(base: str, folders, noted: list[dict], temp: Path, say=print, checks
         if not f.is_dir():
             raise CombineError(f"There is no folder {f}.")
     told = {f["name"]: (n, f) for n in noted for f in n.get("files") or ()}
-    paths = [p for p in files_of(base, folders) if not _is_combined(base, p.name) and p.suffix not in (".partial", ".done", ".tmp")]
+    paths = [p for p in files_of(base, folders) if not _is_combined(base, p.name) and p.suffix not in (".partial", ".done", ".tmp", ".places")]
     names = {p.name for p in paths}
     for name in told.keys() - names:  # in a folder of another computer that can be reached from here, or without its stack ID in the name
         paths += [p for p in dict.fromkeys(Path(f) / name for f in (*folders, told[name][1].get("folder") or ".")) if p.is_file()][:1]
@@ -337,6 +357,7 @@ class _Build:
                                   subject=pynwb.file.Subject(subject_id=mouse) if mouse else None)
         self._devices: dict = {}
         self._movies: dict[str, tuple] = {}  # images per second, layers, first lines that are no image, numbers of the images
+        self._kinds: dict[str, str] = {}  # see images_in
         self._shown: set[str] = set()  # videos that are in the file
 
     # ---------------- what the files say
@@ -355,6 +376,7 @@ class _Build:
             texts.append(f"{np.fromfile(lvd, '>f8', 4)[2]:.0f}")
         texts += [self._json(name[len(self.base):]).get("started") for name in self.at if name.endswith(".json")]
         texts += [read_ini(path).get("time") for name, path in self.at.items() if name.endswith(".ini")]
+        texts += [settings_of(path)[0].get("Started") for name, path in self.at.items() if RECORDED.fullmatch(name)]
         for text in filter(None, texts):
             for read in (datetime.datetime.fromisoformat, lambda t: datetime.datetime.strptime(t, "%Y%m%d%H%M%S")):
                 with contextlib.suppress(ValueError, TypeError):
@@ -394,9 +416,9 @@ class _Build:
         """Into the movies of the imaging computer. Returns how long the images lasted, None: there are none, or their files do not say it."""
         lasted = []
         for name, o in self.files.originals.items():
-            if o.path.suffix.lower() not in (".wid", ".bin", ".tif") or o.layout is None:
+            if not (kind := images_in(o.path)) or o.layout is None:
                 continue
-            numbers = lineup.image_numbers(o.path, o.layout, wait) if o.path.suffix.lower() == ".wid" else None
+            numbers = lineup.image_numbers(o.path, o.layout, wait) if kind == WIDEFIELD else None
             try:
                 movie = open_movie(o.path)
                 fps, layers, skip = movie.fps, getattr(movie, "layers", 1), getattr(movie, "skip", 0)
@@ -412,11 +434,12 @@ class _Build:
             if fps:
                 lasted.append((o.layout.rows if numbers is None else numbers[-1] + 1) / layers / fps)
             self._movies[name] = fps, layers, skip, numbers
+            self._kinds[name] = kind
         return max(lasted, default=None)
 
     def line_up(self, sources) -> None:
         """The clock of the auxiliary recorder first: the boards get theirs from it."""
-        fps = next((fps for name, (fps, *_) in self._movies.items() if fps and name.lower().endswith(".wid")), None)
+        fps = next((fps for name, (fps, *_) in self._movies.items() if fps and self._kinds[name] == WIDEFIELD), None)
         lineup.by_exposures(sources, fps, wait)
         lineup.by_sync(sources, wait)
 
@@ -428,7 +451,7 @@ class _Build:
             o = self.files.originals[name]
             end = o.path.suffix.lower()
             suffix = name[len(self.base):-len(end)].strip("_")
-            kind = {".wid": "widefield", ".bin": "twophoton", ".tif": "fibers"}[end]
+            kind = self._kinds[name]
             called = self._name(f"{kind}_{suffix}" if suffix else kind)
             nm = re.search(r"([3-9]\d\d)$", suffix)
             light = (channels.get(suffix) or {}).get("led_name")
@@ -441,26 +464,27 @@ class _Build:
                 words += f". The images of {layers} layers follow each other: layer 1, 2, ... {layers}, 1, 2, ..."
             if skip:
                 words += f". The first {skip} lines of each are not part of the image (the scanner flies back)"
-            times, clock = self._times(o, fps and float(fps * layers), numbers, sources)
-            if self.with_images or end not in IMAGES:
+            first = int(settings_of(o.path)[0].get("First_frame_in_movie", 0)) if RECORDED.fullmatch(name) else 0  # it is the rest of another file
+            times, clock = self._times(o, fps and float(fps * layers), numbers, sources, first)
+            if self.with_images or not is_apart(o.path):
                 where = {"data": self._empty(called, o, True)}
             else:
                 words += f". They are in {o.path.name}, not in this file"
                 where = {"format": "external", "external_file": [o.at], "starting_frame": [0], "dimension": list(o.layout.shape[::-1]),  # width, height
                          **({"num_samples": o.layout.rows} if "rate" in times else {})}
-            make = ophys.TwoPhotonSeries if end == ".bin" else ophys.OnePhotonSeries
+            make = ophys.TwoPhotonSeries if kind == TWOPHOTON else ophys.OnePhotonSeries
             self.file.add_acquisition(make(name=called, description=words, imaging_plane=plane, unit="counts", **where, **times))
             self.clocks[called] = clock
 
-    def _times(self, o: Original, rate: float | None, numbers, sources) -> tuple[dict, dict]:
-        """When the images were taken, for NWB, and how that is known. rate: images per second, None: the files do not say it."""
+    def _times(self, o: Original, rate: float | None, numbers, sources, first: int = 0) -> tuple[dict, dict]:
+        """When the images were taken, for NWB, and how that is known. rate: images per second, None: the files do not say it. first: images before this file."""
         clock = {"own_rate_hz": rate or 0.0, "stretch": 1.0, "lined_up": bool(rate)}
         if rate:
             words = "This is the clock of the recording: the first image begins with the start trigger"
             if numbers is None:
-                return {"starting_time": 0.0, "rate": rate}, {"words": words, **clock}
-            return {"timestamps": self._small(numbers / rate)}, {"words": f"{words}. The camera has lost images: the times are those of its image counter", **clock}
-        recorder = next((s for s in sources if isinstance(s, Recorder) and s.known), None) if o.path.suffix.lower() == ".bin" else None
+                return {"starting_time": first / rate, "rate": rate}, {"words": words, **clock}
+            return {"timestamps": self._small((numbers + first) / rate)}, {"words": f"{words}. The camera has lost images: the times are those of its image counter", **clock}
+        recorder = next((s for s in sources if isinstance(s, Recorder) and s.known), None) if self._kinds.get(o.path.name) == TWOPHOTON else None
         starts = lineup.image_starts(recorder, wait) if recorder else None
         n = o.layout.rows
         if starts is None or len(starts) < n:
@@ -598,7 +622,7 @@ def combine(base: str, folders, out=None, noted=(), codec: str = "gzip", level: 
         warnings.filterwarnings("ignore", module=r"(hdmf|pynwb)\b.*")
         warnings.filterwarnings("ignore", message=".*(compression may not be available|does not end with|\\.nwb).*")
         files = collect(base, folders, list(noted), Path(temp), say, checksum)
-        total = sum(o.bytes for o in files.originals.values() if images or o.path.suffix.lower() not in IMAGES)
+        total = sum(o.bytes for o in files.originals.values() if images or not is_apart(o.path))
         if (free := shutil.disk_usage(folder).free) < 1.05 * total + 1e8:
             raise CombineError(f"The disk of {folder} has {free / 1e9:.1f} GB free, up to {total / 1e9:.1f} GB are needed.")
         if final.exists():
@@ -608,7 +632,7 @@ def combine(base: str, folders, out=None, noted=(), codec: str = "gzip", level: 
                 o.layout = layout_of(o.path)
             except (ValueError, OSError) as error:
                 files.problems.append(f"{name} is kept only as it is: {error}")
-            if not images and o.path.suffix.lower() in IMAGES:
+            if not images and is_apart(o.path):
                 o.keep, o.at = LEFT, _way(folder, o.path, Path(temp))
         b = _Build(files, codec, level, images)
         seconds = b.look()

@@ -166,6 +166,12 @@ def nwb_file(cfg: dict) -> list[_Field]:
                       "while nothing is recorded, and compared with them. They stay, so a recording needs up to twice the space.")]
 
 
+def record_nwb(raw: str) -> _Field:
+    """raw: the endings of the usual files."""
+    return _Field(("storage", "record_nwb"), "Record images straight into NWB", "bool",
+                  tip=f"One file per channel, for example S1-T350001_ch525.nwb, with its settings inside, instead of {raw}. It is as fast.")
+
+
 def _no_fast_mode(cfg) -> str:
     return "" if cfg["sensor"].get("fast_mode") else "This camera has none: pyRIS knows no mode of it that is faster with fewer bits than with 16."
 
@@ -306,7 +312,7 @@ def default_sections(cfg):
         ]),
         ("Shutters", ("shutters",), RESTART, "shutters"),
         ("Storage", ("storage",), LIVE, [
-            *file_limit(),
+            *file_limit(), record_nwb(".wid and .wii"),
             _Field(("storage", "max_lost_percent"), "Stop at the next file if more frames than this were lost",
                    "float", lo=0, hi=100, decimals=2, suffix=" %"),
             _Field(("storage", "disk_mb_per_s"), "Speed of one drive", "int", lo=10, hi=100000, suffix=" MB/s",
@@ -316,7 +322,8 @@ def default_sections(cfg):
                    tip="A text file with everything pyRIS knows about a recording. Only in this file: session details and notes, devices, "
                        "start time, timing of cameras and LEDs, calibration, and the full result of the frame check.\n"
                        "Off: only the movies and their .wii files are saved."),
-            _Field(("storage", "online_compression"), "Make a compressed copy while recording (lossless .h5 beside the .wid)", "bool"),
+            _Field(("storage", "online_compression"), "Make a compressed copy while recording (lossless .h5 beside the .wid)", "bool",
+                   tip="Only of .wid files, not of images that are recorded straight into NWB."),
             _Field(("storage", "codec"), "Codec of the compressed copy", "choice",
                    [("zstd", "zstd (fast, needs the HDF5 plugin in MATLAB)"), ("gzip", "gzip (plain MATLAB h5read)")]),
             _Field(("storage", "level"), "Compression level", "int", lo=1, hi=9),

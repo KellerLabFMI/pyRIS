@@ -77,7 +77,7 @@ def _was_found(region) -> bool:
 
 def _is_series(rec, layout) -> bool:
     """A two-photon recording that is no z series, or that of another microscope."""
-    return layout is None and bool(rec.movies) and (rec.movies[0].path.suffix == ".bin" or rec.other is not None and rec.n > FEW)
+    return layout is None and bool(rec.movies) and (rec.movies[0].two_photon or rec.other is not None and rec.n > FEW)
 
 
 class PlaybackPage(QtWidgets.QWidget):

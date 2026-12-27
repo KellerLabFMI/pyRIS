@@ -169,6 +169,7 @@ class Movie:
     layout = None  # how the frames are divided into depths (zlayout.Layout), if it is known without the .ini of a two-photon recording
     first_s = 0.0  # time of its first frame, by the clock of the signals in the same file (NWB)
     other = False  # it is a file of formats/
+    two_photon = False
 
     @property
     def source(self) -> str:
@@ -282,22 +283,25 @@ class Movie:
                 yield np.frombuffer(buf, dtype="<u2").reshape(y1 - y0, w)
 
 
+def _cut_off(path, images) -> list[str]:
+    return [f"{path.name} was cut off while it was recorded: it has {len(images)} images"] if images.cut_off else []
+
+
 class NwbMovie(Movie):
     """One channel that was recorded straight into NWB (nwbmovie.py)."""
 
     whole_frames = False
 
-    def __init__(self, path, records=None):
-        from .nwbmovie import Images
-        self.path, self.records = Path(path), records
+    def __init__(self, path, records=None, images=None):
+        """images: nwbmovie.Images of this file."""
+        self.path, self.records, self._images = Path(path), records, images
         self.suffix = _split_name(self.path.stem)[1]
-        self._images = Images(self.path)
-        self.problems = [f"{self.path.name} was cut off while it was recorded: it has {len(self._images)} images"] if self._images.cut_off else []
+        self.problems = _cut_off(self.path, images)
         self.n, (self.height, self.width), self.info = len(self._images), self._images.shape, self._images.info
         if self.n < 1:
             raise ValueError(f"{self.path.name} has no frames.")
         self.fps = float(self.info["Images_per_second"])
-        self.blank = self._blank_frames()
+        self.blank = images.blank
 
     def frame(self, i: int, whole: bool = False) -> np.ndarray:
         return next(self.rows([i], 0, self.height))
@@ -306,24 +310,41 @@ class NwbMovie(Movie):
         yield from self._images.rows(indices, y0, y1)
 
 
+class _LayerOf:
+    """The images of one piezo layer of nwbmovie.Images, as binfile.BinReader."""
+
+    left_over = 0
+
+    def __init__(self, images, layers: int, layer: int):
+        self.images, self.layers, self.layer, self.shape, self.total = images, layers, layer, images.shape, len(images)
+        self.n = self.total // layers
+
+    def rows(self, indices, y0: int, y1: int):
+        return self.images.rows((int(i) * self.layers + self.layer for i in indices), y0, y1)
+
+    def frame(self, i: int) -> np.ndarray:
+        return next(self.rows([i], 0, self.shape[0]))
+
+
 class BinMovie(Movie):
-    """One channel of a two-photon recording (.bin), one piezo layer of it."""
+    """One channel of a two-photon recording (.bin, or .nwb of nwbmovie.py), one piezo layer of it."""
 
-    stamp, dtype = 0, np.int16
+    stamp, dtype, two_photon, whole_frames = 0, np.int16, True, False
 
-    def __init__(self, path, layer: int = 0, records=None):
+    def __init__(self, path, layer: int = 0, records=None, images=None):
+        """images: nwbmovie.Images of a .nwb."""
         from .twophoton.binfile import BinReader, read_ini
         self.path, self.records = Path(path), records
         self.suffix = _split_name(self.path.stem)[1] or self.path.stem
-        self.problems = []
+        self.problems, self._images = _cut_off(self.path, images) if images else [], images
         ini = self.path.with_suffix(".ini")
-        self.info = read_ini(ini) if ini.exists() else {}
+        self.info = images.info if images else read_ini(ini) if ini.exists() else {}
         try:
             self.layers = max(1, int(float(self.info.get("piezo.nbrlayers", 1))))
         except ValueError:
             self.layers = 1
         self.layer = min(int(layer), self.layers - 1)
-        self._bin = BinReader(self.path, self.layers, self.layer)
+        self._bin = _LayerOf(images, self.layers, self.layer) if images else BinReader(self.path, self.layers, self.layer)
         # first lines, not part of the image. Older files do not say it
         self.skip = (self._region("flyback_lines") or [0])[0]
         self.height, self.width = self._bin.shape
@@ -340,11 +361,11 @@ class BinMovie(Movie):
         except ValueError:
             self.fps = None
         if self.fps is None:
-            self.problems.append(f"{self.path.name}: no frame rate in the .ini file")
+            self.problems.append(f"{self.path.name}: no frame rate in {'it' if images else 'the .ini file'}")
         self.blank = self._blank_frames()
 
     def _blank_frames(self) -> np.ndarray:
-        return self._read_blank(self._bin.total)[self.layer::self.layers][:self.n]
+        return (self._images.blank if self._images else self._read_blank(self._bin.total))[self.layer::self.layers][:self.n]
 
     def _region(self, *names) -> list[int] | None:
         try:
@@ -439,8 +460,11 @@ def open_movie(path, layer: int = 0, records=None) -> Movie:
     if formats.kind_of(formats.split(path)[0]):
         return formats.movie_of(path, layer)
     ext = Path(path).suffix
-    return BinMovie(path, layer, records) if ext == ".bin" else TifMovie(path, records) if ext == ".tif" \
-        else NwbMovie(path, records) if ext == ".nwb" else Movie(path, records)
+    if ext == ".nwb":
+        from .nwbmovie import Images
+        images = Images(path)
+        return BinMovie(path, layer, records, images) if images.two_photon else NwbMovie(path, records, images)
+    return BinMovie(path, layer, records) if ext == ".bin" else TifMovie(path, records) if ext == ".tif" else Movie(path, records)
 
 
 class Recording:

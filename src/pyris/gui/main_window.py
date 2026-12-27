@@ -318,7 +318,7 @@ class MainWindow(BaseWindow):
     def _show_compression(self):
         """Switched on and off in Settings, Storage; here only that it is on."""
         st = self.cfg["storage"]
-        on = bool(st["online_compression"])
+        on = self.engine.compresses
         if on:
             self.compression_note.set("warning" if st["delete_raw_after_verify"] else "active", "Compressed copy (.h5) is on" + (
                 ", then the .wid is deleted" if st["delete_raw_after_verify"] else ""))

@@ -57,14 +57,17 @@ def test_the_standard_of_new_setups_and_not_of_the_lab(folder, tmp_path):  # noq
             continue
         path = folder / f"rig7-{engine}" / "rig.yaml"
         newrig.write(path, first_of_each(engine))
+        straight = "record_nwb" in defaults(engine).get("storage", {}) and engine != "fiber"
         assert load_config(path)["nwb"] is True and nwb.makes(load_config(path))
-        old = path.read_text(encoding="utf-8").replace("nwb: true\n", "")
+        assert (load_config(path).get("storage") or {}).get("record_nwb", False) is straight
+        old = path.read_text(encoding="utf-8").replace("  record_nwb: true\n", "").replace("nwb: true\n", "")
         path.write_text(old, encoding="utf-8")  # as before there was this setting
         assert load_config(path)["nwb"] is False
         newrig.write(path, newrig.read(path))
-        assert load_config(path)["nwb"] is False
+        assert load_config(path)["nwb"] is False and not (load_config(path).get("storage") or {}).get("record_nwb")
     real = sorted(Path(rigs.__file__).parents[2].glob("rigs/**/rig.yaml"))
     assert len(real) > 10 and not any(load_config(p).get("nwb") for p in real)
+    assert not any((load_config(p).get("storage") or {}).get("record_nwb") for p in real)
 
 
 def test_only_the_program_with_the_images_makes_it(tmp_path):
@@ -193,6 +196,6 @@ def test_a_new_setup_gives_nwb_files(folder, tmp_path, quick):  # noqa: F811
     cfg = simulated(path, tmp_path)
     assert cfg["nwb"]
     record(cfg)
-    until(lambda: list((tmp_path / "data").glob("*.nwb")) and not nwb.waiting(), 90)
-    file, = (tmp_path / "data").glob("*.nwb")
-    assert everything_in(file) and list((tmp_path / "data").glob(f"{file.stem}_*.wid"))
+    until(lambda: any("_" not in p.name for p in (tmp_path / "data").glob("*.nwb")) and not nwb.waiting(), 90)
+    file, = (p for p in (tmp_path / "data").glob("*.nwb") if "_" not in p.name)
+    assert everything_in(file) and list((tmp_path / "data").glob(f"{file.stem}_*.nwb")) and not list((tmp_path / "data").glob("*.w*"))

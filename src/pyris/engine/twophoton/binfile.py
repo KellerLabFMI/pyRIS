@@ -82,8 +82,8 @@ class BinReader:
         return next(self.rows([i], 0, self.shape[0]))
 
 
-def write_ini(path, values: dict) -> None:
-    """Values that are numbers are written plainly: readini takes them as numbers although they are in quotes."""
+def ini_texts(values: dict) -> dict:
+    """The values of an .ini as it has them, also for a file that has them inside (../nwbmovie.py)."""
     def text(v):
         if isinstance(v, bool):
             return str(int(v))
@@ -92,9 +92,14 @@ def write_ini(path, values: dict) -> None:
         if isinstance(v, float):
             return f"{v:.10g}"
         return str(v).replace('"', "'").replace("\n", " ").replace("=", ":")  # readini divides the line at "="
+    return {k: text(v) for k, v in values.items()}
+
+
+def write_ini(path, values: dict) -> None:
+    """Values that are numbers are written plainly: readini takes them as numbers although they are in quotes."""
     with open(path, "x", encoding="latin-1", errors="replace", newline="\r\n") as f:
-        for k, v in values.items():
-            f.write(f'{k}="{text(v)}"\n')
+        for k, v in ini_texts(values).items():
+            f.write(f'{k}="{v}"\n')
 
 
 def read_ini(path) -> dict:
