@@ -77,6 +77,7 @@ NAMES = {"scanner": "Scanner", "digitizer": "Digitizer", "detector": "PMTs", "im
                "check_depths", "check_channels", "check_space", "still_needs", "need_stage_control", "finished_files", "wait_ready", "wait_idle"))
 class TwoPhotonEngine(StartsUp):
     DRIFT_EVERY_S = 0.5  # at most so often the ROIs are told where the animal is
+    HANGS_S = 30.0, 10.0  # during a scan it says something ten times a second. Silent for so long, or after Stop: it hangs
     SILENT_S = 30  # at the end of the program: the acquisition process gives no sign of life
     READING_MAX_WAITING = 10  # frames waiting: playback pauses
 
@@ -162,6 +163,7 @@ class TwoPhotonEngine(StartsUp):
         self._parking = None  # the thread that parks the scanner when the acquisition process has died
         self._nm = None  # the wavelength that the laser is tuned to, until it is there
         self._heard = time.monotonic()  # the last message of the acquisition process
+        self._stop_asked = 0.0
         self._reading_from = 0.0
         self.player = Player(busy=self._playback_waits, gentle=lambda: self.state == "recording",
                              folders=lambda: recording_folders(self.cfg), records=lambda: records_folder(self.cfg))
@@ -1343,6 +1345,7 @@ class TwoPhotonEngine(StartsUp):
         if self.job is not None:
             self.job["stop"].set()
             self.job["stopped"] = True
+            self._stop_asked = time.monotonic()
             self.commands.put(("stop",))
 
     def make_safe(self) -> None:
@@ -1697,6 +1700,7 @@ class TwoPhotonEngine(StartsUp):
     def poll(self) -> None:
         """To be called regularly (the GUI does it 30 times a second)."""
         self._read_messages()
+        self._check_hangs()
         if self.flim:
             self.flim.poll()
         if self.job is not None and self.job["kind"] == "record" and "ended" not in self.job:
@@ -1728,6 +1732,17 @@ class TwoPhotonEngine(StartsUp):
                 self.job["stop"].set()
                 self.job["ended"] = {"run": self.job["run"], "saved": self._from_disk(self.job), "error": "the acquisition process ended"}
                 self.job["ended"]["lost"] = sum(p["result"]["lost"] for p in self.job.get("parts", []) if p["result"])
+
+    def _check_hangs(self) -> None:
+        """A process that hangs leaves its shutter open. It is ended, and poll() then closes the shutter and parks the galvo without it."""
+        job, now = self.job, time.monotonic()
+        if job is None or "ended" in job or not job.get("scans") or not self.process.is_alive():
+            return
+        limit, stopped = self.HANGS_S
+        if now - self._heard > limit or job.get("stopped") and now - max(self._heard, self._stop_asked) > stopped:
+            self._msg("The acquisition process does not answer: it is ended. The last file may be incomplete.", "ERROR")
+            self.process.kill()
+            self.process.join(1)
 
     def _read_messages(self) -> None:
         while True:
@@ -1822,6 +1837,8 @@ class TwoPhotonEngine(StartsUp):
                 self._note("Monitor flicker stopped, lit all the time")
                 self._msg(f"Monitor flicker: {data['error']}", "ERROR")
         elif kind == "running":
+            if job is not None and job["run"] == data["run"]:
+                job["scans"] = True
             if self.flim and self.flim.run and self.flim.run["run"] == data["run"]:
                 self.flim.run["dark"] = data["dark"]
         elif kind == "no_light" and job is not None and data["run"] == job["run"]:

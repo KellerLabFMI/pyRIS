@@ -137,6 +137,7 @@ class Engine(StartsUp):
         self.cam_proc = {}  # camera number: process, of the installed cameras
         for i in self.installed:
             self._run_camera(i)
+        self._board_heard = self._board_asked = 0.0  # its last message; since when it owes the end of a run, 0: it does not
         self._board_again = 0  # how often its process was started again
         self._run_board_process()
 
@@ -182,6 +183,22 @@ class Engine(StartsUp):
         self._msg("The board process ended unexpectedly. The board is opened again, which switches all its lines off. "
                   "Check that LEDs and laser are off.", "ERROR")
         self._run_board_process()
+
+    BOARD_SILENT_S = 15.0  # it says something four times a second while it runs, and answers Stop at once
+
+    def _check_board_answers(self) -> None:
+        """A process that hangs keeps its lines as they are, also those of the lights. It is ended, and _board_ended opens the board again."""
+        now = time.monotonic()
+        if self._board_asked and now - max(self._board_heard, self._board_asked) > self.BOARD_SILENT_S and self.board_proc.is_alive():
+            job = self.job or {}
+            if not job.get("stop_requested") and any(time.time() - self.cam_progress[c].get("time", 0) < 5 for c in job.get("cams", [])):
+                return  # the hardware goes on without it, and frames come
+            self._board_asked = 0.0
+            self._msg(f"The board has not answered for {self.BOARD_SILENT_S:g} s. Its process is ended.", "ERROR")
+            self.board_proc.kill()
+            self.board_proc.join(1)
+            if self.job is None or self.job.get("stop_requested"):  # else _check_job does it, and stops the run
+                self._board_ended()
 
     def _open_laser(self) -> bool:
         if not self.has_opto:
@@ -302,6 +319,7 @@ class Engine(StartsUp):
 
     def poll(self) -> list[tuple]:
         out = self._read_messages()
+        self._check_board_answers()
         if self.state == "starting":
             self._check_start()
         if self.board_ok and self.job is None and not self._ending and not self.board_proc.is_alive():
@@ -423,6 +441,9 @@ class Engine(StartsUp):
             elif data:
                 self._msg(f"{name}: {data}", "WARN" if "by hand" in data else "INFO")
         elif src == "board":
+            self._board_heard = time.monotonic()
+            if kind == "error" or kind == "run_done" and data.get("run") == self.run_id:  # a run that did not begin is only told as an error
+                self._board_asked = 0.0
             if kind in ("running", "run_done", "progress") and data.get("run") != (self.job or {}).get("run"):
                 return  # the end of an earlier run
             if kind == "open_failed":
@@ -704,6 +725,7 @@ class Engine(StartsUp):
         self.run_id += 1
         self.job["run"] = self.run_id
         self.board_cmd.put(("run", gen, self.run_id))
+        self._board_asked = time.monotonic()
 
     def _laser_off(self) -> None:
         """Emission off. The light itself is already off by the board's TTL line; a laser that does not

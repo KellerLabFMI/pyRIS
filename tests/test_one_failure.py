@@ -132,6 +132,23 @@ def test_the_board_is_opened_again_and_everything_is_off(make):
     assert all(c["written"] == got["frames"] for c in result["channels"].values())
 
 
+@pytest.mark.skipif(not hasattr(signal, "SIGSTOP"), reason="a process cannot be made to hang here")
+@pytest.mark.parametrize("kind", ["recording", "live"])
+def test_a_board_that_hangs_is_ended_and_everything_is_off(make, monkeypatch, kind):
+    monkeypatch.setattr(Engine, "BOARD_SILENT_S", 2.0)
+    e = make()
+    e.start_recording(duration_s=30) if kind == "recording" else e.start_live()
+    poll(e, lambda: all(p.get("received", 0) > 5 for p in e.cam_progress[:2]))
+    hung = e.board_proc
+    os.kill(hung.pid, signal.SIGSTOP)
+    if kind == "live":
+        e.stop()
+    poll(e, lambda: not hung.is_alive() and e.board_ok and e.state == "idle", 40)
+    assert any("has not answered" in t for t in errors(e)) and not np.any(list(e.static_state)[:3])
+    got = e.start_recording(duration_s=1)
+    assert all(c["written"] == got["frames"] for c in e.wait_idle(40)["channels"].values())
+
+
 def test_a_board_that_dies_each_time_is_left_alone(make):
     e = make()
     for k in range(e.BOARD_AGAIN + 1):
