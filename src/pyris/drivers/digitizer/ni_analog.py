@@ -8,7 +8,7 @@ and the galvos. The scanner starts them once both are ready (go). All inputs hav
 next can only have one detector.
 
 The numbers of the pixels are those of the board (16 bit, input_range_v is 32767), not volts. Nothing is lost silently: a buffer that
-overflows ends the scan.
+overflows ends the scan. With a clock from outside, the first two samples of a PXIe-6386 are not valid (NI): they are in the first frame, before the shutter opens.
 
 Not tried on hardware. CHECK on the first setup: the sign of the signal (digitizer.polarity), and that the amplifiers of the detectors are as
 fast as a pixel. With the pulses of the laser they have to be slow enough that the board meets the light of a pulse, and fast enough that it is gone
@@ -50,7 +50,7 @@ class NiAnalog(Samples):
         Wire("digitizer.clock", "The inputs are read", "choice", start=True, applies=_two_galvos,
              options=((BOARD, "all the time"), (LASER, "once for each pulse of the laser")),
              hint="With each pulse for lasers of a few MHz or less, as for three photons"),
-        *ni_laser_clock.WIRES,
+        *ni_laser_clock.wires(),
     )
 
     task = None

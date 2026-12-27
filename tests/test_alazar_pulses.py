@@ -25,7 +25,7 @@ class PulseCard(Card):
     """Record n: the detectors after pulse n, when the mirrors are at place n. Both are late by `late` pulses at the beginning."""
 
     def __init__(self, scene, plan, late=0, per_pixel=1, **more):
-        super().__init__(scene, 1, **{"kind": 26, "bits": 12, **more})
+        super().__init__(scene, 1, **{"kind": 33, "bits": 12, **more})
         lines, width = plan.roi[3], plan.roi[2]
         whole = np.full((len(scene), 2 * lines, plan.line_px), 0.9, np.float32)  # the turns are bright: nothing of them may get into the image
         for n in range(2 * lines):  # with an odd number of lines the next frame begins in the other direction

@@ -137,7 +137,7 @@ def test_program_dies(tmp_path, monkeypatch):
 def test_the_screen_fails_but_not_the_recording(tmp_path):
     cfg = make(tmp_path)
     told = []
-    scanner = types.SimpleNamespace(cfg=cfg, problem="", start=lambda *a: None, set_shutter=lambda on: None, stop=lambda: None)
+    scanner = types.SimpleNamespace(cfg=cfg, problem="", start=lambda *a: None, set_shutter=lambda on: None, stop=lambda: None, go=lambda: None, clock_mhz=None)
     plan = make_plan(cfg)
     frames = iter(range(5))
     digitizer = types.SimpleNamespace(read=lambda t: (next(frames), np.zeros((2, *plan.shape), np.int16)), waiting=lambda: 0,
@@ -175,7 +175,7 @@ def test_light_only_once_frames_come(tmp_path, layers, lost, late):
         return None if i is None else (i, np.full((2, *plan.shape), i, np.int16))
     armed = {}
     scanner = types.SimpleNamespace(cfg=cfg, problem="", start=lambda p, pulses: armed.update(p=pulses), stop=lambda: None,
-                                    set_shutter=lambda on: order.append("light"))
+                                    set_shutter=lambda on: order.append("light"), go=lambda: None, clock_mhz=None)
     digitizer = types.SimpleNamespace(read=read, waiting=lambda: dark if late and len(order) <= 5 else 0,
                                       set_line_offset=lambda n: None, start=lambda p: order.append("card"), stop=lambda: None)
     run = worker.Run({"run": 1, "plan": plan, "pulses": pulses}, scanner, digitizer, [], lambda kind, data: told.append(kind))

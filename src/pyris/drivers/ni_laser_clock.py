@@ -30,15 +30,17 @@ def applies(cfg) -> bool:
     return cfg["scan"]["mirrors"] == GALVOS and by_laser(cfg)
 
 
-WIRES = (
-    Wire("digitizer.clock_in", "Pulses of the laser", "terminal", full=True, applies=applies,
-         hint="A TTL output of the laser with one pulse for each pulse of light, also while its shutter is closed"),
-    Wire("digitizer.clock_counters.*", "Free counter for the pulses of the laser", "counter", applies=applies),
-    Wire("digitizer.clock_delay_us", "From such a pulse to the sample (µs)", "number", start=True, applies=applies, hint="Where the image is brightest"),
-    Wire("imaging_laser.pulse_mhz", "Pulses of light at the sample (MHz)", "number", applies=applies, hint="Behind the pulse picker. 1 MHz is one per µs"),
-    Wire("power.max_pulse_nj", "Highest energy of a pulse at the surface of the sample (nJ)", "number", applies=applies,
-         hint="mW divided by MHz. Choose it for the shallowest depth that you image: there most of it reaches the focus"),
-)
+def wires(until="the sample", hint="Where the image is brightest") -> tuple:
+    """until: what the tick starts."""
+    return (
+        Wire("digitizer.clock_in", "Pulses of the laser", "terminal", full=True, applies=applies,
+             hint="A TTL output of the laser with one pulse for each pulse of light, also while its shutter is closed"),
+        Wire("digitizer.clock_counters.*", "Free counter for the pulses of the laser", "counter", applies=applies),
+        Wire("digitizer.clock_delay_us", f"From such a pulse to {until} (µs)", "number", start=True, applies=applies, hint=hint),
+        Wire("imaging_laser.pulse_mhz", "Pulses of light at the sample (MHz)", "number", applies=applies, hint="Behind the pulse picker. 1 MHz is one per µs"),
+        Wire("power.max_pulse_nj", "Highest energy of a pulse at the surface of the sample (nJ)", "number", applies=applies,
+             hint="mW divided by MHz. Choose it for the shallowest depth that you image: there most of it reaches the focus"),
+    )
 
 
 def output(cfg) -> str:

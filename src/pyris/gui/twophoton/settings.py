@@ -7,7 +7,7 @@ from ...engine.twophoton.engine import NAMES
 from ...engine.twophoton.scan import BOARD, GALVOS, LASER, MEMS, MIRRORS, MOST_TURN_PERCENT, RESONANT, by_laser, why_not
 from ..ephys_traces import SETTING as EPHYS_FOLDERS
 from ..image_panel import FLIP_NOTE
-from ..settings_page import LIVE, RESTART, _Field as F, file_limit, nwb_file, own_ending, record_nwb
+from ..settings_page import LIVE, RESTART, _Field as F, file_limit, nwb_file, own_ending, record_nwb, where_the_laser_is
 
 AXES = {"x": "x", "y": "y", "z_fine": "Fine z", "z_coarse": "Coarse z", "rotation": "Rotation"}
 
@@ -96,12 +96,11 @@ def _lens(cfg: dict) -> list:
             F(("lens", "settle_ms"), "Focus lens: is at the next plane after", "float", lo=0, hi=1000, decimals=2, suffix=" ms")]
 
 
-def _pulses_of_the_laser() -> list:
+def _pulses_of_the_laser(until="the sample", tip="Change it in small steps until the image is brightest") -> list:
     return [F(("digitizer", "clock_in"), "Pulses of the laser: terminal", tip="For example /Dev1/PFI0. A TTL output of the laser with one pulse for each pulse of light, "
                                                                           "also while its shutter is closed"),
             F(("digitizer", "clock_counters"), "Two free counters for these pulses", "list", tip="For example ctr0, ctr1"),
-            F(("digitizer", "clock_delay_us"), "From such a pulse to the sample", "float", lo=0.02, hi=100, decimals=2, suffix=" µs",
-              tip="Change it in small steps until the image is brightest")]
+            F(("digitizer", "clock_delay_us"), f"From such a pulse to {until}", "float", lo=0.02, hi=100, decimals=2, suffix=" µs", tip=tip)]
 
 
 def _digitizer(cfg: dict) -> list:
@@ -162,7 +161,7 @@ def _alazar_pulses() -> list:
                                                                                                                              "until the image is brightest"),
             F(("alazar", "signal_ns"), "Light of a pulse: for", "float", lo=0.1, hi=100000, decimals=1, suffix=" ns", tip="As long as the signal lasts, and 20 ns more, because the ticks come in steps of 10 ns"),
             F(("alazar", "background_ns"), "Taken away: the mean of the time before it", "float", lo=0, hi=100000, decimals=1, suffix=" ns", tip="What the detector gives without light. 0: nothing is taken away"),
-            *_pulses_of_the_laser()]
+            *_pulses_of_the_laser("the trigger of the card", "Longer only if the light of a pulse comes before the trigger")]
 
 
 def _alazar() -> list:
@@ -386,10 +385,7 @@ def sections(cfg: dict) -> list[tuple]:
             F(("display", "flip_y"), "Flip the PMT images top to bottom (view only, not the saved files)", "bool")]),
         ("Imaging laser", ("imaging_laser", "power", "second_laser") if made else ("imaging_laser", "power"), RESTART, [
             F(("imaging_laser", "name"), "Name"),
-            *([*([F(("imaging_laser", "serial"), "Serial number"),
-                  F(("imaging_laser", "address"), "Computer with its program", tip="Its address in the network. Empty: this computer"),
-                  F(("imaging_laser", "channel"), "Number of its output", "int", lo=1, hi=8)] if named(cfg, "imaging_laser").network else
-                 [F(("imaging_laser", "com_port"), "Serial port"), F(("imaging_laser", "baud"), "Baud rate", "int")]),
+            *([*where_the_laser_is(cfg),
                F(("imaging_laser", "dispersion"), "Set its dispersion compensation in pyRIS", "bool", tip="For a DeepSee, a Chameleon Vision, a Discovery or a CRONUS-3P. "
                  "Without the tick it stays as set in the maker's program")] if named(cfg, "imaging_laser").talks else
               [F(("imaging_laser", "fixed_nm"), "Wavelength (nm)", "number", tip="As the laser has it: pyRIS does not ask it. The laser power at the sample "

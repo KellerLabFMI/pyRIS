@@ -28,7 +28,7 @@ CLOCKS = {"internal": 1, "external": 2, "external slow": 4}
 OWN_RATE = 0x40  # with an external clock
 ATS9462 = 11
 KINDS = {11: "ATS9462", 13: "ATS9870", 14: "ATS9350", 15: "ATS9325", 16: "ATS9440", 17: "ATS9410", 18: "ATS9351", 19: "ATS9310", 21: "ATS9850",
-         22: "ATS9625", 24: "ATS9626", 25: "ATS9360", 27: "ATS9370", 29: "ATS9373", 30: "ATS9416"}
+         22: "ATS9625", 24: "ATS9626", 25: "ATS9360", 27: "ATS9370", 29: "ATS9373", 30: "ATS9416", 33: "ATS9371", 35: "ATS9352"}
 OLDEST = 11  # those before are PCI cards, which do this in another way
 PENDING_FULL = 0x10000051
 NPT, START_BY_CALL, INTERLEAVED, FOR_EVER = 0x200, 0x1, 0x1000, 0x7FFFFFFF

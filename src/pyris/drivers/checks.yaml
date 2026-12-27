@@ -421,6 +421,10 @@ drivers:
   amplifier/multiclamp: {maker: MultiClamp Commander of Molecular Devices}
   power/elliptec:
     note: "It turns once when pyRIS connects, so there can be light for a moment: block the beam before you start pyRIS."
+  scanner/ni_galvos:
+    note: "If the turns of the mirror are recorded in part, do the last check too. Else skip it."
+    checks:
+      - {id: edges, do: "A grid at low power, turns not recorded, then recorded.", see: "Its lines are as straight at the left and the right edge as in the middle, both times.", ask: "Share of the turn that is still straight", risk: true}
   scanner/ni_mems:
     instead: true
     note: "The mirror breaks if its voltage or frequency is wrong, or changes at once. Do not connect it before the checks without it have worked."
@@ -531,6 +535,15 @@ drivers:
       - {id: shutter, do: "Beam blocked, power at 0 %: start Live, then press Stop.", see: "The shutter opens with Live and closes with Stop.", risk: true}
       - {id: close, do: "Close pyRIS during Live.", see: "The shutter is closed.", risk: true}
       - {id: ended, do: "End pyRIS in the task manager during Live.", see: "The shutter closes. If it does not, note it: close the laser by hand each time.", ask: "What the shutter does", risk: true}
+  imaging_laser/cronus_3p:
+    maker: "Light Composer of Light Conversion. It has to be open, and to allow the control from this computer"
+    note: "The serial number has to be that of the laser in this room: pyRIS steers the laser with this number, wherever it is. Beam blocked before you start pyRIS."
+    checks:
+      - {id: output, do: "A laser with several outputs: open the shutter in pyRIS, then close it.", see: "Only the output that belongs to the microscope opens, and Light Composer shows the same.", risk: true}
+  power/cronus_3p:
+    maker: "Light Composer of Light Conversion. It has to be open, and to allow the control from this computer"
+    checks:
+      - {id: time, do: "Beam on the power meter: go from 0 to 5 % and back.", see: "The light has settled when pyRIS says so.", ask: "Seconds", risk: true, most: {percent: 5}}
   laser/imaging_beam:
     instead: true
     note: "The beam of the imaging laser leaves the image and stands still at the targets: there it is much stronger for a cell than during a scan. Do the checks of the laser power control first."
@@ -591,9 +604,19 @@ drivers:
     checks:
       - {id: trigger, do: "Laser off: look at the line clock at the trigger input of the card, on an oscilloscope.", see: "Two ticks for each period of the resonant scanner, within the range of the trigger input.", ask: "Volts and Hz", risk: true}
       - {id: still, do: "Record a slide that does not move for as long as an experiment.", see: "It is at the same line in the last frame as in the first one.", ask: "Frames, lines moved", risk: true}
+  digitizer/ni_analog:
+    note: "If the laser is the clock, as for three photons, do the last four checks too. Else skip them."
+    checks:
+      - &clock {id: clock, do: "Beam blocked, laser on: look at its clock output on an oscilloscope. Close its shutter, then change its pulse picker.", see: "One pulse for each pulse of light, within the range of the input, also with the shutter closed. It follows the pulse picker, or the MHz in Settings are those behind the picker.", ask: "Volts and MHz", risk: true}
+      - {id: delay, do: "A bright slide at low power: change the delay from the pulse to the sample in Settings, in small steps.", see: "The image is brightest at one delay, and dark far from it.", ask: "Delay in µs", risk: true}
+      - &cable {id: cable, do: "Beam blocked: pull the cable of the clock during Live.", see: "The shutter closes at once, and pyRIS says why.", ask: "ms until it is closed", risk: true}
+      - &energy {id: energy, do: "Beam blocked: enter a laser power that gives more nJ in a pulse than the highest allowed.", see: "pyRIS refuses it, and the power stays.", risk: true}
   digitizer/alazar_pulses:
     maker: "Driver of AlazarTech for the card, with ATSApi"
     checks:
+      - *clock
+      - *cable
+      - *energy
       - {id: trigger, do: "Beam blocked, laser on: look at the pulses of the laser and at the trigger input of the card, on an oscilloscope, during Live.", see: "One tick for each pulse, within the range of the trigger input.", ask: "Volts, and ns from pulse to tick", risk: true}
       - {id: light, do: "A bright slide at low power: look at the detector and at the trigger input, on an oscilloscope.", see: "The light of a pulse lies inside of the time that is entered for it.", ask: "ns from tick to light, and how long it lasts", risk: true}
       - {id: still, do: "Record a slide that does not move for as long as an experiment.", see: "It is at the same place in the last frame as in the first one.", ask: "Frames, pixels moved", risk: true}

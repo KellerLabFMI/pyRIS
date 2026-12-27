@@ -167,6 +167,7 @@ class TwoPhotonEngine(StartsUp):
         self.player = Player(busy=self._playback_waits, gentle=lambda: self.state == "recording",
                              folders=lambda: recording_folders(self.cfg), records=lambda: records_folder(self.cfg))
 
+        self.pmts_by_hand = drivers.named(cfg, "detector").by_hand  # pyRIS can neither switch nor set the detectors, nor see whether they are on
         if self.pmts_by_hand:
             cfg["zseries"]["gain_on"] = False  # chosen when there were others
         ctx = mp.get_context("spawn")
@@ -425,11 +426,6 @@ class TwoPhotonEngine(StartsUp):
         self._not_recording("The pinhole")
         self.links["pinhole"].do(lambda d: d.choose(um), "pinhole")
         self._note(f"Pinhole {um:g} µm")
-
-    @property
-    def pmts_by_hand(self) -> bool:
-        """pyRIS can neither switch nor set the detectors, nor see whether they are on."""
-        return drivers.named(self.cfg, "detector").by_hand
 
     def set_gain(self, k: int, percent: float) -> None:
         self._not_compensated("gain_on", "The PMT gain")

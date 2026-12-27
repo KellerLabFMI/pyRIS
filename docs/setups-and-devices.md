@@ -65,7 +65,7 @@
 | [Measurement Computing](other-boards.md#measurement-computing), inputs and valves | `uv sync --extra analog-in-mcc` (adds mcculw or uldaq) | InstaCal with the Universal Library, or libuldaq |
 | [Bpod](other-boards.md#bpod) | `uv sync` | its firmware 22 or 23 |
 | [CED Power1401 or Micro1401](other-boards.md#ced-1401), inputs | `uv sync` | the software of CED |
-| [AlazarTech digitizer](other-boards.md#alazartech), two-photon | `uv sync` | the maker's driver |
+| [AlazarTech digitizer](other-boards.md#alazartech), two-photon and [three-photon](three-photon.md) | `uv sync` | the maker's driver |
 | [Intan controller](ephys.md#intan-through-rhx) | `uv sync` | Intan's program RHX |
 | [Blackrock Cerebus, NeuroPort, Gemini](ephys.md#blackrock) | `uv sync --extra electrodes-blackrock` (adds pycbsdk) | a network card with the address that Blackrock gives |
 | [ONIX with a headstage-64](ephys.md#onix) | `uv sync` | the driver of its PCI Express card, liboni |
@@ -263,10 +263,12 @@ other programs that run the same device, and tried with imitations only. They ar
 | Thorlabs MCM3000 (Cerna microscopes) | Thorlabs' description of the commands, two Python programs | Stop, direction of z |
 | Zaber stages | Zaber's manual, Micro-Manager, zaber-motion | direction of z. Home it in Zaber's program first |
 | PI C-884 and C-863 with motor stages | PI's drivers for EPICS and Micro-Manager, Odemis, the manual of the C-863.12 | *Stop*, direction of z. Find its reference position and switch its motors on in PIMikroMove first |
+| Thorlabs KDC101 or TDC001 with a servo motor (Z8 and Z9 stages), mostly for fine z alone | Thorlabs' protocol as pylablib sends it, Thorlabs' manual of the KDC101 | the counts per µm, which it does not tell; Stop, direction of z. Home it in Kinesis first |
 | Thorlabs Elliptec ELL14 with a half-wave plate | pylablib, Micro-Manager | the angle with the least light. It turns once when pyRIS connects; pyRIS closes a shutter first, and without one does not connect it |
 | Thorlabs K10CR1, or PRM1-Z8 at a KDC101 or TDC001, with a half-wave plate | Thorlabs' protocol as pylablib sends it | the same; after its power was off it turns to its zero, for up to a minute |
 | Pockels cells with a Conoptics amplifier (302RM, 302A, 275, 25A), AOMs with a driver of AA Opto-Electronic, Gooch & Housego, IntraAction or Isomet, any other modulator on an analog output | the makers' data sheets | its input (50 Ω needs an amplifier), voltages with the least and the most light, [mirrors and modulator together on an oscilloscope](two-photon.md#imaging-laser-switched-together-with-the-mirrors) |
 | Light modulators (SLM) for holographic stimulation: Meadowlark on PCIe, Hamamatsu X15213, HOLOEYE PLUTO-2.1, any that is a screen of the PC | the makers' data sheets; the meaning of the library calls from slmsuite (MIT) | with the laser blocked: how long a pattern takes; with a power meter: the light is in the spots, not in the zero order; [the steps before the first use](two-photon.md#many-targets-at-once-with-a-light-modulator) |
+| Light Conversion CRONUS-3P, and the attenuator in it | the maker's Python package lightcon and the manual of Light Composer | serial number and output, [and more](three-photon.md#first-light) |
 | Coherent Chameleon Discovery | Coherent's manual, ACQ4 | the form of its answers |
 | Cobolt 06-MLD and 06-DPL (stimulation) | Cobolt's manual of the 12 V series, pycobolt, Cobolt's adapter for Micro-Manager | that it stays dark while it starts, how long the start takes |
 | Omicron LuxX, LuxX+, PhoxX (stimulation) | data sheet of the LuxX+, Omicron's adapter for Micro-Manager, navigate; Omicron's list of commands is not public | the start, the enable input |
@@ -278,7 +280,9 @@ other programs that run the same device, and tried with imitations only. They ar
   pyRIS opens and closes that one. Without it the shutter is moved by hand, pyRIS says everywhere that it cannot see it, and the microscope should have a shutter of its own
   (`scanner.shutter_line`). A modulator inside the laser is the device *Acousto-optic modulator*: enter its voltage with the least and the
   most light, for Axon TPC and ALCOR XSight between 0 and 5 V.
-- **Dispersion compensation** (DeepSee of the InSight and the Mai Tai, Chameleon Vision, Discovery) stays as it is set in the maker's program, unless "Set its
+- **Lasers for three photons**: see [Three-photon imaging](three-photon.md). pyRIS tunes the CRONUS-3P; Opera-F, ORPHEUS-F, Spirit-NOPA and White Dwarf are run by hand.
+- **Fine z on a controller of its own**: enter it and its port in *Settings*, *Stage*. Both controllers then work as one stage, and *Stop* goes to both. It is offered with the stages on a COM port, not with the MCM5000.
+- **Dispersion compensation** (DeepSee of the InSight and the Mai Tai, Chameleon Vision, Discovery, CRONUS-3P) stays as it is set in the maker's program, unless "Set its
   dispersion compensation in pyRIS" is ticked in Settings, Imaging laser. Then the Laser panel shows it, within the limits that the laser gives for its wavelength.
   A Chameleon can follow its own curve again; a DeepSee goes to the value of its own table whenever the wavelength changes.
 - **Stimulation lasers that the board switches** (Cobolt 06, Omicron, Stradus): *Settings*, *Laser*, *Light follows* says at which input of the laser the TTL line is plugged in, and *Power is
@@ -303,7 +307,7 @@ other programs that run the same device, and tried with imitations only. They ar
 - **Kinetix with USB** transfers only 39 images per second at full frame (Kinetix22: 70), which pyRIS does not know: plan no more, or use a smaller region.
 - **Thorlabs rotation mounts** have to appear as a COM port: Windows' Device Manager, the USB device, *Advanced*, *Load VCP*. Close Kinesis first.
 - **Zero of the stage.** The controllers of ASI have a button for a new zero, and those of Scientifica may have one. As with the MCM5000, pyRIS then takes control only if the zero lies
-  away from the allowed travel: see [the two-photon page](two-photon.md). At the MPC-200, the MCM3000, Zaber's stages, and those of PI
+  away from the allowed travel: see [the two-photon page](two-photon.md). At the MPC-200, the MCM3000, the KDC101, Zaber's stages, and those of PI
   (as long as their reference mode RON is 1), nobody can set a new zero by hand.
 
 ## Untested devices

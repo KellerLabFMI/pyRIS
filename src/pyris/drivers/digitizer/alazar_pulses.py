@@ -70,7 +70,7 @@ class AlazarPulses(Samples, AlazarCard):
         Wire("alazar.signal_from_ns", "Light of a pulse: from (ns)", "number", start=True, hint="After the trigger, as an oscilloscope shows it. In small steps until the image is brightest"),
         Wire("alazar.signal_ns", "Light of a pulse: for (ns)", "number", start=True, hint="As long as the signal lasts, and 20 ns more"),
         Wire("alazar.background_ns", "Taken away: the mean of the time before it (ns)", "number", start=True, hint="0: nothing is taken away"),
-        *ni_laser_clock.WIRES,
+        *ni_laser_clock.wires("the trigger of the card", "Longer only if the light of a pulse comes before the trigger"),
     )
 
     def _entered(self):

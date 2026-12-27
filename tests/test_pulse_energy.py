@@ -245,7 +245,7 @@ def test_the_panel_says_it(engine):
     settle(e, lambda: e.links["power"].state["percent"] == 30)
     p = LaserPanel(e)
     p.update_state()
-    assert "30.0 mW, 30 nJ per pulse at the sample" in p.power_words.text() or "30 nJ per pulse" in p.power_words.toolTip()
+    assert p.power_words.text() == "Laser power, 30.0 mW, 30 nJ per pulse"
     assert p.deep.text() == "Depth not known"
     p.surface.click()
     p.update_state()
