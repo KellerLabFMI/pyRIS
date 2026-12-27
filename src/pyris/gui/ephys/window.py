@@ -21,7 +21,7 @@ from ...engine.ephys.engine import ARMED
 from ...engine.ephys.host import called
 from ...engine.ephys.settings import LOWEST_MS, RECORDED, check, kind
 from ...engine.files import SOURCES, SPACE, FolderWatch
-from ...engine.manipulator import INWARD, NAMES
+from ...engine.manipulator import INWARD, LONGEST_PIECE_S, NAMES
 from .. import pages_part, shared_part, theme
 from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
@@ -67,7 +67,7 @@ def sections(cfg: dict, imaging: bool = False) -> list[tuple]:
         ("Closed loop", ("closed_loop",), "The same field is on the page Electrophysiology, beside the rules.", [
             F(("closed_loop", "latency_ms"), "Acceptable delay", "float", lo=0.01, hi=1000, decimals=2, suffix=" ms",
               tip=f"{ACCEPTABLE}. The shortest possible is {LOWEST_MS:g} ms")]),
-        _manipulator_section(),
+        _manipulator_section(cfg),
         *([("Pulse outputs", ("pulse_outputs",), RESTART, [
             F(("pulse_outputs", k, key), words, tip=tip) for k in range(len(cfg["pulse_outputs"])) for key, words, tip in (
                 ("name", "Name", "Of the output in the rules of the closed loop"), ("counter", "Counter of the board", "For example ctr0"),
@@ -103,15 +103,18 @@ def _patch_sections() -> list[tuple]:
     ]
 
 
-def _manipulator_section() -> tuple:
+def _manipulator_section(cfg: dict) -> tuple:
     def limit(key, words, suffix, tip=""):
         return F(("manipulator", key), words, "float", lo=1, hi=20000, decimals=0, suffix=suffix, tip=tip)
+    name = cfg["hardware"]["manipulator"]
+    in_network = (devices("manipulator")[name].driver if name in devices("manipulator") else name) == "ump"
+    number = "Number of {} in the control box" if not in_network else "{} is the axis"
     units = [(None, "Not used"), *((n, str(n)) for n in range(1, 10))]
     ways = [(None, "Not known"), (1, "Up"), (-1, "Down")]
     return ("Micromanipulator", ("hardware", "manipulator"), RESTART, [
         F(("hardware", "manipulator"), "Micromanipulator", "choice", choices("manipulator")),
-        F(("manipulator", "com_port"), "COM port", tip="Of the control box, for example COM3"),
-        *(F(("manipulator", "axes", a, "unit"), f"Number of {words} in the control box", "choice", units) for a, words in NAMES.items()),
+        *(_sensapex_fields(name in devices("manipulator")) if in_network else [F(("manipulator", "com_port"), "COM port", tip="Of the control box, for example COM3")]),
+        *(F(("manipulator", "axes", a, "unit"), number.format(words), "choice", SENSAPEX_AXES if in_network else units) for a, words in NAMES.items()),
         *(F(("manipulator", "axes", a, "deeper"), f"The count of {NAMES[a]} goes, on the way into the brain", "choice", ways,
             tip="Try it without a pipette. Until it is known, only single steps are possible") for a in INWARD),
         F(("manipulator", "goes_in_with"), "Into the brain goes", "choice", [(a, NAMES[a]) for a in INWARD]),
@@ -120,6 +123,27 @@ def _manipulator_section() -> tuple:
         limit("deepest_um", "Deepest below the surface of the brain", " µm", "More is refused"),
         limit("longest_um", "Longest way while no surface is set", " µm", "More is refused"),
         limit("out_um", "Take out ends above the brain at", " µm")])
+
+
+SENSAPEX_AXES = [(None, "Not used"), (1, "X"), (2, "Y"), (3, "Z"), (4, "D")]
+
+
+def _sensapex_fields(defined: bool) -> list:
+    """Of a manipulator in a network. What its maker's library lets one choose; the calibrations drive every axis to its end and stay with the control unit.
+    defined: its file in devices/ says how far it goes."""
+    as_there = [(None, "As at the control unit"), (True, "On"), (False, "Off")]
+    return [
+        F(("manipulator", "device_number"), "Number of the manipulator", "choice", [(None, "Not entered"), *((n, str(n)) for n in range(1, 20))],
+          tip="As in the settings of its control unit"),
+        F(("manipulator", "group"), "Group", "choice", [(n, "ABCDEFGHIJ"[n]) for n in range(10)], tip="As in the settings of its control unit"),
+        F(("manipulator", "address"), "Address of its network", tip="Empty: the maker's, 169.254.255.255"),
+        *([] if defined else [F(("manipulator", "travel_um"), "Travel of each axis, µm", "number", tip="From 0 to here. More is refused")]),
+        F(("manipulator", "piece_s"), "A way is gone in pieces of, s", "number", empty="0.25", tip="Longer pieces are smoother. If the computer or the cable fails, the tip goes on "
+          f"to the end of a piece. Stop works at any time. At most {LONGEST_PIECE_S:g} s"),
+        F(("manipulator", "arrived_um"), "It has arrived when it is so near, µm", "number", empty="0.5", tip="Until it is, its order is sent again, five times at most"),
+        F(("manipulator", "max_acceleration_um_s2"), "Highest acceleration", "int", lo=0, hi=1_000_000, suffix=" µm/s²", tip="0: its own"),
+        F(("manipulator", "soft_start"), "Soft start", "choice", as_there, tip="It starts and turns gently. The maker advises against it with the slowest speed of the wheel"),
+        F(("manipulator", "own_slow_speed"), "Slow speed of its own", "choice", as_there, tip="The maker's custom slow speed, for the wheel")]
 
 
 def _electrode_sections(cfg: dict) -> list[tuple]:

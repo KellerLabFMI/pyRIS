@@ -49,6 +49,7 @@
 | two-photon | `uv sync --extra twophoton` (adds nifpga) | |
 | Open Ephys acquisition board | `uv sync` | the libraries that the Open Ephys program installs |
 | Micromanipulator with the SM-5 | `uv sync` | its control box at a serial port |
+| Sensapex uMp-3 or uMp-4 micromanipulator | `uv sync --extra manipulators` (adds the maker's library) | a network cable to its control unit |
 | XDAQ | `uv sync --extra xdaq` | the maker's driver; Thunderbolt 3 or USB4 |
 | Neuropixels at a PXIe basestation or OneBox | `uv sync` | [Windows, Open Ephys with its plugin *Neuropixels PXI*, the calibration of the probe](ephys.md#neuropixels-probes) |
 | Neuropixels 2.0 at an XDAQ | `uv sync --extra xdaq` | the maker's driver, the calibration of the probe |
@@ -227,6 +228,7 @@ other programs that run the same device, and tried with imitations only. They ar
 |---|---|---|
 | Hamamatsu ORCA-Flash4.0 V3, ORCA-Fusion, ORCA-Fusion BT | Hamamatsu's manuals, navigate, pylablib | first trigger and first frame, delay from trigger to exposure |
 | Andor Zyla 4.2, Sona and Marana 4.2B-11 | Andor's hardware guides, Micro-Manager, pylablib | the same |
+| Sensapex uMp-3 and uMp-4 micromanipulators | the maker's library and manual, sensapex-py, ACQ4, Ephys Link | nothing mounted: direction of each axis, how far it goes when *Stop* is pressed |
 | Sutter MPC-200 (MOM microscope, MP-285, MP-225, MP-845) | Sutter's manual, ACQ4 | small moves, direction of z |
 | Scientifica SliceScope and HyperScope (Motion Card 2 and 3) | ACQ4, Micro-Manager; Scientifica's own list was not available | the positions against the display of LinLab, direction of z |
 | ASI MS-2000 and Tiger | ASI's manual, Micro-Manager, navigate | letters of the axes, direction of z |
