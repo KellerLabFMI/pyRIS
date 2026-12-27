@@ -362,7 +362,7 @@ class StagePanel(theme.Panel):
         self.control.setText("Take control" if released else "Leave to box")
         self.control.setToolTip("Let pyRIS move the stage. Look at the microscope first: from this place it may go "
                                 f"{s['room_xy_um']:,.0f} µm in x and y, {s['room_up_um']:,.0f} µm up, {s['room_down_um']:,.0f} µm down and turn by {s['room_deg']:g}°. "
-                                "Changed in Settings, Stage" if released else
+                                "Changed in Settings, Stage x, y, rotation and Stage z" if released else
                                 "Stop the stage and leave it to the control box: pyRIS moves nothing until you take control again." +
                                 (f" From here pyRIS may still move {left}" if left else ""))
         self.control.setEnabled(link.connected)

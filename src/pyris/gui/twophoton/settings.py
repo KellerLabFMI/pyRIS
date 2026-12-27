@@ -102,16 +102,16 @@ def sections(cfg: dict) -> list[tuple]:
                tip="A go-to never moves coarse z. A depth farther away than this is refused: bring coarse z nearer at the microscope."),
              F(("stage", "max_goto_xy_um"), "Go-to in x and y, at most", "float", lo=0, hi=100000, suffix=" µm",
                tip="A saved place farther away than this is refused: perhaps the controller counts from another zero since it was off"),
-             *(F(("stage", k), f"After Take control: {words}, at most", "float", lo=0, hi=limit, suffix=unit,
-                 tip="Counted from the place where Take control was pressed, so it holds even if the controller has a new zero. For more: Leave to box, "
-                     "then Take control. The allowed travel holds as well")
-               for k, words, limit, unit in (("room_xy_um", "x and y", 50000, " µm"), ("room_up_um", "up", 50000, " µm"),
-                                             ("room_down_um", "down, deeper", 20000, " µm"), ("room_deg", "rotation", 180, "°"))),
              F(("stage", "unexpected_um"), "Stop if it moves without an order by", "float", lo=1, hi=1000, suffix=" µm",
                tip="Moved by the control box or by a garbled command. More than its readings vary and than it overshoots"),
              F(("stage", "backlash_um"), "Last part of a go-to, always from above", "float", lo=0, hi=1000, suffix=" µm",
                tip="More than the play of the stage, so that the same z is the same place again"),
              F(("stage", "calibration_um"), "Calibrate: move by", "float", lo=1, hi=1000, suffix=" µm")]
+    room = {k: F(("stage", k), f"Room to move: {words}", "float", lo=0, hi=limit, suffix=unit,
+                 tip="How far pyRIS may go from the place where Take control was pressed. Counted from there, so it holds even if the controller has a new "
+                     "zero. For more: Leave to box, then Take control. The allowed travel holds as well")
+            for k, words, limit, unit in (("room_xy_um", "x and y", 50000, " µm"), ("room_deg", "rotation", 180, "°"),
+                                          ("room_up_um", "up", 50000, " µm"), ("room_down_um", "down", 20000, " µm"))}
     axes = {}
     for a in cfg["stage"]["axes"]:
         per = "degree" if a == "rotation" else "µm"
@@ -181,8 +181,9 @@ def sections(cfg: dict) -> list[tuple]:
             F(("power", "zero_v"), "Pockels cell: volts with the least light", "number"),
             F(("power", "full_v"), "Pockels cell: volts with the most light", "number")]),
         ("Stage", ("stage",), RESTART, stage),
-        *((words, ("stage",), RESTART, [f for a in some if a in axes for f in axes[a]])
-          for words, some in (("Stage x, y, rotation", ("x", "y", "rotation")), ("Stage z", ("z_fine", "z_coarse")))),
+        *((words, ("stage",), RESTART, [*(room[k] for k in rooms), *(f for a in some if a in axes for f in axes[a])])
+          for words, rooms, some in (("Stage x, y, rotation", ("room_xy_um", "room_deg"), ("x", "y", "rotation")),
+                                     ("Stage z", ("room_up_um", "room_down_um"), ("z_fine", "z_coarse")))),
         ("Laser", ("laser",), RESTART, [
             F(("laser", "name"), "Name"), F(("laser", "com_port"), "Serial port"),
             F(("laser", "wavelength_nm"), "Wavelength", "float", lo=0, hi=2000, decimals=0, suffix=" nm"),
