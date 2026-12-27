@@ -7,6 +7,9 @@ are recorded all the same, as in the lab's present files. scan.mirrors says what
   galvo_galvo     a second galvo. A line takes scan.pixel_us for each pixel and scan.turn_us to turn round: a narrower region is faster, too
 
 scan.mirror_types are those that a setup can have.
+
+With averaging (averages()) the scanner makes more than what is shown and saved: each line of the image is scanned line_average times in turn,
+in both directions, and frame_average frames of a layer become one. "Swept" lines and the "scan" rate count what the scanner does, all else what is saved.
 """
 
 from __future__ import annotations
@@ -20,6 +23,8 @@ from .settings import check_channels
 MAX_ZOOM = 20.0
 RESONANT, GALVOS = "resonant_galvo", "galvo_galvo"
 MIRRORS = {RESONANT: "Resonant x, galvo y", GALVOS: "Two galvos"}
+MOST_LINES, MOST_FRAMES = 32, 200  # that are averaged
+STEADY, STEPS = "steady", "steps"  # acquisition.piezo_movement: how the piezo goes through the layers
 
 
 @dataclass(frozen=True)
@@ -29,13 +34,18 @@ class ScanPlan:
     line_rate_hz: float
     flyback_lines: int
     layers: int = 1
-    piezo_v: tuple = (0.0,)  # of each layer
+    piezo_v: tuple = (0.0,)  # of each layer; if the piezo moves steadily, where it is in the middle of the layer's frame
     layer_um: float = 0.0  # distance of the layers, 0: not known
     channels: int = 2
     zoom: float = 1.0  # the same pixels and lines on a field that is smaller by this factor, around the same middle
     mirrors: str = RESONANT
     pixel_us: float = 0.0  # two galvos: time for a pixel
     turn_px: int = 0  # two galvos: the turn at the end of each line takes as long as so many pixels
+    piezo_movement: str = STEADY
+    piezo_offset_v: float = 0.0  # where the movement begins; without layers and after a stop the piezo stands there
+    piezo_amplitude_v: float = 0.0  # as far as the steady movement would get in one whole round of layers
+    line_average: int = 1
+    frame_average: int = 1
 
     @property
     def shape(self) -> tuple[int, int]:
@@ -54,9 +64,30 @@ class ScanPlan:
         return self.full[1] / self.full[0]
 
     @property
+    def swept_lines(self) -> int:
+        """Lines that the scanner makes for one frame, before frames are averaged."""
+        return self.roi[3] * self.line_average
+
+    @property
+    def scan_rate_hz(self) -> float:
+        """Frames per second as they are scanned, all layers together, before frames are averaged."""
+        return self.line_rate_hz / self.swept_lines
+
+    @property
+    def look_rate_hz(self) -> float:
+        """The same for one layer."""
+        return self.scan_rate_hz / self.layers
+
+    @property
     def frame_rate_hz(self) -> float:
-        """Frames per second, all layers together."""
-        return self.line_rate_hz / self.roi[3]
+        """Frames per second as they are shown and saved, all layers together."""
+        return self.scan_rate_hz / self.frame_average
+
+    def place_of(self, line):
+        """(frame as in the file, line of it) of swept lines that are counted from the start."""
+        scanned, line = np.divmod(line, self.swept_lines)
+        turn, layer = np.divmod(scanned, self.layers)
+        return turn // self.frame_average * self.layers + layer, line // self.line_average
 
     @property
     def rate_hz(self) -> float:
@@ -73,7 +104,8 @@ class ScanPlan:
 
     def to_dict(self) -> dict:
         out = {**asdict(self), "frame_rate_hz": self.frame_rate_hz, "rate_per_layer_hz": self.rate_hz}
-        return out if self.mirrors != RESONANT else {k: v for k, v in out.items() if k not in ("mirrors", "pixel_us", "turn_px")}
+        nothing = [k for k in ("line_average", "frame_average") if out[k] == 1] + ["mirrors", "pixel_us", "turn_px"] * (self.mirrors == RESONANT)
+        return {k: v for k, v in out.items() if k not in nothing}
 
 
 def why_not(cfg: dict, mirrors: str) -> str:
@@ -85,28 +117,46 @@ def why_not(cfg: dict, mirrors: str) -> str:
     return ""
 
 
+def pixel_time(cfg: dict) -> float:
+    """Two galvos: dwell time of a pixel in µs, as chosen for the acquisition, else that of the setup."""
+    chosen = cfg["acquisition"]["pixel_us"]
+    return float(cfg["scan"]["pixel_us"] if chosen is None else chosen)
+
+
+def averages(cfg: dict) -> tuple[int, int]:
+    """(times that each line is scanned, frames of which the mean is one frame). 1 where it is switched off (Settings, Averaging). Lines only
+    with a resonant mirror: two galvos have the dwell time."""
+    a, on = cfg["acquisition"], cfg["averaging"]
+    lines = int(a["line_average"]) if on["lines"] and cfg["scan"]["mirrors"] == RESONANT else 1
+    frames = int(a["frame_average"]) if on["frames"] else 1
+    if not 1 <= lines <= MOST_LINES or not 1 <= frames <= MOST_FRAMES:
+        raise ValueError(f"Averaging: 1 to {MOST_LINES} lines and 1 to {MOST_FRAMES} frames are possible.")
+    return lines, frames
+
+
 def turn_pixels(cfg: dict) -> int:
-    return round(float(cfg["scan"]["turn_us"]) / float(cfg["scan"]["pixel_us"]))
+    return round(float(cfg["scan"]["turn_us"]) / pixel_time(cfg))
 
 
 def set_timing(cfg: dict) -> None:
     """With two galvos the timing of the digitizer follows from the time for a pixel. Its "samples" are then those of the analog inputs, and
     the start delay is the time by which the mirrors follow their voltage late. With a resonant mirror nothing is changed."""
     scan, d = cfg["scan"], cfg["digitizer"]
-    if scan["mirrors"] == GALVOS and float(scan["pixel_us"]) > 0:
-        per_pixel = max(1, round(float(scan["pixel_us"]) * float(d["input_rate_mhz"])))
-        rate = per_pixel / float(scan["pixel_us"])
+    if scan["mirrors"] == GALVOS and pixel_time(cfg) > 0:
+        per_pixel = max(1, round(pixel_time(cfg) * float(d["input_rate_mhz"])))
+        rate = per_pixel / pixel_time(cfg)
         d.update(samples_per_pixel=per_pixel, sample_rate_mhz=rate, start_delay=round(float(scan["mirror_lag_us"]) * rate))
 
 
 def _check_galvos(cfg: dict) -> None:
-    pixel, rate = float(cfg["scan"]["pixel_us"]), float(cfg["digitizer"]["input_rate_mhz"])
+    pixel, rate = pixel_time(cfg), float(cfg["digitizer"]["input_rate_mhz"])
     if pixel <= 0 or rate <= 0:
-        raise ValueError("The time for a pixel and the rate of the inputs have to be more than 0 (scan.pixel_us, digitizer.input_rate_mhz).")
+        raise ValueError("The time for a pixel and the rate of the inputs have to be more than 0 (acquisition.pixel_us, digitizer.input_rate_mhz).")
     if pixel * rate < 1 - 1e-9 or abs(pixel * rate - round(pixel * rate)) > 1e-6:
         raise ValueError(f"{pixel:g} µs for a pixel are {pixel * rate:g} samples of the inputs at {rate:g} MS/s: it has to be a whole number.")
     if turn_pixels(cfg) < 2:
-        raise ValueError("The galvos need time to turn round at the end of each line: at least that of 2 pixels (scan.turn_us).")
+        raise ValueError("The galvos need time to turn round at the end of each line: at least that of 2 pixels (scan.turn_us). "
+                         f"The dwell time of a pixel can be {float(cfg['scan']['turn_us']) / 2:g} µs at most.")
     if float(cfg["scan"]["mirror_lag_us"]) < 0:
         raise ValueError("The mirrors cannot be ahead of their voltage (scan.mirror_lag_us).")
 
@@ -129,10 +179,15 @@ def chosen_roi(cfg: dict):
 
 
 def zoomed_plan(cfg: dict, zoom: float) -> ScanPlan:
-    """The full field with one layer, zoomed: for beads (psf.py)."""
+    """The full field with one layer, zoomed and not averaged: for beads (psf.py)."""
     if not 1 < zoom <= MAX_ZOOM:
         raise ValueError(f"A zoom of {zoom:g} is not possible: more than 1, up to {MAX_ZOOM:g}.")
-    return replace(make_plan({**cfg, "acquisition": {**cfg["acquisition"], "roi": None, "layers": 1}}), zoom=float(zoom))
+    return replace(plain_plan(cfg), zoom=float(zoom))
+
+
+def plain_plan(cfg: dict) -> ScanPlan:
+    """The full field with one layer, nothing averaged."""
+    return make_plan({**cfg, "acquisition": {**cfg["acquisition"], "roi": None, "layers": 1, "line_average": 1, "frame_average": 1}})
 
 
 def make_plan(cfg: dict) -> ScanPlan:
@@ -148,29 +203,45 @@ def make_plan(cfg: dict) -> ScanPlan:
     if not 1 <= layers <= int(piezo["max_layers"]):
         raise ValueError(f"{layers} piezo layers: 1 to {piezo['max_layers']} are possible.")
     if layers > 1:
-        if roi[3] <= int(piezo["retrace_lines"]):
+        if roi[3] * averages(cfg)[0] <= int(piezo["retrace_lines"]):
             raise ValueError(f"With piezo layers the region needs more than {piezo['retrace_lines']} lines: the piezo "
                              "moves during these.")
-    levels = piezo_levels(layers, float(a["piezo_amplitude_v"]), float(a["piezo_offset_v"]), piezo)
-    apart = (levels[1] - levels[0]) * float(piezo["um_per_v"]) if layers > 1 and piezo.get("um_per_v") else 0.0
+    offset, amplitude, movement = float(a["piezo_offset_v"]), float(a["piezo_amplitude_v"]), a["piezo_movement"]
+    levels = piezo_levels(layers, amplitude, offset, movement)
+    apart = amplitude / layers * float(piezo["um_per_v"]) if layers > 1 and piezo.get("um_per_v") else 0.0
+    moves = {"piezo_movement": movement, "piezo_offset_v": offset, "piezo_amplitude_v": amplitude if layers > 1 else 0.0}
+    moves.update(zip(("line_average", "frame_average"), averages(cfg)))
     rest = (int(scan["flyback_lines"]), layers, levels, round(apart, 3), len(cfg["channels"]))
     if scan["mirrors"] == GALVOS:
         _check_galvos(cfg)
-        pixel, turn = float(scan["pixel_us"]), turn_pixels(cfg)
-        return ScanPlan(full, roi, 1e6 / (pixel * (roi[2] + turn)), *rest, mirrors=GALVOS, pixel_us=pixel, turn_px=turn)
-    return ScanPlan(full, roi, 2 * float(scan["resonance_hz"]), *rest)
+        pixel, turn = pixel_time(cfg), turn_pixels(cfg)
+        plan = ScanPlan(full, roi, 1e6 / (pixel * (roi[2] + turn)), *rest, mirrors=GALVOS, pixel_us=pixel, turn_px=turn, **moves)
+    else:
+        plan = ScanPlan(full, roi, 2 * float(scan["resonance_hz"]), *rest, **moves)
+    _check_piezo(plan, piezo)
+    return plan
 
 
-def piezo_levels(layers: int, amplitude_v: float, offset_v: float, piezo: dict) -> tuple:
-    """Volts of each layer: the first at the offset, the last at offset + amplitude, the others evenly between."""
-    if layers > 1 and amplitude_v <= 0:
+def piezo_levels(layers: int, amplitude_v: float, offset_v: float, movement: str) -> tuple:
+    """Volts of each layer: evenly apart by amplitude / layers. The same for both movements, so that they can be compared at the same depths:
+    where the piezo stands (steps), or where it is in the middle of each frame (steady)."""
+    if movement not in (STEADY, STEPS):
+        raise ValueError(f"acquisition.piezo_movement: {movement!r} is not {STEADY} or {STEPS}.")
+    if layers == 1:
+        return (offset_v,)
+    if amplitude_v <= 0:
         raise ValueError("With piezo layers the piezo amplitude has to be more than 0 V.")
-    out = tuple(round(offset_v + (amplitude_v * k / (layers - 1) if layers > 1 else 0.0), 6) for k in range(layers))
+    return tuple(round(offset_v + amplitude_v * (k + 0.5) / layers, 6) for k in range(layers))
+
+
+def _check_piezo(plan: ScanPlan, piezo: dict) -> None:
+    v = piezo_lines(plan, piezo) if plan.layers > 1 else np.array(plan.piezo_v)
     lo, hi = (float(v) for v in piezo["limit_v"])
-    if min(out) < lo or max(out) > hi:
-        what = "Piezo offset + amplitude reach" if layers > 1 else "The piezo offset is"
-        raise ValueError(f"{what} {max(out) if max(out) > hi else min(out):g} V; {lo:g} to {hi:g} V are allowed (piezo.limit_v).")
-    return out
+    # the piezo stands at the offset before and after the layers
+    least, most = min(v.min(), plan.piezo_offset_v), max(v.max(), plan.piezo_offset_v)
+    if least < lo or most > hi:
+        what = "Piezo offset + amplitude reach" if plan.layers > 1 else "The piezo offset is"
+        raise ValueError(f"{what} {round(most if most > hi else least, 3):g} V; {lo:g} to {hi:g} V are allowed (piezo.limit_v).")
 
 
 def _ease(n: int) -> np.ndarray:
@@ -179,13 +250,13 @@ def _ease(n: int) -> np.ndarray:
 
 
 def waveforms(plan: ScanPlan, scanner: dict, piezo: dict) -> dict:
-    """Volts for every line of one round of all layers: {"galvo_y": ..., "piezo": ... (only with layers)}. Two galvos: pixel_waveforms."""
+    """Volts for every swept line of one round of all layers: {"galvo_y": ..., "piezo": ... (only with layers)}. Two galvos: pixel_waveforms."""
     if plan.mirrors == GALVOS:
         return pixel_waveforms(plan, scanner, piezo)
     _, y0, _, h = plan.roi
     first, last = (float(v) for v in scanner["galvo_v"])
     y = y0 + np.arange(h, dtype=float)
-    n = plan.flyback_lines
+    y, n = np.repeat(y, plan.line_average), plan.flyback_lines * plan.line_average
     y[:n] = y[-1] + (y[n] - y[-1]) * _ease(n)
     galvo = (first + last) / 2 + (last - first) * (y / (plan.full[1] - 1) - 0.5) / plan.zoom
     if np.abs(galvo).max() > float(scanner["galvo_limit_v"]):
@@ -195,13 +266,21 @@ def waveforms(plan: ScanPlan, scanner: dict, piezo: dict) -> dict:
         raise ValueError(f"scanner.galvo_delay_lines has to be 0 to {n}, the lines of the flyback.")
     out = {"galvo_y": np.roll(np.tile(galvo, plan.layers), -delay)}
     if plan.layers > 1:
-        out["piezo"] = _piezo_lines(plan, piezo)
+        out["piezo"] = piezo_lines(plan, piezo)
     return out
 
 
-def _piezo_lines(plan: ScanPlan, piezo: dict) -> np.ndarray:
-    h, level = plan.roi[3], np.array(plan.piezo_v)
-    v, r = np.repeat(level, h), int(piezo["retrace_lines"])
+def piezo_lines(plan: ScanPlan, piezo: dict) -> np.ndarray:
+    """Volts for every swept line of one round of all layers. Steady: at one speed through all layers, and back in the last piezo.retrace_lines lines
+    of the last one, as the lab's LabVIEW program does it. Steps: it moves in the first retrace_lines lines of each layer, then it stands."""
+    h, r = plan.swept_lines, int(piezo["retrace_lines"])
+    n = h * plan.layers
+    if plan.piezo_movement == STEADY:
+        v = plan.piezo_offset_v + plan.piezo_amplitude_v * np.arange(n) / n
+        v[n - r:] = v[n - r - 1] + (v[0] - v[n - r - 1]) * _ease(r + 1)[:-1]  # it is back at the first line of the next round
+        return v
+    level = np.array(plan.piezo_v)
+    v = np.repeat(level, h)
     for k in range(plan.layers):
         v[k * h:k * h + r] = level[k - 1] + (level[k] - level[k - 1]) * _ease(r)
     return v
@@ -230,7 +309,7 @@ def pixel_waveforms(plan: ScanPlan, scanner: dict, piezo: dict) -> dict:
         if np.abs(v).max() > float(scanner["galvo_limit_v"]):
             raise ValueError(f"The {name[-1]} galvo would leave its limit (scanner.galvo_limit_v).")
     if plan.layers > 1:
-        v = np.tile(_piezo_lines(plan, piezo), rounds)
+        v = np.tile(piezo_lines(plan, piezo), rounds)
         out["piezo"] = np.interp(np.arange(1, len(v) * a_line + 1) / a_line, np.arange(len(v) + 1), np.append(v[-1], v))
     return out
 

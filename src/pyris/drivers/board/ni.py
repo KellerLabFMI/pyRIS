@@ -24,7 +24,7 @@ import time
 import numpy as np
 
 from ...engine.board import Board, exposure_inputs
-from ...engine.config import START_OUT, camera_timed, plays_opto
+from ...engine.config import START_OUT, camera_timed, leds_apart, plays_opto
 from ...engine.device import Wire
 from ...engine.exposure_log import edge_ticks
 from ...engine.waveforms import Generator
@@ -32,7 +32,7 @@ from ...engine.waveforms import Generator
 
 def _exposure_needed(cfg: dict) -> bool:
     """One light can stay on during the whole recording: then nothing has to follow the camera."""
-    return camera_timed(cfg) and cfg["acquisition"]["channel_mode"] == "multiplexed"
+    return camera_timed(cfg) and not leds_apart(cfg) and cfg["acquisition"]["channel_mode"] == "multiplexed"
 
 
 class NiBoard(Board):
@@ -48,7 +48,7 @@ class NiBoard(Board):
         Wire("board.camera_trigger_lines.*", "Trigger input of the camera", "do_timed", applies=lambda cfg: not camera_timed(cfg)),
         Wire("board.camera_exposure_in.*", "Exposure output of the camera", "terminal", needed=_exposure_needed,
              hint="A PFI input of this board. It switches the LEDs of a camera that runs at its own rate, and finds lost frames"),
-        Wire("leds.*.do_line", "TTL input of the light", "do_timed"),
+        Wire("leds.*.do_line", "TTL input of the light", "do_timed", applies=lambda cfg: not leds_apart(cfg)),
         Wire("shutters.*.line", "TTL input of the shutter", "do_timed"),
         Wire("board.laser_line", "TTL input of the opto laser", "do_timed", applies=plays_opto),
         Wire("board.galvo_x", "Galvo x", "ao", applies=plays_opto),

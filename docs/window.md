@@ -45,7 +45,8 @@ drive of the save folder, and below it the MB/s that all programs together write
 - **Closing:** a checklist shows every step of the shutdown: settings kept, files closed, lights and lasers off, shutters closed, every
   device released. Green is done and confirmed. Red is failed, with what to check.
 - Both close by themselves after 2 s if all is well, and stay open if a step failed.
-- The iris of the logo opens at the start and closes at the end, for about a second. A click skips it.
+- The iris of the logo opens at the start and closes at the end, for about a second. A click skips it. It is violet until a user is chosen,
+  and closes in the accent colour of that user's theme.
 - **Size of the window:** the first time you use a window it fills the screen (maximised). Make it smaller, or move it, and update your profile: it
   then opens like that, on the same monitor. *Train models*, the *Data viewer* for any folder and several setups in one window belong to no profile; they
   open as you last closed them on this computer.

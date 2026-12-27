@@ -20,11 +20,15 @@ from ..drivers import fixed_settings
 from ..engine import helpers, journal, page_switch, profiles, report, users, viewing
 from ..engine.config import rig_name
 from ..engine.files import SOURCES, raw_folder, recording_folders, records_folder, stack_id_of
+from ..engine.ledswitch import LedSwitchHost, switches
 from ..engine.linked import Linked
 from ..engine.pace import Pace
 from ..engine.shutdown import Checklist
 from ..engine.streams import STREAMS, device_words, lock_reasons, this_computer
 from ..engine.stim.control import PLACES
+from ..engine.triggers import link
+from ..engine.triggers.live import hub
+from ..engine.triggers.sources import place_of
 from . import all_pages
 from .detach import Detacher
 from .devices_page import StopDialog
@@ -136,6 +140,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.host = host
         self.added = all_pages.missing(self.PAGES, engine.cfg) if host is None else ()  # pages that every window has, and this one does not make itself
         self.PAGES, self.PAGE_ICONS = (*self.PAGES, *self.added), (*self.PAGE_ICONS, *(all_pages.ICONS[p] for p in self.added))
+        self.giver: link.Giver | None = None  # of the data to other computers
         self.guests: list[BaseWindow] = []  # windows that are pages of this one, each with its own engine
         self.engine = engine
         self.cfg = engine.cfg
@@ -191,6 +196,9 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._open_anyway = set()  # pages that the user wants to open without the device
         self._locks_t = 0.0
         self.linked = Linked(self.cfg, bool(getattr(engine, "simulated", False))) if host is None else None  # where the other computers save
+        self.led_switch = None  # the LEDs of the Main that the board of this computer switches
+        if host is None and switches(self.cfg):
+            self.led_switch = LedSwitchHost(self.cfg, self._say_leds)
         self.starter = None  # of an imaging program: does it start the recordings, or a board of the page ePhys?
         if self.HERE and host is None:
             from .ephys.page import EphysPage
@@ -210,6 +218,8 @@ class BaseWindow(QtWidgets.QMainWindow):
 
     def _start(self):
         """At the end of the subclass's __init__."""
+        hub.offer(self.engine)
+        self._give_data()
         self.added_pages = {page: all_pages.make(self, page) for page in self.added}
         for w in self.added_pages.values():
             self.pages.addWidget(w)
@@ -237,9 +247,25 @@ class BaseWindow(QtWidgets.QMainWindow):
             self.detach.place_main()
             QtCore.QTimer.singleShot(0, self.detach, self.detach.restore)  # once this window is on the screen
 
+    def _give_data(self) -> None:
+        """To other computers, for triggers there, if that is wanted. One for the whole program; an auxiliary recorder in it does the same by itself."""
+        t = self.cfg.get("traces") or {}
+        if self.host is not None or not t.get("give") or hub.givers or hasattr(self.engine, "giver"):
+            return
+        try:
+            self.giver = link.Giver(int(t["port"]), self.engine._msg, place_of(self.cfg))
+        except (OSError, ValueError) as error:
+            self.engine._msg(f"The data cannot be given to other computers: {error}", "ERROR")
+
+    def link_state(self) -> tuple[str, str]:
+        """(status kind, words) for Settings, Triggers."""
+        return hub.givers[0].state() if hub.givers else ("idle", "No other computer gets the data of this program.")
+
     def _timed_tick(self):
         self.pace.tick(self._tick)
         helpers.tell(self.engine, self._needs_the_cores())
+        if self.led_switch is not None:
+            self.led_switch.poll()
         if time.monotonic() - self._locks_t > 0.5:
             self._locks_t = time.monotonic()
             self._lock_pages()
@@ -248,6 +274,14 @@ class BaseWindow(QtWidgets.QMainWindow):
             for part in self.added_pages.values():
                 if hasattr(part, "refresh") and part.isVisible():
                     part.refresh()
+
+    def _say_leds(self, text: str, level: str) -> None:
+        if hasattr(self.engine, "_msg"):
+            self.engine._msg(text, level)
+        if level == "ERROR":
+            self._problem(text)
+        else:
+            self._flash(text)
 
     def _say_where(self) -> None:
         """For the data viewers of the linked computers: where this window and its pages save."""
@@ -701,6 +735,10 @@ class BaseWindow(QtWidgets.QMainWindow):
                 return False
         if not recording_asked and not all(ask_to_stop(w) for w in self.windows):
             return False
+        if self.led_switch is not None and self.led_switch.busy and QtWidgets.QMessageBox.question(
+                self, "LEDs", "The board of this computer switches the LEDs for the Main, which is imaging. Quit all the same? Its images are dark then.") != \
+                QtWidgets.QMessageBox.StandardButton.Yes:
+            return False
         self._may_close = not self.cfg.get("_profile") or self._keep_changes()
         return self._may_close
 
@@ -710,6 +748,9 @@ class BaseWindow(QtWidgets.QMainWindow):
     def begin_end(self) -> Checklist:
         """First part of closing, in the thread of the window. The rest is done by the engine with the checklist."""
         self.ending = True
+        hub.withdraw(self.engine)
+        if self.giver is not None:
+            self.giver.close()
         if self.startup_panel is not None:
             self.startup_panel.leave(self)
         self.setEnabled(False)
@@ -737,6 +778,8 @@ class BaseWindow(QtWidgets.QMainWindow):
                 ev.ignore()
                 return
             shut_down(self.windows)
+        if self.led_switch is not None:
+            self.led_switch.close()
         if self.linked is not None:
             self.linked.close()
         ev.accept()

@@ -24,7 +24,7 @@ class Field:
     empty: str = ""  # words in place of the lowest value, which means that nothing was entered
 
 
-START = Field("start_delay_s", "First pulse after", " s", tip="Counted from the start of the recording (its start trigger)")
+START = Field("start_delay_s", "First pulse after", " s", tip="Counted from the start of the recording, or from the trigger")
 PULSES = (
     START,
     Field("pulse_ms", "Pulse width", " ms", tip="How long the line is high for each pulse", empty="Not entered"),
@@ -64,9 +64,16 @@ class Module:
         """The settings that count now; the page hides the others."""
         return {f.key for f in self.fields}
 
-    def on_events(self, s: dict) -> bool:
-        """Its pulses are not known before the recording: events in the inputs of the auxiliary recorder start them."""
-        return False
+    own_start = False  # True: one of its fields says what starts it, and the page asks only for the trace or the script
+
+    def trigger(self, s: dict, t: dict) -> dict:
+        """What starts its pulses (engine/triggers/settings.py). t: what is set for it on the page; a module can have settings of its own for that."""
+        return t
+
+    def without_pause(self, s: dict) -> dict:
+        """What to change in s when a trigger starts it from now on: no pause before the first pulse, if it is only the preset one."""
+        preset = self.defaults().get("start_delay_s")
+        return {"start_delay_s": 0.0} if preset and s["start_delay_s"] == preset else {}
 
     def draws(self, s: dict) -> bool:
         """Its pulses are drawn by chance, with the number `drawn_with` that is then in s: another one for each recording."""
@@ -87,6 +94,14 @@ class Module:
     def forms(self, s: dict) -> dict:
         """signal -> ((number of pulses, shape, volts), ...) in turn. Without an entry its pulses are TTL."""
         return {}
+
+    def one(self, s: dict, rate: float) -> tuple[dict, dict]:
+        """(edges, forms) of what one trigger starts, in samples after it."""
+        return self.edges(s, rate), self.forms(s)
+
+    def not_with_triggers(self, s: dict) -> str:
+        """Why these settings need the start of a recording, or an empty text."""
+        return ""
 
     def line_problem(self, line: str) -> str:
         """Why this module cannot use such a line, or an empty text."""

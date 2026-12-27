@@ -34,6 +34,7 @@ from ..quests.place import Finished, QuestsPlace
 from ..session_page import SessionPage, details_on
 from ..settings_page import SettingsPage
 from ..vr.page import VRPlace
+from ..triggers import share
 from .acquisition_panel import AcquisitionPanel
 from .devices_page import DevicesPage
 from .find_panel import CalibrationPart
@@ -45,6 +46,7 @@ from .opto_page import OptoPage
 from .piezo_panel import PiezoPanel
 from .power_page import PowerPage
 from .psf_page import PsfPage
+from .resonance_part import ResonancePart
 from .roi_bar import LiveTraces, RoiBar
 from .settings import sections
 from .stage_panel import StagePanel
@@ -52,7 +54,7 @@ from .tour_panel import TourPanel
 
 STAGE_MOVED = 1.0  # µm or degrees: farther, and registered images get a new reference
 PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
-PAGE_ICONS = ("camera", "ephys", "time-series", "mouse", "lightning", "virtual-reality", "play", "quests", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
+PAGE_ICONS = ("camera", "ephys", "channels", "mouse", "lightning", "virtual-reality", "film-strip", "quests", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
 
 
 class ScanPanel(ImagePanel):
@@ -335,9 +337,14 @@ class TwoPhotonWindow(BaseWindow):
 
     def _settings_page(self) -> SettingsPage:
         self.calibration = CalibrationPart(self.engine)
+        below = {"Stage": self.calibration, "Computers": computers.ComputersPart(self.cfg, self.HERE), "Pages": pages_part.PagesPart(self),
+                 "Triggers": share.State(self.link_state)}
+        self.resonance = ResonancePart(self.engine, self._problem) if self.engine.resonant else None
+        if self.resonance:
+            below["Scanner"] = self.resonance
         return SettingsPage(self.engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
-                            sections=[*sections(self.cfg), computers.SECTION, pages_part.SECTION], check=check_channels, before_save=self._stage_control,
-                            parts={"Stage": self.calibration, "Computers": computers.ComputersPart(self.cfg, self.HERE), "Pages": pages_part.PagesPart(self)})
+                            sections=[*sections(self.cfg), computers.SECTION, share.section(), pages_part.SECTION], check=check_channels, before_save=self._may_save,
+                            on_applied=self._applied, parts=below)
 
     def _profile_optics(self):
         return self.optics.optics if self.optics_place.made else self._optics_then
@@ -425,7 +432,8 @@ class TwoPhotonWindow(BaseWindow):
                 self.roi_label.setText(f"{w} x {h} at {x}, {y}", detail=f"{w} x {h} pixels at {x}, {y}, as in the .bin files. In the first {skip} "
                                        "lines the galvo flies back; the image shows them only with the button above it.")
                 self.thumb.set_roi((x, y, w, h - skip), (scan.full[0], scan.full[1] - skip), scan.aspect)  # it begins below the flyback
-            self.f_rate.setText(f"{scan.frame_rate_hz:.1f} Hz" + (f", {scan.rate_hz:.1f} Hz per layer" if scan.layers > 1 else ""))
+            self.f_rate.setText(f"{scan.frame_rate_hz:.1f} Hz" + (f", {scan.rate_hz:.1f} Hz per layer" if scan.layers > 1 else "")
+                                + (", averaged" if scan.line_average * scan.frame_average > 1 else ""))
             for p in self.panels:
                 p.offer_flyback(skip, p.flyback_btn.isChecked())
                 p.place(scan)
@@ -538,6 +546,11 @@ class TwoPhotonWindow(BaseWindow):
         for thumb in filter(None, (self.thumb, self.playback.thumb)):
             thumb.set_flip(*flip)
 
+    def _applied(self, changed: set):
+        if "averaging" in changed:
+            self.acq.show_averaging()
+            self._settings_changed()
+
     def _storage_settings_changed(self):
         self.acq.show_file_limit()
         self._settings_changed()
@@ -638,6 +651,12 @@ class TwoPhotonWindow(BaseWindow):
         """One colour per channel, the same on every page; kept for the next start."""
         self.cfg["display"].setdefault("channel_colors", {})[suffix] = color
         self._update_colors()
+
+    def _may_save(self, old, new) -> bool:
+        if new["averaging"] != old["averaging"] and (self.engine.state == "recording" or self.engine.tour.busy):
+            self._problem("Averaging cannot be changed during a recording.")
+            return False
+        return self._stage_control(old, new)
 
     def _stage_control(self, old, new) -> bool:
         """Before settings are saved: pyRIS moves the stage only if somebody has read why that is dangerous. Locked again: at once."""
@@ -836,6 +855,8 @@ class TwoPhotonWindow(BaseWindow):
             self.sample_power.update_state()
             if self.settings_place.made and seen(self.calibration):
                 self.calibration.update_state()
+            if self.settings_place.made and self.resonance and seen(self.resonance):
+                self.resonance.update_state()
             if self.optics_place.made and seen(self.optics):
                 self.optics.update_live(self.engine.light_state())
         touring = bool(self.engine.tour.busy or self.engine.sample_power.busy)

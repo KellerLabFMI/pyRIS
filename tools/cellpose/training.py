@@ -7,7 +7,7 @@ labels: a folder with questions, <question>.npz, and answers, <question>.<person
                 pixel), recording, place (optional: recordings of the same cells have the same name here, and are never on both sides of the comparison)
     answer      marks (numbers of the cells, 0: none), whole (no cell is missing), left_out (places where the person could not tell), how (optional: of each
                 number, above 0 if the person has put its outline right. The question still has the outline that was proposed)
-<question>.program.npz is an answer of firstlabels.py: it counts as long as no person has answered
+<question>.program.npz is an answer that a program gave: it counts as long as no person has answered
 old: the .onnx file of the network that is in use, with its .pth beside it (export_model.py); new: folder for the new one, network.onnx and network.pth
 
 One of five places of each setup is never trained with. On these the old and the new network are compared, by the same code with which pyRIS finds cells.
@@ -16,7 +16,7 @@ It needs Cellpose 3, onnx, onnxruntime and onnxscript; a graphics card is used i
     python training.py LABELS OLD.onnx NEW_FOLDER [--turns 4]
 
 With --turns, each place is once kept apart, in so many trainings, and the network that stays then learns from all of them (--all: only this last one).
-Afterwards blind.py shows where the old and the new network differ. Is it worth it that people put outlines right? With --proposed as well, the network learns
+Is it worth it that people put outlines right? With --proposed as well, the network learns
 the outlines as they were before that; both are compared with those of the people ("overlap").
 """
 
@@ -47,7 +47,7 @@ UNKNOWN = 2  # beside 0, no cell, and 1, a cell
 FEWEST = 5  # cells in an image, from which its own size of a cell is taken
 BATCH, EPOCH, CUT = 8, 200, 224  # images, and their size in pixels; at most so many are cut out in an epoch
 PROGRAM = "program"  # instead of the name of a person
-FOUND = "found.npz"  # beside the new network: what both networks find where they are compared (blind.py)
+FOUND = "found.npz"  # beside the new network: what both networks find where they are compared
 SEEN = {"mean": 0.0, "activity": 0.8, "max": 0.6, "sum": 0.3}  # by so many standard deviations of what is around it a cell is brighter that can be seen in this image
 THREADS = 4  # for one image
 SAME = 0.5  # two outlines are one cell if they have so much in common, of all that is in either

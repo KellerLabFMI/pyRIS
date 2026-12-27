@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 
 from ...drivers import is_simulated
+from ..triggers.share import SHARE
 
 STIMULI = ("tunnel", "tunnel_2d", "lfm", "gratings", "patches", "wall_patches", "sparse_noise", "stripes", "screen_gratings")
 FOLLOWS = ("tunnel", "tunnel_2d", "lfm", "stripes")  # they move with the visual flow; the others come one after the other, with a marker
@@ -21,6 +22,7 @@ def _directions() -> list[dict]:
 
 
 VR: dict = {
+    "traces": dict(SHARE),  # what other computers may take for triggers: engine/triggers/share.py
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
     "hardware": {"vr_screen": "simulated", "vr_position": "simulated", "vr_marker": "simulated"},
     # The picture on the projector. The ring in it is what the spherical mirror throws onto the toroidal screen.
