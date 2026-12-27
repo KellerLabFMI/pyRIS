@@ -16,6 +16,7 @@ from pyris.drivers.analog_out.simulated import SimulatedOutputs
 from pyris.drivers.ball.simulated import SimulatedBall
 from pyris.engine.auxrec.lvdfile import LvdWriter, write_ach
 from pyris.engine.auxrec.settings import AUXREC
+from pyris.engine.savefile import read_bytes
 from pyris.engine.vrcontrol import status
 from pyris.engine.vrcontrol.calibration import FORWARD, ROTATION, BallCalibration, Measurement, Turned, calibration, measure
 from pyris.engine.vrcontrol.engine import VRControlEngine
@@ -248,7 +249,7 @@ def test_the_recorder_gets_the_settings(make, tmp_path):
     assert lines["VR_controller.speedamplification"] == "2.500000" and lines["VR_controller.PSvalues"] == " 1"
     e.cfg["perturbation"]["on"] = True
     until(lambda: status.read(file)["VR_controller.PSon"] == "True")
-    data = json.loads(file.read_text())
+    data = json.loads(read_bytes(file))
     file.write_text(json.dumps({**data, "written": "2026-01-01T00:00:00+01:00"}))
     with pytest.raises(RuntimeError, match="ended without a stop"):
         status.read(file)

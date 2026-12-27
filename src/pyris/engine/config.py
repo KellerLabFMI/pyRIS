@@ -16,7 +16,7 @@ from pathlib import Path
 
 import yaml
 
-from . import lightpath, renamed
+from . import labformats, lightpath, renamed
 from .savefile import write_text
 from .stim.settings import stim_defaults
 from .triggers.share import SHARE
@@ -53,6 +53,8 @@ DEFAULTS: dict = {
     "ephys_folders": "",  # for the data viewer: where ePhys, auxiliary recorder, photometry and behaviour camera of other computers save, with ; in between
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost (engine/lostframes.py)
     "file_prefix": "S1-T",
+    "raw_ending": "",  # of the names of the raw files, for example raw. Empty: the usual one, .wid. See engine/endings.py
+    "nwb": False,  # after each recording all its files in one .nwb file too, see engine/nwb.py. Setups made in the start window have it
     "min_free_disk_gb": 20,
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
     "optics_file": "config/optics.yaml",  # a rig file without this line keeps it in its own folder
@@ -413,6 +415,9 @@ def defaults(engine: str) -> dict:
     if engine == "fiber":
         from .fiber.settings import FIBER
         return FIBER
+    if engine == "miniscope":
+        from .miniscope.settings import MINISCOPE
+        return MINISCOPE
     if engine == "photometry":
         from .photometry.settings import PHOTOMETRY
         return PHOTOMETRY
@@ -434,7 +439,7 @@ def complete(cfg: dict) -> dict:
 
 
 # folders in that of a setup: programs with settings of their own that belong to it (rigs.py). Those made in the start window are called like their engine
-PARTS = ("vrcontrol", "vr", "eeg", "widefield", "twophoton", "fiber", "ephys", "electrodes", "auxrec", "photometry", "behaviour")
+PARTS = ("vrcontrol", "vr", "eeg", "widefield", "twophoton", "fiber", "miniscope", "ephys", "electrodes", "auxrec", "photometry", "behaviour")
 _PART = re.compile(rf"({'|'.join(PARTS)})(-[2-9])?")  # widefield-2: a second one of this kind in the same setup
 
 
@@ -477,7 +482,7 @@ def own_numbers(path: Path) -> str:
     once, and who listens to the one must not read the number of the other. Empty for all others: they share one file."""
     rig = read_yaml(path).get("rig") or {}
     apart = beside(path) is not None and lightpath.path_of(rig["beside"]) == lightpath.SEPARATE
-    return f"-{path.parent.name}" if apart and rig.get("engine", "widefield") in ("widefield", "twophoton", "fiber") else ""
+    return f"-{path.parent.name}" if apart and rig.get("engine", "widefield") in ("widefield", "twophoton", "fiber", "miniscope") else ""
 
 
 def setup_id(path: Path) -> str:
@@ -622,14 +627,24 @@ def prefix_problem(prefix) -> str:
             "because the stack ID follows. For example S1-T or Mouse-.")
 
 
+def lab_file(path: Path) -> Path | None:
+    """pyris/rigs/lab.yaml in LAB_REPO, which holds for all setups. None for a settings file outside rigs/."""
+    return private_file(REPO_ROOT / "rigs" / "lab.yaml") if private_file(path) is not None else None
+
+
 def lab_wide(path: Path) -> dict:
-    """What pyris/rigs/lab.yaml in LAB_REPO says about the settings of this rig file: so far only how the files of all recordings of the lab begin."""
-    file = private_file(REPO_ROOT / "rigs" / "lab.yaml") if private_file(path) is not None else None
-    prefix = read_yaml(file).get("file_prefix")
-    if prefix is None:
-        return {}
-    if problem := prefix_problem(prefix):
-        raise ValueError(f"{file} cannot be used: {problem}")
+    """What lab_file says about the settings of this rig file: how the files of all recordings of the lab begin. Its file formats are looked at too, but
+    entered only in apply_lab, because a saved setting must not hide them."""
+    file = lab_file(path)
+    lab = read_yaml(file)
+    try:
+        labformats.settings(lab)
+        if (prefix := lab.get("file_prefix")) is None:
+            return {}
+        if problem := prefix_problem(prefix):
+            raise ValueError(problem)
+    except ValueError as error:
+        raise ValueError(f"{file} cannot be used: {error}") from None
     return {"file_prefix": str(prefix)}
 
 
@@ -641,6 +656,7 @@ def apply_lab(cfg: dict, path: Path) -> dict:
     is never a user's choice: it is in the shared folder of the Main."""
     from . import shared
     files = [read_private(p) for p in (whole_setup(path) or beside(path), path) if p is not None]
+    cfg["_lab_formats"] = labformats.apply(cfg, read_yaml(lab_file(path)), files)
     rig = read_rig(path)
     if "file_prefix" in rig:
         files.append(lab_wide(path))
@@ -733,7 +749,7 @@ def load_config(path: str | Path | None = None, session: bool = True) -> dict:
 
 SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "storage", "display", "session_info", "psf", "recorder",
                 "feedback", "perturbation", "playback", "stim", "seal", "protocol", "command", "event_detectors", "closed_loop",
-                "fiber", "photometry", "tracking", "training", "save", "exposure_ms")
+                "fiber", "miniscope", "photometry", "tracking", "training", "save", "exposure_ms")
 
 
 SESSION_KEYS += ("brain", "save_folders",  # of the sources with a folder of their own, see files.raw_folder

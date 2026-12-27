@@ -284,6 +284,11 @@ stamp in the first 14 pixels (counter, date, time with µs). The `.wii` keeps th
 (`FrameRate`, `ExpTime (90% duty cycle)`, `ROI_Constant`, `ROI_height`, `ROI_width`, the last three
 written as 0 as in the existing files) and adds new keys after them.
 
+Other endings (issue #533, `engine/endings.py`): `raw_ending` in the settings of each program, empty for the usual one. The settings file beside the raw one keeps its
+ending and says that of the raw file, only if it is not the usual one; `format_of` and `raw_beside` read it, and everything that asks for a kind of file asks them, never
+`path.suffix`. For usual endings no file is opened. The `.wii` of a movie with another ending is written at its start too, because nothing else would say what it is
+after a crash. The field is in Settings only for setups with `rig.made_in_pyris`: the lab's programs look for the usual endings.
+
 Board time of a frame: `preroll + frame x cycle_ticks + camera trigger offset` (in `_acq.json`).
 
 Exposure log (engine/exposure_log.py, optional, `board.camera_exposure_in`): each camera's
@@ -322,6 +327,42 @@ growing file from disk; if the CPU cannot keep up it simply finishes later, so i
 frames. Output HDF5, one chunk per frame, Blosc2-zstd with bit shuffle (about 2x on simulated data;
 real data will differ) or gzip (readable by plain MATLAB). Each copy is verified byte for byte
 against the `.wid` before the raw file may be deleted (off by default).
+
+## 5a. Notes, and one file of all computers (engine/notes.py, engine/combine.py)
+
+- The raw formats stay. An `.h5` that is being written the usual way cannot be opened any more if the program is killed, a `.wid` can; so nothing is recorded into an `.h5`.
+- An engine calls `notes.sign_in` once a recording runs and `notes.sign_out` when its files are closed. Both only put it into a list and never raise. The thread first
+  writes to `data/recording_notes/waiting`, then the checksums (it gives up as soon as `helpers.recording()`), then to the shared folder.
+- A listener signs in as soon as it knows the stack ID. A recording without one has no notes.
+- `combine` reads each large file once as numbers and "the rest" (`Layout`: what is before, between and after the numbers), so an original is the two put together again. A file that
+  does not fit, because it is damaged or of an unknown kind, is kept as bytes.
+- `.wid` and `.bin` are left out by default (`LEFT`, wish of the lab): only their name, checksum, times and the way to them from the `.h5` are in it.
+- The times come from `recorded.everything`, as in the data viewer. If the auxiliary recorder has the exposures of the camera (`CamExp`), their distance gives its clock, not
+  the length of the start trigger, which is right only to one image (`lineup.by_exposures`). The time of every single exposure is not used.
+- Files of the older programs say less, and `engine/lineup.py` finds it: the times of the images of Iris in the galvo signal of the auxiliary recorder (read as calliope's
+  `get_frame_times` does it), the start of an EEG of Open Ephys by the pattern of the sync pulses (`ADC1` and `EEGsync`), and lost widefield images by the counter in the pco
+  time stamp. What does not fit is not used, and `clocks/<name>` says so.
+- NWB: the lab's part is in `general/pyris`. pynwb does not read a file with a group of its own in `/scratch`.
+- Every engine test that looks at its files with `found_of` also combines them, and compares what is restored (tests/test_recorded.py).
+
+### NWB file of each recording (engine/nwb.py)
+
+- `nwb: true` is written into the `rig.yaml` of a setup made in the start window (`newrig.empty`). Everywhere else the default is false: setups of the lab, and those
+  made before this was there.
+- One program makes the file: that of the window with the images (`nwb.can`), not a page in it, not a Listener. It asks when its own notes are written.
+- What is to be made is a small file in `data/nwb`. A process of its own with low priority makes it, one at a time on a computer (`busy`), with `combine(..., images=True)`.
+- It stops between two pieces of 32 MB while anything is recorded here (`helpers.recording`). Measured on Linux with 4 cores: at most 0.2 s after the start.
+- Chunks are compressed with several cores (`combine._put`) and written as they are; HDF5 itself uses one. What is read back is what decides, not how it was written.
+
+- `combine.examine` compares: each original as it comes out of the file, its checksums from before, and the separate file beside it if there is one. Every check goes
+  into `<base>_check.log`, which is itself no part of the recording (`_is_combined`).
+- The separate files are deleted only by the user (`nwb.delete_separate`), only with `nwb: true`, after a check of this very file (size and time) in which all was right, if the
+  file is complete and a copy of it on another drive (`same_drive`) was compared in the same check. Each one must still have the size and time that it had when it was compared.
+
+### Checksums (engine/checksums.py)
+
+- The kind is that of the user (`users/<user>/user.yaml`), BLAKE3 without a user. It stands as the name of the value, in a note (`"blake3": "..."`) as in the attributes of an original.
+- `combine` checks a file with the kinds of its note, and keeps them beside the chosen ones. BLAKE2b (20 bytes) is only read. The compressed copy of a `.wid` compares two files with it and keeps nothing.
 
 ## 6. Opto stimulation (engine/opto.py)
 
@@ -1139,6 +1180,26 @@ now asked for problems 10 times a second, not for every frame.
 and the piezo. Lines are recorded in both directions: lines/s = 2 x resonance. 750 x 400 pixels are 60 Hz at 12 kHz (both
 setups; 15 Hz for each of 4 piezo layers) and 40 Hz at 8 kHz. `scan.resonance_hz` is the only value to change for the other scanner.
 
+**MEMS mirror** (`scan.mirrors: mems`; `mems.py`, `lens.py`, `drivers/scanner/ni_mems.py`; for new setups only, never run on hardware). Also lines in both
+directions, so files, display and ROIs are the same.
+
+- *Clock.* The board plays the sine of the fast axis and samples the PMTs from one clock; there is no line pulse. Half a period is a whole number of samples,
+  so the real frequency is the next one that the clock can do, and it must lie in `mems.min_hz` to `max_hz`.
+- *Pixels.* Samples are sorted into pixels of equal width by the cosine of the mirror (`mems.edges`) and averaged. `mems.fill` is the used share of a line.
+- *No jumps.* A thread writes the samples `mems.ahead_s` ahead, so that start and stop are ramps and the lens can move during a scan. It has no part in the timing.
+- *Lens.* `lens.curve` turns µm into volts. It is the axis z_fine, and `acquisition.plane_um` apart are the planes.
+  Nobody has to take control of it (`Stage.can_be_lens`): no control box moves it, and it has no zero that could change.
+- *Lens that the board does not play* (`lens.played: false`, `drivers/stage/varioptic_lens.py`, UCLA 2P Miniscope): only the axis z_fine, one plane. The same adapter
+  switches the amplifier of the mirror (`mems.enabled_by_lens`). Two places of the array that the devices share keep the beam from standing still: `mirror_zero`
+  (scanner at 0 V, no scan) must be there before the amplifier goes on or off, and without `mirror_on` no scan starts and a running one ends, shutter first.
+- *Silicon detectors* (`drivers/detector/hamamatsu_c11204.py`): the gain in % is a voltage between `detectors.*.lowest_v` and `highest_v` at 25 °C. It is sent for the
+  present temperature with every reading of the state, because the supply corrects only a voltage that it stores.
+- *Rate of the inputs.* The outputs have a quarter of it (`mems.PER_OUTPUT`) and can do 3.33 MS/s. So 12.5 MS/s is the most, also with an NI PXIe-6386.
+- *Distortion* (`distortion.py`, `gridslide.py`, `gui/twophoton/distortion_page.py`). `find_crossings` looks for the grid at any turn, `fit` gives µm as a polynomial of
+  the place in the image; between two focuses the coefficients are interpolated. Only copies for the screen are corrected (`Correction.image`), in the
+  GUI process. `engine.regions` are on the image that is shown; `regions_now` gives the pixels of the raw image, so traces never use corrected images.
+  Kept in `distortion.yaml` beside the rig file, with the settings of the mirror for which it holds; `Distortion.block` goes into the `.ini`.
+
 **Two galvos** (`scan.mirrors: galvo_galvo`; no setup of the lab has them, `scan.mirror_types` refuses them on rig2-2p and rig4-2p). `ScanPlan` stays one of lines
 in both directions, so files, display, ROIs and data viewer are the same. Never run on hardware.
 
@@ -1660,6 +1721,24 @@ camera; only what is different is written there. What the user sees: [fiber.md](
 - **Frames started by the camera:** the engine sends the mirrors to a point, and takes the third frame after they arrived, because the first can have
   begun before and the second is on its way. 925 points took 48 s with simulated devices. Protocols are refused (`FiberEngine.NO_PULSES`).
 
+## Miniscope (engine/miniscope/, gui/miniscope/, drivers/camera/miniscope.py, drivers/commutator/)
+
+`MiniscopeEngine` is the widefield `Engine` with one camera that starts its frames itself; its window is the widefield `MainWindow`. What the user sees: [miniscope.md](miniscope.md).
+For new setups only. Nothing of it has met a real device.
+
+- **Images:** the DAQ is a USB camera. Its YUY2 stream carries the 8-bit image as brightness. The raw bytes are asked for (Media Foundation, no conversion), because DirectShow converts to
+  colours, which changes values. One thread of the camera process keeps the connection, since the DAQ passes on commands only while images come.
+- **Commands** are I2C packets, written to three properties of the USB camera (`protocol.py`); what a model needs is in `devices/miniscope-*.yaml`: another model on the same DAQ is another file. The number of an image and
+  the quaternion are read back from other properties.
+- **What a camera says about each frame** (`Camera.values`) goes with the row of the frame through the recorder into a table (`framevalues.py`), and also to the engine
+  in small groups (`ValueFeed`). The movie comes first: a table that cannot be written is told once.
+- **Bits:** `sensor.bits` (8 here, else 16) says at which count a pixel is full; `Bits_per_pixel` in the `.wii` follows from it.
+- **Registration** (`registration.py`, `wide`): what is much wider than a neuron is taken out before the correlation. With simulated recordings 90 % of the errors were below 0.12 pixels.
+- **Commutator** (`engine/commutator.py`): a thread of its own, so that a serial port holds nothing up. `Turned` counts the turns about the vertical from the heading, and
+  adds up small turns where the head points so steeply (65°) that a heading has no meaning. It never turns unasked, and stands still after a failure until somebody presses *Follow the head* again.
+- **Arena** (`engine/behaviour/arena.py`): 19 ms per image of 372 x 240 pixels.
+- **Start without a wire** (`drivers/trigger_in/program.py`): the engine tells the behaviour camera when the first and the last image of a file came. `board` is not needed.
+
 ## Cooling of the cameras (engine/camera.py, gui/cooling_panel.py)
 
 `Camera.cooling()` says what the camera has and can (`fans`, `range_c` or `setpoints_c`); what it does not answer is left out and not shown.
@@ -1747,7 +1826,7 @@ size; any body part; networks are trained on another computer and run on the pro
 pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way recordings are cut come from pull request 42. How to use it: `behaviour-camera.md`.
 
 - **Three processes** (`engine.py`): the camera process saves each image, then puts it into shared memory (`frames.py`). The tracking process, at low
-  priority, takes the newest one and leaves out what it has no time for. The program has the window, the stack ID and the points. The camera process
+  priority, takes the newest one and leaves out what it has no time for (if not every image is saved: see there). The program has the window, the stack ID and the points. The camera process
   waits for neither of the others, only for the disk, and its queue holds 1 GB. If the program crashes, the camera process goes on until the signal falls and
   ends then (`Recorder.goes_on`). A recording by hand ends at once, because nobody could end it any more.
 - **The recording goes first** (`room.py`): the camera process says how long images waited until they were saved. If they are late for half a second, window and
@@ -1804,9 +1883,16 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
   recording the program matches them to the images: counted from the first pulse after the start of the camera, with the numbers of the driver. An image can be late, never early, so the shortest way
   from the end of a pulse to the arrival is the same all the time; if it grows for good by one period, an image was lost unnoticed. The times are samples since the edge of the start signal on
   the same board, so no clock of a computer is in them. The simulated camera gives its pulses itself.
-- **Only the values** (`save.images: none`): the points are the raw data then. The camera process writes the time of each image (`eyefile.TimesWriter`) and gives every one of them away;
-  the tracking takes one after the other (`Frames.next`, `frames.MANY` places) and is not slowed down (`room.VALUES_STEPS`). Images without points are counted and are a problem of
-  the recording. While the tracking is not ready, the camera process is told to save the images (`BehaviourEngine._save_what`).
+- **Values and video in parallel** (`save.images: all`, the default): the values of the images that were followed are beside the video, so that both can be compared before the video is left out.
+- **Not every image is saved** (`save.images: some` or `none`): the values are the raw data then. The camera process puts every image into a line in shared memory
+  (`frames.Line`: first in, first out), and the tracking takes them from there, the oldest first. The program says that an image is done when its values are in the file. Before the camera
+  process puts the next one in, it looks at the oldest ones (`Recorder._settle`): one that is done goes; one that has waited for `WAIT_S`, or whose place is needed, is written into
+  `_few.<ending>` itself. This one rule holds for whatever goes wrong with the tracking, the program or the file with the values, and it keeps times and images in their order. The
+  tracking begins with none that has less than a quarter of the time left, or many images would be followed and saved as well. It does not give way to the disk
+  (`room.VALUES_STEPS`), because the images would have to be written in place of the values. While nothing is followed, the camera process is told to save all images
+  (`BehaviourEngine._save_what`). The name `_few` is there because calliopy's `find_saccades` takes any `.eye` file for a whole recording.
+- **Brightness of the eye and movement of the face** (`face.py`) are what `find_saccades` takes from all images beside the pupil. They are measured in the second half of the work on an
+  image, because the movement needs the image before, and give the same numbers.
 - Not run with a real camera: `rigs/behaviour-camera/TODO.md`.
 
 ## Quests (engine/quests/, gui/quests/, tools/quests/)
@@ -2045,6 +2131,10 @@ choices made for that.
 - **What is recorded** (issue #250): `file_ending` is EEG, LFP or tetrode (`settings.RECORDED`), of a cell always patch. It decides the names of the files and which of the
   `save_folders` counts (`host.source_of`), nothing else; `host.called` has the word for it in the window. It can be changed while the board listens, but not in a recording. The process tells
   the ending of each file that it opens, so the name is right even if a trigger comes at that very moment. A tetrode is a detector for spikes with four channels.
+- **Movable tetrodes** (issue #534; `drive.py`): the log belongs to the mouse, so it is in the mouse folder, one file for each day and setup. Entries are only ever added; one
+  that was wrong is taken back by a later one, and the depth is always summed anew from all of them. So no computer overwrites what another one has entered, and a day that
+  cannot be read is an error, not a wrong depth. Each entry has its way in µm, so the pitch of a screw is not applied to turns of before it. Files are written in threads. It is off unless
+  `tetrode_drive.on` is set; the process that reads the board knows nothing of it.
 - **Several boards** each have an engine and a process of their own. `EphysPage.places` has all that belong to the setup, also those on the other computer.
 - **Cutting and stack IDs** are those of the auxiliary recorder (`splitter.py`, `follower.py`). Started here, the Record button takes the place of the trigger channel.
 - **Main and listener** (`started_by`; issues #178 and #252; leader and follower in the code): in an ePhys setup `trigger` or `here`; in an imaging
@@ -2116,6 +2206,19 @@ Shreyas, 2026-12-24: the EEG recorded so far with Open Ephys and HACER-MAN has t
   `_onebox.py`, `_xdaq.py`): the order of the steps and the maps of the electrodes follow the plugin of Open Ephys. imec's library is not in the repository, it is loaded from
   where Open Ephys has put it; the XDAQ goes through `pylibxdaq` (MIT), which `pyxdaq` brings. One probe is one board, because every headstage has its own
   clock; samples are numbered by the time that comes with each. Tried only against imitated libraries. No setup uses them, so nothing of them is loaded.
+- **Driver for SpikeGadgets** (issue #535; `drivers/electrodes/spikegadgets.py`): reads the Main Control Unit over Ethernet, as Trodes does, whose published source (GPL-3.0 or later)
+  describes the protocol. Not through Trodes and its network interface, because that would put a second program between the board and the file, with a delay for the closed loop and
+  possible losses that pyRIS cannot see. One UDP packet is one sample, so 30,000 of them come per second; they are taken in the thread that reads the board, out of 64 MB that the
+  system keeps for it. Tried only against an imitation: 1024 electrodes at 30 kHz for 20 s over the network interface of one Linux computer, none lost, with a fifth of one core.
+  How long the head of a packet is depends on the headstage; the driver looks at some packets before it listens and refuses what does not fit. A damaged packet counts as lost and
+  does not end the recording.
+- **The rest of the SpikeGadgets hardware** (issue #574; the bytes in `drivers/spikegadgets.py`, the USB socket as a driver of its own, `spikegadgets_usb.py`, which only
+  replaces the connection). Inputs 9 to 32 are channels of their own, because the column of digital lines in the file has 16 bits. Neuropixels probes are read as Trodes has set
+  them: pyRIS sends them nothing, so it cannot set them wrongly. Pixie384 and Kodama have the chip of a probe 1.0 without a shank: their inputs are the channels of the chip, in the same order, and the
+  number that Trodes uses goes into the description of the raw data. Impedances have no phase, because it is not known where the sine begins. Current: one pattern of the unit for each
+  site, a train that ends by itself; the unit marks the samples in which current flows, which the same check follows as with the XDAQ. The unit does not confirm commands, so the
+  pattern and the step are sent twice; at first all its memories are cleared, because a pattern that Trodes has left there would start together with ours; the stimulator is
+  switched off when the unit is opened, at Stop and at the end. `spikegadgets.stimulate` is false until somebody has looked at the current. Tried only against an imitation.
 - **Lost samples** (`drivers/counted.py`): the boards number their samples. Missing ones are filled with the last value and counted; a gap of more
   than 10 s ends listening with a message.
 - **Reference** only in the window and for the detectors, never in the file: a mean that was taken off cannot be put back.

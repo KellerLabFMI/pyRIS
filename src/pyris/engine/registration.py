@@ -77,7 +77,10 @@ def simulated_movement(t: float, most: float) -> tuple[int, int]:
 class Reference:
     """What the images of one place are laid on."""
 
-    def __init__(self):
+    def __init__(self, wide: float | None = None):
+        """wide: width in pixels of what the place is seen by, for example neurons in one-photon images: what is much finer (noise, and the fixed pattern of
+        the camera, which does not move with the brain) or much wider (light from out of focus) does not count. None: all that is finer than SLOW."""
+        self.wide = wide
         self._aligners: dict = {}
         self._sums: dict = {}
         self.n = self.unclear = 0
@@ -113,7 +116,8 @@ class Reference:
                     self._aligners[c].target = self._aligners[c].waves(mean)
                 else:
                     self._aligners[c] = one = Aligner(mean, _most(*a.shape))
-                    one.smooth = one.smooth * (1 - one.smooth ** (SLOW ** 2))  # without waves longer than that: light and activity, not the place
+                    fine, slow = (1.0, SLOW) if self.wide is None else (max(1.0, self.wide / 4 / n), max(2.0, self.wide * 0.8 / n))
+                    one.smooth = one.smooth ** (fine ** 2) * (1 - one.smooth ** (slow ** 2))  # without waves longer than that: light and activity, not the place
         return self.by
 
     @property
@@ -134,12 +138,16 @@ class _Group:
     last: deque = field(default_factory=deque)  # (number, {channel: moved frame}) for the average
     sums: dict | None = None
     path: deque = field(default_factory=deque)  # (time, by)
+    wide: float | None = None  # see Reference
 
 
 class OnlineRegistration:
     """offer() and take() return at once. A group is what moves together: all channels of a scan, or one camera."""
 
-    def __init__(self):
+    def __init__(self, wide: float | None = None):
+        self.wide = wide  # see Reference
+        self.moves = True  # False: the images stay where they are, and only `after` is done
+        self.after = None  # what is done with every image that comes out, in the thread: after(image) gives an image
         self._groups: dict = {}
         self._lock, self._wake = threading.Lock(), threading.Event()
         self._thread: threading.Thread | None = None
@@ -166,7 +174,7 @@ class OnlineRegistration:
         if self.error:
             return
         with self._lock:
-            self._groups.setdefault(group, _Group()).waiting = (key, images, number, average, top)
+            self._groups.setdefault(group, _Group(wide=self.wide)).waiting = (key, images, number, average, top)
             self._wake.set()
             if self._thread is None:
                 self._thread = threading.Thread(target=self._run, name="register images", daemon=True)
@@ -201,7 +209,9 @@ class OnlineRegistration:
             for g, what in todo:
                 began = time.perf_counter()
                 try:
-                    done = self._register(g, *what)
+                    done = self._register(g, *what) if self.moves else Registered(what[0], what[2], what[1], (0, 0), (0, 0), False)
+                    if self.after is not None:
+                        done.images = {c: self.after(a) for c, a in done.images.items()}
                 except Exception as error:  # the images are shown as they come then
                     self.error = f"{type(error).__name__}: {error}"
                     with self._lock:
@@ -215,7 +225,7 @@ class OnlineRegistration:
     def _register(g: _Group, key, images: dict, number: int, average: int, top: int) -> Registered:
         shapes = {c: a.shape for c, a in images.items()}
         if g.reference is None or (key, shapes) != g.key or g.reference.lost:
-            g.key, g.reference, g.sums = (key, shapes), Reference(), None
+            g.key, g.reference, g.sums = (key, shapes), Reference(g.wide), None
             g.last.clear()
             g.path.clear()
         found = g.reference.find({c: a[top:] for c, a in images.items()})

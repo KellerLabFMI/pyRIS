@@ -10,9 +10,10 @@ import re
 from PySide6 import QtCore, QtWidgets
 
 from ..drivers import catalogue, choices, devices, drivers, fixed_settings
-from ..engine import newrig
-from ..engine.config import (LAB_REPO, START_OUT, camera_modes, complete, defaults, has_opto, installed_cameras, line_time_us, prefix_problem,
-                             save_overrides, top_count, usual_mode)
+from ..engine import labformats, newrig, nwb
+from ..engine.config import (LAB_REPO, START_OUT, camera_modes, complete, defaults, has_opto, installed_cameras, line_time_us, prefix_problem, save_overrides,
+                             top_count, usual_mode)
+from ..engine.endings import SETTINGS, raw_ending
 from . import clean_up, tables, theme
 from .ephys_traces import SETTING as EPHYS_FOLDERS
 from .pages import Room
@@ -86,7 +87,7 @@ class _Field:
             w.setDecimals(decimals)
             if suffix:
                 w.setSuffix(suffix)
-        else:  # text, list (comma separated), pair (two floats)
+        else:  # text, list (comma separated), pair (two floats), points (pairs with ; between them)
             w = QtWidgets.QLineEdit()
         if self.tip:
             w.setToolTip(self.tip)
@@ -110,6 +111,8 @@ class _Field:
             w.setValue(int(v or 0))
         elif self.kind == "float":
             w.setValue(float(v or 0))
+        elif self.kind == "points":
+            w.setText("; ".join(f"{a:g} {b:g}" for a, b in v or []))
         elif self.kind in ("list", "pair"):
             w.setText(", ".join(str(x) for x in (v or [])))
         else:
@@ -132,6 +135,14 @@ class _Field:
                 raise ValueError(f"{self.label}: {w.text()} is not a number") from None
         if self.kind == "list":
             return [x.strip() for x in w.text().split(",") if x.strip()]
+        if self.kind == "points":
+            try:
+                points = [[float(x) for x in part.replace(",", " ").split()] for part in w.text().split(";") if part.strip()]
+            except ValueError:
+                points = [[]]
+            if any(len(p) != 2 for p in points):
+                raise ValueError(f"{self.label}: give pairs of numbers with ; between them, for example 0 240; 5 105; 10 0")
+            return points
         if self.kind == "pair":
             parts = [float(x) for x in w.text().replace(";", ",").split(",") if x.strip()]
             if len(parts) != 2:
@@ -163,6 +174,26 @@ def file_limit(without: str = NO_LIMIT, longer: str = GOES_ON) -> list[_Field]:
                  tip="On: a long recording is divided into several files. Off: it is one file, however long it is.")
     box.without, box.longer = without, longer
     return [box, _Field(("storage", "max_file_min"), "Longest file", "float", lo=0.1, hi=1440, decimals=1, suffix=" min", tip=longer)]
+
+
+def own_ending(cfg: dict, usual: str) -> list[_Field]:
+    """The field for another ending of the raw files, beside that of the prefix. Only for setups that were made in the start window: the programs of the lab
+    that read its recordings look for the usual endings, so its setups do not have it. A rig file can always say raw_ending."""
+    if not (cfg.get("rig") or {}).get("made_in_pyris"):
+        return []
+    field = _Field(("raw_ending",), "Ending of the raw files",
+                   tip=f"Letters and digits, for example raw. Empty: {usual[1:]}. Only the end of the name changes, not what is in the file. The data viewer "
+                       f"finds these files by the settings file beside them ({SETTINGS[usual]}): keep the two together. Other programs may look for {usual}.")
+    field.widget.setPlaceholderText(usual[1:])
+    field.usual = usual
+    return [field]
+
+
+def nwb_file(cfg: dict) -> list[_Field]:
+    """Not for a page or a Listener: there it depends on the program with the images."""
+    return [] if not nwb.can(cfg) else [_Field(("nwb",), "Make an NWB file of each recording, after it", "bool",
+                  tip="One file with everything of the recording, for example S1-T350001.nwb, that the programs of other laboratories can open. It is made of the raw files "
+                      "while nothing is recorded, and compared with them. They stay, so a recording needs up to twice the space.")]
 
 
 class CameraModes(_Field):
@@ -233,6 +264,7 @@ class CameraModes(_Field):
 
 def default_sections(cfg):
     """(name, top-level keys saved, note, [fields] or a custom builder name)."""
+    engine = (cfg.get("rig") or {}).get("engine") or "widefield"
     cams = []
     for i, _ in enumerate(cfg["cameras"]):
         cams += [_Field(("cameras", i, "installed"), f"Camera {i} is on this rig", "bool"),
@@ -282,8 +314,10 @@ def default_sections(cfg):
     limits[0].new_row = True
     inputs = catalogue.choices_of(cfg, "laser", "laser.input")
     sections = [
-        ("General", ("file_prefix", "stack_id_folder", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
+        ("General", ("file_prefix", "raw_ending", "nwb", "stack_id_folder", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
             _Field(("file_prefix",), "File name prefix"),
+            *(own_ending(cfg, ".wid") if (cfg.get("rig") or {}).get("engine", "widefield") in ("widefield", "miniscope") else []),  # fibers: TIFF
+            *nwb_file(cfg),
             _Field(("stack_id_folder",), "Folder with the lab's stack IDs",
                    tip="On the NAS, the same for all setups. Empty: test numbers of this computer."),
             _Field(("records_folder",), "Folder for the details of recordings",
@@ -293,8 +327,8 @@ def default_sections(cfg):
                    tip="Only for folders that are not found by themselves. Those of the linked computers are, if they are shared in Windows. "
                        "The save folders of ePhys, auxiliary recorder, photometry, behaviour camera, and the folder of the ePhys program for events and settings, with ; between them. The data viewer then shows all of it in line with the images."),
             _Field(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
-            _Field(("hardware", "camera"), "Cameras", "choice", choices("camera")),
-            _Field(("hardware", "board"), "Board", "choice", choices("board")),
+            _Field(("hardware", "camera"), "Cameras", "choice", choices("camera", engine)),
+            _Field(("hardware", "board"), "Board", "choice", choices("board", engine)),
             _Field(("hardware", "laser"), "Laser", "choice", choices("laser")),
             _Field(("hardware", "opto"), "Opto stimulation is on this rig (laser and galvos)", "bool",
                    tip="Off: the program works without laser and galvos, hides their pages, and does not use the "
@@ -641,7 +675,7 @@ class SettingsPage(QtWidgets.QWidget):
             self._loading = True
             for f in spec:
                 device = fixed.get(tuple(f.path))
-                lab = f.path[0] in self.cfg.get("_lab", ())
+                lab = labformats.fixed(self.cfg, *f.path)
                 f.widget.setEnabled(device is None and not lab)
                 f.widget.setToolTip(f"Belongs to the device {device}: change it in its file in devices/" if device else
                                     f"Set for the lab in {LAB_REPO}: change it there." if lab else f.tip)
@@ -661,6 +695,8 @@ class SettingsPage(QtWidgets.QWidget):
             while len(d[key]) < len(self.cfg[key]):
                 d[key].append(copy.deepcopy(self.cfg[key][len(d[key])]))
         d.update({k: self.cfg[k] for k in self.cfg.get("_lab", ())})
+        for setting in self.cfg.get("_lab_formats", ()):
+            labformats.put(d, setting, _get(self.cfg, setting.split(".")))
         self.load(complete(d))
         self.msg.setText("Defaults shown. Apply to keep them.")
 
@@ -706,6 +742,8 @@ class SettingsPage(QtWidgets.QWidget):
                 for f in spec:
                     if f.kind != "light" and not (f.box and f.box.isHidden()):
                         _set(new, f.path, f.value())
+                    if f.path == ("raw_ending",):
+                        raw_ending(new, f.usual)
             if name == "LEDs":
                 _check_leds(new)
             if new.get("file_prefix") != old.get("file_prefix") and (problem := prefix_problem(new["file_prefix"])):

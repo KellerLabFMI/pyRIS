@@ -26,7 +26,7 @@ def cfg_with(camera, usual=""):
 
 # ---------------------------------------------------------------------------- cameras
 def test_cameras_say_the_same_things_so_that_nothing_of_the_last_one_is_left():
-    cameras = drivers.devices("camera")
+    cameras = {name: d for name, d in drivers.devices("camera").items() if not d.engines}
     keys = [{(s, k) for s, v in d.settings.items() for k in v if k not in drivers.OF_ONE_CAMERA} for d in cameras.values()]
     assert len(keys) >= 3 and all(k == keys[0] for k in keys)
     cfg = cfg_with("auto")

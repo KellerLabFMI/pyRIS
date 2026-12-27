@@ -19,6 +19,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..engine.config import resolve_path, top_count, unusual_modes
 from ..engine.ephys.drawing import FULL
+from ..engine.endings import raw_ending
 from ..engine.files import drive_use, file_minutes, recording_folders
 from ..engine.optics import load_optics, wavelength_color
 from ..engine.stim.rows import rows_of_run
@@ -552,7 +553,7 @@ class MainWindow(BaseWindow):
         self.split_folders.setChecked(any(own) and two)
         self.split_folders.setVisible(two)
         self.split_folders.setToolTip("Movies of each camera go to its own folder, for example on two drives")
-        self.folder.setToolTip(self._save_folder_tip(".wid", ".wii"))
+        self.folder.setToolTip(self._save_folder_tip(raw_ending(self.cfg, ".wid"), ".wii"))
         v.addLayout(theme.side_by_side((theme.label("Save folder"), 1), (self.split_folders, 0)))
         v.addLayout(folder_row(self.folder))
         self.folder_watch = FolderWatch()
@@ -992,8 +993,11 @@ class MainWindow(BaseWindow):
             if got is not None and got.key == key and i in self._last_frames:
                 roi, binning = self._live_region()
                 if got.images[0].shape == (roi[3] // binning, roi[2] // binning):
-                    self.panels[i].show_frame(got.images[0], roi, binning, {**info, "frame": got.number,
-                                                                            "moved": got.clear and (-got.by[1] * binning, -got.by[0] * binning)})
+                    self.panels[i].show_frame(got.images[0], roi, binning, {**info, "frame": got.number, **self._moved(got, binning)})
+
+    def _moved(self, got, binning: int) -> dict:
+        """For the words below the image."""
+        return {"moved": got.clear and (-got.by[1] * binning, -got.by[0] * binning)}
 
     def _register_switched(self, on: bool) -> None:
         if not on:  # the images as they come

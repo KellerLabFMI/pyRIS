@@ -103,3 +103,13 @@ before = set(sys.modules)
 divide_by_median(np.arange(5.0))
 print(sorted(set(sys.modules) - before))
 """) == "[]"
+
+
+def test_a_two_photon_window_opens_without_scipy():
+    """It takes 0.4 s and 30 MB. What needs it loads it when it is used."""
+    assert _run("""
+import sys
+import PySide6
+import pyris.gui.twophoton.window
+print("scipy" in sys.modules)
+""") == "False"

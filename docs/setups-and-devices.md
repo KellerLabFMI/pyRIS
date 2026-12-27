@@ -48,6 +48,7 @@
 | Andor Zyla, Sona or Marana camera | `uv sync --extra cameras` | Andor's SDK3, which comes with Solis |
 | Thorlabs Kiralux or Quantalux camera | `uv sync` | Thorlabs' program ThorCam |
 | Basler or FLIR camera for imaging | `uv sync --extra cameras` (adds harvesters) | Basler pylon or FLIR Spinnaker, with its GenTL producer |
+| [miniscope](miniscope.md) | `uv sync --extra miniscope` | nothing: Windows has the driver of the Miniscope DAQ |
 | two-photon | `uv sync --extra twophoton` (adds nifpga) | |
 | Open Ephys acquisition board | `uv sync` | the libraries that the Open Ephys program installs |
 | Luigs & Neumann micromanipulator with the SM-5 or SM-10 | `uv sync` | its control box at a serial port |
@@ -56,6 +57,8 @@
 | XDAQ | `uv sync --extra xdaq` | the maker's driver; Thunderbolt 3 or USB4 |
 | Neuropixels at a PXIe basestation or OneBox | `uv sync` | [Windows, Open Ephys with its plugin *Neuropixels PXI*, the calibration of the probe](ephys.md#neuropixels-probes) |
 | Neuropixels 2.0 at an XDAQ | `uv sync --extra xdaq` | the maker's driver, the calibration of the probe |
+| SpikeGadgets Main Control Unit | `uv sync` | [a network card of its own](ephys.md#spikegadgets) |
+| SpikeGadgets Main Control Unit at USB | `uv sync` | [the D2XX driver of FTDI](ephys.md#at-the-usb-socket) |
 | behaviour camera | `uv sync --extra behaviour` (adds PyAV, ONNX Runtime and Harvesters) | the software of the camera's maker ([Basler, FLIR, Allied Vision](behaviour-camera.md#cameras-of-basler-flir-and-allied-vision)), or NI-IMAQdx (NI Vision Acquisition Software) |
 | every setup | | NI-DAQmx driver, and the [private settings](#private-settings) |
 
@@ -193,7 +196,7 @@ parts:
 | `rigs/<setup>/rig.yaml` | which kinds of devices the setup has, how they are wired, start values | LED 470 is on port0/line2 |
 | `devices/<device>.yaml` | one device of the lab: its driver, how to recognise it, the settings that belong to it | pco.edge 4.2: 2048 x 2048, 9.76 µs per line |
 | `src/pyris/drivers/<kind>/` | how to talk to a kind of hardware, one file each | `pco.py`, `photometrics.py`, `ni.py`, `obis.py` |
-| `src/pyris/rigs.py` | which engine and window a setup type uses | widefield, two-photon, fiber |
+| `src/pyris/rigs.py` | which engine and window a setup type uses | widefield, two-photon, fiber, miniscope |
 
 Settings, profiles, session and galvo calibration made on a setup are kept in its folder and not in git. The filters entered on the Optics page
 are in `optics.yaml` of the setup. This file is made at the first change and can be committed.
@@ -326,6 +329,7 @@ In each file, `what` says in one sentence what the device is for, and `tried: tr
 3. Enter the lines and ports that you know. Look on this computer lists its NI boards and COM ports; it opens and switches nothing.
 4. Save. The setup is in the list at once, with simulated devices.
 
+- **Each recording also becomes an [NWB file](files.md#nwb-files)**, which programs of other laboratories can read. Settings, *General* switches it off.
 - **A line that nobody has entered is empty** and pyRIS does not use it. It is never filled with a line of another setup.
 - **The hardware is used** once everything needed is entered and somebody has ticked in Change setup that it was checked at the setup. After a
   change of a device or line it has to be ticked again.

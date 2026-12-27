@@ -20,6 +20,7 @@ from pathlib import Path
 from .. import helpers
 from ..behaviour.labels import part_name
 from ..config import REPO_ROOT, private_file, read_yaml
+from ..endings import format_of
 from ..savefile import write_bytes
 from ..users import LAB_FILE
 
@@ -186,7 +187,7 @@ def _info(movie: Path) -> dict:
 
 def game_of(movie: Path) -> str:
     """For which game it is good, without a look at its images. Empty: for none."""
-    end = movie.suffix.lower()
+    end = format_of(movie).lower()
     if end in VIDEOS:
         return "pose"
     return "" if end != ".bin" else "spines" if is_z_series(_info(movie)) else "cells"

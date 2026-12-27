@@ -22,7 +22,7 @@ from pyris.engine.twophoton import flicker  # noqa: E402
 from pyris.engine.twophoton.binfile import BinReader, read_ini  # noqa: E402
 from pyris.engine.twophoton.engine import TwoPhotonEngine  # noqa: E402
 from pyris.engine.twophoton.opto import OptoPlan, make_pulses, turn_round  # noqa: E402
-from pyris.engine.twophoton.scan import GALVOS, RESONANT, make_plan, set_timing, waveforms, zoomed_plan  # noqa: E402
+from pyris.engine.twophoton.scan import GALVOS, MEMS, RESONANT, make_plan, set_timing, waveforms, zoomed_plan  # noqa: E402
 from pyris.engine.twophoton.settings import TWOPHOTON  # noqa: E402
 
 
@@ -449,11 +449,11 @@ def test_settings_show_what_the_setup_can_have(tmp_path):
         w = f.widget
         return {w.itemData(i): w.model().item(i).isEnabled() for i in range(w.count())}
     lab = load_config(rigs.RIG_FOLDER / "rig2-2p" / "rig.yaml")
-    assert can(field(lab, "scan", "mirrors")) == {RESONANT: True, GALVOS: False}
+    assert can(field(lab, "scan", "mirrors")) == {RESONANT: True, GALVOS: False, MEMS: False}
     assert not can(field(lab, "hardware", "scanner"))["ni-galvos"] and not can(field(lab, "hardware", "digitizer"))["ni_analog"]
     assert can(field(lab, "hardware", "scanner"))["ni-resonant"] and field(lab, "scan", "resonance_hz") and not field(lab, "scan", "pixel_us")
     new = new_setup(tmp_path)
-    assert can(field(new, "scan", "mirrors")) == {RESONANT: True, GALVOS: True}
+    assert can(field(new, "scan", "mirrors")) == {RESONANT: True, GALVOS: True, MEMS: False}
     assert can(field(new, "hardware", "scanner"))["ni-galvos"]
     new["scan"]["mirrors"] = GALVOS
     assert field(new, "scan", "turn_us") and field(new, "digitizer", "inputs") and not field(new, "scan", "resonance_hz")
