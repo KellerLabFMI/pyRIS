@@ -470,7 +470,7 @@ class BaseWindow(QtWidgets.QMainWindow):
             a.setCheckable(True)
             a.setData(name)
         self.checksum_menu = menu.addMenu("Checksums")
-        for kind, title in checksums.KINDS.items():
+        for kind, title in checksums.CHOICES.items():
             a = self.checksum_menu.addAction(title, lambda k=kind: self._choose_checksum(k))
             a.setCheckable(True)
             a.setData(kind)

@@ -89,7 +89,8 @@ def ask_alias(parent, setup, machine) -> bool:
     return True
 
 
-SUMS = {"blake3": "fastest, recommended", "sha256": "slower, but Windows can check it without pyRIS"}
+SUMS = {"blake3": "fastest, recommended", "sha256": "slower, but Windows can check it without pyRIS",
+        "both": "slowest, two independent checks"}
 
 
 class NewUser(QtWidgets.QDialog):
@@ -121,7 +122,7 @@ class NewUser(QtWidgets.QDialog):
             lay.addWidget(b)
         lay.addWidget(theme.label("Checksums show whether a recorded file is still what it was.", wrap=True))
         for kind, words in SUMS.items():
-            b = self.sums[kind] = QtWidgets.QRadioButton(f"{checksums.KINDS[kind]}: {words}")
+            b = self.sums[kind] = QtWidgets.QRadioButton(f"{checksums.CHOICES[kind]}: {words}")
             sums.addButton(b)
             lay.addWidget(b)
         self.sums[checksums.USUAL].setChecked(True)

@@ -212,6 +212,20 @@ Such a setup also gets one file of each recording in the format of [Neurodata Wi
 - **Recording comes first:** nothing is made while something is recorded on this computer. It goes on afterwards, also after a restart.
 - **Listeners:** it waits up to 10 min for their files. What comes later, up to a day, is added: the file is made again.
 
+### Check it again, and delete the separate files
+
+1. Open the recording in the data viewer. Under *Files of this recording*, press *Check NWB file*.
+2. Choose BLAKE3, SHA-256 or both, and press *Check*. Every original is taken out of the NWB file and compared with its checksum and with the separate file beside it.
+3. The log shows each file with its size, checksum and `same` or `DIFFERENT`. It is also kept in `S1-T350012_check.log`, as is every check that pyRIS makes by itself.
+4. If you want to delete the separate files: *Choose backup*, the copy of the NWB file on another drive, press *Check* again, then *Delete separate files*. pyRIS never does it
+   by itself.
+
+- **It can be pressed only** after a check in which everything was the same, also the backup, and if nothing of another computer is missing in the NWB file.
+- **What goes:** the files in the same folder that are in the NWB file. The small `_acq.json`, videos, files on other computers and those in the folder for the details stay. A file that has changed
+  since the check stays, too.
+- **Afterwards** the data viewer shows the NWB file. `pyris-combine --restore` makes the separate files again.
+- **Setups of the lab** do not have this button.
+
 ## Checksums
 
 A checksum shows whether a file is still what it was. Each new user is asked once which kind to use. It holds for all setups, and can be changed under the profile
@@ -221,6 +235,7 @@ button, *Checksums*.
 |---|---|
 | **BLAKE3** (usual) | the fastest |
 | **SHA-256** | slower, but Windows can check it without pyRIS: `certutil -hashfile <file> SHA256` |
+| **both** | slowest: two independent checks of every file |
 
 Every checksum is saved with its kind. So files stay checkable after a change, also older ones with BLAKE2b.
 
@@ -231,7 +246,7 @@ originals stay as they are. It also takes recordings of the LabVIEW programs, wh
 
 ```
 uv run pyris-combine S1-T350012 <folder> <folder> ...      # makes S1-T350012.h5 in the first folder, or in --out
-uv run pyris-combine --check S1-T350012.h5                 # can every original still be made of it?
+uv run pyris-combine --check S1-T350012.h5                 # can every original still be made of it? --checksum both: by both kinds
 uv run pyris-combine --restore S1-T350012.h5 --out <folder>
 ```
 
@@ -249,5 +264,5 @@ uv run pyris-combine --restore S1-T350012.h5 --out <folder>
 - **Recordings of the older programs:** images of Iris get their times from the galvo signal in the `.lvd`, an EEG of Open Ephys from the sync pulses, and images that a pco
   camera has lost are found by its counter. What could not be found out is said at the end, and in the file.
 - **MATLAB** reads the file without anything. Only with `--codec zstd`, which is faster, it needs the folder of `pyris-compress --plugin-path` for the images.
-- **SHA-256** for files without a note: `--checksum sha256`.
+- **Checksums:** `--checksum sha256` or `both`. A file keeps the kind that its program has noted, too. Each check is added to `S1-T350012_check.log`.
 - The data viewer does not open the `.h5` yet, only the `.nwb`.
