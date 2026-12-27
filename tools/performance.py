@@ -53,7 +53,7 @@ def _window(rig: str, **storage):
 
     from labstyle import apply_plot_style, apply_style
     from pyris import rigs
-    app = QtWidgets.QApplication(sys.argv[:1])
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
     apply_style(app)
     apply_plot_style()
     known = rigs.rigs()[rig]
@@ -174,6 +174,50 @@ def measure_live_while_recording():
         out[f"{kind}: 95 % of the images after, ms"] = delays[int(0.95 * (len(delays) - 1))]
     print(RESULT + json.dumps(out), flush=True)
     _end(engines)
+
+
+def measure_tracking_while_recording():
+    """How long after the arrival of an image of the behaviour camera its points are known, and how many images per second are followed: alone, and while
+    two widefield cameras record each kind of file on the same computer. With a real network, that of the mouse from the side."""
+    import numpy as np
+    _took, app, cameras, _w = _window("behaviour-camera")
+    _took, app, engines, _w2 = _window("rig1-wf-2c", record_nwb=True)
+    tracking, engine, storage, seconds = cameras[0], engines[0], engines[0].cfg["storage"], 5
+
+    def until(done, most):
+        end = time.perf_counter() + most
+        while not done() and time.perf_counter() < end:
+            app.processEvents()
+            time.sleep(0.001)
+        return done()
+    tracking.set_tracking(on=True, method="network", model="models/behaviour/mouse_from_the_side.onnx", binning=2)
+    until(lambda: False, 3)
+    if not until(lambda: tracking.tracking_status == "ready" and len(tracking._points) > 20, 60):
+        raise SystemExit(f"The tracking does not follow: {tracking.tracking_state()[1]}")
+    kinds = ["tracking", "tracking while recording .wid", *(["tracking while recording .nwb"] if "record_nwb" in storage else [])]
+    delays, rates = {k: [] for k in kinds}, {k: [] for k in kinds}
+    for kind in kinds + kinds[::-1]:
+        if kind != "tracking":
+            storage["record_nwb"] = kind.endswith(".nwb")
+            engine.start_recording(duration_s=seconds + 1)
+            until(lambda: False, 1)
+        began = time.perf_counter()
+        until(lambda: False, seconds - 1)
+        got = [p for p in list(tracking._points) if p[0] >= began]
+        delays[kind] += [p[1] for p in got]
+        rates[kind].append(len(got) / (seconds - 1))
+        lost = engine.job["parts"][0]["results"] if kind != "tracking" else {}
+        if not until(lambda: engine.state == "idle", 60) or any(r["lost"] or r["write_error"] for r in lost.values()):
+            raise SystemExit(f"{kind}: the recording was not as it should be: {lost}")
+    out = {}
+    for kind in kinds:
+        if not delays[kind]:
+            raise SystemExit(f"{kind}: no points")
+        out[f"{kind}: points after, ms"] = float(np.median(delays[kind]))
+        out[f"{kind}: 95 % of the points after, ms"] = float(np.percentile(delays[kind], 95))
+        out[f"{kind}: from one followed image to the next, ms"] = 1000 / float(np.mean(rates[kind]))
+    print(RESULT + json.dumps(out), flush=True)
+    _end([*cameras, *engines])
 
 
 def measure_two_photon():
