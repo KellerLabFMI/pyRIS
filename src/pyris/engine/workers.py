@@ -344,7 +344,12 @@ class ValueFeed:
         self._waiting.append((frame_no, values))
         now = time.perf_counter()
         if now - self._t > self.EVERY_S:
-            self._t, waiting, self._waiting = now, self._waiting, []
+            self._t = now
+            self.flush()
+
+    def flush(self) -> None:
+        waiting, self._waiting = self._waiting, []
+        if waiting:
             self.send("values", waiting)
 
 
@@ -581,6 +586,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
     result.update(check_counters(counters))
     if tap is not None:
         tap.flush()
+    feed.flush()
     feeder.close()
     result["live_view_slowed"] = feeder.slowed
     if feeder.error:

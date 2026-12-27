@@ -11,6 +11,7 @@ Without an NI board (hardware.board: no-board) the computer's clock says when a 
 from __future__ import annotations
 
 import math
+import time
 from collections import deque
 from dataclasses import replace
 from functools import partial
@@ -32,6 +33,10 @@ class MiniscopeEngine(Engine):
         cfg["board"]["frames_started_by"] = "camera"  # it has no trigger input for frames
         self._poses: deque = deque(maxlen=20000)  # (s since the start of the run, (w, x, y, z)) not yet fetched
         self.pose: tuple | None = None  # the last one that can be right
+        self._edges: list[tuple[float, bool]] = []  # see start_signal
+        self._polled = self._armed = 0.0  # times: of the last look at the messages, and since when images count
+        self._file = -1  # of the running recording, to which the last image belongs
+        self._last_image = 0.0
         super().__init__(cfg)
 
     top_count = 255  # the largest value of a pixel: 8 bits, in files of 16
@@ -84,6 +89,7 @@ class MiniscopeEngine(Engine):
     # ------------------------------------------------------------------ runs
     def _job_common(self, params, sched, gen) -> dict:
         self._poses.clear()
+        self._armed, self._file = time.perf_counter(), -1
         return {**super()._job_common(replace(params, roi=None, binning=1), sched, gen), "adjust": self._settings()}
 
     def _part_specs(self, job, part) -> dict:
@@ -100,7 +106,8 @@ class MiniscopeEngine(Engine):
 
     def _handle(self, src, kind, data) -> None:
         if kind == "values" and src.startswith("cam"):
-            for _, v in data:
+            for number, v in data:
+                self._image_came(number - 1, v["clock_s"])
                 if "qw" in v:
                     q = (v["qw"], v["qx"], v["qy"], v["qz"]) if v.get("sound", 1) else (math.nan,) * 4
                     self._poses.append((v["time_s"], q))
@@ -108,6 +115,41 @@ class MiniscopeEngine(Engine):
                         self.pose = q
             return
         super()._handle(src, kind, data)
+
+    # ------------------------------------------------------------------ for a camera that records along
+    LAG_S = 0.3  # what a camera process says about an image is here after this time
+    GAP_S = 0.01  # between two files, as in the signal of a board
+
+    def poll(self):
+        began = time.perf_counter()
+        out = super().poll()
+        if self._edges and self._edges[-1][1] and self.state != "recording":
+            self._edges.append((self._last_image + 1 / self.job_fps, False))
+        self._polled = began
+        return out
+
+    def _image_came(self, k: int, at: float) -> None:
+        """k: number of the image in this run, from 0."""
+        if self.job is None or self.job["kind"] != "record" or at < self._armed:  # the last ones of the run before
+            return
+        self._last_image = max(self._last_image, at)
+        file = k // self.job["per_file"]
+        if file > self._file:
+            if self._file >= 0:
+                self._edges.append((at - self.GAP_S, False))
+            self._edges.append((at, True))
+            self._file, self.job_fps = file, float(self.job["params"].fps)
+
+    job_fps = 20.0
+
+    def start_signal(self, after: int = 0) -> tuple[list[tuple[float, bool]], int, float]:
+        """In place of a wire, for a camera on this computer (drivers/trigger_in/program.py): (changes from number `after` on, how many there are, known).
+        A change is (time, high), by time.perf_counter(): high with the first image of each file. known: there are no others up to this time."""
+        polled, edges = self._polled, self._edges
+        n, known = len(edges), polled - self.LAG_S
+        if n and edges[n - 1][1]:  # its end is known only when the engine has saved everything: until then nothing is said about the time after the last image
+            known = min(known, self._last_image + 0.5 / self.job_fps)
+        return edges[after:n], n, known
 
     # ------------------------------------------------------------------ head orientation
     def new_poses(self) -> tuple[np.ndarray, np.ndarray]:

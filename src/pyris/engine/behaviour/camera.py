@@ -398,7 +398,7 @@ class Recorder:
 def camera_worker(cfg: dict, commands, messages, new_image) -> None:
     """commands: ("open",), ("listen", folder, cfg["save"], (most pixels, name, places) of the shared memory), ("save", cfg["save"]), ("stop",),
               ("by_hand", on, seconds of the longest file, 0: no limit), ("exposure", ms), ("give", at least so many seconds between two images),
-              ("signal", on) for a simulated start signal, ("quit",)
+              ("signal", on) for a simulated start signal, ("edges", changes, known) for that of the program around it, ("quit",)
     messages: those of Recorder, ("opened", {...}), ("not_opened", [why]), ("exposure", ms), ("closed", problem)"""
     _high_priority()
     camera = trigger = pulses = recorder = frames = None
@@ -477,6 +477,8 @@ def camera_worker(cfg: dict, commands, messages, new_image) -> None:
                 recorder.by_hand = values[0]
             elif command == "signal":
                 trigger.wire = bool(values[0])
+            elif command == "edges":
+                trigger.tell(*values)
             elif command == "exposure":
                 send(("exposure", camera.set_exposure(values[0])))
             elif command == "give":

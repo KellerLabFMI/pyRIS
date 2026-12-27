@@ -316,3 +316,78 @@ def test_a_table_that_cannot_be_written_is_told_once(tmp_path):
     f = ValuesFile(tmp_path / "file" / "a.csv")
     said = [f.add(k, {"counter": k, "values": {"x": k}}) for k in range(5)] + [f.close()]
     assert sum(bool(s) for s in said) == 1
+
+
+# ------------------------------------------------------------------ a camera that records along
+def test_an_arena_camera_records_along_without_a_wire(tmp_path):
+    """The miniscope program says when the first image of each file came. The camera beside it begins and ends with that."""
+    for library in ("av", "onnxruntime"):
+        pytest.importorskip(library, reason="uv sync --extra behaviour")
+    import copy
+
+    from pyris.engine.behaviour.engine import BehaviourEngine
+    from pyris.engine.behaviour.settings import BEHAVIOUR
+    from pyris.engine.config import complete, defaults
+    from pyris.engine.ephys.host import Host
+    from pyris.engine.miniscope.engine import MiniscopeEngine
+    cfg = complete(copy.deepcopy(defaults("miniscope")))
+    cfg.update(_path=str(tmp_path / "rig.yaml"), _simulate=True, save_folder=str(tmp_path / "data"), records_folder=str(tmp_path / "records"))
+    cfg["rig"] = {"engine": "miniscope", "title": "x"}
+    cfg["storage"]["min_free_gb"] = 0
+    e = MiniscopeEngine(cfg)
+    b = copy.deepcopy(BEHAVIOUR)
+    b.update(save_folder=str(tmp_path / "data"), min_free_disk_gb=0, _path=str(tmp_path / "rig.yaml"))
+    b["hardware"].update(trigger_in="miniscope-start-signal", pulse_in="none")
+    b["tracking"]["method"] = "arena"
+    b["training"]["labels_folder"] = str(tmp_path / "labels")
+    camera = BehaviourEngine(b, Host(e, "imaging"))
+    try:
+        e.wait_ready()
+        camera.wait_ready()
+        camera.listen()
+
+        def until(done, seconds=30):
+            end = time.monotonic() + seconds
+            while not done():
+                assert time.monotonic() < end, "took too long"
+                e.poll()
+                time.sleep(0.01)
+        until(lambda: camera.now["fps"] > 10)
+        assert not camera.recordings and camera._current is None
+        e.start_recording(duration_s=3)
+        until(lambda: e.state != "recording" and camera.recordings)
+        assert not camera.signal_lost
+        r = camera.recordings[0]
+        (up, high), (down, low) = e._edges
+        assert high and not low and down - up == pytest.approx(3.0, abs=0.3)
+        assert r["seconds"] == pytest.approx(down - up, abs=0.01) and r["images"] == pytest.approx(30 * (down - up), abs=3)
+        assert r["base"] == e.last_result["files"][0]
+        assert [p for p in r["problems"]] == []
+    finally:
+        camera.shutdown()
+        e.shutdown()
+
+
+def test_the_camera_needs_the_miniscope_program(tmp_path):
+    from pyris.drivers import connect
+    with pytest.raises(Exception, match="page of its program"):
+        connect({"hardware": {"trigger_in": "miniscope-start-signal"}}, "trigger_in")
+
+
+def test_each_file_has_a_start_signal_of_its_own():
+    from collections import deque
+
+    from pyris.engine.miniscope.engine import MiniscopeEngine
+    e = MiniscopeEngine.__new__(MiniscopeEngine)
+    e._edges, e._armed, e._file, e._last_image, e._polled, e._poses = [], 100.0, -1, 0.0, 0.0, deque()
+
+    class P:
+        fps = 20.0
+    e.job = {"kind": "record", "per_file": 10, "params": P}
+    e._image_came(3, 99.0)  # of the run before
+    assert e._edges == []
+    for k in (0, 1, 2, 8, 9, 12, 13):  # 10 and 11 were lost
+        e._image_came(k, 101 + k / 20)
+    assert e._edges == [(101.0, True), (pytest.approx(101.59), False), (101.6, True)]
+    e._polled = 200.0
+    assert e.start_signal(1) == (e._edges[1:], 3, pytest.approx(101.65 + 0.025))  # nothing is known about the time after the last image

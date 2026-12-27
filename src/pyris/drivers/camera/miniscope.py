@@ -368,7 +368,7 @@ class MiniscopeCamera(Camera):
             missing = max(0, round((at - self._last_at) * self.fps) - 1)
         loss.known, self._last_at = True, at
         self._count += 1 + missing
-        values.update(time_s=at - self._t0, **light)
+        values.update(time_s=at - self._t0, clock_s=at, **light)
         try:
             self.frames.put_nowait((frame, self._count, values))
         except queue.Full:  # the next one has a higher number, so that it counts as lost

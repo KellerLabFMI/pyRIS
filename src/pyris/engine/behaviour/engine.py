@@ -102,6 +102,7 @@ class BehaviourEngine(StartsUp):
     OPEN_S = 30.0
     LEAST_IMAGES = 4  # with clicked body parts, for a training
     WIRE_S = 0.005
+    EDGES_S = 0.05
     LINE_BYTES = 200  # of an image without its pixels, about: its time and the values
     # no fault of the program or the setup
     NO_FAULT = ("listening was stopped", "the signal was high already when listening started")
@@ -127,6 +128,7 @@ class BehaviourEngine(StartsUp):
         self.signal_lost = ""  # why it is not known whether the Main computer records
         self.pulses_from = self.pulses_error = ""  # what reads their inputs, and why it does not
         self.simulated = drivers.is_simulated(cfg, "trigger_in")
+        self.by_program = not self.simulated and cfg["hardware"]["trigger_in"] != drivers.NONE and drivers.named(cfg, "trigger_in").driver == "program"
         self._simulated_main = tempfile.TemporaryDirectory(prefix="pyris-behaviour-") if self.simulated and host is None else None
         self.stack_id_file = Path(self._simulated_main.name) / "current_stackid.json" if self._simulated_main else \
             resolve_path(cfg, cfg["current_stack_id_file"]) if str(cfg["current_stack_id_file"]).strip() else None
@@ -572,6 +574,13 @@ class BehaviourEngine(StartsUp):
                 before = high
             time.sleep(self.WIRE_S)
 
+    def _tell_edges(self, halt, before: int) -> None:
+        """The start signal of the miniscope's program around it (drivers/trigger_in/program.py). before: changes that were there already."""
+        while not halt.is_set():
+            edges, before, known = self.host.engine.start_signal(before)
+            self._commands.put(("edges", [(t, high, True) for t, high in edges], known))
+            halt.wait(self.EDGES_S)
+
     # ------------------------------------------------------------------ commands
     def listen(self) -> None:
         """Start the camera and watch the signal. ValueError or RuntimeError if that is not possible."""
@@ -588,6 +597,8 @@ class BehaviourEngine(StartsUp):
         if problem := check_folders([self.folder()]):
             raise RuntimeError(problem)
         self._check_disk()
+        if self.by_program and not hasattr(getattr(self.host, "engine", None), "start_signal"):
+            raise RuntimeError("Only the program of a miniscope can start the camera without a wire. Choose another start signal in Settings.")
         if not self.tells_ids:
             self._msg("The shared folder of the Main is not known (Settings, Main and Listeners): recordings will only get temporary names.", "WARN")
         self.follower.restart()
@@ -600,8 +611,14 @@ class BehaviourEngine(StartsUp):
         if self.simulated and self.host is not None:
             self._commands.put(("signal", high := self.host.running()))
             threading.Thread(target=self._play_wire, args=(halt, high), name="simulated start signal", daemon=True).start()
+        if self.by_program:
+            edges, n, known = self.host.engine.start_signal()
+            high = bool(edges and edges[-1][1])
         self._save_what()
         self._commands.put(("listen", str(self.folder()), self._told_save, (self._images.max_pixels, self._images.name, self._images.places)))
+        if self.by_program:  # after the command, with which it forgets what was before
+            self._commands.put(("edges", [(known, high, False)], known))
+            threading.Thread(target=self._tell_edges, args=(halt, n), name="start signal of the miniscope", daemon=True).start()
         self._msg("Listening.")
 
     def stop(self) -> None:

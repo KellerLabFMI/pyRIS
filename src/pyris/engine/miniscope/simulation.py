@@ -4,6 +4,7 @@ with the brain, and a head that looks around."""
 from __future__ import annotations
 
 import math
+import time
 
 import numpy as np
 
@@ -66,4 +67,4 @@ class MiniscopeWorld:
         return np.clip(np.rint(img), 0, 255).astype(np.uint16)
 
     def values(self, counter: int, t: float) -> dict:
-        return {"daq_frame": counter & 0xFFFF, "trigger": 0, **dict(zip(("qw", "qx", "qy", "qz"), from_angles(*head(t)))), "sound": 1, "time_s": t, **self.settings}
+        return {"daq_frame": counter & 0xFFFF, "trigger": 0, **dict(zip(("qw", "qx", "qy", "qz"), from_angles(*head(t)))), "sound": 1, "time_s": t, "clock_s": time.perf_counter(), **self.settings}
