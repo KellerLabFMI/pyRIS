@@ -1,7 +1,8 @@
 """Where a new setup belongs: its room, whether this is its Main machine or a Listener and which one, and the modules of this machine.
 
 Part of the window for setups (rig_dialog.py). The other machines of the setup can have a pyRIS folder of their own: with its path the modules that are taken
-there are known (engine/machines.py). Nothing is written there."""
+there are known (engine/machines.py). Of the Main it can be its shared folder (engine/shared.py), which a Listener remembers. Nothing is written there
+before the setup is saved."""
 
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE
 
 from .. import rigs as rigs_mod
-from ..engine import machines
+from ..engine import machines, shared
 from . import theme
 
 
@@ -27,6 +28,7 @@ class MachinePanel(QtWidgets.QWidget):
         own = about.get("machine") or {}
         self.setups: dict = {}  # id -> Setup: those here, and those of the other folder
         self.problem = ""  # of the other folder
+        self.root = ""  # the shared folder of the Main, once it was found there
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])
@@ -50,13 +52,13 @@ class MachinePanel(QtWidgets.QWidget):
         lay.addLayout(theme.side_by_side((theme.form_field("This computer is", self.role), 2), (self.number_field, 1)))
         lay.addWidget(self.room_field)
         self.folder = QtWidgets.QLineEdit()
-        self.folder.setPlaceholderText("only if another machine of this setup has pyRIS already")
-        self.folder.setAccessibleName("pyRIS folder of the other machine")
+        self.folder.setPlaceholderText(f"\\\\computer\\{shared.SHARE}, only if another machine of this setup has pyRIS already")
+        self.folder.setAccessibleName("Shared folder of the Main")
         self.folder.editingFinished.connect(self.look)
         row = QtWidgets.QWidget()
         row.setLayout(theme.folder_row(self.folder, self._browse))
         row.layout().setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(theme.form_field("pyRIS folder of the other machine, as this computer reaches it", row))
+        lay.addWidget(theme.form_field("Shared folder of the Main, or pyRIS folder of another machine, as this computer reaches it", row))
         self.found = theme.Status()
         lay.addWidget(self.found)
         lay.addWidget(self.of_field)
@@ -111,13 +113,13 @@ class MachinePanel(QtWidgets.QWidget):
         self.of.blockSignals(False)
 
     def _browse(self) -> None:
-        if folder := QtWidgets.QFileDialog.getExistingDirectory(self, "pyRIS folder of the other machine", self.folder.text()):
+        if folder := QtWidgets.QFileDialog.getExistingDirectory(self, "Shared folder of the Main", self.folder.text()):
             self.folder.setText(folder)
             self.look()
 
     def look(self) -> None:
         """Read its rig files, in a thread: a computer that is off takes long to answer."""
-        text, self.problem = self.folder.text().strip(), ""
+        text, self.problem, self.root = self.folder.text().strip(), "", ""
         if not text:
             self.found.clear()
             return self._arrange()
@@ -128,9 +130,14 @@ class MachinePanel(QtWidgets.QWidget):
         def read():
             try:
                 folder = Path(text) / "rigs"
-                if not folder.is_dir():
-                    raise ValueError(f"There is no pyRIS in {text}: it has no folder rigs.")
-                got["setups"] = machines.read(folder)
+                there = machines.read(folder) if folder.is_dir() else {}
+                try:
+                    got["root"] = shared.look(text)
+                    there.update(shared.setups_in(got["root"]))  # newer: it has the Listeners, too
+                except (OSError, ValueError):
+                    if not there:
+                        raise
+                got["setups"] = there
             except (OSError, ValueError) as error:
                 got["error"] = str(error)
         thread = threading.Thread(target=read, name="setups of the other machine", daemon=True)
@@ -148,6 +155,7 @@ class MachinePanel(QtWidgets.QWidget):
             if self.problem:
                 self.found.set("error", self.problem)
             else:
+                self.root = got.get("root", "")
                 self._others(got["setups"])
                 self.found.set("ok", f"{len(got['setups'])} setups read")
             self._arrange()
@@ -190,7 +198,7 @@ class MachinePanel(QtWidgets.QWidget):
         if not self.listener:
             return ""
         if self.of.currentData() is None:
-            return "Make the setup of the Main machine first, or enter the pyRIS folder of the Main."
+            return "Make the setup of the Main machine first, or enter the shared folder of the Main."
         if m := next((m for m in self.others() if m.number == self.number.value()), None):
             return f"There is a {m.role} already: {m.opens}. Choose another number."
         return ""

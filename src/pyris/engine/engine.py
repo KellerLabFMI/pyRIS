@@ -19,11 +19,12 @@ import queue
 import threading
 import time
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 
-from . import journal, ledswitch, opto as opto_mod, stackid
+from . import journal, ledswitch, lightpath, opto as opto_mod, stackid
 from .board import exposure_inputs, hand_outputs, sine_problem
 from .calibration import GalvoCalibration, calibrate, grid_points
 from .. import drivers
@@ -80,6 +81,7 @@ class Engine(StartsUp):
         self.run_id = 0  # number of the last board run, kept with its job: a message about an earlier run must not touch the present one
         self.board_label = ""
         self.board_static = {}
+        self._shone = -lightpath.ANSWER_S  # when a light was last switched on by hand: the board answers a moment later
         self.board_ok = False
         self.board_clock = True  # False: the board sets its digital lines by software only, known once it is open
         self.leds_apart = leds_apart(cfg)  # a Listener's board switches the LEDs
@@ -95,6 +97,8 @@ class Engine(StartsUp):
         self.player = Player(busy=self._playback_waits, gentle=lambda: self.state == "recording",
                              folders=lambda: recording_folders(self.cfg), records=lambda: records_folder(self.cfg))
         self.other_needs = lambda: []  # (folder, bytes) that recordings of other engines will still write
+        self.other_light = lambda: ""  # why nothing may shine now: another engine uses the same optical path (lightpath.py)
+        self.told = False  # the stack ID of the newest recording is where those who record along read it
         self.before_start = lambda: None  # what has to run before the first image, with the stack ID that read_leader gives
         self.meanwhile = None  # called while a slow file server is asked: looks after the recordings of other engines
         self.opto_plan = opto_mod.OptoPlan()
@@ -113,10 +117,10 @@ class Engine(StartsUp):
         self._open_laser()  # before the board process starts, which reads the laser's settings
         sim = drivers.is_simulated(cfg, "camera") or drivers.is_simulated(cfg, "board")
         self.trigger_queues = [self.ctx.Queue() for _ in range(self.n_cams)] if sim else [None] * self.n_cams
-        # LEDs, laser, galvos, two places per camera (simulated camera that runs at its own rate), then the frames that
-        # each camera has given in this run
-        self.static_state = self.ctx.Array("d", [0.0, 0.0, 0.0, *cfg["galvo"]["park_v"]] + [0.0, 0.0, 0.0] * self.n_cams,
-                                           lock=False)
+        # two LEDs, laser, galvos, two places per camera (simulated camera that runs at its own rate), any further LEDs
+        # (config.light_places), then the frames that each camera has given in this run
+        self.static_state = self.ctx.Array("d", [0.0, 0.0, 0.0, *cfg["galvo"]["park_v"]] + [0.0, 0.0] * self.n_cams
+                                           + [0.0] * max(0, len(cfg["leds"]) - 2) + [0.0] * self.n_cams, lock=False)
         # board -> camera: which trigger started each exposure (only for wired exposure outputs)
         self.exposure_queues = [self.ctx.Queue() for _ in range(self.n_cams)]
         self.cam_cmd = [self.ctx.Queue() for _ in range(self.n_cams)]
@@ -267,10 +271,14 @@ class Engine(StartsUp):
         for i in self.installed:
             if lines.camera_trigger[i] is None and not self.camera_timed:
                 problems.append(f"Camera {i} has no trigger line (Settings, Cameras).")
+        wired = [t for t in exposure_inputs(self.cfg) if t]
+        if len(wired) > len(counters := self.cfg["board"].get("exposure_counters") or []) and not drivers.is_simulated(self.cfg, "board"):
+            problems.append(f"The exposure outputs of {len(wired)} cameras are entered, but only {len(counters)} counters for them. Enter one for each camera, "
+                            "as many as the board has, or leave the exposure output of the others empty (Settings, Board).")
         serials = [int(self.cfg["cameras"][i].get("serial") or 0) for i in self.installed]
         if len(serials) > 1 and not drivers.is_simulated(self.cfg, "camera") and (
                 0 in serials or len(set(serials)) < len(serials)):
-            problems.append("Two cameras and no serial numbers: the program cannot know which one is which channel. "
+            problems.append("Several cameras, and not each has a serial number of its own: the program cannot know which one is which channel. "
                             "Enter them in Settings, Cameras.")
         return problems
 
@@ -345,8 +353,8 @@ class Engine(StartsUp):
                 models = {(self.cam_info[c].get("device"), tuple(self.cam_info[c]["sensor"]))
                           for c in self.installed if self.cam_info[c]}
                 if len(models) > 1:
-                    self._msg("The two cameras are different models. The timing is computed for one sensor only: "
-                              "do not record with both.", "ERROR")
+                    self._msg("The cameras are different models. The timing is computed for one sensor only: "
+                              "do not record with them together.", "ERROR")
                 if i == self.installed[0] and data.get("line_time_s"):
                     self.sensor = SensorModel.from_config(self.cfg, line_time_s=data["line_time_s"])
                     self.sensor.width, self.sensor.height = data["sensor"]
@@ -623,6 +631,21 @@ class Engine(StartsUp):
         if self.state != "idle":
             raise RuntimeError(f"Busy ({self.state}). Stop first.")
 
+    def _require_light(self):
+        """Before anything shines or is recorded. Switching off is never refused."""
+        if why := self.other_light():
+            raise RuntimeError(why)
+
+    @property
+    def light_in_use(self) -> str:
+        """What this engine does now that needs the optical path for itself, or an empty text."""
+        if self.state not in ("idle", "starting"):
+            return self.state
+        static = self.board_static or {}
+        if any(static.get("leds", ())) or static.get("laser") or time.monotonic() - self._shone < lightpath.ANSWER_S:
+            return "a light is switched on by hand"
+        return ""
+
     def _run_board(self, gen) -> None:
         self.run_id += 1
         self.job["run"] = self.run_id
@@ -657,6 +680,7 @@ class Engine(StartsUp):
     def start_live(self, params: AcqParams | None = None) -> Schedule:
         """Live view with the real timing (board triggers, LEDs) but nothing saved."""
         self._require_idle()
+        self._require_light()
         params = params or self.params()
         sched = self.plan(params)
         if not sched.ok:
@@ -687,6 +711,7 @@ class Engine(StartsUp):
                         notes: str = "", stack: int | None = None) -> dict:
         """stack: the stack ID that the program which leads this recording has taken."""
         self._require_idle()
+        self._require_light()
         params = params or self.params()
         duration_s = float(duration_s if duration_s is not None else self.cfg["acquisition"]["duration_s"])
         sched = self.plan(params)
@@ -739,8 +764,7 @@ class Engine(StartsUp):
         per_file = int(round(minutes * 60 * sched.fps)) if saved else 0
         per_file = min(n_cycles, per_file) if per_file > 0 else n_cycles
         stack, names = stackid.in_time(lambda: self._new_files(self.cfg, chans, stack), meanwhile=self.meanwhile)
-        if led is None:
-            self._tell_auxiliary(self.cfg, names["base"], [stack], minutes if per_file < n_cycles else 0.0, self.meanwhile)
+        self.told = led is not None or self._tell_auxiliary(self.cfg, names["base"], [stack], minutes if per_file < n_cycles else 0.0, self.meanwhile)
         gen = self._generator(sched, n_cycles, table, dark=dark,
                               blank_laser_during_led=bool(self.cfg["acquisition"].get("blank_laser_during_led")),
                               power_analog=self._power_analog(), active_signal=True, recording_signal=True,
@@ -862,7 +886,7 @@ class Engine(StartsUp):
     def _follower_file(self, cfg) -> Path:
         """Where those who record along read the stack ID."""
         if self.simulated:  # an auxiliary program on a real setup must not see it
-            return records_folder(cfg) / "current_stackid_test.json"
+            return records_folder(cfg) / f"{Path(cfg['current_stack_id_file']).stem}_test.json"
         return resolve_path(cfg, cfg["current_stack_id_file"])
 
     @property
@@ -879,13 +903,15 @@ class Engine(StartsUp):
             return None  # made with the first recording; on a real setup a missing folder is a file server that cannot be reached
         return stackid.read_current(file)
 
-    def _tell_auxiliary(self, cfg, recording, stack_ids, file_min: float, meanwhile=None) -> None:
+    def _tell_auxiliary(self, cfg, recording, stack_ids, file_min: float, meanwhile=None) -> bool:
         file = self._follower_file(cfg)
         try:
             stackid.in_time(lambda: stackid.write_current(file, recording, rig_name(cfg), stack_ids, file_min),
                             what=f"The folder {file.parent}", meanwhile=meanwhile)
         except (OSError, RuntimeError) as error:  # the recording does not depend on it
             self._msg(f"The stack ID could not be written for the auxiliary program: {error}", "WARN")
+            return False
+        return True
 
     def _add_part(self, job, stack, names) -> dict:
         i, first = len(job["parts"]), job["units"] * job["per_file"]
@@ -1522,6 +1548,9 @@ class Engine(StartsUp):
         """Outputs switched by hand. leds: a list for all, or {LED: on} for some. laser=True also switches the
         emission on, at power_mw if given."""
         self._require_idle()
+        shines = bool(laser) or any(leds.values() if isinstance(leds, dict) else leds or ())
+        if shines:
+            self._require_light()
         self._require_devices(())
         if self.leds_apart and leds is not None and any(leds.values() if isinstance(leds, dict) else leds):
             raise RuntimeError("The LEDs are switched by the Listener: they cannot be tested by hand from here. Use Live with one channel.")
@@ -1545,6 +1574,8 @@ class Engine(StartsUp):
             d["laser"] = laser
         if galvo is not None:
             d["galvo"] = galvo
+        if shines:
+            self._shone = time.monotonic()
         self.board_cmd.put(("static", d))
         if laser is False:
             self._laser_off()
@@ -1552,6 +1583,7 @@ class Engine(StartsUp):
     def laser_pulse(self, sx: float, sy: float, seconds: float, power_mw: float) -> None:
         """One pulse on a sensor pixel, timed by the board."""
         self._require_idle()
+        self._require_light()
         self._require_devices(())
         if self.calibration is None:
             raise RuntimeError("No galvo calibration yet.")
@@ -1730,6 +1762,7 @@ class Engine(StartsUp):
                         exposure_ms=None, power_mw=None) -> dict:
         """Step the galvos over a grid with the laser on a fluorescent target and find the spots."""
         self._require_idle()
+        self._require_light()
         if self.camera_timed:
             raise RuntimeError(self.NO_OPTO)
         cc = self.cfg["calibration"]

@@ -1,6 +1,8 @@
 """A new setup, chosen from the devices that pyRIS supports; the same window changes a setup that was made here.
 
-Four pages: what it is, its devices, their lines and ports, and saving. All that can be chosen comes from drivers/catalogue.py, and
+Four pages: what it is, its devices, their lines and ports, and saving. Several kinds can be mixed, such as widefield, two-photon and patch clamp: each is a
+program with settings of its own, the first one is the setup and the others are its parts (rigs.py). Devices and lines are asked for one kind after the other.
+To a setup whose rig file was written by hand equipment can only be added; its own file is not touched. All that can be chosen comes from drivers/catalogue.py, and
 the files are written by engine/newrig.py. No device is opened here.
 """
 
@@ -16,8 +18,8 @@ from labstyle import SIZE, Panel, set_kind
 
 from .. import rigs as rigs_mod
 from ..drivers import NONE, OPTIONAL, SIMULATED, catalogue, devices, found
-from ..engine import computer, newrig
-from ..engine.config import installed_cameras
+from ..engine import computer, lightpath, newrig, shared, streams
+from ..engine.config import installed_cameras, kind_of, load_config
 from . import theme
 from .machine_panel import MachinePanel
 
@@ -27,6 +29,14 @@ NOT_SET = "Not set, not used"
 UNKNOWN = "Not known yet"
 
 
+# engine -> module of the machine that has it (engine/machines.py)
+MODULE = {engine: module for module, s in streams.STREAMS.items() for engine in s.engines}
+
+
+def _words(kind: str) -> str:
+    return rigs_mod.program_words(kind)
+
+
 class RigDialog(QtWidgets.QDialog):
     """After accept(), name is the setup that was saved."""
 
@@ -34,8 +44,14 @@ class RigDialog(QtWidgets.QDialog):
         super().__init__(parent)
         self.path = path  # of the setup to change; None: a new one
         self.name = path.parent.name if path else ""
-        self.cfg = newrig.read(path) if path else None
-        self.before = newrig.wiring(self.cfg) if path else None  # what was checked, if it was
+        self.main = ""  # engine of the setup itself
+        self.kind = ""  # the one that is asked for now
+        self.cfgs: dict = {}  # engine -> settings, of what is made or changed here: the setup itself first
+        self.paths: dict = {}  # engine -> rig file, of those that exist already
+        self.kept: dict = {}  # engine -> settings, of what was written by hand and is only compared with
+        if path:
+            self._read(path)
+        self.before = {kind: newrig.wiring(cfg) for kind, cfg in self.cfgs.items()}  # what was checked, if it was
         self.fields = {}  # path of a wire -> (place, input, its status)
         self.wrong = {}  # path of a wire -> what is wrong with what is typed there
         self.on_computer: dict = {}
@@ -69,7 +85,109 @@ class RigDialog(QtWidgets.QDialog):
         row.addWidget(self.back_btn)
         row.addWidget(self.next_btn)
         lay.addLayout(row)
-        self._show(0 if path is None else 1)
+        self._kinds_changed()
+        self._show(0 if path is None or not self.cfgs or self.kept else 1)
+
+    # ------------------------------------------------------------------ the kinds
+    @property
+    def cfg(self) -> dict | None:
+        """The settings of the kind that is asked for now."""
+        return self.cfgs.get(self.kind)
+
+    def _read(self, path: Path) -> None:
+        for r in rigs_mod.rigs().values():
+            if r.setup == self.name:
+                folder = r.path.parent.name
+                key = folder if r.is_part and folder != kind_of(folder) else r.engine  # widefield-2
+                self.paths[key] = r.path
+                if r.made:
+                    self.cfgs[key] = newrig.read(r.path)
+                else:
+                    self.kept[key] = load_config(r.path)
+        self.main = rigs_mod.read(path).engine
+        self.kind = next(iter(self.cfgs), "")
+
+    @property
+    def by_hand(self) -> bool:
+        """The rig file of the setup was written by hand."""
+        return self.main in self.kept
+
+    def _more(self) -> list[str]:
+        """The kinds that are ticked beside the first one."""
+        return [k for k, (box, _) in self.more.items() if box.isChecked() and k != self.main_kind()]
+
+    def main_kind(self) -> str:
+        return self.main or self.engine_box.currentData()
+
+    def _called(self, kind: str) -> str:
+        """In words, also of a second one of the same kind."""
+        return rigs_mod.program_words(kind, {"called": self.names[kind].text()} if kind in self.names else None)
+
+    def _placing(self) -> dict:
+        """How each further kind goes with the setup, see newrig.placing. Those that exist already stay as they are, but for the optical path."""
+        own = self.kept.get(self.main)
+        recorder = own is not None and any(place == "imaging" for place in streams.named(own, "auxrec").values())
+        out = newrig.placing(self.main_kind(), self._more(), recorder)
+        for kind in out:
+            rig = (self.cfgs.get(kind) or self.kept.get(kind) or {}).get("rig") or {}
+            if kind in self.paths:
+                out[kind] = ("beside", rig["beside"]) if rig.get("beside") else ("page", rig.get("page"))
+            if out[kind][0] == "beside" and kind not in self.kept:
+                out[kind] = "beside", self.more[kind][1].currentData() if self._asks_path(kind) else lightpath.SEPARATE
+        return out
+
+    def _asks_path(self, kind: str) -> bool:
+        return kind_of(kind) in newrig.IMAGING and self.main_kind() in newrig.IMAGING
+
+    def _kinds_changed(self, *_) -> None:
+        """What can be ticked depends on the first kind, and the modules of the machine follow."""
+        main = self.main_kind()
+        for kind, (box, path) in self.more.items():
+            box.setVisible(kind != main)
+            path.setVisible(kind != main and box.isChecked() and self._asks_path(kind))
+        modules = {MODULE[kind_of(k)] for k in (main, *self._more())}
+        for module in modules ^ self._ticked:
+            if (box := self.machine.boxes[module]).isEnabled():
+                box.setChecked(module in modules)
+        self._ticked = modules
+        self._check()
+
+    def _together(self):
+        """The computer for all kinds."""
+        sharing = [self.main_kind(), *(k for k, (how, path) in self._placing().items() if how == "beside" and lightpath.path_of(path) == lightpath.SHARED)]
+        cfgs = {}
+        for kind, cfg in {**self.kept, **self.cfgs}.items():
+            hardware = cfg["hardware"]
+            usual = hardware.get("usual_camera")
+            cfgs[kind] = {**cfg, "hardware": {**hardware, "camera": usual}} if hardware.get("camera") == "auto" and usual else cfg
+        return computer.together(list(cfgs.values()), [c for k, c in cfgs.items() if k in sharing])
+
+    def _tabs(self) -> QtWidgets.QTabBar:
+        """Which kind is asked for, if there are several."""
+        tabs = QtWidgets.QTabBar()
+        tabs.setDrawBase(False)
+        tabs.setExpanding(False)
+        tabs.currentChanged.connect(self._to_kind)
+        return tabs
+
+    def _fill_tabs(self) -> None:
+        for tabs in self.kind_tabs:
+            tabs.blockSignals(True)
+            while tabs.count():
+                tabs.removeTab(0)
+            for kind in self.cfgs:
+                tabs.addTab(self._called(kind))
+            tabs.setCurrentIndex(list(self.cfgs).index(self.kind))
+            tabs.setVisible(len(self.cfgs) > 1)
+            tabs.blockSignals(False)
+
+    def _to_kind(self, i: int) -> None:
+        kind = list(self.cfgs)[i]
+        if self.page == 2 and self.wrong:  # it is said beside the field; leaving it would lose it
+            self._fill_tabs()
+            return
+        self.kind = kind
+        self._show(self.page)
 
     # ------------------------------------------------------------------ pages
     def _scroll(self) -> tuple[QtWidgets.QScrollArea, QtWidgets.QVBoxLayout]:
@@ -96,32 +214,100 @@ class RigDialog(QtWidgets.QDialog):
         self.engine_box = QtWidgets.QComboBox()
         for engine, made in rigs_mod.ENGINES.items():
             if made is not None:
-                words = rigs_mod.ENGINE_NAMES[engine]
-                self.engine_box.addItem(words[0].upper() + words[1:], engine)
+                self.engine_box.addItem(_words(engine), engine)
         self.name_edit = QtWidgets.QLineEdit(self.name)
         self.name_edit.setPlaceholderText("e.g. rig5-wf-1c")
-        self.title_edit = QtWidgets.QLineEdit(self.cfg["rig"].get("title", "") if self.cfg else "")
+        own = self.cfgs.get(self.main) or self.kept.get(self.main)
+        self.title_edit = QtWidgets.QLineEdit(own["rig"].get("title", "") if own else "")
         self.title_edit.setPlaceholderText("e.g. Widefield, one camera, 470 nm")
-        if self.cfg:
-            self.engine_box.setCurrentIndex(self.engine_box.findData(self.cfg["rig"]["engine"]))
+        if own:
+            self.engine_box.setCurrentIndex(self.engine_box.findData(self.main))
             self.engine_box.setEnabled(False)
             self.name_edit.setEnabled(False)
+            self.title_edit.setEnabled(not self.by_hand)
         self.name_edit.textChanged.connect(self._check)
         self.title_edit.textChanged.connect(self._check)
-        self.machine = MachinePanel(self.name, self.cfg["rig"] if self.cfg else None)
+        self.machine = MachinePanel(self.name, own["rig"] if own else None)
+        self.machine.setVisible(not self.by_hand)
         self.machine.changed.connect(self._check)
         lay.addWidget(self.machine)
-        lay.addWidget(theme.form_field("What its devices are for (one kind at a time; the others of this machine are setups that it opens as pages)", self.engine_box))
+        lay.addWidget(theme.form_field("What it is for", self.engine_box))
+        lay.addWidget(self._more_panel())
         lay.addWidget(theme.form_field("Short name, also the name of its folder", self.name_edit))
         lay.addWidget(theme.form_field("Title in the list of setups", self.title_edit))
         lay.addStretch(1)
         return page
+
+    def _more_panel(self) -> Panel:
+        """Everything else that this computer records or controls."""
+        panel = Panel("Also on this computer")
+        panel.setToolTip("Any combination. Each kind has its own devices, lines and settings")
+        grid = QtWidgets.QGridLayout()
+        grid.setHorizontalSpacing(2 * SIZE["gap"])
+        grid.setColumnStretch(1, 1)
+        self.more = {}  # engine -> (tick box, optical path)
+        self._ticked = {MODULE[kind_of(k)] for k in self.paths}  # modules of the kinds; what else is ticked is the user's
+        self.names = {}  # engine and number -> what a second one of the same kind is called
+        self._more_grid = grid
+        for kind in (*(k for k, made in rigs_mod.ENGINES.items() if made is not None), *(k for k in self.paths if k != kind_of(k) and k != self.main)):
+            self._more_row(kind)
+        panel.body.addLayout(grid)
+        self.again_btn = QtWidgets.QPushButton("Add a second one")
+        self.again_btn.setToolTip("Another one of the same kind, such as a second widefield microscope, with devices and settings of its own")
+        menu = QtWidgets.QMenu(self.again_btn)
+        for kind in newrig.AGAIN:
+            menu.addAction(_words(kind)).triggered.connect(lambda _=False, k=kind: self.add_again(k))
+        self.again_btn.setMenu(menu)
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(self.again_btn)
+        row.addStretch(1)
+        panel.body.addLayout(row)
+        self.engine_box.currentIndexChanged.connect(self._kinds_changed)
+        return panel
+
+    def _more_row(self, kind: str) -> None:
+        """One kind that can be ticked. kind: an engine, with a number if it is a second one."""
+        box, path, r = QtWidgets.QCheckBox(_words(kind)), QtWidgets.QComboBox(), self._more_grid.rowCount()
+        path.addItem("Shares the optical path: only one of them at a time", lightpath.SHARED)
+        path.addItem("Optical path of its own: both can record at the same time", lightpath.SEPARATE)
+        path.setAccessibleName(f"Optical path of {_words(kind)}")
+        path.setToolTip("On a shared path the light of one can destroy the detectors of the other. pyRIS then refuses to start one while the other is in use")
+        rig = (self.cfgs.get(kind) or self.kept.get(kind) or {}).get("rig") or {}
+        if kind in self.paths:
+            box.setChecked(True)
+            box.setEnabled(False)
+            box.setToolTip("Part of this setup already" + (". Its rig file was written by hand and is not changed here" if kind in self.kept else ""))
+            path.setCurrentIndex(path.findData(lightpath.path_of(rig.get("beside"))))
+            path.setEnabled(kind in self.cfgs)
+        self._more_grid.addWidget(box, r, 0)
+        self._more_grid.addWidget(path, r, 1)
+        if kind != kind_of(kind):
+            name = self.names[kind] = QtWidgets.QLineEdit(str(rig.get("called") or ""))
+            name.setPlaceholderText("Name, e.g. Left microscope")
+            name.setAccessibleName(f"Name of {_words(kind)}")
+            name.setEnabled(kind not in self.kept)
+            name.textChanged.connect(self._check)
+            self._more_grid.addWidget(name, r, 2)
+        self.more[kind] = box, path
+        box.toggled.connect(self._kinds_changed)
+        path.currentIndexChanged.connect(self._check)
+
+    def add_again(self, kind: str) -> str:
+        """Another one of this kind: its key, for example widefield-2. Empty: there are nine already."""
+        for n in range(2, 10):
+            if (key := f"{kind}-{n}") not in self.more:
+                self._more_row(key)
+                self.more[key][0].setChecked(True)
+                return key
+        return ""
 
     def _devices_page(self):
         page = QtWidgets.QWidget()
         lay = QtWidgets.QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])
+        self.kind_tabs = [self._tabs(), self._tabs()]
+        lay.addWidget(self.kind_tabs[0])
         self.devices_area, self.devices_lay = self._scroll()
         lay.addWidget(self.devices_area, 1)
         lay.addWidget(self._computer_panel())  # below the list, so that it is seen while devices are chosen
@@ -130,7 +316,7 @@ class RigDialog(QtWidgets.QDialog):
     # ------------------------------------------------------------------ the computer for these devices
     def _computer_panel(self) -> Panel:
         panel = Panel("Recommended computer")
-        panel.setToolTip("For this setup alone, at the highest speed of its devices. Nothing is refused because of it")
+        panel.setToolTip("For all devices of this setup on this computer together, at their highest speed. Nothing is refused because of it")
         self.no_camera = theme.label("Shown when the camera is chosen.")
         panel.body.addWidget(self.no_camera)
         self.computer_table = QtWidgets.QWidget()
@@ -158,7 +344,7 @@ class RigDialog(QtWidgets.QDialog):
             self._recommend()
 
     def _recommend(self):
-        wanted = computer.wanted(self.cfg)
+        wanted = self._together()
         self.no_camera.setVisible(wanted is None)
         self.computer_table.setVisible(wanted is not None)
         if wanted is None:
@@ -191,6 +377,7 @@ class RigDialog(QtWidgets.QDialog):
         lay = QtWidgets.QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])
+        lay.addWidget(self.kind_tabs[1])
         row = QtWidgets.QHBoxLayout()
         self.look_btn = QtWidgets.QPushButton("Look on this computer")
         self.look_btn.setToolTip("Lists the NI boards and COM ports of this computer as choices. Nothing is opened or switched")
@@ -199,6 +386,8 @@ class RigDialog(QtWidgets.QDialog):
         row.addWidget(self.look_btn)
         row.addWidget(self.found, 1)
         lay.addLayout(row)
+        self.boards = theme.Status("warning", "")  # two kinds on one board
+        lay.addWidget(self.boards)
         area, self.wires_lay = self._scroll()
         lay.addWidget(area, 1)
         return page
@@ -225,12 +414,14 @@ class RigDialog(QtWidgets.QDialog):
     def _show(self, page: int) -> None:
         self.pages.setCurrentIndex(page)
         self.head.setText(f"{page + 1} of {len(PAGES)}: {PAGES[page]}")
-        self.help.setText(("Everything can be changed later, except the kind of setup and its short name.",
+        self.help.setText(("Everything can be changed later, except the first kind and the short name. Equipment can be added at any time.",
                            "Choose the hardware from what pyRIS supports. What you do not know yet can stay open.",
                            "Enter only what you know. What is empty is shown as not set, and pyRIS does not use it.",
                            "")[page])
         self.help.setVisible(bool(self.help.text()))
         self.back_btn.setEnabled(page > 0)
+        if page in (1, 2):
+            self._fill_tabs()
         self.next_btn.setText("Next" if page < len(PAGES) - 1 else "Save setup")
         if page == 1:
             self._fill_devices()
@@ -241,23 +432,48 @@ class RigDialog(QtWidgets.QDialog):
         self._check()
 
     def _back(self):
-        self._show(self.page - 1)
+        """One kind after the other, then the page before."""
+        kinds, page = list(self.cfgs), self.page
+        if page in (1, 2) and self.kind != kinds[0]:
+            self.kind = kinds[kinds.index(self.kind) - 1]
+        else:
+            page, self.kind = page - 1, kinds[-1] if page > 1 else kinds[0]
+        self._show(page)
 
     def _next(self):
-        if self.page == 0:
-            engine = self.engine_box.currentData()
-            if self.cfg is None or self.cfg["rig"]["engine"] != engine:
-                self.cfg = newrig.empty(engine)
-            self.name = self.name_edit.text().strip()
-            self.cfg["rig"]["title"] = self.title_edit.text().strip()
-            for key, value in self.machine.about().items():
-                self.cfg["rig"].pop(key, None)
-                if value is not None:
-                    self.cfg["rig"][key] = value
-        if self.page < len(PAGES) - 1:
-            self._show(self.page + 1)
+        kinds, page = list(self.cfgs), self.page
+        if page == 0:
+            self._take_setup()
+            page, self.kind = 1, next(iter(self.cfgs))
+        elif page in (1, 2) and self.kind != kinds[-1]:
+            self.kind = kinds[kinds.index(self.kind) + 1]
+        elif page < len(PAGES) - 1:
+            page, self.kind = page + 1, kinds[0]
         else:
-            self._save()
+            return self._save()
+        self._show(page)
+
+    def _take_setup(self) -> None:
+        """What the first page says: the setup itself, and a part for each further kind."""
+        main, placing, old = self.main_kind(), self._placing(), self.cfgs
+        self.name = self.name_edit.text().strip()
+        title = self.title_edit.text().strip()
+        self.cfgs = {k: old.get(k) or newrig.empty(kind_of(k)) for k in (main, *placing) if k not in self.kept}
+        for kind, cfg in self.cfgs.items():
+            rig = cfg["rig"]
+            if kind == main:
+                rig["title"] = title
+                for key, value in self.machine.about().items():
+                    rig.pop(key, None)
+                    if value is not None:
+                        rig[key] = value
+            else:
+                how, value = placing[kind]
+                rig.update({"title": rig["title"] or f"{title}: {self._called(kind)}", how: value})
+                rig.pop("page" if how == "beside" else "beside", None)
+                rig.pop("called", None)
+                if kind in self.names and self.names[kind].text().strip():
+                    rig["called"] = self.names[kind].text().strip()
 
     def _check(self, *_) -> None:
         """Whether the page can be left, and why not."""
@@ -266,6 +482,17 @@ class RigDialog(QtWidgets.QDialog):
             name, title = self.name_edit.text().strip(), self.title_edit.text().strip()
             problem = "" if self.path else newrig.check_name(name, rigs_mod.RIG_FOLDER)
             quiet = not name  # nothing was typed yet
+            called = [self._called(k) for k in (self.main_kind(), *self._more())]
+            twice = next((c for c in called if called.count(c) > 1), "")
+            named = f"Two are called {twice}. Give each its own name." if twice else next(filter(None, (newrig.check_public(c) for c in called)), "")
+            if self.by_hand:
+                if not self.cfgs and not set(self._more()) - set(self.kept):
+                    quiet, problem = True, "Tick what is new."
+                self.next_btn.setEnabled(not (problem or named))
+                self.msg.set("error", named) if named else self.msg.clear()
+                return
+            if not problem and named:
+                quiet, problem = False, named
             if not problem:
                 quiet, problem = not title, "Enter a title." if not title else newrig.check_public(title)
             if not problem:
@@ -276,10 +503,18 @@ class RigDialog(QtWidgets.QDialog):
         if self.page == 2 and self.wrong:
             problem = f"{len(self.wrong)} {'entry' if len(self.wrong) == 1 else 'entries'} cannot be used: see beside the fields."
         elif self.page == 2:
-            wrong = catalogue.problems(self.cfg)
+            all_ = {self._called(k): c for k, c in {**self.kept, **self.cfgs}.items()}
+            wrong = catalogue.problems(self.cfg) + (catalogue.clashes(all_) if self._last_kind() else [])
             problem = wrong[0] if wrong else ""
+            boards = catalogue.same_boards(all_)
+            self.boards.setVisible(bool(boards))
+            self.boards.setText(" ".join(boards))
         self.next_btn.setEnabled(not problem)
         self.msg.set("error", problem) if problem else self.msg.clear()
+
+    def _last_kind(self) -> bool:
+        """Nothing more is asked after this one: before, a line that two kinds have can still be changed at the other one."""
+        return self.kind == list(self.cfgs)[-1]
 
     # ------------------------------------------------------------------ devices
     def _fill_devices(self):
@@ -316,10 +551,10 @@ class RigDialog(QtWidgets.QDialog):
         self._describe(box, what)
         panel.body.addWidget(box)
         panel.body.addWidget(what)
-        if kind == "camera" and len(self.cfg["cameras"]) > 1:
+        if kind == "camera" and self.cfg["rig"]["engine"] == "widefield":
             number = QtWidgets.QComboBox()
             number.setObjectName("number of cameras")
-            for n in range(1, len(self.cfg["cameras"]) + 1):
+            for n in range(1, newrig.MOST_CAMERAS + 1):
                 number.addItem(f"{n} camera" + ("s" if n > 1 else ""), n)
             number.setCurrentIndex(number.findData(len(installed_cameras(self.cfg))))
             number.currentIndexChanged.connect(lambda _i: self._set_cameras(number.currentData()))
@@ -534,33 +769,48 @@ class RigDialog(QtWidgets.QDialog):
 
     def _fill_save(self):
         path = self._path()
-        open_ = newrig.not_ready(self.cfg)
+        missing = {k: newrig.not_ready(cfg) for k, cfg in self.cfgs.items()}
+        several = len(self.cfgs) > 1
+        open_ = [f"{self._called(k)}: {text}" if several else text for k, texts in missing.items() for text in texts]
+        complete = [k for k, texts in missing.items() if not texts]
         _, problem = newrig.private_place(path)
         self.where.setText(f"The setup is saved in {path.parent}, as rig.yaml and TODO.md. It is on this computer only. For the other computers of "
                            "the lab, commit this folder and open a pull request.")
         self.here_box.setEnabled(not problem)
+        self.here_box.setVisible(not self.by_hand)
         self.private.setText(problem)
         self.private.setVisible(bool(problem))
         if not problem and self.path is not None:
             here = any(r.id == self.name for r in rigs_mod.for_computer(rigs_mod.rigs(), newrig.host()))
             self.here_box.setChecked(here)
             self.here_box.setEnabled(not here)
-        self.checked_box.setEnabled(not open_)
-        self.checked_box.setChecked(not open_ and bool(self.cfg["rig"].get("ready")) and newrig.wiring(self.cfg) == self.before)
-        rows = [("", f"{len(open_)} still open. Until then the setup runs with simulated devices only:")] if open_ else \
+        self.checked_box.setEnabled(bool(complete))
+        self.checked_box.setText("I have checked these lines and ports at the setup: pyRIS may use its hardware" if not several or not open_ else
+                                 f"I have checked the lines and ports of {', '.join(map(self._called, complete)) or 'none'}: pyRIS may use this hardware")
+        self.checked_box.setChecked(bool(complete) and all(self.cfgs[k]["rig"].get("ready") and newrig.wiring(self.cfgs[k]) == self.before.get(k) for k in complete))
+        rows = [("", f"{len(open_)} still open. Until then {'what they belong to' if several else 'the setup'} runs with simulated devices only:")] if open_ else \
             [("ok", "Everything that the devices need is entered.")]
         self.todo.set_rows(rows + [("warning", text) for text in open_])
 
     def _save(self):
-        cfg, path = copy.deepcopy(self.cfg), self._path()
-        cfg["rig"]["ready"] = self.checked_box.isEnabled() and self.checked_box.isChecked()
+        cfgs, path = copy.deepcopy(self.cfgs), self._path()
+        checked = self.checked_box.isEnabled() and self.checked_box.isChecked()
+        whole = self._together() if len({**self.kept, **self.cfgs}) > 1 else None
         if self.path is None and path.parent.exists():  # made meanwhile
             self.msg.set("error", newrig.check_name(self.name, rigs_mod.RIG_FOLDER))
             return
+        all_ = {**self.kept, **cfgs}  # the setup itself first
+        newrig.tell_boards_apart({self.main_kind(): all_[self.main_kind()], **all_}, [k for k in cfgs if k not in self.paths])
         try:
-            newrig.write(path, cfg)
-            self.path = path  # saved: another try after an error below changes it
-            newrig.write_private(path, self.here_box.isEnabled() and self.here_box.isChecked())
+            for kind, cfg in cfgs.items():
+                cfg["rig"]["ready"] = checked and not newrig.not_ready(cfg)
+                newrig.write(self.paths.get(kind) or (path if kind == self.main_kind() else path.parent / kind / "rig.yaml"), cfg, whole)
+                self.path = path  # saved: another try after an error below changes it
+            if not self.by_hand:
+                newrig.write_private(path, self.here_box.isEnabled() and self.here_box.isChecked())
+            if self.machine.listener and self.machine.root:
+                shared.enter(all_[self.main_kind()]["rig"]["machine"]["of"], self.machine.root)
+                shared.tell_in_thread(path)
         except (OSError, ValueError) as error:
             self.msg.set("error", f"Not everything could be saved: {error}")
             return

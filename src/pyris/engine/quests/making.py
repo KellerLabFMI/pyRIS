@@ -35,6 +35,11 @@ SIDE_UM, DEEP_UM = 8.0, 20.0  # around an image, for the views from the side: to
 FINEST = 0.2, 1.0  # µm: smaller pixels and smaller steps in z are joined there
 GUESSED = 15  # rounds with a PSF that was guessed from the images
 AROUND_SPOT_UM = 2.5
+LONG_UM, LEAST_LONG_UM = 44.0, 20.0  # a longer piece of a dendrite, for the headset: so long and wide at most, and at least so long
+LONG_TILES, LONG_EACH, LONG_TRIES = 3, 8, 24  # images of TILE along a side of it, at most; pieces of a recording; places from which a dendrite is followed
+MARGIN_UM, DEEPER = 3.0, 3  # around it; and depths above and below
+BESIDE_UM = 4.0, 3.5  # in z and to the sides: marks so near to it are asked about
+SAME_WAY_UM = 1.5  # what lies nearer to one that was followed is the same dendrite
 SPOT_UM = 0.45  # radius of the mark at a place where a spine may point straight up or down
 AT_EDGE = 4  # pixels: what is nearer to the edge of an image is not asked about
 BINNING = 2  # body parts: so many pixels of the camera become one, as for the live tracking
@@ -55,7 +60,8 @@ def _first_line(movie) -> int:
 
 
 # ------------------------------------------------------------------ spines
-def spines(source: Source, networks: tuple, known: set, step):
+def spines(source: Source, networks: tuple, known: set, step, long: bool = False):
+    """long: longer pieces of dendrites, for the headset."""
     from ..playback import open_movie
     from ..twophoton import spines as s3
     from ..twophoton import stacklook, zlayout, zstack
@@ -88,6 +94,20 @@ def spines(source: Source, networks: tuple, known: set, step):
         sure = np.array([x.probability for x in got.spines])
     whole, sides = _whole_numbers(images), _Sides(s.images, s.size_um, part("Deconvolving"))
     top = int(np.ceil(_first_line(movie) * s.size_um[1] / size[1]))
+    if long:
+        step("Following the dendrites")
+        for number, (box, way) in enumerate(_long_pieces(s.images, s.size_um, spots * size + np.array(size) / 2, images.shape, size, top), files.LONG):
+            if number in known:
+                continue
+            first, shape = np.array([b.start for b in box]), np.array([b.stop - b.start for b in box])
+            at, way = spots - first, way / size - 0.5 - first
+            near = np.array([(((way - a) * size / (BESIDE_UM[0], BESIDE_UM[1], BESIDE_UM[1])) ** 2).sum(1).min() < 1 for a in at], bool)
+            asked = np.flatnonzero(near & (at[:, 0] >= 1) & (at[:, 0] <= shape[0] - 2) & (at[:, 1:] >= AT_EDGE).all(1) & (at[:, 1:] <= shape[1:] - 1 - AT_EDGE).all(1))
+            half = shape * size / 2
+            yield Question("spines", source.setup, source.base, whole[box], um=(size[1], size[2]), z_um=np.asarray(s.z_um[box[0]], np.float32),
+                           marks=_renumbered(labels[box], asked + 1), places=at[asked].astype(np.float32), sure=sure[asked].astype(np.float32), way=way.astype(np.float32),
+                           made=made, name=files.name_for(source.base, number), **sides.around(first * size + half, half, MARGIN_UM, half[0] + 2 * MARGIN_UM))
+        return
     for number, (d, y0, x0) in enumerate(_places_for_spines(images, spots, _chance(source), top)):
         if number in known:
             continue
@@ -106,6 +126,66 @@ def spines(source: Source, networks: tuple, known: set, step):
                        marks=marks, places=there.astype(np.float32), sure=how_sure.astype(np.float32), upright=np.arange(len(there)) >= len(asked), made=made,
                        name=files.name_for(source.base, number), **sides.around([(d + 0.5) * size[0], *((v + TILE / 2) * n for v, n in zip((y0, x0), size[1:]))],
                                                                                 [n / 2 * v for n, v in zip((2 * AROUND + 1, TILE, TILE), size)]))
+
+
+def _long_pieces(images, size_um, spots_um, shape, size, top: int = 0) -> list[tuple]:
+    """[(slices of the images with this shape and size of a voxel, way [place, (z, y, x)] in µm from the corner of the stack)]. images: of the stack, with voxels of
+    size_um. spots_um: where a network sees spines, for there are dendrites. top: lines that show nothing."""
+    from ..twophoton import dendrite
+    finder = dendrite.Finder(images, size_um)
+    left, plane = finder.light.max(0), finder.size[1:]
+    left[:int(np.ceil(top * size[1] / plane[0]))] = 0
+    seeds, out = [], []
+    for y, x in spots_um[:, 1:]:  # those with the most spines around them first
+        seeds.append((-(np.hypot(*(spots_um[:, 1:] - (y, x)).T) < 5).sum(), y, x))
+    seeds = [s[1:] for s in sorted(seeds)]
+    for _ in range(LONG_TRIES):
+        seeds = [s for s in seeds if left[tuple(np.minimum((np.array(s) / plane).astype(int), np.array(left.shape) - 1))]]
+        if seeds:
+            at = seeds.pop(0)
+        else:  # the brightest place that is left
+            j, i = np.unravel_index(left.argmax(), left.shape)
+            if left[j, i] < 2 * dendrite.CLEAR * finder.noise:
+                break
+            at = (j + 0.5) * plane[0], (i + 0.5) * plane[1]
+        points = finder.whole(*at)
+        way = finder.way(points) if len(points) > 1 else np.zeros((0, 3))
+        free = np.ones(left.shape, bool)
+        free[tuple(np.clip((np.vstack([(0, *at), way])[:, 1:] / plane).astype(int), 0, np.array(left.shape) - 1).T)] = False
+        new = way[left[tuple(np.clip((way[:, 1:] / plane).astype(int), 0, np.array(left.shape) - 1).T)] > 0]  # where it lies along another one it is not shown twice
+        left[ndimage.distance_transform_edt(free, sampling=plane) < SAME_WAY_UM] = 0
+        while len(new) > 1:
+            large = np.maximum.accumulate(np.ptp(np.stack([np.maximum.accumulate(new[:, 1:]), np.minimum.accumulate(new[:, 1:])]), axis=0).max(1)) > LONG_UM
+            broken = np.hypot(*np.diff(new[:, 1:], axis=0).T) > 2 * dendrite.EVERY / dendrite.IN_Z
+            end = min(int(large.argmax()) if large.any() else len(new), int(broken.argmax()) + 1 if broken.any() else len(new))
+            piece, new = _in_a_box(new[:end], shape, size, top), new[end:]
+            if piece is not None:
+                out.append(piece)
+        if len(out) >= LONG_EACH:
+            break
+    return out[:LONG_EACH]
+
+
+def _in_a_box(way, shape, size, top: int) -> tuple | None:
+    """What of it is in an image that is some TILEs high and wide: the training cuts it into these again. None: too little."""
+    from ..twophoton.dendrite import length_um
+    box = []
+    for axis in (1, 2):
+        first, n = (top if axis == 1 else 0), shape[axis]
+        first = min(first, n - TILE)
+        low, high = way[:, axis].min() / size[axis], way[:, axis].max() / size[axis]
+        many = int(np.clip(np.ceil((high - low + 2 * MARGIN_UM / size[axis]) / TILE), 1, min(LONG_TILES, (n - first) // TILE)))
+        start = int(np.clip(round((low + high - many * TILE) / 2), first, n - many * TILE))
+        box.append(slice(start, start + many * TILE))
+    inside = np.all([(way[:, k + 1] / size[k + 1] >= b.start + AT_EDGE) & (way[:, k + 1] / size[k + 1] <= b.stop - AT_EDGE) for k, b in enumerate(box)], axis=0)
+    parts, n = ndimage.label(inside)
+    if not n:
+        return None
+    way = way[parts == 1 + np.argmax(np.bincount(parts.ravel())[1:])]
+    if length_um(way * (0, 1, 1)) < LEAST_LONG_UM:
+        return None
+    low, high = int(way[:, 0].min() / size[0]) - DEEPER, int(way[:, 0].max() / size[0]) + DEEPER + 1
+    return (slice(max(0, low), min(shape[0], high)), *box), way
 
 
 def _upright(images, corner, size, marks) -> np.ndarray | None:
@@ -163,9 +243,9 @@ class _Sides:
                 images = _linear(images, (np.arange(m) + 0.5) * images.shape[axis] / m - 0.5, axis)
         return images
 
-    def around(self, middle_um, half_um) -> dict:
-        """The fields of the question whose image has this middle and is so large."""
-        reach = DEEP_UM, *(h + SIDE_UM for h in half_um[1:])
+    def around(self, middle_um, half_um, side_um: float = SIDE_UM, deep_um: float = DEEP_UM) -> dict:
+        """The fields of the question whose image has this middle and is so large. side_um: more to each side; deep_um: from its middle up and down."""
+        reach = deep_um, *(h + side_um for h in half_um[1:])
         first = [max(0, int((m - r) / d)) for m, r, d in zip(middle_um, reach, self.size_um)]
         last = [int(np.ceil((m + r) / d)) for m, r, d in zip(middle_um, reach, self.size_um)]
         return {"sides": self.images[(slice(None), *(slice(a, b) for a, b in zip(first, last)))].copy(), "sides_um": self.size_um, "sides_made": self.made,
@@ -364,8 +444,8 @@ def _place(folder, source: Source) -> tuple[str, tuple]:
     return files.recording_of(files.name_for(source.base, 0)), at
 
 
-def run(source: Source, folder: str, networks: tuple, news, scratch: str | None = None, scales: dict | None = None) -> None:
-    """scales: sizes of a pixel as entered or found, for files that do not say it (zlayout.um_for). scratch: folder for what is only needed meanwhile. The desk deletes it, also after it has ended this process in the middle."""
+def run(source: Source, folder: str, networks: tuple, news, scratch: str | None = None, scales: dict | None = None, long: bool = False) -> None:
+    """long: longer pieces of dendrites (spines only). scales: sizes of a pixel as entered or found, for files that do not say it (zlayout.um_for). scratch: folder for what is only needed meanwhile. The desk deletes it, also after it has ended this process in the middle."""
     from ..compression import _set_low_priority
     from ..helpers import _end_with_program
     _set_low_priority()
@@ -378,7 +458,7 @@ def run(source: Source, folder: str, networks: tuple, news, scratch: str | None 
             from ..playback import open_movie
             from ..twophoton.zlayout import um_for
             source = replace(source, um=um_for(scales, open_movie(source.path, 0, source.records or None))[::-1])
-        for q in MAKE[source.game](source, networks, _known(folder, source), lambda words: news.put(("step", words))):
+        for q in MAKE[source.game](source, networks, _known(folder, source), lambda words: news.put(("step", words)), **({"long": True} if long else {})):
             q.place, q.stage_um = place, at
             files.write(folder, q)
             news.put(("made", q.name))

@@ -17,6 +17,7 @@ One of five places in the brain is never learned from. There the network in use 
 
 import argparse
 import copy
+import dataclasses
 import json
 import shutil
 import sys
@@ -72,7 +73,22 @@ def read(labels: Path) -> list[Example]:
             top = here[image[tuple(here.T)].argmax()]
             spots.append(((float(top[0]), *here[here[:, 0] == top[0]].mean(0)[1:].tolist()), YES))
         step = float(np.abs(np.diff(q.z_um)).mean())
-        out.append(Example(q.name, q.place or q.recording, image, kind, spots, (step, *q.um), np.asarray(q.z_um, float)))
+        out += _in_tiles(Example(q.name, q.place or q.recording, image, kind, spots, (step, *q.um), np.asarray(q.z_um, float)))
+    return out
+
+
+def _in_tiles(e: Example) -> list[Example]:
+    """A longer piece of a dendrite, which somebody has seen in a headset, is some images high and wide. Those of them in which something is known."""
+    n, (h, w) = spines.TILE, e.image.shape[1:]
+    if (h, w) == (n, n) or h % n or w % n:
+        return [e]
+    out = []
+    for y in range(0, h, n):
+        for x in range(0, w, n):
+            here = slice(None), slice(y, y + n), slice(x, x + n)
+            spots = [((at[0], at[1] - y, at[2] - x), what) for at, what in e.spots if 0 <= at[1] - y < n and 0 <= at[2] - x < n]
+            if spots or (e.kind[here] != UNKNOWN).any():
+                out.append(dataclasses.replace(e, name=f"{e.name}-{y // n}{x // n}", image=e.image[here], kind=e.kind[here], spots=spots))
     return out
 
 

@@ -355,7 +355,7 @@ class OpticsTab(QtWidgets.QWidget):
         for key in ("main_dichroic", "blocker"):
             if s.get(key) == old:
                 s[key] = new
-        for cp in s.get("camera_paths", {}).values():
+        for cp in [step for p in s.get("camera_paths", {}).values() for step in (p, *(p.get("more") or []))]:
             for key in ("splitter", "emission"):
                 if cp.get(key) == old:
                     cp[key] = new
@@ -432,21 +432,25 @@ class OpticsTab(QtWidgets.QWidget):
         self.main_box = self._combo(s.get("main_dichroic"), names)
         self.paths_form.addRow("Primary dichroic", self.main_box)
         self.cam_boxes = {}
+        n = max(1, len(installed_cameras(self.cfg)) - 1, *(1 + len(p.get("more") or []) for p in (s.get("camera_paths") or {}).values()))
         for i in installed_cameras(self.cfg):
             cam = self.cfg["cameras"][i]
             cp = s.get("camera_paths", {}).get(str(i), {})
-            sp = self._combo(cp.get("splitter"), names)
-            use = QtWidgets.QComboBox()
-            use.addItems(["transmit", "reflect"])
-            use.setCurrentText(cp.get("splitter_use", "transmit"))
-            use.currentTextChanged.connect(self._paths_edited)
+            steps = []
+            for k, step in enumerate([cp, *(cp.get("more") or []), *[{}] * n][:n]):  # one after the other, as the light meets them
+                sp = self._combo(step.get("splitter"), names)
+                use = QtWidgets.QComboBox()
+                use.addItems(["transmit", "reflect"])
+                use.setCurrentText(step.get("splitter_use") or "transmit")
+                use.currentTextChanged.connect(self._paths_edited)
+                row = QtWidgets.QHBoxLayout()
+                row.addWidget(sp, 2)
+                row.addWidget(use, 1)
+                self.paths_form.addRow(f"Camera {i} ({cam['suffix']}) splitter" + f" {k + 1}" * (n > 1), row)
+                steps.append((sp, use))
             em = self._combo(cp.get("emission"), names)
-            row = QtWidgets.QHBoxLayout()
-            row.addWidget(sp, 2)
-            row.addWidget(use, 1)
-            self.paths_form.addRow(f"Camera {i} ({cam['suffix']}) splitter", row)
             self.paths_form.addRow(f"Camera {i} emission filter", em)
-            self.cam_boxes[i] = (sp, use, em)
+            self.cam_boxes[i] = (*steps[0], em, steps[1:])
         self._busy = False
 
     def _paths_edited(self, *_):
@@ -462,8 +466,9 @@ class OpticsTab(QtWidgets.QWidget):
         s["main_dichroic"] = val(self.main_box)
         # the path of a camera that is not on this rig is kept as it was
         s["camera_paths"] = {**(s.get("camera_paths") or {}),
-                             **{str(i): {"splitter": val(sp), "splitter_use": use.currentText(), "emission": val(em)}
-                                for i, (sp, use, em) in self.cam_boxes.items()}}
+                             **{str(i): {"splitter": val(sp), "splitter_use": use.currentText(), "emission": val(em),
+                                         **({"more": [{"splitter": val(a), "splitter_use": b.currentText()} for a, b in more]} if more else {})}
+                                for i, (sp, use, em, more) in self.cam_boxes.items()}}
         if has_opto(self.cfg):
             s["laser_nm"] = float(self.laser_nm.value()) or None
         self._save()

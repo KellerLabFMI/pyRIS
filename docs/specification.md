@@ -50,7 +50,7 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
 
 ## 2a. Setups, devices and drivers (rigs.py, drivers/)
 
-- Merged in this order, later wins: `DEFAULTS` → `rigs/<setup>/rig.yaml` → the same file in the lab's private settings (see `setups-and-devices.md`) → `settings.yaml` and `session.yaml` (or the
+- Merged in this order, later wins: `DEFAULTS` → `rigs/<setup>/rig.yaml` → the lab's private settings, one file per computer with sections for its parts (`read_private`; see `setups-and-devices.md`) → `settings.yaml` and `session.yaml` (or the
   profile) → the settings of the device in use from `devices/`. Exception: `laser.max_power_mw` is the lower one.
 - `drivers.connect` opens a device where it lives (camera and board in their processes, the laser in the engine) and
   reports which one it is; the engine then applies the same settings, so both sides plan with the same numbers.
@@ -120,6 +120,27 @@ nothing but frames while it runs (its readout time, asked then, ends the run); a
   them, and most are never looked at. `window.optics` and `window.settings` build them too, so code that runs while the window opens asks
   `optics_place.made` first. New pages that show nothing by themselves should be added in the same way.
 - With hardware, the program does not start if two units have the same camera serial number (or none) or the same board.
+
+### Several kinds of recording in one setup (gui/mixed_window.py, engine/lightpath.py)
+
+- A further kind is a part of the setup: `rigs/<setup>/<engine>/rig.yaml`, not merged with that of the setup. The part says itself how it goes with it, so the
+  rig file of the setup needs no change: `rig: {page: imaging|aux}`, a page of its window (`streams.named`), or `rig: {beside: shared|separate}`, a
+  window beside it (`Rig.beside`, `Rig.programs`). `newrig.placing` decides which.
+- What is beside has the stack ID folder, mouse folder and save folder of the setup (`config.read_rig`). On separate paths it writes its stack ID for listeners
+  into a file of its own, `<name>-<part>.json`, so that nobody reads the number of the other recording.
+- Shared path: each engine asks `other_light()` before anything shines, scans or detects (`_require_light`), and refuses with the reason. The other one
+  answers with `light_in_use`. A light or PMT that was just switched on counts for `lightpath.ANSWER_S`, until its device has told. What is not said, or
+  misspelt, is shared. Such a part cannot be opened alone, because then nothing would keep the other one dark.
+- With hardware, the program does not start if two of them have the same line, port or camera (`catalogue.clashes`).
+- Boards for cells and electrodes without imaging: the first one of the setup has `started_by: here`, the others `trigger` (`newrig.tell_boards_apart`, which also gives each its own
+  `file_ending`). They read its stack ID in the file `current_stack_id_file` that they share. Simulated ones have no wire: `EphysEngine(main=...)` gives them level and stack ID
+  of the first one. *Record* on the Overview presses only that of the Main.
+- Which imaging a page follows: `ephys/host.Host` holds the engines of all of them (`among`) and the one it follows now. Each imaging calls `Host.begins` through
+  `before_start`, before its start trigger rises, so the page never guesses from what is running. With `either` a page that is busy stays with its imaging. The
+  choice is `follows: {<setup of the page>: either | <name>}` in the settings of the setup. `engine.told` says whether the newest stack ID was written: if
+  not, the page gets none, rather than that of a recording it has not seen.
+- A second one of a kind is the folder `<kind>-2` (to 9), `config.kind_of`; its name is `rig: {called: ...}` (`rigs.program_words`). `rigs.beside_problems` refuses
+  the hardware of two that choose from the same cameras without serial numbers.
 
 ## 3. Timing (engine/timing.py)
 
@@ -220,7 +241,7 @@ it. It is the exception to "the board is the only clock": the light within a fra
   - Two LEDs take all four counters of an X Series board (`drivers/led_switch/ni.py`), because its only clock for digital outputs belongs to the stimulation. Counter 0
     makes two short pulses for each exposure, counter 1 counts them and turns its output over once per exposure, counter 2 lights the first LED when that rises and
     counter 3 the second when it falls. One LED that stays on is a static line.
-  - The two computers talk through small files beside `current_stack_id_file` (folder `..._leds`): what the Main asks for, and what the Listener answers. The Main asks
+  - The two computers talk through small files in the shared folder of the Main, beside the running stack ID (folder `..._leds`): what the Main asks for, and what the Listener answers. The Main asks
     before each run and starts the camera only after "armed". Without an answer imaging is refused with the reason, and nothing is written. During a recording
     nothing is sent that a light waits for: a slow or lost network changes nothing.
   - Frames go to their channels by the camera's own image counter (`FrameAssigner.by_count`): image k belongs to channel k % 2. The Listener samples the exposure output and
@@ -332,6 +353,10 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
   laser nor galvos, drives no line of theirs, and plays no pulses. The controls of the laser are hidden and only the Stimulation page says where to control it; the Optics page
   still counts the laser. `opto_from` is in `_acq.json`; the times of the pulses are only in the file of the auxiliary recorder. The
   other modules have the same choice in `stim_lines` (6d).
+- **More than two cameras** (`newrig.set_cameras`): `cameras`, `board.camera_trigger_lines` and `board.camera_exposure_in` get as many entries, `exposure_counters`
+  up to four. Nothing in the engine or the timing counts to two; more wired exposure outputs than counters are refused at the start. The state of LEDs beyond the
+  second one is behind the places of the cameras in `engine.static_state` (`config.light_places`). In the optics a camera path has its first splitter as before and
+  those behind it in `more`; `optics.splitters` gives all, `splitter_order` the order for the drawing. From four images on they are in two rows.
 - `cameras[i].installed: false`: no process is started for that camera and no channel offers it. Camera numbers stay
   as they are. One camera can still record two LEDs multiplexed; there is one display per LED at least.
 - An installed device that does not open is not fatal: it is reported, the rest is usable, Connect all on the Devices
@@ -721,8 +746,12 @@ after a restart because devices are opened at start.
   that a program writes and the data viewer does not know. A recording without movies has positions at 100 Hz (`RATE_HZ`) from its first to its last signal or pulse.
   A table in which every line has a time of its own is a `Timed`: photometry (`Lights`) and behaviour camera (`Camera` in `engine/behaviour/film.py`). It is in memory,
   and a gap in it is a gap in the trace. Folders of other computers (`ephys_folders`) are listed in a thread too, so that one that does not answer never holds the window.
+- **Shared folder of the Main** (`engine/shared.py`, `gui/shared_part.py`; issue #489): `data/shared/<setup>/` on the Main has the running stack ID, the save folders
+  (`linked.py`) and `setups/`, the section `rig` of each machine. `config.apply_lab` works out `current_stack_id_file` from it, only from settings: no server is asked while
+  a program starts. A Listener finds the folder from what was entered (`rigs/shared_folders.yaml`), from `rig.shared_folder` in the private settings of the Main, or from the name of its
+  computer. Only the Main makes it. An imaging program always uses its own. A path for `current_stack_id_file` in a rig file or its private file comes before all this; profiles never count.
 - **Recordings on the linked computers** (`engine/linked.py`; issue #383): each window (`BaseWindow._say_where`) writes where it saves into a small file beside
-  `current_stack_id_file`, which Main and Listeners share anyway, so nothing else has to be entered or linked. The path for the others comes from the shared folders
+  the one with the running stack ID, in the shared folder of the Main, so nothing else has to be entered or linked. The path for the others comes from the shared folders
   in the registry of Windows, or from the network folder behind a drive letter. pyRIS shares no folder and opens no port. The data viewer takes only folders that
   have answered, each tried in a thread of its own. The same file says that the computer records, at once when Record is pressed (`helpers.when_one_begins`)
   and then every 2 s: `EphysTraces.waits` and `Player.hold` are true then, and nothing is read from any linked computer. No news for 10 s counts as recording.
@@ -1490,8 +1519,24 @@ that thread for the first z series, and the 3D window when it is first opened: s
   of a million pixels at most, 0.25 s after it stood still with all. The balls are made in the process that finds the spines, and nothing of them is saved.
 - The background (`sideviews.background`) is taken away only for the picture. If only this is changed, nothing is sharpened or searched for again.
 - *Hologram* (`engine/twophoton/hologram.py`, `gui/twophoton/hologram_window.py`) runs the same first two steps for each channel, one after the other, then draws the
-  points in a thread. No graphics card is used, because the computers of the setups have none of their own. Two channels with 1.8 million points each took 0.03 to 0.06 s
+  points in a thread. *Deconvolved* runs only the second step again: the jobs that have read the images are kept until the window shows another stack (`HologramWindow._read`), and so are
+  the scenes. The channels have no common PSF if it is inferred. No graphics card is used, because the computers of the setups have none of their own. Two channels with 1.8 million points each took 0.03 to 0.06 s
   for a picture on 4 cores. A picture is drawn only after the one before, and none while anything is recorded.
+- *VR headset* (`engine/twophoton/headset.py`, `headset.html`, `gui/twophoton/headset_window.py`): a small HTTPS server in threads of its own, only while its window is open. The page loads
+  the points of all channels once, as they are (up to four channels in one volume, with 1, 2 or 4 bytes a point, and the largest value of each block of 4 points, so that empty blocks are skipped), and draws them on the
+  graphics chip of the headset with WebXR; it puts contrast and colours on them itself, so a limit that is moved there is seen at once. After that it asks once a second for the look, a few hundred
+  bytes, and for the tables of colours if they are others. What is set in the headset comes back as a numbered wish (`/wish`, `Offer.take_wishes`): the hologram window does it as if it had been set
+  there and tells the number with the next look (`Shown.done`); until then the headset keeps its own values, so that nothing jumps back. Ticks for how the images are made (`Shown.choices`) go the same way, and `Shown.words` says what is calculated. HTTPS because browsers give a page the headset only then. The certificate is made with `cryptography` and kept for
+  the user on this computer, never on the file server. Port 8443, so that headset and firewall ask only once. `Offer.waits` is set in the timer of the hologram: while anything is recorded a
+  calculation or a transfer that has begun is broken off. By USB cable the same page is reached with `adb reverse`.
+  - *Spine3D* sends its images, and dendrites and spines as two more channels (`solid.scenes`, made in a thread), all in one box. So *Images* and *Model* (`Shown.ways`) are switched in the headset without
+    loading anything: over the images they add their colour, as solid shapes the images are left out.
+  - *Speed.* A headset that misses pictures makes people sick, so it asks for an even 72 a second. The stack is drawn first, into a picture of its own; panel, words and frame are drawn sharp above
+    it. `LEVELS` limits how many points a picture may look at, whatever is in view: first the steps get longer, then the pixels fewer. `judge` goes a level down when pictures are missing and up again
+    when there is time. Each way of showing has a program of its own, made before it is needed; textures are sent in small pieces, and only the part of the panel that has changed is painted again.
+  - *Comfort.* Both eyes sample the stack at the same planes and with the same light, so that no grain differs between them. What is nearer than `CLOSE` fades. Hands and controllers are drawn on
+    black, where nothing else shows them. The stack never moves unless it is held, a hand that is lost and found again does not make it jump, and all that a controller can do is on the panel too,
+    except size, which takes both hands.
 - **Contrast in 3D** (`gui/lut_strip.py`): the strip of the image panels without an image. Its histogram is that of the points of the stack, its table of 256 colours goes to the thread that
   draws. In the hologram each channel has one; what was set by hand is kept in `hologram.own` for each channel and way of showing. *Auto contrast* takes the limits of `hologram.low` and `hologram.high`.
 
@@ -1667,7 +1712,12 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
 - **In the data viewer** (`film.py`) are the points that the window showed: those below the setting *Likelihood* of that recording are left out. The marks are the same
   (`gui/behaviour/marks.py: Marks`). Any word can be in the names of its files, so a camera is known by its `.json`, `.avi` or `_points.csv`.
 - **As a page** (`gui/behaviour/page.py`) of the auxiliary recorder or of an imaging program it is the window and the engine of the program of its own, with a `host`
-  (`engine/ephys/host.py`) that gives the stack ID, and with simulated devices the start signal. With a real camera the start signal comes over its own wire here too.
+  (`engine/ephys/host.py`) that gives the stack ID, and with simulated devices the start signal. With a real camera the start signal comes over its own wire here too,
+  or from the trigger channel of the auxiliary recorder on this computer.
+- **The start signal from the recorder** (`engine/auxrec/start_signal.py`, driver `trigger_in/recorder.py`): the read loop of the recorder writes the time of each edge and up to when all
+  are known into a named piece of memory (no file, no lock, nobody waits). The time of a sample is that of the earliest block of the last 10 s, so a late block does not move an edge. The writer of
+  the camera process holds each image until the signal is known at its time, at most one block (`analog_in.block_ms`), or 1 s if the recorder falls silent; that is not
+  counted as waiting for the disk. A recorder that does not listen ends no recording. Simulated recorders tell nothing, so that they cannot start real recordings
 - **Only the values** (`save.images: none`): the points are the raw data then. The camera process writes the time of each image (`eyefile.TimesWriter`) and gives every one of them away;
   the tracking takes one after the other (`Frames.next`, `frames.MANY` places) and is not slowed down (`room.VALUES_STEPS`). Images without points are counted and are a problem of
   the recording. While the tracking is not ready, the camera process is told to save the images (`BehaviourEngine._save_what`).
@@ -1730,11 +1780,23 @@ to use it: `quests.md`.
   Beside it stands the same place as solid shapes (`ModelView`, `engine/quests/model.py`): `dendrite.Finder` of the 3D window follows the dendrite of the mark and up to seven others from the
   brightest places around it, and what does not stand out from what lies beside it is dropped. That takes 0.3 to 1.2 s for each mark, in the thread, where a network for dendrites would have to
   run on the whole surroundings. The spines are the marks as they are now, also those that were put right. Turn, zoom and place of the two views are one (`round.together`).
+- **In a VR headset** (`engine/quests/vr.py`, `gui/quests/vr.py`): the page and the connection of the hologram (`headset.py`), with marks in the stack (`headset.Marks`). What is done to a mark
+  comes back at `/edits`, each with a number and in order: of wishes only the newest counts, but an answer must neither be lost nor done twice. The headset shows it at once, sends it again until it was
+  taken (not during a recording), and shows the marks of the computer as soon as these contain it. Places are parts of the stack; `Piece` turns them into places of the image, and `Play` does
+  the rest as if somebody had clicked there (`mark`, `move`, `click`, `finish`). So the trainings need to know nothing of it. A choice (`choice`, how the image is made) comes the same way, because it must be done once and in order as well, but belongs to no image. The headset looks for the brightest point within 0.3 µm of the tip, and
+  2.5 µm in z, because a hand is not steadier than that and the depth is not known better.
+  *Reconstruction* sends three channels: dendrites and spines (`vr.Rebuilt`, the balls of `model.Model` filled into the points of the same box by `solid.filled`, with a soft edge so that the headset draws them smooth), and the
+  light, which is not drawn beside shapes (`headset.Channel.shape`) but is where the brightest point is looked for. When a mark is said to be none, moved or added, the shapes are made and sent again.
+- **Longer dendrites** (`making._long_pieces`, `Question.way`): 1 to 3 images of 128 pixels high and wide, around at least 20 and up to 44 µm of a dendrite that `dendrite.Finder` follows between the marks of the
+  network. Their numbers begin at `files.LONG`, and only the headset asks them. Marks beside another dendrite are not asked about, and what is more than `vr.AROUND_UM` away from the way is left out of the
+  training, because it was not shown. For the training they are cut into images of the usual size (`tools/quests/train_spines.py`).
 - **The shape of a spine** (`engine/quests/shapes.py`, `gui/quests/shapes.py`) is said together with the yes, in one step: Q, W, E and R lie side by side under one hand, with F (none) and D
   (cannot tell) below them. It stands in the answer beside the yes (`Answer.spine_shapes`), not as other answers than yes: the trainings, the second look and older answers stay as they are.
   The places in the list `SPINE_SHAPES` are what is saved: new ones only at its end. The sizes below the drawings are measured in open electron microscopy of the cortex
   ([script](https://github.com/KellerLabFMI/pyRIS/blob/38d9d144/tools/quests/cortex_spines.py), no longer part of pyRIS), because no table of sizes for each shape in the cortex was found that could be read. No published model was
   taken over: those for shapes in 3D (SpineTool, NeuronStudio) are made for confocal images of 0.1 µm or finer in z. The answers are to show whether the lab's own images tell the shapes apart.
+  While one looks for what is missing, the drawings belong to the spine that was clicked last (`Play.name_shape`), and the choices of the views stay. The pictures of the depths are then cut out of
+  what is around the image (`Sides.depths`), so that they can be deconvolved and without the background as well.
 - **The picture of the keyboard** (`gui/quests/keyboard.py`) stands above the contrast, and names what each key does now. A click on a key does the same as the key, and the keys
   mean the same in all quests (Q yes, F no, D cannot tell). It and the sizes of the shapes are shown for 20 s to somebody new to a quest, counted while an image is seen; which
   quests a user knows is kept on this computer (`users.last`). The pictures keep room for it all the time, so nothing moves when it comes or goes.
@@ -1791,7 +1853,7 @@ Lights in turn through one fibre, one detector: the 405 and 561 nm lasers of rig
 - **Lights** go on only by the button and stay on between recordings, so that the seconds before a trigger have light too. They go off with Lights off, Stop
   listening, any error of the board, closing, and if the copy of a light shows no pulse for 2 s. If switching off is not confirmed, it says so.
 - **Power** of a laser with a `device` is set over its own port, refused above the lower limit of setup and device. Its emission is off while the lights are off.
-- Not run on a real board: `rigs/rig1-wf-optostim-photometry/TODO.md`.
+- Not run on a real board: `rigs/rig1-wf-optostim/photometry/TODO.md`.
 
 ## VR controller (engine/vrcontrol/, gui/vrcontrol/, drivers/ball/, drivers/analog_out/)
 
@@ -1826,7 +1888,7 @@ ported; its sensor is (`drivers/ball/rotary_encoder.py`).
 - **One board, two programs**: each has its own tasks and closes only those. The device is never reset.
 - **A process of its own** (`process.py`), at high priority on Windows: one thread there reads the sensor and sets the outputs, and shares
   Python with nothing that the window does. The window has a stand-in for the engine with the same commands and values. This holds for the program, for the page
-  *VR controller* and for each of several setups on one computer (`rig1-wf-1c-4x-aux`, `gui/vrcontrol/units_window.py`). Commands and changed settings go through a pipe, the
+  *VR controller* and for each of several setups on one computer (`rig1-wf-1c-4x vrcontrol`, `gui/vrcontrol/units_window.py`). Commands and changed settings go through a pipe, the
   values for the display come back 30 times a second. A process that has ended is told with an error on its page and is started again with
   Connect all; the others do not notice. If the program of the window is gone, each process sets its outputs to 0 V and ends.
   `settings.shared_by_units` refuses two setups with the same board, sensor or file.
@@ -2130,7 +2192,7 @@ sparse noise.
 - **Markers**: voltage of the condition while it is shown, 0 V otherwise. Set by software just after the first picture was taken.
 - **Closing** ends the process, which sets the marker outputs to 0 V; it says so if that failed.
 - Not run with a real projector or board: `rigs/rig4-2p-aux/vr/TODO.md`. Not there yet: patches that the VR controller asks for (`lfmSensoryMap.py`).
-- **Two flat displays in a V** (`screen.shape: flat`, `drivers/vr_screen/displays.py`, setup `rig1-wf-1c-4x-aux vr`): the shader takes the place of each pixel in
+- **Two flat displays in a V** (`screen.shape: flat`, `drivers/vr_screen/displays.py`, setup `rig1-wf-1c-4x vr`): the shader takes the place of each pixel in
   cm and from it the direction from the eye; everything after that is the same as for the ring. One picture over both displays, so that they change
   together. The place of the displays is measured and entered (`screen.flat`); without it only the grey is shown. Simulated displays have a place of their own.
 - **Drawn on the glass**: `stripes` and `screen_gratings`, for flat displays only, take the place of the two stimuli of the lab's program for

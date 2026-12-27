@@ -44,6 +44,7 @@ from .device import input_problem
 from .follower import Follower
 from .lvdfile import LvdWriter, write_ach
 from .settings import check, saves
+from .start_signal import Teller, name_for
 from .splitter import Splitter
 from .stim import AuxStim
 
@@ -222,7 +223,7 @@ class AuxRecEngine(StartsUp):
         if self.simulated:
             return self.device.leader()
         if self.leader_file is None:
-            raise RuntimeError("no file with the stack ID is set")
+            raise RuntimeError("the shared folder of the Main is not known")
         return stackid.read_current(self.leader_file)
 
     def leader_state(self) -> tuple[str, str]:
@@ -232,7 +233,7 @@ class AuxRecEngine(StartsUp):
         if self.simulated:
             return "ok", "Listener: simulated main program, test stack IDs"
         if self.leader_file is None:
-            return "warning", "No file with the stack ID is set"
+            return "warning", "The shared folder of the Main is not known"
         if self.follower.error:
             return "error", f"Stack ID of the main program cannot be read: {self.follower.error}"
         return ("ok", "Listener: has the stack ID of the main program") if self.follower.known else ("idle", "Not read yet")
@@ -263,7 +264,7 @@ class AuxRecEngine(StartsUp):
         self._saves_to = folder
         self._check_disk()
         if not self.simulated and self.leader_file is None and self.host is None:
-            self._msg("No file with the stack ID is set: recordings will only get temporary names.", "WARN")
+            self._msg("The shared folder of the Main is not known (Settings, Main and Listeners): recordings will only get temporary names.", "WARN")
         self.device.start()
         rate = self.device.rate
         self.follower.restart()
@@ -448,10 +449,23 @@ class AuxRecEngine(StartsUp):
         return "Stopped and closed"
 
     # ------------------------------------------------------------------ reading
+    def _tell_signal(self):
+        """For the other programs on this computer, start_signal.py. Whatever happens there, the recording goes on. None: nothing is told."""
+        if not (name := name_for(self.cfg, self.simulated)):
+            return None
+        try:
+            tells = Teller(name)
+            tells.begin(self.device.rate, self.device.block / self.device.rate)
+            return tells
+        except Exception as error:
+            self._msg(f"The start signal is not told to the behaviour camera: {error}", "WARN")
+            return None
+
     def _read_loop(self, halt, blocks):
         reason = ""
         trigger = self.cfg["trigger"]
         k = [c["name"] for c in self.cfg["channels"]].index(trigger["channel"])
+        tells = self._tell_signal()
         quick = max(1, min(self._block, round(self.device.rate * float(self.cfg["analog_in"]["trigger_block_ms"]) / 1000)))
         parts, first = [], 0  # of the next block for the disk; samples since the start of listening
 
@@ -466,7 +480,14 @@ class AuxRecEngine(StartsUp):
                     self.device.led = self.host.running()  # in place of the wire
                 self.device.block = quick if self.stim.looks or self.events.looks or self.giver is not None and self.giver.asked else self._block
                 block = self.device.read()
-                self.stim.feed(block[:, k] > float(trigger["threshold_v"]), self.device.rate, block)  # before the disk, which may be slow
+                high = block[:, k] > float(trigger["threshold_v"])
+                if tells is not None:
+                    try:
+                        tells.feed(high)
+                    except Exception as error:
+                        tells = None
+                        self._msg(f"The start signal is not told to the behaviour camera any more: {error}", "WARN")
+                self.stim.feed(high, self.device.rate, block)  # before the disk, which may be slow
                 since = self.stim.recording_since
                 self.events.feed(block, self.device.rate, since)
                 if self.giver is not None:
@@ -481,6 +502,8 @@ class AuxRecEngine(StartsUp):
         except Exception as error:
             reason = str(error) or type(error).__name__
         finally:
+            if tells is not None:
+                tells.end()
             if parts and not reason.startswith("The disk"):
                 try:
                     pass_on()

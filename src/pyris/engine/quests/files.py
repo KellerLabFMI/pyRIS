@@ -31,6 +31,8 @@ YES, NO, UNSURE, NOT_ASKED = 1, 0, -1, -2
 CLICKED, DRAWN, MOVED, RESIZED = 1, 2, 4, 8  # how an outline came about (Answer.how), added up. 0: as it was proposed
 END = ".npz"
 PROGRAM = "program"  # as the one who answers: no person
+IN_VR = "-vr"  # at the end of a name: this person has answered in a headset (vr.py). So both ways can be compared, also for one person and one image
+LONG = 1000  # spines: from this number on, a question shows a longer piece of a dendrite. Only for the headset
 
 
 def _none(*shape, kind=np.float32):
@@ -62,6 +64,8 @@ class Question:
     sides_um: tuple = ()  # z, y, x of a voxel of it
     sides_from: tuple = ()  # µm in z, y, x from its corner to that of the image
     sides_made: str = ""  # how it was deconvolved, or why not
+    # spines, a longer piece of a dendrite: its way through the image, [place, (picture, line, pixel)]. Only what is around it is shown and judged
+    way: np.ndarray = _none(0, 3)
     # cells: what a network said about each pixel, [direction to the middle of its cell along lines, along pixels, how likely it belongs to one; line, pixel],
     # 127 is 1. For the outline after a click (outline.py)
     hints: np.ndarray = _none(0, 0, 0, kind=np.int8)
@@ -117,6 +121,7 @@ class Answer:
     # spines: which shape each number in `marks` has: place in shapes.SPINE_SHAPES, UNSURE or NOT_ASKED. Empty in answers from before it was asked
     spine_shapes: np.ndarray = _none(0, kind=np.int8)
     by: str = ""
+    seen: str = ""  # how: "vr" in a headset, or else on the screen
     at: str = ""  # when
     seconds: float = 0.0  # it took
 
@@ -177,6 +182,11 @@ def person_name(words: str) -> str:
     return name if name and name.lower() != PROGRAM else "somebody"
 
 
+def name_in_vr(words: str) -> str:
+    """The same person with a headset."""
+    return person_name(words)[:40 - len(IN_VR)] + IN_VR
+
+
 def name_for(recording: str, number: int) -> str:
     name = re.sub(r"[^\w-]+", "-", recording).strip("-")[:80]
     return f"{name}__{number:03d}"
@@ -211,6 +221,12 @@ class Entry(NamedTuple):
     @property
     def recording(self) -> str:
         return recording_of(self.name)
+
+    @property
+    def long(self) -> bool:
+        """Spines: it shows a longer piece of a dendrite."""
+        number = self.name.rpartition("__")[2]
+        return number.isdecimal() and int(number) >= LONG
 
     @property
     def file(self) -> Path:

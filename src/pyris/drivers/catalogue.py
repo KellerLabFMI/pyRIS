@@ -181,6 +181,40 @@ def problems(cfg: dict) -> list[str]:
     return out
 
 
+def _wires(cfg: dict) -> dict:
+    """wire on this computer -> (label, value as entered): lines with the name of their board, ports, serial numbers. Only what is entered."""
+    entered = [(p, p.value(cfg)) for p in places(cfg) if p.value(cfg) is not None]
+    boards = {p.kind: str(value).lower() for p, value in entered if p.wire.kind == "board"}
+    out = {}
+    for p, value in entered:
+        name = str(value).lower().strip("/")
+        if p.wire.kind in ("do", "do_timed", "ao", "ai", "counter"):
+            out[p.wire.kind[:2], name if p.wire.full or p.kind not in boards else f"{boards[p.kind]}/{name}"] = p.label, value
+        elif p.wire.kind in ("com", "visa", "serial"):
+            out[p.kind if p.wire.kind == "serial" else "port", name] = p.label, value
+    return out
+
+
+def clashes(cfgs: dict) -> list[str]:
+    """What two programs on one computer cannot both have. cfgs: name in words -> settings."""
+    out, seen = [], {}
+    for name, cfg in cfgs.items():
+        wires = _wires(cfg)
+        out += [f"{seen[w][0]} ({seen[w][1]}) and {name} ({label}) have the same {value}: give each its own." for w, (label, value) in wires.items() if w in seen]
+        seen.update({w: (name, label) for w, (label, _) in wires.items() if w not in seen})
+    return out
+
+
+def same_boards(cfgs: dict) -> list[str]:
+    """NI boards that two programs use. It can work, but only with different parts of the board, and pyRIS cannot know that before."""
+    names: dict = {}
+    for name, cfg in cfgs.items():
+        for board in dict.fromkeys(str(p.value(cfg)) for p in places(cfg) if p.wire.kind == "board" and p.value(cfg) is not None):
+            names.setdefault(board.lower(), (board, []))[1].append(name)
+    return [f"{' and '.join(who)} use the same board {board}. That only works if they use different parts of it (analog inputs, analog outputs, digital lines); "
+            "it has not been tried. A board for each is safer." for board, who in names.values() if len(who) > 1]
+
+
 def blank(cfg: dict) -> None:
     """Take every wire out of these settings that nobody has entered: a line of the engine's defaults is not one of this setup.
     For all drivers of the engine's kinds, also those that are not chosen yet."""

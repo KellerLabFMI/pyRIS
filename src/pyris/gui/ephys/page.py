@@ -185,7 +185,7 @@ class EphysPage(QtWidgets.QWidget):
             win.guests.append(guest)
         if self.guests and hasattr(win.engine, "other_needs"):  # the space for both is looked for before a recording starts
             before = win.engine.other_needs
-            win.engine.other_needs = lambda: [*before(), *self._needs()]
+            win.engine.other_needs = lambda: [*before(), *self.needs_of()]
         self.called = self.kinds(self.places)  # as the user has set it in the windows
         for g in self.guests:
             g.as_page(self)
@@ -214,11 +214,14 @@ class EphysPage(QtWidgets.QWidget):
         if self.win.starter is not None:
             self.win.starter.show_names()
 
-    def _needs(self) -> list[tuple]:
-        """The program around this page is about to record: what the boards will write meanwhile, and into the folders that are entered now."""
-        for g in self.guests:
+    def needs_of(self, win=None) -> list[tuple]:
+        """The program around this page is about to record: what the boards will write meanwhile, and into the folders that are entered now.
+        win: another imaging of the setup that the boards may follow (mixed_window.py)."""
+        win = win or self.win
+        along = [g for g in self.guests if g.engine.host.begins(win.engine)]
+        for g in along:
             g.engine.use_folder()
-        return [n for g in self.guests for n in g.engine.needs(self.win.planned_s())]
+        return [n for g in along for n in g.engine.needs(win.planned_s())]
 
     def show_guest(self, i: int) -> None:
         self.stack.setCurrentIndex(i)

@@ -30,7 +30,7 @@ Seen in NI MAX on 26 December 2026.
 - [x] **Dev1: PCIe-6363**. Auxiliary recorder, outputs of the VR controller, ECT trigger. All of them fit: 32 analog inputs, 4 analog outputs, 32 lines on port0
 - [x] **Dev2: USB-6001**. Not in the LabVIEW settings: what is it for?
 
-**rig1-wf-1c-4x**, two cards on USB for each setup ([cameras](../rigs/rig1-wf-1c-4x/TODO.md), [VR controllers](../rigs/rig1-wf-1c-4x-aux/TODO.md)).
+**rig1-wf-1c-4x**, two cards on USB for each setup ([cameras](../rigs/rig1-wf-1c-4x/TODO.md), [VR controllers](../rigs/rig1-wf-1c-4x/vrcontrol/TODO.md)).
 Dev1, 3, 5, 7: LED, start signal, rotary encoder, perturbation and visual flow. Dev2, 4, 6, 8: running, and the inputs of the recorder. All eight are in one computer,
 seen in NI MAX on 26 December 2026. They have no clock for digital lines, so one LED that stays on is possible, but not two in turn (pull request 453). There is also a simulated card,
 SimDev1, which stands for no hardware.
@@ -44,7 +44,7 @@ SimDev1, which stands for no hardware.
 - [x] **Dev7: USB-6001** (D)
 - [x] **Dev8: USB-6001** (D)
 
-**rig1-wf-optostim** ([imaging](../rigs/rig1-wf-optostim/TODO.md), [photometry](../rigs/rig1-wf-optostim-photometry/TODO.md), [VR controller](../rigs/rig1-wf-optostim-aux/TODO.md))
+**rig1-wf-optostim** ([imaging](../rigs/rig1-wf-optostim/TODO.md), [photometry](../rigs/rig1-wf-optostim/photometry/TODO.md), [VR controller](../rigs/rig1-wf-optostim/vrcontrol/TODO.md))
 
 All in one computer, seen in NI MAX on 26 December 2026. There is no Dev5.
 

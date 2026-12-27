@@ -10,7 +10,7 @@ import time
 import numpy as np
 
 from ...engine.camera import Camera
-from ...engine.config import exposure_inputs
+from ...engine.config import exposure_inputs, light_places
 from ...engine.registration import simulated_movement
 from ...engine.widfile import encode_pco_timestamp
 
@@ -32,7 +32,7 @@ class SimulatedCamera(Camera):
     def __init__(self, cfg: dict, index: int, trigger_queue=None, static_state=None):
         super().__init__(cfg, index)
         self.triggers = trigger_queue
-        # shared array [led0, led1, laser, gx, gy, then per camera: start of its first exposure, frame period]
+        # shared array, see engine.static_state. Per camera: start of its first exposure, frame period
         self.static = static_state
         self._late = None  # a light that came for a later frame
         self.counter = 0
@@ -40,10 +40,8 @@ class SimulatedCamera(Camera):
         self._next = 0.0
         sim = cfg["simulation"]
         self.true_map = np.asarray(sim["true_volts_to_px"], dtype=float)
-        if index == 1:  # second camera: mirrored and slightly shifted, like a dichroic splitter
-            self.cam_shift = (6.0, -4.0)
-        else:
-            self.cam_shift = (0.0, 0.0)
+        # all but the first: slightly shifted, and every other one mirrored, as behind a dichroic splitter
+        self.cam_shift = (6.0 * index, -4.0 * index)
         self.spot_sigma = float(sim["spot_sigma_px"])
         self.moves = float(sim.get("moves_px", 0))
         self._rng = np.random.default_rng(index + 1)
@@ -215,7 +213,7 @@ class SimulatedCamera(Camera):
             m = self.true_map
             px = m[0, 0] * vx + m[0, 1] * vy + m[0, 2] + 0.6 * vx * vx + self.cam_shift[0]  # a bit of lens distortion
             py = m[1, 0] * vx + m[1, 1] * vy + m[1, 2] + self.cam_shift[1]
-            if self.index == 1:
+            if self.index % 2:
                 px = self.sensor_width - 1 - px  # mirrored channel
             amp = 3000.0 * light["laser"] * (1.0 if self.target_mode else 0.3)
             # draw only a small patch around the spot
@@ -257,7 +255,7 @@ class SimulatedCamera(Camera):
             else:
                 self._next = max(self._next + self.period_s, time.perf_counter() - 0.5)
                 st = list(self.static) if self.static is not None else [1, 1, 0, 0, 0]
-                light = {"led": [st[0], st[1]], "laser": st[2], "galvo": (st[3], st[4])}
+                light = {"led": [st[k] for k in light_places(self.cfg)] if self.static is not None else [1] * len(self.cfg["leds"]), "laser": st[2], "galvo": (st[3], st[4])}
         if self._ready_frames:
             frame = self._ready_frames[self.counter % len(self._ready_frames)].copy()
             if self.fibers is None:

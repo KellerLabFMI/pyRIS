@@ -294,7 +294,7 @@ class LedLink:
     def not_ready(self) -> str:
         """Why no recording can start, or an empty text."""
         if self._box is None:
-            return "The LEDs are switched by the Listener, but no common folder is set for the two computers (current_stack_id_file in the private settings)."
+            return "The LEDs are switched by the Listener, but no common folder is set for the two computers (Settings, Main and Listeners)."
         told = self._box.heard
         if told is None or time.monotonic() - self._box.heard_at > SILENT_S:
             return ("The LEDs are switched by the Listener, and it does not answer. Start pyRIS there with hardware, and check that both computers reach "
@@ -511,7 +511,7 @@ class LedSwitchHost:
         self.tell, self.process = tell, None
         self.busy = False  # LEDs are on, or wait for the camera
         if letters(cfg) is None:
-            tell("The LEDs of the Main cannot be switched: no common folder is set (current_stack_id_file in the private settings).", "ERROR")
+            tell("The LEDs of the Main cannot be switched: no common folder is set (Settings, Main and Listeners).", "ERROR")
             return
         ctx = mp.get_context("spawn")
         self.commands, self.status = ctx.Queue(), ctx.Queue()
