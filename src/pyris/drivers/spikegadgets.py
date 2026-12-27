@@ -23,7 +23,7 @@ GROUP = 32  # electrodes
 INTAN = ((300, 310), (400, 410), (1200, 1210), (1500, 1510), (2300, 2310), (3100, 3110), (3500, 3510))  # types of headstages with these chips
 STIMULATES = ((303, 310),)  # Stimulation Headstage Combiner Unit
 NEUROPIXELS_1, NEUROPIXELS_2 = ((1800, 1810), (3900, 3910)), ((4400, 4410),)
-OTHER_PROBES = ((3800, 3810), (4000, 4310))  # Pixie384, Kodama: with another order of the channels
+BARE_CHIPS = ((3800, 3810), (4000, 4010), (4100, 4110), (4200, 4210), (4300, 4310))  # Pixie384, Kodama: the chip of a probe 1.0, with other electrodes at its channels
 DOCKS = (1700, 1799)  # control units that only read out loggers
 # Motion sensors: (bit in the first of their bytes, bit of the headstage that says it is on, units for 1). They take turns
 SENSORS = {"acc": (3, 0, 2 / 32767), "gyro": (2, 1, 2000 / 32767), "mag": (1, 2, 1.0)}
@@ -62,7 +62,12 @@ class Headstage:
     @property
     def generation(self) -> int:
         """Of the Neuropixels probes at it, 0 if it is one with Intan chips."""
-        return 1 if within(self.type, NEUROPIXELS_1) else 2 if within(self.type, NEUROPIXELS_2) else 0
+        return 1 if within(self.type, NEUROPIXELS_1 + BARE_CHIPS) else 2 if within(self.type, NEUROPIXELS_2) else 0
+
+    @property
+    def bare(self) -> bool:
+        """The chip of a probe without its shank: electrodes of any kind are at its channels, and it has no sites to choose."""
+        return within(self.type, BARE_CHIPS)
 
 
 @dataclass(frozen=True)

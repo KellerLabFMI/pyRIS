@@ -223,7 +223,18 @@ stimulate this way. Take Ethernet for many electrodes.
 
 Probes 1.0 and 2.0. Set the electrodes, reference and gains in Trodes and look at the signals there, then close it: pyRIS reads these settings and changes none. The gains are counted in.
 imec's calibration of each probe is not, so the size of the signals can be off by some percent. For a probe 1.0 the description of the raw data names the electrode of each channel; for a 2.0
-note it in Trodes. Headstages for other probes (Pixie384, Kodama) are refused, because the order of their channels is not known to pyRIS.
+note it in Trodes.
+
+**Pixie384 and Kodama** have the chip of a probe 1.0, with tetrodes or other electrodes at it. `P1-1` to `P1-384` are the channels of the chip, `P1-1lfp` their LFP band. Which electrode
+is at which channel depends on your board: take it from the maker's map. If the map has Trodes's hardware channels, note that Trodes counts in the order in which the chip sends: its channels
+0, 1, 2, 3 are `P1-1`, `P1-2`, `P1-25`, `P1-26`. The description of the raw data names this number for each channel as `trodes_channel`. Channels without an electrode carry only noise, leave them out.
+Trodes uses these:
+
+| Headstage | Channels of the chip with electrodes |
+|---|---|
+| Kodama128 | 1–104, 121–128, 145–152, 169–176 |
+| Kodama256 | 15–24, 39–48, 63–72, 87–96, 103–120, 127–144, 151–168, 175–192, 195–210, 219–234, 243–258, 267–282, 289–296, 301–320, 325–344, 349–368, 373–384 |
+| Pixie384 | depends on the board at it; all 384 with the largest |
 
 ### Current through electrodes at a SpikeGadgets headstage
 

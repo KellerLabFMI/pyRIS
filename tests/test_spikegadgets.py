@@ -230,7 +230,6 @@ def test_what_is_still_there_from_before_is_thrown_away(connect):
     ({"electrodes": 0}, {}, "no headstage"),
     ({"electrodes": 40}, {}, "multiple of 32"),
     ({"electrodes": 32}, {}, "no electrode H1-33"),
-    ({"kind": 3800}, {}, "order of the channels"),
     ({"kind": 9999}, {}, "type 9999"),
     ({"model": 1705}, {}, "Logger Dock"),
     ({"rate": 20000}, {}, "20000 samples per second, and 30000"),

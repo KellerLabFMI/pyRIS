@@ -250,7 +250,7 @@ class Probes(Full):
     """Channel c (from 0) of probe p has the number 1000 * p + c, in the LFP band the negative of this."""
 
     def packet(self):
-        n, generation, count = self.n, 1 if self.kind < 2000 else 2, len(self.probes)
+        n, generation, count = self.n, 2 if self.kind == 4400 else 1, len(self.probes)
         whole = Unit.packet(self)
         words = np.empty(384 * count, "<i2")
         for p in range(count):
@@ -279,6 +279,23 @@ def test_probes_1(connect):  # noqa: F811
     board.stop()
     with pytest.raises(RuntimeError, match="in Trodes"):
         board.impedances(1000)
+
+
+@pytest.mark.parametrize("kind", [3800, 4000, 4310])
+def test_the_chip_without_a_probe(connect, kind):  # noqa: F811
+    """Pixie384 and Kodama. The numbers of Trodes are those that its function convertPinChannelToTrodesHWChannel gives."""
+    board = connect(Probes(electrodes=384, kind=kind, probes=(answer_of(21),)), settings("P1-1", "P1-2", "P1-3", "P1-25", "P1-384", "P1-25lfp"))
+    board.open()
+    board.start()
+    x = read(board, 100)
+    assert (x[:, :5] == [0, 1, 2, 24, 383]).all() and (x[12:, 5] == -24).all()
+    assert [board.place(c)["trodes_channel"] for c in board.cfg["channels"]] == [0, 1, 32, 2, 383, 2]
+    assert not any("electrode" in board.place(c) for c in board.cfg["channels"]) and board.about()["electrodes"] == {"P1": 384}
+
+
+def test_a_gap_between_the_types(connect):  # noqa: F811
+    with pytest.raises(RuntimeError, match="does not know"):
+        connect(Probes(electrodes=384, kind=4050, probes=(answer_of(21),)), settings("P1-1")).open()
 
 
 def test_probes_2(connect):  # noqa: F811

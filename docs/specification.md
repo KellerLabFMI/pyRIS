@@ -2056,7 +2056,8 @@ Shreyas, 2026-12-24: the EEG recorded so far with Open Ephys and HACER-MAN has t
   does not end the recording.
 - **The rest of the SpikeGadgets hardware** (issue #574; the bytes in `drivers/spikegadgets.py`, the USB socket as a driver of its own, `spikegadgets_usb.py`, which only
   replaces the connection). Inputs 9 to 32 are channels of their own, because the column of digital lines in the file has 16 bits. Neuropixels probes are read as Trodes has set
-  them: pyRIS sends them nothing, so it cannot set them wrongly. Impedances have no phase, because it is not known where the sine begins. Current: one pattern of the unit for each
+  them: pyRIS sends them nothing, so it cannot set them wrongly. Pixie384 and Kodama have the chip of a probe 1.0 without a shank: their inputs are the channels of the chip, in the same order, and the
+  number that Trodes uses goes into the description of the raw data. Impedances have no phase, because it is not known where the sine begins. Current: one pattern of the unit for each
   site, a train that ends by itself; the unit marks the samples in which current flows, which the same check follows as with the XDAQ. The unit does not confirm commands, so the
   pattern and the step are sent twice; at first all its memories are cleared, because a pattern that Trodes has left there would start together with ours; the stimulator is
   switched off when the unit is opened, at Stop and at the end. `spikegadgets.stimulate` is false until somebody has looked at the current. Tried only against an imitation.

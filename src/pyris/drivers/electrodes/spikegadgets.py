@@ -15,7 +15,8 @@ Names of the inputs, all on the clock of the headstage:
   ACCX, GYROX, MAGX and the same with Y and Z: motion sensors of the headstage, if they are on. A new value comes about 500 times per second and stays until the
                     next one. The maker gives no unit for the magnetometer
   P1-1 to P3-384    channels of up to three Neuropixels probes (1.0, 2.0) at their headstage, as Trodes has set them; P1-1lfp the LFP band of a 1.0. The gains are
-                    counted in, the calibration files of imec are not
+                    counted in, the calibration files of imec are not. With a Pixie384 or Kodama, which have the chip of a 1.0 and other electrodes at it,
+                    P1-1 to P1-384 are the channels of the chip
 
 The headstage keeps the settings that Trodes gave it (sampling rate, automatic settling, sensors). pyRIS reads them and changes none.
 
@@ -31,6 +32,7 @@ GPL-3.0 or later, Copyright (C) 2012 Mattias Karlsson), written new in Python. N
   - impedances: resistors of known size at the first and at another electrode. Trodes looks for the sine always at the place of the first electrode; pyRIS looks there
     and at the place of the electrode itself, and takes the larger one
   - Neuropixels probes: the order of the channels, the size of both bands, and which electrode each channel is
+  - Pixie384, Kodama: a known signal at some electrodes, against the map of the maker's board
   - current, first with a resistor on an oscilloscope: its size at the smallest and the largest step, which phase comes first, each time, Stop in the middle of a
     train, the network cable pulled out in a train, the program ended in the Task Manager in a train (the unit plays a train to its end by itself), and that what is
     armed runs again after a Stop
@@ -54,7 +56,7 @@ from ...engine.device import Wire
 from ...engine.ephys.settings import input_of
 from .. import rhd2000
 from ..counted import LONGEST_GAP_S, CountedBoard
-from ..spikegadgets import (CLEAR, CONTROLLER, DOCKS, GROUP, HEADSTAGE, IMPEDANCE, INTAN, OTHER_PROBES, PLACES, PROBE_1, PROBE_2, PROBE_2_INFO, PROBE_CHANNELS,
+from ..spikegadgets import (CLEAR, CONTROLLER, DOCKS, GROUP, HEADSTAGE, IMPEDANCE, INTAN, PLACES, PROBE_1, PROBE_2, PROBE_2_INFO, PROBE_CHANNELS,
                             RUN_GROUP, SENSOR_BYTES, SENSORS, SLOTS, START, START_ECU, STIMULATES, STOP, STOP_SLOT, Controller, Headstage, Probe, action, column,
                             common_step, pattern, probe_column, stim_settings, summed, within)
 
@@ -198,8 +200,6 @@ class SpikeGadgets(CountedBoard):
 
     def _check(self) -> None:
         h = self.headstage
-        if within(h.type, OTHER_PROBES):
-            raise RuntimeError(f"The headstage (type {h.type}) has an order of the channels that pyRIS does not know. It reads those for Neuropixels 1.0 and 2.0.")
         self.probes = self._find_probes()
         if not self.probes and not within(h.type, INTAN):
             raise RuntimeError(f"The headstage is of the type {h.type}, which pyRIS does not know. What its numbers mean would be a guess.")
@@ -298,6 +298,8 @@ class SpikeGadgets(CountedBoard):
         kind, where, number = input_of(channel)
         if not where.startswith("P"):
             return {}
+        if self.headstage.bare:  # the maps of the maker's boards have this number
+            return {"trodes_channel": probe_column(int(where[1:]) - 1, number - 1, len(self.probes), 1)}
         sites = self.probes[int(where[1:]) - 1].sites
         return {"electrode": sites[number - 1]} if sites and sites[number - 1] >= 0 else {}
 
