@@ -33,7 +33,26 @@ def known(cfg: dict) -> dict:
     m, missing = cfg["mems"], [k for k in ASSUMED if cfg["mems"].get(k) in (None, "", [])]
     if missing and not drivers.is_simulated(cfg, "scanner"):
         raise ValueError(f"Not entered in the rig file: {', '.join(f'mems.{k}' for k in missing)}.")
-    return {**m, **{k: ASSUMED[k] for k in missing}}
+    out = {**m, **{k: ASSUMED[k] for k in missing}}
+    if "frequency_hz" in missing and not {"min_hz", "max_hz"} & set(missing):  # the device in devices/ says the range
+        out["frequency_hz"] = (float(m["min_hz"]) + float(m["max_hz"])) / 2
+    return out
+
+
+def start_field(cfg: dict, before: str | None) -> None:
+    """A new setup gets another scanner than before: a field that a MEMS mirror can do, as many pixels in a line as the inputs can sample, or the usual
+    one again. Once it runs, both are chosen in Settings."""
+    from ... import drivers
+    from ..config import defaults
+    usual = defaults("twophoton")["scan"]
+    settings = [d.settings if (d := drivers.devices().get(i or "")) else {} for i in (before, cfg["hardware"]["scanner"])]
+    was, now = (s.get("scan", {}).get("mirrors") == "mems" for s in settings)
+    if was and not now:
+        cfg["scan"].update({k: usual[k] for k in ("pixels", "lines", "min_pixels")})
+    elif now:
+        c = {**cfg, "mems": {**cfg["mems"], **settings[1].get("mems", {})}, "_simulate": True}
+        pixels = min(256, int(most_pixels(line_samples(c), float(c["mems"]["fill"])) * 0.95 // 8 * 8))  # room for a frequency beside it
+        cfg["scan"].update(pixels=pixels, lines=256, min_pixels=min(pixels, usual["min_pixels"]))
 
 
 def rate_hz(cfg: dict) -> float:

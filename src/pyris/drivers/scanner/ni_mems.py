@@ -37,6 +37,12 @@ def _has_lens(cfg):
     return lens.present(cfg) or (device is not None and device.driver == "focus_lens")
 
 
+def _any_mirror(cfg):
+    """The device in devices/ does not say which frequencies its mirror stands."""
+    device = devices("scanner").get(cfg["hardware"].get("scanner"))
+    return device is None or "min_hz" not in device.settings.get("mems", {})
+
+
 class NiMems(NiGalvos):
     """Shutter and monitor are those of NiResonant."""
 
@@ -47,8 +53,8 @@ class NiMems(NiGalvos):
         Wire("scanner.galvo_x", "Fast axis of the mirror", "ao"),
         Wire("scanner.galvo_y", "Slow axis of the mirror", "ao"),
         Wire("scanner.shutter_line", "Shutter of the imaging laser", "do", hint="Without a shutter the beam would stand still on the sample between scans"),
-        Wire("mems.min_hz", "Lowest frequency that is allowed for this mirror (Hz)", "number"),
-        Wire("mems.max_hz", "Highest frequency that is allowed for this mirror (Hz)", "number"),
+        Wire("mems.min_hz", "Lowest frequency that is allowed for this mirror (Hz)", "number", needed=_any_mirror),
+        Wire("mems.max_hz", "Highest frequency that is allowed for this mirror (Hz)", "number", needed=_any_mirror),
         Wire("mems.frequency_hz", "Frequency of the fast axis (Hz)", "number", hint="As the maker or the authors of the microscope say for this mirror"),
         Wire("mems.fast_v", "Fast axis, amplitude for the full field (V)", "number", hint="At the input of the mirror's amplifier, from the data sheet of this mirror"),
         Wire("mems.slow_first_v", "Slow axis at the first line (V)", "number"),

@@ -136,6 +136,28 @@ def test_other_engines_open_simulated_without_lines(folder, tmp_path):
             e.shutdown()
 
 
+@pytest.mark.parametrize("scanner", ["mini2p-mems-l", "mini2p-mems-f", "ni-mems"])
+def test_a_miniscope_opens_simulated_before_the_values_of_its_mirror_are_entered(scanner, folder, tmp_path):
+    cfg = newrig.empty("twophoton")
+    for kind, device in (("digitizer", "ni-analog-pmts"), ("scanner", scanner), ("stage", "focus-lens")):
+        newrig.choose(cfg, kind, device)
+    newrig.write(folder / "a" / "rig.yaml", cfg)
+    e = rigs.load_class("twophoton")(simulated(folder / "a" / "rig.yaml", tmp_path))
+    try:
+        e.wait_ready()
+        assert e.state == "idle" and e.cfg["scan"]["pixels"] < 256 and e.distortion.there
+        e.start_live()
+        end = time.time() + 30
+        while e.latest_frame(0) is None:
+            assert time.time() < end, e.messages
+            e.poll()
+            time.sleep(0.02)
+    finally:
+        e.shutdown()
+    newrig.choose(cfg, "scanner", "ni-galvos")
+    assert cfg["scan"]["pixels"] == 750
+
+
 def test_line_that_a_later_version_adds_is_empty_too(folder, monkeypatch):
     path = folder / "a" / "rig.yaml"
     newrig.write(path, first_of_each("widefield"))
