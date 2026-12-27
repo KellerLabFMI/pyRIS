@@ -102,17 +102,6 @@ find-cells-spines = [
     "onnxruntime",
 ]
 
-# ---- names until December 2026, for the computers that were installed with them. Not to be used in anything new.
-hardware = ["pyris[camera-pco]"]
-photometrics = ["pyris[camera-photometrics]"]
-cameras = ["pyris[camera-hamamatsu,camera-andor,camera-basler,camera-flir]"]
-twophoton = ["pyris[digitizer-ni-flexrio]"]
-behaviour = ["pyris[behaviour-camera]"]
-xdaq = ["pyris[electrodes-xdaq]"]
-vrcontrol = ["pyris[ball-mouse]"]
-vr = ["pyris[vr-screen]"]
-spines = ["pyris[find-cells-spines]"]
-
 [project.scripts]
 pyris = "pyris.main:main"
 pyris-compress = "pyris.engine.compression:main"

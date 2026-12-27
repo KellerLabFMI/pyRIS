@@ -70,20 +70,6 @@ Python packages come from PyPI through uv, not conda.
 
 **Several parts:** name all of them in one command, such as `uv sync --extra camera-pco --extra behaviour-camera`. Each `uv sync` removes the parts that it does not name.
 
-**Names until December 2026** still work and install the same:
-
-| Before | Now |
-|---|---|
-| `hardware` | `camera-pco` |
-| `photometrics` | `camera-photometrics` |
-| `cameras` | `camera-hamamatsu`, `camera-andor`, `camera-basler`, `camera-flir` |
-| `twophoton` | `digitizer-ni-flexrio` |
-| `behaviour` | `behaviour-camera` |
-| `xdaq` | `electrodes-xdaq` |
-| `vrcontrol` | `ball-mouse` |
-| `vr` | `vr-screen` |
-| `spines` | `find-cells-spines` |
-
 ```
 uv run pyris                               # the program
 uv run pyris --rig rig2-wf-1c --simulate   # a certain setup, without hardware
