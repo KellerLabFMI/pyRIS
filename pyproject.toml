@@ -80,6 +80,7 @@ pyris-compress = "pyris.engine.compression:main"
 dev = [
     "packaging",
     "pytest",
+    "pylablib-lightweight>=1.4.3,<1.5",  # as the extra cameras: tests/test_common_cameras.py puts imitated cameras below it
 ]
 
 # Pillow is left out because of CVE-2026-137940: up to 13.0.0, a crafted picture can crash a program that calculates with ImageMath, and no
