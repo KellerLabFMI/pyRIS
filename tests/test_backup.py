@@ -207,26 +207,61 @@ def test_which_recordings_and_whose(lab, tmp_path):
     assert len(r.place.parts) == 2 and ".." not in r.place.parts
 
 
-@pytest.mark.parametrize("end", ("h5", "nwb"))
-def test_combined_files_are_locked(lab, monkeypatch, end):
+def test_combined_files_are_locked(lab, monkeypatch):
     cfg, data, (a, _) = lab
-    one = put(data / f"S1-T350012.{end}", b"first")
+    one = put(data / "S1-T350012.h5", b"first")
     put(data / "S1-T350012_ch525.h5", b"compressed copy")
-    put(data / f"S1-T350012.{end}.partial", b"being made")
+    put(data / "S1-T350012.h5.partial", b"being made")
     with pytest.raises(ValueError):
         Job("backup", [cfg], Choice(), combined=True)
     job = run("backup", cfg)
     there = a / "Zoe" / "AB_1"
-    assert not (there / f"S1-T350012.{end}").exists() and (there / "S1-T350012_ch525.h5").exists() and "not in use yet" in text(job)
+    assert not (there / "S1-T350012.h5").exists() and (there / "S1-T350012_ch525.h5").exists() and "not in use yet" in text(job)
     monkeypatch.setattr(backup, "COMBINED_IN_USE", True)
-    assert f"combined file S1-T350012.{end}: missing" in text(run("check", cfg, combined=True))
-    assert run("backup", cfg, combined=True).result[0] == "ok" and (there / f"S1-T350012.{end}").read_bytes() == b"first"
+    assert "combined file S1-T350012.h5: missing" in text(run("check", cfg, combined=True))
+    assert run("backup", cfg, combined=True).result[0] == "ok" and (there / "S1-T350012.h5").read_bytes() == b"first"
     one.write_bytes(b"made again with more")
     os.utime(one, (time.time() + 60, time.time() + 60))
     job = run("backup", cfg, combined=True)
-    assert job.result[0] == "ok" and (there / f"S1-T350012.{end}").read_bytes() == b"made again with more" and "in place of an older one" in text(job)
+    assert job.result[0] == "ok" and (there / "S1-T350012.h5").read_bytes() == b"made again with more" and "in place of an older one" in text(job)
     assert run("check", cfg, combined=True).result[0] == "ok"
     assert not list(a.rglob("*.partial"))
+
+
+def test_a_nwb_is_always_copied_also_when_it_is_all_that_is_left(lab):
+    cfg, data, roots = lab
+    a, there = roots[0], [root / "Zoe" / "AB_1" for root in roots]
+    log = put(data / "S1-T350012_check.log", b"1 all the same\n")
+    nwb = put(data / "S1-T350012.nwb", b"first")
+    put(data / "S1-T350012.nwb.partial", b"being made")
+    assert run("backup", cfg).result[0] == "ok" and all((t / "S1-T350012.nwb").read_bytes() == b"first" and (t / "S1-T350012_ch525.wid").exists() for t in there)
+    nwb.write_bytes(b"made again with more")
+    log.write_bytes(b"1 all the same\n2 all the same\n")
+    os.utime(nwb, (time.time() + 60, time.time() + 60))
+    assert run("backup", cfg).result[0] == "ok" and (there[0] / "S1-T350012.nwb").read_bytes() == b"made again with more"
+    assert (there[0] / "S1-T350012_check.log").read_bytes() == log.read_bytes() and not list(a.rglob("*.partial"))
+    for e in list(data.iterdir()):  # as the button of the data viewer does
+        if e.name.startswith("S1-T350012_ch"):
+            e.unlink()
+    job = run("check", cfg, Choice(stacks=[range(350012, 350013)]))
+    assert job.result[0] == "ok" and "but its .nwb is, and it is in the backup" in text(job), text(job)
+    for bad in (nwb, log):  # what is worse than the copy never takes its place
+        before = (there[0] / bad.name).read_bytes()
+        bad.write_bytes(b"short" if bad is nwb else b"another log that is longer than the one in the backup")
+        os.utime(bad, (time.time() + 120, time.time() + 120))
+        assert run("backup", cfg).result[0] == "error" and (there[0] / bad.name).read_bytes() == before
+        bad.write_bytes(before)
+    for t in there:
+        (t / "S1-T350012.nwb").unlink()
+    assert "combined file S1-T350012.nwb: missing" in text(run("check", cfg))
+    assert run("backup", cfg).result[0] == "ok" and all((t / "S1-T350012.nwb").exists() for t in there)
+
+
+def test_a_recording_that_is_left_out_is_not_noted_as_backed_up(lab):
+    cfg, data, _ = lab
+    put(data / "S1-T350099.h5", b"all of it")
+    job = run("backup", cfg)
+    assert "S1-T350099" not in job.done and "S1-T350012" in job.done
 
 
 def test_buttons_and_log_on_the_page_backup(window, tmp_path):  # noqa: F811

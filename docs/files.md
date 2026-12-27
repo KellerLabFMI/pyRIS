@@ -236,4 +236,5 @@ After `primary_backup` and `check_backup` of the lab's MATLAB code.
 - Recordings that were started by hand and have no stack ID are not included.
 - **The backup folders** are `backup_folders` in the lab's private `pyris/rigs/lab.yaml`, one or several. Until they are entered there, a dummy on the same computer
   (`data/backup_dummy_server`) is used, which is no backup; the log warns.
-- **Combined files** (`S1-T350012.h5` or `S1-T350012.nwb`, everything with one stack ID) are prepared, but locked until that format is in use.
+- **Combined files,** everything with one stack ID: `S1-T350012.nwb` is always copied, beside the separate files, because these may be deleted on the computer later. One that was made again
+  takes the place of the older copy, unless it is smaller. `S1-T350012.h5` is prepared, but locked until that format is in use.

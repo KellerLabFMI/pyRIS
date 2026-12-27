@@ -99,7 +99,7 @@ class BackupPanel(theme.Panel):
         self.whole.setChecked(True)
         self.whole.setToolTip("Every byte, by a checksum. It takes about twice as long.\nOff: a backup compares only the size, a check the size, "
                               "the time and a part of each file.")
-        self.combined = QtWidgets.QCheckBox("Combined files")
+        self.combined = QtWidgets.QCheckBox("Combined .h5 files")
         self.backup_btn = QtWidgets.QPushButton("Primary backup")
         self.backup_btn.setIcon(icon("floppy-disk"))
         self.backup_btn.setToolTip("Copy all files of these recordings to the backup folders. Nothing that is there is written over.\n"
@@ -109,7 +109,7 @@ class BackupPanel(theme.Panel):
         self.check_btn.setProperty("kind", "secondary")
         self.check_btn.setToolTip("Look for files that are missing in the backup, differ, are in the wrong folder or there twice. Changes nothing")
         if not backup.COMBINED_IN_USE:
-            theme.lock([self.combined], "Locked until recordings are saved as one combined file (.h5 or .nwb)")
+            theme.lock([self.combined], "Locked until recordings are saved as one combined .h5 file")
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
         self.ids_field = theme.form_field("Stack IDs", self.ids, self.ids_error)

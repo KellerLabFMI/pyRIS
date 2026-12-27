@@ -10,7 +10,8 @@ The usual way is Calliopy with the ExpLog (calliopy_backup.py). This is for who 
 - The recordings are only read. A file is copied under another name (.part) and compared with the original before it gets its own.
 - Nothing in the backup is written over or deleted. A file of the same name with something else in it is reported.
 - Only a combined file (S1-T350012.h5 or .nwb) is made again when more of the recording arrives, so there the newer one takes the place of the
-  older one. It never stands for the files that it was made of. Such files are not in use yet: COMBINED_IN_USE.
+  older one, but never a smaller one. A .nwb is always copied: the separate files may be deleted on this computer once it was checked, and then it is the only
+  copy here. A .h5 is not in use yet: COMBINED_IN_USE.
 
 The MATLAB code looked up user and animal in the experiment database. Here the file of the stack ID says them, which all computers can read
 (stackid.py), else the files of the recording. Whether data should have been deleted is not checked: only that database knows it.
@@ -38,7 +39,8 @@ from .savefile import replace, write_bytes
 from .stackid import PER_FOLDER, in_time
 
 COMBINED = (".h5", ".nwb")
-COMBINED_IN_USE = False  # one file for everything with the same stack ID. The window shows the choice, but locked, until that format is in use
+CHECK_LOG = "_check.log"  # of a .nwb. It grows with each check
+COMBINED_IN_USE = False  # one .h5 for everything with the same stack ID. The window shows the choice, but locked, until that format is in use
 NO_USER, NO_MOUSE = "no_user", "no_mouse_ID"
 BOX = ".pyris_backup"  # in the first backup folder: see backup_links.py. No user can have this name (_folder_name)
 UNFINISHED = (".part", ".partial", ".tmp")
@@ -339,8 +341,8 @@ class Job:
         found = find(self.cfgs, self.choice, self._wait)
         self._say(f"{_count(len(found), 'recording')} on this computer, {_count(sum(len(r.files) for r in found), 'file')}, "
                   f"{size_words(sum(s.st_size for r in found for s in r.files.values()))}")
-        if not self.combined and any(r.combined for r in found):
-            self._say(f"{_count(sum(len(r.combined) for r in found), 'combined file (.h5, .nwb)')} left out: that format is not in use yet", "WARN")
+        if left := sum(not self._takes(p) for r in found for p in r.combined):
+            self._say(f"{_count(left, 'combined .h5 file')} left out: that format is not in use yet", "WARN")
         self._owners([root for root, _ in roots], found)
         for r in found:
             missing = [w for w, there in (("user", r.user or r.at), ("mouse ID", r.mouse)) if not there]
@@ -372,7 +374,10 @@ class Job:
     def _files(self, r: Found) -> list[tuple[Path, os.stat_result, bool]]:
         """(file, as it was found, is it the combined one)"""
         return [*((Path(p), s, False) for p, s in sorted(r.files.items())),
-                *((Path(p), s, True) for p, s in sorted(r.combined.items()) if self.combined)]
+                *((Path(p), s, True) for p, s in sorted(r.combined.items()) if self._takes(p))]
+
+    def _takes(self, combined: str) -> bool:
+        return self.combined or combined.endswith(".nwb")
 
     def _checksum(self, path: Path) -> str:
         h = hashlib.blake2b(digest_size=20)
@@ -440,7 +445,7 @@ class Job:
                     moved += stat.st_size if done == 0 else 0
             copied, there, bad = copied + counts[0], there + counts[1], bad + counts[2]
             table.append((r, counts))
-            if not counts[2]:
+            if not counts[2] and any(counts):  # with nothing but a file that is left out it is not backed up
                 self.done.append(r.base)
         self._say("Summary: recording, user/mouse, files copied, there already, with a problem")
         for r, (a, b, c) in table:
@@ -457,7 +462,9 @@ class Job:
             same_time = abs(old.st_mtime - stat.st_mtime) <= SAME_TIME_S
             if old.st_size == stat.st_size and same_time or not (why := self._unlike(file, stat, to, old, whole=False)):
                 return 1
-            if not combined or stat.st_mtime <= old.st_mtime:
+            more = stat.st_mtime > old.st_mtime and stat.st_size >= old.st_size if combined else \
+                file.name.endswith(CHECK_LOG) and stat.st_size > old.st_size and file.read_bytes().startswith(to.read_bytes())
+            if not more:
                 self._problem(f"{file.name}: the backup has a file of this name with {why}. It was not replaced: {to}")
                 return 2
         to.parent.mkdir(parents=True, exist_ok=True)
@@ -520,7 +527,7 @@ class Job:
             return "idle", "No recordings to check"
         if self.whole:
             self._all = 2 * len(roots) * sum(s.st_size for r in found for _, s, _ in self._files(r))
-        good = 0
+        good, in_one = 0, set()  # in_one: recordings whose .nwb is here and in the backup
         for r in found:
             wrong = 0
             for root in roots:
@@ -533,6 +540,8 @@ class Job:
                     if self.whole:
                         self._done = before + 2 * stat.st_size
             good += not wrong
+            if not wrong and f"{r.base}.nwb" in here[r.base]:
+                in_one.add(r.base)
             if not wrong:
                 self._say(f"{r.base}   {r.place.as_posix()}   {_count(len(here[r.base]), 'file')}, all in the backup", "OK")
         small = self._too_small(backup, names)
@@ -541,6 +550,9 @@ class Job:
             lone = [n for n, where in files.items() if len(where) < 2]
             if self.linked:
                 self._say(f"{base}   {_count(len(files), 'file')} in the backup from another computer of this setup, or no longer on this one")
+                continue
+            if base in in_one:  # the separate files were deleted here after a check of the .nwb
+                self._say(f"{base}   {_count(len(files), 'file')} no longer on this computer, but its .nwb is, and it is in the backup")
                 continue
             once += bool(lone)
             self._say(f"{base}   {_count(len(files), 'file')} no longer on this computer"
@@ -623,7 +635,7 @@ class Job:
                         continue
                     if m[1] not in wanted and not (self.choice.stacks and self.choice.has(int(m[2]))):
                         continue
-                    if _is_combined(e.name, m[1]) and not self.combined:
+                    if _is_combined(e.name, m[1]) and not self._takes(e.name):
                         continue
                     try:
                         out.setdefault(e.name, (m[1], []))[1].append((Path(e.path), os.stat(e.path)))
