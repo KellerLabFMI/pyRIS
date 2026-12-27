@@ -225,6 +225,56 @@ def test_the_version_of_a_library():
     assert firstuse.file_version("there_is_no_such.dll") == ""
 
 
+def test_opto_pulses_above_the_first_power_are_refused_before_a_recording(monkeypatch):
+    """With analog power control no driver sees the power, only the plan does."""
+    from pyris.engine import opto
+    from pyris.engine.engine import Engine
+    asked = {}
+    monkeypatch.setattr(opto, "expand", lambda plan, cal, rate, galvo, laser, duration_s: asked.update(laser))
+    laser = SimpleNamespace(connected=True, max_mw=5.0, first_use=SimpleNamespace(why=lambda unit: "Checklist."))
+    me = SimpleNamespace(stim=SimpleNamespace(uses=lambda k: True), camera_timed=False, opto_plan=None, calibration=None, laser=laser,
+                         cfg={"laser": {"max_power_mw": 50.0, "power_control": "analog"}, "galvo": {}})
+    Engine.expand_opto(me, SimpleNamespace(sample_rate_hz=1e5), None)
+    assert asked["max_power_mw"] == 5.0 and asked["why"] == "Checklist."
+
+
+def test_lasers_of_the_photometry_are_in_the_list_and_their_limit_goes_with_it():
+    from pyris.engine.photometry.settings import laser_cfg
+    cfg = load_config(REPO_ROOT / "rigs" / "rig1-wf-optostim" / "photometry" / "rig.yaml", session=False)
+    cfg["_simulate"] = False
+    cfg["hardware"].update(modulation="ni", analog_in="ni")
+    cfg["lights"][0].update(device="obis-405", com_port="COM5")
+    t = next(t for t in firstuse.trials(cfg) if t.kind == "laser")
+    own = drivers.devices()["obis-405"]
+    seen_by_driver = laser_cfg(cfg, cfg["lights"][0])
+    drivers.apply(seen_by_driver, own.id)
+    limit = firstuse.limit(seen_by_driver, "laser", own.driver, own)
+    assert t.print and limit.most("percent") == 10
+    do(t)
+    assert limit.most("percent") is None
+
+
+@pytest.mark.parametrize("rig", sorted(p.parent.relative_to(REPO_ROOT / "rigs").as_posix() for p in (REPO_ROOT / "rigs").rglob("rig.yaml")))
+def test_what_the_checklist_answers_is_what_the_driver_asks(rig, monkeypatch):
+    """Otherwise a limit would never go."""
+    cfg = load_config(REPO_ROOT / "rigs" / rig / "rig.yaml", session=False)
+    cfg["_simulate"] = False
+    for kind in [t.kind for t in firstuse.trials(cfg) if t.most() and not cfg.get("lights")]:
+        t = next(t for t in firstuse.trials(cfg) if t.kind == kind)
+        cls = drivers.load(t.kind, t.driver)
+        monkeypatch.setattr(cls, "open", lambda self: "there")
+        monkeypatch.setattr(cls, "find", lambda self, *a, **k: "there", raising=False)
+        dev, _, found = drivers.connect(cfg, kind)
+        if t.device is None and found:  # auto: known only now, and the window follows (FirstUseWindow.refresh)
+            cfg.setdefault("_devices", {})[kind] = found
+            assert firstuse.changed(cfg, t)
+            t = next(t for t in firstuse.trials(cfg) if t.kind == kind)
+        assert not firstuse.changed(cfg, t)
+        assert t.print and dev.first_use.most(next(iter(t.most()))) is not None
+        do(t)
+        assert dev.first_use.trial.most() == {}, kind
+
+
 def test_broken_settings_keep_the_lowest_limit(trial, monkeypatch):
     do(trial, "middle")
     assert trial.most()["um"] > 10
@@ -335,3 +385,18 @@ def test_the_button_is_only_there_for_untested_devices(app, cfg):
     page.show()
     assert here.isVisible() and not simulated.isVisible()
     page.close()
+
+
+def test_window_follows_the_device_that_was_found(app):
+    """`auto`: which laser it is, is known only when it has answered."""
+    from pyris.gui.firstuse_window import FirstUseWindow
+    cfg = load_config(REPO_ROOT / "rigs" / "rig1-wf-optostim" / "rig.yaml", session=False)
+    cfg["_simulate"] = False
+    w = FirstUseWindow(SimpleNamespace(cfg=cfg, starting=True))
+    w.choice.setCurrentIndex(next(i for i, t in enumerate(w.trials) if t.kind == "laser"))
+    assert w.trial.device is None
+    cfg["_devices"] = {"laser": "obis-594"}
+    w._looked = 0.0
+    w.refresh()
+    assert w.trial.device.id == "obis-594" and w.choice.currentText() == f"Opto laser: {w.trial.name}"
+    w.close()

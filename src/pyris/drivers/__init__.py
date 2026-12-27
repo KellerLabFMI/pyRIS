@@ -206,6 +206,10 @@ def untested(cfg: dict) -> dict:
             d, driver = here[0] if here else (None, "")
             chosen = cfg["hardware"][kind] != AUTO or expected(cfg, kind) not in ("", AUTO)
             out[kind] = KIND_NAMES[kind].lower() if not (chosen and here) else d.name if d is not None else title(kind, driver)
+    if cfg.get("lights") and not is_simulated(cfg, "modulation"):  # of the photometry, some with a laser that pyRIS sets
+        lasers = [devices()[i] for light in cfg["lights"] if (i := light.get("device")) in devices()]
+        if new := list(dict.fromkeys(d.name for d in lasers if not d.tried)):
+            out["laser"] = ", ".join(new)
     used = {led["driver"] for led in cfg.get("leds") or [] if led.get("driver") and "board" in kinds(cfg) and not is_simulated(cfg, "board")}
     used -= {d.driver for d in devices("led").values() if d.tried}
     if used:

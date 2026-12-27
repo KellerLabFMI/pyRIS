@@ -218,6 +218,7 @@ class Asi(Line):
 
 
 @pytest.mark.parametrize("device, baud", [("asi-ms-2000", 9600), ("asi-tiger", 115200)])
+@pytest.mark.usefixtures("first_checks_done")
 def test_asi(monkeypatch, device, baud):
     c = Asi(monkeypatch)
     dev = stage(device, **{**AWAY, "z_fine": {**AWAY["z_fine"], "invert": True}})

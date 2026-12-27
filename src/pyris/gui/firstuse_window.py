@@ -104,8 +104,7 @@ class FirstUseWindow(QtWidgets.QDialog):
         lay.setSpacing(SIZE["gap"])
         self.choice = QtWidgets.QComboBox()
         self.choice.setAccessibleName("Device")
-        for t in self.trials:
-            self.choice.addItem(f"{catalogue.kind_name(t.kind)}: {t.name}")
+        self.choice.addItems([f"{catalogue.kind_name(t.kind)}: {t.name}" for t in self.trials])
         self.head = theme.Status()
         lay.addWidget(self.choice)
         lay.addWidget(self.head)
@@ -197,6 +196,18 @@ class FirstUseWindow(QtWidgets.QDialog):
         threading.Thread(target=look, name="driver state", daemon=True).start()
         self.refresh()
 
+    def _other_device(self) -> None:
+        """With `auto`: the checklist of the one that has answered."""
+        kind = self.trial.kind
+        self.trials = firstuse.trials(self.engine.cfg)
+        at = next((i for i, t in enumerate(self.trials) if t.kind == kind), 0)
+        self.choice.blockSignals(True)
+        self.choice.clear()
+        self.choice.addItems([f"{catalogue.kind_name(t.kind)}: {t.name}" for t in self.trials])
+        self.choice.setCurrentIndex(at)
+        self.choice.blockSignals(False)
+        self._open(at)
+
     def _ticked(self, on: bool) -> None:
         if on:
             self._confirmed_at = time.monotonic()
@@ -235,6 +246,9 @@ class FirstUseWindow(QtWidgets.QDialog):
                 self.driver_rows.addWidget(theme.Status(f.state, f"{f.name}: {f.text}"))
         if time.monotonic() - self._looked > 0.5:
             self._looked = time.monotonic()
+            if firstuse.changed(self.engine.cfg, t):
+                self._other_device()
+                return
             self._recording = helpers.recording() or bool(alone.running())
         there, label = self.device_now = firstuse.device_state(self.engine, t.kind)
         self.device_row.set("busy" if there is None else "ok" if there else "error",

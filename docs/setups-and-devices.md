@@ -264,7 +264,7 @@ press *Create* on GitHub. Please report too when everything works.
 |---|---|---|
 | Stage | moves of at most 10 µm or 1° | 100 µm or 5°, then 1,000 µm or 10° until Stop, the limits and the hand control are checked |
 | Micromanipulator | moves inwards of at most 10 µm; the way out is always free | 100 µm, then 1,000 µm |
-| Laser | 10 % of its highest power | the highest power in *Settings* |
+| Laser, also those of the photometry | 10 % of its highest power | the highest power in *Settings* |
 | Two-photon laser power | 5 %; no z series that raises the power above it | the highest power in *Settings* |
 
 - The checklist itself moves, lights and switches nothing. It only has a Stop button.

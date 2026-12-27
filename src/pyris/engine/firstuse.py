@@ -220,12 +220,27 @@ def trials(cfg: dict) -> list[Trial]:
             tried = {d.driver for d in known.values() if d.kind == "led" and d.tried}
             out += [Trial(cfg, "led", name) for name in dict.fromkeys(led.get("driver") for led in cfg["leds"]) if name and name not in tried]
             continue
+        if kind == "laser" and cfg.get("lights"):
+            from .photometry.settings import laser_cfg
+            lasers = {light["device"]: light for light in cfg["lights"] if light.get("device") in known}
+            out += [Trial(laser_cfg(cfg, light), "laser", known[i].driver, known[i]) for i, light in lasers.items() if not known[i].tried]
+            continue
         device = known.get(catalogue.in_use(cfg, kind))
         if device is not None and device.tried:
             continue
         driver = device.driver if device is not None else drivers._candidates(cfg, kind)[0][1]
         out.append(Trial(cfg, kind, driver, device))
     return out
+
+
+def changed(cfg: dict, trial: Trial) -> bool:
+    """Another device has answered than the one of this checklist: with `auto` it is known only when it is connected."""
+    from .. import drivers
+    from ..drivers import catalogue
+    if trial.kind == "led" or cfg.get("lights"):
+        return False
+    here = drivers.devices().get(catalogue.in_use(cfg, trial.kind))
+    return here is not None and here.id != (trial.device.id if trial.device is not None else "")
 
 
 # ------------------------------------------------------------------ what is refused meanwhile
@@ -351,6 +366,8 @@ def device_state(engine, kind: str) -> tuple[bool | None, str]:
         return (False, errors) if errors else (None, "")
     if kind in ("board", "led") and hasattr(e, "board_ok"):
         return (True, e.board_label) if e.board_ok else (None, "") if e.state == "starting" else (False, e.board_error)
+    if kind in ("laser", "modulation") and hasattr(e, "lights"):  # photometry
+        return (True, e.lights.label) if e.lights.ready else (None, "") if e.starting else (False, e.lights.error)
     if kind == "laser" and hasattr(getattr(e, "laser", None), "status"):
         s = e.laser.status()
         return (True, s["label"]) if s["connected"] else (None, "") if getattr(e, "state", "") == "starting" else (False, s["message"])
@@ -368,6 +385,8 @@ def stopper(engine, kind: str):
         return engine.stop_stage
     if kind == "manipulator" and getattr(engine, "manipulator", None) is not None:
         return engine.manipulator.halt
+    if kind in ("laser", "modulation") and hasattr(engine, "lights_off"):
+        return engine.lights_off
     if not (hasattr(engine, "stop") and hasattr(engine, "make_safe")):
         return None
 
