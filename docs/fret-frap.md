@@ -60,6 +60,8 @@ Images with light of the bleach are left out. The trace is freed of the backgrou
 
 What to know:
 
+- **The PMTs stay on during the bleach.** Its light and the fluorescence that it makes can overload them. Start with little power, use filters that block the bleaching laser, and go up
+  only while the PMTs bear it.
 - **No diffusion coefficient.** The known formulas for two photons hold for a beam that stands still for the bleach and for the images. The half-time depends on the size of the spot:
   compare only spots of the same size.
 - Some fluorophores come back without any movement ([Daddysman and Fecko 2013](https://doi.org/10.1021/jp310348s)). A fixed sample shows how much.

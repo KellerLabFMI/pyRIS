@@ -40,7 +40,8 @@ class FrapDialog(QtWidgets.QDialog):
         self.d, n = cfg["frap"], len(targets)
         form = QtWidgets.QFormLayout(self)
         about = theme.label(f"The opto laser bleaches {n} target{'s' * (n > 1)}: {', '.join(targets)}. The images go on before, during and after it.\n\n"
-                            "Leave some of the structure unbleached, and have another one in the image that is not lit: it shows how much the imaging itself bleaches.", whole=True, wrap=True)
+                            "Leave some of the structure unbleached, and have another one in the image that is not lit: it shows how much the imaging itself bleaches.\n\n"
+                            "The PMTs stay on during the bleach. Try it with little power first, and see that its light does not overload them.", whole=True, wrap=True)
         about.ensurePolished()
         about.setFixedWidth(self.WIDTH)
         about.setMinimumHeight(about.heightForWidth(self.WIDTH))
