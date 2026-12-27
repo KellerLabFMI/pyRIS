@@ -70,9 +70,10 @@ class GrowingFile:
 class Insist:
     """For a thread that writes: does it until it works, as long as data come in, and for GIVE_UP_S after that."""
 
-    def __init__(self, say, ended, what: str = "The images", waits: str = "They wait in memory"):
+    def __init__(self, say, ended, what: str = "The images", waits: str = "They wait in memory", give_up_s: float | None = None):
         """say(text): once when it fails, once when it works again. ended(): nothing more comes in."""
         self.say, self.ended, self.what, self.waits = say, ended, what, waits
+        self.give_up_s = give_up_s  # None: GIVE_UP_S
         self.trouble = ""  # why nothing can be written now
         self._since = None  # nothing more comes in, and since then nothing could be written
 
@@ -86,12 +87,15 @@ class Insist:
             except OSError as error:
                 if self.ended():
                     self._since = self._since or time.monotonic()
-                    if time.monotonic() - self._since > GIVE_UP_S:  # what is still to be written does not wait once more
+                    if time.monotonic() - self._since > (GIVE_UP_S if self.give_up_s is None else self.give_up_s):  # what is still to be written does not wait once more
                         raise
                 if not self.trouble:
                     self.say(f"{self.what} cannot be written now: {error}. {self.waits} until {where or 'the disk'} can be written again.")
                 self.trouble = str(error) or type(error).__name__
                 time.sleep(AGAIN_S)
+            except Exception:  # given up from outside: what comes next is a new case
+                self.trouble, self._since = "", None
+                raise
             else:
                 if self.trouble:
                     self.trouble, self._since = "", None

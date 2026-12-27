@@ -19,10 +19,10 @@ from test_twophoton_faults import make
 
 
 class Disk:
-    """What a write meets: `bad` writes in a row, from write number `at` on, get half of the data onto the disk and fail."""
+    """What a write meets: `bad` writes in a row, from write number `at` on (and `also`), get half of the data onto the disk and fail."""
 
     def __init__(self, monkeypatch, *kinds):
-        self.n, self.at, self.bad, self.failed = 0, 5, 3, 0
+        self.n, self.at, self.also, self.bad, self.failed = 0, 5, None, 3, 0
         for kind in kinds:
             monkeypatch.setattr(kind, "_put", self._broken(kind._put))
         monkeypatch.setattr(growing, "AGAIN_S", 0.01)
@@ -30,7 +30,7 @@ class Disk:
     def _broken(self, put):
         def write(file, at, data):
             self.n += 1
-            if self.at <= self.n < self.at + self.bad:
+            if any(at is not None and at <= self.n < at + self.bad for at in (self.at, self.also)):
                 self.failed += 1
                 put(file, at, memoryview(data)[:len(data) // 2])
                 getattr(file, "_drop", lambda: None)()
