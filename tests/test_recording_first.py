@@ -24,6 +24,7 @@ class FakeCamera:
     frame_shape = (8, 8)
     gc_was_on = None
     frame_time_s = None
+    cfg = {"sensor": {}}  # as every camera has it: engine.camera.Camera
 
     def __init__(self, n):
         self.n, self.i = n, 0
