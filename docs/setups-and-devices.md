@@ -200,7 +200,8 @@ In each file, `what` says in one sentence what the device is for, and `tried: tr
 1. Choose what it does (widefield, two-photon, ...), what else is on this computer ([several kinds in one setup](#several-kinds-in-one-setup)), a short
    name and a title.
 2. Choose its devices from those that pyRIS supports. What you do not know yet can stay open. For an LED that is not in the list, take LED of
-   another wavelength and enter it. Below the list pyRIS says which [computer](#the-computer) it recommends for them.
+   another wavelength and enter it. A widefield setup can have up to eight [cameras on one optical path](widefield.md#three-or-more-cameras).
+   Below the list pyRIS says which [computer](#the-computer) it recommends for them.
 3. Enter the lines and ports that you know. Look on this computer lists its NI boards and COM ports; it opens and switches nothing.
 4. Save. The setup is in the list at once, with simulated devices.
 

@@ -30,7 +30,8 @@ IMAGING = ("widefield", "twophoton", "fiber")
 RECORDERS = ("auxrec", "photometry")
 FOLLOWERS = ("ephys", "electrodes", "behaviour", "vr", "vrcontrol")  # pages in the window of the imaging or of the auxiliary recorder
 AGAIN = (*IMAGING, *RECORDERS, "ephys", "electrodes", "behaviour")  # a setup can have several of these; one VR page has all screens
-MOST_LIGHTS = 2  # that the widefield engine can switch in turn
+COUNTERS = 4  # of an X Series board, for the exposure outputs of cameras
+MOST_CAMERAS = MOST_LIGHTS = 8  # offered here for one optical path, each with a line of port0; the engine has no limit of its own
 _NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 BEGIN, END = "<!-- pyRIS writes this part anew: begin -->", "<!-- end -->"
 
@@ -149,6 +150,14 @@ def choose(cfg: dict, kind: str, device_id: str) -> None:
 
 
 def set_cameras(cfg: dict, n: int) -> None:
+    """More than the two of the defaults: all of the same model, on one optical path."""
+    board, there = cfg["board"], max(2, n)
+    for i in range(len(cfg["cameras"]), there):
+        cfg["cameras"].append({**cfg["cameras"][0], "serial": 0, "led": i, "suffix": f"camera{i}"})
+    del cfg["cameras"][there:]
+    for key in ("camera_trigger_lines", "camera_exposure_in"):
+        board[key] = [*board[key], *[""] * there][:there]
+    board["exposure_counters"] = [f"ctr{i}" for i in range(min(there, COUNTERS))]  # without one, the lost frames of a camera are not seen by the board
     for i, camera in enumerate(cfg["cameras"]):
         camera["installed"] = i < n
     arrange(cfg)
@@ -201,9 +210,9 @@ def arrange(cfg: dict) -> None:
     for i, camera in enumerate(cfg["cameras"]):
         camera["led"] = min(i, max(0, len(leds) - 1))
         name = leds[camera["led"]]["suffix"] if leds else "ch525"
-        camera["suffix"] = name if name not in used else "ch610" if name != "ch610" else "ch525"
+        camera["suffix"] = next(s for s in (name, "ch610", "ch525", *(f"{name}-{k}" for k in range(2, 100))) if s not in used)
         used.append(camera["suffix"])
-    a["single"], a["multiplexed"] = {"camera": 0, "led": 0}, {"camera": 0, "leds": list(range(min(2, len(leds))))}
+    a["single"], a["multiplexed"] = {"camera": 0, "led": 0}, {"camera": 0, "leds": list(range(len(leds)))}
     a["channel_mode"] = "separate" if len(cameras) > 1 else "multiplexed" if len(leds) > 1 else "single"
     # with one light and a camera that runs by itself nothing has to be switched during the recording
     a["mode"] = "simultaneous" if a["channel_mode"] == "single" and camera_timed(cfg) else "minimal_crosstalk"
@@ -312,6 +321,10 @@ def write(path: Path, cfg: dict, whole: computer.Wanted | None = None) -> None:
 def _follow(at, before, now) -> bool:
     """Bring what was the same as in the setup, or empty, to what the setup says now. True if something changed."""
     changed = False
+    if isinstance(now, list) and isinstance(at, list) and not any(isinstance(x, (dict, list)) for x in now) and isinstance(before, list) \
+            and len(at) == len(before) < len(now):  # the lines of more cameras
+        at += now[len(at):]
+        changed = True
     keys = now if isinstance(now, dict) else range(len(now))
     for k in keys:
         try:
@@ -324,7 +337,8 @@ def _follow(at, before, now) -> bool:
         if mine == old or mine in ("", None):
             at[k] = copy.deepcopy(new)
             changed = True
-        elif isinstance(new, dict) and isinstance(mine, dict) or (isinstance(new, list) and isinstance(mine, list) and len(new) == len(mine)):
+        elif isinstance(new, dict) and isinstance(mine, dict) or (isinstance(new, list) and isinstance(mine, list) and
+                                                                                   (len(new) == len(mine) or not any(isinstance(x, dict) for x in new))):
             changed = _follow(mine, old, new) or changed
         elif isinstance(new, list) and any(isinstance(x, dict) for x in new):  # another number of cameras, lights or signals
             at[k] = copy.deepcopy(new)

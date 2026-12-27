@@ -551,10 +551,10 @@ class RigDialog(QtWidgets.QDialog):
         self._describe(box, what)
         panel.body.addWidget(box)
         panel.body.addWidget(what)
-        if kind == "camera" and len(self.cfg["cameras"]) > 1:
+        if kind == "camera" and self.cfg["rig"]["engine"] == "widefield":
             number = QtWidgets.QComboBox()
             number.setObjectName("number of cameras")
-            for n in range(1, len(self.cfg["cameras"]) + 1):
+            for n in range(1, newrig.MOST_CAMERAS + 1):
                 number.addItem(f"{n} camera" + ("s" if n > 1 else ""), n)
             number.setCurrentIndex(number.findData(len(installed_cameras(self.cfg))))
             number.currentIndexChanged.connect(lambda _i: self._set_cameras(number.currentData()))

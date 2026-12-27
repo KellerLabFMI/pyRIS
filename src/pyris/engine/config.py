@@ -65,7 +65,7 @@ DEFAULTS: dict = {
         # board of the auxiliary computer; pyRIS then leaves laser and galvos alone, and the Stim page says so.
         "opto_from": "imaging",
     },
-    # Two cameras. 'suffix' becomes the file name suffix (S1-T123_ch525.wid).
+    # Two cameras; a rig file can have any number, all of one model. 'suffix' becomes the file name suffix (S1-T123_ch525.wid).
     # 'led' is the index of the LED that excites the fluorophore this camera records.
     # 'fan_speed', 'temperature_c': cooling, set on the Devices page as far as the camera has it; empty: left as it is.
     # 'installed': False = this rig does not have the camera; the others keep their numbers.
@@ -256,6 +256,12 @@ def _merge(base: dict, extra: dict) -> dict:
 def installed_cameras(cfg: dict) -> list[int]:
     """Numbers of the cameras this rig has."""
     return [i for i, c in enumerate(cfg["cameras"]) if c.get("installed", True)]
+
+
+def light_places(cfg: dict) -> list[int]:
+    """Where the state of each LED is in the array that board and cameras share (engine.static_state): two before the laser, any others after the
+    places of the cameras."""
+    return [j if j < 2 else 3 + 2 * len(cfg["cameras"]) + j for j in range(len(cfg["leds"]))]
 
 
 def camera_timed(cfg: dict) -> bool:
