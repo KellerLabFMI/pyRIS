@@ -197,7 +197,8 @@ In each file, `what` says in one sentence what the device is for, and `tried: tr
 
 **In the start window:** choose the user, press Next, then New setup beside the list of setups.
 
-1. Choose what it does (widefield, two-photon, ...), a short name and a title.
+1. Choose what it does (widefield, two-photon, ...), what else is on this computer ([several kinds in one setup](#several-kinds-in-one-setup)), a short
+   name and a title.
 2. Choose its devices from those that pyRIS supports. What you do not know yet can stay open. For an LED that is not in the list, take LED of
    another wavelength and enter it. Below the list pyRIS says which [computer](#the-computer) it recommends for them.
 3. Enter the lines and ports that you know. Look on this computer lists its NI boards and COM ports; it opens and switches nothing.
@@ -209,7 +210,8 @@ In each file, `what` says in one sentence what the device is for, and `tried: tr
 - **Saved as** `rigs/<short name>/rig.yaml` and `TODO.md`, on this computer only. Commit the folder and open a pull request to give it to the lab.
 - **The name of the computer** goes into the clone of the [private settings](#private-settings), never into the setup. Commit it there.
 - **User profiles** made before a line was entered take it over, except where the user has set something else.
-- Only setups made in this window can be changed there. pyRIS writes their `rig.yaml` anew, so comments in it are lost.
+- Only setups made in this window can be changed there. pyRIS writes their `rig.yaml` anew, so comments in it are lost. To a setup written by hand,
+  *Add equipment* in the same place adds devices; its own `rig.yaml` stays as it is.
 
 **By hand:**
 
@@ -218,6 +220,44 @@ In each file, `what` says in one sentence what the device is for, and `tried: tr
 - **Several setups on one computer** (rig1-wf-1c-4x): make a folder for each in the setup's folder, `A/rig.yaml` and so on, that says only
   what is different: camera serial number, board, save folder. See
   [Several setups in one window](widefield.md#several-setups-in-one-window).
+
+## Several kinds in one setup
+
+Any kinds can be combined under *Also on this computer*, when a setup is made or later, when new equipment comes. Each kind has its own devices, lines,
+settings and `TODO.md`, in a folder of its own inside that of the setup. There are two ways in which a further kind goes with the setup, and pyRIS chooses:
+
+| Further kind | Where it is | Recordings |
+|---|---|---|
+| Patch clamp, EEG and other electrodes, behaviour camera, VR, VR controller, one auxiliary recorder | a page in the window of the imaging (without imaging: of the auxiliary recorder) | with those of the imaging, same stack ID |
+| Patch clamp, EEG, other electrodes, several of them **without imaging** | windows beside each other, in one window | with those of the first one, same stack ID |
+| A second kind of imaging, and whatever else has no window to be a page of | beside it, in the same window, with a page of its own | its own, with its own stack IDs |
+
+For two kinds of imaging you say whether they share the optical path:
+
+- **Shared** (widefield and two-photon through one objective): only one of them can be active. While one is in live view or recording, or has a light or a
+  PMT switched on, pyRIS refuses to start the other one and says why. This holds for a start by a trigger too. The PMTs have to be switched off before the
+  widefield can start, because its light can destroy them. Switching off is always possible.
+- **Separate:** both can record at the same time. *Record* on the page *Overview* starts everything that is ticked, one after the other; there is no
+  common clock. Each recording has its own stack ID. If one of them cannot start, for example because the disk is too full for both, the others go on.
+
+What to know:
+
+- Two kinds cannot have the same line, port or camera. The same NI board for two kinds is possible only if they use different parts of it (analog
+  inputs, analog outputs, digital lines). pyRIS warns, and it has not been tried.
+- **Which imaging a page records along with:** with several kinds of imaging, the patch clamp, electrodes, behaviour camera and auxiliary recorder of the
+  setup each have a choice beside their buttons: *Follows either imaging* (the usual one), or one of them only. They start with it, stop with it and take its
+  stack ID. If both imagings record at the same time, a page stays with the one that began first until that ends. The choice is kept in the profile.
+- **The cable for it:** the start trigger of each imaging that a page follows has to reach *pyRIS start trigger in* of its board. Two outputs must not simply be
+  joined at one input: use an OR gate, or follow the one whose cable is there. If the signal is missing, the page of the ePhys says that it is not recorded.
+- A program that listens on another computer follows both kinds of imaging on a shared path, and only the first one on separate paths.
+- **Without imaging,** for example EEG with deep electrodes and a patch clamp: the kind that the setup was made as is the Main, the others are Listeners. Its *Record* starts
+  all, and all files have the same stack ID. Each board has an ending of its own for its files (`_EEG`, `_LFP`, `_patch`; `_LFP2` for a second one of a kind). Real boards need
+  the cable from *pyRIS start trigger out* of the Main to *pyRIS start trigger in* of each Listener. In the window of a board you can also let it record by itself.
+- A kind whose lines are not checked stays closed while the others use their hardware.
+- **The same kind twice,** such as two widefield microscopes: *Add a second one* below the list, up to nine of a kind, each with a name, devices, lines and
+  settings of its own. Two that use the same model of camera need the serial numbers, or pyRIS does not use their hardware: nothing else tells the cameras
+  apart. A second patch clamp is one more board on the page Electrophysiology; a second behaviour camera or auxiliary recorder has a window beside the others and
+  waits for its start trigger by itself. The VR has no second one, because its page has all screens.
 
 ## The computer
 

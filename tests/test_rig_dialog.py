@@ -171,7 +171,7 @@ def test_start_window_shows_the_new_setup(folder, app, monkeypatch):
     d = ProfileDialog(known["byhand"].path, rigs=known.values(), simulate=True)
     d._add(d.user_list, "Anna", "Anna", True)
     d.next_btn.click()
-    assert d.steps.currentIndex() == 1 and not d.change_rig_btn.isEnabled()
+    assert d.steps.currentIndex() == 1 and d.change_rig_btn.text() == "Add equipment"
 
     def use(self):
         self.name_edit.setText("second")

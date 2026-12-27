@@ -11,6 +11,9 @@ from ...engine.quests.files import NO, UNSURE, YES
 from ...engine.quests.shapes import SIZES, SPINE_SHAPES
 from .. import theme
 
+ALWAYS = ("None (F)", "This is not a spine (F, or arrow to the left)"), ("Cannot tell (D)", "Cannot tell whether this is a spine (D, or arrow down)"), \
+    ("Spine, shape unclear (→)", "It is a spine, but its shape is not clear (arrow to the right, or Enter)")
+AT_END = ("", ""), ("Not sure (D)", "Cannot tell whether a spine is missing (D, or arrow down)"), ("None missing (F)", "Every spine has a mark (F, or arrow to the right)")
 WIDE = 430  # pixels, with the names of the sizes
 DRAWN = 64, 116  # width and height of a drawing in its own units: 40 of them are 1 µm
 HIGH, LOW = 56, 40  # pixels: height of a drawing; in a low window
@@ -31,7 +34,7 @@ class SpineShapes(QtWidgets.QWidget):
         middle = QtCore.Qt.AlignmentFlag.AlignHCenter
         self.hint = theme.ElidedLabel()
         grid.addWidget(self.hint, 0, 0, 1, len(SPINE_SHAPES) + 1, middle)
-        self.buttons, self.drawings, self.sizes = [], [], []
+        self.buttons, self.names, self.drawings, self.sizes = [], [], [], []
         self._low = False
         for c, shape in enumerate(SPINE_SHAPES, 1):
             b = QtWidgets.QPushButton()
@@ -45,6 +48,7 @@ class SpineShapes(QtWidgets.QWidget):
             lay.setSpacing(0)
             drawing = QtWidgets.QLabel()
             name = QtWidgets.QLabel(shape.name)
+            self.names.append(name)
             key = theme.label(shape.key, "numbers")
             for w, row, where in ((drawing, 0, middle), (key, 0, QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignTop), (name, 1, middle)):
                 w.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -71,11 +75,8 @@ class SpineShapes(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
         self.others = {}
-        for answer, words, tip in ((NO, "None (F)", "This is not a spine (F, or arrow to the left)"),
-                                   (UNSURE, "Cannot tell (D)", "Cannot tell whether this is a spine (D, or arrow down)"),
-                                   (YES, "Spine, shape unclear (→)", "It is a spine, but its shape is not clear (arrow to the right, or Enter)")):
-            b = self.others[answer] = QtWidgets.QPushButton(words)
-            b.setToolTip(tip)
+        for answer in (NO, UNSURE, YES):
+            b = self.others[answer] = QtWidgets.QPushButton()
             b.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
             b.clicked.connect(lambda _on=False, answer=answer: self.said.emit(answer, UNSURE))
             row.addWidget(b)
@@ -84,6 +85,17 @@ class SpineShapes(QtWidgets.QWidget):
         grid.addLayout(row, len(SIZES) + 4, 0, 1, len(SPINE_SHAPES) + 1, middle)
         self.set_low(False)
         self.show_sizes(False)
+        self.ask()
+
+    def ask(self, at_end: bool = False, clicked: bool = False, shape: int = UNSURE) -> None:
+        """at_end: whether a spine is missing. The drawings then say which shape the one has that was `clicked` last."""
+        for b, (words, tip) in zip(self.others.values(), AT_END if at_end else ALWAYS):
+            b.setVisible(bool(words))
+            b.setText(words)
+            b.setToolTip(tip)
+        for k, (b, name) in enumerate(zip(self.buttons, self.names)):
+            b.setEnabled(clicked or not at_end)
+            name.setText(f"<b>{SPINE_SHAPES[k].name}</b>" if at_end and clicked and k == shape else SPINE_SHAPES[k].name)
 
     @staticmethod
     def _about(shape) -> str:

@@ -146,6 +146,7 @@ class HeadCalibration:
             raise RuntimeError("The scan head is being calibrated: wait, or press Stop.")
         e, scan = self.e, self._scan()
         e._require_idle()
+        e._require_light()
         e._not_finding()
         e._need("scanner", "digitizer", "laser")
         pulses, windows = mark_plan(volts, e.cfg, scan.line_rate_hz, scan.roi[3])
