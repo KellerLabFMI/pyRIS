@@ -19,7 +19,7 @@ from ...engine.stim.own import BOARD_V
 class NiSoundOut(SoundOut):
     driver, title = "ni", "NI board"
     wiring = (Wire("sound_out.start_in", "Input of the start trigger", "terminal", full=True),)
-    note = "The output of the speaker is entered on the Stimulation page, with the module sound."
+    note = "The output of the speaker is entered on the page Sensory stimuli, with the module Sound."
     BUFFER_S, PIECE_S = 4.0, 0.5
 
     def __init__(self, cfg: dict, **_):
