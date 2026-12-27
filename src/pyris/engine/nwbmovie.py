@@ -26,8 +26,8 @@ import numpy as np
 
 OURS, SETTINGS, WRITTEN = "general/pyris", "general/pyris/settings", "general/pyris/images_written"
 PLACES = ".places"  # added to the name of the file while it is open
-LARGE = 2_000_000  # pixels: from here on several threads turn an image
-BLOCK, THREADS = 64, 4
+LARGE = 1_000_000  # pixels: from here on several threads turn an image
+STRIP, THREADS = 32, 4
 
 
 def make(path: Path, channel: str, frame_shape, images: int, fps: float, settings: dict, started=None) -> tuple[list[int], int]:
@@ -109,15 +109,16 @@ class NwbWriter:
         self.files.append([path, 0])
 
     def _turn(self, frame: np.ndarray) -> None:
-        def some(lines) -> None:
-            for y in lines:
-                for x in range(0, self.shape[1], BLOCK):
-                    self._turned[x:x + BLOCK, y:y + BLOCK] = frame[y:y + BLOCK, x:x + BLOCK].T
+        def some(first: int, last: int) -> None:
+            for y in range(first, last, STRIP):  # a few lines at a time stay in the cache of the processor
+                end = min(last, y + STRIP)
+                self._turned[:, y:end] = frame[y:end].T
+        n = self.shape[0]
         if self._pool is None:
-            self._turned[:] = frame.T
+            some(0, n)
         else:
-            blocks = range(0, self.shape[0], BLOCK)
-            list(self._pool.map(some, [blocks[k::THREADS] for k in range(THREADS)]))
+            each = -(-n // THREADS)
+            list(self._pool.map(some, range(0, n, each), [min(n, y + each) for y in range(0, n, each)]))
 
     def write(self, frame: np.ndarray) -> None:
         if frame.shape != self.shape:
