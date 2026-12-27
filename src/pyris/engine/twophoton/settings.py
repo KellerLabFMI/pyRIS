@@ -5,6 +5,7 @@ None and empty texts stand for what is not known: a driver refuses to start with
 
 import re
 
+from ..confocal.settings import PINHOLE
 from ..stim.settings import stim_defaults
 from ..triggers.share import SHARE
 
@@ -49,8 +50,10 @@ TWOPHOTON: dict = {
         "stage": "simulated",
         "power_meter": "simulated",  # for the power at the sample; connected only when it is used
         "laser": "simulated",  # the optogenetic laser
+        "lifetime": "none",  # a photon timing unit for fluorescence lifetimes (flim/). Only setups that name one have anything of it
         "opto": True,
         "opto_from": "imaging",  # board with the line of its pulses. aux: that of the auxiliary computer, which then controls the laser
+        "pinhole": "none",  # for confocal imaging with one photon (engine/confocal/pinhole.py)
         "opto_scan_head": False,  # True: the opto laser has galvos of its own and is aimed at targets. Else it lights the whole field
     },
     "channels": [{"suffix": "ch525"}, {"suffix": "ch610"}],  # one per detector; the suffix ends the file name
@@ -88,6 +91,7 @@ TWOPHOTON: dict = {
         "shutter_open_ms": 20,  # waited after opening it, and after closing it before the beam stops moving
         "resonant_start_ms": 500,  # until the resonant scanner swings fully, when it is turned on; it then stays on until the program closes
         "no_frames_s": 3.0,  # without a frame for so long the scan is ended and the shutter closed
+        "pixel_clock_out": "",  # two galvos: terminal that gives a pulse for each pixel to the board of the opto laser's scan head
         "opto_line": "",  # digital line to the TTL input of the opto laser; hardware timed, for example port0/line1
         "opto_counters": ["", ""],  # two free counters of the board: they place the light in the turn-round of every line
         "turn_margin_us": 1.0,  # dark between the last pixel and the light, and between the light and the next pixel
@@ -172,12 +176,15 @@ TWOPHOTON: dict = {
         "name": "Tuneable laser",
         "com_port": "",
         "baud": 9600,
+        "fixed_nm": None,  # wavelength of a laser that has only one
         "min_nm": 690,
         "max_nm": 1040,
+        "shutter_line": "",  # of a laser of one wavelength
         "nm": None,  # by_hand: the wavelength that the laser has
         "own_shutter": True,  # False: pyRIS can neither move nor see the laser's own shutter
         "dispersion": False,  # True: its dispersion compensation is shown and set here. False: the laser is not even asked for it
     },
+    "pinhole": PINHOLE,
     "power": {
         "name": "Laser power",
         "com_port": "",
@@ -228,6 +235,14 @@ TWOPHOTON: dict = {
         "name": "OBIS",
         "com_port": "",
         "max_power_mw": 50.0,
+        "power_control": "usb",  # usb: one power for a recording | analog: a Pockels cell or AOM sets that of each event (drivers/ni_aim.py)
+        "analog_line": "",  # of the modulator, on the board galvo.device
+        "zero_v": None,  # its voltages with the least and the most light
+        "full_v": None,
+        "limit_v": [0.0, 2.0],  # nothing outside is ever sent to it
+        "mw_at_full": None,  # at the sample, measured
+        "curve": "sine",  # sine | line: how the light follows the voltage
+        "gate": "ttl",  # ttl: the pulses are on scanner.opto_line | modulator: it makes them itself
         "min_pulse_us": 20,
         "switched_by": "modulation",  # what its TTL line does: modulation | shutter (in the beam, see engine/laser.py)
         "input": "digital",  # of the laser, where that line is plugged in: digital | enable, each also with _analog (drivers/serial_laser.py)
@@ -236,6 +251,10 @@ TWOPHOTON: dict = {
         "wavelength_nm": 0,
     },
     "galvo": {  # scan head of the opto laser, only with hardware.opto_scan_head
+        "device": "",  # NI board of its galvos and of the modulator; not the one of the imaging scanner
+        "galvo_x": "",
+        "galvo_y": "",
+        "clock_in": "",  # terminal of that board with the line pulse of the scanner; with two imaging galvos the pulse for each pixel
         "limit_v": 10.0,
         "park_v": [8.0, 8.0],  # outside the field of view
         "settle_us": 300,  # dark while it moves
@@ -293,6 +312,44 @@ TWOPHOTON: dict = {
         "sensor_max_mw": None,  # the most that the sensor takes: the measurement ends before it
         "settle_s": 2.0,  # after each step; a thermal sensor is slow
         "readings": 10,  # averaged at each step
+    },
+    "lifetime": {  # fluorescence lifetime imaging, only with hardware.lifetime (flim/)
+        "laser_mhz": 80.0,  # pulses of the laser
+        "inputs": [1, 2],  # of the unit, for each detector; 0: not connected
+        "boards": [1, 1],  # board of each detector, if there are several of the same kind
+        "serials": ["", "", "", ""],  # of the boards, only with several
+        "line_marker": 1,  # marker input with one pulse for each line
+        "frame_marker": 0,  # with one at the start of each frame; 0: none
+        "lens_marker": 0,  # with one for each period of a TAG lens, which moves the focus up and down all the time; 0: no such lens
+        "lens_planes": 10,  # depths that the images are made for
+        "lens_range_um": 50.0,  # the focus goes so far up and down from its middle
+        "lens_phase": 0.0,  # part of a period from the pulse of the lens to one end of its travel (Align depths in the window for lifetimes)
+        "lens_up": False,  # that end is the upper one
+        "marker_edge": "rising",
+        "sync_level_mv": None,  # trigger levels: they depend on the detectors and the laser
+        "input_level_mv": None,
+        "sync_edge": "falling",
+        "input_edge": "falling",
+        "zero_cross_mv": -10,  # TimeHarp 260 P, boards of Becker & Hickl
+        "sync_divider": 0,  # 0: as small as the unit allows for this laser
+        "sync_offset_ps": 0,
+        "input_offset_ps": 0,
+        "serial": "",
+        "library": "",
+        "shift_us": 0.0,  # the unit gets the line pulse by so much earlier than the digitizer (Align in the window for lifetimes)
+        "calibration": [],  # of each detector, {} if it has none: t0_ns, sigma_ns: when the light of a pulse arrives, and its spread. Measured in the window for lifetimes
+        "seconds": 5.0,  # the images are made from the photons of this time
+        "sine": False,  # places as the mirror moves, instead of the pixels of the .bin files
+        "tau_ns": [1.0, 3.5],  # colours of the image
+        "least_photons": 20,  # pixels with fewer have no colour
+        "smooth": 3,  # lifetime of a pixel from so many pixels in each direction
+    },
+    "drift": {  # correction between the rounds at several locations (drift.py)
+        "offered": True,  # False: the table of the locations has no tick box for it
+        "frames": 30,  # of the live image that are compared
+        "range_um": 6.0,  # above and below each location in the first round
+        "step_um": 2.0,
+        "most_um": 15.0,  # it never follows farther from where the first round was
     },
     "psf": {  # point spread function, measured with fluorescent beads (psf.py)
         "folder": "data/psf",  # all measurements and their log

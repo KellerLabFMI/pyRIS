@@ -111,6 +111,26 @@ def _digitizer(cfg: dict) -> list:
             F(("digitizer", "buffer_s"), "Buffer", "float", lo=0.1, hi=60, suffix=" s")]
 
 
+def _lifetime(cfg: dict) -> list:
+    edge = [("falling", "falls"), ("rising", "rises")]
+    return [F(("lifetime", "laser_mhz"), "Pulses of the laser", "float", lo=1, hi=1000, decimals=3, suffix=" MHz"),
+            *(F(("lifetime", "inputs", k), f"{d['name']}: input of the unit", "int", lo=0, hi=64, tip="1 is the first one. 0: not connected")
+              for k, d in enumerate(cfg["detectors"]) if k < len(cfg["lifetime"]["inputs"])),
+            F(("lifetime", "line_marker"), "Marker input with the line pulses", "int", lo=1, hi=4),
+            F(("lifetime", "frame_marker"), "Marker input with the start of each frame", "int", lo=0, hi=4, tip="0: none"),
+            F(("lifetime", "lens_marker"), "Marker input with the pulses of a TAG lens", "int", lo=0, hi=4, tip="0: there is no such lens"),
+            F(("lifetime", "marker_edge"), "A marker begins when the voltage", "choice", edge),
+            F(("lifetime", "sync_level_mv"), "Trigger level of the laser pulses (mV)", "number"),
+            F(("lifetime", "input_level_mv"), "Trigger level of the photons (mV)", "number"),
+            F(("lifetime", "sync_offset_ps"), "Laser pulses: delay", "int", lo=-99999, hi=99999, suffix=" ps"),
+            F(("lifetime", "input_offset_ps"), "Photons: delay", "int", lo=-99999, hi=99999, suffix=" ps"),
+            F(("lifetime", "serial"), "Serial number of the unit", tip="Only needed if several are connected"),
+            F(("lifetime", "library"), "Library of its maker", tip="Folder or file. Only needed if Windows does not find it"),
+            *(F(("lifetime", "boards", k), f"{d['name']}: number of its board", "int", lo=1, hi=4, tip="With several boards at once. Each needs the pulses of the laser and of the lines")
+              for k, d in enumerate(cfg["detectors"]) if k < len(cfg["lifetime"]["boards"])),
+            *(F(("lifetime", "serials", k), f"Board {k + 1}: serial number", tip="Only with several boards") for k in range(len(cfg["lifetime"]["serials"])))]
+
+
 def sections(cfg: dict) -> list[tuple]:
     chosen, detectors = devices("detector").get(cfg["hardware"]["detector"]), []
     silicon = chosen is not None and chosen.driver == "hamamatsu_c11204"
@@ -128,6 +148,8 @@ def sections(cfg: dict) -> list[tuple]:
                     for k, d in enumerate(cfg["detectors"])),
                   F(("detector", "max_percent"), "Highest gain (refused above)", "float", lo=0, hi=100, suffix=" %"),
                   *([] if silicon else [F(("detector", "volts_at_100"), "Control voltage at 100 %", "float", lo=0, hi=10, suffix=" V")])]
+    # for setups made with pyRIS, and wherever one is entered. Others keep the settings that they had; the tick box of the scan head brings these
+    aims = (cfg.get("rig") or {}).get("made_in_pyris") or cfg["hardware"]["opto_scan_head"] or cfg["laser"]["power_control"] != "usb"
     stage = [F(("stage", "shared_line"), "Move the stage with pyRIS", "not",
                tip="Arrows, Go to, Move there, Calibrate, z series and recordings at several locations. Without the tick only the physical controller "
                    "moves the stage, and pyRIS does not open a real one at all.",
@@ -223,6 +245,12 @@ def sections(cfg: dict) -> list[tuple]:
             F(("power", "analog_line"), "Pockels cell: output"),
             F(("power", "zero_v"), "Pockels cell: volts with the least light", "number"),
             F(("power", "full_v"), "Pockels cell: volts with the most light", "number")]),
+        *([("Pinhole", ("pinhole",), RESTART, [
+            F(("pinhole", "sizes_um"), "Sizes (µm), in the order of the positions", "list"),
+            F(("pinhole", "library_folder"), "Folder of the Thorlabs library"),
+            F(("pinhole", "emission_nm"), "Emission wavelength (nm)", "number", tip="For the size in Airy units, with the two below"),
+            F(("pinhole", "magnification"), "Magnification between sample and pinhole", "number"),
+            F(("pinhole", "na"), "NA of the objective", "number")])] if cfg["hardware"].get("pinhole", "none") != "none" else []),
         ("Stage", ("stage",), RESTART, stage),
         *((words, ("stage",), RESTART, [*(room[k] for k in rooms), *(f for a in some if a in axes for f in axes[a])])
           for words, rooms, some in (("Stage x, y, rotation", ("room_xy_um", "room_deg"), ("x", "y", "rotation")),
@@ -235,7 +263,24 @@ def sections(cfg: dict) -> list[tuple]:
               tip="Only for a laser whose TTL line moves a shutter: from the edge of the TTL until the light is full"),
             F(("laser", "shutter_close_ms"), "Shutter: closing time", "float", lo=0, hi=1000, suffix=" ms",
               tip="From the edge of the TTL until the light is gone"),
-            F(("laser", "max_power_mw"), "Maximum power (refused above)", "float", lo=0, hi=10000, suffix=" mW")]),
+            F(("laser", "max_power_mw"), "Maximum power (refused above)", "float", lo=0, hi=10000, suffix=" mW"),
+            *([F(("laser", "power_control"), "Its power is set", "choice", (("usb", "At the laser, once for a recording"), ("analog", "By a Pockels cell or AOM, for each event"))),
+            F(("laser", "analog_line"), "Modulator: analog output", tip="On the board of the scan head, for example ao2"),
+            F(("laser", "zero_v"), "Modulator: voltage with the least light (V)", "number"),
+            F(("laser", "full_v"), "Modulator: voltage with the most light (V)", "number"),
+            F(("laser", "limit_v"), "Modulator: lowest and highest voltage (V)", "pair", tip="Nothing outside is ever sent to it"),
+            F(("laser", "mw_at_full"), "Modulator: power at the sample with the most light (mW)", "number", tip="Measured with a power meter at the wavelength that is used"),
+            F(("laser", "curve"), "Modulator: the light follows the voltage", "choice", (("sine", "As a squared sine (Pockels cell, AOM)"), ("line", "In proportion"))),
+            F(("laser", "gate"), "The pulses come from", "choice", (("ttl", "The digital line of the pulses"), ("modulator", "The modulator alone, in whole lines")))] if aims else [])]),
+        *([("Opto scan head", ("galvo",), RESTART, [
+            F(("galvo", "device"), "NI board of its galvos and of the modulator", tip="Not the board of the imaging scanner, whose outputs already have a clock"),
+            F(("galvo", "galvo_x"), "X galvo output"), F(("galvo", "galvo_y"), "Y galvo output"),
+            F(("galvo", "clock_in"), "Clock of the imaging scanner on that board", tip="A terminal, for example /Dev3/PFI0, that gets its line pulse; with two "
+              "imaging galvos the pulse for each pixel. Over a cable or RTSI"),
+            F(("galvo", "limit_v"), "Limit (±)", "float", lo=0, hi=10, suffix=" V"),
+            F(("galvo", "park_v"), "Park position x, y (V), outside the field", "pair"),
+            F(("galvo", "settle_us"), "Settle time", "float", lo=0, hi=100000, decimals=0, suffix=" µs", tip="Dark while the galvos move")])] if aims else []),
+        *([("Photon timing unit", ("lifetime",), RESTART, _lifetime(cfg))] if cfg["hardware"]["lifetime"] != "none" else []),
         ("Averaging", ("averaging",), LIVE, [
             *([F(("averaging", "lines"), "Line averaging", "bool",
                  tip="Shows a field on the Imaging page: how many times each line is scanned, for the mean of them, in live view and recordings")]
@@ -245,6 +290,12 @@ def sections(cfg: dict) -> list[tuple]:
         ("Z series", ("zseries",), LIVE, [
             F(("zseries", "settle_frames"), "Frames left out after each move", "int", lo=1, hi=1000,
               tip="As the scanner makes them, before frames are averaged")]),
+        *([("Drift correction", ("drift",), LIVE, [
+            F(("drift", "frames"), "Images compared at each location", "int", lo=4, hi=1000, tip="Of the live view, before each recording at several locations"),
+            F(("drift", "range_um"), "Depths looked at in the first round, up to ±", "float", lo=1, hi=50, suffix=" µm"),
+            F(("drift", "step_um"), "Distance between them", "float", lo=0.5, hi=10, suffix=" µm"),
+            F(("drift", "most_um"), "Farthest that the stage follows", "float", lo=1, hi=100, suffix=" µm",
+              tip="Counted from the position in the first round. If the tissue has moved farther, the series stops")])] if cfg["drift"]["offered"] else []),
         ("Power meter", ("power_meter",), LIVE, [
             F(("power_meter", "folder"), "Folder of the measured laser powers and their log"),
             F(("power_meter", "library"), "TLPM library of Thorlabs"),

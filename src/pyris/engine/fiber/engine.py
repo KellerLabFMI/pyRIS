@@ -502,7 +502,7 @@ class FiberEngine(Engine):
             if not sched.ok:
                 raise ValueError("\n".join(sched.errors))
             self.cam_progress = [{} for _ in range(self.n_cams)]
-            alone = SimpleNamespace(camera_waits=True, follows=None)  # nothing is played for it
+            alone = SimpleNamespace(camera_waits=True, follows=None, focus=None)  # nothing is played for it
             common = {**self._job_common(params, sched, alone), "rois_every_s": 0.0}
             self.job = {"kind": "calibration", "cams": [0], "armed": set(), "schedule": sched, "camera": 0, "waiting_board": False,
                         "running_since": time.time()}

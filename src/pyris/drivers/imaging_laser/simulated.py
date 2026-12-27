@@ -10,6 +10,8 @@ class SimulatedImagingLaser(ImagingLaser):
 
     def open(self):
         self._sim_open("imaging_laser")
+        if not self.d["max_nm"]:
+            self.d = {**self.d, "min_nm": 690, "max_nm": 1040}
         by_hand = not self.d["own_shutter"]
         self.label = f"simulated {'laser that is run by hand' if by_hand else 'tuneable laser'}"
         self.nm, self.shutter, self.ready_at = float(self.d["nm"] or 930), None if by_hand else False, 0.0

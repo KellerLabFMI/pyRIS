@@ -1352,8 +1352,12 @@ while the resonant scanner turns round.
 **A scan head for the opto laser** (`hardware.opto_scan_head`, none now). Without it the laser lights the whole field and an event with
 targets is refused. With it the page has the targets of the widefield setups, on the two-photon image or made from the ROIs, in pixels
 of the full field, and sequences of them. Expansion and checks are `engine/opto.expand`, with lines as ticks. This works in the
-simulation. For a real one its driver is missing, because it depends on the hardware: two analog outputs that follow `Pulses.galvo_t`,
-`galvo_v` on the line clock. `ni_resonant` refuses it until then.
+simulation. On a real one two analog outputs (`drivers/ni_aim.py`) follow `Pulses.galvo_t`, `galvo_v` on the line clock. They are on a second board
+(`galvo.device`), because all analog outputs of a board share one clock; with galvos for imaging the clock is that of the pixels (`scanner.pixel_clock_out`).
+A third output sets a Pockels cell or AOM (`laser.power_control: analog`, driver `modulated`), so each event has its own power (`Pulses.mw`). `laser.gate`
+says what makes the pulses: the TTL line, with the modulator at its level at most 1 ms before, or the modulator alone, in whole lines, and then without light only in the
+turn-round. A thread fills the buffer 4 s ahead; if it falls behind or no clock comes for 0.3 s, the outputs are written directly: no light, parked. No
+hardware has been tried.
 
 Its calibration (`head.py`, *Calibrate...* on the page) gives volts for pixels of the full two-photon field. The method of 7 does not work
 here: a PMT has no image of where the opto beam is, it sees its light at every pixel. So the opto laser writes marks:
@@ -1551,6 +1555,11 @@ turned by more than 0.5 degrees, a warning says that this may be a different ROI
 4. Stop ends the series, also on the way. It ends by itself with an error if the stage does not arrive or a recording is not complete, because the
    next one would most likely fail as well. Power and gains go back to what they were, and only then the next recording can begin.
 5. The wavelength cannot be changed during the series, power and gain not on the way.
+6. *Follow drift* (`drift.py`; `drift.offered`, off on rig2-2p and rig4-2p): in round 1 a live view at each place, with its power and gains, gives images at
+   `drift.range_um` above and below. Later the depth with the highest similarity and the shift there (`register.py`) say where the tissue is; the stage follows
+   until less than 0.4 µm in x and y and 0.7 µm in z is left, at most three times. More than `drift.most_um` from round 1 ends the series. `_acq.json`: `location.drift`.
+7. A place can have a plan of its own for the opto laser, only with a scan head: `record["opto"]`, the plan and the first and last round. What is left of the drift
+   is added to its targets. *Same for all* and *Take present* leave it alone, since targets belong to one place.
 
 *Keep* in the list of a loaded file copies its places into the saved locations, with what was recorded there if the file says so.
 

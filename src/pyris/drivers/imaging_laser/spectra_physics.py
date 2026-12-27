@@ -47,7 +47,7 @@ class SpectraPhysics(ImagingLaser):
             self.port.close()
             self.port = None
             raise
-        self.d["min_nm"], self.d["max_nm"] = max(lo, float(self.d["min_nm"])), min(hi, float(self.d["max_nm"]))
+        self.d["min_nm"], self.d["max_nm"] = max(lo, float(self.d["min_nm"] or lo)), min(hi, float(self.d["max_nm"] or hi))
         self.label = name
         self.connected = True
 
