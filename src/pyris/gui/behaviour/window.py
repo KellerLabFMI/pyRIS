@@ -60,9 +60,10 @@ def sections(cfg: dict) -> list[tuple]:
             F(("camera", "exposure_unit_ms"), "One unit of it", "float", lo=1e-6, hi=1e6, decimals=6, suffix=" ms"),
             F(("camera", "buffers"), "Memory of the driver", "int", lo=2, hi=10000, suffix=" images")]),
         ("Start signal", ("hardware", "trigger"), RESTART, [
-            F(("hardware", "trigger_in"), "Read by", "choice", choices("trigger_in")),
+            F(("hardware", "trigger_in"), "Read by", "choice", choices("trigger_in"),
+              tip="The trigger channel of the auxiliary recorder needs no wire here, but the recorder has to be listening on this computer"),
             F(("trigger", "device"), "Board, name in NI MAX"),
-            F(("trigger", "line"), "Digital input")]),
+            F(("trigger", "line"), "Digital input", tip="Not used with the trigger channel of the auxiliary recorder")]),
         (STIMULATION, ("hardware", "stimulation"), RESTART, [
             F(("hardware", "pulse_in"), "Read by", "choice", choices("pulse_in")),
             F(("stimulation", "device"), "Board, name in NI MAX", tip="Empty: the board with the start signal"),
@@ -821,7 +822,7 @@ class BehaviourWindow(BaseWindow):
 
     def _draw(self, busy: bool, recording: bool):
         e = self.engine
-        self.trigger_state.set(*(("active", f"{START_IN}: high") if e.now["high"] else ("idle", f"{START_IN}: low")) if busy
+        self.trigger_state.set(*(("error", f"{START_IN}: not known, {e.signal_lost}") if busy and e.signal_lost else ("active", f"{START_IN}: high") if e.now["high"] else ("idle", f"{START_IN}: low")) if busy
                                else ("idle", f"{START_IN}: not watched"))
         self.tracking_state.set(*e.tracking_state())
         self.room_state.setVisible(e.room.level > 0)
