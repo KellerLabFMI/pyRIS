@@ -10,24 +10,29 @@ from PySide6 import QtCore, QtWidgets
 from ...engine import optics as om
 from ...engine import ray_start
 from ...engine.twophoton import optics as tp
+from ...engine.twophoton.settings import many_photons, photons
 from .. import theme
 from ..optics_tab import NONE, OpticsTab
 from ..spectrum_view import SpectrumExplorer
 from .lightpath import TwoPhotonLightPath
 
 
+PLOT_NM = {2: (450, 1280), 3: (400, 1750)}  # with two and with three photons
+
+
 class TwoPhotonExplorer(SpectrumExplorer):
-    PLOT_NM = (450, 1280)
-    nm = 0.0  # imaging laser
+    PLOT_NM = PLOT_NM[2]
+    nm, photons = 0.0, 2  # imaging laser
 
     def _paths(self, cfg, scope):
         return tp.light_paths(cfg, scope)
 
     def _dye_curves(self, d):
         curves, words = [], []
-        if d.ex2p is not None:
-            curves.append(("2P", d.ex2p, "dash"))
-            words.append(f"two-photon ex {d.ex2p_peak:.0f} nm")
+        by = d.excited_by(self.photons)
+        if by is not None:
+            curves.append((f"{self.photons}P", by, "dash"))
+            words.append(f"{'three' if self.photons == 3 else 'two'}-photon ex {om.WL[int(np.argmax(by))]:.0f} nm")
         if d.em is not None:
             curves.append(("em", d.em, "solid"))
             words.append(f"em {d.em_peak:.0f} nm")
@@ -54,8 +59,13 @@ class TwoPhotonExplorer(SpectrumExplorer):
 class OpticsPage(OpticsTab):
     LIGHTPATH, EXPLORER = TwoPhotonLightPath, TwoPhotonExplorer
     LEFT = 580
-    PLOT_NM = (450, 1280)
     LIVE_TIP = "On: show what is lit and detecting right now. Off: show the light path as if everything were on."
+
+    def __init__(self, engine, parent=None, optics=None):
+        order = photons(engine.cfg)
+        self.PLOT_NM = PLOT_NM[order]
+        super().__init__(engine, parent, optics)
+        self.explorer.PLOT_NM, self.explorer.photons = self.PLOT_NM, order
 
     # ---- wavelength
     def _add_laser_rows(self, form):
@@ -63,8 +73,8 @@ class OpticsPage(OpticsTab):
         self.follow.setToolTip("Untick to try another wavelength here. The laser itself is set on the Imaging page only.")
         self.follow.toggled.connect(self._nm_edited)
         self.nm = QtWidgets.QSpinBox()
-        self.nm.setToolTip("Wavelength of the two-photon laser for the calculation. The laser itself is not changed")
-        self.nm.setRange(600, 1300)
+        self.nm.setToolTip("Wavelength of the imaging laser for the calculation. The laser itself is not changed")
+        self.nm.setRange(600, 1800)
         self.nm.setSuffix(" nm")
         self.nm.setKeyboardTracking(False)
         self.nm.setAccessibleName("Imaging laser")
@@ -170,9 +180,10 @@ class OpticsPage(OpticsTab):
             dye = res["dyes"].get(chosen.get(ch["suffix"]) or "")
             if dye is None:
                 continue
-            if dye.ex2p is not None:
-                self.plot.plot(wl, dye.ex2p, pen=pg.mkPen(om.curve_color(dye.ex2p, peak=True), width=1.5, style=QtCore.Qt.PenStyle.DashLine),
-                               name=f"{dye.name} two-photon excitation")
+            by = dye.excited_by(res["photons"])
+            if by is not None:
+                self.plot.plot(wl, by, pen=pg.mkPen(om.curve_color(by, peak=True), width=1.5, style=QtCore.Qt.PenStyle.DashLine),
+                               name=f"{dye.name} {many_photons(self.cfg).lower()} excitation")
             if dye.em is not None:
                 self.plot.plot(wl, dye.em, pen=pg.mkPen(om.curve_color(dye.em, peak=True), width=2.5), name=f"{dye.name} emission")
         if res["nm"]:

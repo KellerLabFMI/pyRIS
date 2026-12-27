@@ -623,6 +623,7 @@ class PowerMeter(Device):
     """Reads the laser power at the sample. Only connected while it is needed (powerlog.py)."""
 
     max_mw = None  # highest reading of the sensor, if it is known
+    nm_range = None  # (lowest, highest) wavelength that the sensor measures, if it is known
 
     def __init__(self, cfg, world=None):
         super().__init__(cfg, world)
@@ -636,7 +637,7 @@ class PowerMeter(Device):
         raise NotImplementedError
 
     def status(self) -> dict:
-        return {"mw": self.read_mw(), "max_mw": self.max_mw}
+        return {"mw": self.read_mw(), "max_mw": self.max_mw, "nm_range": self.nm_range}
 
 
 NEAR_NM = 5.0  # a measurement counts for wavelengths this close to it

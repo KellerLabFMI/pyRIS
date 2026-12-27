@@ -8,7 +8,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from labstyle import SIZE, icon
 
 from ...engine.twophoton.devices import limit_mw
-from ...engine.twophoton.powerlog import is_today
+from ...engine.twophoton.powerlog import SILICON_NM, is_today
 from .. import tables, theme
 from ..borders import SIDE, UP, Borders
 from ..detach import seen
@@ -64,6 +64,22 @@ class PowerPage(QtWidgets.QWidget):
         w.valueChanged.connect(lambda v: self.cfg.__setitem__(key, v or None if words else v))
         return w
 
+    def _nm_spin(self, i):
+        w = QtWidgets.QSpinBox()
+        w.setRange(0, 30000)
+        w.setSuffix(" nm")
+        w.setToolTip("The wavelengths on the data sheet of the sensor. Outside of them it shows too little light.")
+        w.setAccessibleName(f"Sensor measures {('from', 'to')[i]}")
+        w.setKeyboardTracking(False)
+        theme.word_at_lowest(w, "enter it")
+        w.setValue(round((self.cfg.get("sensor_nm") or (0, 0))[i]))
+        w.valueChanged.connect(self._covers)
+        return w
+
+    def _covers(self, *_):
+        ends = [float(w.value()) for w in self.covers]
+        self.cfg["sensor_nm"] = ends if all(ends) else None
+
     def _build_settings(self):
         p = theme.Panel("Measure the laser power")
         v = p.body
@@ -95,6 +111,9 @@ class PowerPage(QtWidgets.QWidget):
         grid.setColumnStretch(0, 1)
         grid.setColumnStretch(1, 1)
         v.addLayout(grid)
+        self.covers = [self._nm_spin(i) for i in (0, 1)]
+        self.covers_row = theme.form_field("Sensor measures from, to", theme.side_by_side(*((w, 1) for w in self.covers)))
+        v.addWidget(self.covers_row)
         self.there = QtWidgets.QCheckBox("The sensor is under the objective, no animal")
         self.there.setToolTip("Asked for each measurement, because the power goes above the limit for animals")
         v.addWidget(self.there)
@@ -231,6 +250,10 @@ class PowerPage(QtWidgets.QWidget):
         self._set(self.meter_state, *shown)
         free = not e.busy_with and e.state in ("idle", "live")
         for w in (self.first, self.last, self.step, self.sensor, self.settle, self.note, self.there):
+            w.setEnabled(free)
+        told, nm = m.connected and m.meter.driver.nm_range, e.wavelength_nm or 0
+        self.covers_row.setVisible(not told and (nm > SILICON_NM or any(w.value() for w in self.covers)))
+        for w in self.covers:
             w.setEnabled(free)
         wrong = m.problems()
         self.go.setEnabled(free and not wrong and self.there.isChecked() and self._then is None)

@@ -169,7 +169,9 @@ def _lifetime(cfg: dict) -> list:
 
 def _pulses() -> list:
     """Of the imaging laser. For lasers with few pulses, where the mean power does not say how strong each one is."""
-    return [F(("imaging_laser", "pulse_mhz"), "Pulses of light at the sample (MHz)", "number", tip="Behind the pulse picker. 1 MHz is one pulse per µs"),
+    return [F(("imaging_laser", "photons"), "A molecule is excited by", "choice", [(2, "Two photons"), (3, "Three photons")],
+              tip="For the Optics page and the size of the focus"),
+            F(("imaging_laser", "pulse_mhz"), "Pulses of light at the sample (MHz)", "number", tip="Behind the pulse picker. 1 MHz is one pulse per µs"),
             F(("power", "max_pulse_nj"), "Highest energy of a pulse at the surface (nJ)", "number", tip="Refused above. mW divided by MHz. Empty: only the limit in mW"),
             F(("power", "max_focus_nj"), "Highest energy of a pulse at the focus (nJ)", "number",
               tip="Refused above. Estimated from the depth of the focus and the length below. Empty: no such limit"),

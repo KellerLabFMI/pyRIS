@@ -2,7 +2,8 @@
 
 Spectra, filters and the file are those of engine/optics.py. Here the light goes another way:
   excitation of all channels = the imaging laser, one line at the wavelength it is set to; how well a fluorophore is excited
-                 is read from its two-photon spectrum (relative to its own peak)
+                 is read from its two-photon spectrum (relative to its own peak), or on a setup for three photons
+                 (imaging_laser.photons) from a three-photon one, else from the wavelengths that papers have used
   detection of PMT k = primary dichroic (which reflects or transmits the emission) x infrared blocking filter
                  x [splitter between the PMTs (transmit or reflect)] x emission filter of PMT k
   opto laser     = a line at laser.wavelength_nm, exciting with one photon
@@ -21,7 +22,7 @@ import numpy as np
 
 from ..config import has_opto
 from ..optics import WL, Component, _collection, _od, all_dyes, laser_nm, microscope
-from .settings import pmt_name
+from .settings import many_photons, photons, pmt_name
 
 NOT_ENTERED = "Example, filters not entered"
 
@@ -90,6 +91,16 @@ def at(curve: np.ndarray, nm: float) -> float | None:
     return float(curve[k]) if 0 <= k < len(WL) else None
 
 
+def _three_photons(dye, nm: float) -> tuple[str, str]:
+    """Without a curve: whether papers have excited it at this wavelength."""
+    if not dye.seen3p:
+        return "idle", f"Three-photon excitation: no data of {dye.name} here. Import a CSV with a column 3p."
+    where = ", ".join(f"{a:.0f} to {b:.0f}" for a, b in dye.seen3p)
+    if any(a - 5 <= nm <= b + 5 for a, b in dye.seen3p):
+        return "ok", f"Three-photon excitation: papers have used {nm:.0f} nm for it ({dye.source3p})"
+    return "warning", f"Three-photon excitation: known from papers at {where} nm ({dye.source3p}), not at {nm:.0f} nm"
+
+
 def _blocked(share: float) -> str:
     """Filters in a row do not add up to more than this in practice: light finds its way around them."""
     return f"OD {_od(share):.1f}" if share > 1e-8 else "OD 8 or more"
@@ -109,8 +120,11 @@ def evaluate(cfg: dict, optics: dict, nm: float) -> dict:
     present = {chosen.get(c["suffix"]): dyes[chosen[c["suffix"]]] for c in chans if chosen.get(c["suffix"]) in dyes}
     opsin, opto_nm = dyes.get(sample.get("opsin") or ""), laser_nm(cfg, scope)
 
+    order, many = photons(cfg), many_photons(cfg)
+
     def excited(dye):
-        return at(dye.ex2p, nm) if dye.ex2p is not None and nm else None
+        curve = dye.excited_by(order)
+        return at(curve, nm) if curve is not None and nm else None
 
     rows, notes, first = [], [], []
     if scope["name"].startswith(NOT_ENTERED):
@@ -119,8 +133,11 @@ def evaluate(cfg: dict, optics: dict, nm: float) -> dict:
     if not nm:
         notes.append(("warning", "The wavelength of the imaging laser is not known: it is not connected. Enter one to plan with."))
     else:
-        t = at(paths.laser, nm)
-        if t is not None and scope.get("main_dichroic"):
+        t, main = at(paths.laser, nm), paths.components.get(scope.get("main_dichroic") or "")
+        if main is not None and not main.known_at(nm):
+            notes.append(("warning", f"Primary dichroic: its measured data do not reach {nm:.0f} nm, so it is not known how much of the laser goes on "
+                                     "to the sample"))
+        elif t is not None and main is not None:
             notes.append((_grade(t, 0.85, 0.5), f"Primary dichroic: {100 * t:.0f}% of the {nm:.0f} nm light goes on to the "
                                                 "sample"))
     for ch in chans:
@@ -132,12 +149,15 @@ def evaluate(cfg: dict, optics: dict, nm: float) -> dict:
         else:
             exc, col = excited(dye), _collection(dye.em, det)
             row.update(excitation=exc, collection=col)
-            if dye.ex2p is None:
+            if order == 3 and dye.ex3p is None:
+                if nm:
+                    row["items"].append(_three_photons(dye, nm))
+            elif order == 2 and dye.ex2p is None:
                 row["items"].append(("idle", f"Two-photon excitation: no spectrum of {dye.name} here. FPbase has some, or import "
                                              "a CSV with a column 2p."))
             elif exc is not None:
-                row["items"].append((_grade(exc, 0.5, 0.2), f"Two-photon excitation {100 * exc:.0f}% of peak ({nm:.0f} nm, "
-                                                            f"peak {dye.ex2p_peak:.0f} nm)"))
+                row["items"].append((_grade(exc, 0.5, 0.2), f"{many} excitation {100 * exc:.0f}% of peak ({nm:.0f} nm, "
+                                                            f"peak {WL[int(np.argmax(dye.excited_by(order)))]:.0f} nm)"))
             row["items"].append((_grade(col, 0.4, 0.15), f"Collection {100 * col:.0f}% of the emission that the objective "
                                                          f"collects (peak {dye.em_peak:.0f} nm)"))
             for other in present.values():
@@ -157,6 +177,9 @@ def evaluate(cfg: dict, optics: dict, nm: float) -> dict:
             row["items"].append(("ok" if leak < 1e-6 else "warning" if leak < 1e-4 else "error",
                                  f"Imaging laser reaching this PMT: {_blocked(leak)}"
                                  + ("" if leak < 1e-6 else " (scattered laser light will add background)")))
+        if order == 3 and nm and at(det, nm / 3) is not None:
+            row["items"].append(("idle", f"Third harmonic light of the tissue, {nm / 3:.0f} nm: {100 * at(det, nm / 3):.0f}% of what the objective "
+                                         "collects reaches this PMT"))
         if opto_nm:
             leak = at(det, opto_nm) or 0.0
             row["opto_leak_od"] = _od(leak)
@@ -167,19 +190,19 @@ def evaluate(cfg: dict, optics: dict, nm: float) -> dict:
         x = excited(opsin)
         if x is not None:
             notes.append(("ok" if x < 0.05 else "warning" if x < 0.2 else "error",
-                          f"{opsin.name} two-photon activation by the imaging laser: {100 * x:.0f}% of peak"))
-        elif opsin.ex2p is None:
-            notes.append(("idle", f"Whether the imaging laser drives {opsin.name} cannot be said: there is no two-photon "
+                          f"{opsin.name} {many.lower()} activation by the imaging laser: {100 * x:.0f}% of peak"))
+        elif opsin.excited_by(order) is None:
+            notes.append(("idle", f"Whether the imaging laser drives {opsin.name} cannot be said: there is no {many.lower()} "
                                   "spectrum of it here."))
         if opto_nm:
             a = at(opsin.ex, opto_nm) or 0.0
             notes.append((_grade(a, 0.5, 0.2), f"{opsin.name} activation by the {opto_nm:.0f} nm laser: {100 * a:.0f}% of peak "
                                                f"(peak {opsin.ex_peak:.0f} nm)"))
     if any(d.source.startswith("built-in") for d in (*present.values(), *([opsin] if opsin else []))):
-        notes.append(("idle", "Built-in spectra are approximate: published peaks, and for two-photon excitation a rough width. "
-                              "Measured ones come from FPbase or a CSV."))
+        notes.append(("idle", "Built-in spectra are approximate: published peaks" + (", and for two-photon excitation a rough width. " if order == 2 else ". ")
+                              + "Measured ones come from FPbase or a CSV."))
     return {"channels": rows, "notes": notes, "paths": paths, "dyes": dyes, "opsin": opsin, "laser_nm": opto_nm,
-            "present": present, "nm": nm, "first": first}
+            "present": present, "nm": nm, "first": first, "photons": order}
 
 
 def reaches(res: dict, nm: float) -> dict:
@@ -187,6 +210,7 @@ def reaches(res: dict, nm: float) -> dict:
     dyes = [d for d in res["present"].values() if d.em is not None]
     out = {}
     for k, det in res["paths"].detection.items():
-        got = [(1.0 if d.ex2p is None or not nm else at(d.ex2p, nm) or 0.0) * _collection(d.em, det) for d in dyes]
+        curves = [d.excited_by(res["photons"]) for d in dyes]
+        got = [(1.0 if curve is None or not nm else at(curve, nm) or 0.0) * _collection(d.em, det) for d, curve in zip(dyes, curves)]
         out[k] = max(got, default=1.0) > 0.02
     return out

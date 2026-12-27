@@ -12,7 +12,7 @@ class SimulatedPowerMeter(PowerMeter):
     def open(self):
         self._sim_open("power_meter")
         self.label = "simulated power meter"
-        self.max_mw = 500.0
+        self.max_mw, self.nm_range = 500.0, (190.0, 20000.0)  # as a thermal sensor
 
     def set_wavelength(self, nm):
         self.nm = float(nm)

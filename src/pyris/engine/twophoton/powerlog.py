@@ -33,6 +33,7 @@ from .stagejob import Cancelled, StageJob
 
 LOG = ("measured", "wavelength_nm", "percent", "mw", "source", "meter", "laser_w", "experimenter", "note", "usable", "why_not", "id")
 FIRST_MAX = 20.0  # %: the first step above 0 while no measurement says how much light that is
+SILICON_NM = 1100.0  # the usual sensors (S121C and others) measure up to here: beyond, they show too little or nothing
 MAX_OFF = 0.03  # of the highest reading: farther off a straight line is said
 
 
@@ -123,7 +124,7 @@ def deviation(points: list[dict]) -> float | None:
     return float(np.abs(y - np.polyval(np.polyfit(x, y, 1), x)).max() / y.max())
 
 
-@commands(name="sample_power", but=("missing_today", "plan", "problems", "poll", "expected"))
+@commands(name="sample_power", but=("missing_today", "plan", "problems", "poll", "expected", "sensor_nm"))
 class PowerMeasurement(StageJob):
     TITLE = "Measuring the laser power"
 
@@ -182,6 +183,23 @@ class PowerMeasurement(StageJob):
     def connected(self) -> bool:
         return self.meter is not None and self.meter.connected
 
+    def sensor_nm(self) -> tuple[float, float] | None:
+        """The wavelengths that the sensor measures: what the meter says of it, else what was entered."""
+        if self.connected and self.meter.driver.nm_range:
+            return tuple(map(float, self.meter.driver.nm_range))
+        entered = self.e.cfg["power_meter"].get("sensor_nm")
+        return tuple(map(float, entered)) if entered and entered[0] < entered[1] else None
+
+    def _sensor_misses(self, nm: float) -> str:
+        """Outside of its range a sensor shows too little: the animal would get more light than the measurement says."""
+        covers = self.sensor_nm()
+        if covers is None:
+            return "" if nm <= SILICON_NM else (f"Enter which wavelengths the sensor measures: many end at {SILICON_NM:.0f} nm, and the laser is at "
+                                                f"{nm:.0f} nm.")
+        if covers[0] <= nm <= covers[1]:
+            return ""
+        return f"The sensor measures {covers[0]:.0f} to {covers[1]:.0f} nm, not the {nm:.0f} nm of the laser: use another one, such as a thermal sensor."
+
     # ------------------------------------------------------------------ before the start
     def missing_today(self) -> str:
         """When the power at this wavelength was measured last, in words. Empty: today, or the laser is not there."""
@@ -224,6 +242,8 @@ class PowerMeasurement(StageJob):
             out.append("Open the shutter of the laser.")
         elif not laser.state.get("ready"):
             out.append("The laser is not ready.")
+        if laser.connected and e.wavelength_nm:
+            out += filter(None, [self._sensor_misses(float(e.wavelength_nm))])
         if "laser" in e.links and e.links["laser"].state.get("emission"):
             out.append("Switch off the opto laser: its light would be measured, too.")
         return out

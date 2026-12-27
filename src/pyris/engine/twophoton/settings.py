@@ -203,6 +203,7 @@ TWOPHOTON: dict = {
         "com_port": "",
         "baud": 9600,
         "fixed_nm": None,  # wavelength of a laser that pyRIS does not talk to
+        "photons": 2,  # how many of them excite a molecule at a time: 2 | 3. For the Optics page and the size of the focus
         "pulse_mhz": None,  # pulses of light per µs that reach the sample, behind a pulse picker. For the energy of a pulse, and digitizer.clock
         "attenuation_um": None,  # depth over which the light that reaches the focus falls to 1/e, for its energy there. None: not estimated
         "min_nm": 690,
@@ -384,6 +385,7 @@ TWOPHOTON: dict = {
         "to_percent": 100.0,
         "step_percent": 5.0,
         "sensor_max_mw": None,  # the most that the sensor takes: the measurement ends before it
+        "sensor_nm": None,  # [lowest, highest] wavelength that the sensor measures, for a meter that is not connected and does not tell it
         "settle_s": 2.0,  # after each step; a thermal sensor is slow
         "readings": 10,  # averaged at each step
     },
@@ -555,6 +557,21 @@ TWOPHOTON: dict = {
         "moves_px": 0,  # how far the animal moves (to try the registration of the live images)
     },
 }
+
+
+def photons(cfg: dict) -> int:
+    """How many photons of the imaging laser excite a molecule at a time."""
+    n = (cfg.get("imaging_laser") or {}).get("photons", 2)
+    if n not in (2, 3):
+        raise ValueError(f"imaging_laser.photons has to be 2 or 3, not {n!r}.")
+    return n
+
+
+def many_photons(cfg: dict) -> str:
+    """For what is on the screen."""
+    return "Three-photon" if photons(cfg) == 3 else "Two-photon"
+
+
 KINDS = ("scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "laser")
 
 

@@ -47,25 +47,27 @@ class Scale:
         return not self.why
 
 
-def focus(na: float, nm: float = NM, index: float = WATER) -> tuple:
+def focus(na: float, nm: float = NM, index: float = WATER, photons: int = 2) -> tuple:
     """(length in z, width) of the two-photon focus in µm, for an objective that the light fills: the usual
-    approximation (Zipfel et al., Nat. Biotechnol. 21, 1369, 2003). The diffraction integral of Richards and Wolf gives the same within 3 % (NA 0.3 to 1.2, water, 920 nm)."""
+    approximation (Zipfel et al., Nat. Biotechnol. 21, 1369, 2003). The diffraction integral of Richards and Wolf gives the same within 3 % (NA 0.3 to 1.2, water, 920 nm).
+    With three photons it is narrower by the root of 2/3 both ways."""
     lam = nm / 1000
-    wide = 0.32 * lam / (2 ** 0.5 * na) if na <= 0.7 else 0.325 * lam / (2 ** 0.5 * na ** 0.91)
-    long_ = 0.532 * lam / 2 ** 0.5 / (index - np.sqrt(index ** 2 - na ** 2))
+    wide = 0.32 * lam / (photons ** 0.5 * na) if na <= 0.7 else 0.325 * lam / (photons ** 0.5 * na ** 0.91)
+    long_ = 0.532 * lam / photons ** 0.5 / (index - np.sqrt(index ** 2 - na ** 2))
     full = 2 * np.log(2) ** 0.5
     return long_ * full, wide * full
 
 
-def width_for(length_um: float, nm: float = NM, index: float = WATER) -> float:
+def width_for(length_um: float, nm: float = NM, index: float = WATER, photons: int = 2) -> float:
     """The width of a focus of this length."""
     low, high = 0.05, index - 1e-6
-    if length_um <= focus(high, nm, index)[0]:
-        return focus(high, nm, index)[1]
-    return focus(optimize.brentq(lambda na: focus(na, nm, index)[0] - length_um, low, high), nm, index)[1]
+    if length_um <= focus(high, nm, index, photons)[0]:
+        return focus(high, nm, index, photons)[1]
+    return focus(optimize.brentq(lambda na: focus(na, nm, index, photons)[0] - length_um, low, high), nm, index, photons)[1]
 
 
-def from_series(images: np.ndarray, step_um: float, nm: float = NM, index: float = WATER, step=lambda done, of: None, aspect: float = 0.0) -> Scale:
+def from_series(images: np.ndarray, step_um: float, nm: float = NM, index: float = WATER, step=lambda done, of: None, aspect: float = 0.0,
+                photons: int = 2) -> Scale:
     """images [depth, line, pixel], averaged and in line with each other. aspect: width / height of a pixel; 0: not known."""
     if step_um <= 0:
         return Scale(why="Enter the step in z.")
@@ -94,12 +96,12 @@ def from_series(images: np.ndarray, step_um: float, nm: float = NM, index: float
         wide_x, wide_y = _widths(lines) if aspect <= 0 else (float(np.quantile(lines[:, 0], THIN)),) * 2
         thin = np.argsort(lines[:, 0])[:max(8, int(0.4 * len(lines)))]
         long_ = float(np.median(lines[thin, 1]))
-        true = np.hypot(width_for(long_, nm, index), THICK_UM2 ** 0.5)
+        true = np.hypot(width_for(long_, nm, index, photons), THICK_UM2 ** 0.5)
         by_x, by_y = (float(np.clip(true / w, 0.5, 2)) for w in (wide_x, wide_y))
         dx, dy = dx * by_x, dy * by_y
         if not (SMALLEST < dx < LARGEST and SMALLEST < dy < LARGEST):
             return Scale(why="The lines in it do not look like those of a two-photon microscope.")
-        last = Scale((float(dx), float(dy)), OPTICS if aspect > 0 else float(np.hypot(OPTICS, SHAPE)), (long_, float(width_for(long_, nm, index))), "z series", square=aspect > 0)
+        last = Scale((float(dx), float(dy)), OPTICS if aspect > 0 else float(np.hypot(OPTICS, SHAPE)), (long_, float(width_for(long_, nm, index, photons))), "z series", square=aspect > 0)
         if max(abs(by_x - 1), abs(by_y - 1)) < SAME:
             break
     return last or Scale(why="It shows too few thin, bright dendrites or axons.")
