@@ -126,11 +126,16 @@ class Starter(theme.ShortCombo):
 
     def _before_start(self) -> None:
         """Called by the engine of the imaging, when nothing is left that it could refuse."""
+        self.start_board(self.engine)
+
+    def start_board(self, engine) -> None:
+        """engine: of the imaging that is about to record, this one or another one of the setup (mixed_window.py)."""
         if self.name and not self.elsewhere:
             if (g := self._window(self.name)) is None:
                 raise RuntimeError(f"{self.called[self.name]} is set as main, but {self.name} is not open on this computer. "
                                    "Choose Imaging as main beside Record, or open it.")
-            g.engine.start_first()
+            if g.engine.host.begins(engine):
+                g.engine.start_first()
 
     # ------------------------------------------------------------------ the buttons of the window
     def _only(self, images: bool) -> bool:

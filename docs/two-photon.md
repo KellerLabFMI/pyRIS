@@ -334,6 +334,9 @@ no network and no graphics card. To look for spines use [Spine3D](#spine3d-dendr
   the next. *As recorded* shows the plain mean of the frames of each depth. If the check still runs, this one is there first.
   Once both were calculated you can switch at once, from the same side: a structure that is
   straight in one and jagged or blurred in the other shows what the movement does. The text at the lower left says how much was found.
+- **Deconvolved** takes the blur of the microscope out of the images as far as the noise allows, in x, y and z together ([how](#averaging-and-deconvolving-a-z-series)). It uses the PSF that was measured on this
+  setup, or infers one from the images if there is none; the text at the lower left says which one, and its widths. Some of the spread in z stays. The mean images are there first, and once both
+  were calculated you can switch at once. It is ticked by itself if *Deconvolve* is on in the data viewer.
 - **Downsampled, for a quick view** is on at first: only some frames of each depth are used (600 in all, at least 8 of each depth), evenly over its time. Untick it to use
   all of them, which gives less noise. The present picture stays until then. With 30 depths of 200 frames (750 x 400 pixels) and 4 cores, the first picture came after 2 s, the
   corrected one after 15 s (8 s of it for the check), and that of all frames took 43 s.
@@ -352,9 +355,47 @@ no network and no graphics card. To look for spines use [Spine3D](#spine3d-dendr
 - **Click a place** to see where it is; the data viewer goes to its depth.
 - **Save picture** writes what you see as a `.png` file.
 
-It shows the mean image of each depth, deconvolved if *Deconvolve* is on in the data viewer. After a change there press *Hologram* again. Each channel is brightened by itself: do not compare the brightness of two channels, or measure any, in it. The scale bar holds for the middle of the stack:
+It shows the mean image of each depth. Each channel is brightened by itself: do not compare the brightness of two channels, or measure any, in it. The scale bar holds for the middle of the stack:
 what is nearer looks larger. Files of Iris do not say the size of a pixel: enter it on the left. Recordings are only read, and while anything is recorded nothing is
 calculated or drawn.
+
+### In a VR headset
+
+**VR headset**, below the hologram, shows the same stack in a Meta Quest 3, on black or in the room around you. The browser of the headset draws it, so no app is needed, no graphics
+card in the computer, and nothing is sent to a server elsewhere.
+
+1. Open a z series as a hologram and press *VR headset*. A window shows an address and a code. The headset can load the stack only while this window is open.
+2. Connect the headset, in one of these ways:
+   - **Network:** headset and computer in the same network. It can also be a router of your own without internet, or a laptop outside the lab's network on which pyRIS opens a copy
+     of the recording (*Data viewer* in the start window needs no setup). A computer in several networks lists the address of each: use the one that begins like that of the headset.
+   - **USB cable:** press *Connect by USB cable*, then open `https://localhost:8443` in the headset. This needs no network, but the headset has to be in
+     [developer mode](https://developers.meta.com/vr/documentation/native/android/mobile-device-setup-quest/), for which Meta asks for a registered developer, and the program `adb`
+     (Android SDK Platform-Tools) on the PATH of the computer. Press the button again after the cable was unplugged.
+3. Open the address in the browser of the headset. It warns that it does not know this computer, because pyRIS makes its certificate itself: choose *Advanced*, then *Proceed*.
+4. Enter the code, then choose *Show it on black*. *Show it in the room* leaves the room visible, dimmed to a quarter; the panel in the headset has a slider for it.
+
+| In the headset | |
+|---|---|
+| Hold and turn | trigger or grip of a controller, or pinch with a hand |
+| Larger, smaller | hold with both and move them apart or together |
+| Cut into it | stick up, or *Cut* on the panel; the cut faces you when it begins, then stays in the stack. Stick down takes it back |
+| Look inside | lean your head into the stack. What is right in front of your eyes fades, because nobody can look at it with both eyes |
+| Turn like a turntable | stick left, right |
+| Contrast of a channel | point at the panel on the right and pull with the trigger or a pinch: lower and upper limit in the histogram, gamma, *Auto* |
+| Move the panel, put it away | grip while you point at it, or trigger or pinch beside its buttons; *Hide* |
+| Movement corrected, deconvolved, z-spread | the ticks on the panel. The computer calculates it, which the panel says; until then the stack stays as it is |
+| Other way of showing | A or X, or the panel |
+| Back to the start | B or Y, *Back to the start* on the panel, or the button of the headset that brings things in front of you |
+| Help, leave | *Help* and *Leave* on the panel. The first time the help is there for a minute |
+
+Contrast and way of showing are the same in the hologram and in the headset: what you set in one is set in the other, and pyRIS keeps it like any contrast that is set by hand. Channels, colours,
+depths and a cut of the hologram are seen in the headset about a second later. It shows at most eight channels.
+Large stacks are sent with at most 384 points along the longest side and 16 million in all, half as many with more than four channels. The headset shows
+72 pictures a second. If it cannot keep up, the stack is drawn coarser until it is smooth, and finer again when there is time; words, panel and frame stay sharp. Fewer channels are faster.
+
+If the address does not open: Windows asks once whether Python may be reached from the network, and somebody with administrator rights has to allow it. Some networks keep Wi-Fi and cable apart.
+After ten wrong codes nobody is let in until you press *New code*. **While anything is recorded, nothing is calculated or sent**; the headset keeps what it has loaded,
+and its contrast still works there. The hologram follows after the recording. It was tried in an emulated headset only, not yet in a real one.
 
 ## Size of a pixel
 
@@ -403,7 +444,11 @@ The data viewer shows the button **Spine3D** (experimental) above the images whe
    field is empty, the newest one that was trained with the answers of the page [Quests](quests.md). Untick *By itself, when a z series is shown* if
    you do not want that; then *Find dendrites and spines* starts it. Click a spine, or its
    row in the table, to see which one it is. Other probabilities can be tried without waiting for the network again.
-8. **Save results** writes a new folder `<recording>_<channel>_3d` (chosen dendrites: `..._3d_dendrites`) beside the other records of the recording: `stack.tif` (never sharpened),
+8. **VR headset** shows the same in a Meta Quest 3, connected [as for the hologram](#in-a-vr-headset): everything, or only the chosen dendrites, which are larger and finer there. A or X, or the
+   panel, switches between *Images*, with the dendrites and spines in their colours over them, and *Model*. The window switches as well, and what you change in it is seen in the headset:
+   the ticks below the picture, the contrast, *Control the z-spread*. Dendrites are chosen in the window. The model has no grey picture below it there. Of a whole field, thin spines
+   are only a few points wide: choose dendrites to look at them. It was tried in an emulated headset only.
+9. **Save results** writes a new folder `<recording>_<channel>_3d` (chosen dendrites: `..._3d_dendrites`) beside the other records of the recording: `stack.tif` (never sharpened),
    `stack_sharpened.tif` if the PSF was used, the tables `spines.csv` and
    `dendrites.csv` (spines per µm), and `training_*.tif`: images and masks that can be corrected and used for more training in DeepD3.
 
