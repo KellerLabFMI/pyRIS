@@ -53,9 +53,10 @@ import numpy as np
 
 from ... import drivers
 from ..auxrec.splitter import Splitter
+from ..endings import raw_ending
+from ..function_generator import TRAIN_S, Blinker, high_ms
 from ..stim.control import HEAD
 from . import detectors
-from ..endings import raw_ending
 from .electrical import Failed, Runner
 from .images import Images
 from .loop import Loop, command_volts
@@ -383,6 +384,8 @@ class Core:
         self._order: list[int] | None = None  # of the inputs, if the amplifier has them in another one than the channels
         self._factor: np.ndarray | None = None  # from the present scale to that of the running recording
         self._beyond = 0  # samples that did not fit into that scale
+        self._blinkers: dict = {}  # START_LINE or SYNC_LINE, by hand: what sets it up and down
+        self._trains: dict = {}  # pulse output, by hand: its wave
 
     # ------------------------------------------------------------------ commands
     def open(self) -> str:
@@ -415,19 +418,42 @@ class Core:
         names = {c["input"]: c["name"] for c in self.cfg["channels"]}
         return {c["name"]: found[c["input"]] for c in self.cfg["channels"] if c["input"] in found}, [(names[a], names.get(b, b), share) for a, b, share in shunts]
 
-    def test(self, output: str, on: bool) -> None:
-        """An output by hand, to check its wire: START_LINE and SYNC_LINE stay as they are set, a pulse output gives one pulse of TEST_S."""
+    def test(self, output: str, on: bool, wave: dict | None = None) -> None:
+        """An output by hand, to check its wire: START_LINE and SYNC_LINE stay as they are set, a pulse output gives one pulse of TEST_S. With a wave
+        (function_generator.py) the lines go up and down until they are switched off, and a pulse output gives a train of TRAIN_S."""
         if self.listening:
             raise RuntimeError("Not while listening.")
-        if output == START_LINE:
-            self.out.start_line(on)
-        elif output == SYNC_LINE:
-            self.out.sync(on)
+        if output in (START_LINE, SYNC_LINE):
+            put = self.out.start_line if output == START_LINE else self.out.sync
+            if output in self._blinkers:
+                self._blinkers.pop(output).end()
+            if on and wave:
+                self._blinkers[output] = Blinker(put, wave, lambda why: self.tell("log", (f"The function generator has ended: {why}", "ERROR")))
+            else:
+                put(on)
+            return
+        if self._trains.pop(output, None) is not None:  # the counters are only stopped together: the others begin again
+            self.out.disarm()
+            for other, own in self._trains.items():
+                self._train(other, own)
+        if on and wave:
+            self._train(output, wave)
+            self._trains[output] = wave
         elif on:
             self.out.arm(output, 0.0, TEST_S, 1, 1.0)
             self.out.fire(output)
 
+    def _train(self, output: str, wave: dict) -> None:
+        self.out.arm(output, 0.0, high_ms(wave) / 1000, max(1, round(TRAIN_S * wave["hz"])), wave["hz"])
+        self.out.fire(output)
+
+    def _end_blinkers(self) -> None:
+        while self._blinkers:
+            self._blinkers.popitem()[1].end()
+
     def tests_off(self) -> None:
+        self._trains.clear()
+        self._end_blinkers()
         if self.out is not None and not self.listening:
             self.out.disarm()
             self.out.start_line(False)
@@ -1518,6 +1544,7 @@ class Core:
 
     def close(self, again: bool = False) -> None:
         """again: the board is opened again at once, and listening begins again."""
+        self._end_blinkers()
         try:
             if not again or self.listening:
                 self.stop("the board is opened again" if again else "")

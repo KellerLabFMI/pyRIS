@@ -204,8 +204,24 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 The Devices page has a card for each device, with its address and status, *Connect all*, and the log with INFO, WARN and ERROR.
 *Try untested devices…* is a checklist for devices that pyRIS has never been used with, and ends in a report: see [Untested devices](setups-and-devices.md#untested-devices).
 
-*Test outputs*, on the page *Channels*, switches light sources, shutters and trigger lines by hand to check the wiring. All of them go off when you leave the
-page or start Live or a recording.
+*Test outputs*, on the page *Channels*, switches light sources, shutters and trigger lines by hand to check the wiring. All of them go off with *All off*, when you
+leave the page, and before Live or a recording.
+
+Each output has a **function generator**: choose a wave in place of *Steady*, enter its numbers below, and press *Start*. Several outputs can run at the same time,
+each with its own wave. A changed number applies at once; all waves then begin anew together.
+
+| Output | Waves | Highest frequency | Shortest time high or low |
+|---|---|---|---|
+| Lights, camera triggers, markers | square, pulses | 1000 Hz | 0.1 ms |
+| Opto laser | square, pulses | 1000 Hz; 5 Hz if a shutter switches it | its shortest pulse; opening and closing time of the shutter |
+| Shutters | square, pulses | 5 Hz | its opening time, at least 20 ms |
+| pyRIS start trigger out | square, pulses | 1 Hz | 50 ms |
+| Galvos | sine, triangle; square, ramp up, ramp down | 100 Hz; 20 Hz | |
+
+- What is beyond these limits is refused. A galvo also stays within its voltage limit, and a square wave or ramp within its *Largest step*.
+- Each pulse of the start trigger starts a recording in every program that listens, as a real one does.
+- A board without a clock for its digital lines (USB-6001, USB-6009) gives waves of up to 5 Hz, timed by the computer.
+- Inputs have no function generator: the board only reads them.
 
 ![Devices](screenshots/devices.png)
 

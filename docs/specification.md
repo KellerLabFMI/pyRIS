@@ -748,11 +748,15 @@ after a restart because devices are opened at start.
 - Manual laser in the calibration tab is off by default and marked CAUTION; it uses the power set there.
 - Test outputs (page Channels, `Engine.outputs`, `set_output`; also of the ephys, there through `Core.test`): every digital output by hand, only while idle. They go
   off when the page is left and before every run. The button shows the state the board has confirmed.
-- Galvo test (same panel): galvo X, galvo Y or both move on a sine around `calibration.center_v` until switched off;
-  both share the amplitude (default `calibration.half_range_v`; refused beyond `galvo.limit_v`) and the frequency (up to
-  100 Hz, default 1 Hz). The sine is a board waveform (`SineGenerator`), not a timer. An axis that is not tested waits
-  at the centre. The laser stays as it is, so off unless it is switched on by hand. Every change of an output during the
-  test stops the sine and starts it again, so a light switched off is off at once. Afterwards the galvos are parked.
+- Function generator (same panel, `engine/function_generator.py`): each output that is on can have a wave. The board plays them all from its sample clock
+  (`HandWaves`), not a timer; exceptions, for a look at a wire only: boards without a clock for their digital lines, and the start trigger and sync pulse of the
+  ephys, which software sets (up to 5 Hz). `limits()` has a highest frequency and a shortest time high or low for each kind of output; beyond them a wave
+  is refused, by the engine and again by the board. The pulse outputs of the ephys play a finite train of 60 s from their counters.
+- Every change of an output meanwhile stops the waves and starts them again, so a light switched off is off at once. A light that pulses keeps its automatic
+  shutter open. A manual shutter that a wave moved is closed at the end.
+- Galvos: each axis with its own shape, frequency, amplitude and offset (default `calibration.center_v`), refused beyond `galvo.limit_v`; square and ramps
+  up to 20 Hz (a choice, not from a data sheet) and with jumps up to `galvo.max_step_v`. An axis without a wave waits at the centre. The laser stays as it is, so off
+  unless it is switched on by hand. Afterwards the galvos are parked.
 - Test inputs (`gui/input_tests.py`, Channels pages of the auxiliary recorder and of the ephys): only looks at what is read anyway, four times per second and only while the page is
   seen; with a closed loop that needs the computer as rarely as the other plots (`live_view.due`). The outputs of the ephys are on that page too.
 - The test pulse of the Opto page is a board waveform (`pulse_generator`), so its length does not depend on the window.
@@ -827,8 +831,8 @@ after a restart because devices are opened at start.
    `board.recording_trigger_gap_ms`).
 10. Without opto: digital outputs on their own clock (needs a board whose port0 is hardware timed, M or X series).
 11. Test outputs on the page Channels: go through all of them once with a scope or by eye. A camera trigger switched by
-    hand starts no picture, because the cameras are armed only for a run. Galvo test: start with a small amplitude and
-    check amplitude and frequency against the manual of the scan head.
+    hand starts no picture, because the cameras are armed only for a run. Function generator: frequency and pulse length of each kind
+    of output with a scope. Galvos: start with a small amplitude and check amplitude and frequency against the manual of the scan head.
 12. Prime 95B: frames started by the board (edge trigger), the shortest time between two triggers, region steps, and what
     PyVCAM reports while it waits for a trigger (`drivers/camera/photometrics.py`).
 13. pco.panda: its name as the camera gives it, trigger delay, shortest time between triggers for small regions.

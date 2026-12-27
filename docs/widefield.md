@@ -251,8 +251,8 @@ All of these need a restart.
 - **One camera:** Settings, Cameras, *Camera 1 is on this rig*. The choices that need it disappear.
 - **Opto line on the imaging or the auxiliary board:** Settings, General, *The opto stimulation line is on*. On the auxiliary board
   pyRIS leaves the laser alone, hides its controls, and only the Stimulation page says where it is controlled.
-- **Checking the wiring:** [Test outputs](window.md#devices-and-test-outputs) also moves galvo X and galvo Y on a sine, with the amplitude and
-  frequency beside them.
+- **Checking the wiring:** [Test outputs](window.md#devices-and-test-outputs) also has a function generator for every
+  output: lights and triggers as a square wave or pulses, galvo X and galvo Y as a sine, triangle, square wave or ramp.
 
 ## Several setups in one window
 

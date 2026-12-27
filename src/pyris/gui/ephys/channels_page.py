@@ -41,7 +41,7 @@ class ChannelsPage(QtWidgets.QWidget):
         columns = Borders(SIDE, "columns")
         lay.addWidget(columns)
         panel = columns.add(theme.Panel("Channels"), share=1)
-        right = columns.add(Borders(UP, "tests"), 500)
+        right = columns.add(Borders(UP, "tests"), 580)
         self.inputs = right.add(InputTests(engine, self._read, "Changed channels: after a restart."), share=1)
         self.tests = OutputTests(engine)
         if self.tests.rows:

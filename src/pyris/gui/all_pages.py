@@ -160,7 +160,7 @@ class Channels(QtWidgets.QWidget):
         panel.body.addWidget(self.table, 1)
         columns.add(panel, share=1)
         if self.tests is not None:
-            columns.add(self.tests, 500)
+            columns.add(self.tests, 560)
         aux = getattr(getattr(window, "auxrec", None), "guest", None)
         if not hasattr(aux, "channels"):
             lay.addWidget(columns)

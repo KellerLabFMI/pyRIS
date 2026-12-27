@@ -1185,7 +1185,7 @@ class MainWindow(BaseWindow):
         # The light path is refreshed only when the configuration changes: acquisition starts or
         # stops, or a light source or shutter is switched by hand. Never per frame.
         static = self.engine.board_static or {}
-        key = (state, len(self.engine.channels), repr(static.get("leds")), bool(static.get("laser")),
+        key = (state, len(self.engine.channels), repr(static.get("leds")), bool(static.get("laser")), repr(static.get("waves")),
                repr(sorted((static.get("shutters") or {}).items())))
         if key != getattr(self, "_light_key", None):
             self._light_key = key
@@ -1322,8 +1322,9 @@ class MainWindow(BaseWindow):
         self._update_header(state)
         if self._new_log_entries() and seen(self.devices):
             self.devices.log.refresh()
-        if seen(self.devices):
+        if self.devices.tests.isVisible():  # on the page Channels, or in a window of its own
             self.devices.tests.update_state()
+        if seen(self.devices):
             self.devices.cooling.update_state()
             if now - self._dev_t > 1.0:
                 self._dev_t = now

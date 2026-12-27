@@ -25,7 +25,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from . import focus, journal, ledswitch, lightpath, opto as opto_mod, splitter, stackid
-from .board import exposure_inputs, hand_outputs, sine_problem
+from .board import exposure_inputs, hand_outputs
 from .calibration import GalvoCalibration, calibrate, grid_points
 from .. import drivers
 from .brainmap import BrainMap
@@ -35,6 +35,7 @@ from .config import (START_OUT, board_simulated, camera_modes, camera_timed, che
 from .journal import commands
 from .endings import raw_ending, said
 from .files import camera_folder, check_disks, file_minutes, recording_folders, recording_names, records_folder
+from .function_generator import Limits, limits, problem, words
 from .guard import Guard
 from .laser import MissingLaser, NoLaser
 from .optics import laser_label
@@ -724,7 +725,7 @@ class Engine(StartsUp):
     def tests_off(self) -> None:
         """Everything switched by hand goes off, except manual shutters."""
         st = self.board_static or {}
-        if any(st.get("leds", ())) or st.get("laser") or st.get("sweep") or any((st.get("tests") or {}).values()) \
+        if any(st.get("leds", ())) or st.get("laser") or st.get("waves") or any((st.get("tests") or {}).values()) \
                 or self.laser.status()["emission"]:
             self.make_safe()
 
@@ -1627,40 +1628,46 @@ class Engine(StartsUp):
         for o in out:
             o["line"] = "" if o["bit"] is None else f"port0/line{o['bit']}"
         if self.has_opto:
-            axes = (st.get("sweep") or {}).get("axes") or {}
             out += [{"key": f"galvo:{a}", "name": f"Galvo {a}", "bit": None, "kind": "galvo",
-                     "line": self.cfg["board"][f"galvo_{a}"], "on": bool(axes.get(a))} for a in "xy"]
+                     "line": self.cfg["board"][f"galvo_{a}"], "on": f"galvo:{a}" in (st.get("waves") or {})} for a in "xy"]
         return out
 
-    def set_output(self, key: str, on: bool, power_mw: float | None = None, amplitude_v: float = 1.0,
-                   hz: float = 1.0) -> None:
-        """Switch one output by hand (test panel). power_mw: for the laser. amplitude_v, hz: the sine a galvo
-        axis moves on (both axes share them) around the calibration centre."""
+    def wave_limits(self, key: str) -> Limits:
+        """Of the function generator for one of the outputs()."""
+        return limits(self.cfg, key, OutputLines.from_config(self.cfg).shutters, self.board_clock)
+
+    def set_output(self, key: str, on: bool, power_mw: float | None = None, wave: dict | None = None) -> None:
+        """Switch one output by hand (test panel). power_mw: for the laser. wave: it goes up and down by itself (function_generator.py), else it
+        stays on; a galvo without one moves on a slow sine around the calibration centre."""
         o = next((o for o in self.outputs() if o["key"] == key), None)
         if o is None:
             raise ValueError(f"No output called {key}.")
         if not o["line"]:
             raise ValueError(f"{o['name']} has no line.")
         kind, _, name = key.partition(":")
+        if kind == "galvo" and wave is None:
+            wave = {"shape": "sine", "hz": 1.0, "amplitude_v": 1.0}
+        if not on:
+            wave = None
+        elif wave is not None and (why := problem(wave, self.wave_limits(key))):  # before anything is switched
+            raise ValueError(f"{o['name']}: {why}")
+        waves = {key: wave}
         if kind == "led":
-            self.set_static(leds={int(name): bool(on)})
+            self.set_static(leds={int(name): bool(on)}, waves=waves)
         elif kind == "laser":
-            self.set_static(laser=bool(on), power_mw=power_mw)
+            self.set_static(laser=bool(on), power_mw=power_mw, waves=waves)
         elif kind == "shutter" and self.shutters()[name]["mode"] == "manual":
-            self.set_shutter(name, on)
-            return
+            if wave is None:  # also during a run
+                self.set_shutter(name, on)
+                return
+            self.set_static(shutters={name: True}, waves=waves)
         elif kind == "galvo":
-            problem = sine_problem(self.cfg, amplitude_v, hz)
-            if problem:
-                raise ValueError(problem)
-            self.set_static(sweep={"axes": {name: bool(on)}, "amplitude_v": float(amplitude_v), "hz": float(hz)})
-            self._msg(f"Test: {o['name']} ({o['line']}) " + (f"sine ±{amplitude_v:g} V, {hz:g} Hz" if on else "off"))
-            return
+            self.set_static(waves=waves)
         else:
-            self.set_static(tests={key: bool(on)})
-        self._msg(f"Test: {o['name']} ({o['line']}) {'on' if on else 'off'}")
+            self.set_static(tests={key: bool(on)}, waves=waves)
+        self._msg(f"Test: {o['name']} ({o['line']}) {words(wave) if wave else 'on' if on else 'off'}")
 
-    def set_static(self, leds=None, laser=None, galvo=None, power_mw=None, tests=None, sweep=None) -> None:
+    def set_static(self, leds=None, laser=None, galvo=None, power_mw=None, tests=None, waves=None, shutters=None) -> None:
         """Outputs switched by hand. leds: a list for all, or {LED: on} for some. laser=True also switches the
         emission on, at power_mw if given."""
         self._require_idle()
@@ -1675,9 +1682,11 @@ class Engine(StartsUp):
         d = {}
         if tests is not None:
             d["tests"] = tests
-        if sweep is not None:
-            d["sweep"] = sweep
-        if (laser or galvo is not None or sweep is not None) and not self.has_opto:
+        if waves is not None:
+            d["waves"] = waves
+        if shutters is not None:
+            d["shutters"] = shutters
+        if (laser or galvo is not None or any(w and k.startswith("galvo:") for k, w in (waves or {}).items())) and not self.has_opto:
             raise RuntimeError("The opto stimulation is controlled by the auxiliary computer (Settings, General)." if self.opto_on_aux
                                else "This rig has no opto stimulation (Settings, General).")
         if laser:
@@ -1786,11 +1795,12 @@ class Engine(StartsUp):
             elif getattr(gen, "laser_static_on", False):
                 laser = "on"
         else:
+            waves = static.get("waves") or {}
             for j, on in enumerate(static.get("leds", [])[:n_led]):
                 if on:
-                    leds[j] = "on"
+                    leds[j] = "pulsed" if f"led:{j}" in waves else "on"
             if static.get("laser"):
-                laser = "on"
+                laser = "pulsed" if "laser" in waves else "on"
         return {"state": self.state,
                 "leds": [{"status": s, "blocked": blocked[f"led:{j}"]} for j, s in enumerate(leds)],
                 "laser": {"status": laser, "blocked": blocked["laser"]},
