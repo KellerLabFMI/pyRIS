@@ -63,8 +63,6 @@ def _main(argv) -> int:
     except ValueError as error:
         p.error(str(error))
     if a.rig and a.rig not in known:
-        a.rig = rigs.new_name(a.rig)
-    if a.rig and a.rig not in known:
         p.error(f"There is no setup {a.rig}. There are: {', '.join(known)}." if known else "--rig or --config, not both.")
     offered, rig, simulate = ([], "", a.simulate) if a.config else rigs.preselect(known)
     if a.rig:
@@ -78,7 +76,6 @@ def _main(argv) -> int:
 
     steps("Qt and the setups loaded")
     journal.start(a.debug)
-    rigs.carry_old_settings()
     if lab_shared.state()[0] == "warning":
         journal.write("WARN", lab_shared.state()[1].replace("\n", " "))
     from .gui import iris, theme

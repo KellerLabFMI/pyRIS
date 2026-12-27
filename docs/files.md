@@ -79,7 +79,7 @@ file_prefix: 'Mouse-'     # Mouse-350012_ch525.wid
 - The folder for the details is `data/records` in the pyRIS folder unless you change it. **It is on this computer only: include it in the
   backup**, or enter one on the file server.
 - The data viewer finds the details from the name of the recording, and lists all of its files, also those in the folders of other computers.
-- Older recordings have these files beside the movies and are read as they are.
+- They are looked for only there, not beside the movies. The *Data viewer* without a setup finds them in the folder that you choose, also below it.
 
 ### Another ending for the raw files
 
@@ -289,7 +289,7 @@ button, *Checksums*.
 | **SHA-256** | slower, but Windows can check it without pyRIS: `certutil -hashfile <file> SHA256` |
 | **both** | slowest: two independent checks of every file |
 
-Every checksum is saved with its kind. So files stay checkable after a change, also older ones with BLAKE2b.
+Every checksum is saved with its kind. So files stay checkable after a change.
 
 ## All files of a recording in one
 

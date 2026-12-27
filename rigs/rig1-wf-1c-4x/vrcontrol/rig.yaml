@@ -1,4 +1,4 @@
-# Part of rig1-wf-1c-4x: the VR controllers of its four setups A to D, in one window (until 27 December 2026 the setup rig1-wf-1c-4x-aux). Each runs in a process of its own.
+# Part of rig1-wf-1c-4x: the VR controllers of its four setups A to D, in one window. Each runs in a process of its own.
 # What the mice see is in the folder ../vr. An auxiliary recorder is missing: its inputs are not known.
 # It runs with simulated devices until TODO.md beside this file is worked through.
 # Every setting with its explanation: src/pyris/engine/vrcontrol/settings.py; what is not said here has its value there.

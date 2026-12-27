@@ -115,7 +115,7 @@ def read(path: Path) -> dict:
     """The settings of a setup that was made here, to change them: from its public file, and its lines also from the Settings page. Nothing
     of the lab's private settings, because what is changed here is written into the public file."""
     data = read_yaml(path)
-    cfg = _merge(empty(data["rig"]["engine"]), {"nwb": False, **data})  # one from before there was this setting keeps its files
+    cfg = _merge(empty(data["rig"]["engine"]), data)
     own = _merge(cfg, read_yaml(path.with_name("settings.yaml")))
     for p in catalogue.places(cfg):
         value = p.value(own)

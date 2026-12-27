@@ -326,4 +326,4 @@ All networks on a computer are in the folder `models` of pyRIS. Copy a network t
 | `behaviour/` | those of the [behaviour camera](behaviour-camera.md#networks-that-come-with-pyris), to choose from in its window: two come with pyRIS, and those that were trained with clicked images are put there |
 | `from_quests/` | copies of the newest ones in the shared folder. pyRIS makes and deletes them, so put nothing there |
 
-Git leaves out all but the two that come with pyRIS: networks of the lab do not belong into this repository. What was in `data/quest_networks` before is brought over by itself.
+Git leaves out all but the two that come with pyRIS: networks of the lab do not belong into this repository.
