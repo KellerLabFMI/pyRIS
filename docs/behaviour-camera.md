@@ -13,6 +13,8 @@ uv sync --extra behaviour-camera
 uv run pyris --rig behaviour-camera --simulate
 ```
 
+To play a recording of your own instead of the simulated mouse, enter an `.avi` or `.eye` file at `simulation.file` in the file of the setup.
+
 | Section | |
 |---|---|
 | [Record](#record) | the usual steps |
@@ -116,7 +118,7 @@ uv run --extra behaviour-camera python -m pyris.engine.behaviour.video S1-T35000
 
 | Camera | How |
 |---|---|
-| at an NI interface, or any that NI MAX shows | set it up in NI MAX |
+| any that NI MAX shows (USB, GigE, through NI-IMAQdx) | set it up in NI MAX |
 | [Basler, FLIR, Allied Vision](#basler-flir-and-allied-vision) and other GenICam cameras | through the free software of the maker |
 
 Size and images per second are used as they are set in the software of the maker. The exposure time can be changed in pyRIS, and more with a GenICam camera.
@@ -128,7 +130,7 @@ Size and images per second are used as they are set in the software of the maker
 > Tried with a simulated GenICam camera only.
 
 1. Install the software of the maker, with the GenTL producer: pylon (Basler), Spinnaker (FLIR, Teledyne) or Vimba X (Allied Vision). Look there whether the camera gives images, then close that program: only one at a time can have the camera.
-2. `uv sync --extra behaviour-camera`, with the other extras of the setup. Restart the computer or log in again, so that pyRIS finds what the installation has set.
+2. `uv sync --extra behaviour-camera`, with the other extras of the setup. Restart the computer or log in again, so that pyRIS finds what the installation has set (`GENICAM_GENTL64_PATH`, the folder with the `.cti` file of the maker).
 3. Choose the camera when you [make the setup](new-setup.md), or in *Settings, Camera*, and enter its serial number.
 
 *Settings, GenICam camera* has the images per second, the output that is on during each exposure, and *Other settings*: any setting of the camera by the name that the maker's software shows, for example `Width=1280`, `Height=1024`, `Gain=6`. What the camera cannot do is refused.
@@ -154,7 +156,7 @@ All cameras of a computer record along with the same start signal, under the sam
 <summary>What they share</summary>
 
 - *All spare* cores are divided by the number of cameras. If the images of one wait to be saved, picture and tracking of all do less. Each camera needs its share of the disk and of its USB or network connection.
-- For the start signal take the *Trigger channel of the auxiliary recorder*, which any number of cameras can read. Whether several can read the same digital input of an NI board has not been tried.
+- For the start signal take *Auxiliary recorder on this computer*, which any number of cameras can read. Whether several can read the same digital input of an NI board has not been tried.
 - Enter the lines of the [stimulation](#show-the-stimulation) at one camera only.
 - If two cameras have the same word when pyRIS starts, the second gets a number (`eye2`), and the window says so.
 
@@ -166,9 +168,9 @@ All cameras of a computer record along with the same start signal, under the sam
 
 | Comes from | Wire | What to know |
 |---|---|---|
-| *Trigger channel of the auxiliary recorder* | none | the recorder on the same computer has the signal already (*Shutter*). It has to be listening; if not, the window says so in red. No image is lost by the small delay |
-| *NI board, one digital input* | one of its own | works without the recorder |
-| *Recordings of the miniscope on this computer* | none | only as a page of a [miniscope](miniscope.md) setup |
+| *Auxiliary recorder on this computer* | none | the recorder on the same computer has the signal already (*Shutter*). It has to be listening; if not, the window says so in red. No image is lost by the small delay |
+| *NI board*, one digital input | one of its own | works without the recorder |
+| *Miniscope program on this computer* | none | only as a page of a [miniscope](miniscope.md) setup |
 
 ## Exact times
 

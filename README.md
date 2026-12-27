@@ -114,7 +114,7 @@ pyRIS has drivers for these devices. **None of them has been tried on a real set
 | **Two-photon** | resonant and galvo scanners, PMTs, NI FlexRIO and NI analog inputs; lasers Coherent Chameleon and Discovery, Spectra-Physics Mai Tai and InSight, others run by hand |
 | **Stages** | Thorlabs MCM5000 and MCM3000, Sutter MPC-200, Scientifica, ASI, Zaber, PI |
 | **Light** | LEDs switched by TTL, Coherent OBIS and Cobolt lasers, Thorlabs power meter |
-| **Electrophysiology** | MultiClamp, Open Ephys acquisition board, XDAQ, Neuropixels (PXIe, OneBox, XDAQ), Intan controllers through RHX, Blackrock Cerebus, NeuroPort and Gemini, ONIX with headstage-64, for people OpenBCI, g.tec Unicorn, Muse, BrainVision Recorder and amplifiers with the Lab Streaming Layer, micromanipulators Luigs & Neumann, Sensapex, Scientifica |
+| **Ephys** | MultiClamp, Open Ephys acquisition board, XDAQ, Neuropixels (PXIe, OneBox, XDAQ), Intan controllers through RHX, Blackrock Cerebus, NeuroPort and Gemini, ONIX with headstage-64, for people OpenBCI, g.tec Unicorn, Muse, BrainVision Recorder and amplifiers with the Lab Streaming Layer, micromanipulators Luigs & Neumann, Sensapex, Scientifica |
 | **Signals** | NI boards for triggers, analog signals, valves and sound |
 
 Something is missing? [Request it](docs/troubleshooting.md#ask-for-a-feature-or-a-device) from inside pyRIS, or [add it](docs/developing.md#a-new-device). The setups that come with pyRIS are those of the [Keller lab](docs/setups-and-devices.md).

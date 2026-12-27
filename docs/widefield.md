@@ -127,7 +127,7 @@ A [compressed copy](files.md#compression) is made in the background and never sl
 
 ### Modes of the camera
 
-*Settings, Cameras, Modes of the camera* offers what the maker allows, as far as its documents say what it does. The first of each list is the usual one. A choice counts after a restart and is written into the `.wii` file.
+*Settings, Cameras, Modes of the camera* offers what the maker allows, as far as its documents say what it does. The first of each list is the usual one. A choice counts after a restart and is written into the `.wii` file (`Camera_modes`).
 
 > **Stay with the usual modes** unless you have a reason. No other mode was tried with a real camera yet.
 

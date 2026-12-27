@@ -50,7 +50,7 @@ The stimuli run in a process of their own, so neither the window nor the recordi
 All sizes and places are in degrees of the visual field, from the place straight ahead of the eyes, where the fixation dot is.
 
 - **Screen:** enter the viewing distance from the eyes to the picture, and its width and height, **measured on the screen,** not taken from the data sheet. pyRIS shows nothing before. Use a chin rest, or measure the distance again for each person. If the eyes are not in front of the middle, enter that too.
-- **Headset:** the sizes follow from its lenses. *Distance of the picture* is how far away it seems. *Held to the head* keeps it at the same place of the visual field, *in the room* lets the person look around.
+- **Headset:** the sizes follow from its lenses. *Distance of the picture* is how far away it seems. *To the head* keeps it at the same place of the visual field, *In the room* lets the person look around.
 
 ### Luminance
 

@@ -105,6 +105,13 @@ Nothing is shown on real displays before what the stimulus needs is entered.
 
 </details>
 
+<details>
+<summary>If you know the lab's Panda3D programs</summary>
+
+The stimuli take the place of `infinite_tunnel.py`, `automated_tunnel_2d.py`, `lfmVR.py`, `movgrating_VR.py`, `localGratings_VR.py`, `movpatch_VR.py` and `noise_VR.py`, those of the flat displays that of `infinite_tunnels_main.py` and `movgratings_main.py` (VR_HAS).
+
+</details>
+
 ## Your own screen
 
 Which screens a setup has is in its `rig.yaml`, or chosen in *Settings, Computers*: `vr: {rig4-2p-aux: aux}` stands for the VR controller and the screen of that computer. With simulated devices every screen can be tried.

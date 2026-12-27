@@ -129,7 +129,7 @@ The panel says by how many turns the cable is twisted. That counts from *Cable i
 ## The animal in its arena
 
 1. Add a [behaviour camera](behaviour-camera.md) to the setup.
-2. Choose *Settings, Start signal, Recordings of the miniscope on this computer*. It then records along without a wire, under the same stack ID.
+2. Choose *Settings, Start signal, Miniscope program on this computer*. It then records along without a wire, under the same stack ID.
 3. Choose the method [*One animal in an arena from above*](body-tracking.md#one-animal-in-an-arena) for place, speed and direction of the body.
 
 ## In line with other recordings

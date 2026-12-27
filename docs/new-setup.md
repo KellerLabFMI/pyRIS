@@ -121,7 +121,7 @@ Real boards need the cable from *pyRIS start trigger out* of the Main to *pyRIS 
 <details>
 <summary>What a second one of the same kind becomes</summary>
 
-A second patch clamp is one more board on the page Electrophysiology. A second behaviour camera is one more tab on the page [Behaviour camera](behaviour-camera.md#several-cameras). A second auxiliary recorder has a window beside the others and waits for its start trigger by itself. The VR has no second one, because its page has all screens.
+A second patch clamp is one more board on the page *Electrophysiology*. A second behaviour camera is one more tab on the page [Behaviour camera](behaviour-camera.md#several-cameras). A second auxiliary recorder has a window beside the others and waits for its start trigger by itself. The VR has no second one, because its page has all screens.
 
 </details>
 

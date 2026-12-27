@@ -26,7 +26,7 @@ sequenceDiagram
 1. Press *Listen*, if it does not listen already.
 2. Start the recording on the Main. There is nothing to press here.
 
-- **Seconds before and after** can be changed in the window.
+- ***Before the signal*, *After the signal*:** the seconds that are saved around the recording, up to 60.
 - **Each file of a long recording** gets its own auxiliary file. Nothing is missing between them.
 - **Stack ID** is that of the Main. If there is no new number, the recording is kept as `aux_<date>_<time>`, with a message that stays until you acknowledge it.
 - **Files:** `S1-T<stack ID>.lvd` with all samples and `.ach` with the settings, in the format of the LabVIEW program AuxRec.

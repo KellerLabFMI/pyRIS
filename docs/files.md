@@ -91,6 +91,8 @@ A setup that was made in the start window can have an ending of its own in place
 | `.avi` or `_eye…`, `_times.csv`, `_points.csv` | [behaviour camera](behaviour-camera.md#files) | video, time of each image, body parts |
 | `S1-T350012.nwb` | any | [the whole recording in one file](nwb.md#one-file-of-the-whole-recording) |
 
+**In MATLAB,** the readers of the lab open them as before: `load_wid_data` (`.wid`), `load_bin` (`.bin`), `readini` (`.ini`), `load_EEG.m` (ephys). The [Data viewer](data-viewer.md) opens all of them without MATLAB.
+
 ### What happened during the recording
 
 | File | Content |
