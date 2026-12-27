@@ -191,7 +191,7 @@ class TwoPhotonEngine(StartsUp):
             dev, _, found = drivers.connect(self.cfg, kind, **links)
             drivers.apply(self.cfg, found)
             lens.set_reach(self.cfg)
-            if kind in SWITCHED and (kind != "imaging_laser" or self.cfg["imaging_laser"]["own_shutter"]):
+            if kind in SWITCHED and (kind != "imaging_laser" or dev.has_shutter(self.cfg["imaging_laser"])):
                 self.guard.add(kind, self._msg)
             if kind == "stage" and dev.released == NOT_TAKEN:
                 if self._released != NOT_TAKEN:  # connected again
@@ -1944,8 +1944,8 @@ class TwoPhotonEngine(StartsUp):
         def link(kind, done, look):
             return NAMES[kind], lambda item: self._end_link(self.links[kind], done, look)
         steps = [("Scan", self._end_scan)]
-        shutter = ("Its shutter is closed; the laser itself stays on, warm" if self.cfg["imaging_laser"]["own_shutter"] else
-                   "As it was: pyRIS cannot close its shutter. Close it by hand")
+        shutter = ("As it was: pyRIS cannot close its shutter. Close it by hand" if shutter_words(self.links["imaging_laser"].state) == "by hand" else
+                   "Its shutter is closed; the laser itself stays on, warm")
         steps += [link(kind, done, look) for kind, done, look in (
             ("imaging_laser", shutter, "Check that its shutter is closed."),
             ("power", "0 %", "Check the laser power before the next scan."),

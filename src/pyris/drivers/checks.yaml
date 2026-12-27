@@ -484,15 +484,6 @@ drivers:
     note: "After its power was off it looks for its zero when pyRIS connects, and lets all the light through on the way: block the beam before you start pyRIS."
     checks:
       - {id: zero_way, do: "Beam blocked: switch the mount off and on, then start pyRIS.", see: "The shutter of the laser is closed while the plate turns.", ask: "Seconds to its zero", risk: true, most: {percent: 5}}
-  imaging_laser/by_hand:
-    instead: true
-    note: "pyRIS cannot close the shutter of this laser. Only the shutter of the microscope and the power control keep its light away."
-    before: *beam
-    checks:
-      - {id: name, do: "Compare the wavelength in pyRIS with the label of the laser.", see: "They are the same."}
-      - {id: shutter, do: "Beam blocked behind the objective: start Live, then press Stop.", see: "The shutter of the microscope opens with the scan and closes with Stop.", risk: true}
-      - {id: close, do: "Close pyRIS during Live.", see: "The shutter of the microscope is closed.", risk: true}
-      - {id: ended, do: "End pyRIS in the task manager during Live.", see: "The shutter closes. If it does not, note it: close the laser by hand each time.", ask: "What the shutter does", risk: true}
   imaging_laser/fixed:
     instead: true
     note: "Without a shutter line pyRIS cannot close it: only the shutter of the microscope and the power control keep its light away."
@@ -503,7 +494,7 @@ drivers:
       - {id: button, do: "If it has a shutter line: beam blocked, power at 0 %, open and close the shutter with its button.", see: "It opens and closes, and pyRIS shows it.", risk: true}
       - {id: shutter, do: "Beam blocked, power at 0 %: start Live, then press Stop.", see: "The shutter opens with Live and closes with Stop.", risk: true}
       - {id: close, do: "Close pyRIS during Live.", see: "The shutter is closed.", risk: true}
-      - {id: ended, do: "End pyRIS in the task manager during Live.", see: "The shutter closes.", ask: "What the shutter does", risk: true}
+      - {id: ended, do: "End pyRIS in the task manager during Live.", see: "The shutter closes. If it does not, note it: close the laser by hand each time.", ask: "What the shutter does", risk: true}
   laser/modulated:
     instead: true
     note: "The laser itself stays on all the time: only the modulator keeps its light away, so its voltage with the least light has to be right."
