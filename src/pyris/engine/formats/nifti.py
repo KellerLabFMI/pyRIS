@@ -9,8 +9,6 @@ The EEG that was recorded in the scanner at the same time is found by its name (
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import numpy as np
 
 from ..human import library
