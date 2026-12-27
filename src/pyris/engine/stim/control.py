@@ -299,13 +299,13 @@ class StimControl:
         self._find_modules()
         save_overrides(self.cfg, {k: copy.deepcopy(self.cfg[k]) for k in ("stim_modules", "stim_lines")})
 
-    def create(self, name: str = "", output: str = "digital", lowest_v: float = 0.0, highest_v: float = 5.0) -> str:
-        """A new module with a function generator, on this computer. Its line is set with set_lines. Returns its key."""
+    def create(self, name: str = "", output: str = "digital", lowest_v: float = 0.0, highest_v: float = 5.0, sensory: bool = False) -> str:
+        """A new module with a function generator, on this computer. sensory: on the page Sensory stimuli. Its line is set with set_lines. Returns its key."""
         if self.busy():
             raise RuntimeError("Not while a recording runs.")
         taken = {m.name.lower() for m in self.modules.values()}
         name = name or next(n for n in (f"Module {i}" for i in range(1, 10000)) if n.lower() not in taken)
-        what = self._check_own("", name, output, lowest_v, highest_v)
+        what = self._check_own("", name, output, lowest_v, highest_v) | ({"sensory": True} if sensory else {})
         old = self.cfg.get("stim_modules") or {}
         key = next(k for k in (f"{PREFIX}{i}" for i in range(1, 10000)) if k not in old)
         self.cfg["stim"].pop(key, None)
@@ -322,7 +322,7 @@ class StimControl:
         self._free(key)
         if not key.startswith(PREFIX):
             raise ValueError(f"{self.modules[key].name} is a module of pyRIS and cannot be changed.")
-        what = self._check_own(key, name, output, lowest_v, highest_v)
+        what = self._check_own(key, name, output, lowest_v, highest_v) | ({"sensory": True} if self.modules[key].sensory else {})
         self._disarm(key)
         same = output == self.modules[key].output
         self._keep_own(key, what, {"from": self.here, "trigger": self.lines(key).get("trigger", "") if same else ""})
@@ -469,11 +469,11 @@ class ImagingStim(StimControl):
         """The pulses of the recording that starts now. Raises if one of the chosen modules cannot give all of its pulses."""
         keys = [k for k in self.chosen() if not self.own_page(k)]
         for key in keys:
-            name, problems = self.modules[key].name, self.problems(key)
+            name, page, problems = self.modules[key].name, self.modules[key].page, self.problems(key)
             if problems:
-                raise ValueError(f"{name} is chosen on the Stimulation page, but cannot be given. " + " ".join(problems))
+                raise ValueError(f"{name} is chosen on the page {page}, but cannot be given. " + " ".join(problems))
             if key not in self.armed:
-                raise RuntimeError(f"{name} is chosen on the Stimulation page, but not armed. Arm it, or leave it out.")
+                raise RuntimeError(f"{name} is chosen on the page {page}, but not armed. Arm it, or leave it out.")
             end = max(int(off.max()) for _, off in self.edges(key).values()) / self.rate()
             if end > seconds:
                 raise ValueError(f"{name} ends after {end:.2f} s, the recording after {seconds:.2f} s. Record longer or change the pulses.")
@@ -503,7 +503,8 @@ class NoBoardStim(StimControl):
     def for_recording(self, seconds: float = 0) -> list[Play]:
         keys = [k for k in self.chosen() if not self.own_page(k)]
         if keys:
-            raise ValueError(f"{self.modules[keys[0]].name} is chosen on the Stimulation page. {self.cannot(keys[0])}")
+            m = self.modules[keys[0]]
+            raise ValueError(f"{m.name} is chosen on the page {m.page}. {self.cannot(keys[0])}")
         return []
 
 
