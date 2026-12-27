@@ -228,7 +228,7 @@ def test_wiring_that_cannot_work_is_told(make):
         for c, s in zip(real["cameras"], serials):
             c["serial"] = s
         e.cfg, kept = real, e.cfg
-        assert any("no serial numbers" in p for p in e._line_problems()) == wrong, serials
+        assert any("not each has a serial number of its own" in p for p in e._line_problems()) == wrong, serials
         e.cfg = kept
     e.cfg["board"]["camera_trigger_lines"][1] = ""
     assert e._line_problems() == ["Camera 1 has no trigger line (Settings, Cameras)."]
