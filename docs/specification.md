@@ -337,7 +337,7 @@ to arrival order and says so.
 
 - Calliopy makes the backup, with the ExpLog as the usual way. pyRIS only calls it: `engine/calliopy_call.py`, standard library only, is run by the Python that has Calliopy, and its log comes
   back line by line. If Calliopy or its functions are missing, pyRIS makes the backup itself (`calliopy_backup.really`) and says so on the page and in the log. With `enforce_calliopy` in
-  Lab-Config it never does: nothing is copied then.
+  Lab-Config it never does: the buttons then ask to check the configuration of Calliopy, and nothing is copied before it is found.
 - While `helpers.recording()`, the whole process of Calliopy is suspended (Windows: `NtSuspendProcess`, else `SIGSTOP`), so Calliopy needs to know nothing about recordings. It ends
   when pyRIS ends.
 - `data/recorded_data.json` is written in a thread, never while recording, by each window for its programs; what other computers save comes from `linked.py`.

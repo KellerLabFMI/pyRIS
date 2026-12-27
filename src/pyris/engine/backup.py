@@ -37,7 +37,7 @@ from .data_paths import own_folders
 from .savefile import replace, write_bytes
 from .stackid import PER_FOLDER, in_time
 
-OWN_STORAGE = REPO_ROOT / "data" / "backup_storage.json"  # {storage_path}: chosen on the page Backup
+OWN_STORAGE = REPO_ROOT / "data" / "backup_storage.json"  # {storage_path}: chosen when a backup was started
 NO_STORAGE = "No storage path is entered (storage_path in lab.yaml of Lab-Config)"
 COMBINED = (".h5", ".nwb")
 CHECK_LOG = "_check.log"  # of a .nwb. It grows with each check

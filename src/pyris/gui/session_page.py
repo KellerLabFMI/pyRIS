@@ -1,4 +1,4 @@
-"""Recordings page: the recordings made today and, if it is switched on in Settings, Display, a form with the experimenter and the
+"""Recordings page: the recordings made today, below them the backup (backup_panel.py), and, if it is switched on in Settings, Display, a form with the experimenter and the
 experiment, saved with every recording. The mouse is chosen on the Acquire page; it is never kept for the next start."""
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from ..engine.profiles import split
 from labstyle import icon
 
 from . import theme
-from .borders import SIDE, Borders
+from .borders import SIDE, UP, Borders
 from .recording_list import Lister, RecordingsPanel
 
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_\-\.]*$")
@@ -127,7 +127,8 @@ class SessionPage(QtWidgets.QWidget):
         p2 = RecordingsPanel(("name", "started", "duration", "mouse", "channels", "frames", "status"),
                              "Made today, newest first", kind="Recordings today")
         self.table = p2.table
-        columns.add(p2, share=1)
+        self.rows = columns.add(Borders(UP, "backup"), share=1)  # the window puts the backup below
+        self.rows.add(p2, share=1)
 
         self.save_btn.setIcon(icon("floppy-disk"))
         self.save_btn.clicked.connect(self.save)

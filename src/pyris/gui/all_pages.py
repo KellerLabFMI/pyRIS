@@ -1,5 +1,5 @@
 """The pages that a program does not have itself. Every machine shows all modules of a setup in the same order (page_list.py): those of another machine are
-empty and locked, and the Data viewer, Recordings, Backup, Channels, Devices and Settings are there on each of them (engine/machines.py). Optics and Quests need no device,
+empty and locked, and the Data viewer, Recordings, Channels, Devices and Settings are there on each of them (engine/machines.py). Optics and Quests need no device,
 so every machine can have them too (engine/page_switch.py).
 
 BaseWindow adds them after the pages of the window. A window that has such a page of its own, made for its devices, keeps it."""
@@ -17,7 +17,7 @@ from ..drivers import NONE, catalogue, is_simulated, title
 from ..engine import machines, profiles, users
 from ..engine.config import has_opto, load_config, rig_name, setup_id, whole_setup
 from . import tables, theme
-from .borders import SIDE, Borders
+from .borders import SIDE, UP, Borders
 from .devices_page import _Card
 from .firstuse_window import TryButton
 from .later import Later
@@ -26,7 +26,7 @@ from .page_list import MODULES, module_of
 from .recording_list import RecordingsPanel
 
 ICONS = {"Acquire": "camera", "Ephys": "ephys", "Stim": "lightning", "VR": "virtual-reality", "Behaviour": "mouse", "Training": "drop", "Record": "channels",
-         "Playback": "film-strip", "Recordings": "clipboard", "Backup": "floppy-disk", "Channels": "bnc", "Devices": "plug", "Settings": "gear",
+         "Playback": "film-strip", "Recordings": "clipboard", "Channels": "bnc", "Devices": "plug", "Settings": "gear",
          "Optics": "prism", "Quests": "quests"}
 
 
@@ -76,10 +76,6 @@ def make(window, page: str) -> QtWidgets.QWidget:
         return Later(lambda: Devices(window))
     if page == "Optics":
         return Later(lambda: _optics(window))
-    if page == "Backup":
-        from .backup_panel import BackupPage
-        window.backup = BackupPage(window.all_settings)
-        return window.backup
     if page == "Quests":
         from .quests.place import QuestsPlace
         return QuestsPlace(window)
@@ -136,7 +132,9 @@ class Recordings(QtWidgets.QWidget):
         panel = RecordingsPanel(("name", "started", "duration", "status"), "Made since the program started, newest first" if saves else
                                 "This program saves no recordings: the auxiliary recorder records its signals.", kind="Recordings of this program")
         self.table = panel.table
-        lay.addWidget(panel)
+        self.rows = Borders(UP, "backup")  # the window puts the backup below
+        self.rows.add(panel, share=1)
+        lay.addWidget(self.rows)
 
     def refresh(self) -> None:
         done = getattr(self.engine, "recordings", ())

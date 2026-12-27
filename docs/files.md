@@ -242,7 +242,7 @@ A program that records along, a [listener](ephys.md#main-and-listener), finds th
 
 ## Backup
 
-The page *Backup*, in the windows of Main and Listeners. It includes the details from the other folder, such as
+On the page *Recordings*, below the list, in the windows of Main and Listeners. It includes the details from the other folder, such as
 `_stim.csv` and `_estim.csv` with the pulses that were given, in every way of backing up. Choose who makes the backup and which recordings: made today, the last 7 days, all in the save folders, or
 by stack ID (`350012, 350020-350031`).
 
@@ -255,7 +255,8 @@ by stack ID (`350012, 350020-350031`).
 - **Usually pyRIS calls Calliopy:** *Primary backup* calls its `primary_backup`, *Check backup* its `check_backup`, and what they log is shown in pyRIS while they run. As long as Calliopy or these
   functions are not found, pyRIS makes the backup itself, and the page and the log say so. Calliopy is used as soon as it has them, without any change here. Who never wants Calliopy chooses
   *pyRIS alone* under *Backup by*, which is kept in the profile.
-- **A lab can enforce Calliopy** (`enforce_calliopy: true` in Lab-Config): then *pyRIS alone* is not offered, and if Calliopy or its functions are missing, nothing is copied and the page says why.
+- **A lab can enforce Calliopy** (`enforce_calliopy: true` in Lab-Config): then *pyRIS alone* is not offered. If Calliopy or its functions are
+  missing, the buttons ask to check that Calliopy is configured correctly (`calliopy_python`, `explog`). *Check again* looks for it once more and goes on if it is there. Until then nothing is copied.
 - The log shows what Calliopy or pyRIS does, with a dot after each line: green is done, yellow a warning, red an error. All errors are written once more at the end.
 - **A recording comes first:** while pyRIS records anything on this computer, all of it stands still.
 - **Before closing,** pyRIS asks if recordings of the last 7 days are not backed up: *Back up, then close*, *Close without backup*, or *Cancel*. It does not ask for simulated devices,
@@ -280,7 +281,7 @@ With a common Lab-Config on a server enter `calliopy_python`: an `.venv` there i
 ### Where the recorded data are
 
 `data/recorded_data.json` in the folder of pyRIS lists every program of the setup, Main and Listeners, with all folders it saves into and what is in them. pyRIS keeps it up to date;
-the page shows it. This is the one place where Calliopy looks. All files of a recording begin with `file_prefix` and the stack ID, whatever their format. `"here": false` is a
+*Recorded data…* shows it. This is the one place where Calliopy looks. All files of a recording begin with `file_prefix` and the stack ID, whatever their format. `"here": false` is a
 program on another computer: each computer backs up its own files, because the other one may be recording.
 
 pyRIS calls `calliopy.backup.primary_backup` and `calliopy.backup.check_backup`; what they get is described in

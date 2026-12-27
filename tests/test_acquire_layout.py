@@ -118,7 +118,7 @@ def test_the_usual_order_is_that_of_the_modules_and_locked_ones_are_at_the_botto
     w.elsewhere.clear()  # as if the devices of all pages were on this computer
     for page in w.PAGES:
         w.page_list.lock(page, "")
-    usual = ["Acquire", "Ephys", "Stim", "VR", "Behaviour", "Training", "Record", "Playback", "Recordings", "Backup", "Calibration", "Optics", "Quests",
+    usual = ["Acquire", "Ephys", "Stim", "VR", "Behaviour", "Training", "Record", "Playback", "Recordings", "Calibration", "Optics", "Quests",
              "Channels", "Devices", "Settings"]
     assert w.page_list.order() == usual == in_order(w.PAGES)
     w.show_page("Playback")
