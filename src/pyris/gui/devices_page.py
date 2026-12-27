@@ -7,13 +7,20 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import StatusDot, icon, set_kind
 
-from ..drivers import is_simulated, kinds
+from ..drivers import is_simulated, kinds, untested
 from ..engine.board import SINE_MAX_HZ, exposure_inputs
 from ..engine.optics import laser_label
 from . import theme
 from .borders import SIDE, Borders
 from .cooling_panel import CoolingPanel
 from .log_panel import LogPanel
+
+
+def where(cfg: dict, kind: str, address: str) -> str:
+    """The address of a device as its card shows it, and that pyRIS has never run a real one."""
+    if is_simulated(cfg, kind):
+        return "simulated"
+    return f"{address}, untested" if kind in untested(cfg) else address
 
 
 class _Card(QtWidgets.QWidget):
@@ -216,15 +223,12 @@ class DevicesPage(QtWidgets.QWidget):
 
         for i in engine.installed:
             cam = self.cfg["cameras"][i]
-            addr = "simulated" if "camera" in sim else f"serial {cam.get('serial') or 'not entered'}"
-            card(f"cam{i}", f"Camera {i} · {cam['suffix']}", addr)
-        card("board", "Board", "simulated" if "board" in sim else b.get("device", "Dev1"))
+            card(f"cam{i}", f"Camera {i} · {cam['suffix']}", where(self.cfg, "camera", f"serial {cam.get('serial') or 'not entered'}"))
+        card("board", "Board", where(self.cfg, "board", b.get("device", "Dev1")))
         if engine.has_opto:
             card("galvo", "Galvo scan head",
                  f"{b.get('device', 'Dev1')}/{b.get('galvo_x', 'ao0')}, {b.get('galvo_y', 'ao1')}")
-            laser_addr = "simulated" if "laser" in sim else \
-                (self.cfg["laser"].get("com_port") or "port found by itself")
-            card("laser", laser_label(self.cfg), laser_addr)
+            card("laser", laser_label(self.cfg), where(self.cfg, "laser", self.cfg["laser"].get("com_port") or "port found by itself"))
         for j, led in enumerate(self.cfg["leds"]):
             card(f"led{j}", led["name"], "board of the Listener" if engine.leds_apart else led.get("do_line", ""))
         for sh in self.cfg.get("shutters") or []:

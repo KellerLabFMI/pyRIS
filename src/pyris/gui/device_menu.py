@@ -16,7 +16,7 @@ def named(engine) -> list[tuple[str, tuple]]:
     used = cfg.get("_devices") or {}
     for i in engine.installed:
         d = devices().get(used.get(f"camera {i}") or catalogue.expected(cfg, "camera"))
-        out.append((f"Camera {i}: {d.name if d else (engine.cam_info[i] or {}).get('model') or 'not found yet'}", ("hardware", "camera")))
+        out.append((f"Camera {i}: {d.words if d else (engine.cam_info[i] or {}).get('model') or 'not found yet'}", ("hardware", "camera")))
     for j, led in enumerate(cfg["leds"]):
         nm = f"{float(led.get('center_nm') or 0):.0f}"
         out.append((f"Light source {j}: {led['name']}{'' if nm in led['name'] else f', {nm} nm'}", ("leds", j)))

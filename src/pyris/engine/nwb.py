@@ -282,8 +282,10 @@ def _check(file: str, choice: str, copy: str, says) -> None:
         if copy:
             kinds = checksums.kinds_of(choice)
             sums = checksums.all_of(file, kinds, combine.wait)
-            same = checksums.all_of(copy, kinds, combine.wait) == sums
-            lines.append(f"{'same' if same else 'DIFFERENT'}  backup {copy}  " + "  ".join(f"{checksums.KINDS[k]} {v}" for k, v in sums.items()))
+            its = checksums.all_of(copy, kinds, combine.wait)
+            same = its == sums
+            lines += [f"{'same' if same else 'DIFFERENT'}  {what}  " + "  ".join(f"{checksums.KINDS[k]} {v}" for k, v in s.items())
+                      for what, s in ((Path(file).name, sums), (f"backup {copy}", its))]
             says.put(("copy", same))
         combine.write_log(file, ["Checked again", *lines])
         says.put(("done", ""))

@@ -2,6 +2,8 @@
 
 On the left the events that were added; the button with the name shows one, and is lit while it is armed. On the right the shown one: its line, how long it is
 open, arming, and what starts it.
+
+With only="puff" it is the view Air puff of the page Sensory stimuli (gui/sensory_page.py): the same event with the same settings, without the list.
 """
 
 from __future__ import annotations
@@ -21,13 +23,18 @@ from ..triggers.fields import TriggerFields
 INFO = "Each event has a line and a trigger of its own. Armed, it is given in every recording whenever its trigger comes, until it is disarmed.\n" \
        "The board times how long the line is open. What was given, and when, is in a file beside the recording.\n" \
        "Trials with rewards for licks are in the other view, Training with licks."
+PUFF_INFO = "Armed, the air puff is given in every recording whenever its trigger comes, until it is disarmed.\n" \
+            "It is the same one as on the page Training, view Behaviour events: what is set or armed here is so there too.\n" \
+            "Air puffs for licks are on the page Training."
 MS = Field("", "", " ms", hi=60000, decimals=1, empty="Not entered", tip="How long the line is high each time")
 LONGEST = Field("", "", " ms", lo=0.1, hi=60000, decimals=1, tip="A longer opening is refused")
 
 
 class EventsView(QtWidgets.QWidget):
-    def __init__(self, engine):
+    def __init__(self, engine, only: str = ""):
+        """only: the key of one event of pyRIS, which is then shown alone."""
         super().__init__()
+        self.only = only
         self.engine, self.events = engine, engine.events
         self.shown, self._refused, self._told = "", "", None
         self.keys: list[str] = []
@@ -36,8 +43,13 @@ class EventsView(QtWidgets.QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         columns = Borders(SIDE, "events")
         lay.addWidget(columns)
+        if not only:
+            columns.add(self._build_list(), 300)
+        columns.add(self._build_event(), share=1)
+        self._list()
+        self.select(self.keys[0] if self.keys else "")
 
-        # ---- which events
+    def _build_list(self) -> QtWidgets.QWidget:
         panel = theme.Panel("Events")
         panel.body.addLayout(theme.side_by_side((theme.label("Lit events are armed", wrap=True), 1), (theme.info_sign(INFO), 0)))
         self.grid = QtWidgets.QGridLayout()
@@ -53,9 +65,10 @@ class EventsView(QtWidgets.QWidget):
         self.list_note = theme.Status()
         panel.body.addWidget(self.list_note)
         panel.body.addStretch(1)
-        columns.add(panel, 300)
+        return panel
 
-        # ---- the one that is shown
+    def _build_event(self) -> QtWidgets.QWidget:
+        """The one that is shown."""
         right = QtWidgets.QWidget()
         rows = QtWidgets.QVBoxLayout(right)
         rows.setContentsMargins(0, 0, 0, 0)
@@ -65,6 +78,8 @@ class EventsView(QtWidgets.QWidget):
         rows.addWidget(self.nothing)
         self.panel = theme.Panel("Event")
         self.title = self.panel.layout().itemAt(0).widget()
+        if self.only:
+            self.panel.body.addLayout(theme.side_by_side((theme.label("The same air puff as on the page Training, view Behaviour events", wrap=True), 1), (theme.info_sign(PUFF_INFO), 0)))
         self.name, self.line = QtWidgets.QLineEdit(), QtWidgets.QLineEdit()
         self.name.setMaxLength(30)
         self.line.setPlaceholderText("Not set")
@@ -86,22 +101,23 @@ class EventsView(QtWidgets.QWidget):
         self.arm_btn.setToolTip("Give it in the next recordings, whenever its trigger comes")
         self.stop_btn.setToolTip("All their lines low at once. The recording goes on")
         self.give_btn.clicked.connect(lambda: self._do(self.events.give, self.shown))
-        self.arm_btn.clicked.connect(lambda: self._do(self.events.arm, self.shown))
+        self.arm_btn.clicked.connect(lambda: self._do(self._arm, self.shown))
         self.disarm_btn.clicked.connect(lambda: self._do(self.events.disarm, self.shown))
         self.stop_btn.clicked.connect(lambda: self._do(self.events.stop))
         self.panel.body.addLayout(theme.side_by_side((self.status, 1), (self.give_btn, 0), (self.arm_btn, 0), (self.disarm_btn, 0), (self.stop_btn, 0)))
         rows.addWidget(self.panel)
-        self.trigger = TriggerFields(engine, lambda **values: self._do(self.events.set_trigger, self.shown, **values), self.engine.stim, title="Given when", starts=STARTS)
+        self.trigger = TriggerFields(self.engine, lambda **values: self._do(self.events.set_trigger, self.shown, **values), self.engine.stim, title="Given when", starts=STARTS)
         rows.addWidget(self.trigger)
         self.late = theme.label("", wrap=True)
         rows.addWidget(self.late)
         rows.addStretch(1)
-        columns.add(right, share=1)
-        self._list()
-        self.select(self.keys[0] if self.keys else "")
+        return right
 
     # ------------------------------------------------------------------ the list
     def _list(self) -> None:
+        if self.only:
+            self.keys = [self.only]
+            return
         while self.grid.count():
             w = self.grid.takeAt(0).widget()
             w.hide()
@@ -166,6 +182,10 @@ class EventsView(QtWidgets.QWidget):
     def _edit(self) -> None:
         self._do(self.events.edit, self.shown, self.name.text(), self.longest.value())
 
+    def _arm(self, key: str) -> None:
+        self.events.arm(key)
+        self.events.add(key)  # whatever is armed is in the list of the page Training
+
     def _do(self, what, /, *args, **kw) -> None:
         try:
             what(*args, **kw)
@@ -198,13 +218,18 @@ class EventsView(QtWidgets.QWidget):
             self.trigger.show_trigger(s["trigger"], e.name(key), free)
         self.update_state(anew=True)
 
-    def update_state(self, anew: bool = False) -> None:
-        """Whatever changes by itself. Called about ten times per second."""
-        if not anew and not seen(self):
+    def update_state(self, anew: bool = False, outside: bool = False) -> None:
+        """Whatever changes by itself, or in the other view of the same events. Called about ten times per second. outside: one of its panels is in a window
+        of its own."""
+        if not anew and not outside and not seen(self):
+            return
+        if not anew and not self.only and self.keys != self.events.added():
+            self._list()
+            self.select(self.shown if self.shown in self.keys else self.keys[0] if self.keys else "")
             return
         e, key = self.events, self.shown
         busy = e.busy()
-        now = (busy, tuple(sorted(e.armed)), *(tuple(c["name"] for c in e.traces(where)) for where in ("here", "link")))
+        now = (busy, tuple(sorted(e.armed)), *(tuple(c["name"] for c in e.traces(where)) for where in ("here", "link")), repr((e.settings(key), e.wired(key))) if key else "")
         if now != self._told and not anew:
             self._told = now
             self.refresh()
@@ -215,7 +240,8 @@ class EventsView(QtWidgets.QWidget):
             b.setText(f"{e.name(k)}  \u203a" if k == key else e.name(k))
             self.states[k].set(*e.state(k))
             self.off_btns[k].setEnabled(not busy)
-        self.add_btn.setEnabled(not busy)
+        if not self.only:
+            self.add_btn.setEnabled(not busy)
         if not key:
             return
         armed, problems = key in e.armed, [] if key in e.armed else e.problems(key)

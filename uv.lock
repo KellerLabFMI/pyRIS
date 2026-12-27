@@ -718,6 +718,26 @@ wheels = [
 ]
 
 [[package]]
+name = "pylablib-lightweight"
+version = "1.4.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+    { name = "pandas" },
+    { name = "scipy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/d5/e0/ffb4afc02946ed16b189486448119cf40c7f67b74cc2758aa48c814ae9b6/pylablib-lightweight-1.4.3.tar.gz", hash = "sha256:c64046af041712edca43c718798e9feaec6202a626e12940ea0ea41071b60575", size = 1780828, upload-time = "2024-05-05T12:42:06.996Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/89/23/0b9e403662f7c0c13dc8e3b562c9996de01315bf6b512b48e2d4612d5fac/pylablib_lightweight-1.4.3-cp312-cp312-macosx_10_9_x86_64.whl", hash = "sha256:4e09d4a9b9bbde1d462d051dcbbd4b0440823a16e1a5788eaaf5457e7bc58aa8", size = 1802148, upload-time = "2024-05-05T12:38:27.508Z" },
+    { url = "https://files.pythonhosted.org/packages/39/46/f4dee32bbd59f21a97f819df7f2c97737cdd9fb3cedfd37543c8551ac578/pylablib_lightweight-1.4.3-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:a1fecdc2c0fda01ea73157acc0f833b2138207e5dfbff9d74d0c4aa24268e53f", size = 2527344, upload-time = "2024-05-05T12:38:36.342Z" },
+    { url = "https://files.pythonhosted.org/packages/c5/86/99751d86eda9f7d0d0cc9727aede68b7581e59a86996c3b9aa19eca56283/pylablib_lightweight-1.4.3-cp312-cp312-manylinux_2_5_i686.manylinux1_i686.manylinux_2_17_i686.manylinux2014_i686.whl", hash = "sha256:df0968b4ae96be5779b9135394a949147c6a61545dfef9db559eaa9fecdbb873", size = 2476238, upload-time = "2024-05-05T12:38:41.319Z" },
+    { url = "https://files.pythonhosted.org/packages/72/da/0c87a30392d7af747f15b0592bf6c56d364c23c8b1f6ce0395c5f803270d/pylablib_lightweight-1.4.3-cp312-cp312-musllinux_1_1_i686.whl", hash = "sha256:b8247c3fe09d852def5ebbd1171087af65749d04ca16acab1617982ad966267b", size = 2464206, upload-time = "2024-05-05T12:38:46.924Z" },
+    { url = "https://files.pythonhosted.org/packages/5f/65/aa311850b167bf91d55c25f885d539cc1330190594603bc6d6319f8ae335/pylablib_lightweight-1.4.3-cp312-cp312-musllinux_1_1_x86_64.whl", hash = "sha256:76938c543c51051feb85d024bfe8795a285eb104900af83ec3542a6a8af3edaf", size = 2528949, upload-time = "2024-05-05T12:38:52.169Z" },
+    { url = "https://files.pythonhosted.org/packages/bc/c5/9c4481f039ac44921a50b5e8c3ed630a9ca624b545ef1b8d291a02a2b2e6/pylablib_lightweight-1.4.3-cp312-cp312-win32.whl", hash = "sha256:274d67fe212f9491b8d6a77033943ae03eafa664619d79337551b12f3cd80a81", size = 1786142, upload-time = "2024-05-05T12:38:56.486Z" },
+    { url = "https://files.pythonhosted.org/packages/91/a1/f840bebd827bbd8abf75a87e0c1768445c377d79ca258bc1265fa609b30e/pylablib_lightweight-1.4.3-cp312-cp312-win_amd64.whl", hash = "sha256:5fea72f478943adafc61d62f613d48f4a411040cb518a8b671a731aac522515d", size = 1815542, upload-time = "2024-05-05T12:39:00.595Z" },
+]
+
+[[package]]
 name = "pylibxdaq"
 version = "0.9.0"
 source = { registry = "https://pypi.org/simple" }
@@ -790,6 +810,9 @@ behaviour = [
     { name = "av" },
     { name = "onnxruntime" },
 ]
+cameras = [
+    { name = "pylablib-lightweight" },
+]
 hardware = [
     { name = "pco" },
 ]
@@ -819,6 +842,7 @@ coverage = [
 ]
 dev = [
     { name = "packaging" },
+    { name = "pylablib-lightweight" },
     { name = "pytest" },
 ]
 
@@ -842,6 +866,7 @@ requires-dist = [
     { name = "onnxruntime", marker = "extra == 'behaviour'" },
     { name = "onnxruntime", marker = "extra == 'spines'" },
     { name = "pco", marker = "extra == 'hardware'" },
+    { name = "pylablib-lightweight", marker = "extra == 'cameras'", specifier = ">=1.4.3,<1.5" },
     { name = "pynwb", specifier = ">=4.3" },
     { name = "pyqtgraph" },
     { name = "pyserial", specifier = ">=3.5" },
@@ -853,12 +878,13 @@ requires-dist = [
     { name = "scipy" },
     { name = "tifffile", specifier = ">=2026.12.12" },
 ]
-provides-extras = ["hardware", "photometrics", "twophoton", "spines", "behaviour", "vrcontrol", "xdaq", "vr"]
+provides-extras = ["hardware", "photometrics", "cameras", "twophoton", "spines", "behaviour", "vrcontrol", "xdaq", "vr"]
 
 [package.metadata.requires-dev]
 coverage = [{ name = "coverage", specifier = ">=7.10" }]
 dev = [
     { name = "packaging" },
+    { name = "pylablib-lightweight", specifier = ">=1.4.3,<1.5" },
     { name = "pytest" },
 ]
 
