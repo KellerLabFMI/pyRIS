@@ -182,6 +182,30 @@ def fast_readout() -> _Field:
     return box
 
 
+def volumes(cfg: dict) -> list[tuple]:
+    """Focus steps and image splitter: for setups that were made with pyRIS, and wherever one is entered in the rig file. Others keep the settings that they had."""
+    if not ((cfg.get("rig") or {}).get("made_in_pyris") or cfg["focus"]["analog_line"] or cfg["splitter"]["layout"] != "none"):
+        return []
+    return [
+        ("Focus steps", ("focus",), RESTART, [
+            _Field(("focus", "analog_line"), "Output of the board for a tunable lens or a piezo (e.g. ao2; empty: none)",
+                   tip="It gives the controller a voltage for each plane of a volume. Without a run it has the voltage of 0 µm."),
+            _Field(("focus", "name"), "Name"),
+            _Field(("focus", "um_per_v"), "Movement of the focus for 1 V (µm)", "number", tip="Measured at the sample. With a minus sign if more volts focus less deep."),
+            _Field(("focus", "zero_v"), "Voltage at 0 µm", "float", lo=-10, hi=10, decimals=3, suffix=" V",
+                   tip="The output goes there when pyRIS starts. A board has 0 V before that: with another value a piezo then moves."),
+            _Field(("focus", "min_v"), "Lowest voltage (refused below)", "float", lo=-10, hi=10, decimals=3, suffix=" V"),
+            _Field(("focus", "max_v"), "Highest voltage (refused above)", "float", lo=-10, hi=10, decimals=3, suffix=" V",
+                   tip="What the controller takes at most, and less if the objective could touch the preparation."),
+            _Field(("focus", "settle_ms"), "Time to settle after a step", "float", lo=0.1, hi=1000, decimals=1, suffix=" ms",
+                   tip="It has to be enough for the return from the last plane to the first, the largest step.")]),
+        ("Image splitter", ("splitter",), RESTART, [
+            _Field(("splitter", "layout"), "In front of the cameras", "choice", list(LAYOUTS.items()),
+                   tip="Two colours beside each other on one sensor. The file holds the whole frame; the Data viewer shows two channels."),
+            _Field(("splitter", "border_px"), "Where the second image begins, in sensor pixels (empty: the middle)", "number"),
+            _Field(("splitter", "names"), "Names of the left or upper, and of the right or lower image", "list")])]
+
+
 def confocal(cfg) -> list:
     """Sections of a setup with a spinning disk or with a pulsed laser as the light."""
     has = {k for k in ("disk", "imaging_laser", "power") if cfg["hardware"].get(k, "none") != "none"}
@@ -342,23 +366,7 @@ def default_sections(cfg):
             _Field(("board", "chunk_s"), "Write chunk", "float", lo=0.01, hi=10, decimals=3, suffix=" s"),
         ]),
         *confocal(cfg),
-        ("Focus steps", ("focus",), RESTART, [
-            _Field(("focus", "analog_line"), "Output of the board for a tunable lens or a piezo (e.g. ao2; empty: none)",
-                   tip="It gives the controller a voltage for each plane of a volume. Without a run it has the voltage of 0 µm."),
-            _Field(("focus", "name"), "Name"),
-            _Field(("focus", "um_per_v"), "Movement of the focus for 1 V (µm)", "number", tip="Measured at the sample. With a minus sign if more volts focus less deep."),
-            _Field(("focus", "zero_v"), "Voltage at 0 µm", "float", lo=-10, hi=10, decimals=3, suffix=" V",
-                   tip="The output goes there when pyRIS starts. A board has 0 V before that: with another value a piezo then moves."),
-            _Field(("focus", "min_v"), "Lowest voltage (refused below)", "float", lo=-10, hi=10, decimals=3, suffix=" V"),
-            _Field(("focus", "max_v"), "Highest voltage (refused above)", "float", lo=-10, hi=10, decimals=3, suffix=" V",
-                   tip="What the controller takes at most, and less if the objective could touch the preparation."),
-            _Field(("focus", "settle_ms"), "Time to settle after a step", "float", lo=0.1, hi=1000, decimals=1, suffix=" ms",
-                   tip="It has to be enough for the return from the last plane to the first, the largest step.")]),
-        ("Image splitter", ("splitter",), RESTART, [
-            _Field(("splitter", "layout"), "In front of the cameras", "choice", list(LAYOUTS.items()),
-                   tip="Two colours beside each other on one sensor. The file holds the whole frame; the Data viewer shows two channels."),
-            _Field(("splitter", "border_px"), "Where the second image begins, in sensor pixels (empty: the middle)", "number"),
-            _Field(("splitter", "names"), "Names of the left or upper, and of the right or lower image", "list")]),
+        *volumes(cfg),
         ("Shutters", ("shutters",), RESTART, "shutters"),
         ("Storage", ("storage",), LIVE, [
             *file_limit(),

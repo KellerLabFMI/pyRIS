@@ -85,6 +85,9 @@ Cairn OptoSplit, Hamamatsu W-VIEW GEMINI, Photometrics DualView and others put t
 The file stays one, with the whole frame as the camera gave it. The Data viewer shows it as two channels, cut to the part that both have. A region that has
 no such part is refused. Align the two images at the splitter: pyRIS does not shift them.
 
+The Settings show **Focus steps** and **Image splitter** for setups made with **New setup**. For another setup, enter `focus.analog_line` or `splitter.layout` in
+its `rig.yaml` once; the Settings then have the section.
+
 ## Pinhole of a scan head
 
 A pinhole works only for light that came back over the scan mirrors. Two-photon imaging does not need one: leave it wide open.

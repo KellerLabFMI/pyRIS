@@ -350,3 +350,23 @@ def test_no_rig_of_the_lab_has_it():
     for path in (drivers.REPO_ROOT / "rigs").glob("*/rig.yaml"):
         rig = read_rig(path)
         assert not (rig.get("focus") or {}).get("analog_line") and (rig.get("splitter") or {}).get("layout", "none") == "none", path
+
+
+def test_settings_show_it_for_new_setups_only():
+    from pyris import rigs
+    from pyris.engine import newrig
+    from pyris.gui.settings_page import default_sections
+    ours = {"Focus steps", "Image splitter"}
+
+    def shown(cfg):
+        return ours & {s[0] for s in default_sections(cfg)}
+
+    seen = 0
+    for path in rigs.RIG_FOLDER.rglob("rig.yaml"):
+        cfg = load_config(path)
+        if cfg["rig"].get("engine", "widefield") == "widefield":
+            seen += 1
+            assert not shown(cfg), path
+            cfg["focus"]["analog_line"] = "ao2"
+            assert shown(cfg) == ours
+    assert seen and shown(newrig.empty("widefield")) == ours
