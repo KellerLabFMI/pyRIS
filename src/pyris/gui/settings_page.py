@@ -241,7 +241,7 @@ def default_sections(cfg):
              _Field(("sensor", "fifo_frames"), "Driver buffer", "int", lo=10, hi=100000, suffix=" frames")]
     leds = []
     for j, _ in enumerate(cfg["leds"]):
-        leds += [_Field(("leds", j), f"LED {j}: light source", "light", [(d.id, d.name) for d in devices("led").values()],
+        leds += [_Field(("leds", j), f"LED {j}: light source", "light", [(d.id, d.words) for d in devices("led").values()],
                         tip="From the devices that pyRIS knows. It fills in the fields below; the line and a file suffix of your own stay."),
                  _Field(("leds", j, "name"), f"LED {j}: name"),
                  _Field(("leds", j, "do_line"), f"LED {j}: TTL line"),

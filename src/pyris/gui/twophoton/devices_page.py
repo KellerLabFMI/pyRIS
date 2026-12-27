@@ -11,7 +11,7 @@ from ...engine.twophoton.engine import NAMES
 from ...engine.twophoton.settings import pmt_name
 from .. import theme
 from ..borders import SIDE, Borders
-from ..devices_page import _Card
+from ..devices_page import _Card, where
 from ..log_panel import LogPanel
 
 
@@ -27,13 +27,14 @@ class DevicesPage(QtWidgets.QWidget):
         v = theme.body_layout(p)
         v.setSpacing(8)
         sim = [k for k in engine.kinds if is_simulated(cfg, k)]
-        where = {"scanner": cfg["scanner"]["device"], "digitizer": cfg["digitizer"]["resource"],
-                 "detector": ", ".join(d["gain_line"] for d in cfg["detectors"]),
-                 **{k: cfg[k]["com_port"] for k in ("imaging_laser", "power", "stage", "laser")}, "pinhole": "wheel" if cfg["pinhole"]["library_folder"] else "set by hand"}
+        address = {"scanner": cfg["scanner"]["device"], "digitizer": cfg["digitizer"]["resource"],
+                   "detector": ", ".join(d["gain_line"] for d in cfg["detectors"]),
+                   **{k: cfg[k]["com_port"] for k in ("imaging_laser", "power", "stage", "laser")},
+                   "pinhole": "wheel" if cfg["pinhole"]["library_folder"] else "set by hand"}
         self.cards = {}
         for k in engine.kinds:
             name = cfg[k]["name"] if k in ("imaging_laser", "laser") else NAMES[k]
-            c = self.cards[k] = _Card(name, "simulated" if k in sim else where[k] or "address not entered")
+            c = self.cards[k] = _Card(name, where(cfg, k, address[k] or "address not entered"))
             v.addWidget(c)
         self.connect_btn = QtWidgets.QPushButton("Connect all")
         self.connect_btn.setIcon(icon("plug"))
