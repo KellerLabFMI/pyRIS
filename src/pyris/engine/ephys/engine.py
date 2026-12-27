@@ -923,6 +923,8 @@ class EphysEngine(StartsUp):
         self.rate, self.digital = about["rate"], about["digital"]
         self._use_scale(about["per_bit"])
         self._amplified = [(0, self._amplifier_about(self.amplifier.told))] if self.amplifier else []
+        if self.main and self.simulated and self.cfg["started_by"] == "trigger":
+            self.follower.look_before()  # known at once, nothing is read from a disk: the main board can start as soon as this one listens
         with self._state:
             if self._stops != stops:  # its message was quicker than this thread
                 raise RuntimeError("The board stopped again at once. See the log.")

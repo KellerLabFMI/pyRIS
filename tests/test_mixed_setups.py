@@ -387,7 +387,7 @@ def test_the_same_kind_twice(folder, app, tmp_path):  # noqa: F811
         w.deleteLater()
 
 
-def test_cameras_of_the_same_kind_need_their_serial_numbers(folder, app):  # noqa: F811
+def test_cameras_of_the_same_kind_need_their_serial_numbers(folder, app, monkeypatch):  # noqa: F811
     d = make({})
     second = d.add_again("widefield")
     d.next_btn.click()
@@ -397,6 +397,11 @@ def test_cameras_of_the_same_kind_need_their_serial_numbers(folder, app):  # noq
     through(d)
     rig = rigs.rigs()["rig9-mix"]
     assert any("cannot tell them apart" in p for p in rigs.beside_problems(rig))
+    from pyris.gui import units_window
+    said = []
+    monkeypatch.setattr(units_window.QtWidgets.QMessageBox, "critical", lambda _parent, _title, words: said.append(words))
+    assert units_window.start(app, rig, False, lambda words: None) == 1  # with real devices nothing is opened
+    assert "cannot tell them apart" in said[0]
 
 
 def test_what_only_listens_beside_reads_the_file_of_the_setup():
@@ -469,6 +474,17 @@ def test_boards_without_imaging_record_the_same_stack_id(electrophysiology, app,
     files = [p.name for p in (tmp_path / "data").rglob("*.dat")]
     for n in names:
         assert {f.rsplit("_", 1)[1][:-4] for f in files if str(n) in f} == endings, files
+
+
+def test_a_listener_knows_the_last_stack_id_when_it_listens(electrophysiology, app, monkeypatch):  # noqa: F811
+    from pyris.engine.ephys.engine import EphysEngine
+    monkeypatch.setattr(EphysEngine, "_look_before", lambda self, halt: None)  # the thread that looks for it is late
+    w = electrophysiology("electrodes", ["ephys"], {})
+    first, other = w.wins["electrodes"], w.wins["ephys"]
+    until(app, lambda: w._ready_for("rec_btn") == [first] and other.engine.state == "live")
+    first.engine.record()
+    until(app, lambda: other.engine.current_stack_id())
+    assert other.engine.current_stack_id() == first.engine.current_stack_id()
 
 
 def test_boards_that_wait_for_another_computer_share_its_stack_id(electrophysiology, app):  # noqa: F811
