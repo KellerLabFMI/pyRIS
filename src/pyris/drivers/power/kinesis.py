@@ -46,7 +46,7 @@ class Kinesis(Power):
         self.need(self.d, "power", "com_port", "zero_deg")
         self.port = serial.Serial(self.d["com_port"], 115200, timeout=0.5, write_timeout=1, rtscts=True)
         try:
-            self._tell(SILENT)  # no messages that nobody asked for
+            self._order(SILENT)  # no messages that nobody asked for
             info = self._ask(WHO, I_AM, 84)
             model = info[4:12].split(b"\0")[0].decode("ascii", errors="replace").strip()
             mount = model.split("/")[0]
@@ -67,7 +67,7 @@ class Kinesis(Power):
         self.set_percent(0.0)
 
     # ------------------------------------------------------------------ messages
-    def _tell(self, number, first=0, second=0, data=b""):
+    def _order(self, number, first=0, second=0, data=b""):
         if data:
             self.port.write(struct.pack("<HHBB", number, len(data), UNIT | DATA, HOST) + data)
         else:
@@ -76,7 +76,7 @@ class Kinesis(Power):
     def _ask(self, number, answer, length, first=0) -> bytes:
         """What it says by itself, as that a move is over, can come in between."""
         self.port.reset_input_buffer()
-        self._tell(number, first)
+        self._order(number, first)
         for _ in range(10):
             head = self.port.read(6)
             if len(head) < 6:
@@ -94,7 +94,7 @@ class Kinesis(Power):
         return struct.unpack("<i", self._ask(WHERE, AT, 6, first=1)[2:6])[0]
 
     def _home(self):
-        self._tell(HOME, 1)
+        self._order(HOME, 1)
         end = time.monotonic() + self.HOME_S
         while time.monotonic() < end:
             time.sleep(0.2)
@@ -107,13 +107,13 @@ class Kinesis(Power):
         degrees = (float(self.d["zero_deg"]) + 45 * self.phase(fraction)) % 360
         self.target = round(degrees * self.counts_per_deg)
         if self._state() & MOVING:  # whether every motor takes a new place in the middle of a move is not in the protocol
-            self._tell(STOP, 1, 2)  # 2: slowing down, so that it does not lose steps
+            self._order(STOP, 1, 2)  # 2: slowing down, so that it does not lose steps
             end = time.monotonic() + self.STOP_S
             while self._state() & MOVING:
                 if time.monotonic() > end:
                     raise RuntimeError("the rotation mount did not stop")
                 time.sleep(0.02)
-        self._tell(MOVE, data=struct.pack("<Hi", 1, self.target))
+        self._order(MOVE, data=struct.pack("<Hi", 1, self.target))
 
     def arrived(self):
         if self._state() & MOVING:
