@@ -17,6 +17,7 @@ from ..engine.renamed import new_name
 from labstyle import SIZE, icon, set_kind
 
 from . import theme
+from .report_window import RequestButton
 
 NO_USER = "No user (settings of the setup)"
 SHOWN = 6  # differences listed before "and N more"
@@ -210,6 +211,8 @@ class ProfileDialog(QtWidgets.QDialog):
         self.next_btn.clicked.connect(self._next)
         row.addWidget(self.new_user_btn)
         row.addWidget(self.delete_user_btn)
+        self.request_btn = RequestButton()
+        row.addWidget(self.request_btn)
         row.addStretch(1)
         if self.starting:
             row.addWidget(self.view_btn)

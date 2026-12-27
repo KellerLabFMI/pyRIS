@@ -48,6 +48,8 @@ class BehaviourCamera(Driver):
 class TriggerIn(Driver):
     """The start signal of the Main computer."""
 
+    timed = False  # True: look() gives the times of the changes, and read() is never called
+
     def __init__(self, cfg: dict, **_):
         self.cfg = cfg
         self.label = self.title
@@ -60,6 +62,10 @@ class TriggerIn(Driver):
 
     def read(self) -> bool:
         """Is the signal high now?"""
+        raise NotImplementedError
+
+    def look(self) -> tuple[list, float, str, bool]:
+        """(changes since the last call, known, problem, gap), see engine/auxrec/start_signal.py, Hearer.look. Never waits."""
         raise NotImplementedError
 
     def close(self) -> None:

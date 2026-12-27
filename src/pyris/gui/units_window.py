@@ -12,7 +12,7 @@ import math
 from PySide6 import QtCore, QtWidgets
 
 from ..engine import profiles, users
-from ..engine.config import load_config
+from ..engine.config import load_config, top_count
 from ..engine.engine import Engine
 from ..engine.files import camera_folder, check_disks, recording_folders, records_folder, shared_drives
 from ..engine.timing import move_roi
@@ -25,6 +25,7 @@ from .devices_page import StopDialog
 from .image_panel import ImagePanel
 from .main_window import MainWindow
 from .problem_strip import ProblemStrip
+from .report_window import RequestButton
 from .resources_bar import ResourcesBar
 from .shutdown_panel import shut_down
 from .startup_panel import opened, start_up
@@ -132,6 +133,7 @@ class _Tile(QtWidgets.QFrame):
         size = (e.sensor.width, e.sensor.height)
         if self.panel.sensor_size != size:
             self.panel.set_sensor_size(*size)
+        self.panel.set_top_count(top_count(win.cfg))
         a = win.cfg["acquisition"]
         self.panel.set_region(a.get("roi"))
         slot = min(win._by_slot, default=0)
@@ -209,6 +211,8 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
         row.addSpacing(SIZE["padding"])
         self.title = QtWidgets.QLabel(f"pyRIS {rig.id}" + (" (simulated)" if simulate else ""))
         row.addWidget(self.title)
+        self.request_btn = RequestButton(lambda: next((w.cfg for w in self.wins.values()), None))
+        row.addWidget(self.request_btn)
         outer.addWidget(bar)
         self.pages = QtWidgets.QStackedWidget()
         outer.addWidget(self.pages, 1)

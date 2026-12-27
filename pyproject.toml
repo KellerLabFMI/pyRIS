@@ -82,6 +82,10 @@ dev = [
     "pytest",
     "pylablib-lightweight>=1.4.3,<1.5",  # as the extra cameras: tests/test_common_cameras.py puts imitated cameras below it
 ]
+# How much of pyRIS the tests run (.github/workflows/coverage.yml).
+coverage = [
+    "coverage>=7.10",
+]
 
 # Pillow is left out because of CVE-2026-137940: up to 13.0.0, a crafted picture can crash a program that calculates with ImageMath, and no
 # release has the fix yet. It came only with pyxdaq, which asks for matplotlib (and that for Pillow) but uses neither in its code. So this is
@@ -108,3 +112,16 @@ packages = ["src/pyris", "labstyle"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["pyris"]
+omit = ["*/pyris/engine/vr/scene.py"]  # runs only on the graphics card, never in Python
+core = "sysmon"  # hardly slows the tests, some of which count on time
+parallel = true  # a file for each process
+concurrency = ["thread", "multiprocessing"]
+patch = ["subprocess", "_exit"]  # the processes that pyRIS starts count too. One that is killed has no time to write what it ran
+sigterm = true
+relative_files = true
+
+[tool.coverage.paths]  # Windows and Linux joined
+source = ["src/pyris", "*/src/pyris"]
