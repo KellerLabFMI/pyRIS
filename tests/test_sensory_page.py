@@ -6,6 +6,20 @@ from test_all_pages import opened  # noqa: F401
 from pyris.engine.stim.modules import MODULES
 
 
+@pytest.fixture(autouse=True)
+def no_recording_in_between(monkeypatch):
+    """The simulated Main would start one after some seconds, and no module can be made meanwhile."""
+    from pyris.engine import config
+    load = config.load_config
+
+    def quiet(*a, **k):
+        cfg = load(*a, **k)
+        if "first_s" in cfg.get("simulation", {}):
+            cfg["simulation"]["first_s"] = 1000
+        return cfg
+    monkeypatch.setattr(config, "load_config", quiet)
+
+
 def menu(page):
     page._fill_menu()
     return [a.text() for a in page.add_menu.actions() if a.text()]
@@ -38,6 +52,7 @@ def test_each_module_is_on_one_page(opened, monkeypatch, tmp_path):  # noqa: F81
     assert menu(sensory) == ["Make my own\u2026"]
     sensory.new_module()
     light = sensory.shown
+    assert not sensory._list_refused and light != "sound"
     assert sensory.keys == ["sound", light] and not sensory.off_btns[light].isHidden() and light not in brain._listed()
     w.engine.stim.edit(light, "Masking light", "digital", 0.0, 5.0)  # another name does not move it to the other page
     assert w.engine.stim.modules[light].sensory
