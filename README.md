@@ -11,7 +11,7 @@ One program to record neural activity, structure and behaviour: two-photon, wide
 
 [![Tests of the last night](https://raw.githubusercontent.com/KellerLabFMI/pyRIS/coverage/tests.svg)](https://github.com/KellerLabFMI/pyRIS/tree/coverage#night-by-night)
 [![Test coverage](https://raw.githubusercontent.com/KellerLabFMI/pyRIS/coverage/coverage.svg)](https://github.com/KellerLabFMI/pyRIS/tree/coverage)
-[![security: checked at every change](docs/badges/security.svg)](SECURITY.md)
+[![security: checked](docs/badges/security.svg)](SECURITY.md)
 [![license: GPL-3.0](docs/badges/license.svg)](LICENSE)
 [![python: 3.12](docs/badges/python.svg)](#try-it)
 [![platform: Windows | Linux (simulated devices)](docs/badges/platform.svg)](docs/setups-and-devices.md#installing-and-starting)
