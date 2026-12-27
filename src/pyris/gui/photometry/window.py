@@ -20,7 +20,7 @@ from ..settings_page import RESTART, _Field as F
 
 
 def sections(cfg: dict) -> list[tuple]:
-    lasers = [("", "None: its power is set by hand")] + [(d.id, d.name) for d in devices("laser").values()]
+    lasers = [("", "None: its power is set by hand")] + [(d.id, d.words) for d in devices("laser").values()]
     lights = []
     for k, light in enumerate(cfg["lights"]):
         name = light["name"]

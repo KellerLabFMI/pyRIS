@@ -1,4 +1,4 @@
-"""The text of a report about an error or a crash, for the list of issues of pyRIS on GitHub (gui/report_window.py shows it).
+"""The text of a report about an error or a crash, or of a request for a feature, for the list of issues of pyRIS on GitHub (gui/report_window.py shows it).
 
 That list is public. So a report has only what is chosen here: the error, where in the program it happened, the last steps without what was typed or
 chosen, the versions, the setup. From these texts clean() takes out what could be private: folders, servers, computers, people, mice, recordings, serial
@@ -14,7 +14,7 @@ import re
 import socket
 import sys
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import quote
 
@@ -28,7 +28,12 @@ LONGEST = 7000
 STEPS = 25
 TRACE_LINES = 30
 READ = 1_000_000  # bytes of the end of the log file
+LOG_LINES = 100
+LOG_LINE = 300  # characters; the text of an issue may have 65,536
 ASKED = "(What did you do just before? Does it happen again?)"
+LOG_HERE = "(Click here, select this line and press Ctrl+V: pyRIS has copied the lines)"  # they are too long for a link
+WISH = "Feature request:"
+WISHED = "(What should pyRIS do? For a device: its maker and model)"
 
 _traces: deque = deque(maxlen=20)  # (text of the error as the windows show it, where it happened)
 
@@ -129,7 +134,9 @@ def _in_settings(value, found: set, key: str = "") -> None:
 _LINE = re.compile(r"(\d\d:\d\d:\d\d)\.\d{3}  ([A-Z]+) +(.*)")
 _DONE = re.compile(r"^(.*?): (pressed|changed|tab|clicked|=)(?: .*)?$")
 _SETUP = re.compile(r"^Setup (.*), profile (.*?)(, simulated)?$")
+_QUOTED = re.compile(r"'(?:[^'\\]|\\.)*(?:'|$)|\"(?:[^\"\\]|\\.)*(?:\"|$)")
 OWN_TITLE = "pyRIS: report a problem"  # of the window with the report: what is done there is none of the steps
+WISH_TITLE = "pyRIS: request a feature"
 
 
 @dataclass
@@ -137,6 +144,7 @@ class Log:
     steps: list  # as text
     names: set  # what was typed into fields: mice, people, recordings
     setup: str = ""
+    lines: list = field(default_factory=list)  # the last ones, as text
 
 
 def read_log(path: Path | None, until: str = "") -> Log:
@@ -160,21 +168,50 @@ def read_log(path: Path | None, until: str = "") -> Log:
             names.add(s[2].split("/")[0])
         elif m and m[2] == "INFO" and (s := re.match(r"(?:Train models|Data viewer), user (.*)", m[3])):
             names.add(s[1])
-        elif m and m[2] == "ACTION" and OWN_TITLE not in m[3] and (typed := re.search(r": = ('.*'|\".*\")(?:  \(\d+ before it left out\))?$", m[3])):
+        elif m and m[2] == "ACTION" and not _of_report(m[3]) and (typed := re.search(r": = ('.*'|\".*\")(?:  \(\d+ before it left out\))?$", m[3])):
             try:
                 names.add(ast.literal_eval(typed[1]))
             except (ValueError, SyntaxError):
                 pass
+    error: list = []
     if until:
         head = until.splitlines()[0]
         # a window of several setups puts the name of one before it
         ends = [i for i, line in enumerate(last) if head in line or (m := _LINE.match(line)) and m[2] in ("ERROR", "WARN") and len(m[3]) > 9 and m[3] in head]
-        last = last[:ends[-1]] if ends else last
+        last, error = (last[:ends[-1]], last[ends[-1]:ends[-1] + 1]) if ends else (last, [])
     for line in last:
         m = _LINE.match(line)
-        if m and OWN_TITLE not in m[3] and (words := _step(m[2], m[3])):
+        if m and not _of_report(m[3]) and (words := _step(m[2], m[3])):
             steps.append(f"{m[1]}  {words}")
-    return Log(steps[-STEPS:], names, setup)
+    return Log(steps[-STEPS:], names, setup, _last_lines([*last, *error]))
+
+
+def _of_report(text: str) -> bool:
+    return OWN_TITLE in text or WISH_TITLE in text
+
+
+def _last_lines(lines: list) -> list:
+    """As they are in the file, but without what was typed, chosen or given to a command. clean() has to follow."""
+    out: list = []
+    for line in reversed(lines):
+        if len(out) == LOG_LINES:
+            break
+        if m := _LINE.match(line):
+            if _of_report(m[3]):
+                continue
+            words = m[3]
+            if m[2] in ("ACTION", "COMMAND"):
+                words = _step(m[2], words).removeprefix("command ") or "(left out)"
+            elif m[2] not in ("INFO", "WARN", "ERROR", "REFUSED"):  # what a device or a command was given and has answered: numbers may stay
+                words = _QUOTED.sub("'…'", words)
+            elif s := _SETUP.match(words):
+                words = "Setup " + _setup(Path(s[1]), bool(s[3]))
+            line = f"{m[1]}  {m[2]:<8} {words}"
+        elif m := _AT.match(line):  # of a traceback
+            line = f'{m[1]}File "{_short(m[2])}", line {m[3]}, in {m[4]}'
+        if line.strip():
+            out.append(line if len(line) <= LOG_LINE else line[:LOG_LINE] + "…")
+    return out[::-1]
 
 
 def _step(kind: str, text: str) -> str:
@@ -190,11 +227,14 @@ def _step(kind: str, text: str) -> str:
 
 
 def _setup(path: Path, simulated: bool) -> str:
+    return _name_of(path) + (", simulated devices" if simulated else ", real devices")
+
+
+def _name_of(path: Path) -> str:
     name = setup_id(path) if path.name == "rig.yaml" else ""
     made = bool((_yaml(path).get("rig") or {}).get("made_in_pyris")) if name else False
-    known = name if name and not made and re.fullmatch(r"(rig\d+-[\w -]+|behaviour-camera|xdaq-lfp)", name) else \
+    return name if name and not made and re.fullmatch(r"(rig\d+-[\w -]+|behaviour-camera|xdaq-lfp)", name) else \
         "one that was made in the start window" if made else "settings of its own"
-    return known + (", simulated devices" if simulated else ", real devices")
 
 
 # ------------------------------------------------------------------ where it happened
@@ -249,9 +289,15 @@ class Report:
     title: str
     text: str
     names: set  # for clean(), once more before it is sent
+    log: str = ""  # the last lines of the log file, which go beside the link
 
     def cleaned(self, title: str, text: str) -> tuple[str, str]:
         return clean(title, self.names), clean(text, self.names)
+
+
+def with_log(text: str, log: str) -> str:
+    """The whole issue: the lines of the log in their place. Whoever has taken that place out of the text does not want them."""
+    return text.replace(LOG_HERE, _block(log), 1)
 
 
 def link(title: str, text: str) -> str:
@@ -283,6 +329,13 @@ def of_crash(log: Path | None, trace: Path | None, names=()) -> Report:
     return _made(said, [where] if where else [], read_log(log), names)
 
 
+def of_wish(cfg: dict | None = None, names=()) -> Report:
+    """A request for a feature: a form. cfg: the settings of the window that it is made in."""
+    path = Path(cfg["_path"]) if cfg and cfg.get("_path") else None
+    parts = ["**What is missing**", WISHED, "**What it is for**", "(The experiment, and how you do it now)", "\n".join(f"- {x}" for x in _versions(_name_of(path) if path else ""))]
+    return Report(f"{WISH} ", clean("\n\n".join(parts), names), set(names))
+
+
 def _made(messages, traces, log: Log, names) -> Report:
     names = {*names, *log.names}
     if traces:
@@ -298,6 +351,8 @@ def _made(messages, traces, log: Log, names) -> Report:
             parts += [_block(t)]
         if steps:
             parts += ["**The last steps before it**", _block("\n".join(steps))]
+        if log.lines:
+            parts += [f"**The last {len(log.lines)} lines of the log**", LOG_HERE]
         parts += ["\n".join(f"- {x}" for x in _versions(log.setup))]
         text = clean("\n\n".join(parts), names)
         if not too_long(title, text + " " * 250):  # for what the person writes
@@ -312,7 +367,7 @@ def _made(messages, traces, log: Log, names) -> Report:
                 break
             cut = longest[:len(longest) * 3 // 4].rstrip() + "…"
             messages, traces = [cut if m is longest else m for m in messages], [cut if t is longest else t for t in traces]
-    return Report(title, text, names)
+    return Report(title, text, names, clean("\n".join(log.lines), names))
 
 
 def _block(text: str) -> str:

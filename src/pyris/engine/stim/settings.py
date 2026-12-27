@@ -20,7 +20,7 @@ STIM_LINES = {
 
 
 def stim_defaults() -> dict:
-    return copy.deepcopy({"stim_modules": {},  # made on the Stim page (own.py): key -> name, output, lowest_v, highest_v
+    return copy.deepcopy({"stim_modules": {},  # made by a user (own.py): key -> name, output, lowest_v, highest_v, and sensory: true if made on the page Sensory stimuli
                           "stim_lines": STIM_LINES,
                           "stim": {"added": [],  # the modules that the page shows, in this order; a setup names those that belong to it
                                    "use": ["opto"],  # chosen for the experiment; they are shown in any case

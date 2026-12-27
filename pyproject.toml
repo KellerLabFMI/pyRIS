@@ -41,6 +41,10 @@ hardware = [
 photometrics = [
     "pyvcam",
 ]
+# For a setup with a Hamamatsu or Andor camera. Also needs the maker's driver on the computer: Hamamatsu's DCAM-API, or Andor's SDK3 (it comes with Solis).
+cameras = [
+    "pylablib-lightweight>=1.4.3,<1.5",
+]
 # For the two-photon setups. Also needs the NI R Series / FlexRIO driver (NI-RIO) installed on the computer.
 twophoton = [
     "nifpga",
@@ -79,6 +83,7 @@ pyris-combine = "pyris.engine.combine:main"
 dev = [
     "packaging",
     "pytest",
+    "pylablib-lightweight>=1.4.3,<1.5",  # as the extra cameras: tests/test_common_cameras.py puts imitated cameras below it
 ]
 # How much of pyRIS the tests run (.github/workflows/coverage.yml).
 coverage = [
