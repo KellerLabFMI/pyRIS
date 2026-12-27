@@ -1956,6 +1956,10 @@ choices made for that.
 - **What is recorded** (issue #250): `file_ending` is EEG, LFP or tetrode (`settings.RECORDED`), of a cell always patch. It decides the names of the files and which of the
   `save_folders` counts (`host.source_of`), nothing else; `host.called` has the word for it in the window. It can be changed while the board listens, but not in a recording. The process tells
   the ending of each file that it opens, so the name is right even if a trigger comes at that very moment. A tetrode is a detector for spikes with four channels.
+- **Movable tetrodes** (issue #534; `drive.py`): the log belongs to the mouse, so it is in the mouse folder, one file for each day and setup. Entries are only ever added; one
+  that was wrong is taken back by a later one, and the depth is always summed anew from all of them. So no computer overwrites what another one has entered, and a day that
+  cannot be read is an error, not a wrong depth. Each entry has its way in µm, so the pitch of a screw is not applied to turns of before it. Files are written in threads. It is off unless
+  `tetrode_drive.on` is set; the process that reads the board knows nothing of it.
 - **Several boards** each have an engine and a process of their own. `EphysPage.places` has all that belong to the setup, also those on the other computer.
 - **Cutting and stack IDs** are those of the auxiliary recorder (`splitter.py`, `follower.py`). Started here, the Record button takes the place of the trigger channel.
 - **Main and listener** (`started_by`; issues #178 and #252; leader and follower in the code): in an ePhys setup `trigger` or `here`; in an imaging

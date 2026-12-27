@@ -57,6 +57,7 @@ from . import amplifier
 from .around import KEPT, PULSES, Around, Came
 from .core import DISK, MAY_GO_ON, START_LINE, SYNC_LINE, TEST_S, Given, run
 from .drawing import Drawing
+from .drive import Drive
 from .oefile import endings, repair
 from .protocol import command_hz, holding_volts, locate, protocol_volts, pulses, seal_volts, seen
 from .series import Series
@@ -73,7 +74,7 @@ SHOWN_PULSES = 100_000
 SHOWN_BYTES = 200e6
 REACH_S = 0.25  # the true start of a waveform is looked for so far around the one that the program knows
 LIVE = ("event_detectors", "closed_loop", "command", "recorder", "storage", "trigger", "seal", "protocol", "reference", "stimulator",
-        "file_ending")  # may be changed while listening
+        "file_ending", "tetrode_drive")  # may be changed while listening
 ARMED = "Stimulation is armed. Disarm it first."
 
 
@@ -190,6 +191,7 @@ class EphysEngine(StartsUp):
         self._waiting = 0
         self.drawing = Drawing(cfg, self._msg)  # what the windows may draw while the closed loop is on
         self.manipulator = Manipulator(cfg, self._msg, quiet=lambda: bool(self._files)) if has_one(cfg) else None
+        self.drive = None if self.cell else Drive(cfg, self._msg, host)  # the log of tetrodes that are turned by hand
         self._tip: dict | None = None  # where the tip was when the program was closed
         self.stim = EphysStim(self)
         self._pipe = self._core = self._memory = None
@@ -499,7 +501,12 @@ class EphysEngine(StartsUp):
     def _on_started(self, content):
         number, about = content
         f = {**about, "settings": copy.deepcopy({k: v for k, v in self.cfg.items() if not k.startswith("_")}), "look": None, "number": None, "file": None,
-             "first_number": None, "why": "", "fall": None, "tip": self.manipulator.where() if self.manipulator else None}
+             "first_number": None, "why": "", "fall": None, "tip": self.manipulator.where() if self.manipulator else None,
+             "drive": self.drive and self.drive.record()}
+        if self.drive and self.drive.on and f["drive"] is None:
+            self._msg("The depths of the tetrodes are not in the details of this recording: " + (
+                f"the log of {self.drive.mouse} is open, but the mouse is {self.drive.mouse_of_the_program}." if self.drive.log.begin else
+                "no log of a mouse is open (tab Depth)."), "WARN")
         if about["alone"]:
             if (s := self._series) is not None:
                 f["number"], f["file"] = s.began(number)
@@ -534,6 +541,8 @@ class EphysEngine(StartsUp):
         f = {**self._files.pop(number), **about, "protocols": list(self._protocols), "rate": self.rate, "amplifier": list(self._amplified)}
         if self.manipulator:
             f["tip"] = {"at_start": f["tip"], "at_end": self._tip or self.manipulator.where()}
+        if self.drive and self.drive.on:
+            f["drive"] = {"at_start": f["drive"], "at_end": self.drive.record()}
         if f["look"] is not None:
             f["look"].fell.set()
         if not self._files and not self._changes:
@@ -1349,7 +1358,8 @@ class EphysEngine(StartsUp):
             if self.manipulator:
                 self.manipulator.halt()  # at once. Whether it stands still is asked after the outputs, which must not wait for its control box
             c.work(("Outputs and recording", self._end_recording), *([("Micromanipulator", self._end_manipulator)] if self.manipulator else []),
-                   ("Files", self._end_files), ("Board", self._end_board))
+                   ("Files", self._end_files), ("Board", self._end_board),
+                   *([("Turns of the tetrodes", lambda item: self.drive.close())] if self.drive and self.drive.used else []))
             for item in c.failed:
                 self._msg(f"Closing, {item.name}: {item.text}", "ERROR")
             self._drop_memory()
@@ -1468,7 +1478,7 @@ class EphysEngine(StartsUp):
                  **({"start_trigger_of_images": images} if s["started_by"] == "here" else {}),  # which followed. None: not known
                  "problems": problems, "protocols": protocols, "stimulation": f["stimulation"], "board": {"name": self.label, **self.about}, "impedances": self.impedances,
                  "shunts": self.shunts,
-                 "manipulator": f["tip"], "amplifier": self._amplifier_of(f),
+                 "manipulator": f["tip"], **({"tetrodes": f["drive"]} if f["drive"] else {}), "amplifier": self._amplifier_of(f),
                  "settings": {k: s[k] for k in ("started_by", "patch", "amplifier", "electrodes", "channels", "trigger", "lines", "sync", "recorder", "storage", "command",
                                                 "pulse_outputs", "reference", "event_detectors", "closed_loop", "seal", "stim", "stimulator",
                                                 "session_info") if k in s}}
