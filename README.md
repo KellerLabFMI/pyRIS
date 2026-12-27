@@ -11,6 +11,7 @@ One program to record neural activity, structure and behaviour: two-photon, wide
 
 [![Tests of the last night](https://raw.githubusercontent.com/KellerLabFMI/pyRIS/coverage/tests.svg)](https://github.com/KellerLabFMI/pyRIS/tree/coverage#night-by-night)
 [![Test coverage](https://raw.githubusercontent.com/KellerLabFMI/pyRIS/coverage/coverage.svg)](https://github.com/KellerLabFMI/pyRIS/tree/coverage)
+[![Security check of the last night](https://raw.githubusercontent.com/KellerLabFMI/pyRIS/coverage/security.svg)](SECURITY.md)
 [![license: GPL-3.0](docs/badges/license.svg)](LICENSE)
 [![python: 3.12](docs/badges/python.svg)](#try-it)
 [![platform: Windows | Linux (simulated devices)](docs/badges/platform.svg)](docs/setups-and-devices.md#installing-and-starting)
@@ -81,6 +82,7 @@ A setup runs with simulated devices until somebody has checked its wiring and sa
 and small steps, before the first recording.
 
 If something goes wrong, press [*Report…*](docs/window.md#reporting-an-error). It takes private names out of the report and opens it as an issue on GitHub.
+A security problem is better reported [privately](SECURITY.md).
 
 ## Hardware
 

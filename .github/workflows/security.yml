@@ -1,0 +1,54 @@
+# Looks for security problems in the code with CodeQL: every night, after each merge and for pull requests. What it finds is only in the tab Security,
+# which people with write access see. The log of this workflow is public, so nothing here may print or upload the findings elsewhere.
+# It takes the place of CodeQL's default setup, which cannot run every night. While that is on (Settings, Advanced Security), GitHub refuses these results.
+name: Security
+
+on:
+  schedule:
+    - cron: "41 1 * * *"  # UTC
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  codeql:
+    name: CodeQL
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, actions]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write  # to hand over the findings
+    steps:
+      - uses: actions/checkout@v7
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@v4  # fails if it could not run or hand over, not because of a finding
+        with:
+          category: /language:${{ matrix.language }}
+
+  note:
+    name: Write down that it ran
+    needs: codeql
+    if: ${{ !cancelled() && github.ref == 'refs/heads/master' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write  # the branch coverage
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash .github/security_note.sh "$GITHUB_SHA" "${{ needs.codeql.result }}"
