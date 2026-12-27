@@ -94,8 +94,8 @@ def sections(cfg: dict) -> list[tuple]:
                warning="The physical controller sends on the same RS232 line. Two that send at once garble each other's commands, and a garbled command "
                        "can move the stage anywhere. Tick this only if one of them is unplugged or a switch lets only one send."),
              F(("stage", "read_while_locked"), "Show the position while that is locked", "bool",
-               tip="pyRIS asks a real stage for its position all the time, as Iris did, and never moves it. Close Iris first. The control box sends on the same "
-                   "line, so in rare cases a question can garble a command of the box."),
+               tip="pyRIS asks a real stage for its position all the time, as Iris did, and never moves it. Close Iris first. If the control box sends on the same "
+                   "wire, a question can garble a command of the box: then use a switch, and leave this off."),
              F(("stage", "com_port"), "Serial port"), F(("stage", "baud"), "Baud rate", "int"),
              F(("stage", "tolerance"), "Has arrived within", "float", lo=0.01, hi=100, suffix=" µm"),
              F(("stage", "plane_um"), "Counts as the present plane within", "float", lo=0, hi=1000, suffix=" µm"),

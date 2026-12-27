@@ -120,7 +120,7 @@ While it is locked:
 
 - the arrows, *Go to*, *Move there*, *Calibrate*, z series and recordings at several locations cannot move the stage
 - a real stage is not connected at all, so its position is not shown. To see it live, tick *Show the position while that is locked* in Settings, Stage: pyRIS then asks
-  the stage for its position all the time and never moves it. Close Iris first. In rare cases a question can garble a command of the control box, as with Iris. Motor and counts of the
+  the stage for its position all the time and never moves it. Close Iris first. The questions fill a good part of the time on the line. If the control box sends on the same wire, one of them can garble a command of the box: then leave this off until a switch lets only one send. Motor and counts of the
   axes have to be entered
 
 Once only one of the two can send, allow it in Settings, Stage, *Move the stage with pyRIS*. It applies from the next start. Then:
