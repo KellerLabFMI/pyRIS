@@ -296,6 +296,8 @@ class Power(Device):
         if not 0 <= percent <= float(self.d["max_percent"]):
             raise ValueError(f"Laser power {percent:g} % is outside 0 to {float(self.d['max_percent']):g} % "
                              "(power.max_percent).")
+        if self.first_use:
+            self.first_use.check("Laser power", percent, "percent")
 
     def set_percent(self, percent: float) -> None:
         self.check(percent)
@@ -530,6 +532,8 @@ class Stage(Device):
         self.check(target)
         self._mine()
         at = self.follow()  # nothing is ordered to a stage that somebody else has just moved
+        for a, v in target.items() if self.first_use else ():  # from where it is now, not from where it was sent: clicks add up
+            self.first_use.check(f"Stage {a.replace('_', ' ')}", v - at[a], "deg" if a == "rotation" else "um")
         for a, v in target.items():
             low, high, _ = self._ways.get(a, (at[a],) * 3)
             if low == high:

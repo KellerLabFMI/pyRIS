@@ -430,7 +430,7 @@ def test_below_1_ms_a_recording_begins_with_less():
 
 # ------------------------------------------------------------------ the windows
 def test_images_that_are_not_drawn_need_not_be_copied():
-    """Every window tells its own program, whichever of the ePhys programs needs the computer."""
+    """Every window tells its own program, whichever of the ephys programs needs the computer."""
     from pyris.gui.live_view import LiveView
     asked = []
 

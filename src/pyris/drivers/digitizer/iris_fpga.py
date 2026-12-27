@@ -61,7 +61,7 @@ class IrisFpga(Digitizer):
         try:
             import nifpga
         except ImportError:
-            raise RuntimeError("the package nifpga is missing: uv sync --extra twophoton") from None
+            raise RuntimeError("the package nifpga is missing: uv sync --extra digitizer-ni-flexrio") from None
         bitfile = nifpga.Bitfile(self.d["bitfile"])
         if bitfile.signature != self.d["signature"]:  # another program would understand the registers differently
             raise RuntimeError(f"the bitfile has the signature {bitfile.signature}, not {self.d['signature']}.")

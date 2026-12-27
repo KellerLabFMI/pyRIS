@@ -1,4 +1,4 @@
-"""Nothing beside the raw data may cost raw data: each part of the ePhys engine fails once while it records."""
+"""Nothing beside the raw data may cost raw data: each part of the ephys engine fails once while it records."""
 
 import copy
 import json

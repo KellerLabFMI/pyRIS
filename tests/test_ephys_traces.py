@@ -1,5 +1,5 @@
-"""The ePhys recording in line with the images: reading and lining up its files, the list of all pulses, and the plots on the Playback page and in the
-ePhys window."""
+"""The ephys recording in line with the images: reading and lining up its files, the list of all pulses, and the plots on the Playback page and in the
+Ephys window."""
 
 import copy
 import csv
@@ -124,7 +124,7 @@ def test_nothing_is_read_while_a_recording_runs(tmp_path):
     r.close()
 
 
-# ------------------------------------------------------------------ the pulses of the ePhys program
+# ------------------------------------------------------------------ the pulses of the ephys program
 @pytest.mark.parametrize("changes", [
     {"shape": "steps", "first": -100.0, "increment": 50.0, "sweeps": 4, "repeats": 2}, {"shape": "ramp", "first": 80.0, "sweeps": 1},
     {"shape": "pulses", "first": 40.0, "sweeps": 2, "on_ms": 5.0, "pulses": 3, "frequency_hz": 50.0}])
@@ -268,14 +268,14 @@ def test_playback_with_the_ephys_recording(window, tmp_path):  # noqa: F811
     assert y.max() == 300 and abs(t[y.argmax()] - 5.6728) < 0.02 and t[0] < 0.05
     strip = page.stim_strips["dff"]
     assert [r.name for r in strip.rows] == ["DBS, A1-7"] and edges(dff) == edges(below) == edges(strip)
-    # the ePhys trace over the image trace, with its own axis; every plot stays in line
+    # the ephys trace over the image trace, with its own axis; every plot stays in line
     e.over_btn.click()
     w.pump(0.4)
     over = e.overlays[dff]
     assert over.lines[0].getData()[1].max() == 300 and dff.getPlotItem().getAxis("right").labelText == "Vm (mV)"
     assert edges(dff) == edges(below) == edges(strip) and edges(dff)[1] < dff.mapToGlobal(dff.rect().topRight()).x() - 50
     assert over.view.viewRange()[0] == pytest.approx(dff.getPlotItem().vb.viewRange()[0])
-    # the image trace over the ePhys trace, then the injected current over it
+    # the image trace over the ephys trace, then the injected current over it
     e.back_btn.click()
     w.pump(0.4)
     line = e.overlays[below].lines[0]
@@ -300,13 +300,13 @@ def test_playback_without_an_ephys_recording(window, tmp_path):  # noqa: F811
     ephys(tmp_path)  # of another one
     images(tmp_path, "S1-T6")
     later = time.time() + 5
-    os.utime(tmp_path / "S1-T6_ch525.wid", (later, later))  # Playback opens the newest recording, and the ePhys one alone can be opened, too
+    os.utime(tmp_path / "S1-T6_ch525.wid", (later, later))  # Playback opens the newest recording, and the ephys one alone can be opened, too
     shown(w, page, lambda: page._rec.base == "S1-T6")
     assert page.below.isHidden()  # no ROI, and no signals either
     page.traces_btn.click()
     assert not e.row.isVisible() and not e.plots["dff"].isVisible() and page.plots[0, "dff"].getPlotItem().getAxis("bottom").isVisible()
     e.over_btn.click()
-    assert e.row.isVisible() and e.status.text().startswith("No signals of S1-T6 in ") and "Folders with ePhys and auxiliary recordings" in e.status.text()
+    assert e.row.isVisible() and e.status.text().startswith("No signals of S1-T6 in ") and "Folders with ephys and auxiliary recordings" in e.status.text()
 
 
 # ------------------------------------------------------------------ what else there is, with or without images

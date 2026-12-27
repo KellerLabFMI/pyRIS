@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from concurrent.futures import Future
 
 from ..journal import device
@@ -20,10 +20,12 @@ class Link:
     A device that gives no answer for LOST_S is let go: it counts as not connected, and reopen() tries again."""
 
     LOST_S = 2.0
+    KEPT = 600  # readings
 
     def __init__(self, name: str, connect, read, period_s: float = 0.1):
         self.name, self._connect, self._read, self.period = name, connect, read, period_s
         self.driver, self.state, self.error, self.label = None, {}, "", ""
+        self.readings: deque = deque(maxlen=self.KEPT)  # (time.perf_counter() when the answer was there, state), for the details of each frame
         self.answered = False  # opened, or failed to
         self.lost = False  # it was let go because it did not answer: nobody knows what it does now
         self._todo: OrderedDict = OrderedDict()
@@ -72,11 +74,15 @@ class Link:
             if text not in self._errors:
                 self._errors.append(text)
 
+    def _keep(self, state: dict) -> None:
+        self.state = state
+        self.readings.append((time.perf_counter(), state))
+
     def _open(self):
         self._reopen = False
         try:
             driver = self._connect()
-            self.state = self._read(driver)
+            self._keep(self._read(driver))
             self.driver, self.error, self.label, self.lost = driver, "", driver.label, False
         except Exception as error:
             self.error = str(error) or type(error).__name__
@@ -109,7 +115,7 @@ class Link:
             if self.driver is not None and time.monotonic() >= next_read:
                 next_read = time.monotonic() + self.period
                 try:
-                    self.state = self._read(self.driver)
+                    self._keep(self._read(self.driver))
                     failed = 0
                 except Exception as error:
                     failed += 1
@@ -125,7 +131,8 @@ class Link:
         driver, self.driver = self.driver, None
         if driver is None:
             return
-        self.state, self.error, self.label, self.lost = {}, why, "", bool(why)
+        self._keep({})
+        self.error, self.label, self.lost = why, "", bool(why)
         try:
             driver.close()
         except Exception as error:

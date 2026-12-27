@@ -195,7 +195,7 @@ def sections(cfg: dict) -> list[tuple]:
                   "Recordings made before a change are then found only without these."),
             F(("ephys_folders",), EPHYS_FOLDERS,
               tip="Only for folders that are not found by themselves. Those of the linked computers are, if they are shared in Windows. "
-                  "The save folders of ePhys, auxiliary recorder, photometry, behaviour camera, and the folder of the ePhys program for events and settings, with ; between them. The data viewer then shows all of it in line with the images."),
+                  "The save folders of ephys, auxiliary recorder, photometry, behaviour camera, and the folder of the ephys program for events and settings, with ; between them. The data viewer then shows all of it in line with the images."),
             F(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
             *(F(("hardware", k), NAMES[k], "choice", choices(k), off=_other_heads(cfg, k)) for k in kinds(cfg)),
             F(("hardware", "opto"), "An optogenetic laser is on this setup", "bool"),
@@ -313,7 +313,11 @@ def sections(cfg: dict) -> list[tuple]:
             F(("storage", "save_details"), "Save all details of each recording in a file beside the movies (_acq.json)", "bool",
               tip="A text file with everything pyRIS knows about a recording. Only in this file: session details and notes, devices, "
                   "changes made during the recording, which frames are of which depth, and the result of the frame check.\n"
-                  "Off: only the movies and their .ini files are saved.")]),
+                  "Off: only the movies and their .ini files are saved."),
+            F(("storage", "frame_details"), "Save the details of each frame in a table (_framelog.csv)", "bool",
+              tip="One row for each frame: stage, laser power, PMTs, imaging laser, averaged and lost scans, saturated pixels and light of the "
+                  "opto laser. Each device has the age of its reading. The NWB file has the same table.\n"
+                  "The .ini file then also has the averaging and the dwell time of a pixel in every case.")]),
         ("Display", ("display",), LIVE, [
             F(("display", "session_details"), "Session details and notes", "bool",
               tip="Experimenter, project, experiment, state and notes on the Recordings page, and a note for each recording on the "
