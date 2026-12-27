@@ -39,6 +39,7 @@ from .scan import FiberScan, moved, result_for_config
 @commands(but=("poll", "plan", "expand_opto", "light_state", "region", "in_image", "new_samples", "new_stim_events", "protocol_problems",
                "fibers_outside", "scan_moved", "trial_words", "fiber_volts", "aim_known"))
 class FiberEngine(Engine):
+    QUICK = True
     WATCH_S = 1.0  # the laser is asked for its state this often
     RECONNECT_S = 5.0
     LIVE_BUFFER_S = 0.3  # aiming by hand reaches the mirrors after this time
