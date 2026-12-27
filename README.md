@@ -114,7 +114,7 @@ The setups that come with pyRIS, those of the Keller lab, are listed with their 
 | [The window](docs/window.md) | what all share: contrast, profiles, data viewer, settings, detached windows, reporting an error |
 | [Auxiliary recorder and VR controller](docs/auxiliary-and-vr.md) | the two programs that run beside the imaging |
 | [Fibre photometry with a detector](docs/photometry.md) | lights in turn through one fibre, one trace for each |
-| [ePhys](docs/ephys.md) | patch clamp, EEG and other electrodes, detection of events, spike sorting, closed loop |
+| [Ephys](docs/ephys.md) | patch clamp, EEG and other electrodes, detection of events, spike sorting, closed loop |
 | [Behaviour camera](docs/behaviour-camera.md) | record the mouse and follow body parts live with DeepLabCut |
 | [Quests](docs/quests.md) | labelling spines, cells and body parts as short games, and the networks that learn from the answers |
 | [Files](docs/files.md) | every output file, compression, stack IDs |

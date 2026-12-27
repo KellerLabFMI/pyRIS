@@ -137,7 +137,7 @@ How old the values of the other sources are when they can be used, each for 15 s
 
 With a script the page counts from the newest sample that the script had, because only the script knows what made it say yes. The event itself can be up to 5 ms older.
 
-If 5 ms is too late, use the closed loop of the [ePhys program](ephys.md#closed-loop), about 0.5 ms.
+If 5 ms is too late, use the closed loop of the [ephys program](ephys.md#closed-loop), about 0.5 ms.
 
 ## Data of other computers
 

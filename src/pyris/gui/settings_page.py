@@ -325,7 +325,7 @@ def default_sections(cfg):
                        "Recordings made before a change are then found only without these."),
             _Field(("ephys_folders",), EPHYS_FOLDERS,
                    tip="Only for folders that are not found by themselves. Those of the linked computers are, if they are shared in Windows. "
-                       "The save folders of ePhys, auxiliary recorder, photometry, behaviour camera, and the folder of the ePhys program for events and settings, with ; between them. The data viewer then shows all of it in line with the images."),
+                       "The save folders of ephys, auxiliary recorder, photometry, behaviour camera, and the folder of the ephys program for events and settings, with ; between them. The data viewer then shows all of it in line with the images."),
             _Field(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
             _Field(("hardware", "camera"), "Cameras", "choice", choices("camera", engine)),
             _Field(("hardware", "board"), "Board", "choice", choices("board", engine)),

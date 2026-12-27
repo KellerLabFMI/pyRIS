@@ -21,7 +21,7 @@ dependencies = [
     "tifffile>=2026.12.12",
     "pynwb>=4.3",  # each recording as one file, see engine/combine.py and engine/nwb.py
     "blake3>=1.0.8",  # checksums of recorded files (engine/checksums.py)
-    "scipy",  # filters of the ePhys engine
+    "scipy",  # filters of the ephys engine
     "cryptography",  # the certificate with which a VR headset can open the hologram (engine/twophoton/headset.py). Loaded only for that
     # Files of other microscopes in the data viewer (engine/formats/). Loaded only when such a file is opened.
     "czifile>=2026.12.12",  # Zeiss

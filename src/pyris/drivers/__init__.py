@@ -16,7 +16,7 @@
                     of the behaviour camera: classes of engine.behaviour.device
   drivers/led_switch/  LEDs of a Main that a Listener switches: classes of engine.ledswitch.LedSwitch
   drivers/patch/, electrodes/, lines/
-                    of the ePhys page: classes of engine.ephys.device
+                    of the ephys page: classes of engine.ephys.device
   drivers/amplifier/  amplifiers for patch clamp that tell their settings: classes of engine.ephys.amplifier.AmplifierDevice
   drivers/manipulator/  micromanipulators for pipettes and electrodes: classes of engine.manipulator.ManipulatorDevice
   drivers/vr_screen/, vr_position/, vr_marker/  of the virtual reality: classes of engine.vr.device

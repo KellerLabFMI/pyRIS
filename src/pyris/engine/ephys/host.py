@@ -1,11 +1,11 @@
-"""Electrophysiology as a part of another program: of an imaging program or of the auxiliary recorder (its page ePhys). No Qt in here.
+"""Electrophysiology as a part of another program: of an imaging program or of the auxiliary recorder (its page ephys). No Qt in here.
 
-The section `ephys` of a setup says which ePhys setups belong to it (a folder of rigs/ with engine: ephys or electrodes), and on which of the two
+The section `ephys` of a setup says which ephys setups belong to it (a folder of rigs/ with engine: ephys or electrodes), and on which of the two
 computers the board of each one is:
 
     ephys: {rig2-wf-1c: imaging, rig4-ephys: aux}
 
-A setup named there can also stand for its part: rig2-wf-1c for rig2-wf-1c eeg. Each program opens those whose board is on its own computer, and says of the others where they are. The ePhys engine stays the one of the
+A setup named there can also stand for its part: rig2-wf-1c for rig2-wf-1c eeg. Each program opens those whose board is on its own computer, and says of the others where they are. The ephys engine stays the one of the
 separate program, with its own process, settings and profiles; only this is taken from the program around it (Host): the stack ID of the
 running recording, the save folder where the source has none of its own, and the folder for the details.
 """
@@ -25,7 +25,7 @@ def setups() -> dict:
 
 
 def places(cfg: dict) -> dict:
-    """name of the ePhys setup -> imaging | aux. ValueError if the settings are wrong."""
+    """name of the ephys setup -> imaging | aux. ValueError if the settings are wrong."""
     return streams.places(cfg, "ephys")
 
 
@@ -39,7 +39,7 @@ EITHER = "either"  # in the setting `follows`: the page records along with which
 
 
 class Host:
-    """What the ePhys engine takes from the program around it."""
+    """What the ephys engine takes from the program around it."""
 
     MAX_WAITING = 6  # images: above it the imaging programs pause their own live view (workers.py, twophoton/worker.py)
 
@@ -101,25 +101,25 @@ class Host:
         return str((self.cfg.get("save_folders") or {}).get(source) or self.cfg["save_folder"])
 
     def records(self) -> Path | None:
-        """For the details of the recordings. None: the program has no such folder (the auxiliary recorder), then that of the ePhys setup counts."""
+        """For the details of the recordings. None: the program has no such folder (the auxiliary recorder), then that of the ephys setup counts."""
         return records_folder(self.cfg) if "records_folder" in self.cfg else None
 
 
 def source_of(cfg: dict) -> str:
-    """The source of raw data in files.SOURCES that this ePhys setup is, or an empty text."""
+    """The source of raw data in files.SOURCES that this ephys setup is, or an empty text."""
     source = "patch" if cfg["rig"].get("engine") == "ephys" else str(cfg.get("file_ending", "")).lower().rstrip("0123456789")  # LFP2: another board
     return source if source in SOURCES else ""
 
 
 def called(cfg: dict) -> str:
-    """What this ePhys setup records, in a word: EEG, Patch clamp, LFP, Tetrodes, or the ending of its files if that is another one. Also of the
+    """What this ephys setup records, in a word: EEG, Patch clamp, LFP, Tetrodes, or the ending of its files if that is another one. Also of the
     auxiliary recorder, the photometry and the behaviour camera."""
     recorder = {"auxrec": "Auxiliary recorder", "photometry": "Fibre photometry", "behaviour": "Behaviour camera"}.get(cfg["rig"].get("engine"))
     return recorder or SOURCES.get(source_of(cfg)) or str(cfg["file_ending"])
 
 
 def why_not(rig, simulate: bool) -> str:
-    """Why this ePhys setup cannot be opened, or an empty text. Never simulated devices in the place of missing ones."""
+    """Why this ephys setup cannot be opened, or an empty text. Never simulated devices in the place of missing ones."""
     if simulate:
         return ""
     if rig.about.get("planned"):
@@ -143,7 +143,7 @@ def own_settings(rig, simulate: bool, profile: str = "") -> dict:
 
 
 def open_engine(host: Host, rig, simulate: bool, profile: str = ""):
-    """The ePhys engine of this setup, for the profile of the same name as in the program around it."""
+    """The ephys engine of this setup, for the profile of the same name as in the program around it."""
     from .engine import EphysEngine
     cfg = own_settings(rig, simulate, profile)
     if host.here == "imaging":

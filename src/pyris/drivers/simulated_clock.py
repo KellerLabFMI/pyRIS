@@ -1,4 +1,4 @@
-"""The clock of the simulated boards of the ePhys page: samples come when a real board would have them."""
+"""The clock of the simulated boards of the ephys page: samples come when a real board would have them."""
 
 import os
 import time

@@ -222,7 +222,7 @@ class AuxRecEngine(StartsUp):
 
     # ------------------------------------------------------------------ the main program
     def read_leader(self) -> dict | None:
-        """The stack ID that the main program tells, also for the page ePhys of this program."""
+        """The stack ID that the main program tells, also for the page ephys of this program."""
         if self.host is not None:
             return self.host.leader()
         if self.simulated:

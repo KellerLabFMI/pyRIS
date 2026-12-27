@@ -1,4 +1,4 @@
-"""Filters for the ePhys signals of a finished recording, only to look at them: low-pass, high-pass, band-pass, and a notch for the hum of the mains. And
+"""Filters for the ephys signals of a finished recording, only to look at them: low-pass, high-pass, band-pass, and a notch for the hum of the mains. And
 another reference for its electrodes, which is taken off before that.
 
     f = Filter.of({"kind": "band", "low_hz": 1, "high_hz": 300, "notch": True, "reference": "all"}, rate, {"CH1": 0, "CH2": 1})

@@ -516,7 +516,7 @@ class TwoPhotonWindow(BaseWindow):
             size = self.tour.bytes
         saved = bool(self.engine.saved_channels)
         self.size_label.setText("No images are saved. The scanner runs" if not saved else f"{size / 1e9:.2f} GB, {rate / 1e6:.0f} MB/s" if size else "")
-        self.size_label.setToolTip("" if saved else "No channel is ticked. The start signal, the stack ID, ePhys, the auxiliary recorder and the "
+        self.size_label.setToolTip("" if saved else "No channel is ticked. The start signal, the stack ID, ephys, the auxiliary recorder and the "
                                    "stimulation are the same as with images. The scanner has to run, because its shutter line is the start "
                                    "signal. Laser and PMTs stay as you set them.")
         self._show_record()
@@ -830,12 +830,12 @@ class TwoPhotonWindow(BaseWindow):
         return super()._needs_the_cores() or bool(self.engine.tour.busy)  # on the way to a location the next recording is about to begin
 
     def _record(self, _checked=False, *, asked=False, stack=None):
-        """asked: for a recording without a mouse. stack: the ePhys on the other computer has started with this stack ID."""
+        """asked: for a recording without a mouse. stack: the ephys on the other computer has started with this stack ID."""
         try:
             self._params()
             if stack is None:
                 if self.starter.elsewhere and self.acq.across.isChecked():
-                    raise ValueError("Several locations cannot be recorded while the ePhys on the auxiliary computer is main: each of its recordings "
+                    raise ValueError("Several locations cannot be recorded while the ephys on the auxiliary computer is main: each of its recordings "
                                      "has one stack ID. Let the imaging start, or switch the locations off.")
                 if self.starter.record(bool(self.engine.saved_channels)):
                     return
