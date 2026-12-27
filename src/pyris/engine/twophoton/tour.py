@@ -7,6 +7,10 @@ stack IDs and files; its .ini and `location` in its _acq.json say which place it
 recordings the scanner stands and the shutter is closed, so the tissue gets no light on the way. Moves are those of a go-to: x, y and
 fine z only, up first and the last part from above.
 
+With `drift` each place is looked at in live view before its recording, and the stage follows the tissue (drift.py). A place can have a stimulation of its own
+(`record["opto"]`: a plan and the rounds in which it is played), for example uncaging at some spines in the second round. As soon as one place has one, the plan
+of the Stimulation page is not played at the others.
+
 Everything but the moves happens in poll(), in the thread that also starts and stops recordings.
 """
 
@@ -15,13 +19,37 @@ from __future__ import annotations
 import copy
 import threading
 import time
+from dataclasses import replace
 
 from ..journal import commands
+from ..opto import OptoPlan
+from . import drift
+from .finder import deeper
 from .stage import depth
 from .stagejob import Cancelled, StageJob
 
 MOVE_S = 3.0  # about, for the estimate only: the way, and starting and ending a recording
 KINDS = {"time": ("time", "stacks"), "z": ("z", "stacks"), "stacks": ("time_z", "stacks"), "depths": ("time_z", "depths")}
+
+
+def stimulation(record: dict, number: int) -> OptoPlan | None:
+    """The plan of its own that a place has, in the round with this number (from 1); None: it has none."""
+    own = record.get("opto")
+    if not own:
+        return None
+    first, last = own["rounds"]
+    return OptoPlan.from_dict(own["plan"]) if first <= number <= last else OptoPlan()
+
+
+def rounds_wrong(place, rounds: int) -> str:
+    """Why the stimulation of this place would never be played."""
+    own = place.record.get("opto")
+    return f"Its stimulation is for round {own['rounds'][0]}, but there {'are' if rounds > 1 else 'is'} only {rounds}." if own and own["rounds"][0] > rounds else ""
+
+
+def shifted(plan: OptoPlan, by) -> OptoPlan:
+    """All targets moved by so many pixels."""
+    return OptoPlan(plan.name, [replace(t, x=t.x + float(by[0]), y=t.y + float(by[1])) for t in plan.targets], list(plan.events))
 
 
 def present_settings(e, at: dict) -> dict:
@@ -71,6 +99,10 @@ class Tour(StageJob):
         self.ending = False  # all recordings are made; power and gain go back
         self._failed = ""
         self._first_id = None
+        self.drift = False  # the stage follows the tissue
+        self._seen: dict = {}  # name of the place -> drift.Seen
+        self.found: drift.Found | None = None  # at the present place
+        self._looking = ""  # "": not yet at this place | live | done
 
     @property
     def total(self) -> int:
@@ -82,16 +114,22 @@ class Tour(StageJob):
 
     # ------------------------------------------------------------------ before the start
     def complete(self) -> list:
-        """All saved locations of this setup; those from before this existed get the present settings, not ticked."""
+        """All saved locations of this setup; those without settings of their own, such as the origin and places from Iris, get the present ones, not ticked."""
         for p in self.e.map.locations:
             if "kind" not in p.record:
                 p.record = {"on": False, **present_settings(self.e, p.at)}
         return self.e.map.locations
 
-    def plan(self, place) -> tuple:
-        """(scan, plan, errors) of one place, without the way to it."""
+    def opto_of(self, place, number: int, places) -> OptoPlan | None:
+        """What is played there in this round; None: the plan of the Stimulation page."""
+        own = stimulation(place.record, number)
+        return OptoPlan() if own is None and any(p.record.get("opto") for p in places) else own
+
+    def plan(self, place, places=()) -> tuple:
+        """(scan, plan, errors) of one place, without the way to it. places: all that are recorded at."""
         e, r = self.e, place.record
-        scan, plan = e.plan(settings_for(e.cfg, r))
+        own = r.get("opto")
+        scan, plan = e.plan(settings_for(e.cfg, r), self.opto_of(place, own["rounds"][0] if own else 1, places or [place]))
         errors = list(plan.errors)
         try:
             if r["power"]:
@@ -108,8 +146,8 @@ class Tour(StageJob):
         return scan, plan, errors
 
     # ------------------------------------------------------------------ start
-    def start(self, places, rounds: int = 1, notes: str = "") -> None:
-        """places: Location. Everything that can be known before is checked now, not at the third place."""
+    def start(self, places, rounds: int = 1, notes: str = "", follow: bool = False) -> None:
+        """places: Location. follow: correct the drift of the tissue. Everything that can be known before is checked now, not at the third place."""
         e, places, rounds = self.e, list(places), int(rounds)
         e.mouse.check()
         e._require_idle()
@@ -122,14 +160,28 @@ class Tour(StageJob):
         if rounds < 1:
             raise ValueError("At least one round is needed.")
         e.check_channels()
+        first = getattr(e.links["stage"].driver, "first_use", None)
+        if first and first.most("um") is not None:
+            raise ValueError(f"No tour yet. {first.why('um')}")
+        if follow:
+            if rounds < 2:
+                raise ValueError("Drift is corrected from the second round on: enter at least two rounds, or untick it.")
+            if e.finder.px_per_um is None:
+                raise ValueError("It is not known yet how the image moves with the stage: press Calibrate at Find reference once.")
         now, need, places = e.position(), 0, copy.deepcopy(places)
         for p in places * min(rounds, 2):  # also the way from the last one back to the first
             try:
                 for step in e.way_to(p.at, now):
                     now.update(step)
-                scan, plan, errors = self.plan(p)
+                scan, plan, errors = self.plan(p, places)
+                errors += [w for w in [rounds_wrong(p, rounds)] if w]
                 if errors:
                     raise ValueError(" ".join(errors))
+                if follow:
+                    around = drift.depths_around(e.cfg)
+                    play = float(e.cfg["stage"]["backlash_um"])
+                    for by in (around[0] - play, around[-1]):
+                        e.links["stage"].driver.check({"z_fine": float(p.at.get("z_fine", now.get("z_fine", 0.0))) + by})
                 e.check_depths(plan, now)
             except (ValueError, RuntimeError) as error:
                 raise ValueError(f"{p.name}: {error}") from None
@@ -139,10 +191,11 @@ class Tour(StageJob):
         self.number, self.saved, self.error, self._first_id = 0, {}, "", None
         self._cancel = threading.Event()
         self._job = {"stop": self._cancel}
+        self.drift, self._seen, self.found = bool(follow), {}, None
         self._before, self.ending = e._settings_now(), False
         e._way = None
         e._msg(f"Recording at {len(places)} locations" + (f", {rounds} rounds" if rounds > 1 else "") + ": "
-               + ", ".join(p.name for p in places))
+               + ", ".join(p.name for p in places) + (". The stage follows the tissue" if follow else ""))
         self._leave()
 
     def _words(self) -> str:
@@ -152,6 +205,7 @@ class Tour(StageJob):
     # ------------------------------------------------------------------ on the way
     def _leave(self) -> None:
         self.busy, self._recording, self._failed = f"Moving to {self._words()}", False, ""
+        self._job, self._looking, self.found = {"stop": self._cancel}, "", None
         self._thread = threading.Thread(target=self._move, args=(self.place,), name="to the next location", daemon=True)
         self._thread.start()
 
@@ -171,6 +225,46 @@ class Tour(StageJob):
             e.halt_stage()
         except Exception as error:
             self._failed = str(error) or "the stage did not answer"
+
+    # ------------------------------------------------------------------ drift
+    def _look(self) -> None:
+        """In live view, with the light of this place."""
+        self.starting = True
+        try:
+            self.e.start_live()
+        except Exception as error:
+            self._end(f"{self.place.name}: {error}")
+            return
+        finally:
+            self.starting = False
+        first = self.place.name not in self._seen
+        self.busy = f"{'Taking images to find' if first else 'Looking how far the tissue has moved at'} {self._words()}"
+        self._job, self._looking = self.e.job, "live"
+        self._thread = threading.Thread(target=self._follow, args=(self.place,), name="drift", daemon=True)
+        self._thread.start()
+
+    def _follow(self, place) -> None:
+        e, frames = self.e, int(self.e.cfg["drift"]["frames"])
+        try:
+            if place.name not in self._seen:
+                self._seen[place.name] = drift.look(self, e.position(), frames)
+                self.found = drift.Found({a: 0.0 for a in ("x", "y", "z_fine")})
+                return
+            before = dict(place.at)
+            found = self.found = drift.follow(self, self._seen[place.name], e.finder.px_per_um, frames)
+            if not found.clear:
+                if stimulation(place.record, self.number // len(self.places) + 1):
+                    raise RuntimeError("the tissue was not recognised, so the stimulation cannot be aimed")
+                e._msg(f"{place.name} was not recognised (similarity {found.score:.2f}): recorded where it was the last time", "WARN")
+                return
+            now = e.position()
+            place.at.update({a: now[a] for a in ("x", "y", "z_fine")})  # of this series only: the saved location is another object
+            place.record = deeper(place.record, place.at["z_fine"] - before["z_fine"])
+            e._msg(f"{place.name}: the tissue has moved since the first round, the stage by {found.words()}")
+        except Cancelled:
+            e.halt_stage()
+        except Exception as error:
+            self._failed = str(error) or "no images came"
 
     def _light(self, power, gains, stop) -> None:
         """Laser power and gains, with the shutter closed. Until the devices say so: that is what is saved with the recording."""
@@ -211,20 +305,31 @@ class Tour(StageJob):
         elif not self._thread.is_alive():
             if self.ending:
                 self._ended()
+            elif self._looking == "live":  # the light goes off before anything else
+                self._looking = "done"
+                e._stop_scan()
             elif self._cancel.is_set():
                 self._end("Stopped.")
             elif self._failed:
-                self._end(f"on the way to {self.place.name}: {self._failed}")
+                self._end(f"{'on the way to' if not self._looking else 'at'} {self.place.name}: {self._failed}")
             elif e.state == "idle":
-                self._record()
+                if self.drift and not self._looking:
+                    self._look()
+                else:
+                    self._record()
 
     def _record(self) -> None:
         n = len(self.places)
+        opto, found = self.opto_of(self.place, self.number // n + 1, self.places), self.found
+        if opto is not None and found is not None:
+            opto = shifted(opto, found.left_px)
+        followed = {} if found is None else {"drift": {"moved_um": {a: round(v, 2) for a, v in found.moved.items()}, "left_px": [round(v, 2) for v in found.left_px],
+                                                       "similarity": round(found.score, 3), "recognised": found.clear}}
         self.starting = True
         try:
-            self.info = self.e.start_recording(self.notes, settings=settings_for(self.e.cfg, self.place.record), place={
+            self.info = self.e.start_recording(self.notes, opto=opto, settings=settings_for(self.e.cfg, self.place.record), place={
                 "name": self.place.name, "number": self.number % n + 1, "of": n, "round": self.number // n + 1, "of_rounds": self.rounds,
-                "first_stack_id": self._first_id, "at": dict(self.place.at),
+                "first_stack_id": self._first_id, "at": dict(self.place.at), **followed,
                 "record": {k: v for k, v in self.place.record.items() if k != "on"}})
         except Exception as error:
             self._end(f"{self.place.name}: {error}")

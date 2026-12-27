@@ -109,6 +109,7 @@ class Mpc(Line):
         self.waiting += b"\r"
 
 
+@pytest.mark.usefixtures("first_checks_done")
 def test_mpc200(monkeypatch):
     c = Mpc(monkeypatch)
     dev = stage("mpc-200", 16)
@@ -139,6 +140,7 @@ def test_mpc200(monkeypatch):
     assert c.closed
 
 
+@pytest.mark.usefixtures("first_checks_done")
 def test_mpc200_that_never_tells_the_end_of_a_move(monkeypatch):
     c = Mpc(monkeypatch)
     dev = stage("mpc-200", 16)
@@ -198,6 +200,7 @@ class MotionCard(Line):
 
 @pytest.mark.parametrize("version, per_um", [("2", 10), ("3", 100)])
 @pytest.mark.parametrize("baud", [9600, 38400])
+@pytest.mark.usefixtures("first_checks_done")
 def test_scientifica_scale_goes_by_the_version_of_the_card(monkeypatch, version, per_um, baud):
     c = MotionCard(monkeypatch)
     c.version, c.baud = version, baud
@@ -246,6 +249,7 @@ class Asi(Line):
 
 
 @pytest.mark.parametrize("device, baud", [("asi-ms-2000", 9600), ("asi-tiger", 115200)])
+@pytest.mark.usefixtures("first_checks_done")
 def test_asi(monkeypatch, device, baud):
     c = Asi(monkeypatch)
     dev = stage(device, **{**AWAY, "z_fine": {**AWAY["z_fine"], "invert": True}})
@@ -280,6 +284,7 @@ def test_asi_with_other_units(monkeypatch):
         stage("asi-ms-2000", **AWAY)
 
 
+@pytest.mark.usefixtures("first_checks_done")
 def test_asi_comes_to_each_target_from_the_same_side(monkeypatch):
     c = Asi(monkeypatch)
     c.set["B"] = 0.04
@@ -476,6 +481,7 @@ class Mount(Line):
         return b"0GS02\r\n" if self.time_out else f"0PO{self.at:08X}\r\n".encode()
 
 
+@pytest.mark.usefixtures("first_checks_done")
 def test_elliptec(monkeypatch):
     c = Mount(monkeypatch)
     power = drivers.connect(cfg_of("power", "elliptec", zero_deg=10.0), "power")[0]
@@ -508,14 +514,15 @@ def test_elliptec_slider_is_no_rotation_mount(monkeypatch):
 class Discovery(Line):
     def __init__(self, monkeypatch):
         super().__init__(monkeypatch)
-        self.now = {"VW": "920", "S": "0", "SFIXED": "1", "TS": "0", "UF": "2100"}
+        self.now = {"VW": "920", "S": "0", "SFIXED": "1", "TS": "0", "UF": "2100", "L": "1", "GDDMIN": "0", "GDDMAX": "18500", "GDD": "9120X", "GDDCURVE": "3"}
 
     def answer(self, data):
         text = data.decode().strip()
         if text.startswith("?"):
             return f"{self.now[text[1:]]}\r\n".encode()
         name, _, value = text.partition("=")
-        self.now.update({{"WAVELENGTH": "VW", "SHUTTER": "S", "SFIXED": "SFIXED"}.get(name, name): value} if value else {})
+        self.now.update({{"WAVELENGTH": "VW", "SHUTTER": "S"}.get(name, name): value} if value else {})
+        self.now.update({"GDD": {"GDDCURVE": "-1"}, "GDDCURVE": {"GDD": "9120"}}.get(name, {}))
         return b"\r\n"
 
 
@@ -528,17 +535,38 @@ def test_discovery_closes_its_second_beam(monkeypatch):
     assert (c.now["VW"], c.now["S"]) == ("1000", "1")
     with pytest.raises(ValueError):
         laser.set_wavelength(1400)
+    c.now["L"] = "0"
+    assert laser.status()["text"].startswith("Off") and not laser.status()["ready"]
+    assert not any(b"GDD" in s for s in c.sent)  # not asked for: left as it is
     laser.close()
     assert (c.now["S"], c.now["SFIXED"]) == ("0", "0") and c.closed
 
 
+def test_dispersion_of_a_discovery_is_set_or_follows_its_curve(monkeypatch):
+    c = Discovery(monkeypatch)
+    laser = drivers.connect(cfg_of("imaging_laser", "discovery", dispersion=True), "imaging_laser")[0]
+    assert laser.status()["dispersion"] == {"value": 9120, "lo": 0, "hi": 18500, "unit": "fs²", "curve": 3, "can_follow": True}
+    laser.set_dispersion(12000)
+    assert c.now["GDD"] == "12000" and laser.dispersion()["curve"] is None and laser.dispersion()["can_follow"]
+    with pytest.raises(ValueError, match="0 to 18500 fs²"):
+        laser.set_dispersion(20000)
+    assert c.now["GDD"] == "12000"
+    laser.follow_curve()
+    assert laser.dispersion()["curve"] == 3
+    laser.close()
+
+
 class Tuneable(Line):
-    name, byte, second = "Spectra Physics,InSight,0,1", 0b1011, True
+    name, byte, deepsee, motor = "Spectra Physics,InSight,0,1", 50 << 16 | 0b1011, True, "31.50"
 
     def answer(self, data):
         text = data.decode().strip()
         if text == "IRSHUTter 0":
             self.byte &= ~8
+        if text.startswith("CONTrol:MTRMOV "):
+            self.motor = text.split()[1]
+        if self.deepsee and text.startswith("CONTrol:") and text.endswith("?"):
+            return {"CONTrol:SLMIN?": b"19.39\n", "CONTrol:SLMAX?": b"82.10\n", "CONTrol:DSMPOSition?": f"{self.motor}\n".encode()}[text]
         return {"*IDN?": f"{self.name}\n", "WAVelength:MIN?": "680\n", "WAVelength:MAX?": "1300\n", "*STB?": f"{self.byte}\n", "SHUTter?": "0\n",
                 "WAVelength?": "920\n", "READ:WAVelength?": "920nm\n", "READ:POWer?": "1.2W\n", "READ:PCTWarmedup?": "100%\n"}.get(text, "").encode()
 
@@ -554,6 +582,37 @@ def test_insight_tells_and_closes_its_second_beam(monkeypatch):
     assert "1040" not in laser.status()["text"]  # a Mai Tai has none, and that bit may mean something else
     laser.close()
     assert not [s for s in c.sent[c.sent.index(b"*IDN?\r", 3):] if b"IRSH" in s]
+    assert not any(b"CONT" in s for s in c.sent)  # its dispersion is left alone
+
+
+def test_a_laser_is_ready_only_when_it_is_on_and_mode_locked(monkeypatch):
+    c = Tuneable(monkeypatch)
+    laser = drivers.connect(cfg_of("imaging_laser", "insight"), "imaging_laser")[0]
+    for byte, words in ((25 << 16, "Off"), (50 << 16 | 1, "Not mode-locked"), (60 << 16 | 3, "Alignment mode"), (50 << 16 | 3, "Ready")):
+        c.byte = byte
+        assert (laser.status()["text"], laser.status()["ready"]) == (words, words == "Ready")
+    laser.close()
+
+
+@pytest.mark.parametrize("name, device", [("InSight", "insight"), ("MaiTai", "mai-tai")])
+def test_dispersion_of_a_deepsee_stays_within_the_limits_of_the_laser(monkeypatch, name, device):
+    c = Tuneable(monkeypatch)
+    c.name = f"Spectra Physics,{name},0,1"
+    laser = drivers.connect(cfg_of("imaging_laser", device, dispersion=True), "imaging_laser")[0]
+    assert laser.status()["dispersion"] == {"value": 31.5, "lo": 19.39, "hi": 82.1, "unit": "%", "curve": None, "can_follow": False}
+    laser.set_dispersion(40.25)
+    assert c.motor == "40.25"
+    for value in (10, 90):  # the laser itself would go to its limit without a word
+        with pytest.raises(ValueError, match="19.39 to 82.1 %"):
+            laser.set_dispersion(value)
+    assert c.motor == "40.25"
+    laser.close()
+    c.deepsee = False
+    laser = drivers.connect(cfg_of("imaging_laser", device, dispersion=True), "imaging_laser")[0]
+    assert "dispersion" not in laser.status()
+    with pytest.raises(RuntimeError, match="no dispersion compensation"):
+        laser.set_dispersion(40)
+    laser.close()
 
 
 # --- untested devices say so ----------------------------------------

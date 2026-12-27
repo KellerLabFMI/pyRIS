@@ -20,9 +20,11 @@ Not tried on hardware. CHECK on the first one:
 
 import time
 
-from ...engine.device import Wire
+from ...engine.device import Need, Wire
 from ...engine.twophoton import lens
 from ...engine.twophoton.devices import WORLD, Stage, do_all
+from ...engine.twophoton.scan import MEMS
+from ..needs import moved_by
 from ..ni845x import Ni845x
 
 ADDRESS = 0x77
@@ -42,6 +44,7 @@ def steps(volts: float) -> int:
 class VariopticLens(Stage):
     driver, title = "varioptic_lens", "Varioptic lens on an NI USB-845x"
     can_be_lens = True
+    needs = (Need("A MEMS mirror: the lens is in the head of a miniscope and switches the amplifier of its mirror.", moved_by(MEMS), "scanner"),)
     wiring = (
         Wire("lens.resource", "Name of the NI USB-845x in NI MAX", "visa"),
         Wire("lens.slow_ms", "The lens has arrived after (ms)", "number", start=True, hint="Not known for this lens: measure it with a slide"),

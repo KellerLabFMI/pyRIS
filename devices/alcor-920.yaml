@@ -1,0 +1,18 @@
+# Data sheet of Spark Lasers: 920 nm; the option XSight is an AOM inside, whose input takes 0 to 5 V into 1 kOhm.
+name: Spark Lasers ALCOR 920
+what: "Laser of 920 nm for two-photon imaging, switched on by hand; for one with XSight take the AOM as laser power control, 0 to 5 V"
+kind: imaging_laser
+driver: fixed
+automatic: false
+settings:
+  imaging_laser:
+    name: ALCOR 920
+    fixed_nm: 920
+details:
+  Wavelength: "920 nm"
+  Pulses: "80 MHz, shorter than 130 fs (1.5 W), 100 fs (2.5 W) or 120 fs (4 W)"
+  Dispersion compensation: "set in the maker's program"
+limits:
+  - "Switched on by hand: pyRIS cannot see whether it is on. It moves a shutter in its beam only if you enter a line for one."
+  - "Fast power control only with the option XSight, an AOM inside the laser."
+source: https://photonics.laser2000.co.uk/wp-content/uploads/2020/08/ALCOR-Datasheet-10-22.pdf

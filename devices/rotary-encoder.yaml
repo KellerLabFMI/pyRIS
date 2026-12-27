@@ -6,3 +6,6 @@ kind: ball
 driver: rotary_encoder
 automatic: false
 settings: {}
+limits:
+  - "Running speed only, no rotation."
+  - "Its input must not be on the board of the auxiliary recorder's inputs: a board samples them for one program only."

@@ -1,4 +1,4 @@
-"""The ePhys starts the recordings, and the imaging on the other computer follows some tenths of a second later: its start trigger tells where the images
+"""The ephys starts the recordings, and the imaging on the other computer follows some tenths of a second later: its start trigger tells where the images
 begin and end in the files, and Playback lines up by it."""
 
 import json

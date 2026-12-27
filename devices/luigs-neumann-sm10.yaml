@@ -1,0 +1,10 @@
+name: Luigs & Neumann with SM-10
+what: "Micromanipulator for a patch pipette, electrodes or a probe at the control box SM-10, on a COM port"
+kind: manipulator
+driver: sm10
+automatic: false
+settings: {}
+details:
+  Connection: "USB, as a COM port"
+limits:
+  - "The numbers of its axes differ from box to box, and a stage can be among them: try each with a small move, without a pipette."

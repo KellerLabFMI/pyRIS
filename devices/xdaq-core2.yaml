@@ -6,3 +6,14 @@ kind: electrodes
 driver: xdaq
 automatic: false
 settings: {}
+details:
+  Headstages: "RHS2116, 16 or 32 electrodes, recording and stimulation"
+  Highest rate: "30 kHz"
+  Analog inputs: "8"
+  Digital inputs: "1 and 3 to 8"
+  Software: "the maker's driver"
+limits:
+  - "Headstages that only record (RHD2000) are not found."
+  - "One headstage port in this mode: port 1."
+  - "A computer with Thunderbolt 3 or USB4 is needed."
+source: https://docs.kontex.io/XDAQ/CORE2/

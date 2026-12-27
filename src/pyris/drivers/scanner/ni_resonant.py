@@ -19,9 +19,28 @@ import numpy as np
 
 from ...engine.config import plays_opto
 from ...engine.device import Wire
+from ...engine.twophoton import gate, slm
+from ...engine.twophoton.beam import same_beam, timed, why_not
 from ...engine.twophoton.devices import Device, Scanner, do_all
 from ...engine.twophoton.flicker import is_timed, pattern, problem
 from ...engine.twophoton.scan import waveforms
+from .. import devices
+from ..ni_aim import AimOutput
+from ..ni_light import LightOutput, dark as no_light, missing as not_entered
+
+
+def write_lines(lines, levels):
+    """Digital lines without a clock."""
+    import nidaqmx
+    for line, level in zip(lines, levels):
+        with nidaqmx.Task() as t:
+            t.do_channels.add_do_chan(line)
+            t.write(bool(level), auto_start=True)
+
+
+def gates_on(cfg, device):
+    """[(line with its board, level at which the gate is closed)] of the PMTs that have one."""
+    return [(f"{device}/{line}", high) for _, line, high in gate.gated(cfg)]
 
 
 def ticks(tasks, counter, delay, period, n, trigger, high_s=200e-9):
@@ -55,8 +74,15 @@ class PulseOutput:
     AHEAD_S, CHUNK_S = 8.0, 1.0
     TICK_S = 200e-9
 
-    def __init__(self, s, pulses):
-        self.dev, self.line, self.pulses = s["device"], f"{s['device']}/{s['opto_line']}", pulses
+    def __init__(self, s, pulses, cfg=None, light=True, keeper=None):
+        """cfg: for the gates of the PMTs, which are further lines of the same task. light False: only these, the laser has no line. keeper: of the
+        holograms (slm.py)."""
+        self.keeper = keeper
+        if keeper is not None:
+            self.AHEAD_S, self.CHUNK_S = float(cfg["slm"]["ahead_s"]), slm.CHUNK_S
+        self.dev, self.line, self.pulses = s["device"], f"{s['device']}/{s['opto_line']}" if light else "", pulses
+        self.cfg, self.gates = cfg, gates_on(cfg, s["device"]) if cfg is not None and pulses.turn_us is None else []
+        self.lines = [*([self.line] if light else []), *(line for line, _ in self.gates)]
         self.clock, self.counters = str(s["line_clock_in"]), [str(c) for c in s["opto_counters"]]
         self.tasks, self.problem, self.sent = [], "", 0
         self.per_line = 1 if pulses.turn_us is None else 2
@@ -64,9 +90,29 @@ class PulseOutput:
         self._end = threading.Event()
         self._thread = None
 
+    def lit(self, first, end):
+        """Lines with light, of those that the board gets now."""
+        return self.pulses.gate(first, end) if self.keeper is None else self.keeper.lit(first, end)
+
     def samples(self, first, end):
-        gate = self.pulses.gate(first, end)
+        gate = self.lit(first, end)
         return gate if self.per_line == 1 else np.column_stack([gate, np.zeros_like(gate)]).ravel()
+
+    def rows(self, first, end):
+        """The levels of all lines: of the laser, then of each gate."""
+        out = [self.samples(first, end)] if self.line else []
+        if self.gates:
+            shut = gate.closed(*gate.spans(self.cfg, self.pulses, self.per_line), first * self.per_line, end * self.per_line)
+            out += [shut == high for _, high in self.gates]
+        return np.stack(out) if len(out) > 1 else out[0]
+
+    def _rest(self):
+        """Dark, and the gates open."""
+        write_lines(self.lines, [*([False] if self.line else []), *(not high for _, high in self.gates)])
+
+    def _add(self, t):
+        for line in self.lines:
+            t.do_channels.add_do_chan(line)
 
     def start(self):
         """Armed: the first sample goes out with the first line."""
@@ -81,17 +127,25 @@ class PulseOutput:
         chunk = int(self.CHUNK_S * self.pulses.line_rate_hz)
         t = nidaqmx.Task()
         self.tasks.insert(0, t)  # closed first
-        t.do_channels.add_do_chan(self.line)
+        self._add(t)
         t.timing.cfg_samp_clk_timing(rate * 1.05, source=source, sample_mode=AcquisitionType.FINITE,
                                      samps_per_chan=self.total * self.per_line)
         room = min(self.total, int(self.AHEAD_S * self.pulses.line_rate_hz))
         t.out_stream.output_buf_size = room * self.per_line
         t.out_stream.regen_mode = RegenerationMode.DONT_ALLOW_REGENERATION
         self.sent = room
-        t.write(self.samples(0, room), auto_start=False)
+        t.write(self.rows(0, room), auto_start=False)
         t.start()
         self._thread = threading.Thread(target=self._feed, args=(t, chunk), name="opto pulses", daemon=True)
         self._thread.start()
+
+    def _soon(self, task, chunk):
+        """With holograms: are these lines played within AHEAD_S? What the board has taken into its own memory counts as not played."""
+        if self.keeper is None:
+            return True
+        played = task.out_stream.total_samp_per_chan_generated // self.per_line
+        self.keeper.played(played)
+        return self.sent + chunk - played <= self.AHEAD_S * self.pulses.line_rate_hz
 
     def _output(self, counter):
         return f"/{self.dev}/{counter.capitalize()}InternalOutput"
@@ -101,11 +155,11 @@ class PulseOutput:
 
     def _feed(self, task, chunk):
         try:
-            while self.sent < self.total and not self._end.wait(0.1):
+            while self.sent < self.total and not self._end.wait(0.1 if self.keeper is None else slm.LOOK_S):
                 task.is_task_done()  # raises what went wrong on the board
-                while self.sent < self.total and task.out_stream.space_avail >= chunk * self.per_line:
+                while self.sent < self.total and task.out_stream.space_avail >= chunk * self.per_line and self._soon(task, chunk):
                     end = min(self.total, self.sent + chunk)
-                    task.write(self.samples(self.sent, end), auto_start=False)
+                    task.write(self.rows(self.sent, end), auto_start=False)
                     self.sent = end
         except Exception as error:
             if not self._end.is_set():
@@ -113,15 +167,12 @@ class PulseOutput:
                 self.dark()
 
     def dark(self):
-        import nidaqmx
         while self.tasks:
             try:
                 self.tasks.pop(0).close()
             except Exception:  # a task that failed; the line is set below in any case
                 pass
-        with nidaqmx.Task() as t:
-            t.do_channels.add_do_chan(self.line)
-            t.write(False, auto_start=True)
+        self._rest()
 
     def stop(self):
         self._end.set()
@@ -234,6 +285,52 @@ class MonitorOutput:
             self.steady(True)
 
 
+def own_laser(cfg):
+    """The stimulation laser is one of its own. Also in the window for a new setup, where the settings of the devices are not applied yet."""
+    device = devices("laser").get(cfg["hardware"].get("laser"))
+    return plays_opto(cfg) and not same_beam(cfg) and (device is None or device.driver != "imaging_beam")
+
+
+def has_head(cfg):
+    return own_laser(cfg) and bool(cfg["hardware"].get("opto_scan_head"))
+
+
+def has_gate(cfg):
+    return any(d.get("gate_line") for d in cfg["detectors"])
+
+
+GATES = (  # of the PMTs, see engine/twophoton/gate.py
+    Wire("detectors.*.gate_line", "Gate of the PMT", "do_timed", needed=False, applies=plays_opto,
+         hint="Only for a PMT with a gate: closed while the stimulation laser is on. On the board of the scanner"),
+    Wire("detectors.*.gate_closed", "It is closed when the line is", "choice", needed=has_gate, applies=has_gate, options=(("high", "high"), ("low", "low")),
+         hint="From its data sheet"),
+)
+
+
+def two_lasers(cfg):
+    return bool(cfg["second_laser"]["present"])
+
+
+SECOND = (  # an imaging laser that takes turns with the first one, see engine/twophoton/beam.py
+    Wire("second_laser.analog_line", "Second laser: control voltage of its modulator", "ao", full=True, applies=two_lasers),
+    Wire("second_laser.zero_v", "Second laser: voltage with the least light (V)", "number", applies=two_lasers),
+    Wire("second_laser.full_v", "Second laser: voltage with the most light (V)", "number", applies=two_lasers),
+    Wire("second_laser.nm", "Second laser: wavelength (nm)", "number", applies=two_lasers),
+    Wire("second_laser.mw_at_full", "Second laser: power at the sample with the most light (mW)", "number", applies=two_lasers, hint="Measured with a power meter"),
+)
+
+
+AIM = (  # a scan head for the opto laser, see ../ni_aim.py
+    Wire("hardware.opto_scan_head", "The opto laser is aimed", "choice", start=True, applies=own_laser,
+         options=((False, "no, it lights the whole field"), (True, "by two galvos of its own"))),
+    Wire("galvo.device", "Board of the opto laser's galvos, in NI MAX", "board", applies=has_head, hint="Not the board of the imaging scanner"),
+    Wire("galvo.galvo_x", "Opto laser: galvo x", "ao", applies=has_head),
+    Wire("galvo.galvo_y", "Opto laser: galvo y", "ao", applies=has_head),
+    Wire("galvo.clock_in", "Clock of the imaging scanner on that board", "terminal", full=True, applies=has_head,
+         hint="Its line pulse; with two imaging galvos the pulse for each pixel (scanner.pixel_clock_out). Over a cable or RTSI"),
+)
+
+
 class NiResonant(Scanner):
     driver, title = "ni_resonant", "Resonant scanner on an NI board"
     wiring = (
@@ -245,9 +342,12 @@ class NiResonant(Scanner):
         Wire("scanner.shutter_line", "Shutter of the imaging laser", "do"),
         Wire("scanner.line_clock_in", "Line pulse of the FPGA card", "terminal", full=True),
         Wire("scanner.piezo", "Piezo", "ao", needed=False, hint="Without it there are no layers"),
-        Wire("scanner.opto_line", "TTL input of the opto laser", "do_timed", applies=plays_opto),
-        Wire("scanner.opto_counters.*", "Free counter for the opto pulses", "counter", needed=False, applies=plays_opto,
+        Wire("scanner.opto_line", "TTL input of the opto laser", "do_timed", applies=own_laser),
+        Wire("scanner.opto_counters.*", "Free counter for the opto pulses", "counter", needed=False, applies=own_laser,
              hint="Two, for light in the turn-round of the lines only"),
+        *AIM,
+        *GATES,
+        *SECOND,
         Wire("flicker.line", "Monitor flicker", "do_timed", needed=False),
         Wire("flicker.inverted_line", "Monitor flicker, inverted", "do_timed", needed=False, hint="For a projector"),
         Wire("flicker.second_line", "Monitor flicker, gate", "do_timed", needed=False, hint="Goes on when the monitor is dark"),
@@ -258,7 +358,7 @@ class NiResonant(Scanner):
     def __init__(self, cfg, world=None):
         super().__init__(cfg, world)
         self.s = cfg["scanner"]
-        self.task = self.output = None
+        self.task = self.output = self.aim = self.light = None
         self.piezo_at = None  # V, None: not known
         self.piezo_rest_v, self.layered = 0.0, False
         self.is_open = True  # the shutter; not known at first
@@ -279,7 +379,7 @@ class NiResonant(Scanner):
         self.check_identity(product)
         self.label = f"NI {product} ({self.s['device']})"
         self.connected = True
-        do_all(self._opto_dark, self.stop, lambda: self.resonance(False))
+        do_all(self._check_light, self._opto_dark, self.stop, lambda: self.resonance(False))
 
     def close(self):
         try:
@@ -288,18 +388,52 @@ class NiResonant(Scanner):
         finally:
             self.connected = False
 
+    @property
+    def _gated(self):
+        """The pulses are on a digital line; else the modulator makes them."""
+        return not same_beam(self.cfg) and (self.cfg["laser"]["power_control"] != "analog" or self.cfg["laser"]["gate"] == "ttl")
+
+    def _can_aim(self, pulses):
+        self.keeper = slm.Keeper(pulses, self.world) if pulses.patterns else None
+        if AimOutput.needed(self.cfg, pulses):
+            missing = AimOutput.missing(self.cfg, pulses.galvo_v is not None)
+            if missing:
+                raise RuntimeError(f"not entered in the rig file: {', '.join(missing)}")
+            if str(self.cfg["galvo"]["device"]).lower() == str(self.s["device"]).lower():
+                raise RuntimeError("the scan head and modulator of the stimulation laser need a board of their own (galvo.device): the outputs of this one "
+                                   "already move the imaging scanner")
+
+    def _check_light(self):
+        if timed(self.cfg):
+            wrong = why_not(self.cfg)
+            if wrong:
+                raise RuntimeError(wrong)
+            if not_entered(self.cfg):
+                raise RuntimeError(f"not entered in the rig file: {', '.join(not_entered(self.cfg))}")
+            no_light(self.cfg)
+
+    def _start_output(self, pulses, kind, *more):
+        """The digital lines of the pulses: the laser and the gates of the PMTs, as far as there are any."""
+        if pulses is not None and (self._gated or pulses.turn_us is None and gate.gated(self.cfg)):
+            self.output = kind(self.s, pulses, *more, cfg=self.cfg, light=self._gated, keeper=self.keeper if self._gated else None)
+            self.output.start()
+
+    def _stop_light(self):
+        """The gate first, then the modulator and the galvos of the stimulation laser, then the modulator of the imaging laser."""
+        output, aim, light, self.output, self.aim, self.light = self.output, self.aim, self.light, None, None, None
+        do_all(*(o.stop for o in (output, aim, light) if o is not None))
+
     def _opto_dark(self):
-        if not self.s["opto_line"]:
-            return
-        import nidaqmx
-        with nidaqmx.Task() as t:
-            t.do_channels.add_do_chan(f"{self.s['device']}/{self.s['opto_line']}")
-            t.write(False, auto_start=True)
+        if self.s["opto_line"]:
+            write_lines([f"{self.s['device']}/{self.s['opto_line']}"], [False])
+        gates = gates_on(self.cfg, self.s["device"])
+        write_lines([line for line, _ in gates], [not high for _, high in gates])
 
     @property
     def problem(self):
-        if self.output is not None and self.output.problem:
-            return self.output.problem
+        for output in (self.light, self.aim, self.output):
+            if output is not None and output.problem:
+                return output.problem
         if self.task is not None:
             try:
                 ended = self.task.is_task_done()  # raises what went wrong on the board
@@ -326,11 +460,11 @@ class NiResonant(Scanner):
         import nidaqmx
         from nidaqmx.constants import AcquisitionType, RegenerationMode
         if pulses is not None:
-            self.need(self.s, "scanner", "opto_line")
-            if self.monitor.tasks:
+            if self._gated:
+                self.need(self.s, "scanner", "opto_line")
+            if self.monitor.tasks and (self._gated or gate.gated(self.cfg)):
                 raise RuntimeError("the opto pulses and the monitor flicker need the same timing of the board")
-            if pulses.galvo_v is not None:
-                raise RuntimeError("the scan head of the opto laser has no driver yet (hardware.opto_scan_head)")
+            self._can_aim(pulses)
             if pulses.turn_us is not None and not all(self.s["opto_counters"]):
                 raise RuntimeError("not entered in the rig file: scanner.opto_counters")
         wave = waveforms(plan, self.s, self.cfg["piezo"])
@@ -355,9 +489,13 @@ class NiResonant(Scanner):
         t.out_stream.regen_mode = RegenerationMode.ALLOW_REGENERATION
         t.write(data, auto_start=False)
         t.start()  # moves with the first line pulse
-        if pulses is not None:
-            self.output = PulseOutput(self.s, pulses)
-            self.output.start()
+        if AimOutput.needed(self.cfg, pulses):  # before the gate: no light goes where nobody has aimed
+            self.aim = AimOutput(self.cfg, pulses, keeper=None if self._gated else self.keeper)
+            self.aim.start()
+        if timed(self.cfg):
+            self.light = LightOutput(self.cfg, self.world, plan, self.calm)
+            self.light.start()
+        self._start_output(pulses, PulseOutput)
 
     def resonance(self, is_on):
         """Only the resonant scanner. Galvo, piezo and shutter stay as they are."""
@@ -418,9 +556,7 @@ class NiResonant(Scanner):
 
     def stop(self):
         try:
-            if self.output is not None:  # the light first
-                output, self.output = self.output, None
-                output.stop()
+            self._stop_light()
         finally:
             # the beam moves until the blade is closed: it never stands still on the sample
             do_all(lambda: self.set_shutter(False), self._end_task,

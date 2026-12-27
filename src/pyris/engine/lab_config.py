@@ -30,7 +30,7 @@ Or have a clone of it beside the folder of pyRIS on every computer, or name its 
 
 | Where | What belongs there |
 |---|---|
-| `pyris/rigs/lab.yaml` | what holds for all setups: how the names of all recordings begin (`file_prefix`), the standard file formats (`formats`), the folders on the file server for users, Quests and backups |
+| `pyris/rigs/lab.yaml` | what holds for all setups: how the names of all recordings begin (`file_prefix`), the standard file formats (`formats`), the devices that the lab has (`devices`), the folders on the file server for users, Quests and backups |
 | `pyris/rigs/<setup>/rig.yaml` | one file for each computer, named after the setup that it opens: the name of the computer, network folders, serial numbers, files on it |
 | section `parts:` in it | what is private about the other programs on this computer: VR controller, behaviour camera, EEG, one of several cameras |
 | `pyris/brain-map/` | own outlines of cortical areas for the widefield setups, if the lab has any |
@@ -58,8 +58,9 @@ LAB = """# What holds for all setups of this lab. It comes over rigs/lab.yaml of
 # The standard file formats, for all setups. What is entered here can no longer be changed in the windows; without a line it is as in Settings or on the page.
 # One line for each source of data. An ending of your own for the names of the raw files: {format: wid, ending: raw}, in versions of pyRIS that have it.
 # formats:
-#   widefield: wid  # with .wii
-#   two_photon: bin  # with .ini
+#   widefield: wid  # with .wii. Or nwb: one file per channel with its settings inside
+#   miniscope: wid  # with .wii, or nwb
+#   two_photon: bin  # with .ini, or nwb
 #   fibers: tif  # with _config.h5 and _aux.h5
 #   photometry: lvd  # with .ach and _photometry.csv
 #   auxiliary_recorder: lvd  # with .ach
@@ -69,6 +70,10 @@ LAB = """# What holds for all setups of this lab. It comes over rigs/lab.yaml of
 #   compressed_copy: none  # a lossless .h5 beside the raw images of a widefield camera, made while recording. Or zstd (fast, MATLAB needs a plugin), gzip (plain h5read)
 #   details_file: false  # true makes a text file with all details beside the images (_acq.json)
 #   nwb_file: false  # true makes one .nwb file of each recording, after it, with all its files in it. The raw files stay
+
+# What the lab has, beside the devices that its setups name: names of files in devices/ of pyRIS, without .yaml. The window for a new setup then offers
+# these first (Only hardware of this lab), in versions of pyRIS that have it.
+# devices: [kinetix, ni-pcie-6363, obis-473]
 
 # The users with their profiles and themes.
 # user_folder: '//server/share/pyris-users'

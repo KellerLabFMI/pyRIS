@@ -5,3 +5,8 @@ kind: power
 driver: rotation_stage
 automatic: false
 settings: {}
+details:
+  Connection: "COM port"
+limits:
+  - "Slow: it cannot blank the beam within a line or change the power with depth quickly."
+  - "If it loses its zero after its power was off, the power is wrong: check it with the power meter."

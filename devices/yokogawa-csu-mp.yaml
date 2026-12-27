@@ -1,0 +1,14 @@
+# No public commands. Papers give 3 to 3.3 ms for one image at 10000 rpm; images per turn: ask the maker.
+name: Yokogawa CSU-MP
+what: "Spinning disk unit for two photons with 100 µm pinholes; its speed is set by hand"
+kind: disk
+driver: by_hand
+automatic: false
+settings:
+  disk: {name: Yokogawa CSU-MP, min_rpm: 1500, max_rpm: 10000}
+details:
+  Speed: "up to 10,000 rpm"
+  Pinholes: "100 µm"
+limits:
+  - "Everything is set by hand: its commands are not public. pyRIS cannot see whether the disk turns."
+  - "The images in one turn are not known: ask the maker."

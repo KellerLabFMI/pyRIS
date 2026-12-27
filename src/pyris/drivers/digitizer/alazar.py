@@ -29,8 +29,9 @@ import sys
 
 import numpy as np
 
-from ...engine.device import Wire
+from ...engine.device import Need, Wire
 from ...engine.twophoton.devices import Digitizer, do_all, turn_lines
+from ...engine.twophoton.scan import RESONANT, make_plan
 from ..scanner.ni_resonant import ticks
 
 SUCCESS, TIMEOUT = 512, 579  # return codes
@@ -68,8 +69,18 @@ def _choice(table, value, name):
     return table[value]
 
 
+def _line_fits(cfg) -> tuple[int, int]:
+    """(samples of a line, those that fit into half a period of the scanner) with the settings as they are."""
+    d, plan = cfg["digitizer"], make_plan(cfg)
+    return plan.full[0] * int(d["samples_per_pixel"]), math.floor(float(d["sample_rate_mhz"]) * 1e6 / plan.line_rate_hz)
+
+
 class Alazar(Digitizer):
     driver, title = "alazar", "AlazarTech digitizer"
+    needs = (Need("1, 2 or 4 detectors: the card cannot record another number of inputs together.", lambda cfg, beside: len(cfg["channels"]) in (1, 2, 4), "detector"),
+             Need(lambda cfg: "Fewer samples for a pixel, or a higher rate: a line takes {:,} samples and only {:,} fit into half a period of the scanner. Both are entered with the "
+                              "lines.".format(*_line_fits(cfg)),
+                  lambda cfg, beside: _line_fits(cfg)[0] <= _line_fits(cfg)[1], applies=lambda cfg: cfg["scan"]["mirrors"] == RESONANT))
     wiring = (
         Wire("digitizer.inputs.*", "Input of the detector on the card", "text", hint="A, B, C or D"),
         Wire("digitizer.polarity", "More light gives", "choice", options=((1, "a higher voltage"), (-1, "a lower voltage"))),

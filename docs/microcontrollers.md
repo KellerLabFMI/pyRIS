@@ -38,7 +38,7 @@ For a new setup take a Teensy or a Pico. All of them can have 8 outputs, 8 digit
 
 ## Switch it on
 
-1. `uv sync --extra harp`, with the other extras of the setup: the board speaks the protocol of the [Harp](harp.md) devices.
+1. `uv sync --extra behaviour-board-harp`, with the other extras of the setup: the board speaks the protocol of the [Harp](harp.md) devices.
 2. In the window for a new setup choose *Microcontroller* for the valves, for the inputs, or for both, and enter its serial port, such as `COM5`. In a rig file: `hardware: {valves: microcontroller-valves,
    behaviour_board: microcontroller-inputs}` and `microcontroller: {port: COM5}`.
 3. Everything else is in *Settings, Microcontroller*. New settings hold after a restart.

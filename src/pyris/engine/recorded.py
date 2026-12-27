@@ -37,6 +37,7 @@ WHAT = [(re.compile(ending + "$", re.IGNORECASE), words) for ending, words in (
     (r"_([^_.]+)\.(?:wii|ini)", "Settings of the images, {0}"),
     (r"_acq\.json", "All details of the recording"),
     (r"(?:_([^_.]+))?_frames\.csv", "Lost and blank images"),
+    (r"(?:_([^_.]+))?_framelog\.csv", "Details of every image: devices, times, stimulation"),
     (r"_ref_([^_.]+)\.png", "Reference image, {0}"),
     (r"_rois\.json", "ROIs, and where the stage was"),
     (r"_brain\.json", "Regions on the brain, and where it was on the images"),
@@ -74,6 +75,8 @@ OTHER = "Another file"
 
 def base_of(name: str) -> str:
     """The name of the recording (S1-T350012) from that of any of its files."""
+    if m := formats.RECORDED.fullmatch(name):
+        return m[1]
     for ending, _ in WHAT:
         if m := ending.search(name):
             return name[:m.start()]
@@ -83,6 +86,8 @@ def base_of(name: str) -> str:
 def what_is(name: str, beside=()) -> str:
     """What a file is, in words. beside: the names of the files with which it is in a folder."""
     stem, ending = os.path.splitext(name)
+    if m := formats.RECORDED.fullmatch(name):
+        return f"Images and their settings, {m[2]}"
     if (kind := formats.KINDS.get(ending.lower())) and ending != ".xml" and not (ending == ".tif" and (not beside or any(stem + end in beside for end in formats.OF_FIBERS))):
         return {".nwb": "Everything of the session, NWB", ".rec": "Electrodes and other inputs, Trodes"}.get(ending.lower(), f"Images, {kind[0]}")
     if ending == ".xml" and any(n.startswith(f"{stem}_Cycle") for n in beside):

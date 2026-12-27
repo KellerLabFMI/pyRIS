@@ -9,3 +9,7 @@ settings:
     baud: 9600
     min_nm: 690  # CHECK against its data sheet; the laser's own limits hold if they are narrower
     max_nm: 1040
+details:
+  Connection: "COM port"
+limits:
+  - "pyRIS never switches the laser on or off, it only tunes it and moves its shutter."

@@ -1,0 +1,15 @@
+# 12 images per turn: from its 1000 images/s at 5000 rpm. 1500 rpm: the lowest speed in Micro-Manager's adapter.
+name: Yokogawa CSU-22
+what: "Older spinning disk unit, 1500 to 5000 rpm, on a COM port"
+kind: disk
+driver: yokogawa_csu22
+automatic: false
+settings:
+  disk: {name: Yokogawa CSU-22, min_rpm: 1500, max_rpm: 5000, images_per_turn: 12, baud: 9600}
+details:
+  Connection: "COM port"
+  Speed: "1500 to 5000 rpm"
+  Images in one turn: "12"
+limits:
+  - "No command stops its motor."
+  - "Its filter cubes are changed by hand."

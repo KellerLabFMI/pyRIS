@@ -1,4 +1,4 @@
-"""The window of a setup for electrophysiology: patch clamp, or electrodes (EEG, LFP). Its page ePhys has what is given to the cell or what is at
+"""The window of a setup for electrophysiology: patch clamp, or electrodes (EEG, LFP). Its page ephys has what is given to the cell or what is at
 the electrodes, and what is looked for, on the left; the signals on the right.
 
 It listens as soon as the board is there. Recordings are started by the start trigger of another program, the main one, or with Record if this is the
@@ -21,7 +21,7 @@ from ...engine.ephys.engine import ARMED
 from ...engine.ephys.host import called
 from ...engine.ephys.settings import BLACKROCK, LOWEST_MS, ONIX_HEADSTAGES, ONIX_RANGES, ONIX_VOLTS, RECORDED, check, kind
 from ...engine.files import SOURCES, SPACE, FolderWatch
-from ...engine.manipulator import INWARD, LONGEST_PIECE_S, NAMES
+from ...engine.manipulator import FLATTEST_DEG, INWARD, LONGEST_PIECE_S, NAMES
 from .. import pages_part, shared_part, theme
 from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
@@ -45,7 +45,7 @@ from .starter import MAIN, ask_to_end, roles
 from .traces import Traces
 from .views import CellAnswers, ElectrodeAnswers, Signals
 
-PAGES = {"ePhys": "ephys", "Stim": "lightning", "Channels": "bnc", "Devices": "plug", "Settings": "gear"}  # name: icon
+PAGES = {"Ephys": "ephys", "Stim": "lightning", "Channels": "bnc", "Devices": "plug", "Settings": "gear"}  # name: icon
 
 BY_HAND = "From the manual of the amplifier. Not used if the amplifier tells it"
 
@@ -110,14 +110,21 @@ def _manipulator_section(cfg: dict) -> tuple:
     def limit(key, words, suffix, tip=""):
         return F(("manipulator", key), words, "float", lo=1, hi=20000, decimals=0, suffix=suffix, tip=tip)
     name = cfg["hardware"].get("manipulator")
-    in_network = (devices("manipulator")[name].driver if name in devices("manipulator") else name) == "ump"
-    number = "Number of {} in the control box" if not in_network else "{} is the axis"
-    units = [(None, "Not used"), *((n, str(n)) for n in range(1, 10))]
+    driver = devices("manipulator")[name].driver if name in devices("manipulator") else name
+    in_network = driver == "ump"
+    axes = {"ump": SENSAPEX_AXES, "scientifica": SCIENTIFICA_AXES}.get(driver)
+    number = "Number of {} in the control box" if axes is None else "{} is the axis"
+    units = axes or [(None, "Not used"), *((n, str(n)) for n in range(1, 10))]
     ways = [(None, "Not known"), (1, "Up"), (-1, "Down")]
     return ("Micromanipulator", ("hardware", "manipulator"), RESTART, [
         F(("hardware", "manipulator"), "Micromanipulator", "choice", choices("manipulator")),
         *(_sensapex_fields(name in devices("manipulator")) if in_network else [F(("manipulator", "com_port"), "COM port", tip="Of the control box, for example COM3")]),
-        *(F(("manipulator", "axes", a, "unit"), number.format(words), "choice", SENSAPEX_AXES if in_network else units) for a, words in NAMES.items()),
+        *(F(("manipulator", "axes", a, "unit"), number.format(words), "choice",
+             units if a == "approach" or driver != "scientifica" else units[:-1]) for a, words in NAMES.items()),
+        *([F(("manipulator", "approach_deg"), "Angle of the pipette above the horizontal (°)", "number", tip=f"{FLATTEST_DEG} to {90 - FLATTEST_DEG}. For the way "
+             "along the pipette"),
+           F(("manipulator", "approach_x"), "Along the pipette, the count of X goes", "choice", [(None, "Not known"), (1, "As that of Z"), (-1, "Against that of Z")],
+             tip="Without a pipette, look at the positions while the approach switch of the hand control is on")] if driver == "scientifica" else []),
         *(F(("manipulator", "axes", a, "deeper"), f"The count of {NAMES[a]} goes, on the way into the brain", "choice", ways,
             tip="Try it without a pipette. Until it is known, only single steps are possible") for a in INWARD),
         F(("manipulator", "goes_in_with"), "Into the brain goes", "choice", [(a, NAMES[a]) for a in INWARD]),
@@ -129,6 +136,7 @@ def _manipulator_section(cfg: dict) -> tuple:
 
 
 SENSAPEX_AXES = [(None, "Not used"), (1, "X"), (2, "Y"), (3, "Z"), (4, "D")]
+SCIENTIFICA_AXES = [(None, "Not used"), (1, "X"), (2, "Y"), (3, "Z"), (4, "X and Z together, along the pipette")]
 
 
 def _sensapex_fields(defined: bool) -> list:
@@ -266,7 +274,7 @@ class EphysWindow(BaseWindow):
     ALONE_S = 2.0  # so long after the start of its recording the start trigger is missing for certain
 
     def __init__(self, engine, host=None):
-        """host: the window with the page ePhys (page.py) that shows this one. Its page Stim has the stimulation then."""
+        """host: the window with the page ephys (page.py) that shows this one. Its page Stim has the stimulation then."""
         self.PAGES = tuple(p for p in PAGES if p != "Stim" or engine.stim.keys() and host is None)
         self.PAGE_ICONS = tuple(PAGES[p] for p in self.PAGES)
         super().__init__(engine, host)
@@ -491,7 +499,7 @@ class EphysWindow(BaseWindow):
         self.tip = ManipulatorPanel(m, self._problem) if m else None
 
     def as_page(self, page) -> None:
-        """Into the page ePhys of another window, which has the top bar and the list of pages."""
+        """Into the page ephys of another window, which has the top bar and the list of pages."""
         from .page import tabs_of
         self.ephys_page = page
         self.setWindowFlags(QtCore.Qt.WindowType.Widget)
@@ -527,7 +535,7 @@ class EphysWindow(BaseWindow):
         """Also where the user is, if that is another page of the window around this one."""
         super()._problem(message)
         if self.host is not None and not seen(self.main_page):
-            self.host._problem(f"ePhys: {message}")
+            self.host._problem(f"Ephys: {message}")
 
     # ------------------------------------------------------------------ what the user does
     def _params(self):

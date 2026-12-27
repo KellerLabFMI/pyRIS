@@ -16,8 +16,9 @@ import re
 
 # name in lab.yaml -> (engines, {format: {setting of the program, with dots: its value}}). The first format is the usual one. {}: nothing to set, the program has only this one
 SOURCES: dict[str, tuple] = {
-    "widefield": (("widefield",), {"wid": {}}),
-    "two_photon": (("twophoton",), {"bin": {}}),
+    "widefield": (("widefield",), {"wid": {"storage.record_nwb": False}, "nwb": {"storage.record_nwb": True}}),
+    "miniscope": (("miniscope",), {"wid": {"storage.record_nwb": False}, "nwb": {"storage.record_nwb": True}}),
+    "two_photon": (("twophoton",), {"bin": {"storage.record_nwb": False}, "nwb": {"storage.record_nwb": True}}),
     "fibers": (("fiber",), {"tif": {}}),
     "photometry": (("photometry",), {"lvd": {}}),
     "auxiliary_recorder": (("auxrec",), {"lvd": {}}),

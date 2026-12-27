@@ -17,9 +17,9 @@ from . import theme
 
 
 class ReportWindow(QtWidgets.QDialog):
-    def __init__(self, parent=None, messages=(), crash=None, wish: bool = False, cfg: dict | None = None):
+    def __init__(self, parent=None, messages=(), crash=None, wish: bool = False, cfg: dict | None = None, make=None):
         """messages: what the problem strip shows. crash: (log file, file with where it was) of a pyRIS that did not close.
-        wish: a request for a feature, from the window with these settings (cfg)."""
+        wish: a request for a feature, from the window with these settings (cfg). make: a function of the names that have to go, for any other report."""
         super().__init__(parent)
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
         self.wish = wish
@@ -79,17 +79,17 @@ class ReportWindow(QtWidgets.QDialog):
         windows = list(BaseWindow.open_windows)
         names = report.names_in([w.cfg for w in windows], [getattr(w.engine, "session", None) for w in windows])
         roots = {users.folder(w.cfg["_path"]) for w in windows if w.cfg.get("_path")}
-        threading.Thread(target=self._make, args=(self._made, tuple(messages), crash, cfg if wish else None, wish, names, roots), name="report", daemon=True).start()
+        threading.Thread(target=self._make, args=(self._made, tuple(messages), crash, cfg if wish else None, wish, names, roots, make), name="report", daemon=True).start()
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._look)
         self.timer.start(100)
         self._look()
 
     @staticmethod
-    def _make(made: list, messages, crash, cfg, wish, names, roots) -> None:
+    def _make(made: list, messages, crash, cfg, wish, names, roots, make) -> None:
         try:
             names = names | report.names_here(roots)
-            made.append(report.of_wish(cfg, names) if wish else report.of_crash(*crash, names) if crash else report.of_problems(messages, journal.log_file(), names))
+            made.append(make(names) if make else report.of_wish(cfg, names) if wish else report.of_crash(*crash, names) if crash else report.of_problems(messages, journal.log_file(), names))
         except Exception as error:  # not one more error to report
             made.append(error)
 
@@ -116,8 +116,7 @@ class ReportWindow(QtWidgets.QDialog):
             for w in (self.title, self.text, self.log):
                 w.setEnabled(True)
             cursor = self.text.textCursor()  # what only the person knows is written first
-            asked = report.WISHED if self.wish else report.ASKED
-            at = made.text.find(asked)
+            at, asked = next(((at, a) for a in (report.WISHED, report.ASKED, report.FAULT, report.NOTHING) if (at := made.text.find(a)) >= 0), (-1, ""))
             if at >= 0:
                 cursor.setPosition(at)
                 cursor.setPosition(at + len(asked), QtGui.QTextCursor.MoveMode.KeepAnchor)

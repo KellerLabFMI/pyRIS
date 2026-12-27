@@ -1,0 +1,17 @@
+# IntraAction, drivers of the series ME: 0 to 1 V at 50 ohm; the modulator AOM-40N is made for 700 to 1100 nm. Not run on a rig yet.
+name: IntraAction AOM, driver ME
+what: "AOM with a driver of the series ME, 0 to 1 V. Its input has 50 ohm: use an amplifier"
+kind: power
+driver: pockels_cell
+automatic: false
+settings:
+  power:
+    limit_v: [0.0, 1.0]
+details:
+  Input: "0 to 1 V, 50 ohm"
+  Rise time: "30 ns"
+limits:
+  - "Its input has 50 ohm, too little for an NI output: put an amplifier in between."
+  - "Its voltages with the least and the most light have to be measured and entered."
+  - "It needs a free analog output of an NI board."
+source: https://intraaction.com/wp-content/uploads/2023/06/ME_Series-1.pdf

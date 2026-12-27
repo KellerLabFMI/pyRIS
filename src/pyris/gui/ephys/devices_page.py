@@ -1,4 +1,4 @@
-"""The page Devices of an ePhys setup: every device with its state and what is wired to it, its outputs by hand, and the log."""
+"""The page Devices of an ephys setup: every device with its state and what is wired to it, its outputs by hand, and the log."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from ...engine.ephys import amplifier
 from .. import theme
 from ..borders import SIDE, Borders
 from ..devices_page import TestPanel, _Card, where
+from ..firstuse_window import TryButton
 from ..log_panel import LogPanel
 
 
@@ -42,7 +43,8 @@ class DevicesPage(QtWidgets.QWidget):
         self.connect_btn.setIcon(icon("plug"))
         self.connect_btn.setToolTip("Look again for what is not connected, for example after switching it on. Changed settings need a restart")
         self.connect_btn.clicked.connect(lambda: (connect(), self.update_status()))
-        v.addLayout(theme.side_by_side((self.connect_btn, 0), (QtWidgets.QWidget(), 1)))
+        self.try_btn = TryButton(engine)
+        v.addLayout(theme.side_by_side((self.connect_btn, 0), (self.try_btn, 0), (QtWidgets.QWidget(), 1)))
         v.addWidget(theme.label("The inputs of the channels are on the page Channels.", wrap=True))
         if simulated:
             v.addWidget(theme.label(f"Simulated: {', '.join(simulated)}. The lines are those of the setup, not used now.", wrap=True))

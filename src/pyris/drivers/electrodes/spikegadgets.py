@@ -27,6 +27,8 @@ GPL-3.0 or later, Copyright (C) 2012 Mattias Karlsson), written new in Python. N
   - a known voltage at an analog input of the ECU, for the number that has to be entered
   - an hour without lost samples, with the network card set as the maker says
   - the headstage unplugged while listening, and the network cable: a message, not a program that stands still
+  - data come although pyRIS listens only at the network card of the unit: it has to send to the address from which it was asked
+  - Trodes opened before pyRIS: the message names it. Trodes opened while pyRIS listens: its first command stops the unit, whoever has the port
   - Stop and Listen again; the program ended in the Task Manager and started again; Trodes afterwards
 
   - impedances: resistors of known size at the first and at another electrode. Trodes looks for the sine always at the place of the first electrode; pyRIS looks there
@@ -54,7 +56,7 @@ import numpy as np
 
 from ...engine.device import Wire
 from ...engine.ephys.settings import input_of
-from .. import rhd2000
+from .. import rhd2000, udp_ports
 from ..counted import LONGEST_GAP_S, CountedBoard
 from ..spikegadgets import (CLEAR, CONTROLLER, DOCKS, GROUP, HEADSTAGE, IMPEDANCE, INTAN, PLACES, PROBE_1, PROBE_2, PROBE_2_INFO, PROBE_CHANNELS,
                             RUN_GROUP, SENSOR_BYTES, SENSORS, SLOTS, START, START_ECU, STIMULATES, STOP, STOP_SLOT, Controller, Headstage, Probe, action, column,
@@ -112,7 +114,8 @@ class SpikeGadgets(CountedBoard):
         self._connect()
         self._send(STOP)  # it may still be sending, to a program that was ended
         self.controller = Controller.of(self._ask(CONTROLLER, 17, "The Main Control Unit does not answer. Is it on, is its network cable in, and has the network "
-                                                  f"card the address 192.168.0.2? The unit is looked for at {self._address}." if self.ethernet else
+                                                  f"card the address 192.168.0.2? The unit is looked for at {self._address}, from the address "
+                                                  f"{self._own} of this computer." if self.ethernet else
                                                   "The Main Control Unit does not answer over USB. Is it on?"))
         c = self.controller
         if within(c.model, (DOCKS,)):
@@ -142,12 +145,15 @@ class SpikeGadgets(CountedBoard):
     def _connect(self) -> None:
         self._address = str(self.wish["address"]).strip() or ADDRESS
         try:
+            self._own = udp_ports.own_address(self._address, CONTROL)
+            if program := udp_ports.program_at(self._own, DATA):  # only now, never while data come
+                raise RuntimeError(f"Another program gets the data of the Main Control Unit (port {DATA}): {program}. Close it.")
             self.control = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             self.data = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
                 self.data.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
             self.data.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, MEMORY)
-            self.data.bind(("", DATA))  # not only at one network card: Windows would then not tell that Trodes has the port. See _look for who may send
+            self.data.bind((self._own, DATA))  # only the network card of the unit. See _first_packets for who may send
             self.data.setblocking(False)
         except OSError as error:
             if error.errno in (errno.EADDRINUSE, errno.EACCES):

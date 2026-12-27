@@ -39,3 +39,9 @@ settings:
     timestamp: none  # the number comes with each frame
     readout_overlap: false  # overlap mode off: exposure, then readout
     frame_overhead_us: 100  # CHECK
+details:
+  Software: "Andor SDK3, which comes with Solis"
+  Connection: "Camera Link"
+limits:
+  - "30 images per second at full frame. It is faster only while its own memory of 4 GB takes the images, which pyRIS does not use."
+  - "If its memory for images overflows, Andor's driver does not say which images are gone: the recording then ends with an error."

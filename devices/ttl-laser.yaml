@@ -5,3 +5,5 @@ kind: laser
 driver: gate_only
 automatic: false
 settings: {}
+limits:
+  - "pyRIS does not know its power and cannot limit it: set it by hand, and measure it."

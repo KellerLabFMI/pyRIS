@@ -4,3 +4,7 @@ what: "Amber light, for red sensors or as control light; switched by TTL"
 kind: led
 entry:
   leds: {name: LED 595, do_line: '', suffix: ch610, center_nm: 595, fwhm_nm: 15}  # width: CHECK against its data sheet
+details:
+  Input: "TTL, high is on"
+limits:
+  - "Its current is set by hand at its driver: pyRIS switches it, but does not know its brightness."

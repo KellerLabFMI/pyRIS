@@ -13,7 +13,7 @@ see [Microcontrollers](microcontrollers.md), and for the Harp Behavior board [Ha
 | Bpod State Machine r0.7 to 2+ | `Bpod/Valve1`, `BNC1`, `Wire1`, `PWM1`, and so on, up to an hour | not used | `uv sync` | firmware 22 or 23 |
 | CED Power1401, Micro1401 | not offered | 16 or 4, more with an expansion | `uv sync` | the software of CED, with its library use1401 |
 
-[AlazarTech digitizers](#alazartech) are for two-photon imaging only: `uv sync --extra twophoton`, and the maker's driver.
+[AlazarTech digitizers](#alazartech) are for two-photon imaging only: `uv sync`, and the maker's driver.
 
 Choose the board in the window for a new setup, or in *Settings* under *Training* (valves) and *Board* (inputs). In a rig file: `hardware: {valves: labjack-valves, analog_in: labjack-inputs}`; the others are `mcc-valves`, `mcc-inputs`,
 `ced-inputs` and `bpod-valves`. Its serial number or port is then in *Settings, Other boards*. Enter the line on the *Training* page.

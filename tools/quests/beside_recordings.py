@@ -1,6 +1,6 @@
 """Does the page Quests cost a recording anything? Records with simulated devices, in turns with and without Quests in use, and compares.
 
-    uv run --extra twophoton --extra spines python tools/quests/beside_recordings.py [--setups rig1-wf-2c rig4-2p rig8-fiber] [--rounds 4] [--seconds 10]
+    uv run --extra digitizer-ni-flexrio --extra find-cells-spines python tools/quests/beside_recordings.py [--setups rig1-wf-2c rig4-2p rig8-fiber] [--rounds 4] [--seconds 10]
 
     without   nobody has opened the page
     with      somebody plays in the same window: new images are being made when the recording begins, and the keys are pressed until it ends

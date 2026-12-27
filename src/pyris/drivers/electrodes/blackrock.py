@@ -31,6 +31,7 @@ from collections import deque
 
 import numpy as np
 
+from ...engine.device import Need
 from ...engine.ephys.settings import BLACKROCK as DEVICES
 from ..counted import CountedBoard
 
@@ -47,6 +48,8 @@ class Blackrock(CountedBoard):
             "that records.")
     channels = tuple({"name": f"CH{k}", "input": f"H1-{k}", "units": "uV"} for k in range(1, 33))
     digital, analog = 16, 16
+    needs = (Need(f"A sampling rate that the instrument has: {', '.join(f'{r:,}' for r in GROUPS)} per second.",
+                  lambda cfg, beside: float(cfg["electrodes"]["sample_rate_hz"]) in GROUPS, fix=(("electrodes", "sample_rate_hz"), 30000.0, "Set 30 kHz")),)
     source, stream = "Blackrock", "NSP"
 
     def __init__(self, cfg: dict, **_):

@@ -76,7 +76,8 @@ class Camera(Timed):
         exposed = _exposures(about.with_name(f"{base}_{word}_exposures.csv")) if (told.get("exposures") or {}).get("certain") else None
         if exposed is None:
             exposed = _stamps(about.with_name(f"{base}_{word}_camera.csv"))
-        self.film, self.few = _film(about, base, word, told.get("image_size"), exposed)
+        whole = told.get("images") is not None and told["images"] == told.get("images_in_file")
+        self.film, self.few = _film(about, base, word, told.get("image_size"), exposed, whole)
         self.corner = tuple(((told.get("saved") or {}).get("region") or (0, 0))[:2])  # where its first pixel is in the whole image of the camera
         points = about.with_name(f"{base}_{word}_points.csv")
         columns = _table(points) if points.exists() else {c: np.zeros(0) for c in FIRST}
@@ -170,14 +171,16 @@ def _when(image: np.ndarray, arrived: np.ndarray, exposed: dict) -> np.ndarray:
 
 
 # ------------------------------------------------------------------ images
-def _film(about: Path, base: str, word: str, size, exposed=None) -> tuple:
-    """(the images, whether these are only a few of the recording). size: (width, height) of the images, if it is known. exposed: of _exposures() or _stamps()."""
+def _film(about: Path, base: str, word: str, size, exposed=None, whole=False) -> tuple:
+    """(the images, whether these are only a few of the recording). size: (width, height) of the images, if it is known. exposed: of _exposures() or _stamps().
+    whole: every image is in the file. An .eye file does not say which one was left out, so without this its images keep the times of their arrival."""
     times = about.with_name(f"{base}_{word}_times.csv")
     for name in (f"{base}_{word}_repaired.avi", f"{base}_{word}.avi"):  # the first is a copy with an index
         if (path := about.with_name(name)).exists():
             return Video(path, times, size, exposed), False
     if (path := about.with_name(f"{base}.{word}")).exists() and path.stat().st_size:
-        return Raw(path), False
+        known = dict(zip(exposed["image"].astype(int).tolist(), (exposed["on_ms"] / 1000).tolist())) if whole and exposed is not None else {}
+        return Raw(path, known), False
     if (path := about.with_name(f"{base}_few.{word}")).exists() and path.stat().st_size:
         return Raw(path, _when_saved(times, exposed)), True
     return None, False
@@ -211,7 +214,7 @@ class Video:
         try:
             self._images = AviImages(self.path, between)
         except RuntimeError:
-            raise ValueError("the library for videos is not installed. In the folder of pyRIS: uv sync --extra behaviour") from None
+            raise ValueError("the library for videos is not installed. In the folder of pyRIS: uv sync --extra behaviour-camera") from None
         if self._at is None:
             self._at = np.arange(len(self._images)) / self._images.rate
         self.count = min(len(self._images), len(self._at))  # not the same if the program ended between the two

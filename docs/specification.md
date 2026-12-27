@@ -39,7 +39,10 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
   a recording, the frames of each depth and the full result of the frame check are then kept nowhere.
 - Everything else about a recording (`_frames.csv`, `_stim.csv`, `_opto.yaml`, calibration, `_rois.json` with its images, snapshots) is in
   `records_folder`, in subfolders of 1000 stack IDs (`engine/files.py`), so it is found from the name of a movie, also if the movie was moved.
-  Readers look beside the movie first: older recordings have the files there.
+- `_framelog.csv` (`storage.frame_details`, off by default, on in `newrig.empty`; `engine/framelog.py`): a row for each saved frame. Writer threads only append a note
+  to a list; a thread of its own makes the rows and writes them every 0.5 s. Two-photon: the acquisition process sends number, end and lost scans of its frames in
+  batches, and the engine joins them with the time-stamped answers of the devices (`Link.readings`, `twophoton/framedetails.py`). Widefield: in the camera
+  process (`recorder.FrameDetails`). Fiber recordings have the times of every image in `_aux.h5`. `framelog.add_table` puts it into an open NWB file as `TimeIntervals`.
 - While a recording runs, Python's search for unused objects is off in the camera processes, and online compression
   leaves the disk alone for 10 s whenever more than 4 frames wait.
 - After Stop or at the end, a camera that still writes waiting frames says so four times a second. The engine gives up a
@@ -73,7 +76,10 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
 - `rig.engine` chooses engine and window (`ENGINES` in `rigs.py`), so another kind of setup does not touch this engine.
 - Settings that a device brings along are not stored in profiles and do not make a profile "changed".
 - **Untested devices** (`Device.words`, `drivers.untested`): without `tried: true` in its file a real device is called "untested" where it is chosen or listed. If a setup uses one, the
-  startup checklist gets a line for it and the log a warning. It stops nothing. Simulated devices are never in it.
+  startup checklist gets a line for it and the log a warning. The line stops nothing. Simulated devices are never in it.
+- **First use of an untested device** (`engine/firstuse.py`, `drivers/checks.yaml`, `gui/firstuse_window.py`): `drivers.connect()` gives a stage, manipulator, laser or power control without `tried: true` a
+  `first_use` limit before it is opened. The base classes ask it at each order and refuse, never clip, what is above `most` of the checks that have not worked yet. The answers count for one state of the driver:
+  its code, its wiring and its scales. The window sends nothing to a device but Stop. See [Untested devices](setups-and-devices.md#untested-devices).
 - **Stages on a COM port** (`drivers/serial_stage.py`): motor numbers, travel and counts per µm have to be entered, else the port is not opened. If a move is refused or an answer is missing, all axes
   are stopped. None is ever sent home from here. `ZERO_BY_HAND`: can somebody give the controller a new zero at its panel? Then the zero has to lie away from the travel, as with the MCM5000
   (`zero_too_near`). It is false only where the maker's manual rules it out (MPC-200, MCM3000, Zaber).
@@ -97,6 +103,13 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
   only (serial number, cooling, trigger delay, name, wavelength, port) is cleared with it.
 - A setup made in the window for setups (`rig.made_in_pyris`) does not start its hardware when a device of the user's settings lacks an entry
   (`newrig.refusal`), and never falls back to simulated ones. One that is not the checked device is named in the log.
+- **Details and limits** (`drivers/details.py`, `gui/device_details.py`): of every device, in the window for a new setup on hover, below the choice and in a window of
+  their own. They come from its file in `devices/`, the `note` of its driver and, for NI boards, `drivers/ni_models.py`. Nothing is refused because of them.
+  How they are written: [Details and limits of a device](setups-and-devices.md#details-and-limits-of-a-device).
+- **What a device needs** (`drivers/needs.py`): other devices, settings and rates that a chosen device needs and the setup does not have, told in a window at the choice,
+  below the device and on the last page. See [What a device needs from the others](setups-and-devices.md#what-a-device-needs-from-the-others).
+- **Only hardware of this lab** (`drivers/lab_devices.py`): what the page Devices offers at first, from the lab-config. A filter only; nothing about a lab is in pyRIS.
+  See [The hardware of your lab](setups-and-devices.md#the-hardware-of-your-lab).
 - **Recommended computer** (`engine/computer.py`): cores, memory and disk for the chosen devices, shown on the page Devices of the window for a new setup beside what
   this computer has, and written into `TODO.md`. It never refuses anything. Rules and sources: [The computer](setups-and-devices.md#the-computer).
 
@@ -322,7 +335,7 @@ to arrival order and says so.
 
 ## 5. Compression
 
-The `.wid` is always written. Online compression (off by default, switched on in Settings, *Storage*; the Imaging page only says that it is on) is a separate low-priority process that reads the
+The `.wid` is always written, unless images go straight into NWB (5a), which has no compressed copy. Online compression (off by default, switched on in Settings, *Storage*; the Imaging page only says that it is on) is a separate low-priority process that reads the
 growing file from disk; if the CPU cannot keep up it simply finishes later, so it can never drop
 frames. Output HDF5, one chunk per frame, Blosc2-zstd with bit shuffle (about 2x on simulated data;
 real data will differ) or gzip (readable by plain MATLAB). Each copy is verified byte for byte
@@ -330,7 +343,8 @@ against the `.wid` before the raw file may be deleted (off by default).
 
 ## 5a. Notes, and one file of all computers (engine/notes.py, engine/combine.py)
 
-- The raw formats stay. An `.h5` that is being written the usual way cannot be opened any more if the program is killed, a `.wid` can; so nothing is recorded into an `.h5`.
+- The raw formats stay. An `.h5` that is being written the usual way cannot be opened any more if the program is killed, a `.wid` can. So the HDF5 library is never at work
+  while images are recorded: see the next part.
 - An engine calls `notes.sign_in` once a recording runs and `notes.sign_out` when its files are closed. Both only put it into a list and never raise. The thread first
   writes to `data/recording_notes/waiting`, then the checksums (it gives up as soon as `helpers.recording()`), then to the shared folder.
 - A listener signs in as soon as it knows the stack ID. A recording without one has no notes.
@@ -344,6 +358,19 @@ against the `.wid` before the raw file may be deleted (off by default).
   time stamp. What does not fit is not used, and `clocks/<name>` says so.
 - NWB: the lab's part is in `general/pyris`. pynwb does not read a file with a group of its own in `/scratch`.
 - Every engine test that looks at its files with `found_of` also combines them, and compares what is restored (tests/test_recorded.py).
+
+### Images straight into NWB (engine/nwbmovie.py)
+
+- `storage.record_nwb`, on for setups made in the start window (`newrig.empty`), off everywhere else, not for fibers.
+- pynwb makes the file with room for the planned images (one chunk per image, allocated at once, never filled) and closes it. The writer thread then writes each image as plain bytes
+  at its place, as into a `.wid`. At the end h5py shortens the data set. The list of the places is in front of the images, so that the room behind the last one is given back.
+- Making a file takes 0.04 to 0.15 s, so the next file of a recording is made in a thread when its stack ID is known (`Ahead`), and deleted if it is not needed.
+- More images than planned (no stack ID for the next file) go into `_2.nwb`.
+- Another thread notes about once a second how many images there are. After a kill, `recover` looks for the last image that is not empty and closes the file.
+- Images are not turned to [image, x, y] during a recording: that cost a third of the speed at the disk. `combine.py` turns them.
+- The data viewer reads the images as plain bytes too (`Images`). HDF5 is only asked once where they are.
+- Free space: on Windows the planned files have their room already (`takes_all_room`), so it is not counted twice.
+- `tools/performance.py` measures the data viewer, the live view and the live tracking for both kinds of file.
 
 ### NWB file of each recording (engine/nwb.py)
 
@@ -362,7 +389,7 @@ against the `.wid` before the raw file may be deleted (off by default).
 ### Checksums (engine/checksums.py)
 
 - The kind is that of the user (`users/<user>/user.yaml`), BLAKE3 without a user. It stands as the name of the value, in a note (`"blake3": "..."`) as in the attributes of an original.
-- `combine` checks a file with the kinds of its note, and keeps them beside the chosen ones. BLAKE2b (20 bytes) is only read. The compressed copy of a `.wid` compares two files with it and keeps nothing.
+- `combine` checks a file with the kinds of its note, and keeps them beside the chosen ones. The compressed copy of a `.wid` compares two files with BLAKE2b and keeps nothing.
 
 ## 6. Opto stimulation (engine/opto.py)
 
@@ -642,7 +669,7 @@ Window, top to bottom (guidelines 5.4):
 | Main buttons | Record (the window's only primary button; from Live, too, which then stops first), Live, Stop, Snapshot, a tick per channel: save it or not |
 | Program icon | the pyRIS logo, for every window and the taskbar: `theme.set_program_icon`, picture in `gui/logo/pyris.ico` (its small sizes are drawn with fewer, thicker lines). The logo for documents is in `docs/logo/`. All in the violet of the theme Carbon (`theme.LOGO`), whatever theme is worn |
 | Opening and closing film | the logo as an iris (`gui/iris.py`, about 1.3 s): its lines are straight, stiff blades, each on a pin on a ring. Before the first window they swing aside from the closed pupil until they are the logo, while the ring turns counter-clockwise; after the shutdown checklist has been closed the same film runs backwards, clockwise. Not when only the profile is changed. It opens in the violet of the logo, because no user is chosen yet (with `--profile USER` in the accent of that user's theme), and closes in the accent of the theme that is worn. A click ends it. **The program is loaded while the logo opens** (`loader.py`, a thread of its own): first what the choice of user and setup needs, then, also during that choice, the modules of the selected setup. The logo stays open until the first part is done, and while the dialog is made. That thread only loads modules and makes no Qt object. So whatever comes before the logo in `main.py`, `gui/iris.py` and `gui/theme.py` must not load pyqtgraph or numpy. No device is open while it plays. The guidelines (5.6) want no animations: this is the only one, a deliberate exception (2026-12-24) |
-| Pages | `PageList` (gui/page_list.py) next to the page stack: icons only (names as tooltips), or icons with names; the button on top or Ctrl+B switches, kept as `display.page_names`. The usual order is that of `MODULES` there, on every computer of every setup, then what else a window has, then Quests; Channels, Devices and Settings stand apart at the lower border (`AT_THE_BORDER`). The pages that a program does not make itself come from `gui/all_pages.py`. Quests and Optics can be on every machine of a setup, switched in *Settings, Pages* (`engine/page_switch.py`, kept in `pages.yaml` beside the rig file). Names that users give the machines: `engine/aliases.py`. An entry can be dragged, or moved with its menu; `display.page_order` keeps the order, empty for the usual one. Locked pages always stand below the others, and an entry is moved only among those of its kind (`in_order`). A page keeps its name in `PAGES` in code and settings; `TITLES` has what the screen says (Acquire: Imaging, ePhys: Electrophysiology, Stim: Stimulation). So the row in the list is not the number of the page: `show_page(name)`, `page_list.item(name)`. Icons that labstyle does not have are in `gui/icons/`, drawn for this program in the same line style |
+| Pages | `PageList` (gui/page_list.py) next to the page stack: icons only (names as tooltips), or icons with names; the button on top or Ctrl+B switches, kept as `display.page_names`. The usual order is that of `MODULES` there, on every computer of every setup, then what else a window has, then Quests; Channels, Devices and Settings stand apart at the lower border (`AT_THE_BORDER`). The pages that a program does not make itself come from `gui/all_pages.py`. Quests and Optics can be on every machine of a setup, switched in *Settings, Pages* (`engine/page_switch.py`, kept in `pages.yaml` beside the rig file). Names that users give the machines: `engine/aliases.py`. An entry can be dragged, or moved with its menu; `display.page_order` keeps the order, empty for the usual one. Locked pages always stand below the others, and an entry is moved only among those of its kind (`in_order`). A page keeps its name in `PAGES` in code and settings; `TITLES` has what the screen says (Acquire: Imaging, ephys: Electrophysiology, Stim: Stimulation). So the row in the list is not the number of the page: `show_page(name)`, `page_list.item(name)`. Icons that labstyle does not have are in `gui/icons/`, drawn for this program in the same line style |
 | Footer | frame count and thin progress bar, rate, write queue, dropped frames (missing in the camera counter or blank, counted while writing), free disk |
 
 Colour meaning (guidelines 4): blue = main action, selection, an activity running; green = as
@@ -718,21 +745,21 @@ after a restart because devices are opened at start.
 - Emission is switched on only after every check of a run has passed, and off again if its start fails. A laser that
   does not confirm "off" is reported as an error (its TTL line is low all the same).
 - Manual laser in the calibration tab is off by default and marked CAUTION; it uses the power set there.
-- Test outputs (page Channels, `Engine.outputs`, `set_output`; also of the ePhys, there through `Core.test`): every digital output by hand, only while idle. They go
+- Test outputs (page Channels, `Engine.outputs`, `set_output`; also of the ephys, there through `Core.test`): every digital output by hand, only while idle. They go
   off when the page is left and before every run. The button shows the state the board has confirmed.
 - Galvo test (same panel): galvo X, galvo Y or both move on a sine around `calibration.center_v` until switched off;
   both share the amplitude (default `calibration.half_range_v`; refused beyond `galvo.limit_v`) and the frequency (up to
   100 Hz, default 1 Hz). The sine is a board waveform (`SineGenerator`), not a timer. An axis that is not tested waits
   at the centre. The laser stays as it is, so off unless it is switched on by hand. Every change of an output during the
   test stops the sine and starts it again, so a light switched off is off at once. Afterwards the galvos are parked.
-- Test inputs (`gui/input_tests.py`, Channels pages of the auxiliary recorder and of the ePhys): only looks at what is read anyway, four times per second and only while the page is
-  seen; with a closed loop that needs the computer as rarely as the other plots (`live_view.due`). The outputs of the ePhys are on that page too.
+- Test inputs (`gui/input_tests.py`, Channels pages of the auxiliary recorder and of the ephys): only looks at what is read anyway, four times per second and only while the page is
+  seen; with a closed loop that needs the computer as rarely as the other plots (`live_view.due`). The outputs of the ephys are on that page too.
 - The test pulse of the Opto page is a board waveform (`pulse_generator`), so its length does not depend on the window.
 - **If the program crashes or is killed, a recording goes on to its planned end** (`engine/alone.py`, `tests/test_alone.py`), because the cameras, the board and the two-photon
   scan have processes of their own. They notice within a second that the window is gone. A small window (`gui/alone_panel.py`) then tells until when it records, and has a
   button that stops it. Afterwards, and at once if nothing was recorded, the processes close the files, switch the outputs off and end. A pyRIS that is started meanwhile waits for it.
   Not without the window: a two-photon z series (the program moves the stage) and the stack ID of a next file, so the recording goes on in the present file. `_acq.json` and
-  the reference image are then missing; the pulses of the stimulation are written as planned when each file begins. The ePhys core ends with its window, because its currents
+  the reference image are then missing; the pulses of the stimulation are written as planned when each file begins. The ephys core ends with its window, because its currents
   need somebody who looks. A camera that gives no image for 10 s ends by itself.
 - PMTs, laser power, imaging
   laser, opto laser and the lights of the fibre photometry belong to the process of the window. `engine/guard.py` starts a small process that waits for the end
@@ -768,7 +795,7 @@ after a restart because devices are opened at start.
   Auxiliary recorder: its board; its stimulation lines are not touched before a module is armed.
   - The devices open by themselves when the engine is made, and their drivers switch off what they can while they open. The steps wait
     for that (60 s at most), switch off once more and take only a confirmed answer as done.
-  - It never moves a stage, never homes one and never opens a shutter. (A Thorlabs Elliptec mount for the laser power turns once while it opens, because it cannot know its angle; the laser's shutter is closed before.) The check itself sends nothing to the stage;
+  - It never moves a stage, never homes one and never opens a shutter. (A Thorlabs rotation mount for the laser power turns once while it opens, because it cannot know its angle; the laser's shutter is closed before.) The check itself sends nothing to the stage;
     its position is read all the time, as before.
   - The gain of the PMTs goes to the start value of the profile (`default_percent`), as before; the PMTs stay off.
   - An opto laser on the auxiliary board is not in the list: pyRIS does not connect to it, and only the Stimulation page speaks of it.
@@ -1061,9 +1088,9 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
 - The branch `coverage` has the result (`tools/coverage_note.py`): the percentage per folder and the files with most lines left in its `README.md`,
   every night in `history.csv`. The page of the run has a report with every line (`coverage-lines`).
 - Lines in processes that pyRIS starts count too. A process that is killed writes nothing, so the true value is a little higher.
-- Linux draws the virtual reality without a graphics card (extra `vr`). `engine/vr/scene.py` is left out: it runs only on the card, never in Python.
+- Linux draws the virtual reality without a graphics card (extra `vr-screen`). `engine/vr/scene.py` is left out: it runs only on the card, never in Python.
 - Low values are expected for `drivers/`: the tests have only simulated devices. A covered line was run, which does not mean that its result was checked.
-- By hand: `uv run --group coverage --extra twophoton --extra behaviour coverage run tools/part_of_tests.py 1/1`, then `coverage combine` and `coverage report`.
+- By hand: `uv run --group coverage --extra digitizer-ni-flexrio --extra behaviour-camera coverage run tools/part_of_tests.py 1/1`, then `coverage combine` and `coverage report`.
 
 ## User profiles
 
@@ -1081,7 +1108,6 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
   which side changed, whatever the clocks say. If both did, the later `saved` wins and the other goes to `users/.replaced`.
   A deleted file goes to `.deleted` in both places; only if it is found there is it deleted on the next computer, so a NAS that was emptied deletes nothing.
   A damaged file never replaces a good one.
-- *Old profiles* (`rigs/<setup>/profiles/<name>.yaml`) are copied once; `users/this_computer.json` lists which.
 - *Themes.* `gui/themes.yaml` gives other values to the colour roles of labstyle, which stays an unchanged copy. `theme.wear` puts them
   into its `COLOR` and applies the style again. Painted items keep the colours they were made with, so an open window is made anew.
   Sizes, fonts, plot lines and image colours are the same in all, and so is the meaning of each colour (tested).
@@ -1153,7 +1179,7 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
   running file once more. Two auxiliary files cannot have one name: the second keeps its temporary one, with the stack ID inside. An ID taken
   for a file that was not needed (stop just before the change) stays unused; the log says so. IDs whose files
   already exist are passed over.
-- A recording that is started by an ePhys setup is divided by it (`engine/ephys/series.py`), see "Files of a long recording" in the section ePhys.
+- A recording that is started by an ephys setup is divided by it (`engine/ephys/series.py`), see "Files of a long recording" in the section ephys.
   If that runs on the other computer, the imaging takes the length of the files and their stack IDs from its file (`stackid.Led`). If no number comes until half of the
   time before the change is over, it takes one itself.
 - Every file is like that of a recording started by hand: .wid, .wii, frames csv (frame from 0), `_acq.json`, and the
@@ -1363,8 +1389,33 @@ while the resonant scanner turns round.
 **A scan head for the opto laser** (`hardware.opto_scan_head`, none now). Without it the laser lights the whole field and an event with
 targets is refused. With it the page has the targets of the widefield setups, on the two-photon image or made from the ROIs, in pixels
 of the full field, and sequences of them. Expansion and checks are `engine/opto.expand`, with lines as ticks. This works in the
-simulation. For a real one its driver is missing, because it depends on the hardware: two analog outputs that follow `Pulses.galvo_t`,
-`galvo_v` on the line clock. `ni_resonant` refuses it until then.
+simulation. On a real one two analog outputs (`drivers/ni_aim.py`) follow `Pulses.galvo_t`, `galvo_v` on the line clock. They are on a second board
+(`galvo.device`), because all analog outputs of a board share one clock; with galvos for imaging the clock is that of the pixels (`scanner.pixel_clock_out`).
+A third output sets a Pockels cell or AOM (`laser.power_control: analog`, driver `modulated`), so each event has its own power (`Pulses.mw`). `laser.gate`
+says what makes the pulses: the TTL line, with the modulator at its level at most 1 ms before, or the modulator alone, in whole lines, and then without light only in the
+turn-round. A thread fills the buffer 4 s ahead; if it falls behind or no clock comes for 0.3 s, the outputs are written directly: no light, parked. No
+hardware has been tried.
+
+**The imaging laser switched with the mirrors** (`power.timed`, `beam.py`; no hardware tried). Two galvos: the modulator is one more channel of the analog output
+task of the scanner, one sample per pixel (`beam.Waves`). Resonant: one sample per line on a second board, clocked by the line pulse at `power.clock_in`
+(`drivers/ni_light.py`, `beam.lit`). `ni_light.Fed` gives the samples `power.ahead_s` (time series: `ahead_recording_s`) before they are played, takes power and
+second power from the shared world, and says as `power_at` from which sample on a new power holds. If it falls behind, all outputs go dark.
+
+- *Two lasers in turn* (`second_laser`, `acquisition.lasers`): `ScanPlan.lasers` is 2, and `layers` counts each depth twice; `depths` is the number of piezo layers.
+- *Imaging beam as stimulation laser* (`laser.beam: imaging`, driver `imaging_beam`): `Pulses.visit` has the times in pixels: leave, light, back. The scan position
+  goes on counting, and the beam comes back to where the scan is. `on` and `off` are the lines that the light touches. `_stim.csv` has `dark_from_s` and `dark_to_s` besides.
+- *Gates of PMTs* (`gate.py`): lines in the digital output task of the opto line, closed `gate_before_us` before each pulse until `gate_after_us` after it.
+
+**Holographic stimulation** (`hardware.slm`, `slm.py`, `drivers/slm/`; no hardware tried). `Pulses.patterns` has one `Pattern` for each different group of targets, `which` says the pattern of each
+pulse. The phase comes from the weighted Gerchberg-Saxton method on 40,000 of the pixels, in smaller and smaller steps (whole ones do not converge for two or three spots of different strength);
+the places are µm that follow from the wavelength, `slm.focal_mm` and `pitch_um`. The power of the laser is chosen so that the strongest target gets what was entered.
+
+- *Changes*: the SLM has no part in the timing. The scan process (`Keeper`) says in the shared world as `slm_wanted` which pattern is next, 10 ms after the last light of the one before. A thread of the
+  main process (`Shower`) writes it and says so in `slm_shown` after `slm.settle_ms`. When the board gets the samples of a pulse (`slm.ahead_s` before they are played), the Keeper lets it through only if its own pattern
+  is in `slm_shown`; what was decided once holds for the whole pulse. So a slow or lost SLM, or a program that hangs, gives dark pulses, never light at wrong places.
+- *Dark time*: at least `ahead_s` + 0.21 s + `write_ms` + `settle_ms` between two different patterns, else the plan is refused.
+- *An SLM as a screen* (`monitor.py`): a process of its own draws with GLFW and OpenGL over its screen, reads the framebuffer back and compares every pixel. The packages are those of the VR.
+- *Calibration*: as below, with µm of the hologram in place of volts, in `slm.calibration_file`; each mark is a pattern of its own.
 
 Its calibration (`head.py`, *Calibrate...* on the page) gives volts for pixels of the full two-photon field. The method of 7 does not work
 here: a PMT has no image of where the opto beam is, it sees its light at every pixel. So the opto laser writes marks:
@@ -1562,6 +1613,11 @@ turned by more than 0.5 degrees, a warning says that this may be a different ROI
 4. Stop ends the series, also on the way. It ends by itself with an error if the stage does not arrive or a recording is not complete, because the
    next one would most likely fail as well. Power and gains go back to what they were, and only then the next recording can begin.
 5. The wavelength cannot be changed during the series, power and gain not on the way.
+6. *Follow drift* (`drift.py`; `drift.offered`, off on rig2-2p and rig4-2p): in round 1 a live view at each place, with its power and gains, gives images at
+   `drift.range_um` above and below. Later the depth with the highest similarity and the shift there (`register.py`) say where the tissue is; the stage follows
+   until less than 0.4 µm in x and y and 0.7 µm in z is left, at most three times. More than `drift.most_um` from round 1 ends the series. `_acq.json`: `location.drift`.
+7. A place can have a plan of its own for the opto laser, only with a scan head: `record["opto"]`, the plan and the first and last round. What is left of the drift
+   is added to its targets. *Same for all* and *Take present* leave it alone, since targets belong to one place.
 
 *Keep* in the list of a loaded file copies its places into the saved locations, with what was recorded there if the file says so.
 
@@ -1648,6 +1704,9 @@ that thread for the first z series, and the 3D window when it is first opened: s
   measurements, and gives way to one. It is used for 15 rounds at most, a measured one for 40: further ones only drew dark lines beside
   the dendrites. Rather too wide than too narrow: 20 % too narrow brought much less in made-up images, 40 % too wide did no harm to them as a whole.
   On 42 real z series (2 µm steps, no beads to compare with) 35 gave one, 7.1 to 9.4 µm in z and 0.9 to 1.2 µm sideways; the others had 6 to 11 good fits of the 12 that are needed.
+- Large stacks: `sharpen.py` holds two copies of the stack beside its images, and `psf_guess.py` looks at more than 100 million voxels in parts. `sharpen.room_for` asks for the free memory
+  before any is taken, and leaves 1.5 GB, because a computer without free memory gets slow for a recording, too. The program that shows the images reads them depth by depth.
+- What a file of another microscope does not say about its depths is asked (`Layout.step_known`), never assumed. `OtherMovie.as_depths` makes a z series of images that the file calls nothing or times.
 - *A second look at each mark* (`secondlook.py`). In the lab's z series the public network is as sure of many an edge of a dendrite as of a spine. What tells them apart is what it says
   there in mirror images and in the depths above and below, and how near a dendrite is: five numbers, weighed by a logistic regression, because a few hundred answers bear no
   more. How bright, round or wide the mark is in the image, and whether it stands apart, added nothing. In 200 places of recordings that it had not learned from, it put the spine before
@@ -2056,6 +2115,9 @@ ported; its sensor is (`drivers/ball/rotary_encoder.py`).
   before and above 3 counts half. A signal is a position: it moves by counts / 256 x gain and wraps at ±10 V. Outputs: running, visual flow,
   rotation, and the number of the perturbation in volts. Number 1 holds visual flow and rotation, others only give their voltage.
 - **Rotary encoder**: one count is 1 mV for 1 s, in reports of 4 ms, so everything behind the driver is the same for both sensors. Its values are not halved.
+- **Encoder at a counter** (`drivers/ball/quadrature_encoder.py`): the board counts the edges of A and B, pyRIS reads the counter every 4 ms and
+  reports the difference, so nothing is lost between two readings. A count is made one degree of NI's angle, because NI does not say what its "ticks" are
+  with X2 and X4. Its values are not halved.
 - **Calibration** (`calibration.py`): turns of the ball by hand x circumference / raw counts, because this needs no knowledge about the sensor's
   resolution, distance and angle. The outputs stay in volts as in LabVIEW; new is cm per volt in the `.ach` file (-256 x cm per count / gain). It is kept in
   the setup's folder with the sensor it was made with, and not used with another. A simulated ball has its own file. The speed in the window comes from
@@ -2090,7 +2152,7 @@ ported; its sensor is (`drivers/ball/rotary_encoder.py`).
   delays of up to 33 ms remain there (97 ms before). Not measured on Windows or with a real sensor.
 - Not run with a real sensor or board: `rigs/rig4-2p-aux/vrcontrol/TODO.md`.
 
-## ePhys (engine/ephys/, gui/ephys/, drivers/patch/, drivers/electrodes/, drivers/lines/)
+## Ephys (engine/ephys/, gui/ephys/, drivers/patch/, drivers/electrodes/, drivers/lines/)
 
 Issue #116. Shreyas, 2026-12-24: all of ephys in pyRIS, no Open Ephys beside it, with its detectors and spike sorting written anew; patch clamp with recording,
 stimulation and the virtual reality in closed loop, on any NI board, whether or not an amplifier of Axon Instruments is there; planned for rig 4. The rest of this section are the
@@ -2154,8 +2216,8 @@ choices made for that.
   `tetrode_drive.on` is set; the process that reads the board knows nothing of it.
 - **Several boards** each have an engine and a process of their own. `EphysPage.places` has all that belong to the setup, also those on the other computer.
 - **Cutting and stack IDs** are those of the auxiliary recorder (`splitter.py`, `follower.py`). Started here, the Record button takes the place of the trigger channel.
-- **Main and listener** (`started_by`; issues #178 and #252; leader and follower in the code): in an ePhys setup `trigger` or `here`; in an imaging
-  program empty, or the name of the ePhys setup, read only by
+- **Main and listener** (`started_by`; issues #178 and #252; leader and follower in the code): in an ephys setup `trigger` or `here`; in an imaging
+  program empty, or the name of the ephys setup, read only by
   `gui/ephys/starter.py`. A board in the imaging program is always `trigger`. If it is main, the engine of the imaging calls `before_start` when all checks are
   done and the stack ID is told, and `EphysEngine.start_first` begins the recording by software (`Core.record(early=True)`). Once the trigger rises,
   `Core._take_over` moves `rise` there, so stimulation, pulse lists and `.oebin` are as if it had begun with the trigger. If the trigger does not come within
@@ -2226,7 +2288,8 @@ Shreyas, 2026-12-24: the EEG recorded so far with Open Ephys and HACER-MAN has t
 - **Driver for SpikeGadgets** (issue #535; `drivers/electrodes/spikegadgets.py`): reads the Main Control Unit over Ethernet, as Trodes does, whose published source (GPL-3.0 or later)
   describes the protocol. Not through Trodes and its network interface, because that would put a second program between the board and the file, with a delay for the closed loop and
   possible losses that pyRIS cannot see. One UDP packet is one sample, so 30,000 of them come per second; they are taken in the thread that reads the board, out of 64 MB that the
-  system keeps for it. Tried only against an imitation: 1024 electrodes at 30 kHz for 20 s over the network interface of one Linux computer, none lost, with a fifth of one core.
+  system keeps for it. The port is opened only at the network card that leads to the unit. Windows allows that although Trodes has the port at all cards, and tells neither, so
+  pyRIS first asks Windows which program has the port (`drivers/udp_ports.py`), only while it connects. Tried only against an imitation: 1024 electrodes at 30 kHz for 20 s over the network interface of one Linux computer, none lost, with a fifth of one core.
   How long the head of a packet is depends on the headstage; the driver looks at some packets before it listens and refuses what does not fit. A damaged packet counts as lost and
   does not end the recording.
 - **The rest of the SpikeGadgets hardware** (issue #574; the bytes in `drivers/spikegadgets.py`, the USB socket as a driver of its own, `spikegadgets_usb.py`, which only
@@ -2299,7 +2362,7 @@ between, pulses), train on and off, number of trains, start.
 
 ### In line with the images
 
-Shreyas, 2026-12-24: the stimulation in line with the ePhys traces; EEG, patch clamp and injected current over the imaging trace, and the other way round;
+Shreyas, 2026-12-24: the stimulation in line with the ephys traces; EEG, patch clamp and injected current over the imaging trace, and the other way round;
 icon buttons for each.
 
 - **All pulses in one list** (`core.Given`): protocols and rules are planned when they start and listed as they pass (`_plan`, `_begin_pulses`), cut where they
@@ -2307,7 +2370,7 @@ icon buttons for each.
   Protocols and rules are known to some milliseconds on a real board; the recorded command and light tell their true sample.
 - **Start trigger in the raw data:** `.oebin` has `start_trigger` (`high_at_sample`, `low_at_sample`), which readers of the format ignore. So the raw data folder
   alone is enough to line up a recording.
-- **Clocks** (`trace.Source.line_up`): the images last frames / rate by the clock of the imaging board, the trigger is high as long by the ePhys clock. If both
+- **Clocks** (`trace.Source.line_up`): the images last frames / rate by the clock of the imaging board, the trigger is high as long by the ephys clock. If both
   agree to 0.03 s + 0.03 %, the ratio is taken for the difference of the clocks. "pyRIS start trigger out" rises with the first exposure of a file and
   goes low at its end, or 10 ms earlier if another file follows, so the end is right to about 10 ms.
 - **Reading** (`trace.Reader`): lowest and highest value of each 256 samples of all channels, once, in a thread; short stretches from the file itself. 480 MB took 0.3 s
@@ -2316,7 +2379,7 @@ icon buttons for each.
   keep the room free, so that they stay in line.
 - **Not live:** the two programs run on two computers and exchange only the stack ID and the start trigger.
 
-### The page Stimulation of the ePhys program
+### The page Stimulation of the ephys program
 
 - `engine/ephys/stim.py` offers only what this program gives itself (`EphysStim`): Patch clamp with a cell; DBS and Transcranial with a headstage that can give current. The lines of ECT, TMS and so on belong to
   other programs, and showing them here would only say so.
@@ -2348,6 +2411,8 @@ the one of the lab's protocol (Jordan 2021): Luigs & Neumann Mini 25, SM-5.
 - **Driver** (`drivers/manipulator/sm5.py`): from the maker's description of the interface V1.8. The messages are compared in a test with those that
   LandNSM5 (Michael Graupner) and holypipette (Romain Brette) send to real boxes. An answer does not say to which message it belongs, except that to the beginning of a
   connection: after silence everything begins with this one, so that a late answer is not taken for the next one.
+- **SM-10** (`drivers/manipulator/sm10.py`): the same form and numbers of messages without a connection, compared in holypipette, LN-Remote and Lnscope-GUI. An answer names
+  its message, not its axis. After silence a question that is asked nowhere else marks the place from which answers count again; only Stop is sent before that, and then once more.
 - **Sensapex uMp** (`drivers/manipulator/ump.py`, issue #604): the maker's library libum, called with ctypes from their package `sensapex`. The Python part of that package is not
   used: it repeats and corrects moves by itself, up to five times, and frees a stuck axis with a relative step, which moves twice if it arrives twice.
   - The device says whether it still moves (`moves`), how far its axes go (`travel`), how near it comes (`arrived_um`), and keeps to the speed of the way (`keeps_speed`). One that
@@ -2357,7 +2422,13 @@ the one of the lab's protocol (Jordan 2021): Luigs & Neumann Mini 25, SM-5.
     fresh and from the library's memory, where such an axis is left out.
   - Numbers from 20 on are refused: these are Sensapex's stages and pressure controls.
   - Tried with the maker's library 1.504.7 on Linux against an imitated uMp-4 in the network: ways, stop, lost confirmations, silence.
-- Not run with a real box or a real uMp.
+- **Scientifica** (`drivers/manipulator/scientifica.py`; the card itself, also of the stages: `drivers/motion_card.py`): commands as in ACQ4 and Micro-Manager.
+  - The way along a tilted pipette is made of the motors X and Z, because no public program orders the card's own approach mode from a PC, and ACQ4 found that setting its angle
+    switches it. The axes that pyRIS shows are independent of each other: `approach` = Z / sin(angle), `x` = X - cos(angle) * `approach`. An order that is sent again keeps to the line
+    of the first one, also when only one of the two motors has arrived.
+  - Speeds are never set: versions 2 and 3 of the card read the same number differently.
+  - The card says what it runs (`type`): the stage driver refuses a manipulator, this one a stage.
+- Not run with a real box, a real uMp or a real PatchStar.
 
 ## Virtual reality (engine/vr/, gui/vr/, drivers/vr_screen/, vr_position/, vr_marker/)
 

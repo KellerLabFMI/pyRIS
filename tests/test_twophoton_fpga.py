@@ -65,7 +65,7 @@ class Library:
 
 
 def bitfile(signature):
-    pytest.importorskip("nifpga", reason="uv sync --extra twophoton")
+    pytest.importorskip("nifpga", reason="uv sync --extra digitizer-ni-flexrio")
     folder = os.environ.get("PYRIS_BITFILES")
     if not folder:
         pytest.skip("PYRIS_BITFILES is not set")

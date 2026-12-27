@@ -1,0 +1,10 @@
+name: Spinning disk set by hand
+what: "Any other spinning disk, also an own build; its speed is entered"
+kind: disk
+driver: by_hand
+automatic: false
+settings:
+  disk: {name: Spinning disk set by hand}
+limits:
+  - "pyRIS cannot see whether the disk turns: light on a disk that stands can damage it."
+  - "Without the number of images in one turn, pyRIS cannot warn of stripes."

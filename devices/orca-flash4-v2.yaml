@@ -1,0 +1,44 @@
+# Hamamatsu ORCA-Flash4.0 V2 (C11440-22CU), 16 bit, fastest scan. Times: Hamamatsu's instruction manual C11440-22CU (version 1.6). The same as the V3.
+name: Hamamatsu ORCA-Flash4.0 V2
+what: "sCMOS camera, 2048 x 2048, 100 Hz at full frame with Camera Link, 30 Hz with USB 3"
+kind: camera
+driver: dcam
+match: C11440-22  # its model number
+automatic: false
+settings:
+  camera:
+    interface: ''
+  sensor:
+    width: 2048
+    height: 2048
+    pixel_um: 6.5
+    line_time_us: 9.74436  # the value that the camera reports is used
+    bits: 16
+    start_delay_rows: 10  # as the V3; its own manual does not say it. CHECK
+    frame_overhead_rows: 10
+    modes:
+      Readout:
+        Standard scan: {}
+        Slow scan: {speed: 1, line_time_us: 32.4812, note: "Slow scan: a little less noise."}
+      Shutter:
+        Rolling: {}
+        Global reset: {shutter: reset, note: "Global reset: all rows start together. Use light only while all of them expose."}
+      Defective pixels:
+        "As measured": {}
+        "Corrected": {defects: true, note: "The camera replaces pixels: the images are no longer raw data."}
+    dual_half_readout: true
+    roi_x_step: 32  # the manual: size in steps of 512 and 8, place in steps of 32 and 4. The camera refuses what it cannot do
+    roi_y_step: 8
+    roi_symmetric_vertical: false  # any place is possible; the fastest one is around the middle
+    pixel_rate_hz: 0
+    timestamp: none  # the number comes with each frame
+    readout_overlap: false  # edge trigger: exposure, then readout
+    frame_overhead_us: 0  # as rows, above
+details:
+  Software: "Hamamatsu DCAM-API"
+  Connection: "Camera Link or USB 3"
+  Noise: "1.9 electrons (rms), 1.5 in slow scan"
+limits:
+  - "Over USB 3 only 30 images per second at full frame, over Camera Link 100."
+  - "Two of them on one computer: not known whether Hamamatsu's driver allows it, because pyRIS runs each camera in a process of its own."
+source: https://pdf.directindustry.com/pdf/hamamatsu/digital-camera-orca-flash40-v2-lifescience/13622-352437.html

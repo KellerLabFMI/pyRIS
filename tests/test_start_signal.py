@@ -178,7 +178,7 @@ def test_images_belong_to_the_recording_by_the_time_of_the_edges(name, tmp_path)
 
 def test_the_camera_records_with_the_recorder_beside_it(name, tmp_path):
     for library in ("av", "onnxruntime"):
-        pytest.importorskip(library, reason="uv sync --extra behaviour")
+        pytest.importorskip(library, reason="uv sync --extra behaviour-camera")
     from pyris.engine.behaviour.engine import BehaviourEngine
     aux, eye = copy.deepcopy(AUXREC), copy.deepcopy(BEHAVIOUR)
     for cfg in (aux, eye):

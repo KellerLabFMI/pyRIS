@@ -20,8 +20,9 @@ from pathlib import Path
 import numpy as np
 
 from ...engine.auxrec.device import AnalogIn
-from ...engine.device import Wire
+from ...engine.device import Need, Wire
 from ...engine.sampling import InputLimits
+from ..needs import wired
 
 # type of the 1401: name, inputs, samples a second of one input and of several together, clock H in MHz
 MODELS = {2: ("Micro1401", 4, 250e3, 250e3, 4.0), 3: ("Power1401", 16, 400e3, 400e3, 10.0), 4: ("Micro1401 mk II", 4, 500e3, 500e3, 10.0),
@@ -63,6 +64,7 @@ class CedAnalogIn(AnalogIn):
     driver, title = "ced", "CED 1401"
     wiring = (Wire("ced.input_range_v", "Range of its inputs (± V)", "number", start=True, hint="As set in the 1401 with the program Try1401: 5 or 10"),
               Wire("channels.*.input", "Input", "ai"))
+    needs = (Need("Inputs that are measured against ground (RSE): a 1401 has no others.", wired("RSE"), fix=(("analog_in", "terminal"), "RSE", "Set Against ground")),)
     note = "ai0 is ADC input 0. Its inputs are measured against ground."
     _dll = _hand = None
     _runs = False

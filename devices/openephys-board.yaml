@@ -5,3 +5,14 @@ kind: electrodes
 driver: openephys
 automatic: false
 settings: {}
+details:
+  Headstages: "RHD2000, up to eight at ports A to D"
+  Analog inputs: "8, -5 to 5 V"
+  Digital inputs: "8"
+  Highest rate: "30 kHz"
+  Connection: "USB 3"
+limits:
+  - "It records only: no current through the electrodes."
+  - "Its gateware has to be 0.3 to 1.x. Version 2.0 is refused."
+  - "Close the Open Ephys program first."
+source: https://open-ephys.github.io/acq-board-docs/

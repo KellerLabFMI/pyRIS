@@ -43,6 +43,7 @@ import time
 
 import numpy as np
 
+from ...engine.device import Need
 from ...engine.ephys.settings import ONIX_HEADSTAGES as HEADSTAGES
 from ...engine.ephys.settings import ONIX_RANGES as RANGES
 from ...engine.ephys.settings import ONIX_VOLTS, at_once
@@ -71,6 +72,10 @@ class Onix(CountedBoard):
     note = ("Say in Settings which headstage is at which port: only then does pyRIS give it power. Close Bonsai first. A1-1 is the first electrode at port A, B1-1 at port B.")
     channels = tuple({"name": f"CH{k}", "input": f"A1-{k}", "units": "uV"} for k in range(1, 65))
     digital, analog = 8, 12
+    needs = (Need("The headstage at its port, entered in Settings, ONIX. Without it the port gets no voltage, and the wrong one can break the headstage.",
+                  lambda cfg, beside: cfg["onix"]["headstage"] in HEADSTAGES),  # on purpose without a button that enters it
+             Need(f"{RATE:,.0f} samples per second: this headstage has no other rate.", lambda cfg, beside: float(cfg["electrodes"]["sample_rate_hz"]) == RATE,
+                  fix=(("electrodes", "sample_rate_hz"), RATE, "Set 30 kHz")))
     source, stream = "ONIX", "headstage-64"
 
     def __init__(self, cfg: dict, **_):

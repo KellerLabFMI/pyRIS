@@ -10,9 +10,10 @@ import time
 import numpy as np
 
 from ...engine.auxrec.device import AnalogIn
-from ...engine.device import Wire
+from ...engine.device import Need, Wire
 from ...engine.sampling import InputLimits
 from .. import mcc
+from ..needs import wired
 
 RANGES = (5.0, 10.0)  # plus and minus
 
@@ -20,6 +21,8 @@ RANGES = (5.0, 10.0)  # plus and minus
 class MccAnalogIn(AnalogIn):
     driver, title = "mcc", "Measurement Computing board"
     wiring = (Wire("mcc.device", "Serial number of the board", "text", needed=False, hint="Empty: the only one"), Wire("channels.*.input", "Input", "ai"))
+    needs = (Need("Inputs that are measured against ground (RSE) or differential: this board has no AI SENSE.", wired("RSE", "DIFF"),
+                  fix=(("analog_in", "terminal"), "RSE", "Set Against ground")),)
     note = "ai0 is CH0."
     _device = None
     _runs = False

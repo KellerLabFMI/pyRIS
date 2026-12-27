@@ -1,4 +1,4 @@
-"""What the drivers of the ePhys page have in common: boards for patch clamp (drivers/patch/), boards with headstages for electrodes
+"""What the drivers of the ephys page have in common: boards for patch clamp (drivers/patch/), boards with headstages for electrodes
 (drivers/electrodes/), and the digital lines of an NI board beside the latter (drivers/lines/)."""
 
 from __future__ import annotations

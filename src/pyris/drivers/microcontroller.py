@@ -1,7 +1,7 @@
 """An Arduino Uno or Mega, a Teensy 4, a Raspberry Pi Pico or an ESP32 with the firmware of pyRIS (firmware/pyris_io), one connection for everything that pyRIS does with it: its
 outputs (valves/microcontroller.py) and its inputs (behaviour_board/microcontroller.py). A serial port can be opened only once.
 
-It speaks the Harp protocol, so the serial port and the messages are those of harp-serial of the Harp developers (extra harp, MIT licence).
+It speaks the Harp protocol, so the serial port and the messages are those of harp-serial of the Harp developers (extra behaviour-board-harp, MIT licence).
 
 Safety: the board times each pulse. Before each one it has to confirm its length; it refuses one that is longer than the limit it was given for this output. pyRIS asks for its state
 several times during `silence_s`; when that stops, the board sets all outputs low by itself, and says so afterwards. After a restart of the board nothing is an output until pyRIS
@@ -51,7 +51,7 @@ class Board:
         try:
             from harp.device import client
         except ImportError as error:
-            raise RuntimeError("the packages for Harp are missing (uv sync --extra harp)") from error
+            raise RuntimeError("the packages for Harp are missing (uv sync --extra behaviour-board-harp)") from error
         self.r, self._refused = _registers(), client.DeviceError
         self.port, self.users, self.problem = port, 0, ""
         self._using = threading.Lock()  # one message at a time: the answer to the first would else count for the second

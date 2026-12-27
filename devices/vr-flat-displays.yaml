@@ -6,3 +6,5 @@ automatic: false
 settings:
   screen:
     shape: flat
+limits:
+  - "Both need the same resolution, rate and height, side by side on the desktop of Windows."

@@ -17,6 +17,7 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from ..engine import focus
 from ..engine.config import resolve_path, top_count, unusual_modes
 from ..engine.ephys.drawing import FULL
 from ..engine.endings import raw_ending
@@ -55,7 +56,7 @@ MODE_LABELS = {"simultaneous": "Simultaneous",
                "minimal_crosstalk": "Minimal crosstalk (alternating + guard)",
                "sequential": "Sequential (LED from before the first row to after the last)"}
 PAGE_ICONS = ("camera", "ephys", "channels", "mouse", "lightning", "virtual-reality", "film-strip", "quests", "crosshair", "prism", "clipboard", "plug", "gear")
-PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Calibration", "Optics", "Recordings", "Devices", "Settings")
+PAGES = ("Acquire", "Ephys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Calibration", "Optics", "Recordings", "Devices", "Settings")
 TRACE_WINDOW_S = 60.0
 
 
@@ -146,6 +147,19 @@ class MainWindow(BaseWindow):
         self.left.setContentsMargins(0, 0, 4, 0)
         self.left.setSpacing(8)
         self._build_timing()
+        self.confocal = None
+        if engine.confocal is not None:
+            from .confocal_panel import ConfocalPanel
+            self.confocal = ConfocalPanel(engine)
+            self.confocal.changed.connect(self._disk_changed)
+            self.confocal.exposure_wanted.connect(self._take_exposure)
+            self.left.addWidget(self.confocal)
+        self.focus_steps = None
+        if focus.present(self.cfg):
+            from .focus_panel import FocusPanel
+            self.focus_steps = FocusPanel(engine)
+            self.focus_steps.changed.connect(self._focus_changed)
+            self.left.addWidget(self.focus_steps)
         self._build_channels()
         self._build_roi()
         self._build_recording()
@@ -242,7 +256,7 @@ class MainWindow(BaseWindow):
         """For what a subclass has at the right of the images of the Acquire page (Borders)."""
 
     def _build_more_pages(self) -> None:
-        """For pages that a subclass has between Acquire and ePhys in its PAGES."""
+        """For pages that a subclass has between Acquire and ephys in its PAGES."""
 
     def _settings_page(self, sections=None, **more) -> SettingsPage:
         return SettingsPage(self.engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
@@ -320,7 +334,7 @@ class MainWindow(BaseWindow):
     def _show_compression(self):
         """Switched on and off in Settings, Storage; here only that it is on."""
         st = self.cfg["storage"]
-        on = bool(st["online_compression"])
+        on = self.engine.compresses
         if on:
             self.compression_note.set("warning" if st["delete_raw_after_verify"] else "active", "Compressed copy (.h5) is on" + (
                 ", then the .wid is deleted" if st["delete_raw_after_verify"] else ""))
@@ -436,6 +450,20 @@ class MainWindow(BaseWindow):
             w.editingFinished.connect(self._update_timing)
         for w in (self.enforce_exp, self.enforce_fps):
             w.toggled.connect(self._update_timing)
+
+    def _focus_changed(self):
+        self._update_timing()
+        self._restart_live_if_running()
+
+    def _disk_changed(self):
+        if self.engine.state != "recording":
+            self._update_timing()
+
+    def _take_exposure(self, ms: float):
+        """An exposure that fits the disk."""
+        self.enforce_exp.setChecked(True)
+        self.exp.setValue(ms)
+        self._update_timing()
 
     def _build_channels(self):
         a = self.cfg["acquisition"]
@@ -707,6 +735,8 @@ class MainWindow(BaseWindow):
         self._sched = sched
         self._show_timing_fields(params, sched)
         self._label_panels(sched)
+        if self.focus_steps is not None:
+            self.focus_steps.update_state(sched)
         ms = 1e3 / sched.sample_rate_hz
         self.timing_text.setText(f"Cycle {sched.cycle_ticks * ms:.2f} ms, camera exposure "
                                  f"{sched.exposure_ticks * ms:.2f} ms, readout {sched.readout_ticks * ms:.2f} ms",
@@ -744,7 +774,7 @@ class MainWindow(BaseWindow):
                                        if files > 1 else ""))
         else:
             self.size_label.setText(f"No images are saved. Cameras and LEDs {'run for the live view' if self.live_rec.isChecked() else 'stay off'}",
-                                    detail="No channel is ticked. The start trigger, the stack ID, ePhys, the auxiliary recorder and the "
+                                    detail="No channel is ticked. The start trigger, the stack ID, ephys, the auxiliary recorder and the "
                                            "stimulation are the same as with images. With the live view the cameras and LEDs run and the "
                                            "images are shown; without it they stay off.")
         self._show_record()
@@ -810,7 +840,7 @@ class MainWindow(BaseWindow):
                 cb = QtWidgets.QCheckBox(f"Record {suffix}")
                 cb.setChecked(True)  # at every start and for other channels, so that none is missed by accident
                 cb.setToolTip("Save this channel when you record. Without the tick it is shown but gets no file. "
-                              "Without any tick Record starts everything else: ePhys, auxiliary recorder, stimulation. "
+                              "Without any tick Record starts everything else: ephys, auxiliary recorder, stimulation. "
                               "It cannot be changed during a recording.")
                 cb.toggled.connect(self._saving_changed)
                 self.show_row.insertWidget(len(self.save_boxes), cb)
@@ -1066,7 +1096,7 @@ class MainWindow(BaseWindow):
         self._show_record()
 
     def _record(self, _checked=False, *, asked=False, stack=None):
-        """asked: the missing mouse ID was accepted elsewhere (several setups started together). stack: the ePhys on the other computer has started
+        """asked: the missing mouse ID was accepted elsewhere (several setups started together). stack: the ephys on the other computer has started
         with this stack ID."""
         try:
             if stack is None and self.starter.record(self._saves_images()):
@@ -1138,7 +1168,7 @@ class MainWindow(BaseWindow):
         self._draw_targets()
 
     def _fixed_while_recording(self) -> tuple:
-        return self.mode, self.binning, self.draw_btn, self.duration
+        return self.mode, self.binning, self.draw_btn, self.duration, *(self.focus_steps.fixed() if self.focus_steps is not None else ())
 
     def _tick(self):
         before = self.engine.state
@@ -1196,6 +1226,8 @@ class MainWindow(BaseWindow):
             self.live_view.instead(state == "recording", self.done_share(), self.counter.text())
             self.stim.update_state()
             self.sensory.update_state()
+            if self.confocal is not None:
+                self.confocal.update_state(self._sched)
         busy = state != "idle"
         self.live_btn.setEnabled(not busy and bool(self._sched and self._sched.ok))
         self._show_record()
