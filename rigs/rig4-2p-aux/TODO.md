@@ -12,8 +12,7 @@ this list is done.
 - [x] GratingID: the voltages in `rig.yaml` are those of `movgrating_VR.py` in `VR_core` (revision 627), the lab's main version: 0° is 3.5 V.
       Only the copy in `VR_EEG`, for the EEG setup, puts out 0.5 V less
 - [ ] Model of the board (its name is Dev2). Is `terminal: RSE` right for all inputs? The `.ach` files do not say it
-- [ ] `current_stack_id_file` in the lab's private settings: the file that the main program writes, in a folder that both computers reach. The same
-      path for rig4-2p, which writes it, and for this setup, which reads it
+- [ ] Share the folder of the Main (rig4-2p) once in Windows and look at *Settings, Main and Listeners* on this computer: [how](../../docs/setups-and-devices.md#main-and-listeners-on-several-computers)
 
 **To check with the real board**
 

@@ -226,12 +226,10 @@ def default_sections(cfg):
                     suffix=" µs")]
     limits[0].new_row = True
     sections = [
-        ("General", ("file_prefix", "stack_id_folder", "current_stack_id_file", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
+        ("General", ("file_prefix", "stack_id_folder", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
             _Field(("file_prefix",), "File name prefix"),
             _Field(("stack_id_folder",), "Folder with the lab's stack IDs",
                    tip="On the NAS, the same for all setups. Empty: test numbers of this computer."),
-            _Field(("current_stack_id_file",), "File with the running stack ID",
-                   tip="Written before each recording starts, for the listeners: programs that record along."),
             _Field(("records_folder",), "Folder for the details of recordings",
                    tip="Frame lists of recordings that lost frames, stimulation, ROIs, snapshots. The save folder gets only the movies with their settings. "
                        "Recordings made before a change are then found only without these."),

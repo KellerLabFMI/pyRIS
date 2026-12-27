@@ -57,8 +57,7 @@ def _microscope(cfg: dict):
 
 def reasons(window) -> dict:
     """page -> why it is locked: on which machine of the setup it is."""
-    known = rigs.rigs()
-    return machines.lock_reasons(rigs.setups(), _own_setup(window.cfg), lambda opens: known[opens].computers if opens in known else ())
+    return machines.lock_reasons(rigs.setups(), _own_setup(window.cfg), rigs.computers_of)
 
 
 def make(window, page: str) -> QtWidgets.QWidget:

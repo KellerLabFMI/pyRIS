@@ -100,17 +100,18 @@ def test_setup_is_saved_read_again_and_stays_off_the_hardware(engine, folder):
 
 @pytest.mark.parametrize("cameras, lights, by, mode", [
     (1, 1, "board", "single"), (1, 1, "camera", "single"), (1, 2, "board", "multiplexed"), (1, 2, "camera", "multiplexed"),
-    (2, 2, "board", "separate"), (2, 1, "board", "separate")])
+    (2, 2, "board", "separate"), (2, 1, "board", "separate"),
+    (3, 3, "board", "separate"), (4, 1, "board", "separate"), (1, 3, "board", "multiplexed")])
 def test_widefield_records_simulated_although_no_line_is_entered(cameras, lights, by, mode, folder, tmp_path):
     cfg = newrig.empty("widefield")
     newrig.choose(cfg, "camera", "pco-panda-42")
     newrig.choose(cfg, "board", "ni-board")
-    for d in ("led-470", "led-565-dc22")[:lights]:
+    for d in ("led-470", "led-565-dc22", "led-405")[:lights]:
         newrig.add(cfg, drivers.devices()[d])
     newrig.set_cameras(cfg, cameras)
     cfg["board"]["frames_started_by"] = by
     newrig.arrange(cfg)
-    assert cfg["acquisition"]["channel_mode"] == mode and cfg["cameras"][0]["suffix"] != cfg["cameras"][1]["suffix"]
+    assert cfg["acquisition"]["channel_mode"] == mode and len({c["suffix"] for c in cfg["cameras"]}) == len(cfg["cameras"]) == max(2, cameras)
     path = folder / "a" / "rig.yaml"
     newrig.write(path, cfg)
     cfg = simulated(path, tmp_path)
@@ -208,12 +209,13 @@ def test_without_the_private_settings_nothing_is_written_there(folder, private_s
     assert "simulated devices only" in problem and newrig.write_private(folder / "a" / "rig.yaml", True) is None and not file.exists()
 
 
-def test_two_lights_at_most_and_names_of_their_own():
+def test_names_of_their_own_for_the_same_light_and_a_limit():
     cfg = newrig.empty("widefield")
     led = drivers.devices()["led-470"]
     newrig.add(cfg, led)
     newrig.add(cfg, led)
     assert len({e["name"] for e in cfg["leds"]}) == len({e["suffix"] for e in cfg["leds"]}) == 2
-    with pytest.raises(ValueError, match="2 light sources"):
-        newrig.add(cfg, led)
+    with pytest.raises(ValueError, match="8 light sources"):
+        for _ in range(7):
+            newrig.add(cfg, led)
     assert led.entry["leds"]["name"] == "LED 470"  # the definition itself does not change

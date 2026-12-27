@@ -21,7 +21,7 @@ Known, from the settings file of the LabVIEW programs (GK_RIG01_STM.ini, revisio
 - [ ] Is power set in Coherent Connection, or should pyRIS set it? Then `device: obis-405` and `device: obis-561` with the `com_port` of each. A laser answers only
       one program at a time
 - [ ] Highest power of each laser that is allowed at the fibre (`max_power_mw`, now 50 mW)
-- [ ] Windows name of the PC: `rig.computers` in the lab's private settings, and there also `current_stack_id_file`
+- [ ] Windows name of the PC: `rig.computers` in the lab's private settings. Then choose the Main in *Settings, Main and Listeners*
 
 **To check with the real devices**
 

@@ -23,7 +23,7 @@ from pathlib import Path
 
 import yaml
 
-from .engine import aliases, config, machines
+from .engine import aliases, config, shared
 from .engine.config import REPO_ROOT, _merge, around_part, kind_of, part_files, private_file, private_missing, read_rig, read_yaml, setup_id
 from .engine.renamed import carry_files, new_name
 
@@ -61,6 +61,7 @@ class Rig:
     ready: bool  # False: its wiring is not entered yet, so it only runs with simulated devices
     auxrec: tuple = ()  # the auxiliary recorders that belong to it, (setup, imaging | aux): engine/streams.py
     vr: tuple = ()  # and the virtual reality and VR controller, the same way
+    links: dict = field(default_factory=dict, compare=False, repr=False)  # LINKS -> {setup: imaging | aux}, those in use
     linked: tuple = ()  # all setups that its file names, for electrophysiology and the behaviour camera too
     made: bool = False  # in the start window, where it can be changed (engine/newrig.py)
     missing: str = ""  # its private settings are not on this computer: what to do about it. Then no hardware either
@@ -116,7 +117,8 @@ def read(path: Path) -> Rig:
     return Rig(id=setup_id(path), path=path, title=data.get("title", ""), engine=engine,
                computers=tuple(str(c).lower() for c in data.get("computers") or ()), made=made,
                auxrec=tuple((whole.get("auxrec") or {}).items()), vr=tuple((whole.get("vr") or {}).items()),
-               linked=tuple(name for key in LINKS for name, place in (whole.get(key) or {}).items() if place),
+               links=(links := {key: {n: p for n, p in (whole.get(key) or {}).items() if p} for key in LINKS}),
+               linked=tuple(name for named in links.values() for name in named),
                ready=bool(data.get("ready")) and not (made and _incomplete(path)), missing=private_missing(path), about=data)
 
 
@@ -169,7 +171,17 @@ def rigs(folder: Path | None = None) -> dict:
 def setups(folder: Path | None = None) -> dict:
     """id of the Main -> Setup with its room, machines and modules (engine/machines.py)."""
     abouts = {name: r.about for name, r in rigs(folder).items() if not r.is_part}
-    return aliases.named(machines.combine(abouts), abouts)
+    joined = {} if folder else shared.joined_here()  # Listeners made on their own computer, if this one is their Main
+    return aliases.named(shared.join(abouts, {n: told["rig"] for n, told in joined.items() if told["rig"].get("machine")}), abouts)
+
+
+def computers_of(name: str) -> tuple:
+    """The Windows names of the computers of a setup, also of a Listener that is only known from the shared folder."""
+    known = rigs().get(name)
+    if known is not None and known.computers:
+        return known.computers
+    told = shared.joined_here().get(name)
+    return (told["computer"],) if told else ()
 
 
 def _read_all(folder: Path) -> dict:
