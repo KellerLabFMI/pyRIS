@@ -205,6 +205,9 @@ class ProfileDialog(QtWidgets.QDialog):
         self.view_btn.setIcon(theme.own_icon("film-strip"))
         self.view_btn.setToolTip("Look at the recordings in any folder. No setup is needed")
         self.view_btn.clicked.connect(self._view)
+        self.clean_btn = QtWidgets.QPushButton("Clean up")
+        self.clean_btn.setToolTip("How much is in the pyRIS folder, and delete what nobody needs. Recordings and profiles stay")
+        self.clean_btn.clicked.connect(self._clean_up)
         self.next_btn = QtWidgets.QPushButton("Next")
         set_kind(self.next_btn, "primary")
         self.next_btn.clicked.connect(self._next)
@@ -212,6 +215,7 @@ class ProfileDialog(QtWidgets.QDialog):
         row.addWidget(self.delete_user_btn)
         row.addStretch(1)
         if self.starting:
+            row.addWidget(self.clean_btn)
             row.addWidget(self.view_btn)
             row.addWidget(self.train_btn)
         row.addWidget(self._cancel_button())
@@ -478,6 +482,12 @@ class ProfileDialog(QtWidgets.QDialog):
         if changed:
             users.again(journal.write)
             self._lab_is_new()
+
+    def _clean_up(self) -> None:
+        from .clean_up import CleanUpDialog
+        d = CleanUpDialog(self)
+        d.exec()
+        d.deleteLater()
 
     def _lab_is_new(self) -> None:
         """Other private settings: which setups may use their hardware, and where the users are."""

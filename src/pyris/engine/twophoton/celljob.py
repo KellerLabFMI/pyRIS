@@ -18,6 +18,7 @@ Recordings are only read.
 from __future__ import annotations
 
 import multiprocessing as mp
+import os
 import queue
 import shutil
 import tempfile
@@ -26,6 +27,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .. import helpers
 from . import cellactivity, cellimages, cells
 
 STEPS = ("read", "size", "network", "time", "find", "follow")
@@ -110,7 +112,7 @@ def at_once(plan: Plan, step=lambda name, done, of: None) -> tuple[dict, np.ndar
     """All of it in this process, for programs without a window. (images: mean, activity, highest, and with them picture, all three in one, 0 to 255; shifts, hints, see cells.py, and across: lines
     and pixels of a cell; numbers of the cells; how certain each one is; which searches found it [cell, search]: the network in one image after the other, mean
     first, and then over time, as far as they were made)"""
-    with tempfile.TemporaryDirectory(prefix="pyris_cells_") as folder:
+    with tempfile.TemporaryDirectory(prefix=f"pyris_cells_{os.getpid()}_") as folder:
         results = dict(_steps(plan, [k for k in STEPS if plan.needs(k)], Path(folder), step))
         with np.load(Path(folder) / "images.npz") as f:
             top = int(f["top"])
@@ -243,7 +245,7 @@ class CellJob:
         """What is there already is not calculated again."""
         self.stop()
         if self.folder is None:
-            self.folder = Path(tempfile.mkdtemp(prefix="pyris_cells_"))
+            self.folder = Path(helpers.scratch("cells"))
         if not plan.same_images(self.plan) or self.about and (plan.settings.diameter or plan.settings.guess) < self.about["smallest"]:
             self._has.clear()
             self.about = None

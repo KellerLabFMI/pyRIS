@@ -28,3 +28,8 @@ config/spectra/fpbase_*
 rigs/**/ball_calibration*.yaml
 # users with their profiles, copied to the NAS
 /users/
+# test coverage
+.coverage
+.coverage.*
+coverage.json
+/htmlcov/

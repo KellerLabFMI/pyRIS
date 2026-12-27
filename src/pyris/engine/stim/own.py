@@ -1,4 +1,4 @@
-"""Modules that a user makes on the Stim page: a name, one output line, and a function generator for what goes out there.
+"""Modules that a user makes on the page Stimulation or Sensory stimuli: a name, one output line, and a function generator for what goes out there.
 
 What a module is (cfg["stim_modules"]) belongs to the computer with the line; what it plays (cfg["stim"], a list of steps) to the experiment.
 Each step is a set of pulses in bursts and trains (pattern.py), each pulse with a shape. A step begins a pause after the one before.
@@ -56,6 +56,7 @@ class OwnModule(Module):
     def __init__(self, key: str, what: dict):
         self.key, self.name = key, str(what.get("name") or key)
         self.output = what.get("output", "digital")
+        self.sensory = bool(what.get("sensory"))
         self.lowest, self.highest = float(what.get("lowest_v", 0.0)), float(what.get("highest_v", 5.0))
         self.signals = {"trigger": "Output line"}
 
