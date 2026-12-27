@@ -225,7 +225,7 @@ def default_sections(cfg):
              _Field(("led_limits", "min_off_us"), "Shortest off time", "float", lo=0, hi=100000, decimals=0,
                     suffix=" µs")]
     limits[0].new_row = True
-    inputs = catalogue.choices_of(cfg, "laser.input")
+    inputs = catalogue.choices_of(cfg, "laser", "laser.input")
     sections = [
         ("General", ("file_prefix", "stack_id_folder", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
             _Field(("file_prefix",), "File name prefix"),

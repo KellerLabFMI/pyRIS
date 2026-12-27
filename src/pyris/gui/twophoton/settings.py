@@ -122,7 +122,7 @@ def sections(cfg: dict) -> list[tuple]:
                   F(("stage", "axes", a, "min"), f"{AXES[a]}: lowest position", "number"),
                   F(("stage", "axes", a, "max"), f"{AXES[a]}: highest position", "number"),
                   F(("stage", "axes", a, "invert"), f"{AXES[a]}: other direction", "bool")]
-    inputs = [(v, words) for v, words in catalogue.choices_of(cfg, "laser.input") if not v.endswith("_analog")]  # the power is not set by a voltage here
+    inputs = [(v, words) for v, words in catalogue.choices_of(cfg, "laser", "laser.input") if not v.endswith("_analog")]  # the power is not set by a voltage here
     return [
         ("General", ("file_prefix", "stack_id_folder", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
             F(("file_prefix",), "File name prefix"),

@@ -1,6 +1,7 @@
 """Lasers on a COM port that the board switches through their own input (drivers/serial_laser.py), with stand-ins that answer as the makers' documents and
 programs say. A stand-in gives light as a real one would: from its emission, its mode, and what lies at its inputs. The board's line is low throughout."""
 
+import copy
 import re
 
 import pytest
@@ -420,7 +421,7 @@ def test_the_inputs_of_the_chosen_laser_are_a_setting(engine, device, inputs):
     from pyris.gui.settings_page import default_sections
     from pyris.gui.twophoton.settings import sections
     QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    cfg = complete({**defaults(engine)})
+    cfg = complete(copy.deepcopy(defaults(engine)))
     cfg["hardware"].update(laser=device, opto=True)
     fields = {f.path: f for s in (default_sections if engine == "widefield" else sections)(cfg) if isinstance(s[3], list) for f in s[3]}
     offered = [v for v, _ in fields[("laser", "input")].options] if ("laser", "input") in fields else []
