@@ -785,6 +785,7 @@ class PlaybackPage(QtWidgets.QWidget):
                 panel.set_aspect(m.aspect)
                 panel.offer_flyback(m.skip, self._flyback)
                 panel.set_sensor_size(m.width, m.height)
+                panel.set_top_count(m.top_count)
                 self._place(panel, m)
                 panel.reset.reset()
                 panel.set_flip(*(view_flip(self.engine.cfg) if rec.other is None else (False, False)))  # the flips are those of this setup
