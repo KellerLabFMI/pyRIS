@@ -804,7 +804,8 @@ after a restart because devices are opened at start.
   size with times, depths and channels) and `plane()`, which reads one image, or some lines of it if `by_lines`. `other.OtherMovie` makes a `playback.Movie` of each
   channel. One file is a whole recording with all its channels, so what goes to another process as text is `Movie.source`: the path, "|" and the number of the
   channel. `Movie.layout` gives the z series, `Movie.whole_frames` says that a strip costs as much as a whole image. Signals: `signals_of()` of a module in `WITH_SIGNALS`,
-  asked by `trace.find`. `find_recordings` does not know these files: the list of a setup shows only its own recordings until a folder is chosen, and `listing.Listing` asks
+  asked by `trace.find`. Recordings of Trodes (`trodes.py`) have only signals: they are read piece by piece, and missing samples are found from the numbers of the samples by halves,
+  so a file of many gigabytes opens at once. `find_recordings` does not know these files: the list of a setup shows only its own recordings until a folder is chosen, and `listing.Listing` asks
   `formats.found_in`. The packages (czifile, nd2, liffile, oiffile, imagecodecs) are BSD-3-Clause; nd2 is installed without dask and ome-types, which reading does not need
   (`tool.uv.dependency-metadata` in pyproject.toml).
 - **Filters for the signals of electrodes and of a cell** (`engine/ephys/filters.py`, `gui/signal_filter.py`; issue #345), only for the view: each frequency of the
