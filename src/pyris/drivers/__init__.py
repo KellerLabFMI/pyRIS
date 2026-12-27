@@ -91,6 +91,9 @@ class Device:
     what: str = ""  # what it is for, in one sentence
     tried: bool = False  # has pyRIS been used with a real one?
     entry: dict = field(default_factory=dict)  # of ENTRY_KINDS: {list of the rig file: the entry for it}
+    details: dict = field(default_factory=dict)  # name -> value, from the maker's data sheet. Not what `settings` say already (drivers/details.py)
+    limits: list = field(default_factory=list)  # in sentences: what it cannot do, or not with pyRIS
+    source: str = ""  # address of the data sheet
     engines: list = field(default_factory=list)  # only for setups with one of these engines; empty: for all that have this kind
 
     @property
