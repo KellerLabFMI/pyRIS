@@ -237,7 +237,7 @@ other programs that run the same device, and tried with imitations only. They ar
 | ASI MS-2000 and Tiger | ASI's manual, Micro-Manager, navigate | letters of the axes, direction of z |
 | Thorlabs MCM3000 (Cerna microscopes) | Thorlabs' description of the commands, two Python programs | Stop, direction of z |
 | Zaber stages | Zaber's manual, Micro-Manager, zaber-motion | direction of z. Home it in Zaber's program first |
-| Thorlabs Elliptec ELL14 with a half-wave plate | pylablib, Micro-Manager | the angle with the least light. It turns once when pyRIS connects: shutter closed |
+| Thorlabs Elliptec ELL14 with a half-wave plate | pylablib, Micro-Manager | the angle with the least light. It turns once when pyRIS connects; pyRIS closes a shutter first, and without one does not connect it |
 | Acousto-optic modulator on an analog output | the same driver as the Pockels cell | voltages with the least and the most light |
 | Coherent Chameleon Discovery | Coherent's manual, ACQ4 | the form of its answers |
 

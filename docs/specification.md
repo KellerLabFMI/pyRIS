@@ -703,7 +703,7 @@ after a restart because devices are opened at start.
   Auxiliary recorder: its board; its stimulation lines are not touched before a module is armed.
   - The devices open by themselves when the engine is made, and their drivers switch off what they can while they open. The steps wait
     for that (60 s at most), switch off once more and take only a confirmed answer as done.
-  - It never moves a stage, never homes one and never opens a shutter. (A Thorlabs Elliptec mount for the laser power turns once while it opens, because it cannot know its angle.) The check itself sends nothing to the stage;
+  - It never moves a stage, never homes one and never opens a shutter. (A Thorlabs Elliptec mount for the laser power turns once while it opens, because it cannot know its angle; the laser's shutter is closed before.) The check itself sends nothing to the stage;
     its position is read all the time, as before.
   - The gain of the PMTs goes to the start value of the profile (`default_percent`), as before; the PMTs stay off.
   - An opto laser on the auxiliary board is not in the list: pyRIS does not connect to it, and only the Stimulation page speaks of it.
