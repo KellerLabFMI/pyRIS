@@ -32,6 +32,13 @@ class GrowingFile:
             at += len(data)
         self.size = at
 
+    def write_at(self, pieces, size: int) -> None:
+        """pieces: [(place, data)], after which the file has this size. What belongs to the present end goes first, then what is changed before it
+        (a page of a TIFF, and then the link to it). If one fails, all are given again."""
+        for at, data in sorted(pieces, key=lambda piece: piece[0] < self.size):
+            self._put(at, memoryview(data).cast("B"))
+        self.size = size
+
     def _put(self, at: int, data) -> None:
         try:
             if self._file is None:

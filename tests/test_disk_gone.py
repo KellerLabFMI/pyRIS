@@ -7,6 +7,8 @@ import numpy as np
 import pytest
 
 from pyris.engine import framelog, growing, recorder
+from pyris.engine.fiber.fiberfile import read_tif
+from pyris.engine.fiber.traces import Roi
 from pyris.engine.nwbmovie import NwbWriter
 from pyris.engine.recorder import InfoWriter, Recorder
 from pyris.engine.twophoton import worker
@@ -52,11 +54,18 @@ def _row(i):
     return {"frame": i, "counter": i + 1, "arrival": i * 0.02, "status": "ok"}
 
 
-def _record(tmp_path, n=20, per_file=20):
+def _spec_fiber(tmp_path):
+    spec = _spec_wid(tmp_path, 0)
+    config = {"stack_name": "S1", "fps": 50.0, "acquisition_start": "2026-12-27T12:00:00.000", "camera_settings": {}, "camera_model": "", "rois": [Roi("a", 4, 4, 2)]}
+    spec["outputs"][0].update(wid=str(tmp_path / "0.tif"), wii=str(tmp_path / "0_config.h5"), fiber={"aux": tmp_path / "0_aux.h5", "config": config})
+    return spec
+
+
+def _record(tmp_path, n=20, per_file=20, first=None):
     """A widefield recording with n frames given to it, and room for 20 in memory."""
     told = []
     info = InfoWriter({"fps": 50.0, "exposure_s": 0.01, "roi": [0, 0, 8, 8]}, (8, 8), False)
-    r = Recorder(_spec_wid(tmp_path, 0), per_file, 20, lambda kind, data: told.append((kind, data)), info)
+    r = Recorder(first or _spec_wid(tmp_path, 0), per_file, 20, lambda kind, data: told.append((kind, data)), info)
     if per_file < n:
         r.add_part(_spec_wid(tmp_path, 1))
     for i in range(n):
@@ -140,6 +149,31 @@ def test_a_disk_that_stays_full_ends_the_recording_once_the_memory_is_full(tmp_p
     assert time.monotonic() - began < 10 and "No space left" in r.error
     got = WidReader(tmp_path / "0.wid")
     assert len(got) == r.written[0] > 0 and [int(got.frame(i)[0, 0]) for i in range(len(got))] == list(range(len(got)))
+
+
+@pytest.mark.parametrize("at", range(4, 8))
+def test_a_fiber_recording_goes_on(tmp_path, monkeypatch, at):
+    """Full at each of the pieces that make a page: data, tags, and the link to it in the page before."""
+    disk = Disk(monkeypatch, growing.GrowingFile)
+    disk.at = at + 10
+    r, told = _record(tmp_path, first=_spec_fiber(tmp_path))
+    r.close()
+    assert disk.failed == 3 and r.error is None and r.written == [20]
+    movie = read_tif(tmp_path / "0.tif")
+    assert len(movie) == 20 and all((image == i).all() for i, image in enumerate(movie))
+    (tmp_path / "whole").mkdir()
+    r, _ = _record(tmp_path / "whole", first=_spec_fiber(tmp_path / "whole"))
+    r.close()
+    assert (tmp_path / "0.tif").read_bytes() == (tmp_path / "whole" / "0.tif").read_bytes()
+
+
+def test_a_fiber_recording_on_a_disk_that_stays_full_is_a_whole_movie_up_to_there(tmp_path, monkeypatch):
+    disk = Disk(monkeypatch, growing.GrowingFile)
+    disk.at, disk.bad = 20, 10**9
+    monkeypatch.setattr(growing, "GIVE_UP_S", 0.3)
+    r, _ = _record(tmp_path, first=_spec_fiber(tmp_path))
+    r.close()
+    assert "No space left" in r.error and len(read_tif(tmp_path / "0.tif")) == r.written[0] > 0
 
 
 def test_an_nwb_recording_goes_on(tmp_path, monkeypatch):
