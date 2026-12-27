@@ -1,0 +1,192 @@
+"""What a device needs from the other devices, settings and rates of a setup, for the window for a new setup. It says what is missing; it refuses nothing.
+
+Told in three places, and a new device brings its own:
+  OF_KIND    here: what every device of this kind needs. A new kind of device needs an entry, also if it is empty
+  needs      of the driver class: a tuple of engine.device.Need, for all devices of this driver
+  needs      in the file of the device in devices/: what only this model needs, as a list of {words, kind, any}: any of these devices or drivers is enough
+For NI boards of a known model also what ni_models.py says about the task."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from ..engine.config import has_opto
+from ..engine.device import Need
+from ..engine.twophoton.scan import GALVOS, MEMS, RESONANT
+from . import NONE, SIMULATED, catalogue, devices, load, ni_models
+
+
+@dataclass(frozen=True)
+class Missing:
+    kind: str  # of the device that needs something
+    device: str  # its file in devices/, or its driver
+    title: str
+    words: str  # what is necessary
+    where: str = ""  # kind of device that would bring it
+    fix: tuple = ()  # see Need
+
+
+# ------------------------------------------------------------------ what is there
+def is_there(cfg: dict, kind: str) -> bool:
+    """A device of this kind is chosen."""
+    return cfg["hardware"].get(kind) not in (None, "", SIMULATED, NONE, False)
+
+
+def driver_of(cfg: dict, kind: str) -> type | None:
+    """The class of the chosen driver. None: not chosen, or found automatically."""
+    name = cfg["hardware"].get(kind) if is_there(cfg, kind) else None
+    if name in devices():
+        name = devices()[name].driver
+    try:
+        return load(kind, name) if name else None
+    except ModuleNotFoundError:  # auto
+        return None
+
+
+def value(cfg: dict, kind: str, section: str, key: str):
+    """A setting as the chosen device of this kind brings it, else as it is entered."""
+    device = devices().get(cfg["hardware"].get(kind) or "")
+    return ((device.settings.get(section) or {}) if device else {}).get(key, cfg[section].get(key))
+
+
+def chosen(kind: str):
+    return lambda cfg, beside: is_there(cfg, kind)
+
+
+def moved_by(*mirrors):
+    """The scanner has mirrors of one of these kinds."""
+    return lambda cfg, beside: (scanner := driver_of(cfg, "scanner")) is not None and bool(set(scanner.mirrors) & set(mirrors))
+
+
+def program(engine: str):
+    """This computer has such a program too."""
+    return lambda cfg, beside: any(other["rig"]["engine"] == engine for other in beside)
+
+
+def _same_mirrors(cfg, beside) -> bool:
+    scanner, digitizer = driver_of(cfg, "scanner"), driver_of(cfg, "digitizer")
+    return scanner is not None and digitizer is not None and bool(set(scanner.mirrors) & set(digitizer.mirrors))
+
+
+def free_output(cfg, beside=()) -> bool:
+    """The board that moves the mirrors has an output beside theirs, as far as its model is known."""
+    digitizer = devices().get(cfg["hardware"].get("digitizer") or "")
+    board = next((b for b in ni_models.MODELS.values() if digitizer.match.lower() in b.model.lower()), None) if digitizer and digitizer.match and \
+        digitizer.driver == "ni_analog" else None
+    return board is None or board.ao is None or board.ao > 2
+
+
+def _is(engine: str):
+    return lambda cfg: cfg["rig"]["engine"] == engine
+
+
+def _head_tells(cfg, beside) -> bool:
+    camera = devices().get(cfg["hardware"].get("camera") or "")
+    return camera is not None and bool(camera.settings.get("camera", {}).get("scope", {}).get("head_orientation"))
+
+
+DIGITIZER = {RESONANT: "an FPGA digitizer", GALVOS: "detectors on the analog inputs of the NI board that moves the mirrors"}
+DIGITIZER[MEMS] = DIGITIZER[GALVOS]
+SCANNER = {RESONANT: "a resonant scanner", GALVOS: "two galvos", MEMS: "a MEMS mirror"}
+
+
+def _digitizer_words(cfg) -> str:
+    return f"A digitizer that fits these mirrors: {DIGITIZER[driver_of(cfg, 'scanner').mirrors[0]]}."
+
+
+def _scanner_words(cfg) -> str:
+    return f"A scanner that fits this digitizer: {' or '.join(SCANNER[m] for m in driver_of(cfg, 'digitizer').mirrors)}."
+
+
+# ------------------------------------------------------------------ what every device of a kind needs
+OF_KIND = {
+    "camera": (Need("A board that starts its frames, or follows them, and switches the lights.", chosen("board"), "board", applies=lambda cfg: not _is("miniscope")(cfg)),
+               Need("A board that follows its frames, or No board if nothing else records along.", chosen("board"), "board", applies=_is("miniscope"))),
+    "board": (Need("A camera whose frames it starts or follows.", chosen("camera"), "camera"),),
+    "laser": (Need("A board that gives its pulses and moves its galvos.", chosen("board"), "board", applies=lambda cfg: "board" in cfg["hardware"]),
+              Need("A resonant scanner or two galvos: with a MEMS mirror pyRIS gives no opto pulses yet.", moved_by(RESONANT, GALVOS), "scanner", applies=_is("twophoton"))),
+    "led": (Need("A board that switches it.", chosen("board"), "board", applies=lambda cfg: "board" in cfg["hardware"] and not _is("miniscope")(cfg)),),  # its own LED
+    "signal": (Need("A board with analog inputs that records it.", lambda cfg, beside: any(is_there(cfg, k) for k in ("analog_in", "patch")), "analog_in",
+                    applies=lambda cfg: "analog_in" in cfg["hardware"]),),
+    "scanner": (Need(_digitizer_words, _same_mirrors, "digitizer", applies=lambda cfg: driver_of(cfg, "scanner") is not None),),
+    "digitizer": (Need(_scanner_words, _same_mirrors, "scanner", applies=lambda cfg: driver_of(cfg, "digitizer") is not None),
+                  Need("Detectors, whose signals it takes.", chosen("detector"), "detector")),
+    "detector": (Need("A digitizer that takes its signals.", chosen("digitizer"), "digitizer"),),
+    "imaging_laser": (Need("A power control: pyRIS keeps the power at the sample below its limit with it.", chosen("power"), "power"),
+                      Need("A scanner: its shutter line keeps the light away from the sample.", chosen("scanner"), "scanner")),
+    "power": (Need("An imaging laser, whose light it dims.", chosen("imaging_laser"), "imaging_laser"),),
+    "stage": (),
+    "power_meter": (),
+    "analog_in": (Need("A board that switches the lights in turn: without it the signal of each light cannot be told.", chosen("modulation"), "modulation",
+                       applies=_is("photometry")),),
+    "modulation": (Need("A board that records the detector.", chosen("analog_in"), "analog_in"),),
+    "ball": (Need("Outputs for the speed: from there it goes to the auxiliary recorder and the virtual reality.", chosen("analog_out"), "analog_out"),),
+    "analog_out": (Need("A running sensor, whose speed it gives.", chosen("ball"), "ball"),),
+    "pulse_out": (Need("The board with the recorded inputs: the auxiliary recorder does not run without it.", chosen("analog_in"), "analog_in"),),
+    "sound_out": (Need("The board with the recorded inputs: the auxiliary recorder does not run without it.", chosen("analog_in"), "analog_in"),),
+    "valves": (Need("The board with the recorded inputs: the auxiliary recorder does not run without it.", chosen("analog_in"), "analog_in"),),
+    "led_switch": (),
+    "patch": (),
+    "amplifier": (Need("A board that records its signals and gives its command.", chosen("patch"), "patch"),),
+    "electrodes": (),
+    "lines": (Need("A board for electrodes, beside which it reads the start trigger.", chosen("electrodes"), "electrodes"),),
+    "manipulator": (),
+    "vr_screen": (Need("The position from the VR controller: without it the picture stands still.", chosen("vr_position"), "vr_position"),),
+    "vr_position": (Need("A screen that shows the virtual reality.", chosen("vr_screen"), "vr_screen"),),
+    "vr_marker": (Need("A screen, whose pictures it marks.", chosen("vr_screen"), "vr_screen"),),
+    "behaviour_camera": (Need("A start signal: images are saved while it is high.", chosen("trigger_in"), "trigger_in"),),
+    "trigger_in": (Need("A camera that it starts.", chosen("behaviour_camera"), "behaviour_camera"),),
+    "pulse_in": (Need("A camera, beside whose images it is saved.", chosen("behaviour_camera"), "behaviour_camera"),),
+    "commutator": (Need("A miniscope with a sensor for the orientation of the head, which the commutator follows.", _head_tells, "camera"),),
+}
+
+
+# ------------------------------------------------------------------ what is missing
+def _picked(cfg: dict):
+    """(kind, name in the rig file, Device or None, driver) of what is chosen."""
+    for kind in catalogue.present(cfg):
+        if is_there(cfg, kind):
+            name = cfg["hardware"][kind]
+            d = devices().get(name)
+            yield kind, name, d, d.driver if d else name
+    for led in cfg.get("leds") or []:
+        name = catalogue.light(led)
+        yield "led", str(led.get("name") or name), devices().get(name), led.get("driver") or ""
+    if "analog_in" in cfg["hardware"] and cfg.get("channels"):
+        yield "signal", "Signals", None, ""
+
+
+def needs_of(kind: str, driver: str, device=None) -> list[Need]:
+    try:
+        own = load(kind, driver).needs if driver else ()
+    except ModuleNotFoundError:  # auto
+        own = ()
+    model = [Need(n["words"], _any_of(n["kind"], n["any"]), n["kind"]) for n in (device.needs if device else ())]
+    return [*OF_KIND[kind], *own, *model]
+
+
+def _any_of(kind: str, names):
+    def met(cfg, beside):
+        name = cfg["hardware"].get(kind)
+        return name in names or name in devices() and devices()[name].driver in names
+    return met
+
+
+def missing(cfg: dict, beside=()) -> list[Missing]:
+    """What the chosen devices need and do not have. beside: the settings of the other programs on this computer."""
+    out = []
+    for kind, name, device, driver in _picked(cfg):
+        title = device.name if device and kind != "led" else name
+        for need in needs_of(kind, driver, device):
+            if (need.applies is None or need.applies(cfg)) and not need.met(cfg, beside):
+                out.append(Missing(kind, name, title, need.words(cfg) if callable(need.words) else need.words, need.kind, need.fix))
+        if device and device.match and (kind, driver) in ni_models.TASKS and has_all(cfg, kind):
+            known = [b for b in ni_models.MODELS.values() if device.match.lower() in b.model.lower()]
+            if len(known) == 1:
+                out += [Missing(kind, name, title, words) for words in ni_models.against(known[0], kind, driver, cfg).cannot]
+    return list(dict.fromkeys(out))
+
+
+def has_all(cfg: dict, kind: str) -> bool:
+    """Whether a camera has triggers, for example, only counts once there is one."""
+    return kind != "board" or is_there(cfg, "camera") or has_opto(cfg)

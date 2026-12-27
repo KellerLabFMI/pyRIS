@@ -75,11 +75,30 @@ class Wire:
         return text
 
 
+@dataclass(frozen=True)
+class Need:
+    """Something that a device needs from the rest of the setup: another device, a setting, a rate. The driver class lists them as `needs`; what all devices of a
+    kind need is in drivers/needs.py. The window for a new setup shows what is missing.
+
+    words: what is necessary, one sentence; or a function of the settings that gives it
+    met: function(settings of this program, list of those of the other programs on this computer)
+    kind: kind of device that would bring it, to say where to choose it
+    applies: a function of the settings that says whether it is needed at all
+    fix: (("board", "trigger_pulse_us"), 200, "Set 200 µs"): a setting that a button enters, and the words on the button"""
+
+    words: str | Callable
+    met: Callable
+    kind: str = ""
+    applies: Callable | None = None
+    fix: tuple = ()
+
+
 class Driver:
     driver = ""  # name used in devices/*.yaml and in the rig files
     title = ""  # name shown in the settings
     simulated = False
     wiring: tuple = ()  # of Wire: what has to be entered for this device
+    needs: tuple = ()  # of Need: what other devices, settings or rates it needs, beside what its whole kind does
     note = ""  # what somebody has to know before anything is plugged in
     match = ""  # from the device definition: text that the device's own name must contain
 

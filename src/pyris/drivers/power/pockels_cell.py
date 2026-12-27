@@ -1,12 +1,14 @@
 """Pockels cell driven by an analog output of an NI board. power.zero_v is the voltage with the least light, power.full_v
 that with the most. Not yet run on a rig."""
 
-from ...engine.device import Wire
+from ...engine.device import Need, Wire
 from ...engine.twophoton.devices import Power
+from ..needs import free_output
 
 
 class PockelsCell(Power):
     driver, title = "pockels_cell", "Pockels cell on an NI board"
+    needs = (Need("An analog output on another NI board: both outputs of the board that moves the mirrors are used by them.", free_output),)
     wiring = (Wire("power.analog_line", "Control voltage of the Pockels cell", "ao", full=True),
               Wire("power.zero_v", "Voltage with the least light (V)", "number"), Wire("power.full_v", "Voltage with the most light (V)", "number"))
 

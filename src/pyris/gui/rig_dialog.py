@@ -18,12 +18,12 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE, Panel, set_kind
 
 from .. import rigs as rigs_mod
-from ..drivers import NONE, OPTIONAL, SIMULATED, catalogue, devices, found, lab_devices
+from ..drivers import NONE, OPTIONAL, SIMULATED, catalogue, devices, found, lab_devices, needs
 from ..engine import computer, lightpath, newrig, shared, streams
 from ..engine.behaviour import several as several_cameras
 from ..engine.config import installed_cameras, kind_of, load_config
 from . import theme
-from .device_details import BoardLines, DeviceLines, board_hover, hover_in
+from .device_details import BoardLines, DeviceLines, NeedsWindow, board_hover, hover_in
 from .machine_panel import MachinePanel
 from .report_window import RequestButton
 
@@ -62,6 +62,8 @@ class RigDialog(QtWidgets.QDialog):
         self.on_computer: dict = {}
         self.lines: dict = {}  # kind -> DeviceLines, on the page Devices
         self.board_lines: list = []
+        self.missing: list = []  # of needs.Missing, of the kind that is asked for
+        self.needs_window = None
         self.this_computer = None  # computer.Here, as soon as it is known
         self.setWindowTitle(f"pyRIS: change the setup {self.name}" if path else "pyRIS: new setup")
         self.setMinimumSize(860, 640)
@@ -555,6 +557,7 @@ class RigDialog(QtWidgets.QDialog):
                 self.devices_lay.addWidget(self._entries_panel(kind, known[kind]))
         self.devices_lay.addStretch(1)
         self._recommend()
+        self._show_needs()
 
     def _kind_panel(self, kind, known) -> Panel:
         panel = Panel(catalogue.kind_name(kind))
@@ -601,6 +604,34 @@ class RigDialog(QtWidgets.QDialog):
         for lines in self.lines.values():  # opto stimulation, for example, needs more of the board
             lines.again()
         self._recommend()
+        self._look_at_needs(kind)
+
+    def _show_needs(self) -> list:
+        """What the chosen devices need of each other stands below each of them."""
+        self.missing = needs.missing(self.cfg, [c for k, c in {**self.kept, **self.cfgs}.items() if k != self.kind])
+        for kind, lines in self.lines.items():
+            lines.show_needs([m for m in self.missing if m.kind == kind])
+        return self.missing
+
+    def _look_at_needs(self, kind: str) -> None:
+        """After a choice: a window says what this device needs, and what another one has lost by it."""
+        before = self.missing
+        new = [m for m in self._show_needs() if m.kind == kind or m not in before]
+        if new:
+            # not inside the signal of the list, which is still closing
+            QtCore.QTimer.singleShot(0, self, lambda: self._tell_needs(kind, new))
+
+    def _tell_needs(self, kind: str, missing: list) -> None:
+        if self.page != 1 or kind not in self.lines or not self.isVisible():
+            return
+        self.needs_window = NeedsWindow(missing, self)
+        self.needs_window.fixed.connect(self._fix)
+        self.needs_window.open_below(self.lines[kind])
+
+    def _fix(self, fix) -> None:
+        (section, key), value, _ = fix
+        self.cfg[section][key] = value
+        self._show_needs()
 
     def _set_cameras(self, n):
         newrig.set_cameras(self.cfg, n)
@@ -627,7 +658,7 @@ class RigDialog(QtWidgets.QDialog):
         for d in known:
             box.addItem(d.words, d.id)
         hover_in(box)
-        what = DeviceLines(lambda: self.cfg)
+        what = self.lines[kind] = DeviceLines(lambda: self.cfg)
         what.show_device(box.currentData())
         box.currentIndexChanged.connect(lambda _i: what.show_device(box.currentData()))
         button = QtWidgets.QPushButton("Add")
@@ -654,7 +685,11 @@ class RigDialog(QtWidgets.QDialog):
         except ValueError as error:
             self.msg.set("warning", str(error))
             return
+        kind = devices()[device_id].kind
+        before = self.missing
         self._refill()
+        if new := [m for m in self.missing if m not in before]:
+            QtCore.QTimer.singleShot(0, self, lambda: self._tell_needs(kind, new))
 
     def _remove(self, place, index):
         newrig.remove(self.cfg, place, index)
@@ -842,6 +877,9 @@ class RigDialog(QtWidgets.QDialog):
         self.checked_box.setChecked(bool(complete) and all(self.cfgs[k]["rig"].get("ready") and newrig.wiring(self.cfgs[k]) == self.before.get(k) for k in complete))
         rows = [("", f"{len(open_)} still open. Until then {'what they belong to' if several else 'the setup'} runs with simulated devices only:")] if open_ else \
             [("ok", "Everything that the devices need is entered.")]
+        for k, cfg in self.cfgs.items():
+            others = [c for other, c in {**self.kept, **self.cfgs}.items() if other != k]
+            rows += [("warning", f"{f'{self._called(k)}: ' if several else ''}{m.title} needs: {m.words}") for m in needs.missing(cfg, others)]
         self.todo.set_rows(rows + [("warning", text) for text in open_])
 
     def _save(self):

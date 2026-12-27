@@ -323,6 +323,24 @@ A device needs at least one detail or limit (`tests/test_device_details.py`).
 After *Look on this computer* the page *Lines and ports* says for each board that is entered what it has and whether it fits. A model that is not in the
 list is asked for its values; what it does not tell is never a reason to call it unfit. Nothing is refused because of it.
 
+### What a device needs from the others
+
+Shown in a window when the device is chosen, below it, and on the last page. Nothing is refused because of it. A new device brings its needs with it:
+
+- **All devices of a kind:** `OF_KIND` in `drivers/needs.py`. A new kind needs an entry there, also if it is empty.
+- **A driver:** `needs` of its class, a tuple of `Need` (`engine/device.py`): the words, a function that says whether it is met, the kind of device that would
+  bring it, and for a harmless setting a `fix`, which a button enters. Without a `fix` it is only said: so for everything that can do damage by a wrong value.
+- **One model:** `needs` in its file in `devices/`:
+
+  ```yaml
+  needs:
+    - words: "A scanner with two galvos."
+      kind: scanner
+      any: [ni_galvos]  # devices or drivers; one of them is enough
+  ```
+
+- **An NI board of a known model:** what `drivers/ni_models.py` says about the task.
+
 ### The hardware of your lab
 
 *Only hardware of this lab* in the window for a new setup offers
@@ -345,7 +363,8 @@ itself, which is public.
 
 1. Choose what it does (widefield, two-photon, ...), what else is on this computer ([several kinds in one setup](#several-kinds-in-one-setup)), a short
    name and a title.
-2. Choose its devices. *Only hardware of this lab* is ticked as long as the [lab-config says what the lab has](#the-hardware-of-your-lab); without the tick
+2. Choose its devices. If one needs something that is not there yet, such as a scanner that fits the digitizer, a window says so, and where to choose it. It
+   stands below the device until it is there. You can go on without it. *Only hardware of this lab* is ticked as long as the [lab-config says what the lab has](#the-hardware-of-your-lab); without the tick
    you see everything that pyRIS supports. What you do not know yet can stay open. For an LED that is not in the list, take LED of
    another wavelength and enter it. In the lists, hover over a device to read its details and limits; the most important limits also stand below what
    you chose, and *Details* opens all of them. A widefield setup can have up to eight [cameras on one optical path](widefield.md#three-or-more-cameras).

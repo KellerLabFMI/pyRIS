@@ -9,7 +9,7 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, set_kind
 
-from ..drivers import details, devices
+from ..drivers import catalogue, details, devices
 from . import theme
 from .detach import on_screen
 
@@ -64,6 +64,7 @@ class DeviceLines(QtWidgets.QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(4)
         self.what = theme.label("", wrap=True)
+        self.needs = theme.StatusList()
         self.limits = theme.StatusList()
         self.button = QtWidgets.QPushButton("Details and limits")
         self.button.setIcon(theme.icon("info"))
@@ -73,8 +74,10 @@ class DeviceLines(QtWidgets.QWidget):
         row.addWidget(self.button)
         row.addStretch(1)
         lay.addWidget(self.what)
+        lay.addWidget(self.needs)
         lay.addWidget(self.limits)
         lay.addLayout(row)
+        self.show_needs([])
         self.show_device("")
 
     def show_device(self, device_id: str | None) -> None:
@@ -84,7 +87,7 @@ class DeviceLines(QtWidgets.QWidget):
         if about is None:
             return
         self.what.setText(f"{about.what} {_tried(device_id)}".strip())
-        self.limits.set_rows([("warning", words) for words in about.limits[:MOST]])
+        self.limits.set_rows([("idle", words) for words in about.limits[:MOST]])
         self.limits.setVisible(bool(about.limits))
         more = len(about.limits) - MOST
         self.button.setText(f"Details and {more} more {'limit' if more == 1 else 'limits'}" if more > 0 else "Details and NI boards" if about.boards else "Details")
@@ -93,20 +96,25 @@ class DeviceLines(QtWidgets.QWidget):
         """Another choice changed what is needed of this one."""
         self.show_device(self.device)
 
+    def show_needs(self, missing: list) -> None:
+        """drivers.needs.Missing of this device: they stay here until they are met."""
+        self.needs.set_rows([("warning", f"Needs: {words}") for words in dict.fromkeys(m.words for m in missing)])
+        self.needs.setVisible(bool(missing))
+
     def open(self) -> None:
         self.window_ = DetailsWindow(self.device, self._cfg(), self)
         self.window_.open_below(self.button)
 
 
-class DetailsWindow(QtWidgets.QFrame):
-    """Everything about one device. Closes at a click beside it, or with Esc."""
+class _Window(QtWidgets.QFrame):
+    """Closes at a click beside it, or with Esc."""
 
-    def __init__(self, device_id: str, cfg: dict, parent=None):
+    def __init__(self, name: str, parent=None):
         super().__init__(parent, QtCore.Qt.WindowType.Popup)
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
         theme.set_kind(self, "bar")
-        about, gap = details.of(device_id, cfg), SIZE["gap"]
-        self.setAccessibleName(f"Details of {about.title}")
+        gap = SIZE["gap"]
+        self.setAccessibleName(name)
         outside = QtWidgets.QVBoxLayout(self)
         outside.setContentsMargins(gap, gap, gap, gap)
         area = QtWidgets.QScrollArea()
@@ -119,34 +127,6 @@ class DetailsWindow(QtWidgets.QFrame):
         self.lay.setSpacing(gap)
         area.setWidget(self.inside)
         outside.addWidget(area)
-        self._text(f"<b>{html.escape(about.title)}</b>", "")
-        self._text(html.escape(f"{about.what} {_tried(device_id)}".strip()))
-        if about.facts:
-            self._head("Details")
-            grid = self._grid((2, 5))
-            for r, (name, value) in enumerate(about.facts):
-                grid.addWidget(self._label(html.escape(name)), r, 0)
-                grid.addWidget(self._label(html.escape(value), ""), r, 1)
-        if about.limits:
-            self._head("Limits")
-            self._text(_list(about.limits).removeprefix("<br>"), "")
-        if about.before:
-            self._head("Before it is plugged in")
-            self._text(html.escape(about.before), "")
-        if about.boards:
-            self._head("NI boards for this task")
-            grid = self._grid((2, 5))
-            same: dict = {}
-            for board, verdict in about.boards:
-                same.setdefault((not verdict.cannot, verdict.cannot or verdict.know), []).append(board.model)
-            for r, ((fits, why), models) in enumerate(sorted(same.items(), key=lambda row: (not row[0][0], len(row[0][1])))):
-                grid.addWidget(theme.StatusDot("ok" if fits else "warning", "Fits" if fits else "Does not fit"), r, 0, QtCore.Qt.AlignmentFlag.AlignTop)
-                grid.addWidget(self._label(f"{', '.join(models)}{'.' if why else ''} {html.escape(' '.join(why))}", ""), r, 1)
-        if about.source:
-            link = self._text(f"<a href='{html.escape(about.source, quote=True)}'>Source of these values</a>")
-            link.setOpenExternalLinks(True)
-            link.setToolTip(about.source)
-        self.lay.addStretch(1)
 
     @staticmethod
     def _label(text: str, kind: str = "secondary") -> QtWidgets.QLabel:
@@ -183,6 +163,70 @@ class DetailsWindow(QtWidgets.QFrame):
             at.moveBottom(screen.bottom())
         self.setGeometry(on_screen(at, [screen]))
         self.show()
+
+
+class DetailsWindow(_Window):
+    """Everything about one device."""
+
+    def __init__(self, device_id: str, cfg: dict, parent=None):
+        about = details.of(device_id, cfg)
+        super().__init__(f"Details of {about.title}", parent)
+        self._text(f"<b>{html.escape(about.title)}</b>", "")
+        self._text(html.escape(f"{about.what} {_tried(device_id)}".strip()))
+        if about.facts:
+            self._head("Details")
+            grid = self._grid((2, 5))
+            for r, (name, value) in enumerate(about.facts):
+                grid.addWidget(self._label(html.escape(name)), r, 0)
+                grid.addWidget(self._label(html.escape(value), ""), r, 1)
+        if about.limits:
+            self._head("Limits")
+            self._text(_list(about.limits).removeprefix("<br>"), "")
+        if about.before:
+            self._head("Before it is plugged in")
+            self._text(html.escape(about.before), "")
+        if about.boards:
+            self._head("NI boards for this task")
+            grid = self._grid((2, 5))
+            same: dict = {}
+            for board, verdict in about.boards:
+                same.setdefault((not verdict.cannot, verdict.cannot or verdict.know), []).append(board.model)
+            for r, ((fits, why), models) in enumerate(sorted(same.items(), key=lambda row: (not row[0][0], len(row[0][1])))):
+                grid.addWidget(theme.StatusDot("ok" if fits else "warning", "Fits" if fits else "Does not fit"), r, 0, QtCore.Qt.AlignmentFlag.AlignTop)
+                grid.addWidget(self._label(f"{', '.join(models)}{'.' if why else ''} {html.escape(' '.join(why))}", ""), r, 1)
+        if about.source:
+            link = self._text(f"<a href='{html.escape(about.source, quote=True)}'>Source of these values</a>")
+            link.setOpenExternalLinks(True)
+            link.setToolTip(about.source)
+        self.lay.addStretch(1)
+
+
+class NeedsWindow(_Window):
+    """What the devices need that is not chosen or set yet. fixed(fix): a button of it was pressed, see engine.device.Need."""
+
+    fixed = QtCore.Signal(tuple)
+
+    def __init__(self, missing: list, parent=None):
+        super().__init__("Needed for this device", parent)
+        for title in dict.fromkeys(m.title for m in missing):
+            self._head(html.escape(f"{title} needs"))
+            for m in {m.words: m for m in missing if m.title == title}.values():
+                self._text(html.escape(m.words), "")
+                if m.where:
+                    self._text(html.escape(f"Choose it under {catalogue.kind_name(m.where)}."))
+                if m.fix:
+                    button = QtWidgets.QPushButton(m.fix[2])
+                    button.clicked.connect(lambda _=False, fix=m.fix: self._fix(fix))
+                    row = QtWidgets.QHBoxLayout()
+                    row.addWidget(button)
+                    row.addStretch(1)
+                    self.lay.addLayout(row)
+        self._text("You can go on without it, but the device does not work, or not fully, until this is there.")
+        self.lay.addStretch(1)
+
+    def _fix(self, fix) -> None:
+        self.close()
+        self.fixed.emit(fix)
 
 
 class BoardLines(QtWidgets.QWidget):

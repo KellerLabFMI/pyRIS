@@ -13,3 +13,7 @@ limits:
   - "No pulses of an opto laser yet."
   - "Mirror and detectors have to be on the same board."
 source: https://doi.org/10.1038/s41467-025-62534-y
+needs:
+  - words: "The Varioptic lens on an NI USB-845x: this adapter switches the amplifier of the mirror, and without it no scan starts."
+    kind: stage
+    any: [varioptic-lens]

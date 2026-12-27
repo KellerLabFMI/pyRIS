@@ -61,6 +61,7 @@ MODELS = {b.model: b for b in (
     replace(_small("USB-6003", 100e3, 5e3, LOW_COST), counters=None, pulses=None),
     _small("USB-6009", 48e3, 0, "https://people.ece.cornell.edu/land/courses/ece5030/labs/s2014/NI6008manual.pdf",
            "Its analog outputs give 0 to 5 V only, and its digital lines are high until a program sets them."),
+    NiBoard("PXIe-6386", 8, 14.29e6, 14.29e6, True, 2, 3.3e6, 8, 10e6, True, 4, 4, source=SPECS + "pxie-6386-specs/page/specs.html"),
     NiBoard("PCIe-6738", 0, 0, 0, False, 32, 1e6, 2, 10e6, None, 4, 4, source=SPECS + "pcie-6738-specs/page/specs.html"),
 )}
 
