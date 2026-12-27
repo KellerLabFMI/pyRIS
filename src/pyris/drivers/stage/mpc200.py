@@ -11,6 +11,9 @@ authors of ACQ4), so it is refused here.
 One controller has up to four drives, and a move goes to the one that is selected at the box. pyRIS keeps to the drive that is selected when it connects and
 refuses to move if another one is selected later: that could be a pipette.
 
+The zero is the upper end of the travel, found by the controller itself when it is calibrated (manual of the MPC-385), so there is no new one by hand. In
+its Diagonal mode the display counts from the present place; whether C does so too is not known. pyRIS would take that for a movement and stop.
+
 Not yet run with a real one. CHECK there with small moves, first of all the direction of z.
 """
 
@@ -27,6 +30,7 @@ PAUSE_S = 0.002  # between two commands (manual)
 
 class Mpc200(SerialStage):
     driver, title = "mpc200", "Sutter MPC-200"
+    ZERO_BY_HAND = False
     wiring = wiring("16 for MP-285, MP-225 and MOM, 21.3333 for MP-845 and MP-865, 12.8 for MT-800", counts_needed=True)
 
     def __init__(self, *a, **k):

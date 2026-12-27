@@ -7,6 +7,9 @@ with a return and is answered with one line: "scientifica" with Y519, "ver" with
 The size of a count depends on the version: 0.1 µm for 2, 0.01 µm for 3. Micro-Manager goes by the baud rate instead, but a card of version 3 goes back to
 9600 baud when its power was off (ACQ4), and would then be moved ten times too little. So the version is asked for, and both baud rates are tried.
 
+The zero can be set anywhere (LinLab, ACQ4), and whether that is possible at a control device too is not known. So pyRIS moves the stage only if its zero lies
+away from the allowed travel, as with the MCM5000.
+
 LinLab must be closed: only one program can have the port. Not yet run with a real one. CHECK there with small moves, first of all the direction of z; and
 the positions against the display of LinLab.
 """

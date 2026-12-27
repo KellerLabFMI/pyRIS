@@ -240,7 +240,9 @@ other programs that run the same device, and tried with imitations only. They ar
 - **Dispersion compensation** (DeepSee of the InSight) stays as it is set in the maker's program.
 - **Lights with a TTL input** (CoolLED, Lumencor, Thorlabs DC2200, Prizmatix) need no driver: take *LED of another wavelength* and enter its line.
 - **Not supported on purpose:** the older Sutter MP-285 controller. It can crash when its knob box is used while a computer talks to it (documentation of ACQ4).
-- **Cameras with fewer than 16 bits** are refused, because pyRIS would not see when an image is saturated.
+- **These cameras are read with 16 bit only.** If one gives fewer, pyRIS refuses it, because it would not see when an image is saturated.
+- **Zero of the stage.** The controllers of ASI have a button for a new zero, and those of Scientifica may have one. As with the MCM5000, pyRIS then takes control only if the zero lies
+  away from the allowed travel: see [the two-photon page](two-photon.md). At the MPC-200, the MCM3000 and Zaber's stages nobody can set a new zero by hand.
 
 ## Untested devices
 

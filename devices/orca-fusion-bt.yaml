@@ -13,6 +13,7 @@ settings:
     height: 2304
     pixel_um: 6.5
     line_time_us: 4.867647  # fast scan; the value that the camera reports is used
+    fast_mode: {}  # pyRIS reads it with 16 bit only
     dual_half_readout: false  # from the top to the bottom
     roi_x_step: 4
     roi_y_step: 4

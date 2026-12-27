@@ -75,7 +75,8 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
 - **Untested devices** (`Device.words`, `drivers.untested`): without `tried: true` in its file a real device is called "untested" where it is chosen or listed. If a setup uses one, the
   startup checklist gets a line for it and the log a warning. It stops nothing. Simulated devices are never in it.
 - **Stages on a COM port** (`drivers/serial_stage.py`): motor numbers, travel and counts per µm have to be entered, else the port is not opened. If a move is refused or an answer is missing, all axes
-  are stopped. None is ever sent home from here.
+  are stopped. None is ever sent home from here. `ZERO_BY_HAND`: can somebody give the controller a new zero at its panel? Then the zero has to lie away from the travel, as with the MCM5000
+  (`zero_too_near`). It is false only where the maker's manual rules it out (MPC-200, MCM3000, Zaber).
 - **Hamamatsu and Andor cameras** (`drivers/pylablib_camera.py`): each value is read back after it was set. A region, exposure or frame rate that the camera cannot do is refused instead of
   taking the nearest one, and so is a camera that reads more slowly than the settings say, because then the light of one channel would fall into the images of the other. The counter starts
   at 1 in each recording; with Hamamatsu it has the gaps that the stamp of the camera shows. Andor's driver does not say which images are gone when its memory is full: the recording ends with an error then.

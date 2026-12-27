@@ -6,6 +6,9 @@ the MS-2000, 115200 at the Tiger.
 
 Each axis is asked for alone: the positions of several come in the order of the cards in the controller, not in the order of the question (navigate).
 
+The button ZERO of the controller makes the present place the new zero, and ends a move that was ordered here (manual, "MS2000 Operation"). So pyRIS moves
+the stage only if its zero lies away from the allowed travel, as with the MCM5000.
+
 Not yet run with a real one. CHECK there with small moves, first of all the direction of z; the letters of the axes at a Tiger can be others than X, Y, Z.
 """
 

@@ -7,7 +7,7 @@ the setup can say (motor, invert). The travel has to be entered: a stage without
 from __future__ import annotations
 
 from ..engine.device import Wire
-from ..engine.twophoton.devices import Stage
+from ..engine.twophoton.devices import Stage, zero_too_near
 
 
 def wiring(counts_hint: str = "", counts_needed: bool = False) -> tuple:
@@ -27,6 +27,7 @@ class SerialStage(Stage):
 
     COUNTS = None  # per µm, the same for all axes of this controller. None: has to be entered for each axis
     MOTORS = (1, 2, 3)
+    ZERO_BY_HAND = True  # somebody can give the controller a new zero at its panel. False only where the maker's manual rules it out
     TIMEOUT_S = 0.5
     port = None
 
@@ -70,6 +71,18 @@ class SerialStage(Stage):
     def _under_way(self) -> dict:
         """Motor -> counts it was sent to, of the axes that have not arrived. For controllers where one command moves several axes."""
         return {int(self._motor(a)): round(v * self._factor(a)) for a, (low, high, v) in self._ways.items() if low != high}
+
+    def take(self):
+        if self.ZERO_BY_HAND:
+            for a in self.axes:
+                why = zero_too_near(a, *self._travel(a))
+                if why:
+                    raise RuntimeError(why)
+        super().take()
+
+    def _z_first(self) -> list:
+        """The axes, in the order in which they are stopped: z can touch something."""
+        return sorted(self.axes, key=lambda a: not a.startswith("z"))
 
     def _hello(self) -> None:
         """What has to be set or checked before the first position. Nothing may move."""
