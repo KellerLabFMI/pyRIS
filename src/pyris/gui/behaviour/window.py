@@ -331,9 +331,10 @@ class BehaviourWindow(BaseWindow):
         self.what.addItem("All images", "all")
         self.what.addItem("A few images", "some")
         self.what.addItem("Only the values", "none")
-        self.what.setToolTip("The points of all images that were followed are saved in each case.\n"
-                             "Only the values: no images. The tracking then follows every image, and gives way to nothing.\n"
-                             "As long as it is not ready, or if it has failed, the images are saved all the same.")
+        self.what.setToolTip("The values of every image that is followed are saved in each case: body parts, pupil.\n"
+                             "A few images: one in so many seconds, uncompressed. Only the values: none.\n"
+                             "Then an image waits until its values are saved. If they do not come within 4 s, the image itself is saved.\n"
+                             "As long as nothing is followed, all images are saved.")
         self.what.setCurrentIndex(self.what.findData(save["images"]))
         self.what.activated.connect(lambda _i: self._saving(images=self.what.currentData()))
         self.every = QtWidgets.QDoubleSpinBox()
@@ -360,10 +361,11 @@ class BehaviourWindow(BaseWindow):
         if format_of(save) not in FORMATS:  # another quality, from the rig.yaml
             self.format.addItem(f"Motion JPEG (.avi), quality {save['quality']}", format_of(save))
         self.format.activated.connect(self._format_chosen)
-        g.body.addWidget(theme.form_field("File format", self.format))
         g.body.addLayout(theme.side_by_side(theme.form_field("Saved are", self.what), self.every_field, theme.form_field("Exposure", self.exposure)))
-        self.few_note = theme.Status("warning", "Body parts cannot be followed again later in images that were not saved.")
+        self.few_note = theme.Status()
         g.body.addWidget(self.few_note)
+        self.format_field = theme.form_field("File format", self.format)
+        g.body.addWidget(self.format_field)
         g.body.addWidget(self._region_row("save"))
         self.ending = QtWidgets.QLineEdit(str(save["ending"]))
         self.ending.setMaxLength(20)
@@ -382,7 +384,7 @@ class BehaviourWindow(BaseWindow):
         g = self._group("Live tracking")
         t = self.cfg["tracking"]
         self.follow = QtWidgets.QCheckBox("Follow body parts while the camera runs")
-        self.follow.setToolTip("It takes only images that were saved already, and leaves images out when it is not fast enough. It never holds up the recording.")
+        self.follow.setToolTip("It never holds up the recording. When it is not fast enough, it leaves images out. If not all images are saved, those are saved then.")
         self.follow.setChecked(bool(t["on"]))
         self.follow.clicked.connect(lambda on: self._tracking(on=on))
         g.body.addWidget(self.follow)
@@ -426,7 +428,8 @@ class BehaviourWindow(BaseWindow):
         binning = self._number("binning", 1, 16, 0, "", "So many pixels in each direction become one for the tracking. The images are saved at full size.\n"
                                                       "More: faster, and the body parts look smaller to the network. It has to be as in the training.")
         rate = self._number("max_rate_hz", 0, 1000, 0, " per s", "Images that are followed at most. What is reached is said above.\n"
-                            "If a large network can hardly follow the camera, a lower rate makes its points known sooner.")
+                            "If a large network can hardly follow the camera, a lower rate makes its points known sooner.\n"
+                            "Of the others there are no values, and no image either if not all images are saved.")
         theme.word_at_lowest(rate, "No limit")
         cores = self._number("cores", 0, 128, 0, "", "Cores of the processor that the network may use at a time. All spare: all but two, as many as it needs for each image\n"
                                                      "of the camera. Other programs always go first, and during a recording the tracking gives way as soon as an image waits.")
@@ -633,15 +636,21 @@ class BehaviourWindow(BaseWindow):
         self.settings.show_field(("stimulation", "inputs", 0, "line"))
 
     def _show_saving(self):
-        images = self.cfg["save"]["images"]
+        images, e = self.cfg["save"]["images"], self.engine
+        nothing = e.ready and e.tracking_status != "loading" and not e.gives_values
         self.format.setCurrentIndex(self.format.findData(format_of(self.cfg["save"])))
         self.what.setCurrentIndex(self.what.findData(images))
         self.every_field.setVisible(images == "some")
+        self.format_field.setVisible(images == "all" or nothing)
         self.few_note.setVisible(images != "all")
         self.ending.setText(str(self.cfg["save"]["ending"]))
         self.finished.view = set_name(self.cfg)
-        self.few_note.set("warning", "No images are saved: what is not followed now is lost." if images == "none" else
-                          "Body parts cannot be followed again later in images that were not saved.")
+        if nothing:
+            self.few_note.setText("Nothing is followed now, so all images are saved.")
+        elif images == "none":
+            self.few_note.setText("No images are saved: body parts cannot be followed again.")
+        else:
+            self.few_note.setText("Of the others only the values are saved: body parts cannot be followed in them again.")
 
     def _tracking(self, **settings):
         self._try(self.engine.set_tracking, **settings)
@@ -841,7 +850,9 @@ class BehaviourWindow(BaseWindow):
         self._show_state(*words.get(state, ("idle", "Not listening") if e.ready else ("error", "Camera or start signal not connected")))
         last = e.recordings[-1] if e.recordings else None
         if current:
-            number, name, saved = current["stack_id"], current["name"], f"{current['images']:,} images" + (", only values" if current["values_only"] else "")
+            number, name, saved = current["stack_id"], current["name"], f"{current['images']:,} images"
+            if current["saved"] != "all":
+                saved += f", {current['instead']:,} without values in time" if current["instead"] else ", as values"
         elif last:
             number, name, saved = last["stack_id"], f"Last: {last['base']}", f"{last['images']:,} images"
         else:
@@ -882,6 +893,7 @@ class BehaviourWindow(BaseWindow):
         if e.tracker and (e.tracker["parts"], e.tracker["others"]) != (self._parts, self._others):
             self._make_plots(e.tracker["parts"], e.tracker["others"])
         self._show_edge()
+        self._show_saving()
         self._show_training(recording)
         here, beside = seen(self.record_page), self.tile is not None and seen(self.tile)
         if not here and not beside:

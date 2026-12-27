@@ -1707,7 +1707,7 @@ size; any body part; networks are trained on another computer and run on the pro
 pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way recordings are cut come from pull request 42. How to use it: `behaviour-camera.md`.
 
 - **Three processes** (`engine.py`): the camera process saves each image, then puts it into shared memory (`frames.py`). The tracking process, at low
-  priority, takes the newest one and leaves out what it has no time for. The program has the window, the stack ID and the points. The camera process
+  priority, takes the newest one and leaves out what it has no time for (if not every image is saved: see there). The program has the window, the stack ID and the points. The camera process
   waits for neither of the others, only for the disk, and its queue holds 1 GB. If the program crashes, the camera process goes on until the signal falls and
   ends then (`Recorder.goes_on`). A recording by hand ends at once, because nobody could end it any more.
 - **The recording goes first** (`room.py`): the camera process says how long images waited until they were saved. If they are late for half a second, window and
@@ -1764,9 +1764,15 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
   recording the program matches them to the images: counted from the first pulse after the start of the camera, with the numbers of the driver. An image can be late, never early, so the shortest way
   from the end of a pulse to the arrival is the same all the time; if it grows for good by one period, an image was lost unnoticed. The times are samples since the edge of the start signal on
   the same board, so no clock of a computer is in them. The simulated camera gives its pulses itself.
-- **Only the values** (`save.images: none`): the points are the raw data then. The camera process writes the time of each image (`eyefile.TimesWriter`) and gives every one of them away;
-  the tracking takes one after the other (`Frames.next`, `frames.MANY` places) and is not slowed down (`room.VALUES_STEPS`). Images without points are counted and are a problem of
-  the recording. While the tracking is not ready, the camera process is told to save the images (`BehaviourEngine._save_what`).
+- **Not every image is saved** (`save.images: some`, the default, or `none`): the values are the raw data then. The camera process puts every image into a line in shared memory
+  (`frames.Line`: first in, first out), and the tracking takes them from there, the oldest first. The program says that an image is done when its values are in the file. Before the camera
+  process puts the next one in, it looks at the oldest ones (`Recorder._settle`): one that is done goes; one that has waited for `WAIT_S`, or whose place is needed, is written into
+  `_few.<ending>` itself. This one rule holds for whatever goes wrong with the tracking, the program or the file with the values, and it keeps times and images in their order. The
+  tracking begins with none that has less than a quarter of the time left, or many images would be followed and saved as well. It does not give way to the disk
+  (`room.VALUES_STEPS`), because the images would have to be written in place of the values. While nothing is followed, the camera process is told to save all images
+  (`BehaviourEngine._save_what`). The name `_few` is there because calliopy's `find_saccades` takes any `.eye` file for a whole recording.
+- **Brightness of the eye and movement of the face** (`face.py`) are what `find_saccades` takes from all images beside the pupil. They are measured in the second half of the work on an
+  image, because the movement needs the image before, and give the same numbers.
 - Not run with a real camera: `rigs/behaviour-camera/TODO.md`.
 
 ## Quests (engine/quests/, gui/quests/, tools/quests/)

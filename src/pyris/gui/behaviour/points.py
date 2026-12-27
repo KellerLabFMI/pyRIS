@@ -411,8 +411,9 @@ class PointsWindow(QtWidgets.QDialog):
     def _list_recordings(self) -> None:
         menu = self.from_btn.menu()
         menu.clear()
+        word = self.engine.cfg["save"]["ending"]
         for r in list(reversed(self.engine.recordings))[:RECORDINGS]:
-            files = [f for f in (Path(r["folder"]) / f"{r['base']}{end}" for end in (f"_{self.engine.cfg['save']['ending']}.avi", f".{self.engine.cfg['save']['ending']}")) if f.is_file()]
+            files = [f for f in (Path(r["folder"]) / f"{r['base']}{end}" for end in (f"_{word}.avi", f".{word}", f"_few.{word}")) if f.is_file()]
             if files:
                 menu.addAction(f"{r['base']}, {r['seconds']:.0f} s", lambda file=files[0]: self.take_from(file))
         menu.addSeparator()

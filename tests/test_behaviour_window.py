@@ -233,31 +233,37 @@ def test_a_network_that_cannot_be_used_is_said_and_the_recording_goes_on(make, t
 def test_the_format_counts_from_the_next_recording_on(make, tmp_path):
     w = make(first_s=60)
     w.until(lambda: w.engine.listening)
-    assert w.format.currentText().startswith("Motion JPEG") and not w.every_field.isVisibleTo(w)
-    w.format.setCurrentIndex(w.format.findData("eye"))
-    w.format.activated.emit(w.format.currentIndex())
-    w.what.setCurrentIndex(w.what.findData("some"))
-    w.what.activated.emit(w.what.currentIndex())
-    assert w.cfg["save"]["format"] == "eye" and w.cfg["save"]["images"] == "some" and w.every_field.isVisibleTo(w) and w.few_note.isVisibleTo(w)
-    w.cfg["save"]["some_every_s"] = 1000.0
+    choose(w.what, "all")
+    assert w.format.currentText().startswith("Motion JPEG") and w.format_field.isVisibleTo(w) and not (w.every_field.isVisibleTo(w) or w.few_note.isVisibleTo(w))
+    choose(w.format, "eye")
+    assert w.cfg["save"]["format"] == "eye" and w.cfg["save"]["images"] == "all"
     record_by_hand(w)
     file, = (tmp_path / "data").glob("*.eye")
-    assert file.stat().st_size == 72 + 744 * 480
+    assert file.stat().st_size == w.engine.recordings[0]["images"] * (72 + 744 * 480) and not file.stem.endswith("_few")
 
 
-def test_only_the_values_can_be_chosen_and_the_window_says_so(make, tmp_path):
+def choose(combo, data):
+    """As the user does it."""
+    combo.setCurrentIndex(combo.findData(data))
+    combo.activated.emit(combo.currentIndex())
+
+
+def test_not_every_image_is_saved_and_the_window_says_so(make, tmp_path):
     w = make(first_s=60)
     w.until(lambda: w.engine.listening and w.engine.tracking_status == "ready")
-    w.what.setCurrentIndex(w.what.findData("none"))
-    w.what.activated.emit(w.what.currentIndex())
-    assert w.few_note.isVisibleTo(w) and "No images are saved" in w.few_note.text() and not w.every_field.isVisibleTo(w)
-    w.follow.click()  # nothing would be left
-    assert w.follow.isChecked() and w.cfg["tracking"]["on"] and "Without images" in w.state_label.text()
+    assert w.cfg["save"]["images"] == "some" and w.every_field.isVisibleTo(w) and not w.format_field.isVisibleTo(w)  # as it comes
+    assert w.few_note.isVisibleTo(w) and "Of the others only the values are saved" in w.few_note.text()
+    choose(w.what, "none")
+    assert "No images are saved" in w.few_note.text() and not (w.every_field.isVisibleTo(w) or w.format_field.isVisibleTo(w))
     w.engine.record_by_hand(True)
-    w.until(lambda: "only values" in w.counter.text())
+    w.until(lambda: "as values" in w.counter.text() or "without values in time" in w.counter.text())
     w.engine.record_by_hand(False)
     w.until(lambda: w.engine.recordings)
     assert not list((tmp_path / "data").glob("*.avi")) and list((tmp_path / "data").glob("*_eye_points.csv"))
+    w.follow.click()
+    w.until(lambda: "Nothing is followed now, so all images are saved" in w.few_note.text() and w.format_field.isVisibleTo(w))
+    record_by_hand(w)
+    assert len(list((tmp_path / "data").glob("*.avi"))) == 1
 
 
 def test_the_marks_of_many_body_parts_differ():

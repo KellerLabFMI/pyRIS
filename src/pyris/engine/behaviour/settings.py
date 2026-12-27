@@ -49,16 +49,17 @@ BEHAVIOUR: dict = {
         "inputs": [{"name": "Stimulation", "line": ""}, *({"name": f"Stimulation {n}", "line": ""} for n in (2, 3, 4))],
     },
     "save": {
-        "images": "all",  # all | some: only one image every some_every_s. The points of every image that was followed are saved all the same |
-        # none: only the values. Then the tracking leaves no image out, and as long as it is not ready the images are saved as with all
+        # some: the values of every image, and one image every some_every_s, uncompressed | none: only the values | all: every image. With some and none
+        # an image whose values do not come in time is itself saved, and as long as nothing is followed every image is
+        "images": "some",
         "some_every_s": 10.0,
         "region": None,  # [x, y, width, height] in pixels of the camera image. None: the whole image
-        "format": "avi",  # avi: Motion JPEG, see video.py | eye: uncompressed, the file of LabVIEW's eye_monitor, about 10 times larger
+        "format": "avi",  # if every image is saved. avi: Motion JPEG, see video.py | eye: uncompressed, the file of LabVIEW's eye_monitor, about 10 times larger
         "quality": 2,  # of the JPEG images: 1 is the best, 31 the smallest. From 5 on, faint whiskers are lost
         "ending": "eye",  # in the names of the files. As in LabVIEW: eye, and eyeR for the right eye. Any other word for other views. Each camera has its own
     },
-    # Body parts are followed live. This never holds up the recording: an image is saved first, and images are left out here when the
-    # tracking is not fast enough. See docs/behaviour-camera.md.
+    # Body parts are followed live. This never holds up the recording: images are left out here when the tracking is not fast enough, and those are
+    # in the file. See docs/behaviour-camera.md.
     "tracking": {
         "on": True,
         "method": "network",  # network: trained in DeepLabCut on another computer | pupil: pupil and whisker pad, needs no training
@@ -128,11 +129,6 @@ def format_of(save: dict) -> str:
     return f"avi {save['quality']}" if save["format"] == "avi" else save["format"]
 
 
-def follows(tracking: dict) -> bool:
-    """Is there anything to follow with these settings?"""
-    return bool(tracking["on"] and (tracking["method"] != "network" or str(tracking["model"]).strip() or tracking["clicked"]))
-
-
 def pulse_inputs(cfg: dict, simulated: bool = False) -> list[dict]:
     """name and line of the inputs for the stimulation that are used. A simulated setup without any has one, to show it."""
     lines = [(str(i.get("line") or "").strip(), str(i.get("name") or "").strip()) for i in cfg["stimulation"]["inputs"]]
@@ -169,8 +165,6 @@ def check(cfg: dict) -> None:
             raise ValueError(f"The region for the {name} has to be inside the image and at least {pixels} pixels wide and high.")
     if save["images"] not in ("all", "some", "none"):
         raise ValueError(f"save.images is all, some or none, not {save['images']!r}.")
-    if save["images"] == "none" and not follows(t):
-        raise ValueError("Without images only the values are saved, so something has to be followed. Save the images, or keep the tracking on.")
     if save["format"] not in ("avi", "eye"):
         raise ValueError(f"save.format is avi or eye, not {save['format']!r}.")
     if not 1 <= int(save["quality"]) <= 31:
