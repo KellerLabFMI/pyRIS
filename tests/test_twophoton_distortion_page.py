@@ -8,6 +8,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from test_detach_everywhere import left_out  # noqa: E402
 from test_twophoton_engine import light, make  # noqa: E402
 from test_twophoton_mems import new_setup  # noqa: E402
 
@@ -48,6 +49,8 @@ def test_from_the_grid_to_the_data_viewer(tmp_path):
         until(lambda: w.distortion_place.page is not None)
         p = w.distortion_place.page
         until(lambda: p.live.isEnabled())
+        w.detach.find()
+        assert not left_out(w)  # each panel can go into a window of its own
         p.live.click()
         until(lambda: e.state == "live" and e.latest_frame(0) is not None and p.take.isEnabled())
         p.take.click()
