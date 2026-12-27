@@ -15,7 +15,7 @@ from xml.sax.saxutils import escape, quoteattr
 
 ROOT = Path(__file__).parents[1]
 FOLDER = ROOT / "docs" / "badges"
-VIOLET, RED = "#5b4a9e", "#b3261e"
+VIOLET, GREEN, RED = "#5b4a9e", "#1a7f37", "#b3261e"
 WIDTHS = {**dict.fromkeys("ijl.,|:;'!I ", 4), **dict.fromkeys("frt()-/", 5), **dict.fromkeys("mwMW%", 11), **dict.fromkeys("ABCDGHNOQRUVXZ+=<>", 8)}
 
 

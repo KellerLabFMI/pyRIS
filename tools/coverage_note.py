@@ -14,11 +14,12 @@ import csv
 import json
 from pathlib import Path, PurePosixPath
 
-from badges import RED, VIOLET, badge
+from badges import GREEN, RED, badge
 
 FIELDS = ["date", "commit", "folder", "lines", "covered", "tests"]
 ALL = "all"
 SHOWN = 30  # nights in the table of README.md
+ENOUGH = 90  # %: the badge is green from here on, red below. No merge depends on it
 FILES = 20  # files with most lines that no test runs
 
 
@@ -60,8 +61,10 @@ def add(folder: Path, report: dict, commit: str, date: str, failed: bool) -> Non
         w.writerows(rows)
     (folder / "README.md").write_text(readme(folders, report, rows, commit, date, failed), encoding="utf-8")
     lines, covered = folders[ALL]
-    (folder / "coverage.svg").write_text(badge("test coverage", f"{int(percent(covered, lines))} %"), encoding="utf-8")
-    (folder / "tests.svg").write_text(badge("tests", "not all passing", RED) if failed else badge("tests", "passing on Windows and Linux", VIOLET), encoding="utf-8")
+    value = percent(covered, lines)
+    (folder / "coverage.svg").write_text(badge("test coverage", f"{int(value)} %", GREEN if value >= ENOUGH else RED), encoding="utf-8")
+    tests = badge("tests", "not all passing", RED) if failed else badge("tests", "passing on Windows and Linux", GREEN)
+    (folder / "tests.svg").write_text(tests, encoding="utf-8")
 
 
 def readme(folders: dict, report: dict, rows: list[dict], commit: str, date: str, failed: bool) -> str:
