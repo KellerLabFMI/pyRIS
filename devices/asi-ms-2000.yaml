@@ -1,0 +1,9 @@
+name: ASI MS-2000
+what: "Controller of ASI's XY stages and focus drives, on a COM port"
+kind: stage
+driver: asi
+automatic: false
+settings:
+  stage:
+    name: MS-2000
+    baud: 9600  # its switches can set 115200

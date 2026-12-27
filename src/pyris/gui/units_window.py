@@ -25,6 +25,7 @@ from .devices_page import StopDialog
 from .image_panel import ImagePanel
 from .main_window import MainWindow
 from .problem_strip import ProblemStrip
+from .report_window import RequestButton
 from .resources_bar import ResourcesBar
 from .shutdown_panel import shut_down
 from .startup_panel import opened, start_up
@@ -165,7 +166,7 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
     """Widefield setups. Those of another kind have a subclass with their own overview (vrcontrol/units_window.py)."""
 
     TILE = _Tile
-    SHARED_VR = True  # one page VR controller for all of them
+    SHARED_VR = True  # one view VR controller for all of them
     ALL = "All setups"  # the tab of the overview
     PAGES = (ALL,)  # of its own; each setup has a whole window with pages
 
@@ -187,7 +188,7 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
         self.resize(1700, 1000)
         self.place = OwnPlace(self, rig.id, profiles.split(user or "")[0], users.folder(rig.path))  # the profiles are those of the single setups
         self._closing = self._closed_all = False
-        self.guests: list = []  # windows of the page VR controller, which all setups have together
+        self.guests: list = []  # windows of the view VR controller, which all setups have together
         self.vr_page = None
         self.wins: dict[str, MainWindow] = {}
         central = QtWidgets.QWidget()
@@ -210,6 +211,8 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
         row.addSpacing(SIZE["padding"])
         self.title = QtWidgets.QLabel(f"pyRIS {rig.id}" + (" (simulated)" if simulate else ""))
         row.addWidget(self.title)
+        self.request_btn = RequestButton(lambda: next((w.cfg for w in self.wins.values()), None))
+        row.addWidget(self.request_btn)
         outer.addWidget(bar)
         self.pages = QtWidgets.QStackedWidget()
         outer.addWidget(self.pages, 1)

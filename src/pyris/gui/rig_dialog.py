@@ -22,6 +22,7 @@ from ..engine import computer, lightpath, newrig, shared, streams
 from ..engine.config import installed_cameras, kind_of, load_config
 from . import theme
 from .machine_panel import MachinePanel
+from .report_window import RequestButton
 
 PAGES = ("Setup", "Devices", "Lines and ports", "Save")
 NOT_CHOSEN = "Not chosen yet"
@@ -81,6 +82,8 @@ class RigDialog(QtWidgets.QDialog):
         self.back_btn.clicked.connect(self._back)
         self.next_btn.clicked.connect(self._next)
         row.addWidget(self.cancel_btn)
+        self.request_btn = RequestButton(words="Not listed? Request it")
+        row.addWidget(self.request_btn)
         row.addStretch(1)
         row.addWidget(self.back_btn)
         row.addWidget(self.next_btn)
@@ -538,7 +541,7 @@ class RigDialog(QtWidgets.QDialog):
         if opto:
             box.addItem("None: no opto stimulation", None)
         for d in known:
-            box.addItem(d.name, d.id)
+            box.addItem(d.words, d.id)
         now = self.cfg["hardware"][kind]
         if opto and not self.cfg["hardware"]["opto"]:
             box.setCurrentIndex(1)
@@ -576,7 +579,7 @@ class RigDialog(QtWidgets.QDialog):
     @staticmethod
     def _describe(box, what):
         d = devices().get(box.currentData() or "")
-        what.setText("" if d is None else f"{d.what}. " + ("Used with pyRIS before." if d.tried else "pyRIS has not been used with a real one yet."))
+        what.setText("" if d is None else f"{d.what}. " + ("Used with pyRIS before." if d.tried else "Untested: pyRIS has not been used with a real one yet."))
         what.setVisible(d is not None)
 
     def _entries_panel(self, kind, known) -> Panel:
@@ -594,7 +597,7 @@ class RigDialog(QtWidgets.QDialog):
         box = QtWidgets.QComboBox()
         box.setObjectName(f"add {kind}")
         for d in known:
-            box.addItem(d.name, d.id)
+            box.addItem(d.words, d.id)
             box.setItemData(box.count() - 1, d.what, QtCore.Qt.ItemDataRole.ToolTipRole)
         button = QtWidgets.QPushButton("Add")
         button.setObjectName(f"add {kind} button")

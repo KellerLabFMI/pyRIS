@@ -25,9 +25,9 @@ from ..detach import seen
 from ..limit_tip import LimitTip
 from ..log_panel import LogPanel
 from ..recording_list import RecordingsPanel
+from ..sensory_page import SensoryPage
 from ..settings_page import RESTART, SettingsPage, _Field as F, own_ending
 from ..stim_page import StimPage
-from ..vr.page import VRPlace
 from ..triggers import share
 from .channels_page import ChannelsPage
 from .page import as_page
@@ -142,9 +142,10 @@ class AuxRecWindow(BaseWindow):
             changed.connect(self.rate_tip.work_out)
             changed.connect(self.traces_tip.look)
         before = (QtWidgets.QWidget(), self.ephys) if host is None else ()  # images: never on this computer, so the page is empty and locked
-        self.behaviour, self.vr = (BehaviourPage(self), VRPlace(self)) if host is None else (None, None)
+        self.behaviour, self.sensory = (BehaviourPage(self), SensoryPage(self, self.stim)) if host is None else (None, None)
+        self.vr = self.sensory and self.sensory.vr
         self.channels = ChannelsPage(engine, self._channels_changed)
-        own = (self.behaviour, self.stim, self.vr, self.training, self.channels) if host is None else (self.stim, self.log)
+        own = (self.behaviour, self.stim, self.sensory, self.training, self.channels) if host is None else (self.stim, self.log)
         for w in (*before, page, *own, self.settings):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
@@ -382,6 +383,8 @@ class AuxRecWindow(BaseWindow):
             self._drawn = now
             self._draw(busy)
             self.stim.update_state()
+            if self.sensory is not None:
+                self.sensory.update_state()
             self.training.update_state()
             if seen(self.channels) and self.live_view.due("channels"):
                 self.channels.update_state()

@@ -37,11 +37,11 @@ from .later import Later
 from .live_view import NoView, RegisterButton
 from .optics_tab import OpticsTab
 from .playback_page import PlaybackPage
+from .sensory_page import SensoryPage
 from .session_page import MouseField, SessionPage, details_on
 from .device_menu import DeviceMenu
 from .settings_page import SettingsPage, default_sections
 from .quests.place import QuestsPlace
-from .vr.page import VRPlace
 from .stim_trace import StimStrip, StimSwitch
 from .triggers import share
 from labstyle import SIZE, plot_pen
@@ -198,8 +198,9 @@ class MainWindow(BaseWindow):
         self.stim = self.ephys.stim_page({"opto": opto})
         self.stim.parts_made.connect(self.detach.restore)
         self.auxrec, self.behaviour = AuxRecPage(self), BehaviourPage(self)
-        self.vr, self.quests = VRPlace(self), QuestsPlace(self)
-        for w in (self.ephys, self.auxrec, self.behaviour, self.stim, self.vr, self.playback, self.quests):
+        self.sensory, self.quests = SensoryPage(self, self.stim, self.auxrec.guest), QuestsPlace(self)
+        self.vr = self.sensory.vr
+        for w in (self.ephys, self.auxrec, self.behaviour, self.stim, self.sensory, self.playback, self.quests):
             self.pages.addWidget(w)
         if opto is not None:
             self._build_calibration()
@@ -1190,6 +1191,7 @@ class MainWindow(BaseWindow):
                 self._draw_traces()
             self.live_view.instead(state == "recording", self.done_share(), self.counter.text())
             self.stim.update_state()
+            self.sensory.update_state()
         busy = state != "idle"
         self.live_btn.setEnabled(not busy and bool(self._sched and self._sched.ok))
         self._show_record()
