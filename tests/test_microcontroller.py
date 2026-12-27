@@ -255,6 +255,21 @@ def test_inputs_analog_encoder_and_cameras_become_traces(chips):
     v.close()
 
 
+def test_the_last_trigger_of_a_camera_is_as_long_as_the_others(chips):
+    """Stop in the middle of a pulse: it is counted, so the camera has to see it."""
+    b = drivers.connect(config(camera0="recording", camera0_pin=12, camera0_hz=20.0, camera0_us=30000), "behaviour_board")[0]
+    chip, = chips
+    b.start()
+    for n in (1, 2):  # and the board starts again after that
+        b.recording(True)
+        until(lambda: chip.edges and chip.edges[-1][1:] == (12, True))
+        b.recording(False)
+        until(lambda: len(chip.widths(12)) >= n and not chip.edges[-1][2])
+        time.sleep(0.08)
+    assert all(29900 <= w <= 31000 for w in chip.widths(12)), chip.widths(12)
+    b.close()
+
+
 def test_an_unplugged_board_is_told_and_tried_again(chips, monkeypatch):
     from pyris.drivers.behaviour_board import microcontroller as board
     monkeypatch.setattr(board, "AGAIN_S", 0.1)

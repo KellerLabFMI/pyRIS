@@ -46,6 +46,7 @@ struct Line {
   uint32_t ended;
   bool rests;                    // the pause after the last one is not over yet
   uint32_t count;
+  bool closing;                  // of a camera: the pulse that runs is its last one
 };
 struct Input {
   uint8_t pin;
@@ -107,7 +108,7 @@ static void note(uint8_t what, uint8_t k, uint32_t value, uint32_t at) {
 static void end(Line &l, uint32_t now) {
   if (!l.there) return;
   hal_write(l.pin, false);
-  l.high = false;
+  l.high = l.closing = false;
   if (l.given) { l.given = false; l.ended = now; l.rests = true; }
 }
 static void rise(uint8_t k, Line &l, uint32_t at) {
@@ -128,6 +129,7 @@ static void service(void) {
     if (ends && over(now, l.until)) { end(l, now); changed = true; continue; }
     if (l.period && over(now, l.next)) {
       if (l.high) {
+        if (l.closing) { end(l, now); continue; }
         hal_write(l.pin, false);
         l.high = false;
         l.next = l.begun + l.period;
@@ -241,8 +243,13 @@ static bool run_cameras(uint8_t mask) {
   uint32_t now = hal_us();
   for (uint8_t k = 0; k < CAMERAS; k++) {
     Line &l = lines[LINES + k];
-    if (!(mask >> k & 1)) end(l, now);
-    else if (!l.given) { l.count = 0; start(LINES + k, now); }
+    if (!(mask >> k & 1)) {
+      if (l.given && l.high) l.closing = true;  // this trigger is counted already, and a camera may not see a shorter one
+      else end(l, now);
+      continue;
+    }
+    if (l.closing) end(l, now);
+    if (!l.given) { l.count = 0; start(LINES + k, now); }
   }
   service();
   HAL_UNLOCK();
@@ -250,7 +257,7 @@ static bool run_cameras(uint8_t mask) {
 }
 static uint8_t running(void) {
   uint8_t m = 0;
-  for (uint8_t k = 0; k < CAMERAS; k++) if (lines[LINES + k].given) m |= 1 << k;
+  for (uint8_t k = 0; k < CAMERAS; k++) if (lines[LINES + k].given && !lines[LINES + k].closing) m |= 1 << k;
   return m;
 }
 
