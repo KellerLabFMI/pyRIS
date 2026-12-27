@@ -83,6 +83,7 @@ Each imaging setup is followed by its auxiliary computer (`-aux`), if it has one
 | [Stimulation](docs/stimulation.md) | the Stimulation page: opto, ECT, TMS, DBS, transcranial, tTIS and tDCS stimulation, the page Sensory stimuli with sound and air puffs, and which computer gives the pulses |
 | [Triggers and behaviour events](docs/triggers.md) | start a stimulation, an air puff, water or your own event by any recorded trace, or by a script of your own |
 | [Widefield](docs/widefield.md) | the widefield window: imaging modes, opto stimulation, optics, several setups in one window |
+| [Spinning disk and confocal](docs/confocal.md) | for new setups: disk units, a pulsed laser as the light of a camera, volumes with a tunable lens or piezo, image splitters, a pinhole for a scan head |
 | [Fiber photometry](docs/fiber.md) | the fiber window: fibers, fiber scan, stimulation protocols |
 | [The window](docs/window.md) | what all share: contrast, profiles, data viewer, settings, detached windows |
 | [Auxiliary recorder and VR controller](docs/auxiliary-and-vr.md) | the two programs that run beside the imaging |

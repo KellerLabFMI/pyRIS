@@ -17,9 +17,9 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE, Panel, set_kind
 
 from .. import rigs as rigs_mod
-from ..drivers import NONE, OPTIONAL, SIMULATED, catalogue, devices, found
+from ..drivers import NONE, SIMULATED, catalogue, devices, found, optional
 from ..engine import computer, lightpath, newrig, shared, streams
-from ..engine.config import installed_cameras, kind_of, load_config
+from ..engine.config import defaults, installed_cameras, kind_of, load_config
 from . import theme
 from .machine_panel import MachinePanel
 from .report_window import RequestButton
@@ -537,7 +537,7 @@ class RigDialog(QtWidgets.QDialog):
         box = QtWidgets.QComboBox()
         box.setObjectName(f"device {kind}")
         opto = kind == "laser" and "opto" in self.cfg["hardware"]
-        box.addItem("None" if kind in OPTIONAL else NOT_CHOSEN, "")
+        box.addItem("None" if optional(defaults(self.cfg["rig"]["engine"])["hardware"], kind) else NOT_CHOSEN, "")
         if opto:
             box.addItem("None: no opto stimulation", None)
         for d in known:

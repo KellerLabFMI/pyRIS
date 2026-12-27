@@ -312,6 +312,11 @@ class Board(Driver):
         self.static = self._all_off(shutters)
         self._hw_static(self._static_word(), self.park)
 
+    def focus_row(self, gen, start: int, n: int) -> np.ndarray:
+        """Volts for the output of the focus: at 0 µm whenever a run does not say otherwise."""
+        v = gen.focus_v(start, n) if gen is not None and gen.focus is not None else None
+        return np.full(n, float(self.cfg["focus"]["zero_v"])) if v is None else v
+
     def _static_word(self) -> int:
         word = 0
         for i, on in enumerate(self.static["leds"]):

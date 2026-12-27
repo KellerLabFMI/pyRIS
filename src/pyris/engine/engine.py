@@ -24,11 +24,12 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import journal, ledswitch, lightpath, opto as opto_mod, stackid
+from . import focus, journal, ledswitch, lightpath, opto as opto_mod, splitter, stackid
 from .board import exposure_inputs, hand_outputs, sine_problem
 from .calibration import GalvoCalibration, calibrate, grid_points
 from .. import drivers
 from .brainmap import BrainMap
+from .confocal.control import Confocal, present as confocal_kinds
 from .config import (START_OUT, board_simulated, camera_timed, check_save_folder, fast_mode, installed_cameras, leds_apart, on_aux, plays_opto, resolve_path, rig_name,
                      save_session, save_overrides)
 from .journal import commands
@@ -134,6 +135,7 @@ class Engine(StartsUp):
         self._compress_queues = []  # kept: a process that is still starting cannot open a queue that has gone with its job
         self._compression_failed: list[str] = []
         self._ending = False
+        self.confocal = Confocal(self) if confocal_kinds(cfg) else None  # spinning disk, pulsed laser and its power; None: this setup has none of them
         self._closed: dict[str, str] = {}  # process that has closed its device: what went wrong, or ""
         self._disk_hold = self.ctx.Value("d", 0.0, lock=False)  # compression leaves the disk alone until this time
         self._check_lines()
@@ -296,6 +298,8 @@ class Engine(StartsUp):
         if self.board_ok and self.job is None and not self._ending and not self.board_proc.is_alive():
             self._board_ended()
         self._check_job()
+        if self.confocal is not None:
+            self.confocal.poll()
         return out
 
     def _read_messages(self) -> list[tuple]:
@@ -496,7 +500,16 @@ class Engine(StartsUp):
         return camera_timed(self.cfg)
 
     def plan(self, params: AcqParams | None = None) -> Schedule:
-        return solve(replace(params or self.params(), board_clock=self.board_clock), self.sensor)
+        sched = solve(replace(params or self.params(), board_clock=self.board_clock), self.sensor)
+        if self.confocal is not None:
+            self.confocal.tell(sched)
+        errors, warnings = focus.problems(self.cfg, self.board_clock, [e["camera"] for e in sched.cameras])
+        p = params or self.params()
+        if divided := splitter.problem(self.cfg, (p.roi or full_roi(self.sensor)).as_list(), p.binning):
+            errors.append(divided)
+        sched.errors += errors
+        sched.warnings += warnings
+        return sched
 
     def roi_from_drawing(self, x0, y0, w, h, binning=None) -> Roi:
         if x0 >= self.sensor.width or y0 >= self.sensor.height:  # of the camera before, whose sensor was larger
@@ -547,13 +560,24 @@ class Engine(StartsUp):
     def _job_common(self, params: AcqParams, sched: Schedule, gen) -> dict:
         roi = (params.roi or full_roi(self.sensor)).as_list()
         job = {"roi": roi, "binning": params.binning, "exposure_s": sched.exposure_s, "mode": "external",
-               "fps": sched.fps}
+               "fps": sched.fps, "planes": self._planes_shown(gen)}
         if gen.camera_waits:
             n = len(sched.cameras)  # all on one camera (timing._camera_timed_errors)
             least = gen.burst_ticks if gen.follows is not None else sched.exposure_ticks if self.leds_apart else -2
             job.update(mode="internal", camera_fps=sched.fps * n,
                        min_period_s=(least + 2) / sched.sample_rate_hz)
         return job
+
+    def _planes_shown(self, gen) -> tuple | None:
+        n = gen.focus.planes if gen.focus is not None else 1
+        return (n, min(n, max(1, int(self.cfg["focus"]["shown"]))) - 1) if n > 1 else None
+
+    def show_plane(self, number: int) -> None:
+        """The plane of a volume that is on the screen, from 1. All of them are recorded."""
+        self.cfg["focus"]["shown"] = int(number)
+        if self.job and self.job.get("gen") is not None and (planes := self._planes_shown(self.job["gen"])):
+            for c in [*self.job["cams"], *self.job.get("shown", [])]:
+                self.cam_cmd[c].put(("plane", planes))
 
     def _generator(self, sched: Schedule, n_cycles: int | None, table=None, dark=False, **kw):
         """What the board plays. With a camera that runs at its own rate: a pattern for each of its exposures, or, for
@@ -566,7 +590,7 @@ class Engine(StartsUp):
                             shutters={n: sh for n, sh in lines.shutters.items() if table is not None and len(table.laser_on) and "laser" in sh["covers"]})
             return Generator(sched, lines, n_cycles, table, **kw)
         if not self.camera_timed:
-            return Generator(sched, lines, n_cycles, table, **kw)
+            return Generator(sched, lines, n_cycles, table, focus=focus.steps(self.cfg), **kw)
         cam = sched.cameras[0]["camera"]
         if self._follows(cam, n_cycles is not None):
             return ExposureClocked(sched, lines, n_cycles, cam, **kw)
@@ -584,6 +608,13 @@ class Engine(StartsUp):
         """Cameras and board, in the right order. With triggers the cameras must be armed before the first one, otherwise a
         multiplexed camera would start on the wrong LED. A camera that runs at its own rate starts last."""
         self._wait_armed()
+        if self.confocal is not None and (self.job["cams"] or self.job.get("shown")):
+            try:
+                self.confocal.open_light({e["led"] for e in gen.s.cameras})
+            except RuntimeError as error:
+                self.job["error"] = str(error)
+                self.stop()
+                raise
         if gen.camera_waits:
             period = self.job.get("period_s")
             if gen.follows is not None and period:
@@ -662,6 +693,8 @@ class Engine(StartsUp):
     def _laser_off(self) -> None:
         """Emission off. The light itself is already off by the board's TTL line; a laser that does not
         answer is told all the same."""
+        if self.confocal is not None:
+            self.confocal.close_light()
         try:
             self.laser.set_emission(False)
         except Exception as error:
@@ -694,6 +727,8 @@ class Engine(StartsUp):
         if not sched.ok:
             raise ValueError("\n".join(sched.errors))
         self._require_devices({e["camera"] for e in sched.cameras})
+        if self.confocal is not None:
+            self.confocal.require({e["led"] for e in sched.cameras})
         gen = self._generator(sched, None, active_signal=bool(self.cfg["board"].get("acquisition_active_in_live")))
         common = self._job_common(params, sched, gen)
         chans = self.channel_list(sched)
@@ -728,9 +763,12 @@ class Engine(StartsUp):
         # with no channel ticked nothing is saved, and without the live view no camera is triggered and no LED is on; everything else goes on
         dark = {e["suffix"] for e in self.channel_list(sched)} <= self.unsaved and not self.cfg["display"].get("live_during_recording", True)
         self._require_devices(() if dark else {e["camera"] for e in sched.cameras})
-        n_cycles = int(round(duration_s * sched.fps))
+        if self.confocal is not None and not dark:
+            self.confocal.require({e["led"] for e in sched.cameras})
+        n_cycles, planes = int(round(duration_s * sched.fps)), 1 if dark or (steps := focus.steps(self.cfg)) is None else steps.planes
+        n_cycles -= n_cycles % planes  # whole volumes
         if n_cycles < 1:
-            raise ValueError("The recording is shorter than one frame.")
+            raise ValueError("The recording is shorter than one frame." if planes == 1 else f"The recording is shorter than one volume of {planes} planes.")
         table, errors = self.expand_opto(sched, duration_s)
         if errors:
             raise ValueError("Stimulation plan:\n" + "\n".join(errors))
@@ -770,6 +808,8 @@ class Engine(StartsUp):
         led = stackid.Led.of(stack, self.read_leader, self._msg, self.meanwhile)
         minutes = led.minutes if led else file_minutes(self.cfg)
         per_file = int(round(minutes * 60 * sched.fps)) if saved else 0
+        if per_file > 0:  # a file begins with the first plane
+            per_file = max(planes, per_file - per_file % planes)
         per_file = min(n_cycles, per_file) if per_file > 0 else n_cycles
         stack, names = stackid.in_time(lambda: self._new_files(self.cfg, chans, stack), meanwhile=self.meanwhile)
         self.told = led is not None or self._tell_auxiliary(self.cfg, names["base"], [stack], minutes if per_file < n_cycles else 0.0, self.meanwhile)
@@ -797,6 +837,7 @@ class Engine(StartsUp):
                     "frame_bytes": frame_bytes,
                     "session": dict(self.session), "brain": self.brain.record(),
                     "led_sources": {self.cfg["leds"][j]["name"]: s.status() for j, s in self.led_sources.items()},
+                    "confocal": self.confocal.at_start(sched) if self.confocal is not None else None,
                     "per_file": per_file, "file_min": minutes, "led": led, "n_files": -(-n_cycles // per_file), "parts": [], "reserve": None,
                     "writing": threading.Lock(), "failed": set(),  # cameras that gave up while the others went on
                     # n_files gets smaller if a file goes on because there is no stack ID. numbers: the stack ID for each time that the start signal rises
@@ -957,6 +998,12 @@ class Engine(StartsUp):
                 }
                 if fast := fast_mode(job["cfg"]):  # only then, so that the usual files stay as they were
                     extra["Bits_per_pixel"] = fast["bits"]
+                if job["confocal"]:
+                    extra.update(self.confocal.for_wii(job["confocal"]))
+                if (steps := job["gen"].focus) is not None and steps.moves:
+                    extra.update(Focus_planes=steps.planes, Focus_um=";".join(f"{u:g}" for u in steps.um), Focus_V=";".join(f"{v:.4f}" for v in steps.volts),
+                                 Focus_settle_ms=f"{steps.settle_s * 1e3:g}")
+                extra.update(splitter.for_wii(job["cfg"]))
                 if job["n_files"] > 1:
                     extra.update(File_of_recording=f"{part['index'] + 1} of {job['n_files']}",
                                  First_StackID=job["parts"][0]["stack"], First_frame_in_recording=part["first"])
@@ -1344,6 +1391,8 @@ class Engine(StartsUp):
             problems.append(f"board: {bd['error']}")
         if self.led_link is not None:
             problems += ledswitch.problems(self.led_link.report()) + ([job["leds_lost"]] if job.get("leds_lost") else [])
+        if job.get("disk_problem"):
+            problems.append(job["disk_problem"])
         exposures = bd.get("exposures") or {}
         for c, r in job["results"].items():
             el = r.get("exposure_log")
@@ -1450,6 +1499,8 @@ class Engine(StartsUp):
                      "lines": {p.module: cfg["stim_lines"][p.module] for p in job["stim"]}},
             "result": summary,
         }
+        if job["confocal"]:
+            meta["confocal"] = {**job["confocal"], "changes": [(round(t - job["t_start"], 2), words) for t, words in self.confocal.changes]}
         if cfg["storage"]["save_details"]:
             with open(names["json"], "w", encoding="utf-8") as f:
                 json.dump(meta, f, indent=2, default=str)
@@ -1564,6 +1615,8 @@ class Engine(StartsUp):
         self._require_devices(())
         if self.leds_apart and leds is not None and any(leds.values() if isinstance(leds, dict) else leds):
             raise RuntimeError("The LEDs are switched by the Listener: they cannot be tested by hand from here. Use Live with one channel.")
+        if self.confocal is not None and leds is not None and (on := [j for j, v in (leds.items() if isinstance(leds, dict) else enumerate(leds)) if v]):
+            self.confocal.require(on)
         d = {}
         if tests is not None:
             d["tests"] = tests
@@ -1876,8 +1929,9 @@ class Engine(StartsUp):
         leds = [j for j, s in self.led_sources.items() if not s.connected]
         if leds and self.board_ok:
             self._open_leds()
+        again = self.confocal is not None and self.confocal.reopen()
         if not self.has_opto or self.laser.connected:
-            if not leds and self.state == "idle":
+            if not leds and not again and self.state == "idle":
                 self._msg("All devices already connected.")
             return
         if self._open_laser():
@@ -1907,6 +1961,8 @@ class Engine(StartsUp):
             steps.append(("LED drivers", self._start_leds))
         if self.has_opto:
             steps.append(("Opto laser", self._start_laser))
+        if self.confocal is not None:
+            steps += self.confocal.startup_steps()
         return steps + [(f"Camera {i} ({self.cfg['cameras'][i]['suffix']})", lambda item, i=i: self._start_camera(i))
                         for i in self.installed]
 
@@ -1967,6 +2023,8 @@ class Engine(StartsUp):
         self._ending = True  # nothing is opened any more
         self._end_startup()
         steps = [("Recording", self._end_run), ("Lights, shutters and board", self._end_board)]
+        if self.confocal is not None:
+            steps += self.confocal.shutdown_steps()
         if self.led_link is not None:
             steps.append(("LEDs on the Listener", lambda item: self.led_link.close() or "The Listener was told that they are not needed any more"))
         if self.has_opto:

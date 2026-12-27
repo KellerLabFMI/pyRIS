@@ -76,6 +76,9 @@ class SimulatedBoard(Board):
         else:
             g = (float(ao[0][0]), float(ao[1][0]))
         light = {"led": leds, "laser": min(1.0, frac), "galvo": g, "tick": int(tick)}
+        if gen.focus is not None:
+            f = self.cfg["focus"]
+            light["focus_um"] = float((self.focus_row(gen, tick, n) - float(f["zero_v"])).mean() * float(f["um_per_v"]))
         if self.fibers:
             light["pulse"] = self._pulse_before(gen, tick)
         return light

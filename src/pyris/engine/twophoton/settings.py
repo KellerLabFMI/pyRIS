@@ -5,6 +5,7 @@ None and empty texts stand for what is not known: a driver refuses to start with
 
 import re
 
+from ..confocal.settings import PINHOLE
 from ..stim.settings import stim_defaults
 from ..triggers.share import SHARE
 
@@ -50,6 +51,7 @@ TWOPHOTON: dict = {
         "lifetime": "none",  # a photon timing unit for fluorescence lifetimes (flim/). Only setups that name one have anything of it
         "opto": True,
         "opto_from": "imaging",  # board with the line of its pulses. aux: that of the auxiliary computer, which then controls the laser
+        "pinhole": "none",  # for confocal imaging with one photon (engine/confocal/pinhole.py)
         "opto_scan_head": False,  # True: the opto laser has galvos of its own and is aimed at targets. Else it lights the whole field
     },
     "channels": [{"suffix": "ch525"}, {"suffix": "ch610"}],  # one per detector; the suffix ends the file name
@@ -143,9 +145,12 @@ TWOPHOTON: dict = {
         "name": "Tuneable laser",
         "com_port": "",
         "baud": 9600,
+        "fixed_nm": None,  # wavelength of a laser that has only one
         "min_nm": 690,
         "max_nm": 1040,
+        "shutter_line": "",  # of a laser of one wavelength
     },
+    "pinhole": PINHOLE,
     "power": {
         "name": "Laser power",
         "com_port": "",

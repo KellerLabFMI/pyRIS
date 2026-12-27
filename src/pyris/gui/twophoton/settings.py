@@ -198,6 +198,12 @@ def sections(cfg: dict) -> list[tuple]:
             F(("power", "analog_line"), "Pockels cell: output"),
             F(("power", "zero_v"), "Pockels cell: volts with the least light", "number"),
             F(("power", "full_v"), "Pockels cell: volts with the most light", "number")]),
+        *([("Pinhole", ("pinhole",), RESTART, [
+            F(("pinhole", "sizes_um"), "Sizes (µm), in the order of the positions", "list"),
+            F(("pinhole", "library_folder"), "Folder of the Thorlabs library"),
+            F(("pinhole", "emission_nm"), "Emission wavelength (nm)", "number", tip="For the size in Airy units, with the two below"),
+            F(("pinhole", "magnification"), "Magnification between sample and pinhole", "number"),
+            F(("pinhole", "na"), "NA of the objective", "number")])] if cfg["hardware"].get("pinhole", "none") != "none" else []),
         ("Stage", ("stage",), RESTART, stage),
         *((words, ("stage",), RESTART, [*(room[k] for k in rooms), *(f for a in some if a in axes for f in axes[a])])
           for words, rooms, some in (("Stage x, y, rotation", ("room_xy_um", "room_deg"), ("x", "y", "rotation")),

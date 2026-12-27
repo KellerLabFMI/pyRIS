@@ -12,6 +12,7 @@ from PySide6 import QtCore, QtWidgets
 from ..drivers import catalogue, choices, devices, drivers, fixed_settings
 from ..engine import newrig
 from ..engine.config import LAB_REPO, START_OUT, complete, defaults, has_opto, installed_cameras, save_overrides
+from ..engine.splitter import LAYOUTS
 from . import clean_up, tables, theme
 from .ephys_traces import SETTING as EPHYS_FOLDERS
 from .pages import Room
@@ -176,6 +177,45 @@ def fast_readout() -> _Field:
     return box
 
 
+def confocal(cfg) -> list:
+    """Sections of a setup with a spinning disk or with a pulsed laser as the light."""
+    has = {k for k in ("disk", "imaging_laser", "power") if cfg["hardware"].get(k, "none") != "none"}
+    kind = {k: [("none", "None"), *(c for c in choices(k) if c[0] != "none")] for k in has}
+    out = []
+    if "disk" in has:
+        out.append(("Spinning disk", ("disk", "hardware"), RESTART, [
+            _Field(("hardware", "disk"), "Disk unit", "choice", kind["disk"]),
+            _Field(("disk", "name"), "Name"), _Field(("disk", "com_port"), "Serial port"),
+            _Field(("disk", "baud"), "Baud rate", "int", lo=300, hi=1000000),
+            _Field(("disk", "min_rpm"), "Lowest speed (rpm)", "number"),
+            _Field(("disk", "max_rpm"), "Highest speed (rpm)", "number", tip="What pyRIS knows of a unit (its file in devices/) counts before what stands here."),
+            _Field(("disk", "images_per_turn"), "Images in one turn", "number",
+                   tip="How often the pinholes cover the whole image in one turn, from the maker. Empty: the exposure is not compared with the disk. "
+                       "What pyRIS knows of a unit (its file in devices/) counts before what stands here."),
+            _Field(("disk", "rpm"), "Speed at the start, of a disk set by hand (rpm)", "number"),
+            _Field(("disk", "tolerance_percent"), "At its speed when closer than", "float", lo=0.1, hi=20, suffix=" %")]))
+    if has & {"imaging_laser", "power"}:
+        fields = [_Field(("hardware", k), words, "choice", kind[k]) for k, words in (("imaging_laser", "Laser"), ("power", "Power control")) if k in has]
+        if "imaging_laser" in has:
+            fields += [_Field(("imaging_laser", "name"), "Name"), _Field(("imaging_laser", "com_port"), "Serial port"),
+                       _Field(("imaging_laser", "min_nm"), "Shortest wavelength (nm)", "number"),
+                       _Field(("imaging_laser", "max_nm"), "Longest wavelength (nm)", "number"),
+                       _Field(("imaging_laser", "fixed_nm"), "Wavelength of a laser that has only one (nm)", "number"),
+                       _Field(("imaging_laser", "shutter_line"), "Shutter line (laser of one wavelength)")]
+        if "power" in has:
+            fields += [_Field(("power", "max_percent"), "Highest power (refused above)", "float", lo=0, hi=100, suffix=" %"),
+                       _Field(("power", "max_power_mw"), "Highest power at the sample (refused above)", "float", lo=0, hi=2000, suffix=" mW",
+                              tip="Of all foci of the disk together. It works once the power at the sample is measured (power.mw_at_full)."),
+                       _Field(("power", "com_port"), "Rotation stage: serial port"),
+                       _Field(("power", "zero_deg"), "Rotation stage: angle with the least light (°)", "number"),
+                       _Field(("power", "counts_per_deg"), "Rotation stage: counts per degree", "number"),
+                       _Field(("power", "analog_line"), "Pockels cell: output"),
+                       _Field(("power", "zero_v"), "Pockels cell: volts with the least light", "number"),
+                       _Field(("power", "full_v"), "Pockels cell: volts with the most light", "number")]
+        out.append(("Pulsed laser", ("imaging_laser", "power", "hardware"), RESTART, fields))
+    return out
+
+
 def default_sections(cfg):
     """(name, top-level keys saved, note, [fields] or a custom builder name)."""
     cams = []
@@ -208,7 +248,7 @@ def default_sections(cfg):
                  _Field(("leds", j, "name"), f"LED {j}: name"),
                  _Field(("leds", j, "do_line"), f"LED {j}: TTL line"),
                  _Field(("leds", j, "suffix"), f"LED {j}: file suffix when multiplexed"),
-                 _Field(("leds", j, "center_nm"), f"LED {j}: centre", "float", lo=200, hi=1100, decimals=0,
+                 _Field(("leds", j, "center_nm"), f"LED {j}: centre", "float", lo=200, hi=1700 if cfg["leds"][j].get("laser") else 1100, decimals=0,
                         suffix=" nm"),
                  _Field(("leds", j, "fwhm_nm"), f"LED {j}: width (FWHM)", "float", lo=1, hi=300, decimals=0,
                         suffix=" nm"),
@@ -296,6 +336,24 @@ def default_sections(cfg):
             _Field(("board", "buffer_s"), "Output buffer", "float", lo=0.1, hi=60, suffix=" s"),
             _Field(("board", "chunk_s"), "Write chunk", "float", lo=0.01, hi=10, decimals=3, suffix=" s"),
         ]),
+        *confocal(cfg),
+        ("Focus steps", ("focus",), RESTART, [
+            _Field(("focus", "analog_line"), "Output of the board for a tunable lens or a piezo (e.g. ao2; empty: none)",
+                   tip="It gives the controller a voltage for each plane of a volume. Without a run it has the voltage of 0 µm."),
+            _Field(("focus", "name"), "Name"),
+            _Field(("focus", "um_per_v"), "Movement of the focus for 1 V (µm)", "number", tip="Measured at the sample. With a minus sign if more volts focus less deep."),
+            _Field(("focus", "zero_v"), "Voltage at 0 µm", "float", lo=-10, hi=10, decimals=3, suffix=" V",
+                   tip="The output goes there when pyRIS starts. A board has 0 V before that: with another value a piezo then moves."),
+            _Field(("focus", "min_v"), "Lowest voltage (refused below)", "float", lo=-10, hi=10, decimals=3, suffix=" V"),
+            _Field(("focus", "max_v"), "Highest voltage (refused above)", "float", lo=-10, hi=10, decimals=3, suffix=" V",
+                   tip="What the controller takes at most, and less if the objective could touch the preparation."),
+            _Field(("focus", "settle_ms"), "Time to settle after a step", "float", lo=0.1, hi=1000, decimals=1, suffix=" ms",
+                   tip="It has to be enough for the return from the last plane to the first, the largest step.")]),
+        ("Image splitter", ("splitter",), RESTART, [
+            _Field(("splitter", "layout"), "In front of the cameras", "choice", list(LAYOUTS.items()),
+                   tip="Two colours beside each other on one sensor. The file holds the whole frame; the Data viewer shows two channels."),
+            _Field(("splitter", "border_px"), "Where the second image begins, in sensor pixels (empty: the middle)", "number"),
+            _Field(("splitter", "names"), "Names of the left or upper, and of the right or lower image", "list")]),
         ("Shutters", ("shutters",), RESTART, "shutters"),
         ("Storage", ("storage",), LIVE, [
             *file_limit(),

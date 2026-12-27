@@ -60,7 +60,8 @@ from .worker import BinPreview, scan_worker
 HANDED_OVER = "Left to it in pyRIS."  # why the control box has the stage
 INTERRUPTED = "The connection was interrupted, so pyRIS did not see where it went."
 NAMES = {"scanner": "Scanner", "digitizer": "Digitizer", "detector": "PMTs", "imaging_laser": "Imaging laser",
-         "power": "Laser power", "stage": "Stage", "laser": "Opto laser", "power_meter": "Power meter", "lifetime": "Photon timing unit"}
+         "power": "Laser power", "stage": "Stage", "laser": "Opto laser", "power_meter": "Power meter", "lifetime": "Photon timing unit",
+         "pinhole": "Pinhole"}
 
 
 @commands(but=("poll", "read_leader", "latest_frame", "device_state", "power_mw", "opto_pulses", "light_state", "position",
@@ -299,6 +300,12 @@ class TwoPhotonEngine(StartsUp):
         self._check_light(percent)
         self.links["power"].do(lambda d: d.set_percent(percent), "power")
         self._note(f"Laser power {percent:g} %", key="power")
+
+    def set_pinhole(self, um: float) -> None:
+        """Only on a setup for confocal imaging with one photon."""
+        self._not_recording("The pinhole")
+        self.links["pinhole"].do(lambda d: d.choose(um), "pinhole")
+        self._note(f"Pinhole {um:g} µm")
 
     def set_gain(self, k: int, percent: float) -> None:
         self._not_compensated("gain_on", "The PMT gain")
@@ -1236,6 +1243,9 @@ class TwoPhotonEngine(StartsUp):
                  "laser_power_percent": now["power"].get("percent", "not known"),
                  "laser_power_mw": now["power_mw"] if now["power_mw"] is not None else "not measured",
                  "laser_power_measured": (self.sample_power.log.last(now["imaging_laser"].get("wavelength_nm") or 0) or {}).get("measured", "never")}
+        if now.get("pinhole"):
+            um, airy = now["pinhole"].get("um"), now["pinhole"].get("airy")
+            extra.update(pinhole_um="not known" if um is None else um, pinhole_airy_units="not known" if airy is None else round(airy, 3))
         extra.update({f"fpga_{k}": v for k, v in self._fpga(cfg).items()})
         extra.update({f"stage_{a}_{'deg' if a == 'rotation' else 'um'}": round(v, 3) for a, v in now["stage"]["position"].items()})
         if job["place"]:
@@ -1702,7 +1712,7 @@ class TwoPhotonEngine(StartsUp):
                                        ("power", self._start_power), ("detector", self._start_detector),
                                        ("laser", self._start_opto_laser), ("digitizer", self._start_digitizer),
                                        ("lifetime", lambda item: self._opened("lifetime")),
-                                       ("stage", self._start_stage)) if k in self.kinds]
+                                       ("stage", self._start_stage), ("pinhole", lambda item: self._opened("pinhole"))) if k in self.kinds]
         return [(NAMES[k], do) for k, do in steps]
 
     def _opened(self, kind: str, look: str = "") -> str:
