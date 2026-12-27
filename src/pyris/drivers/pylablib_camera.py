@@ -35,6 +35,10 @@ class PylablibCamera(CheckedCamera):
         """What is the same for all recordings: 16 bit, the fastest readout. Gives the time of a row (s) if the camera tells it."""
         raise NotImplementedError
 
+    def time_of_a_row(self, said: float | None) -> float | None:
+        """said: what the camera calls its time per row. If it reads two rows at once, the settings have half of it; then those count."""
+        return None if said and abs(said / self.line_s - 2) < 0.1 else said
+
     def _settings(self, mode: str) -> None:
         """Trigger, exposure and what else makes the images raw data. The region is already set."""
         raise NotImplementedError

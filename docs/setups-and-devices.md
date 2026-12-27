@@ -228,12 +228,13 @@ other programs that run the same device, and tried with imitations only. They ar
 
 | Device | Sources of the driver | To check first |
 |---|---|---|
-| Hamamatsu ORCA-Flash4.0 V3, ORCA-Fusion, ORCA-Fusion BT | Hamamatsu's manuals, navigate, pylablib | first trigger and first frame, delay from trigger to exposure |
-| Andor Zyla 4.2 and 5.5, Neo 5.5, Sona and Marana 4.2B-11 | Andor's hardware guides, Micro-Manager, pylablib | the same |
-| pco.edge 5.5 (Camera Link, Camera Link HS, USB) | pco's user and interface manuals, its Python package, the driver of the ESRF (Lima), pylablib | the same, the name that it gives, the change of the shutter, the level of the exposure output with the global shutter |
+| Hamamatsu ORCA-Flash4.0 V2, V3 and LT, ORCA-Fusion, ORCA-Fusion BT, ORCA-Quest, ORCA-Quest 2 | Hamamatsu's manuals and its list of the properties of each camera, navigate, pylablib | first trigger and first frame, delay from trigger to exposure |
+| Andor Zyla 4.2 and 5.5, Neo 5.5, Sona and Marana 4.2B-11 and 4.2B-6 | Andor's hardware guides, Micro-Manager, pylablib, Odemis | the same |
+| pco.edge 5.5 (Camera Link, Camera Link HS, USB), pco.edge 4.2 bi | pco's user and interface manuals, its Python package, the driver of the ESRF (Lima), pylablib | the same, the name that it gives, the change of the shutter, the level of the exposure output with the global shutter |
 | Photometrics Kinetix, Kinetix22, Prime BSI, Prime BSI Express | data sheets, PVCAM's manual, PyVCAM, navigate; the driver of the Prime 95B | the same, the time per row, whether the next exposure can start during the readout |
 | Thorlabs Kiralux CS505MU, CS235MU, CS135MU, Quantalux CS2100M | Thorlabs' manual, Micro-Manager, pylablib | the same, the numbers of the images, binning, steps of a region |
 | Basler ace acA1920-155um, FLIR Blackfly S BFS-U3-51S5M | Basler's documentation, FLIR's data sheet, Micro-Manager | the same, the level of the exposure output, binning, steps of a region |
+| Kübler 05.2400, Omron or Yumo E6B2-CWZ3E and other rotary encoders with signals A and B | NI's manual, Rigbox, the makers' data sheets | powered with 5 V only; running forward counts forward; the counts of one turn |
 | Sensapex uMp-3 and uMp-4 micromanipulators | the maker's library and manual, sensapex-py, ACQ4, Ephys Link | nothing mounted: direction of each axis, how far it goes when *Stop* is pressed |
 | Sutter MPC-200 (MOM microscope, MP-285, MP-225, MP-845) | Sutter's manual, ACQ4 | small moves, direction of z |
 | Scientifica SliceScope and HyperScope (Motion Card 2 and 3) | ACQ4, Micro-Manager; Scientifica's own list was not available | the positions against the display of LinLab, direction of z |
