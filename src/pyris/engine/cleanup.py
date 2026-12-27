@@ -37,6 +37,7 @@ KINDS = (
     ("Log files", ("logs",), "What was done since each start of pyRIS. Those of earlier starts are not needed"),
     ("Details of recordings, snapshots, 3D reconstructions", ("data/records",), "Belongs to your recordings"),
     ("PSF measurements", ("data/psf",), "Your measurements"),
+    ("Laser power logs", ("data/laser_power",), "Your measurements of the power at the sample, and their log"),
     ("Places of the mice", ("data/mice", "data/mice_test", "data/mice_dummy_server"), "Reference images and saved locations"),
     ("Answers and labels", ("data/quest_answers", "data/quests_dummy_server", "data/behaviour_labels"), "Of Quests and of the behaviour camera"),
     ("Users and their profiles", ("users", "data/users_dummy_server"), "Also what was deleted or replaced, to be put back by hand"),

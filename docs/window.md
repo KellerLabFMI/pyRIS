@@ -68,7 +68,7 @@ drive of the save folder, and below it the MB/s that all programs together write
 *Clean up* is in the start window and in *Settings*. It shows how much is in the pyRIS folder, of which kind, and opens the folder of a line.
 
 - **Deleted, and only when you press *Clean up now*:** log files of earlier starts, and temporary files that a crash or a killed job has left behind.
-- **Never deleted:** recordings and their details, snapshots, PSFs, 3D reconstructions, places, labels, networks, users with their profiles, settings and
+- **Never deleted:** recordings and their details, snapshots, laser power logs, PSFs, 3D reconstructions, places, labels, networks, users with their profiles, settings and
   calibrations. What pyRIS does not know is not deleted either.
 - Above 10 GB pyRIS says so, about a minute after its start. The usual reason is a save folder in the pyRIS folder: choose one on another drive.
 - To keep the folder small for good, choose another drive in *Settings, General, Folder for the details of recordings*, too. Move the old ones there by hand.

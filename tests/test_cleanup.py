@@ -13,7 +13,7 @@ from pyris.engine import alone, cleanup, helpers, journal
 DAY = 86400
 MINE = {
     "data/records/350/S1-T350012_ref_ch525.png": 700, "data/records/snapshots/20260101_100000_ch525.png": 500, "data/psf/2026-01-01_1/stack_ch525.tif": 900,
-    "data/mice/anna/an_1/pyRIS/places.json": 30, "data/quest_answers/a.json": 20, "data/behaviour_labels/side/1.png": 40, "data/lab-config/pyris/rigs/lab.yaml": 10,
+    "data/laser_power/20260101_100000.json": 21, "data/laser_power/laser_power_log.csv": 22, "data/mice/anna/an_1/pyRIS/places.json": 30, "data/quest_answers/a.json": 20, "data/behaviour_labels/side/1.png": 40, "data/lab-config/pyris/rigs/lab.yaml": 10,
     "data/shared/rig1/current_stackid.json": 10, "data/lost_frames/x.txt": 5, "data/stackid_test/0/1": 0, "data/S1-T1_ch525.wid": 3000, "data/new_kind/x": 7,
     "users/Anna/user.yaml": 11, "users/Anna/rig1-wf-2c/Anna.yaml": 12, "users/.deleted/Anna/rig1/old.yaml": 13, "models/spines/mine.onnx": 100,
     "rigs/rig1-wf-2c/galvo_calibration.yaml": 9, "logs/notes.txt": 8, "own/pyris_20200101_120000_1.log": 6, ".venv/lib/x.py": 50, "README.md": 4,
@@ -74,14 +74,14 @@ def test_a_crash_that_can_still_be_reported_stays(root, ended, monkeypatch):
 
 
 def test_nothing_else_is_deleted_even_if_it_is_asked_for(root):
-    names = [root / n for n in ("users/Anna/user.yaml", "data/S1-T1_ch525.wid", "data/records", "users")]
+    names = [root / n for n in ("users/Anna/user.yaml", "data/S1-T1_ch525.wid", "data/records", "users", "data/laser_power", "data/laser_power/laser_power_log.csv")]
     assert cleanup.delete([(p, 1) for p in names]) == 0 and all(p.exists() for p in names)
 
 
 def test_every_file_is_counted_once(root):
     parts = {p.name: p for p in cleanup.look(root).parts}
     assert sum(p.size for p in parts.values()) == sum(MINE.values()) and sum(p.files for p in parts.values()) == len(MINE)
-    assert parts["Details of recordings, snapshots, 3D reconstructions"].size == 1200 and parts["Users and their profiles"].size == 36
+    assert parts["Details of recordings, snapshots, 3D reconstructions"].size == 1200 and parts["Users and their profiles"].size == 36 and parts["Laser power logs"].size == 43
     assert parts["The program"].size == 50 and parts[cleanup.MOVIES_IN].movies == 3000
 
 
