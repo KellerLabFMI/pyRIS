@@ -46,7 +46,7 @@ from ..journal import commands
 from ..shutdown import Checklist, NotUsed, end_process
 from ..startup import StartsUp
 from . import settings as defaults
-from . import video
+from . import several, video
 from .camera import camera_worker
 from .clicked import binning_for
 from .eyefile import PointsWriter, PulseWriter, ends, join_points
@@ -110,6 +110,7 @@ class BehaviourEngine(StartsUp):
     def __init__(self, cfg: dict, host=None):
         """host: what is taken from the program that this is a page of (ephys/host.py, Host). None: a program of its own."""
         self.cfg, self.host = cfg, host
+        self.others: tuple = ()  # the engines of the other behaviour cameras on this computer (several.py)
         self.log: list[tuple] = []
         self.recordings: list[dict] = []  # since the start, oldest first
         self.camera: dict = {}  # what the camera process says about it: camera, trigger, width, height, exposure_range
@@ -265,7 +266,7 @@ class BehaviourEngine(StartsUp):
     def _use_tracking(self) -> None:
         self.tracking_status, self.tracking_error = "loading", ""
         self._known = self._labelled
-        settings = {**copy.deepcopy(self.cfg["tracking"]), "labels": (str(self.labels.folder), self._labelled)}
+        settings = {**copy.deepcopy(self.cfg["tracking"]), "labels": (str(self.labels.folder), self._labelled), "cameras": 1 + len(self.others)}
         self._tracking_commands.put(("use", settings, (self.camera["width"], self.camera["height"])))
 
     def _make_room(self) -> None:
@@ -331,7 +332,9 @@ class BehaviourEngine(StartsUp):
         if what == "now":
             self.now = value
             around = self.host is not None and self.host.recording()
-            if self.room.look(self._current is not None or around, time.perf_counter(), value["late"], around and self.host.behind()):
+            waits = "The images of the imaging wait for the disk" if around and self.host.behind() else several.waits(self.others)
+            recording = self._current is not None or around or any(o.state == "recording" for o in self.others)
+            if self.room.look(recording, time.perf_counter(), value["late"], waits):
                 self._make_room()
             if (f := self._current) is not None and self.pulses.names:
                 self._save_pulses(f, value["t"])
@@ -759,6 +762,8 @@ class BehaviourEngine(StartsUp):
             settings["region"] = self._cut(settings["region"])
         new = {**self.cfg["save"], **settings}
         self.check({**self.cfg, "save": new})
+        if str(new["ending"]).lower() in (str(o.cfg["save"]["ending"]).lower() for o in self.others):
+            raise ValueError(f"Another behaviour camera has {new['ending']} in the names of its files already. Choose another word.")
         if new["format"] == "avi":
             video.library()
         other, self.cfg["save"] = new["ending"] != self.cfg["save"]["ending"], new

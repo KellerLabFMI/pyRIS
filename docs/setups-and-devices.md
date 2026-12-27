@@ -270,7 +270,7 @@ settings and `TODO.md`, in a folder of its own inside that of the setup. There a
 
 | Further kind | Where it is | Recordings |
 |---|---|---|
-| Patch clamp, EEG and other electrodes, behaviour camera, VR, VR controller, one auxiliary recorder | a page in the window of the imaging (without imaging: of the auxiliary recorder) | with those of the imaging, same stack ID |
+| Patch clamp, EEG and other electrodes, one or more behaviour cameras, VR, VR controller, one auxiliary recorder | a page in the window of the imaging (without imaging: of the auxiliary recorder) | with those of the imaging, same stack ID |
 | Patch clamp, EEG, other electrodes, several of them **without imaging** | windows beside each other, in one window | with those of the first one, same stack ID |
 | A second kind of imaging, and whatever else has no window to be a page of | beside it, in the same window, with a page of its own | its own, with its own stack IDs |
 
@@ -298,8 +298,8 @@ What to know:
 - A kind whose lines are not checked stays closed while the others use their hardware.
 - **The same kind twice,** such as two widefield microscopes: *Add a second one* below the list, up to nine of a kind, each with a name, devices, lines and
   settings of its own. Two that use the same model of camera need the serial numbers, or pyRIS does not use their hardware: nothing else tells the cameras
-  apart. A second patch clamp is one more board on the page Electrophysiology; a second behaviour camera or auxiliary recorder has a window beside the others and
-  waits for its start trigger by itself. The VR has no second one, because its page has all screens.
+  apart. A second patch clamp is one more board on the page Electrophysiology; a second behaviour camera is one more tab on the page
+  [Behaviour camera](behaviour-camera.md#several-cameras); a second auxiliary recorder has a window beside the others and waits for its start trigger by itself. The VR has no second one, because its page has all screens.
 
 ## The computer
 

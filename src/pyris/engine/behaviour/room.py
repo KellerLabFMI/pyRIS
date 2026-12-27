@@ -7,7 +7,8 @@ that this was too early, the quiet time is doubled.
 
 Where only the values are saved (save.images: none), the tracking does not give way.
 
-As a page of an imaging program they give way in the same way when the images of that program wait for the disk.
+As a page of an imaging program they give way in the same way when the images of that program wait for the disk, and with several behaviour cameras on this
+computer when those of another one wait.
 """
 
 from __future__ import annotations
@@ -53,9 +54,9 @@ class Room:
     def step(self) -> Step:
         return (VALUES_STEPS if self.values_only else STEPS)[self.level]
 
-    def look(self, recording: bool, now: float, late_s: float, around: bool = False) -> bool:
-        """For each message of the camera process. late_s: the longest that an image has waited since the message before. around: images of the program
-        that this is a page of wait. True: it is another step from now on. Between two recordings nothing is held back."""
+    def look(self, recording: bool, now: float, late_s: float, around: str = "") -> bool:
+        """For each message of the camera process. late_s: the longest that an image has waited since the message before. around: whose
+        images wait beside those of this camera, in words. True: it is another step from now on. Between two recordings nothing is held back."""
         before = self.level
         if not recording:
             self.level, self._since, self._quiet_s, self._up = 0, None, self.QUIET_S, -math.inf
@@ -69,7 +70,7 @@ class Room:
             if now - self._up < self._quiet_s:  # the step up was too early
                 self._quiet_s = min(self.LONGEST_S, 2 * self._quiet_s)
             self.level, self._since, self._up = self.level + 1, now, -math.inf
-            why = "The images of the imaging wait for the disk" if around else f"Images waited up to {late_s:.1f} s until they were saved"
+            why = around or f"Images waited up to {late_s:.1f} s until they were saved"
             self.tell(f"{why}. {self.step.words} from now on.", "WARN")
         elif self.level and now - max(self._late, self._up) > self._quiet_s:
             self.level, self._up = self.level - 1, now

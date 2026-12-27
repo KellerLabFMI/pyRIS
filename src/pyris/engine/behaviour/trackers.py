@@ -20,7 +20,7 @@ import numpy as np
 from .clicked import MOST_LOOKS, Clicked
 from .frames import MOST_PARTS
 from .labels import Labels
-from .model import PoseModel
+from .model import PoseModel, cores_for
 from .pupil import NAN, RAYS, PadTracker, PupilTracker, _circle_as_ellipse, _ellipse
 from .small import in_the_image, part_of, small
 
@@ -64,7 +64,7 @@ class Network:
 
     def __init__(self, settings: dict, width: int, height: int):
         self.region, self.binning = settings["region"], int(settings["binning"])
-        self.model = PoseModel(str(settings["model"]).strip(), int(settings["cores"]))
+        self.model = PoseModel(str(settings["model"]).strip(), cores_for(int(settings["cores"]), settings.get("cameras", 1)))
         self.at_a_time = self.model.at_a_time
         self.use(settings)
 

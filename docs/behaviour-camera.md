@@ -1,6 +1,6 @@
 # Behaviour camera
 
-One camera at the eye, the face or the body of the mouse. pyRIS records every image, and follows body parts live: those that you
+One camera or [several](#several-cameras) at the eye, the face or the body of the mouse. pyRIS records every image, and follows body parts live: those that you
 [click in a still image](#click-a-body-part), or those of a network that was trained in [DeepLabCut](https://www.mackenziemathislab.org/deeplabcut).
 It needs no graphics card, and is meant for the computer that has the camera, most likely that of the auxiliary recorder.
 
@@ -11,7 +11,7 @@ It takes the place of the LabVIEW program eye_monitor. **It has not run with a r
 
 What all windows share (top bar, contrast, profiles, settings) is described in [The window](window.md).
 
-**On this page:** [Try it](#try-it) · [Beside other recordings](#beside-other-recordings) · [Recording](#recording) · [Files](#files) · [In the data viewer](#in-the-data-viewer) ·
+**On this page:** [Try it](#try-it) · [Beside other recordings](#beside-other-recordings) · [Several cameras](#several-cameras) · [Recording](#recording) · [Files](#files) · [In the data viewer](#in-the-data-viewer) ·
 [Motion JPEG or uncompressed](#motion-jpeg-or-uncompressed) · [Only the values](#only-the-values) · [Live tracking](#live-tracking) · [The recording goes first](#the-recording-goes-first) · [Click a body part](#click-a-body-part) · [Stimulation](#stimulation) · [Pupil](#pupil) ·
 [Networks that come with pyRIS](#networks-that-come-with-pyris) · [Make a network](#make-a-network) · [How fast is it?](#how-fast-is-it)
 
@@ -43,6 +43,22 @@ The behaviour camera is a page of the auxiliary recorder and of the imaging prog
 
 A computer that has only this camera runs it as a program of its own: `uv run pyris --rig behaviour-camera`.
 
+## Several cameras
+
+A computer can have several behaviour cameras. All record along with the same start signal, under the same stack ID.
+
+- **Add one:** *Add equipment* in the start window, *Behaviour camera*, *Add a second one* ([how](setups-and-devices.md#several-kinds-in-one-setup)).
+- **The page** begins with *All cameras*: the picture of each with its body parts, and buttons that listen and stop with all. Behind it each camera has a tab with
+  everything that is described on this page: its own camera settings, tracking, networks, clicked body parts and recording by hand.
+- **The files** differ by the *Word in the names of the files* of each camera (panel *Recording*): `S1-T350000_eye.avi`, `S1-T350000_body.avi`. No two cameras can have the same
+  one. If two do when pyRIS starts, the second gets a number (`eye2`), and the window says so.
+- **One camera that does not answer** does not keep the others from recording.
+- **The computer is shared.** *All spare* cores are divided by the number of cameras. If the images of one camera wait to be saved, picture and tracking of
+  all do less; no camera leaves out an image for that. Each camera needs its share of the disk and of its USB or network connection.
+- **The start signal:** take the *Trigger channel of the auxiliary recorder*, which any number of cameras can read. Whether several cameras can read the same digital input
+  of an NI board at the same time has not been tried. Enter the lines of the [stimulation](#stimulation) at one camera only.
+- The cameras are not synchronized with each other: each follows its own clock, and each image has its own time.
+
 ## Recording
 
 1. Press *Listen*. The camera runs, and the picture shows its newest image.
@@ -65,7 +81,8 @@ files of the start signal are as long as those of the Main computer.
 
 ## Files
 
-All in the save folder, for the recording with stack ID 350000. `eye` is a setting: `eyeR` for the right eye, as in LabVIEW, or any other word.
+All in the save folder, for the recording with stack ID 350000. `eye` is the setting *Word in the names of the files*: `eyeR` for the right eye, as in LabVIEW, or
+any other word of letters and numbers.
 
 | File | Content |
 |---|---|

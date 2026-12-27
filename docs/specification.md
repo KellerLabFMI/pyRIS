@@ -1714,6 +1714,9 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
 - **As a page** (`gui/behaviour/page.py`) of the auxiliary recorder or of an imaging program it is the window and the engine of the program of its own, with a `host`
   (`engine/ephys/host.py`) that gives the stack ID, and with simulated devices the start signal. With a real camera the start signal comes over its own wire here too,
   or from the trigger channel of the auxiliary recorder on this computer.
+- **Several cameras on one computer** (`engine/behaviour/several.py`, `gui/behaviour/together.py`): each has an engine of its own with its own processes, so none can hold up another
+  one. The engines know each other only for the word in the names of the files, the number of cores, and to make room together (`Room.look(around=...)`) when images of any of them wait.
+  The page shows the window of each camera in a tab, and one with the images of all, drawn by the windows themselves at the rate that their recording leaves.
 - **The start signal from the recorder** (`engine/auxrec/start_signal.py`, driver `trigger_in/recorder.py`): the read loop of the recorder writes the time of each edge and up to when all
   are known into a named piece of memory (no file, no lock, nobody waits). The time of a sample is that of the earliest block of the last 10 s, so a late block does not move an edge. The writer of
   the camera process holds each image until the signal is known at its time, at most one block (`analog_in.block_ms`), or 1 s if the recorder falls silent; that is not

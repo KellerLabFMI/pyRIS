@@ -30,9 +30,10 @@ MISSING = "ONNX Runtime is not installed. In the folder of pyRIS: uv sync --extr
 KEPT = 2  # cores that are left to the camera and to all other programs
 
 
-def cores_for(wanted: int) -> int:
-    """0: as many as this computer has to spare. The tracking has a low priority, so others get a core at once if they need it."""
-    return wanted or max(1, (os.cpu_count() or 1) - KEPT)
+def cores_for(wanted: int, cameras: int = 1) -> int:
+    """0: as many as this computer has to spare, shared by the trackings of all its behaviour cameras. The tracking has a low priority, so others get a core at
+    once if they need it."""
+    return wanted or max(1, ((os.cpu_count() or 1) - KEPT) // cameras)
 
 
 class PoseModel:

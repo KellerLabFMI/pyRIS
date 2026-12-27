@@ -46,7 +46,7 @@ BEHAVIOUR: dict = {
         "region": None,  # [x, y, width, height] in pixels of the camera image. None: the whole image
         "format": "avi",  # avi: Motion JPEG, see video.py | eye: uncompressed, the file of LabVIEW's eye_monitor, about 10 times larger
         "quality": 2,  # of the JPEG images: 1 is the best, 31 the smallest. From 5 on, faint whiskers are lost
-        "ending": "eye",  # in the names of the files. As in LabVIEW: eye, and eyeR for the right eye. Any other word for other views
+        "ending": "eye",  # in the names of the files. As in LabVIEW: eye, and eyeR for the right eye. Any other word for other views. Each camera has its own
     },
     # Body parts are followed live. This never holds up the recording: an image is saved first, and images are left out here when the
     # tracking is not fast enough. See docs/behaviour-camera.md.
@@ -95,6 +95,8 @@ LOOKS = {"bright": "Bright (two-photon laser)", "dark": "Dark (infrared lamp)"} 
 # As tracking.model: those that come with pyRIS. What they find, from what they learned it and how exact they are: docs/behaviour-camera.md
 NETWORKS = {"models/behaviour/pupil.onnx": "Pupil, dark or bright", "models/behaviour/mouse_from_the_side.onnx": "Mouse from the side: snout, ear, eye, tail, paw"}
 FOLDER = REPO_ROOT / "models" / "behaviour"  # also for those that were trained with clicked images
+# words in the names of other files of a recording, see engine/recorded.py
+NOT_AN_ENDING = ("acq", "rois", "brain", "config", "aux", "stim", "opto", "estim", "frames", "times", "points", "tracked", "repaired", "events", "units", "photometry", "ephys")
 SMALLEST = 32  # pixels of a region, after binning
 
 
@@ -165,8 +167,11 @@ def check(cfg: dict) -> None:
         raise ValueError("The quality of the JPEG images is between 1, the best, and 31, the smallest.")
     if float(save["some_every_s"]) <= 0:
         raise ValueError("The time between two saved images has to be above 0.")
-    if not str(save["ending"]).isalnum():
-        raise ValueError("The ending of the files has to be letters and digits.")
+    ending = str(save["ending"])
+    if not ending.isalnum() or not ending[0].isalpha():
+        raise ValueError("The word in the names of the files has to be letters and digits, and to begin with a letter.")
+    if ending.lower() in NOT_AN_ENDING:
+        raise ValueError(f"Other files of a recording have {ending} in their names. Choose another word.")
     for key, words in (("name", "Two inputs of the stimulation have the name {}."), ("line", "The digital input {} is entered twice for the stimulation.")):
         values = [i[key].lower() for i in pulse_inputs(cfg)]
         for v in values:
