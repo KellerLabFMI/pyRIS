@@ -512,7 +512,7 @@ drivers:
       - {id: button, do: "If it has a shutter line: beam blocked, power at 0 %, open and close the shutter with its button.", see: "It opens and closes, and pyRIS shows it.", risk: true}
       - {id: shutter, do: "Beam blocked, power at 0 %: start Live, then press Stop.", see: "The shutter opens with Live and closes with Stop.", risk: true}
       - {id: close, do: "Close pyRIS during Live.", see: "The shutter is closed.", risk: true}
-      - {id: ended, do: "End pyRIS in the task manager during Live.", see: "The shutter closes.", ask: "What the shutter does", risk: true}
+      - {id: ended, do: "End pyRIS in the task manager during Live.", see: "The shutter closes. If it does not, note it: close the laser by hand each time.", ask: "What the shutter does", risk: true}
   laser/imaging_beam:
     instead: true
     note: "The beam of the imaging laser leaves the image and stands still at the targets: there it is much stronger for a cell than during a scan. Do the checks of the laser power control first."
