@@ -495,10 +495,12 @@ drivers:
       - {id: ended, do: "End pyRIS in the task manager during Live.", see: "The shutter closes. If it does not, note it: close the laser by hand each time.", ask: "What the shutter does", risk: true}
   imaging_laser/fixed:
     instead: true
+    note: "Without a shutter line pyRIS cannot close it: only the shutter of the microscope and the power control keep its light away."
     before: *beam
     checks:
       - {id: name, do: "Compare the wavelength in pyRIS with the label of the laser.", see: "They are the same."}
-      - {id: idle, do: "Look at the shutter in its beam after the start of pyRIS.", see: "It is closed."}
+      - {id: idle, do: "Look at the shutter in its beam, or at that of the microscope, after the start of pyRIS.", see: "It is closed."}
+      - {id: button, do: "If it has a shutter line: beam blocked, power at 0 %, open and close the shutter with its button.", see: "It opens and closes, and pyRIS shows it.", risk: true}
       - {id: shutter, do: "Beam blocked, power at 0 %: start Live, then press Stop.", see: "The shutter opens with Live and closes with Stop.", risk: true}
       - {id: close, do: "Close pyRIS during Live.", see: "The shutter is closed.", risk: true}
       - {id: ended, do: "End pyRIS in the task manager during Live.", see: "The shutter closes.", ask: "What the shutter does", risk: true}
