@@ -78,12 +78,12 @@ rig:
 MARK = "  template: true  # delete this line when the file is filled in. Until then {until}\n"
 COMPUTERS = """  computers: []  # Windows name of the computer, once for all that runs on it, for example [PC-NAME] (hostname in a terminal)
   # aliases: {main: 'Microscope PC', 1: 'Dome PC'}  # names of the machines in the start window
+  # shared_folder: '//server/pyRIS'  # shared folder of the Main, only if it is not shared as pyRIS on the computer named above
 """
 
 # (setting, explanation, example): written into the file of a setup that has this setting
 EXAMPLES = (
     ("stack_id_folder", "The lab's folder with the stack IDs, the same for all setups. Until it is entered, pyRIS gives test numbers", "//server/share/StackIDs"),
-    ("current_stack_id_file", "The file with the running stack ID, the same one on all computers that record together", "//server/share/current_stackid.json"),
     ("mouse_folder", "Places, ROIs and reference images of each mouse", "//server/share/mice"),
     ("save_folder", "Where the recordings go", "D:/RawData"),
     ("digitizer.bitfile", "The FPGA program (.lvbitx) on this computer", "C:/path/to/program.lvbitx"),

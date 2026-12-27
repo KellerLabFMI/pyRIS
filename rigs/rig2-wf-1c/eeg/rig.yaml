@@ -13,7 +13,6 @@ hardware:
   electrodes: openephys
   lines: ni
 
-# current_stack_id_file: a path in the lab's network, so it is in the lab's private settings, not here.
 file_ending: EEG  # S1-T350012_EEG.dat, as the lab's readers expect
 
 electrodes:  # what Open Ephys is set to: with these the headstage gets the same settings

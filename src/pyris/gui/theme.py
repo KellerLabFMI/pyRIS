@@ -590,12 +590,15 @@ def _kept(key: str, make) -> QtGui.QPixmap | None:
     return pix
 
 
+OWN_ICONS = Path(__file__).parent / "icons"
+
+
 def _own_pixmap(name: str, role: str) -> QtGui.QPixmap | None:
     return _kept(f"pyris {name} {COLOR[role]}", lambda: _draw_own(name, role))
 
 
 def _draw_own(name: str, role: str) -> QtGui.QPixmap | None:
-    own = Path(__file__).parent / "icons" / f"{name}.svg"
+    own = OWN_ICONS / f"{name}.svg"
     if not own.exists():
         return None
     pix = QtGui.QPixmap()

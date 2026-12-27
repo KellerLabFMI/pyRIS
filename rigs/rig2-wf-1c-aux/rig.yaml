@@ -22,8 +22,6 @@ led_switch:
   leds: {LED 470: PFI14, LED 405: PFI15}  # outputs of counters 2 and 3
   watch: {exposure: port0/line6, leds: {LED 470: port0/line2, LED 405: port0/line4}}
 
-# current_stack_id_file: a path in the lab's network, so it is in the lab's private settings, not here.
-
 trigger:
   channel: Shutter
   threshold_v: 2.0  # preset of AuxRec
