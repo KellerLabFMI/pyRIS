@@ -79,6 +79,21 @@ The pco.edge 4.2 is a rolling-shutter camera: its rows start one after the other
 for the full chip). All rows expose together only for the camera's exposure less the readout, and in minimal-crosstalk mode the LED is lit
 for that long. A lower ROI reads out faster and gives more light.
 
+### Faster readout with fewer bits
+
+Settings, Cameras, *Faster readout with fewer bits per pixel* (`sensor.fast_readout`). It is **off on every setup**, and is used after a restart. Only for a camera that has
+such a mode (`fast_mode` in its file in `devices/`); for the others the tick box is grey.
+
+| | Prime 95B, 16 bits (usual) | Prime 95B, 12 bits |
+|---|---|---|
+| Time per row | 20.56 µs | 10.42 µs (manual, not measured) |
+| Full frame, data sheet | 41 per second | 82 per second |
+| A pixel is full at | about 80,000 electrons, 65,535 counts | about 10,000 electrons, 4,095 counts |
+
+Use it if the frame rate is not enough and the image is not bright. The counts of the two modes cannot be compared. The `.wid` file has the same format, with 16 bits
+for every pixel; the `.wii` file then says `Bits_per_pixel = 12`. A pco.edge 4.2 or pco.panda 4.2 has no faster mode: their full speed is with 16 bits.
+**Not yet tried with a real camera.**
+
 ### Cameras without a trigger input
 
 The camera runs at its own rate, and its exposure output switches the LEDs through the board, frame by frame. Not possible with sequential

@@ -13,6 +13,7 @@ settings:
     height: 2048
     pixel_um: 6.5
     line_time_us: 12.136
+    fast_mode: {}  # full speed is with 16 bit: fewer would not be faster (data sheet)
     dual_half_readout: false  # one block, top to bottom
     roi_x_step: 32
     roi_y_step: 8
