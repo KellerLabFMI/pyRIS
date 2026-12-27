@@ -31,6 +31,7 @@ from ..manipulator_panel import ManipulatorPanel
 from ..recording_list import RecordingsPanel
 from ..settings_page import RESTART, SettingsPage, _Field as F, file_limit
 from ..stim_page import StimPage
+from ..triggers import share
 from .cell_panel import CellPanel
 from .channels_page import ChannelsPage
 from .devices_page import DevicesPage
@@ -255,8 +256,9 @@ class EphysWindow(BaseWindow):
             self.stim.parts_made.connect(self.detach.restore)
         for w in (page, *([self.stim] if self.stim else []), self.channels, self.devices,
                   SettingsPage(engine, sections=[*sections(self.cfg, host is not None and engine.host.here == "imaging"),
-                                                 *([shared_part.SECTION, pages_part.SECTION] if host is None else [])],
-                               check=check, parts={shared_part.NAME: shared_part.SharedPart(self.cfg), "Pages": pages_part.PagesPart(self)} if host is None else None,
+                                                 *([shared_part.SECTION, share.section(), pages_part.SECTION] if host is None else [])],
+                               check=check, parts={shared_part.NAME: shared_part.SharedPart(self.cfg), "Pages": pages_part.PagesPart(self),
+                                                   "Triggers": share.State(self.link_state)} if host is None else None,
                                on_applied=self._applied)):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)

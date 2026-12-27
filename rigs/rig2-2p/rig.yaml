@@ -90,6 +90,9 @@ laser:
   com_port: ""  # empty: found by itself
 
 # The Stim page. from: imaging (this computer) or aux; a line that is not here is a placeholder, never driven. To confirm: TODO.md
+# Modules that the Stimulation page shows from the start; the user adds others there
+stim: {added: [opto]}
+
 stim_lines:
   opto: {trigger: Dev2/ao0}  # of the auxiliary computer: rms.AO_opto in its LabVIEW settings. Where it is: hardware.opto_from
 

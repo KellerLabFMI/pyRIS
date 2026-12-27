@@ -42,6 +42,7 @@ from .settings_page import SettingsPage, default_sections
 from .quests.place import QuestsPlace
 from .vr.page import VRPlace
 from .stim_trace import StimStrip, StimSwitch
+from .triggers import share
 from labstyle import SIZE, plot_pen
 
 from . import pages_part, shared_part, theme
@@ -236,9 +237,9 @@ class MainWindow(BaseWindow):
 
     def _settings_page(self, sections=None, **more) -> SettingsPage:
         return SettingsPage(self.engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
-                            sections=[*(sections or default_sections(self.cfg)), shared_part.SECTION, computers.SECTION, pages_part.SECTION],
+                            sections=[*(sections or default_sections(self.cfg)), shared_part.SECTION, computers.SECTION, share.section(), pages_part.SECTION],
                             parts={shared_part.NAME: shared_part.SharedPart(self.cfg), "Computers": computers.ComputersPart(self.cfg, self.HERE),
-                                   "Pages": pages_part.PagesPart(self)}, **more)
+                                   "Pages": pages_part.PagesPart(self), "Triggers": share.State(self.link_state)}, **more)
 
     @property
     def optics(self) -> OpticsTab:

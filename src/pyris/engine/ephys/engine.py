@@ -139,6 +139,7 @@ class EphysEngine(StartsUp):
         self.given: list[Given] = []  # pulses that began since the start of listening, the last ones
         self._longest = 0  # of them, in samples
         self._came: deque[Came] = deque(maxlen=KEPT)  # events, spikes and pulses since the start of listening
+        self.found: dict[str, int] = {}  # by each detector, since the start of listening
         self._units: dict[str, Units] = {}  # of each detector that sorts spikes, once its units are known
         self.spike: tuple | None = None  # see look_at_spike
         self._last_on: dict[str, int] = {}  # of the pulses of each line
@@ -190,6 +191,7 @@ class EphysEngine(StartsUp):
         self._tip: dict | None = None  # where the tip was when the program was closed
         self.stim = EphysStim(self)
         self._pipe = self._core = self._memory = None
+        self.reading = threading.Lock()  # held by another thread than that of the window while it reads the memory: reading what is closed ends the whole program
         self.amplifier: amplifier.Amplifier | None = None  # one that tells its settings
         self.amplifier_wrong = ""  # what cannot be used of what it tells
         self._amplified: list[tuple] = []  # since the start of listening: (sample, what it told)
@@ -259,13 +261,14 @@ class EphysEngine(StartsUp):
     def _drop_memory(self) -> None:
         memory, self._memory = self._memory, None
         if memory is not None:
-            self._ring = np.zeros((0, len(self.cfg["channels"])), np.int16)
-            self._at = np.zeros(1, np.int64)
-            try:
-                memory.close()
-                memory.unlink()
-            except (OSError, BufferError):
-                pass
+            with self.reading:
+                self._ring = np.zeros((0, len(self.cfg["channels"])), np.int16)
+                self._at = np.zeros(1, np.int64)
+                try:
+                    memory.close()
+                    memory.unlink()
+                except (OSError, BufferError):
+                    pass
 
     def _ask(self, name: str, *args, wait: bool = True, within: float = ANSWER_S):
         """A command for the core. RuntimeError with its reason if it was not done."""
@@ -768,6 +771,7 @@ class EphysEngine(StartsUp):
 
     def _happened(self, c: Came) -> None:
         self._came.append(c)
+        self.found[c.name] = self.found.get(c.name, 0) + 1
         if self._around is not None:
             self._around.came(c)
 
@@ -913,7 +917,7 @@ class EphysEngine(StartsUp):
         self._ask("settings", {**{k: self.cfg[k] for k in LIVE if k in self.cfg}, "_folder": str(folder), "_records": str(records_folder(self.cfg))})
         self.follower.restart()
         self._protocols, self._leader, self.given, self._longest = [], None, [], 0
-        self._last_on, self._units, self.spike = {}, {}, None
+        self._last_on, self._units, self.spike, self.found = {}, {}, None, {}
         self.forget_around()
         stops = self._stops
         about = self._ask("listen", self._loading or bool(self.stim.armed), within=self.LISTEN_S)
@@ -1236,6 +1240,7 @@ class EphysEngine(StartsUp):
                       f"{self.folder()}.")
         if {"event_detectors", "reference"} & set(sections):
             self._came.clear()  # what the old ones found
+            self.found.clear()
         if rest:
             self._end_core()
             self._start_core()

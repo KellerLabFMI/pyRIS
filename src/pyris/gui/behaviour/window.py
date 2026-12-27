@@ -33,6 +33,7 @@ from ..quests.place import Finished
 from ..recording_list import RecordingsPanel
 from ..settings_page import LIVE, RESTART, SettingsPage, _Field as F, file_limit
 from ..stim_trace import StimStrip, StimSwitch
+from ..triggers import share
 from .marks import Marks, mark_icon, words_of
 from .points import PointsWindow, TrainingState
 
@@ -206,8 +207,10 @@ class BehaviourWindow(BaseWindow):
         right.addWidget(self._build_traces(), 2)
         row.addLayout(right, 1)
         self.log = LogPanel(engine)
-        self.settings = SettingsPage(engine, sections=[*sections(self.cfg), *([shared_part.SECTION, pages_part.SECTION] if host is None else [])],
-                                     check=engine.check, parts={shared_part.NAME: shared_part.SharedPart(self.cfg), "Pages": pages_part.PagesPart(self)} if host is None else None)
+        self.settings = SettingsPage(engine, sections=[*sections(self.cfg),
+                                                       *([shared_part.SECTION, share.section(), pages_part.SECTION] if host is None else [])],
+                                     check=engine.check, parts={shared_part.NAME: shared_part.SharedPart(self.cfg), "Pages": pages_part.PagesPart(self),
+                                                                "Triggers": share.State(self.link_state)} if host is None else None)
         for w in (page, *([self.log] if host is not None else []), self.settings):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)

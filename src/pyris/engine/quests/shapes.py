@@ -5,7 +5,8 @@ The sizes are medians of 3,738 spines of mouse somatosensory cortex, measured fo
 gives sizes per shape for the cortex, so usual rules decide: a neck shorter than 0.25 µm is stubby; a head of 0.6 µm or more is a mushroom (Harris et al. 1992,
 doi.org/10.1523/JNEUROSCI.12-07-02685.1992), a smaller one thin; more than 3 times as long as wide, and nowhere 1.5 times as wide as its neck, is a filopodium (close to Vardalaki et al. 2022,
 doi.org/10.1038/s41586-022-05483-6). Length and neck: along the middle. Head diameter: that of a ball with the volume of the head. How it was measured, and compared
-with sizes that were published for spines of the same data (Ofer et al. 2021, doi.org/10.1002/dneu.22829): tools/quests/cortex_spines.py.
+with sizes that were published for spines of the same data (Ofer et al. 2021, doi.org/10.1002/dneu.22829), is in
+tools/quests/cortex_spines.py of commit 38d9d144.
 
 They are to compare with, and no rule: nothing is measured here, and in the cortex the shapes run into each other. Under a two-photon microscope a neck is
 thinner than the focus, and everything looks larger.

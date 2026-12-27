@@ -42,6 +42,7 @@ from .startup import StartsUp
 from .timing import (AcqParams, Roi, SensorModel, Schedule, build_schedule, channels_from_config, full_roi,
                      snap_roi, solve)
 from .waveforms import ExposureClocked, Generator, OutputLines, calibration_generator, line_bit, pulse_generator
+from .triggers.quick import Quick
 from .workers import Preview, board_worker, camera_worker
 
 
@@ -51,10 +52,12 @@ from .workers import Preview, board_worker, camera_worker
 class Engine(StartsUp):
     leds_apart, led_link = False, None  # the board of a Listener switches the LEDs: ledswitch.py
     CLOSING_S = 10  # at the end of the program: for a process to close its device
+    QUICK = False  # True: its only camera sends the means of its regions past the window, for triggers
 
     def __init__(self, cfg: dict):
         self.cfg = cfg
         self.ctx = mp.get_context("spawn")
+        self.quick = None
         self.status_q = self.ctx.Queue()
         for kind in drivers.kinds(cfg):  # settings of the devices that the rig names; found ones follow when they open
             for i in range(len(cfg["cameras"]) if kind == "camera" else 1):
@@ -134,9 +137,11 @@ class Engine(StartsUp):
     # what is sent to the processes is in the log file. One that has ended can be started again
     def _run_camera(self, i: int) -> None:
         commands = self.ctx.Queue()
+        if self.QUICK:
+            self.quick = Quick(self.ctx)
         p = self.ctx.Process(target=camera_worker, name=f"pyris-cam{i}", daemon=True,
                              args=(self.cfg, i, commands, self.status_q, self.previews[i].name, self.previews[i].max_pixels,
-                                   self.trigger_queues[i], self.static_state, self.exposure_queues[i]))
+                                   self.trigger_queues[i], self.static_state, self.exposure_queues[i], self.quick))
         p.start()
         self.cam_proc[i], self.cam_cmd[i] = p, journal.told(self, f"camera {i}", commands)
 

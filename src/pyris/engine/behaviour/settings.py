@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from ..config import REPO_ROOT
+from ..triggers.share import SHARE
 
 EXAMPLE = "example"  # as tracking.model: a network that nobody trained and that finds the brightest spot, to try the program
 
@@ -17,6 +18,7 @@ BEHAVIOUR: dict = {
     # Written by the Main computer (the one that starts the recordings) before the start signal rises: see engine/stackid.py,
     # write_current. In the shared folder of the Main, worked out by shared.py.
     "current_stack_id_file": "",
+    "traces": dict(SHARE),  # what other computers may take for triggers: engine/triggers/share.py
     "test_stack_id_folder": "data/stackid_test",  # a simulated start signal takes its numbers here
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
     "hardware": {"behaviour_camera": "simulated", "trigger_in": "simulated", "pulse_in": "simulated"},  # a file in devices/, imaqdx | ni, or simulated
