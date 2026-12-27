@@ -691,7 +691,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         user, root = profiles.split(profile)[0], users.folder(path)
         self._show_profile()  # the tick stays at the theme that is seen
         try:
-            if name != theme.known(users.theme(user, root)):
+            if name != users.theme(user, root):
                 users.save(user, name, root)
         except OSError as error:
             self._problem(f"The theme could not be saved: {error}")

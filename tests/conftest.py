@@ -189,4 +189,4 @@ def look_of_the_lab():
     yield
     theme = sys.modules.get("pyris.gui.theme")
     if theme is not None:
-        theme.use(theme.DEFAULT)
+        theme.use(theme.LABSTYLE)

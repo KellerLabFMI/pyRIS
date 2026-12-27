@@ -1080,6 +1080,7 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
   into its `COLOR` and applies the style again. Painted items keep the colours they were made with, so an open window is made anew.
   Sizes, fonts, plot lines and image colours are the same in all, and so is the meaning of each colour (tested).
   This departs from the lab's guidelines, which have one look: decided for pyRIS on 2026-12-24.
+  Whoever has chosen none gets `theme.default()`: `default_theme` of the lab's `lab.yaml`, else Carbon (`theme.DEFAULT`). A name that no theme has is told in the log.
 - Saved at once: Apply in Settings, Save session, changes on the Optics page. Everything else with Update, or
   when closing (asked if something changed). Device settings applied but waiting for a restart are included.
 - Not kept: mouse ID and notes (a recording must not get the last animal's ID by mistake) and the stimulation plan

@@ -20,6 +20,8 @@ import labstyle.apply
 from labstyle import COLOR, SIZE, Panel, StatusDot, icon, set_kind, set_state  # noqa: F401
 from labstyle.tokens import IMAGE_COLORMAP_ALTERNATIVE, IMAGE_COLORMAP_DEFAULT, PLOT_LINES
 
+from ..engine import users
+
 # plot lines, opto targets, LED rows in the timing diagram: colours that carry no meaning
 SET2 = PLOT_LINES
 # Pseudocolours of the image channels: black to this colour. They are image data, not part of the look.
@@ -30,11 +32,12 @@ PSEUDOCOLORS = {"green": ("Green", (0, 255, 0)), "red": ("Red", (255, 0, 0)), "b
 STATUS_KINDS = ("ok", "warning", "error", "idle", "active")
 
 
-DEFAULT = "graphite"  # for whoever has not chosen another one
+DEFAULT = "carbon"  # for whoever has not chosen another one, if the lab has not entered its own (default_theme in lab-config)
+LABSTYLE = "graphite"  # the colours of labstyle as they are, before use() is called for the first time
 LOGO = "carbon"  # the logo has the colours of this theme: gui/logo, docs/logo, and the opening film while the user is not known
 _LAB_COLORS = dict(COLOR)
 THEMES = yaml.safe_load((Path(__file__).parent / "themes.yaml").read_text(encoding="utf-8"))
-_worn = DEFAULT
+_worn = LABSTYLE
 
 
 def colors(name: str) -> dict:
@@ -42,9 +45,27 @@ def colors(name: str) -> dict:
     return {**_LAB_COLORS, **THEMES[name]["colors"]}
 
 
+def default() -> str:
+    """The theme of whoever has not chosen one: that of the lab, or else that of pyRIS."""
+    name = users.theme_of_lab()
+    return name if name in THEMES else DEFAULT
+
+
+def default_problem() -> str:
+    """Why the theme that the lab has entered cannot be used, or an empty text."""
+    name = users.theme_of_lab()
+    return "" if not name or name in THEMES else (
+        f"There is no theme {name} (default_theme in lab.yaml of the lab-config), only {', '.join(THEMES)}. {THEMES[DEFAULT]['title']} is used.")
+
+
 def known(name: str) -> str:
     """This theme, or the default if there is none of this name."""
-    return name if name in THEMES else DEFAULT
+    return name if name in THEMES else default()
+
+
+def title(name: str) -> str:
+    """The name of a theme as it is shown."""
+    return THEMES[name]["title"] + (" (default)" if name == default() else "")
 
 
 def worn() -> str:

@@ -96,7 +96,9 @@ Choose the user first, then the setup. That opens the profile this user has on t
 | the user on one setup (the profile) | everything else: imaging, channels, folders, colours, devices, optics, order of the pages, place of the window, detached windows |
 | the animal or experiment, in no profile | mouse ID, notes, stimulation plan |
 
-- **New user:** enter a name and choose a theme: Graphite (default, the look of the lab), Carbon or Chalk.
+- **New user:** enter a name and choose a theme: Carbon, Graphite or Chalk.
+- **The default theme** is preselected there and is seen before a user is chosen. It is Carbon, or what the lab enters for all its setups in
+  `pyris/rigs/lab.yaml` of its [private settings](setups-and-devices.md#private-settings): `default_theme: graphite`. A user who has chosen a theme keeps it.
 - **A user who is new to a setup** starts there with the settings of the setup. Only the theme comes along.
 - **Several profiles on one setup,** for different uses: *New profile* in the start window, or *Save as new profile* with the profile
   button in the top bar. The first one is called Standard.

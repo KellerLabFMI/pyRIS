@@ -100,7 +100,7 @@ class NewUser(QtWidgets.QDialog):
     def __init__(self, parent, cfg_path, preview: bool = True):
         super().__init__(parent)
         self.root, self.preview, self.before = users.folder(cfg_path), preview, theme.worn()
-        self.theme = theme.DEFAULT
+        self.theme = theme.default()
         self.setWindowTitle("New user")
         lay = QtWidgets.QVBoxLayout(self)
         lay.setSpacing(SIZE["gap"])
@@ -114,7 +114,7 @@ class NewUser(QtWidgets.QDialog):
         self.choices, self.sums = {}, {}
         themes, sums = QtWidgets.QButtonGroup(self), QtWidgets.QButtonGroup(self)
         for name, t in theme.THEMES.items():
-            b = QtWidgets.QRadioButton(f"{t['title']}: {t['about']}")
+            b = QtWidgets.QRadioButton(f"{theme.title(name)}: {t['about']}")
             b.setIcon(theme.theme_icon(name))
             b.setIconSize(QtCore.QSize(64, 40))
             b.toggled.connect(lambda on, n=name: on and self._choose(n))
@@ -286,7 +286,7 @@ class ProfileDialog(QtWidgets.QDialog):
             self.user_info.set("idle", text)
             return
         here = sorted({new_name(p.parent.name) for p in (self.root / name).glob("*/*.yaml")}, key=str.lower)
-        self.user_info.set("idle", f"Theme {theme.THEMES[theme.known(users.theme(name, self.root))]['title']}. "
+        self.user_info.set("idle", f"Theme {theme.title(theme.known(users.theme(name, self.root)))}. "
                            + (f"Profiles on {', '.join(here)}." if here else "No profile on any setup yet."))
 
     def _show_nas(self) -> None:
@@ -512,6 +512,8 @@ class ProfileDialog(QtWidgets.QDialog):
             return self.lab.set("error", str(error))
         self.rigs = {name: known.get(name, rig) for name, rig in self.rigs.items()}
         self._fill_users(self._value(self.user_list))
+        if self.steps.currentIndex() == 0:  # the lab may have another default theme
+            theme.wear(QtWidgets.QApplication.instance(), users.theme(self._value(self.user_list), self.root))
         if self.rigs:
             self._fill_rooms(self.rig.path.parent.name)
 
