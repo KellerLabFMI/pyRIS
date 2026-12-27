@@ -1,4 +1,4 @@
-# Setup rig1-wf-optostim-aux: the VR controller beside the widefield setup rig1-wf-optostim, on the same computer.
+# Part of rig1-wf-optostim: its VR controller, on the same computer (until 27 December 2026 the setup rig1-wf-optostim-aux).
 # An auxiliary recorder is missing: its inputs are not known.
 # It runs with simulated devices until TODO.md beside this file is worked through.
 # Every setting with its explanation: src/pyris/engine/vrcontrol/settings.py; what is not said here has its value there.
@@ -6,7 +6,7 @@
 rig:
   title: VR controller of rig 1, opto stimulation
   engine: vrcontrol
-  computers: []  # Windows name of the PC: in the lab's private settings
+  computers: []  # that of rig1-wf-optostim
   ready: false  # true once everything is checked; until then only simulated devices
 
 hardware:
