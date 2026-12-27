@@ -5,3 +5,8 @@ driver: ezstepper
 automatic: false
 engines: [miniscope]
 settings: {}
+details:
+  Connection: "RS-485 at a USB adapter"
+limits:
+  - "The ratio of its wheels has to be entered: a wrong one twists the cable."
+  - "It follows the orientation of the head, so the miniscope needs that sensor."

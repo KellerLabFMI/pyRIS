@@ -1,4 +1,4 @@
-"""The window of a setup for electrophysiology: patch clamp, or electrodes (EEG, LFP). Its page ePhys has what is given to the cell or what is at
+"""The window of a setup for electrophysiology: patch clamp, or electrodes (EEG, LFP). Its page ephys has what is given to the cell or what is at
 the electrodes, and what is looked for, on the left; the signals on the right.
 
 It listens as soon as the board is there. Recordings are started by the start trigger of another program, the main one, or with Record if this is the
@@ -19,9 +19,9 @@ from ...engine.auxrec.settings import LONGEST_S, START_IN
 from ...engine.config import START_OUT
 from ...engine.ephys.engine import ARMED
 from ...engine.ephys.host import called
-from ...engine.ephys.settings import LOWEST_MS, RECORDED, check, kind
+from ...engine.ephys.settings import BLACKROCK, LOWEST_MS, ONIX_HEADSTAGES, ONIX_RANGES, ONIX_VOLTS, RECORDED, check, kind
 from ...engine.files import SOURCES, SPACE, FolderWatch
-from ...engine.manipulator import INWARD, LONGEST_PIECE_S, NAMES
+from ...engine.manipulator import FLATTEST_DEG, INWARD, LONGEST_PIECE_S, NAMES
 from .. import pages_part, shared_part, theme
 from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
@@ -45,7 +45,7 @@ from .starter import MAIN, ask_to_end, roles
 from .traces import Traces
 from .views import CellAnswers, ElectrodeAnswers, Signals
 
-PAGES = {"ePhys": "ephys", "Stim": "lightning", "Channels": "bnc", "Devices": "plug", "Settings": "gear"}  # name: icon
+PAGES = {"Ephys": "ephys", "Stim": "lightning", "Channels": "bnc", "Devices": "plug", "Settings": "gear"}  # name: icon
 
 BY_HAND = "From the manual of the amplifier. Not used if the amplifier tells it"
 
@@ -110,14 +110,21 @@ def _manipulator_section(cfg: dict) -> tuple:
     def limit(key, words, suffix, tip=""):
         return F(("manipulator", key), words, "float", lo=1, hi=20000, decimals=0, suffix=suffix, tip=tip)
     name = cfg["hardware"].get("manipulator")
-    in_network = (devices("manipulator")[name].driver if name in devices("manipulator") else name) == "ump"
-    number = "Number of {} in the control box" if not in_network else "{} is the axis"
-    units = [(None, "Not used"), *((n, str(n)) for n in range(1, 10))]
+    driver = devices("manipulator")[name].driver if name in devices("manipulator") else name
+    in_network = driver == "ump"
+    axes = {"ump": SENSAPEX_AXES, "scientifica": SCIENTIFICA_AXES}.get(driver)
+    number = "Number of {} in the control box" if axes is None else "{} is the axis"
+    units = axes or [(None, "Not used"), *((n, str(n)) for n in range(1, 10))]
     ways = [(None, "Not known"), (1, "Up"), (-1, "Down")]
     return ("Micromanipulator", ("hardware", "manipulator"), RESTART, [
         F(("hardware", "manipulator"), "Micromanipulator", "choice", choices("manipulator")),
         *(_sensapex_fields(name in devices("manipulator")) if in_network else [F(("manipulator", "com_port"), "COM port", tip="Of the control box, for example COM3")]),
-        *(F(("manipulator", "axes", a, "unit"), number.format(words), "choice", SENSAPEX_AXES if in_network else units) for a, words in NAMES.items()),
+        *(F(("manipulator", "axes", a, "unit"), number.format(words), "choice",
+             units if a == "approach" or driver != "scientifica" else units[:-1]) for a, words in NAMES.items()),
+        *([F(("manipulator", "approach_deg"), "Angle of the pipette above the horizontal (°)", "number", tip=f"{FLATTEST_DEG} to {90 - FLATTEST_DEG}. For the way "
+             "along the pipette"),
+           F(("manipulator", "approach_x"), "Along the pipette, the count of X goes", "choice", [(None, "Not known"), (1, "As that of Z"), (-1, "Against that of Z")],
+             tip="Without a pipette, look at the positions while the approach switch of the hand control is on")] if driver == "scientifica" else []),
         *(F(("manipulator", "axes", a, "deeper"), f"The count of {NAMES[a]} goes, on the way into the brain", "choice", ways,
             tip="Try it without a pipette. Until it is known, only single steps are possible") for a in INWARD),
         F(("manipulator", "goes_in_with"), "Into the brain goes", "choice", [(a, NAMES[a]) for a in INWARD]),
@@ -125,10 +132,11 @@ def _manipulator_section(cfg: dict) -> tuple:
         limit("fastest_um_s", "Fastest otherwise", " µm/s", "More is refused"),
         limit("deepest_um", "Deepest below the surface of the brain", " µm", "More is refused"),
         limit("longest_um", "Longest way while no surface is set", " µm", "More is refused"),
-        limit("out_um", "Take out ends above the brain at", " µm")])
+        limit("out_um", "Take out ends above the brain at", " µm", "Where the button Take out stops, counted from the surface of the brain")])
 
 
 SENSAPEX_AXES = [(None, "Not used"), (1, "X"), (2, "Y"), (3, "Z"), (4, "D")]
+SCIENTIFICA_AXES = [(None, "Not used"), (1, "X"), (2, "Y"), (3, "Z"), (4, "X and Z together, along the pipette")]
 
 
 def _sensapex_fields(defined: bool) -> list:
@@ -162,8 +170,8 @@ def _electrode_sections(cfg: dict) -> list[tuple]:
             F(("electrodes", "block_ms"), "Read at once", "float", lo=0.5, hi=1000, decimals=1, suffix=" ms",
               tip="While the closed loop is on, less is read at once: see its acceptable delay"),
             F(("electrodes", "impedance_hz"), "Impedances are measured at", "float", lo=20, hi=5000, decimals=0, suffix=" Hz"),
-            F(("electrodes", "library"), "Folder with the maker's libraries", tip="Open Ephys board, and Neuropixels with imec's library. Empty: where Open Ephys has put them")]),
-        *_probe_section(cfg), *_spikegadgets_section(cfg),
+            F(("electrodes", "library"), "Folder with the maker's libraries", tip="Open Ephys board, ONIX, and Neuropixels with imec's library. Empty: where Open Ephys has put them")]),
+        *_probe_section(cfg), *_spikegadgets_section(cfg), *_other_makers(cfg),
         ("Movable tetrodes", ("tetrode_drive",), "For tetrodes that are moved by turning screws by hand. pyRIS then has a tab Depth, where each turn is "
          "entered, and saves their depths with every recording.", [
             F(("tetrode_drive", "on"), "Log how far each tetrode is turned", "bool"),
@@ -211,6 +219,27 @@ def _spikegadgets_section(cfg: dict) -> list[tuple]:
           "measure a known voltage. Empty: not known, the analog inputs are then not recorded")])]
 
 
+def _other_makers(cfg: dict) -> list[tuple]:
+    """Only for a setup with one of these."""
+    return {
+        "intan_rhx": [("Intan RHX", ("intan",), RESTART, [
+            F(("intan", "address"), "Computer with RHX", tip="127.0.0.1 is this one. Another one only over a network of its own: the samples of all electrodes come through it"),
+            F(("intan", "command_port"), "Port for commands", "int", lo=1, hi=65535, tip="As in RHX: Network, Remote TCP Control"),
+            F(("intan", "data_port"), "Port for samples", "int", lo=1, hi=65535, tip="As in RHX: Network, Remote TCP Control, Data Output, Waveform")])],
+        "blackrock": [("Blackrock", ("blackrock",), RESTART, [
+            F(("blackrock", "device"), "Instrument", "choice", list(BLACKROCK.items()), tip="Which one is connected. With two Gemini Hubs: the one to record"),
+            F(("blackrock", "filtered"), "Take the filtered signal", "bool", tip="Only at 30 kHz: behind the filter that is set in the instrument. Off: the raw signal. Lower "
+              "rates are always filtered")])],
+        "onix": [("ONIX", ("onix",), "The wrong voltage breaks a headstage. pyRIS switches a port on only if the headstage is entered here, and off again if another one is "
+                  "there. " + RESTART, [
+            F(("onix", "port"), "Port with the headstage", "choice", [("A", "A"), ("B", "B")], tip="At the breakout board. pyRIS gives voltage only to this one"),
+            F(("onix", "headstage"), "Headstage", "choice", [("", "Not entered: no voltage"), *((h, h) for h in ONIX_HEADSTAGES)], tip="The one that is really at this port. Its voltage is on before pyRIS can ask who is there"),
+            F(("onix", "volts"), "Voltage at the port", "number", tip=f"From {ONIX_VOLTS[0]:g} to {ONIX_VOLTS[1]:g} V. Empty: pyRIS finds what this cable needs, as the maker's "
+              "software does. More than 5.5 V at the headstage itself can break it"),
+            F(("onix", "analog_range_v"), "Range of the analog inputs", "choice", [(r, f"\u00b1{r:g} V") for r in ONIX_RANGES], tip="Of all 12. A smaller range has finer steps")])],
+    }.get(_driver_of(cfg), [])
+
+
 def _probe_section(cfg: dict) -> list[tuple]:
     """Only for a setup with a Neuropixels probe."""
     if not _driver_of(cfg).startswith("neuropixels"):
@@ -218,7 +247,8 @@ def _probe_section(cfg: dict) -> list[tuple]:
     from ...drivers.neuropixels import COLOURS, GAINS, REFERENCES, SITES
 
     def which(key, words, most):
-        return F(("neuropixels", key), words, "choice", [(None, "The only one with a probe"), *((n, f"{n}") for n in range(1, most + 1))])
+        return F(("neuropixels", key), words, "choice", [(None, "The only one with a probe"), *((n, f"{n}") for n in range(1, most + 1))],
+                 tip="Where the probe is plugged in. Only needed if several probes are connected")
     gains, sites = [(g, f"{g}") for g in GAINS], [(0, "None"), *((n, f"{n}") for n in range(1, SITES + 1))]
     ones = "Probes 1.0 and Opto only"
     return [("Neuropixels probe", ("neuropixels",), RESTART, [
@@ -245,7 +275,7 @@ class EphysWindow(BaseWindow):
     ALONE_S = 2.0  # so long after the start of its recording the start trigger is missing for certain
 
     def __init__(self, engine, host=None):
-        """host: the window with the page ePhys (page.py) that shows this one. Its page Stim has the stimulation then."""
+        """host: the window with the page ephys (page.py) that shows this one. Its page Stim has the stimulation then."""
         self.PAGES = tuple(p for p in PAGES if p != "Stim" or engine.stim.keys() and host is None)
         self.PAGE_ICONS = tuple(PAGES[p] for p in self.PAGES)
         super().__init__(engine, host)
@@ -428,7 +458,7 @@ class EphysWindow(BaseWindow):
         g = self._group("Recording")
         self.who = QtWidgets.QComboBox()
         self.who.setAccessibleName("Main and listener")
-        self.who.setToolTip(f"{MAIN}\nIf it is set on two computers, both have to say the same.")
+        self.who.setToolTip(f"{MAIN} Two computers have to say the same")
         for words, by in self._who_names():
             self.who.addItem(words, by)
         self.who.setCurrentIndex(self.who.findData(self.cfg["started_by"]))
@@ -445,7 +475,8 @@ class EphysWindow(BaseWindow):
         self.limit_state.hide()
         g.body.addWidget(self.limit_state)
         g.body.addWidget(self.leader_state)
-        items = [Item("pre_s", "Before the start", high=LONGEST_S, suffix=" s"), Item("post_s", "After the end", high=LONGEST_S, suffix=" s"),
+        items = [Item("pre_s", "Before the start", high=LONGEST_S, suffix=" s", tip="So much from before the start trigger is saved too"),
+                 Item("post_s", "After the end", high=LONGEST_S, suffix=" s", tip="So long the recording goes on after the trigger has ended"),
                  Item("longest_s", "Ends by itself after", high=86400, suffix=" s", tip="If it was started in this window. 0: with End recording only")]
         if not self.engine.cell:
             endings = dict.fromkeys((*RECORDED, self.cfg["file_ending"]))
@@ -470,7 +501,7 @@ class EphysWindow(BaseWindow):
         self.tip = ManipulatorPanel(m, self._problem) if m else None
 
     def as_page(self, page) -> None:
-        """Into the page ePhys of another window, which has the top bar and the list of pages."""
+        """Into the page ephys of another window, which has the top bar and the list of pages."""
         from .page import tabs_of
         self.ephys_page = page
         self.setWindowFlags(QtCore.Qt.WindowType.Widget)
@@ -506,7 +537,7 @@ class EphysWindow(BaseWindow):
         """Also where the user is, if that is another page of the window around this one."""
         super()._problem(message)
         if self.host is not None and not seen(self.main_page):
-            self.host._problem(f"ePhys: {message}")
+            self.host._problem(f"Ephys: {message}")
 
     # ------------------------------------------------------------------ what the user does
     def _params(self):

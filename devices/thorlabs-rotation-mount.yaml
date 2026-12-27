@@ -1,0 +1,12 @@
+# Laser power with a half-wave plate in front of a polariser.
+name: Thorlabs K10CR1 or PRM1-Z8
+what: "Laser power with a half-wave plate in a motorised rotation mount (the PRM1-Z8 at a KDC101), on a COM port"
+kind: power
+driver: kinesis
+automatic: false
+settings: {}
+details:
+  Connection: "USB, as a COM port"
+limits:
+  - "Slow: it cannot blank the beam within a line or change the power with depth quickly."
+  - "Kinesis has to be closed."

@@ -51,3 +51,11 @@ settings:
     readout_overlap: true
     frame_overhead_us: 0
     fifo_frames: 600
+details:
+  Connection: "Miniscope DAQ, USB"
+limits:
+  - "Its two LEDs are on together, not in turn."
+  - "It has no trigger input: it runs at its own rate."
+  - "Its frames are timed by the computer and the camera, not by a board."
+  - "Only with Windows, and only one program at a time can use its Miniscope DAQ."
+source: https://github.com/Aharoni-Lab/Miniscope-DAQ-QT-Software

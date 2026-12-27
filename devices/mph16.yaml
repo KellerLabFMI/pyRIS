@@ -1,0 +1,12 @@
+# The order of the sizes has to be that of the wheel's positions. CHECK with the settings file of the wheel.
+name: Thorlabs MPH16
+what: "Motorised wheel with 16 round pinholes from 25 µm to 2 mm, over the library of Thorlabs"
+kind: pinhole
+driver: thorlabs_mph16
+automatic: false
+settings: {}
+details:
+  Pinholes: "16, from 25 µm to 2 mm"
+  Software: "library that comes with the program of the wheel"
+limits:
+  - "The sizes have to be entered in the order of the wheel."

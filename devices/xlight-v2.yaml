@@ -1,0 +1,16 @@
+# CHECK the numbers of positions at the unit.
+name: CrestOptics X-Light V2
+what: "Spinning disk unit with a fixed speed, on a COM port"
+kind: disk
+driver: crestoptics
+automatic: false
+settings:
+  disk: {name: CrestOptics X-Light V2, min_rpm: 15000, max_rpm: 15000, baud: 9600, positions: {disk: 2, dichroic: 5, emission: 8, excitation: 8}}
+details:
+  Connection: "COM port"
+  Speed: "15,000 rpm, fixed"
+  Light: "400 to 750 nm"
+limits:
+  - "Not for two photons: its light path is for 400 to 750 nm."
+  - "Do not use its touch screen while pyRIS moves something: this can stop its program."
+  - "The images in one turn are not known: ask the maker."

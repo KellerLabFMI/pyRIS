@@ -26,7 +26,7 @@ from ..borders import SIDE, Borders
 from ..detach import fit, mark
 from ..lut_strip import SceneLut
 from . import headset_window, scale_window
-from .stack_window import SEEN, SHORT_Z, SHORT_Z_TIP, View, _Painter, layout_of
+from .stack_window import LOOK_TIP, SEEN, SHORT_Z, SHORT_Z_TIP, STOP_TIP, View, _Painter, layout_of
 
 Qt = QtCore.Qt
 WAYS = {"brightest": ("Brightest points", "Along each line of sight the brightest point is seen. Shows thin and dim structures best"),
@@ -146,6 +146,7 @@ class HologramWindow(QtWidgets.QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])
         self.status, self.working = theme.Status(), theme.Working()
+        self.working.stop_btn.setToolTip(STOP_TIP)
         self.working.stopped.connect(self._stop)
         lay.addLayout(self.working.beside(self.status))
         self.view = Hologram()
@@ -163,6 +164,7 @@ class HologramWindow(QtWidgets.QWidget):
         p = theme.Panel("z series")
         form = self.form = theme.body_layout(p, QtWidgets.QFormLayout)
         self.stack = QtWidgets.QComboBox()
+        self.stack.setToolTip("Which z series of this recording, if it holds several")
         self.stack.activated.connect(lambda _k: self._start())
         form.addRow("Stack", self.stack)
         box = QtWidgets.QWidget()
@@ -174,20 +176,19 @@ class HologramWindow(QtWidgets.QWidget):
         self.movement = QtWidgets.QComboBox()
         self.movement.addItem("Corrected", True)
         self.movement.addItem("As recorded", False)
-        self.movement.setToolTip("Movement of the animal in x and y, during a depth and from one depth to the next. Corrected: it is taken out before the frames are "
-                                 "averaged. As recorded: the plain mean of the frames of each depth. Once both were calculated you can switch at once")
+        self.movement.setToolTip("Corrected: movement of the animal in x and y is taken out before the frames of a depth are averaged. "
+                                 "As recorded: their plain mean")
         self.movement.setCurrentIndex(0 if self.cfg["corrected"] else 1)
         self.movement.currentIndexChanged.connect(self._movement_chosen)
         form.addRow("Movement in x and y", self.movement)
         self.sharp = QtWidgets.QCheckBox("Deconvolved")
-        self.sharp.setToolTip("The blur of the microscope is taken out of the images as far as noise allows, with the PSF that was measured on this setup, or with one that is "
-                              "inferred from the images. Untick it to see the mean images. Once both were calculated you can switch at once")
+        self.sharp.setToolTip("Takes out the blur of the microscope as far as noise allows, with the PSF measured on this setup or one inferred from the images. "
+                              "The recording is not changed")
         self.sharp.setChecked(self.cfg["deconvolved"])
         self.sharp.toggled.connect(self._sharp_chosen)
         form.addRow(self.sharp)
         self.quick = QtWidgets.QCheckBox("Downsampled, for a quick view")
-        self.quick.setToolTip("Only some frames of each depth are used, spread evenly over its time. Untick it to use all of them: less noise, but it can take minutes. "
-                              "The present picture stays until then")
+        self.quick.setToolTip("Uses only some frames of each depth. Untick it to use all of them: less noise, but it can take minutes")
         self.quick.setChecked(True)
         self.quick.toggled.connect(self._quick_chosen)
         form.addRow(self.quick)
@@ -206,6 +207,7 @@ class HologramWindow(QtWidgets.QWidget):
             self.um.append(w)
         self.um_row = theme.side_by_side(*(theme.form_field(f"Pixel {k}", w) for k, w in zip("xy", self.um)))
         self.um_btn = QtWidgets.QPushButton("Show with these pixels")
+        self.um_btn.setToolTip("Draws the stack anew with the size of a pixel that you entered. The file is not changed")
         self.um_btn.clicked.connect(self._um_entered)
         form.addRow(self.um_row)
         self.scale_btn = QtWidgets.QPushButton(scale_window.BUTTON)
@@ -249,6 +251,7 @@ class HologramWindow(QtWidgets.QWidget):
             w.valueChanged.connect(self._depths_changed)
         form.addRow(theme.side_by_side(theme.form_field("From depth", self.top), theme.form_field("To depth", self.bottom)))
         self.whole = QtWidgets.QPushButton("Show the whole stack")
+        self.whole.setToolTip("Takes all cuts back, from the front and in depth")
         self.whole.clicked.connect(self._uncut)
         form.addRow(self.whole)
         return p
@@ -275,6 +278,7 @@ class HologramWindow(QtWidgets.QWidget):
         row.setSpacing(SIZE["gap"])
         for words, turn in SEEN.items():
             b = QtWidgets.QPushButton(words)
+            b.setToolTip(LOOK_TIP)
             b.clicked.connect(lambda _on=False, t=turn: self._look_from(t))
             row.addWidget(b)
         self.turning = QtWidgets.QCheckBox("Turn by itself")
@@ -333,6 +337,7 @@ class HologramWindow(QtWidgets.QWidget):
         self.channels, self.luts, self._luts_of = [], [], None
         for m in self.movies:
             w = QtWidgets.QCheckBox(channel_words(self.engine.cfg, m.suffix))
+            w.setToolTip("Shows or hides this channel")
             w.setChecked(True)
             w.toggled.connect(self._changed)
             self._channels.addWidget(w)

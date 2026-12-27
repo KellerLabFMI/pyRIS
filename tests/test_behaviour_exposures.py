@@ -154,7 +154,7 @@ def test_a_long_time_without_a_recording_is_let_go(name, board, monkeypatch):  #
 # ------------------------------------------------------------------ in a recording
 @pytest.mark.parametrize("images", ["all", "some"])
 def test_a_recording_has_the_exposures_of_its_images(make, tmp_path, images):  # noqa: F811
-    pytest.importorskip("av", reason="uv sync --extra behaviour")
+    pytest.importorskip("av", reason="uv sync --extra behaviour-camera")
     e = make(first_s=0.8, period_s=30, lose_frames=[40], save={"format": "avi", "images": images, "some_every_s": 0.5}, exposures={"channel": "Camera 1"})
     until(lambda: e.exposure_state()[0] == "ok")
     until(lambda: e.recordings)
@@ -172,6 +172,25 @@ def test_a_recording_has_the_exposures_of_its_images(make, tmp_path, images):  #
     assert camera.few == (images == "some") and camera.film.count == len(of) > 1 and (len(of) == about["images"]) == (images == "all")
     assert [camera.film.at(k) for k in range(len(of))] == pytest.approx(rows["on_ms"][there][of] / 1000, abs=1e-6)
     camera.film.close()
+
+
+def test_an_uncompressed_recording_is_at_its_exposures_too(make, tmp_path):  # noqa: F811
+    e = make(first_s=0.8, period_s=30, lose_frames=[40], save={"format": "eye"}, exposures={"channel": "Camera 1"})
+    until(lambda: e.exposure_state()[0] == "ok")
+    until(lambda: e.recordings)
+    about = tmp_path / "data" / "S1-T1_eye.json"
+    rows, told = _table(about.with_name("S1-T1_eye_exposures.csv")), json.loads(about.read_text())
+    there = np.isfinite(rows["image"])
+
+    def times():
+        film = Camera(about).film
+        film.open()
+        at = [film.at(k) for k in range(film.count)]
+        film.close()
+        return at
+    assert len(times()) == told["images"] > 1 and times() == pytest.approx(rows["on_ms"][there] / 1000, abs=1e-6)
+    about.write_text(json.dumps({**told, "images": told["images"] + 1, "images_not_saved": 1}))  # nobody knows which one is missing
+    assert times() == pytest.approx(rows["arrived_ms"][there] / 1000, abs=1e-5)
 
 
 def test_without_pulses_the_recording_is_complete_and_says_so(make, tmp_path, monkeypatch):  # noqa: F811

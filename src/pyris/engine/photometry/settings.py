@@ -71,6 +71,12 @@ def laser_settings(light: dict) -> dict:
     return {**cfg["laser"], "name": light.get("name") or laser["name"]}
 
 
+def laser_cfg(cfg: dict, light: dict) -> dict:
+    """The settings of a setup that has this light as its laser, for drivers.connect() and for the checklist of an untested one."""
+    return {"laser": laser_settings(light), "hardware": {"laser": light["device"]}, "_simulate": drivers.is_simulated(cfg, "modulation"),
+            "_path": cfg.get("_path")}
+
+
 def lags_ms(light: dict) -> tuple[float, float]:
     """How long after its output the light is full, and gone. (0, 0) without a shutter; ValueError if one was not measured."""
     laser = laser_settings(light)

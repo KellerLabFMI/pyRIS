@@ -66,6 +66,7 @@ class PhotometryWindow(auxrec.AuxRecWindow):
         row.setSpacing(SIZE["gap"])
         self.on_btn, self.off_btn = QtWidgets.QPushButton("Lights on"), QtWidgets.QPushButton("Lights off")
         self.on_btn.setToolTip("The lights go on in turn, also between recordings, until Lights off or Stop listening")
+        self.off_btn.setToolTip("Both lights go off at once")
         self.on_btn.clicked.connect(self._lights_on)
         self.off_btn.clicked.connect(self._lights_off)
         for b in (self.on_btn, self.off_btn):
@@ -79,8 +80,10 @@ class PhotometryWindow(auxrec.AuxRecWindow):
             least = least_ms(self.cfg, float(self.cfg["analog_in"]["sample_rate_hz"]))
         except ValueError:  # a shutter that is not measured: the engine says so and refuses the lights
             least = {"on_ms": 0.1, "gap_ms": 0.1}
-        for key, words in (("on_ms", "Each light on"), ("gap_ms", "Dark after each")):
+        for key, words, tip in (("on_ms", "Each light on", "Longer is less noisy, but the lights take turns more slowly"),
+                                ("gap_ms", "Dark after each", "No light is on for so long, so that the detector does not mix two lights")):
             box = QtWidgets.QDoubleSpinBox()
+            box.setToolTip(tip)
             box.setRange(least[key], 1000)
             box.setSuffix(" ms")
             box.setValue(float(p[key]))
@@ -98,6 +101,7 @@ class PhotometryWindow(auxrec.AuxRecWindow):
                 by_hand.append(name)
                 continue
             box = self.powers[name] = QtWidgets.QDoubleSpinBox()
+            box.setToolTip("Power of this light while it is on. pyRIS sets it at the laser")
             box.setRange(0, limit)
             box.setSuffix(" mW")
             box.setValue(float(p["power_mw"].get(name) or 0))

@@ -7,7 +7,7 @@
   </picture>
 </h1>
 
-One program to record neural activity, structure and behaviour: two-photon, widefield, ePhys, fibre photometry and more.
+One program to record and control neural activity, structure and behaviour: two-photon, widefield, ephys, fibre photometry and more.
 
 [![Tests of the last night](https://raw.githubusercontent.com/KellerLabFMI/pyRIS/coverage/tests.svg)](https://github.com/KellerLabFMI/pyRIS/tree/coverage#night-by-night)
 [![Test coverage](https://raw.githubusercontent.com/KellerLabFMI/pyRIS/coverage/coverage.svg)](https://github.com/KellerLabFMI/pyRIS/tree/coverage)
@@ -57,20 +57,39 @@ To look at recordings in any folder, no setup is needed: press [Data viewer](doc
 
 1. Install the drivers of the devices: NI-DAQmx on every setup, and those of the cameras
    ([list](docs/setups-and-devices.md#installing-and-starting)).
-2. Install pyRIS with what the setup needs. For several, put them in one command (`uv sync --extra hardware --extra behaviour`):
+2. Install pyRIS with what the setup needs. Each part has a name: a device is called after its kind and its maker, a function after what it does.
+   Put all of them into one command, because each `uv sync` removes the parts that it does not name:
 
-   | Setup | Command |
-   |---|---|
-   | pco cameras | `uv sync --extra hardware` |
-   | Photometrics camera | `uv sync --extra photometrics` |
-   | Hamamatsu, Andor, Basler or FLIR camera | `uv sync --extra cameras` |
-   | two-photon | `uv sync --extra twophoton` |
-   | behaviour camera | `uv sync --extra behaviour` |
-   | electrodes with an XDAQ | `uv sync --extra xdaq` |
-   | optical mouse at the ball (VR controller) | `uv sync --extra vrcontrol` |
-   | virtual reality | `uv sync --extra vr` |
-   | spines in 3D | `uv sync --extra spines` |
-   | miniscope | `uv sync --extra miniscope` |
+   ```
+   uv sync --extra camera-pco --extra behaviour-camera
+   ```
+
+   | Device | Command | For |
+   |---|---|---|
+   | pco camera | `uv sync --extra camera-pco` | pco.edge, pco.panda |
+   | Photometrics camera | `uv sync --extra camera-photometrics` | Prime 95B, Prime BSI, Kinetix |
+   | Hamamatsu camera | `uv sync --extra camera-hamamatsu` | ORCA |
+   | Andor camera | `uv sync --extra camera-andor` | Zyla, Neo, Sona, Marana |
+   | Basler camera, for imaging | `uv sync --extra camera-basler` | ace |
+   | FLIR camera, for imaging | `uv sync --extra camera-flir` | Blackfly S |
+   | Miniscope | `uv sync --extra camera-miniscope` | UCLA Miniscope V3, V4 and MiniLFOV at a Miniscope DAQ |
+   | Two-photon digitizer | `uv sync --extra digitizer-ni-flexrio` | NI 5772 on a FlexRIO card (PXIe-7965R, PXIe-7975R) |
+   | XDAQ | `uv sync --extra electrodes-xdaq` | electrodes and Neuropixels 2.0 at an XDAQ of KonteX |
+   | Blackrock signal processor | `uv sync --extra electrodes-blackrock` | electrodes at a Cerebus, NeuroPort or Gemini |
+   | Sensapex micromanipulator | `uv sync --extra manipulator-sensapex` | uMp-3, uMp-4 |
+   | Harp Behavior board | `uv sync --extra behaviour-board-harp` | nose pokes, valves and other inputs; also Arduino, Teensy, Pico and ESP32 with the firmware of pyRIS |
+   | LabJack | `uv sync --extra analog-in-labjack` | T4, T7, T8: analog inputs and valves |
+   | Measurement Computing board | `uv sync --extra analog-in-mcc` | USB-1808X: analog inputs and valves |
+   | Optical mouse at the ball | `uv sync --extra ball-mouse` | running, for the VR controller |
+
+   | Function | Command | What is in it |
+   |---|---|---|
+   | Behaviour camera | `uv sync --extra behaviour-camera` | writing videos, live tracking of body parts and the pupil, cameras of Basler, FLIR and Allied Vision |
+   | Virtual reality | `uv sync --extra vr-screen` | drawing the scene on a projector or on displays |
+   | Finding cells and spines | `uv sync --extra find-cells-spines` | networks that find cells in time series and spines in z series, in the Data viewer and in Quests |
+
+   Everything else, such as NI boards, Thorlabs cameras, stages, lasers and the Open Ephys board, needs only `uv sync`. What the computer needs besides:
+   [Installing and starting](docs/setups-and-devices.md#installing-and-starting).
 
 3. Start it with `uv run pyris`. For a setup that is not in the list, press *New setup*: choose what it records and its devices, and enter the lines you know
    ([how](docs/setups-and-devices.md#adding-a-setup)).
@@ -82,6 +101,7 @@ A setup runs with simulated devices until somebody has checked its wiring and sa
 and small steps, before the first recording.
 
 If something goes wrong, press [*Report…*](docs/window.md#reporting-an-error). It takes private names out of the report and opens it as an issue on GitHub.
+A security problem is better reported [privately](SECURITY.md).
 
 ## Hardware
 
@@ -91,10 +111,10 @@ pyRIS has drivers for these devices. None of them has been tried on a real setup
 |---|---|
 | **Cameras** | pco.edge and pco.panda, Photometrics Prime 95B, Hamamatsu ORCA, Andor sCMOS, behaviour cameras through NI-IMAQdx |
 | **Miniscopes** | UCLA Miniscope V3, V4 and MiniLFOV through their DAQ, commutators of Open Ephys and AllMotion |
-| **Two-photon** | resonant and galvo scanners, PMTs, NI FlexRIO and NI analog inputs; lasers Coherent Chameleon, Spectra-Physics Mai Tai and InSight |
-| **Stages** | Thorlabs MCM5000 and MCM3000, Sutter MPC-200, Scientifica, ASI, Zaber |
+| **Two-photon** | resonant and galvo scanners, PMTs, NI FlexRIO and NI analog inputs; lasers Coherent Chameleon and Discovery, Spectra-Physics Mai Tai and InSight, others run by hand |
+| **Stages** | Thorlabs MCM5000 and MCM3000, Sutter MPC-200, Scientifica, ASI, Zaber, PI |
 | **Light** | LEDs switched by TTL, Coherent OBIS and Cobolt lasers, Thorlabs power meter |
-| **Electrophysiology** | MultiClamp, Open Ephys acquisition board, XDAQ, Neuropixels (PXIe, OneBox, XDAQ), micromanipulator SM-5 |
+| **Electrophysiology** | MultiClamp, Open Ephys acquisition board, XDAQ, Neuropixels (PXIe, OneBox, XDAQ), Intan controllers through RHX, Blackrock Cerebus, NeuroPort and Gemini, ONIX with headstage-64, micromanipulators Luigs & Neumann, Sensapex, Scientifica |
 | **Signals** | NI boards for triggers, analog signals, valves and sound |
 
 Something is missing? [Add a device](docs/setups-and-devices.md#adding-a-device), or [request it](docs/window.md#requesting-a-feature) from inside pyRIS.
@@ -105,16 +125,25 @@ The setups that come with pyRIS, those of the Keller lab, are listed with their 
 | Page | What is in it |
 |---|---|
 | [Two-photon](docs/two-photon.md) | the two-photon window: scanning, stage, saved locations, opto stimulation, laser power, PSF |
+| [Fluorescence lifetimes](docs/flim.md) | FLIM on new two-photon setups: photon timing units, cables, calibration, the window for lifetimes |
+| [FRET and FRAP](docs/fret-frap.md) | for new two-photon setups: the ratio of two channels live and in recordings, its calibration; bleaching with the opto laser or the imaging beam, and the recovery |
+| [Imaging laser switched with the mirrors](docs/two-photon.md#imaging-laser-switched-together-with-the-mirrors) | for new two-photon setups with a Pockels cell or AOM: two lasers in turn, stimulation with the imaging beam, gates of PMTs |
+| [Many targets at once](docs/two-photon.md#many-targets-at-once-with-a-light-modulator) | for new two-photon setups with a light modulator (SLM): holographic stimulation; untested |
 | [Training](docs/training.md) | water and air puffs for licks: the Training page of the auxiliary recorder |
 | [Stimulation](docs/stimulation.md) | the Stimulation page: opto, ECT, TMS, DBS, transcranial, tTIS and tDCS stimulation, the page Sensory stimuli with sound and air puffs, and which computer gives the pulses |
 | [Triggers and behaviour events](docs/triggers.md) | start a stimulation, an air puff, water or your own event by any recorded trace, or by a script of your own |
+| [Bonsai](docs/bonsai.md) | exchange values, events and triggers with a workflow of Bonsai |
+| [Harp Behavior board](docs/harp.md) | its valves, lights, tones, servo motors, inputs and camera triggers beside the auxiliary recorder; untested |
+| [Microcontrollers](docs/microcontrollers.md) | Arduino, Teensy, Raspberry Pi Pico or ESP32 for valves, lights, inputs and camera triggers; untested |
+| [Other boards](docs/other-boards.md) | LabJack, Measurement Computing, Bpod and CED 1401 in place of the NI board of the auxiliary recorder, AlazarTech for the detectors of a two-photon microscope; untested |
 | [Widefield](docs/widefield.md) | the widefield window: imaging modes, opto stimulation, optics, several setups in one window |
+| [Spinning disk and confocal](docs/confocal.md) | for new setups: disk units, a pulsed laser as the light of a camera, volumes with a tunable lens or piezo, image splitters, a pinhole for a scan head |
 | [Fiber photometry](docs/fiber.md) | the fiber window: fibers, fiber scan, stimulation protocols |
 | [Miniscope](docs/miniscope.md) | one-photon imaging of a freely moving mouse: head orientation, commutator, arena camera. For new setups, not tried with a real one |
 | [The window](docs/window.md) | what all share: contrast, profiles, data viewer, settings, detached windows, reporting an error |
 | [Auxiliary recorder and VR controller](docs/auxiliary-and-vr.md) | the two programs that run beside the imaging |
 | [Fibre photometry with a detector](docs/photometry.md) | lights in turn through one fibre, one trace for each |
-| [ePhys](docs/ephys.md) | patch clamp, EEG and other electrodes, detection of events, spike sorting, closed loop |
+| [Ephys](docs/ephys.md) | patch clamp, EEG and other electrodes, detection of events, spike sorting, closed loop |
 | [Behaviour camera](docs/behaviour-camera.md) | record the mouse and follow body parts live with DeepLabCut |
 | [Quests](docs/quests.md) | labelling spines, cells and body parts as short games, and the networks that learn from the answers |
 | [Files](docs/files.md) | every output file, compression, stack IDs |

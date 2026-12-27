@@ -83,6 +83,7 @@ class PowerPage(QtWidgets.QWidget):
         self.settle = self._spin("settle_s", 0.1, 60, 1, 0.5, " s", "Wait after each step before the meter is read: a thermal sensor needs a few "
                                  "seconds")
         self.note = QtWidgets.QLineEdit()
+        self.note.setToolTip("Anything to remember about this measurement, for example the objective")
         self.note.setPlaceholderText("saved with it")
         grid = QtWidgets.QGridLayout()
         grid.setHorizontalSpacing(SIZE["gap"])
@@ -111,6 +112,7 @@ class PowerPage(QtWidgets.QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         self.ask = theme.label("Reading")
         self.reading = QtWidgets.QDoubleSpinBox()
+        self.reading.setToolTip("Type what the power meter shows for this step, then press Enter")
         self.reading.setRange(-1, 100000)
         self.reading.setDecimals(2)
         self.reading.setSuffix(" mW")

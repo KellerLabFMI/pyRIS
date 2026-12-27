@@ -72,7 +72,7 @@ class AcquisitionPanel(theme.Panel):
         v.addWidget(self.across)
 
         # ---- time
-        self.duration = _number(0.1, 86400, a["duration_s"], " s")
+        self.duration = _number(0.1, 86400, a["duration_s"], " s", tip="The recording ends by itself after this time")
         self.duration_cell = theme.form_field("Duration", self.duration)
         self.max_file = _number(0.1, 1440, cfg["storage"]["max_file_min"], " min",
                                 tip="Longer recordings go on without a gap in a new file with its own stack ID. Stacks are "
@@ -133,10 +133,10 @@ class AcquisitionPanel(theme.Panel):
             else:
                 box.editingFinished.connect(lambda k=key: self._typed(k))
         zl.addLayout(grid)
-        self.step = _number(0.1, 1000, z["step_um"], " µm")
+        self.step = _number(0.1, 1000, z["step_um"], " µm", tip="From one depth to the next. Smaller shows more of thin structures and takes longer")
         self.frames = _number(1, 100000, int(z["frames"]), decimals=0, tip="Frames that are saved at every depth")
         self.frames_cell = theme.form_field("Frames per depth", self.frames)
-        self.depth_s = _number(0.1, 86400, z["depth_duration_s"], " s")
+        self.depth_s = _number(0.1, 86400, z["depth_duration_s"], " s", tip="How long is recorded at each depth before the stage goes on")
         self.depth_s_cell = theme.form_field("Time per depth", self.depth_s)
         self.go_back = QtWidgets.QCheckBox("Return")
         self.go_back.setToolTip("Go back to the present position after the last depth")
@@ -146,10 +146,11 @@ class AcquisitionPanel(theme.Panel):
 
         # ---- both
         self.order = theme.ShortCombo()
+        self.order.help = "The whole stack again and again, or one long recording at each depth"
         self.order.addItem("Repeat the stack", "stacks")
         self.order.addItem("Time series at each depth", "depths")
         self.order.setCurrentIndex(max(0, self.order.findData(z["order"])))
-        self.repeats = _number(1, 100000, int(z["repeats"]), decimals=0)
+        self.repeats = _number(1, 100000, int(z["repeats"]), decimals=0, tip="How many times the stack is recorded")
         self.interval = _number(0, 86400, z["interval_s"], " s", tip="From the start of one stack to the start of the next. "
                                                                      "0: without a pause")
         self.repeats_cell = theme.form_field("Stacks", self.repeats)
@@ -181,8 +182,8 @@ class AcquisitionPanel(theme.Panel):
         self.comp = {}
         for r, end in enumerate(("start", "stop")):
             g.addWidget(theme.label(f"At {end}"), r + 1, 0)
-            power = _number(0, float(cfg["power"]["max_percent"]), z["power_percent"][r], " %")
-            gains = [_number(0, float(cfg["detector"]["max_percent"]), z["gain_percent"][r][k], " %")
+            power = _number(0, float(cfg["power"]["max_percent"]), z["power_percent"][r], " %", tip=f"Laser power at the {end} of the range")
+            gains = [_number(0, float(cfg["detector"]["max_percent"]), z["gain_percent"][r][k], " %", tip=f"Gain of this detector at the {end} of the range")
                      for k in range(len(cfg["detectors"]))]
             for c, w in enumerate((power, *gains)):
                 g.addWidget(w, r + 1, c + 1)
@@ -339,7 +340,7 @@ class AcquisitionPanel(theme.Panel):
             minutes = plan.seconds / 60
             text += f", {'about ' if plan.uses_z else ''}" + (f"{plan.seconds:.1f} s" if minutes < 2 else f"{minutes:.1f} min")
             text += f", {len(plan.files)} files" if len(plan.files) > 1 else ""
-            per = " per channel and layer" if scan.layers > 1 else " per channel"
+            per = " per channel, layer and laser" if scan.layers > scan.lasers > 1 else " per channel and laser" if scan.lasers > 1 else " per channel and layer" if scan.layers > 1 else " per channel"
             self.words.setText(text, detail=text + ". Frames are counted" + per + (f", each the mean of {scan.frame_average}." if scan.frame_average > 1 else "."))
         self.status.set_rows([("error", e) for e in plan.errors] + [("warning", w) for w in plan.warnings])
 

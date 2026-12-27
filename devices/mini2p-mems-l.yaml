@@ -8,3 +8,9 @@ automatic: false
 settings:
   scan: {mirrors: mems}
   mems: {min_hz: 1800, max_hz: 2080}
+limits:
+  - "The voltages differ from mirror to mirror: they are on its own data sheet."
+  - "Near its resonance the mirror can break. pyRIS stays within the allowed frequency."
+  - "No pulses of an opto laser yet."
+  - "Mirror and detectors have to be on the same board."
+source: https://doi.org/10.1016/j.cell.2022.02.017

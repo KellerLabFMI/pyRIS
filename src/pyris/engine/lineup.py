@@ -139,7 +139,7 @@ def by_exposures(sources, fps: float, wait=lambda: None) -> None:
 
 def image_numbers(path, layout, wait=lambda: None) -> np.ndarray | None:
     """The number of each image, counted from the first one: 0, 1, 2, 5 if two are missing after the third. None: the camera did not write its counter into
-    the images, or it does not go up evenly. layout: of the .wid file, see combine.py."""
+    the images, or it does not go up evenly. layout: of the .wid or .nwb file, see combine.py."""
     if layout.size < 2 * STAMP or layout.rows < 3:
         return None
     raw = np.empty((layout.rows, STAMP), np.uint16)
@@ -148,7 +148,7 @@ def image_numbers(path, layout, wait=lambda: None) -> np.ndarray | None:
         for i in range(layout.rows):
             if i % 1000 == 0:
                 wait()
-            f.seek(layout.head + i * record + layout.lead)
+            f.seek(layout.head + i * record + layout.lead if layout.offsets is None else int(layout.offsets[i]))
             raw[i] = np.frombuffer(f.read(2 * STAMP), "<u2")
     raw &= 0xFF
     high, low = raw >> 4, raw & 0x0F

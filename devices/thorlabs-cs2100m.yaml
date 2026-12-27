@@ -26,3 +26,8 @@ settings:
     timestamp: none  # the number comes with each frame
     readout_overlap: false  # with a trigger for each frame, the next exposure waits for the readout (manual)
     frame_overhead_us: 100  # CHECK
+details:
+  Software: "Thorlabs ThorCam"
+  Connection: "USB 3"
+limits:
+  - "It needs a trigger pulse of 200 µs, longer than pyRIS gives by itself: Settings, Board, Camera trigger pulse."

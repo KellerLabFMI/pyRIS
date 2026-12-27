@@ -5,6 +5,7 @@ import time
 import numpy as np
 
 from ...engine.registration import simulated_movement
+from ...engine.twophoton import gate, slm
 from ...engine.twophoton.distortion import bend
 from ...engine.twophoton.devices import WORLD, Digitizer
 from ...engine.twophoton.head import simulated_head
@@ -47,15 +48,17 @@ class SimulatedDigitizer(Digitizer):
 
     def start(self, plan):
         self.plan, self.n = plan, 0
+        self.keeper = slm.Keeper(self.pulses, self.world) if self.pulses is not None and self.pulses.patterns else None
         seed = self.cfg["simulation"]["noise"]
         self.per_v = self.cfg["piezo"]["um_per_v"] or UM_PER_V
         self.planes = np.array(plan.planes_um or [v * self.per_v for v in plan.piezo_v])  # µm of each layer below the stage
-        moves = plan.layers > 1 and not plan.planes_um
+        moves = plan.depths > 1 and not plan.planes_um
         lines = piezo_lines(plan, self.cfg["piezo"]).reshape(plan.layers, -1) if moves else np.zeros((plan.layers, plan.swept_lines))
         self.tilt = (lines - np.array(plan.piezo_v)[:, None]) * self.per_v if moves else lines
         self.tilt = self.tilt.reshape(plan.layers, -1, plan.line_average).mean(axis=2)  # µm of each line from the depth of its layer
         self.seed = int(np.random.default_rng().integers(2 ** 31)) if seed is None else seed
         self._seen, self._driven = {}, np.zeros(len(self.cells))
+        self._dark, self._gone = np.zeros(len(self.cells)), np.zeros(len(self.cells))  # bleached and coming back, and for good
         self.slide = np.ones(plan.shape, np.float32)  # what the opto laser has not bleached of it
         self.speed = float(self.cfg["simulation"]["speed"])
         self.moves = float(self.cfg["simulation"]["moves_px"])
@@ -190,32 +193,53 @@ class SimulatedDigitizer(Digitizer):
         t = i / plan.scan_rate_hz
         light = 0.0
         if w["shutter"] and w["beam"]:
-            light = (w["power"] / 15) ** 2 * np.exp(-2 * max(0.0, depth) / LIGHT_LENGTH / 1.6)
-        lit = None
+            power = w["second"] if i % plan.lasers == 1 else w["power"]
+            light = (power / 15) ** 2 * np.exp(-2 * max(0.0, depth) / LIGHT_LENGTH / 1.6)
+        second = i % plan.lasers == 1
+        nm = w["nm"] if not second or self.cfg["simulation"]["fret"] is not None else float(self.cfg["second_laser"]["nm"] or w["nm"])
+        lit = blank = None
+        if self.keeper is not None:  # as a real board, which gets its lines ahead
+            ahead = round(float(self.cfg["slm"]["ahead_s"]) * self.pulses.line_rate_hz)
+            self.keeper.played(i * plan.swept_lines)
+            self.keeper.lit(i * plan.swept_lines, (i + 1) * plan.swept_lines + ahead)
         if self.pulses is not None and self.pulses.marks:  # a slide is under the objective, not the tissue
             base, cells, light = 0.5 * self._bleached(i), [], light * np.exp(2 * max(0.0, depth) / LIGHT_LENGTH / 1.6)
         if self.pulses is not None:  # cells with an opsin answer; what reaches the PMTs directly is small in the turn-round
             lit = self.pulses.gate(i * plan.swept_lines, (i + 1) * plan.swept_lines)
+            if self.keeper is not None:
+                lit = self.keeper.lit(i * plan.swept_lines, (i + 1) * plan.swept_lines)
+            if self.pulses.visit is not None:
+                blank = self.pulses.visit.dark_lines(i * plan.swept_lines, (i + 1) * plan.swept_lines)
+            elif gate.gated(self.cfg):  # to the line: the simulated PMTs see nothing meanwhile
+                blank = gate.closed(*gate.spans(self.cfg, self.pulses), i * plan.swept_lines, (i + 1) * plan.swept_lines)
             self._driven *= np.exp(-1 / plan.scan_rate_hz / 0.5)
             for n, where in self._hit(i, cells):
                 self._driven[n] += 8 * lit.mean() / plan.scan_rate_hz * min(1.0, self.pulses.mean_mw / 2) * self.opsin[n]
+        sim = self.cfg["simulation"]
+        self._bleach_cells(lit, i, cells, sim)
+        there = (1 - self._dark - self._gone) * (np.exp(-t / sim["imaging_bleach_s"]) if sim["imaging_bleach_s"] else 1.0)
         h, v = plan.swept_lines, plan.roi[2]
         out = np.empty((plan.channels, h, v), np.int16)
         for c in range(plan.channels):
             pmt = min(c, 1)
             gain = np.exp((w[f"gain{pmt}"] - 50) / 12) if w[f"on{pmt}"] else 0.0
-            tuned = np.exp(-((w["nm"] - (930, 1040)[pmt]) / 70) ** 2)
-            f = base * (0.8 if pmt else 1.0)
+            tuned = np.exp(-((nm - (930, 1040)[pmt if sim["fret"] is None else 0]) / 70) ** 2)  # of a sensor only the donor is excited
+            f = base * np.float32((0.8 if pmt else 1.0) if sim["fret"] is None else self._split(sim["fret"], sim, 1.0, second)[pmt])
             for n, where, shape in cells:
-                if pmt == 0:
+                if sim["fret"] is not None:
+                    f[where] += shape * np.float32(self._sensor(n, t, there[n], sim, second)[pmt])
+                elif pmt == 0:
                     s = (t * self.rate[n] + self.phase[n]) % 1.0
-                    f[where] += shape * np.float32(0.45 + 1.6 * np.exp(-s * 9) * (s > 0.02) + self._driven[n])
+                    active = 0.45 + 1.6 * np.exp(-s * 9) * (s > 0.02) + self._driven[n]
+                    f[where] += shape * np.float32((1.5 if sim["bleach_per_mj"] else active) * there[n])  # what is bleached here is a steady label
                 elif self.red[n]:
                     f[where] += 1.3 * shape
             f[:plan.flyback_lines] = f[:plan.flyback_lines][::-1] * 0.6
             f = np.repeat(f, plan.line_average, axis=0) if plan.line_average > 1 else f
+            if blank is not None:
+                f[blank] = 0
             f *= np.float32(900 * light * gain * tuned)
-            if lit is not None and lit.any():
+            if lit is not None and lit.any() and blank is None:
                 f[lit] += np.float32(gain * self.pulses.power_mw * ((4, 60)[pmt] if self.pulses.turn_us is None else (0.001, 0.01)[pmt]))
             if self.moves:
                 f = np.roll(f, simulated_movement(t, self.moves), (0, 1))
@@ -230,20 +254,43 @@ class SimulatedDigitizer(Digitizer):
                 noise = noise[y:y + h, x:x + v]
             else:
                 noise = np.resize(noise, (h, v))
-            f += noise * np.sqrt(f * np.float32(18 * max(gain, 0.05)) + 25)
+            f += noise * np.sqrt(f * np.float32(18 * max(gain, 0.05)) + 25) + np.float32(sim["zero"][pmt])
             np.clip(f, -32768, 32767, out=f)
             out[c] = f
         return out
 
+    def _bleach_cells(self, lit, i, cells, sim) -> None:
+        self._dark *= np.exp(-1 / self.plan.scan_rate_hz / sim["recovery_s"])
+        if sim["bleach_per_mj"] and lit is not None and (self.pulses.spots or self.pulses.patterns):
+            mj = self.pulses.mean_mw * lit.mean() / self.plan.scan_rate_hz
+            for n, _ in self._hit(i, cells):
+                more = (1 - self._dark[n] - self._gone[n]) * (1 - np.exp(-sim["bleach_per_mj"] * mj))
+                self._dark[n] += more * sim["mobile"]
+                self._gone[n] += more * (1 - sim["mobile"])
+
+    def _sensor(self, n, t, acceptor, sim, second) -> tuple:
+        """(light for the first PMT, for the second one) of a cell with a FRET sensor. acceptor: share of it that is not bleached."""
+        s = (t * self.rate[n] + self.phase[n]) % 1.0
+        return self._split(sim["fret"] * (1 + 0.5 * np.exp(-s * 5)) * acceptor, sim, acceptor, second)
+
+    @staticmethod
+    def _split(e, sim, acceptor, second) -> tuple:
+        """e: FRET efficiency; 0 is a donor alone. The second laser excites only the acceptor, the imaging laser a little of it, too."""
+        if second:
+            return 0.0, acceptor
+        return sim["donor"] * (1 - e), sim["donor"] * (e + sim["leak"] * (1 - e)) + sim["direct"] * acceptor
+
     def _hit(self, i, cells):
         """The cells that the opto laser reaches in this frame: all, or with a scan head those at its spots."""
         p, h = self.pulses, self.plan.swept_lines
-        if not p.spots:
+        if not p.spots and not p.patterns:
             return [(n, where) for n, where, _ in cells]
         now = np.flatnonzero((p.off > i * h) & (p.on < (i + 1) * h))
         if not len(now):
             return []
-        at = simulated_head(self.cfg, [p.spots[k][3:5] for k in now]).tolist()
+        if p.patterns:
+            now = [k for k in now if self.keeper.let.get(k)]
+        at = [q for k in now for q in slm.simulated_field(self.cfg, p.patterns[p.which[k]].um).tolist()] if p.patterns else [p.spots[k][1:3] for k in now] if p.visit is not None else simulated_head(self.cfg, [p.spots[k][3:5] for k in now]).tolist()
         x0, y0 = self.plan.roi[:2]
         return [(n, (ys, xs)) for n, (ys, xs), _ in cells
                 if any(xs.start <= x - x0 < xs.stop and ys.start <= y - y0 < ys.stop for x, y in at)]
@@ -251,7 +298,9 @@ class SimulatedDigitizer(Digitizer):
     def _bleached(self, i):
         p, h = self.pulses, self.plan.swept_lines
         for k in np.flatnonzero((p.off > i * h) & (p.on < (i + 1) * h)):
-            x, y = simulated_head(self.cfg, p.spots[k][3:5])[0]
+            if p.patterns and not self.keeper.let.get(k):
+                continue
+            x, y = (slm.simulated_field(self.cfg, p.patterns[p.which[k]].um) if p.patterns else simulated_head(self.cfg, p.spots[k][3:5]))[0]
             um, (y_, x_) = self.cfg["scan"]["um_per_px"], np.ogrid[:self.plan.roi[3], :self.plan.roi[2]]
             r2 = (((x_ + self.plan.roi[0] - x) * um[0]) ** 2 + ((y_ + self.plan.roi[1] - y) * um[1]) ** 2) / MARK_UM ** 2
             lines = min(int(p.off[k]), (i + 1) * h) - max(int(p.on[k]), i * h)

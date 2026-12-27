@@ -40,7 +40,8 @@ class CellPanel(QtWidgets.QWidget):
     def _amplifier(self):
         p = theme.Panel("Amplifier")
         c, names = self.cfg["command"], self.cfg["patch"]
-        self.mode = Fields([Item("mode", "Mode, as set at the amplifier", "choice", options=(("current", "Current clamp"), ("voltage", "Voltage clamp")))], 1)
+        self.mode = Fields([Item("mode", "Mode, as set at the amplifier", "choice", options=(("current", "Current clamp"), ("voltage", "Voltage clamp")),
+                                  tip="Has to be the same as at the amplifier: units and gain of the signals follow it")], 1)
         self.mode.changed.connect(lambda key, value: self._mode(value))
         p.body.addWidget(self.mode)
         self.told = theme.Status()  # an amplifier that tells its settings
@@ -73,8 +74,8 @@ class CellPanel(QtWidgets.QWidget):
         row.setSpacing(SIZE["gap"])
         row.addWidget(self.seal_btn, 1, QtCore.Qt.AlignmentFlag.AlignBottom)
         for mode, (units, end) in MODES.items():
-            f = self.pulse[mode] = Fields([Item(end, "Pulse", low=-1000, high=1000, suffix=f" {units}"),
-                                           Item(f"{end}_ms", "Length", low=0.5, high=1000, suffix=" ms")])
+            f = self.pulse[mode] = Fields([Item(end, "Pulse", low=-1000, high=1000, suffix=f" {units}", tip="Height of the test pulse, added to the holding value"),
+                                           Item(f"{end}_ms", "Length", low=0.5, high=1000, suffix=" ms", tip="Longer than the cell needs to charge, so that the end of the pulse is flat")])
             f.changed.connect(lambda key, value: self._set("seal", **{key: value}))
             row.addWidget(f, 2)
         p.body.addLayout(row)

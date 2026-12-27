@@ -31,3 +31,8 @@ settings:
     timestamp: none  # the number comes with each frame
     readout_overlap: false  # overlap mode off: exposure, then readout
     frame_overhead_us: 100  # CHECK
+details:
+  Software: "Andor SDK3, which comes with Solis"
+limits:
+  - "Only the 4.2B-11: the 4.2B-6 has another sensor."
+  - "If its memory for images overflows, Andor's driver does not say which images are gone: the recording then ends with an error."

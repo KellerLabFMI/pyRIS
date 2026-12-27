@@ -7,3 +7,8 @@ automatic: false
 settings:
   power:
     motor: 0  # address of the module as delivered
+details:
+  Connection: "COM port"
+limits:
+  - "Slow: it cannot blank the beam within a line or change the power with depth quickly."
+  - "It turns once when pyRIS connects, and can let all the light through: without a shutter pyRIS does not connect it."

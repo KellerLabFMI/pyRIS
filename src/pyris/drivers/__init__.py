@@ -6,6 +6,7 @@
   drivers/led/      classes of engine.led.LedSource, only for LEDs that name a `driver` in the rig file
   drivers/scanner/, digitizer/, detector/, imaging_laser/, power/, stage/, power_meter/
                     of the two-photon setups: classes of engine.twophoton.devices
+  drivers/lifetime/  photon timing units for lifetime imaging: classes of engine.twophoton.flim.device
   drivers/analog_in/  of the auxiliary recorder: classes of engine.auxrec.device.AnalogIn
   drivers/pulse_out/  its stimulation lines: classes of engine.auxrec.pulse_out.PulseOut
   drivers/sound_out/  its sound card: classes of engine.auxrec.sound_out.SoundOut
@@ -15,10 +16,14 @@
   drivers/behaviour_camera/, trigger_in/, pulse_in/
                     of the behaviour camera: classes of engine.behaviour.device
   drivers/led_switch/  LEDs of a Main that a Listener switches: classes of engine.ledswitch.LedSwitch
+  drivers/exchange/, behaviour_board/
+                    another program such as Bonsai, and a board with a clock of its own: classes of engine.triggers.outside
   drivers/patch/, electrodes/, lines/
-                    of the ePhys page: classes of engine.ephys.device
+                    of the ephys page: classes of engine.ephys.device
   drivers/amplifier/  amplifiers for patch clamp that tell their settings: classes of engine.ephys.amplifier.AmplifierDevice
   drivers/manipulator/  micromanipulators for pipettes and electrodes: classes of engine.manipulator.ManipulatorDevice
+  drivers/disk/      spinning disk units in front of a camera: classes of engine.confocal.device.Disk
+  drivers/pinhole/   pinholes of a scan head: classes of engine.confocal.pinhole.Pinhole
   drivers/vr_screen/, vr_position/, vr_marker/  of the virtual reality: classes of engine.vr.device
 
 A new driver is a new file here, called like the `driver` name of the one class in it. Nothing else has to be changed. Its `wiring` lists
@@ -53,25 +58,29 @@ from pathlib import Path
 
 import yaml
 
+from ..engine import firstuse
 from ..engine.config import DEFAULTS, REPO_ROOT, YAML_LOADER
 
 WIDEFIELD = ("camera", "board", "laser")
-KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "power_meter",
+KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "power_meter", "lifetime",
          "analog_in", "ball", "analog_out", "modulation", "pulse_out", "sound_out", "valves", "patch", "amplifier", "electrodes", "lines", "manipulator",
-         "vr_screen", "vr_position", "vr_marker", "behaviour_camera", "trigger_in", "pulse_in", "led_switch", "commutator")
+         "vr_screen", "vr_position", "vr_marker", "behaviour_camera", "trigger_in", "pulse_in", "led_switch", "exchange", "behaviour_board", "commutator",
+         "disk", "pinhole", "slm")
 ENTRY_KINDS = ("led", "signal")  # not under `hardware`: they are an entry in a list of the rig file, led with or without a driver
 KIND_NAMES = {"camera": "Camera", "board": "Board for triggers and lights", "laser": "Opto laser", "scanner": "Scanner",
               "digitizer": "Digitizer", "detector": "Detectors", "imaging_laser": "Imaging laser", "power": "Laser power control", "stage": "Stage",
-              "power_meter": "Power meter", "analog_in": "Board for the inputs", "ball": "Sensor at the ball",
+              "power_meter": "Power meter", "lifetime": "Photon timing unit (lifetimes)", "analog_in": "Board for the inputs", "ball": "Sensor at the ball",
               "analog_out": "Board for the outputs", "modulation": "Board for lights in turn", "pulse_out": "Board for the stimulation",
               "sound_out": "Sound card for the stimulation", "valves": "Valves for water and air puffs", "patch": "Board for the patch clamp",
               "amplifier": "Patch clamp amplifier", "electrodes": "Board for the electrodes", "lines": "Board for the sync pulses",
               "manipulator": "Micromanipulator", "vr_screen": "Screen of the virtual reality",
               "vr_position": "Input for the position", "vr_marker": "Marker outputs",
               "behaviour_camera": "Behaviour camera", "trigger_in": "Input for the start signal",
-              "pulse_in": "Inputs for copies of the stimulation", "led_switch": "Board that switches the LEDs of the Main", "commutator": "Commutator that turns with the head", "led": "Light source", "signal": "Signal"}
-OPTIONAL = ("pulse_out", "sound_out", "valves", "amplifier", "lines", "manipulator", "pulse_in", "led_switch", "commutator")  # a setup is complete without them
-OF_ONE_CAMERA = ("shutter", "start_delay_rows", "min_exposure_rows", "max_exposure_ms", "raw_columns", "frame_overhead_rows", "modes")  # not in every camera's file
+              "pulse_in": "Inputs for copies of the stimulation", "led_switch": "Board that switches the LEDs of the Main",
+              "exchange": "Exchange with another program", "behaviour_board": "Behaviour board with inputs", "commutator": "Commutator that turns with the head", "disk": "Spinning disk", "pinhole": "Pinhole of the scan head", "slm": "Light modulator for holograms",
+              "led": "Light source", "signal": "Signal"}
+OPTIONAL = ("lifetime", "pulse_out", "sound_out", "valves", "amplifier", "lines", "manipulator", "pulse_in", "led_switch", "exchange", "behaviour_board", "commutator", "disk", "pinhole", "slm")  # a setup is complete without them
+OF_ONE_CAMERA = ("speed", "shutter", "start_delay_rows", "min_exposure_rows", "max_exposure_ms", "raw_columns", "frame_overhead_rows", "modes")  # not in every camera's file
 DEVICE_FOLDER = REPO_ROOT / "devices"
 SIMULATED = "simulated"
 AUTO = "auto"
@@ -91,12 +100,24 @@ class Device:
     what: str = ""  # what it is for, in one sentence
     tried: bool = False  # has pyRIS been used with a real one?
     entry: dict = field(default_factory=dict)  # of ENTRY_KINDS: {list of the rig file: the entry for it}
+    details: dict = field(default_factory=dict)  # name -> value, from the maker's data sheet. Not what `settings` say already (drivers/details.py)
+    limits: list = field(default_factory=list)  # in sentences: what it cannot do, or not with pyRIS
+    source: str = ""  # address of the data sheet
+    needs: list = field(default_factory=list)  # {words, kind, any: [devices or drivers]}: what only this model needs of the setup (drivers/needs.py)
     engines: list = field(default_factory=list)  # only for setups with one of these engines; empty: for all that have this kind
+    details: dict = field(default_factory=dict)  # name -> value, from the maker's data sheet. Not what `settings` say already (drivers/details.py)
+    limits: list = field(default_factory=list)  # in sentences: what it cannot do, or not with pyRIS
+    source: str = ""  # address of the data sheet
 
     @property
     def words(self) -> str:
         """Its name, as it is shown where a device is chosen."""
         return self.name if self.tried or not self.driver else f"{self.name} (untested)"
+
+
+def optional(engine_hardware: dict, kind: str) -> bool:
+    """Is a setup with these default devices complete without this kind? A pulsed laser is needed by a scan head, not by a camera."""
+    return kind in OPTIONAL or engine_hardware.get(kind) == NONE
 
 
 def kinds(cfg: dict) -> tuple:
@@ -165,7 +186,8 @@ def choices(kind: str, engine: str = "") -> list[tuple[str, str]]:
 
 
 def is_simulated(cfg: dict, kind: str) -> bool:
-    return bool(cfg.get("_simulate")) or cfg["hardware"][kind] == SIMULATED
+    """With simulated devices everything is, but for another program: a workflow can be tried without any hardware."""
+    return bool(cfg.get("_simulate")) and kind != "exchange" or cfg["hardware"][kind] == SIMULATED
 
 
 def named(cfg: dict, kind: str) -> type:
@@ -211,6 +233,10 @@ def untested(cfg: dict) -> dict:
             d, driver = here[0] if here else (None, "")
             chosen = cfg["hardware"][kind] != AUTO or expected(cfg, kind) not in ("", AUTO)
             out[kind] = KIND_NAMES[kind].lower() if not (chosen and here) else d.name if d is not None else title(kind, driver)
+    if cfg.get("lights") and not is_simulated(cfg, "modulation"):  # of the photometry, some with a laser that pyRIS sets
+        lasers = [devices()[i] for light in cfg["lights"] if (i := light.get("device")) in devices()]
+        if new := list(dict.fromkeys(d.name for d in lasers if not d.tried)):
+            out["laser"] = ", ".join(new)
     used = {led["driver"] for led in cfg.get("leds") or [] if led.get("driver") and "board" in kinds(cfg) and not is_simulated(cfg, "board")}
     used -= {d.driver for d in devices("led").values() if d.tried}
     if used:
@@ -234,6 +260,15 @@ def apply(cfg: dict, device_id: str, index: int = 0) -> None:
             values["max_power_mw"] = min(float(values["max_power_mw"]), float(cfg["laser"]["max_power_mw"]))
         cfg[section].update(values)
     cfg.setdefault("_devices", {})[f"{d.kind} {index}" if d.kind == "camera" else d.kind] = d.id
+
+
+def as_chosen(cfg: dict) -> dict:
+    """A copy with the settings of all devices that are chosen, as the setup will have them. In the window for a new setup they are not in cfg yet."""
+    cfg = copy.deepcopy(cfg)
+    for kind, name in list(cfg["hardware"].items()):
+        if isinstance(name, str) and name in devices() and devices()[name].kind == kind:
+            apply(cfg, name)
+    return cfg
 
 
 def led_source(cfg: dict, j: int):
@@ -272,6 +307,8 @@ def connect(cfg: dict, kind: str, index: int = 0, **links):
         dev = cls(own, index, **links) if kind == "camera" else cls(own, **links)
         if d is not None and not cls.simulated:
             dev.match = d.match
+        if not cls.simulated:
+            dev.first_use = firstuse.limit(own, kind, driver, d)
         try:
             return dev, dev.open(), d.id if d is not None else ""
         except Exception as error:

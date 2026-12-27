@@ -36,6 +36,15 @@ _LAB_COLORS = dict(COLOR)
 THEMES = yaml.safe_load((Path(__file__).parent / "themes.yaml").read_text(encoding="utf-8"))
 _worn = DEFAULT
 
+# on hover, of buttons that every window has
+CANCEL = "Forgets what you have changed here and shows what is used now"
+APPLY = "Uses what is entered here from now on, and keeps it for the next start"
+CLOSE = "Closes this window. pyRIS goes on"
+LEAVE = "Closes this window without a change"
+STOP_LISTENING = "Ends the waiting for the start trigger. A recording that runs is ended and saved"
+LIVE_SECONDS = "How far back the signals on the screen go. The files have everything"
+
+
 
 def colors(name: str) -> dict:
     """All colour roles of a theme."""
@@ -379,8 +388,13 @@ class PathEdit(QtWidgets.QLineEdit):
 
     def __init__(self, text: str = ""):
         super().__init__(text)
+        self.help = ""  # the tooltip while there is no path
         self.setToolTip(text)
-        self.textChanged.connect(self.setToolTip)
+        self.textChanged.connect(lambda t: self.setToolTip(t or self.help))
+
+    def explain(self, words: str) -> None:
+        self.help = words
+        self.setToolTip(self.text() or words)
 
     def paintEvent(self, ev):
         opt = QtWidgets.QStyleOptionFrame()
@@ -654,6 +668,7 @@ class Fold(QtWidgets.QWidget):
         set_kind(self.caret, "quiet")
         self.caret.setCheckable(True)
         self.caret.setFixedWidth(28)
+        self.caret.setToolTip("Opens and closes this part")
         self.caret.setAccessibleName(title)
         self.title = ElidedLabel(title, "")
         self.mark = QtWidgets.QLabel()
@@ -712,6 +727,7 @@ class CopyIds(QtWidgets.QToolButton):
     def __init__(self, parent: QtWidgets.QWidget, ids=()):
         super().__init__(parent)  # it is shown as soon as there is an ID, and must not be a window of its own
         self.ids: list[int] = []
+        self.setToolTip("Copies the stack ID")
         self._role = "text"
         self.setAutoRaise(True)
         self.setIconSize(QtCore.QSize(SIZE["icon"], SIZE["icon"]))
@@ -978,6 +994,7 @@ class Working(QtWidgets.QWidget):
         self._percent.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
         self.stop_btn = QtWidgets.QPushButton("Stop")
         self.stop_btn.setIcon(icon("stop"))
+        self.stop_btn.setToolTip("Ends this work. Nothing that was recorded is lost")
         self.stop_btn.clicked.connect(lambda: self.stopped.emit())
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)

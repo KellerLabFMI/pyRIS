@@ -33,25 +33,30 @@ class MachinePanel(QtWidgets.QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])
         self.role = QtWidgets.QComboBox()
+        self.role.setToolTip("The Main starts every recording. A Listener records along on its start trigger")
         self.role.addItem("Main machine: starts the recordings", False)
         self.role.addItem("Listener: follows the start signal of the Main", True)
         self.role.setCurrentIndex(int(bool(own)))
         self.number = QtWidgets.QSpinBox()
+        self.number.setToolTip("Each Listener of a setup has its own number, which stands in the names of the computers and files")
         self.number.setRange(1, 99)
         self.number.setValue(int(own.get("number") or 1))
         self.number_field = theme.form_field("Number of the Listener", self.number)
         self.room = QtWidgets.QComboBox()
+        self.room.setToolTip("The room of the setup. It sorts the list in the start window")
         for room, words in machines.ROOMS.items():
             self.room.addItem(words, room)
         self.room.addItem("Other", "")
         self.room.setCurrentIndex(max(0, self.room.findData(about.get("room") or "")))
         self.room_field = theme.form_field("Room", self.room)
         self.of = QtWidgets.QComboBox()
+        self.of.setToolTip("The setup whose recordings this computer records along")
         self.of_field = theme.form_field("Setup that it belongs to", self.of)
         self._first = str(own.get("of") or "")
         lay.addLayout(theme.side_by_side((theme.form_field("This computer is", self.role), 2), (self.number_field, 1)))
         lay.addWidget(self.room_field)
         self.folder = QtWidgets.QLineEdit()
+        self.folder.setToolTip("With it this computer finds the settings of the Main. Empty if this is the first computer of the setup")
         self.folder.setPlaceholderText(f"\\\\computer\\{shared.SHARE}, only if another machine of this setup has pyRIS already")
         self.folder.setAccessibleName("Shared folder of the Main")
         self.folder.editingFinished.connect(self.look)
@@ -67,6 +72,7 @@ class MachinePanel(QtWidgets.QWidget):
         self.boxes = {}
         for k, (module, (_page, words)) in enumerate(machines.DEVICES.items()):
             box = self.boxes[module] = QtWidgets.QCheckBox(words)
+            box.setToolTip("Tick it if the devices for it are connected to this computer. Its page then opens here")
             box.toggled.connect(self.changed)
             grid.addWidget(box, k // 2, k % 2)
         lay.addLayout(grid)
@@ -181,7 +187,8 @@ class MachinePanel(QtWidgets.QWidget):
                 box.setChecked(False)
             box.setEnabled(m is None)
             box.setText(f"{words} (on {m.words})" if m else words)
-            box.setToolTip(f"Only one machine of a setup can have it. It is on {m.words}: {m.opens}" if m else "")
+            box.setToolTip(f"Only one machine of a setup can have it. It is on {m.words}: {m.opens}" if m else
+                           "Tick it if the devices for it are connected to this computer. Its page then opens here")
         numbers = [m.number for m in self.others()]
         if self.listener and self.number.value() in numbers and not self.name:
             self.number.setValue(next(n for n in range(1, 100) if n not in numbers))

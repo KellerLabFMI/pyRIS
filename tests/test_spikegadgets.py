@@ -72,7 +72,8 @@ class Socket:
         self.unit = unit
 
     def bind(self, where):
-        if where[1] == sg.DATA and self.unit.taken:
+        assert where == ("192.168.0.2", 8200)  # not at all network cards
+        if self.unit.taken:
             raise OSError(errno.EADDRINUSE, "in use")
 
     def sendto(self, data, where):
@@ -129,6 +130,8 @@ def settings(*inputs, **wish) -> dict:
 @pytest.fixture
 def connect(monkeypatch):
     monkeypatch.setattr(sg, "NO_DATA_S", 0.2)
+    monkeypatch.setattr(sg.udp_ports, "own_address", lambda *_: "192.168.0.2")
+    monkeypatch.setattr(sg.udp_ports, "program_at", lambda *_: "")
 
     def of(unit, cfg=None):
         monkeypatch.setattr(sg, "socket", unit.socket)
@@ -248,6 +251,14 @@ def test_what_cannot_be_used_is_said(connect, has, change, words):
     assert unit.open == 0 and not unit.running
 
 
+def test_the_program_that_has_the_port_is_named(connect, monkeypatch):
+    unit = Unit()
+    monkeypatch.setattr(sg.udp_ports, "program_at", lambda address, port: "Trodes.exe" * (address == "192.168.0.2" and port == 8200))
+    with pytest.raises(RuntimeError, match=r"port 8200\): Trodes.exe. Close it"):
+        connect(unit).open()
+    assert not unit.commands  # nothing was sent to a unit that another program uses
+
+
 def test_an_input_of_another_board_is_refused(connect):
     for name in ("A1-1", "H1-1dc", "H2-1", "H1-1lfp", "P4-1"):
         with pytest.raises(RuntimeError, match="no input of SpikeGadgets"):
@@ -334,7 +345,7 @@ def test_over_a_real_network_connection(monkeypatch):
     try:
         board.open()
         other = sg.SpikeGadgets(settings(address="127.0.0.1"))
-        with pytest.raises(RuntimeError, match="Close Trodes"):
+        with pytest.raises(RuntimeError, match="Another program gets the data"):
             other.open()
         other.close()
         board.start()

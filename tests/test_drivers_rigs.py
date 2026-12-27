@@ -86,6 +86,7 @@ def test_every_driver_and_device_file_can_be_used():
             assert not set(values) - have[section], d.id
 
 
+@pytest.mark.usefixtures("first_checks_done")
 def test_swapped_device_is_found_with_its_own_settings(lab):
     cfg = cfg_with(laser="auto")
     for there, limit in (("blue", 50.0), ("red", 30.0)):  # never above the setup's own limit of 50 mW
@@ -335,6 +336,7 @@ class Talks:
         self.open = False
 
 
+@pytest.mark.usefixtures("first_checks_done")
 def test_cobolt_laser(monkeypatch):
     import serial
     state = {"l": "1", "p": "0.0"}
@@ -371,14 +373,14 @@ def test_cobolt_laser(monkeypatch):
 
 def test_chameleon_laser(monkeypatch):
     import serial
-    state = {"nm": "920", "shutter": "0", "tuning": "0"}
+    state = {"nm": "920", "shutter": "0", "tuning": "0", "locked": "1"}
 
     def reply(text):
         if text.startswith("WAVELENGTH="):
             state.update(nm=text[11:], tuning="1")
         if text.startswith("SHUTTER="):
             state["shutter"] = text[8:]
-        answer = {"PRINT WAVELENGTH": state["nm"], "?S": state["shutter"], "?TS": state["tuning"], "?UF": "2100"}.get(text, "")
+        answer = {"?VW": state["nm"], "?S": state["shutter"], "?TS": state["tuning"], "?MDLK": state["locked"], "?UF": "2100"}.get(text, "")
         return f"CHAMELEON> {text} {answer}\r\n"  # with echo and prompt, in case it does not switch them off
     port = Talks(reply)
     monkeypatch.setattr(serial, "Serial", port)
@@ -389,6 +391,10 @@ def test_chameleon_laser(monkeypatch):
     laser.set_shutter(True)
     laser.set_wavelength(1000)
     assert laser.status()["text"] == "Tuning" and laser.status()["shutter"]
+    state["tuning"] = "0"
+    for locked, words in (("0", "Off"), ("2", "Not mode-locked"), ("1", "Ready")):
+        state["locked"] = locked
+        assert (laser.status()["text"], laser.status()["ready"]) == (words, locked == "1")
     with pytest.raises(ValueError):
         laser.set_wavelength(1200)
     laser.close()

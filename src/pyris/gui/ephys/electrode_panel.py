@@ -73,11 +73,10 @@ class ElectrodePanel(QtWidgets.QWidget):
     def _reference(self):
         p = theme.Panel("Reference and view")
         self.kind = Fields([Item("kind", "Reference of the electrodes", "choice", options=tuple(REFERENCES.items()),
-                                 tip="A mean is taken off all electrodes for the display, the detectors and the closed loop. The file always has what the "
-                                     "headstage gives: each electrode against its reference input. That is a ground reference only if this input is "
-                                     "connected to ground")])
+                                 tip="A mean is taken off all electrodes for the display, the detectors and the closed loop. The file always has "
+                                     "each electrode against its reference input")])
         self.kind.changed.connect(self._kind_changed)
-        self.some = Fields([Item("names", "Electrodes, with commas between them", "text")], 1)
+        self.some = Fields([Item("names", "Electrodes, with commas between them", "text", tip="The mean of these is taken off all, for example CH1, CH5")], 1)
         self.some.changed.connect(lambda key, value: self._set(value))
         p.body.addWidget(self.kind)
         p.body.addWidget(self.some)
@@ -123,8 +122,8 @@ class ElectrodePanel(QtWidgets.QWidget):
         head.setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
         head.setStretchLastSection(True)
         self.table.horizontalHeaderItem(4).setToolTip(
-            "Electrodes of the same headstage that are connected with each other, for example by moisture at a connector: they record nearly the same.\n"
-            "If they are many at once, look at the ground first. Without a good contact there, all electrodes show the same")
+            "Electrodes that are connected with each other, for example by moisture: they record nearly the same. If they are many at once, look "
+            "at the ground first")
         self.table.setMinimumHeight(200)
         names = electrodes(self.cfg)
         self.rows = [c for c in self.cfg["channels"] if c["name"] in names]

@@ -28,3 +28,10 @@ settings:
     timestamp: none  # the number comes with each frame
     readout_overlap: false  # it can expose during the readout (manual), but the plan does not count on that. CHECK
     frame_overhead_us: 100  # CHECK
+details:
+  Connection: "USB 3"
+  Software: "Basler pylon"
+  Trigger input: "Line 1"
+  Exposure output: "Line 2, both opto-isolated"
+limits:
+  - "The USB cable limits the speed: 164 images per second with 8 bit, fewer with 12 bit. pyRIS refuses more than the camera says it can do."

@@ -63,6 +63,7 @@ class OpticsPage(OpticsTab):
         self.follow.setToolTip("Untick to try another wavelength here. The laser itself is set on the Imaging page only.")
         self.follow.toggled.connect(self._nm_edited)
         self.nm = QtWidgets.QSpinBox()
+        self.nm.setToolTip("Wavelength of the two-photon laser for the calculation. The laser itself is not changed")
         self.nm.setRange(600, 1300)
         self.nm.setSuffix(" nm")
         self.nm.setKeyboardTracking(False)
@@ -197,7 +198,7 @@ class OpticsPage(OpticsTab):
 
     def _describe(self, state):
         if state["nm"]:
-            words = f"laser at {state['nm']:.0f} nm, shutter {'open' if state['laser_shutter'] else 'closed'}, {state['percent']:g} %"
+            words = f"laser at {state['nm']:.0f} nm, shutter {state['laser_shutter_words']}, {state['percent']:g} %"
         else:
             words = "imaging laser not connected"
         on = [c["name"] for c, x in zip(self.channels(), state["pmts"]) if x]

@@ -1,0 +1,48 @@
+# Hamamatsu ORCA-Quest (C15550-20UP), 16 bit. Times: Hamamatsu's instruction manual C15550-22UP; of the ultra quiet scan: Hamamatsu's property list C15550-20UP.
+name: Hamamatsu ORCA-Quest
+what: "qCMOS camera, 4096 x 2304, 4.6 µm pixels, 119 Hz at full frame with CoaXPress, 17 Hz with USB 3"
+kind: camera
+driver: dcam
+match: C15550-20UP  # its model number
+automatic: false
+settings:
+  camera:
+    interface: ''
+  sensor:
+    width: 4096
+    height: 2304
+    pixel_um: 4.6
+    line_time_us: 3.6  # standard scan: two rows at a time in 7.2 µs
+    bits: 16
+    start_delay_rows: 10  # edge trigger: 4 times two rows, and one of jitter (manual)
+    frame_overhead_rows: 14  # by the manual's formula for the edge trigger
+    modes:
+      Readout:
+        Standard scan: {}
+        Ultra quiet scan: {speed: 1, line_time_us: 86.4, note: "Ultra quiet scan: the least noise, 5 Hz at full frame."}
+        Photon numbers: {photon_numbers: true, line_time_us: 86.4, note: "The camera gives a number of photons for each pixel: the images are no longer raw data. As slow as the ultra quiet scan."}
+      Shutter:
+        Rolling: {}
+        Global reset: {shutter: reset, readout_overlap: false, frame_overhead_rows: 16, note: "Global reset: all rows start together. Use light only while all of them expose."}
+      Defective pixels:
+        "As measured": {}
+        "Corrected": {defects: true, note: "The camera replaces pixels: the images are no longer raw data."}
+    dual_half_readout: false  # from the top to the bottom
+    roi_x_step: 4
+    roi_y_step: 4
+    roi_symmetric_vertical: false
+    pixel_rate_hz: 0
+    timestamp: none  # the number comes with each frame
+    readout_overlap: true  # the exposure may go on while the frame before is read out (manual, formula for the edge trigger)
+    frame_overhead_us: 0  # as rows, above
+details:
+  Software: "Hamamatsu DCAM-API"
+  Connection: "CoaXPress or USB 3"
+  Noise: "0.43 electrons (rms), 0.27 in ultra quiet scan"
+  Full pixel: "7000 electrons"
+limits:
+  - "A pixel is full with 7000 electrons: for weak light, not for bright widefield images."
+  - "Over USB 3 only 17 images per second at full frame."
+  - "Ultra quiet scan: 5 images per second."
+  - "Two of them on one computer: not known whether Hamamatsu's driver allows it, because pyRIS runs each camera in a process of its own."
+source: https://www.hamamatsu.com/resources/pdf/sys/SCAS0154E_C15550-20UP_tec.pdf

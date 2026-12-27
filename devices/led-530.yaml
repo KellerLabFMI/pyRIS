@@ -4,3 +4,7 @@ what: "Green light, for red sensors; switched by TTL"
 kind: led
 entry:
   leds: {name: LED 530, do_line: '', suffix: ch610, center_nm: 530, fwhm_nm: 30}
+details:
+  Input: "TTL, high is on"
+limits:
+  - "Its current is set by hand at its driver: pyRIS switches it, but does not know its brightness."

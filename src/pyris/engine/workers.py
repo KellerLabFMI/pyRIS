@@ -145,7 +145,7 @@ class PreviewFeeder:
     The recording comes first: waiting() is the number of frames not yet read from the camera or not
     yet written. Above MAX_WAITING nothing is copied until it has been fine again for HOLD_S, and the
     rate is halved, down to MIN_RATE_HZ. After RECOVER_S without delay it goes up again, step by step.
-    limit() is for the closed loop of the page ePhys: what is not drawn is not copied either.
+    limit() is for the closed loop of the page ephys: what is not drawn is not copied either.
 
     This thread keeps the normal priority of its process: a low-priority thread can be suspended
     while it holds the Python lock, and the camera reader would wait for it.
@@ -167,6 +167,7 @@ class PreviewFeeder:
         self.enabled = enabled
         self.error: str | None = None
         self._most = None  # images per second, see limit()
+        self.planes = None  # (planes of a volume, the one that is shown, from 0)
         self._end = [None] * len(previews)  # the newest frame while none is copied
         self._last = [0.0] * len(previews)
         self._slots = [None] * len(previews)
@@ -180,7 +181,7 @@ class PreviewFeeder:
         self._most, self._end = hz, [None] * len(self.previews)
 
     def offer(self, k: int, frame, counter, frame_no: int) -> None:
-        if not self.enabled:
+        if not self.enabled or self.planes and (frame_no - 1) % self.planes[0] != self.planes[1]:
             return
         now = time.perf_counter()
         if self._most == 0:
@@ -261,6 +262,8 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
             return None
 
     info = open_camera()
+    if cfg.get("storage", {}).get("record_nwb"):
+        import pynwb  # noqa: F401  takes seconds: now, not when a recording starts
     while True:
         try:
             cmd = cmd_q.get(timeout=1)
@@ -357,7 +360,7 @@ class ValueFeed:
 def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, check_counters,
              exposure_queue=None, static_state=None, alone=None, quick=None):
     from .exposure_log import FrameAssigner, first_image
-    from .recorder import Recorder, info_writer
+    from .recorder import InfoWriter, Recorder
 
     if job.get("adjust"):
         cam.adjust(job["adjust"])
@@ -390,7 +393,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
     recorder = None
     if record:  # its threads write the frames and change files; see recorder.py
         recorder = Recorder(record["part"], record["frames_per_file"], max_queue, send,
-                            info_writer(job, cam.frame_shape, bool(job.get("exposure_log"))),
+                            InfoWriter(job, cam.frame_shape, bool(job.get("exposure_log"))),
                             done_marker=bool(record.get("done_marker")))
 
     # exposure log (board.camera_exposure_in wired): frames go to the channel and time of the trigger
@@ -454,6 +457,8 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
                 feeder.enabled = bool(cmd[1])
             elif cmd[0] == "preview_limit":
                 feeder.limit(cmd[1])
+            elif cmd[0] == "plane":
+                feeder.planes = cmd[1]
 
     def emit(k, fr, row):
         if k in output_of:
@@ -477,6 +482,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
     feeder = PreviewFeeder(previews, waiting=waiting,
                            max_rate_hz=float(job.get("preview_hz", 30.0)), enabled=bool(job.get("preview", True)))
     feeder.limit(job.get("preview_limit"))
+    feeder.planes = job.get("planes")
     stop_at = None
     if may_start:
         cam.start()

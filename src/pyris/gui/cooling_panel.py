@@ -49,6 +49,7 @@ class _Camera(QtWidgets.QWidget):
         asked = self.engine.cfg["cameras"][self.i]
         if can.get("fans"):
             self.fan = QtWidgets.QComboBox()
+            self.fan.setToolTip("Speed of the fan in the camera. Slower shakes the image less and cools less. As it is: pyRIS does not change it")
             self.fan.addItem(AS_IT_IS, "")
             for word in can["fans"]:
                 self.fan.addItem(word, word)
@@ -58,6 +59,8 @@ class _Camera(QtWidgets.QWidget):
         wanted = asked.get("temperature_c", "")
         if can.get("setpoints_c"):
             self.temperature = QtWidgets.QComboBox()
+            self.temperature.setToolTip("The sensor is cooled to this temperature. Colder gives less noise in long exposures. As it is: pyRIS does "
+                                        "not change it")
             self.temperature.addItem(AS_IT_IS, "")
             for c in can["setpoints_c"]:
                 self.temperature.addItem(f"{c:g} °C", float(c))

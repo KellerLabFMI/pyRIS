@@ -82,7 +82,17 @@ The signals are made in a process of their own, so that they go on evenly whatev
 - **Arm playback:** the trigger of the next recording starts the visual flow of an earlier recording. Feedback follows.
 - **Nothing is saved here.** Its settings go into the `.ach` file of each recording, through a small file that both programs name
   (`vr_controller_file`).
-- **Sensor:** an optical USB mouse that looks at the ball, or a rotary encoder at its axis that gives the speed as a voltage (Settings, General).
+- **Sensor** (Settings, General): an optical USB mouse that looks at the ball, or a rotary encoder at the axis of the ball or wheel. The encoder either
+  gives the speed as a voltage, or its signals A and B go to a counter of an NI board.
+
+### Rotary encoder at a counter
+
+For the usual incremental encoders with the signals A and B, for example Kübler 05.2400, Omron or Yumo E6B2-CWZ3E.
+
+- **Power it with 5 V, never with 24 V.** Many of them put out the voltage they are powered with, and more than 5 V destroys the inputs of the board.
+- **Board:** one with counters for encoders, for example of the X series. A USB-6001 or USB-6008 cannot do it, and pyRIS says so.
+- **Settings, Sensor:** counter, inputs of A and B, which edges are counted (X1, X2, X4 or two pulses), direction, and a filter against noise.
+- **Calibration:** turn the wheel a few times ([Calibrating the ball](#calibrating-the-ball)). With X4, an encoder of 1024 pulses should give 4096 counts for one turn.
 
 ### Mismatches started by a signal
 

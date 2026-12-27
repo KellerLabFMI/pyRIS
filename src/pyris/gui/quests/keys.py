@@ -37,6 +37,7 @@ class ArrowKeys(QtWidgets.QWidget):
             *where, side = places[answer]
             grid.addWidget(words, *where, side)
             for b in (key, words):
+                b.setToolTip("Your answer")
                 b.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)  # the keys of the keyboard stay with the page
                 stays = b.sizePolicy()
                 stays.setRetainSizeWhenHidden(True)  # nothing moves if there are fewer answers
@@ -51,7 +52,7 @@ class ArrowKeys(QtWidgets.QWidget):
             words.setText(text)
             key.setAccessibleName(text)
             for b in (key, words):
-                b.setToolTip(f"Key: {on_keyboard}")
+                b.setToolTip(f"Your answer: {text}. Key: {on_keyboard}")
                 b.setVisible(bool(text))
 
     def text(self, answer: int) -> str:

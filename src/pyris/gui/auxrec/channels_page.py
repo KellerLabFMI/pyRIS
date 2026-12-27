@@ -118,9 +118,11 @@ class ChannelsPage(QtWidgets.QWidget):
         trigger = QtWidgets.QHBoxLayout()
         trigger.setSpacing(SIZE["gap"])
         self.trigger = QtWidgets.QComboBox()
+        self.trigger.setToolTip("The channel with the start trigger of the Main. A recording runs while it is high")
         self.trigger.setMinimumWidth(170)
         self.trigger.currentTextChanged.connect(self._trigger_is_saved)
         self.threshold = QtWidgets.QDoubleSpinBox()
+        self.threshold.setToolTip("Above this voltage the trigger counts as high. About half of its height")
         self.threshold.setRange(-10, 10)
         self.threshold.setSuffix(" V")
         trigger.addWidget(theme.form_field(START_IN, self.trigger))
@@ -130,13 +132,16 @@ class ChannelsPage(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
         self.msg = theme.Status()
-        for words, do in (("Add channel", self._add), ("Remove channel", self._remove)):
+        for words, do, tip in (("Add channel", self._add, "A new row at the end of the table. It is recorded after Apply"),
+                               ("Remove channel", self._remove, "Takes the chosen row out of the table. Files that were recorded keep it")):
             b = QtWidgets.QPushButton(words)
+            b.setToolTip(tip)
             b.clicked.connect(lambda _=False, do=do: do())
             row.addWidget(b)
         row.addWidget(self.msg, 1)
-        for words, do in (("Cancel", self.load), ("Apply", self.apply)):
+        for words, do, tip in (("Cancel", self.load, theme.CANCEL), ("Apply", self.apply, theme.APPLY)):
             b = QtWidgets.QPushButton(words)
+            b.setToolTip(tip)
             b.clicked.connect(lambda _=False, do=do: do())
             row.addWidget(b)
         panel.body.addLayout(row)
@@ -184,6 +189,7 @@ class ChannelsPage(QtWidgets.QWidget):
             tick = QtWidgets.QCheckBox()
             tick.setChecked(bool(on))
             tick.setAccessibleName(HEADERS[col])
+            tick.setToolTip("Draws this channel on the Record page" if col == SHOW else "Saves this channel in the files")
             cell = QtWidgets.QWidget()
             lay = QtWidgets.QHBoxLayout(cell)
             lay.setContentsMargins(0, 0, 0, 0)
@@ -194,6 +200,7 @@ class ChannelsPage(QtWidgets.QWidget):
         known = known_signals(self.cfg)
         name = _Name(known, c.get("name", ""))
         name.setAccessibleName("Name")
+        name.setToolTip("Choose a signal that pyRIS knows, which fills in the row, or type a name of your own")
         name.last = name.currentText()
         name.activated.connect(lambda _=0, n=name: self._chosen(n, known))
         name.editTextChanged.connect(lambda _="": self._names())

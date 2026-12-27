@@ -16,8 +16,11 @@ from pathlib import Path
 
 import yaml
 
-from . import labformats, lightpath, renamed
+from . import labformats, lightpath
+from .confocal.settings import DISK, LASER, POWER
+from .focus import FOCUS
 from .savefile import write_text
+from .splitter import SPLITTER
 from .stim.settings import stim_defaults
 from .triggers.share import SHARE
 
@@ -50,7 +53,7 @@ DEFAULTS: dict = {
     "behaviour": {},  # and for the behaviour camera: {behaviour-camera: aux}
     "started_by": "",  # who starts a recording: empty the imaging, or the name of one of these setups. See gui/ephys/starter.py
     "follows": {},  # setup of a page: which imaging it records along with, if there are several kinds: either, or the name of one. See gui/mixed_window.py
-    "ephys_folders": "",  # for the data viewer: where ePhys, auxiliary recorder, photometry and behaviour camera of other computers save, with ; in between
+    "ephys_folders": "",  # for the data viewer: where ephys, auxiliary recorder, photometry and behaviour camera of other computers save, with ; in between
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost (engine/lostframes.py)
     "file_prefix": "S1-T",
     "raw_ending": "",  # of the names of the raw files, for example raw. Empty: the usual one, .wid. See engine/endings.py
@@ -67,7 +70,16 @@ DEFAULTS: dict = {
         # Where the stimulation line of the laser is. imaging: on the board that runs the imaging, played by pyRIS. aux: on the
         # board of the auxiliary computer; pyRIS then leaves laser and galvos alone, and the Stim page says so.
         "opto_from": "imaging",
+        # Only of setups with a spinning disk or a pulsed laser in front of a camera (engine/confocal/)
+        "disk": "none",
+        "imaging_laser": "none",
+        "power": "none",
     },
+    "disk": DISK,
+    "imaging_laser": LASER,
+    "power": POWER,
+    "focus": FOCUS,
+    "splitter": SPLITTER,
     # Two cameras; a rig file can have any number, all of one model. 'suffix' becomes the file name suffix (S1-T123_ch525.wid).
     # 'led' is the index of the LED that excites the fluorophore this camera records.
     # 'fan_speed', 'temperature_c': cooling, set on the Devices page as far as the camera has it; empty: left as it is.
@@ -94,6 +106,7 @@ DEFAULTS: dict = {
         "trigger_delay_us": 0,  # measured camera trigger delay, shifts LED windows
         "fifo_frames": 2000,  # frames buffered in the driver
         "bits": 16,  # how many bits of a pixel the camera uses, from its file in devices/. In the files every pixel has 16
+        "speed": None,  # readout speed as the driver calls it; None: the fastest
         # rolling: the rows start one after the other. global: all start and end together. reset: all start together and end one after the other
         "shutter": "rolling",
         "start_delay_rows": 1,  # from the trigger until the first row exposes, at most, in rows
@@ -205,7 +218,9 @@ DEFAULTS: dict = {
     },
     "storage": {
         "save_details": False,  # an _acq.json with all details beside each recording
-        "online_compression": False,  # compress in a background process that follows the raw file
+        "record_nwb": False,  # the images go straight into one .nwb file per channel that has its settings in it, instead of .wid and .wii (nwbmovie.py)
+        "frame_details": False,  # times, camera counter and stimulation for each frame: engine/framelog.py. New setups have it on (newrig.py)
+        "online_compression": False,  # of the .wid: compress in a background process that follows the raw file
         "codec": "zstd",  # zstd (Blosc2) | gzip (readable by plain MATLAB h5read)
         "level": 1,  # higher levels gained 0-3 % on real recordings and are much slower
         "delete_raw_after_verify": False,
@@ -525,10 +540,7 @@ def private_file(path: Path) -> Path | None:
     own = path.resolve()
     if not own.is_relative_to(REPO_ROOT / "rigs"):
         return None
-    file = folder / own.relative_to(REPO_ROOT)
-    if not file.is_file():
-        return next((old for old in renamed.old_files(file, folder / "rigs") if old.is_file()), file)
-    return file
+    return folder / own.relative_to(REPO_ROOT)
 
 
 def on_computer_of(path: Path) -> Path:
@@ -561,17 +573,16 @@ def read_private(path: Path) -> dict:
 
         rig: {computers: [PC-NAME]}
         parts:
-          vrcontrol: {ball: {resource: ...}}
-
-    A private file of its own, as all had before, still counts and comes over its section."""
+          vrcontrol: {ball: {resource: ...}}"""
     file, host = private_file(path), on_computer_of(path)
-    own = {k: v for k, v in read_yaml(file).items() if k != "parts"}
-    if host == path or file is None:
-        return own
+    if file is None:
+        return {}
+    if host == path:
+        return {k: v for k, v in read_yaml(file).items() if k != "parts"}
     section = private_parts(host).get(place_in(path, host)) or {}
     if not isinstance(section, dict):
         raise ValueError(f"{private_file(host)} cannot be read: {place_in(path, host)} under parts has no settings in it.")
-    return _merge(section, own)
+    return section
 
 
 def private_parts(path: Path) -> dict:

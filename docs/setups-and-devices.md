@@ -19,7 +19,7 @@
 | rig1-wf-1c-4x, part vrcontrol | for each of the setups A to D a rotary encoder at the ball and analog outputs of its own two boards | VR controller, four times | simulated only, sensors and lines to be checked | [list](../rigs/rig1-wf-1c-4x/vrcontrol/TODO.md) |
 | rig1-wf-1c-4x, part vr | for each of the setups A to D two flat LCD displays that meet in a V in front of the mouse | virtual reality, four times | simulated only, displays to be measured | [list](../rigs/rig1-wf-1c-4x/vr/TODO.md) |
 | rig2-wf-1c | widefield, one pco.edge 4.2 CL, 470 and 405 nm | widefield | simulated only, planned wiring entered | [list](../rigs/rig2-wf-1c/TODO.md) |
-| rig2-wf-1c, part eeg | EEG on Listener 1 of rig2-wf-1c, Open Ephys acquisition board, sync pulse from an NI board | ePhys | simulated only, start trigger to be checked | [list](../rigs/rig2-wf-1c/eeg/TODO.md) |
+| rig2-wf-1c, part eeg | EEG on Listener 1 of rig2-wf-1c, Open Ephys acquisition board, sync pulse from an NI board | Ephys | simulated only, start trigger to be checked | [list](../rigs/rig2-wf-1c/eeg/TODO.md) |
 | rig2-wf-1c-aux | Listener 1 beside rig2-wf-1c: auxiliary inputs, NI board; the EEG is a page of it | auxiliary recorder | simulated only, inputs to be entered | [list](../rigs/rig2-wf-1c-aux/TODO.md) |
 | rig2-wf-1c-aux, part vrcontrol | rotary encoder at the ball and analog outputs beside rig2-wf-1c, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig2-wf-1c-aux/vrcontrol/TODO.md) |
 | rig2-2p | two-photon, resonant scanner, two PMTs, PXIe-7965R, MCM5000 stage | two-photon | simulated only, hardware to be checked | [list](../rigs/rig2-2p/TODO.md) |
@@ -28,10 +28,10 @@
 | rig4-2p-aux | auxiliary inputs beside rig4-2p, NI board | auxiliary recorder | simulated only, inputs known | [list](../rigs/rig4-2p-aux/TODO.md) |
 | rig4-2p-aux, part vrcontrol | sensor at the ball and analog outputs beside rig4-2p | VR controller | simulated only, sensor and outputs to be checked | [list](../rigs/rig4-2p-aux/vrcontrol/TODO.md) |
 | rig4-2p-aux, part vr | projector for the toroidal screen of rig4-2p | virtual reality | simulated only, projector and board to be checked | [list](../rigs/rig4-2p-aux/vr/TODO.md) |
-| rig4-ephys | patch clamp beside rig4-2p, NI board of its own | ePhys | planned, not installed yet; simulated only | [list](../rigs/rig4-ephys/TODO.md) |
+| rig4-ephys | patch clamp beside rig4-2p, NI board of its own | Ephys | planned, not installed yet; simulated only | [list](../rigs/rig4-ephys/TODO.md) |
 | rig8-wf-2c | widefield, two channels on one Photometrics Prime 95B | widefield | planned; simulated only | [list](../rigs/rig8-wf-2c/TODO.md) |
 | rig8-wf-2c-aux | auxiliary computer beside rig8-wf-2c, with the XDAQ of xdaq-lfp | auxiliary recorder | planned; simulated only | [list](../rigs/rig8-wf-2c-aux/TODO.md) |
-| xdaq-lfp | electrodes with an XDAQ, 16-channel headstage, on rig8-wf-2c-aux | ePhys | planned; simulated only, records only so far | [list](../rigs/xdaq-lfp/TODO.md) |
+| xdaq-lfp | electrodes with an XDAQ, 16-channel headstage, on rig8-wf-2c-aux | Ephys | planned; simulated only, records only so far | [list](../rigs/xdaq-lfp/TODO.md) |
 | rig8-fiber | [fiber photometry](fiber.md), one Photometrics Prime 95B, 595 nm LED, Coherent OBIS 473 nm with Thorlabs galvos | fiber | simulated only, wiring to be entered | [list](../rigs/rig8-fiber/TODO.md) |
 | surgery-wf-epi | widefield, the epifluorescence microscope of the surgery room, one Point Grey GS3-U3-32S4M-C, two LEDs switched by hand | widefield | simulated only, no driver for the camera yet | [list](../rigs/surgery-wf-epi/TODO.md) |
 | surgery-iron-maiden | one colour camera DFK 22AUC03 in the surgery room | widefield | simulated only, no driver for the camera yet | [list](../rigs/surgery-iron-maiden/TODO.md) |
@@ -42,26 +42,44 @@
 | Setup | Install pyRIS with | Also needed on the PC |
 |---|---|---|
 | none (simulated devices) | `uv sync` | |
-| pco cameras | `uv sync --extra hardware` | pco.sdk with the Silicon Software (Basler) ME4 Camera Link runtime |
-| Photometrics camera | `uv sync --extra photometrics` | PVCAM runtime |
-| Hamamatsu ORCA camera | `uv sync --extra cameras` (adds pylablib-lightweight) | Hamamatsu's DCAM-API |
-| Andor Zyla, Sona or Marana camera | `uv sync --extra cameras` | Andor's SDK3, which comes with Solis |
+| pco.edge or pco.panda camera | `uv sync --extra camera-pco` (adds pco) | pco.sdk with the Silicon Software (Basler) ME4 Camera Link runtime |
+| Photometrics Prime 95B, Prime BSI or Kinetix camera | `uv sync --extra camera-photometrics` (adds pyvcam) | PVCAM runtime |
+| Hamamatsu ORCA camera | `uv sync --extra camera-hamamatsu` (adds pylablib-lightweight) | Hamamatsu's DCAM-API |
+| Andor Zyla, Neo, Sona or Marana camera | `uv sync --extra camera-andor` (adds pylablib-lightweight) | Andor's SDK3, which comes with Solis |
 | Thorlabs Kiralux or Quantalux camera | `uv sync` | Thorlabs' program ThorCam |
-| Basler or FLIR camera for imaging | `uv sync --extra cameras` (adds harvesters) | Basler pylon or FLIR Spinnaker, with its GenTL producer |
-| [miniscope](miniscope.md) | `uv sync --extra miniscope` | nothing: Windows has the driver of the Miniscope DAQ |
-| two-photon | `uv sync --extra twophoton` (adds nifpga) | |
+| Basler camera for imaging | `uv sync --extra camera-basler` (adds harvesters) | Basler pylon, with its GenTL producer |
+| FLIR camera for imaging | `uv sync --extra camera-flir` (adds harvesters) | FLIR Spinnaker, with its GenTL producer |
+| [miniscope](miniscope.md) | `uv sync --extra camera-miniscope` (adds OpenCV) | nothing: Windows has the driver of the Miniscope DAQ |
+| two-photon with an NI 5772 digitizer on a FlexRIO card | `uv sync --extra digitizer-ni-flexrio` (adds nifpga) | NI R Series / FlexRIO driver (NI-RIO) |
+| two-photon with the PMTs at an NI board | `uv sync` | |
 | Open Ephys acquisition board | `uv sync` | the libraries that the Open Ephys program installs |
-| Micromanipulator with the SM-5 | `uv sync` | its control box at a serial port |
-| Sensapex uMp-3 or uMp-4 micromanipulator | `uv sync --extra manipulators` (adds the maker's library) | a network cable to its control unit |
-| XDAQ | `uv sync --extra xdaq` | the maker's driver; Thunderbolt 3 or USB4 |
+| Luigs & Neumann micromanipulator with the SM-5 or SM-10 | `uv sync` | its control box at a serial port |
+| Scientifica PatchStar, MicroStar or IVM micromanipulator | `uv sync` | its Motion Card at a COM port; LinLab closed |
+| Sensapex uMp-3 or uMp-4 micromanipulator | `uv sync --extra manipulator-sensapex` (adds the maker's library) | a network cable to its control unit |
+| XDAQ | `uv sync --extra electrodes-xdaq` (adds pyxdaq) | the maker's driver; Thunderbolt 3 or USB4 |
+| [Harp Behavior board](harp.md) | `uv sync --extra behaviour-board-harp` (adds harp-serial and harp-behavior) | |
 | Neuropixels at a PXIe basestation or OneBox | `uv sync` | [Windows, Open Ephys with its plugin *Neuropixels PXI*, the calibration of the probe](ephys.md#neuropixels-probes) |
-| Neuropixels 2.0 at an XDAQ | `uv sync --extra xdaq` | the maker's driver, the calibration of the probe |
+| Neuropixels 2.0 at an XDAQ | `uv sync --extra electrodes-xdaq` | the maker's driver, the calibration of the probe |
+| [Arduino, Teensy, Pico, ESP32](microcontrollers.md) | `uv sync --extra behaviour-board-harp` (the same protocol) | the firmware of pyRIS on the board |
+| [LabJack](other-boards.md#labjack), inputs and valves | `uv sync --extra analog-in-labjack` (adds labjack-ljm) | the maker's LJM library |
+| [Measurement Computing](other-boards.md#measurement-computing), inputs and valves | `uv sync --extra analog-in-mcc` (adds mcculw or uldaq) | InstaCal with the Universal Library, or libuldaq |
+| [Bpod](other-boards.md#bpod) | `uv sync` | its firmware 22 or 23 |
+| [CED Power1401 or Micro1401](other-boards.md#ced-1401), inputs | `uv sync` | the software of CED |
+| [AlazarTech digitizer](other-boards.md#alazartech), two-photon | `uv sync` | the maker's driver |
+| [Intan controller](ephys.md#intan-through-rhx) | `uv sync` | Intan's program RHX |
+| [Blackrock Cerebus, NeuroPort, Gemini](ephys.md#blackrock) | `uv sync --extra electrodes-blackrock` (adds pycbsdk) | a network card with the address that Blackrock gives |
+| [ONIX with a headstage-64](ephys.md#onix) | `uv sync` | the driver of its PCI Express card, liboni |
 | SpikeGadgets Main Control Unit | `uv sync` | [a network card of its own](ephys.md#spikegadgets) |
 | SpikeGadgets Main Control Unit at USB | `uv sync` | [the D2XX driver of FTDI](ephys.md#at-the-usb-socket) |
-| behaviour camera | `uv sync --extra behaviour` (adds PyAV, ONNX Runtime and Harvesters) | the software of the camera's maker ([Basler, FLIR, Allied Vision](behaviour-camera.md#cameras-of-basler-flir-and-allied-vision)), or NI-IMAQdx (NI Vision Acquisition Software) |
+| behaviour camera | `uv sync --extra behaviour-camera` (adds PyAV, ONNX Runtime and Harvesters) | the software of the camera's maker ([Basler, FLIR, Allied Vision](behaviour-camera.md#cameras-of-basler-flir-and-allied-vision)), or NI-IMAQdx (NI Vision Acquisition Software) |
+| optical mouse at the ball (VR controller) | `uv sync --extra ball-mouse` (adds pyvisa) | NI-VISA, and the driver for this mouse |
+| virtual reality on a projector or on displays; a light modulator that is a screen of the PC | `uv sync --extra vr-screen` (adds GLFW and ModernGL) | |
+| finding cells and spines in the Data viewer and in Quests | `uv sync --extra find-cells-spines` (adds ONNX Runtime) | |
 | every setup | | NI-DAQmx driver, and the [private settings](#private-settings) |
 
 Python packages come from PyPI through uv, not conda.
+
+**Several parts:** name all of them in one command, such as `uv sync --extra camera-pco --extra behaviour-camera`. Each `uv sync` removes the parts that it does not name.
 
 ```
 uv run pyris                               # the program
@@ -94,11 +112,9 @@ git ignores. For all computers it can be entered in the private settings of the 
 - **The auxiliary computer of a setup** is one setup, named after it with `-aux`: rig4-2p and rig4-2p-aux. Its `rig.yaml` is the auxiliary recorder. The VR controller and
   the virtual reality on the same computer are its parts, in the folders `vrcontrol` and `vr`, and a page of the recorder. So is the behaviour camera (folder `behaviour`)
   of [rig1-wf-2c-aux](../rigs/rig1-wf-2c-aux/behaviour/TODO.md) and [rig2-wf-1c-aux](../rigs/rig2-wf-1c-aux/behaviour/TODO.md). Where the inputs of the recorder are not known yet,
-  the `rig.yaml` is that of the VR controller. A part can be opened alone: `--rig "rig4-2p-aux vrcontrol"`. Settings, profiles and private settings under the names from before
-  24 December 2026 (rig4-aux, rig4-vrcontrol) are still used: `engine/renamed.py`.
+  the `rig.yaml` is that of the VR controller. A part can be opened alone: `--rig "rig4-2p-aux vrcontrol"`.
 - **A setup on a single computer** has no `-aux`: what else runs there are parts of it, in folders of its own. rig1-wf-optostim has the VR controller (`vrcontrol`) and the
-  fibre photometry (`photometry`), rig1-wf-1c-4x the VR controllers (`vrcontrol`) and the displays (`vr`) of its four setups. Until 27 December 2026 these were setups
-  (rig1-wf-optostim-aux, rig1-wf-optostim-photometry, rig1-wf-1c-4x-aux); their old names, settings and profiles are still used.
+  fibre photometry (`photometry`), rig1-wf-1c-4x the VR controllers (`vrcontrol`) and the displays (`vr`) of its four setups.
 - **A user can take a module out**, or put it back, in *Settings, Computers*. The choice is kept in the user's profile; no file has to be edited.
 - **Which setups belong together** is in the `rig.yaml` of the imaging setup, or chosen in *Settings, Computers*: `auxrec: {rig4-2p-aux: aux}`,
   `ephys: {rig4-ephys: aux}`, `behaviour: {behaviour-camera: aux}`, `vr: {rig4-2p-aux: aux}`. `aux` and `imaging` say which computer has the device. The auxiliary recorder
@@ -171,7 +187,7 @@ parts:
 - A unit of a part is `vrcontrol/A`. A program in the folder of another setup has its whole place: the EEG of rig2-wf-1c runs on Listener 1 (`rig.computers_of` in its
   `rig.yaml`), so its section `rig2-wf-1c/eeg` is in the file of rig2-wf-1c-aux.
 - A section whose name fits nothing on that computer is not used. The start window says so.
-- A file for one program alone (`pyris/rigs/rig1-wf-2c-aux/behaviour/rig.yaml`), as before 27 December 2026, still counts and comes over its section.
+- A file for one program alone (`pyris/rigs/rig1-wf-2c-aux/behaviour/rig.yaml`) is not read.
 
 | Private repository | Here |
 |---|---|
@@ -232,27 +248,40 @@ other programs that run the same device, and tried with imitations only. They ar
 
 | Device | Sources of the driver | To check first |
 |---|---|---|
-| Hamamatsu ORCA-Flash4.0 V3, ORCA-Fusion, ORCA-Fusion BT | Hamamatsu's manuals, navigate, pylablib | first trigger and first frame, delay from trigger to exposure |
-| Andor Zyla 4.2 and 5.5, Neo 5.5, Sona and Marana 4.2B-11 | Andor's hardware guides, Micro-Manager, pylablib | the same |
-| pco.edge 5.5 (Camera Link, Camera Link HS, USB) | pco's user and interface manuals, its Python package, the driver of the ESRF (Lima), pylablib | the same, the name that it gives, the change of the shutter, the level of the exposure output with the global shutter |
+| Hamamatsu ORCA-Flash4.0 V2, V3 and LT, ORCA-Fusion, ORCA-Fusion BT, ORCA-Quest, ORCA-Quest 2 | Hamamatsu's manuals and its list of the properties of each camera, navigate, pylablib | first trigger and first frame, delay from trigger to exposure |
+| Andor Zyla 4.2 and 5.5, Neo 5.5, Sona and Marana 4.2B-11 and 4.2B-6 | Andor's hardware guides, Micro-Manager, pylablib, Odemis | the same |
+| pco.edge 5.5 (Camera Link, Camera Link HS, USB), pco.edge 4.2 bi | pco's user and interface manuals, its Python package, the driver of the ESRF (Lima), pylablib | the same, the name that it gives, the change of the shutter, the level of the exposure output with the global shutter |
 | Photometrics Kinetix, Kinetix22, Prime BSI, Prime BSI Express | data sheets, PVCAM's manual, PyVCAM, navigate; the driver of the Prime 95B | the same, the time per row, whether the next exposure can start during the readout |
 | Thorlabs Kiralux CS505MU, CS235MU, CS135MU, Quantalux CS2100M | Thorlabs' manual, Micro-Manager, pylablib | the same, the numbers of the images, binning, steps of a region |
 | Basler ace acA1920-155um, FLIR Blackfly S BFS-U3-51S5M | Basler's documentation, FLIR's data sheet, Micro-Manager | the same, the level of the exposure output, binning, steps of a region |
+| Kübler 05.2400, Omron or Yumo E6B2-CWZ3E and other rotary encoders with signals A and B | NI's manual, Rigbox, the makers' data sheets | powered with 5 V only; running forward counts forward; the counts of one turn |
+| Luigs & Neumann micromanipulators with the SM-10 | holypipette, LN-Remote, Lnscope-GUI, which gives the contents of the maker's description | without a pipette: numbers and direction of the axes, *Stop* |
+| Scientifica PatchStar, MicroStar and IVM micromanipulators | ACQ4; Scientifica's own list was not available | without a pipette: direction of each axis, that the way along the pipette follows it over some millimetres |
 | Sensapex uMp-3 and uMp-4 micromanipulators | the maker's library and manual, sensapex-py, ACQ4, Ephys Link | nothing mounted: direction of each axis, how far it goes when *Stop* is pressed |
 | Sutter MPC-200 (MOM microscope, MP-285, MP-225, MP-845) | Sutter's manual, ACQ4 | small moves, direction of z |
 | Scientifica SliceScope and HyperScope (Motion Card 2 and 3) | ACQ4, Micro-Manager; Scientifica's own list was not available | the positions against the display of LinLab, direction of z |
 | ASI MS-2000 and Tiger | ASI's manual, Micro-Manager, navigate | letters of the axes, direction of z |
 | Thorlabs MCM3000 (Cerna microscopes) | Thorlabs' description of the commands, two Python programs | Stop, direction of z |
 | Zaber stages | Zaber's manual, Micro-Manager, zaber-motion | direction of z. Home it in Zaber's program first |
+| PI C-884 and C-863 with motor stages | PI's drivers for EPICS and Micro-Manager, Odemis, the manual of the C-863.12 | *Stop*, direction of z. Find its reference position and switch its motors on in PIMikroMove first |
 | Thorlabs Elliptec ELL14 with a half-wave plate | pylablib, Micro-Manager | the angle with the least light. It turns once when pyRIS connects; pyRIS closes a shutter first, and without one does not connect it |
-| Acousto-optic modulator on an analog output | the same driver as the Pockels cell | voltages with the least and the most light |
+| Thorlabs K10CR1, or PRM1-Z8 at a KDC101 or TDC001, with a half-wave plate | Thorlabs' protocol as pylablib sends it | the same; after its power was off it turns to its zero, for up to a minute |
+| Pockels cells with a Conoptics amplifier (302RM, 302A, 275, 25A), AOMs with a driver of AA Opto-Electronic, Gooch & Housego, IntraAction or Isomet, any other modulator on an analog output | the makers' data sheets | its input (50 Ω needs an amplifier), voltages with the least and the most light, [mirrors and modulator together on an oscilloscope](two-photon.md#imaging-laser-switched-together-with-the-mirrors) |
+| Light modulators (SLM) for holographic stimulation: Meadowlark on PCIe, Hamamatsu X15213, HOLOEYE PLUTO-2.1, any that is a screen of the PC | the makers' data sheets; the meaning of the library calls from slmsuite (MIT) | with the laser blocked: how long a pattern takes; with a power meter: the light is in the spots, not in the zero order; [the steps before the first use](two-photon.md#many-targets-at-once-with-a-light-modulator) |
 | Coherent Chameleon Discovery | Coherent's manual, ACQ4 | the form of its answers |
 | Cobolt 06-MLD and 06-DPL (stimulation) | Cobolt's manual of the 12 V series, pycobolt, Cobolt's adapter for Micro-Manager | that it stays dark while it starts, how long the start takes |
 | Omicron LuxX, LuxX+, PhoxX (stimulation) | data sheet of the LuxX+, Omicron's adapter for Micro-Manager, navigate; Omicron's list of commands is not public | the start, the enable input |
 | Vortran Stradus (stimulation) | Vortran's manual and its note on modulation, vortran_laser, navigate | the start, its power reading while it is dark |
 
 - **Two-photon lasers with a second beam** (Discovery, Spectra-Physics InSight): pyRIS does not open the second beam. The page Devices says when it is open, and it is closed with the program.
-- **Dispersion compensation** (DeepSee of the InSight) stays as it is set in the maker's program.
+- **Two-photon lasers of one wavelength, and any other without a driver** (Coherent Axon, Spark ALCOR, Toptica FemtoFiber ultra, Fidelity, Monaco): choose *Laser of
+  one wavelength, or run by hand*. The laser is switched on at the laser; pyRIS needs its wavelength. With a shutter in its beam on a digital output (`imaging_laser.shutter_line`)
+  pyRIS opens and closes that one. Without it the shutter is moved by hand, pyRIS says everywhere that it cannot see it, and the microscope should have a shutter of its own
+  (`scanner.shutter_line`). A modulator inside the laser is the device *Acousto-optic modulator*: enter its voltage with the least and the
+  most light, for Axon TPC and ALCOR XSight between 0 and 5 V.
+- **Dispersion compensation** (DeepSee of the InSight and the Mai Tai, Chameleon Vision, Discovery) stays as it is set in the maker's program, unless "Set its
+  dispersion compensation in pyRIS" is ticked in Settings, Imaging laser. Then the Laser panel shows it, within the limits that the laser gives for its wavelength.
+  A Chameleon can follow its own curve again; a DeepSee goes to the value of its own table whenever the wavelength changes.
 - **Stimulation lasers that the board switches** (Cobolt 06, Omicron, Stradus): *Settings*, *Laser*, *Light follows* says at which input of the laser the TTL line is plugged in, and *Power is
   set by* whether the laser itself or an analog voltage of the board makes the power. Before each use pyRIS sets the laser to that input and reads it back. Then it switches the
   emission on while its line is low, and looks at the laser's own power reading: if there is light, the cable is at another input or at none, and the laser goes off again.
@@ -263,6 +292,9 @@ other programs that run the same device, and tried with imitations only. They ar
   - *Stradus*: its digital input has 50 Ω, so a line driver has to stand between the board and the laser. It takes whole mW only. Its light can come 5 s after its command: pyRIS waits for it.
 - **Lights with a TTL input** (CoolLED, Lumencor, Thorlabs DC2200, Prizmatix) need no driver: take *LED of another wavelength* and enter its line.
 - **Not supported on purpose:** the older Sutter MP-285 controller. It can crash when its knob box is used while a computer talks to it (documentation of ACQ4).
+- **Not supported yet:** micromanipulators of New Scale (MPM). A program can only move them through the maker's Pathfinder, and Ephys Link, which does that, takes a place as reached
+  within 10 µm: too coarse for the small steps and the watch over them that keep a tip safe here. Move them in Pathfinder. And Thorlabs' MCM301, whose published
+  protocol gives two different lengths for the message with the position.
 - **Bits per pixel.** The Hamamatsu, Andor, pco and Photometrics cameras are read with 16 bit, the Kiralux, Basler and FLIR cameras with 12 (CS135MU: 10), unless
   [another mode](widefield.md#modes-of-the-camera) is chosen: a pixel with 12 bit is full at 4,095 counts, with 10 bit at 1,023. The live view, its warning and the
   `.wii` go by that (`sensor.bits` in the file of the camera). A camera that gives another number of bits is refused.
@@ -270,16 +302,45 @@ other programs that run the same device, and tried with imitations only. They ar
 - **Basler and FLIR cameras**: the trigger goes to their opto-isolated input (Basler *Line 1*, FLIR *Line 0*), the exposure output is the opto-isolated one (*Line 2*, *Line 1*). Through the
   USB cable fewer images per second fit with 12 bit than with 8; pyRIS refuses more than the camera says it can do. Other models need a file in `devices/`.
 - **Kinetix with USB** transfers only 39 images per second at full frame (Kinetix22: 70), which pyRIS does not know: plan no more, or use a smaller region.
+- **Thorlabs rotation mounts** have to appear as a COM port: Windows' Device Manager, the USB device, *Advanced*, *Load VCP*. Close Kinesis first.
 - **Zero of the stage.** The controllers of ASI have a button for a new zero, and those of Scientifica may have one. As with the MCM5000, pyRIS then takes control only if the zero lies
-  away from the allowed travel: see [the two-photon page](two-photon.md). At the MPC-200, the MCM3000 and Zaber's stages nobody can set a new zero by hand.
+  away from the allowed travel: see [the two-photon page](two-photon.md). At the MPC-200, the MCM3000, Zaber's stages, and those of PI
+  (as long as their reference mode RON is 1), nobody can set a new zero by hand.
 
 ## Untested devices
 
 A device that pyRIS has never been used with is called **untested**: in the lists where it is chosen, on the page Devices, in the checklist at the start and in the log file. This
 does not mean that something is wrong with it. It means that nobody has seen yet that it does the right thing, so look at it the first time, with nothing in reach that could be damaged.
 
-Once it has done what it should on a setup, write `tried: true` in its file in `devices/` and open a pull request that says what was checked. It then is no longer called untested,
-on all setups.
+**Trying it.** On the page Devices, *Try untested devices…* opens a checklist for each untested device and its driver. It is there only if the setup uses one, not with simulated devices.
+
+1. **Driver:** which packages and which program of the maker it needs, which version is installed, and whether the device answers.
+2. **Before you go on:** what has to be true before anything moves, lights or gets a voltage, with the limits that are entered in *Settings*. The ticks go away after 15 minutes.
+3. **Checks:** what to do in the ordinary pages, and what should happen. Say for each whether it works, and write down what you saw.
+
+*Report…* makes an issue for GitHub from the checklist, in the same way as an [error report](window.md#reporting-an-error). You see and change the text first, and nothing is sent before you
+press *Create* on GitHub. Please report too when everything works.
+
+**Safeguards.** They hold on every page, also if the checklist is never opened:
+
+| Device | At first | After the first checks have worked |
+|---|---|---|
+| Stage | moves of at most 10 µm or 1° | 100 µm or 5°, then 1,000 µm or 10° until Stop, the limits and the hand control are checked |
+| Micromanipulator | moves inwards of at most 10 µm; the way out is always free | 100 µm, then 1,000 µm |
+| Laser, also those of the photometry | 10 % of its highest power | the highest power in *Settings* |
+| Two-photon laser power, also that of a second laser and of pulses with the imaging beam | 5 %; no z series that raises the power above it | the highest power in *Settings* |
+| Light modulator for holograms | 10 % of the highest power of the stimulation laser | the highest power in *Settings* |
+
+- The checklist itself moves, lights and switches nothing. It only has a Stop button.
+- A check with a risk opens only when all checks above it are done, none has failed, everything is ticked, the device answers and nothing is recorded.
+- If a check fails, the lowest limits hold again, and a failed check with a risk also stops the device.
+- After a change of the driver, or of the lines and scales that are entered for it, all its checks are open again.
+- A tour through several places needs a stage without these limits.
+
+The answers are kept on this computer, in `data/first_use/`.
+
+**When everything works,** write `tried: true` in its file in `devices/` and open a pull request that says what was checked, with the number of the report. It then is no longer called
+untested, on all setups, and the limits of the table are gone.
 
 ## Adding a device
 
@@ -289,7 +350,11 @@ on all setups.
      `engine/board.py` or `engine/laser.py`.
   2. List in its `wiring` what only the person at the setup can know: lines, ports, serial numbers (`Wire` in `engine/device.py`). A line that
      nobody has entered is an empty text, and the driver must not use it.
-  3. Add its file in `devices/`. Nothing else has to be changed.
+  3. Add its file in `devices/`, with its [details and limits](#details-and-limits-of-a-device). Nothing else has to be changed, unless the driver needs a Python package.
+  4. If it does, add an extra of its own in `pyproject.toml`, named `<kind>-<maker or model>` with the kind as its folder in `drivers/`, such as
+     `camera-pco`. Never widen the extra of another maker. Add it to the tables in `README.md` and under [Installing and starting](#installing-and-starting).
+  5. Look at the checks of its kind in `src/pyris/drivers/checks.yaml`. Under `drivers` there, add which program of the maker it needs and what is special about it.
+     A new kind of device gets a few general checks until it has its own. Whatever moves, lights or drives something needs `before`, `risk` and, where a large value does damage, `most`.
 - **Only a line, without a program of its own** (an LED, a sensor on an analog input): a file in `devices/` with `kind: led` or `kind: signal` and
   an `entry`, which a setup gets in this list of its `rig.yaml`.
 
@@ -301,19 +366,97 @@ What the lab has, and what of it is in `devices/`: [Hardware of the lab](lab-har
 In each file, `what` says in one sentence what the device is for, and `tried: true` that pyRIS has been used with a real one. Without it the device is called
 [untested](#untested-devices).
 
+### Details and limits of a device
+
+Who puts a setup together sees them on hover in the lists, below the choice, and all of them with *Details*. They stand in the file of the device:
+
+```yaml
+details:
+  Connection: "USB 3"
+limits:
+  - "It has no trigger input: it runs at its own rate."
+source: https://...
+```
+
+- `details`: name and value, from the maker's data sheet. What `settings` say already (pixels, shutter, wavelength, highest power) is shown by itself.
+- `limits`: whole sentences, the most important one first: the first three are shown below the choice. What the device cannot do, and what pyRIS cannot do with it.
+- `source`: the data sheet. Nothing is guessed: what is not known is left out.
+- What has to be known before the device is plugged in is the `note` of its driver.
+
+A device needs at least one detail or limit (`tests/test_device_details.py`).
+
+**NI boards:** `drivers/ni_models.py` has the values of each model and, for each task (triggers, inputs, scanner, valves and so on), what a board needs for it.
+After *Look on this computer* the page *Lines and ports* says for each board that is entered what it has and whether it fits. A model that is not in the
+list is asked for its values; what it does not tell is never a reason to call it unfit. Nothing is refused because of it.
+
+### What a device needs from the others
+
+Shown in a window when the device is chosen, below it, and on the last page. Nothing is refused because of it. A new device brings its needs with it:
+
+- **All devices of a kind:** `OF_KIND` in `drivers/needs.py`. A new kind needs an entry there, also if it is empty.
+- **A driver:** `needs` of its class, a tuple of `Need` (`engine/device.py`): the words, a function that says whether it is met, the kind of device that would
+  bring it, and for a harmless setting a `fix`, which a button enters. Without a `fix` it is only said: so for everything that can do damage by a wrong value.
+- **One model:** `needs` in its file in `devices/`:
+
+  ```yaml
+  needs:
+    - words: "A scanner with two galvos."
+      kind: scanner
+      any: [ni_galvos]  # devices or drivers; one of them is enough
+  ```
+
+- **An NI board:** choose its model below the device. Then its inputs, outputs, clocks and counters are compared with what all chosen devices together need of it
+  (`drivers/ni_models.py`), and on the page with the lines the same is done with the boards that this computer has. The model is only for this comparison and is not saved.
+
+What is compared, among others:
+
+| Device | Needs |
+|---|---|
+| Two galvos | a value for each pixel at all outputs, and a sample for each pixel and detector |
+| MEMS mirror | 256 pixels in a line, at the rate of the inputs, for all detectors |
+| Resonant scanner | a value for each line; for light of the opto laser between the lines, clocked lines and two counters |
+| Pockels cell or AOM of an uncaging laser | a value for each line, or for each pixel with two galvos, beside the galvos that aim it |
+| Opto laser | its shortest pulse fits between two lines |
+| Pockels cell for the imaging power | an output that the mirrors do not use. It is set by software, so any rate will do |
+| Photon timing unit | a resonant scanner, detectors and a pulsed laser. Its pulse rate needs no check: pyRIS sets the divider |
+| Patch clamp, recorded signals | the chosen rate for all signals at once |
+| Lights in turn, sound, stimulation | the rate at which they are played |
+| Rotary encoder | a counter that can read its two signals |
+
+### The hardware of your lab
+
+*Only hardware of this lab* in the window for a new setup offers
+
+- every device that a setup of the lab names in its `rig.yaml`. A setup is the lab's if its computer has a private file in the lab-config that is filled in;
+- every device in the list `devices` of `pyris/rigs/lab.yaml` there, for what is on the shelf, or what a setup only finds by itself (`auto`):
+
+  ```yaml
+  devices: [kinetix, ni-pcie-6363, obis-473]  # names of the files in devices/, without .yaml
+  ```
+
+- and what needs no further hardware: signals, and the other tasks of an NI board as soon as the lab has one.
+
+It is only a filter: a device that is chosen already stays. Without a lab-config, or if nothing is known, everything is shown. The list never goes into pyRIS
+itself, which is public.
+
 ## Adding a setup
 
 **In the start window:** choose the user, press Next, then New setup beside the list of setups.
 
 1. Choose what it does (widefield, two-photon, ...), what else is on this computer ([several kinds in one setup](#several-kinds-in-one-setup)), a short
    name and a title.
-2. Choose its devices from those that pyRIS supports. What you do not know yet can stay open. For an LED that is not in the list, take LED of
-   another wavelength and enter it. A widefield setup can have up to eight [cameras on one optical path](widefield.md#three-or-more-cameras).
+2. Choose its devices. If one needs something that is not there yet, such as a scanner that fits the digitizer, a window says so, and where to choose it. It
+   stands below the device until it is there. You can go on without it. *Only hardware of this lab* is ticked as long as the [lab-config says what the lab has](#the-hardware-of-your-lab); without the tick
+   you see everything that pyRIS supports. What you do not know yet can stay open. For an LED that is not in the list, take LED of
+   another wavelength and enter it. In the lists, hover over a device to read its details and limits; the most important limits also stand below what
+   you chose, and *Details* opens all of them. A widefield setup can have up to eight [cameras on one optical path](widefield.md#three-or-more-cameras).
    Below the list pyRIS says which [computer](#the-computer) it recommends for them.
 3. Enter the lines and ports that you know. Look on this computer lists its NI boards and COM ports; it opens and switches nothing.
+   It also says what each NI board that you enter has, and whether it fits.
 4. Save. The setup is in the list at once, with simulated devices.
 
-- **Each recording also becomes an [NWB file](files.md#nwb-files)**, which programs of other laboratories can read. Settings, *General* switches it off.
+- **Images are recorded [straight into NWB](files.md#images-straight-into-nwb)**, one file per channel with its settings inside. Settings, *Storage* switches it off.
+- **Each recording also becomes one [NWB file](files.md#one-file-of-the-whole-recording)**, which programs of other laboratories can read. Settings, *General* switches it off.
 - **A line that nobody has entered is empty** and pyRIS does not use it. It is never filled with a line of another setup.
 - **The hardware is used** once everything needed is entered and somebody has ticked in Change setup that it was checked at the setup. After a
   change of a device or line it has to be ticked again.
@@ -358,7 +501,7 @@ What to know:
   setup each have a choice beside their buttons: *Follows either imaging* (the usual one), or one of them only. They start with it, stop with it and take its
   stack ID. If both imagings record at the same time, a page stays with the one that began first until that ends. The choice is kept in the profile.
 - **The cable for it:** the start trigger of each imaging that a page follows has to reach *pyRIS start trigger in* of its board. Two outputs must not simply be
-  joined at one input: use an OR gate, or follow the one whose cable is there. If the signal is missing, the page of the ePhys says that it is not recorded.
+  joined at one input: use an OR gate, or follow the one whose cable is there. If the signal is missing, the page of the ephys says that it is not recorded.
 - A program that listens on another computer follows both kinds of imaging on a shared path, and only the first one on separate paths.
 - **Without imaging,** for example EEG with deep electrodes and a patch clamp: the kind that the setup was made as is the Main, the others are Listeners. Its *Record* starts
   all, and all files have the same stack ID. Each board has an ending of its own for its files (`_EEG`, `_LFP`, `_patch`; `_LFP2` for a second one of a kind). Real boards need

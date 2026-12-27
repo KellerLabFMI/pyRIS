@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from ..endings import raw_ending
 from ..events.settings import BEHAVIOUR_EVENTS, OWN_EVENTS
+from ..licks.harpboard import SETTINGS as HARP_BOARD
+from ..licks.mcu import SETTINGS as MICROCONTROLLER
 from ..licks.settings import LICK_TRAINING, VALVES
 from ..stim.settings import stim_defaults
 from ..triggers.share import SHARE
@@ -30,10 +32,12 @@ AUXREC: dict = {
     "test_stack_id_folder": "data/stackid_test",  # simulated devices take their numbers here
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
     "hardware": {
-        "analog_in": "simulated",  # ni | simulated
+        "analog_in": "simulated",  # ni | labjack | mcc | ced | simulated
         "pulse_out": "simulated",  # ni | simulated: the lines of the stimulation. Opened only when a module of the Stim page is armed
         "sound_out": "simulated",  # ni-pci-6738 | ni | simulated: the sound card. Opened only when sound is armed
-        "valves": "simulated",  # ni | simulated: water and air puffs of the training. Opened only when the training starts or a valve is tested
+        "valves": "simulated",  # ni | harp-behavior-valves | microcontroller | labjack | mcc | bpod | simulated: water and air puffs of the training. Opened only when the training starts or a valve is tested
+        "exchange": "none",  # bonsai | simulated | none: another program that gets and gives values and events, see bonsai
+        "behaviour_board": "none",  # harp | microcontroller | simulated | none: a board with a clock of its own, whose inputs become traces, see harp and microcontroller
         "led_switch": "none",  # ni | simulated | none: see led_switch
         "opto": False,  # True: this computer has the line of the opto laser (stim_lines.opto)
         "opto_from": "aux",
@@ -72,6 +76,30 @@ AUXREC: dict = {
         **SHARE,
         "from": "",  # names of the computers whose data can start something here, with ; between them. A name of a computer belongs into the private settings
     },
+    # Messages to and from Bonsai (docs/bonsai.md). Names have ; between them
+    "bonsai": {
+        "from": "localhost",  # computers that may connect; no other one. A name of a computer belongs into the private settings
+        "port": 46721,
+        "sends": "",  # traces whose newest values Bonsai gets, by their names; all: every one. Start, stop and triggers are told in any case
+        "every_ms": 10.0,  # at most so often
+        "values": "",  # names of values and events that Bonsai will send, so that they can be chosen as a trigger before it is open. Others are added as they come
+        "events": "",
+    },
+    # The Harp Behavior board: for its outputs (hardware.valves) and its inputs (hardware.behaviour_board)
+    "harp": {**HARP_BOARD},
+    # An Arduino, Teensy, Pico or ESP32 with the firmware of pyRIS, for outputs and inputs in the same way: docs/microcontrollers.md
+    "microcontroller": {**MICROCONTROLLER},
+    # Boards that are not from NI: docs/other-boards.md. Empty: the only one that is connected
+    "labjack": {"device": ""},  # serial number, IP address or name
+    "mcc": {"device": ""},  # serial number
+    "ced": {
+        "number": 0,  # of the 1401; 0: the first one that is found
+        "input_range_v": 5.0,  # + and -, as set in the 1401 itself with the program Try1401. A wrong one gives wrong volts
+        "inputs": None,  # how many it has; None: 16 of a Power1401, 4 of a Micro1401, without expansion
+        "clock_mhz": None,  # of its clock "H"; needed only for a 1401 that pyRIS does not know
+        "library": "",  # path of the library, if it is not where the software of CED puts it
+    },
+    "bpod": {"port": ""},  # COM6
     # In the order in which they are in the file. values, key and description only go into the .ach file. show: False, not drawn in the
     # window; save: False, sampled but not in the files (the trigger channel is always saved). Neither has to be there.
     "channels": [
@@ -172,5 +200,7 @@ def check(cfg: dict, simulated: bool = False) -> None:
             raise ValueError(f"The time {words} the signal has to be between 0 and {LONGEST_S:g} s.")
     if not abs(float(trigger["threshold_v"])) < float(a["range_v"]):
         raise ValueError("The threshold is outside the input range.")
+    if "bonsai" in cfg and not 1 <= float(cfg["bonsai"]["every_ms"]) <= 60000:
+        raise ValueError("Bonsai: the time between two values has to be between 1 and 60,000 ms.")
     if float(a["sample_rate_hz"]) <= 0:
         raise ValueError("The sampling rate has to be above 0.")

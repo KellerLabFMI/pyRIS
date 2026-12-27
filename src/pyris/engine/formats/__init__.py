@@ -21,10 +21,12 @@ from pathlib import Path
 
 KINDS = {".czi": ("Zeiss CZI", "zeiss"), ".lsm": ("Zeiss LSM", "tiff"), ".nd2": ("Nikon ND2", "nikon"), ".lif": ("Leica LIF", "leica"),
          ".lof": ("Leica LOF", "leica"), ".oib": ("Olympus OIB", "olympus"), ".oif": ("Olympus OIF", "olympus"), ".ims": ("Imaris", "imaris"),
+         ".mesc": ("Femtonics MESc", "femtonics"), ".mes": ("Femtonics MES", "femtonics_mes"),
          ".stk": ("MetaMorph STK", "tiff"), ".tif": ("TIFF", "tiff"), ".tiff": ("TIFF", "tiff"), ".btf": ("TIFF", "tiff"), ".nwb": ("NWB", "nwb"), ".xml": ("Bruker Prairie View", "bruker"),
          ".rec": ("Trodes", "trodes")}
-WITH_SIGNALS = ("nwb", "bruker", "trodes")  # modules that have signals_of(path, zero)
-OF_PYRIS = re.compile(r"_[^_.]+\.(wid|bin|oebin)$|\.lvd$|_config\.h5$")  # what the viewer lists of pyRIS. Without them its NWB file is listed
+RECORDED = re.compile(r"([a-z0-9-]*[a-z-]\d+)_([^_.]+)(_\d+)?\.nwb", re.I)  # name of images that pyRIS has recorded straight into NWB (nwbmovie.py), see is_recorded
+WITH_SIGNALS = ("nwb", "bruker", "trodes", "femtonics")  # modules that have signals_of(path, zero)
+OF_PYRIS = re.compile(r"_[^_.]+\.(wid|bin|oebin|nwb)$|\.lvd$|_config\.h5$")  # what the viewer lists of pyRIS. Without them its NWB file is listed
 OF_FIBERS = ("_config.h5", "_aux.h5")  # beside the .tif of a fiber recording, which is not one of these
 _NUMBER = re.compile(r"\d+(?=\D*$)")  # the last one in a name
 
@@ -32,12 +34,32 @@ _BRUKER = re.compile(r"(.+)_Cycle\d+_")  # any file of a cycle; the .xml of the 
 
 _open: weakref.WeakValueDictionary = weakref.WeakValueDictionary()  # (path, when it was written): File
 _lock = threading.Lock()
+_ours: dict[tuple, bool] = {}  # (path, when it was written): see is_recorded
+
+
+def is_recorded(path) -> bool:
+    """Images that pyRIS has recorded straight into NWB (nwbmovie.py). Files of other programs can have such a name too (sub-01_ophys.nwb), so with a prefix
+    that is not the usual one a look into the file decides."""
+    path = Path(path)
+    if not RECORDED.fullmatch(path.name):
+        return False
+    if re.match(r"S\d+-T\d", path.name, re.I):
+        return True
+    try:
+        key = str(path), path.stat().st_mtime_ns
+        if key not in _ours:
+            import h5py
+            with h5py.File(path, "r") as f:
+                _ours[key] = "general/pyris/settings" in f
+    except OSError:
+        return False
+    return _ours[key]
 
 
 def kind_of(path) -> tuple[str, str] | None:
     """(what it is in words, module that reads it), or None: it is a file of pyRIS, or no images."""
     path = Path(path)
-    kind = KINDS.get(path.suffix.lower())
+    kind = KINDS.get(path.suffix.lower()) if not is_recorded(path) else None
     if kind and path.suffix == ".tif" and any(path.with_name(path.stem + end).exists() for end in OF_FIBERS):
         return None
     if kind and kind[1] == "bruker" and not _is_bruker(path):
@@ -129,6 +151,8 @@ def found_in(folder, names, stop=lambda: False) -> list[dict]:
     numbered: dict = {}  # name with # for its number: those files, as long as each of them may have one image only
     for name in sorted(names):
         stem, ending = os.path.splitext(name)
+        if ending.lower() == ".nwb" and is_recorded(folder / name):
+            continue
         if ending.lower() == ".nwb" and any(n.startswith((f"{stem}_", f"{stem}.")) and OF_PYRIS.search(os.path.splitext(n)[0] + format_of(folder / n, there)) for n in there):
             continue  # made by pyRIS of the files beside it (nwb.py): they are listed themselves
         if (m := _BRUKER.match(name)) and f"{m[1]}.xml" in there or ending.lower() == ".xml" and (stop() or not _is_bruker(folder / name)):

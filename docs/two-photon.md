@@ -76,12 +76,32 @@ These fields are on the Imaging page, under *Acquisition*. They hold for the liv
 - **Settings, *Averaging*,** has a tick box for line and one for frame averaging. Without it the field is not shown and nothing is averaged. On
   rig2-2p and rig4-2p both are off at first.
 
+### Details of each frame
+
+Settings, *Storage*, **Save the details of each frame in a table**. On for setups made in pyRIS, off for those in `rigs/`. `S1-T350012_framelog.csv`, beside the
+other tables of the recording, has a row for each frame of the `.bin`, and grows while the recording runs:
+
+- begin and end by the scan rate, layer, blank or not, how many scans were averaged
+- position of the stage, planned depth of a z series, voltage of the piezo
+- laser power in % and mW, wavelength, shutter, mode lock and output of the laser
+- gain of each PMT, on or off, pixels at the highest value
+- light of the opto laser in this frame, in ms
+
+**The devices are not asked for each frame**: stage and power up to 10 times a second, laser and PMTs twice. A frame gets the last answer before its end, and
+the `..._age_s` columns say how old it is. Power and gain are what was set, not a measurement; mW is calculated from the last measurement with the power meter.
+A stage that pyRIS may not read (`stage.shared_line`) leaves its columns empty.
+
+With the switch on, the `.ini` always has `pyris.scan.line_average`, `frame_average` and, with a resonant mirror, `dwell_us`: the same time for each pixel. The
+[NWB file](files.md#nwb-files) has the table as `twophoton_frames`. The recording never waits for it: if it cannot be written, a warning says so and the images go on.
+
 ## Scan mirrors
 
 | Mirrors | Speed | State |
 |---|---|---|
 | Resonant x, galvo y | 750 x 400 pixels at 60 Hz | rig2-2p and rig4-2p |
 | Two galvos | 750 x 400 pixels at about 1.5 Hz with 2 µs for a pixel; smaller fields are faster, in x too | for new setups. Simulated and tested against a stand-in for the NI board, never run on hardware |
+
+A resonant mirror can also be read by an [AlazarTech digitizer](other-boards.md#alazartech) in place of the FPGA card; untested.
 
 rig2-2p and rig4-2p have no other mirrors, so two galvos are grey there (Settings, *Scanner*). `scan.mirror_types` in their `rig.yaml` says it.
 
@@ -346,6 +366,25 @@ The table under the images has one line for each saved location.
 Each place gets its own stack ID and files. Its `.ini` (and `_acq.json`, if that is switched on) says which location it is and where it
 lies.
 
+**Follow drift.** The tissue moves by some µm in an hour. With this ticked, images are taken at some depths around each location in the first round, before
+its recording. In every later round the live image is compared with them, and the stage goes to where the tissue is now, in x, y and z.
+
+- Press *Calibrate* at *Find reference* once before: it measures how the image moves with the stage.
+- The stage never goes farther than 15 µm from the first round. If the tissue has moved more, the series stops and says so.
+- If a location is not recognised, for example because there is too little to see, it is recorded where it was the last time, with a warning.
+- The saved locations stay as they are. The `_acq.json` says how far the stage followed.
+- Each look takes some seconds, in which the imaging laser is on: about 7 times 30 images in the first round, up to 3 times 30 later. Number of images,
+  depths and the limit are in the settings under *Drift correction*. A setup without it: `drift: {offered: false}` in its rig file.
+
+**Uncaging at some of the locations by itself**, with a [scan head for the opto laser](#uncaging-and-stimulation-of-single-spines-or-cells):
+
+1. *Go to* the location, and on the Stimulation page set its targets and events.
+2. Select the location in the table and press *Take pulses*.
+3. In the column *Pulses* enter the rounds in which they are played: `2`, or `2 to 4`. Clear the field to remove them.
+
+As soon as one location has pulses of its own, those of the Stimulation page are not played at the others. With *Follow drift* the targets also
+move with what is left of the drift. If the tissue is not recognised in a round with pulses, the series stops, because the light could hit something else.
+
 ## Check of every z series
 
 The data viewer checks each z series as soon as it is opened. It takes some seconds, reads only, and waits while anything is recorded. A line above the images
@@ -381,7 +420,8 @@ Press **Deconvolve** to see these means sharpened with the measured [PSF](#psf);
   before can then be deconvolved, too. A measured PSF always takes the place of an inferred one.
 - The inferred PSF is the blur of the thinnest dendrites and axons in the z series, for each channel by itself; its widths are given below the check. It is no measurement: it
   includes the thickness of these processes and what moved while a depth was recorded. In made-up images of thin processes it was within 10 % in z and 20 to 30 % too wide at
-  most sideways; if all processes are 1.5 µm thick or more, nearly half too wide. If there are fewer than 12 thin, bright ones, for example in a dim z series or one of cell bodies, there
+  most sideways; if all processes are 1.5 µm thick or more, nearly half too wide. It works for confocal microscopes as well; the z series needs at least 5 depths and has to be
+  1.5 times as deep as the blur is long. If there are fewer than 12 thin, bright ones, for example in a dim z series or one of cell bodies, there
   is no inferred PSF, and pyRIS says so. In real z series of the lab it was 7 to 9 µm in z and about 1 µm sideways;
   whether that is the PSF of the microscope, only beads can tell.
 - It takes the PSF that the recording names, else the newest one of this setup from before the recording at about its wavelength, else a later one. The tooltip says which.
@@ -389,6 +429,7 @@ Press **Deconvolve** to see these means sharpened with the measured [PSF](#psf);
 - Most of the time goes into reading and lining up all frames: 37 s for 30 depths of 200 frames (750 x 400 pixels) on a computer with 4 cores, of which 2 s for the deconvolution.
 - Files of Iris do not say the size of a pixel: the button asks for it once, and can [find it](#size-of-a-pixel). It can be changed in the 3D window.
 - Nothing is calculated while anything is recorded; it goes on by itself afterwards.
+- A large stack needs a lot of memory: 1.4 GB for 176 million voxels, beside its images. If too little is free, pyRIS says so before it begins.
 
 What it can and cannot do is the same as in [the 3D window](#sharpening-with-the-psf).
 
@@ -416,8 +457,8 @@ no network and no graphics card. To look for spines use [Spine3D](#spine3d-dendr
 - **Cut into it:** *From the front*, or Shift and wheel, takes away what is nearest to you. *Keep the cut where it is*, then turn the stack to look at the cut from the
   side. *From depth* and *To depth* show only a part of the depths.
 - **Control the z-spread:** along z everything looks longer than it is, because the focus of the microscope is about ten times as long as it is wide. Tick this to draw
-  z at 10.8 % of its length: then dendrites look round, and the stack can be looked at from the side. The value was chosen by eye on z series of the lab; it is not
-  measured. The picture says it, with a bar in real µm for z, and a clicked place is the same one. Cells are drawn flat like this: they are thicker than the blur.
+  z at 10.8 % of its length: then dendrites look round, and the stack can be looked at from the side. It is only for viewing: the data keep their larger spread in z. The value
+  was chosen by eye on z series of the lab; it is not measured. The picture says it, with a bar in real µm for z, and a clicked place is the same one. Cells are drawn flat like this: they are thicker than the blur.
 - Without it, thin structures are sharpest from above. In densely labelled tissue
   *Solid* shows little more than a crust; use *Brightest points* there, or move the lower limit up.
 - **Click a place** to see where it is; the data viewer goes to its depth.
@@ -559,7 +600,7 @@ pyRIS runs a network of [DeepD3](https://github.com/ankilab/DeepD3) (Fernholz et
 1. On the computer with DeepD3, in its environment: `pip install tf2onnx onnx onnxruntime`.
 2. `python tools/deepd3/export_model.py DeepD3_lab.h5 --um-per-px 0.094`, with the size of a pixel of the training (x and y if they
    differ; 0 if it was trained with several: the size in the window is used then). The tool compares the new file with the network.
-3. On the computer with pyRIS: `uv sync --extra spines` (with the other extras of the setup), then choose the file in the window.
+3. On the computer with pyRIS: `uv sync --extra find-cells-spines` (with the other extras of the setup), then choose the file in the window.
 
 A network that was trained further is exported in the same way and takes the place of the old one. pyRIS trains it further itself, with the answers of
 "Spine by me" on the page [Quests](quests.md#the-networks-learn).
@@ -636,7 +677,7 @@ pyRIS has no network in it, because those that come with Cellpose were trained w
 1. `pip install onnx onnxruntime onnxscript`
 2. `python tools/cellpose/export_model.py cyto3 --out cyto3.onnx`, or with the file of a network that was trained further. The tool compares the new file
    with the network, and puts a `.pth` beside it, with which it can be trained further.
-3. On the computer with pyRIS: `uv sync --extra spines` (with the other extras of the setup), then choose the file in the window.
+3. On the computer with pyRIS: `uv sync --extra find-cells-spines` (with the other extras of the setup), then choose the file in the window.
 
 `tools/cellpose/training.py` trains a network further with the cells that people have marked on the page [Quests](quests.md), and compares the new one with the
 old one at places that it was never trained with; with `--turns 4` each place is once kept apart, and the network that stays learns from all of them.
@@ -652,7 +693,7 @@ The table is the same as on the widefield setups. Each event has a start time, p
 - **Timing:** the pulses run on the line clock of the scanner. By default there is light only while the scanner turns round, so the
   images stay free of it.
 - **Field:** the 637 nm laser has no scan head and lights the whole field.
-- **With a scan head** (Settings, General; only simulated so far) the page also has targets, drawn or taken from the ROIs, and sequences
+- **With a scan head** (next section) the page also has targets, drawn or taken from the ROIs, and sequences
   of targets.
   - *Calibrate...* bleaches a grid of spots into a fluorescent slide, finds them in the image and fits the scan head to them.
   - *Check aim* marks the centres of the targets and says how far off they are hit.
@@ -660,6 +701,129 @@ The table is the same as on the widefield setups. Each event has a start time, p
 - **Saved:** pulse times, frames and lines are in `_stim.csv`.
 
 ![Opto stimulation of the whole field](screenshots/twophoton_opto.png)
+
+### Uncaging and stimulation of single spines or cells
+
+For new setups: the stimulation laser has two galvos of its own, beside the imaging scanner. It was tried with simulated devices only, so start with the laser
+blocked and look at the signals on an oscilloscope.
+
+- **What it needs:** a second NI board with analog outputs, on which the clock of the imaging scanner arrives over a cable or RTSI. The outputs of the
+  scanner's own board already follow another clock.
+- **Lasers:** one with a TTL input, or any laser behind a Pockels cell or AOM (device *Laser behind a Pockels cell or AOM*). With the latter each event can have
+  its own power, and the pulses come from a TTL gate or from the modulator itself.
+- **Power** is entered in mW at the sample. For a modulator enter its voltage with the least and the most light, and the power measured there. Power above
+  the maximum in the settings is refused.
+- **In the dark:** the modulator is at its voltage with the least light, and the galvos are parked, whenever no pulse is due, on Stop, after an error, and if the
+  clock of the scanner stops.
+- **Targets** are drawn on the image or taken from the ROIs. Several spots can be visited within one pulse.
+- **By itself at saved locations:** see [Recording at several locations](#recording-at-several-locations).
+
+Without a second laser, the [imaging beam itself](#stimulation-with-the-imaging-beam) can do it on a setup with two galvos.
+
+Not included: holographic stimulation of many cells at once with a spatial light modulator.
+
+## Imaging laser switched together with the mirrors
+
+For new setups with a Pockels cell or an AOM. **Tried with simulated devices and an imitated NI board only:** block the laser first, and look at the mirrors and the modulator together on
+an oscilloscope. In Settings, **Laser power**: *The board switches it together with the mirrors*. The voltage of the modulator is then played by a board on the clock of the mirrors,
+not set by the computer.
+
+| Mirrors | Where the modulator is | How exact | What it allows |
+|---|---|---|---|
+| Two galvos | an output of the board that moves them | one pixel | dark while the mirrors turn, two lasers in turn, stimulation with the imaging beam |
+| Resonant and galvo | a second NI board that gets the line pulse of the scanner | one line | dark while the galvo returns, two lasers in turn |
+| MEMS | not possible yet | | |
+
+- **Another power** set during a scan arrives 0.5 s later, during a time series 2 s later (both can be changed): the voltages wait in the board that long, so that a busy computer
+  cannot interrupt them. *Stop* does not wait.
+- **After an error**, on *Stop*, and when the clock stops, the modulator goes to its voltage with the least light. With two galvos the shutter closes, too.
+- The voltages of the modulator are checked against the limits from its data sheet. What is outside is refused.
+
+### The modulator
+
+Named devices, with the numbers of their makers: Conoptics 302RM, other Conoptics amplifiers (302A, 275, 25A), and the AOM drivers of AA Opto-Electronic, Gooch & Housego, IntraAction and Isomet.
+Anything else with a control voltage is *Pockels cell or AOM on an NI board*. Before you connect one:
+
+- **Its input.** An output of an NI board gives 5 mA at most. That is 0.25 V into 50 Ω: too little for nearly all of them. Set the input to 1 kΩ if it can be switched, or put an amplifier
+  between them.
+- **Its voltages** with the least and the most light. Measure them behind the modulator: they depend on the wavelength, and for a Pockels cell on its bias.
+
+### Two lasers in turn
+
+For two wavelengths in one recording. Both lasers go through one scan path, each behind its own modulator on the same board. In Settings, **Laser power**: *A second imaging laser on the same
+path*. The panel Laser then has *Two lasers in turn* and the power of the second one.
+
+![Panel Laser with the second laser](screenshots/twophoton_two_lasers.png)
+
+- One frame with the first laser, the next with the second: each has half of the frames per second. With a piezo both lasers image a depth before it moves on.
+- They are saved as layers in the same file. The layer list, live and in the Data viewer, has the wavelengths.
+- pyRIS controls only the modulator of the second laser, not its wavelength or its shutter. Enter its wavelength and its power at the sample in Settings.
+- The files say both wavelengths and powers.
+
+What it is good for: two indicators that need different wavelengths, or [FRET without the directly excited acceptor](fret-frap.md#two-lasers-the-acceptor-that-is-excited-directly).
+
+### Stimulation with the imaging beam
+
+Uncaging, two-photon stimulation, or a bleach for [FRAP](fret-frap.md#frap-recovery-after-bleaching) with one laser and one pair of mirrors. It needs two galvos and a modulator as above. Choose
+*The imaging laser itself* as the laser for stimulation.
+
+![Page Stimulation with targets for the imaging beam](screenshots/twophoton_imaging_beam_stimulation.png)
+
+- At the time of an event the beam goes dark, moves to the target, gives its pulses, and goes back to the place where the image is by then. Every frame keeps its time.
+- **The lines meanwhile are dark in the images.** pyRIS says for how long in all, and saves the times of each pulse and of the dark lines in the `_stim.csv` file.
+- **Wavelength:** the one of the images. It cannot be changed while such a recording runs. Uncaging of MNI-glutamate needs about 720 nm, where few indicators are bright: with one laser this is
+  a choice between good images and good uncaging.
+- **Power** of an event is entered in mW at the sample, so measure the power at this wavelength first. The limit for stimulation holds.
+- There is nothing to calibrate: targets are places in the image, corrected for the delay of the mirrors.
+- A resonant mirror cannot stop at a target. Such a setup needs a second laser path with its own galvos, as above.
+
+### PMTs with a gate
+
+A gate makes a PMT blind while the stimulation light is on. In Settings, **Detectors**, give each such PMT the digital line of its gate and the level that closes it, both from its data sheet. The
+lines are on the board that gives the light, so they switch with it.
+
+- Closed 10 µs before the light until 10 µs after it. Both can be changed.
+- *Closed at most*: enter it from the data sheet. The H11706 of Hamamatsu, for example, allows 10 ms. A longer pulse is refused.
+- Some modules are open without a voltage, others closed. pyRIS cannot tell, and refuses a gate without this answer.
+- PMTs without a gate stay on. pyRIS says so before a bleach.
+
+## Many targets at once, with a light modulator
+
+For new setups, not tried with a real one yet. A spatial light modulator (SLM) in the path of the stimulation laser splits its beam into one spot for each target (a hologram), so all targets of an
+event get their light at the same time. *Hologram* in the Data viewer is something else: a 3D view of z series.
+
+![Page Stimulation with holograms](screenshots/twophoton_holograms.png)
+
+**What it needs:** a stimulation laser of its own (not the imaging beam), and an SLM that is imaged onto the back aperture of the objective. A
+[modulator](#uncaging-and-stimulation-of-single-spines-or-cells) for this laser (Pockels cell or AOM) is needed for events with different numbers of targets or powers. Galvos behind the SLM are not
+needed; if there are any (*scan head of its own*), they stand still or move all spots together in a small spiral during each pulse (Settings, **Light modulator**).
+
+| SLM | Connection |
+|---|---|
+| Meadowlark, 1024 x 1024 (HSP, UHSP) and others with the present Blink library | PCIe card, with the maker's library |
+| Hamamatsu X15213 | USB with the maker's library, or DVI as a screen |
+| Meadowlark 1920 x 1200, HOLOEYE PLUTO-2.1, and any other one that Windows shows as a screen | HDMI, DVI, DisplayPort |
+
+Before the first use:
+
+1. **Block the light that is not bent** (zero order) in the light path. It stays in the middle and is strong. pyRIS refuses targets nearer than 15 µm to it.
+2. Ask the maker whether your laser is within what the SLM stands. pyRIS does not know its power or its pulses on the SLM.
+3. Enter the settings in Settings, **Light modulator**: above all the focal length of the objective divided by the magnification with which the SLM is imaged onto it.
+4. Compare the power of one spot with a power meter under the objective, near the middle and at the edge. Far from the middle an SLM is weaker; pyRIS calculates how much from the size of its
+   pixels, or uses measured values (`slm.efficiency` in the rig file).
+5. Press *Calibrate…* on the Opto stimulation page, with a slide that bleaches. It finds which place of the hologram is which pixel of the image.
+6. Go through its checklist on the page Devices (*Try untested devices…*). Until its first checks have worked, pyRIS refuses more than 10 % of the highest power of the laser.
+
+Then draw targets or take them from the ROIs, and put several into one event.
+
+- **Power** of an event is that of each target. pyRIS makes the spots equal, sets the laser so that no target gets more than you entered, and saves what each one got. Two limits hold: for each target
+  (30 mW at first), and for all together, the maximum power of the laser.
+- **One spot for each target**, at its middle. The size of a target does not count.
+- **Depth:** targets above and below the imaging plane are possible once `Real depth / calculated depth` has been measured.
+- **From one group of targets to the next** it takes about 1 s in the dark with the first settings; the SLM itself needs 2 to 150 ms. The pattern is changed only between pulses, and a pulse gets light
+  only if its pattern is on the SLM. If the SLM is late, the pulse stays dark, pyRIS says so, and the `_stim.csv` file has `light` 0 for it.
+- Pulses with the same targets can follow each other as fast as without an SLM.
+- The `_stim.csv` file has one row for each target of a pulse.
 
 ## Monitor flicker
 

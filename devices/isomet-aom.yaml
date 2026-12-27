@@ -1,0 +1,16 @@
+# Isomet, drivers of the series 230: 1 V for the full depth, 50 ohm, DC coupled. Not run on a rig yet.
+name: Isomet AOM, driver 230
+what: "AOM with a driver of the series 230, 0 to 1 V. Its input has 50 ohm: use an amplifier"
+kind: power
+driver: pockels_cell
+automatic: false
+settings:
+  power:
+    limit_v: [0.0, 1.0]
+details:
+  Input: "1 V for all the light, 50 ohm"
+limits:
+  - "Its input has 50 ohm, too little for an NI output: put an amplifier in between."
+  - "Its voltages with the least and the most light have to be measured and entered."
+  - "It needs a free analog output of an NI board."
+source: https://neurophysics.ucsd.edu/Manuals/Isomet/230%20series.pdf

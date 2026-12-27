@@ -108,8 +108,8 @@ class Middle(QtWidgets.QWidget):
         row.setContentsMargins(SIZE["gap"], 0, 0, 0)
         row.setSpacing(SIZE["padding"])
         self.choices = {"sum": QtWidgets.QRadioButton("Together"), "max": QtWidgets.QRadioButton("Only maximum")}
-        self.choices["sum"].setToolTip("The mean, the maximum projection and the activity in one picture. Each is made even: how far a pixel is above\n"
-                                       "what is around it. So dim cells are seen beside bright ones, and silent ones beside active ones (3: the other one)")
+        self.choices["sum"].setToolTip("Mean, maximum projection and activity in one picture, each compared with its surroundings, so that dim and "
+                                       "silent cells are seen too (3: the other one)")
         self.choices["max"].setToolTip("The maximum projection of the time series: the brightest moment of each pixel, as it is (3: the other one)")
         self.kind = "sum"
         for kind, b in self.choices.items():
@@ -144,6 +144,7 @@ class Switches(QtWidgets.QWidget):
         lay.setSpacing(SIZE["gap"])
         self.three, self.solid = QtWidgets.QRadioButton("Three views"), QtWidgets.QRadioButton("3D")
         self.three.setChecked(True)
+        self.three.setToolTip("The image from above and from two sides")
         self.solid.setToolTip("What is around the mark, to turn with the mouse (3)")
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(0)
@@ -158,8 +159,10 @@ class Switches(QtWidgets.QWidget):
         lay.addLayout(row)
         self.solid.toggled.connect(self._other_view)
         self.short_z = QtWidgets.QCheckBox("Control the z-spread")
-        self.short_z.setToolTip(f"Ticked: z is drawn at {100 * Z_DRAWN:.3g}\u00a0% of its length, because the microscope blurs so much more in z")
+        self.short_z.setToolTip(f"Only for viewing: z is drawn at {100 * Z_DRAWN:.3g}\u00a0% of its length. The data really have a larger spread in z, from the blur of the "
+                                "microscope, and are not changed")
         self.sharp, self.flat = QtWidgets.QCheckBox("Deconvolved"), QtWidgets.QCheckBox("Background removed")
+        self.sharp.setToolTip("What the microscope has blurred is put back, as well as the noise allows")
         self.flat.setToolTip("What lies between the bright structures of a depth is taken away, so that the dendrite and its spines stay bright on a dark ground")
         for b in (self.sharp, self.flat, self.short_z):
             b.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)  # Space and the arrow keys stay with the page

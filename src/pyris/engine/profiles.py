@@ -18,16 +18,16 @@ from pathlib import Path
 
 import yaml
 
-from . import journal, renamed, users
-from .config import DEFAULT_CONFIG_PATH, REPO_ROOT, _merge, apply_lab, complete, defaults, load_config, read_rig
+from . import users
+from .config import DEFAULT_CONFIG_PATH, _merge, apply_lab, complete, defaults, load_config, read_rig
 from .users import check_name  # noqa: F401  of one part of the name
 
 # what describes the rig, not the user: differences are shown before a profile is opened
 DEVICE_KEYS = ("hardware", "cameras", "sensor", "leds", "led_limits", "board", "laser", "galvo", "shutters",
-               "calibration", "channels", "scan", "scanner", "piezo", "digitizer", "detectors", "detector",
+               "calibration", "channels", "scan", "scanner", "piezo", "digitizer", "alazar", "detectors", "detector",
                 "flicker", "imaging_laser", "power", "stage", "analog_in", "trigger", "ball", "outputs", "stim_modules", "stim_lines",
-                "pulse_out", "sound_out", "valves", "lights", "modulation", "patch", "amplifier", "pulse_outputs", "electrodes", "lines", "manipulator",
-                "commutator", "stimulator", "ephys", "auxrec", "behaviour", "vr", "camera")
+                "pulse_out", "sound_out", "valves", "bonsai", "harp", "microcontroller", "labjack", "mcc", "ced", "bpod", "lights", "modulation", "patch", "amplifier", "pulse_outputs", "electrodes", "intan", "blackrock", "onix", "lines", "manipulator",
+                "commutator", "stimulator", "ephys", "auxrec", "behaviour", "vr", "camera", "disk", "pinhole", "focus", "splitter", "fret", "slm")
 NOT_KEPT = {"mouse_id": "", "notes": ""}  # of session_info
 MAIN = "Standard"
 
@@ -68,7 +68,6 @@ def of_user(user: str, cfg_path=None) -> list[str]:
 
 
 def names(cfg_path=None) -> list[str]:
-    carry_over(cfg_path)
     return [n for user in users.names(users.folder(cfg_path)) for n in of_user(user, cfg_path)]
 
 
@@ -78,7 +77,6 @@ def exists(name: str, cfg_path=None) -> bool:
 
 def read(name: str, cfg_path=None) -> dict:
     """The file: name, saved, config, optics. ValueError when it cannot be used."""
-    carry_over(cfg_path)
     p = _file(name, cfg_path)
     try:
         data = yaml.safe_load(p.read_text(encoding="utf-8"))
@@ -219,14 +217,12 @@ def last_used(cfg_path=None) -> str:
 
 def last_of(user: str, cfg_path=None) -> str:
     """The profile this user had last on this setup; empty: the user has none here yet."""
-    carry_over(cfg_path)
     have = of_user(user, cfg_path) if user else []
     name = (users.last(users.folder(cfg_path))["profiles"].get(users.setup_name(cfg_path)) or {}).get(user)
     return name if name in have else have[0] if have else ""
 
 
 def last_user(cfg_path=None) -> str:
-    carry_over(cfg_path)
     root = users.folder(cfg_path)
     user = users.last(root)["user"]
     return user if user in users.names(root) else ""
@@ -239,79 +235,4 @@ def remember(name: str, cfg_path=None) -> None:
     data["open"][setup] = name
     if name:
         data["profiles"].setdefault(setup, {})[data["user"]] = name
-    users.remember(root, data)
-
-
-# ------------------------------------------------------------------ profiles from before there were users
-_looked: set[Path] = set()  # old folders, once in every run of the program
-_rounds = -1  # comparisons with the NAS, when profiles under old names of setups were looked for: it may bring more
-
-
-def _use(rest: str) -> bool:
-    """What follows the name of a user is a use and not a surname."""
-    return rest[:1].isdigit() or rest[:1].islower()
-
-
-def _new_names() -> None:
-    """Profiles of setups that have another name now (renamed.py). The old ones stay as they are."""
-    global _rounds
-    if _rounds == users.rounds():
-        return
-    _rounds, root = users.rounds(), users.LOCAL
-    try:
-        found = renamed.carry_profiles(root, users.names(root))
-    except (OSError, UnicodeDecodeError) as error:
-        journal.write("WARN", f"The profiles of a renamed setup could not be carried over: {error}")
-        return
-    data = users.last(root)
-    if renamed.carry_choices(data):
-        users.remember(root, data)
-    if found:
-        users.changed()
-        journal.write("INFO", "Profiles of renamed setups carried over: " + ", ".join(found))
-
-
-def carry_over(cfg_path=None) -> None:
-    """Profiles were in profiles/<name>.yaml of each setup. Copy them to users/; the old files stay as they are.
-    The name was mostly that of the user. "Anna opto" and "Anna 2" become profiles of Anna if there is an Anna, too, on any setup;
-    "Anna Meier" is somebody else."""
-    own = Path(cfg_path or DEFAULT_CONFIG_PATH)
-    paths = [own]
-    if users.folder(own) == users.LOCAL:
-        _new_names()
-        paths = [*(REPO_ROOT / "rigs").glob("*/rig.yaml"), *(REPO_ROOT / "rigs").glob("*/*/rig.yaml")]
-    paths = [p for p in paths if (old := p.with_name("profiles")) not in _looked and old.is_dir()]
-    if not paths:
-        return
-    old = {p: {f.stem: f for f in sorted(p.with_name("profiles").glob("*.yaml"))} for p in paths}
-    root = users.folder(own)
-    known = {*users.names(root), *(n for files in old.values() for n in files)}
-    data = users.last(root)
-    for path, files in old.items():
-        _looked.add(path.with_name("profiles"))
-        setup, new = users.setup_name(path), {}
-        done = data["carried"].setdefault(setup, [])
-        for name, file in files.items():
-            if name in done:
-                continue
-            user = min((k for k in known if name.startswith(k + " ") and _use(name[len(k) + 1:])), key=len, default=name)
-            full = full_name(user, name[len(user) + 1:] or MAIN)
-            try:
-                to = _file(full, path)
-                if not to.exists():
-                    users.write_text_file(to, file.read_text(encoding="utf-8"))
-                new[name] = full
-            except (OSError, ValueError) as error:
-                journal.write("WARN", f"The old profile {file} could not be carried over: {error}")
-        if not new:
-            continue
-        try:
-            last = (path.with_name("profiles") / "last.txt").read_text(encoding="utf-8").strip()
-        except (OSError, UnicodeDecodeError):
-            last = ""
-        if last in new:
-            data["open"].setdefault(setup, new[last])
-            data["profiles"].setdefault(setup, {}).setdefault(split(new[last])[0], new[last])
-        done += new
-        journal.write("INFO", f"Profiles of {setup} carried over: " + ", ".join(f"{a} -> {title(b)}" for a, b in new.items()))
     users.remember(root, data)

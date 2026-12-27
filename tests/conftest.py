@@ -1,12 +1,28 @@
 """For all tests."""
 
 import gc
+import multiprocessing
 import os
 import sys
+import time
 
 import pytest
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # as in pyris/main.py: numpy is not loaded yet
+
+
+@pytest.fixture(autouse=True)
+def processes_have_ended():
+    """A test ends the processes that it has started. One that goes on slows down all later tests, and it may be that a window or an engine of pyRIS does not end."""
+    before = multiprocessing.active_children()
+    yield
+    left = [p for p in multiprocessing.active_children() if p not in before]
+    end = time.monotonic() + 60  # a busy computer takes its time
+    while (left := [p for p in left if p.is_alive()]) and time.monotonic() < end:  # join() can return early while a pool's thread waits for the same process
+        time.sleep(0.01)
+    for p in left:
+        p.kill()
+    assert not left, f"still running: {', '.join(p.name for p in left)}"
 
 
 @pytest.fixture(autouse=True)
@@ -72,7 +88,6 @@ def only_the_networks_of_pyris(tmp_path_factory):
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(networks, "MODELS", folder)
         patch.setattr(networks, "COPIES", folder / "from_quests")
-        patch.setattr(networks, "BEFORE", folder / "before")
         patch.setattr(settings, "FOLDER", folder / "behaviour")
         yield folder
 
@@ -99,8 +114,24 @@ def own_shared_folder(tmp_path_factory):
 
 
 @pytest.fixture
+def first_checks_done(monkeypatch):
+    """For tests of how a driver speaks with its device: as if its checklist had worked. What is refused before is in test_firstuse.py."""
+    from pyris.engine import firstuse
+    monkeypatch.setattr(firstuse, "limit", lambda *a: None)
+
+
+@pytest.fixture(autouse=True)
+def own_first_use(tmp_path_factory):
+    """No test sees or changes what was answered on this computer about untested devices."""
+    from pyris.engine import firstuse
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(firstuse, "FOLDER", tmp_path_factory.mktemp("first_use"))
+        yield
+
+
+@pytest.fixture
 def copied_ephys_setups(tmp_path, monkeypatch):
-    """The page ePhys of a window opens copies of the ePhys setups, so that the last settings beside the real ones stay as they are."""
+    """The page ephys of a window opens copies of the ephys setups, so that the last settings beside the real ones stay as they are."""
     import dataclasses
     import json
 
@@ -117,11 +148,10 @@ def copied_ephys_setups(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def own_users(tmp_path_factory):
     """No test sees or changes the users of this computer, or copies them to a NAS. Gives the folder used instead."""
-    from pyris.engine import profiles, users
+    from pyris.engine import users
     folder = tmp_path_factory.mktemp("lab_users")
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(users, "LOCAL", folder / "users")
-        patch.setattr(profiles, "REPO_ROOT", folder)  # nor the profiles in rigs/ from before there were users
         patch.setattr(users, "LAB_FILE", folder / "lab.yaml")
         yield folder / "users"
 

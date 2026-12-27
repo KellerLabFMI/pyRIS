@@ -1,0 +1,15 @@
+# Uncaging, two-photon stimulation and bleaching with the beam that also makes the images: engine/twophoton/beam.py. Not run on a rig yet.
+name: The imaging laser itself
+what: "Its beam leaves the image and goes to the targets. With two galvos and a Pockels cell or AOM that the board switches together with them"
+kind: laser
+driver: imaging_beam
+engines: [twophoton]
+automatic: false
+settings:
+  laser:
+    beam: imaging
+    power_control: analog
+limits:
+  - "While the beam is at the targets, the images are dark."
+  - "It works only with two galvos, and with a Pockels cell or AOM that the board switches together with them."
+  - "Its power at the sample has to be measured first (Laser power page)."

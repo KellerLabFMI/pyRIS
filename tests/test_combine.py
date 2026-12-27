@@ -12,7 +12,7 @@ import pytest
 from pynwb import NWBHDF5IO, validate
 from test_ephys_traces import ephys
 
-from pyris.engine import checksums, combine, lineup, notes
+from pyris.engine import checksums, combine, lineup, notes, nwbmovie
 from pyris.engine.auxrec.lvdfile import LvdWriter
 from pyris.engine.combine import CombineError
 from pyris.engine.compression import compress_wid
@@ -478,15 +478,15 @@ def test_what_the_programs_have_noted(recording, tmp_path):
 
 
 def test_every_kind_of_checksum(recording, tmp_path):
-    """Each file keeps the kind of its note, also that from before, and gets the chosen one."""
+    """Each file keeps the kind of its note, and gets the chosen one."""
     folders, *_ = recording
     def noted(kind, name, folder):
         return {"kind": "imaging", "setup": "rig9", "finished": True, "expects": [], "files": [{"name": name, "folder": str(folder), kind: checksums.of(folder / name, kind)}]}
-    told = [noted("blake2b", f"{BASE}_ch525.wid", folders[0]), noted("blake3", f"{BASE}.lvd", folders[1])]
+    told = [noted("sha256", f"{BASE}_ch525.wid", folders[0]), noted("blake3", f"{BASE}.lvd", folders[1])]
     made = whole(BASE, folders, tmp_path, told, say=quiet, checksum="sha256")
     with h5py.File(made) as f:
         kinds = {name: tuple(checksums.told(g.attrs)) for name, g in f["general/pyris/originals"].items()}
-    assert kinds.pop(f"{BASE}_ch525.wid") == ("sha256", "blake2b") and kinds.pop(f"{BASE}.lvd") == ("blake3", "sha256") and set(kinds.values()) == {("sha256",)}
+    assert kinds.pop(f"{BASE}_ch525.wid") == ("sha256",) and kinds.pop(f"{BASE}.lvd") == ("blake3", "sha256") and set(kinds.values()) == {("sha256",)}
     assert all(combine.check(made).values())
     whole(BASE, folders, tmp_path, say=quiet, again=True)  # with another kind it is still seen that nothing is lost
     with h5py.File(made) as f:
@@ -555,3 +555,34 @@ def test_it_waits_for_a_recording(recording, monkeypatch):
     monkeypatch.setattr(combine, "time", SimpleNamespace(sleep=slept.append))  # only here: threads of other tests sleep too
     whole(BASE, folders, say=quiet)
     assert len(slept) == 2
+
+
+@pytest.mark.parametrize("dtype", [nwbmovie.WIDEFIELD, nwbmovie.TWO_PHOTON])
+def test_images_that_were_recorded_straight_into_nwb(tmp_path, dtype):
+    """They come back byte for byte, with the images turned as NWB wants them, and the rest of a file that went on has its own time."""
+    folder = tmp_path / "in"
+    folder.mkdir()
+    images = np.random.default_rng(2).integers(0, 4000, (30, 40, 50)).astype(dtype)
+    w = nwbmovie.NwbWriter(folder / f"{BASE}_ch525.nwb", "ch525", images.shape[1:], 20, FPS, {"FrameRate": FPS, "pyris.framerate_per_layer_hz": FPS}, dtype)
+    for image in images:
+        w.write(image)
+    w.close()
+    w.finish({"Frames_saved": 30})
+    before = files_in(folder)
+    assert len(before) == 2
+    out = whole(BASE, [folder], ending=".nwb", say=quiet)
+    assert all(combine.check(out).values())
+    compared = list(combine.examine(out, "both", apart=True))  # before the separate files may be deleted
+    assert len(compared) == 2 and all(c.right and c.apart is not None and len(c.now) == 2 for c in compared)
+    with NWBHDF5IO(str(out), "r") as io:
+        assert not validate(io=io)
+        got = io.read()
+        series = sorted(got.acquisition.values(), key=lambda s: s.starting_time)
+        assert [s.starting_time for s in series] == [0, 20 / FPS] and {s.rate for s in series} == {FPS}
+        assert type(series[0]).__name__ == ("TwoPhotonSeries" if dtype == nwbmovie.TWO_PHOTON else "OnePhotonSeries")
+        assert np.array_equal(np.concatenate([s.data[:] for s in series]), images.swapaxes(1, 2))
+        assert abs((got.session_start_time - datetime.datetime.now().astimezone()).total_seconds()) < 60
+    combine.restore(out, tmp_path / "back", say=quiet)
+    assert files_in(tmp_path / "back") == before
+    small = combine.combine(BASE, [folder], again=True, say=quiet)  # without the images: they stay files of their own
+    assert small.suffix == ".h5" and all(combine.check(small).values())

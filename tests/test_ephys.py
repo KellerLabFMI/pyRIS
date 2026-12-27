@@ -1,4 +1,4 @@
-"""The ePhys engine: detectors, spike sorting, closed loop, protocols, files and recordings, with made-up signals and the simulated cell."""
+"""The ephys engine: detectors, spike sorting, closed loop, protocols, files and recordings, with made-up signals and the simulated cell."""
 
 import copy
 import csv

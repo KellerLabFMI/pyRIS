@@ -51,6 +51,11 @@ class ScanPlan:
     line_samples: int = 0  # MEMS: samples of the inputs in one line, with those of the turn
     fill: float = 0.0  # MEMS: share of the way of the mirror that the full field takes
     planes_um: tuple = ()  # with a focus lens: each layer from the focus. The piezo has no part in it
+    lasers: int = 1  # that take turns, frame by frame (beam.py). Two: layers counts each depth twice, first with the imaging laser
+
+    @property
+    def depths(self) -> int:
+        return self.layers // self.lasers
 
     @property
     def shape(self) -> tuple[int, int]:
@@ -110,7 +115,7 @@ class ScanPlan:
     def to_dict(self) -> dict:
         out = {**asdict(self), "frame_rate_hz": self.frame_rate_hz, "rate_per_layer_hz": self.rate_hz}
         nothing = [k for k in ("line_average", "frame_average") if out[k] == 1] + ["mirrors", "pixel_us", "turn_px"] * (self.mirrors == RESONANT)
-        nothing += ["line_samples", "fill"] * (self.mirrors != MEMS) + ["planes_um"] * (not self.planes_um)
+        nothing += ["line_samples", "fill"] * (self.mirrors != MEMS) + ["planes_um"] * (not self.planes_um) + ["lasers"] * (self.lasers == 1)
         return {k: v for k, v in out.items() if k not in nothing}
 
 
@@ -127,6 +132,14 @@ def pixel_time(cfg: dict) -> float:
     """Two galvos: dwell time of a pixel in µs, as chosen for the acquisition, else that of the setup."""
     chosen = cfg["acquisition"]["pixel_us"]
     return float(cfg["scan"]["pixel_us"] if chosen is None else chosen)
+
+
+def line_rate(cfg: dict) -> float:
+    """Lines per second at the present settings, without a check of them."""
+    if cfg["scan"]["mirrors"] == GALVOS:
+        width = (cfg["acquisition"]["roi"] or (0, 0, int(cfg["scan"]["pixels"]), 0))[2]
+        return 1e6 / (pixel_time(cfg) * (width + turn_pixels(cfg)))
+    return _mems(cfg)[0][0] if cfg["scan"]["mirrors"] == MEMS else 2 * float(cfg["scan"]["resonance_hz"])
 
 
 def averages(cfg: dict) -> tuple[int, int]:
@@ -194,14 +207,24 @@ def zoomed_plan(cfg: dict, zoom: float) -> ScanPlan:
     return replace(plain_plan(cfg), zoom=float(zoom))
 
 
+def layer_names(layers: int, lasers: int = 1, wavelengths=()) -> list[str]:
+    """For the choice of the images that are shown. wavelengths: nm of each laser, if they take turns."""
+    if lasers == 1:
+        return [f"{k + 1} of {layers}" for k in range(layers)]
+    names = [f"{float(nm):.0f} nm" if nm else f"laser {k + 1}" for k, nm in enumerate((*wavelengths, None, None)[:lasers])]
+    depths = layers // lasers
+    return [(f"{k // lasers + 1} of {depths}, " if depths > 1 else "") + names[k % lasers] for k in range(layers)]
+
+
 def plain_plan(cfg: dict) -> ScanPlan:
     """The full field with one layer, nothing averaged."""
-    return make_plan({**cfg, "acquisition": {**cfg["acquisition"], "roi": None, "layers": 1, "line_average": 1, "frame_average": 1}})
+    return make_plan({**cfg, "acquisition": {**cfg["acquisition"], "roi": None, "layers": 1, "line_average": 1, "frame_average": 1, "lasers": 1}})
 
 
 def make_plan(cfg: dict) -> ScanPlan:
+    from . import beam  # it needs this module itself
     check_channels(cfg)
-    wrong = why_not(cfg, cfg["scan"]["mirrors"])
+    wrong = why_not(cfg, cfg["scan"]["mirrors"]) or beam.why_not(cfg)
     if wrong:
         raise ValueError(wrong)
     scan, a, piezo = cfg["scan"], cfg["acquisition"], cfg["piezo"]
@@ -219,10 +242,14 @@ def make_plan(cfg: dict) -> ScanPlan:
                              "moves during these.")
     offset, amplitude, movement = float(a["piezo_offset_v"]), float(a["piezo_amplitude_v"]), a["piezo_movement"]
     levels = piezo_levels(layers, amplitude, offset, movement)
+    lasers = beam.lasers(cfg)
+    if lasers > 1 and layers > 1 and movement == STEADY:
+        raise ValueError("With two lasers in turn the piezo has to move in steps: otherwise the two images of a layer are at different depths (Piezo movement).")
+    levels = tuple(v for v in levels for _ in range(lasers))
     apart = amplitude / layers * float(piezo["um_per_v"]) if layers > 1 and piezo.get("um_per_v") else 0.0
     moves = {"piezo_movement": movement, "piezo_offset_v": offset, "piezo_amplitude_v": amplitude if layers > 1 else 0.0}
-    moves.update(zip(("line_average", "frame_average"), averages(cfg)))
-    rest = (int(scan["flyback_lines"]), layers, levels, round(apart, 3), len(cfg["channels"]))
+    moves.update(zip(("line_average", "frame_average"), averages(cfg)), lasers=lasers)
+    rest = (int(scan["flyback_lines"]), layers * lasers, levels, round(apart, 3), len(cfg["channels"]))
     if scan["mirrors"] == GALVOS:
         _check_galvos(cfg)
         pixel, turn = pixel_time(cfg), turn_pixels(cfg)
@@ -269,12 +296,12 @@ def piezo_levels(layers: int, amplitude_v: float, offset_v: float, movement: str
 
 
 def _check_piezo(plan: ScanPlan, piezo: dict) -> None:
-    v = piezo_lines(plan, piezo) if plan.layers > 1 else np.array(plan.piezo_v)
+    v = piezo_lines(plan, piezo) if plan.depths > 1 else np.array(plan.piezo_v)
     lo, hi = (float(v) for v in piezo["limit_v"])
     # the piezo stands at the offset before and after the layers
     least, most = min(v.min(), plan.piezo_offset_v), max(v.max(), plan.piezo_offset_v)
     if least < lo or most > hi:
-        what = "Piezo offset + amplitude reach" if plan.layers > 1 else "The piezo offset is"
+        what = "Piezo offset + amplitude reach" if plan.depths > 1 else "The piezo offset is"
         raise ValueError(f"{what} {round(most if most > hi else least, 3):g} V; {lo:g} to {hi:g} V are allowed (piezo.limit_v).")
 
 
@@ -310,7 +337,7 @@ def waveforms(plan: ScanPlan, scanner: dict, piezo: dict, mirror: dict | None = 
     if not 0 <= delay <= n:
         raise ValueError(f"scanner.galvo_delay_lines has to be 0 to {n}, the lines of the flyback.")
     out = {"galvo_y": np.roll(np.tile(galvo, plan.layers), -delay)}
-    if plan.layers > 1:
+    if plan.depths > 1:
         out["piezo"] = piezo_lines(plan, piezo)
     return out
 
@@ -353,7 +380,7 @@ def pixel_waveforms(plan: ScanPlan, scanner: dict, piezo: dict) -> dict:
     for name, v in out.items():
         if np.abs(v).max() > float(scanner["galvo_limit_v"]):
             raise ValueError(f"The {name[-1]} galvo would leave its limit (scanner.galvo_limit_v).")
-    if plan.layers > 1:
+    if plan.depths > 1:
         out["piezo"] = _finer(piezo_lines(plan, piezo), a_line, rounds)
     return out
 

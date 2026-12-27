@@ -8,3 +8,8 @@ automatic: false
 settings:
   laser:
     min_pulse_us: 500  # up to 1 kHz with its power held, rise below 0.1 ms (manual D0951-C)
+details:
+  Connection: "USB or RS-232"
+  Digital input: "off below 0.8 V, on above 2 V, 2 kΩ, up to 1 kHz"
+limits:
+  - "The older 06-DPL (5 V) is refused, because its modulated light can only be set as a current: take Laser with TTL only."

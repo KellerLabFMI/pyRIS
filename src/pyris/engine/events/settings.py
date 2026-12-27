@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ..licks.valves import split_line
+from ..licks.valves import line_problem
 from ..triggers import settings as triggers
 
 LAB = {"puff": "Air puff", "water_a": "Water A", "water_b": "Water B"}  # their lines are those of the training: cfg["valves"]
@@ -23,11 +23,8 @@ def problems(name: str, wired: dict, s: dict, cfg: dict, traces=None) -> list[st
     out, t = [], s["trigger"]
     if not str(wired["line"]).strip():
         out.append("Its line is not set.")
-    else:
-        try:
-            split_line(wired["line"])
-        except ValueError as error:
-            out.append(str(error))
+    elif why := line_problem(wired["line"], float(s["ms"]), cfg["hardware"].get("valves", "simulated"), cfg.get("harp"), cfg.get("microcontroller")):
+        out.append(why)
     if not float(s["ms"]) > 0:
         out.append("Enter how long it is open.")
     elif float(s["ms"]) > float(wired["longest_ms"]):

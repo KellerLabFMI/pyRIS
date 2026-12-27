@@ -11,11 +11,14 @@ import time
 from collections import deque
 
 from ...engine.behaviour.device import TriggerIn
+from ...engine.device import Need
+from ..needs import program
 
 
 class ProgramTriggerIn(TriggerIn):
     driver, title = "program", "Miniscope program on this computer"
     timed = True
+    needs = (Need("A miniscope on this computer: tick it on the first page, or choose another start signal.", program("miniscope")),)
     SILENT_S = 3.0  # nobody waits longer for a program that says nothing
     SILENT = "the program of the miniscope does not answer"
 

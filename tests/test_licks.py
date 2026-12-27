@@ -577,4 +577,4 @@ def test_the_real_board_one_opening_of_port0_after_the_other_and_stop_does_not_w
 
 def test_simulated_valves_have_the_same_methods():
     assert drivers.load("valves", "simulated") is SimulatedValves
-    assert set(drivers.drivers("valves")) == {"ni", "simulated"}
+    assert set(drivers.drivers("valves")) == {"bpod", "harp", "labjack", "mcc", "microcontroller", "ni", "simulated"}

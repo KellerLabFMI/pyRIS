@@ -1,0 +1,15 @@
+# Conoptics' amplifiers 302A, 275, 25A: 1, 8 and 25 MHz (table of Polytec, the distributor). Their input voltage is not in it: see the manual of the unit.
+# Not run on a rig yet.
+name: Conoptics Pockels cell, amplifier 302A, 275 or 25A
+what: "Pockels cell of Conoptics with a faster amplifier. Enter the lowest and highest input voltage from its manual"
+kind: power
+driver: pockels_cell
+automatic: false
+settings: {}
+details:
+  Speed: "1 MHz (302A), 8 MHz (275) or 25 MHz (25A)"
+limits:
+  - "Look up its lowest and highest input voltage in its manual, and enter them."
+  - "Look up its input resistance too: an NI output cannot drive 50 ohm."
+  - "Its voltages with the least and the most light have to be measured and entered."
+  - "It needs a free analog output of an NI board."

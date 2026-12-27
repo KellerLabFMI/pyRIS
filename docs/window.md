@@ -59,6 +59,7 @@ drive of the save folder, and below it the MB/s that all programs together write
   nothing by itself.
 - **Everybody can read the issues.** Folders, servers, computers, users, mice, recordings, stack IDs and serial numbers are taken out before you see the text, and
   once more from what you write. Look through it all the same: pyRIS cannot know every name.
+- **A security problem** does not belong in a public issue. Report it [privately](../SECURITY.md).
 - **While something is recorded** the report can be written, but the browser opens only when the recording has ended.
 - **The end of the log,** its last 100 lines up to the error, stands below the report. It is too long for a link, so pyRIS copies it when GitHub opens: select the marked line
   there and press Ctrl+V. If you do not want it in the issue, delete the marked line in pyRIS or on GitHub.
@@ -104,8 +105,6 @@ Choose the user first, then the setup. That opens the profile this user has on t
   again, with the devices.
 - **Closing** asks when settings were changed.
 - `uv run pyris --rig SETUP --profile USER` (or `USER/PROFILE`) skips the questions.
-- Profiles from before there were users are carried over at the first start. Each one became a user of that name; "Anna opto" became
-  the profile *opto* of Anna if there is an Anna. The old files in `rigs/<setup>/profiles/` stay as they are.
 
 **On the NAS:** profiles are saved on this computer and copied to the NAS, so a user finds them on every PC. pyRIS opens without the NAS too,
 and copies them later. If a profile was changed on two PCs meanwhile, the one saved last is used; the other one is kept in
@@ -136,11 +135,11 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 - It shows only what its camera or PMT gives now. Without live view or recording, its image, histogram and trace are empty.
 - The ticks cannot be changed during a recording. All are set again when the program starts.
 - **No tick at all: a recording without images.** *Record without images* gives everything else as usual: the start trigger, the stack ID, the stimulation,
-  and with them the auxiliary recorder and the [ePhys](ephys.md). Use it to record ePhys alone, or to try the other programs.
+  and with them the auxiliary recorder and the [ephys](ephys.md). Use it to record ephys alone, or to try the other programs.
   - Widefield: cameras and LEDs run for the live view. Untick *Live view during recording* too, and they stay off.
   - Two-photon: the scanner runs, because its shutter line is the start trigger. Laser and PMTs are as you set them.
   - *Recordings* lists it as "No images".
-  - If the [ePhys is main](ephys.md#main-and-listener), the button says *Record EEG only*: the imaging does nothing then, and *Live* can go on.
+  - If the [ephys is main](ephys.md#main-and-listener), the button says *Record EEG only*: the imaging does nothing then, and *Live* can go on.
 
 ## Recording
 
@@ -185,7 +184,7 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
   the traces keep every frame.
 - **Behaviour camera in the data viewer:** its image at the time in view is beside those of the microscope, with the pupil and the body parts.
   [More](behaviour-camera.md#in-the-data-viewer)
-- **Data viewer without images:** a recording of ePhys, auxiliary channels, photometry or the behaviour camera alone is in the list too, with what it has under
+- **Data viewer without images:** a recording of ephys, auxiliary channels, photometry or the behaviour camera alone is in the list too, with what it has under
   *Channels*. Its signals then stand under each other on the whole page. One with stimulation alone is in the list until pyRIS is closed, afterwards use *Open file*
   with any of its files.
 
@@ -204,6 +203,7 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 ## Devices and test outputs
 
 The Devices page has a card for each device, with its address and status, *Connect all*, and the log with INFO, WARN and ERROR.
+*Try untested devices…* is a checklist for devices that pyRIS has never been used with, and ends in a report: see [Untested devices](setups-and-devices.md#untested-devices).
 
 *Test outputs*, on the page *Channels*, switches light sources, shutters and trigger lines by hand to check the wiring. All of them go off when you leave the
 page or start Live or a recording.
@@ -230,7 +230,7 @@ that belongs to no setup. The page *Data viewer* of every imaging setup is the s
   is in. *With subfolders* leaves the ones below out. A large folder fills the list while it is looked through; the newest 1,000 are shown.
 - Click a recording to open it. On a setup the newest recording of its own folders opens by itself; in a chosen folder nothing does.
 - **Your choices** for the 3D view, the hologram, the search for cells, the signals and the size of a pixel are the same on every setup and here, and follow you to other
-  computers with your profiles. Older profiles have the size of a pixel of each setup: these are taken over once.
+  computers with your profiles.
 - What belongs to one stack ID is put together, also when images, auxiliary recorder and records are in different folders below the chosen one. Choose a folder
   above all of them. A copy of a recording is listed as a recording of its own.
 - Files that only end like a recording are left out of the list: masks of cells, results of DeepLabCut, videos without the files of the behaviour camera.
@@ -253,6 +253,7 @@ The files are only read.
 | TIFF | `.tif`, `.tiff`, `.btf`: OME, ImageJ, ScanImage, MetaMorph (`.stk`), plain ones, and numbered files with one image each | ImageJ: a real file; others: files made by the tests |
 | Leica | `.lif`, `.lof` | not with a real file |
 | Olympus | `.oib`, `.oif` with its folder | `.oif`: real files |
+| Femtonics (MESc, MES) | `.mesc`, and `.mes` of MES up to version 7 | `.mesc`: short real time series; everything else: made-up files |
 | Imaris | `.ims`, from version 5.5 on | files made by the tests |
 | Trodes (SpikeGadgets) | `.rec`: electrodes, digital and analog inputs, motion sensors | files made by the tests |
 | NWB | `.nwb`: image series, all signals with a time, trials | real files with signals; images: files made by the tests |
@@ -260,12 +261,20 @@ The files are only read.
 - **Time series or z series?** If there are more times than depths, each depth is a time series, and *Layer* chooses it, as with a piezo. Otherwise it is
   a z series, or several one after the other. ImageJ calls all images "slices" if nobody has told it what they are: more than 200 without a step in z are taken
   for times. Positions, scenes and the images of a Leica project are chosen with *Layer*, too.
-- **Size of a pixel, step in z and frame rate** come from the file. What the file does not say stays unknown, and the line above the images says so.
+- **Show as z series:** a file that names no frame rate may hold depths and not times, as a plain TIFF does. The button below the images shows them as a z series, once you have entered the step in z.
+  It counts until another file is opened; the file is not changed.
+- **Size of a pixel, step in z and frame rate** come from the file. What the file does not say stays unknown, and the line above the images says so. *Deconvolve* asks for what it needs of it.
 - **Values** of 8 and 16 bits stay as they are. Others (32 bits, decimals) are shown in 16 bits, multiplied by a power of ten if needed; the line above the images says
   by how much. ΔF/F does not change by it.
 - **Whole slides** and other images above 67 million pixels are shown at a smaller size, if the file has one.
 - **Bruker:** the voltage recording is lined up with the first image of its cycle if the scan has started it, otherwise only roughly, by the times in the `.xml`. The
   signals line says which. Raw data that Prairie View has not converted to TIFF yet cannot be opened. Pulses of *Mark Points* are not shown.
+- **Femtonics:** each measurement (`MUnit`, in `.mes` files `DF`) of the file is a *Layer*, those that MESc keeps as a reference come last. Values and the way up are those of MESc: some files have
+  the values upside down, others with the dark level of the detector. Where that makes some negative, they are halved, so that all fit into 16 bits.
+  - *Line and point scans:* the line of each time is shown at least 16 pixels high, so that ROIs can be drawn on it. *Chessboards and ribbons:* the ROIs lie side by side in one
+    image, as in the file. *Volumes and several layers:* each depth is a time series.
+  - Analog inputs and all other curves of a `.mesc` file become signals. Their names begin with the measurement, and those of the first one shown are lined up with its images.
+  - If MESc paused during a recording, the line above the images says when and for how long. ROIs drawn in MESc are not shown.
 - **NWB:** signals and images have the times of the file, counted from the first image. Trials can be chosen as events, for the mean response around them. Images are
   taken as [time, x, y], as the standard says; a file that has them the other way round is seen mirrored at its diagonal. Not shown: ROI masks, spike times,
   and images that are in a file beside it.

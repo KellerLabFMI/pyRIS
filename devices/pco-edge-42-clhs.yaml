@@ -30,3 +30,6 @@ settings:
     timestamp: binary
     readout_overlap: true
     frame_overhead_us: 20
+details:
+  Connection: "Camera Link HS, fibre optic cable"
+  Software: "pco.sdk"

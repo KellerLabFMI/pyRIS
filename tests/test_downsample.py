@@ -1,4 +1,4 @@
-"""How many points of the signals of the ePhys page and of Playback are drawn."""
+"""How many points of the signals of the ephys page and of Playback are drawn."""
 
 import numpy as np
 import pytest

@@ -14,7 +14,8 @@ from ..engine import labformats, newrig, nwb
 from ..engine.config import (LAB_REPO, START_OUT, camera_modes, complete, defaults, has_opto, installed_cameras, line_time_us, prefix_problem, save_overrides,
                              top_count, usual_mode)
 from ..engine.endings import SETTINGS, raw_ending
-from . import clean_up, tables, theme
+from ..engine.splitter import LAYOUTS
+from . import clean_up, settings_tips, tables, theme
 from .ephys_traces import SETTING as EPHYS_FOLDERS
 from .pages import Room
 
@@ -44,10 +45,6 @@ def _set(cfg, path, value):
     v[path[-1]] = value
 
 
-# of settings that every program has on its own page
-TIPS = {("file_prefix",): "How the names of the files begin; the stack ID follows: S1-T350012. Main and Listeners need the same one, else their files are not "
-                          f"put together. For all setups at once: file_prefix in pyris/rigs/lab.yaml of {LAB_REPO}."}
-
 
 class _Field:
     """One input bound to a config path."""
@@ -58,7 +55,7 @@ class _Field:
         off: {value: why} of a choice: shown, but it cannot be chosen. empty: what a number means that is not entered."""
         self.path, self.label, self.kind = path, label, kind
         self.options = options or []
-        self.tip, self.warning = tip or TIPS.get(tuple(path), ""), warning
+        self.tip, self.warning = tip or settings_tips.tip(path), warning
         self.new_row, self.box = kind == "light", None  # box: its cell on the page; hidden while it does not apply
         if kind in ("bool", "not"):
             w = QtWidgets.QCheckBox(label)
@@ -182,8 +179,8 @@ def own_ending(cfg: dict, usual: str) -> list[_Field]:
     if not (cfg.get("rig") or {}).get("made_in_pyris"):
         return []
     field = _Field(("raw_ending",), "Ending of the raw files",
-                   tip=f"Letters and digits, for example raw. Empty: {usual[1:]}. Only the end of the name changes, not what is in the file. The data viewer "
-                       f"finds these files by the settings file beside them ({SETTINGS[usual]}): keep the two together. Other programs may look for {usual}.")
+                   tip=f"Letters and digits, for example raw. Empty: {usual[1:]}. Keep the settings file ({SETTINGS[usual]}) beside each file: by "
+                       "it the data viewer finds them" + (". Images straight in NWB end in .nwb" if usual in (".wid", ".bin") else f". Other programs may need {usual}"))
     field.widget.setPlaceholderText(usual[1:])
     field.usual = usual
     return [field]
@@ -192,8 +189,14 @@ def own_ending(cfg: dict, usual: str) -> list[_Field]:
 def nwb_file(cfg: dict) -> list[_Field]:
     """Not for a page or a Listener: there it depends on the program with the images."""
     return [] if not nwb.can(cfg) else [_Field(("nwb",), "Make an NWB file of each recording, after it", "bool",
-                  tip="One file with everything of the recording, for example S1-T350001.nwb, that the programs of other laboratories can open. It is made of the raw files "
-                      "while nothing is recorded, and compared with them. They stay, so a recording needs up to twice the space.")]
+                  tip="One file with the whole recording, which programs of other laboratories can open. It is made after the recording; the raw "
+                      "files stay, so it needs up to twice the space")]
+
+
+def record_nwb(raw: str) -> _Field:
+    """raw: the endings of the usual files."""
+    return _Field(("storage", "record_nwb"), "Record images straight into NWB", "bool",
+                  tip=f"One file per channel, for example S1-T350001_ch525.nwb, with its settings inside, instead of {raw}. It is as fast.")
 
 
 class CameraModes(_Field):
@@ -237,6 +240,7 @@ class CameraModes(_Field):
                     w = QtWidgets.QComboBox()
                     w.addItems(list(of))
                     w.currentIndexChanged.connect(self._say)
+                w.setToolTip(f"{what}, as the maker of the camera calls it. What the choice means is said below")
                 self.boxes[what] = w
                 self.lay.addWidget(theme.form_field(what, w), k // 2, k % 2)
             self.lay.addWidget(self.status, len(modes), 0, 1, 2)
@@ -260,6 +264,69 @@ class CameraModes(_Field):
         cfg = {**self.cfg, "sensor": {**self.cfg["sensor"], "chosen": now}}
         notes = [note for what, of in self.modes.items() if (note := of.get("note") if "number" in of else (of[now[what]] or {}).get("note"))]
         self.status.set("idle", " ".join([f"A row is read in {line_time_us(cfg):g} µs, and a pixel is full at {top_count(cfg):,} counts.", *notes]))
+
+
+def volumes(cfg: dict) -> list[tuple]:
+    """Focus steps and image splitter: for setups that were made with pyRIS, and wherever one is entered in the rig file. Others keep the settings that they had."""
+    if not ((cfg.get("rig") or {}).get("made_in_pyris") or cfg["focus"]["analog_line"] or cfg["splitter"]["layout"] != "none"):
+        return []
+    return [
+        ("Focus steps", ("focus",), RESTART, [
+            _Field(("focus", "analog_line"), "Output of the board for a tunable lens or a piezo (e.g. ao2; empty: none)",
+                   tip="It gives the controller a voltage for each plane of a volume. Without a run it has the voltage of 0 µm."),
+            _Field(("focus", "name"), "Name"),
+            _Field(("focus", "um_per_v"), "Movement of the focus for 1 V (µm)", "number", tip="Measured at the sample. With a minus sign if more volts focus less deep."),
+            _Field(("focus", "zero_v"), "Voltage at 0 µm", "float", lo=-10, hi=10, decimals=3, suffix=" V",
+                   tip="The output goes there when pyRIS starts. A board has 0 V before that: with another value a piezo then moves."),
+            _Field(("focus", "min_v"), "Lowest voltage (refused below)", "float", lo=-10, hi=10, decimals=3, suffix=" V"),
+            _Field(("focus", "max_v"), "Highest voltage (refused above)", "float", lo=-10, hi=10, decimals=3, suffix=" V",
+                   tip="What the controller takes at most, and less if the objective could touch the preparation."),
+            _Field(("focus", "settle_ms"), "Time to settle after a step", "float", lo=0.1, hi=1000, decimals=1, suffix=" ms",
+                   tip="It has to be enough for the return from the last plane to the first, the largest step.")]),
+        ("Image splitter", ("splitter",), RESTART, [
+            _Field(("splitter", "layout"), "In front of the cameras", "choice", list(LAYOUTS.items()),
+                   tip="Two colours beside each other on one sensor. The file holds the whole frame; the Data viewer shows two channels."),
+            _Field(("splitter", "border_px"), "Where the second image begins, in sensor pixels (empty: the middle)", "number"),
+            _Field(("splitter", "names"), "Names of the left or upper, and of the right or lower image", "list")])]
+
+
+def confocal(cfg) -> list:
+    """Sections of a setup with a spinning disk or with a pulsed laser as the light."""
+    has = {k for k in ("disk", "imaging_laser", "power") if cfg["hardware"].get(k, "none") != "none"}
+    kind = {k: [("none", "None"), *(c for c in choices(k) if c[0] != "none")] for k in has}
+    out = []
+    if "disk" in has:
+        out.append(("Spinning disk", ("disk", "hardware"), RESTART, [
+            _Field(("hardware", "disk"), "Disk unit", "choice", kind["disk"]),
+            _Field(("disk", "name"), "Name"), _Field(("disk", "com_port"), "Serial port"),
+            _Field(("disk", "baud"), "Baud rate", "int", lo=300, hi=1000000),
+            _Field(("disk", "min_rpm"), "Lowest speed (rpm)", "number"),
+            _Field(("disk", "max_rpm"), "Highest speed (rpm)", "number", tip="What pyRIS knows of a unit (its file in devices/) counts before what stands here."),
+            _Field(("disk", "images_per_turn"), "Images in one turn", "number",
+                   tip="How often the pinholes cover the whole image in one turn, from the maker. Empty: the exposure is not compared with the disk. "
+                       "What pyRIS knows of a unit (its file in devices/) counts before what stands here."),
+            _Field(("disk", "rpm"), "Speed at the start, of a disk set by hand (rpm)", "number"),
+            _Field(("disk", "tolerance_percent"), "At its speed when closer than", "float", lo=0.1, hi=20, suffix=" %")]))
+    if has & {"imaging_laser", "power"}:
+        fields = [_Field(("hardware", k), words, "choice", kind[k]) for k, words in (("imaging_laser", "Laser"), ("power", "Power control")) if k in has]
+        if "imaging_laser" in has:
+            fields += [_Field(("imaging_laser", "name"), "Name"), _Field(("imaging_laser", "com_port"), "Serial port"),
+                       _Field(("imaging_laser", "min_nm"), "Shortest wavelength (nm)", "number"),
+                       _Field(("imaging_laser", "max_nm"), "Longest wavelength (nm)", "number"),
+                       _Field(("imaging_laser", "fixed_nm"), "Wavelength of a laser that has only one (nm)", "number"),
+                       _Field(("imaging_laser", "shutter_line"), "Shutter line (laser of one wavelength)")]
+        if "power" in has:
+            fields += [_Field(("power", "max_percent"), "Highest power (refused above)", "float", lo=0, hi=100, suffix=" %"),
+                       _Field(("power", "max_power_mw"), "Highest power at the sample (refused above)", "float", lo=0, hi=2000, suffix=" mW",
+                              tip="Of all foci of the disk together. It works once the power at the sample is measured (power.mw_at_full)."),
+                       _Field(("power", "com_port"), "Rotation stage: serial port"),
+                       _Field(("power", "zero_deg"), "Rotation stage: angle with the least light (°)", "number"),
+                       _Field(("power", "counts_per_deg"), "Rotation stage: counts per degree", "number"),
+                       _Field(("power", "analog_line"), "Pockels cell: output"),
+                       _Field(("power", "zero_v"), "Pockels cell: volts with the least light", "number"),
+                       _Field(("power", "full_v"), "Pockels cell: volts with the most light", "number")]
+        out.append(("Pulsed laser", ("imaging_laser", "power", "hardware"), RESTART, fields))
+    return out
 
 
 def default_sections(cfg):
@@ -295,7 +362,7 @@ def default_sections(cfg):
                  _Field(("leds", j, "name"), f"LED {j}: name"),
                  _Field(("leds", j, "do_line"), f"LED {j}: TTL line"),
                  _Field(("leds", j, "suffix"), f"LED {j}: file suffix when multiplexed"),
-                 _Field(("leds", j, "center_nm"), f"LED {j}: centre", "float", lo=200, hi=1100, decimals=0,
+                 _Field(("leds", j, "center_nm"), f"LED {j}: centre", "float", lo=200, hi=1700 if cfg["leds"][j].get("laser") else 1100, decimals=0,
                         suffix=" nm"),
                  _Field(("leds", j, "fwhm_nm"), f"LED {j}: width (FWHM)", "float", lo=1, hi=300, decimals=0,
                         suffix=" nm"),
@@ -324,8 +391,8 @@ def default_sections(cfg):
                    tip="Frame lists of recordings that lost frames, stimulation, ROIs, snapshots. The save folder gets only the movies with their settings. "
                        "Recordings made before a change are then found only without these."),
             _Field(("ephys_folders",), EPHYS_FOLDERS,
-                   tip="Only for folders that are not found by themselves. Those of the linked computers are, if they are shared in Windows. "
-                       "The save folders of ePhys, auxiliary recorder, photometry, behaviour camera, and the folder of the ePhys program for events and settings, with ; between them. The data viewer then shows all of it in line with the images."),
+                   tip="Only for save folders of other programs (ephys, auxiliary recorder, behaviour camera ...) that are not found by "
+                       "themselves, with ; between them. The data viewer shows them with the images"),
             _Field(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
             _Field(("hardware", "camera"), "Cameras", "choice", choices("camera", engine)),
             _Field(("hardware", "board"), "Board", "choice", choices("board", engine)),
@@ -392,19 +459,24 @@ def default_sections(cfg):
             _Field(("board", "buffer_s"), "Output buffer", "float", lo=0.1, hi=60, suffix=" s"),
             _Field(("board", "chunk_s"), "Write chunk", "float", lo=0.01, hi=10, decimals=3, suffix=" s"),
         ]),
+        *confocal(cfg),
+        *volumes(cfg),
         ("Shutters", ("shutters",), RESTART, "shutters"),
         ("Storage", ("storage",), LIVE, [
-            *file_limit(),
+            *file_limit(), record_nwb(".wid and .wii"),
             _Field(("storage", "max_lost_percent"), "Stop at the next file if more frames than this were lost",
                    "float", lo=0, hi=100, decimals=2, suffix=" %"),
             _Field(("storage", "disk_mb_per_s"), "Speed of one drive", "int", lo=10, hi=100000, suffix=" MB/s",
                    tip="What the drive writes for minutes on end. A recording that is faster gets a warning, because "
                        "the difference waits in memory."),
             _Field(("storage", "save_details"), "Save all details of each recording in a file beside the movies (_acq.json)", "bool",
-                   tip="A text file with everything pyRIS knows about a recording. Only in this file: session details and notes, devices, "
-                       "start time, timing of cameras and LEDs, calibration, and the full result of the frame check.\n"
-                       "Off: only the movies and their .wii files are saved."),
-            _Field(("storage", "online_compression"), "Make a compressed copy while recording (lossless .h5 beside the .wid)", "bool"),
+                   tip="A text file with everything pyRIS knows about a recording, such as notes, devices, timing and the frame check. Off: only "
+                       "the movies and their .wii files are saved"),
+            _Field(("storage", "frame_details"), "Save the details of each frame in a table (_framelog.csv)", "bool",
+                   tip="One row for each frame: its time, the camera counter, saturated pixels, and how long the opto laser or another "
+                       "stimulation was on. The NWB file has the same table."),
+            _Field(("storage", "online_compression"), "Make a compressed copy while recording (lossless .h5 beside the .wid)", "bool",
+                   tip="Only of .wid files, not of images that are recorded straight into NWB."),
             _Field(("storage", "codec"), "Codec of the compressed copy", "choice",
                    [("zstd", "zstd (fast, needs the HDF5 plugin in MATLAB)"), ("gzip", "gzip (plain MATLAB h5read)")]),
             _Field(("storage", "level"), "Compression level", "int", lo=1, hi=9),
@@ -413,9 +485,8 @@ def default_sections(cfg):
         ]),
         ("Display", ("display",), LIVE, [
             _Field(("display", "session_details"), "Session details and notes", "bool",
-              tip="Experimenter, project, experiment, state and notes on the Recordings page, and a note for each recording on the "
-                  "Imaging page. Off: the user profile is saved as the experimenter. What was entered before is kept.\n"
-                  "They are saved in the _acq.json of a recording, which is switched on in Storage."),
+              tip="Shows fields for experimenter, project, experiment, state and notes. Off: the user profile is the experimenter. They are saved "
+                  "only in the _acq.json (Storage)"),
             _Field(("display", "playback_after_recording"), "Open the data viewer when a recording has ended", "bool"),
             _Field(("display", "live_during_recording"), "Update the images while recording (display copies only)",
                    "bool"),
@@ -464,8 +535,11 @@ class SettingsPage(QtWidgets.QWidget):
         row.addWidget(self.msg, 1)
         self.defaults_btn = QtWidgets.QPushButton("Restore defaults")
         self.defaults_btn.setProperty("kind", "quiet")
+        self.defaults_btn.setToolTip("Puts the values of the setup into the fields of this page. They count after Apply")
         self.cancel_btn = QtWidgets.QPushButton("Cancel")
         self.apply_btn = QtWidgets.QPushButton("Apply")
+        self.cancel_btn.setToolTip(theme.CANCEL)
+        self.apply_btn.setToolTip("Saves this page. Whether it counts at once or after a restart is said above")
         for b in (self.defaults_btn, self.cancel_btn, self.apply_btn):
             row.addWidget(b)
         pv.addLayout(row)
@@ -598,6 +672,8 @@ class SettingsPage(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout()
         add = QtWidgets.QPushButton("Add shutter")
         rem = QtWidgets.QPushButton("Remove")
+        add.setToolTip("A new row for a shutter at a digital output")
+        rem.setToolTip("Takes the chosen rows out. It counts after Apply")
         add.clicked.connect(lambda: self._sh_row({"name": f"Shutter {self.sh_table.rowCount() + 1}",
                                                   "line": "port0/line7", "mode": "auto", "covers": ["laser"],
                                                   "open_ms": 20}))
@@ -614,6 +690,7 @@ class SettingsPage(QtWidgets.QWidget):
         self.sh_table.setItem(r, 0, QtWidgets.QTableWidgetItem(sh["name"]))
         self.sh_table.setItem(r, 1, QtWidgets.QTableWidgetItem(sh.get("line", "")))
         box = QtWidgets.QComboBox()
+        box.setToolTip("Automatic: opens and closes with the light that it covers. Manual: only with its button")
         box.addItem("Automatic", "auto")
         box.addItem("Manual", "manual")
         box.setCurrentIndex(0 if sh.get("mode", "auto") == "auto" else 1)
