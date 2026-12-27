@@ -239,7 +239,7 @@ def test_a_stimulus_that_stopped_is_told_and_ends_in_the_vrd_file(engine):
     e._events.put(("stopped", "board unplugged"))
     until(lambda: e.state == "idle")
     assert errors(e) == ["The stimulus has stopped: board unplugged"]
-    until(lambda: runs.shown(e.runs.file, 0, began + 100)[0]["until"])
+    until(lambda: any(r["until"] for r in runs.shown(e.runs.file, 0, began + 100)))  # the run is written a little later
     assert not runs.shown(e.runs.file, time.time(), time.time() + 1)  # a recording that starts now gets nothing of it
 
 
