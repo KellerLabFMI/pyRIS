@@ -102,7 +102,6 @@ class MiniscopeCamera(Camera):
             self.frames.get_nowait()
         with self._changed:
             self._send(self._light(self.settings["led_percent"]))
-            self._commands.append(("record", True))
             self._numbers.clear()
             self._count, self._last_at, self._t0 = 0, None, None
             self._delivers, self._skip = True, SKIP
@@ -269,7 +268,7 @@ class MiniscopeCamera(Camera):
                 self._commands.clear()
                 s, on = self.settings, self._delivers
                 self._send([*self._rate(self.fps), *self._gain(s["gain"]), *self._focus(s["focus"]), *self._light(s["led_percent"] if on else 0)])
-                self._commands.append(("record", on))
+                self._commands.append(("record", False))  # on again with the first image that is wanted
                 self._skip = SKIP
                 self._numbers.clear()  # those of the DAQ may have begun anew
             self._empty(cap)
@@ -305,11 +304,16 @@ class MiniscopeCamera(Camera):
                     self._sent.set()
                     return
                 what = self._commands.popleft()
-            if what[0] == "record":  # its Sync Output then changes with every frame
-                cap.set(self._props[protocol.RECORDING], int(what[1]))
-                time.sleep(WAIT_WORD_S)
+            if what[0] == "record":
+                self._sync(cap, what[1])
             else:
                 self._write(cap, what)
+
+    def _sync(self, cap, on: bool) -> None:
+        """The Sync Output of the DAQ: while it is on, its level changes at the end of every frame."""
+        if not cap.set(self._props[protocol.RECORDING], int(on)) and on:
+            raise _Lost("a command was refused")
+        time.sleep(WAIT_WORD_S)
 
     def _image(self, cap) -> np.ndarray:
         ok, raw = cap.retrieve()
@@ -336,8 +340,11 @@ class MiniscopeCamera(Camera):
             number = int(cap.get(self._props[protocol.FRAME_NUMBER])) & 0xFFFF
             with self._changed:
                 wanted, light = self._delivers and self._skip <= 0, dict(self.settings)
+                first = self._delivers and self._skip == 1  # the next one
                 if self._delivers and self._skip > 0:
                     self._skip -= 1
+            if first:  # at once after this frame has ended: the first change of the Sync Output is then that of the first image that counts
+                self._sync(cap, True)
             if wanted:
                 if loss is None:
                     loss = protocol.LossCounter(self._numbers)

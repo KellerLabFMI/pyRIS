@@ -31,7 +31,7 @@ class Daq:
         self.frame, self.jump, self.speed, self.trigger = 65530, 0, 0.02, 0  # the number goes round soon
         self.quaternion = (1.0, 0.0, 0.0, 0.0)
         self.words, self.waiting, self.got = {}, [], []
-        self.recording = None
+        self.recording, self.edges = None, []  # numbers of the frames at whose end the Sync Output changed
         self.led = 0  # of 255, as sent: 255 is dark
         self.opened = 0
 
@@ -42,6 +42,8 @@ class Daq:
             return False
         self.frame += 1 + self.jump
         self.jump = 0
+        if self.recording:
+            self.edges.append(self.frame & 0xFFFF)
         self.got += self.waiting
         for p in self.waiting:
             if p[:2] == [0x20, 0x01]:
@@ -170,6 +172,19 @@ def test_images_values_and_order_of_the_first_commands(cam):
     assert sent[:2] == [list(p) for p in protocol.SLOW_LINK]  # nothing else gets through before
     assert sent[2:2 + len(cam.scope["init"])] == [list(p) for p in cam.scope["init"]]
     assert cam.daq.recording == 1
+
+
+def test_the_sync_output_begins_with_the_first_image(cam):
+    """So that the frames can be counted in a trace of an auxiliary recorder."""
+    started(cam)
+    got = frames(cam, 6)
+    assert cam.daq.edges[:6] == [v["daq_frame"] for _, _, v in got]
+    cam.stop()
+    until(lambda: cam.daq.recording == 0)
+    cam.daq.edges = []
+    cam.start()
+    got = frames(cam, 6)
+    assert cam.daq.edges[:6] == [v["daq_frame"] for _, _, v in got]
 
 
 def test_the_light_is_off_unless_images_are_wanted(cam):
