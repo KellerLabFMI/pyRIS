@@ -67,6 +67,7 @@ class Channel:
     limits: tuple  # from 0 to 1
     gamma: float = 1.0
     auto: bool = True  # the limits are those of Auto contrast
+    hidden: bool = False  # it is not drawn: only the brightest point beside a tip is looked for in it. The others are solid shapes then, and nobody sets their contrast
 
     @property
     def table(self) -> np.ndarray:
@@ -158,7 +159,7 @@ def about(shown: Shown) -> dict:
     look = shown.look
     out = {"name": shown.name, "way": look.way, "depths": list(look.depths), "cut": None if look.cut is None else list(look.cut), "done": shown.done,
            "turn": np.asarray(shown.turn, float).ravel().tolist(), "by_depth": shown.by_depth is not None, "fade": FADE, "block": BLOCK,
-           "channels": [{"key": c.key, "name": c.name, "low": float(c.limits[0]), "high": float(c.limits[1]), "gamma": float(c.gamma), "auto": bool(c.auto)}
+           "channels": [{"key": c.key, "name": c.name, "low": float(c.limits[0]), "high": float(c.limits[1]), "gamma": float(c.gamma), "auto": bool(c.auto), "hidden": bool(c.hidden)}
                         for c in shown.channels[:CHANNELS]]}
     if shown.channels:
         first = shown.channels[0].scene

@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 from test_quests import MISSED, spines
 from test_quests_making import desk, recorded, source, until  # noqa: F401
-from test_quests_page import answers, app, opened, sided  # noqa: F401
+from test_quests_page import MAKE, answers, app, opened, sided  # noqa: F401
 from test_twophoton_stack3d import NETWORK as SPINES
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -246,12 +246,45 @@ def test_a_spine_gets_its_shape_in_the_headset(in_vr, sided):  # noqa: F811
 def test_how_the_image_is_made_is_chosen_in_the_headset_too(in_vr, sided):  # noqa: F811
     page = in_vr(1)
     shown, s = page.vr._piece, page.board.switches
-    assert [c[0] for c in state(page)["marks"]["choices"]] == ["long", "sharp", "flat", "short"]
+    assert [c[0] for c in state(page)["marks"]["choices"]] == ["long", "solid", "sharp", "flat", "short"]
     in_vr.said(page, what="choice", key="sharp", on=False)
     in_vr.said(page, what="choice", key="none", on=False)
     assert not s.sharp.isChecked() and s.flat.isChecked() and page.play.said == [NOT_ASKED] * 3
     page.wait(lambda: page.vr._piece is not None and page.vr._piece is not shown and headset.about(page.vr.window.offer._shown)["channels"][0]["name"] == "Averaged")
     assert not dict((k, on) for k, _, on in state(page)["marks"]["choices"])["sharp"]
+
+
+def test_solid_shapes_in_place_of_the_images(in_vr, sided):  # noqa: F811
+    page = in_vr(1)
+    images = state(page)
+    in_vr.said(page, what="choice", key="solid", on=True)
+    page.wait(lambda: len(state(page)["channels"]) == 3)
+    now = state(page)
+    assert [(c["name"], c["hidden"]) for c in now["channels"]] == [("Dendrites", False), ("Spines", False), ("Deconvolved", True)] and now["way"] == "solid"
+    assert now["box"] == images["box"] and [m[1] for m in now["marks"]["ones"]] == [m[1] for m in images["marks"]["ones"]]
+    assert [c[0] for c in now["marks"]["choices"]] == ["long", "solid", "short"]
+    before = page.vr._solid
+    in_vr.said(page, what="said", mark=0, answer=YES)  # it was there already
+    page.wait(lambda: not page.vr._making)
+    assert page.vr._solid is before
+    in_vr.said(page, what="said", mark=0, answer=NO)
+    page.wait(lambda: page.vr._solid is not before)
+    assert len(page.vr._solid[1].points) < len(before[1].points) and page.vr._solid[0].points.shape == before[0].points.shape
+    in_vr.said(page, what="choice", key="solid", on=False)
+    page.wait(lambda: len(state(page)["channels"]) == 1)
+    assert state(page)["way"] == images["way"]
+
+
+def test_a_solid_shape_lies_where_its_mark_is(sided):  # noqa: F811
+    q = MAKE["spines"]("S1__000", "rig-a")
+    play, shown = Play(q), vr.piece(q)
+    dendrites, marks = vr.Rebuilt(q).scenes(shown, vr.spines_of(play))
+    box = shown.scene.extent_um[::-1] / shown.scene.cube_um
+    assert len(dendrites.points) and marks.values.max() > 200
+    solid = marks.points[marks.values > 128] / box + 0.5
+    for k in play.numbers:
+        off = (solid - shown.part(play.place_of(k))) * box * shown.scene.cube_um
+        assert np.hypot(*off[:, :2].T).min() < 0.3
 
 
 def test_between_two_depths_it_goes_on_smoothly():

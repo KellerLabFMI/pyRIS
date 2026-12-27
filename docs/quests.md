@@ -112,10 +112,13 @@ connected as for [the hologram](two-photon.md#in-a-vr-headset): a window shows t
 | hold and turn the dendrite | grip; both grips make it larger or smaller | pinch where nothing is bright |
 
 A ring in short pieces is not answered yet, a whole one is a spine, two halves are not clear, a cross is none. A mark that you set or move goes to the brightest place beside the tip. The panel at the right
-has the four [shapes](#the-shape-of-a-spine), for the spine that you answered or touched last, the choices *Longer dendrites*, *Deconvolved*, *Background removed* and *Control the z-spread*, and *Next open mark*, *Hide marks*, *Skip this one*, and the contrast. At the end choose *Done, none missing*, or *Done, not sure* if a spine may have no mark. Marks that you leave open are not learned from.
+has the four [shapes](#the-shape-of-a-spine), for the spine that you answered or touched last, the choices *Longer dendrites*, *Reconstruction*, *Deconvolved*, *Background removed* and *Control the z-spread*, and *Next open mark*, *Hide marks*, *Skip this one*, and the contrast. At the end choose *Done, none missing*, or *Done, not sure* if a spine may have no mark. Marks that you leave open are not learned from.
 
 - **Longer dendrites** (tick it on the page or in the headset): up to about 44 µm of a dendrite in one piece instead of an image of 17 µm. pyRIS makes these from your z series when you ask for them, which
   can take a minute, and shows them only in VR. What is more than 5 µm away from the dendrite is not shown, and nothing is learned from it.
+- **Reconstruction** (tick it on the page or in the headset): the dendrite and its spines as solid shapes, green and pink, in place of the images, as [in 3D](#in-3d). All marks are there but those that you
+  have said are none, so a mark is no proof of a spine. You can answer, move and add marks there too: a new one goes to the brightest place of the images, although you do not see them. A longer dendrite is
+  shown alone, without those that cross or branch off. **If the two differ, believe the images.**
 - **Compare it with the screen:** answers from VR are saved under your name with `-vr`, for example `Anna-vr`. Every eighth image is one that
   has an answer already, so some of them also come on the screen, and it can be seen if you say the same there.
 - **The shape** of a spine is not asked for each one in VR: a spine without one is saved as *shape unclear*.

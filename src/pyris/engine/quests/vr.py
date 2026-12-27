@@ -9,7 +9,7 @@ A headset cannot show more than there is in the recording. The focus is long in 
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from scipy import ndimage
@@ -18,6 +18,7 @@ from ..twophoton import dendrite
 from ..twophoton.render import Z_DRAWN, Scene, make_scene, turned
 from . import look
 from .files import NO, NOT_ASKED, UNSURE, YES, Question
+from .model import Model
 from .play import DONE, Play
 from .shapes import SPINE_SHAPES
 
@@ -26,6 +27,8 @@ MORE_UM, DEEP_UM = 3.0, 12.0  # around the image of a question: to each side; an
 CUBE_UM, MOST = 0.12, 12_000_000  # of the scene. With more cubes they are larger
 SPAN = 2.0  # the brightest value that is sent, in units of what is white at first: so far the contrast can be turned down
 TILT = -40.0  # degrees
+SOFT_UM = 0.36  # so wide is the edge of a solid shape in its points: they lie apart, and it looks smooth only if they get brighter slowly
+SOLID = 0.45, 0.95  # limits of its contrast: the headset draws a surface at a tenth of the way from the first to the second one, so in the middle of that edge
 OUTSIDE = 1.0  # depths: so far above or below the image a place still counts as in its last depth
 
 
@@ -88,6 +91,56 @@ def piece(q: Question, name: str = "deconvolved", flat: bool = True, short: bool
     real = np.array(box.shape) * size
     cube = max(CUBE_UM, float(real.prod() * drawn / MOST) ** (1 / 3))
     return Piece(make_scene(box, tuple(size), drawn, cube, (black, black + SPAN * (white - black))), corner, real, voxel)
+
+
+def can_be_solid(q: Question) -> bool:
+    return can_show(q) and len(q.sides) > 0
+
+
+class Rebuilt:
+    """The dendrites of an image and the spines on them as solid shapes, in the same box as its piece. The dendrites are followed once, in about a second."""
+
+    def __init__(self, q: Question):
+        views, voxel, self.first_um = q.look_from_the_side(), voxel_um(q), np.array(q.sides_from, float)
+        extent = np.array(q.image.shape) * voxel
+        self.model = Model(views, self.first_um + extent / 2, extent / 2, (q.way + 0.5) * voxel + self.first_um if len(q.way) else None)
+
+    def scenes(self, shown: Piece, spines) -> tuple[Scene, Scene]:
+        """Dendrites, spines. spines: from `spines_of`."""
+        balls, numbers = self.model.balls(spines)
+        like = shown.scene
+        drawn = np.array((like.z_drawn, 1, 1))
+        balls = np.column_stack([(balls[:, :3] - self.first_um - shown.corner_um) * drawn, balls[:, 3]])
+        return _filled(balls[numbers > 0], like), _filled(balls[numbers < 0], like)
+
+
+def spines_of(play: Play) -> list:
+    """The marks that are not said to be none, as `Model.balls` takes them."""
+    q = play.q
+    return [(k + 1, play.outline_of(k), tuple(voxel_um(q)), q.sides_from) for k in standing(play)]
+
+
+def standing(play: Play) -> list[int]:
+    return [k for k in play.numbers if k >= len(play.said) or play.said[k] != NO]
+
+
+def _filled(balls: np.ndarray, like: Scene) -> Scene:
+    """balls: [ball, (z, y, x, radius)] in µm as they are drawn, from the corner of the scene. Brightest inside, half as bright at the surface."""
+    n = np.maximum(1, np.rint(like.extent_um / like.cube_um)).astype(int)
+    cube, out = like.extent_um / n, np.zeros(n, np.uint8)
+    for z, y, x, r in balls:
+        low = np.maximum(0, np.ceil((np.array((z, y, x)) - r - SOFT_UM / 2) / cube - 0.5)).astype(int)
+        high = np.minimum(n, np.floor((np.array((z, y, x)) + r + SOFT_UM / 2) / cube - 0.5).astype(int) + 1)
+        if (high <= low).any():
+            continue
+        dz, dy, dx = (((np.arange(a, b) + 0.5) * c - v) ** 2 for a, b, c, v in zip(low, high, cube, (z, y, x)))
+        far = np.sqrt(dz[:, None, None] + dy[:, None] + dx)
+        part = out[tuple(slice(a, b) for a, b in zip(low, high))]
+        np.maximum(part, (np.clip((r - far) / SOFT_UM + 0.5, 0, 1) * 255).astype(np.uint8), out=part)
+    places = np.argwhere(out)
+    values = out[tuple(places.T)]
+    order = np.argsort(values, kind="stable")
+    return replace(like, points=(places[order, ::-1] - (n[::-1] - 1) / 2).astype(np.float32), values=values[order])
 
 
 def _finer(box: np.ndarray, size: np.ndarray, drawn: float) -> tuple[np.ndarray, np.ndarray]:

@@ -418,7 +418,7 @@ function cast(eyes, head, ahead) {
   gl.uniform1f(u.uNear, session ? CLOSE / stack.scale : 1e-3);
   gl.uniform1f(u.uBlock, what.block); gl.uniform1f(u.uStep, LEVELS[level][0] * Math.max(1, what.box[0] / what.size[0]));
   const each = (of, none) => new Float32Array(4 * many).map((_, k) => channels[k] ? of(channels[k]) : none);
-  gl.uniform4fv(u["uLeast[0]"], each(c => c.low, 1)); gl.uniform4fv(u["uGain[0]"], each(c => 1 / Math.max(c.high - c.low, 0.02), 0));
+  gl.uniform4fv(u["uLeast[0]"], each(c => c.hidden ? 1 : c.low, 1)); gl.uniform4fv(u["uGain[0]"], each(c => 1 / Math.max(c.high - c.low, 0.02), 0));
   gl.uniform4fv(u["uBend[0]"], each(c => c.gamma / c.own, 1));
   [...paint.points, ...paint.blocks].forEach((t, k) => { gl.activeTexture(gl.TEXTURE1 + k); gl.bindTexture(gl.TEXTURE_3D, t); });
   const units = paint.points.map((_, k) => k + 1);
@@ -509,16 +509,20 @@ function adoptMarks(now) {
   if (JSON.stringify(now.marks || null) !== JSON.stringify(marks)) { marks = now.marks || null; panel.stale = dirty = true; }
   if (other) meant = null; else if (meant === "new" && marks) { const all = marks.ones.filter(o => o[3]); meant = all.length ? all[all.length - 1][0] : null; }
 }
+/* Solid shapes are shown in place of the light. */
+const rebuilt = () => channels.some(c => c.hidden);
 /* The brightest point beside this place, as a part of the stack. null: nothing is there, or no mark can be set there. */
 function snap(part) {
   if (!what.data || !marks || part.some((v, k) => v < marks.low[k] || v > marks.high[k])) return null;
   const n = what.size, um = what.box.map((v, k) => v * what.cube_um / n[k]), r = [SNAP, SNAP, Math.max(SNAP, DEEP * what.z_drawn)].map((v, k) => v / um[k]), c = part.map((v, k) => v * n[k] - 0.5);
   const from = c.map((v, k) => Math.max(0, Math.ceil(Math.max(v - r[k], marks.low[k] * n[k] - 0.5)))), to = c.map((v, k) => Math.min(n[k] - 1, Math.floor(Math.min(v + r[k], marks.high[k] * n[k] - 0.5))));
-  let best = 255 * channels[0].low, at = null;
+  const own = Math.max(0, channels.findIndex(c => c.hidden)), before = own >> 2;   // the channel with the light
+  const start = before * 4 * n[0] * n[1] * n[2] + own % 4, step = what.parts[before];
+  let best = 255 * channels[own].low, at = null;
   for (let z = from[2]; z <= to[2]; z++) for (let y = from[1]; y <= to[1]; y++) for (let x = from[0]; x <= to[0]; x++) {
     const far = ((x - c[0]) / r[0]) ** 2 + ((y - c[1]) / r[1]) ** 2 + ((z - c[2]) / r[2]) ** 2;
     if (far > 1) continue;
-    const v = what.data[what.parts[0] * ((z * n[1] + y) * n[0] + x)] - far;   // of those that are alike the nearest
+    const v = what.data[start + step * ((z * n[1] + y) * n[0] + x)] - far;   // of those that are alike the nearest
     if (v > best) { best = v; at = [x, y, z]; }
   }
   return at && at.map((v, k) => (v + 0.5) / n[k]);
@@ -627,7 +631,7 @@ const sign = board(0.62, 1024);
 function paintSign(now, head) {
   const perUm = stack.scale / what.cube_um * sign.px / sign.wide, most = 0.45 * sign.px / perUm;
   let um = 10 ** Math.floor(Math.log10(most)); um *= most / um >= 5 ? 5 : most / um >= 2 ? 2 : 1;
-  const said = coming ? "Loading the stack" : note, long = Math.round(um * perUm), seen = WAYS[way] + (stack.cut > 0 ? `, cut ${Math.round(stack.cut * 100)} %` : "") + (what.z_drawn < 1 ? `, z drawn at ${(what.z_drawn * 100).toFixed(1)} %` : "");
+  const said = coming ? "Loading the stack" : note, long = Math.round(um * perUm), seen = (rebuilt() ? "Reconstruction" : WAYS[way]) + (stack.cut > 0 ? `, cut ${Math.round(stack.cut * 100)} %` : "") + (what.z_drawn < 1 ? `, z drawn at ${(what.z_drawn * 100).toFixed(1)} %` : "");
   const line = (g, words, y, role = "--text2", font = "34px") => { g.fillStyle = color(role); g.font = `${font} system-ui, sans-serif`; g.fillText(words, 0, y); };
   refresh(sign, [
     { high: 150, key: `${um} ${long} ${seen}`, paint: g => {
@@ -655,7 +659,7 @@ function paintPanel(now) {
   const room = session && session.environmentBlendMode !== "opaque", W = panel.px, left = 36, wide = W - 2 * left, ROW = 212;
   const bare = marks && [...hands.keys()].some(i => !i.gamepad), rows = marks ? 2 * 72 + (bare ? 72 : 0) : 0, ticks = marks ? 72 * Math.ceil(marks.choices.length / 2) : 0;
   const kinds = marks && marks.kinds.length ? 170 : 0, above = marks ? 132 + rows + 12 : 0;
-  const high = above + kinds + ticks + (ticks ? 14 : 0) + (panel.open ? 96 + channels.length * ROW + 266 + (room ? 76 : 0) : 96), parts = [];
+  const high = above + kinds + ticks + (ticks ? 14 : 0) + (panel.open ? 96 + (rebuilt() ? 174 + 174 : channels.length * ROW + 266) + (room ? 76 : 0) : 96), parts = [];
   const add = (tall, key, draw) => parts.push({ high: tall, key: JSON.stringify([high, ...key]), paint: (g, y) => {
     const areas = [];
     const box = (x, y, w, h, fill, line) => {
@@ -711,13 +715,22 @@ function paintPanel(now) {
     });
     g.fillStyle = color("--border"); g.fillRect(left, y + ticks + 10, wide, 2);
   });
-  add(96, [panel.open], ({ y, text, button }) => {
-    text("Contrast", left, y + 60, "--text", 38);
+  add(96, [panel.open, rebuilt()], ({ y, text, button }) => {
+    text(rebuilt() ? "Reconstruction" : "Contrast", left, y + 60, "--text", 38);
     button(panel.open ? "Hide" : "Show", W - left - 312, y + 18, 150, false, () => { panel.open = !panel.open; });
     button("Leave", W - left - 150, y + 18, 150, false, () => { if (session) session.end(); });
   });
   if (panel.open) {
-    channels.forEach((ch, k) => add(ROW, [ch, has, look], ({ g, y, box, text, button, slider, areas }) => {
+    if (rebuilt()) add(174, [channels.map(c => c.name), look], ({ g, y, text }) => {
+      channels.filter(c => !c.hidden).forEach((c, k) => {
+        const x = left + k * wide / 2, row = channels.indexOf(c);
+        g.fillStyle = tables ? `rgb(${[0, 1, 2].map(j => tables[(row * 256 + 255) * 4 + j])})` : ""; g.fillRect(x, y + 14, 36, 36);
+        text(c.name, x + 52, y + 44, "--text", 32, "left", wide / 2 - 64);
+      });
+      text("As thick in z as wide. What the marks and the", left, y + 100, "--text2", 28, "left", wide);
+      text("bright lines give: if in doubt, believe the images", left, y + 138, "--text2", 28, "left", wide);
+    });
+    else channels.forEach((ch, k) => add(ROW, [ch, has, look], ({ g, y, box, text, button, slider, areas }) => {
       const bars = (what && what.histograms && what.histograms[k]) || [], at = v => left + v * wide, top = y + 72, foot = top + 66, own = u => tables ? `rgb(${[0, 1, 2].map(c => tables[(k * 256 + Math.round(255 * u)) * 4 + c])})` : "";
       g.fillStyle = own(1); g.fillRect(left, y + 14, 36, 36);
       text(ch.name, left + 52, y + 44, "--text", 32, "left", wide - 230);
@@ -740,7 +753,7 @@ function paintPanel(now) {
       slider(left + 220, top + 88, wide - 240, Math.log(ch.gamma * 5) / Math.log(25), u => set(ch, { gamma: Math.abs(u - 0.5) < 0.02 ? 1 : 25 ** u / 5 }));   // 0.2 to 5
     }));
     /* With bare hands there is no stick and no button: so everything can be done here too. */
-    add(92, [way], ({ y, button }) => Object.entries(WAYS).forEach(([key, words], k) => button(words, left + k * (wide + 12) / 3, y + 16, (wide - 24) / 3, way === key, () => choose(key))));
+    if (!rebuilt()) add(92, [way], ({ y, button }) => Object.entries(WAYS).forEach(([key, words], k) => button(words, left + k * (wide + 12) / 3, y + 16, (wide - 24) / 3, way === key, () => choose(key))));
     add(76, [stack.cut], ({ y, text, slider }) => {
       text(`Cut ${Math.round(100 * stack.cut)} %`, left, y + 42, "--text2", 28);
       slider(left + 220, y + 8, wide - 240, stack.cut, slice);

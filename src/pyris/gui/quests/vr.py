@@ -11,7 +11,7 @@ from dataclasses import replace
 from xml.etree import ElementTree
 
 import numpy as np
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from ...engine.quests import vr
 from ...engine.quests.desk import RESTS, ROUND
@@ -25,6 +25,7 @@ TITLE = "Spine by me in a VR headset"
 HOW = ("Enter the code, then choose Show it on black. Put the tip of a controller to a mark: trigger, it is a spine; A or X, it is none; B or Y, not clear. Hold the "
        "trigger to move a mark. Where none is, the trigger adds one. The grip holds the dendrite. The panel to the right of it has the shapes of the spines and the rest.")
 SHOWS = "The headset shows this image."
+REBUILT = "Solid shapes in place of the images: the dendrite, and all marks that you have not said are none. They are made from the clearest images"
 AUTO = (0.0, 1 / vr.SPAN, 1.0)  # limits and gamma: white is what is white on the screen at first
 _number = itertools.count(1)
 
@@ -53,7 +54,8 @@ class InVr(QtCore.QObject):
         self.panel = self._build()
         self._play = self._piece = self._shown = None  # that is in the headset; what is shown of it; all that was told to the page there
         self._key, self._how = "", ()  # of the marks; how it is shown
-        self._making, self._made = False, []  # a thread is at work; what it brings: (play, how, piece or error)
+        self._making, self._made = False, []  # a thread is at work; what it brings: (play, how, piece or error, its solid shapes or None)
+        self._solid = self._rebuilt = None  # (scene of the dendrites, of the spines), if they are shown; what makes them
         self._limits, self._auto, self._way = AUTO, True, "brightest"
         self._error = ""
         self._wish = self._edit = 0  # numbers of the last ones that are done
@@ -72,8 +74,11 @@ class InVr(QtCore.QObject):
                                "which can take a minute")
         self.longer.toggled.connect(lambda _on: self.on and self.page._use())
         p.body.addWidget(self.longer)
+        self.rebuild = QtWidgets.QCheckBox("Reconstruction")
+        self.rebuild.setToolTip(REBUILT)
+        p.body.addWidget(self.rebuild)
         switches = self.page.board.switches
-        self.choices = {"long": self.longer, "sharp": switches.sharp, "flat": switches.flat, "short": switches.short_z}  # they are in the headset as well
+        self.choices = {"long": self.longer, "solid": self.rebuild, "sharp": switches.sharp, "flat": switches.flat, "short": switches.short_z}  # they are in the headset as well
         for box in (switches.sharp, switches.flat, switches.short_z):  # the same choices as for 3D
             mine = QtWidgets.QCheckBox(box.text())
             mine.setToolTip(box.toolTip())
@@ -150,7 +155,7 @@ class InVr(QtCore.QObject):
                 continue  # of an image that is over
             end = vr.do(self._play, self._piece, edit)
             if end:
-                self._piece = None
+                self._piece = self._solid = None
                 self.page.skip() if end == "skip" else self.page._went_on()
         wishes = offer.take_wishes()
         if wishes is not None:
@@ -163,26 +168,37 @@ class InVr(QtCore.QObject):
         """The image of the page, as it is chosen now, into the form for the headset."""
         s = self.page.board.switches
         how = ("deconvolved" if s.sharp.isChecked() else "averaged"), s.flat.isChecked(), s.short_z.isChecked()
+        solid = play is not None and self.rebuild.isChecked() and vr.can_be_solid(play.q)
+        how = *how, tuple((k, play.place_of(k)) for k in vr.standing(play)) if solid else None
         while self._made:
-            of, made_as, got = self._made.pop()
+            of, made_as, got, shapes = self._made.pop()
             self._making = False
             if of is play and made_as == how:
                 self._piece, self._error, self._words = (None, got, ()) if isinstance(got, str) else (got, "", ())
+                self._solid = shapes
         if play is not self._play:
             self._play, self._piece, self._how, self._error = play, None, (), ""
+            self._solid = self._rebuilt = None
             self._key = f"{next(_number)}"
         if play is None or self._making or self._how == how:
             return
+        there = self._piece if self._how[:3] == how[:3] else None  # only its marks have changed, or how it is drawn
         self._how, self._making = how, True
+        spines = vr.spines_of(play) if solid else None
 
         def make():
+            shapes = None
             try:
                 if not vr.can_show(play.q):
                     raise ValueError("the size of its pixels is not known")
-                got = vr.piece(play.q, *how)
+                got = there or vr.piece(play.q, *how[:3])
+                if solid:
+                    if self._rebuilt is None or self._rebuilt[0] is not play:
+                        self._rebuilt = play, vr.Rebuilt(play.q)
+                    shapes = self._rebuilt[1].scenes(got, spines)
             except (ValueError, MemoryError) as error:
                 got = f"This image cannot be shown in the headset: {error}"
-            self._made.append((play, how, got))
+            self._made.append((play, how, got, shapes))
         threading.Thread(target=make, name="dendrite for the headset", daemon=True).start()
 
     def _what(self, play, offer) -> headset.Shown | None:
@@ -191,8 +207,8 @@ class InVr(QtCore.QObject):
         ready = play is not None and self._piece is not None
         words = vr.counts(play) if ready else self._error or ("Bringing the next one" if play is not None else self._none()[1])
         color = tuple(np.asarray(self.page.board.lut.hist.getLookupTable(None, 256, False))[-1, :3].tolist())
-        choices = tuple((key, box.text(), box.isChecked()) for key, box in self.choices.items() if box.isEnabled())
-        news = title, words, ready, color, self._edit, self._wish, id(self._piece), choices
+        choices = tuple((key, box.text(), box.isChecked()) for key, box in self.choices.items() if box.isEnabled() and self._matters(key, play))
+        news = title, words, ready, color, self._edit, self._wish, id(self._piece), id(self._solid), choices
         if news == self._words and offer is self._told:
             return None
         if not ready and self._shown is None:
@@ -203,10 +219,20 @@ class InVr(QtCore.QObject):
             marks = headset.Marks(self._key, vr.ones(play, self._piece), low, high, title, words, True, self._edit, KINDS, choices)
             channel = headset.Channel("light", self._how[0].capitalize(), self._piece.scene, (np.linspace(0, 1, 256)[:, None] ** self._limits[2]) * color,
                                       self._limits[:2], self._limits[2], self._auto)
-            self._shown = headset.Shown((channel,), Look(self._way), None, vr.seen_from(play.q), "Spine by me", self._wish, marks)
+            channels, way = (channel,), self._way
+            if self._solid is not None:
+                parts = zip(("dendrites", "spines"), ("Dendrites", "Spines"), self._solid, (theme.SET2[0], theme.SET2[3]))
+                channels = *(headset.Channel(key, name, scene, QtGui.QColor(c).getRgb()[:3], vr.SOLID) for key, name, scene, c in parts), replace(channel, hidden=True)
+                way = "solid"
+            self._shown = headset.Shown(channels, Look(way), None, vr.seen_from(play.q), "Spine by me", self._wish, marks)
         else:  # the one before stays until then
             self._shown = replace(self._shown, done=self._wish, marks=replace(self._shown.marks, title=title, words=words, open=False, done=self._edit, choices=choices))
         return self._shown
+
+    def _matters(self, key: str, play) -> bool:
+        """The solid shapes are always made from the clearest images."""
+        can = play is not None and vr.can_be_solid(play.q)
+        return can if key == "solid" else not (can and self.rebuild.isChecked() and key in ("sharp", "flat"))
 
     def _none(self) -> tuple[str, str]:
         """Why there is no image."""
