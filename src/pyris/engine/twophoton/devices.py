@@ -288,7 +288,7 @@ class Stage(Device):
     nothing is moved from here until take(). A program cannot rule out a wrong movement, only notice it and stop.
 
     While something else may send on the same serial line (stage.shared_line is not false), the stage is locked: `released` from the start,
-    and take() is refused. A driver of a real stage then does not open it at all.
+    and take() is refused. A driver of a real stage then does not open it at all, or, with stage.read_while_locked, only asks for the position.
 
     Drivers implement _move, position and _stop. All methods but check() are called in the thread of the device."""
 

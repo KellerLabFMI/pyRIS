@@ -324,8 +324,8 @@ class StagePanel(theme.Panel):
             self.origin_changed.emit()
         self.with_image(set_it)
 
-    def update_state(self):
-        link = self.engine.links["stage"]
+    def update_values(self) -> dict:
+        """Only the numbers: they follow the stage at the rate of the screen, see TwoPhotonWindow._tick."""
         shown = self.engine.shown_position()
         if shown and "z" in self.values:
             shown["z"] = depth(shown)
@@ -337,6 +337,12 @@ class StagePanel(theme.Panel):
             text = "– µm" if self.engine.relative_z is None else number(self.engine.relative_z)
             if self.relative.text() != text:
                 self.relative.setText(text)
+        return shown
+
+    def update_state(self):
+        link = self.engine.links["stage"]
+        shown = self.update_values()
+        if "z" in self.values:
             self.zero.setEnabled(link.connected)
         self.connecting.setVisible(not shown and not link.answered)
         if shown:

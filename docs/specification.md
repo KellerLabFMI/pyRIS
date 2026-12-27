@@ -1188,7 +1188,9 @@ checksum, so two senders on one serial line can garble a move into another valid
 not `false`, moving the stage with pyRIS is locked (`devices.locked`), and that is how every setup starts. It is one lock for everything that moves the stage
 (arrows, *Go to*, *Move there*, *Calibrate*, a search in depth, z series, recordings at several locations): their buttons are grey and say on hover to use only
 the physical controller, and the engine and the device refuse too. A real stage is not even opened, because asking for the position is sending as well; it
-then gives no positions. The simulated stage shows them. What moves nothing still works: *Set origin*, the relative z, the reference images, and *Measure shift* in x and y.
+then gives no positions. With `stage.read_while_locked` (Settings, Stage, *Show the position while that is locked*) it is opened, but the driver sends nothing except
+`?8`: no move, and no stop on *Stop*, error or close. It needs motor and counts of an axis, not its travel. A jump of more than `unexpected_um` is asked for again, because the answer may have been
+for the display of the box, and after each round of questions the line rests for 50 ms. The numbers on the panel are drawn with every tick of the window, during a recording five times a second. The simulated stage shows them always. What moves nothing still works: *Set origin*, the relative z, the reference images, and *Measure shift* in x and y.
 Settings, Stage, *Move the stage with pyRIS* sets `shared_line: false`, after a window that says why it is dangerous, for the next start; taking the tick away
 stops and locks the stage at once. pyRIS never sends home (`Z`, through the whole travel) and never sets a new zero (`z`).
 

@@ -97,7 +97,7 @@ def test_window_locks_and_unlocks(tmp_path, monkeypatch):
         s.apply()
         assert yaml.safe_load(file.read_text(encoding="utf-8"))["stage"]["shared_line"] is False
         assert e.stage_locked and "Restart" in s.msg.text()  # only from the next start
-        s.fields["Stage"][3].widget.setValue(2.0)
+        s.fields["Stage"][4].widget.setValue(2.0)
         s.apply()  # another setting: not asked again
         assert len(asked) == 2
         s.restore_defaults()
@@ -123,3 +123,84 @@ def test_locking_holds_at_once(tmp_path):
             e.step_stage("x", 1)
     finally:
         e.shutdown()
+
+
+class Port:
+    """An MCM5000 on a serial line. strays: answers that come instead, as if meant for the display of the control box."""
+    def __init__(self, *_a, **_k):
+        self.at, self.sent, self.strays = {"1": 2560, "3": -2560}, [], []
+
+    def reset_input_buffer(self): ...
+
+    def write(self, data):
+        self.sent.append(data.decode())
+
+    def read_until(self, _end):
+        if self.sent[-1][2:4] != "?8":
+            return b"/0ok\r"
+        return self.strays.pop(0) if self.strays else f"/0{self.at[self.sent[-1][1]]}R\r".encode()
+
+    def close(self): ...
+
+
+def mcm5000(tmp_path, monkeypatch, **stage):
+    import serial
+
+    from pyris import drivers
+    monkeypatch.setattr(serial, "Serial", Port)
+    cfg = make(tmp_path)
+    cfg["stage"].update(shared_line=True, com_port="COM9", **stage)
+    for a, x in cfg["stage"]["axes"].items():
+        x.update({"x": {"motor": 1, "counts": 25.6}, "z_fine": {"motor": 3, "counts": 25.6, "invert": True}}.get(a, {"motor": None}), min=None, max=None)
+    return drivers.named(cfg, "stage")(cfg)
+
+
+def test_a_real_locked_stage_is_opened_only_to_show_its_position(tmp_path, monkeypatch):
+    (tmp_path / "shut").mkdir()
+    d = mcm5000(tmp_path / "shut", monkeypatch)
+    with pytest.raises(RuntimeError, match="read_while_locked"):
+        d.open()
+    assert d.port is None
+    d = mcm5000(tmp_path, monkeypatch, read_while_locked=True)
+    d.open()
+    port = d.port
+    assert d.read() == {"x": 100.0, "z_fine": 100.0} and "position only" in d.label
+    for refused in (lambda: d.move_to({"x": 5.0}), lambda: d._move({"x": 5.0}), d.take):
+        with pytest.raises(RuntimeError, match="physical controller"):
+            refused()
+    d.stop()
+    d.release("somebody asks for it")
+    d.close()
+    assert port.sent and all(s[2:] == "?8R\r" for s in port.sent)  # only questions, whatever was asked for
+
+
+def test_an_answer_for_another_motor_is_not_shown(tmp_path, monkeypatch):
+    d = mcm5000(tmp_path, monkeypatch, read_while_locked=True)
+    d.open()
+    d.port.strays = [b"/0-99999R\r"]
+    assert d.read()["x"] == 100.0
+    d.port.at["1"] = 25600  # really moved, by the control box
+    assert d.read()["x"] == 1000.0
+    d.close()
+
+
+def test_the_line_rests_after_an_answer():
+    import time
+
+    from pyris.engine.twophoton.link import Link
+    times = []
+
+    class Driver:
+        label = ""
+
+        def close(self): ...
+
+    def read(_d):
+        begin = time.monotonic()
+        time.sleep(0.05)
+        times.append((begin, time.monotonic()))
+        return {}
+    link = Link("slow", Driver, read, 0.01, rest_s=0.05)
+    time.sleep(0.7)
+    link.close()
+    assert len(times) > 3 and all(b[0] - a[1] >= 0.045 for a, b in zip(times[1:], times[2:]))

@@ -119,7 +119,9 @@ for each PMT. The FPGA card of the present setups cannot read such a scan, and p
 While it is locked:
 
 - the arrows, *Go to*, *Move there*, *Calibrate*, z series and recordings at several locations cannot move the stage
-- a real stage is not connected at all, so its position is not shown
+- a real stage is not connected at all, so its position is not shown. To see it live, tick *Show the position while that is locked* in Settings, Stage: pyRIS then asks
+  the stage for its position all the time and never moves it. Close Iris first. In rare cases a question can garble a command of the control box, as with Iris. Motor and counts of the
+  axes have to be entered
 
 Once only one of the two can send, allow it in Settings, Stage, *Move the stage with pyRIS*. It applies from the next start. Then:
 
@@ -183,7 +185,7 @@ A tenth to a third of the image is good for x and y, for example 50 µm.
 - **Let pyRIS move:** if pyRIS has control of the stage, it goes along x and back, along y and back, takes an image at each place, and ends where it began.
 - **Move by hand:** you make the same moves, with the control box or the arrows. pyRIS says which one comes next and shows how far the stage has gone. Press
   *Take image* at each place. The distance need not be exact, because the position of the stage is read. While moving the stage with pyRIS is locked, a real stage
-  gives no position: enter how far you moved it.
+  gives no position, unless pyRIS may show it: enter how far you moved it.
 - **Back at the start,** image and stage should agree. If they do not, the stage has play or the tissue moved, and pyRIS says so. Arrive from the same side
   each time.
 - **z has no pixels:** there the position of the stage is the measure. The move in z shows how far the image slides sideways with depth, for example

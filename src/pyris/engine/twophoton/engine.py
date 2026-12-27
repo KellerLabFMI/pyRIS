@@ -172,7 +172,8 @@ class TwoPhotonEngine(StartsUp):
                 self.nm_range = (float(dev.d["min_nm"]), float(dev.d["max_nm"]))
             return dev
         read = self._read_stage if kind == "stage" else (lambda d: d.status())
-        return Link(NAMES[kind], connect, read, {"stage": 0.1, "power": 0.1}.get(kind, 0.5))
+        return Link(NAMES[kind], connect, read, {"stage": 0.1, "power": 0.1}.get(kind, 0.5),
+                    rest_s=0.05 if kind == "stage" and locked(self.cfg) else 0.0)
 
     def _read_stage(self, d) -> dict:
         try:

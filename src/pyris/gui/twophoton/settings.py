@@ -90,9 +90,12 @@ def sections(cfg: dict) -> list[tuple]:
                   F(("detector", "volts_at_100"), "Control voltage at 100 %", "float", lo=0, hi=10, suffix=" V")]
     stage = [F(("stage", "shared_line"), "Move the stage with pyRIS", "not",
                tip="Arrows, Go to, Move there, Calibrate, z series and recordings at several locations. Without the tick only the physical controller "
-                   "moves the stage, and pyRIS does not open a real one at all.",
+                   "moves the stage, and pyRIS does not open a real one, unless it may show the position.",
                warning="The physical controller sends on the same RS232 line. Two that send at once garble each other's commands, and a garbled command "
                        "can move the stage anywhere. Tick this only if one of them is unplugged or a switch lets only one send."),
+             F(("stage", "read_while_locked"), "Show the position while that is locked", "bool",
+               tip="pyRIS asks a real stage for its position all the time, as Iris did, and never moves it. Close Iris first. The control box sends on the same "
+                   "line, so in rare cases a question can garble a command of the box."),
              F(("stage", "com_port"), "Serial port"), F(("stage", "baud"), "Baud rate", "int"),
              F(("stage", "tolerance"), "Has arrived within", "float", lo=0.01, hi=100, suffix=" µm"),
              F(("stage", "plane_um"), "Counts as the present plane within", "float", lo=0, hi=1000, suffix=" µm"),

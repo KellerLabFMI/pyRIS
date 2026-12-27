@@ -165,6 +165,9 @@ TWOPHOTON: dict = {
         # it, pyRIS moves nothing and does not even open a real stage: two senders garble each other's commands. false: only one can
         # ever send. Settings, Stage: "Move the stage with pyRIS"
         "shared_line": None,
+        # Read the position of a real stage also while that is so, to show it, as Iris did. Only questions are sent, but one can still garble a command
+        # of the control box. Settings, Stage: "Show the position while that is locked"
+        "read_while_locked": False,
         # counts_per_um (rotation: per degree), and the travel that is allowed. z is depth: larger is deeper.
         "axes": {a: {"motor": None, "counts": None, "invert": False, "min": None, "max": None}
                  for a in ("x", "y", "z_fine", "z_coarse", "rotation")},

@@ -8,7 +8,8 @@ without them is not used, and without any the driver refuses to open.
 
 The commands have no checksum. The control box beside the microscope moves the same motors: Stage in
 engine/twophoton/devices.py watches for movement that was not ordered. If the box shares the serial line of this PC, no
-program can keep the two from garbling each other, so the driver refuses to open (stage.shared_line).
+program can keep the two from garbling each other, so the driver refuses to open (stage.shared_line), or, with
+stage.read_while_locked, sends nothing but /<motor>?8R: no move and no stop, whoever asks for them.
 
 Not yet run on a rig. CHECK there with small moves, first of all the direction of z.
 """
@@ -16,7 +17,7 @@ Not yet run on a rig. CHECK there with small moves, first of all the direction o
 import re
 
 from ...engine.device import Wire
-from ...engine.twophoton.devices import Stage, do_all
+from ...engine.twophoton.devices import LOCKED, Stage, do_all, locked
 
 
 MOTORS = (1, 2, 3, 4, 5)  # in Iris: x, y, fine z, rotation, coarse z
@@ -48,17 +49,20 @@ class Mcm5000(Stage):
         Wire("stage.axes.*.max", "Highest position allowed", "number", needed=False),
     )
     port = None
+    read_only = False  # opened while the stage is locked: it is only asked for its position
+    _seen = None  # the last position
 
     def open(self):
         import serial
         self.need(self.d, "stage", "com_port", "shared_line")
-        if self.d["shared_line"] is not False:
+        self.read_only = locked(self.cfg)
+        if self.read_only and not self.d["read_while_locked"]:
             raise RuntimeError("not used: the control box sends on the same serial line as this PC, so commands can be garbled and move the "
-                               "stage anywhere. Change the wiring first, see TODO.md of the setup, then allow it in Settings, Stage "
-                               "(stage.shared_line)")
+                               "stage anywhere. To move it with pyRIS, change the wiring first, see TODO.md of the setup, then allow it in Settings, "
+                               "Stage (stage.shared_line). To see its position only: Settings, Stage (stage.read_while_locked)")
         entered = {a: x for a, x in self.d["axes"].items() if x.get("motor") is not None}
         for a, x in entered.items():
-            self.need(x, f"stage.axes.{a}", "counts", "min", "max")
+            self.need(x, f"stage.axes.{a}", "counts", *(() if self.read_only else ("min", "max")))
         if not entered:
             raise RuntimeError("no axis has a motor number in the rig file (stage.axes)")
         self.axes = tuple(a for a in self.axes if a in entered)
@@ -69,10 +73,12 @@ class Mcm5000(Stage):
             self.port.close()
             self.port = None
             raise
-        self.label = f"MCM5000 ({self.d['com_port']})"
+        self.label = f"MCM5000 ({self.d['com_port']}{', position only' if self.read_only else ''})"
         self.connected = True
 
     def _ask(self, axis, command):
+        if self.read_only:
+            raise RuntimeError(LOCKED)
         self.port.reset_input_buffer()
         self.port.write(f"/{self.d['axes'][axis]['motor']}{command}\r".encode("ascii"))
         return self.port.read_until(b"\r").decode("ascii", errors="replace").strip()
@@ -82,13 +88,17 @@ class Mcm5000(Stage):
         return float(x["counts"]) * (-1 if x.get("invert") else 1)
 
     def position(self):
-        out = {}
-        for a in self.axes:
-            counts, answer = _counts_of(self.port, self.d["axes"][a]["motor"])
-            if counts is None:
-                raise RuntimeError(f"the stage answered {answer!r} to the position of {a}")
-            out[a] = counts / self._factor(a)
+        out = {a: self._at(a) for a in self.axes}
+        if self.read_only and self._seen is not None:  # the display of the control box asks too: a jump may be the answer for another motor
+            out = {a: self._at(a) if abs(v - self._seen[a]) > self._margin(a) else v for a, v in out.items()}
+        self._seen = out
         return out
+
+    def _at(self, axis):
+        counts, answer = _counts_of(self.port, self.d["axes"][axis]["motor"])
+        if counts is None:
+            raise RuntimeError(f"the stage answered {answer!r} to the position of {axis}")
+        return counts / self._factor(axis)
 
     def counts(self):
         return _all_counts(self.port)
@@ -116,6 +126,8 @@ class Mcm5000(Stage):
                 raise RuntimeError(f"the stage answered {answer!r} to a move of {a}")
 
     def _stop(self):
+        if self.read_only:
+            return  # nothing was moved from here, and the control box may be moving it now
         do_all(*(lambda a=a: self._stop_axis(a) for a in self.axes))
 
     def _stop_axis(self, axis):
