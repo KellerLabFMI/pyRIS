@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from PySide6 import QtWidgets
 
+from ...engine.twophoton.devices import zero_too_near
 from ...engine.twophoton.stagevalues import GOOD, HANDS_OFF
 from .. import theme
 from .settings import AXES
@@ -28,7 +29,8 @@ def found(course, f) -> tuple[str, str]:
     """(kind, words) of the result."""
     name, per = AXES[course.axis], "degree" if course.axis == "rotation" else "µm"
     if f.low is not None:
-        return "ok", f"{name} may go from {f.low:,.1f} to {f.high:,.1f} {'degrees' if per == 'degree' else per}"
+        words, near = f"{name} may go from {f.low:,.1f} to {f.high:,.1f} {'degrees' if per == 'degree' else per}", zero_too_near(course.axis, f.low, f.high)
+        return ("warning", f"{words}. {near}") if near else ("ok", words)
     words = f"{name} is motor {f.motor}, {f.counts:g} counts" + (f" and {f.steps:g} steps" if f.steps else "") + f" per {per}"
     if course.axis.startswith("z"):
         words += ", other direction" if f.invert else ""

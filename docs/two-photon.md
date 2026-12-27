@@ -150,9 +150,15 @@ While it is locked:
 
 Once only one of the two can send, allow it in Settings, Stage, *Move the stage with pyRIS*. It applies from the next start. Then:
 
+- **The control box has the stage until you press *Take control*,** also after every start. Look at the microscope first: from this place pyRIS may then go 2.5 mm in
+  x and y, 2 mm up, 0.5 mm down and turn by 10 degrees, not farther (Settings, *Stage x, y, rotation* and *Stage z*). For more, press *Leave to box*, look, and press *Take control* again.
 - *Move with pyRIS* opens arrows for x and y, the rotation beside them, and a pair for fine z. A step is 10 µm and 0.2 degrees at
   the start.
-- If the stage moves without an order from pyRIS (control box), pyRIS stops it and moves it again only after *Take control*.
+- If the stage moves without an order from pyRIS (control box), pyRIS stops it and moves it again only after *Take control*. The panel of
+  the controller can do this too: another objective, or several axes at once.
+- **A new zero.** The panel of the controller can also set a new zero. Then the allowed travel and the saved places are wrong. pyRIS cannot ask the controller about it, but it notices that the
+  count jumps, stops, says so, and refuses *Take control* while the stage seems to be outside of its travel. Measure the travel again (below), and do not use places
+  that were saved before. The room around the place where you pressed *Take control* is right in any case.
 
 ### Position and z
 
@@ -188,6 +194,9 @@ in Settings, *Stage x, y, rotation* and *Stage z*, finds this. You move the stag
 **Travel:** press *Measure travel*, go to one end that is safe, *Read*, go to the other end, *Read*. An end is as far as nothing touches, not as far as the motor goes.
 Where the motor goes no farther, the controller tells no position: move back a little, then *Read*. If the zero is set again at the touch panel of the controller, the travel and the saved
 places are no longer true: measure again.
+pyRIS takes control only if a new zero during a move would be noticed and harmless: for x and y the travel has to begin at least 2 mm from the zero of the controller, and for fine z the
+zero has to lie at least 2 mm deeper than the travel, because the objective then goes up until it is stopped. If it does not, set the zero at one end of the axis (fine z: the deepest place that is
+safe) and measure the travel again.
 
 **Zero after power off:** the travel and the saved places are only right if the controller keeps its count. *Check the zero* reads it before and after you switch the
 controller off and on. First raise the objective, because z may sink without power.
