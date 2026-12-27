@@ -13,7 +13,8 @@ from labstyle import SIZE
 
 from ...engine import frap
 from ...engine.opto import StimEvent
-from ...engine.twophoton import fret
+from ...engine.twophoton import fret, gate
+from ...engine.twophoton.beam import same_beam
 from .. import tables, theme
 from ..downsample import KEEP_PERCENT
 from .fret_window import button, cells, plot
@@ -39,9 +40,10 @@ class FrapDialog(QtWidgets.QDialog):
         self.setWindowTitle("FRAP")
         self.d, n = cfg["frap"], len(targets)
         form = QtWidgets.QFormLayout(self)
-        about = theme.label(f"The opto laser bleaches {n} target{'s' * (n > 1)}: {', '.join(targets)}. The images go on before, during and after it.\n\n"
+        about = theme.label(f"The {'imaging beam' if same_beam(cfg) else 'opto laser'} bleaches {n} target{'s' * (n > 1)}: {', '.join(targets)}. {'While it does so the images are dark.' if same_beam(cfg) else 'The images go on before, during and after it.'}\n\n"
                             "Leave some of the structure unbleached, and have another one in the image that is not lit: it shows how much the imaging itself bleaches.\n\n"
-                            "The PMTs stay on during the bleach. Try it with little power first, and see that its light does not overload them.", whole=True, wrap=True)
+                            + ("The gates of the PMTs are closed during the bleach." if gate.gated(cfg) else
+                               "The PMTs stay on during the bleach. Try it with little power first, and see that its light does not overload them."), whole=True, wrap=True)
         about.ensurePolished()
         about.setFixedWidth(self.WIDTH)
         about.setMinimumHeight(about.heightForWidth(self.WIDTH))
@@ -51,7 +53,7 @@ class FrapDialog(QtWidgets.QDialog):
                 ("before_s", "Images before", 0.5, 3600, 1, " s", "The light before the bleach is what the recovery is compared with"),
                 ("pulse_ms", "Light for each target", 0.1, 10000, 1, " ms", "In every pass"),
                 ("passes", "Passes", 1, 1000, 0, "", "So often over all targets"),
-                ("power_mw", "Power", 0.1, float(cfg["laser"]["max_power_mw"]), 1, " mW", "Of the opto laser"),
+                ("power_mw", "Power", 0.1, float(cfg["laser"]["max_power_mw"]), 1, " mW", "At the sample"),
                 ("after_s", "Images after", 1, 86400, 1, " s", "At least four times the half-time of the recovery")):
             box = self.fields[key] = QtWidgets.QDoubleSpinBox() if decimals else QtWidgets.QSpinBox()
             box.setRange(low, high)

@@ -126,6 +126,9 @@ class OptoPage(OptoTab):
                                   "Only on the slide, not on tissue.")
         self.check_btn.clicked.connect(self._check_aim)
         self.head_state = theme.Status(short=True)
+        if engine.same_beam:  # it goes to the place that it images
+            self.calib_btn.hide()
+            self.check_btn.hide()
         self.target_body.insertLayout(0, theme.side_by_side((self.head_state, 1), (self.calib_btn, 0), (self.check_btn, 0)))
         self.hits = pg.ScatterPlotItem(size=14, symbol="x", pen=pg.mkPen(theme.current().text, width=2), brush=None)
         self.image.vb.addItem(self.hits)
@@ -152,7 +155,11 @@ class OptoPage(OptoTab):
                              "nothing is recorded. The images stay free of its light, and the mean power during a pulse is lower.")
         self.turn.toggled.connect(self._turn)
         self.event_body.insertLayout(1, theme.side_by_side((self.turn, 0), (self.laser, 1)))
-        self.laser_name = f"{cfg['laser']['name']}" + (f", {nm:g} nm" if nm else "")
+        if engine.same_beam:  # it is always off while lines are recorded: then it is not in the image
+            self.turn.hide()
+            self.try_btn.setToolTip("Live view with the selected event (the first one if none is selected), 1 s after the start. Nothing is saved. "
+                                    "The imaging beam goes to the targets with the power of the event.")
+        self.laser_name = "Imaging laser" if engine.same_beam else f"{cfg['laser']['name']}" + (f", {nm:g} nm" if nm else "")
         self.plot.setLabel("bottom", "Time from the first frame (s)")
         self.changed.connect(self._changed)
         self._changed()
@@ -255,6 +262,8 @@ class OptoPage(OptoTab):
             shown = ("busy", h.busy)
         elif h.error:
             shown = ("warning" if h.error == "Stopped." else "error", h.error)
+        elif e.same_beam:
+            shown = ("ok", "The imaging beam goes to the targets itself")
         elif cal is None:
             shown = ("warning", "Scan head not calibrated: it cannot aim yet")
         elif e.calibration_outdated:
@@ -318,6 +327,8 @@ class OptoPage(OptoTab):
             self.check_btn.setEnabled(self.check_btn.isEnabled() and self.engine.calibration is not None)
         if not link.connected:
             shown = ("error" if link.answered else "busy", "Opto laser: " + ("not connected" if link.answered else "connecting"))
+        elif self.engine.same_beam:
+            shown = ("idle", "Imaging laser: its light goes to the targets only during the events")
         elif link.state.get("emission"):
             shown = ("active", f"{self.laser_name}: on, {float(link.state.get('power_mw') or 0):g} mW, light with the pulses only")
         else:

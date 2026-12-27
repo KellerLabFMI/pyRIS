@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import csv
 import time
+from dataclasses import replace
 
 import numpy as np
 import pyqtgraph as pg
@@ -13,6 +14,7 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, icon, plot_pen
 
+from ...engine.playback import Player
 from ...engine.twophoton import fret
 from ...engine.twophoton.settings import TWOPHOTON, pmt_name
 from .. import tables, theme
@@ -26,6 +28,8 @@ ASK = {"leak": "Is a sample with the donor alone in focus, with the wavelength, 
                "light the acceptor channel sees.",
        "back": "Is a sample with the acceptor alone in focus, with the wavelength, gains and filters of the experiment?\n\nIts bright pixels say how much of the "
                "acceptor's light the donor channel sees.",
+       "direct": "Is a sample with the acceptor alone in focus, and does the live view run with two lasers in turn, both with the power, gains and filters of the "
+                 "experiment?\n\nThis says how much of the acceptor the imaging laser excites directly.",
        "zero": "pyRIS cannot close the shutter of this laser.\n\nClose it by hand now and leave the live view running. Is it closed?"}
 
 
@@ -74,7 +78,7 @@ class LiveSource:
         a, b = (self.w.panels[k].live for k in (donor, acceptor))
         if a is None or b is None or a[0].shape != b[0].shape:
             return None
-        return (id(a[0]), id(b[0])), a[0], b[0]
+        return (id(a[0]), id(b[0])), a[0], b[0], None
 
     def aspect(self) -> float:
         return self.w._scan.aspect if self.w._scan is not None else 1.0
@@ -84,17 +88,21 @@ class LiveSource:
         names = [r.name for r in self.e.regions]
         if not len(t) or not names or v.shape[1] != len(names):
             return None
-        return (self.e.traces.key, len(t), t[-1]), names, t, v[donor], v[acceptor]
+        return (self.e.traces.key, len(t), t[-1]), names, t, v[donor], v[acceptor], None
 
     def notes(self) -> list[str]:
-        return []
+        if not self.job.two_lasers:
+            return []
+        if self.e.layer % 2:
+            return ["These are the images of the second laser: choose the layer of the imaging laser for the ratio"]
+        return ["Live, the acceptor that the imaging laser excites directly is in the ratio. In the data viewer it is taken off"] if self.settings["direct"] else []
 
     def flip(self):
         return view_flip(self.e.cfg)
 
 
 class FileSource:
-    """The recording that is open on the page Data viewer. ValueError: it does not say what is needed."""
+    """The recording that is open on the page Data viewer. images() is () while the frame of the second laser is read. ValueError: it does not say what is needed."""
 
     job = None
 
@@ -105,7 +113,32 @@ class FileSource:
             raise ValueError("This recording does not say which channels are donor and acceptor.")
         self.names = [m.suffix for m in self.rec.movies]
         self.settings = {**TWOPHOTON["fret"], **(page.engine.cfg.get("fret") or {}), "donor": self.names.index(got[0]), "acceptor": self.names.index(got[1])}
-        self._numbers = got[2]
+        self._numbers, self._seen, self._asked = got[2], None, None
+        self.second = None  # reads the same recording at the frames of the second laser, for the light that the acceptor gives then
+        if self.rec.movies[0].lasers > 1 and self.rec.layer % 2 == 0 and got[2] is not None and got[2].direct:
+            self.second = Player(busy=page.player.busy, folders=page.player.folders, gentle=page.player.gentle, records=page.player.records)
+            page.player.beside.append(self.second)  # ends with the page
+            self.second.open({**self.rec.entry, "layer": self.rec.layer + 1})
+
+    def _follow(self) -> bool:
+        """The second reader looks at the same frames and ROIs as the page. False: it is not open yet."""
+        if self.second.recording is None:
+            return False
+        page = self.page
+        self.second.set_average(page.player._average, page.player._per_depth)
+        now = (tuple(r.key for r in page.regions), page._step, id(page._moved))
+        if now != self._asked:
+            self._asked = now
+            self.second.set_step(page._step)
+            self.second.set_moved(page._moved)
+            self.second.set_regions([replace(r, layer=self.rec.layer + 1) for r in page.regions])
+        return True
+
+    def close(self):
+        if self.second is not None:
+            self.second.shutdown()
+            self.page.player.beside.remove(self.second)
+            self.second = None
 
     def numbers(self):
         return self._numbers, [] if self._numbers else ["The zero of the PMTs was not measured for the gains of this recording"]
@@ -115,8 +148,19 @@ class FileSource:
         a, b = f.get(donor), f.get(acceptor)
         if self.page._rec is not self.rec or a is None or b is None or self.page.show_images.currentData():
             return None
-        skip = [len(x) - self.rec.movies[k].height for x, k in ((a, donor), (b, acceptor))]
-        return (id(a), id(b)), a[skip[0]:], b[skip[1]:]
+        excited = None
+        if self.second is not None:
+            if not self._follow():
+                return ()
+            if self._seen is None or self._seen[0] != self.page._index:
+                self.second.request(self.page._index)
+                got = self.second.take_frames()
+                if got is None or got[0] != self.page._index:
+                    return ()
+                self._seen = got
+            excited = self._seen[1][acceptor]
+        lines = [x if x is None else x[len(x) - self.rec.movies[k].height:] for x, k in ((a, donor), (b, acceptor), (excited, acceptor))]
+        return (id(a), id(b), id(excited)), *lines
 
     def aspect(self) -> float:
         return self.rec.movies[0].aspect
@@ -129,21 +173,30 @@ class FileSource:
         at = np.arange(0, n, page._step)
         for r in page.regions:
             pair = [page.player.trace(k, r) for k in (donor, acceptor)]
+            if self.second is not None:
+                pair.append(self.second.trace(acceptor, r) if self._follow() else None)
             if any(t is None or t.error for t in pair):
                 continue
-            some.append([np.where(t.done[at], t.values[at], np.nan) for t in pair])
+            some.append([np.where(t.done[here], t.values[here], np.nan) for t in pair for here in [np.minimum(at, len(t.done) - 1)]])
             names.append(r.name)
             count += sum(t.count for t in pair)
         if not some:
             return None
         v = np.asarray(some, float)
-        return (count, len(at), tuple(names), tuple(r.key for r in page.regions)), names, at / self.rec.fps, v[:, 0], v[:, 1]
+        return (count, len(at), tuple(names), tuple(r.key for r in page.regions)), names, at / self.rec.fps, v[:, 0], v[:, 1], v[:, 2] if self.second is not None else None
 
     def notes(self) -> list[str]:
         """What makes one set of numbers wrong for parts of the file. Only the file with all details says it."""
         meta, out = self.rec.meta or {}, []
         if any(" gain " in f" {c.get('text', '')} " or "Wavelength" in c.get("text", "") for c in meta.get("changes") or []):
             out.append("A gain or the wavelength was changed during this recording: the ratio is only right before that")
+        if self.rec.movies[0].lasers > 1:
+            if self.rec.layer % 2:
+                return ["These are the images of the second laser: choose the layer of the imaging laser for the ratio"]
+            if self.second is None:
+                out.append("The acceptor that the imaging laser excites directly was not measured for this recording: it is in the ratio")
+            elif any("aser power" in c.get("text", "") or " %" in c.get("text", "") for c in meta.get("changes") or []):
+                out.append("A laser power was changed during this recording: the ratio is only right before that")
         if len({tuple(s.get("gain_percent") or ()) for s in meta.get("segments") or []}) > 1:
             out.append("The gain follows the depth in this recording: the ratio is only right at the first depth")
         if self.page.show_images.currentData():
@@ -282,7 +335,9 @@ class FretWindow(QtWidgets.QWidget):
             self.known = {}
             for key, words, tip in (("zero", "Zero of the PMTs", "What they give in the dark. pyRIS closes the shutter of the laser, averages the images, and opens it again"),
                                     ("leak", "Donor alone", "How much of the donor's light the acceptor channel sees. On a sample with the donor alone"),
-                                    ("back", "Acceptor alone", "How much of the acceptor's light the donor channel sees. On a sample with the acceptor alone")):
+                                    ("back", "Acceptor alone", "How much of the acceptor's light the donor channel sees. On a sample with the acceptor alone"),
+                                    *([("direct", "Acceptor, both lasers", "How much of the acceptor the imaging laser excites directly, compared with the second laser. "
+                                        "On a sample with the acceptor alone, with two lasers in turn")] if self.source.e.cfg["second_laser"]["present"] else [])):
                 b = self.buttons[key] = button(words, tip, lambda _=False, key=key: self._measure(key))
                 self.known[key] = theme.Status(short=True)
                 body.addLayout(theme.side_by_side((b, 2), (self.known[key], 3)))
@@ -315,10 +370,14 @@ class FretWindow(QtWidgets.QWidget):
             wrong = fret.fits(m, gains, None if key == "zero" else nm)
             if m and key != "zero" and (m["donor"], m["acceptor"]) != (self.d["donor"], self.d["acceptor"]):
                 wrong = "measured for other channels"
+            if key == "direct" and not wrong:
+                wrong = fret.powers_fit(m, job.powers())
             if wrong:
                 line.set("idle" if wrong == "not measured" else "warning", wrong[0].upper() + wrong[1:])
             elif key == "zero":
                 line.set("ok", ", ".join(f"{v:g}" for v in m["value"]) + " counts")
+            elif key == "direct":
+                line.set("ok", f"{100 * m['value']:.1f} % of the light with the second laser")
             else:
                 line.set("ok", f"{100 * m['value']:.1f} % in the other channel")
         for b in self.buttons.values():
@@ -332,6 +391,11 @@ class FretWindow(QtWidgets.QWidget):
         self.activateWindow()
         self.timer.start(100)
         self.tick()
+
+    def end(self):
+        """The recording is not open any more."""
+        self.close()
+        self.source.close()
 
     def closeEvent(self, ev):
         self.timer.stop()
@@ -386,6 +450,8 @@ class FretWindow(QtWidgets.QWidget):
         self.ramp.setRect(QtCore.QRectF(low, 0, max(high - low, 0.01), 1))
         self.key.setXRange(low, max(high, low + 0.01), padding=0)
         got = self.source.images(self.d["donor"], self.d["acceptor"]) if numbers else None
+        if got == ():
+            return
         key = got and (got[0], numbers)
         if got is None:
             self.picture.clear()
@@ -395,7 +461,7 @@ class FretWindow(QtWidgets.QWidget):
             return
         self._image_of = key
         self._held = got[1:]  # so that the next image is not at the same address
-        r, light = fret.image(got[1], got[2], numbers, int(self.d["smooth"]), float(self.d["least"]))
+        r, light = fret.image(got[1], got[2], numbers, int(self.d["smooth"]), float(self.d["least"]), got[3])
         rgb = colored(r, np.maximum(light, 0), low, high, -np.inf)
         first = self.picture.image is None or self.picture.image.shape != rgb.shape
         self.picture.setImage(rgb, levels=(0, 255))
@@ -416,9 +482,9 @@ class FretWindow(QtWidgets.QWidget):
                 c.setData([], [])
             self.table.setRowCount(0)
             return
-        _, names, t, donor, acceptor = got
-        r = fret.ratio(donor, acceptor, numbers)
-        d, a = numbers.light(donor, acceptor)
+        _, names, t, donor, acceptor, excited = got
+        r = fret.ratio(donor, acceptor, numbers, excited)
+        d, a = numbers.light(donor, acceptor, excited)
         self._values = names, t, r, d, a
         table = self.table
         table.blockSignals(True)

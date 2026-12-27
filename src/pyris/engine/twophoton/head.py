@@ -145,6 +145,8 @@ class HeadCalibration:
     def _start(self, words, volts, places) -> None:
         if self.busy:
             raise RuntimeError("The scan head is being calibrated: wait, or press Stop.")
+        if self.e.same_beam:
+            raise RuntimeError("Nothing to calibrate: the imaging beam itself goes to the targets.")
         e, scan = self.e, self._scan()
         e._require_idle()
         e._require_light()

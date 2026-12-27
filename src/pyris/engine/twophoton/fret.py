@@ -8,8 +8,14 @@ other molecule:
 
 The ratio of an ROI is that of its two means and not the mean of the ratios of its pixels, in which the dark pixels would count most.
 
-What this cannot take off: light of acceptors that the laser excites directly. With one wavelength it cannot be told from FRET. In a sensor that has both in one
-molecule it adds the same to every ratio, so changes stay changes; with two separate molecules the ratio depends on how much there is of each.
+Light of acceptors that the laser excites directly cannot be told from FRET with one wavelength. In a sensor that has both in one molecule it adds the same to
+every ratio, so changes stay changes; with two separate molecules the ratio depends on how much there is of each. With two lasers in turn (beam.py) it is taken off,
+as the three filter sets of a camera do it: the second laser excites the acceptor and not the donor, so E, what the acceptor channel gives in its frames, says how
+much acceptor there is:
+
+    A = light of the acceptor - direct * E        direct: measured on a sample with acceptor only, for the powers of both lasers
+
+One of the two follows the other by a frame, and a donor that the second laser excites as well makes E too large. Choose its wavelength so that it does not.
 """
 
 from __future__ import annotations
@@ -20,6 +26,7 @@ import numpy as np
 
 FULL = 32767  # of a 16 bit pixel: brighter is not known
 DARK = 0.1  # of its median: with less light the donor of an ROI is not lit (a closed shutter)
+POWER_TOLERANCE = 0.05  # %
 GAIN_TOLERANCE = 0.5  # %; the readings of a gain vary a little
 BRIGHT_PIXELS = 500  # for the bleed-through
 
@@ -29,12 +36,14 @@ class Numbers:
     zero: tuple = (0.0, 0.0)  # donor channel, acceptor channel
     leak: float = 0.0
     back: float = 0.0
+    direct: float = 0.0
 
-    def light(self, donor, acceptor) -> tuple:
-        """(D, A) of what the two channels gave."""
+    def light(self, donor, acceptor, excited=None) -> tuple:
+        """(D, A) of what the two channels gave. excited: the acceptor channel with the second laser."""
         d, a = np.asarray(donor, float) - self.zero[0], np.asarray(acceptor, float) - self.zero[1]
         both = 1 - self.leak * self.back
-        return (d - self.back * a) / both, (a - self.leak * d) / both
+        d, a = (d - self.back * a) / both, (a - self.leak * d) / both
+        return d, a if excited is None or not self.direct else a - self.direct * (np.asarray(excited, float) - self.zero[1])
 
 
 def channels(d: dict, n: int) -> tuple[int, int]:
@@ -64,17 +73,27 @@ def fits(measured: dict | None, gains, nm=None) -> str:
     return ""
 
 
-def numbers(d: dict, gains, nm) -> tuple[Numbers | None, list[str]]:
-    """(what is taken off, what the user has to know). None: no ratio, because the zeros are not known for these gains. d: cfg["fret"]."""
+def powers_fit(measured: dict | None, powers) -> str:
+    """The share that is excited directly holds only for the powers of both lasers, in %."""
+    then = (measured or {}).get("powers")
+    if then and (powers is None or any(abs(a - b) > POWER_TOLERANCE for a, b in zip(then, powers))):
+        return f"measured with {then[0]:g} and {then[1]:g} % laser power"
+    return ""
+
+
+def numbers(d: dict, gains, nm, powers=None) -> tuple[Numbers | None, list[str]]:
+    """(what is taken off, what the user has to know). None: no ratio, because the zeros are not known for these gains. d: cfg["fret"].
+    powers: % of the imaging laser and the second one, if they take turns."""
     donor, acceptor = channels(d, len(gains))
     wrong = fits(d.get("zero"), gains)
     if wrong:
         return None, [f"The zero of the PMTs was {wrong}. Without it the ratio is wrong wherever the image is dark"
                       if wrong != "not measured" else "The zero of the PMTs is not measured yet"]
     use, notes = {}, []
-    for key, words in (("leak", "Light of the donor in the acceptor channel"), ("back", "Light of the acceptor in the donor channel")):
+    for key, words in (("leak", "Light of the donor in the acceptor channel"), ("back", "Light of the acceptor in the donor channel"),
+                       *([("direct", "Light of the acceptor that the imaging laser excites directly")] if powers else [])):
         m = d.get(key)
-        wrong = fits(m, gains, nm)
+        wrong = fits(m, gains, nm) or powers_fit(m, powers)
         if m and (m.get("donor"), m.get("acceptor")) != (donor, acceptor):
             wrong = "measured for other channels"
         if wrong:
@@ -85,18 +104,18 @@ def numbers(d: dict, gains, nm) -> tuple[Numbers | None, list[str]]:
     return Numbers((float(zero[donor]), float(zero[acceptor])), **use), notes
 
 
-def ratio(donor, acceptor, n: Numbers) -> np.ndarray:
+def ratio(donor, acceptor, n: Numbers, excited=None) -> np.ndarray:
     """Of means of ROIs, over time along the last axis. NaN where the donor has no light, or hardly any compared with the rest of the time."""
-    d, a = np.atleast_1d(*n.light(donor, acceptor))
+    d, a = np.atleast_1d(*n.light(donor, acceptor, excited))
     middle = [np.median(x[np.isfinite(x)]) if np.isfinite(x).any() else 0.0 for x in d.reshape(-1, d.shape[-1])]
     ok = (d > 0) & (d > DARK * np.reshape(middle, (*d.shape[:-1], 1)))
     return np.where(ok, a / np.where(ok, d, 1), np.nan)
 
 
-def image(donor, acceptor, n: Numbers, smooth: int, least: float) -> tuple[np.ndarray, np.ndarray]:
+def image(donor, acceptor, n: Numbers, smooth: int, least: float, excited=None) -> tuple[np.ndarray, np.ndarray]:
     """(ratio of every pixel, light of both). The channels are smoothed first and then divided. NaN: less than `least` counts of both together, or no donor."""
     from scipy.ndimage import uniform_filter
-    d, a = (np.asarray(x, np.float32) for x in n.light(donor, acceptor))
+    d, a = (np.asarray(x, np.float32) for x in n.light(donor, acceptor, excited))
     light = d + a
     if smooth > 1:
         d, a = uniform_filter(d, smooth), uniform_filter(a, smooth)
@@ -143,17 +162,28 @@ def bleed(own, other, zero_own: float, zero_other: float) -> tuple[float, float]
     return max(share, 0.0), error
 
 
-def for_file(d: dict, suffixes, gains, nm) -> dict:
+def share_excited(first, second, zero: float) -> tuple[float, float]:
+    """(direct, its uncertainty) from the mean images of the acceptor channel of a sample with acceptor only: with the imaging laser, with the second laser."""
+    try:
+        return bleed(second, first, zero, zero)
+    except ValueError as error:
+        if "brighter" in str(error):
+            raise ValueError("The imaging laser excites the acceptor more than the second laser does. Is it the right sample? Else use less power of the imaging "
+                             "laser, more of the second one, or another wavelength.") from None
+        raise
+
+
+def for_file(d: dict, suffixes, gains, nm, powers=None) -> dict:
     """What a recording says of it, so that its ratio can be calculated later without this setup."""
     try:
         donor, acceptor = channels(d, len(suffixes))
-        n, _ = numbers(d, gains, nm)
+        n, _ = numbers(d, gains, nm, powers)
     except ValueError:
         return {}
     out = {"fret_donor": suffixes[donor], "fret_acceptor": suffixes[acceptor]}
     if n is None:
         return {**out, "fret_zero": "not known for these gains"}
-    return {**out, "fret_zero_donor": n.zero[0], "fret_zero_acceptor": n.zero[1], "fret_leak": n.leak, "fret_back": n.back}
+    return {**out, "fret_zero_donor": n.zero[0], "fret_zero_acceptor": n.zero[1], "fret_leak": n.leak, "fret_back": n.back, **({"fret_direct": n.direct} if powers else {})}
 
 
 def of_file(meta: dict) -> tuple[str, str, Numbers | None] | None:
@@ -163,7 +193,7 @@ def of_file(meta: dict) -> tuple[str, str, Numbers | None] | None:
     if "fret_donor" not in f:
         return None
     try:
-        n = Numbers((float(f["fret_zero_donor"]), float(f["fret_zero_acceptor"])), float(f["fret_leak"]), float(f["fret_back"]))
+        n = Numbers((float(f["fret_zero_donor"]), float(f["fret_zero_acceptor"])), float(f["fret_leak"]), float(f["fret_back"]), float(f.get("fret_direct", 0)))
     except (KeyError, TypeError, ValueError):
         n = None
     return str(f["fret_donor"]), str(f["fret_acceptor"]), n

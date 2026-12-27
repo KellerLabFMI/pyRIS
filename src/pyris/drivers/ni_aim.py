@@ -17,6 +17,8 @@ import threading
 
 import numpy as np
 
+from ..engine.twophoton.beam import modulator_volts, same_beam
+
 
 class AimOutput:
     AHEAD_S, CHUNK_S = 4.0, 0.5
@@ -31,7 +33,7 @@ class AimOutput:
 
     @staticmethod
     def needed(cfg, pulses) -> bool:
-        return pulses is not None and (pulses.galvo_v is not None or cfg["laser"]["power_control"] == "analog")
+        return pulses is not None and not same_beam(cfg) and (pulses.galvo_v is not None or cfg["laser"]["power_control"] == "analog")
 
     @staticmethod
     def missing(cfg, aims=True) -> list:
@@ -134,10 +136,4 @@ def level_volts(d, mw):
     share = np.asarray(mw, float) / float(d["mw_at_full"])
     if not np.all((share >= 0) & (share <= 1)):  # nor what is not a number
         raise ValueError(f"The modulator gives 0 to {float(d['mw_at_full']):g} mW (laser.mw_at_full).")
-    if d["curve"] == "sine":
-        share = 2 / np.pi * np.arcsin(np.sqrt(share))
-    zero, full = float(d["zero_v"]), float(d["full_v"])
-    lo, hi = (float(v) for v in d["limit_v"])
-    if not (lo <= zero <= hi and lo <= full <= hi):
-        raise ValueError("laser.zero_v or laser.full_v is outside laser.limit_v.")
-    return zero + (full - zero) * share
+    return modulator_volts(d, share, "laser")

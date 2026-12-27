@@ -1,0 +1,10 @@
+# Conoptics' manual of the 302RM: 2 V peak to peak at its input give the full 750 V; input of 50 ohm or 1 kohm, chosen with a switch before power on; slow bias
+# by hand or 0 to 5 Hz from outside. Not run on a rig yet.
+name: Conoptics Pockels cell, amplifier 302RM
+what: "Pockels cell of Conoptics (350 series) with the amplifier 302RM. Set its input to 1 kohm: an NI output cannot drive 50 ohm"
+kind: power
+driver: pockels_cell
+automatic: false
+settings:
+  power:
+    limit_v: [-1.0, 1.0]

@@ -39,7 +39,7 @@ from ..shutdown import Checklist, NotUsed, end_process, files_told, wait_for
 from ..startup import StartsUp
 from ..savefile import replace as replace_file
 from ..triggers.quick import Quick
-from . import flicker, fret, lens
+from . import beam, flicker, fret, lens
 from .acquisition import Acquisition, plan_acquisition
 from .binfile import ini_values, scan_block, write_frames_csv
 from .devices import AXES, LOCKED, NOT_TAKEN, WORLD, check_power, locked, measured_nm, mw_at, shutter_words
@@ -118,10 +118,11 @@ class TwoPhotonEngine(StartsUp):
             except Exception as error:  # a damaged file must not be written over
                 self._msg(f"The saved stage locations cannot be read, new ones will not be kept: {error}", "ERROR")
         self.stim = NoBoardStim(self)  # the modules of the Stim page; opto_plan is that of the module opto
-        self.has_scan_head = self.has_opto and bool(cfg["hardware"]["opto_scan_head"])
-        self.calibration = None  # of the scan head
+        self.has_scan_head = self.has_opto and beam.aims(cfg)  # events have targets
+        self.same_beam = self.has_opto and beam.same_beam(cfg)  # it is the imaging beam that goes there
+        self.calibration = beam.Field(cfg) if self.same_beam else None  # of the scan head
         self._calibration_file = None
-        if self.has_scan_head and folder is not None:
+        if self.has_scan_head and not self.same_beam and folder is not None:
             name = Path(cfg["galvo"]["calibration_file"])
             self._calibration_file = folder / (f"{name.stem}_simulated{name.suffix}" if drivers.is_simulated(cfg, "scanner") else name)
             try:
@@ -299,6 +300,8 @@ class TwoPhotonEngine(StartsUp):
         lo, hi = self.nm_range
         if not lo <= nm <= hi:
             raise ValueError(f"{nm:g} nm is outside {lo:g} to {hi:g} nm.")
+        if self.same_beam and self.job is not None and self.job.get("pulses") is not None:
+            raise RuntimeError("The wavelength stays as it is while a stimulation with the imaging beam runs: its power was calculated for this one.")
         self._check_light(float(self.links["power"].state.get("percent", 0.0)), nm)  # the same % can be more light there
         self._nm = float(nm)
         self.links["imaging_laser"].do(lambda d: d.set_wavelength(nm), "nm")
@@ -347,6 +350,25 @@ class TwoPhotonEngine(StartsUp):
         self.links["power"].do(lambda d: d.set_percent(percent), "power")
         self._note(f"Laser power {percent:g} %", key="power")
 
+    def set_second_power(self, percent: float) -> None:
+        """Of the second laser, that takes turns with the imaging laser."""
+        self._not_measuring_power()
+        self._not_on_the_way()
+        self.links["power"].driver.check_second(percent)
+        self.links["power"].do(lambda d: d.set_second(percent), "second power")
+        self._note(f"{self.cfg['second_laser']['name']} {percent:g} %", key="second power")
+
+    def second_mw(self, percent: float) -> float | None:
+        full = self.cfg["second_laser"]["mw_at_full"]
+        return None if full is None else percent / 100 * float(full)
+
+    def set_lasers(self, n: int) -> None:
+        """1: the imaging laser alone. 2: both take turns, frame by frame. For the next scan."""
+        self._not_recording("The number of lasers")
+        if n == 2 and not self.cfg["second_laser"]["present"]:
+            raise ValueError("This setup has no second imaging laser.")
+        self.cfg["acquisition"]["lasers"] = int(n)
+
     def set_pinhole(self, um: float) -> None:
         """Only on a setup for confocal imaging with one photon."""
         self._not_recording("The pinhole")
@@ -388,7 +410,9 @@ class TwoPhotonEngine(StartsUp):
             return None, ["not while the monitor flickers: the NI board has only one timing for digital lines. Switch the flicker off."], []
         if self.calibration_outdated and any(ev.targets for ev in plan.events):
             return None, ["the settings of the scanner have changed since the scan head was calibrated. Calibrate it again."], []
-        return make_pulses(plan, self.cfg, scan.line_rate_hz, duration_s, self.calibration)
+        if self.same_beam and plan.events and abs(self._on_the_way()[1] - self.wavelength_nm) >= 1.5:
+            return None, ["the laser is still tuning, and the power at the sample depends on the wavelength. Wait until it is there."], []
+        return make_pulses(plan, self.cfg, scan.line_rate_hz, duration_s, self.calibration, self.wavelength_nm, self.cfg.get("_power_curves"))
 
     def set_resonance(self, on: bool) -> None:
         """The resonant scanner alone. It stays on until this or the end of the program; a scan and the monitor flicker turn it on, too."""
@@ -1179,7 +1203,7 @@ class TwoPhotonEngine(StartsUp):
             job["leader"] = threading.Thread(target=self._lead, args=(job,), name="z series", daemon=True)
             job["leader"].start()
         self._msg(f"Recording {names['base']} ({', '.join(saved) or 'without images'}): {plan.rounds} frames per channel"
-                  + (f" and layer, {scan.layers} layers" if scan.layers > 1 else "")
+                  + (f" and layer, {scan.layers} layers" if scan.layers > scan.lasers else ", two lasers in turn" if scan.lasers > 1 else "")
                   + (f", {len(plan.depths)} depths" if plan.uses_z else "")
                   + (f", in {len(plan.files)} files" if len(plan.files) > 1 else ""))
         return {"base": names["base"], "frames": plan.rounds, "files": len(plan.files), "seconds": plan.seconds}
@@ -1369,7 +1393,8 @@ class TwoPhotonEngine(StartsUp):
         if self.flim and self.flim.record and self.flim.connected:
             extra["photon_file"] = f"{job['parts'][0]['names']['base']}_photons.ptu"
         if cfg["fret"]["offered"]:
-            part["fret"] = fret.for_file(cfg["fret"], self.channels, now["detector"].get("gain") or [], now["imaging_laser"].get("wavelength_nm") or 0)
+            part["fret"] = fret.for_file(cfg["fret"], self.channels, now["detector"].get("gain") or [], now["imaging_laser"].get("wavelength_nm") or 0,
+                                         [float(now["power"].get(k) or 0) for k in ("percent", "second")] if scan.lasers > 1 else None)
             extra.update(part["fret"])
         block = scan_block(cfg, scan, job["plan"], job["channels"], job["at_start"], self.finder.um_per_px() or cfg["scan"]["um_per_px"])
         block.update({f"pyris.scan.{k}": v for k, v in self.distortion.block().items()})
@@ -1486,7 +1511,7 @@ class TwoPhotonEngine(StartsUp):
         names, scan = part["names"], job["scan"]
         n = write_stim(names["stim"], job["pulses"], scan, part["first"] * scan.layers, frames)
         job["opto_plan"].save(names["opto"])
-        if self.calibration:
+        if self.calibration and not self.same_beam:
             self.calibration.save(names["calibration"])
         return n
 
@@ -1537,10 +1562,10 @@ class TwoPhotonEngine(StartsUp):
         if job["pulses"] is not None:
             p = job["pulses"]
             opto = {"events": len(job["opto_plan"].events), "pulses": len(p.on), "pulses_in_this_file": None,
-                    "laser": cfg["laser"]["name"], "wavelength_nm": cfg["laser"]["wavelength_nm"], "power_mw": p.power_mw,
+                    "laser": cfg["laser"]["name"], "wavelength_nm": now["imaging_laser"].get("wavelength_nm") if self.same_beam else cfg["laser"]["wavelength_nm"], "power_mw": p.power_mw,
                     "only_in_turn_round": p.turn_us is not None, "turn_round_us": p.turn_us, "mean_power_in_pulse_mw": p.mean_mw,
                     "lines_per_s": p.line_rate_hz,
-                    "scan_head": self.has_scan_head, "calibration": self.calibration.summary() if self.calibration else None}
+                    "scan_head": self.has_scan_head and not self.same_beam, "with_imaging_beam": self.same_beam, "calibration": self.calibration.summary() if self.calibration else None}
             try:
                 with job["writing"]:
                     part["given"] = True

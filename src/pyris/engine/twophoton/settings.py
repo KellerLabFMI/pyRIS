@@ -165,12 +165,17 @@ TWOPHOTON: dict = {
     },
     "detectors": [  # one per channel
         {"name": "PMT 1", "gain_line": "", "on_line": "", "default_percent": 50.0,
-         "com_port": "", "lowest_v": None, "highest_v": None},  # of silicon detectors: their supply, and its voltages at a gain of 0 and 100 %
-        {"name": "PMT 2", "gain_line": "", "on_line": "", "default_percent": 50.0, "com_port": "", "lowest_v": None, "highest_v": None},
+         "com_port": "", "lowest_v": None, "highest_v": None,  # of silicon detectors: their supply, and its voltages at a gain of 0 and 100 %
+         "gate_line": "", "gate_closed": ""},  # of a PMT with a gate (gate.py): digital line, and at which level it sees nothing: high | low
+        {"name": "PMT 2", "gain_line": "", "on_line": "", "default_percent": 50.0, "com_port": "", "lowest_v": None, "highest_v": None, "gate_line": "", "gate_closed": ""},
     ],
     "detector": {
         "volts_at_100": 1.0,  # as in Iris
         "max_percent": 90.0,  # Hamamatsu H7422: control voltage 0 to 0.9 V
+        # PMTs with a gate, closed by the board while the stimulation laser is on (gate.py). From the data sheet of the PMT
+        "gate_before_us": 10.0,  # closed so long before the light
+        "gate_after_us": 10.0,  # and so long after it
+        "gate_longest_ms": None,  # it must not be closed longer than this at a time; None: no limit
     },
     "imaging_laser": {
         "name": "Tuneable laser",
@@ -197,8 +202,26 @@ TWOPHOTON: dict = {
         "analog_line": "",  # Pockels cell: control voltage
         "zero_v": None,
         "full_v": None,
-        "limit_v": [0.0, 2.0],
+        "limit_v": [0.0, 2.0],  # nothing outside is ever sent to it
+        "curve": "sine",  # sine | line: how the light follows the voltage
+        "timed": False,  # True: a board switches the modulator together with the mirrors (beam.py). With two galvos the board that moves them, else a second one
+        "clock_in": "",  # resonant mirror: terminal of that second board with the line pulse of the scanner
+        "dark_return": True,  # timed: no light while the mirrors turn round and nothing is recorded
+        "ahead_s": 0.5,  # timed: the voltages are given to the board so far ahead, so another power is there after this time
+        "ahead_recording_s": 2.0,  # the same during a time series
         "tolerance_percent": 0.5,
+    },
+    "second_laser": {  # takes turns with the imaging laser, frame by frame, on the same path: its modulator is on the same board (beam.py)
+        "present": False,
+        "name": "Second laser",
+        "nm": None,  # its wavelength, as set at the laser. pyRIS does not control the laser itself, only its modulator
+        "analog_line": "",
+        "zero_v": None,
+        "full_v": None,
+        "limit_v": [0.0, 2.0],
+        "curve": "sine",
+        "mw_at_full": None,  # at the sample with the most light, measured
+        "max_power_mw": 75.0,  # refused above
     },
     "stage": {
         "name": "Stage",
@@ -235,6 +258,7 @@ TWOPHOTON: dict = {
         "name": "OBIS",
         "com_port": "",
         "max_power_mw": 50.0,
+        "beam": "own",  # own: a laser of its own | imaging: the imaging laser itself, with two galvos (beam.py)
         "power_control": "usb",  # usb: one power for a recording | analog: a Pockels cell or AOM sets that of each event (drivers/ni_aim.py)
         "analog_line": "",  # of the modulator, on the board galvo.device
         "zero_v": None,  # its voltages with the least and the most light
@@ -282,6 +306,7 @@ TWOPHOTON: dict = {
         "pixel_us": None,  # two galvos: dwell time of a pixel; None: scan.pixel_us
         "line_average": 1,  # resonant mirror: each line is scanned so many times, and the mean is shown and saved
         "frame_average": 1,  # each frame that is shown and saved is the mean of so many of its layer
+        "lasers": 1,  # 2: imaging laser and second_laser take turns, frame by frame
         "opto_turn_round": True,  # light of the opto laser only while the scanner turns round, where nothing is recorded
     },
     # Which of the two the Acquisition panel offers; off: nothing is averaged, whatever acquisition says (scan.averages)
@@ -350,6 +375,7 @@ TWOPHOTON: dict = {
         "acceptor": 1,
         "zero": None,  # what the PMTs give in the dark, for each channel; with the gains that it holds for
         "leak": None,  # share of the donor's light that is seen in the acceptor channel; with gains and wavelength
+        "direct": None,  # with two lasers in turn: light of the acceptor with the imaging laser / with the second one; with the powers of both
         "back": None,  # share of the acceptor's light that is seen in the donor channel
         "colors": [0.0, 2.0],  # ratio at the two ends of the colours
         "smooth": 3,  # ratio of a pixel from so many pixels in each direction

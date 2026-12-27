@@ -18,6 +18,7 @@ from .scan import MIRRORS, RESONANT
 WORLD = ("x", "y", "z_fine", "z_coarse", "rotation", "power", "gain0", "gain1", "on0", "on1", "shutter", "beam", "nm",
          "focus", "focus_at", "focus_live",  # of a focus lens: where it shall be, where it is, does the scanner move it?
          "mirror_zero", "mirror_on",  # MEMS mirror whose amplifier the lens driver switches (mems.enabled_by_lens): scanner at 0 V; amplifier on
+         "power_at", "second", "power_live",  # timed modulator (beam.py): the power that the scanner plays now, that of the second laser, does it play at all?
          "grid")  # simulated: a slide with a grid is under the objective (distortion.py)
 AXES = ("x", "y", "z_fine", "z_coarse", "rotation")
 
@@ -281,7 +282,7 @@ class Power(Device):
     def __init__(self, cfg, world=None):
         super().__init__(cfg, world)
         self.d = cfg["power"]
-        self.percent = 0.0
+        self.percent = self.second = 0.0
 
     def check(self, percent: float) -> None:
         if not 0 <= percent <= float(self.d["max_percent"]):
@@ -292,6 +293,25 @@ class Power(Device):
         self.check(percent)
         self._write(float(percent) / 100)
         self.percent = float(percent)
+
+    def check_second(self, percent: float) -> None:
+        """Of the second laser (second_laser)."""
+        d = self.cfg["second_laser"]
+        if not d["present"]:
+            raise RuntimeError("This setup has no second imaging laser.")
+        if not 0 <= percent <= 100:
+            raise ValueError(f"Power {percent:g} % is outside 0 to 100 %.")
+        if percent and not d["mw_at_full"]:
+            raise ValueError("Measure the power of the second laser at the sample with the most light first, and enter it (second_laser.mw_at_full).")
+        mw = percent / 100 * float(d["mw_at_full"] or 0)
+        if mw > float(d["max_power_mw"]):
+            raise ValueError(f"{percent:g} % are {mw:.3g} mW at the sample; {float(d['max_power_mw']):g} mW are allowed (second_laser.max_power_mw).")
+
+    def set_second(self, percent: float) -> None:
+        """The scanner plays its modulator: this is only what is wanted."""
+        self.check_second(percent)
+        self._tell(second=percent)
+        self.second = float(percent)
 
     @staticmethod
     def phase(fraction: float) -> float:
@@ -305,11 +325,12 @@ class Power(Device):
         return True
 
     def status(self) -> dict:
-        return {"percent": self.percent, "arrived": self.arrived()}
+        return {"percent": self.percent, "arrived": self.arrived(), "second": self.second}
 
     def close(self) -> None:
         try:
             if self.connected:
+                self._tell(second=0)
                 self.set_percent(0.0)
         finally:
             super().close()

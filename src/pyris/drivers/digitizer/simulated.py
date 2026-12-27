@@ -5,6 +5,7 @@ import time
 import numpy as np
 
 from ...engine.registration import simulated_movement
+from ...engine.twophoton import gate
 from ...engine.twophoton.distortion import bend
 from ...engine.twophoton.devices import WORLD, Digitizer
 from ...engine.twophoton.head import simulated_head
@@ -50,7 +51,7 @@ class SimulatedDigitizer(Digitizer):
         seed = self.cfg["simulation"]["noise"]
         self.per_v = self.cfg["piezo"]["um_per_v"] or UM_PER_V
         self.planes = np.array(plan.planes_um or [v * self.per_v for v in plan.piezo_v])  # µm of each layer below the stage
-        moves = plan.layers > 1 and not plan.planes_um
+        moves = plan.depths > 1 and not plan.planes_um
         lines = piezo_lines(plan, self.cfg["piezo"]).reshape(plan.layers, -1) if moves else np.zeros((plan.layers, plan.swept_lines))
         self.tilt = (lines - np.array(plan.piezo_v)[:, None]) * self.per_v if moves else lines
         self.tilt = self.tilt.reshape(plan.layers, -1, plan.line_average).mean(axis=2)  # µm of each line from the depth of its layer
@@ -191,12 +192,18 @@ class SimulatedDigitizer(Digitizer):
         t = i / plan.scan_rate_hz
         light = 0.0
         if w["shutter"] and w["beam"]:
-            light = (w["power"] / 15) ** 2 * np.exp(-2 * max(0.0, depth) / LIGHT_LENGTH / 1.6)
-        lit = None
+            power = w["power"] if i % plan.lasers == 0 else w["second"]
+            light = (power / 15) ** 2 * np.exp(-2 * max(0.0, depth) / LIGHT_LENGTH / 1.6)
+        nm = w["nm"] if i % plan.lasers == 0 else float(self.cfg["second_laser"]["nm"] or w["nm"])
+        lit = blank = None
         if self.pulses is not None and self.pulses.marks:  # a slide is under the objective, not the tissue
             base, cells, light = 0.5 * self._bleached(i), [], light * np.exp(2 * max(0.0, depth) / LIGHT_LENGTH / 1.6)
         if self.pulses is not None:  # cells with an opsin answer; what reaches the PMTs directly is small in the turn-round
             lit = self.pulses.gate(i * plan.swept_lines, (i + 1) * plan.swept_lines)
+            if self.pulses.visit is not None:
+                blank = self.pulses.visit.dark_lines(i * plan.swept_lines, (i + 1) * plan.swept_lines)
+            elif gate.gated(self.cfg):  # to the line: the simulated PMTs see nothing meanwhile
+                blank = gate.closed(*gate.spans(self.cfg, self.pulses), i * plan.swept_lines, (i + 1) * plan.swept_lines)
             self._driven *= np.exp(-1 / plan.scan_rate_hz / 0.5)
             for n, where in self._hit(i, cells):
                 self._driven[n] += 8 * lit.mean() / plan.scan_rate_hz * min(1.0, self.pulses.mean_mw / 2) * self.opsin[n]
@@ -208,7 +215,7 @@ class SimulatedDigitizer(Digitizer):
         for c in range(plan.channels):
             pmt = min(c, 1)
             gain = np.exp((w[f"gain{pmt}"] - 50) / 12) if w[f"on{pmt}"] else 0.0
-            tuned = np.exp(-((w["nm"] - (930, 1040)[pmt if sim["fret"] is None else 0]) / 70) ** 2)  # of a sensor only the donor is excited
+            tuned = np.exp(-((nm - (930, 1040)[pmt if sim["fret"] is None else 0]) / 70) ** 2)  # of a sensor only the donor is excited
             f = base * np.float32((0.8 if pmt else 1.0) if sim["fret"] is None else self._split(sim["fret"], sim)[pmt])
             for n, where, shape in cells:
                 if sim["fret"] is not None:
@@ -221,8 +228,10 @@ class SimulatedDigitizer(Digitizer):
                     f[where] += 1.3 * shape
             f[:plan.flyback_lines] = f[:plan.flyback_lines][::-1] * 0.6
             f = np.repeat(f, plan.line_average, axis=0) if plan.line_average > 1 else f
+            if blank is not None:
+                f[blank] = 0
             f *= np.float32(900 * light * gain * tuned)
-            if lit is not None and lit.any():
+            if lit is not None and lit.any() and blank is None:
                 f[lit] += np.float32(gain * self.pulses.power_mw * ((4, 60)[pmt] if self.pulses.turn_us is None else (0.001, 0.01)[pmt]))
             if self.moves:
                 f = np.roll(f, simulated_movement(t, self.moves), (0, 1))
@@ -269,7 +278,7 @@ class SimulatedDigitizer(Digitizer):
         now = np.flatnonzero((p.off > i * h) & (p.on < (i + 1) * h))
         if not len(now):
             return []
-        at = simulated_head(self.cfg, [p.spots[k][3:5] for k in now]).tolist()
+        at = [p.spots[k][1:3] for k in now] if p.visit is not None else simulated_head(self.cfg, [p.spots[k][3:5] for k in now]).tolist()
         x0, y0 = self.plan.roi[:2]
         return [(n, (ys, xs)) for n, (ys, xs), _ in cells
                 if any(xs.start <= x - x0 < xs.stop and ys.start <= y - y0 < ys.stop for x, y in at)]

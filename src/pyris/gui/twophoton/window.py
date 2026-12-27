@@ -20,6 +20,7 @@ from ...engine.endings import raw_ending
 from ...engine.files import SPACE, FolderWatch
 from ...engine.optics import load_optics
 from ...engine.twophoton.devices import locked
+from ...engine.twophoton.scan import layer_names
 from ...engine.twophoton.settings import check_channels, pmt_name
 from .. import computers, pages_part, shared_part, theme
 from ..auxrec.page import AuxRecPage
@@ -174,6 +175,7 @@ class TwoPhotonWindow(BaseWindow):
         self.left.setContentsMargins(0, 0, 4, 0)
         self.left.setSpacing(SIZE["gap"])
         self.laser = LaserPanel(engine)
+        self.laser.changed.connect(self._settings_changed)
         self.left.addWidget(self.laser)
         self.pinhole = None
         if "pinhole" in engine.kinds:
@@ -481,12 +483,12 @@ class TwoPhotonWindow(BaseWindow):
                 self.roi_label.setText(f"{w} x {h} at {x}, {y}", detail=f"{w} x {h} pixels at {x}, {y}, as in the .bin files. In the first {skip} "
                                        "lines the galvo flies back; the image shows them only with the button above it.")
                 self.thumb.set_roi((x, y, w, h - skip), (scan.full[0], scan.full[1] - skip), scan.aspect)  # it begins below the flyback
-            self.f_rate.setText(f"{scan.frame_rate_hz:.1f} Hz" + (f", {scan.rate_hz:.1f} Hz per layer" if scan.layers > 1 else "")
+            self.f_rate.setText(f"{scan.frame_rate_hz:.1f} Hz" + (f", {scan.rate_hz:.1f} Hz per " + ("layer" if scan.lasers == 1 else "layer and laser" if scan.depths > 1 else "laser") if scan.layers > 1 else "")
                                 + (", averaged" if scan.line_average * scan.frame_average > 1 else ""))
             for p in self.panels:
                 p.offer_flyback(skip, p.flyback_btn.isChecked())
                 p.place(scan)
-            self.rois.set_layers(scan.layers)
+            self.rois.set_layers(scan.layers, layer_names(scan.layers, scan.lasers, (self.engine.wavelength_nm, self.engine.cfg["second_laser"]["nm"])))
             if self.psf_place.made:
                 self.psf.show_scan(scan)
             if self.distortion_place and self.distortion_place.made:

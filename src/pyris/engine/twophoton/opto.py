@@ -7,6 +7,9 @@ pulses, and repeats. Two kinds of setup:
   with scan head   (hardware.opto_scan_head) events have targets in pixels of the full two-photon field, and a galvo
                    calibration says which volts reach them. The expansion is the one of the widefield setups.
 
+  imaging beam     (laser.beam: imaging) the imaging laser itself goes to the targets, with two galvos and a timed modulator. No calibration; the
+                   lines during which it is away from the image are dark (beam.py).
+
 Times are counted in lines of the scanner from the first line of the recording, so every pulse is at a known line of a known
 frame. The scanner driver plays them on the line clock; nothing is timed by the computer.
 
@@ -24,6 +27,7 @@ import numpy as np
 from ..calibration import GalvoCalibration
 from ..laser import shortest_pulse_us, shutter_ms
 from ..opto import OptoPlan, expand
+from . import beam, gate
 from .scan import GALVOS, MEMS, ScanPlan, pixel_time, turn_pixels
 
 LEAD_S = 0.001  # a modulator is at its level so long before the gate opens
@@ -47,6 +51,7 @@ class Pulses:
     galvo_t: np.ndarray | None = None  # line from which the head is at galvo_v
     galvo_v: np.ndarray | None = None
     mw: np.ndarray | None = None  # power of each pulse, with a modulator (laser.power_control: analog). None: power_mw for all
+    visit: beam.Visit | None = None  # with the imaging beam: its exact times and ways. on and off are then the lines that the light touches
     marks: bool = False  # bleached into a slide to calibrate the scan head (head.py)
 
     @property
@@ -80,7 +85,8 @@ class Pulses:
 
     def later(self, lines: int) -> "Pulses":
         """The same pulses, so many lines later."""
-        return replace(self, on=self.on + lines, off=self.off + lines, galvo_t=None if self.galvo_t is None else self.galvo_t + lines)
+        return replace(self, on=self.on + lines, off=self.off + lines, galvo_t=None if self.galvo_t is None else self.galvo_t + lines,
+                       visit=None if self.visit is None else self.visit.later(lines))
 
     def gate(self, first: int, end: int) -> np.ndarray:
         """For each of these lines: does it belong to a pulse?"""
@@ -106,8 +112,49 @@ def turn_round(cfg: dict, line_rate_hz: float) -> tuple[float, float]:
 
 
 def make_pulses(plan: OptoPlan, cfg: dict, line_rate_hz: float, duration_s: float | None = None,
-                calibration: GalvoCalibration | None = None) -> tuple[Pulses | None, list, list]:
-    """(pulses, errors, warnings). With an error nothing may be played."""
+                calibration: GalvoCalibration | None = None, nm: float | None = None, curves: dict | None = None) -> tuple[Pulses | None, list, list]:
+    """(pulses, errors, warnings). With an error nothing may be played. nm, curves: wavelength of the imaging laser and its measured powers, for stimulation with
+    its beam."""
+    pulses, errors, warnings = (_imaging_beam(plan, cfg, line_rate_hz, duration_s, nm, curves) if beam.same_beam(cfg)
+                                else _own_laser(plan, cfg, line_rate_hz, duration_s, calibration))
+    if pulses is not None:
+        per_line = 1 if cfg["scan"]["mirrors"] != GALVOS else round(beam.pixel_rate_hz(cfg) / line_rate_hz)
+        wrong, more = gate.problems(cfg, pulses, per_line)
+        errors, warnings = errors + wrong, warnings + more
+        if wrong:
+            pulses = None
+    return pulses, errors, warnings
+
+
+def _imaging_beam(plan, cfg, line_rate_hz, duration_s, nm, curves) -> tuple[Pulses | None, list, list]:
+    if not plan.events:
+        return None, [], []
+    wrong = beam.why_not(cfg)
+    errors = [wrong] if wrong else _wrong(plan, cfg, line_rate_hz, True)
+    if errors:
+        return None, errors, []
+    rate, scanner = beam.pixel_rate_hz(cfg), cfg["scanner"]
+    per_line, lag = round(rate / line_rate_hz), beam.lag_pixels(cfg)
+    galvo = {"settle_us": cfg["galvo"]["settle_us"], "limit_v": scanner["galvo_limit_v"], "park_v": (0.0, 0.0)}
+    laser = {**cfg["laser"], "power_control": "analog", "switched_by": "modulation"}  # each event can have its power, and the modulator has no shutter
+    table, errors = expand(plan, beam.Field(cfg), rate, galvo, laser, duration_s)
+    if errors:
+        return None, errors, []
+    names = tuple(dict.fromkeys(row[2] for row in table.log))
+    rows = sorted(table.log, key=lambda r: r[0])
+    on, off, event, repeat, pulse = (np.array(c) for c in zip(*((r[0], r[1], names.index(r[2]), r[3], r[4]) for r in rows)))
+    mw = np.array([r[10] for r in rows], float)
+    try:
+        visit = beam.visit(on, off, [r[8:10] for r in rows], beam.percent_for(cfg["power"], mw, nm or 0, curves),
+                           max(1, round(float(galvo["settle_us"]) * 1e-6 * rate)), lag, per_line)
+    except ValueError as error:
+        return None, [str(error)], []
+    dark = float((visit.back - visit.leave).sum()) / rate
+    return Pulses(on // per_line, -(-off // per_line), event, repeat, pulse, names, line_rate_hz, float(mw.max()), None, tuple(r[5:10] for r in rows), mw=mw,
+                  visit=visit), [], [f"The imaging beam leaves the image for the stimulation: {dark:.3g} s in all are dark in the images. Their times are saved."]
+
+
+def _own_laser(plan, cfg, line_rate_hz, duration_s, calibration) -> tuple[Pulses | None, list, list]:
     if cfg["scan"]["mirrors"] == MEMS and plan.events:
         return None, ["pulses of the opto laser are not possible yet with a MEMS mirror."], []
     head = bool(cfg["hardware"].get("opto_scan_head"))
@@ -167,10 +214,14 @@ def _wrong(plan: OptoPlan, cfg: dict, line_rate_hz: float, head: bool) -> list[s
     out = []
     limit, line_ms = float(cfg["laser"]["max_power_mw"]), 1000 / line_rate_hz
     analog = cfg["laser"].get("power_control") == "analog"
-    if analog and cfg["laser"]["mw_at_full"] is not None:
+    if analog and not beam.same_beam(cfg) and cfg["laser"]["mw_at_full"] is not None:
         limit = min(limit, float(cfg["laser"]["mw_at_full"]))
     try:
-        shortest, fading = max(line_ms, shortest_pulse_us(cfg["laser"]) / 1000), shutter_ms(cfg["laser"])[1]
+        if beam.same_beam(cfg):  # to the pixel, not to the line
+            line_ms = 1000 / beam.pixel_rate_hz(cfg)
+            analog, shortest, fading = True, max(line_ms, float(cfg["laser"]["min_pulse_us"]) / 1000), 0.0
+        else:
+            shortest, fading = max(line_ms, shortest_pulse_us(cfg["laser"]) / 1000), shutter_ms(cfg["laser"])[1]
     except ValueError as error:
         return [str(error)]
     for k, ev in enumerate(plan.sorted_events()):
@@ -186,7 +237,7 @@ def _wrong(plan: OptoPlan, cfg: dict, line_rate_hz: float, head: bool) -> list[s
         elif ev.start_s < 0:
             out.append(f"{name}: it starts before the recording.")
         elif ev.pulse_ms < shortest:
-            out.append(f"{name}: a pulse has to be at least {shortest:.3f} ms, " + ("one line of the scanner." if shortest == line_ms
+            out.append(f"{name}: a pulse has to be at least {shortest:.3f} ms, " + ("one line of the scanner." if shortest == line_ms and not beam.same_beam(cfg)
                        else "the shortest one of this laser."))
         elif ev.n_pulses > 1 and ev.pulse_ms + fading >= 1000 / ev.freq_hz:
             out.append(f"{name}: pulses of {ev.pulse_ms:g} ms do not fit {ev.freq_hz:g} Hz ({1000 / ev.freq_hz:g} ms from one to the next).")
@@ -200,16 +251,21 @@ def _wrong(plan: OptoPlan, cfg: dict, line_rate_hz: float, head: bool) -> list[s
 
 def write_stim(path, pulses: Pulses, scan: ScanPlan, first_frame: int, frames: int) -> int:
     """Every pulse that began in one file of the recording. Times count from the first line of that file; frames from 0, as they
-    are in the .bin file (piezo layers in turn); lines from 0, with those of the flyback. Returns how many."""
+    are in the .bin file (piezo layers in turn); lines from 0, with those of the flyback. With the imaging beam also when the image is dark (dark_from_s to dark_to_s). Returns how many."""
     first = first_frame * scan.frame_average * scan.swept_lines
     (on_frame, on_line), (off_frame, off_line) = scan.place_of(pulses.on), scan.place_of(pulses.off)
+    p, exact = pulses.visit, (pulses.on, pulses.off)
+    if p is not None:
+        away = np.searchsorted(p.leave, p.on, side="right") - 1
+        exact = p.on / p.per_line, p.off / p.per_line
     own = np.flatnonzero((pulses.on >= first) & (on_frame < first_frame + frames))
     with open(path, "w", encoding="utf-8", newline="") as f:
         f.write("on_s,off_s,on_frame,on_line,off_frame,off_line,event,repeat,pulse,power_mw,mean_power_mw"
-                + (",target,x_px,y_px,galvo_x_v,galvo_y_v" if pulses.spots else "") + "\n")
+                + (",target,x_px,y_px,galvo_x_v,galvo_y_v" if pulses.spots else "")
+                + (",dark_from_s,dark_to_s" if p is not None else "") + "\n")
         for k in own:
             mw = pulses.mw_of(k)
-            a, b = int(pulses.on[k]) - first, int(pulses.off[k]) - first
+            a, b = float(exact[0][k]) - first, float(exact[1][k]) - first
             name = pulses.names[pulses.event[k]].replace('"', "'")
             f.write(f"{a / pulses.line_rate_hz:.6f},{b / pulses.line_rate_hz:.6f},{on_frame[k] - first_frame},{on_line[k]},"
                     f"{off_frame[k] - first_frame},{off_line[k]},\"{name}\",{pulses.repeat[k] + 1},{pulses.pulse[k] + 1},"
@@ -217,5 +273,7 @@ def write_stim(path, pulses: Pulses, scan: ScanPlan, first_frame: int, frames: i
             if pulses.spots:
                 target, x, y, vx, vy = pulses.spots[k]
                 f.write(f",{target},{x:.2f},{y:.2f},{vx:.5f},{vy:.5f}")
+            if p is not None:
+                f.write("".join(f",{(v[away[k]] / p.per_line - first) / pulses.line_rate_hz:.6f}" for v in (p.leave, p.back)))
             f.write("\n")
     return len(own)

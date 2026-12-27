@@ -119,12 +119,12 @@ class PiezoPanel(theme.Panel):
             self.words.setText("")  # what is wrong is said below the acquisition
         elif self.lens:
             self.words.setText(f"{scan.rate_hz:.4g} Hz" + (f" each, down to {scan.planes_um[-1]:g} µm below the focus" if scan.layers > 1 else ""))
-        elif scan.layers == 1:
+        elif scan.depths == 1:
             self.words.setText(f"Piezo off, it stands at {scan.piezo_v[0]:g} V. {scan.rate_hz:.4g} Hz")
         else:
             apart = f", {scan.layer_um:.1f} µm apart" if scan.layer_um else ", µm not measured"
             at = "Middle of the layers at " if scan.piezo_movement == STEADY else "Layers at "
-            self.words.setText("Layers at " + ", ".join(f"{x:.2f}".rstrip("0").rstrip(".") for x in scan.piezo_v) + f" V{apart}. {scan.rate_hz:.4g} Hz each", detail=at + ", ".join(f"{x:g}" for x in scan.piezo_v) + f" V{apart}. "
+            self.words.setText("Layers at " + ", ".join(f"{x:.2f}".rstrip("0").rstrip(".") for x in scan.piezo_v[::scan.lasers]) + f" V{apart}. {scan.rate_hz:.4g} Hz each", detail=at + ", ".join(f"{x:g}" for x in scan.piezo_v[::scan.lasers]) + f" V{apart}. "
                                f"{scan.frame_rate_hz:.4g} frames per second, {scan.rate_hz:.4g} of each layer")
 
     def update_state(self):

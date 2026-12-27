@@ -945,6 +945,8 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def _offer_ratios(self, rec) -> None:
         """FRET: of a recording that names donor and acceptor. FRAP: of one with a bleach. The windows belong to one recording."""
+        if self.fret_window is not None:
+            self.fret_window.end()
         for w in (self.fret_window, self.frap_window):
             if w is not None:
                 w.close()

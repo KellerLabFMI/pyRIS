@@ -1,0 +1,9 @@
+# Gooch & Housego, drivers of the series 2910 with analog modulation: 0 to +1 V at 50 ohm, never beyond +-1.5 V. Not run on a rig yet.
+name: Gooch & Housego AOM, driver 2910
+what: "AOM with an analog driver of the series 2910, 0 to 1 V. Its input has 50 ohm: use an amplifier"
+kind: power
+driver: pockels_cell
+automatic: false
+settings:
+  power:
+    limit_v: [0.0, 1.0]

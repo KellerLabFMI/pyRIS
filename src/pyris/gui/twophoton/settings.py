@@ -131,6 +131,46 @@ def _lifetime(cfg: dict) -> list:
             *(F(("lifetime", "serials", k), f"Board {k + 1}: serial number", tip="Only with several boards") for k in range(len(cfg["lifetime"]["serials"])))]
 
 
+def _timed(cfg: dict) -> list:
+    """A modulator that is switched together with the mirrors, and a second laser. Only for setups made with pyRIS."""
+    curves, second = (("sine", "As a squared sine (Pockels cell, AOM)"), ("line", "In proportion")), cfg["second_laser"]["present"]
+    return [F(("power", "limit_v"), "Pockels cell or AOM: lowest and highest voltage (V)", "pair", tip="From its data sheet. Nothing outside is ever sent to it"),
+            F(("power", "curve"), "Pockels cell or AOM: the light follows the voltage", "choice", curves),
+            F(("power", "timed"), "The board switches it together with the mirrors", "bool",
+              tip="Dark while the mirrors turn round, stimulation with the imaging beam, two lasers in turn. With two galvos on an output of the board that moves "
+                  "them; with a resonant mirror on a second NI board"),
+            *([F(("power", "clock_in"), "Line pulse of the scanner on that second board", tip="A terminal, for example /Dev3/PFI0. Over a cable or RTSI")]
+              if cfg["scan"]["mirrors"] == RESONANT else []),
+            F(("power", "dark_return"), "Dark while nothing is recorded", "bool", tip="The tissue gets less light, with the same images"),
+            F(("power", "ahead_s"), "Another power arrives after", "float", lo=0.1, hi=10, decimals=2, suffix=" s",
+              tip="The voltages are given to the board so far ahead. Longer is safer on a slow computer"),
+            F(("power", "ahead_recording_s"), "The same during a time series", "float", lo=0.1, hi=10, decimals=2, suffix=" s"),
+            F(("second_laser", "present"), "A second imaging laser on the same path", "bool",
+              tip="With a modulator of its own, on the same board. The two take turns, frame by frame. pyRIS controls only its modulator"),
+            *([F(("second_laser", "name"), "Second laser: name"),
+               F(("second_laser", "nm"), "Second laser: wavelength (nm)", "number", tip="As it is set at the laser"),
+               F(("second_laser", "analog_line"), "Second laser: output for its modulator"),
+               F(("second_laser", "zero_v"), "Second laser: volts with the least light", "number"),
+               F(("second_laser", "full_v"), "Second laser: volts with the most light", "number"),
+               F(("second_laser", "limit_v"), "Second laser: lowest and highest voltage (V)", "pair", tip="Nothing outside is ever sent to its modulator"),
+               F(("second_laser", "curve"), "Second laser: the light follows the voltage", "choice", curves),
+               F(("second_laser", "mw_at_full"), "Second laser: power at the sample with the most light (mW)", "number", tip="Measured with a power meter"),
+               F(("second_laser", "max_power_mw"), "Second laser: highest power at the sample (refused above)", "float", lo=0, hi=1000, suffix=" mW")]
+              if second else [])]
+
+
+def _gates(cfg: dict) -> list:
+    out = []
+    for k, d in enumerate(cfg["detectors"]):
+        out += [F(("detectors", k, "gate_line"), f"{d['name']}: digital line of its gate", tip="Only for a PMT with a gate. On the board of the scanner"),
+                F(("detectors", k, "gate_closed"), f"{d['name']}: the gate is closed when the line is", "choice", (("", "not known"), ("high", "high"), ("low", "low")),
+                  tip="From the data sheet of the PMT")]
+    return [*out,
+            F(("detector", "gate_before_us"), "Gates: closed before the stimulation light", "float", lo=0, hi=10000, suffix=" µs"),
+            F(("detector", "gate_after_us"), "Gates: closed after it", "float", lo=0, hi=10000, suffix=" µs", tip="With the time in which the fluorescence is gone and the PMT is itself again"),
+            F(("detector", "gate_longest_ms"), "Gates: closed at most (longer is refused, ms)", "number", tip="From the data sheet of the PMT. Empty: no limit")]
+
+
 def sections(cfg: dict) -> list[tuple]:
     chosen, detectors = devices("detector").get(cfg["hardware"]["detector"]), []
     silicon = chosen is not None and chosen.driver == "hamamatsu_c11204"
@@ -150,6 +190,8 @@ def sections(cfg: dict) -> list[tuple]:
                   *([] if silicon else [F(("detector", "volts_at_100"), "Control voltage at 100 %", "float", lo=0, hi=10, suffix=" V")])]
     # for setups made with pyRIS, and wherever one is entered. Others keep the settings that they had; the tick box of the scan head brings these
     made = (cfg.get("rig") or {}).get("made_in_pyris")
+    if made and not silicon:
+        detectors += _gates(cfg)
     aims = made or cfg["hardware"]["opto_scan_head"] or cfg["laser"]["power_control"] != "usb"
     stage = [F(("stage", "shared_line"), "Move the stage with pyRIS", "not",
                tip="Arrows, Go to, Move there, Calibrate, z series and recordings at several locations. Without the tick only the physical controller "
@@ -231,7 +273,7 @@ def sections(cfg: dict) -> list[tuple]:
         ("Image view", ("display",), f"{FLIP_NOTE} {LIVE}", [
             F(("display", "flip_x"), "Flip the PMT images left to right (view only, not the saved files)", "bool"),
             F(("display", "flip_y"), "Flip the PMT images top to bottom (view only, not the saved files)", "bool")]),
-        ("Imaging laser", ("imaging_laser", "power"), RESTART, [
+        ("Imaging laser", ("imaging_laser", "power", "second_laser") if made else ("imaging_laser", "power"), RESTART, [
             F(("imaging_laser", "name"), "Name"),
             *([F(("imaging_laser", "com_port"), "Serial port"), F(("imaging_laser", "baud"), "Baud rate", "int"),
                F(("imaging_laser", "dispersion"), "Set its dispersion compensation in pyRIS", "bool", tip="For a DeepSee, a Chameleon Vision or a Discovery. "
@@ -245,7 +287,8 @@ def sections(cfg: dict) -> list[tuple]:
             F(("power", "counts_per_deg"), "Rotation stage: counts per degree", "number"),
             F(("power", "analog_line"), "Pockels cell: output"),
             F(("power", "zero_v"), "Pockels cell: volts with the least light", "number"),
-            F(("power", "full_v"), "Pockels cell: volts with the most light", "number")]),
+            F(("power", "full_v"), "Pockels cell: volts with the most light", "number"),
+            *(_timed(cfg) if made else [])]),
         *([("Pinhole", ("pinhole",), RESTART, [
             F(("pinhole", "sizes_um"), "Sizes (µm), in the order of the positions", "list"),
             F(("pinhole", "library_folder"), "Folder of the Thorlabs library"),
@@ -258,6 +301,10 @@ def sections(cfg: dict) -> list[tuple]:
                                      ("Stage z", ("room_up_um", "room_down_um"), ("z_fine", "z_coarse")))),
         ("Laser", ("laser",), RESTART, [
             F(("laser", "name"), "Name"), F(("laser", "com_port"), "Serial port"),
+            *([F(("laser", "beam"), "The light comes from", "choice", (("own", "A laser of its own"), ("imaging", "The imaging laser: its beam goes to the targets")),
+                 tip="The imaging laser: with two galvos only, and with a Pockels cell or AOM that is switched together with the mirrors (Imaging laser). "
+                     "Choose Imaging laser itself for the optogenetic laser under General too")]
+              if made and cfg["scan"]["mirrors"] == GALVOS else []),
             F(("laser", "wavelength_nm"), "Wavelength", "float", lo=0, hi=2000, decimals=0, suffix=" nm"),
             *([F(("laser", "input"), "Light follows", "choice", inputs, tip="The input of the laser at which the TTL line is plugged in")] if inputs else []),
             F(("laser", "shutter_open_ms"), "Shutter: opening time", "float", lo=0, hi=1000, suffix=" ms",

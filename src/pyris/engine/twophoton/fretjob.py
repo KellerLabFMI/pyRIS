@@ -12,7 +12,7 @@ from .stagejob import Cancelled, StageJob
 FRAMES = 60
 CLOSED_S = 5.0  # the shutter of the laser has to say so within this time
 WORDS = {"zero": "Measuring the zero of the PMTs", "leak": "Measuring the light of the donor in the acceptor channel",
-         "back": "Measuring the light of the acceptor in the donor channel"}
+         "back": "Measuring the light of the acceptor in the donor channel", "direct": "Measuring the acceptor with both lasers"}
 
 
 class FretCalibration(StageJob):
@@ -35,12 +35,22 @@ class FretCalibration(StageJob):
         """(gain of each PMT, wavelength)."""
         return [float(g) for g in self.e.links["detector"].state.get("gain") or []], self.e.wavelength_nm
 
+    @property
+    def two_lasers(self) -> bool:
+        job = self.e.job
+        return bool(job) and job["scan"].lasers > 1
+
+    def powers(self) -> list | None:
+        """% of both lasers, if they take turns."""
+        p = self.e.links["power"].state
+        return [float(p.get("percent") or 0), float(p.get("second") or 0)] if self.two_lasers else None
+
     def numbers(self):
-        """As fret.numbers, for the settings of now."""
+        """As fret.numbers, for the settings of now. On the screen are the images of one laser at a time, so without what needs both."""
         return fret.numbers(self.d, *self.now())
 
     def measure(self, what: str, blocked: bool = False) -> None:
-        """what: zero, leak or back. blocked: the user has shut the light of the laser off by hand. Returns at once; then `busy`, and `said` or `error`."""
+        """what: zero, leak, back or direct. blocked: the user has shut the light of the laser off by hand. Returns at once; then `busy`, and `said` or `error`."""
         e = self.e
         e._not_finding()
         e._not_calibrating()
@@ -54,6 +64,8 @@ class FretCalibration(StageJob):
         if e.on_the_way:
             raise RuntimeError("The focus still moves: wait until it has arrived.")
         donor, acceptor = fret.channels(self.d, len(e.channels))
+        if what == "direct" and (not self.two_lasers or min(self.powers()) <= 0):
+            raise RuntimeError("Start the live view with two lasers in turn first, both with the power that you will record with.")
         if what == "zero":
             if not blocked and not self.own_shutter:
                 raise RuntimeError("pyRIS cannot close the shutter of this laser: close it by hand first.")
@@ -63,14 +75,19 @@ class FretCalibration(StageJob):
         self._start(WORDS[what], self._measure, what, blocked, donor, acceptor)
 
     def _measure(self, what, blocked, donor, acceptor) -> None:
-        before = self.now()
+        before, powers = self.now(), self.powers()
         images = self._dark(blocked) if what == "zero" else self._mean()
-        if self.now() != before:
-            raise RuntimeError("the gain or the wavelength was changed meanwhile. Measure again.")
+        second = self._mean(1)[acceptor] if what == "direct" else None
+        if self.now() != before or self.powers() != powers:
+            raise RuntimeError("the gain, the wavelength or the laser power was changed meanwhile. Measure again.")
         names = self.e.channels
         if what == "zero":
             value = [round(float(m.mean()), 2) for m in images]
             self.said = "Zero of " + ", ".join(f"{n}: {v:g}" for n, v in zip(names, value)) + " counts"
+        elif what == "direct":
+            value, error = fret.share_excited(images[acceptor], second, self.d["zero"]["value"][acceptor])
+            value = round(value, 4)
+            self.said = f"The imaging laser excites the acceptor {100 * value:.1f} ± {100 * error:.1f} % as much as the second laser"
         else:
             own, other = (donor, acceptor) if what == "leak" else (acceptor, donor)
             zero = self.d["zero"]["value"]
@@ -78,16 +95,17 @@ class FretCalibration(StageJob):
             value = round(value, 4)
             self.said = f"{names[other]} sees {100 * value:.1f} ± {100 * error:.1f} % of the light in {names[own]}"
         self.d[what] = {**fret.as_measured(value, *before), "made": time.strftime("%Y-%m-%d %H:%M"),
-                        **({} if what == "zero" else {"donor": donor, "acceptor": acceptor})}
+                        **({} if what == "zero" else {"donor": donor, "acceptor": acceptor}), **({"powers": powers} if what == "direct" else {})}
         self.save()
         self.e._msg(f"FRET: {self.said}")
 
     def save(self) -> None:
         save_overrides(self.e.cfg, {"fret": self.d})
 
-    def _mean(self):
-        """[channel][line, pixel], without the flyback."""
-        return self._grab_halves(FRAMES).mean(axis=0)[:, self._job["scan"].flyback_lines:]
+    def _mean(self, laser: int = 0):
+        """[channel][line, pixel], without the flyback. laser: 1 for the frames of the second one, at the depth that is on screen."""
+        scan = self._job["scan"]
+        return self._grab_halves(FRAMES, self.e.layer // scan.lasers * scan.lasers + laser).mean(axis=0)[:, scan.flyback_lines:]
 
     def _shut(self) -> bool:
         is_open = self.e.links["imaging_laser"].state.get("shutter")

@@ -17,20 +17,21 @@ import threading
 
 import numpy as np
 
-from ...engine.config import plays_opto
 from ...engine.device import Wire
+from ...engine.twophoton.beam import Waves, modulators, timed
 from ...engine.twophoton.devices import do_all
 from ...engine.twophoton.scan import GALVOS, waveforms
 from ..ni_aim import AimOutput
-from .ni_resonant import AIM, NiResonant, PulseOutput, has_head
+from ..ni_light import Fed, dark
+from .ni_resonant import AIM, GATES, NiResonant, PulseOutput, has_head, own_laser
 
 
 class PixelPulseOutput(PulseOutput):
     """The TTL input of the opto laser, on a hardware timed digital line with one sample per pixel, clocked by the galvos' samples. The light in
     the turn of every line needs no counters here."""
 
-    def __init__(self, s, pulses, plan):
-        super().__init__({**s, "line_clock_in": f"/{s['device']}/ao/SampleClock"}, pulses)
+    def __init__(self, s, pulses, plan, cfg=None, light=True):
+        super().__init__({**s, "line_clock_in": f"/{s['device']}/ao/SampleClock"}, pulses, cfg, light)
         self.per_line, self.pixel_us = plan.roi[2] + plan.turn_px, plan.pixel_us
 
     def samples(self, first, end):
@@ -50,14 +51,14 @@ class PixelPulseOutput(PulseOutput):
         rate = self.pulses.line_rate_hz
         t = nidaqmx.Task()
         self.tasks.append(t)
-        t.do_channels.add_do_chan(self.line)
+        self._add(t)
         t.timing.cfg_samp_clk_timing(rate * self.per_line, source=self.clock, sample_mode=AcquisitionType.FINITE,
                                      samps_per_chan=self.total * self.per_line)
         room = min(self.total, int(self.AHEAD_S * rate))
         t.out_stream.output_buf_size = room * self.per_line
         t.out_stream.regen_mode = RegenerationMode.DONT_ALLOW_REGENERATION
         self.sent = room
-        t.write(self.samples(0, room), auto_start=False)
+        t.write(self.rows(0, room), auto_start=False)
         t.start()
         self._thread = threading.Thread(target=self._feed, args=(t, max(1, int(self.CHUNK_S * rate))), name="opto pulses", daemon=True)
         self._thread.start()
@@ -77,8 +78,9 @@ class NiGalvos(NiResonant):
         Wire("scan.turn_us", "Time to turn round at the end of a line (µs)", "number", start=True, hint="What these galvos can do: see their manual"),
         Wire("scan.mirror_lag_us", "The mirrors follow their voltage after (µs)", "number", start=True, hint="Brings the two scan directions in line"),
         Wire("scanner.piezo", "Piezo", "ao", needed=False, hint="Without it there are no layers"),
-        Wire("scanner.opto_line", "TTL input of the opto laser", "do_timed", applies=plays_opto),
+        Wire("scanner.opto_line", "TTL input of the opto laser", "do_timed", applies=own_laser),
         *AIM,
+        *GATES,
         Wire("scanner.pixel_clock_out", "Terminal that gives the clock of the pixels to that board", "terminal", needed=False, full=True, applies=has_head),
         Wire("flicker.line", "Monitor on or dark", "do_timed", needed=False),
         Wire("flicker.inverted_line", "Monitor on or dark, inverted", "do_timed", needed=False, hint="For a projector"),
@@ -92,7 +94,7 @@ class NiGalvos(NiResonant):
         self.check_identity(product)
         self.label = f"NI {product} ({self.s['device']}), two galvos"
         self.connected = True
-        do_all(self._opto_dark, self.stop)
+        do_all(self._check_light, self._opto_dark, self.stop)
 
     def start(self, plan, pulses=None):
         """Armed: everything moves when the analog inputs start."""
@@ -110,29 +112,54 @@ class NiGalvos(NiResonant):
         self._volts(["galvo_x", "galvo_y"], [wave["galvo_x"][0], wave["galvo_y"][0]])
         if "piezo" in wave:
             self.piezo_rest_v, self.layered, self.piezo_at = plan.piezo_offset_v, True, None
+        waves = Waves(self.cfg, plan, wave, pulses) if timed(self.cfg) else None
         t = self.task = nidaqmx.Task()
         for k, row in wave.items():
             top = max(1.0, float(np.abs(row).max()))
             t.ao_channels.add_ao_voltage_chan(self._ao(k), min_val=-top, max_val=top)
+        for d in modulators(self.cfg) if waves else ():
+            lo, hi = (float(v) for v in d["limit_v"])
+            t.ao_channels.add_ao_voltage_chan(str(d["analog_line"]), min_val=min(lo, 0.0), max_val=hi)
         rate = 1e6 / plan.pixel_us
         t.timing.cfg_samp_clk_timing(rate, sample_mode=AcquisitionType.CONTINUOUS, samps_per_chan=len(wave["galvo_x"]))
         same_rate(t, rate)
         t.triggers.start_trigger.cfg_dig_edge_start_trig(f"/{self.s['device']}/ai/StartTrigger")
-        t.out_stream.regen_mode = RegenerationMode.ALLOW_REGENERATION
-        t.write(np.stack(list(wave.values())), auto_start=False)
+        if waves:
+            self.feeder = Fed(self.cfg, self.world, self.calm)
+            self.feeder.prepare(t, rate, waves.rows)
+        else:
+            t.out_stream.regen_mode = RegenerationMode.ALLOW_REGENERATION
+            t.write(np.stack(list(wave.values())), auto_start=False)
         if AimOutput.needed(self.cfg, pulses):  # before the galvos, whose samples are the clock of all
             if self.s["pixel_clock_out"]:
                 from nidaqmx.constants import Signal
                 t.export_signals.export_signal(Signal.SAMPLE_CLOCK, str(self.s["pixel_clock_out"]))
             self.aim = AimOutput(self.cfg, pulses, plan.roi[2] + plan.turn_px)
             self.aim.start()
-        if pulses is not None and self._gated:
-            self.output = PixelPulseOutput(self.s, pulses, plan)
-            self.output.start()
+        self._start_output(pulses, PixelPulseOutput, plan)
         t.start()
+        if waves:
+            self.feeder.run(self._gone)
+
+    feeder = None
+
+    def _gone(self):
+        """The voltages could not be given to the board in time, so the mirrors stand still: no light at once, then the shutter. The scan ends by itself (problem)."""
+        do_all(super()._end_task, lambda: dark(self.cfg), lambda: self.set_shutter(False))
+
+    def _end_task(self):
+        feeder, self.feeder = self.feeder, None
+        if feeder is not None:
+            feeder.end()
+        do_all(super()._end_task, *([lambda: dark(self.cfg)] if timed(self.cfg) else []))
+
+    @property
+    def problem(self):
+        return self.feeder.trouble if self.feeder is not None and self.feeder.trouble else super().problem
 
     def moving(self):
-        return self.task is not None and self.task.out_stream.total_samp_per_chan_generated > 0
+        task = self.task
+        return task is not None and task.out_stream.total_samp_per_chan_generated > 0
 
     swings = False
 
