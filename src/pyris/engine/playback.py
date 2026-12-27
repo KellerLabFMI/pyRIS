@@ -24,8 +24,8 @@ It is then played on a clock of its own, RATE_HZ, from the first to the last thi
 
 Files that were not made by pyRIS (other microscopes, TIFF, NWB) are read by formats/. One of them is a whole recording, with all its channels.
 
-Beside the movies there is an _acq.json if that was chosen. _frames.csv and _rois.json are in records_folder, or beside the movie in
-older recordings: see files.py.
+Beside the movies there is an _acq.json if that was chosen. _frames.csv and _rois.json are in records_folder (files.py); without a setup,
+where listing.py finds them in the chosen folder.
 """
 
 from __future__ import annotations
@@ -191,7 +191,7 @@ class Movie:
         return None
 
     def __init__(self, path, records=None, layer: int = 0, part: int | None = None):
-        """records: the folder with its _frames.csv, if that is not beside it. layer: plane of a volume. part: 0 or 1, one image of an image splitter."""
+        """records: the folder with its _frames.csv. None: there is no records_folder, it is looked for beside the movie. layer: plane of a volume. part: 0 or 1, one image of an image splitter."""
         self.path, self.records = Path(path), records
         self.suffix = _split_name(self.path.stem)[1] or self.path.stem
         self.problems: list[str] = []
@@ -258,8 +258,8 @@ class Movie:
         return 0 if self._split is None else 2
 
     def _frames_csv(self) -> Path | None:
-        own = self.path.with_name(self.path.stem + "_frames.csv")
-        return next((p for p in (own, *([Path(self.records) / own.name] if self.records else [])) if p.exists()), None)
+        p = Path(self.records or self.path.parent) / f"{self.path.stem}_frames.csv"
+        return p if p.exists() else None
 
     @property
     def top_count(self) -> int:
@@ -463,8 +463,8 @@ class TifMovie(Movie):
         self.blank = self._blank_frames()
 
     def _frames_csv(self) -> Path | None:
-        name = f"{self.path.stem}_{self.suffix}_frames.csv"
-        return next((p for f in (self.path.parent, self.records) if f and (p := Path(f) / name).exists()), None)
+        p = Path(self.records or self.path.parent) / f"{self.path.stem}_{self.suffix}_frames.csv"
+        return p if p.exists() else None
 
     def frame(self, i: int, whole: bool = False) -> np.ndarray:
         return next(self.rows([i], 0, self.height))
@@ -569,12 +569,12 @@ class Recording:
     @property
     def own_rois(self) -> Path | None:
         """The ROIs that were saved with it."""
-        return next((p for f in (self.folder, self.records) if (p := f / f"{self.base}_rois.json").exists()), None)
+        return p if (p := self.records / f"{self.base}_rois.json").exists() else None
 
     @property
     def brain_regions(self) -> Path | None:
         """The regions on the brain that were saved with it (brainmap.py)."""
-        return next((p for f in (self.folder, self.records) if (p := f / f"{self.base}_brain.json").exists()), None)
+        return p if (p := self.records / f"{self.base}_brain.json").exists() else None
 
     @property
     def mouse(self) -> str:

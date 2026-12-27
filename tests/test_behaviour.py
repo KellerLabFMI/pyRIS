@@ -29,7 +29,7 @@ from pyris.engine.behaviour.face import Face
 from pyris.engine.behaviour.film import FilmReader
 from pyris.engine.behaviour.frames import MANY, PLACES, Frames, Line
 from pyris.engine.behaviour.model import PoseModel
-from pyris.engine.behaviour.settings import BEHAVIOUR, NETWORKS, check, offered, present
+from pyris.engine.behaviour.settings import BEHAVIOUR, NETWORKS, check, offered
 from pyris.engine.behaviour.small import in_the_image, part_of, small
 from pyris.engine.config import REPO_ROOT
 from pyris.engine.playback import find_recordings
@@ -207,13 +207,6 @@ def test_a_network_that_was_put_beside_them_is_offered_by_its_name(only_the_netw
     for name in ("lab-eye.onnx", "pupil.onnx", "notes.txt"):
         (only_the_networks_of_pyris / "behaviour" / name).touch()
     assert offered() == {**NETWORKS, "models/behaviour/lab-eye.onnx": "lab-eye.onnx"}
-
-
-def test_settings_that_name_the_old_folder_still_find_the_network(tmp_path):
-    for old in ("networks/pupil.onnx", str(REPO_ROOT / "networks" / "pupil.onnx")):
-        assert present(old) == "models/behaviour/pupil.onnx" and PoseModel(old, 1).name == "pupil.onnx"
-    for other in ("", "example", "models/behaviour/pupil.onnx", "networks/own.onnx", str(tmp_path / "pupil.onnx")):
-        assert present(other) == other
 
 
 def test_every_network_that_comes_with_pyris_is_offered_and_can_be_used():

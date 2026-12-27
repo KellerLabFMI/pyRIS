@@ -39,7 +39,6 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
   a recording, the frames of each depth and the full result of the frame check are then kept nowhere.
 - Everything else about a recording (`_frames.csv`, `_stim.csv`, `_opto.yaml`, calibration, `_rois.json` with its images, snapshots) is in
   `records_folder`, in subfolders of 1000 stack IDs (`engine/files.py`), so it is found from the name of a movie, also if the movie was moved.
-  Readers look beside the movie first: older recordings have the files there.
 - While a recording runs, Python's search for unused objects is off in the camera processes, and online compression
   leaves the disk alone for 10 s whenever more than 4 frames wait.
 - After Stop or at the end, a camera that still writes waiting frames says so four times a second. The engine gives up a
@@ -362,7 +361,7 @@ against the `.wid` before the raw file may be deleted (off by default).
 ### Checksums (engine/checksums.py)
 
 - The kind is that of the user (`users/<user>/user.yaml`), BLAKE3 without a user. It stands as the name of the value, in a note (`"blake3": "..."`) as in the attributes of an original.
-- `combine` checks a file with the kinds of its note, and keeps them beside the chosen ones. BLAKE2b (20 bytes) is only read. The compressed copy of a `.wid` compares two files with it and keeps nothing.
+- `combine` checks a file with the kinds of its note, and keeps them beside the chosen ones. The compressed copy of a `.wid` compares two files with BLAKE2b and keeps nothing.
 
 ## 6. Opto stimulation (engine/opto.py)
 
@@ -1075,7 +1074,6 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
   which side changed, whatever the clocks say. If both did, the later `saved` wins and the other goes to `users/.replaced`.
   A deleted file goes to `.deleted` in both places; only if it is found there is it deleted on the next computer, so a NAS that was emptied deletes nothing.
   A damaged file never replaces a good one.
-- *Old profiles* (`rigs/<setup>/profiles/<name>.yaml`) are copied once; `users/this_computer.json` lists which.
 - *Themes.* `gui/themes.yaml` gives other values to the colour roles of labstyle, which stays an unchanged copy. `theme.wear` puts them
   into its `COLOR` and applies the style again. Painted items keep the colours they were made with, so an open window is made anew.
   Sizes, fonts, plot lines and image colours are the same in all, and so is the meaning of each colour (tested).

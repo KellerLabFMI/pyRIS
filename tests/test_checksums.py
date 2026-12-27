@@ -11,14 +11,12 @@ def test_the_kinds_are_what_they_are_called(tmp_path):
     data = bytes(range(256)) * 1000
     (tmp_path / "a").write_bytes(data)
     assert checksums.of(tmp_path / "a", "sha256") == hashlib.sha256(data).hexdigest()
-    assert checksums.of(tmp_path / "a", "blake2b") == hashlib.blake2b(data, digest_size=20).hexdigest()
     (tmp_path / "abc").write_bytes(b"")  # the value of the authors for no data
     assert checksums.of(tmp_path / "abc") == "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
 
 
 def test_a_note_says_its_kind():
     assert checksums.told({"name": "a", "sha256": "12"}) == {"sha256": "12"}
-    assert checksums.told({"blake2b": "34"}) == {"blake2b": "34"}  # from before
     assert checksums.told({"name": "a", "error": "gone"}) == {}
 
 

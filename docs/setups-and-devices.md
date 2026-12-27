@@ -103,11 +103,9 @@ git ignores. For all computers it can be entered in the private settings of the 
 - **The auxiliary computer of a setup** is one setup, named after it with `-aux`: rig4-2p and rig4-2p-aux. Its `rig.yaml` is the auxiliary recorder. The VR controller and
   the virtual reality on the same computer are its parts, in the folders `vrcontrol` and `vr`, and a page of the recorder. So is the behaviour camera (folder `behaviour`)
   of [rig1-wf-2c-aux](../rigs/rig1-wf-2c-aux/behaviour/TODO.md) and [rig2-wf-1c-aux](../rigs/rig2-wf-1c-aux/behaviour/TODO.md). Where the inputs of the recorder are not known yet,
-  the `rig.yaml` is that of the VR controller. A part can be opened alone: `--rig "rig4-2p-aux vrcontrol"`. Settings, profiles and private settings under the names from before
-  24 December 2026 (rig4-aux, rig4-vrcontrol) are still used: `engine/renamed.py`.
+  the `rig.yaml` is that of the VR controller. A part can be opened alone: `--rig "rig4-2p-aux vrcontrol"`.
 - **A setup on a single computer** has no `-aux`: what else runs there are parts of it, in folders of its own. rig1-wf-optostim has the VR controller (`vrcontrol`) and the
-  fibre photometry (`photometry`), rig1-wf-1c-4x the VR controllers (`vrcontrol`) and the displays (`vr`) of its four setups. Until 27 December 2026 these were setups
-  (rig1-wf-optostim-aux, rig1-wf-optostim-photometry, rig1-wf-1c-4x-aux); their old names, settings and profiles are still used.
+  fibre photometry (`photometry`), rig1-wf-1c-4x the VR controllers (`vrcontrol`) and the displays (`vr`) of its four setups.
 - **A user can take a module out**, or put it back, in *Settings, Computers*. The choice is kept in the user's profile; no file has to be edited.
 - **Which setups belong together** is in the `rig.yaml` of the imaging setup, or chosen in *Settings, Computers*: `auxrec: {rig4-2p-aux: aux}`,
   `ephys: {rig4-ephys: aux}`, `behaviour: {behaviour-camera: aux}`, `vr: {rig4-2p-aux: aux}`. `aux` and `imaging` say which computer has the device. The auxiliary recorder
@@ -180,7 +178,7 @@ parts:
 - A unit of a part is `vrcontrol/A`. A program in the folder of another setup has its whole place: the EEG of rig2-wf-1c runs on Listener 1 (`rig.computers_of` in its
   `rig.yaml`), so its section `rig2-wf-1c/eeg` is in the file of rig2-wf-1c-aux.
 - A section whose name fits nothing on that computer is not used. The start window says so.
-- A file for one program alone (`pyris/rigs/rig1-wf-2c-aux/behaviour/rig.yaml`), as before 27 December 2026, still counts and comes over its section.
+- A file for one program alone (`pyris/rigs/rig1-wf-2c-aux/behaviour/rig.yaml`) is not read.
 
 | Private repository | Here |
 |---|---|

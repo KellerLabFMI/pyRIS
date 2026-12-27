@@ -104,8 +104,6 @@ Choose the user first, then the setup. That opens the profile this user has on t
   again, with the devices.
 - **Closing** asks when settings were changed.
 - `uv run pyris --rig SETUP --profile USER` (or `USER/PROFILE`) skips the questions.
-- Profiles from before there were users are carried over at the first start. Each one became a user of that name; "Anna opto" became
-  the profile *opto* of Anna if there is an Anna. The old files in `rigs/<setup>/profiles/` stay as they are.
 
 **On the NAS:** profiles are saved on this computer and copied to the NAS, so a user finds them on every PC. pyRIS opens without the NAS too,
 and copies them later. If a profile was changed on two PCs meanwhile, the one saved last is used; the other one is kept in
@@ -229,7 +227,7 @@ that belongs to no setup. The page *Data viewer* of every imaging setup is the s
   is in. *With subfolders* leaves the ones below out. A large folder fills the list while it is looked through; the newest 1,000 are shown.
 - Click a recording to open it. On a setup the newest recording of its own folders opens by itself; in a chosen folder nothing does.
 - **Your choices** for the 3D view, the hologram, the search for cells, the signals and the size of a pixel are the same on every setup and here, and follow you to other
-  computers with your profiles. Older profiles have the size of a pixel of each setup: these are taken over once.
+  computers with your profiles.
 - What belongs to one stack ID is put together, also when images, auxiliary recorder and records are in different folders below the chosen one. Choose a folder
   above all of them. A copy of a recording is listed as a recording of its own.
 - Files that only end like a recording are left out of the list: masks of cells, results of DeepLabCut, videos without the files of the behaviour camera.

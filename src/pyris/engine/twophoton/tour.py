@@ -114,7 +114,7 @@ class Tour(StageJob):
 
     # ------------------------------------------------------------------ before the start
     def complete(self) -> list:
-        """All saved locations of this setup; those from before this existed get the present settings, not ticked."""
+        """All saved locations of this setup; those without settings of their own, such as the origin and places from Iris, get the present ones, not ticked."""
         for p in self.e.map.locations:
             if "kind" not in p.record:
                 p.record = {"on": False, **present_settings(self.e, p.at)}

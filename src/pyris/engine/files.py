@@ -3,7 +3,7 @@
 The save folder gets only the movies with their settings (.wid and .wii, .bin and .ini), and if they are chosen in Settings, Storage,
 the _acq.json with all details (storage.save_details) and the compressed copy (.h5).
 Everything else about a recording is in records_folder, in subfolders of 1000 stack IDs like the stack IDs themselves, so that it is
-found from the name of the movie. Recordings from before have these files beside the movies; the readers look there first."""
+found from the name of the movie."""
 
 from __future__ import annotations
 
