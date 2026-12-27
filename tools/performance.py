@@ -1,8 +1,8 @@
 """Is this version slower than another one? Measures both on this computer, in turns, and says what differs much.
 
-    uv run --extra twophoton python tools/performance.py                        (against origin/master)
-    uv run --extra twophoton python tools/performance.py --against 1a2b3c4      (any commit, branch or tag)
-    uv run --extra twophoton python tools/performance.py --since                (measures the fixed older version SINCE too)
+    uv run --extra digitizer-ni-flexrio python tools/performance.py                        (against origin/master)
+    uv run --extra digitizer-ni-flexrio python tools/performance.py --against 1a2b3c4      (any commit, branch or tag)
+    uv run --extra digitizer-ni-flexrio python tools/performance.py --since                (measures the fixed older version SINCE too)
 
 Everything is simulated: no device is opened, no setting of this pyRIS is changed. It takes a few minutes; let the computer do nothing
 else meanwhile. A time is the shortest of several rounds, because other programs can only make it longer. What looks much slower is measured

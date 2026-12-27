@@ -1,7 +1,7 @@
 """First test of the FPGA card of a two-photon setup, without light and without the window of pyRIS.
 
-    uv run --extra twophoton python tools/card_test.py rig4-2p "C:\\path\\to\\the.lvbitx"          only opens the card
-    uv run --extra twophoton python tools/card_test.py rig4-2p "C:\\path\\to\\the.lvbitx" --scan   also takes frames, with the
+    uv run --extra digitizer-ni-flexrio python tools/card_test.py rig4-2p "C:\\path\\to\\the.lvbitx"          only opens the card
+    uv run --extra digitizer-ni-flexrio python tools/card_test.py rig4-2p "C:\\path\\to\\the.lvbitx" --scan   also takes frames, with the
                                                                                                resonant scanner on
 
 Close Iris first: only one program can use the card. For --scan the laser is off or its own shutter closed, and the PMTs are off.

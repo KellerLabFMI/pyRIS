@@ -35,7 +35,7 @@ from pyris.engine.config import REPO_ROOT
 from pyris.engine.playback import find_recordings
 
 for library in ("av", "onnxruntime"):
-    pytest.importorskip(library, reason="uv sync --extra behaviour")
+    pytest.importorskip(library, reason="uv sync --extra behaviour-camera")
 SAVE = {**BEHAVIOUR["save"], "format": "eye"}  # without losses, so that images can be compared
 
 
@@ -195,7 +195,7 @@ def test_what_cannot_be_used_is_said(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="export_model"):
         trackers.load(settings()["tracking"] | {"model": str(tmp_path / "wrong.onnx")}, 300, 200)
     monkeypatch.setitem(__import__("sys").modules, "onnxruntime", None)
-    with pytest.raises(RuntimeError, match="uv sync --extra behaviour"):
+    with pytest.raises(RuntimeError, match="uv sync --extra behaviour-camera"):
         trackers.load(settings()["tracking"], 300, 200)
     assert trackers.load(settings(on=False)["tracking"], 300, 200) is None
 
@@ -687,7 +687,7 @@ def test_the_files_of_a_recording_as_a_video(make, tmp_path):
 def test_without_the_library_for_videos_it_says_so_before_the_recording(make, monkeypatch):
     e = make(listen=False)
     monkeypatch.setitem(__import__("sys").modules, "av", None)
-    with pytest.raises(RuntimeError, match="uv sync --extra behaviour"):
+    with pytest.raises(RuntimeError, match="uv sync --extra behaviour-camera"):
         e.set_saving(format="avi")
     assert e.cfg["save"]["format"] == "eye"
     e.cfg["save"]["format"] = "avi"

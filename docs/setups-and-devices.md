@@ -42,28 +42,35 @@
 | Setup | Install pyRIS with | Also needed on the PC |
 |---|---|---|
 | none (simulated devices) | `uv sync` | |
-| pco cameras | `uv sync --extra hardware` | pco.sdk with the Silicon Software (Basler) ME4 Camera Link runtime |
-| Photometrics camera | `uv sync --extra photometrics` | PVCAM runtime |
-| Hamamatsu ORCA camera | `uv sync --extra cameras` (adds pylablib-lightweight) | Hamamatsu's DCAM-API |
-| Andor Zyla, Sona or Marana camera | `uv sync --extra cameras` | Andor's SDK3, which comes with Solis |
+| pco.edge or pco.panda camera | `uv sync --extra camera-pco` (adds pco) | pco.sdk with the Silicon Software (Basler) ME4 Camera Link runtime |
+| Photometrics Prime 95B, Prime BSI or Kinetix camera | `uv sync --extra camera-photometrics` (adds pyvcam) | PVCAM runtime |
+| Hamamatsu ORCA camera | `uv sync --extra camera-hamamatsu` (adds pylablib-lightweight) | Hamamatsu's DCAM-API |
+| Andor Zyla, Neo, Sona or Marana camera | `uv sync --extra camera-andor` (adds pylablib-lightweight) | Andor's SDK3, which comes with Solis |
 | Thorlabs Kiralux or Quantalux camera | `uv sync` | Thorlabs' program ThorCam |
-| Basler or FLIR camera for imaging | `uv sync --extra cameras` (adds harvesters) | Basler pylon or FLIR Spinnaker, with its GenTL producer |
-| [miniscope](miniscope.md) | `uv sync --extra miniscope` | nothing: Windows has the driver of the Miniscope DAQ |
-| two-photon | `uv sync --extra twophoton` (adds nifpga) | |
+| Basler camera for imaging | `uv sync --extra camera-basler` (adds harvesters) | Basler pylon, with its GenTL producer |
+| FLIR camera for imaging | `uv sync --extra camera-flir` (adds harvesters) | FLIR Spinnaker, with its GenTL producer |
+| [miniscope](miniscope.md) | `uv sync --extra camera-miniscope` (adds OpenCV) | nothing: Windows has the driver of the Miniscope DAQ |
+| two-photon with an NI 5772 digitizer on a FlexRIO card | `uv sync --extra digitizer-ni-flexrio` (adds nifpga) | NI R Series / FlexRIO driver (NI-RIO) |
+| two-photon with the PMTs at an NI board | `uv sync` | |
 | Open Ephys acquisition board | `uv sync` | the libraries that the Open Ephys program installs |
 | Luigs & Neumann micromanipulator with the SM-5 or SM-10 | `uv sync` | its control box at a serial port |
 | Scientifica PatchStar, MicroStar or IVM micromanipulator | `uv sync` | its Motion Card at a COM port; LinLab closed |
-| Sensapex uMp-3 or uMp-4 micromanipulator | `uv sync --extra manipulators` (adds the maker's library) | a network cable to its control unit |
-| XDAQ | `uv sync --extra xdaq` | the maker's driver; Thunderbolt 3 or USB4 |
-| [Harp Behavior board](harp.md) | `uv sync --extra harp` (adds harp-serial and harp-behavior) | |
+| Sensapex uMp-3 or uMp-4 micromanipulator | `uv sync --extra manipulator-sensapex` (adds the maker's library) | a network cable to its control unit |
+| XDAQ | `uv sync --extra electrodes-xdaq` (adds pyxdaq) | the maker's driver; Thunderbolt 3 or USB4 |
+| [Harp Behavior board](harp.md) | `uv sync --extra behaviour-board-harp` (adds harp-serial and harp-behavior) | |
 | Neuropixels at a PXIe basestation or OneBox | `uv sync` | [Windows, Open Ephys with its plugin *Neuropixels PXI*, the calibration of the probe](ephys.md#neuropixels-probes) |
-| Neuropixels 2.0 at an XDAQ | `uv sync --extra xdaq` | the maker's driver, the calibration of the probe |
+| Neuropixels 2.0 at an XDAQ | `uv sync --extra electrodes-xdaq` | the maker's driver, the calibration of the probe |
 | SpikeGadgets Main Control Unit | `uv sync` | [a network card of its own](ephys.md#spikegadgets) |
 | SpikeGadgets Main Control Unit at USB | `uv sync` | [the D2XX driver of FTDI](ephys.md#at-the-usb-socket) |
-| behaviour camera | `uv sync --extra behaviour` (adds PyAV, ONNX Runtime and Harvesters) | the software of the camera's maker ([Basler, FLIR, Allied Vision](behaviour-camera.md#cameras-of-basler-flir-and-allied-vision)), or NI-IMAQdx (NI Vision Acquisition Software) |
+| behaviour camera | `uv sync --extra behaviour-camera` (adds PyAV, ONNX Runtime and Harvesters) | the software of the camera's maker ([Basler, FLIR, Allied Vision](behaviour-camera.md#cameras-of-basler-flir-and-allied-vision)), or NI-IMAQdx (NI Vision Acquisition Software) |
+| optical mouse at the ball (VR controller) | `uv sync --extra ball-mouse` (adds pyvisa) | NI-VISA, and the driver for this mouse |
+| virtual reality on a projector or on displays | `uv sync --extra vr-screen` (adds GLFW and ModernGL) | |
+| finding cells and spines in the Data viewer and in Quests | `uv sync --extra find-cells-spines` (adds ONNX Runtime) | |
 | every setup | | NI-DAQmx driver, and the [private settings](#private-settings) |
 
 Python packages come from PyPI through uv, not conda.
+
+**Several parts:** name all of them in one command, such as `uv sync --extra camera-pco --extra behaviour-camera`. Each `uv sync` removes the parts that it does not name.
 
 ```
 uv run pyris                               # the program
@@ -306,7 +313,9 @@ on all setups.
      `engine/board.py` or `engine/laser.py`.
   2. List in its `wiring` what only the person at the setup can know: lines, ports, serial numbers (`Wire` in `engine/device.py`). A line that
      nobody has entered is an empty text, and the driver must not use it.
-  3. Add its file in `devices/`. Nothing else has to be changed.
+  3. Add its file in `devices/`. Nothing else has to be changed, unless the driver needs a Python package.
+  4. If it does, add an extra of its own in `pyproject.toml`, named `<kind>-<maker or model>` with the kind as its folder in `drivers/`, such as
+     `camera-pco`. Never widen the extra of another maker. Add it to the tables in `README.md` and under [Installing and starting](#installing-and-starting).
 - **Only a line, without a program of its own** (an LED, a sensor on an analog input): a file in `devices/` with `kind: led` or `kind: signal` and
   an `entry`, which a setup gets in this list of its `rig.yaml`.
 

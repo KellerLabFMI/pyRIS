@@ -289,7 +289,7 @@ def test_the_highest_acceleration_goes_with_every_order(of, lib):
 
 def test_without_the_package_it_says_what_to_install(monkeypatch):
     monkeypatch.setattr(ump.importlib.util, "find_spec", lambda name: None)
-    with pytest.raises(RuntimeError, match="uv sync --extra manipulators"):
+    with pytest.raises(RuntimeError, match="uv sync --extra manipulator-sensapex"):
         ump.library()
 
 

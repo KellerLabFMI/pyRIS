@@ -48,7 +48,7 @@ def library():
     """The maker's library, as it lies in their package."""
     found = importlib.util.find_spec("sensapex")
     if found is None:
-        raise RuntimeError("the package sensapex is not installed (uv sync --extra manipulators)")
+        raise RuntimeError("the package sensapex is not installed (uv sync --extra manipulator-sensapex)")
     file = Path(found.origin).with_name({"win32": "um.dll", "darwin": "libum.dylib"}.get(sys.platform, "libum.so"))
     try:
         lib = ctypes.CDLL(str(file))

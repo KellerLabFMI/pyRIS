@@ -26,7 +26,7 @@ from ..config import REPO_ROOT
 from .frames import MOST_PARTS
 from .settings import EXAMPLE, present
 
-MISSING = "ONNX Runtime is not installed. In the folder of pyRIS: uv sync --extra behaviour"
+MISSING = "ONNX Runtime is not installed. In the folder of pyRIS: uv sync --extra behaviour-camera"
 KEPT = 2  # cores that are left to the camera and to all other programs
 
 

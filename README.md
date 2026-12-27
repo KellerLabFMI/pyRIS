@@ -7,7 +7,7 @@
   </picture>
 </h1>
 
-One program to record neural activity, structure and behaviour: two-photon, widefield, ePhys, fibre photometry and more.
+One program to record and control neural activity, structure and behaviour: two-photon, widefield, ephys, fibre photometry and more.
 
 [![Tests of the last night](https://raw.githubusercontent.com/KellerLabFMI/pyRIS/coverage/tests.svg)](https://github.com/KellerLabFMI/pyRIS/tree/coverage#night-by-night)
 [![Test coverage](https://raw.githubusercontent.com/KellerLabFMI/pyRIS/coverage/coverage.svg)](https://github.com/KellerLabFMI/pyRIS/tree/coverage)
@@ -57,20 +57,36 @@ To look at recordings in any folder, no setup is needed: press [Data viewer](doc
 
 1. Install the drivers of the devices: NI-DAQmx on every setup, and those of the cameras
    ([list](docs/setups-and-devices.md#installing-and-starting)).
-2. Install pyRIS with what the setup needs. For several, put them in one command (`uv sync --extra hardware --extra behaviour`):
+2. Install pyRIS with what the setup needs. Each part has a name: a device is called after its kind and its maker, a function after what it does.
+   Put all of them into one command, because each `uv sync` removes the parts that it does not name:
 
-   | Setup | Command |
-   |---|---|
-   | pco cameras | `uv sync --extra hardware` |
-   | Photometrics camera | `uv sync --extra photometrics` |
-   | Hamamatsu, Andor, Basler or FLIR camera | `uv sync --extra cameras` |
-   | two-photon | `uv sync --extra twophoton` |
-   | behaviour camera | `uv sync --extra behaviour` |
-   | electrodes with an XDAQ | `uv sync --extra xdaq` |
-   | optical mouse at the ball (VR controller) | `uv sync --extra vrcontrol` |
-   | virtual reality | `uv sync --extra vr` |
-   | spines in 3D | `uv sync --extra spines` |
-   | miniscope | `uv sync --extra miniscope` |
+   ```
+   uv sync --extra camera-pco --extra behaviour-camera
+   ```
+
+   | Device | Command | For |
+   |---|---|---|
+   | pco camera | `uv sync --extra camera-pco` | pco.edge, pco.panda |
+   | Photometrics camera | `uv sync --extra camera-photometrics` | Prime 95B, Prime BSI, Kinetix |
+   | Hamamatsu camera | `uv sync --extra camera-hamamatsu` | ORCA |
+   | Andor camera | `uv sync --extra camera-andor` | Zyla, Neo, Sona, Marana |
+   | Basler camera, for imaging | `uv sync --extra camera-basler` | ace |
+   | FLIR camera, for imaging | `uv sync --extra camera-flir` | Blackfly S |
+   | Miniscope | `uv sync --extra camera-miniscope` | UCLA Miniscope V3, V4 and MiniLFOV at a Miniscope DAQ |
+   | Two-photon digitizer | `uv sync --extra digitizer-ni-flexrio` | NI 5772 on a FlexRIO card (PXIe-7965R, PXIe-7975R) |
+   | XDAQ | `uv sync --extra electrodes-xdaq` | electrodes and Neuropixels 2.0 at an XDAQ of KonteX |
+   | Sensapex micromanipulator | `uv sync --extra manipulator-sensapex` | uMp-3, uMp-4 |
+   | Harp Behavior board | `uv sync --extra behaviour-board-harp` | nose pokes, valves and other inputs |
+   | Optical mouse at the ball | `uv sync --extra ball-mouse` | running, for the VR controller |
+
+   | Function | Command | What is in it |
+   |---|---|---|
+   | Behaviour camera | `uv sync --extra behaviour-camera` | writing videos, live tracking of body parts and the pupil, cameras of Basler, FLIR and Allied Vision |
+   | Virtual reality | `uv sync --extra vr-screen` | drawing the scene on a projector or on displays |
+   | Finding cells and spines | `uv sync --extra find-cells-spines` | networks that find cells in time series and spines in z series, in the Data viewer and in Quests |
+
+   Everything else, such as NI boards, Thorlabs cameras, stages, lasers and the Open Ephys board, needs only `uv sync`. What the computer needs besides:
+   [Installing and starting](docs/setups-and-devices.md#installing-and-starting).
 
 3. Start it with `uv run pyris`. For a setup that is not in the list, press *New setup*: choose what it records and its devices, and enter the lines you know
    ([how](docs/setups-and-devices.md#adding-a-setup)).

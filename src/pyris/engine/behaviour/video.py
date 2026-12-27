@@ -9,8 +9,8 @@ A video has no times, only a rate. When each image was taken is in <name>_eye_ti
     ms        since the start signal rose
     clock_ms  on the clock of this program, as in an .eye file
 
-    uv run --extra behaviour python -m pyris.engine.behaviour.video S1-T350000_eye.avi --to-eye   makes S1-T350000.eye of it, for programs that read only that
-    uv run --extra behaviour python -m pyris.engine.behaviour.video S1-T350000_eye.avi --repair   a copy with an index, if the program had ended in the middle
+    uv run --extra behaviour-camera python -m pyris.engine.behaviour.video S1-T350000_eye.avi --to-eye   makes S1-T350000.eye of it, for programs that read only that
+    uv run --extra behaviour-camera python -m pyris.engine.behaviour.video S1-T350000_eye.avi --repair   a copy with an index, if the program had ended in the middle
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ import numpy as np
 
 from .eyefile import EyeWriter, _File, about_of, read_eye
 
-MISSING = "The library for videos is not installed. In the folder of pyRIS: uv sync --extra behaviour. Or save the images uncompressed (.eye)."
+MISSING = "The library for videos is not installed. In the folder of pyRIS: uv sync --extra behaviour-camera. Or save the images uncompressed (.eye)."
 RATE = 30.0  # said in a video whose camera has only just started. The times are in the .csv
 
 

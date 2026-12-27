@@ -594,7 +594,7 @@ def test_a_table_that_cannot_be_written_is_told_once(tmp_path):
 def test_an_arena_camera_records_along_without_a_wire(tmp_path):
     """The miniscope program says when the first image of each file came. The camera beside it begins and ends with that."""
     for library in ("av", "onnxruntime"):
-        pytest.importorskip(library, reason="uv sync --extra behaviour")
+        pytest.importorskip(library, reason="uv sync --extra behaviour-camera")
     import copy
 
     from pyris.engine.behaviour.engine import BehaviourEngine
