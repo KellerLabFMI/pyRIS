@@ -61,7 +61,7 @@ def run(number, pipe) -> None:
         import glfw
         import moderngl
     except ImportError as error:
-        pipe.send(("error", f"{error.name} is missing: install pyRIS with the packages of the virtual reality (extra vr)"))
+        pipe.send(("error", f"{error.name} is missing: install pyRIS with the packages of the virtual reality (extra vr-screen)"))
         return
     try:
         if not glfw.init():
