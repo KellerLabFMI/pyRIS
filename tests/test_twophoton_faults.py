@@ -404,6 +404,7 @@ class Port:
     def close(self): ...
 
 
+@pytest.mark.usefixtures("first_checks_done")
 def test_rotation_stage_ends_a_move_before_the_next(tmp_path, monkeypatch):
     import serial
     busy = [0]

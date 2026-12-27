@@ -122,6 +122,9 @@ class Tour(StageJob):
         if rounds < 1:
             raise ValueError("At least one round is needed.")
         e.check_channels()
+        first = getattr(e.links["stage"].driver, "first_use", None)
+        if first and first.most("um") is not None:
+            raise ValueError(f"No tour yet. {first.why('um')}")
         now, need, places = e.position(), 0, copy.deepcopy(places)
         for p in places * min(rounds, 2):  # also the way from the last one back to the first
             try:

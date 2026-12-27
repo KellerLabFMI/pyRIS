@@ -1,0 +1,337 @@
+"""Untested devices: the checklist, what is refused until it is done, the report, and the window. The equipment comes first."""
+
+import json
+import os
+import sys
+import time
+from types import SimpleNamespace
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from pyris import drivers
+from pyris.engine import firstuse, report
+from pyris.engine.config import REPO_ROOT, load_config
+from pyris.engine.firstuse import FAILS, SKIPPED, WORKS
+from pyris.engine.twophoton.devices import Power, Stage
+
+MOVES_OR_LIGHTS = ("laser", "imaging_laser", "power", "stage", "manipulator", "scanner", "detector", "board", "led", "analog_out", "modulation", "pulse_out",
+                   "valves", "electrodes", "patch", "lines", "sound_out", "led_switch", "vr_marker")
+
+
+@pytest.fixture
+def cfg():
+    c = load_config(REPO_ROOT / "rigs" / "rig2-2p" / "rig.yaml", session=False)
+    c["hardware"]["stage"] = "mpc-200"
+    c["stage"].update(com_port="COM9", shared_line=False)
+    for n, (a, x) in enumerate(c["stage"]["axes"].items()):
+        x.update(motor=n + 1 if n < 3 else None, min=-5000, max=5000)
+    return c
+
+
+@pytest.fixture
+def trial(cfg):
+    return next(t for t in firstuse.trials(cfg) if t.kind == "stage")
+
+
+def check(trial, name):
+    return next(c for c in trial.checks if c.id == name)
+
+
+def do(trial, until=None, answer=WORKS):
+    for c in trial.checks:
+        if c.id == until:
+            return
+        trial.set(c, answer)
+
+
+# ------------------------------------------------------------------ the list of checks
+def test_every_check_is_complete_and_what_can_do_damage_has_safeguards():
+    file = firstuse._file()
+    assert set(file["kinds"]) <= {*drivers.KINDS, "led", "any"}
+    for kind, about in file["kinds"].items():
+        checks = [firstuse.Check(**c) for c in about["checks"]]
+        assert len({c.id for c in checks}) == len(checks), kind
+        assert all(c.do.endswith(".") and c.see.endswith(".") for c in checks), kind
+        risky = [c for c in checks if c.risk]
+        assert not risky or len(about.get("before") or ()) >= 1, f"{kind}: nothing to confirm before a risk"
+        assert not checks[0].risk or kind == "power" or kind == "sound_out", f"{kind}: begins with a risk"
+        assert not [c for c in checks if c.most and not c.risk], kind
+        most = [c.most for c in checks if c.most]
+        assert all(a[u] <= b[u] for a, b in zip(most, most[1:]) for u in a if u in b), f"{kind}: small steps come first"
+    for kind in MOVES_OR_LIGHTS:
+        assert any(c.get("risk") for c in file["kinds"][kind]["checks"]), kind
+    for kind in ("stage", "manipulator", "laser", "power"):
+        assert any(c.get("most") for c in file["kinds"][kind]["checks"]), kind
+    for name in file["drivers"]:
+        kind, _, driver = name.partition("/")
+        assert driver in drivers.drivers(kind), name
+
+
+def test_every_driver_can_be_looked_at(cfg):
+    for kind in (*drivers.KINDS, "led"):
+        for driver in drivers.drivers(kind):
+            if driver != drivers.SIMULATED:
+                assert firstuse._code(kind, driver)
+
+
+# ------------------------------------------------------------------ the order
+def test_a_risk_opens_only_after_everything_before_it(trial):
+    small, middle = check(trial, "small"), check(trial, "middle")
+    ready = {"confirmed": True, "answers": True, "recording": False}
+    assert not trial.locked(trial.checks[0], False, False, True)  # looking is always possible
+    assert "above first" in trial.locked(small, **ready)
+    do(trial, "small")
+    assert not trial.locked(small, **ready)
+    assert "Tick" in trial.locked(small, **{**ready, "confirmed": False})
+    assert "does not answer" in trial.locked(small, **{**ready, "answers": False})
+    assert "recorded" in trial.locked(small, **{**ready, "recording": True})
+    trial.set(small, SKIPPED)
+    assert "left out" in trial.locked(middle, **ready)
+    trial.set(small, FAILS)
+    assert "failed" in trial.locked(middle, **ready)
+    trial.set(small, WORKS)
+    assert not trial.locked(middle, **ready)
+
+
+def test_without_limits_nothing_moves(cfg):
+    cfg["stage"]["axes"]["x"]["max"] = None
+    t = next(t for t in firstuse.trials(cfg) if t.kind == "stage")
+    do(t, "small")
+    assert "travel of x" in t.locked(check(t, "small"), True, True, False)
+
+
+def test_answers_stay_and_end_with_a_change(cfg, trial):
+    do(trial)
+    assert trial.all_work and trial.most() == {}
+    end = time.time() + 10
+    while not trial.path.exists() or len(json.loads(trial.path.read_text(encoding="utf-8"))) < len(trial.checks):
+        assert time.time() < end
+        time.sleep(0.01)
+    firstuse._answers.clear()  # as after a new start
+
+    def again():
+        return next(t for t in firstuse.trials(cfg) if t.kind == "stage")
+    assert again().all_work
+    cfg["stage"]["axes"]["x"]["max"] = 4000  # less travel is no other stage
+    assert again().all_work
+    cfg["stage"]["axes"]["x"]["invert"] = not cfg["stage"]["axes"]["x"].get("invert")
+    t = again()
+    assert t.done == 0 and t.outdated() and t.most()["um"] == 10
+
+
+def test_a_broken_file_opens_everything(trial):
+    trial.path.parent.mkdir(parents=True)
+    trial.path.write_text("[1", encoding="utf-8")
+    assert trial.done == 0 and trial.most()["um"] == 10
+
+
+# ------------------------------------------------------------------ what is refused meanwhile
+class FakeStage(Stage):
+    def __init__(self, cfg):
+        super().__init__(cfg)
+        self.at, self.moves = {a: 0.0 for a in self.axes}, []
+
+    def position(self):
+        return dict(self.at)
+
+    def _move(self, target):
+        self.moves.append(target)
+        self.at.update(target)
+
+    def _stop(self):
+        pass
+
+
+def test_a_stage_makes_small_moves_first(cfg, trial):
+    s = FakeStage(cfg)
+    s.released, s.first_use = "", firstuse.limit(cfg, "stage", trial.driver, trial.device)
+    s.move_to({"x": 10})
+    with pytest.raises(ValueError, match="at most 10 µm.*Try untested devices"):
+        s.move_to({"x": 60})
+    with pytest.raises(ValueError):
+        s.move_to({"y": 5, "x": 25})  # nothing moves if one axis goes too far
+    assert s.moves == [{"x": 10}]
+    do(trial, "middle")
+    s.move_to({"x": 100})
+    with pytest.raises(ValueError, match="at most 100"):
+        s.move_to({"x": 300})
+    do(trial, "again")
+    s.move_to({"x": 3000})
+    with pytest.raises(ValueError, match="allowed travel"):
+        s.move_to({"x": 6000})
+    trial.set(check(trial, "again"), FAILS)  # a failure, also a late one: as at the beginning
+    with pytest.raises(ValueError, match="at most 10 µm"):
+        s.move_to({"x": 0})
+
+
+def test_laser_power_stays_low(cfg):
+    class P(Power):
+        def _write(self, fraction):
+            self.written = fraction
+    p = P(cfg)
+    p.first_use = firstuse.limit(cfg, "power", "elliptec", None)
+    p.set_percent(5)
+    with pytest.raises(ValueError, match="at most 5"):
+        p.set_percent(6)
+    assert p.written == 0.05
+    p.set_percent(0)
+    from pyris.engine.laser import Laser
+    laser = Laser(cfg)
+    laser.first_use = firstuse.limit(cfg, "laser", "obis", drivers.devices()["obis-473"])
+    top = float(cfg["laser"]["max_power_mw"])
+    assert laser.max_mw == laser.status()["max_mw"] == pytest.approx(top / 10)
+    laser.set_power(top / 10)
+    with pytest.raises(ValueError, match="checklist"):
+        laser.set_power(top / 5)
+    do(laser.first_use.trial)
+    laser.set_power(top)
+    with pytest.raises(ValueError, match="max_power_mw"):
+        laser.set_power(top * 1.1)
+
+
+def test_only_real_untested_devices_have_a_limit(cfg, monkeypatch):
+    import dataclasses
+    device = drivers.devices()["mpc-200"]
+    assert firstuse.limit(cfg, "stage", "mpc200", device) is not None
+    assert firstuse.limit(cfg, "stage", "mpc200", dataclasses.replace(device, tried=True)) is None
+    assert firstuse.limit(cfg, "digitizer", "ni_analog", None) is None
+    seen = []
+    cls = drivers.load("stage", "mpc200")
+    monkeypatch.setattr(cls, "open", lambda self: seen.append(self.first_use))
+    drivers.connect(cfg, "stage")
+    assert seen[0].most("um") == 10  # already there when it opens
+    simulated = {**cfg, "_simulate": True}
+    assert drivers.connect(simulated, "stage")[0].first_use is None and firstuse.trials(simulated) == []
+
+
+# ------------------------------------------------------------------ the driver
+def test_the_driver_and_what_it_needs(cfg, trial, monkeypatch):
+    found = {f.name: f for f in firstuse.driver_state(trial)}
+    assert found["Package pyserial"].state == "ok"
+
+    def gone(name):
+        raise firstuse.importlib.metadata.PackageNotFoundError(name)
+    monkeypatch.setattr(firstuse.importlib.metadata, "version", gone)
+    camera = firstuse.Trial(load_config(REPO_ROOT / "rigs" / "rig2-wf-1c" / "rig.yaml", session=False), "camera", "dcam")
+    found = {f.name: f for f in firstuse.driver_state(camera)}
+    assert found["Package pylablib-lightweight"].state == "error" and "--extra cameras" in found["Package pylablib-lightweight"].text
+    assert "DCAM-API of Hamamatsu" in found
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="files of Windows")
+def test_the_version_of_a_library():
+    assert firstuse.file_version("kernel32.dll").startswith(("6.", "10."))
+    assert firstuse.file_version("there_is_no_such.dll") == ""
+
+
+def test_broken_settings_keep_the_lowest_limit(trial, monkeypatch):
+    do(trial, "middle")
+    assert trial.most()["um"] > 10
+    monkeypatch.setattr(firstuse, "_print", lambda *a: 1 / 0)
+    assert firstuse.Trial(trial.cfg, trial.kind, trial.driver, trial.device).most()["um"] == 10
+
+
+# ------------------------------------------------------------------ the report
+def test_the_report(trial):
+    do(trial, "middle")
+    trial.set(check(trial, "middle"), FAILS, r"moved 1000 instead of 100, seen by mueller")
+    found = [firstuse.Found("Package pyserial", "ok", "Version 3.5")]
+    r = report.of_device(trial, found, True, "Sutter MPC-200 (COM9)", None, {"mueller"})
+    assert r.title == "Untested device does not work as expected: " + trial.name + " (stage/mpc200)"
+    assert "**middle: does not work.**" in r.text and "moved 1000 instead of 100" in r.text and "mueller" not in r.text
+    assert "small: works." in r.text and "stop: not done." in r.text and "Version 3.5" in r.text and "COM9" in r.text
+    assert report.FAULT in r.text and not report.too_long(r.title, r.text)
+    do(trial)
+    r = report.of_device(trial, found, True, "", None)
+    assert "Untested device works" in r.title and report.FAULT not in r.text and r.log == ""
+    for c in trial.checks:  # every field full: it still fits into a link
+        trial.set(c, WORKS, "a long note " * 6)
+    r = report.of_device(trial, found, True, "", None)
+    assert not report.too_long(r.title, r.text) and all(f"- {c.id}: works." in r.text for c in trial.checks)
+
+
+# ------------------------------------------------------------------ the window
+@pytest.fixture
+def app():
+    from PySide6 import QtWidgets
+
+    from labstyle import apply_style
+    a = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    apply_style(a)
+    return a
+
+
+def engine(cfg):
+    e = SimpleNamespace(cfg=cfg, kinds=("stage",), stops=[], told=[], state="idle", answers=True)
+    e.device_state = lambda kind: {"connected": e.answers, "label": "Sutter MPC-200 (COM9)", "error": "no answer"}
+    e.stop_stage = lambda: e.stops.append(1)
+    e._msg = lambda *a: e.told.append(a)
+    return e
+
+
+def test_the_window(app, cfg, trial, monkeypatch):
+    from pyris.gui import firstuse_window
+    monkeypatch.setattr(firstuse_window.helpers, "recording", lambda: False)
+    monkeypatch.setattr(firstuse_window.alone, "running", lambda: {})
+    e = engine(cfg)
+    button = firstuse_window.TryButton(e)
+    button.click()
+    w = button.window_
+    w.choice.setCurrentIndex([t.kind for t in w.trials].index("stage"))
+    end = time.time() + 20
+    while not w.found:
+        assert time.time() < end
+        app.processEvents()
+        w.refresh()
+    rows = {r.check.id: r for r in w.rows}
+
+    def say(row, answer):
+        row.answer.setCurrentIndex(row.answer.findData(answer))
+        row.answer.activated.emit(row.answer.currentIndex())
+    assert w.stop_btn.isVisible() and not rows["small"].answer.isEnabled() and rows["position"].answer.isEnabled()
+    for name in ("start", "position", "scale", "deeper"):
+        say(rows[name], WORKS)
+    assert not rows["small"].answer.isEnabled() and "Tick" in rows["small"].lock.text()
+    for box in w.ticks:
+        box.setChecked(True)
+    assert rows["small"].answer.isEnabled() and "at most" in w.head.text() and not e.stops
+    w._confirmed_at -= w.CONFIRMED_S + 1  # nobody has answered for a long time
+    w.refresh()
+    assert not rows["small"].answer.isEnabled() and not any(b.isChecked() for b in w.ticks)
+    for box in w.ticks:
+        box.setChecked(True)
+    e.answers = False
+    w.refresh()
+    assert not rows["small"].answer.isEnabled() and "does not answer" in w.device_row.text()
+    e.answers = True
+    w.refresh()
+    rows["small"].text.setText("went 100 µm")
+    say(rows["small"], FAILS)
+    assert e.stops == [1] and not rows["middle"].answer.isEnabled() and "failed" in w.head.text()  # it is stopped at once
+    w.stop_btn.click()
+    assert e.stops == [1, 1]
+    w.report_btn.click()
+    while w.report_window.report is None:
+        assert time.time() < end + 20
+        app.processEvents()
+        time.sleep(0.01)
+    assert "went 100 µm" in w.report_window.text.toPlainText() and w.report_window.text.textCursor().selectedText() == report.FAULT
+    w.report_window.close()
+    w.close()
+    assert button.window_ is None
+    assert firstuse.Trial(cfg, "stage", "mpc200", drivers.devices()["mpc-200"]).failed
+
+
+def test_the_button_is_only_there_for_untested_devices(app, cfg):
+    from PySide6 import QtWidgets
+
+    from pyris.gui.firstuse_window import TryButton
+    page = QtWidgets.QWidget()
+    lay = QtWidgets.QVBoxLayout(page)
+    here, simulated = TryButton(engine(cfg)), TryButton(engine({**cfg, "_simulate": True}))
+    lay.addWidget(here)
+    lay.addWidget(simulated)
+    page.show()
+    assert here.isVisible() and not simulated.isVisible()
+    page.close()

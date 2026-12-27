@@ -53,6 +53,7 @@ from pathlib import Path
 
 import yaml
 
+from ..engine import firstuse
 from ..engine.config import REPO_ROOT, YAML_LOADER
 
 WIDEFIELD = ("camera", "board", "laser")
@@ -264,6 +265,8 @@ def connect(cfg: dict, kind: str, index: int = 0, **links):
         dev = cls(own, index, **links) if kind == "camera" else cls(own, **links)
         if d is not None and not cls.simulated:
             dev.match = d.match
+        if not cls.simulated:
+            dev.first_use = firstuse.limit(own, kind, driver, d)
         try:
             return dev, dev.open(), d.id if d is not None else ""
         except Exception as error:

@@ -12,6 +12,7 @@ from ...engine.twophoton.settings import pmt_name
 from .. import theme
 from ..borders import SIDE, Borders
 from ..devices_page import _Card, where
+from ..firstuse_window import TryButton
 from ..log_panel import LogPanel
 
 
@@ -41,7 +42,8 @@ class DevicesPage(QtWidgets.QWidget):
                                     "settings need a restart.")
         self.connect_btn.clicked.connect(self._connect_all)
         self.message = theme.Status()
-        v.addLayout(theme.side_by_side((self.connect_btn, 0), (self.message, 1)))
+        self.try_btn = TryButton(engine)
+        v.addLayout(theme.side_by_side((self.connect_btn, 0), (self.try_btn, 0), (self.message, 1)))
         if sim:
             v.addWidget(theme.label("Simulated: " + ", ".join(NAMES[k].lower() for k in sim) + ". "
                                     + ("Chosen at the start of the program." if cfg.get("_simulate")

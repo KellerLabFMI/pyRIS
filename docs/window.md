@@ -191,6 +191,7 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 ## Devices and test outputs
 
 The Devices page has a card for each device, with its address and status, *Connect all*, and the log with INFO, WARN and ERROR.
+*Try untested devices…* is a checklist for devices that pyRIS has never been used with, and ends in a report: see [Untested devices](setups-and-devices.md#untested-devices).
 
 *Test outputs*, on the page *Channels*, switches light sources, shutters and trigger lines by hand to check the wiring. All of them go off when you leave the
 page or start Live or a recording.

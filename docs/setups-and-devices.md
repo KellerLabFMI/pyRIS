@@ -247,8 +247,34 @@ other programs that run the same device, and tried with imitations only. They ar
 A device that pyRIS has never been used with is called **untested**: in the lists where it is chosen, on the page Devices, in the checklist at the start and in the log file. This
 does not mean that something is wrong with it. It means that nobody has seen yet that it does the right thing, so look at it the first time, with nothing in reach that could be damaged.
 
-Once it has done what it should on a setup, write `tried: true` in its file in `devices/` and open a pull request that says what was checked. It then is no longer called untested,
-on all setups.
+**Trying it.** On the page Devices, *Try untested devices…* opens a checklist for each untested device and its driver. It is there only if the setup uses one, not with simulated devices.
+
+1. **Driver:** which packages and which program of the maker it needs, which version is installed, and whether the device answers.
+2. **Before you go on:** what has to be true before anything moves, lights or gets a voltage, with the limits that are entered in *Settings*. The ticks go away after 15 minutes.
+3. **Checks:** what to do in the ordinary pages, and what should happen. Say for each whether it works, and write down what you saw.
+
+*Report…* makes an issue for GitHub from the checklist, in the same way as an [error report](window.md#reporting-an-error). You see and change the text first, and nothing is sent before you
+press *Create* on GitHub. Please report too when everything works.
+
+**Safeguards.** They hold on every page, also if the checklist is never opened:
+
+| Device | At first | After the first checks have worked |
+|---|---|---|
+| Stage | moves of at most 10 µm or 1° | 100 µm or 5°, then 1,000 µm or 10° until Stop, the limits and the hand control are checked |
+| Micromanipulator | moves inwards of at most 10 µm; the way out is always free | 100 µm, then 1,000 µm |
+| Laser | 10 % of its highest power | the highest power in *Settings* |
+| Two-photon laser power | 5 %; no z series that raises the power above it | the highest power in *Settings* |
+
+- The checklist itself moves, lights and switches nothing. It only has a Stop button.
+- A check with a risk opens only when all checks above it are done, none has failed, everything is ticked, the device answers and nothing is recorded.
+- If a check fails, the lowest limits hold again, and a failed check with a risk also stops the device.
+- After a change of the driver, or of the lines and scales that are entered for it, all its checks are open again.
+- A tour through several places needs a stage without these limits.
+
+The answers are kept on this computer, in `data/first_use/`.
+
+**When everything works,** write `tried: true` in its file in `devices/` and open a pull request that says what was checked, with the number of the report. It then is no longer called
+untested, on all setups, and the limits of the table are gone.
 
 ## Adding a device
 
@@ -259,6 +285,8 @@ on all setups.
   2. List in its `wiring` what only the person at the setup can know: lines, ports, serial numbers (`Wire` in `engine/device.py`). A line that
      nobody has entered is an empty text, and the driver must not use it.
   3. Add its file in `devices/`. Nothing else has to be changed.
+  4. Look at the checks of its kind in `src/pyris/drivers/checks.yaml`. Under `drivers` there, add which program of the maker it needs and what is special about it.
+     A new kind of device gets a few general checks until it has its own. Whatever moves, lights or drives something needs `before`, `risk` and, where a large value does damage, `most`.
 - **Only a line, without a program of its own** (an LED, a sensor on an analog input): a file in `devices/` with `kind: led` or `kind: signal` and
   an `entry`, which a setup gets in this list of its `rig.yaml`.
 

@@ -86,6 +86,7 @@ def test_every_driver_and_device_file_can_be_used():
             assert not set(values) - have[section], d.id
 
 
+@pytest.mark.usefixtures("first_checks_done")
 def test_swapped_device_is_found_with_its_own_settings(lab):
     cfg = cfg_with(laser="auto")
     for there, limit in (("blue", 50.0), ("red", 30.0)):  # never above the setup's own limit of 50 mW
@@ -335,6 +336,7 @@ class Talks:
         self.open = False
 
 
+@pytest.mark.usefixtures("first_checks_done")
 def test_cobolt_laser(monkeypatch):
     import serial
     state = {"l": "1", "p": "0.0"}

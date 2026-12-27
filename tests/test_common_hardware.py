@@ -104,6 +104,7 @@ class Mpc(Line):
         self.waiting += b"\r"
 
 
+@pytest.mark.usefixtures("first_checks_done")
 def test_mpc200(monkeypatch):
     c = Mpc(monkeypatch)
     dev = stage("mpc-200", 16)
@@ -170,6 +171,7 @@ class MotionCard(Line):
 
 @pytest.mark.parametrize("version, per_um", [("2", 10), ("3", 100)])
 @pytest.mark.parametrize("baud", [9600, 38400])
+@pytest.mark.usefixtures("first_checks_done")
 def test_scientifica_scale_goes_by_the_version_of_the_card(monkeypatch, version, per_um, baud):
     c = MotionCard(monkeypatch)
     c.version, c.baud = version, baud
@@ -355,6 +357,7 @@ class Mount(Line):
         return b"0GS02\r\n" if self.time_out else f"0PO{self.at:08X}\r\n".encode()
 
 
+@pytest.mark.usefixtures("first_checks_done")
 def test_elliptec(monkeypatch):
     c = Mount(monkeypatch)
     power = drivers.connect(cfg_of("power", "elliptec", zero_deg=10.0), "power")[0]

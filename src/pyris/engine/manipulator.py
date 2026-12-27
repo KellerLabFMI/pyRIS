@@ -515,6 +515,12 @@ class Manipulator:
                 raise Refused(f"{to:,.0f} µm is deeper than allowed ({float(s['deepest_um']):,.0f} µm).")
         elif abs(target - here) > float(s["longest_um"]):
             raise Refused(f"A way of {abs(target - here):,.0f} µm is longer than allowed ({float(s['longest_um']):,.0f} µm).")
+        first = self._device.first_use
+        if first and not out:  # the way out of the brain is always free
+            try:
+                first.check(NAMES[axis], target - here, "um")
+            except ValueError as error:
+                raise Refused(str(error)) from None
         fastest = float(s["fastest_in_um_s" if inwards or axis in INWARD and deeper is None else "fastest_um_s"])
         if speed > fastest:
             raise Refused(f"{speed:g} µm/s is faster than allowed {'inwards ' if inwards else ''}({fastest:g} µm/s).")

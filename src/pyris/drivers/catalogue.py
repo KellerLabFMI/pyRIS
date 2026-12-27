@@ -125,10 +125,12 @@ def notes(cfg: dict, kind: str) -> list[str]:
     return [n for k, d in _drivers_of(cfg) if k == kind and (n := load(k, d).note)]
 
 
-def places(cfg: dict) -> list[Place]:
-    """Everything that has to be, or can be, entered for the devices of this setup."""
+def places(cfg: dict, only: str | None = None) -> list[Place]:
+    """Everything that has to be, or can be, entered for the devices of this setup, or for one kind of them."""
     out = {}
     for kind, driver in _drivers_of(cfg):
+        if only not in (None, kind):
+            continue
         for w in _wiring(kind, driver):
             if w.applies is not None and not w.applies(cfg):
                 continue

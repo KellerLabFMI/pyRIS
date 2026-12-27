@@ -19,6 +19,7 @@ from ..engine.config import has_opto, load_config, rig_name, setup_id, whole_set
 from . import tables, theme
 from .borders import SIDE, Borders
 from .devices_page import _Card
+from .firstuse_window import TryButton
 from .later import Later
 from .log_panel import LogPanel
 from .page_list import MODULES, module_of
@@ -218,6 +219,8 @@ class Devices(QtWidgets.QWidget):
             self.connect_btn.setToolTip("Try again to connect what is not connected. Changed settings need a restart.")
             self.connect_btn.clicked.connect(lambda: self._connect(window, connect))
             panel.body.addWidget(self.connect_btn, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
+        self.try_btn = TryButton(self.engine)
+        panel.body.addWidget(self.try_btn, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
         panel.body.addStretch(1)
         columns.add(panel, 440)
         self.log = getattr(window, "log", None) or LogPanel(self.engine)
