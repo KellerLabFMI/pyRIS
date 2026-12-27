@@ -12,7 +12,7 @@ import pytest
 from pynwb import NWBHDF5IO, validate
 from test_ephys_traces import ephys
 
-from pyris.engine import combine, lineup, notes
+from pyris.engine import checksums, combine, lineup, notes
 from pyris.engine.auxrec.lvdfile import LvdWriter
 from pyris.engine.combine import CombineError
 from pyris.engine.compression import compress_wid
@@ -408,7 +408,7 @@ def test_two_files_with_one_name(recording, tmp_path):
 
 def note(kind, setup, folder, names, finished=True, expects=()):
     return {"kind": kind, "setup": setup, "finished": finished, "expects": list(expects),
-            "files": [{"name": n, "folder": str(folder), "bytes": (folder / n).stat().st_size, "blake2b": notes.checksum(folder / n)} for n in names]}
+            "files": [{"name": n, "folder": str(folder), "bytes": (folder / n).stat().st_size, "blake3": checksums.of(folder / n)} for n in names]}
 
 
 def test_what_the_programs_have_noted(recording, tmp_path):
@@ -434,6 +434,25 @@ def test_what_the_programs_have_noted(recording, tmp_path):
     with pytest.raises(CombineError, match="S1-T350012_patch.dat"):
         whole(BASE, folders, tmp_path, noted, again=True, say=quiet)
     assert made.read_bytes() == was
+
+
+def test_every_kind_of_checksum(recording, tmp_path):
+    """Each file keeps the kind of its note, also that from before; the others get the chosen one."""
+    folders, *_ = recording
+    def noted(kind, name, folder):
+        return {"kind": "imaging", "setup": "rig9", "finished": True, "expects": [], "files": [{"name": name, "folder": str(folder), kind: checksums.of(folder / name, kind)}]}
+    told = [noted("blake2b", f"{BASE}_ch525.wid", folders[0]), noted("blake3", f"{BASE}.lvd", folders[1])]
+    made = whole(BASE, folders, tmp_path, told, say=quiet, checksum="sha256")
+    with h5py.File(made) as f:
+        kinds = {name: checksums.told(g.attrs)[0] for name, g in f["general/pyris/originals"].items()}
+    assert kinds.pop(f"{BASE}_ch525.wid") == "blake2b" and kinds.pop(f"{BASE}.lvd") == "blake3" and set(kinds.values()) == {"sha256"}
+    assert all(combine.check(made).values())
+    whole(BASE, folders, tmp_path, say=quiet, again=True)  # with another kind it is still seen that nothing is lost
+    with h5py.File(made) as f:
+        assert {checksums.told(g.attrs)[0] for g in f["general/pyris/originals"].values()} == {"blake3"}
+    out = tmp_path / "back"
+    for path in combine.restore(made, out, say=quiet):
+        assert any((folder / path.name).is_file() and (folder / path.name).read_bytes() == path.read_bytes() for folder in folders)
 
 
 def test_a_raw_file_that_has_changed_since(recording, tmp_path):

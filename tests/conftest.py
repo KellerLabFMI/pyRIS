@@ -151,9 +151,10 @@ def own_log(tmp_path_factory):
 @pytest.fixture(autouse=True)
 def own_notes(tmp_path_factory):
     """No test leaves notes about its recordings on this computer, or in the folder that all setups share. Gives the folder used instead."""
-    from pyris.engine import notes
+    from pyris.engine import notes, nwb
     folder = tmp_path_factory.mktemp("notes")
     with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(nwb, "WAITING", folder / "nwb")
         patch.setattr(notes, "LOCAL", folder / "local")
         patch.setattr(notes, "shared_folder", lambda: (folder / "shared", True))
         yield folder

@@ -25,7 +25,7 @@ from ..detach import seen
 from ..limit_tip import LimitTip
 from ..log_panel import LogPanel
 from ..recording_list import RecordingsPanel
-from ..settings_page import RESTART, SettingsPage, _Field as F
+from ..settings_page import RESTART, SettingsPage, _Field as F, nwb_file
 from ..stim_page import StimPage
 from ..vr.page import VRPlace
 from ..triggers import share
@@ -62,12 +62,12 @@ class RateTip(LimitTip):
 
 def sections(cfg: dict) -> list[tuple]:
     return [
-        ("General", ("file_prefix", "vr_controller_file", "vr_stimulus_file", "min_free_disk_gb"), RESTART, [
+        ("General", ("file_prefix", "nwb", "vr_controller_file", "vr_stimulus_file", "min_free_disk_gb"), RESTART, [
              F(("vr_controller_file",), "File with the settings of the VR controller",
                tip="The VR controller on this computer writes it. The settings go into the .ach file. Empty: there is none."),
             F(("vr_stimulus_file",), "File with what the virtual reality shows",
               tip="The virtual reality on this computer writes it. A recording of the 2D tunnel or of sparse noise then gets a .vrd file. Empty: there is none."),
-            F(("file_prefix",), "File name prefix"),
+            F(("file_prefix",), "File name prefix"), *nwb_file(cfg),
             F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
         ("Stimulation", ("hardware", "pulse_out", "sound_out"), RESTART, [
             F(("hardware", "pulse_out"), "Board with the stimulation lines", "choice", choices("pulse_out")),

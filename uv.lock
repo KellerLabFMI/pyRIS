@@ -46,6 +46,28 @@ wheels = [
 ]
 
 [[package]]
+name = "blake3"
+version = "1.0.12"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/3d/0a/9a90b16517890b7e16de25ad51bc9ce956d1ec288fed5975f9822845dfb4/blake3-1.0.12.tar.gz", hash = "sha256:6eca83e10558cd387d895bcad7b3202c84c92f03fa6d19d0dc63e98a9e8d0915", size = 117832, upload-time = "2026-12-06T22:12:16.163Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ec/51/5e785dc9cfcaa70389509d96ee61dda0d117699a267a49921fdd5bc7d0c7/blake3-1.0.12-cp312-cp312-macosx_10_12_x86_64.whl", hash = "sha256:da848b9a570cd1cdd6d8fb42db281c879360b09c9a4896bfe42a32ceb2816cd7", size = 342268, upload-time = "2026-12-06T22:10:17.031Z" },
+    { url = "https://files.pythonhosted.org/packages/07/6c/cf808d67bc24288e7702359700bedfd0bcb413d415dfff9427d52444c7fe/blake3-1.0.12-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:6e260c7c2757b443df42696c7bf1ad70fa3ae0ea9b50bfbac068d6bb608942ff", size = 325510, upload-time = "2026-12-06T22:10:18.762Z" },
+    { url = "https://files.pythonhosted.org/packages/4f/60/500315f3ed73c84db0d594fcf0a2996fa5f12ba8fa2e4cfc73e240afdf24/blake3-1.0.12-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:2e616b75bc8d4baf7116fc5bc4217d1511b74cf37d1e60ada8ec06c855bd1ad3", size = 369824, upload-time = "2026-12-06T22:10:20.222Z" },
+    { url = "https://files.pythonhosted.org/packages/35/a2/5da18cccac88b0b4ce6a984620add62f61c0007198921ea049bee173e4c7/blake3-1.0.12-cp312-cp312-manylinux2014_armv7l.manylinux_2_17_armv7l.whl", hash = "sha256:95d253d715dbe9cfb6d88817fba9fb50cc116eb45ee1b0092b5c9ec1399a0501", size = 372436, upload-time = "2026-12-06T22:10:21.805Z" },
+    { url = "https://files.pythonhosted.org/packages/72/85/a1af76d40798dddf06751bb5ecccdf8ca405b33ae854c1311c938e184617/blake3-1.0.12-cp312-cp312-manylinux2014_i686.manylinux_2_17_i686.whl", hash = "sha256:2f5dfcc220fdd02177509ad3c4899b79cb008413c5039edd0403118116356e61", size = 439007, upload-time = "2026-12-06T22:10:23.26Z" },
+    { url = "https://files.pythonhosted.org/packages/00/94/c569dc92245f4b7ef2b671514f3b17f79c0c179fda5c4807e172b52e5460/blake3-1.0.12-cp312-cp312-manylinux2014_ppc64le.manylinux_2_17_ppc64le.whl", hash = "sha256:193621400ccb5758c02fae88d3c810611365e155e076b7bff6d6b2aa8692adfc", size = 481783, upload-time = "2026-12-06T22:10:24.51Z" },
+    { url = "https://files.pythonhosted.org/packages/66/33/49ca1fd2e158fbefbd0bd49f214ca346ee25d83953616bcff32a92e2ce5e/blake3-1.0.12-cp312-cp312-manylinux2014_s390x.manylinux_2_17_s390x.whl", hash = "sha256:83ab18c9d7b4484739c52aa9611deea3df864905024c833288fdcbfc7a9c6391", size = 386273, upload-time = "2026-12-06T22:10:26.196Z" },
+    { url = "https://files.pythonhosted.org/packages/db/81/69b8ef1d2766b2658657ebc2708a0b4de771b63cd6ac1ef263d6092ed910/blake3-1.0.12-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:eb6d54ee4e770d6e486cc5a1a3d9894c0789b19ea961c04956d6d3891e7bda7b", size = 381044, upload-time = "2026-12-06T22:10:27.604Z" },
+    { url = "https://files.pythonhosted.org/packages/cf/da/b2221acb6af4e1675483b13b5ade67eb4a3763d46998093e89d916bda42e/blake3-1.0.12-cp312-cp312-manylinux_2_31_riscv64.whl", hash = "sha256:942ebdf3310ce79d4a083079998bb3408359a814680ffd2ac81148b05b1d15cf", size = 369282, upload-time = "2026-12-06T22:10:28.979Z" },
+    { url = "https://files.pythonhosted.org/packages/e4/1a/cf48e88fd1efdc80e5538e91c3dd5ea28d470f364aadb2bfe1a235eb49d5/blake3-1.0.12-cp312-cp312-musllinux_1_1_aarch64.whl", hash = "sha256:828677a197566a2c952fe52de5415a9b020d7ea00af7cf4896cf3dda126b1c9f", size = 546136, upload-time = "2026-12-06T22:10:30.223Z" },
+    { url = "https://files.pythonhosted.org/packages/da/d4/5b250ea70f8e25de7300909b1dffd91725ec52dbaccb8a5688c79ed89968/blake3-1.0.12-cp312-cp312-musllinux_1_1_x86_64.whl", hash = "sha256:f29ff737f9e94ea1fe99cb14a9e7fb1a62f282ad83099d2e00d425a8e9d0b7bb", size = 588297, upload-time = "2026-12-06T22:10:31.62Z" },
+    { url = "https://files.pythonhosted.org/packages/ff/56/9eaa367609381bbda97a28027821204208b4ad28cf788d269cb16e3a85a6/blake3-1.0.12-cp312-cp312-win32.whl", hash = "sha256:53c8a96a67723b9d30078f61ce2c47aeff68a05f8885278e480333f123ebe5a5", size = 230207, upload-time = "2026-12-06T22:10:32.921Z" },
+    { url = "https://files.pythonhosted.org/packages/84/0f/0680ddecb9b8e7cb33a07430239ff430334e140992efc40c06192fd8741b/blake3-1.0.12-cp312-cp312-win_amd64.whl", hash = "sha256:2601e1ea8994c3403dc0d249c08c02c1bdd28b1ba4f36ca61ce19aa64d203b7b", size = 218102, upload-time = "2026-12-06T22:10:34.202Z" },
+    { url = "https://files.pythonhosted.org/packages/cf/78/08ae6239c62d3871f0575f0f8954060270bd3fd5c5c2c0a161f2da27ed43/blake3-1.0.12-cp312-cp312-win_arm64.whl", hash = "sha256:f5a47e337a123c45c423cd0892b5d47222876c47370a338a4480b1f411fb3d60", size = 208912, upload-time = "2026-12-06T22:10:35.547Z" },
+]
+
+[[package]]
 name = "certifi"
 version = "2026.11.20"
 source = { registry = "https://pypi.org/simple" }
@@ -743,6 +765,7 @@ name = "pyris"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "blake3" },
     { name = "cryptography" },
     { name = "czifile" },
     { name = "h5py" },
@@ -753,6 +776,7 @@ dependencies = [
     { name = "nidaqmx" },
     { name = "numpy" },
     { name = "oiffile" },
+    { name = "pynwb" },
     { name = "pyqtgraph" },
     { name = "pyserial" },
     { name = "pyside6-essentials" },
@@ -765,9 +789,6 @@ dependencies = [
 behaviour = [
     { name = "av" },
     { name = "onnxruntime" },
-]
-combine = [
-    { name = "pynwb" },
 ]
 hardware = [
     { name = "pco" },
@@ -798,13 +819,13 @@ coverage = [
 ]
 dev = [
     { name = "packaging" },
-    { name = "pynwb" },
     { name = "pytest" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "av", marker = "extra == 'behaviour'" },
+    { name = "blake3", specifier = ">=1.0.8" },
     { name = "cryptography" },
     { name = "czifile", specifier = ">=2026.12.12" },
     { name = "glfw", marker = "extra == 'vr'" },
@@ -821,7 +842,7 @@ requires-dist = [
     { name = "onnxruntime", marker = "extra == 'behaviour'" },
     { name = "onnxruntime", marker = "extra == 'spines'" },
     { name = "pco", marker = "extra == 'hardware'" },
-    { name = "pynwb", marker = "extra == 'combine'", specifier = ">=4.3" },
+    { name = "pynwb", specifier = ">=4.3" },
     { name = "pyqtgraph" },
     { name = "pyserial", specifier = ">=3.5" },
     { name = "pyside6-essentials", specifier = ">=6.7.3,<6.8" },
@@ -832,13 +853,12 @@ requires-dist = [
     { name = "scipy" },
     { name = "tifffile", specifier = ">=2026.12.12" },
 ]
-provides-extras = ["hardware", "photometrics", "twophoton", "spines", "behaviour", "vrcontrol", "xdaq", "combine", "vr"]
+provides-extras = ["hardware", "photometrics", "twophoton", "spines", "behaviour", "vrcontrol", "xdaq", "vr"]
 
 [package.metadata.requires-dev]
 coverage = [{ name = "coverage", specifier = ">=7.10" }]
 dev = [
     { name = "packaging" },
-    { name = "pynwb", specifier = ">=4.3" },
     { name = "pytest" },
 ]
 

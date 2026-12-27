@@ -17,7 +17,6 @@ are read for their checksums only while nothing is recorded on this computer. No
 from __future__ import annotations
 
 import datetime
-import hashlib
 import json
 import os
 import re
@@ -27,14 +26,14 @@ import time
 from collections import deque
 from pathlib import Path
 
-from . import helpers
-from .config import REPO_ROOT, private_file, read_yaml, rig_name
+from . import checksums, helpers, nwb
+from .config import REPO_ROOT, private_file, read_yaml, resolve_path, rig_name
+from .linked import from_outside
 from .savefile import write_bytes, write_text
 from .stackid import PER_FOLDER
 from .users import LAB_FILE
 
 LOCAL = REPO_ROOT / "data" / "recording_notes"  # waiting/: not in the folder yet. test/: of stack IDs that are not the lab's
-PIECE = 4 * 1024 * 1024  # bytes that are read at once
 # Which files of a recording are whose. Two programs can write a list of pulses: if both save into the same folder, both name it
 MINE = {"imaging": r"_[^_.]+\.(wid|wii|bin|ini|h5)|\.tif|_acq\.json|(_[^_.]+)?_frames\.csv|_ref_.+\.png|_rois\.json|_e?stim\.csv|_opto\.yaml"
                    r"|_galvo_calibration\.yaml",
@@ -49,6 +48,13 @@ def shared_folder() -> tuple[Path | None, bool]:
         return None, False
     path = Path(text)
     return (path, False) if path.is_absolute() else (REPO_ROOT / path, True)
+
+
+def _beside_numbers(cfg: dict) -> str:
+    """For a setup that was made in the start window, and as long as no folder is entered: beside the file with the running stack ID, which all its computers
+    share (shared.py). So its Main knows what the Listeners have recorded."""
+    name = str(cfg.get("current_stack_id_file") or "")
+    return str(resolve_path(cfg, name).with_name("recording_notes")) if name and (cfg.get("rig") or {}).get("made_in_pyris") else ""
 
 
 def folder_of(top, number: int) -> Path:
@@ -72,18 +78,6 @@ def read(top, number: int) -> list[dict]:
     return list(out.values())
 
 
-def checksum(path, between=lambda: None) -> str:
-    """BLAKE2b, as in compression.py. between: called before each piece."""
-    h = hashlib.blake2b(digest_size=20)
-    with open(path, "rb") as f:
-        while True:
-            between()
-            piece = f.read(PIECE)
-            if not piece:
-                return h.hexdigest()
-            h.update(piece)
-
-
 def are_tests(engine) -> bool:
     """Whether the stack IDs that a listener gets are not the lab's: those of the program around it, otherwise it has simulated devices itself."""
     around = getattr(getattr(engine, "host", None), "engine", None)
@@ -104,6 +98,7 @@ class Notes:
         self._new: deque[dict] = deque()
         self._lock, self._wake, self._thread = threading.Lock(), threading.Event(), None
         self._told = False  # that the folder cannot be reached
+        nwb.go_on(say)  # with what was left when pyRIS was closed
 
     # ------------------------------------------------------------------ for the engines
     def sign_in(self, cfg: dict, number, base: str, test: bool, **about) -> None:
@@ -126,6 +121,7 @@ class Notes:
     def _put(self, cfg, number, base, test, which, about, files=None) -> None:
         source = re.sub(r"[^\w-]+", "-", f"{rig_name(cfg)}_{self.kind}")
         self._new.append({"number": number, "base": base, "test": bool(test), "which": which, "source": source, "files": files, "since": time.monotonic(),
+                          "beside": _beside_numbers(cfg), "nwb": which == "out" and nwb.makes(cfg), "checksum": checksums.chosen(cfg),
                           "note": {"recording": base, "setup": rig_name(cfg), "kind": self.kind, "computer": socket.gethostname().lower(), **about}})
         with self._lock:
             if self._thread is None:
@@ -170,13 +166,15 @@ class Notes:
             job["note"]["stack_id"] = job["number"]
             del job["since"]
             write_text(self._waiting(job), json.dumps(job, indent=1))
+            if job["nwb"]:
+                nwb.ask(job["number"], job["base"], job["files"]["folders"], self._top(job), job["test"], self.say, job["checksum"])
         folder = self.local / "waiting"
         for path in sorted(folder.glob("*.json"), key=lambda p: p.name) if folder.is_dir() else ():
             if self._new:  # a recording has just begun
                 return 0
             try:
                 job = json.loads(path.read_text(encoding="utf-8"))
-                top = self._top(job["test"])
+                top = self._top(job)
             except (ValueError, KeyError):
                 path.replace(path.with_suffix(".damaged"))
                 continue
@@ -187,7 +185,7 @@ class Notes:
                 continue
             if job["files"] is not None:
                 try:
-                    job["note"]["files"] = self._files(job["base"], **job["files"])
+                    job["note"]["files"] = self._files(job["base"], **job["files"], checksum=checksums.known(job.get("checksum")))
                 except _Later:
                     pauses.append(self.LOOK_S)
                     continue
@@ -211,16 +209,18 @@ class Notes:
         path.parent.mkdir(parents=True, exist_ok=True)
         return path
 
-    def _top(self, test: bool) -> Path | None:
-        if test:
+    def _top(self, job: dict) -> Path | None:
+        if job["test"]:
             top, own = self.local / "test", True
         else:
             top, own = shared_folder()
+            if own and job.get("beside"):
+                top = Path(job["beside"])
         if top is not None and own:
             top.mkdir(parents=True, exist_ok=True)
         return top
 
-    def _files(self, base: str, folders, mine: str) -> list[dict]:
+    def _files(self, base: str, folders, mine: str, checksum: str) -> list[dict]:
         def between():
             if self.rests():
                 raise _Later
@@ -231,11 +231,12 @@ class Notes:
                 names = sorted(e.name for e in os.scandir(folder) if ours.fullmatch(e.name))
             except OSError:
                 continue
+            outside = from_outside(folder) if names else ""
             for path in (folder / n for n in names):
-                about = {"name": path.name, "folder": str(folder)}
+                about = {"name": path.name, "folder": str(folder), "network": outside}
                 try:
                     before = path.stat()
-                    about.update(bytes=before.st_size, modified=before.st_mtime, blake2b=checksum(path, between))
+                    about.update(bytes=before.st_size, modified=before.st_mtime, **{checksum: checksums.of(path, checksum, between)})
                     after = path.stat()
                     if (after.st_size, after.st_mtime) != (before.st_size, before.st_mtime):
                         raise _Later  # something is still written

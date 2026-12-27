@@ -319,6 +319,20 @@ against the `.wid` before the raw file may be deleted (off by default).
 - NWB: the lab's part is in `general/pyris`. pynwb does not read a file with a group of its own in `/scratch`.
 - Every engine test that looks at its files with `found_of` also combines them, and compares what is restored (tests/test_recorded.py).
 
+### NWB file of each recording (engine/nwb.py)
+
+- `nwb: true` is written into the `rig.yaml` of a setup made in the start window (`newrig.empty`). Everywhere else the default is false: setups of the lab, and those
+  made before this was there.
+- One program makes the file: that of the window with the images (`nwb.can`), not a page in it, not a Listener. It asks when its own notes are written.
+- What is to be made is a small file in `data/nwb`. A process of its own with low priority makes it, one at a time on a computer (`busy`), with `combine(..., images=True)`.
+- It stops between two pieces of 32 MB while anything is recorded here (`helpers.recording`). Measured on Linux with 4 cores: at most 0.2 s after the start.
+- Chunks are compressed with several cores (`combine._put`) and written as they are; HDF5 itself uses one. What is read back is what decides, not how it was written.
+
+### Checksums (engine/checksums.py)
+
+- The kind is that of the user (`users/<user>/user.yaml`), BLAKE3 without a user. It stands as the name of the value, in a note (`"blake3": "..."`) as in the attributes of an original.
+- `combine` checks a file with the kind of its note, and keeps that one. BLAKE2b (20 bytes) is only read. The compressed copy of a `.wid` compares two files with it and keeps nothing.
+
 ## 6. Opto stimulation (engine/opto.py)
 
 - Targets: point, circle or rectangle in sensor pixels of the calibration camera. Circles and

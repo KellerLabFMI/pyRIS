@@ -10,7 +10,7 @@ import re
 from PySide6 import QtCore, QtWidgets
 
 from ..drivers import catalogue, choices, devices, drivers, fixed_settings
-from ..engine import newrig
+from ..engine import newrig, nwb
 from ..engine.config import LAB_REPO, START_OUT, complete, defaults, has_opto, installed_cameras, save_overrides
 from . import tables, theme
 from .ephys_traces import SETTING as EPHYS_FOLDERS
@@ -159,6 +159,13 @@ def file_limit(without: str = NO_LIMIT, longer: str = GOES_ON) -> list[_Field]:
     return [box, _Field(("storage", "max_file_min"), "Longest file", "float", lo=0.1, hi=1440, decimals=1, suffix=" min", tip=longer)]
 
 
+def nwb_file(cfg: dict) -> list[_Field]:
+    """Not for a page or a Listener: there it depends on the program with the images."""
+    return [] if not nwb.can(cfg) else [_Field(("nwb",), "Make an NWB file of each recording, after it", "bool",
+                  tip="One file with everything of the recording, for example S1-T350001.nwb, that the programs of other laboratories can open. It is made of the raw files "
+                      "while nothing is recorded, and compared with them. They stay, so a recording needs up to twice the space.")]
+
+
 def _no_fast_mode(cfg) -> str:
     return "" if cfg["sensor"].get("fast_mode") else "This camera has none: pyRIS knows no mode of it that is faster with fewer bits than with 16."
 
@@ -226,8 +233,9 @@ def default_sections(cfg):
                     suffix=" µs")]
     limits[0].new_row = True
     sections = [
-        ("General", ("file_prefix", "stack_id_folder", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
+        ("General", ("file_prefix", "nwb", "stack_id_folder", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
             _Field(("file_prefix",), "File name prefix"),
+            *nwb_file(cfg),
             _Field(("stack_id_folder",), "Folder with the lab's stack IDs",
                    tip="On the NAS, the same for all setups. Empty: test numbers of this computer."),
             _Field(("records_folder",), "Folder for the details of recordings",

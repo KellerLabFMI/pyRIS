@@ -9,7 +9,8 @@ import pytest
 
 from pyris.engine import notes, recorded
 from pyris.engine.files import stack_id_of
-from pyris.engine.notes import Notes, checksum, folder_of, read
+from pyris.engine import checksums
+from pyris.engine.notes import Notes, folder_of, read
 
 CFG = {"_path": "rigs/rig9-wf/rig.yaml", "auxrec": {"rig9-wf-aux": "aux"}}
 
@@ -27,7 +28,7 @@ def noted(engine, base, *folders):
     note, = read(notes.LOCAL / "test", stack_id_of(base))
     assert note["finished"] and note["recording"] == base and note["kind"] == engine.notes.kind and note["started"]
     there = [p for f in folders for p in recorded.files_of(base, [f])]
-    assert there and {f["name"]: f["blake2b"] for f in note["files"]} == {p.name: checksum(p) for p in there}
+    assert there and {f["name"]: f["blake3"] for f in note["files"]} == {p.name: checksums.of(p) for p in there}
     return note
 
 
@@ -58,7 +59,7 @@ def test_a_program_signs_in_and_out(imaging, own_notes, tmp_path):
     note, = read(own_notes / "shared", 350012)
     assert note["finished"] and note["problems"] == ["a problem"] and note["stack_id"] == 350012 and note["kind"] == "imaging"
     assert [(f["name"], f["bytes"]) for f in note["files"]] == [("S1-T350012_ch525.wid", 20), ("S1-T350012_ch525.wii", 20)]  # not those of others
-    assert note["files"][0]["blake2b"] == checksum(tmp_path / "S1-T350012_ch525.wid")
+    assert note["files"][0]["blake3"] == checksums.of(tmp_path / "S1-T350012_ch525.wid")
     assert folder_of(own_notes / "shared", 350012) == own_notes / "shared" / "350" / "350012"
     assert not list((own_notes / "local").rglob("*.json")) and not imaging.said
 

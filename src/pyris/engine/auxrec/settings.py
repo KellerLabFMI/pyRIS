@@ -18,6 +18,7 @@ AUXREC: dict = {
     "vr": {},  # the same for the virtual reality and the VR controller: {rig4-2p-aux: aux}
     "behaviour": {},  # and for the behaviour camera: {behaviour-camera: aux}
     "file_prefix": "S1-T",
+    "nwb": False,  # after each recording all its files in one .nwb file too, see engine/nwb.py. Setups made in the start window have it
     "min_free_disk_gb": 5,  # less is an error message; the recording is made all the same
     # Written by the main program (the computer that starts the recordings) before the shutter signal rises: see
     # engine/stackid.py, write_current. In the shared folder of the Main, worked out by shared.py.

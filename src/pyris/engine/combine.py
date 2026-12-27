@@ -2,8 +2,11 @@
 
     pyris-combine S1-T350012 <folder> <folder> ...    makes S1-T350012.h5 in the first of these folders
     pyris-combine --images S1-T350012 <folder> ...    the .wid and .bin files are put into it too
+    pyris-combine --nwb S1-T350012 <folder> ...       the same with images, called S1-T350012.nwb: the ending that programs for NWB look for
     pyris-combine --check S1-T350012.h5               every original can still be made of it, byte for byte
     pyris-combine --restore S1-T350012.h5 --out <folder>
+
+The setups that have `nwb` in their settings get such an .nwb file after each recording, see nwb.py.
 
 The images of the microscope (.wid, .bin) stay the files that they are, unless --images is given: they are deleted once the activity of the ROIs was taken
 from them and checked (Adata). The .h5 has their name, checksum, size and the time of every image, and keeps that when they are gone.
@@ -16,7 +19,7 @@ What is in the file
   general/        mouse and experimenter, if the files say them
   general/pyris/  what NWB has no place for:
     originals/<name>  every file. Small ones as they are. Of a large one only what is not in `acquisition`: `rest` holds the bytes between
-                      its numbers (headers, the end of a frame that was cut off), the attributes say where the numbers go. bytes, blake2b: of the original
+                      its numbers (headers, the end of a frame that was cut off), the attributes say where the numbers go. bytes, blake3 or sha256: of the original
     clocks/<name>     how the times of a signal were found: its own rate, by how much it was stretched, and in words
     channels/<name>   names, units and factors of the channels of a signal
     notes             what the programs said about it, see notes.py
@@ -35,7 +38,6 @@ import argparse
 import contextlib
 import csv
 import datetime
-import hashlib
 import json
 import os
 import re
@@ -45,12 +47,14 @@ import tempfile
 import time
 import uuid
 import warnings
+import zlib
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
-from . import helpers, lineup, notes
+from . import checksums, helpers, lineup, notes
 from .auxrec.lvdfile import HEAD, read_head
 from .behaviour.eyefile import META, open_eye
 from .behaviour.film import Camera, Video
@@ -64,13 +68,15 @@ from .twophoton.binfile import HEADER as BIN_HEADER
 from .twophoton.binfile import read_ini
 from .widfile import HEADER as WID_HEADER
 
-MISSING = "The library for NWB files is not installed. In the folder of pyRIS: uv sync --extra combine"
+MISSING = "The library for NWB files is not installed. In the folder of pyRIS: uv sync"
 AT_ONCE = 32 * 1024 * 1024  # bytes that are read and compressed at once
 RAW = re.compile(r"\.(wid|bin|tif|lvd|dat|eye\w*|avi)$|_aux\.h5$", re.IGNORECASE)  # data that nobody changes after the recording
 OURS = "general/pyris"
 SI = {"V": (1.0, "volts"), "mV": (1e-3, "volts"), "uV": (1e-6, "volts"), "µV": (1e-6, "volts"), "pA": (1e-12, "amperes"), "nA": (1e-9, "amperes")}
 MORE = 5  # images that the two-photon scanner makes at the end without saving them, at most
+TEMP = "pyris-combine-"  # how the folder for what is unpacked begins, beside the file that is made
 WHOLE, ARRAY, BESIDE, LEFT = "whole", "array", "beside", "left where it is"  # how an original is kept
+ENDINGS = (".h5", ".nwb")  # of what is made here
 IMAGES = (".wid", ".bin")  # left where they are, if nobody wants them in it
 
 
@@ -230,7 +236,8 @@ def put_together(data, rest: np.ndarray, lay: Layout, step: int, between=lambda:
 @dataclass
 class Original:
     path: Path
-    blake2b: str
+    kind: str  # of the checksum
+    checksum: str
     bytes: int
     source: str = ""  # who has recorded it, from the notes
     layout: Layout | None = None
@@ -249,10 +256,10 @@ class Files:
 
 
 def _is_combined(base: str, name: str) -> bool:
-    return name.lower() in (f"{base}.h5".lower(), f"{base}.h5.partial".lower())
+    return name.lower() in [f"{base}{end}{part}".lower() for end in ENDINGS for part in ("", ".partial")]
 
 
-def collect(base: str, folders, noted: list[dict], temp: Path, say=print) -> Files:
+def collect(base: str, folders, noted: list[dict], temp: Path, say=print, checksum: str = checksums.USUAL) -> Files:
     """Every file of the recording in these folders, compared with what the programs have noted. temp: for a .wid that is there only as its compressed copy."""
     out, folders = Files(base, notes=noted), [Path(f) for f in folders]
     for f in folders:
@@ -273,20 +280,21 @@ def collect(base: str, folders, noted: list[dict], temp: Path, say=print) -> Fil
             p = h5_to_wid(p, temp / wid)
         places.setdefault(p.name, []).append(p)
     for name, found in sorted(places.items()):
-        sums = {}
+        note, about = told.get(name, ({}, {}))
+        kind, before = checksums.told(about)
+        kind, sums = kind or checksum, {}
         for p in found:
-            sums.setdefault(notes.checksum(p, wait), p)
+            sums.setdefault(checksums.of(p, kind, wait), p)
         if len(sums) > 1:
             raise CombineError(f"There are two different files with the name {name}: {' and '.join(str(p) for p in sums.values())}. "
                                "Find out which one belongs to this recording, and leave the folder of the other one out.")
         (digest, path), = sums.items()
-        note, about = told.get(name, ({}, {}))
-        if about.get("blake2b") not in (None, digest):
+        if before not in ("", digest):
             words = f"{path} is not the file that {note['setup']} has recorded: its content has changed since then"
             if RAW.search(name):
                 raise CombineError(f"{words}. Nothing was combined.")
             out.problems.append(words)
-        out.originals[name] = Original(path, digest, path.stat().st_size, " ".join(note[k] for k in ("setup", "kind") if k in note))
+        out.originals[name] = Original(path, kind, digest, path.stat().st_size, " ".join(note[k] for k in ("setup", "kind") if k in note))
     if not out.originals:
         raise CombineError(f"There are no files of {base} in {', '.join(map(str, folders))}.")
     out.missing = _missing(out, told)
@@ -571,9 +579,10 @@ class _Build:
 
 # ------------------------------------------------------------------ write
 def combine(base: str, folders, out=None, noted=(), codec: str = "gzip", level: int = 1, again: bool = False, say=print,
-            images: bool = False) -> Path:
-    """Makes <out>/<base>.h5 and returns it. out: the first of the folders, if nothing is given. noted: from notes.read(). again: one that is there already
-    is replaced, if everything in it is still there. images: also the .wid and .bin files. Raises CombineError."""
+            images: bool = False, ending: str = ".h5", checksum: str = checksums.USUAL) -> Path:
+    """Makes <out>/<base><ending> and returns it. out: the first of the folders, if nothing is given. noted: from notes.read(). again: one that is there already
+    is replaced, if everything in it is still there. images: also the .wid and .bin files. checksum: its kind,
+    for files without a note. Raises CombineError."""
     pynwb = library()
     import h5py
     if not folders:
@@ -581,14 +590,14 @@ def combine(base: str, folders, out=None, noted=(), codec: str = "gzip", level: 
     if stack_id_of(base) is None:
         raise CombineError(f"{base} has no stack ID in its name, so nobody knows which files belong together. Give its files the name of their recording first.")
     folder = Path(out or folders[0])
-    final = folder / f"{base}.h5"
+    final = folder / f"{base}{ending}"
     if final.exists() and not again:
         raise CombineError(f"{final} is there already. With --again it is made again.")
     part = final.with_name(final.name + ".partial")
-    with tempfile.TemporaryDirectory(prefix="pyris-combine-", dir=folder) as temp, warnings.catch_warnings():
+    with tempfile.TemporaryDirectory(prefix=f"{TEMP}{base}-", dir=folder) as temp, warnings.catch_warnings():
         warnings.filterwarnings("ignore", module=r"(hdmf|pynwb)\b.*")
         warnings.filterwarnings("ignore", message=".*(compression may not be available|does not end with|\\.nwb).*")
-        files = collect(base, folders, list(noted), Path(temp), say)
+        files = collect(base, folders, list(noted), Path(temp), say, checksum)
         total = sum(o.bytes for o in files.originals.values() if images or o.path.suffix.lower() not in IMAGES)
         if (free := shutil.disk_usage(folder).free) < 1.05 * total + 1e8:
             raise CombineError(f"The disk of {folder} has {free / 1e9:.1f} GB free, up to {total / 1e9:.1f} GB are needed.")
@@ -651,6 +660,12 @@ def _head_of(video: Path) -> tuple[float, int]:
     return (1e6 / us if us else 0.0), count
 
 
+def _same(path: Path, about) -> bool:
+    """A file is what these attributes of an original say."""
+    kind, before = checksums.told(about)
+    return checksums.of(path, kind, wait) == before
+
+
 def _nothing_lost(old: Path, files: Files) -> None:
     """The file that is replaced may be the only place where an original still is."""
     import h5py
@@ -658,7 +673,7 @@ def _nothing_lost(old: Path, files: Files) -> None:
         if f"{OURS}/originals" not in f:
             raise CombineError(f"{old} was not made by this program. It stays as it is.")
         gone = [name for name, d in f[f"{OURS}/originals"].items()
-                if name not in files.originals or RAW.search(name) and files.originals[name].blake2b != d.attrs["blake2b"]]
+                if name not in files.originals or RAW.search(name) and not _same(files.originals[name].path, d.attrs)]
     if gone:
         raise CombineError(f"{old} holds what is not in these folders any more: {', '.join(gone)}. It stays as it is. Restore them first, or name their folder too.")
 
@@ -666,13 +681,13 @@ def _nothing_lost(old: Path, files: Files) -> None:
 def _beside(o: Original, to: Path) -> None:
     """A video goes into the folder of the .h5, which only has its name."""
     if to.exists():
-        if to.stat().st_size != o.bytes or notes.checksum(to, wait) != o.blake2b:
+        if to.stat().st_size != o.bytes or checksums.of(to, o.kind, wait) != o.checksum:
             raise CombineError(f"There is another file {to} already.")
         return
     new = to.with_name(to.name + ".part")
     try:
         shutil.copy2(o.path, new)
-        if notes.checksum(new, wait) != o.blake2b:
+        if checksums.of(new, o.kind, wait) != o.checksum:
             raise CombineError(f"{o.path} could not be copied to {to.parent} without a fault.")
         replace(new, to)
     finally:
@@ -690,9 +705,8 @@ def _fill(f, files: Files, b: _Build, say) -> None:
             say(f"{name}, {o.bytes / 1e6:.1f} MB")
             lay, g, data = o.layout, kept.create_group(name), f[o.series]
 
-            def put(a, rows, data=data):
-                data[a:a + len(rows)] = _turn(rows)
-            rest = take_apart(o.path, lay, put, b.steps[data.name.split("/")[-2]], wait)
+            with ThreadPoolExecutor(max(1, helpers.cores() // 2)) as pool:
+                rest = take_apart(o.path, lay, lambda a, rows, data=data: _put(data, a, _turn(rows), pool), b.steps[data.name.split("/")[-2]], wait)
             _bytes(g, "rest", rest)
             g.attrs.update(numbers=f"/{o.series}", dtype=lay.dtype.str, head=lay.head, lead=lay.lead)
             if lay.offsets is not None:
@@ -702,7 +716,7 @@ def _fill(f, files: Files, b: _Build, say) -> None:
             g.attrs["at"] = o.at or f"./{name}"
         else:
             g = _bytes(kept, name, o.path.read_bytes())
-        g.attrs.update(kept=o.keep, bytes=o.bytes, blake2b=o.blake2b, recorded_by=o.source, modified=o.path.stat().st_mtime)
+        g.attrs.update(kept=o.keep, bytes=o.bytes, recorded_by=o.source, modified=o.path.stat().st_mtime, **{o.kind: o.checksum})
     clocks = ours.create_group("clocks")
     for name, about in b.clocks.items():
         clocks.create_group(name).attrs.update(about)
@@ -715,6 +729,23 @@ def _fill(f, files: Files, b: _Build, say) -> None:
     ours.attrs["complete"] = bool(files.notes) and not files.missing  # without notes nobody knows what else there was
 
 
+def _put(data, a: int, rows, pool) -> None:
+    """data[a:a + len(rows)] = rows. HDF5 compresses with one core. Where it does no more than gzip, several do it here: the file is the same."""
+    n, plist = data.chunks[0], data.id.get_create_plist()
+    filters = [plist.get_filter(i)[0] for i in range(plist.get_nfilters())]
+    if data.compression != "gzip" or filters != [2, 1] or a % n or len(rows) <= n or data.chunks[1:] != data.shape[1:]:  # 2: shuffle, 1: gzip
+        data[a:a + len(rows)] = rows
+        return
+
+    def pressed(k: int) -> bytes:
+        block = np.ascontiguousarray(rows[k:k + n])
+        if len(block) < n:
+            block = np.concatenate([block, np.zeros((n - len(block), *block.shape[1:]), block.dtype)])
+        return zlib.compress(block.reshape(-1).view(np.uint8).reshape(-1, block.itemsize).T.tobytes(), data.compression_opts)
+    for k, piece in zip(range(0, len(rows), n), pool.map(pressed, range(0, len(rows), n))):
+        data.id.write_direct_chunk((a + k, *[0] * (rows.ndim - 1)), piece)
+
+
 def _bytes(group, name: str, data: bytes):
     values = np.frombuffer(data, np.uint8)
     return group.create_dataset(name, data=values, **({"compression": "gzip", "chunks": (min(len(values), 1 << 20),)} if len(values) else {}))
@@ -725,7 +756,7 @@ def _originals(f):
     try:
         return f[f"{OURS}/originals"]
     except KeyError:
-        raise CombineError(f"{Path(f.filename).name} was not made by pyris-combine.") from None
+        raise CombineError(f"{Path(f.filename).name} was not made by pyRIS.") from None
 
 
 def _pieces(f, g):
@@ -751,13 +782,14 @@ def check(file, videos: bool = True) -> dict[str, bool]:
                 if keep == LEFT and not path.is_file():
                     path = Path(file).parent / g.attrs.get("at", name)
                 if videos and (keep == BESIDE or path.is_file()):  # the images may be deleted by now
-                    out[name] = path.is_file() and notes.checksum(path, wait) == g.attrs["blake2b"]
+                    out[name] = path.is_file() and _same(path, g.attrs)
                 continue
-            h = hashlib.blake2b(digest_size=20)
+            kind, before = checksums.told(g.attrs)
+            h = checksums.new(kind)
             try:
                 for piece in _pieces(f, g):
                     h.update(piece)
-                out[name] = h.hexdigest() == g.attrs["blake2b"]
+                out[name] = h.hexdigest() == before
             except (OSError, ValueError, KeyError):  # damaged
                 out[name] = False
     return out
@@ -777,13 +809,14 @@ def restore(file, folder, say=print) -> list[Path]:
             if g.attrs["kept"] in (BESIDE, LEFT):
                 say(f"{name} is not in {Path(file).name}: it has stayed a file of its own")
                 continue
-            h, new = hashlib.blake2b(digest_size=20), folder / f"{name}.part"
+            kind, before = checksums.told(g.attrs)
+            h, new = checksums.new(kind), folder / f"{name}.part"
             try:
                 with open(new, "wb") as to:
                     for piece in _pieces(f, g):
                         h.update(piece)
                         to.write(piece)
-                if h.hexdigest() != g.attrs["blake2b"]:
+                if h.hexdigest() != before:
                     raise CombineError(f"{name} does not come out of {Path(file).name} as it was: the file is damaged.")
                 os.utime(new, (g.attrs["modified"],) * 2)
                 replace(new, folder / name)
@@ -800,7 +833,9 @@ def main(argv=None) -> int:
     p.add_argument("folders", nargs="*", help="where its files are, on all computers")
     p.add_argument("--out", help="folder for the .h5 file, or for the files that are restored")
     p.add_argument("--images", action="store_true", help="put the .wid and .bin files into it too. Without this they stay as they are")
+    p.add_argument("--nwb", action="store_true", help="with these images, and .nwb as its ending: for the programs of other laboratories")
     p.add_argument("--codec", default="gzip", choices=["gzip", "zstd"], help="for images. zstd is faster, and MATLAB needs a plugin for it")
+    p.add_argument("--checksum", default=checksums.USUAL, choices=list(checksums.KINDS), help="for files without a note. The others keep the kind that is in it")
     p.add_argument("--level", type=int, default=1)
     p.add_argument("--notes", help="folder with the notes of the programs, if it is not the one in rigs/lab.yaml")
     p.add_argument("--again", action="store_true", help="make it again, although it is there")
@@ -822,7 +857,8 @@ def main(argv=None) -> int:
         file = path.is_file()
         base = base_of(path.name) if file else a.recording
         folders = [*([path.parent] if file else []), *map(Path, a.folders)]
-        made = combine(base, folders, a.out, _noted(base, a.notes), a.codec, a.level, a.again, images=a.images)
+        made = combine(base, folders, a.out, _noted(base, a.notes), a.codec, a.level, a.again, images=a.images or a.nwb, ending=".nwb" if a.nwb else ".h5",
+                       checksum=a.checksum)
         size = sum(o["bytes"] for o in _about(made))
         print(f"{made}: {made.stat().st_size / 1e6:.1f} MB for {size / 1e6:.1f} MB of originals, checked ({time.time() - began:.0f} s)")
         return 0

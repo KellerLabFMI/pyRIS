@@ -1,7 +1,8 @@
 # Files
 
 **On this page:** [Where they are](#where-they-are) · [Widefield](#widefield) · [Two-photon](#two-photon) · [Fiber photometry](fiber.md#files) ·
-[Lost frames](#lost-frames) · [PSF](#psf-measurements) · [Laser power](#laser-power) · [Compression](#compression) · [Stack IDs](#stack-ids)
+[Lost frames](#lost-frames) · [PSF](#psf-measurements) · [Laser power](#laser-power) · [Compression](#compression) · [Stack IDs](#stack-ids) ·
+[NWB files](#nwb-files) · [Checksums](#checksums) · [All files of a recording in one](#all-files-of-a-recording-in-one)
 
 The files of the auxiliary recorder are described [with that program](auxiliary-and-vr.md#auxiliary-recorder), those of ePhys
 [there](ephys.md#files), those of the behaviour camera [on its page](behaviour-camera.md#files).
@@ -171,7 +172,7 @@ Several programs record under one stack ID, each on its own computer and into it
 
 ```
 <folder>/350/350012/rig4-2p_imaging_in.json     it takes part; the imaging program also says which auxiliary recorder, ePhys and behaviour camera belong to the setup
-<folder>/350/350012/rig4-2p_imaging_out.json    its files are closed: names, folder, sizes, checksums (BLAKE2b), and problems
+<folder>/350/350012/rig4-2p_imaging_out.json    its files are closed: names, folder, sizes, [checksums](#checksums), and problems
 ```
 
 - **Only `_in`:** the program has not finished, for instance because it was ended.
@@ -179,10 +180,36 @@ Several programs record under one stack ID, each on its own computer and into it
 - **NAS not reachable:** the notes wait in `data/recording_notes/waiting`, and are sent later, if need be with the next recording after a restart.
 - **Simulated devices:** the notes stay on the computer, in `data/recording_notes/test`.
 
+## NWB files
+
+A setup [made in pyRIS](setups-and-devices.md#adding-a-setup) also gets one file of each recording in the format of [Neurodata Without Borders](https://nwb.org),
+`S1-T350012.nwb`, in the save folder. Programs that read NWB open it, and so does the data viewer. The setups in `rigs/` keep their files as they are. Settings,
+*General* changes it for a setup.
+
+- **When:** after the recording. pyRIS records into the raw files as always, because an NWB file cannot be read any more if the program is killed while it is written.
+  Until it is complete it is called `.nwb.partial`.
+- **What is in it:** images, signals and pulses with their times, and every original file, losslessly compressed. A video (`.avi`) stays beside it.
+- **Checked before it gets its name:** pyRIS reads it back and compares every original by its [checksum](#checksums). If one differs, there is no file, and pyRIS says so.
+- **The raw files stay,** so a recording may need up to twice the space.
+- **Recording comes first:** nothing is made while something is recorded on this computer. It goes on afterwards, also after a restart.
+- **Listeners:** it waits up to 10 min for their files. What comes later, up to a day, is added: the file is made again.
+
+## Checksums
+
+A checksum shows whether a file is still what it was. Each new user is asked once which kind to use. It holds for all setups, and can be changed under the profile
+button, *Checksums*.
+
+| | |
+|---|---|
+| **BLAKE3** (usual) | the fastest |
+| **SHA-256** | slower, but Windows can check it without pyRIS: `certutil -hashfile <file> SHA256` |
+
+Every checksum is saved with its kind. So files stay checkable after a change, also older ones with BLAKE2b.
+
 ## All files of a recording in one
 
 `pyris-combine` puts the files of one stack ID, from all computers, into one `.h5` file with the layout of [NWB](https://nwb.org). It is started by hand, and the
-originals stay as they are. It also takes recordings of the LabVIEW programs, whose files have the same formats. Once: `uv sync --extra combine` (beside the extras of the setup).
+originals stay as they are. It also takes recordings of the LabVIEW programs, whose files have the same formats.
 
 ```
 uv run pyris-combine S1-T350012 <folder> <folder> ...      # makes S1-T350012.h5 in the first folder, or in --out
@@ -190,6 +217,7 @@ uv run pyris-combine --check S1-T350012.h5                 # can every original 
 uv run pyris-combine --restore S1-T350012.h5 --out <folder>
 ```
 
+- **As NWB for other programs:** `--nwb` makes the [NWB file](#nwb-files), with the images in it.
 - **The images of the microscope** (`.wid`, `.bin`) stay files of their own, to be deleted as before once their Adata file is made and checked. The `.h5` has their name,
   checksum and the time of every image, also when they are gone. With `--images` they are put into it, losslessly compressed.
 - **Nothing is lost:** every other original comes out of the file again, byte for byte. This is tried before the file gets its name; until then it ends in `.h5.partial`.
@@ -203,4 +231,5 @@ uv run pyris-combine --restore S1-T350012.h5 --out <folder>
 - **Recordings of the older programs:** images of Iris get their times from the galvo signal in the `.lvd`, an EEG of Open Ephys from the sync pulses, and images that a pco
   camera has lost are found by its counter. What could not be found out is said at the end, and in the file.
 - **MATLAB** reads the file without anything. Only with `--codec zstd`, which is faster, it needs the folder of `pyris-compress --plugin-path` for the images.
-- The data viewer does not open this file yet.
+- **SHA-256** for files without a note: `--checksum sha256`.
+- The data viewer does not open the `.h5` yet, only the `.nwb`.

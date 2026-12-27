@@ -1,6 +1,6 @@
 """The users of pyRIS and where their files are: on this computer, and on the NAS for all setups.
 
-  users/<user>/user.yaml                what belongs to the user on every setup: the theme
+  users/<user>/user.yaml                what belongs to the user on every setup: the theme, the kind of checksum (checksums.py)
   users/<user>/<setup>/<profile>.yaml   what belongs to the user on one setup (profiles.py)
   users/.deleted, users/.replaced       what was deleted or replaced, to be put back by hand
 
@@ -72,22 +72,32 @@ def exists(user: str, root: Path) -> bool:
     return user.lower() in (n.lower() for n in names(root))
 
 
-def theme(user: str, root: Path) -> str:
-    """The theme of a user; empty: none chosen, or the file cannot be read."""
+def _of_user(user: str, root: Path, what: str) -> str:
     if not user:
         return ""
     try:
-        return str(read_yaml(root / user / USER_FILE).get("theme") or "")
+        return str(read_yaml(root / user / USER_FILE).get(what) or "")
     except (OSError, ValueError):
         return ""
 
 
-def save(user: str, theme: str, root: Path) -> None:
-    """A new user, or another theme of one."""
+def theme(user: str, root: Path) -> str:
+    """The theme of a user; empty: none chosen, or the file cannot be read."""
+    return _of_user(user, root, "theme")
+
+
+def checksum(user: str, root: Path) -> str:
+    """The kind of checksum that a user has chosen; empty: none."""
+    return _of_user(user, root, "checksum")
+
+
+def save(user: str, theme: str | None, root: Path, checksum: str | None = None) -> None:
+    """A new user, or another choice of one. None: as it was."""
     problem = check_name(user)
     if problem:
         raise ValueError(problem)
-    write(root / user / USER_FILE, {"name": user, "saved": now(), "theme": theme})
+    chosen = {"theme": _of_user(user, root, "theme") if theme is None else theme, "checksum": _of_user(user, root, "checksum") if checksum is None else checksum}
+    write(root / user / USER_FILE, {"name": user, "saved": now(), **{k: v for k, v in chosen.items() if v or k == "theme"}})
 
 
 def now() -> str:
