@@ -142,8 +142,8 @@ def stack_id_file(path: Path) -> str | None:
     """For config.apply_lab. None: the settings say it themselves."""
     if config.private_file(path) is None or path.name != "rig.yaml":
         return None
-    files = [f for p in (config.whole_setup(path) or config.beside(path), path) if p is not None for f in (p, config.private_file(p))]
-    if any("current_stack_id_file" in config.read_yaml(f) for f in files):
+    files = [p for p in (config.whole_setup(path) or config.beside(path), path) if p is not None]
+    if any("current_stack_id_file" in said for p in files for said in (config.read_yaml(p), config.read_private(p))):
         return None
     try:
         where = place(path)

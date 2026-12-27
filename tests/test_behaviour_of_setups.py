@@ -20,13 +20,14 @@ def test_the_page_opens_on_the_auxiliary_computer_only(main, aux):
     assert streams.lock_reasons({**load_config(known[main].path), "_simulate": True}, "imaging")["Behaviour"]
 
 
-def test_each_camera_has_its_name_from_its_own_private_file(tmp_path, monkeypatch):
+@pytest.mark.parametrize("place, text", [("{aux}", "parts: {{behaviour: {{camera: {{name: of {aux}}}}}}}\n"), ("{aux}/behaviour", "camera: {{name: of {aux}}}\n")])
+def test_each_camera_has_its_name_from_the_private_file_of_its_computer_or_its_own(tmp_path, monkeypatch, place, text):
     monkeypatch.setenv("LAB_CONFIG", str(tmp_path))
     for aux in SETUPS.values():
-        file = config.private_file(rigs.RIG_FOLDER / aux / "behaviour" / "rig.yaml")
-        assert file == tmp_path / "pyris" / "rigs" / aux / "behaviour" / "rig.yaml"
+        file = config.private_file(rigs.RIG_FOLDER / place.format(aux=aux) / "rig.yaml")
+        assert file == tmp_path / "pyris" / "rigs" / place.format(aux=aux) / "rig.yaml"
         file.parent.mkdir(parents=True)
-        file.write_text(f"camera:\n  name: of {aux}\n", encoding="utf-8")
+        file.write_text(text.format(aux=aux), encoding="utf-8")
     for aux in SETUPS.values():
         cfg = load_config(rigs.RIG_FOLDER / aux / "behaviour" / "rig.yaml")
         assert cfg["camera"]["name"] == f"of {aux}" and cfg["trigger"]["line"] == "" and cfg["rig"]["engine"] == "behaviour"

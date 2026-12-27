@@ -41,5 +41,8 @@ stim: {added: [opto]}
 stim_lines:
   photoconversion: {from: aux}  # its laser and mirrors are on two boards of this computer now (LabVIEW: ccls.*)
 
-# The virtual reality and the VR controller that belong to this setup, and on which computer each is (imaging or aux). Page VR controller
-vr: {rig1-wf-optostim-aux: imaging}
+# Its fibre photometry (part photometry) records the auxiliary inputs too. Page Auxiliary recorder; users can take it out in Settings, Computers
+auxrec: {rig1-wf-optostim: imaging}
+
+# The VR controller that belongs to this setup, and on which computer it is (imaging or aux). Page VR controller
+vr: {rig1-wf-optostim: imaging}  # its part vrcontrol
