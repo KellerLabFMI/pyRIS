@@ -49,7 +49,7 @@ def joined(cfg: dict) -> dict:
     """The settings of the training, each output with its line."""
     s = copy.deepcopy(cfg["lick_training"])
     for o, wired in cfg["valves"].items():
-        s["outputs"][o].update(wired, board=cfg["hardware"].get("valves", "simulated"))
+        s["outputs"][o].update(wired, board=cfg.get("hardware", {}).get("valves", "simulated"))
     return s
 
 
