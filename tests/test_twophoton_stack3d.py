@@ -1461,3 +1461,21 @@ def test_the_data_viewer_goes_through_averaged_depths(tmp_path):
         page.close()
         e.shutdown()
     assert path.read_bytes() == before
+
+
+def test_the_files_go_as_soon_as_nobody_holds_them(tmp_path, monkeypatch):
+    folder, delete, tries = tmp_path / "job", reconstruct.shutil.rmtree, []
+    folder.mkdir()
+    (folder / "images.npz").write_bytes(b"1")
+
+    def held(path, **how):  # as on Windows, while a virus scanner reads the file
+        tries.append(path)
+        if len(tries) > 2:
+            delete(path, **how)
+    monkeypatch.setattr(reconstruct.shutil, "rmtree", held)
+    reconstruct._delete(folder)
+    assert folder.exists()  # it does not wait
+    end = time.time() + 10
+    while folder.exists() and time.time() < end:
+        time.sleep(0.05)
+    assert not folder.exists() and len(tries) == 3

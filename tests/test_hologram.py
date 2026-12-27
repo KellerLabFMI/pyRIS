@@ -347,7 +347,7 @@ def test_deconvolved_or_not(tmp_path, viewer):
     assert w._plan.guess_psf
     pump(lambda: not w.jobs and "Not deconvolved, because it shows too few" in w.checked.text())
 
-    deconvolve.psf = {"id": "beads", "fwhm_um": (0.3, 0.3, 2.0)}  # the one that was measured comes first
+    deconvolve.psf = {"id": "beads", "fwhm_um": (0.3, 0.3, 2.0), "measured": "2026-12-01", "setup": "rig"}  # the one that was measured comes first
     w.sharp.click()
     assert w._scenes() is plain and not w.jobs and not cfg["deconvolved"]  # at once
     w.sharp.click()
@@ -369,7 +369,7 @@ def test_deconvolved_or_not(tmp_path, viewer):
     folders = [job.folder for jobs in w._read.values() for job in jobs]
     assert folders and all(f.is_dir() for f in folders)
     w.close()
-    assert not any(f.exists() for f in folders)
+    pump(lambda: not any(f.exists() for f in folders), 15)  # Windows may need a moment
 
     w.sharp.setChecked(True)  # opened with it: the plain one is there first
     viewer.page.hologram_btn.click()
