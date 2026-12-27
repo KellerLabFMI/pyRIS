@@ -310,7 +310,7 @@ def window(make, tmp_path):
     yield window
     for w in made:
         w._may_close = True
-        w.close()
+        assert w.close()
         w.deleteLater()
     app.processEvents()
 
