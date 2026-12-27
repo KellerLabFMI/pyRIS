@@ -1,4 +1,4 @@
-"""Photometrics cameras (Prime 95B) through PyVCAM (package `pyvcam`, needs the PVCAM runtime on the computer).
+"""Photometrics cameras (Prime 95B; Prime BSI, Prime BSI Express and Kinetix untested) through PyVCAM (package `pyvcam`, needs the PVCAM runtime on the computer).
 
 The order of the calls and the facts marked "measured" come from the lab's FiberQuest (KellerLabFMI/i-fiberquest,
 MIT License, Copyright (c) 2026 Keller Lab), which ran live view on a Prime 95B; frames triggered by a board
@@ -42,6 +42,7 @@ class PhotometricsCamera(Camera):
         self.cam = self.pvc = self.const = None
         self.readout = MODES.get(pixel_bits(cfg))  # port, speed, gain; open() looks for those of another model
         self._running = False
+        self._setpoint = None  # °C, as set by the user
         self._last = 0.0  # time of the last frame
 
     def open(self) -> dict:
@@ -55,10 +56,12 @@ class PhotometricsCamera(Camera):
                                f"{len(names)} Photometrics cameras found: only one can be used")
         self.cam = PvCamera.select_camera(names[0])
         self.cam.open()
-        self.sensor_width, self.sensor_height = (int(v) for v in self.cam.sensor_size)
+        size = tuple(int(v) for v in self.cam.sensor_size)
         # the camera only gives its chip as a name (GS144BSI for the Prime 95B)
         model = f"{getattr(self.cam, 'chip_name', '')}".strip()
         self.check_identity(model)
+        if size != (self.sensor_width, self.sensor_height):  # the chip names of the other models are not known: their size tells them apart
+            raise RuntimeError(f"found a camera with {size[0]} x {size[1]} pixels (chip {model or 'without a name'}), not {self.sensor_width} x {self.sensor_height}")
         bits = pixel_bits(self.cfg)
         if PRIME_95B not in model:
             self.readout = self._fastest(bits)
@@ -67,9 +70,11 @@ class PhotometricsCamera(Camera):
         self._set_readout()
         if int(self.cam.bit_depth) != bits:
             raise RuntimeError("the camera reads {} bit with port {}, speed {}, gain {}, not {}".format(self.cam.bit_depth, *self.readout, bits))
-        info = {"model": f"Photometrics {model}", "sensor": (self.sensor_width, self.sensor_height),
+        if PRIME_95B not in model:
+            self._check_line_time()
+        info = {"model": f"Photometrics {model}", "sensor": size,
                 # never asked from the camera: before a start its readout time is wrong, during a run the question
-                # ends the run (measured)
+                # ends the run (measured with a Prime 95B)
                 "line_time_s": line_time_us(self.cfg) * 1e-6, "serial": str(self.cam.serial_no)}
         info.update(self._asked(offset_counts=lambda: float(self.cam.adc_offset)))  # only shown
         ins = self.cfg["board"].get("camera_exposure_in") or []
@@ -88,6 +93,20 @@ class PhotometricsCamera(Camera):
 
     def _set_readout(self) -> None:
         self.cam.readout_port, self.cam.speed, self.cam.gain = self.readout  # in this order (PyVCAM)
+        if self._setpoint is not None:
+            self.cam.temp_setpoint = self._setpoint  # a Kinetix changes it with the port (PVCAM's manual)
+
+    def _check_line_time(self) -> None:
+        """Is this the readout that the settings describe? A Kinetix has two with 16 bit, and one needs 16 times as long for a row. PVCAM knows the time only after a run was
+        prepared (its manual), so one is: it waits for a trigger that does not come, and is ended. CHECK"""
+        cam = self.cam
+        cam.exp_mode, cam.exp_res = self.const.EXT_TRIG_EDGE_RISING, self.const.EXP_RES_ONE_MICROSEC
+        cam.start_live(exp_time=1000, buffer_frame_count=2)
+        cam.finish()
+        said = self._asked(us=lambda: float(cam.get_param(self.const.PARAM_SCAN_LINE_TIME)) / 1000).get("us")  # not every camera tells it
+        planned = line_time_us(self.cfg)
+        if said and abs(said / planned - 1) > 0.05:
+            raise RuntimeError(f"the camera reads a row in {said:.3f} µs, the settings say {planned:g} µs (sensor.line_time_us). They are for another model or mode")
 
     def _raw_data_only(self) -> None:
         on = []
@@ -156,6 +175,7 @@ class PhotometricsCamera(Camera):
 
     def set_temperature(self, setpoint_c) -> None:
         self.cam.temp_setpoint = float(setpoint_c)  # refused by PyVCAM outside the range of the camera
+        self._setpoint = float(setpoint_c)
 
     def start(self) -> None:
         frame_bytes = 2 * self.frame_shape[0] * self.frame_shape[1]

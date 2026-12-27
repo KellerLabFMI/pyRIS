@@ -91,6 +91,7 @@ DEFAULTS: dict = {
         "frame_overhead_us": 20,  # extra time per frame on top of max(exposure, readout)
         "trigger_delay_us": 0,  # measured camera trigger delay, shifts LED windows
         "fifo_frames": 2000,  # frames buffered in the driver
+        "bits": 16,  # how many bits of a pixel the camera uses, from its file in devices/. In the files every pixel has 16
         "fast_mode": {},  # from the file of the camera in devices/: bits and line_time_us of its faster readout; {}: it has none
         "fast_readout": False,  # True: use it. Fewer bits, so a pixel is full with less light (Settings, Cameras)
     },
@@ -269,7 +270,7 @@ def fast_mode(cfg: dict) -> dict:
 
 def pixel_bits(cfg: dict) -> int:
     """How many bits of a pixel the camera uses. In the files every pixel has 16."""
-    return int(fast_mode(cfg).get("bits", 16))
+    return int(fast_mode(cfg).get("bits") or cfg["sensor"].get("bits") or 16)
 
 
 def top_count(cfg: dict) -> int:

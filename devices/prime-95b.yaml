@@ -12,6 +12,7 @@ settings:
     height: 1200
     pixel_um: 11
     line_time_us: 20.56  # measured with FiberQuest: 12.336 ms for 600 rows
+    bits: 16
     # 12 bit: 12.5 ms for 1200 rows (manual). CHECK: not measured. A pixel is full with about 10,000 instead of 80,000 electrons (data sheet)
     fast_mode: {bits: 12, line_time_us: 10.42}
     dual_half_readout: false

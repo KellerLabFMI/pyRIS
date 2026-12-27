@@ -86,11 +86,19 @@ class Fake:
 
     def close(self): ...
 
+    def start_live(self, **_): ...
+
+    def finish(self): ...
+
+    def get_param(self, which):  # another model is asked for its time per row
+        return {"line time": 20560}[which]
+
 
 @pytest.fixture
 def camera(monkeypatch):
     pkg, pvc, const, cam = (types.ModuleType(n) for n in ("pyvcam", "pyvcam.pvc", "pyvcam.constants", "pyvcam.camera"))
     pvc.init_pvcam = pvc.uninit_pvcam = lambda: None
+    const.PARAM_SCAN_LINE_TIME, const.EXT_TRIG_EDGE_RISING, const.EXP_RES_ONE_MICROSEC = "line time", 1, 1
     cam.Camera = Fake
     pkg.pvc, pkg.constants, pkg.camera = pvc, const, cam
     for m in (pkg, pvc, const, cam):
@@ -119,9 +127,9 @@ def test_another_model_gets_the_fastest_readout_with_these_bits(camera, monkeypa
 
 
 # ---------------------------------------------------------------------------- a recording
-@pytest.mark.parametrize("on", [False, True])
-def test_a_recording_says_its_bits_only_when_it_is_on(tmp_path, on):
-    cfg = config(on, tmp_path=tmp_path)
+@pytest.mark.parametrize("on, camera, bits", [(False, "prime-95b", 16), (True, "prime-95b", 12), (False, "thorlabs-cs505mu", 12)])  # the last one never has more
+def test_a_recording_says_its_bits_only_when_they_are_fewer(tmp_path, on, camera, bits):
+    cfg = config(on, camera, tmp_path)
     cfg["acquisition"].update(exposure_ms=60.0, roi=[400, 400, 400, 400], binning=2)  # bright: 60 ms is more than 12 bits can hold
     e = Engine(cfg)
     try:
@@ -145,9 +153,9 @@ def test_a_recording_says_its_bits_only_when_it_is_on(tmp_path, on):
         e.shutdown()
     wid, = tmp_path.glob("*.wid")
     top = int(np.max(WidReader(wid).frame(0)))
-    assert read_wii(wid.with_suffix(".wii")).get("Bits_per_pixel") == ("12" if on else None)
-    assert Movie(wid).top_count == (4095 if on else 65535)
-    assert (top == 4095 and saturated > 0) if on else (top > 4095 and saturated == 0)
+    assert read_wii(wid.with_suffix(".wii")).get("Bits_per_pixel") == ("12" if bits == 12 else None)
+    assert Movie(wid).top_count == (4095 if bits == 12 else 65535)
+    assert (top == 4095 and saturated > 0) if bits == 12 else (top > 4095 and saturated == 0)
 
 
 # ---------------------------------------------------------------------------- the windows

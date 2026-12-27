@@ -46,6 +46,7 @@
 | Photometrics camera | `uv sync --extra photometrics` | PVCAM runtime |
 | Hamamatsu ORCA camera | `uv sync --extra cameras` (adds pylablib-lightweight) | Hamamatsu's DCAM-API |
 | Andor Zyla, Sona or Marana camera | `uv sync --extra cameras` | Andor's SDK3, which comes with Solis |
+| Thorlabs Kiralux or Quantalux camera | `uv sync` | Thorlabs' program ThorCam |
 | two-photon | `uv sync --extra twophoton` (adds nifpga) | |
 | Open Ephys acquisition board | `uv sync` | the libraries that the Open Ephys program installs |
 | Micromanipulator with the SM-5 | `uv sync` | its control box at a serial port |
@@ -227,6 +228,8 @@ other programs that run the same device, and tried with imitations only. They ar
 |---|---|---|
 | Hamamatsu ORCA-Flash4.0 V3, ORCA-Fusion, ORCA-Fusion BT | Hamamatsu's manuals, navigate, pylablib | first trigger and first frame, delay from trigger to exposure |
 | Andor Zyla 4.2, Sona and Marana 4.2B-11 | Andor's hardware guides, Micro-Manager, pylablib | the same |
+| Photometrics Kinetix, Kinetix22, Prime BSI, Prime BSI Express | data sheets, PVCAM's manual, PyVCAM, navigate; the driver of the Prime 95B | the same, the time per row, whether the next exposure can start during the readout |
+| Thorlabs Kiralux CS505MU, CS235MU, CS135MU, Quantalux CS2100M | Thorlabs' manual, Micro-Manager, pylablib | the same, the numbers of the images, binning, steps of a region |
 | Sutter MPC-200 (MOM microscope, MP-285, MP-225, MP-845) | Sutter's manual, ACQ4 | small moves, direction of z |
 | Scientifica SliceScope and HyperScope (Motion Card 2 and 3) | ACQ4, Micro-Manager; Scientifica's own list was not available | the positions against the display of LinLab, direction of z |
 | ASI MS-2000 and Tiger | ASI's manual, Micro-Manager, navigate | letters of the axes, direction of z |
@@ -240,7 +243,11 @@ other programs that run the same device, and tried with imitations only. They ar
 - **Dispersion compensation** (DeepSee of the InSight) stays as it is set in the maker's program.
 - **Lights with a TTL input** (CoolLED, Lumencor, Thorlabs DC2200, Prizmatix) need no driver: take *LED of another wavelength* and enter its line.
 - **Not supported on purpose:** the older Sutter MP-285 controller. It can crash when its knob box is used while a computer talks to it (documentation of ACQ4).
-- **These cameras are read with 16 bit only.** If one gives fewer, pyRIS refuses it, because it would not see when an image is saturated.
+- **Bits per pixel.** The Hamamatsu, Andor and Photometrics cameras are read with 16 bit (the latter also with the
+  [faster readout](widefield.md#faster-readout-with-fewer-bits)), the Kiralux cameras with 12 or 10: a pixel of those is full at 4,095 or 1,023 counts. The live view, its warning and the
+  `.wii` go by that (`sensor.bits` in the file of the camera). A camera that gives another number of bits is refused.
+- **Thorlabs cameras** need a longer trigger pulse than pyRIS gives by itself: *Settings*, *Board*, *Camera trigger pulse*, 200 µs. pyRIS says so if it is too short.
+- **Kinetix with USB** transfers only 39 images per second at full frame (Kinetix22: 70), which pyRIS does not know: plan no more, or use a smaller region.
 - **Zero of the stage.** The controllers of ASI have a button for a new zero, and those of Scientifica may have one. As with the MCM5000, pyRIS then takes control only if the zero lies
   away from the allowed travel: see [the two-photon page](two-photon.md). At the MPC-200, the MCM3000 and Zaber's stages nobody can set a new zero by hand.
 

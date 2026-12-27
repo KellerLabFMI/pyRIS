@@ -80,6 +80,9 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
 - **Hamamatsu and Andor cameras** (`drivers/pylablib_camera.py`): each value is read back after it was set. A region, exposure or frame rate that the camera cannot do is refused instead of
   taking the nearest one, and so is a camera that reads more slowly than the settings say, because then the light of one channel would fall into the images of the other. The counter starts
   at 1 in each recording; with Hamamatsu it has the gaps that the stamp of the camera shows. Andor's driver does not say which images are gone when its memory is full: the recording ends with an error then.
+- **Thorlabs cameras** (`drivers/camera/thorlabs.py`): own calls of the maker's library, because those of pylablib need numba. The same checks (`drivers/checked_camera.py`). Their global shutter is
+  planned like a rolling one: right, but slower than possible with lights in turn.
+- **`sensor.bits`**: how many bits of a pixel the camera uses, 16 for most. `pixel_bits(cfg)` takes the faster readout into account. `Bits_per_pixel` is in the `.wii` only if there are fewer than 16.
 - Camera, light sources and laser can be changed in Settings (from `drivers.choices` and `devices("led")`, never a list of its own). An LED
   is replaced at its place in `leds` and keeps its line, so that the length of the list never changes. What belonged to one camera or laser
   only (serial number, cooling, trigger delay, name, wavelength, port) is cleared with it.
@@ -105,7 +108,8 @@ pco.edge 4.2 CLHS (fibre optic): as the Camera Link version, with 9.68 µs per r
 274 instead of 272 MHz. The driver takes the pixel rate of the camera nearest to the one in `devices/`, within 2 %.
 
 Prime 95B: rules from FiberQuest's tests: port 0, speed 1, gain 1 is the only 16 bit mode; speed 0 has 12 bit with three
-gains, of which pyRIS takes the first, "Full well" (only with `sensor.fast_readout`, never tried; other models: the fastest entry of PyVCAM's table with these bits); clearing "Never"; ask the camera
+gains, of which pyRIS takes the first, "Full well" (only with `sensor.fast_readout`, never tried; other models: the fastest entry of PyVCAM's table with these bits, and a run is
+prepared at the start to ask for the time per row: a Kinetix has two readouts with 16 bit, one of them 16 times slower); clearing "Never"; ask the camera
 nothing but frames while it runs (its readout time, asked then, ends the run); all filters in the camera off, or no start.
 
 ### Several setups on one computer (gui/units_window.py)

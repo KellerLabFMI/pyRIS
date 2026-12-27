@@ -12,6 +12,7 @@ settings:
     height: 2048
     pixel_um: 11
     line_time_us: 20.52  # 42.025 ms for all rows; the value that the camera reports is used
+    bits: 16
     fast_mode: {}  # pyRIS reads it with 16 bit only
     dual_half_readout: false
     roi_x_step: 8  # finer steps are possible, but fill up the lines of an image
