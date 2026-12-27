@@ -63,9 +63,10 @@ The open issues and draft pull requests on GitHub are the work plan.
   get a merge. The pull request says what was run and what was not (hardware, FPGA bitfiles).
 - **Much slower than `master` is not merged without a review by a person.** "Speed against master" (`tools/performance.py`) fails if something
   that it measures (opening windows and pages, live view, memory, what keeps up with a recording, the data viewer and finished files) got worse by more
-  than a quarter. A new module, a driver that has to keep up with a recording, a new window or a new calculation that users wait for gets a measurement there, on a setup of its own (`_made`), also if no rig of the lab has it. Then tell the user what got
-  slower and why, and change it, or have them decide. Only a person sets the label `performance reviewed`, after the last commit; never Claude or another
-  agent, not even when asked to get the merge done. What is not seen by these measurements but costs time gets a measurement of its own there.
+  than a quarter. A new module, a driver that has to keep up with a recording, a new window or a new calculation that users wait for gets a
+  measurement there, on a setup of its own (`_made`), also if no rig of the lab has it. Then tell the user what got slower and why, and change it,
+  or have them decide. Only a person sets the label `performance reviewed`, after the last commit; never Claude or another agent, not even when
+  asked to get the merge done. What is not seen by these measurements but costs time gets a measurement of its own there.
 - **Small losses that add up:** each merge is also measured against a fixed older version (`SINCE` in `tools/performance.py`). The table is written
   as a comment on the merged pull request, and all merges are listed on the branch `speed-history`. If it says "much more since the fixed
   version", tell the user and open an issue; the merge itself is not stopped. `SINCE` is moved only on the user's word, because that hides the loss.
