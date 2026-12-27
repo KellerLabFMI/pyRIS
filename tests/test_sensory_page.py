@@ -1,4 +1,4 @@
-"""The page Sensory stimuli: the VR controller and sound, apart from what acts directly on the brain (gui/sensory_page.py)."""
+"""The page Sensory stimuli: the VR controller, sound and the air puff, apart from what acts directly on the brain (gui/sensory_page.py)."""
 
 import pytest
 from test_all_pages import opened  # noqa: F401
@@ -79,20 +79,56 @@ def test_the_pulses_of_the_other_page_are_drawn_too(opened):  # noqa: F811
 
 
 @pytest.mark.parametrize("name, page_locked, views", [
-    ("rig1-wf-2c", True, (True, True)), ("rig1-wf-2c-aux", False, (False, False)), ("rig8-fiber", False, (True, False))])
+    ("rig1-wf-2c", True, (True, True, True)), ("rig1-wf-2c-aux", False, (False, False, False)), ("rig8-fiber", False, (True, False, True))])
 def test_it_is_open_where_one_of_its_views_is(opened, name, page_locked, views):  # noqa: F811
     w = opened(name)
     assert ("VR" in w.page_list.locked) == page_locked
-    assert tuple(bool(w.sensory.locked[i]) for i in range(2)) == views == tuple(not w.sensory.tabs.isTabEnabled(i) for i in range(2))
+    assert tuple(bool(w.sensory.locked[i]) for i in range(3)) == views == tuple(not w.sensory.tabs.isTabEnabled(i) for i in range(3))
     if not page_locked:
         shown(w)
         assert w.sensory.stack.currentWidget() is (w.sensory.sound if views[0] else w.sensory.vr)
+
+
+def test_the_air_puff_is_the_one_of_the_page_training(opened):  # noqa: F811
+    w = opened("rig1-wf-2c-aux")
+    v, page = w.engine.events, w.sensory
+    w.show_page("Training")
+    w.training.views.setCurrentIndex(1)
+    there = w.training.events
+    assert not page.puff.made and not there.buttons
+    shown(w)
+    page.show_view(2)
+    here = page.puff.page
+    assert here.panel.isVisible() and here.shown == "puff" and here.nothing.isHidden() and not v.added()
+    here.line.setText("Dev1/ctr0")
+    here.line.editingFinished.emit()
+    here.ms.setValue(25)
+    v.set_trigger("puff", starts="recording", after_s=1.0, gap_s=2.0)
+    here.update_state()
+    assert here.arm_btn.isEnabled(), here.status.text()
+    here.arm_btn.click()
+    assert v.armed == {"puff"} and not here.ms.isEnabled()
+    w.show_page("Training")
+    w.training.update_state()
+    there.update_state()
+    assert list(there.buttons) == ["puff"] and there.shown == "puff" and there.ms.value() == 25 and there.disarm_btn.isVisible()
+    assert w.training.lines["puff"].text() == "Dev1/ctr0"  # not an old one, which leaving the field would write back
+    there.disarm_btn.click()
+    there.ms.setValue(40)
+    shown(w)
+    here.update_state()
+    assert here.ms.value() == 40 and here.arm_btn.isVisible() and not v.armed
+    there.off_btns["puff"].click()
+    assert not v.added() and here.shown == "puff"  # off the list there, still here
 
 
 def test_on_a_single_computer_the_recorder_gives_the_sound(opened):  # noqa: F811
     w = opened("rig1-wf-optostim")
     recorder = w.auxrec.guest
     assert recorder is not None and w.sensory.sound.stim is recorder.engine.stim and not any(w.sensory.locked.values())
+    shown(w)
+    w.sensory.show_view(2)
+    assert w.sensory.puff.page.events is recorder.engine.events
     assert "sound" not in w.stim._listed() and "sound" not in recorder.stim._listed()
 
 

@@ -71,7 +71,7 @@ settings. On any other PC it offers all setups, with simulated devices.
 Setups are grouped by room. A setup has one **Main** machine, which starts the recordings, and any number of **Listeners** with a number, which follow its start signal. The
 start window asks for the room, the setup and which of its machines this is.
 
-The modules of a setup are *Imaging*, *Electrophysiology*, *Stimulation*, *VR controller*, *Behaviour*, *Training* and *Auxiliary recorder*. *VR controller* is a view of the page *Sensory stimuli*, beside the sound, which goes with *Stimulation*. Each is on one machine only. All
+The modules of a setup are *Imaging*, *Electrophysiology*, *Stimulation*, *VR controller*, *Behaviour*, *Training* and *Auxiliary recorder*. *VR controller* is a view of the page *Sensory stimuli*, beside the sound, which goes with *Stimulation*, and the air puff, which goes with *Training*. Each is on one machine only. All
 machines show all modules: those of another machine are locked and stand below the others, and the mouse shows on which machine they are. *Data viewer*, *Recordings*,
 *Channels*, *Devices* and *Settings* can be opened on every machine. *Quests* and *Optics* need no device, so every machine of a setup can have them: they are switched on or
 off for each machine in *Settings, Pages*. On a Listener, *Optics* has the filters and dyes of the setup from the files on that computer (not those in a user profile of the Main),
