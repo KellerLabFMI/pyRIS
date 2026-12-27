@@ -112,6 +112,7 @@ They hold on every page, also if you never open the checklist:
 
 - **Half-wave plate in a motor:** find the angle with the least light. A Thorlabs ELL14 turns once when pyRIS connects, so pyRIS closes a shutter first, and does not connect it without one. A K10CR1 or PRM1-Z8 turns to its zero after its power was off, for up to a minute.
 - Thorlabs rotation mounts have to appear as a COM port: Windows' Device Manager, the USB device, *Advanced*, *Load VCP*. Close Kinesis first.
+- **Conoptics 302RM:** set the switch at its back to BIPOLAR. At 0 V it gives half of its range, not the least light, so keep a shutter closed until pyRIS is connected.
 - **Pockels cells and modulators:** find the voltages with the least and the most light. An input with 50 Ω needs an amplifier. Look at [mirrors and modulator together on an oscilloscope](scanning.md#imaging-laser-switched-together-with-the-mirrors).
 
 ### Stimulation lasers
@@ -122,7 +123,8 @@ Before each use pyRIS sets the laser to that input, reads it back, and switches 
 
 | Laser | What to know |
 |---|---|
-| Cobolt 06 | Input of 2 kΩ. The older 06-DPL (5 V) is refused, because its modulated light can only be set as a current: set it in Cobolt's program and choose *Laser with TTL only*. Check that it stays dark while it starts |
+| Cobolt 06 | **Block the beam before you turn the key:** an older laser (5 V) shines at once, with up to its full power. Its input has 1 kΩ and needs more than 3.5 V, so a board with 3.3 V does not switch it. The input of the 12 V series has 2 kΩ and is on above 2 V. The older 06-DPL (5 V) is refused, because its modulated light can only be set as a current: set it in Cobolt's program and choose *Laser with TTL only*. Check that it stays dark while it starts |
+| Coherent OBIS | Its light comes about 5 s after the emission is switched on |
 | Omicron | The *digital* input takes 25 mA (200 Ω), more than many boards give. The *enable* input takes 2.5 mA and lets the laser hold its power. A LuxX without a plus may have no digital input |
 | Vortran Stradus | The digital input has 50 Ω, so put a line driver between board and laser. Whole mW only. Its light can come 5 s after the command, and pyRIS waits for it |
 

@@ -13,7 +13,7 @@ A cheap board beside the [auxiliary recorder](auxiliary-recorder.md) for water, 
 | Teensy 4.0, 4.1 | 10 µs | 1 µs | 3.3 V | 2 to 12 and 18 on, up to 23 (4.0) or 41 (4.1); 13 only as an input | 4: pins 14 to 17 |
 | Raspberry Pi Pico, Pico 2 | 10 µs | 1 µs | 3.3 V | GP0 to GP22 | 3: GP26 to 28 |
 | ESP32 | 20 µs | 1 µs | 3.3 V | 4, 13, 16 to 19, 21 to 23, 25 to 27, 32, 33 | 4: 36, 39, 34, 35 |
-| ESP32-S3 | 20 µs | 1 µs | 3.3 V | 8 to 18, 21, 38 | 4: 4 to 7 |
+| ESP32-S3 | 20 µs | 1 µs | 3.3 V | 8 to 17, 21, 38 | 4: 4 to 7 |
 | Arduino Uno | 200 µs | 4 µs | 5 V | 2 to 12; 13 only as an input; encoder at 2 and 3 | 4: A0 to A3 |
 | Arduino Mega | 200 µs | 4 µs | 5 V | 2 to 53; 13 only as an input; encoder at 2, 3, 18 to 21 | 4: A0 to A3 |
 
@@ -27,7 +27,7 @@ All can have 8 outputs, 8 digital inputs, an encoder and 2 camera triggers at a 
 
 > **A pin cannot drive a valve.** Put a transistor (a logic-level MOSFET with a diode across the valve) or a valve driver in between, with a supply of its own and a common ground.
 
-- **10 kΩ from each output pin to ground.** Until pyRIS has set the board up its pins are open, and the resistor holds the valve closed.
+- **4.7 kΩ from each output pin to ground.** Until pyRIS has set the board up its pins are open, and the resistor holds the valve closed. Do not take a larger one for a Pico 2: the first versions of its chip leak at an open pin, and the maker asks for 8.2 kΩ or less (erratum RP2350-E9).
 - **At most 3.3 V at an input,** except at an Arduino Uno or Mega (5 V). For a 5 V signal use a divider, such as 10 kΩ and 20 kΩ.
 
 ## Load the firmware
