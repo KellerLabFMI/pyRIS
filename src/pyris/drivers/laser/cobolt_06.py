@@ -5,9 +5,12 @@ There are two generations, told apart by the model number as in pycobolt (github
   5 V   ...-06-01-... and -06-03-... (06-MLD): em, sdmes, sames, slmp of pycobolt and of Cobolt's adapter for Micro-Manager
 The older 06-DPL (5 V, ...-06-5n-, -06-9n-) is refused: its modulated light can only be set as a current, so nobody would know the power.
 
-In power modulation with the digital input enabled the laser "needs a high signal to emit" (manual). Digital input: off below 0.8 V, on above 2 V, 2 kOhm.
+In power modulation with the digital input enabled the laser "needs a high signal to emit" (manual). Digital input of a 12 V laser: off below 0.8 V, on above
+2 V, 2 kOhm; of a 5 V one: off below 1.5 V, on above 3.5 V, 1 kOhm (manual D0136-P), so an output of 3.3 V is not enough for it.
 06-MLD follows it up to 10 MHz, 06-DPL up to 1 kHz (rise below 0.1 ms). Between the pulses the diode of an 06-DPL stays just below its threshold.
-A 5 V laser starts in constant power when its key is turned. Therefore its constant power is never left above the power that was asked for.
+A 5 V laser starts with constant light, of up to its nominal power, when its key is turned (D0136-P, 06-MLD: "constant current mode at its nominal maximum power
+level"). `@cob1` is the same start. The manual does not say whether the laser then follows its input at once, although it was told to before. So it is told again
+right after the start, its constant power is never left above the power that was asked for, and the beam has to be blocked until somebody has seen it stay dark.
 
 Not used here: modulation of the current (faster, but the power is then not held and not known) and modulation by commands.
 Not yet run with a laser. CHECK there: how long it takes from Standby to Laser On, and that it stays dark meanwhile.
@@ -26,7 +29,7 @@ class Cobolt06(SerialLaser):
     driver, title = "cobolt_06", "Cobolt 06"
     wiring = wiring("digital", "digital_analog")
     label = "Cobolt 06"
-    note = "Its key has to be turned after each power-up. Turn it only while the beam is blocked: an older laser (5 V) then shines at once, until pyRIS has connected."
+    note = "Its key has to be turned after each power-up. Turn it only while the beam is blocked: an older laser (5 V) then shines at once, with up to its full power, until pyRIS has connected."
     GAP_S = 0.1  # as in pycobolt
     INPUTS = ("digital", "digital_analog")
     START_S = 10.0
@@ -80,6 +83,8 @@ class Cobolt06(SerialLaser):
 
     def _start(self) -> None:
         self._do("start" if self.new else "@cob1")
+        if not self.new:
+            self._do("em")
 
     def _stop(self) -> None:
         self._do("stop" if self.new else "l0")  # stop: Standby, the temperatures are kept
