@@ -23,15 +23,16 @@ class _Frame(ctypes.Structure):
     _fields_ = [("time", c_uint64), ("device", c_uint32), ("size", c_uint32), ("data", c_void_p)]
 
 
+def open_ephys_folders() -> list[Path]:
+    """Where the plugins of Open Ephys put the libraries of the makers, the newest first."""
+    homes = [Path(os.environ[k]) / "Open Ephys" for k in ("LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES") if os.environ.get(k)]
+    return [p for home in homes for p in (*sorted(home.glob("shared-api*"), reverse=True), home / "shared")]
+
+
 def find_library(folder: str = "") -> Path:
     """The library in this folder, or where Open Ephys has put it. RuntimeError if it is not there."""
     name = NAMES.get(sys.platform, "liboni.so")
-    if folder:
-        places = [Path(folder)]
-    else:
-        homes = [Path(os.environ[k]) / "Open Ephys" for k in ("LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES") if os.environ.get(k)]
-        places = [p for home in homes for p in (*sorted(home.glob("shared-api*"), reverse=True), home / "shared")]
-    for p in places:
+    for p in [Path(folder)] if folder else open_ephys_folders():
         if (p / name).is_file():
             return p / name
     raise RuntimeError(f"{name} is not in {folder}." if folder else

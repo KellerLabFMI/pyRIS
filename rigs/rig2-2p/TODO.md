@@ -85,8 +85,8 @@ them. The settings of Iris on this computer name no opto output, only a second f
 - [ ] Opto pulses: a hardware timed digital line of the scanner's board to the TTL input of the OBIS (`scanner.opto_line`), and two
       free counters (`scanner.opto_counters`) for light in the turn-round only. Present flicker unit: Dev2,
       counter 2, lines 10 to 12; the present auxiliary program gives its opto signal on Dev2/ao0
-- [ ] Piezo: µm per volt (`piezo.um_per_v`) and its limits (`piezo.limit_v`, now 0 to 10 V). Is the amplitude of the present
-      program (9 V) the way from the first to the last layer, as pyRIS takes it? Its code does not say. It has no offset
+- [ ] Piezo: µm per volt (`piezo.um_per_v`) and its limits (`piezo.limit_v`, now 0 to 10 V). pyRIS takes the amplitude of the
+      present program (9 V) as that of rig 4 does: the volts of a steady movement over one whole round of layers. Is it the same here? It has no offset
 - [ ] **MCM5000: the control box sends on the same serial line as this PC** (confirmed 2026-12-24). Two that send at once garble each other's
       commands, which have no checksum. pyRIS therefore does not open the stage (`stage.shared_line: true`), and the lab's present program
       must not be used together with the box either. Needed: a switch or a small filter device that lets only one of them send, first measured
@@ -94,9 +94,10 @@ them. The settings of Iris on this computer name no opto output, only a second f
 - [ ] MCM5000: for each axis the motor number, counts and steps per µm (rotation: per degree), direction and allowed travel
       (`stage.axes`), with Settings, *Stage x, y, rotation* and *Stage z*, *Measure by moving it by hand*. Try the direction of z first, with small steps and nothing under the objective
       Motors, from their labels (2026-12-26): three Lin Engineering 4418S-51D-02RO, 1 A (likely x, y, fine z), one 5718L-01P-RO, 2.8 A (likely coarse z), one Lin
-      Engineering motor on a 7:1 gearbox, label not readable (likely the rotation). Both types have 200 full steps per turn. In Iris, not measured here, per µm: x and y 2 counts
-      of the encoder and 25.6 steps, fine z 10 and 25.6, coarse z 1 and 5; rotation, per degree, 873 and 23571. The measurement has to come near these.
-      25.6 steps are 2 mm per turn with 256 microsteps, and 23571 are a gear of about 24:1 after the 7:1 gearbox
+      Engineering motor on a 7:1 gearbox, label not readable (likely the rotation). Both types have 200 full steps per turn. The numbers per µm, in Iris and the
+      same in Thorlabs' own program: x and y 2 counts of the encoder and 25.6 steps, fine z 10 and 25.6. z series that Iris recorded fit: fine z arrives within about 0.1 µm.
+      Not as sure, and not entered: rotation, per degree, 873 counts, but 23571 steps in Iris and 23728.1 at Thorlabs; coarse z 1 count and 5 steps, in Iris only.
+      Direction: *Up* in Iris makes the number of fine z larger on both rigs, in pyRIS larger is deeper, so expect `invert: true`
 - [ ] Rotation stage: counts per degree and the angle with the least light (`power.zero_deg`); whether it finds its zero again
       after it was switched off
 - [ ] Power at the sample: measure it on the Laser power page. Without it the program can only show and limit percent, not mW. The limit

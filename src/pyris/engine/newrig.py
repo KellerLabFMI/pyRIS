@@ -19,9 +19,11 @@ from pathlib import Path
 
 import yaml
 
+from . import computer
 from ..drivers import NONE, SIMULATED, catalogue
 from . import lab_shared, profiles, users
 from .config import LAB_KEYS, LAB_REPO, _merge, camera_timed, complete, defaults, installed_cameras, load_config, private_file, read_rig, read_yaml, shared_lab
+from .ephys.device import usual_channels
 from .savefile import read_bytes, write_text
 
 MOST_LIGHTS = 2  # that the widefield engine can switch in turn
@@ -101,7 +103,9 @@ def not_chosen(engine: str, kind: str) -> str:
 
 def choose(cfg: dict, kind: str, device_id: str) -> None:
     """A device for this kind; empty: not chosen yet."""
-    cfg["hardware"][kind] = device_id or not_chosen(cfg["rig"]["engine"], kind)
+    before, cfg["hardware"][kind] = cfg["hardware"][kind], device_id or not_chosen(cfg["rig"]["engine"], kind)
+    if kind == "electrodes" and cfg["channels"] == usual_channels(before):  # not changed by hand
+        cfg["channels"] = usual_channels(cfg["hardware"][kind])
     if kind == "camera" and "usual_camera" in cfg["hardware"]:
         cfg["hardware"]["usual_camera"] = device_id
 
@@ -297,6 +301,9 @@ def _todo(name: str, cfg: dict, old: str) -> str:
         d = known.get(cfg["hardware"][kind])
         lines.append(f"- {catalogue.kind_name(kind)}: " + (f"{d.name}{'' if d.tried else ' (pyRIS has not been used with a real one yet)'}" if d else "not chosen yet"))
     lines += [f"- Light source: {led['name']}" for led in cfg.get("leds") or []]
+    wanted = computer.wanted(cfg)
+    if wanted:
+        lines += ["", "Recommended computer, for this setup alone:", "", *(f"- {what}: {words}. {why}" for what, words, why in wanted.rows)]
     lines += ["", "Not entered or not right yet:", ""]
     lines += [f"- [ ] {text}" for text in not_ready(cfg)] or ["- nothing"]
     empty_ = [p.label for p in catalogue.places(cfg) if not p.needed and p.value(cfg) is None]

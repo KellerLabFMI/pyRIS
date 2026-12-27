@@ -32,6 +32,8 @@ def found(course, f) -> tuple[str, str]:
     words = f"{name} is motor {f.motor}, {f.counts:g} counts" + (f" and {f.steps:g} steps" if f.steps else "") + f" per {per}"
     if course.axis.startswith("z"):
         words += ", other direction" if f.invert else ""
+    if f.confirms:
+        words += ", as entered"
     if f.error > GOOD:
         return "warning", f"{words}. There and back differ by {100 * f.error:.0f} %: measure again, and arrive from the same side"
     return "ok", f"{words} (there and back within {100 * f.error:.1f} %)"

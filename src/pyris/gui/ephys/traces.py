@@ -66,7 +66,7 @@ class Traces(theme.Panel):
         groups = {"uV": [(k, c["name"]) for k, c in channels if c["name"] in names]}
         for k, c in channels:
             if c["name"] not in names:
-                groups.setdefault(c["units"], []).append((k, c["name"]))
+                groups.setdefault("LFP" if c["units"] == "uV" else c["units"], []).append((k, c["name"]))
         groups = {units: chosen for units, chosen in groups.items() if chosen}
         top = QtWidgets.QHBoxLayout()
         top.setSpacing(SIZE["gap"])

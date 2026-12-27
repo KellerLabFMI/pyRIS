@@ -53,7 +53,7 @@ def test_region_is_what_the_scanner_can_do(cfg):
 
 
 def test_waveforms_stay_in_their_limits_and_close(cfg):
-    cfg["acquisition"].update(layers=3, piezo_amplitude_v=1.0, piezo_offset_v=0.5)
+    cfg["acquisition"].update(layers=3, piezo_amplitude_v=1.5, piezo_offset_v=0.25, piezo_movement="steps")
     plan = make_plan(cfg)
     assert plan.piezo_v == (0.5, 1.0, 1.5) and plan.layer_um == 0  # µm are not guessed
     cfg["piezo"]["um_per_v"] = 40.0
@@ -64,6 +64,32 @@ def test_waveforms_stay_in_their_limits_and_close(cfg):
     assert out["galvo_y"].min() >= lo - 1e-9 and out["galvo_y"].max() <= hi + 1e-9
     assert np.allclose([out["piezo"][399], out["piezo"][799], out["piezo"][1199]], [0.5, 1.0, 1.5])
     assert abs(out["piezo"][0] - out["piezo"][-1]) < 0.01  # played again and again: no jump
+
+
+def test_piezo_moves_steadily_unless_steps_are_chosen(cfg):
+    """As Iris does it on rig 4: 11 V over 4 layers, back in the last 150 of 1600 lines."""
+    a = cfg["acquisition"]
+    assert a["piezo_movement"] == "steady"
+    a.update(layers=4, piezo_amplitude_v=11.0)
+    plan = make_plan(cfg)
+    v = waveforms(plan, cfg["scanner"], cfg["piezo"])["piezo"]
+    assert len(v) == 1600 and v[0] == 0
+    assert np.allclose(np.diff(v[:1450]), 11 / 1600)  # one speed through all layers, also from one to the next
+    assert v.max() == v[1449] and abs(v.max() - 11 * 1449 / 1600) < 1e-9  # so 11 V stay below the limit of 10 V
+    back = np.diff(np.append(v[1449:], v[0]))
+    assert (back < 0).all() and v.min() == 0 and np.abs(back).max() < 0.12  # no jump, also not into the next round
+    assert np.allclose(v[[200, 600, 1000, 1400]], plan.piezo_v)  # the middle of each frame
+
+    cfg["piezo"]["um_per_v"] = 40.0
+    steady = make_plan(cfg)
+    a["piezo_movement"] = "steps"
+    steps = make_plan(cfg)
+    assert steps.piezo_v == steady.piezo_v and steps.layer_um == steady.layer_um == 110  # the same depths, to compare the two
+    v = waveforms(steps, cfg["scanner"], cfg["piezo"])["piezo"].reshape(4, 400)
+    assert np.allclose(v[:, 149:], np.array(steps.piezo_v)[:, None])
+    a["piezo_movement"] = "up"
+    with pytest.raises(ValueError, match="piezo_movement"):
+        make_plan(cfg)
 
 
 def test_galvo_voltage_comes_earlier_by_its_delay(cfg):
@@ -83,7 +109,7 @@ def test_galvo_voltage_comes_earlier_by_its_delay(cfg):
 
 def test_piezo_outside_its_limits_is_refused(cfg):
     a = cfg["acquisition"]
-    for wrong in ({"layers": 5}, {"layers": 0}, {"layers": 4, "piezo_amplitude_v": 9.0, "piezo_offset_v": 1.5},
+    for wrong in ({"layers": 5}, {"layers": 0}, {"layers": 4, "piezo_amplitude_v": 9.0, "piezo_offset_v": 2.0},
                   {"layers": 2, "piezo_amplitude_v": 0.0}, {"layers": 1, "piezo_offset_v": -0.1}):
         cfg["acquisition"] = {**a, **wrong}
         with pytest.raises(ValueError, match="iezo"):
@@ -199,7 +225,7 @@ def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
 
     class Port:
         def __init__(self, *a, **k):
-            self.at = {"1": 700, "3": 2560}  # steps. The encoder of motor 1 has 2 counts for 25.6 of them, and another zero
+            self.at = {"1": 0, "3": 2560}  # steps. The encoder of motor 1 has 2 counts for 25.6 of them, that of motor 3 has 10
 
         def reset_input_buffer(self): ...
 
@@ -208,7 +234,7 @@ def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
             sent.append(text)
             m, c = text[1], text[2:].strip()
             if c == "?8R":
-                self.answer = f"/0{round((self.at[m] - 700) / 12.8) if m == '1' else round(self.at[m] / 2.56)}R\r"
+                self.answer = f"/0{round(self.at[m] / 12.8) if m == '1' else round(self.at[m] / 2.56)}R\r"
             elif c == "?0R":
                 self.answer = f"/0{self.at[m]}R\r"
             else:
@@ -234,11 +260,16 @@ def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
     stage = drivers.connect(cfg, "stage")[0]
     assert stage.axes == ("x", "z_fine") and stage.position() == {"x": 0, "z_fine": -100}
     stage.move_to({"x": 10.0, "z_fine": 50.0})
-    assert "/1A956R\r" in sent and "/3A-1280R\r" in sent and stage.position() == {"x": 10, "z_fine": 50}
+    assert "/1A256R\r" in sent and "/3A-1280R\r" in sent and stage.position() == {"x": 10, "z_fine": 50}
     n = len(sent)
     with pytest.raises(ValueError):
         stage.move_to({"x": 10.0, "z_fine": 501.0})
     assert len(sent) == n  # refused before anything moved
+    stage.d["axes"]["x"]["steps"] = 2.0  # one number for both, which would send x to a thirteenth of the way
+    with pytest.raises(RuntimeError, match="its steps and its encoder differ"):
+        stage.move_to({"z_fine": 40.0, "x": 20.0})
+    stage.d["axes"]["x"]["steps"] = 25.6
+    assert not any(c[2] == "A" for c in sent[n:]) and stage.position() == {"x": 10, "z_fine": 50}  # the other axis neither
     assert not any(c[2] in "Zz" for c in sent)  # never home, which goes through the whole travel, and never a new zero
 
     # Stop has to be confirmed

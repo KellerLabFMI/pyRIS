@@ -27,8 +27,7 @@ def _scanner(cfg: dict) -> list:
     first = [F(("scan", "mirrors"), "Mirrors", "choice", list(MIRRORS.items()), off={m: why for m in MIRRORS if (why := why_not(cfg, m))},
                tip="What draws the lines. A real scanner says it itself; this choice is for simulated devices.")]
     if galvos:
-        first += [F(("scan", "pixel_us"), "Time for a pixel", "float", lo=0.1, hi=1000, suffix=" µs"),
-                  F(("scan", "turn_us"), "Turn at the end of each line", "float", lo=1, hi=10000, suffix=" µs",
+        first += [F(("scan", "turn_us"), "Turn at the end of each line", "float", lo=1, hi=10000, suffix=" µs",
                     tip="Nothing is recorded meanwhile. Shorter is faster, but the galvos have to follow: see their manual"),
                   F(("scan", "mirror_lag_us"), "The mirrors follow their voltage after", "float", lo=0, hi=10000, suffix=" µs",
                     tip="Brings the two scan directions in line, together with Line offset on the Acquire page")]
@@ -45,17 +44,20 @@ def _scanner(cfg: dict) -> list:
                    F(("scanner", "galvo_x_v"), "X galvo at the first and last pixel (V)", "pair"),
                    F(("scanner", "galvo_v"), "Y galvo at the first and last line (V)", "pair")]
     else:
-        outputs = [F(("scanner", "galvo_y"), "Y galvo output"), F(("scanner", "resonant_amplitude"), "Resonant amplitude output"),
-                   F(("scanner", "resonant_amplitude_v"), "Resonant amplitude", "float", lo=0, hi=5, suffix=" V"),
+        outputs = [F(("scanner", "galvo_y"), "Y galvo output"),
                    F(("scanner", "galvo_v"), "Y galvo at the first and last line (V)", "pair"),
                    F(("scanner", "line_clock_in"), "Line pulses from the FPGA", tip="Terminal of the board; it clocks galvo and piezo")]
+    # last, because its on/off button follows them on the page
+    last = [] if galvos else [F(("scanner", "resonant_amplitude"), "Resonant amplitude output"),
+                              F(("scanner", "resonant_amplitude_v"), "Resonant amplitude", "float", lo=0, hi=5, suffix=" V")]
     return [*first, *middle, *outputs,
             F(("scanner", "opto_line"), "Opto laser: digital line of the pulses"),
             F(("scanner", "shutter_line"), "Shutter line"),
             F(("scanner", "shutter_open_ms"), "Shutter opens in", "float", lo=0, hi=1000, suffix=" ms"),
             F(("scanner", "piezo"), "Piezo output"), F(("piezo", "um_per_v"), "Piezo µm per volt", "number"),
             F(("piezo", "limit_v"), "Piezo lowest and highest voltage (refused outside)", "pair"),
-            F(("piezo", "retrace_lines"), "Piezo moves within", "int", lo=1, hi=1000, suffix=" lines")]
+            F(("piezo", "retrace_lines"), "Piezo goes back, or to the next layer, within", "int", lo=1, hi=1000, suffix=" lines"),
+            *last]
 
 
 def _digitizer(cfg: dict) -> list:
@@ -187,8 +189,15 @@ def sections(cfg: dict) -> list[tuple]:
             F(("laser", "shutter_close_ms"), "Shutter: closing time", "float", lo=0, hi=1000, suffix=" ms",
               tip="From the edge of the TTL until the light is gone"),
             F(("laser", "max_power_mw"), "Maximum power (refused above)", "float", lo=0, hi=10000, suffix=" mW")]),
+        ("Averaging", ("averaging",), LIVE, [
+            *([F(("averaging", "lines"), "Line averaging", "bool",
+                 tip="Shows a field on the Imaging page: how many times each line is scanned, for the mean of them, in live view and recordings")]
+              if cfg["scan"]["mirrors"] != GALVOS else []),  # these have the dwell time of a pixel
+            F(("averaging", "frames"), "Frame averaging", "bool",
+              tip="Shows a field on the Imaging page: how many frames become one, their mean, in live view and recordings")]),
         ("Z series", ("zseries",), LIVE, [
-            F(("zseries", "settle_frames"), "Frames left out after each move", "int", lo=1, hi=1000)]),
+            F(("zseries", "settle_frames"), "Frames left out after each move", "int", lo=1, hi=1000,
+              tip="As the scanner makes them, before frames are averaged")]),
         ("Power meter", ("power_meter",), LIVE, [
             F(("power_meter", "folder"), "Folder of the measured laser powers and their log"),
             F(("power_meter", "library"), "TLPM library of Thorlabs"),

@@ -86,6 +86,11 @@ class Scanner(Device):
     def set_shutter(self, is_open: bool) -> None:
         raise NotImplementedError
 
+    @property
+    def swings(self) -> bool:
+        """Is the resonant scanner on?"""
+        return False
+
     def moving(self) -> bool:
         """Only asked with two galvos, after the digitizer has started: does the beam move, so that the shutter may open?"""
         return True
@@ -121,7 +126,8 @@ class Digitizer(Device):
         raise NotImplementedError
 
     def read(self, timeout_s: float):
-        """(number of the frame since start, int16 array [channel, line, pixel]) or None. Lines of the way back are
+        """(number of the frame since start, int16 array [channel, line, pixel]) or None. Frames and lines as they are scanned
+        (plan.swept_lines, scan_rate_hz): what is averaged is averaged later. Lines of the way back are
         already turned round. A number that is left out is a lost frame."""
         raise NotImplementedError
 
