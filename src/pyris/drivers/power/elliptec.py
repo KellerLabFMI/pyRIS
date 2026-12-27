@@ -8,7 +8,7 @@ A move that is sent too soon after another command can go to zero instead (pylab
 although the plate is there (pylablib takes it as valid): then only the position that is asked for afterwards counts.
 
 The mount does not know its angle after its power was off, so it finds its zero each time pyRIS connects. On the way there the plate can let all the light
-through: the shutter of the laser has to be closed at that moment.
+through. So pyRIS closes the shutter of the laser first, and does not connect the mount if neither that one nor the shutter of the microscope is known to be closed.
 
 Not yet run with a real one. CHECK there: the angle with the least light.
 """
@@ -29,7 +29,8 @@ MOVE = "a move"
 
 class Elliptec(Power):
     driver, title = "elliptec", "Half-wave plate in a Thorlabs Elliptec mount"
-    note = "The plate turns once when pyRIS connects, to find its zero. Keep the laser's shutter closed until then."
+    light_while_opening = True
+    note = "The plate turns once when pyRIS connects, to find its zero. pyRIS closes the laser's shutter before that."
     wiring = (Wire("power.com_port", "COM port of the rotation mount", "com"), Wire("power.zero_deg", "Angle with the least light (degrees)", "number"))
     ANSWER_S = 5.0  # a whole turn takes about one second
     port = None

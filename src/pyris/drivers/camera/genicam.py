@@ -2,11 +2,8 @@
 
 Checked against Micro-Manager (Basler, Spinnaker), Basler's documentation, and FLIR's data sheet of the Blackfly S.
 
-Raw data: gain at its lowest, and everything in the camera that calculates with the pixels is off. A FLIR camera gives its 12 bits at the upper end of 16; they
+Raw data: gain at its lowest unless the user has chosen another, and everything in the camera that calculates with the pixels is off. A FLIR camera gives its 12 bits at the upper end of 16; they
 are moved down, so that a pixel is full at 4,095 as with Basler. That loses nothing: the 4 bits below are looked at in every image, and are empty.
-
-These cameras have a global shutter: all rows expose together. pyRIS plans them like a rolling shutter, row after row. The images are right, but with lights in turn
-the camera could be faster.
 
 Not yet run with a real one. CHECK there: that the first frame belongs to the first trigger; the delay of the opto-isolated input, and that it sees the pulse of the
 board; the level of the exposure output while it exposes; what binning does with the counts.
@@ -54,8 +51,7 @@ class GenicamImagingCamera(CheckedCamera):
             now = c.get(*names)
             if now is not None and now != value and not c.try_set(value, *names) and c.get(*names) != value:
                 raise RuntimeError(f"the camera does not switch off {names[0]}: the frames would not be raw data")
-        if gain := c.range_of("Gain", "GainRaw"):
-            c.set(gain[0], "Gain", "GainRaw")
+        self._gain()
         self._pixels()
         c.try_set("Off", "DeviceLinkThroughputLimitMode")  # Basler. FLIR has only a number:
         if most := c.range_of("DeviceLinkThroughputLimit"):
@@ -77,8 +73,24 @@ class GenicamImagingCamera(CheckedCamera):
                 return lines
         raise RuntimeError(f"{self.camera.model}: pyRIS knows the inputs and outputs of Basler and FLIR cameras only")
 
+    def _gain(self) -> None:
+        c, wanted = self.camera, float(self.sensor.get("gain_db") or 0)
+        if wanted:
+            limits = c.range_of("Gain")  # in dB with both makers. GainRaw is a number of steps
+            if not limits or not limits[0] <= wanted <= limits[1]:
+                raise RuntimeError(f"the camera cannot amplify by {wanted:g} dB" + (f", only by {limits[0]:g} to {limits[1]:g} dB" if limits else ""))
+            if abs(c.set(wanted, "Gain") - wanted) > 0.1:  # they have steps
+                raise RuntimeError(f"the camera did not take a gain of {wanted:g} dB, it has {c.get('Gain'):g} dB")
+        elif gain := c.range_of("Gain", "GainRaw"):
+            c.set(gain[0], "Gain", "GainRaw")
+
     def _pixels(self) -> None:
         c, bits = self.camera, pixel_bits(self.cfg)
+        if bits == 8:  # measured with more, of which the camera sends the upper 8. The fewest are the fastest
+            any(c.try_set(f"Bit{n}", "AdcBitDepth") for n in (8, 10, 12))
+            c.set("Mono8", "PixelFormat")
+            self._shift = 0
+            return
         c.try_set(f"Bit{bits}", "AdcBitDepth")  # FLIR. Often 10 when it is new
         if (adc := c.get("AdcBitDepth")) not in (None, f"Bit{bits}"):
             raise RuntimeError(f"the camera measures with {adc}, the settings say {bits} bits per pixel (sensor.bits)")
@@ -151,6 +163,8 @@ class GenicamImagingCamera(CheckedCamera):
         if got is None:
             return None
         image, number, _, stamp = got
+        if image.dtype == np.uint8 and pixel_bits(self.cfg) == 8:
+            image = image.astype(np.uint16)
         if image.dtype != np.uint16 or image.shape != self.frame_shape:
             raise RuntimeError(f"the camera gives {image.dtype} images of {image.shape[1]} x {image.shape[0]}, not 16 bit and {self.frame_shape[1]} x {self.frame_shape[0]}")
         if self._shift:

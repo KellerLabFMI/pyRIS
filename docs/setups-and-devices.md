@@ -52,6 +52,7 @@
 | two-photon | `uv sync --extra twophoton` (adds nifpga) | |
 | Open Ephys acquisition board | `uv sync` | the libraries that the Open Ephys program installs |
 | Micromanipulator with the SM-5 | `uv sync` | its control box at a serial port |
+| Sensapex uMp-3 or uMp-4 micromanipulator | `uv sync --extra manipulators` (adds the maker's library) | a network cable to its control unit |
 | XDAQ | `uv sync --extra xdaq` | the maker's driver; Thunderbolt 3 or USB4 |
 | Neuropixels at a PXIe basestation or OneBox | `uv sync` | [Windows, Open Ephys with its plugin *Neuropixels PXI*, the calibration of the probe](ephys.md#neuropixels-probes) |
 | Neuropixels 2.0 at an XDAQ | `uv sync --extra xdaq` | the maker's driver, the calibration of the probe |
@@ -231,25 +232,38 @@ other programs that run the same device, and tried with imitations only. They ar
 | Device | Sources of the driver | To check first |
 |---|---|---|
 | Hamamatsu ORCA-Flash4.0 V3, ORCA-Fusion, ORCA-Fusion BT | Hamamatsu's manuals, navigate, pylablib | first trigger and first frame, delay from trigger to exposure |
-| Andor Zyla 4.2, Sona and Marana 4.2B-11 | Andor's hardware guides, Micro-Manager, pylablib | the same |
+| Andor Zyla 4.2 and 5.5, Neo 5.5, Sona and Marana 4.2B-11 | Andor's hardware guides, Micro-Manager, pylablib | the same |
+| pco.edge 5.5 (Camera Link, Camera Link HS, USB) | pco's user and interface manuals, its Python package, the driver of the ESRF (Lima), pylablib | the same, the name that it gives, the change of the shutter, the level of the exposure output with the global shutter |
 | Photometrics Kinetix, Kinetix22, Prime BSI, Prime BSI Express | data sheets, PVCAM's manual, PyVCAM, navigate; the driver of the Prime 95B | the same, the time per row, whether the next exposure can start during the readout |
 | Thorlabs Kiralux CS505MU, CS235MU, CS135MU, Quantalux CS2100M | Thorlabs' manual, Micro-Manager, pylablib | the same, the numbers of the images, binning, steps of a region |
 | Basler ace acA1920-155um, FLIR Blackfly S BFS-U3-51S5M | Basler's documentation, FLIR's data sheet, Micro-Manager | the same, the level of the exposure output, binning, steps of a region |
+| Sensapex uMp-3 and uMp-4 micromanipulators | the maker's library and manual, sensapex-py, ACQ4, Ephys Link | nothing mounted: direction of each axis, how far it goes when *Stop* is pressed |
 | Sutter MPC-200 (MOM microscope, MP-285, MP-225, MP-845) | Sutter's manual, ACQ4 | small moves, direction of z |
 | Scientifica SliceScope and HyperScope (Motion Card 2 and 3) | ACQ4, Micro-Manager; Scientifica's own list was not available | the positions against the display of LinLab, direction of z |
 | ASI MS-2000 and Tiger | ASI's manual, Micro-Manager, navigate | letters of the axes, direction of z |
 | Thorlabs MCM3000 (Cerna microscopes) | Thorlabs' description of the commands, two Python programs | Stop, direction of z |
 | Zaber stages | Zaber's manual, Micro-Manager, zaber-motion | direction of z. Home it in Zaber's program first |
-| Thorlabs Elliptec ELL14 with a half-wave plate | pylablib, Micro-Manager | the angle with the least light. It turns once when pyRIS connects: shutter closed |
+| Thorlabs Elliptec ELL14 with a half-wave plate | pylablib, Micro-Manager | the angle with the least light. It turns once when pyRIS connects; pyRIS closes a shutter first, and without one does not connect it |
 | Acousto-optic modulator on an analog output | the same driver as the Pockels cell | voltages with the least and the most light |
 | Coherent Chameleon Discovery | Coherent's manual, ACQ4 | the form of its answers |
+| Cobolt 06-MLD and 06-DPL (stimulation) | Cobolt's manual of the 12 V series, pycobolt, Cobolt's adapter for Micro-Manager | that it stays dark while it starts, how long the start takes |
+| Omicron LuxX, LuxX+, PhoxX (stimulation) | data sheet of the LuxX+, Omicron's adapter for Micro-Manager, navigate; Omicron's list of commands is not public | the start, the enable input |
+| Vortran Stradus (stimulation) | Vortran's manual and its note on modulation, vortran_laser, navigate | the start, its power reading while it is dark |
 
 - **Two-photon lasers with a second beam** (Discovery, Spectra-Physics InSight): pyRIS does not open the second beam. The page Devices says when it is open, and it is closed with the program.
 - **Dispersion compensation** (DeepSee of the InSight) stays as it is set in the maker's program.
+- **Stimulation lasers that the board switches** (Cobolt 06, Omicron, Stradus): *Settings*, *Laser*, *Light follows* says at which input of the laser the TTL line is plugged in, and *Power is
+  set by* whether the laser itself or an analog voltage of the board makes the power. Before each use pyRIS sets the laser to that input and reads it back. Then it switches the
+  emission on while its line is low, and looks at the laser's own power reading: if there is light, the cable is at another input or at none, and the laser goes off again.
+  - *Cobolt 06*: input of 2 kΩ. The older 06-DPL (5 V) is refused, because its modulated light can only be set as a current in mA: set it in Cobolt's program and take *Laser with TTL only*.
+    Faster modulation by the current is not offered, because the power is then not known.
+  - *Omicron*: the *digital* input takes 25 mA (200 Ω), more than many boards give; the *enable* input takes 2.5 mA, is dark between the pulses and lets the laser hold its power. A LuxX without
+    a plus may have no digital input.
+  - *Stradus*: its digital input has 50 Ω, so a line driver has to stand between the board and the laser. It takes whole mW only. Its light can come 5 s after its command: pyRIS waits for it.
 - **Lights with a TTL input** (CoolLED, Lumencor, Thorlabs DC2200, Prizmatix) need no driver: take *LED of another wavelength* and enter its line.
 - **Not supported on purpose:** the older Sutter MP-285 controller. It can crash when its knob box is used while a computer talks to it (documentation of ACQ4).
-- **Bits per pixel.** The Hamamatsu, Andor and Photometrics cameras are read with 16 bit (the latter also with the
-  [faster readout](widefield.md#faster-readout-with-fewer-bits)), the Kiralux, Basler and FLIR cameras with 12 (CS135MU: 10): a pixel of those is full at 4,095 or 1,023 counts. The live view, its warning and the
+- **Bits per pixel.** The Hamamatsu, Andor, pco and Photometrics cameras are read with 16 bit, the Kiralux, Basler and FLIR cameras with 12 (CS135MU: 10), unless
+  [another mode](widefield.md#modes-of-the-camera) is chosen: a pixel with 12 bit is full at 4,095 counts, with 10 bit at 1,023. The live view, its warning and the
   `.wii` go by that (`sensor.bits` in the file of the camera). A camera that gives another number of bits is refused.
 - **Thorlabs cameras** need a longer trigger pulse than pyRIS gives by itself: *Settings*, *Board*, *Camera trigger pulse*, 200 µs. pyRIS says so if it is too short.
 - **Basler and FLIR cameras**: the trigger goes to their opto-isolated input (Basler *Line 1*, FLIR *Line 0*), the exposure output is the opto-isolated one (*Line 2*, *Line 1*). Through the

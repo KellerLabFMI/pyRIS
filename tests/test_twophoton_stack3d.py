@@ -982,9 +982,17 @@ def test_the_window_in_playback(tmp_path, monkeypatch):
         w.headset_btn.click()
         offer = w.headset_window.offer
         pump(lambda: offer._shown is not None and len(offer._shown.channels) == 3)
-        before = offer._shown
+        before, load, loads, asked = offer._shown, w.painter.load, w.painter._loads, []
+
+        def numbered(folder, surfaces, number):
+            scene = loads(folder, surfaces)
+            scene.number = scene.seen(True).number = number
+            return scene
+        w.painter._loads = numbered  # so that it is known whether the last one has come: they are loaded several times, in a thread
+        w.painter.load = lambda *what: (asked.append(what), load(*what, len(asked)))
         w.flat.click()  # the images are made and loaded again while the headset looks: it gets the new ones
-        pump(lambda: w.job.plan.flat and w.job.state == "idle" and w._shown == (w.job, w.job.scene_number) and offer._shown.channels[0].scene is w._seen)
+        pump(lambda: w.job.plan.flat and w.job.state == "idle" and w._shown == (w.job, w.job.scene_number)
+             and getattr(w._seen, "number", 0) == len(asked) > 0 and offer._shown.channels[0].scene is w._seen)
         assert not offer._shown.same_points(before)
         now, look = offer._shown, lambda: headset.about(offer._shown)
         assert [(c.name, c.shape) for c in now.channels] == [("Images", False), ("Dendrites", True), ("Spines", True)] and now.look.way == "brightest"

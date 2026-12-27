@@ -18,6 +18,7 @@ import multiprocessing as mp
 import queue
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path, PureWindowsPath
 from types import SimpleNamespace
 
@@ -38,11 +39,12 @@ from ..shutdown import Checklist, NotUsed, end_process, files_told, wait_for
 from ..startup import StartsUp
 from ..savefile import replace as replace_file
 from ..triggers.quick import Quick
-from . import flicker
+from . import flicker, lens
 from .acquisition import Acquisition, plan_acquisition
 from .binfile import ini_values, scan_block, write_frames_csv
 from .devices import AXES, LOCKED, NOT_TAKEN, WORLD, check_power, locked, measured_nm, mw_at
 from .finder import Finder
+from .gridslide import GridSlide
 from .link import Link
 from .mouse import MousePlaces
 from .head import HeadCalibration, geometry
@@ -52,7 +54,7 @@ from .placeimage import PlaceImage, check_place
 from .powerlog import PowerMeasurement
 from .psf import PsfMeasurement
 from .rois import LiveTraces, moved, save_rois
-from .scan import RESONANT, ScanPlan, chosen_roi, line_shift, make_plan, set_timing, snap_roi, waveforms
+from .scan import GALVOS, MEMS, RESONANT, ScanPlan, chosen_roi, line_shift, make_plan, set_timing, snap_roi, waveforms_of
 from .settings import pmt_name
 from .stage import StageMap, depth, moves
 from .stagevalues import StageValues
@@ -66,7 +68,7 @@ NAMES = {"scanner": "Scanner", "digitizer": "Digitizer", "detector": "PMTs", "im
 
 
 @commands(but=("poll", "read_leader", "latest_frame", "device_state", "power_mw", "opto_pulses", "light_state", "position",
-               "shown_position", "way_to", "plan", "roi_from_drawing", "update_display", "set_registered", "regions_now", "bytes_of",
+               "shown_position", "way_to", "plan", "roi_from_drawing", "update_display", "set_registered", "set_corrected", "change_correction", "regions_now", "bytes_of",
                "check_depths", "check_channels", "check_space", "still_needs", "need_stage_control", "finished_files", "wait_ready", "wait_idle"))
 class TwoPhotonEngine(StartsUp):
     DRIFT_EVERY_S = 0.5  # at most so often the ROIs are told where the animal is
@@ -101,6 +103,7 @@ class TwoPhotonEngine(StartsUp):
         self.kinds = tuple(k for k in drivers.kinds(cfg) if k != "power_meter" and (k != "laser" or self.has_opto))
         for kind in (*self.kinds, *(["laser"] if self.opto_on_aux else [])):  # its wavelength counts on the Optics page
             drivers.apply(cfg, drivers.expected(cfg, kind))
+        lens.set_reach(cfg)
         set_timing(cfg)
         self.resonant = cfg["scan"]["mirrors"] == RESONANT
         folder = Path(cfg["_path"]).parent if cfg.get("_path") else None
@@ -123,6 +126,8 @@ class TwoPhotonEngine(StartsUp):
                 self.calibration = GalvoCalibration.load(self._calibration_file)
             except Exception as error:
                 self._msg(f"The calibration of the opto scan head cannot be read: {error}", "ERROR")
+        self.distortion = GridSlide(self, folder)
+        self._corrected_at = None  # focus for which the ROIs were last placed
         self.head = HeadCalibration(self)
         self.finder = Finder(self)
         self.place_image = PlaceImage(self)
@@ -172,9 +177,12 @@ class TwoPhotonEngine(StartsUp):
     # ------------------------------------------------------------------ devices
     def _link(self, kind: str) -> Link:
         def connect():
+            if kind == "power" and not drivers.is_simulated(self.cfg, kind) and drivers.named(self.cfg, kind).light_while_opening:
+                self._close_light()
             links = {} if kind == "laser" else {"world": self.world}
             dev, _, found = drivers.connect(self.cfg, kind, **links)
             drivers.apply(self.cfg, found)
+            lens.set_reach(self.cfg)
             if kind in SWITCHED:
                 self.guard.add(kind, self._msg)
             if kind == "stage" and dev.released == NOT_TAKEN:
@@ -187,6 +195,27 @@ class TwoPhotonEngine(StartsUp):
             return dev
         read = self._read_stage if kind == "stage" else (lambda d: d.status())
         return Link(NAMES[kind], connect, read, {"stage": 0.1, "power": 0.1}.get(kind, 0.5))
+
+    def _close_light(self) -> None:
+        """Before the laser power is connected, in its thread. Raises if no shutter is known to keep the light from the sample."""
+        def close(d):
+            d.set_shutter(False)
+            return d.status()
+        end, why = time.monotonic() + self.READY_S, "the imaging laser is not connected"
+        while time.monotonic() < end and not self._closing.is_set():
+            laser = getattr(self, "links", {}).get("imaging_laser")  # the links are made one after the other
+            if laser is not None and laser.connected:
+                if laser.do(close, quiet=True).result(self.ANSWER_S)["shutter"] in (False, 0):  # None: it does not say
+                    return
+                why = "the imaging laser does not say that its shutter is closed"
+            scanner = self.scan_state.get("scanner") or {}  # it closes its shutter when it opens, and opens that only for a scan
+            if "label" in scanner and self.cfg["scanner"]["shutter_line"]:
+                return
+            if laser is not None and laser.answered and not laser.connected and scanner:
+                break
+            time.sleep(0.05)
+        raise RuntimeError(f"not connected, because the plate lets all light through while it finds its zero: {why}, and the scanner gives no shutter line that "
+                           "pyRIS could keep closed. Connect the laser first, or enter the line of the shutter (Settings, Scanner)")
 
     def _read_stage(self, d) -> dict:
         try:
@@ -245,6 +274,10 @@ class TwoPhotonEngine(StartsUp):
     @property
     def test_numbers(self) -> bool:
         return self.simulated or not self.cfg["stack_id_folder"]
+
+    @property
+    def _parked_words(self) -> str:
+        return {RESONANT: "galvo parked, resonant scanner off", GALVOS: "galvos parked", MEMS: "MEMS mirror stands still"}[self.cfg["scan"]["mirrors"]]
 
     # ---- laser and detectors
     @property
@@ -407,7 +440,8 @@ class TwoPhotonEngine(StartsUp):
             d.set_power(pulses.power_mw)
             d.set_emission(True)
         try:
-            self.links["laser"].do(do, quiet=True).result(timeout=5)
+            link = self.links["laser"]
+            link.do(do, quiet=True).result(timeout=5 + getattr(link.driver, "START_S", 0.0))
         except Exception as error:
             self.make_safe()
             raise RuntimeError(f"Opto laser: {str(error) or 'no answer'}") from None
@@ -428,7 +462,7 @@ class TwoPhotonEngine(StartsUp):
             raise RuntimeError(f"{what} cannot be changed during a recording.")
 
     def _not_finding(self):
-        for job in (self.finder, self.place_image, self.pixel_size, self.psf, self.sample_power):
+        for job in (self.finder, self.place_image, self.pixel_size, self.psf, self.sample_power, self.distortion):
             if job.busy:
                 raise RuntimeError(f"{job.busy}: wait, or press Stop.")
         self._not_touring()
@@ -450,10 +484,10 @@ class TwoPhotonEngine(StartsUp):
     def busy_with(self) -> str:
         """The job that has the stage or the live view for itself, in words."""
         return (self.finder.busy or self.place_image.busy or self.pixel_size.busy or self.psf.busy or self.head.busy or self.tour.busy
-                or self.sample_power.busy or self.stage_values.busy)
+                or self.sample_power.busy or self.distortion.busy or self.stage_values.busy)
 
     def _cancel_jobs(self) -> None:
-        for job in (self.finder, self.place_image, self.pixel_size, self.psf, self.tour, self.sample_power):
+        for job in (self.finder, self.place_image, self.pixel_size, self.psf, self.tour, self.sample_power, self.distortion):
             job.cancel()
 
     def _not_calibrating(self):
@@ -487,6 +521,8 @@ class TwoPhotonEngine(StartsUp):
         stage = self.links["stage"]
         target = {a: float(v) for a, v in target.items() if a in stage.state["axes"]}
         stage.driver.check(target)
+        if self.state == "live" and self.job["scan"].planes_um and "z_fine" in target:
+            lens.check_planes(self.cfg, self.job["scan"], target["z_fine"])  # those that are imaged now
         self._way = None
         self.order_stage(target)
 
@@ -753,7 +789,9 @@ class TwoPhotonEngine(StartsUp):
         """What the present settings give, or those of one of several locations (tour.py); what is wrong with them is in .errors."""
         try:
             scan = make_plan(self.cfg)
-            waveforms(scan, self.cfg["scanner"], self.cfg["piezo"])
+            waveforms_of(self.cfg, scan)
+            if scan.planes_um and "z_fine" in self.position():
+                lens.check_planes(self.cfg, scan, self.position()["z_fine"])
         except ValueError as error:
             return None, Acquisition(self.cfg["acquisition"]["type"], errors=[str(error)])
         nm = max(self._on_the_way(), key=lambda v: mw_at(self.cfg["power"], 100, v, self.cfg.get("_power_curves")) or 0)  # the one with the most light
@@ -833,7 +871,47 @@ class TwoPhotonEngine(StartsUp):
 
     def regions_now(self) -> list:
         """The ROIs where their cells are in the images as they come."""
-        return [moved(r, -self.drift[1], -self.drift[0]) for r in self.regions] if any(self.drift) else self.regions
+        regions = self.regions
+        if self.distortion.on and self.job:
+            regions = self._bent(self.job["scan"], back=False)
+        return [moved(r, -self.drift[1], -self.drift[0]) for r in regions] if any(self.drift) else regions
+
+    def _bent(self, scan, back: bool) -> list:
+        """The ROIs from the corrected images on those as they are scanned; back: the other way. One that lies outside becomes a point beside the image,
+        so that the traces stay those of the same ROIs."""
+        out = []
+        for r in self.regions:
+            c = self.distortion.of(scan, r.layer)
+            out.append(r if c is None else c.region(r, back) or replace(r, shape="rect", x=-10.0, y=-10.0, width=1.0, height=1.0, corners=()))
+        return out
+
+    def set_corrected(self, on: bool) -> None:
+        """The images on screen are corrected for the distortion of the mirror from now on, or not any more. The ROIs stay on their cells."""
+        on = bool(on) and self.distortion.usable
+        if on == self.distortion.on:
+            return
+        scan = self.job["scan"] if self.job else self.plan()[0]
+        if self.regions and scan is not None and self.distortion.usable:
+            regions = self._bent(scan, back=on)
+            self.distortion.on = on
+            self.set_regions([r for r in regions if r.x > 0 or r.y > 0])
+        self.distortion.on = on
+
+    def change_correction(self, change) -> None:
+        """change(): another measurement holds afterwards. The ROIs stay on their cells."""
+        on = self.distortion.on
+        self.set_corrected(False)
+        change()
+        self.set_corrected(on)
+
+    def _follow_focus(self) -> None:
+        """With another focus the ROIs lie on other pixels of the images as they are scanned."""
+        if not (self.distortion.on and self.regions and self.job and self.state in ("live", "recording")):
+            return
+        at = round(self.distortion.focus_of(self.job["scan"], 0) / 2)
+        if at != self._corrected_at:
+            self._corrected_at = at
+            self.commands.put(("display", self._display(**self._traced(self.job["scan"]))))
 
     def set_live_during_recording(self, on: bool) -> None:
         self.cfg["display"]["live_during_recording"] = bool(on)
@@ -960,6 +1038,8 @@ class TwoPhotonEngine(StartsUp):
         """Can fine z reach all depths of a z series, with coarse z where it is?"""
         for v in (plan.depths[0], plan.depths[-1]) if plan.uses_z else ():
             self.links["stage"].driver.check({"z_fine": v - float(now.get("z_coarse", 0.0))})
+            if lens.present(self.cfg):
+                lens.check_planes(self.cfg, make_plan(self.cfg), v)
 
     @property
     def file_bytes_per_s(self) -> float:
@@ -1245,6 +1325,7 @@ class TwoPhotonEngine(StartsUp):
             now = {**now, "detector": {"gain": first.gains or now["detector"].get("gain")}}
             extra.update(z_start_um=job["plan"].depths[0], z_stop_um=job["plan"].depths[-1], z_depths=len(job["plan"].depths))
         block = scan_block(cfg, scan, job["plan"], job["channels"], job["at_start"], self.finder.um_per_px() or cfg["scan"]["um_per_px"])
+        block.update({f"pyris.scan.{k}": v for k, v in self.distortion.block().items()})
         ini = []
         numbers = [self.channels.index(s) for s in job["channels"]]
         for k, path, suffix in zip(numbers, names["ini"], job["channels"]):
@@ -1437,6 +1518,7 @@ class TwoPhotonEngine(StartsUp):
             "at_start": job["at_start"], "changes": [{k: v for k, v in c.items() if k != "key"} for c in job["changes"]],
             "laser_power_measured": self.sample_power.log.for_recording(job["at_start"]["imaging_laser"].get("wavelength_nm")),
             "psf": self.psf.log.for_recording(job["at_start"]["imaging_laser"].get("wavelength_nm")),
+            "distortion": self.distortion.saved.to_dict() if self.distortion.usable else None,  # how to correct the images (distortion.py)
             "stage_locations": self.map.to_dict()["locations"],
             "result": {"channels": {s: {"written": written, "lost": r["lost"]} for s in job["channels"]}, "problems": problems},
         }
@@ -1484,6 +1566,7 @@ class TwoPhotonEngine(StartsUp):
         self.head.poll()
         self.tour.poll()
         self.sample_power.poll()
+        self._follow_focus()
         if self.state == "starting":
             self._check_start()
         elif not self.process.is_alive() and "digitizer" in self.scan_state and "error" not in self.scan_state["digitizer"]:
@@ -1710,7 +1793,7 @@ class TwoPhotonEngine(StartsUp):
     def _start_scanner(self, item) -> str:
         """Its driver switches everything off when it opens, and does not open if that fails."""
         return f"{self._opened('scanner', 'Check that the shutter is closed and the scanner is off.')}: shutter closed, " \
-               + ("galvo parked, resonant scanner off" if self.resonant else "galvos parked")
+               + self._parked_words
 
     def _start_digitizer(self, item) -> str:
         return self._opened("digitizer")
@@ -1835,8 +1918,7 @@ class TwoPhotonEngine(StartsUp):
                     raise RuntimeError("; ".join(f"{NAMES[k]}: {v}" for k, v in self._closed.items()) + f". {look}")
                 if not used:
                     raise NotUsed("Not connected")
-                return "Digitizer closed" if "scanner" not in used else "Shutter closed, galvo parked, resonant scanner off" if self.resonant \
-                    else "Shutter closed, galvos parked"
+                return "Digitizer closed" if "scanner" not in used else f"Shutter closed, {self._parked_words}"
             self._park_scanner()
             how = "did not answer and was ended"
         elif self._parking is None and not used:  # it did not even start

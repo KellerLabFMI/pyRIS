@@ -75,6 +75,10 @@ miniscope = [
 xdaq = [
     "pyxdaq>=0.8,<0.9",
 ]
+# For Sensapex micromanipulators: the package brings the maker's library.
+manipulators = [
+    "sensapex>=1.504.7,<1.505",
+]
 
 # For the virtual reality: pyRIS draws the picture for the projector itself.
 vr = [

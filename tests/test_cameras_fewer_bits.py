@@ -14,12 +14,12 @@ from pyris.drivers.camera import photometrics, thorlabs
 from pyris.engine.config import DEFAULTS, complete, pixel_bits, top_count
 
 
-def cfg_of(device, pulse_us=200, fast=False, **camera):
+def cfg_of(device, pulse_us=200, modes=None, **camera):
     cfg = complete(copy.deepcopy(DEFAULTS))
     drivers.apply(cfg, device)
     cfg["hardware"]["camera"] = device
     cfg["board"]["trigger_pulse_us"] = pulse_us
-    cfg["sensor"]["fast_readout"] = fast
+    cfg["sensor"]["chosen"] = modes or {}
     cfg["cameras"][0].update(camera)
     return cfg
 
@@ -91,6 +91,9 @@ class Tsi:
         sx, sy = self.step
         x0, y0 = x0 // sx * sx, y0 // sy * sy
         self.values["roi"] = (x0, y0, x0 + -(-(x1 - x0 + 1) // sx) * sx - 1, y0 + -(-(y1 - y0 + 1) // sy) * sy - 1)
+
+    def _convert_decibels_to_gain(self, cam, db, out):
+        out[0] = round(db * 10)
 
     def _arm(self, cam, n):
         self.armed = n
@@ -192,6 +195,17 @@ def test_thorlabs_refuses_what_it_would_do_differently(tsi):
     cam.close()
 
 
+def test_the_gain_and_the_correction_of_hot_pixels_are_those_that_were_chosen(tsi):
+    fake = tsi()
+    connected(cfg_of("thorlabs-cs505mu"))[0].close()
+    assert fake.values["gain"] == 0 and fake.values["is_hot_pixel_correction_enabled"] == 0
+    connected(cfg_of("thorlabs-cs505mu", modes={"Gain": 12.5, "Hot pixels": "Corrected"}))[0].close()
+    assert fake.values["gain"] == 125 and fake.values["is_hot_pixel_correction_enabled"] == 1
+    fake.values["gain_range"] = (0, 100)
+    with pytest.raises(RuntimeError, match="cannot amplify by 12.5 dB"):
+        connected(cfg_of("thorlabs-cs505mu", modes={"Gain": 12.5}))
+
+
 @pytest.mark.parametrize("device, bits, top", [("thorlabs-cs505mu", 12, 4095), ("thorlabs-cs135mu", 10, 1023), ("thorlabs-cs2100m", 16, 65535), ("kinetix", 16, 65535)])
 def test_a_pixel_is_full_at_the_largest_count_of_its_camera(device, bits, top):
     cfg = cfg_of(device)
@@ -258,8 +272,9 @@ def pvcam(monkeypatch):
 def test_a_kinetix_gets_the_fast_one_of_its_16_bit_modes(pvcam):
     cam, info, _ = connected(cfg_of("kinetix"))
     assert Pv.last.readout_port == 2 and Pv.last.scan_mode == 0 and info["line_time_s"] == pytest.approx(3.749e-6) and info["sensor"] == (3200, 3200)
-    cam, info, _ = connected(cfg_of("kinetix", fast=True))
-    assert Pv.last.readout_port == 1 and info["line_time_s"] == pytest.approx(0.625e-6)
+    for mode, port, line in (("Speed, 8 bit", 1, 0.625), ("Sensitivity, 12 bit", 0, 3.53125), ("Sub-Electron, 16 bit", 3, 60.1)):
+        cam, info, _ = connected(cfg_of("kinetix", modes={"Readout": mode}))
+        assert Pv.last.readout_port == port and info["line_time_s"] == pytest.approx(line * 1e-6)
 
 
 def test_a_readout_that_is_not_the_planned_one_is_refused(pvcam):
@@ -277,4 +292,4 @@ def test_the_temperature_that_was_set_outlives_a_change_of_the_readout(pvcam):
     cam.set_temperature(-10)
     Pv.last.temp_setpoint = 0.0  # the camera changes it with the port
     cam._set_readout()
-    assert Pv.last.temp_setpoint == -10 and photometrics.MODES[16] == (0, 1, 1)
+    assert Pv.last.temp_setpoint == -10 and photometrics.MODES[16] == (0, 1)

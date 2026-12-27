@@ -12,7 +12,7 @@ from functools import lru_cache
 
 from ..engine.config import defaults, has_opto
 from ..engine.device import Wire
-from . import KIND_NAMES, KINDS, OPTIONAL, SIMULATED, Device, _candidates, devices, drivers, expected, kinds, load
+from . import KIND_NAMES, KINDS, OPTIONAL, SIMULATED, Device, _candidates, devices, drivers, expected, is_simulated, kinds, load
 
 
 @dataclass(frozen=True)
@@ -144,6 +144,12 @@ def places(cfg: dict) -> list[Place]:
                 needed = w.needed(cfg) if callable(w.needed) else w.needed
                 out.setdefault(path, Place(w, path, kind, f"{name}: {w.label}" if name else w.label, bool(needed)))
     return list(out.values())
+
+
+def choices_of(cfg: dict, kind: str, path: str) -> list[tuple]:
+    """(value, words) that the device of this kind offers for one setting. Empty: it does not have it, or it is simulated: then its driver is not loaded."""
+    wires = [] if is_simulated(cfg, kind) else [w for k, driver in _drivers_of(cfg) if k == kind for w in _wiring(kind, driver)]
+    return next(([(v, words[:1].upper() + words[1:]) for v, words in w.options] for w in wires if w.path == path and (w.applies is None or w.applies(cfg))), [])
 
 
 def missing(cfg: dict) -> list[str]:
