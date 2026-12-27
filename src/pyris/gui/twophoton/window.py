@@ -16,6 +16,7 @@ from labstyle import SIZE
 
 from ...engine.config import resolve_path
 from ...engine.ephys.drawing import FULL
+from ...engine.endings import raw_ending
 from ...engine.files import SPACE, FolderWatch
 from ...engine.optics import load_optics
 from ...engine.twophoton.devices import locked
@@ -384,7 +385,7 @@ class TwoPhotonWindow(BaseWindow):
     def _build_recording(self):
         v = self._group("Recording").body
         self.folder = theme.PathEdit(str(resolve_path(self.cfg, self.cfg["save_folder"])))
-        self.folder.setToolTip(self._save_folder_tip(".bin", ".ini"))
+        self.folder.setToolTip(self._save_folder_tip(raw_ending(self.cfg, ".bin"), ".ini"))
         self.folder.editingFinished.connect(self._folder_changed)
         v.addWidget(theme.label("Save folder"))
         v.addLayout(theme.folder_row(self.folder, self._browse))

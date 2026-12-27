@@ -32,6 +32,7 @@ from .brainmap import BrainMap
 from .config import (START_OUT, board_simulated, camera_timed, check_save_folder, fast_mode, installed_cameras, leds_apart, on_aux, pixel_bits, plays_opto, resolve_path, rig_name,
                      save_session, save_overrides)
 from .journal import commands
+from .endings import raw_ending, said
 from .files import camera_folder, check_disks, file_minutes, recording_folders, recording_names, records_folder
 from .guard import Guard
 from .laser import MissingLaser, NoLaser
@@ -859,11 +860,12 @@ class Engine(StartsUp):
         """The next stack ID and the file names for it. A number whose files already exist (test numbers in a
         folder that has some) is passed over: recorded data is never written over. given: the one that another program has taken."""
         info = {"setup": rig_name(cfg), "experimenter": self.session.get("experimenter", "")}
+        raw_ending(cfg, ".wid")  # one that cannot be used is refused before a number is taken
         while True:
             stack = given if given is not None else stackid.take_next(cfg, self.test_numbers, info)
             names = self._file_names(cfg, stack, chans)
             movies = [names[f"wid{i}"] for i in range(len(chans))]
-            if not any(p.exists() for m in movies for p in (m, m.with_suffix(".h5"))) and not names["json"].exists() \
+            if not any(p.exists() for m in movies for p in (m, m.with_suffix(".h5"), m.with_suffix(".wii"))) and not names["json"].exists() \
                     and (given is not None or not any(names["records"].glob(f"{names['base']}_*"))):  # those of the other program are there
                 names["folder"].mkdir(parents=True, exist_ok=True)
                 names["records"].mkdir(parents=True, exist_ok=True)
@@ -960,6 +962,8 @@ class Engine(StartsUp):
                 if job["n_files"] > 1:
                     extra.update(File_of_recording=f"{part['index'] + 1} of {job['n_files']}",
                                  First_StackID=job["parts"][0]["stack"], First_frame_in_recording=part["first"])
+                if job["cfg"].get("raw_ending") and (own := said(names[f"wid{k}"].suffix, ".wid")):
+                    extra["Raw_ending"] = own
                 outputs.append({"wid": str(names[f"wid{k}"]), "wii": str(names[f"wii{k}"]),
                                 "frames_csv": str(names[f"frames{k}"]), "wii_extra": extra})
             out[c] = {"index": part["index"], "unit": part["unit"], "first": part["first"], "outputs": outputs,

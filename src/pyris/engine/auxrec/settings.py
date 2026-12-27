@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ..endings import raw_ending
 from ..events.settings import BEHAVIOUR_EVENTS, OWN_EVENTS
 from ..licks.settings import LICK_TRAINING, VALVES
 from ..stim.settings import stim_defaults
@@ -18,6 +19,7 @@ AUXREC: dict = {
     "vr": {},  # the same for the virtual reality and the VR controller: {rig4-2p-aux: aux}
     "behaviour": {},  # and for the behaviour camera: {behaviour-camera: aux}
     "file_prefix": "S1-T",
+    "raw_ending": "",  # of the names of the raw files, for example raw. Empty: the usual one, .lvd. See engine/endings.py
     "min_free_disk_gb": 5,  # less is an error message; the recording is made all the same
     # Written by the main program (the computer that starts the recordings) before the shutter signal rises: see
     # engine/stackid.py, write_current. In the shared folder of the Main, worked out by shared.py.
@@ -147,6 +149,7 @@ def check(cfg: dict, simulated: bool = False) -> None:
     channels, trigger, r, a = cfg["channels"], cfg["trigger"], cfg["recorder"], cfg["analog_in"]
     if not channels:
         raise ValueError("There is no channel.")
+    raw_ending(cfg, ".lvd")
     for what in ("name", "input"):
         seen = set()
         for c in channels:

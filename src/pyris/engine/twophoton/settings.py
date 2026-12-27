@@ -36,6 +36,7 @@ TWOPHOTON: dict = {
     "test_mouse_folder": "data/mice_test",
     "iris": {"x": "", "y": "", "z": ""},  # does the axis count like that of the program Iris? same | opposite; empty: not known
     "file_prefix": "S1-T",
+    "raw_ending": "",  # of the names of the raw files, for example raw. Empty: the usual one, .bin. See engine/endings.py
     "min_free_disk_gb": 20,
     "rig": {},
     "hardware": {

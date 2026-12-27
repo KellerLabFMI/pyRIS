@@ -37,6 +37,7 @@ import numpy as np
 
 from .. import formats
 from ..auxrec.lvdfile import HEAD, read_ach, read_head
+from ..endings import raw_beside
 from ..files import record_folder
 from ..stim.rows import Row, source_nm
 from .filters import Filter
@@ -159,7 +160,7 @@ class Board(Source):
             raise ValueError(f"{path.name} is not a description of raw data: {type(error).__name__} {error}") from None
         if len(self.channels) != self.count or self.count < 1 or self.rate <= 0:
             raise ValueError(f"{path.name} contradicts itself")
-        self.path = path.with_suffix(".dat")
+        self.path = raw_beside(path)
         self.kind = path.stem.rpartition("_")[2]  # EEG, LFP, patch
         self.samples = self.path.stat().st_size // (2 * self.count)
         trigger = about.get("start_trigger") or {}
@@ -366,8 +367,8 @@ class Lights(Timed):
             raise ValueError(f"{self.path.name} is not a table of pulses: {error}") from None
         if not rows:
             raise Nothing(f"{self.path.name} is empty")
-        lvd = self.path.with_name(self.path.name[:-len(self.ENDING)] + ".lvd")
-        self._recorder = Recorder(lvd) if lvd.exists() else None
+        lvd = _lvd_of(self.path.parent, self.path.name[:-len(self.ENDING)])
+        self._recorder = Recorder(lvd[0]) if lvd else None
         about = self._recorder.about if self._recorder else {}
         lights = list(dict.fromkeys(r[0] for r in rows))
         light = np.array([lights.index(r[0]) for r in rows])
@@ -421,8 +422,13 @@ def folders_of(text: str) -> list[Path]:
     return [Path(f.strip()) for f in str(text or "").split(";") if f.strip()]
 
 
-KINDS = ((Board, "_*.oebin", "the ePhys data"), (Fibers, "_aux.h5", "the traces of the fibers"), (Lights, "_photometry.csv", "the fibre photometry"),
-         (Recorder, ".lvd", "the auxiliary recording"))
+KINDS = ((Board, "_*.oebin", "the ePhys data"), (Fibers, "_aux.h5", "the traces of the fibers"), (Lights, "_photometry.csv", "the fibre photometry"))
+
+
+def _lvd_of(folder: Path, base: str) -> list[Path]:
+    """The file of the auxiliary recorder, which can have another ending. None or one."""
+    path = raw_beside(folder / f"{base}.ach")
+    return [path] if path.exists() else []
 
 
 def places_of(base: str, folders) -> list[Path]:
@@ -442,6 +448,7 @@ def find(base: str, folders, zero: float = 0.0) -> tuple[list[Source], list[str]
             return [], [f"its signals cannot be read: {error}"]
     from ..behaviour import film  # it needs Timed
     kinds = [(make, lambda folder, ending=ending: sorted(folder.glob(glob.escape(base) + ending)), words) for make, ending, words in KINDS]
+    kinds.append((Recorder, lambda folder: _lvd_of(folder, base), "the auxiliary recording"))
     kinds.append((film.Camera, lambda folder: film.cameras_of(folder, base), "the behaviour camera"))
     out, problems, seen = [], [], set()
     for make, files, words in kinds:

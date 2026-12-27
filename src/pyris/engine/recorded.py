@@ -19,6 +19,7 @@ from pathlib import Path
 import numpy as np
 
 from . import formats
+from .endings import format_of
 from .stim.modules import MODULES
 from .stim.rows import Row, rows_of_files
 
@@ -103,7 +104,8 @@ def files_of(base: str, folders) -> list[Path]:
         for name in names:
             if name == base or others and name.startswith(others) or base_of(name) == base or what_is(name) == OTHER:
                 out.setdefault(folder / name)
-    return sorted(out, key=lambda path: (next((k for k, (ending, _) in enumerate(WHAT) if ending.search(path.name)), len(WHAT)), path.name))
+    names = {path: path.stem + format_of(path) for path in out}
+    return sorted(out, key=lambda path: (next((k for k, (ending, _) in enumerate(WHAT) if ending.search(names[path])), len(WHAT)), path.name))
 
 
 @dataclass
@@ -138,7 +140,7 @@ def _trials(path) -> list[Row]:
 
 def stimulation(base: str, folders, sources, modules=MODULES, cfg=None) -> list[Row]:
     """All pulses of the recording, whichever program gave them, by the clock of the images."""
-    from .ephys.trace import places_of
+    from .ephys.trace import Board, places_of
     out, places = [], places_of(base, folders)
     clocks = {s.path.parent: s.from_start for s in sources if s.kind == "Aux"}
 
@@ -150,7 +152,7 @@ def stimulation(base: str, folders, sources, modules=MODULES, cfg=None) -> list[
     for folder in places:
         add(rows_of_files([folder], base, modules, cfg), *([clocks[folder]] if folder in clocks else []))
     for s in sources:
-        for folder in places if s.path.suffix == ".dat" else ():
+        for folder in places if isinstance(s, Board) else ():
             add(rows_of_files([folder], f"{base}_{s.kind}", modules, cfg), s.from_start)
     if not any(r.name == MODULES["opto"].name for r in out):
         for path in (p for f in places if (p := f / f"{base}_config.h5").exists()):

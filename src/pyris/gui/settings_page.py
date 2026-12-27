@@ -12,6 +12,7 @@ from PySide6 import QtCore, QtWidgets
 from ..drivers import catalogue, choices, devices, drivers, fixed_settings
 from ..engine import labformats, newrig
 from ..engine.config import LAB_REPO, START_OUT, complete, defaults, has_opto, installed_cameras, prefix_problem, save_overrides
+from ..engine.endings import SETTINGS, raw_ending
 from . import clean_up, tables, theme
 from .ephys_traces import SETTING as EPHYS_FOLDERS
 from .pages import Room
@@ -164,6 +165,19 @@ def file_limit(without: str = NO_LIMIT, longer: str = GOES_ON) -> list[_Field]:
     return [box, _Field(("storage", "max_file_min"), "Longest file", "float", lo=0.1, hi=1440, decimals=1, suffix=" min", tip=longer)]
 
 
+def own_ending(cfg: dict, usual: str) -> list[_Field]:
+    """The field for another ending of the raw files, beside that of the prefix. Only for setups that were made in the start window: the programs of the lab
+    that read its recordings look for the usual endings, so its setups do not have it. A rig file can always say raw_ending."""
+    if not (cfg.get("rig") or {}).get("made_in_pyris"):
+        return []
+    field = _Field(("raw_ending",), "Ending of the raw files",
+                   tip=f"Letters and digits, for example raw. Empty: {usual[1:]}. Only the end of the name changes, not what is in the file. The data viewer "
+                       f"finds these files by the settings file beside them ({SETTINGS[usual]}): keep the two together. Other programs may look for {usual}.")
+    field.widget.setPlaceholderText(usual[1:])
+    field.usual = usual
+    return [field]
+
+
 def _no_fast_mode(cfg) -> str:
     return "" if cfg["sensor"].get("fast_mode") else f"This camera has none: pyRIS knows no mode of it that is faster with fewer bits than with {cfg['sensor'].get('bits', 16)}."
 
@@ -231,8 +245,9 @@ def default_sections(cfg):
                     suffix=" µs")]
     limits[0].new_row = True
     sections = [
-        ("General", ("file_prefix", "stack_id_folder", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
+        ("General", ("file_prefix", "raw_ending", "stack_id_folder", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
             _Field(("file_prefix",), "File name prefix"),
+            *(own_ending(cfg, ".wid") if (cfg.get("rig") or {}).get("engine", "widefield") == "widefield" else []),  # fibers: TIFF
             _Field(("stack_id_folder",), "Folder with the lab's stack IDs",
                    tip="On the NAS, the same for all setups. Empty: test numbers of this computer."),
             _Field(("records_folder",), "Folder for the details of recordings",
@@ -655,6 +670,8 @@ class SettingsPage(QtWidgets.QWidget):
                 for f in spec:
                     if f.kind != "light" and not (f.box and f.box.isHidden()):
                         _set(new, f.path, f.value())
+                    if f.path == ("raw_ending",):
+                        raw_ending(new, f.usual)
             if name == "LEDs":
                 _check_leds(new)
             if new.get("file_prefix") != old.get("file_prefix") and (problem := prefix_problem(new["file_prefix"])):

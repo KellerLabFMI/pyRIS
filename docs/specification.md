@@ -277,6 +277,11 @@ stamp in the first 14 pixels (counter, date, time with µs). The `.wii` keeps th
 (`FrameRate`, `ExpTime (90% duty cycle)`, `ROI_Constant`, `ROI_height`, `ROI_width`, the last three
 written as 0 as in the existing files) and adds new keys after them.
 
+Other endings (issue #533, `engine/endings.py`): `raw_ending` in the settings of each program, empty for the usual one. The settings file beside the raw one keeps its
+ending and says that of the raw file, only if it is not the usual one; `format_of` and `raw_beside` read it, and everything that asks for a kind of file asks them, never
+`path.suffix`. For usual endings no file is opened. The `.wii` of a movie with another ending is written at its start too, because nothing else would say what it is
+after a crash. The field is in Settings only for setups with `rig.made_in_pyris`: the lab's programs look for the usual endings.
+
 Board time of a frame: `preroll + frame x cycle_ticks + camera trigger offset` (in `_acq.json`).
 
 Exposure log (engine/exposure_log.py, optional, `board.camera_exposure_in`): each camera's

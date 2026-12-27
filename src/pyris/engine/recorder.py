@@ -162,6 +162,12 @@ class Recorder:
         part.before = self._open[-1] if self._open else None
         self._open.append(part)
         self._part_of[unit] = part
+        for o in part.outputs:
+            if o.get("wii_extra", {}).get("Raw_ending"):  # without it nothing says what the movie is, should the program be cut off
+                try:
+                    self.write_info(o["wii"], dict(o["wii_extra"]))
+                except OSError:  # it is written again at the end
+                    pass
         self.send("part_started", {"index": part.index})
         return part
 
