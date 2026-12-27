@@ -13,11 +13,11 @@
 | rig1-wf-2c-aux | auxiliary inputs beside rig1-wf-2c, NI board, on a computer of its own | auxiliary recorder | simulated only | [list](../rigs/rig1-wf-2c-aux/TODO.md) |
 | rig1-wf-2c-aux, part vrcontrol | optical mouse at the ball and analog outputs beside rig1-wf-2c, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig1-wf-2c-aux/vrcontrol/TODO.md) |
 | rig1-wf-optostim | widefield, one pco.edge 4.2 CLHS, 470 and 530 nm, Coherent OBIS with Thorlabs galvos | widefield | simulated only, wiring entered in part | [list](../rigs/rig1-wf-optostim/TODO.md) |
-| rig1-wf-optostim-aux | rotary encoder at the ball and analog outputs beside rig1-wf-optostim, on the same computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig1-wf-optostim-aux/TODO.md) |
-| rig1-wf-optostim-photometry | fibre photometry beside rig1-wf-optostim: OBIS 405 and 561 nm in turn, one detector (Newport 2151) | fibre photometry with a detector | simulated only, inputs and timing not known | [list](../rigs/rig1-wf-optostim-photometry/TODO.md) |
+| rig1-wf-optostim, part vrcontrol | rotary encoder at the ball and analog outputs beside rig1-wf-optostim, on the same computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig1-wf-optostim/vrcontrol/TODO.md) |
+| rig1-wf-optostim, part photometry | fibre photometry beside rig1-wf-optostim: OBIS 405 and 561 nm in turn, one detector (Newport 2151) | fibre photometry with a detector | simulated only, inputs and timing not known | [list](../rigs/rig1-wf-optostim/photometry/TODO.md) |
 | rig1-wf-1c-4x | four widefield setups A to D on one computer, each with a pco.panda, its own USB NI board and a 470 nm LED | widefield, four times | simulated only, wiring entered in part | [list](../rigs/rig1-wf-1c-4x/TODO.md) |
-| rig1-wf-1c-4x-aux | for each of the setups A to D a rotary encoder at the ball and analog outputs of its own two boards | VR controller, four times | simulated only, sensors and lines to be checked | [list](../rigs/rig1-wf-1c-4x-aux/TODO.md) |
-| rig1-wf-1c-4x-aux, part vr | for each of the setups A to D two flat LCD displays that meet in a V in front of the mouse | virtual reality, four times | simulated only, displays to be measured | [list](../rigs/rig1-wf-1c-4x-aux/vr/TODO.md) |
+| rig1-wf-1c-4x, part vrcontrol | for each of the setups A to D a rotary encoder at the ball and analog outputs of its own two boards | VR controller, four times | simulated only, sensors and lines to be checked | [list](../rigs/rig1-wf-1c-4x/vrcontrol/TODO.md) |
+| rig1-wf-1c-4x, part vr | for each of the setups A to D two flat LCD displays that meet in a V in front of the mouse | virtual reality, four times | simulated only, displays to be measured | [list](../rigs/rig1-wf-1c-4x/vr/TODO.md) |
 | rig2-wf-1c | widefield, one pco.edge 4.2 CL, 470 and 405 nm | widefield | simulated only, planned wiring entered | [list](../rigs/rig2-wf-1c/TODO.md) |
 | rig2-wf-1c, part eeg | EEG on Listener 1 of rig2-wf-1c, Open Ephys acquisition board, sync pulse from an NI board | ePhys | simulated only, start trigger to be checked | [list](../rigs/rig2-wf-1c/eeg/TODO.md) |
 | rig2-wf-1c-aux | Listener 1 beside rig2-wf-1c: auxiliary inputs, NI board; the EEG is a page of it | auxiliary recorder | simulated only, inputs to be entered | [list](../rigs/rig2-wf-1c-aux/TODO.md) |
@@ -90,6 +90,10 @@ git ignores. For all computers it can be entered in the private settings of the 
   of [rig1-wf-2c-aux](../rigs/rig1-wf-2c-aux/behaviour/TODO.md) and [rig2-wf-1c-aux](../rigs/rig2-wf-1c-aux/behaviour/TODO.md). Where the inputs of the recorder are not known yet,
   the `rig.yaml` is that of the VR controller. A part can be opened alone: `--rig "rig4-2p-aux vrcontrol"`. Settings, profiles and private settings under the names from before
   24 December 2026 (rig4-aux, rig4-vrcontrol) are still used: `engine/renamed.py`.
+- **A setup on a single computer** has no `-aux`: what else runs there are parts of it, in folders of its own. rig1-wf-optostim has the VR controller (`vrcontrol`) and the
+  fibre photometry (`photometry`), rig1-wf-1c-4x the VR controllers (`vrcontrol`) and the displays (`vr`) of its four setups. Until 27 December 2026 these were setups
+  (rig1-wf-optostim-aux, rig1-wf-optostim-photometry, rig1-wf-1c-4x-aux); their old names, settings and profiles are still used.
+- **A user can take a module out**, or put it back, in *Settings, Computers*. The choice is kept in the user's profile; no file has to be edited.
 - **Which setups belong together** is in the `rig.yaml` of the imaging setup, or chosen in *Settings, Computers*: `auxrec: {rig4-2p-aux: aux}`,
   `ephys: {rig4-ephys: aux}`, `behaviour: {behaviour-camera: aux}`, `vr: {rig4-2p-aux: aux}`. `aux` and `imaging` say which computer has the device. The auxiliary recorder
   finds its images from there.
@@ -142,9 +146,26 @@ pyRIS holds nothing that could not be public. What belongs to the lab is in the 
 - `LAB_CONFIG` comes before the chosen folder, and that before a clone beside pyRIS.
 
 **A lab without one:** choose a folder there and press *Make a template here*. It gets a README that says what belongs where, `lab.yaml`, and a file for each
-setup with examples behind a `#`. Existing files are never changed. A file counts as missing until its line `template: true` is deleted.
+computer with examples behind a `#`. Existing files are never changed. A file counts as missing until its line `template: true` is deleted.
 
-It has a `pyris/rigs/<setup>/rig.yaml` for each setup, which is merged over the file of the same name here and may have any of its settings.
+**One file for each computer:** `pyris/rigs/<setup>/rig.yaml`, named after the setup that the computer opens (rig1-wf-2c on the Main, rig1-wf-2c-aux on its Listener). It is
+merged over the file of the same name here and may have any of its settings. The name of the computer is entered once and counts for all that runs on it. What is private about the
+other programs there is in a section for each below `parts:`:
+
+```yaml
+rig:
+  computers: [PC-NAME]
+parts:
+  vrcontrol:            # the folder in that of the setup: a part, or a unit such as A
+    ball: {resource: 'USB0::...'}
+  behaviour:
+    camera: {name: cam0}
+```
+
+- A unit of a part is `vrcontrol/A`. A program in the folder of another setup has its whole place: the EEG of rig2-wf-1c runs on Listener 1 (`rig.computers_of` in its
+  `rig.yaml`), so its section `rig2-wf-1c/eeg` is in the file of rig2-wf-1c-aux.
+- A section whose name fits nothing on that computer is not used. The start window says so.
+- A file for one program alone (`pyris/rigs/rig1-wf-2c-aux/behaviour/rig.yaml`), as before 27 December 2026, still counts and comes over its section.
 
 | Private repository | Here |
 |---|---|

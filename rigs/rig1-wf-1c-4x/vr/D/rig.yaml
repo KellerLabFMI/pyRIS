@@ -1,4 +1,4 @@
-# Setup D of rig1-wf-1c-4x-aux: what is different from ../rig.yaml
+# Setup D of rig1-wf-1c-4x, part vr: what is different from ../rig.yaml
 rig:
   title: Virtual reality of setup D
 screen:

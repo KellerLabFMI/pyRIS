@@ -1,4 +1,4 @@
-# Setup B of rig1-wf-1c-4x-aux: what is different from ../rig.yaml
+# Setup B of rig1-wf-1c-4x, part vrcontrol: what is different from ../rig.yaml
 rig:
   title: VR controller of setup B
 ball:

@@ -36,7 +36,7 @@ def test_the_template_changes_no_setting_and_allows_no_hardware(lab):
     assert not lab_config.missing() and (lab / "README.md").is_file() and (lab / "pyris/rigs/lab.yaml").is_file()
     assert config.read_yaml(lab / "pyris/rigs/lab.yaml") == {}
     for path, was in before.items():
-        assert config.private_file(path).is_file()
+        assert config.private_file(path).is_file() == (config.on_computer_of(path) == path)  # one file for each computer
         now = read_rig(path)
         now["rig"].pop("template", None)
         now["rig"].setdefault("computers", [])
@@ -53,11 +53,14 @@ def test_every_example_can_be_used_as_it_stands(lab):
     for file in lab.glob("pyris/rigs/**/*.yaml"):
         lines = file.read_text(encoding="utf-8").splitlines()
         used = [line.replace("# ", "", 1) if ": " in line and line.lstrip().startswith("# ") and line.split("# ", 1)[1].split(":")[0].strip().isidentifier()
-                or line.rstrip().endswith(":") and line.startswith("# ") or line.startswith("# - ") else line for line in lines]
+                or line.rstrip().endswith(":") and line.lstrip().startswith("# ") or line.lstrip().startswith("# - ") else line for line in lines]
         data = yaml.safe_load("\n".join(used)) or {}
         if file.name == "rig.yaml":
-            public = read_rig(REPO_ROOT / file.relative_to(lab / "pyris"))
-            assert set(data) <= set(public), file
+            path = REPO_ROOT / file.relative_to(lab / "pyris")
+            assert set(data) - {"parts"} <= set(read_rig(path)), file
+            for name, section in data.get("parts", {}).items():
+                part = next(f / name / "rig.yaml" for f in (path.parent, path.parent.parent) if (f / name / "rig.yaml").exists())
+                assert section and set(section) <= set(read_rig(part)) and config.on_computer_of(part) == path, (file, name)
         else:
             assert {"user_folder", "quest_folder", "backup_folders", "notes_folder"} <= set(data)
     assert "serial" in (lab / "pyris/rigs" / RIG / "rig.yaml").read_text(encoding="utf-8")
