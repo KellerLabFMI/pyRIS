@@ -153,6 +153,7 @@ class CleanUpDialog(QtWidgets.QDialog):
         lay.addWidget(self.part)
         row = QtWidgets.QHBoxLayout()
         close = QtWidgets.QPushButton("Close")
+        close.setToolTip(theme.CLOSE)
         close.clicked.connect(self.accept)
         row.addStretch(1)
         row.addWidget(close)

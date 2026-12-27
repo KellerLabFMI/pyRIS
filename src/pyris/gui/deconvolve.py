@@ -54,6 +54,7 @@ class Question(QtWidgets.QDialog):
         if size:
             for _ in "xy":
                 w = QtWidgets.QDoubleSpinBox()
+                w.setToolTip("How large a pixel is at the sample. The PSF is calculated from it")
                 w.setRange(0, 100)
                 w.setDecimals(4)
                 w.setSingleStep(0.01)
@@ -69,7 +70,7 @@ class Question(QtWidgets.QDialog):
     def _entered(self, *_) -> None:
         there = all(w.value() > 0 for w in self.um)
         self.go.setEnabled(there)
-        self.go.setToolTip("" if there else "Enter the size of a pixel first")
+        self.go.setToolTip("Calculates a sharper z series beside this one. The recorded file is not changed" if there else "Enter the size of a pixel first")
 
 
 class Deconvolve:
@@ -91,6 +92,7 @@ class Deconvolve:
         self.average.toggled.connect(self._averaged)
         self.button = QtWidgets.QPushButton(WORDS)
         self.button.setCheckable(True)
+        self.button.setToolTip(NO_PSF_TIP)  # until it is known what is on screen
         self.button.toggled.connect(self._pressed)
         self.status = theme.Status()
         self.status.hide()

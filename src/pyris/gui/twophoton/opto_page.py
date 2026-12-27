@@ -81,6 +81,8 @@ class CalibrationDialog(QtWidgets.QDialog):
             form.addRow(words, self.fields[key])
         box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Cancel)
         self.go = box.addButton("Calibrate", QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
+        self.go.setToolTip("Bleaches the spots and calculates the calibration. The laser is switched on")
+        box.button(QtWidgets.QDialogButtonBox.StandardButton.Cancel).setToolTip(theme.LEAVE)
         box.accepted.connect(self.accept)
         box.rejected.connect(self.reject)
         form.addRow(box)
@@ -140,8 +142,8 @@ class OptoPage(OptoTab):
         self.laser = theme.Status(short=True)
         self.turn = QtWidgets.QCheckBox("Light only while the scanner turns round")
         self.turn.setChecked(bool(cfg["acquisition"]["opto_turn_round"]))
-        self.turn.setToolTip("In every line the opto laser is on only between the last pixel and the first pixel of the next line, where "
-                             "nothing is recorded. The images stay free of its light, and the mean power during a pulse is lower.")
+        self.turn.setToolTip("The opto laser is on only between two lines, where nothing is recorded. The images stay free of its light, and the "
+                             "mean power during a pulse is lower")
         self.turn.toggled.connect(self._turn)
         self.event_body.insertLayout(1, theme.side_by_side((self.turn, 0), (self.laser, 1)))
         self.laser_name = f"{cfg['laser']['name']}" + (f", {nm:g} nm" if nm else "")

@@ -34,6 +34,7 @@ class ComputersPart(QtWidgets.QWidget):
             row += 1
             for name in streams.offered(stream, cfg):
                 box = self.boxes[stream, name] = QtWidgets.QComboBox()
+                box.setToolTip("The computer that records this setup. Its page is then locked on the other one")
                 box.setAccessibleName(f"Computer of {name}")
                 box.addItem("Not used with this setup", None)
                 for place in (IMAGING, AUX):

@@ -42,9 +42,8 @@ class VRSceneUnitsWindow(TogetherWindow):
 
     def build_options(self, row) -> None:
         self.own = QtWidgets.QCheckBox("Own gratings for each setup")
-        self.own.setToolTip("Off: gratings and patches have the same settings in all setups, and all show the same one at the same time.\n"
-                            "On: each setup has its own settings and its own order. Used with the next Show.\n"
-                            "Switched off again, all get the settings of the first setup.")
+        self.own.setToolTip("On: each setup has its own settings and its own order, used with the next Show. Off: all setups show the same at the "
+                            "same time, with the settings of the first")
         self.own.toggled.connect(self._own_changed)
         row.addWidget(self.own)
 

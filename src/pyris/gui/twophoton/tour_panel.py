@@ -50,8 +50,8 @@ class TourPanel(theme.Panel):
         self.rounds.setToolTip("How often all ticked locations are visited, one after the other")
         self.rounds.valueChanged.connect(self.check)
         self.take = QtWidgets.QPushButton("Take present")
-        self.take.setToolTip("Give the selected locations the present settings: kind of recording, times and z positions of the Acquisition panel, "
-                             "laser power and gain. If the z range does not reach a location, it is moved to have that location in its middle.")
+        self.take.setToolTip("Gives the selected locations the present settings: kind, times, z positions, laser power and gain. A z range that "
+                             "does not reach a location is moved to have it in the middle")
         self.take.clicked.connect(self._take)
         self.same = QtWidgets.QPushButton("Same for all")
         self.same.setToolTip("Give all locations the settings of the selected one. A z range is moved along with the depth of the location.")
@@ -123,6 +123,7 @@ class TourPanel(theme.Panel):
         tick = t.cellWidget(i, 0)
         if tick is None:
             tick = QtWidgets.QCheckBox()
+            tick.setToolTip("With the tick this location is part of the next round")
             tick.clicked.connect(lambda on, i=i: self._ticked(i, on))
             t.setCellWidget(i, 0, tick)
         tick.setAccessibleName(f"Record at {p.name}")
@@ -134,6 +135,7 @@ class TourPanel(theme.Panel):
         box = t.cellWidget(i, 2)
         if box is None:
             box = theme.ShortCombo()
+            box.help = "What is recorded at this location"
             box.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)
             for key, (words, icon, tip) in KINDS.items():
                 box.addItem(theme.own_icon(icon), words, key)

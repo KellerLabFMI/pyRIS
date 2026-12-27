@@ -63,10 +63,8 @@ class PiezoPanel(theme.Panel):
         self.steps = QtWidgets.QCheckBox("Stand still at each layer")
         self.steps.setChecked(a["piezo_movement"] == STEPS)
         lines = int(piezo["retrace_lines"])
-        self.steps.setToolTip(f"Off: the piezo moves at one speed through all layers and goes back in the last {lines} lines of the last layer, so "
-                              "the images are slightly tilted in z. "
-                              f"On: it goes to the next layer in the first {lines} lines of each image and then stands still. "
-                              "The layers are at the same depths, on and off.")
+        self.steps.setToolTip(f"On: each layer is flat, because the piezo moves only in the first {lines} lines of an image. Off: it moves all the "
+                              "time, so the images are slightly tilted in z")
         self.steps.setVisible(not self.lens)
         v.addWidget(self.steps)
         self.words = theme.ElidedLabel()

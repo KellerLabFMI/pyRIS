@@ -57,8 +57,8 @@ class RegisterButton(QtWidgets.QPushButton):
         self.setCheckable(True)
         self.setIcon(theme.own_icon("register"))
         self.setChecked(bool(cfg["display"]["register"]))
-        self.setToolTip("Take the movement of the animal out of the images on screen, in Live and while recording: each image is moved to lie on the "
-                        f"first ones. Display only: the files, snapshots and all other pages have the images as they come. {tip}")
+        self.setToolTip("Holds the images on the screen still while the animal moves. Display only: the files, snapshots and other pages have them "
+                        f"as they come. {tip}")
         self.images = OnlineRegistration()
         self.toggled.connect(lambda on: cfg["display"].update(register=on))
         self.toggled.connect(lambda _: self.images.forget())

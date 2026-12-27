@@ -144,14 +144,14 @@ class TemporalInterference(Current):
     fields = (
         Field("ma_1", "Current, pair 1", " mA", hi=100, decimals=4, start=0.0, empty="Not entered", tip="Height of the sine, from 0 to its peak"),
         Field("ma_2", "Current, pair 2", " mA", hi=100, decimals=4, start=0.0, empty="Not entered", tip="Height of the sine, from 0 to its peak"),
-        Field("carrier_hz", "Frequency, pair 1", " Hz", hi=20000, start=2000.0),
+        Field("carrier_hz", "Frequency, pair 1", " Hz", hi=20000, start=2000.0, tip="Frequency of the sine of pair 1"),
         Field("difference_hz", "Difference, pair 2", " Hz", hi=1000, start=10.0,
               tip="Pair 2 gets the frequency of pair 1 and this. The sum of both fields grows and shrinks at this rate. 0: no beat, as a control"),
         replace(START, name="First block after", start=10.0),
         Field("on_s", "Full current for", " s", start=10.0, tip="In each block, between its two ramps"),
         Field("ramp_s", "Ramp up and down", " s", start=0.5, tip="Added before and after the full current"),
-        Field("off_s", "Pause between blocks", " s", start=10.0),
-        Field("blocks", "Number of blocks", lo=1, hi=10000, decimals=0, start=1))
+        Field("off_s", "Pause between blocks", " s", start=10.0, tip="Without current, from the end of one ramp to the start of the next"),
+        Field("blocks", "Number of blocks", lo=1, hi=10000, decimals=0, start=1, tip="How often the current is switched on in one recording"))
     device = (_gain("ma_per_v_1", "Current for 1 V, pair 1"), _gain("ma_per_v_2", "Current for 1 V, pair 2"), HIGHEST)
     pairs = (("trigger", "ma_1", "ma_per_v_1"), ("pair2", "ma_2", "ma_per_v_2"))
 
@@ -192,7 +192,7 @@ class DirectCurrent(Current):
     signals = {"trigger": "Output line"}
     once = True  # not again with the next recording because it was forgotten
     fields = (
-        Field("ma", "Current", " mA", hi=100, decimals=4, start=0.0, empty="Not entered"),
+        Field("ma", "Current", " mA", hi=100, decimals=4, start=0.0, empty="Not entered", tip="Current between the two ramps"),
         replace(START, name="Ramp up after", start=10.0),
         Field("on_s", "Full current for", " s", start=0.0, empty="Not entered", tip="Between the two ramps"),
         Field("ramp_s", "Ramp up and down", " s", start=10.0, tip="Added before and after the full current"),

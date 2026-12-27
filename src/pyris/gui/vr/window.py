@@ -150,6 +150,7 @@ class GratingSettings(QtWidgets.QWidget):
         v.addLayout(theme.side_by_side(theme.form_field("Duration", Range(g, "stimulus_s", 0.05, "Duration")),
                                        theme.form_field("Between two", Range(g, "gap_s", 0.0, "Time between two"))))
         order = QtWidgets.QComboBox()
+        order.setToolTip("Random: any condition at any time. Each once, then again: all are shown before one comes back")
         order.addItem("Random", "random")
         order.addItem("Each once, then again", "blocks")
         order.setCurrentIndex(order.findData(g["order"]))
@@ -181,6 +182,7 @@ class GratingSettings(QtWidgets.QWidget):
         v.addWidget(self.table)
         add, remove = QtWidgets.QPushButton("Add"), QtWidgets.QPushButton("Remove")
         add.setToolTip("A copy of the chosen condition")
+        remove.setToolTip("Takes the chosen condition out of the list")
         add.clicked.connect(self.table.add)
         remove.clicked.connect(self.table.remove)
         row = QtWidgets.QHBoxLayout()
@@ -406,6 +408,7 @@ class VRWindow(BaseWindow):
     def _build_stimulus(self):
         v = self._group("Stimulus").body
         self.kind = QtWidgets.QComboBox()
+        self.kind.setToolTip("What the animal sees. The settings below belong to it")
         self.kind.setAccessibleName("Stimulus")
         kinds = [k for k in KINDS if k not in (ON_RING if self.cfg["screen"]["shape"] == "flat" else ON_DISPLAYS)]
         for key in kinds:
@@ -439,9 +442,8 @@ class VRWindow(BaseWindow):
             self.screen_gratings = GratingSettings(self.cfg, "screen_gratings")
             self.forms.addWidget(self.screen_gratings)
         self.slow = QtWidgets.QCheckBox("Slow running moves the picture too")
-        self.slow.setToolTip("On: small changes of the voltage are kept until they have added up to the noise of the input (Settings, Tunnel).\n"
-                             "Off: a change from picture to picture that is smaller than the noise is dropped, so the picture stands still\n"
-                             "while the animal runs very slowly. The programs VR_HAS and VR_core do that.")
+        self.slow.setToolTip("On: small changes of the voltage are kept until they add up to the noise of the input. Off: they are dropped, so the "
+                             "picture stands still while the animal runs very slowly")
         self.slow.setChecked(bool(p["keep_small_changes"]))
         self.slow.toggled.connect(lambda on: p.update(keep_small_changes=on))
         self.kind.currentIndexChanged.connect(self._choose)
@@ -473,8 +475,8 @@ class VRWindow(BaseWindow):
             w = _spin(a[0], a[1], settings[key], *a[2:])
             w.valueChanged.connect(lambda x: settings.update({key: x}))
             return w
-        self.length = _spin(3, 1000, c["length"], " units", 1, 0, "From the start to the target. The tunnel is 8 units wide.\nAnother value counts from the next run on, "
-                            "and the tunnel does not become shorter than it by itself.\nEnter it for each mouse: the last length stays here")
+        self.length = _spin(3, 1000, c["length"], " units", 1, 0, "From the start to the target, from the next run on. The tunnel is 8 units wide. "
+                            "Enter it for each mouse: the last length stays here")
         self.length.valueChanged.connect(self.engine.set_length)
         t.addLayout(theme.side_by_side(theme.form_field("Length", self.length),
                                        theme.form_field("Pause after a reward", value(c, "pause_s", 0, LONGEST_S, " s", 0.5, 1, "Grey screen, then the next run begins"))))
@@ -483,8 +485,8 @@ class VRWindow(BaseWindow):
             theme.form_field("Turning per volt", value(c, "right_deg_per_volt", -1000, 1000, "°", 0.05, 3, "To the right for each volt of the turning. Negative: to the left"))))
         r = c["training"]
         self.training = QtWidgets.QCheckBox("Longer when rewards come too fast")
-        self.training.setToolTip("The mean time between the last rewards is compared with the wanted one. The tunnel becomes longer by the same factor,\n"
-                                 "by half at most, and up to the next multiple of 4. It never becomes shorter by itself.")
+        self.training.setToolTip("Makes the tunnel longer when rewards come faster than wanted: by the same factor, by half at most, up to the "
+                                 "next multiple of 4. It never becomes shorter by itself")
         self.training.setChecked(bool(r["on"]))
         self.training.toggled.connect(lambda on: r.update(on=on))
         t.addWidget(self.training)
@@ -509,6 +511,7 @@ class VRWindow(BaseWindow):
             ("By", "From", "To", "Runs"), (value(p, "degrees", 0, 180, "°", 5, 1, "At once, not slowly"), *percent))))
         t.addLayout(cells)
         self.reward_btn, self.again_btn = QtWidgets.QPushButton("Give a reward"), QtWidgets.QPushButton("Back to the start")
+        self.reward_btn.setToolTip("Gives one reward now, wherever the mouse is")
         self.again_btn.setToolTip("Straight ahead, without a reward")
         self.reward_btn.clicked.connect(lambda: self._to_engine(self.engine.reward))
         self.again_btn.clicked.connect(lambda: self._to_engine(self.engine.begin_again))

@@ -33,8 +33,8 @@ class MiniscopeWindow(MainWindow):
         self.background_btn.setIcon(theme.own_icon("eye-slash"))
         self.background_btn.setCheckable(True)
         self.background_btn.setChecked(bool(self.cfg["display"]["background"]))
-        self.background_btn.setToolTip("Take the uneven light from out of focus out of the image on screen, so that neurons stand out: what is much wider than a "
-                                       "neuron\n(Settings, Miniscope) is subtracted. Display only: files and snapshots have the images as they come.")
+        self.background_btn.setToolTip("Takes the uneven light from out of focus off the image on the screen, so that neurons stand out (their "
+                                       "width: Settings, Miniscope). The files have the images as they come")
         self.background_btn.toggled.connect(self._background_switched)
         self.show_row.addWidget(self.background_btn)
         self.register_btn.toggled.connect(self._what_to_do)

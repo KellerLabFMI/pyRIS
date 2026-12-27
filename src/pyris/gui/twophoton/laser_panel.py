@@ -34,11 +34,13 @@ class LaserPanel(theme.Panel):
         # ---- power
         self.power_words = theme.ElidedLabel("Power at the sample")
         self.power = SliderWithBox(0, float(cfg["power"]["max_percent"]), 0, 0.5, "%")
+        self.power.setToolTip("Power of the imaging laser, at once also during a recording. More than the limit in Settings is refused")
         self.power.value_changed.connect(self._power)
 
         # ---- imaging laser
         self.nm = QtWidgets.QSpinBox()
         self.nm.setSuffix(" nm")
+        self.nm.setToolTip("Wavelength of the imaging laser. A new one takes the laser some seconds")
         self.nm.setKeyboardTracking(False)
         self.nm.setRange(100, 3000)
         self.nm.setAccessibleName("Wavelength")
@@ -76,6 +78,7 @@ class LaserPanel(theme.Panel):
             self.opto_mw = QtWidgets.QDoubleSpinBox()
             self.opto_mw.setRange(0, float(cfg["laser"]["max_power_mw"]))
             self.opto_mw.setSuffix(" mW")
+            self.opto_mw.setToolTip("Power of the optogenetic laser during a pulse")
             self.opto_mw.setKeyboardTracking(False)
             self.opto_mw.valueChanged.connect(self._opto_power)
             self.opto_state = theme.ElidedLabel()

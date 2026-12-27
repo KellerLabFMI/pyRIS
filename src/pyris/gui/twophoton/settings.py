@@ -146,8 +146,8 @@ def sections(cfg: dict) -> list[tuple]:
                tip="More than the play of the stage, so that the same z is the same place again"),
              F(("stage", "calibration_um"), "Calibrate: move by", "float", lo=1, hi=1000, suffix=" µm")]
     room = {k: F(("stage", k), f"Room to move: {words}", "float", lo=0, hi=limit, suffix=unit,
-                 tip="How far pyRIS may go from the place where Take control was pressed. Counted from there, so it holds even if the controller has a new "
-                     "zero. For more: Leave to box, then Take control. The allowed travel holds as well")
+                 tip="How far pyRIS may go from where Take control was pressed, whatever the controller counts. For more: Leave to box, then Take "
+                     "control. The allowed travel holds as well")
             for k, words, limit, unit in (("room_xy_um", "x and y", 50000, " µm"), ("room_deg", "rotation", 180, "°"),
                                           ("room_up_um", "up", 50000, " µm"), ("room_down_um", "down", 20000, " µm"))}
     axes = {}
@@ -172,8 +172,8 @@ def sections(cfg: dict) -> list[tuple]:
               tip="Frame lists of recordings that lost frames, stimulation, ROIs, snapshots. The save folder gets only the movies with their settings. "
                   "Recordings made before a change are then found only without these."),
             F(("ephys_folders",), EPHYS_FOLDERS,
-              tip="Only for folders that are not found by themselves. Those of the linked computers are, if they are shared in Windows. "
-                  "The save folders of ePhys, auxiliary recorder, photometry, behaviour camera, and the folder of the ePhys program for events and settings, with ; between them. The data viewer then shows all of it in line with the images."),
+              tip="Only for save folders of other programs (ephys, auxiliary recorder, behaviour camera ...) that are not found by themselves, "
+                  "with ; between them. The data viewer shows them with the images"),
             F(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
             *(F(("hardware", k), NAMES[k], "choice", choices(k), off=_other_heads(cfg, k)) for k in kinds(cfg)),
             F(("hardware", "opto"), "An optogenetic laser is on this setup", "bool"),
@@ -184,9 +184,8 @@ def sections(cfg: dict) -> list[tuple]:
               tip="Then the Opto stimulation page has targets. Without one the laser lights the whole field.")]),
         ("Mouse folder", ("mouse_folder", "mouse_folder_local", "mouse_folder_keep_days", "iris"), RESTART, [
             F(("mouse_folder",), "Folder of the mice on the server",
-              tip="It has a folder for each user, and in it one for each mouse. The same for all setups. Empty: the places, ROIs and reference "
-                  "images of the mice stay on this computer. A path without drive or server, like data/mice_dummy_server, is a dummy on this "
-                  "computer."),
+              tip="With a folder for each user and mouse, the same for all setups. Empty: places, ROIs and reference images stay on this computer, "
+                  "as with a path without drive or server"),
             F(("mouse_folder_local",), "Folder on this computer",
               tip="Everything is written here first and then copied to the server"),
             F(("mouse_folder_keep_days",), "Delete on this computer when not used for", "int", lo=1, hi=3650, suffix=" days",
@@ -255,14 +254,12 @@ def sections(cfg: dict) -> list[tuple]:
             F(("storage", "max_lost_percent"), "Stop at the next file if more frames than this were lost", "float", lo=0,
               hi=100, suffix=" %"),
             F(("storage", "save_details"), "Save all details of each recording in a file beside the movies (_acq.json)", "bool",
-              tip="A text file with everything pyRIS knows about a recording. Only in this file: session details and notes, devices, "
-                  "changes made during the recording, which frames are of which depth, and the result of the frame check.\n"
-                  "Off: only the movies and their .ini files are saved.")]),
+              tip="A text file with everything pyRIS knows about a recording, such as notes, devices, changes and the frame check. Off: only the "
+                  "movies and their .ini files are saved")]),
         ("Display", ("display",), LIVE, [
             F(("display", "session_details"), "Session details and notes", "bool",
-              tip="Experimenter, project, experiment, state and notes on the Recordings page, and a note for each recording on the "
-                  "Imaging page. Off: the user profile is saved as the experimenter. What was entered before is kept.\n"
-                  "They are saved in the _acq.json of a recording, which is switched on in Storage."),
+              tip="Shows fields for experimenter, project, experiment, state and notes. Off: the user profile is the experimenter. They are saved "
+                  "only in the _acq.json (Storage)"),
             F(("display", "playback_after_recording"), "Open the data viewer when a recording has ended", "bool"),
             F(("display", "live_during_recording"), "Update the images while recording (display copies only)", "bool"),
             F(("display", "live_rate_hz"), "Live images while recording, at most", "int", lo=1, hi=30, suffix=" per second")]),

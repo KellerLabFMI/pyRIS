@@ -221,8 +221,8 @@ class StagePanel(theme.Panel):
                 grid.addLayout(theme.side_by_side((f, 0), (b, 0), (QtWidgets.QWidget(), 1)), r, rows[1].index("z"))
         self.origin = QtWidgets.QPushButton("Set origin")
         self.origin.setIcon(theme.own_icon("origin"))
-        self.origin.setToolTip("Count from here: x, y, z and rotation show 0 at the present location, and every position is shown from there. "
-                               "The stage does not move and its controller keeps its own count; saved locations stay where they are.")
+        self.origin.setToolTip("Count from here: x, y, z and rotation show 0 at the present location. The stage does not move, its controller "
+                               "keeps its own count, and saved locations stay where they are")
         self.origin.clicked.connect(self._set_origin)
         if at_z:
             v.addLayout(theme.side_by_side((theme.form_field("Relative z", self.relative), 0), (self.zero, 0), (self.origin, 1)))  # one row for both
@@ -256,11 +256,13 @@ class StagePanel(theme.Panel):
         keys.setColumnStretch(5, 1)
         self.fold.body.addLayout(keys)
         self.step = QtWidgets.QComboBox()
+        self.step.setToolTip("How far one press of an arrow moves the stage")
         for s in engine.cfg["stage"]["steps_um"]:
             self.step.addItem(f"{s:g} µm", float(s))
         self.step.setCurrentIndex(max(0, self.step.findData(float(engine.cfg["stage"]["step_um"]))))
         self.step.setAccessibleName("Step")
         self.turn = QtWidgets.QDoubleSpinBox()
+        self.turn.setToolTip("How far one press of a turn arrow turns the stage")
         self.turn.setRange(0.1, 45)
         self.turn.setDecimals(1)
         self.turn.setSingleStep(0.1)
@@ -373,9 +375,8 @@ class StagePanel(theme.Panel):
         s, room = self.engine.cfg["stage"], self.engine.stage_room
         left = ", ".join(f"{NAMES[a]} by -{back:,.0f} to +{on:,.0f}{'°' if a == 'rotation' else ' µm'}" for a, (back, on) in room.items())
         self.control.setText("Take control" if released else "Leave to box")
-        self.control.setToolTip("Let pyRIS move the stage. Look at the microscope first: from this place it may go "
-                                f"{s['room_xy_um']:,.0f} µm in x and y, {s['room_up_um']:,.0f} µm up, {s['room_down_um']:,.0f} µm down and turn by {s['room_deg']:g}°. "
-                                "Changed in Settings, Stage x, y, rotation and Stage z" if released else
+        self.control.setToolTip(f"Let pyRIS move the stage. Look at the microscope first: it may move {s['room_xy_um']:,.0f} µm in x and y, "
+                                f"{s['room_up_um']:,.0f} up, {s['room_down_um']:,.0f} down, turn {s['room_deg']:g}° (Settings)" if released else
                                 "Stop the stage and leave it to the control box: pyRIS moves nothing until you take control again." +
                                 (f" From here pyRIS may still move {left}" if left else ""))
         self.control.setEnabled(link.connected)

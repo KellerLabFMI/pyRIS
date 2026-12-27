@@ -64,15 +64,19 @@ class OpticsTab(QtWidgets.QWidget):
         f = theme.body_layout(p, QtWidgets.QFormLayout)
         row = QtWidgets.QHBoxLayout()
         self.scope_box = QtWidgets.QComboBox()
+        self.scope_box.setToolTip("The light path that is shown and calculated. A setup can have several")
         self.scope_box.currentIndexChanged.connect(self._scope_changed)
         row.addWidget(self.scope_box, 1)
         for text, fn in (("Copy", self._copy_scope), ("Rename", self._rename_scope), ("Delete", self._delete_scope)):
             b = QtWidgets.QPushButton(text)
+            b.setToolTip({"Copy": "Another light path that starts as a copy of this one", "Rename": "Another name for this light path",
+                          "Delete": "Deletes this light path. The microscope itself is not changed"}[text])
             b.clicked.connect(fn)
             row.addWidget(b)
         f.addRow("Setup", row)
         self._add_laser_rows(f)
         self.laser_nm = QtWidgets.QDoubleSpinBox()
+        self.laser_nm.setToolTip("Wavelength of the stimulation laser, for the opsin and for light that leaks into the cameras")
         self.laser_nm.setRange(0, 1100)
         self.laser_nm.setDecimals(0)
         self.laser_nm.setSuffix(" nm")
@@ -99,6 +103,8 @@ class OpticsTab(QtWidgets.QWidget):
         for text, fn in (("Add", self._add_component), ("Delete", self._delete_component),
                          ("Import measured CSV…", self._import_component)):
             b = QtWidgets.QPushButton(text)
+            b.setToolTip({"Add": "A new row for a filter or dichroic", "Delete": "Deletes the chosen filter or dichroic"}.get(
+                text, "A measured curve from a file with two columns: wavelength in nm and transmission"))
             b.clicked.connect(fn)
             row.addWidget(b)
         v.addLayout(row)
@@ -286,6 +292,7 @@ class OpticsTab(QtWidgets.QWidget):
             comp = om.Component.from_dict(c)
             self.table.setItem(r, 0, QtWidgets.QTableWidgetItem(comp.name))
             box = QtWidgets.QComboBox()
+            box.setToolTip("What kind of filter it is. It decides how Bands or edge is read")
             box.addItems(TYPES)
             box.setCurrentText(comp.type if not comp.measured else "measured")
             box.currentTextChanged.connect(lambda _t, r=r: self._table_edited(None))
@@ -407,8 +414,9 @@ class OpticsTab(QtWidgets.QWidget):
         self.refresh()
 
     # ------------------------------------------------------------------ light paths
-    def _combo(self, current, items):
+    def _combo(self, current, items, tip="The part at this place in the light path, from the table of filters and dichroics"):
         box = QtWidgets.QComboBox()
+        box.setToolTip(tip)
         box.addItems([NONE] + items)
         box.setCurrentText(current if current in items else NONE)
         box.currentTextChanged.connect(self._paths_edited)
@@ -440,6 +448,7 @@ class OpticsTab(QtWidgets.QWidget):
             for k, step in enumerate([cp, *(cp.get("more") or []), *[{}] * n][:n]):  # one after the other, as the light meets them
                 sp = self._combo(step.get("splitter"), names)
                 use = QtWidgets.QComboBox()
+                use.setToolTip("Whether the light for this camera goes through the splitter or is reflected by it")
                 use.addItems(["transmit", "reflect"])
                 use.setCurrentText(step.get("splitter_use") or "transmit")
                 use.currentTextChanged.connect(self._paths_edited)
@@ -486,12 +495,14 @@ class OpticsTab(QtWidgets.QWidget):
         self.dye_boxes = {}
         for ch in self.channels():
             b = QtWidgets.QComboBox()
+            b.setToolTip("The indicator or dye that this channel shows. Its spectra give the signal and the crosstalk")
             b.addItems([NONE] + fl)
             b.setCurrentText(chosen.get(ch["suffix"]) or NONE)
             b.currentTextChanged.connect(self._sample_edited)
             self.dye_boxes[ch["suffix"]] = b
             self.sample_form.addRow(self._channel_words(ch), b)
         self.opsin_box = QtWidgets.QComboBox()
+        self.opsin_box.setToolTip("The opsin in the sample: how much the imaging light excites it is calculated")
         self.opsin_box.addItems([NONE] + ops)
         self.opsin_box.setCurrentText(sample.get("opsin") or NONE)
         self.opsin_box.currentTextChanged.connect(self._sample_edited)

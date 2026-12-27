@@ -62,6 +62,8 @@ class _TestRow:
         self.button = QtWidgets.QPushButton("Switch on")
         self.button.setAccessibleName(f"Switch {out['name']}")
         self.button.setFixedWidth(120)
+        self.button.setToolTip("Tries this output by hand, while nothing runs. Watch the device: does the right one react?" if out["line"] else
+                               "No line is entered for it in Settings")
         self.button.clicked.connect(lambda: switch(self))
         self.on = None
         self.has_line = bool(out["line"])
@@ -135,6 +137,7 @@ class TestPanel(theme.Panel):
         v.addLayout(grid)
         v.addWidget(self.status)
         self.off = QtWidgets.QPushButton("All off")
+        self.off.setToolTip("Switches off every output of this panel at once")
         self.off.clicked.connect(self.all_off)
         v.addLayout(theme.side_by_side((self.off, 0), (QtWidgets.QWidget(), 1)))
         v.addStretch(1)
@@ -362,9 +365,11 @@ class StopDialog(QtWidgets.QDialog):
         row.addStretch(1)
         keep = QtWidgets.QPushButton("Keep recording")
         set_kind(keep, "quiet")
+        keep.setToolTip("Goes back. The recording goes on as if nothing had been pressed")
         stop = QtWidgets.QPushButton("Stop recording")
         set_kind(stop, "danger")
         stop.setIcon(icon("stop", "on_error"))
+        stop.setToolTip("Ends the recording now. What was recorded so far is saved")
         row.addWidget(keep)
         row.addWidget(stop)
         lay.addLayout(row)

@@ -92,7 +92,7 @@ class SpineShapes(QtWidgets.QWidget):
         for b, (words, tip) in zip(self.others.values(), AT_END if at_end else ALWAYS):
             b.setVisible(bool(words))
             b.setText(words)
-            b.setToolTip(tip)
+            b.setToolTip(tip or "Your answer")
         for k, (b, name) in enumerate(zip(self.buttons, self.names)):
             b.setEnabled(clicked or not at_end)
             name.setText(f"<b>{SPINE_SHAPES[k].name}</b>" if at_end and clicked and k == shape else SPINE_SHAPES[k].name)
