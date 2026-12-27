@@ -10,7 +10,7 @@ simulated devices, never with a real board (issue #116).
 It is also a page of the imaging programs and of the auxiliary recorder, see [below](#as-a-page-of-the-imaging-program).
 
 **On this page:** [As a page](#as-a-page-of-the-imaging-program) · [Devices](#devices-and-wiring) · [Patch clamp](#patch-clamp) · [Electrodes](#electrodes) · [Micromanipulator](#micromanipulator) · [Recording](#recording) ·
-[Events](#events) · [Spike sorting](#spike-sorting) · [Neuropixels probes](#neuropixels-probes) · [Closed loop](#closed-loop) · [Around an event](#around-an-event) · [Files](#files) · [What comes from Open Ephys](#what-comes-from-open-ephys)
+[Events](#events) · [Spike sorting](#spike-sorting) · [Neuropixels probes](#neuropixels-probes) · [SpikeGadgets](#spikegadgets) · [Closed loop](#closed-loop) · [Around an event](#around-an-event) · [Files](#files) · [What comes from Open Ephys](#what-comes-from-open-ephys)
 
 ## As a page of the imaging program
 
@@ -97,6 +97,7 @@ wired to. In the Commander, membrane potential and membrane current have to be a
 | XDAQ of KonteX | `uv sync --extra xdaq`, and the maker's driver |
 | Neuropixels probe at a PXIe basestation or a OneBox | see [Neuropixels probes](#neuropixels-probes) |
 | Neuropixels 2.0 probe at an XDAQ | the same |
+| SpikeGadgets Main Control Unit | see [SpikeGadgets](#spikegadgets) |
 | for the lines below: any NI board | NI-DAQmx |
 
 - **Display:** all electrodes under each other, the other inputs below. Beside them the spectrum of one electrode, or the sorted spikes. What is chosen for
@@ -138,6 +139,7 @@ Inputs, as they are entered on the page *Channels*:
 | `1-7dc` | the same, unfiltered |
 | `P1-7` | channel 7 of the 384 of a [Neuropixels probe](#neuropixels-probes) |
 | `P1-7lfp` | the LFP band of the same channel, of a probe 1.0 or Opto |
+| `H1-7` | electrode 7 of the headstage at a [SpikeGadgets](#spikegadgets) unit |
 | `ADC1` | analog input 1 of the board |
 
 ## Neuropixels probes
@@ -175,6 +177,35 @@ What is not possible:
 - to look back 57 s in the live view: with 384 channels it keeps the last 8 s. The file has everything
 - the analog inputs of the OneBox: they run on another clock
 - other probes (NHP, Ultra, 2.0 quad base, 3.0): pyRIS names the probe that it found and does not use it
+
+## SpikeGadgets
+
+The Main Control Unit (MCU) with a headstage at its cable, for example for tetrodes, up to 1024 electrodes. pyRIS reads it directly; Trodes, the maker's program, does not run beside it.
+
+> **Not tried with a real unit yet.** The driver was written from the published source of Trodes 2.8.5 and tried with an imitation of the unit. What to check with a real one is
+> at the top of `src/pyris/drivers/electrodes/spikegadgets.py`; first of all, record the same signal with Trodes and with pyRIS.
+
+1. Connect the unit to a network card of its own, not through the building's network. Give the card the address `192.168.0.2` with the subnet mask `255.255.255.0`, and set jumbo
+   packets and its buffers as the [maker describes](https://docs.spikegadgets.com/en/latest/basic/Install.html). The firewall has to let pyRIS receive at UDP port 8200.
+2. Set the headstage in Trodes: 30 or 20 kHz, and automatic settling off if you want the signal as it is. pyRIS changes nothing on it. Close Trodes.
+3. Choose *SpikeGadgets Main Control Unit* when you make a [new setup](setups-and-devices.md), or in *Settings*, *Board*, and enter the same sampling rate. It begins with 32 electrodes.
+   Once the unit is connected, *Usual channels* on the page *Channels* enters all that the headstage has.
+
+| Input | What |
+|---|---|
+| `H1-1` to `H1-1024` | the electrodes. `H1-1` is hardware channel 0 of Trodes, so each number is one higher than there |
+| `TTL1` to `TTL6` | digital inputs 1 to 6 of the MCU. The usual place for the start trigger is `TTL1` |
+| `TTL7`, `TTL8` | its sockets Aux 1 and Aux 2 |
+| `TTL9` to `TTL16` | digital inputs 1 to 8 of the Environmental Control Unit (ECU), if one is connected |
+| `ADC1` to `ADC8` | analog inputs of the ECU, -10 to 10 V |
+
+- **Analog inputs:** the maker does not publish how many volts one step is. Until it is entered in *Settings*, *SpikeGadgets*, pyRIS does not record them.
+- **The headstage does not answer**, for example because its plug is loose: a message says so, and it is written into the details of the recording, which goes on. If no
+  data come at all for 3 s, listening ends with a message.
+- **Band and offset filter** are not told by the headstage, so the page shows a dash, and those in *Settings* have no effect.
+
+What is not possible: headstages with Neuropixels probes; the USB socket of the unit; loggers without a cable; digital inputs 9 to 32 of the ECU and the motion sensors of the
+headstage; impedances (measure them in Trodes); current through the electrodes.
 
 ## Stimulation through electrodes
 

@@ -136,7 +136,7 @@ def _electrode_sections(cfg: dict) -> list[tuple]:
               tip="While the closed loop is on, less is read at once: see its acceptable delay"),
             F(("electrodes", "impedance_hz"), "Impedances are measured at", "float", lo=20, hi=5000, decimals=0, suffix=" Hz"),
             F(("electrodes", "library"), "Folder with the maker's libraries", tip="Open Ephys board, and Neuropixels with imec's library. Empty: where Open Ephys has put them")]),
-        *_probe_section(cfg),
+        *_probe_section(cfg), *_spikegadgets_section(cfg),
         ("Stimulator", ("stimulator",), RESTART, [
             F(("stimulator", "limit_ua"), "Highest current of an electrode, µA", "number", tip="For the electrodes that are used. More is refused. Empty: not "
               "known, then a real headstage gives no current"),
@@ -155,10 +155,23 @@ def _electrode_sections(cfg: dict) -> list[tuple]:
     ]
 
 
+def _driver_of(cfg: dict) -> str:
+    name = cfg["hardware"]["electrodes"]
+    return devices("electrodes")[name].driver if name in devices("electrodes") else name
+
+
+def _spikegadgets_section(cfg: dict) -> list[tuple]:
+    if _driver_of(cfg) != "spikegadgets":
+        return []
+    return [("SpikeGadgets", ("spikegadgets",), RESTART, [
+        F(("spikegadgets", "address"), "Address of the Main Control Unit", tip="In the network. 192.168.0.254 unless somebody has changed it in Trodes"),
+        F(("spikegadgets", "adc_bit_v"), "Volts for 1 at the analog inputs", "number", tip="Of the Environmental Control Unit. The maker does not publish it: "
+          "measure a known voltage. Empty: not known, the analog inputs are then not recorded")])]
+
+
 def _probe_section(cfg: dict) -> list[tuple]:
     """Only for a setup with a Neuropixels probe."""
-    name = cfg["hardware"]["electrodes"]
-    if not (devices("electrodes")[name].driver if name in devices("electrodes") else name).startswith("neuropixels"):
+    if not _driver_of(cfg).startswith("neuropixels"):
         return []
     from ...drivers.neuropixels import COLOURS, GAINS, REFERENCES, SITES
 

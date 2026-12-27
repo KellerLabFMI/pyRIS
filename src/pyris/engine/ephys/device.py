@@ -32,6 +32,7 @@ class EphysBoard(Driver):
     digital = 0  # number of digital inputs, up to 16. If there are any, read() gives one column more at the end: bit 0 is line 1
     source = stream = ""  # as Open Ephys calls them in the .oebin file; empty: the name of the board
     lost = 0  # samples that the board has left out since start(). They are filled with the last ones, so that the time stays right
+    silent = False  # does the board say that its headstage does not answer? What it sends for the electrodes is then not measured
     rate = 0.0
     block = 1  # so many samples are read at once. May be changed while sampling
     sends = 0  # so many come at once from a board for which that has to be set before it starts
@@ -173,7 +174,8 @@ class ElectrodeBoard(EphysBoard):
         self.lines = None  # the LineBoard of this setup, if there is one: what is wired to a simulated board
 
     def about(self) -> dict:
-        """What the board has set and found: {"headstages": [words], "low_hz", "high_hz", "dsp_hz"}, for the window and the settings file."""
+        """What the board has set and found: {"headstages": [words], "low_hz", "high_hz", "dsp_hz"}, for the window and the settings file. What it does not
+        tell is not in it. "electrodes": {headstage: how many}, for the button Usual channels, if not every headstage has the same."""
         raise NotImplementedError
 
     def no_lfp(self) -> None:

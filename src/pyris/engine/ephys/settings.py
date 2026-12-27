@@ -158,7 +158,8 @@ ELECTRODES: dict = {
                 "band_hz": [0.0, 0.0],  # the electrodes are drawn from and to this frequency. 0: no limit
                 "impedance_limit_kohm": 0,  # the names of the electrodes with a lower impedance are green in the table of the impedances. 0: no limit
                 "negative_up": False},
-    "hardware": {"electrodes": "simulated",  # openephys | xdaq | neuropixels_pxi | neuropixels_onebox | neuropixels_xdaq | simulated
+    "hardware": {"electrodes": "simulated",  # openephys | xdaq | neuropixels_pxi | neuropixels_onebox | neuropixels_xdaq | spikegadgets |
+                 # simulated
                  "lines": "none",  # none | ni | simulated; only opened if one of the lines below is entered
                  "manipulator": "none"},
     "file_ending": "LFP",  # S1-T350012_LFP.dat, see RECORDED
@@ -186,12 +187,17 @@ ELECTRODES: dict = {
         "blue_site": 0,  # Opto: the site from 1 to 14 at which the light of this colour comes out. 0: none
         "red_site": 0,
     },
+    # Only for a Main Control Unit of SpikeGadgets: drivers/electrodes/spikegadgets.py
+    "spikegadgets": {
+        "address": "192.168.0.254",  # of the unit in the network, as it is delivered
+        "adc_bit_v": None,  # volts for 1 at the analog inputs of the Environmental Control Unit. null: not measured yet, they are then not recorded
+    },
     # Taken off the electrodes for the detectors and the display, never in the file. Empty: nothing, they are as the headstage gives them, against its
     # own reference input; all: the mean of all electrodes; or the mean of some, names with commas between them
     "reference": "",
     # In the order in which they are in the file. input: headstage, dash, number of the electrode (A1-7), with dc at its end for the
     # unfiltered signal of a headstage for stimulation (1-7dc), or ADC1 to ADC8 for the analog inputs of the board. P1-7 is channel 7 of a Neuropixels
-    # probe, P1-7lfp its LFP band.
+    # probe, P1-7lfp its LFP band. H1-7 is electrode 7 at a SpikeGadgets unit.
     "channels": [*_electrode_channels("A1", 32), *ANALOG_INPUTS],
     "trigger": {"channel": "TTL1",  # name of a channel; TTL1 to TTL16: digital input of the board; empty: lines.start_in
                 "threshold": 2.0},
@@ -412,6 +418,8 @@ def _check_electrodes(cfg: dict, names: list[str]) -> None:
     number(cfg["stimulator"]["recovery_ms"], "The time for the charge that is left in ms", 0, 100)
     for key in ("blue_site", "red_site"):
         number(cfg["neuropixels"][key], "The site for light of the probe", 0, 14)
+    if cfg["spikegadgets"]["adc_bit_v"] is not None:
+        number(cfg["spikegadgets"]["adc_bit_v"], "Volts for 1 at the analog inputs of SpikeGadgets", 0, 0.1, above=True)
     if missing := [n for n in reference(cfg) if n not in electrodes(cfg)]:
         raise ValueError(f"The reference {missing[0]} is not one of the electrodes.")
     if cfg["started_by"] == "trigger" and not cfg["trigger"]["channel"] and not lines["start_in"]:

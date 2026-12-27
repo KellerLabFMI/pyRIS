@@ -552,3 +552,20 @@ def test_a_board_that_cannot_stimulate_has_no_page_for_it_and_all_others_are_in_
     for page, cls in (("Channels", ChannelsPage), ("Settings", SettingsPage)):
         w.show_page(page)
         assert isinstance(w.pages.currentWidget(), cls)
+
+
+def test_a_spikegadgets_unit_has_its_fields_and_tells_its_electrodes(make):
+    from pyris.gui.ephys import window
+    from pyris.gui.ephys.channels_page import ChannelsPage
+    cfg = {**ELECTRODES, "hardware": {**ELECTRODES["hardware"], "electrodes": "spikegadgets-mcu"}}
+    assert "SpikeGadgets" in [title for title, *_ in window.sections(cfg)] and "SpikeGadgets" not in [title for title, *_ in window.sections(ELECTRODES)]
+    w = make(ELECTRODES)
+    page = w.findChild(ChannelsPage)
+    usual = next(b for b in page.findChildren(QtWidgets.QPushButton) if b.text() == "Usual channels")
+    w.engine.cfg["_pending"] = {"hardware": cfg["hardware"]}  # another board is there still, whatever it tells
+    w.engine.about = {**w.engine.about, "electrodes": {"H1": 128}}
+    usual.click()
+    assert page.table.rowCount() == 32
+    w.engine.cfg.pop("_pending")
+    usual.click()
+    assert page.table.rowCount() == 128 and [page.table.item(127, c).text() for c in range(3)] == ["CH128", "H1-128", "uV"]
