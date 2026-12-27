@@ -9,14 +9,7 @@ Found something that could let somebody harm a computer, its data or the hardwar
 Only you and the maintainers of pyRIS can read the report. Say what can happen, how to make it happen, and which version of pyRIS you have.
 *Report…* inside pyRIS is for ordinary errors: what it sends is an issue that everybody can read.
 
-Only the newest `master` is corrected, so keep pyRIS up to date.
-
-## When a problem is made public
-
-| Situation | What we do |
-|---|---|
-| A weakness, and no sign that anybody uses it | We correct it first. Then we publish what it was, who is affected and which version is safe, as an [advisory](https://github.com/KellerLabFMI/pyRIS/security/advisories) |
-| Somebody already uses it, it is already publicly known, or data, animals or hardware are in danger now | We warn at once, also without a correction: who is affected and what to do until there is one, such as unplugging a network cable or not using a function. How the attack works comes later |
+The problem is published here once a corrected version is out. Only the newest `master` is corrected, so keep pyRIS up to date.
 
 ## What is checked
 
