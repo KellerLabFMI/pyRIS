@@ -73,7 +73,9 @@ def stage(device, counts=None, **axes):
     if counts is None:
         for a in cfg["stage"]["axes"].values():
             a["counts"] = None
-    return drivers.connect(cfg, "stage")[0]
+    dev = drivers.connect(cfg, "stage")[0]
+    dev.take()
+    return dev
 
 
 def settle(dev):
@@ -106,7 +108,6 @@ def test_mpc200(monkeypatch):
     c = Mpc(monkeypatch)
     dev = stage("mpc-200", 16)
     assert dev.position() == {"x": 1000, "y": 2000, "z_fine": 3000} and c.baudrate == 128000
-    settle(dev)
     dev.move_to({"x": 1100})
     assert c.going == (17600, 32000, 48000)  # the others stay
     assert dev.read()["x"] == 1000 and not dev.arrived  # it cannot be asked while it moves
@@ -174,7 +175,6 @@ def test_scientifica_scale_goes_by_the_version_of_the_card(monkeypatch, version,
     c.version, c.baud = version, baud
     dev = stage("scientifica-motion-card")
     assert dev.position() == {"x": 1000 / per_um, "y": 2000 / per_um, "z_fine": 3000 / per_um}
-    settle(dev)
     dev.move_to({"x": 50.0, "z_fine": 20.0})
     assert c.at == {"X": 50 * per_um, "Y": 2000, "Z": 20 * per_um}
     c.busy = 3
@@ -216,7 +216,6 @@ def test_asi(monkeypatch, device, baud):
     c = Asi(monkeypatch)
     dev = stage(device, z_fine={"invert": True})
     assert dev.position() == {"x": 1000, "y": -2000, "z_fine": -0.5} and c.baudrate == baud
-    settle(dev)
     dev.move_to({"x": 1010.0, "z_fine": 3.0})
     assert c.at == {"X": 10100, "Y": -20000, "Z": -30}
     c.stops = b":N-21\r\n"  # a move was ended by it
@@ -254,7 +253,6 @@ def test_mcm3000(monkeypatch):
     c = Mcm(monkeypatch)
     dev = stage("mcm3000", 25.6)
     assert dev.position() == {"x": 100, "y": 200, "z_fine": 300} and c.baudrate == 460800
-    settle(dev)
     dev.move_to({"z_fine": 290.0})
     assert c.at[2] == 7424
     dev.stop()
@@ -294,7 +292,6 @@ def test_zaber(monkeypatch):
     motors = {"x": {"motor": 1}, "y": {"motor": 2.1}, "z_fine": {"motor": "2.2"}}
     dev = stage("zaber", 10, **motors)
     assert dev.position() == {"x": 100, "y": 200, "z_fine": 300}
-    settle(dev)
     dev.move_to({"y": 210.0, "z_fine": 310.0})
     assert c.at == {(1, 1): 1000, (2, 1): 2100, (2, 2): 3100}
     dev.stop()
