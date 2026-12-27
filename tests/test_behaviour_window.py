@@ -51,10 +51,12 @@ def make(tmp_path):
 
 def record_by_hand(w):
     """One that begins when the test is ready for it. The simulated start signal does not wait for a slow computer."""
+    before = len(w.engine.recordings)
+    w.until(lambda: w.engine.state != "recording" and not w.engine.now["images"])  # those of the recording before are not counted
     w.engine.record_by_hand(True)
     w.until(lambda: w.engine.state == "recording" and w.engine.now["images"] > 5)
     w.engine.record_by_hand(False)
-    w.until(lambda: w.table.rowCount() == 1)
+    w.until(lambda: len(w.engine.recordings) == w.table.rowCount() == before + 1)
 
 
 def drawn(line) -> int:
@@ -168,8 +170,8 @@ def test_the_pupil_from_the_points_of_a_network(make):
     # its outline shows the points on the edge: they are drawn only if one wants to see them
     assert w.parts_table.shown() == [True, False, False, False, False, True] and [what for what, *_ in w.plots] == [0, "x", "y"]
     assert w.edge_value.text() == "Ellipse through 4 points" and not w.looks.isVisibleTo(w)
-    truth = w.engine.latest().others[0]
-    assert 0.08 * 480 < truth < 0.27 * 480 and abs(w.pupil.rect().width() - truth) < 8
+    diameter = w.engine._shown.others[0]  # of the image that is drawn: latest() would fetch a newer one, in which the pupil has another size
+    assert 0.08 * 480 < diameter < 0.27 * 480 and abs(w.pupil.rect().width() - diameter) < 8
     w.until(lambda: drawn(w.plots[0][2][0]) > 5 and np.nanmax(w.plots[0][2][0].yData) < 0.27 * 480)
     w.parts_table.boxes[2].setChecked(True)
     assert w.cfg["display"]["parts"] == {"bottom_2": True} and w.plots[1][2][2].isVisible() and not w.plots[1][2][1].isVisible()

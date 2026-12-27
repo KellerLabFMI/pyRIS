@@ -235,6 +235,7 @@ class BehaviourEngine(StartsUp):
         try:
             self.check(self.cfg)
             if self._camera_process is None or not self._camera_process.is_alive():
+                self._end_tracking_before()
                 self._opened.clear()
                 self._begun = 0
                 self._commands, messages, self._new_image = self._ctx.Queue(), self._ctx.Queue(), self._ctx.Semaphore(0)
@@ -265,6 +266,13 @@ class BehaviourEngine(StartsUp):
             self.starting = True
             self._opener = threading.Thread(target=self._open, name="open devices", daemon=True)
             self._opener.start()
+
+    def _end_tracking_before(self) -> None:
+        """That of a camera process that has died: it would go on beside the next one, and take time from the recordings."""
+        self._images, before, self._tracking_process = None, self._tracking_process, None
+        if before is not None and before.is_alive():
+            self._tracking_commands.put(("quit",))
+            end_process(before, 5)
 
     def _start_tracking(self) -> None:
         """A process of its own, so that whatever a network does cannot stop the camera."""
@@ -932,7 +940,7 @@ class BehaviourEngine(StartsUp):
     # ------------------------------------------------------------------ for the display
     def latest(self) -> Frame | None:
         """The newest image, with its points if they are followed. Then it is one that is a little older than the newest."""
-        if self._images is None or self._ending:
+        if (images := self._images) is None or self._ending:
             return self._shown
         new = None
         if self.tracking_status == "ready":
@@ -943,7 +951,7 @@ class BehaviourEngine(StartsUp):
                 if new is None:
                     return self._shown
         if new is None:
-            new = self._images.newest(self._shown.count if self._shown is not None and self._shown.points is None else -1)
+            new = images.newest(self._shown.count if self._shown is not None and self._shown.points is None else -1)
         if new is not None:
             self._shown = new
         return self._shown

@@ -769,12 +769,14 @@ def test_the_pupil_of_a_network_is_saved_and_its_points_can_be_chosen(make, tmp_
 def test_what_was_saved_is_kept_when_the_camera_process_dies(make, tmp_path):
     e = make(high_s=30, period_s=60)
     until(lambda: (e.current() or {"images": 0})["images"] > 10)
+    tracking = e._tracking_process
     os.kill(e._camera_process.pid, signal.SIGTERM)
     until(lambda: e.recordings)
     assert e.recordings[0]["base"] == "S1-T1" and "unexpectedly" in e.recordings[0]["problems"][0] and not e.listening and e.state == "idle"
     assert len(read_eye(tmp_path / "data" / "S1-T1.eye")[1]) > 10
     e.connect()
-    until(lambda: e.ready)
+    until(lambda: e.ready and e._tracking_process is not None)
+    assert not tracking.is_alive() and e._tracking_process is not tracking  # not one more beside it
 
 
 PROGRAM = """
