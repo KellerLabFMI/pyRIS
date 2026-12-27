@@ -1,0 +1,17 @@
+# Any other one with the present Blink library (Blink_C_wrapper.dll, Create_SDK with 2 arguments). Its pixels are asked from the unit and have to be those of the
+# settings. Older cards for 512 pixels have another library. Not run on a rig yet.
+name: Meadowlark SLM on a PCIe card, another one
+what: "Splits the beam of the stimulation laser into one spot for each target; enter its pixels and their size"
+kind: slm
+driver: meadowlark
+automatic: false
+settings: {}
+details:
+  Connection: "PCIe card"
+limits:
+  - "Older cards for 512 pixels have another library and do not work."
+  - "Ask the maker how much light it stands before you let a pulsed laser in."
+  - "It needs the LUT file for the wavelength of the laser."
+  - "The light that it does not bend stays in the middle: block it in the light path. Targets near it are refused."
+  - "The pattern changes only in the dark. A pulse whose pattern is not there in time stays dark."
+  - "Without a modulator for the laser, all patterns of a recording have to need the same power."

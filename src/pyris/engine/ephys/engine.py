@@ -1,4 +1,4 @@
-"""The engine of the ePhys page: the one object that the GUI (or a script) talks to. No Qt in here.
+"""The engine of the ephys page: the one object that the GUI (or a script) talks to. No Qt in here.
 
 It records from a cell (or any other signals) on an NI board, and gives current or voltage and light pulses; or it records from electrodes on
 the headstages of an Open Ephys board or an XDAQ. It looks for events in the signals while they come in, and answers them (closed loop). What
@@ -131,7 +131,7 @@ class EphysEngine(StartsUp):
     LEFT = " The command output may still have its last value."
 
     def __init__(self, cfg: dict, host=None, main=None):
-        """host: host.Host, if this is the page ePhys of another program. main: gives the engine of the board that starts the recordings of this one, if both
+        """host: host.Host, if this is the page ephys of another program. main: gives the engine of the board that starts the recordings of this one, if both
         are open in one window without imaging (gui/mixed_window.py). With real devices they have only a wire and the file with the stack ID in common."""
         self.main, self.told = main, None  # told: the stack IDs of the last recording that was started here, as stackid.read_current gives them
         self.cfg, self.host, self.source = cfg, host, source_of(cfg)

@@ -99,8 +99,7 @@ class Spikes(QtCore.QObject):
         self.button = QtWidgets.QPushButton(WORDS)
         self.button.setIcon(theme.own_icon("spikes"))  # in the accent colour while it is on
         self.button.setCheckable(True)
-        self.button.setToolTip("When the cells were active, from the decay of the calcium indicator, beside the traces. It needs every frame, so Downsample "
-                               "goes to 100% and a long recording takes a while to read. Off again for the next recording")
+        self.button.setToolTip("Estimates when the cells were active, from the decay of the calcium indicator. It reads every frame, which can take a while")
         self.button.clicked.connect(self._switched)
         self.button.hide()
         self.choices: list[Choice] = []  # one for each channel of the recording; more, hidden, of one with more

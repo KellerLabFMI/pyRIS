@@ -31,7 +31,7 @@ from .. import drivers
 from .brainmap import BrainMap
 from .confocal.control import Confocal, present as confocal_kinds
 from .config import (START_OUT, board_simulated, camera_modes, camera_timed, check_save_folder, fits_mode, installed_cameras, leds_apart, on_aux, pixel_bits, plays_opto, resolve_path, rig_name,
-                     save_session, save_overrides, unusual_modes)
+                     save_session, save_overrides, top_count, unusual_modes)
 from .journal import commands
 from .endings import raw_ending, said
 from .files import camera_folder, check_disks, file_minutes, recording_folders, recording_names, records_folder
@@ -39,6 +39,7 @@ from .guard import Guard
 from .laser import MissingLaser, NoLaser
 from .optics import laser_label
 from .notes import Notes
+from .nwbmovie import beside, recover, takes_all_room
 from .playback import Player
 from .stim.control import ImagingStim, write_given
 from .shutdown import Checklist, NotUsed, end_process, files_told, wait_for
@@ -528,6 +529,9 @@ class Engine(StartsUp):
         if self.camera_timed and self.opto_plan.events:
             return opto_mod.PulseTable.empty(), [self.NO_OPTO]
         lc = dict(self.cfg["laser"])
+        if self.laser.connected:  # less than in the settings until the first checks of an untested laser are done: known before anything starts
+            lc["max_power_mw"] = min(float(lc["max_power_mw"]), self.laser.max_mw)
+            lc["why"] = self.laser.first_use.why("percent") if self.laser.first_use else ""
         return opto_mod.expand(self.opto_plan, self.calibration, schedule.sample_rate_hz, self.cfg["galvo"], lc,
                                duration_s=duration_s)
 
@@ -866,12 +870,12 @@ class Engine(StartsUp):
                 job["wii_exposure_s"] = sched.light_s
                 job["record"] = {"part": specs[c], "frames_per_file": per_file, "n_frames": n_cycles * len(es),
                                  "frames_per_channel": n_cycles, "saved": [k for k, e in enumerate(es) if e in by_cam[c]],
-                                 "done_marker": bool(self.cfg["storage"]["online_compression"])}
+                                 "done_marker": self.compresses}
             self.cam_cmd[c].put(("start", job))
         self.state = "recording"
         self._start_run(gen)
         self._write_planned(self.job, part)
-        if self.cfg["storage"]["online_compression"]:
+        if self.compresses:
             self._start_compressors(self.job, [e["channel"] for e in saved])
         self._sign_in(self.job, part)
         files = f", in {self.job['n_files']} files" if self.job["n_files"] > 1 else ""
@@ -897,8 +901,9 @@ class Engine(StartsUp):
         job = self.job
         if self.state != "recording" or not job:
             return []
+        has_room = sum(p["frames"] for p in job["parts"]) if takes_all_room(job["cfg"]) else 0
         return [(camera_folder(job["cfg"], e["camera"]), job["frame_bytes"]
-                 * max(0, job["n_frames"] - int(self.cam_progress[e["camera"]].get("written", 0))))
+                 * max(0, job["n_frames"] - max(has_room, int(self.cam_progress[e["camera"]].get("written", 0)))))
                 for e in job["channels"]]
 
     READING_MAX_WAITING = 4  # frames waiting in a camera or for the disk: playback pauses
@@ -1018,13 +1023,25 @@ class Engine(StartsUp):
                 if job["n_files"] > 1:
                     extra.update(File_of_recording=f"{part['index'] + 1} of {job['n_files']}",
                                  First_StackID=job["parts"][0]["stack"], First_frame_in_recording=part["first"])
-                if job["cfg"].get("raw_ending") and (own := said(names[f"wid{k}"].suffix, ".wid")):
+                if job["cfg"].get("raw_ending") and names[f"wid{k}"].suffix != ".nwb" and (own := said(names[f"wid{k}"].suffix, ".wid")):
                     extra["Raw_ending"] = own
                 outputs.append({"wid": str(names[f"wid{k}"]), "wii": str(names[f"wii{k}"]),
-                                "frames_csv": str(names[f"frames{k}"]), "wii_extra": extra})
+                                "frames_csv": str(names[f"frames{k}"]), "wii_extra": extra, **self._details_spec(job, part, e)})
             out[c] = {"index": part["index"], "unit": part["unit"], "first": part["first"], "outputs": outputs,
                       "lost_file": str(resolve_path(self.cfg, self.cfg["lost_frames_folder"]) / f"{names['base']}_camera{c}.txt")}
         return out
+
+    def _details_spec(self, job, part, e) -> dict:
+        """What the camera process needs for the table of each frame (../framelog.py): times in ticks from the first trigger of this file."""
+        if not job["cfg"]["storage"]["frame_details"]:
+            return {}
+        sched = job["schedule"]
+        start, timed = part["first"] * sched.cycle_ticks, not job["gen"].camera_waits
+        pulses = {"opto": [(on - start, off - start) for on, off, *_ in job["table"].log], **{p.module: [(a - start, b - start) for a, b in zip(p.on, p.off)] for p in job["stim"]}}
+        return {"details": {"path": str(part["names"][f"details{e['channel']}"]), "rate": sched.sample_rate_hz, "cycle": sched.cycle_ticks,
+                            "trigger": e["trigger"], "exposure": round(sched.exposure_s * sched.sample_rate_hz),
+                            "full": top_count(job["cfg"]),
+                            "pulses": {k: v for k, v in pulses.items() if v} if timed else {}}}
 
     LATE_S = 1.0  # so long the frames wait in memory for a stack ID; then the recording goes on in the same file
 
@@ -1220,6 +1237,11 @@ class Engine(StartsUp):
                 self.stop()
                 raise TimeoutError(problem)
 
+    @property
+    def compresses(self) -> bool:
+        """A compressed copy is made while recording. Only of .wid files."""
+        return bool(self.cfg["storage"]["online_compression"]) and not self.cfg["storage"].get("record_nwb")
+
     def _start_compressors(self, job, channels):
         """One low-priority process per channel; it gets the files of the recording one after the other."""
         from .compression import online_queue
@@ -1353,6 +1375,17 @@ class Engine(StartsUp):
                 self._msg(f"Camera {c} ({self.cfg['cameras'][c]['suffix']}) gets no frames. Is its trigger cable "
                           f"on {self.cfg['board']['camera_trigger_lines'][c]}, and its trigger input on?", "ERROR")
 
+    def _recover_nwb(self, job) -> None:
+        """The end of the files that a camera process left open because it was killed."""
+        for part in job["parts"]:
+            for e in job["channels"]:
+                movie = part["names"][f"wid{e['channel']}"]
+                if movie.suffix == ".nwb" and beside(movie).exists() and not self.cam_proc[e["camera"]].is_alive():
+                    try:
+                        recover(movie)
+                    except (OSError, KeyError, ValueError, RuntimeError) as error:
+                        self._msg(f"{movie.name} could not be closed: {error}", "ERROR")
+
     def _finish_recording(self) -> None:
         job = self.job
         self._laser_off()
@@ -1360,6 +1393,7 @@ class Engine(StartsUp):
             self.cam_cmd[c].put(("stop",))
         for q in (job.get("compress") or {}).values():
             q.put(None)
+        self._recover_nwb(job)
         started = [p for p in job["parts"] if p["started"]]
         for p in job["parts"]:
             if not p["started"]:

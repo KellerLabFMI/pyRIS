@@ -20,9 +20,9 @@ def test_each_computer_of_a_setup_has_the_pages_of_its_own_devices(monkeypatch):
     assert imaging["Acquire"] == "" and aux["Record"] == ""
     assert imaging["Record"] == "It is on Listener 1 of Widefield dual camera. You are on Main. Its device: NI board Dev1."
     assert aux["Acquire"] == "It is on Main of Widefield dual camera. You are on Listener 1. Its device: pco.edge 4.2 CL."
-    assert imaging["ePhys"] == "No machine of Widefield dual camera has Electrophysiology. You are on Main."
+    assert imaging["Ephys"] == "No machine of Widefield dual camera has Electrophysiology. You are on Main."
     assert "Listener 1" in imaging["Stim"] and "Listener 1" in imaging["Training"] and not {"Stim", "Training"} & set(aux)
-    assert reasons("rig4-2p-aux", "aux")["ePhys"] == "" and "on Listener 1" in reasons("rig4-2p", "imaging")["ePhys"]
+    assert reasons("rig4-2p-aux", "aux")["Ephys"] == "" and "on Listener 1" in reasons("rig4-2p", "imaging")["Ephys"]
 
 
 def test_the_names_of_the_computers_decide_if_they_are_known(monkeypatch):

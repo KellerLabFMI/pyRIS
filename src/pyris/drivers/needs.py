@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from ..engine.config import has_opto
 from ..engine.device import Need
 from ..engine.laser import shortest_pulse_us
+from ..engine.twophoton import beam
 from ..engine.twophoton.opto import turn_round
 from ..engine.twophoton.scan import GALVOS, MEMS, RESONANT, make_plan
 from . import NONE, SIMULATED, as_chosen, catalogue, devices, load, ni_models
@@ -83,9 +84,8 @@ def shutter(cfg, beside=()) -> bool:
     """pyRIS can close a shutter: that of the chosen laser, or one at the scanner. True without a laser, which is said by itself."""
     if cfg["rig"]["engine"] != "twophoton" or not is_there(cfg, "imaging_laser") or cfg["scanner"]["shutter_line"]:
         return True
-    if getattr(driver_of(cfg, "imaging_laser"), "driver", "") == "fixed":
-        return bool(cfg["imaging_laser"]["shutter_line"])
-    return bool(value(cfg, "imaging_laser", "imaging_laser", "own_shutter"))
+    laser = driver_of(cfg, "imaging_laser")
+    return laser is None or laser.has_shutter(as_chosen(cfg)["imaging_laser"])
 
 
 SHUTTER = Need("A shutter that pyRIS can close: the plate lets all the light through while it finds its zero. This laser gives none, so enter the shutter line of the scanner "
@@ -98,9 +98,37 @@ def one_photon(cfg, beside=()) -> bool:
         return True
     laser = as_chosen(cfg)["imaging_laser"]
     alone = laser.get("fixed_nm") or laser.get("nm")
-    if getattr(driver_of(cfg, "imaging_laser"), "driver", "") in ("fixed", "by_hand"):
+    if not getattr(driver_of(cfg, "imaging_laser"), "talks", True):
         return not alone or float(alone) <= 750
     return float(laser["max_nm"]) <= 750
+
+
+def dims_with_mirrors(cfg, beside=()) -> bool:
+    """The power control follows a voltage, so a board can play it together with the mirrors."""
+    return bool(getattr(driver_of(cfg, "power"), "with_mirrors", False))
+
+
+def beam_words(cfg) -> str:
+    """Why the modulator of the imaging laser cannot be switched together with the mirrors, or an empty text. Only of what is chosen and entered by now."""
+    cfg = as_chosen(cfg)
+    if not is_there(cfg, "scanner") or not is_there(cfg, "power") or not cfg["scanner"]["device"] and cfg["scan"]["mirrors"] != MEMS:
+        return ""
+    if _same_beam(cfg) and cfg["scan"]["mirrors"] != GALVOS:  # said for the laser
+        return ""
+    return beam.why_not(cfg)
+
+
+def switches_beam(cfg, beside=()) -> bool:
+    return not beam_words(cfg)
+
+
+def _same_beam(cfg) -> bool:
+    """The stimulation is done with the imaging laser itself."""
+    return beam.same_beam(as_chosen(cfg))
+
+
+def _own_laser(cfg, beside=()) -> bool:
+    return is_there(cfg, "laser") and not _same_beam(cfg)
 
 
 def _is(engine: str):
@@ -163,8 +191,10 @@ OF_KIND = {
                Need("A board that follows its frames, or No board if nothing else records along.", chosen("board"), "board", applies=_is("miniscope"))),
     "board": (Need("A camera whose frames it starts or follows.", chosen("camera"), "camera"),),
     "laser": (Need("A board that gives its pulses and moves its galvos.", chosen("board"), "board", applies=lambda cfg: "board" in cfg["hardware"]),
-              Need("A resonant scanner or two galvos: with a MEMS mirror pyRIS gives no opto pulses yet.", moved_by(RESONANT, GALVOS), "scanner", applies=_is("twophoton")),
-              Need(_light_words, _light_fits, "laser", applies=_is("twophoton"))),
+              Need("A resonant scanner or two galvos: with a MEMS mirror pyRIS gives no opto pulses yet.", moved_by(RESONANT, GALVOS), "scanner",
+                   applies=lambda cfg: _is("twophoton")(cfg) and not _same_beam(cfg)),
+              Need(_light_words, _light_fits, "laser", applies=lambda cfg: _is("twophoton")(cfg) and not _same_beam(cfg))),
+    "slm": (Need("A stimulation laser of its own, whose beam it splits: the beam of the imaging laser cannot go over it.", _own_laser, "laser"),),
     "led": (Need("An imaging laser, whose light it is.", chosen("imaging_laser"), "imaging_laser", applies=lambda cfg: _laser_light(cfg)),
             Need("A board that switches it.", chosen("board"), "board", applies=lambda cfg: "board" in cfg["hardware"] and not _is("miniscope")(cfg)),),  # its own LED
     "signal": (Need("A board with analog inputs that records it.", lambda cfg, beside: any(is_there(cfg, k) for k in ("analog_in", "patch")), "analog_in",

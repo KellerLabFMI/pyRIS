@@ -56,7 +56,7 @@ class Gcs(Line):
         return b""
 
 
-def test_pi(monkeypatch):
+def test_pi(first_checks_done, monkeypatch):
     c = Gcs(monkeypatch)
     dev = stage("pi-c-884", x={"min": 0, "max": 25000}, y={"min": 0, "max": 25000}, z_fine={"min": -25000, "max": 0, "invert": True})
     assert dev.label == "PI stage, C-884.4DC (COM9)"
@@ -161,7 +161,7 @@ class Apt(Line):
 
 
 @pytest.mark.parametrize("model, per_deg", [("KDC101", 1919.6418578623391), ("K10CR1/M", 409600 / 3)])
-def test_rotation_mount(monkeypatch, model, per_deg):
+def test_rotation_mount(first_checks_done, monkeypatch, model, per_deg):
     c = Apt(monkeypatch)
     c.model = model
     power = drivers.connect(cfg_of("power", "thorlabs-rotation-mount", zero_deg=10.0), "power")[0]

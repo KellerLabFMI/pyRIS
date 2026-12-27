@@ -27,7 +27,6 @@ from .engine import aliases, config, labformats, shared
 from .engine.config import (
     REPO_ROOT, _merge, around_part, kind_of, on_computer_of, part_files, private_file, private_missing, read_private, read_rig, read_yaml, setup_id,
     unknown_parts)
-from .engine.renamed import carry_files, new_name
 
 RIG_FOLDER = REPO_ROOT / "rigs"
 
@@ -219,7 +218,7 @@ def last_choice(folder: Path | None = None) -> dict:
         return {}
     if not isinstance(data, dict):
         return {}
-    return {**data, "rig": new_name(str(data.get("rig") or ""))}
+    return {**data, "rig": str(data.get("rig") or "")}
 
 
 def remember(rig: str, simulate: bool, folder: Path | None = None) -> None:
@@ -312,14 +311,3 @@ def load_class(engine: str, window: bool = False):
     import importlib
     module, name = ENGINES[engine][int(window)].split(":")
     return getattr(importlib.import_module(module), name)
-
-
-def carry_old_settings() -> None:
-    """At the start: what is saved on this computer under old names of setups (engine/renamed.py)."""
-    from .engine import journal
-    try:
-        found = carry_files(RIG_FOLDER)
-    except (OSError, UnicodeDecodeError) as error:
-        return journal.write("WARN", f"Settings under the old name of a setup could not be carried over: {error}")
-    if found:
-        journal.write("INFO", "Settings of renamed setups carried over: " + ", ".join(found))

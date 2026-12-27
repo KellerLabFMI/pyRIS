@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .. import drivers, rigs
-from . import machines, renamed
+from . import machines
 from .config import load_config, rig_name, setup_id, whole_setup
 from .stim.control import PLACES
 
@@ -37,7 +37,7 @@ class Stream:
 
 STREAMS = {
     "imaging": Stream("Acquire", ("widefield", "twophoton", "fiber", "miniscope"), "images"),
-    "ephys": Stream("ePhys", ("ephys", "electrodes"), "electrophysiology"),
+    "ephys": Stream("Ephys", ("ephys", "electrodes"), "electrophysiology"),
     "auxrec": Stream("Record", ("auxrec", "photometry"), "auxiliary inputs"),
     "behaviour": Stream("Behaviour", ("behaviour",), "the behaviour camera"),
     "vr": Stream("VR", ("vr", "vrcontrol"), "virtual reality", False),
@@ -77,7 +77,6 @@ def places(cfg: dict, stream: str) -> dict:
 
 def members(stream: str, name: str, known: dict) -> list[str]:
     """What a setup named in the settings stands for: itself and its parts, those that record this. The name as it is if there is none."""
-    name = name if name in known else renamed.new_setup(name)
     return [r.id for r in known.values() if r.engine in STREAMS[stream].engines
             and (name == r.id or name == r.setup and not r.about.get("beside"))] or [name]  # what is beside it has a window of its own
 

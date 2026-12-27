@@ -45,7 +45,7 @@ stim_lines:  # lines of the auxiliary computer in the LabVIEW settings (GK_RIG02
   ect: {from: aux, trigger: Dev1/port0/line8, eeg_off: Dev1/port0/line12}  # ect.trigger_line, ect.disconnection_line
   tms: {from: aux, trigger: Dev1/ao3}  # not in the settings file: from the lab book and TMS_screen.vi
 
-# Setups for electrophysiology that record together with this one: on which computer the board is (imaging or aux). Page ePhys, Boards
+# Setups for electrophysiology that record together with this one: on which computer the board is (imaging or aux). Page ephys, Boards
 ephys: {rig2-wf-1c: aux}  # its part eeg, on Listener 1 (told on 26 December 2026)
 
 # The auxiliary recorder that records together with this one, and on which computer it is

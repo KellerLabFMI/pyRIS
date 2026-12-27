@@ -1,29 +1,66 @@
-"""Pockels cell driven by an analog output of an NI board. power.zero_v is the voltage with the least light, power.full_v
-that with the most. Not yet run on a rig."""
+"""Pockels cell or AOM driven by an analog output of an NI board. power.zero_v is the voltage with the least light, power.full_v that with the most.
+
+Steady (power.timed false): the voltage is written once and stays. Switched together with the mirrors (true): the driver of the scanner plays it, sample by
+sample (engine/twophoton/beam.py), and holds it at no light between the scans; here is only the power that is wanted. A steady write would be refused by the
+board meanwhile, because one task has all its outputs.
+
+An output of an NI multifunction board gives 5 mA at most, so it cannot drive an input of 50 ohm to more than 0.25 V: such a modulator needs its input at 1 kohm
+(a switch on Conoptics' 302RM) or an amplifier in between. Not yet run on a rig."""
 
 from ...engine.device import Need, Wire
-from ...engine.twophoton.devices import Power
-from ..needs import free_output
+from ...engine.twophoton.beam import modulator_volts
+from ...engine.twophoton.devices import WORLD, Power
+from ..needs import beam_words, free_output, switches_beam
+
+TIMED = ((False, "no, it stays the same during a scan"), (True, "yes: dark in the turns, stimulation with the same beam, two lasers"))
+CURVES = (("sine", "as a squared sine (Pockels cell, AOM)"), ("line", "in proportion"))
+
+
+def by_mirrors(cfg):
+    return "timed" in cfg["power"]  # not on a camera setup
+
+
+def switched(cfg):
+    return bool(cfg["power"].get("timed"))
+
+
+def switched_by_line(cfg):
+    return switched(cfg) and cfg["scan"]["mirrors"] != "galvo_galvo"
 
 
 class PockelsCell(Power):
-    driver, title = "pockels_cell", "Pockels cell on an NI board"
-    needs = (Need("An analog output on another NI board: both outputs of the board that moves the mirrors are used by them.", free_output),)
-    wiring = (Wire("power.analog_line", "Control voltage of the Pockels cell", "ao", full=True),
-              Wire("power.zero_v", "Voltage with the least light (V)", "number"), Wire("power.full_v", "Voltage with the most light (V)", "number"))
+    driver, title = "pockels_cell", "Pockels cell or AOM on an NI board"
+    with_mirrors = True
+    needs = (Need("An analog output on another NI board: both outputs of the board that moves the mirrors are used by them.", free_output, applies=lambda cfg: not switched(cfg)),
+             Need(beam_words, switches_beam, "scanner", applies=switched))
+    wiring = (Wire("power.analog_line", "Control voltage of the modulator", "ao", full=True,
+                   hint="An output gives 5 mA at most: too little for an input of 50 ohm. Set the input to 1 kohm, or use an amplifier"),
+              Wire("power.zero_v", "Voltage with the least light (V)", "number"), Wire("power.full_v", "Voltage with the most light (V)", "number"),
+              Wire("power.curve", "The light follows the voltage", "choice", options=CURVES, start=True, applies=by_mirrors),
+              Wire("power.timed", "The board switches it together with the mirrors", "choice", options=TIMED, start=True, applies=by_mirrors,
+                   hint="With two galvos on an output of the board that moves them, with a resonant mirror on a second board"),
+              Wire("power.clock_in", "Line pulse of the scanner on the board of the modulator", "terminal", full=True, applies=switched_by_line))
 
     def open(self):
         self.need(self.d, "power", "analog_line", "zero_v", "full_v")
-        self.zero, self.full = float(self.d["zero_v"]), float(self.d["full_v"])
+        self.timed = switched(self.cfg)
         self.lo, self.hi = (float(v) for v in self.d["limit_v"])
-        if not all(self.lo <= v <= self.hi for v in (self.zero, self.full)):
-            raise RuntimeError("power.zero_v or power.full_v is outside power.limit_v.")
-        self.label = f"Pockels cell ({self.d['analog_line']})"
+        modulator_volts(self.d, [0, 1])  # refused now if they are outside the limits
+        self.label = f"Modulator ({self.d['analog_line']})" + (", switched with the mirrors" if self.timed else "")
         self.connected = True
         self.set_percent(0.0)
 
     def _write(self, fraction):
+        if self.timed and self.world is not None:
+            self._tell(power=100 * fraction)
+            return
         import nidaqmx
         with nidaqmx.Task() as t:
             t.ao_channels.add_ao_voltage_chan(self.d["analog_line"], min_val=min(self.lo, 0.0), max_val=self.hi)
-            t.write(self.zero + (self.full - self.zero) * self.phase(fraction), auto_start=True)
+            t.write(float(modulator_volts(self.d, fraction)), auto_start=True)
+
+    def arrived(self):
+        """While a scan runs a new power comes some time later, when the samples that were given to the board before are out."""
+        if not self.timed or self.world is None or not self.world[WORLD.index("power_live")]:
+            return True
+        return abs(self.world[WORLD.index("power_at")] - self.percent) < 1e-6

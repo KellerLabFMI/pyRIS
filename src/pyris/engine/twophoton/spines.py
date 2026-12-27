@@ -57,7 +57,7 @@ def missing() -> str:
     try:
         import onnxruntime  # noqa: F401
     except ImportError:
-        return "The package onnxruntime is not installed (uv sync --extra spines)."
+        return "The package onnxruntime is not installed (uv sync --extra find-cells-spines)."
     return ""
 
 

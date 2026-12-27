@@ -339,7 +339,7 @@ class AcquisitionPanel(theme.Panel):
             minutes = plan.seconds / 60
             text += f", {'about ' if plan.uses_z else ''}" + (f"{plan.seconds:.1f} s" if minutes < 2 else f"{minutes:.1f} min")
             text += f", {len(plan.files)} files" if len(plan.files) > 1 else ""
-            per = " per channel and layer" if scan.layers > 1 else " per channel"
+            per = " per channel, layer and laser" if scan.layers > scan.lasers > 1 else " per channel and laser" if scan.lasers > 1 else " per channel and layer" if scan.layers > 1 else " per channel"
             self.words.setText(text, detail=text + ". Frames are counted" + per + (f", each the mean of {scan.frame_average}." if scan.frame_average > 1 else "."))
         self.status.set_rows([("error", e) for e in plan.errors] + [("warning", w) for w in plan.warnings])
 

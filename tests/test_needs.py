@@ -246,3 +246,35 @@ def test_the_window_says_it_when_it_is_chosen(window, app):
     assert "X Series" in " ".join(w.text() for w in pick("board", "ni-usb-6001").findChildren(QtWidgets.QLabel))
     assert window.next_btn.isEnabled()
     window.needs_window.close()
+
+
+def test_a_light_modulator_splits_a_laser_of_its_own():
+    cfg = setup("twophoton", scanner="ni-galvos", slm="meadowlark-slm-1024")
+    assert "stimulation laser" in said(cfg, kind="slm")
+    newrig.choose(cfg, "laser", "imaging-beam")
+    assert "stimulation laser" in said(cfg, kind="slm")
+    newrig.choose(cfg, "laser", "obis-561")
+    assert not said(cfg, kind="slm")
+
+
+def test_stimulation_with_the_imaging_beam():
+    cfg = setup("twophoton", scanner="ni-resonant", laser="imaging-beam")
+    cfg["hardware"]["opto"] = True
+    assert "Two galvos" in said(cfg, kind="laser") and "Pockels cell" in said(cfg, kind="laser")
+    newrig.choose(cfg, "scanner", "ni-galvos")
+    newrig.choose(cfg, "power", "conoptics-302rm")
+    assert "next page" in said(cfg, kind="laser") and "Two galvos" not in said(cfg, kind="laser")
+    cfg["power"]["timed"] = True
+    assert not said(cfg, kind="laser")
+
+
+def test_a_modulator_that_the_board_switches():
+    cfg = setup("twophoton", scanner="ni-galvos", digitizer="ni-analog-pmts", detector="pmt-h7422", imaging_laser="axon-920", power="aa-aom")
+    cfg["power"]["timed"] = True
+    cfg["scanner"]["device"], cfg["power"]["analog_line"] = "Dev1", "Dev2/ao0"
+    assert "on the board that moves them" in said(cfg, kind="power")
+    cfg["power"]["analog_line"] = "Dev1/ao2"
+    assert not said(cfg, kind="power")
+    assert "3 analog outputs" in said(with_models(cfg, scanner="PCIe-6321"), kind="scanner")  # it has 2
+    cfg["power"]["timed"] = False
+    assert "3 analog outputs" not in said(cfg, kind="scanner")

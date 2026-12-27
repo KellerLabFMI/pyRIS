@@ -28,10 +28,12 @@ from ..config import check_save_folder, on_aux, plays_opto, resolve_path, rig_na
 from ..calibration import GalvoCalibration
 from ..journal import commands
 from ..endings import raw_ending, said
+from ..framelog import ENDING
 from ..files import check_disks, record_folder, recording_folders, records_folder, write_png16
 from ..guard import SWITCHED, Guard
 from ..lostframes import LostFrames, remove
 from ..notes import Notes
+from ..nwbmovie import recover, takes_all_room
 from ..opto import OptoPlan
 from ..stim.control import NoBoardStim
 from ..playback import Player, Region
@@ -39,12 +41,14 @@ from ..shutdown import Checklist, NotUsed, end_process, files_told, wait_for
 from ..startup import StartsUp
 from ..savefile import replace as replace_file
 from ..triggers.quick import Quick
-from . import flicker, lens
+from . import beam, flicker, fret, lens, slm
 from .acquisition import Acquisition, plan_acquisition
 from .binfile import ini_values, scan_block, write_frames_csv
 from .devices import AXES, LOCKED, NOT_TAKEN, WORLD, check_power, locked, measured_nm, mw_at, shutter_words
 from .finder import Finder
+from .fretjob import FretCalibration
 from .gridslide import GridSlide
+from .framedetails import FrameDetails
 from .link import Link
 from .mouse import MousePlaces
 from .head import HeadCalibration, geometry
@@ -65,7 +69,7 @@ HANDED_OVER = "Left to it in pyRIS."  # why the control box has the stage
 INTERRUPTED = "The connection was interrupted, so pyRIS did not see where it went."
 NAMES = {"scanner": "Scanner", "digitizer": "Digitizer", "detector": "PMTs", "imaging_laser": "Imaging laser",
          "power": "Laser power", "stage": "Stage", "laser": "Opto laser", "power_meter": "Power meter", "lifetime": "Photon timing unit",
-         "pinhole": "Pinhole"}
+         "pinhole": "Pinhole", "slm": "Light modulator"}
 
 
 @commands(but=("poll", "read_leader", "latest_frame", "device_state", "power_mw", "opto_pulses", "light_state", "position",
@@ -78,7 +82,7 @@ class TwoPhotonEngine(StartsUp):
 
     def __init__(self, cfg: dict):
         self.cfg = cfg
-        self.other_needs = lambda: []  # (folder, bytes) that recordings of the page ePhys will write meanwhile
+        self.other_needs = lambda: []  # (folder, bytes) that recordings of the page ephys will write meanwhile
         self.other_light = lambda: ""  # why nothing may shine or detect now: another engine uses the same optical path (lightpath.py)
         self.meanwhile = None  # called while a slow file server is asked: looks after the recordings of other engines
         self._pmt_asked = -lightpath.ANSWER_S  # when a PMT was last switched on: it answers a moment later
@@ -101,7 +105,7 @@ class TwoPhotonEngine(StartsUp):
         self.resonance_since: float | None = None  # time.monotonic() when the resonant scanner went on; None: it is off
         self.opto_plan = OptoPlan()  # pulses of the opto laser in the next recording; never kept for the next start
         self.has_opto, self.opto_on_aux = plays_opto(cfg), on_aux(cfg)  # by pyRIS; by the auxiliary computer
-        self.kinds = tuple(k for k in drivers.kinds(cfg) if k != "power_meter" and (k != "laser" or self.has_opto))
+        self.kinds = tuple(k for k in drivers.kinds(cfg) if k != "power_meter" and (k not in ("laser", "slm") or self.has_opto))
         for kind in (*self.kinds, *(["laser"] if self.opto_on_aux else [])):  # its wavelength counts on the Optics page
             drivers.apply(cfg, drivers.expected(cfg, kind))
         lens.set_reach(cfg)
@@ -117,17 +121,22 @@ class TwoPhotonEngine(StartsUp):
             except Exception as error:  # a damaged file must not be written over
                 self._msg(f"The saved stage locations cannot be read, new ones will not be kept: {error}", "ERROR")
         self.stim = NoBoardStim(self)  # the modules of the Stim page; opto_plan is that of the module opto
-        self.has_scan_head = self.has_opto and bool(cfg["hardware"]["opto_scan_head"])
-        self.calibration = None  # of the scan head
+        self.has_scan_head = self.has_opto and beam.aims(cfg)  # events have targets
+        self.same_beam = self.has_opto and beam.same_beam(cfg)  # it is the imaging beam that goes there
+        self.calibration = beam.Field(cfg) if self.same_beam else None  # of the scan head
+        self.holograms = self.has_opto and slm.present(cfg)
+        self._shower, self._shown_until = None, 1  # writes the patterns during a run; number of the next pattern
         self._calibration_file = None
-        if self.has_scan_head and folder is not None:
-            name = Path(cfg["galvo"]["calibration_file"])
-            self._calibration_file = folder / (f"{name.stem}_simulated{name.suffix}" if drivers.is_simulated(cfg, "scanner") else name)
+        if self.has_scan_head and not self.same_beam and folder is not None:
+            name = Path(cfg["slm" if self.holograms else "galvo"]["calibration_file"])
+            tried = drivers.is_simulated(cfg, "scanner") or self.holograms and drivers.is_simulated(cfg, "slm")
+            self._calibration_file = folder / (f"{name.stem}_simulated{name.suffix}" if tried else name)
             try:
                 self.calibration = GalvoCalibration.load(self._calibration_file)
             except Exception as error:
                 self._msg(f"The calibration of the opto scan head cannot be read: {error}", "ERROR")
         self.distortion = GridSlide(self, folder)
+        self.fret = FretCalibration(self)
         self._corrected_at = None  # focus for which the ROIs were last placed
         self.head = HeadCalibration(self)
         self.finder = Finder(self)
@@ -188,7 +197,7 @@ class TwoPhotonEngine(StartsUp):
             dev, _, found = drivers.connect(self.cfg, kind, **links)
             drivers.apply(self.cfg, found)
             lens.set_reach(self.cfg)
-            if kind in SWITCHED and (kind != "imaging_laser" or self.cfg["imaging_laser"]["own_shutter"]):
+            if kind in SWITCHED and (kind != "imaging_laser" or dev.has_shutter(self.cfg["imaging_laser"])):
                 self.guard.add(kind, self._msg)
             if kind == "stage" and dev.released == NOT_TAKEN:
                 if self._released != NOT_TAKEN:  # connected again
@@ -297,6 +306,8 @@ class TwoPhotonEngine(StartsUp):
         lo, hi = self.nm_range
         if not lo <= nm <= hi:
             raise ValueError(f"{nm:g} nm is outside {lo:g} to {hi:g} nm.")
+        if self.same_beam and self.job is not None and self.job.get("pulses") is not None:
+            raise RuntimeError("The wavelength stays as it is while a stimulation with the imaging beam runs: its power was calculated for this one.")
         self._check_light(float(self.links["power"].state.get("percent", 0.0)), nm)  # the same % can be more light there
         self._nm = float(nm)
         self.links["imaging_laser"].do(lambda d: d.set_wavelength(nm), "nm")
@@ -345,6 +356,25 @@ class TwoPhotonEngine(StartsUp):
         self.links["power"].do(lambda d: d.set_percent(percent), "power")
         self._note(f"Laser power {percent:g} %", key="power")
 
+    def set_second_power(self, percent: float) -> None:
+        """Of the second laser, that takes turns with the imaging laser."""
+        self._not_measuring_power()
+        self._not_on_the_way()
+        self.links["power"].driver.check_second(percent)
+        self.links["power"].do(lambda d: d.set_second(percent), "second power")
+        self._note(f"{self.cfg['second_laser']['name']} {percent:g} %", key="second power")
+
+    def second_mw(self, percent: float) -> float | None:
+        full = self.cfg["second_laser"]["mw_at_full"]
+        return None if full is None else percent / 100 * float(full)
+
+    def set_lasers(self, n: int) -> None:
+        """1: the imaging laser alone. 2: both take turns, frame by frame. For the next scan."""
+        self._not_recording("The number of lasers")
+        if n == 2 and not self.cfg["second_laser"]["present"]:
+            raise ValueError("This setup has no second imaging laser.")
+        self.cfg["acquisition"]["lasers"] = int(n)
+
     def set_pinhole(self, um: float) -> None:
         """Only on a setup for confocal imaging with one photon."""
         self._not_recording("The pinhole")
@@ -385,8 +415,10 @@ class TwoPhotonEngine(StartsUp):
         if flicker.is_timed(self.flicker["mode"], self.cfg):
             return None, ["not while the monitor flickers: the NI board has only one timing for digital lines. Switch the flicker off."], []
         if self.calibration_outdated and any(ev.targets for ev in plan.events):
-            return None, ["the settings of the scanner have changed since the scan head was calibrated. Calibrate it again."], []
-        return make_pulses(plan, self.cfg, scan.line_rate_hz, duration_s, self.calibration)
+            return None, ["the settings of the scanner have changed since the {} was calibrated. Calibrate it again.".format("hologram" if self.holograms else "scan head")], []
+        if self.same_beam and plan.events and abs(self._on_the_way()[1] - self.wavelength_nm) >= 1.5:
+            return None, ["the laser is still tuning, and the power at the sample depends on the wavelength. Wait until it is there."], []
+        return make_pulses(plan, self.cfg, scan.line_rate_hz, duration_s, self.calibration, self.wavelength_nm, self.cfg.get("_power_curves"))
 
     def set_resonance(self, on: bool) -> None:
         """The resonant scanner alone. It stays on until this or the end of the program; a scan and the monitor flicker turn it on, too."""
@@ -455,8 +487,13 @@ class TwoPhotonEngine(StartsUp):
             replace_file(file, file.with_name(file.name + ".old"))
         replace_file(new, file)
 
-    def _arm_opto(self, pulses: Pulses) -> None:
-        """Power and emission before the start. Its TTL line stays low until the first pulse, so there is no light yet."""
+    def _arm_opto(self, pulses: Pulses) -> Pulses:
+        """Power and emission before the start. Its TTL line stays low until the first pulse, so there is no light yet. With holograms the first pattern is
+        on the light modulator before that."""
+        self._check_first_use(pulses)
+        if pulses.patterns:
+            pulses = self._first_pattern(pulses)
+
         def do(d):
             d.set_power(pulses.power_mw)
             d.set_emission(True)
@@ -466,6 +503,39 @@ class TwoPhotonEngine(StartsUp):
         except Exception as error:
             self.make_safe()
             raise RuntimeError(f"Opto laser: {str(error) or 'no answer'}") from None
+        return pulses
+
+    def _check_first_use(self, pulses: Pulses) -> None:
+        """What the laser itself does not know of: the light also goes through the modulator of the imaging laser, or over the light modulator, and their first
+        checks may not be done (firstuse.py)."""
+        if pulses.visit is not None and len(pulses.visit.percent) and (first := getattr(self.links["power"].driver, "first_use", None)):
+            first.check("Power of a pulse", float(max(pulses.visit.percent)), "percent")
+        if pulses.patterns and (first := getattr(self.links["slm"].driver, "first_use", None)):
+            first.check("Laser power on the light modulator", 100 * pulses.power_mw / float(self.cfg["laser"]["max_power_mw"]), "percent")
+
+    def _first_pattern(self, pulses: Pulses) -> Pulses:
+        self._need("slm")
+        self._no_patterns()
+        pulses = replace(pulses, show_from=self._shown_until)
+        shower = slm.Shower(self.links["slm"], self.world, slm.Optics.of(self.cfg), pulses, float(self.cfg["slm"]["settle_ms"]) / 1000,
+                            lambda text: self._msg(text, "ERROR"))
+        self._shown_until += len(shower.order)
+        self._shower = shower
+        try:
+            shower.start()
+        except Exception as error:
+            self.make_safe()
+            raise RuntimeError(f"Light modulator: {str(error) or 'no answer'}") from None
+        return pulses
+
+    def _no_patterns(self) -> None:
+        shower, self._shower = self._shower, None
+        if shower is None:
+            return
+        shower.stop()
+        if shower.slowest_s * 1000 > float(self.cfg["slm"]["write_ms"]):
+            self._msg(f"The light modulator took up to {shower.slowest_s * 1000:.0f} ms for a pattern, longer than the {float(self.cfg['slm']['write_ms']):g} ms in the "
+                      "settings (slm.write_ms). Enter more there: else pulses can stay dark.", "WARN")
 
     def light_state(self) -> dict:
         """What is lit and what detects right now, for the light path on the Optics page."""
@@ -484,7 +554,7 @@ class TwoPhotonEngine(StartsUp):
             raise RuntimeError(f"{what} cannot be changed during a recording.")
 
     def _not_finding(self):
-        for job in (self.finder, self.place_image, self.pixel_size, self.psf, self.sample_power, self.distortion):
+        for job in (self.finder, self.place_image, self.pixel_size, self.psf, self.sample_power, self.distortion, self.fret):
             if job.busy:
                 raise RuntimeError(f"{job.busy}: wait, or press Stop.")
         self._not_touring()
@@ -506,10 +576,10 @@ class TwoPhotonEngine(StartsUp):
     def busy_with(self) -> str:
         """The job that has the stage or the live view for itself, in words."""
         return (self.finder.busy or self.place_image.busy or self.pixel_size.busy or self.psf.busy or self.head.busy or self.tour.busy
-                or self.sample_power.busy or self.distortion.busy or self.stage_values.busy)
+                or self.sample_power.busy or self.distortion.busy or self.fret.busy or self.stage_values.busy)
 
     def _cancel_jobs(self) -> None:
-        for job in (self.finder, self.place_image, self.pixel_size, self.psf, self.tour, self.sample_power, self.distortion):
+        for job in (self.finder, self.place_image, self.pixel_size, self.psf, self.tour, self.sample_power, self.distortion, self.fret):
             job.cancel()
 
     def _not_calibrating(self):
@@ -1051,7 +1121,7 @@ class TwoPhotonEngine(StartsUp):
         job = self._begin(scan, "live", pulses=pulses)
         if pulses is not None:
             try:
-                self._arm_opto(pulses)
+                pulses = job["pulses"] = self._arm_opto(pulses)
             except Exception:
                 self.job = None
                 raise
@@ -1069,6 +1139,13 @@ class TwoPhotonEngine(StartsUp):
             self.links["stage"].driver.check({"z_fine": v - float(now.get("z_coarse", 0.0))})
             if lens.present(self.cfg):
                 lens.check_planes(self.cfg, make_plan(self.cfg), v)
+        first = getattr(self.links["stage"].driver, "first_use", None) if plan.uses_z else None
+        if first and first.most("um") is not None:  # not in the middle of a recording
+            raise ValueError(f"No z series yet. {first.why('um')}")
+        powers = [s.power for s in plan.segments if s.power is not None]
+        first = getattr(self.links["power"].driver, "first_use", None) if powers else None
+        if first:
+            first.check("Laser power in the depth", max(powers), "percent")
 
     @property
     def file_bytes_per_s(self) -> float:
@@ -1085,7 +1162,10 @@ class TwoPhotonEngine(StartsUp):
         if self.state != "recording" or not job or not job["channels"]:
             return []
         scan, plan = job["scan"], job["plan"]
-        frames = max(0, plan.rounds * scan.layers - int(self.progress.get("saved", 0)))
+        done = int(self.progress.get("saved", 0))
+        if takes_all_room(job["cfg"]):
+            done = max(done, sum(p["rounds"] for p in job["parts"]) * scan.layers)
+        frames = max(0, plan.rounds * scan.layers - done)
         return [(resolve_path(job["cfg"], job["cfg"]["save_folder"]), frames * scan.frame_bytes * len(job["channels"]))]
 
     def check_channels(self) -> None:
@@ -1140,7 +1220,7 @@ class TwoPhotonEngine(StartsUp):
         cfg = copy.deepcopy({k: v for k, v in settings.items() if k != "_pending"})
         try:
             if plan.pulses is not None:  # first: no stack ID is used up if the laser does not answer
-                self._arm_opto(plan.pulses)
+                plan.pulses = self._arm_opto(plan.pulses)
             names = stackid.in_time(lambda: self._new_files(cfg, saved, stack), meanwhile=self.meanwhile)
             self.told = led is not None or self._tell_auxiliary(cfg, names["base"], [names["stack"]])
             if place:
@@ -1150,7 +1230,7 @@ class TwoPhotonEngine(StartsUp):
                               session=dict(self.session), at_start=self._settings_now(), segments_done=0, rounds_at=[], writing=threading.Lock())
             part = self._add_part(job, names)
             start = {"run": job["run"], "plan": scan, "pulses": plan.pulses, "rounds": plan.rounds, "sizes": [n * scan.layers for n in plan.files],
-                     "timing": self._timing(),
+                     "timing": self._timing(), "details": self._wants_details(job),
                      "line_offset": self.cfg["acquisition"]["line_offset"], "part": self._part_spec(job, part),
                      "display": self._display(True, **self._traced(scan))}
             self.before_start()
@@ -1177,7 +1257,7 @@ class TwoPhotonEngine(StartsUp):
             job["leader"] = threading.Thread(target=self._lead, args=(job,), name="z series", daemon=True)
             job["leader"].start()
         self._msg(f"Recording {names['base']} ({', '.join(saved) or 'without images'}): {plan.rounds} frames per channel"
-                  + (f" and layer, {scan.layers} layers" if scan.layers > 1 else "")
+                  + (f" and layer, {scan.layers} layers" if scan.layers > scan.lasers else ", two lasers in turn" if scan.lasers > 1 else "")
                   + (f", {len(plan.depths)} depths" if plan.uses_z else "")
                   + (f", in {len(plan.files)} files" if len(plan.files) > 1 else ""))
         return {"base": names["base"], "frames": plan.rounds, "files": len(plan.files), "seconds": plan.seconds}
@@ -1269,21 +1349,22 @@ class TwoPhotonEngine(StartsUp):
         """After Stop there is no light and nothing moves; the opto laser is switched off as well."""
         if "laser" in self.links and self.links["laser"].connected:
             self.links["laser"].do(lambda d: d.set_emission(False), "opto")
+        self._no_patterns()
 
     # ------------------------------------------------------------------ files
     def _new_files(self, cfg, channels, given: int | None = None) -> dict:
         """The next stack ID and its file names, "bin" and "ini" for each of these channels. One whose files exist is passed over: nothing is written over.
         given: the one that another program has taken."""
         info = {"setup": rig_name(cfg), "experimenter": self.session.get("experimenter", "")}
-        raw = raw_ending(cfg, ".bin")
         while True:
             stack = given if given is not None else stackid.take_next(cfg, self.test_numbers, info)
             folder, base = resolve_path(cfg, cfg["save_folder"]), f"{cfg['file_prefix']}{stack}"
             about = record_folder(records_folder(cfg), base)
-            files = {"json": folder / f"{base}_acq.json", "bin": [folder / f"{base}_{s}{raw}" for s in channels],
-                     "ini": [folder / f"{base}_{s}.ini" for s in channels], "rois": about / f"{base}_rois.json",
+            movie, about_it = (".nwb", ".nwb") if cfg["storage"].get("record_nwb") else (raw_ending(cfg, ".bin"), ".ini")  # NWB has its settings inside
+            files = {"json": folder / f"{base}_acq.json", "bin": [folder / f"{base}_{s}{movie}" for s in channels],
+                     "ini": [folder / f"{base}_{s}{about_it}" for s in channels], "rois": about / f"{base}_rois.json",
                      "stim": about / f"{base}_stim.csv", "opto": about / f"{base}_opto.yaml",
-                     "calibration": about / f"{base}_galvo_calibration.yaml"}
+                     "calibration": about / f"{base}_galvo_calibration.yaml", "details": about / f"{base}{ENDING}"}
             if given is not None:  # files of the other program are there
                 there = any(f.exists() for v in files.values() for f in (v if isinstance(v, list) else [v]))
             else:
@@ -1345,7 +1426,7 @@ class TwoPhotonEngine(StartsUp):
         if now.get("pinhole"):
             um, airy = now["pinhole"].get("um"), now["pinhole"].get("airy")
             extra.update(pinhole_um="not known" if um is None else um, pinhole_airy_units="not known" if airy is None else round(airy, 3))
-        if own := said(raw_ending(cfg, ".bin"), ".bin"):
+        if not cfg["storage"].get("record_nwb") and (own := said(raw_ending(cfg, ".bin"), ".bin")):
             extra["raw_ending"] = own
         extra.update({f"fpga_{k}": v for k, v in self._fpga(cfg).items()})
         extra.update({f"stage_{a}_{'deg' if a == 'rotation' else 'um'}": round(v, 3) for a, v in now["stage"]["position"].items()})
@@ -1366,6 +1447,10 @@ class TwoPhotonEngine(StartsUp):
             extra.update(z_start_um=job["plan"].depths[0], z_stop_um=job["plan"].depths[-1], z_depths=len(job["plan"].depths))
         if self.flim and self.flim.record and self.flim.connected:
             extra["photon_file"] = f"{job['parts'][0]['names']['base']}_photons.ptu"
+        if cfg["fret"]["offered"]:
+            part["fret"] = fret.for_file(cfg["fret"], self.channels, now["detector"].get("gain") or [], now["imaging_laser"].get("wavelength_nm") or 0,
+                                         [float(now["power"].get(k) or 0) for k in ("percent", "second")] if scan.lasers > 1 else None)
+            extra.update(part["fret"])
         block = scan_block(cfg, scan, job["plan"], job["channels"], job["at_start"], self.finder.um_per_px() or cfg["scan"]["um_per_px"])
         block.update({f"pyris.scan.{k}": v for k, v in self.distortion.block().items()})
         ini = []
@@ -1382,6 +1467,17 @@ class TwoPhotonEngine(StartsUp):
         return {"index": part["index"], "unit": part["unit"], "frames": part["rounds"] * scan.layers, "mean_of": (a * scan.layers, b * scan.layers), "bin": [str(p) for p in names["bin"]],
                 "lost_file": str(self._lost_file(names)), "records": str(names["records"]),
                 "ini": ini, "channels": numbers}
+
+    @staticmethod
+    def _wants_details(job) -> bool:
+        return bool(job["cfg"]["storage"]["frame_details"] and job["channels"])
+
+    def _details_of(self, job, part) -> FrameDetails:
+        if part.get("details") is None:
+            part["details"] = FrameDetails(part["names"]["details"], self.cfg, self.links, job["scan"], job["plan"], job["channels"],
+                                           [self.channels.index(s) for s in job["channels"]], part["first"],
+                                           lambda: set(job.get("dark_pulses", ())))
+        return part["details"]
 
     def _lost_file(self, names) -> Path:
         return resolve_path(self.cfg, self.cfg["lost_frames_folder"]) / f"{names['base']}.txt"
@@ -1479,9 +1575,9 @@ class TwoPhotonEngine(StartsUp):
     def _write_pulses(self, job, part, frames: int) -> int:
         """Those that began in this file with so many frames, and the plan behind them."""
         names, scan = part["names"], job["scan"]
-        n = write_stim(names["stim"], job["pulses"], scan, part["first"] * scan.layers, frames)
+        n = write_stim(names["stim"], job["pulses"], scan, part["first"] * scan.layers, frames, job.get("dark_pulses", ()))
         job["opto_plan"].save(names["opto"])
-        if self.calibration:
+        if self.calibration and not self.same_beam:
             self.calibration.save(names["calibration"])
         return n
 
@@ -1509,6 +1605,8 @@ class TwoPhotonEngine(StartsUp):
             problems.append(f"{r['lost']} frames lost; blank ones are in their place (marked in the frames csv)")
         if r["error"]:
             problems.append(f"write error: {r['error']}")
+        if part.get("details") is not None and (missing := part["details"].close()):
+            self._msg(missing, "WARN")  # the images are not affected
         problems += job["errors"] if ended else []
         images = None if r["mean"] is None else {
             s: r["mean"][:, self.channels.index(s), scan.flyback_lines:] for s in job["channels"]}
@@ -1532,10 +1630,12 @@ class TwoPhotonEngine(StartsUp):
         if job["pulses"] is not None:
             p = job["pulses"]
             opto = {"events": len(job["opto_plan"].events), "pulses": len(p.on), "pulses_in_this_file": None,
-                    "laser": cfg["laser"]["name"], "wavelength_nm": cfg["laser"]["wavelength_nm"], "power_mw": p.power_mw,
+                    "laser": cfg["laser"]["name"], "wavelength_nm": job["at_start"]["imaging_laser"].get("wavelength_nm") if self.same_beam else cfg["laser"]["wavelength_nm"], "power_mw": p.power_mw,
                     "only_in_turn_round": p.turn_us is not None, "turn_round_us": p.turn_us, "mean_power_in_pulse_mw": p.mean_mw,
                     "lines_per_s": p.line_rate_hz,
-                    "scan_head": self.has_scan_head, "calibration": self.calibration.summary() if self.calibration else None}
+                    "scan_head": self.has_scan_head and not self.same_beam and (not self.holograms or bool(cfg["hardware"]["opto_scan_head"])), "with_imaging_beam": self.same_beam, "calibration": self.calibration.summary() if self.calibration else None}
+            if p.patterns:
+                opto["holograms"] = [{"targets": h.names, "x_y_z_um": h.um, "z_um": h.z_um, "mw_wanted": h.mw, "mw": h.got, "laser_mw": h.laser_mw} for h in p.patterns]
             try:
                 with job["writing"]:
                     part["given"] = True
@@ -1559,6 +1659,7 @@ class TwoPhotonEngine(StartsUp):
             "segments": segments, "opto_from": cfg["hardware"]["opto_from"] if self.has_opto or self.opto_on_aux else None, "opto": opto, "zseries": cfg["zseries"] if plan.uses_z else None,
             "at_start": job["at_start"], "changes": [{k: v for k, v in c.items() if k != "key"} for c in job["changes"]],
             "laser_power_measured": self.sample_power.log.for_recording(job["at_start"]["imaging_laser"].get("wavelength_nm")),
+            **({"fret": part["fret"]} if part.get("fret") else {}),
             "psf": self.psf.log.for_recording(job["at_start"]["imaging_laser"].get("wavelength_nm")),
             "distortion": self.distortion.saved.to_dict() if self.distortion.usable else None,  # how to correct the images (distortion.py)
             "stage_locations": self.map.to_dict()["locations"],
@@ -1642,11 +1743,19 @@ class TwoPhotonEngine(StartsUp):
         saved = 0
         for part in job.get("parts", []):
             if part["result"] is None and all(p.exists() for p in part["names"]["bin"]):
-                frames = min((p.stat().st_size - 4) // job["scan"].frame_bytes for p in part["names"]["bin"])
-                frames, file, error = max(0, frames), self._lost_file(part["names"]), ""
+                file, error = self._lost_file(part["names"]), ""
+                nwb = [p for p in part["names"]["bin"] if p.suffix == ".nwb"]
+                try:
+                    frames = min([recover(p, LostFrames.read(file)) for p in nwb] or [(p.stat().st_size - 4) // job["scan"].frame_bytes for p in part["names"]["bin"]])
+                except (OSError, ValueError, KeyError) as e:
+                    frames, error = 0, str(e)
+                if nwb and not frames and not error:  # it was made ahead
+                    continue
+                frames = max(0, frames)
                 lost = [k for k in LostFrames.read(file) if k < frames]
                 try:
-                    write_frames_csv(part["names"]["bin"], lost, frames, part["names"]["records"])
+                    if not nwb:
+                        write_frames_csv(part["names"]["bin"], lost, frames, part["names"]["records"])
                     remove(file)
                 except OSError as e:
                     error = f"{e} (the lost frames are listed in {file})"
@@ -1713,6 +1822,12 @@ class TwoPhotonEngine(StartsUp):
         elif kind == "running":
             if self.flim and self.flim.run and self.flim.run["run"] == data["run"]:
                 self.flim.run["dark"] = data["dark"]
+        elif kind == "no_light" and job is not None and data["run"] == job["run"]:
+            job.setdefault("dark_pulses", set()).update(data["pulses"])
+            which = ", ".join(str(k + 1) for k in data["pulses"][:5]) + (" and others" if len(data["pulses"]) > 5 else "")
+            text = f"Pulses without light, because the pattern was not on the light modulator in time: {which}"
+            job["errors"].append(text)
+            self._msg(text, "ERROR")
         elif kind == "display_failed":
             self._msg(f"The live images and traces stopped, the scan goes on: {data}", "ERROR")
         elif kind == "part_started" and job is not None:
@@ -1725,6 +1840,10 @@ class TwoPhotonEngine(StartsUp):
                 self._msg(f"Recording goes on in {part['names']['base']} (file {part['index'] + 1} of {len(job['plan'].files)})")
                 if len(job["parts"]) < len(job["plan"].files):
                     self._reserve_next(job)
+        elif kind == "frame_details" and job is not None:
+            details = self._details_of(job, job["parts"][data["index"]])
+            for note in data["notes"]:
+                details.put(note)
         elif kind == "part_wanted" and job is not None:
             if data["unit"] == job["units"]:
                 job["wanted"] = time.monotonic()
@@ -1739,6 +1858,8 @@ class TwoPhotonEngine(StartsUp):
         elif kind == "part_done" and job is not None:
             part = job["parts"][data["index"]]
             part["result"] = data
+            if part.get("details") is not None:
+                part["details"].close(wait=False)  # it is written while the rest goes on
             last = data["index"] == len(job["plan"].files) - 1
             if last or data["written"] < part["rounds"] * job["scan"].layers:
                 return  # saved when the run has ended, with what went wrong
@@ -1778,6 +1899,9 @@ class TwoPhotonEngine(StartsUp):
                 except Exception as error:
                     self._msg(f"The details of {part['names']['base']} could not be saved: {error}", "ERROR")
                     job["errors"].append(str(error))
+        for part in job["parts"]:
+            if part.get("details") is not None:
+                part["details"].close(wait=False)
         saved = [p for p in job["parts"] if p["saved"]]
         problems = [f"{p['names']['base']}: {x}" for p in saved for x in p["problems"]]
         if not saved:
@@ -1820,7 +1944,8 @@ class TwoPhotonEngine(StartsUp):
                                        ("power", self._start_power), ("detector", self._start_detector),
                                        ("laser", self._start_opto_laser), ("digitizer", self._start_digitizer),
                                        ("lifetime", lambda item: self._opened("lifetime")),
-                                       ("stage", self._start_stage), ("pinhole", lambda item: self._opened("pinhole"))) if k in self.kinds]
+                                       ("stage", self._start_stage), ("pinhole", lambda item: self._opened("pinhole")),
+                                       ("slm", lambda item: f"{self._opened('slm')}: nothing is bent")) if k in self.kinds]
         return [(NAMES[k], do) for k, do in steps]
 
     def _opened(self, kind: str, look: str = "") -> str:
@@ -1902,13 +2027,14 @@ class TwoPhotonEngine(StartsUp):
         def link(kind, done, look):
             return NAMES[kind], lambda item: self._end_link(self.links[kind], done, look)
         steps = [("Scan", self._end_scan)]
-        shutter = ("Its shutter is closed; the laser itself stays on, warm" if self.cfg["imaging_laser"]["own_shutter"] else
-                   "As it was: pyRIS cannot close its shutter. Close it by hand")
+        shutter = ("As it was: pyRIS cannot close its shutter. Close it by hand" if shutter_words(self.links["imaging_laser"].state) == "by hand" else
+                   "Its shutter is closed; the laser itself stays on, warm")
         steps += [link(kind, done, look) for kind, done, look in (
             ("imaging_laser", shutter, "Check that its shutter is closed."),
             ("power", "0 %", "Check the laser power before the next scan."),
             ("detector", "Off, gain 0", "Check that the PMTs are off before the room light goes on."),
-            ("laser", "Emission off", "Check that it is off.")) if kind in self.links]
+            ("laser", "Emission off", "Check that it is off."),
+            ("slm", "Nothing is bent", "")) if kind in self.links]
         if self.sample_power.meter is not None:
             steps.append((NAMES["power_meter"], lambda item: self._end_link(self.sample_power.meter, "Connection closed", "")))
         steps += [("Recording", self._end_files), link("stage", "Standing, connection closed", "Check that it stands still."),

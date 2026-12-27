@@ -11,8 +11,8 @@ from labstyle import SIZE
 from .. import theme
 
 MAKE, STOP, SHOW = "Corrected copy", "Stop", "Show it"
-TIP = ("Write a second movie beside this one, in which the brain stands still and the uneven light from out of focus is gone:\nfor traces, and for programs that find cells. "
-       "The recorded file is not changed. The new one is as large,\nand a table says by how much each image was moved.")
+TIP = ("Writes a second movie, as large as this one, without movement of the brain and uneven light from out of focus. "
+       "The recorded file is not changed")
 
 
 class CorrectedCopy(QtWidgets.QWidget):

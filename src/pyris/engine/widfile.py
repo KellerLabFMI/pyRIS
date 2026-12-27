@@ -134,26 +134,29 @@ def encode_pco_timestamp(frame: np.ndarray, counter: int, when: _dt.datetime) ->
     flat[:14] = [b(v) for v in vals]
 
 
-def write_wii(path, fps: float, exposure_ms: float, roi, frame_shape, extra: dict | None = None) -> None:
-    """roi: [x0, y0, width, height] in sensor pixels; frame_shape: (n_lines, line_length)."""
-    lines = [
-        "[widefield config]",
-        f"FrameRate = {fps:g}",
-        f"ExpTime (90% duty cycle) = {exposure_ms:g}",
+def wii_values(fps: float, exposure_ms: float, roi, frame_shape, extra: dict | None = None) -> list[tuple]:
+    """What a .wii says, also for the files that have it inside (nwbmovie.py). Arguments as for write_wii."""
+    return [
+        ("FrameRate", f"{fps:g}"),
+        ("ExpTime (90% duty cycle)", f"{exposure_ms:g}"),
         # The three ROI_* keys are written as in the existing files (meaning not known);
         # the real frame size and region follow under new names.
-        "ROI_Constant = 0",
-        "ROI_height = 0",
-        "ROI_width = 0",
-        f"Frame_lines = {frame_shape[0]}",
-        f"Frame_line_length = {frame_shape[1]}",
-        f"ROI_x0 = {roi[0]}",
-        f"ROI_y0 = {roi[1]}",
-        f"ROI_sensor_width = {roi[2]}",
-        f"ROI_sensor_height = {roi[3]}",
+        ("ROI_Constant", 0),
+        ("ROI_height", 0),
+        ("ROI_width", 0),
+        ("Frame_lines", frame_shape[0]),
+        ("Frame_line_length", frame_shape[1]),
+        ("ROI_x0", roi[0]),
+        ("ROI_y0", roi[1]),
+        ("ROI_sensor_width", roi[2]),
+        ("ROI_sensor_height", roi[3]),
+        *(extra or {}).items(),
     ]
-    for k, v in (extra or {}).items():
-        lines.append(f"{k} = {v}")
+
+
+def write_wii(path, fps: float, exposure_ms: float, roi, frame_shape, extra: dict | None = None) -> None:
+    """roi: [x0, y0, width, height] in sensor pixels; frame_shape: (n_lines, line_length)."""
+    lines = ["[widefield config]", *(f"{k} = {v}" for k, v in wii_values(fps, exposure_ms, roi, frame_shape, extra))]
     with open(path, "w", encoding="ascii", errors="replace", newline="\r\n") as f:
         f.write("\n".join(lines) + "\n")
 

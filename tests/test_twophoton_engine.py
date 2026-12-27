@@ -15,12 +15,13 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pyris import rigs
 from pyris.engine.config import load_config
-from pyris.engine.playback import Region
+from pyris.engine.playback import Recording, Region, find_recordings
 from pyris.engine.twophoton.binfile import BinReader, read_ini
 from pyris.engine.twophoton.devices import WORLD
 from pyris.engine.twophoton.engine import TwoPhotonEngine
 from pyris.engine.twophoton.rois import load_rois
 from pyris.engine.twophoton.stage import StageMap, depth
+from pyris.engine.twophoton.zlayout import layout_of
 
 
 def make(tmp_path, rig="rig2-2p", **simulation):
@@ -155,6 +156,52 @@ def stacks_with_layers(e):
     assert read_ini(m["files"]["ch525"].replace(".bin", ".ini"))["piezo.nbrlayers"] == "2"
     assert frames_per_depth(e) == [5, 10] and {s["frames"] for s in m["segments"]} == {5}  # calliope divides the file as if it had 1 layer
     assert len(load_rois(about(e) / f"{m['base']}_rois.json")["images"]["ch525"]) == 2
+
+
+@pytest.mark.parametrize("kind", ["time", "z"])
+def test_a_recording_straight_into_nwb_is_as_one_in_bin(engine, kind):
+    e = engine
+    light(e)
+    if kind == "z":
+        e.cfg["acquisition"]["type"] = "z"
+        e.cfg["zseries"].update(start_um=150.0, stop_um=170.0, step_um=10.0, frames=5)
+    else:
+        e.cfg["storage"]["max_file_min"] = 0.2 / 60  # 40 frames at 200 Hz
+    seen = {}
+    for nwb in (False, True):
+        e.cfg["storage"]["record_nwb"] = nwb
+        e.start_recording()
+        r = e.wait_idle(30)
+        assert r["problems"] == [] and e.state == "idle"
+        seen[nwb] = [Recording(f) for f in reversed(find_recordings(e_folder(e))) if all(p.endswith(".nwb") == nwb for p in f["channels"].values())]
+    assert len(seen[True]) == len(seen[False]) >= 1
+    for a, b in zip(seen[False], seen[True]):
+        assert a.problems == b.problems == [] and (a.n, a.fps) == (b.n, b.fps)
+        for m, x in zip(a.movies, b.movies):
+            assert (type(x), x.suffix, x.skip, x.dtype, x.aspect) == (type(m), m.suffix, m.skip, m.dtype, m.aspect)
+            assert m.info.keys() <= x.info.keys() and x.full_field() == m.full_field() and x.sensor_region() == m.sensor_region()
+            image = x.frame(x.n - 1)
+            assert image.shape == (m.height, m.width) and image.any()
+            assert (layout_of(x) is None) == (layout_of(m) is None) == (kind == "time")
+    names = {p.name for p in e_folder(e).iterdir()}
+    assert not any(n.endswith(".places") for n in names) and sum(n.endswith(".ini") for n in names) == 2 * len(seen[False])
+
+
+def test_nwb_of_a_killed_acquisition_process_is_closed(engine):
+    e = engine
+    light(e)
+    e.cfg["storage"]["record_nwb"] = True
+    e.cfg["acquisition"]["duration_s"] = 20
+    e.start_recording()
+    end = time.time() + 20
+    while time.time() < end and e.progress.get("saved", 0) < 60:
+        e.poll()
+        time.sleep(0.01)
+    e.process.kill()
+    e.wait_idle(30)
+    (found,) = find_recordings(e_folder(e))
+    rec = Recording(found)
+    assert rec.n >= 50 and not list(e_folder(e).glob("*.places")) and rec.movies[0].frame(rec.n - 1).any()
 
 
 def test_line_offset_in_live_view_and_in_the_files(tmp_path):

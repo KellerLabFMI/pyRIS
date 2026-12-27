@@ -379,8 +379,13 @@ class PathEdit(QtWidgets.QLineEdit):
 
     def __init__(self, text: str = ""):
         super().__init__(text)
+        self.help = ""  # the tooltip while there is no path
         self.setToolTip(text)
-        self.textChanged.connect(self.setToolTip)
+        self.textChanged.connect(lambda t: self.setToolTip(t or self.help))
+
+    def explain(self, words: str) -> None:
+        self.help = words
+        self.setToolTip(self.text() or words)
 
     def paintEvent(self, ev):
         opt = QtWidgets.QStyleOptionFrame()

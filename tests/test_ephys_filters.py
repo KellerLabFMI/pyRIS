@@ -1,4 +1,4 @@
-"""Filters and references for the ePhys signals in the Data viewer: what they compute, how the reader uses them piece by piece, and the choice on the page."""
+"""Filters and references for the ephys signals in the Data viewer: what they compute, how the reader uses them piece by piece, and the choice on the page."""
 
 import time
 

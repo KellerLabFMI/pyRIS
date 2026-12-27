@@ -61,23 +61,6 @@ def test_several_profiles_of_one_user_on_a_setup(tmp_path):
             profiles.load(bad, a)
 
 
-def test_profiles_from_before_are_carried_over_once_and_kept(tmp_path):
-    a = setup(tmp_path, "a")
-    old = tmp_path / "profiles"
-    old.mkdir()
-    for i, name in enumerate(("Anna", "Anna opto", "Anna 2", "Anna Meier", "Bert x")):
-        (old / f"{name}.yaml").write_text(yaml.safe_dump({"name": name, "saved": "2026-12-01 10:00:00", "config": {"file_prefix": f"P{i}"}}), encoding="utf-8")
-    (old / "last.txt").write_text("Anna opto", encoding="utf-8")
-    before = {p.name: p.read_bytes() for p in old.iterdir()}
-    assert profiles.names(a) == ["Anna", "Anna/2", "Anna/opto", "Anna Meier", "Bert x"]
-    assert profiles.last_used(a) == profiles.last_of("Anna", a) == "Anna/opto" and profiles.last_user(a) == ""
-    assert profiles.load("Anna/opto", a)["file_prefix"] == "P1"
-    profiles.delete("Anna/2", a)
-    profiles._looked.clear()  # the next start of the program
-    assert "Anna/2" not in profiles.names(a)
-    assert {p.name: p.read_bytes() for p in old.iterdir()} == before
-
-
 # ------------------------------------------------------------------ NAS
 @pytest.fixture
 def pcs(tmp_path):

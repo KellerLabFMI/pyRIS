@@ -1,7 +1,7 @@
 """The Harp Behavior board (harp-tech.org, WhoAmI 1216), one connection for everything that pyRIS does with it: its outputs (valves/harp.py) and its inputs
 (behaviour_board/harp.py). A serial port can be opened only once.
 
-Needs the extra harp: harp-serial and harp-behavior of the Harp developers (MIT licence). Registers and their meaning: github.com/harp-tech/device.behavior, device.yml.
+Needs the extra behaviour-board-harp: harp-serial and harp-behavior of the Harp developers (MIT licence). Registers and their meaning: github.com/harp-tech/device.behavior, device.yml.
 
 Safety: an output is only opened as a pulse of the board itself, also a light or a tone (PWM). Before each one the board has to confirm the length of the pulse and that the pulse
 is switched on for this output; without that nothing is opened. If the program ends, the board still ends the pulse. The board cannot do that for a servo motor: valves/harp.py
@@ -46,7 +46,7 @@ class Board:
         try:
             from harp.device import behavior, client, core
         except ImportError as error:
-            raise RuntimeError("the packages for Harp are missing (uv sync --extra harp)") from error
+            raise RuntimeError("the packages for Harp are missing (uv sync --extra behaviour-board-harp)") from error
         self.b, self.core = behavior, core
         self.port, self.users, self.problem = port, 0, ""
         self._device = client.Device(_transport(port), behavior)

@@ -47,7 +47,7 @@ class StartsUp:
         names = list(untested(self.cfg).values())
         if names:
             c.add_untested(names)
-            self._msg(f"Untested: pyRIS has not been used with a real one yet of {', '.join(names)}. Check what it does before you rely on it.", "WARN")
+            self._msg(f"Untested: pyRIS has not been used with a real one yet of {', '.join(names)}. Its checklist: page Devices, Try untested devices.", "WARN")
 
     def _end_startup(self) -> None:
         """First of all when the program closes: two checklists must not switch the same devices."""

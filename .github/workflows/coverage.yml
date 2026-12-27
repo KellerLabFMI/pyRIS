@@ -51,7 +51,7 @@ jobs:
       - shell: bash  # outside the repository, whose files test_nothing_private.py reads
         run: echo "COVERAGE_FILE=$RUNNER_TEMP/part.data" >> "$GITHUB_ENV"
       - run: pipx install uv
-      - run: uv sync --locked --extra twophoton --extra behaviour ${{ matrix.system != 'windows-2022' && '--extra vr' || '' }} --group coverage
+      - run: uv sync --locked --extra digitizer-ni-flexrio --extra behaviour-camera ${{ matrix.system != 'windows-2022' && '--extra vr-screen' || '' }} --group coverage
       - run: uv run coverage run tools/part_of_tests.py ${{ matrix.part }}/4 -ra --durations=15
       - if: ${{ !cancelled() }}  # also what the tests ran before one failed
         run: uv run coverage combine

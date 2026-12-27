@@ -10,8 +10,9 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from ..engine.config import camera_timed, plays_opto
+from ..engine.twophoton import beam
 from ..engine.twophoton.mems import PER_OUTPUT
-from ..engine.twophoton.scan import GALVOS, MEMS
+from ..engine.twophoton.scan import GALVOS, MEMS, RESONANT
 from . import Device, as_chosen
 
 SPECS = "https://www.ni.com/docs/en-US/bundle/"
@@ -299,7 +300,7 @@ def _pixel_us(cfg) -> float:
 
 def _opto_line(b, cfg, n, hz: float) -> bool:
     """The TTL input of the opto laser is at the board of the scanner, and played with its lines or pixels."""
-    if not plays_opto(cfg) or not _has(cfg, "laser") or cfg["laser"].get("gate") == "modulator":
+    if not plays_opto(cfg) or not _has(cfg, "laser") or cfg["laser"].get("gate") == "modulator" or beam.same_beam(cfg):
         return False
     if b.clocked == 0:
         n.cannot.append("Its digital lines have no clock: no pulses for the opto laser.")
@@ -324,9 +325,11 @@ def _resonant(b, cfg, n) -> None:
 
 
 def _galvos(b, cfg, n) -> None:
-    outputs, pixel, detectors = 2 + bool(cfg["scanner"]["piezo"]) * (b.ao is None or b.ao > 2), _pixel_us(cfg), len(cfg["channels"])
-    n.need(b.ao, 2, "Galvo x and y need two analog outputs.")
-    if b.ao == 2:
+    least = 2 + (len(beam.modulators(cfg)) if beam.timed(cfg) else 0)  # Pockels cells and AOMs that are switched with the mirrors are on this board too
+    outputs, pixel, detectors = least + bool(cfg["scanner"]["piezo"]) * (b.ao is None or b.ao > least), _pixel_us(cfg), len(cfg["channels"])
+    n.need(b.ao, least, "Galvo x and y need two analog outputs." if least == 2 else
+           f"Galvo x and y and the modulator{'s' * (least > 3)} of the imaging laser{'s' * (least > 3)} need {least} analog outputs of the same board.")
+    if b.ao == least:
         n.know.append("No analog output is left for a piezo, so there are no layers.")
     n.need(b.ai, 1, "The detectors need analog inputs of the same board.")
     if b.ao and b.ao_hz == 0:
@@ -380,7 +383,14 @@ def _aim(b, cfg, n) -> None:
 
 def _pockels(b, cfg, n) -> None:
     n.need(b.ao, 1, "It has no analog output for the control voltage of the Pockels cell.")
-    if b.ao_hz == 0 and b.ao:
+    if beam.timed(cfg) and cfg["scan"]["mirrors"] == RESONANT:  # a value for each line; with two galvos see _galvos
+        lasers = len(beam.modulators(cfg))
+        n.need(b.ao, lasers, f"The modulators of {lasers} lasers need {lasers} analog outputs.")
+        if b.ao and b.ao_hz == 0:
+            n.cannot.append("Its analog outputs have no clock, so they cannot switch the laser together with the mirrors.")
+        elif b.ao:
+            _plays(b, n, lasers, _line_hz(cfg), "to switch the laser together with the mirrors")
+    elif b.ao_hz == 0 and b.ao and not beam.timed(cfg):
         n.know.append("Enough for the laser power, which pyRIS sets by software.")
 
 

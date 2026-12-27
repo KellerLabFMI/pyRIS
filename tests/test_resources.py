@@ -283,6 +283,10 @@ def test_every_kind_of_window_has_it_once(app, rig, monkeypatch, tmp_path):
             t.stop()
         for x in getattr(w, "wins", {}).values():
             x.ended = True
+        for x in getattr(w, "guests", ()):  # its page ePhys has an engine of its own
+            x.timer.stop()
+            x.ended = True
+            x.engine.shutdown()
         w.ended = w._closing = w._closed_all = True
         w.close()
         for e in engines:

@@ -12,6 +12,8 @@ from pyris.drivers.manipulator import sm5, sm10
 from pyris.engine.manipulator import Manipulator
 from test_manipulator import arrived, make, until  # noqa: F401
 
+pytestmark = pytest.mark.usefixtures("first_checks_done")
+
 AXES = {"x": {"unit": 7}, "y": {"unit": 8}, "z": {"unit": None}, "approach": {"unit": 9, "deeper": -1}}
 
 

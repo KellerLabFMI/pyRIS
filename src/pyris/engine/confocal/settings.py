@@ -27,12 +27,10 @@ LASER: dict = {
     "name": "Imaging laser",
     "com_port": "",
     "baud": 9600,
-    "fixed_nm": None,  # wavelength of a laser that has only one
+    "fixed_nm": None,  # wavelength of a laser that pyRIS does not talk to
     "min_nm": None,
     "max_nm": None,
-    "shutter_line": "",  # of a laser of one wavelength
-    "nm": None,  # by_hand: the wavelength that the laser has
-    "own_shutter": True,  # False: pyRIS can neither move nor see the laser's own shutter
+    "shutter_line": "",  # a shutter in the beam of such a laser. Empty: pyRIS can neither move nor see its shutter
     "dispersion": False,  # True: its dispersion compensation is set here
 }
 

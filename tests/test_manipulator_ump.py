@@ -12,6 +12,8 @@ from pyris.engine.manipulator import Manipulator
 from test_ephys_window import make as window  # noqa: F401
 from test_manipulator import arrived, make, until  # noqa: F401
 
+pytestmark = pytest.mark.usefixtures("first_checks_done")
+
 AXES = {"x": {"unit": 1}, "y": {"unit": 2}, "z": {"unit": 3, "deeper": 1}, "approach": {"unit": 4, "deeper": 1}}
 TIMEOUT, INVALID = -3, -4
 
@@ -289,7 +291,7 @@ def test_the_highest_acceleration_goes_with_every_order(of, lib):
 
 def test_without_the_package_it_says_what_to_install(monkeypatch):
     monkeypatch.setattr(ump.importlib.util, "find_spec", lambda name: None)
-    with pytest.raises(RuntimeError, match="uv sync --extra manipulators"):
+    with pytest.raises(RuntimeError, match="uv sync --extra manipulator-sensapex"):
         ump.library()
 
 

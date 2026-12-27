@@ -19,7 +19,7 @@
   drivers/exchange/, behaviour_board/
                     another program such as Bonsai, and a board with a clock of its own: classes of engine.triggers.outside
   drivers/patch/, electrodes/, lines/
-                    of the ePhys page: classes of engine.ephys.device
+                    of the ephys page: classes of engine.ephys.device
   drivers/amplifier/  amplifiers for patch clamp that tell their settings: classes of engine.ephys.amplifier.AmplifierDevice
   drivers/manipulator/  micromanipulators for pipettes and electrodes: classes of engine.manipulator.ManipulatorDevice
   drivers/disk/      spinning disk units in front of a camera: classes of engine.confocal.device.Disk
@@ -58,13 +58,14 @@ from pathlib import Path
 
 import yaml
 
+from ..engine import firstuse
 from ..engine.config import DEFAULTS, REPO_ROOT, YAML_LOADER
 
 WIDEFIELD = ("camera", "board", "laser")
 KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "power_meter", "lifetime",
          "analog_in", "ball", "analog_out", "modulation", "pulse_out", "sound_out", "valves", "patch", "amplifier", "electrodes", "lines", "manipulator",
          "vr_screen", "vr_position", "vr_marker", "behaviour_camera", "trigger_in", "pulse_in", "led_switch", "exchange", "behaviour_board", "commutator",
-         "disk", "pinhole")
+         "disk", "pinhole", "slm")
 ENTRY_KINDS = ("led", "signal")  # not under `hardware`: they are an entry in a list of the rig file, led with or without a driver
 KIND_NAMES = {"camera": "Camera", "board": "Board for triggers and lights", "laser": "Opto laser", "scanner": "Scanner",
               "digitizer": "Digitizer", "detector": "Detectors", "imaging_laser": "Imaging laser", "power": "Laser power control", "stage": "Stage",
@@ -76,9 +77,9 @@ KIND_NAMES = {"camera": "Camera", "board": "Board for triggers and lights", "las
               "vr_position": "Input for the position", "vr_marker": "Marker outputs",
               "behaviour_camera": "Behaviour camera", "trigger_in": "Input for the start signal",
               "pulse_in": "Inputs for copies of the stimulation", "led_switch": "Board that switches the LEDs of the Main",
-              "exchange": "Exchange with another program", "behaviour_board": "Behaviour board with inputs", "commutator": "Commutator that turns with the head", "disk": "Spinning disk", "pinhole": "Pinhole of the scan head",
+              "exchange": "Exchange with another program", "behaviour_board": "Behaviour board with inputs", "commutator": "Commutator that turns with the head", "disk": "Spinning disk", "pinhole": "Pinhole of the scan head", "slm": "Light modulator for holograms",
               "led": "Light source", "signal": "Signal"}
-OPTIONAL = ("lifetime", "pulse_out", "sound_out", "valves", "amplifier", "lines", "manipulator", "pulse_in", "led_switch", "exchange", "behaviour_board", "commutator", "disk", "pinhole")  # a setup is complete without them
+OPTIONAL = ("lifetime", "pulse_out", "sound_out", "valves", "amplifier", "lines", "manipulator", "pulse_in", "led_switch", "exchange", "behaviour_board", "commutator", "disk", "pinhole", "slm")  # a setup is complete without them
 OF_ONE_CAMERA = ("speed", "shutter", "start_delay_rows", "min_exposure_rows", "max_exposure_ms", "raw_columns", "frame_overhead_rows", "modes")  # not in every camera's file
 DEVICE_FOLDER = REPO_ROOT / "devices"
 SIMULATED = "simulated"
@@ -229,6 +230,10 @@ def untested(cfg: dict) -> dict:
             d, driver = here[0] if here else (None, "")
             chosen = cfg["hardware"][kind] != AUTO or expected(cfg, kind) not in ("", AUTO)
             out[kind] = KIND_NAMES[kind].lower() if not (chosen and here) else d.name if d is not None else title(kind, driver)
+    if cfg.get("lights") and not is_simulated(cfg, "modulation"):  # of the photometry, some with a laser that pyRIS sets
+        lasers = [devices()[i] for light in cfg["lights"] if (i := light.get("device")) in devices()]
+        if new := list(dict.fromkeys(d.name for d in lasers if not d.tried)):
+            out["laser"] = ", ".join(new)
     used = {led["driver"] for led in cfg.get("leds") or [] if led.get("driver") and "board" in kinds(cfg) and not is_simulated(cfg, "board")}
     used -= {d.driver for d in devices("led").values() if d.tried}
     if used:
@@ -299,6 +304,8 @@ def connect(cfg: dict, kind: str, index: int = 0, **links):
         dev = cls(own, index, **links) if kind == "camera" else cls(own, **links)
         if d is not None and not cls.simulated:
             dev.match = d.match
+        if not cls.simulated:
+            dev.first_use = firstuse.limit(own, kind, driver, d)
         try:
             return dev, dev.open(), d.id if d is not None else ""
         except Exception as error:

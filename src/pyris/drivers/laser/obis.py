@@ -60,7 +60,7 @@ class ObisLaser(Laser):
         self.port.reset_input_buffer()
         self.label = ident.strip()
         try:
-            self.max_mw = min(self.max_mw, 1000 * float(self._query(self.COMMANDS["max_power"])))
+            self.max_mw = min(self._max_mw, 1000 * float(self._query(self.COMMANDS["max_power"])))
         except ValueError:
             pass
         self._command(self.COMMANDS["emission_off"])

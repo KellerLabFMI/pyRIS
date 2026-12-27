@@ -59,7 +59,7 @@ All have 8 bits per pixel and one DAQ, whose [firmware](https://github.com/Aharo
 - pyRIS counts the images all the time and says so if the rate is off by more than 5 %.
 - A model without head orientation has no [commutator](#commutator) that follows.
 
-Install pyRIS with `uv sync --extra miniscope`, for a camera above the arena also `--extra behaviour`. Close the makers' program: only one program can have the DAQ.
+Install pyRIS with `uv sync --extra camera-miniscope`, for a camera above the arena also `--extra behaviour-camera`. Close the makers' program: only one program can have the DAQ.
 
 ## Make a setup
 

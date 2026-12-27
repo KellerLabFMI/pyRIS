@@ -5,6 +5,7 @@ import pytest
 from test_acquire_layout import window  # noqa: F401
 from test_twophoton_engine import make
 
+from pyris.engine.files import records_folder
 from pyris.engine.playback import Region
 from pyris.engine.twophoton.engine import TwoPhotonEngine
 from pyris.engine.twophoton.rois import mouse_doubt, save_rois
@@ -82,14 +83,16 @@ def bar(tmp_path, monkeypatch):
     app.processEvents()
 
 
-def test_files_of_another_mouse(bar, tmp_path):
+def test_files_of_another_mouse(bar):
     w, asked, answer = bar
     e, full = w.engine, (w.engine.sensor.width, w.engine.sensor.height)
+    about = records_folder(e.cfg)
+    about.mkdir(parents=True, exist_ok=True)
     at = {"position": {"x": 1.0, "y": 2.0, "z_fine": 3.0}}
     for name, mouse in (("a", "M1"), ("b", "M1"), ("c", ""), ("d", "")):
-        save_rois(tmp_path / f"{name}_rois.json", (0, 0, *full), full, None, {**at, "mouse": mouse})
+        save_rois(about / f"{name}_rois.json", (0, 0, *full), full, None, {**at, "mouse": mouse})
     e.session["mouse_id"] = "M1"
-    w.locations.load(tmp_path / "a_rois.json")
+    w.locations.load(about / "a_rois.json")
     assert not asked and not w.locations.own and [x.name for x in e.finder._others] == ["b"] and w.locations.place().name == "a"
     w.locations.close_file.click()
     assert w.locations.own and w.locations.place() is None and e.finder.file is None and e.reference is None
@@ -97,28 +100,30 @@ def test_files_of_another_mouse(bar, tmp_path):
         e.session["mouse_id"] = mouse
         asked.clear()
         answer[0] = False
-        w.locations.load(tmp_path / f"{name}_rois.json")
+        w.locations.load(about / f"{name}_rois.json")
         assert len(asked) == 1 and w.locations.own
         answer[0] = True
-        w.locations.load(tmp_path / f"{name}_rois.json")
+        w.locations.load(about / f"{name}_rois.json")
         assert not w.locations.own and w.locations.place().name == name
         w.locations.close_file.click()
-    w.locations.load(tmp_path / "c_rois.json")
+    w.locations.load(about / "c_rois.json")
     assert e.finder._others == []  # c and d are of the same day, but nobody knows of which mouse
 
 
-def test_recordings_in_the_list_of_a_file_can_be_compared(bar, tmp_path):
+def test_recordings_in_the_list_of_a_file_can_be_compared(bar):
     """Each has a reference image of its own; the drawn ROIs and where the file was found stay."""
     from PySide6 import QtWidgets
     w, asked, _ = bar
     e, full = w.engine, (w.engine.sensor.width, w.engine.sensor.height)
+    about = records_folder(e.cfg)
+    about.mkdir(parents=True, exist_ok=True)
     image = np.random.default_rng(1).integers(0, 2000, full[::-1]).astype(np.uint16)
     for name, x in (("a", 0.0), ("b", 80.0)):
-        save_rois(tmp_path / f"{name}_rois.json", (0, 0, *full), full, {"ch525": [image]},
+        save_rois(about / f"{name}_rois.json", (0, 0, *full), full, {"ch525": [image]},
                   {"position": {"x": x, "y": 0.0, "z_fine": 150.0}, "mouse": "M1"})
     e.session["mouse_id"] = "M1"
     e.set_regions([Region("mine", "circle", 100, 100, radius=5)])
-    w.locations.load(tmp_path / "a_rois.json")
+    w.locations.load(about / "a_rois.json")
     e.finder.here_it_is()
     anchor, names = e.finder.anchor, [p.name for p in w.locations._map().locations]
     assert not w.locations.own and anchor is not None and "b" in names
