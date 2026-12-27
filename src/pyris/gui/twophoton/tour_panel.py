@@ -57,12 +57,12 @@ class TourPanel(theme.Panel):
         self.same.setToolTip("Give all locations the settings of the selected one. A z range is moved along with the depth of the location.")
         self.same.clicked.connect(self._same)
         self.follow = QtWidgets.QCheckBox("Follow drift")
-        self.follow.setToolTip("Images are taken around each location in the first round. In later rounds the stage first goes to where the tissue is now. "
-                               "This needs Calibrate at Find reference once, and gives each location some more seconds of light.")
+        self.follow.setToolTip("In later rounds the stage first goes to where the tissue is now. Needs Calibrate at Find reference once, "
+                               "and some more seconds of light at each location")
         self.follow.toggled.connect(self.check)
         self.pulses = QtWidgets.QPushButton("Take pulses")
-        self.pulses.setToolTip("Give the selected locations the targets and pulses that the Stimulation page shows now, for example uncaging at some spines. "
-                               "As soon as one location has its own, nothing is stimulated at the others. Clear the field to remove them.")
+        self.pulses.setToolTip("Gives the selected locations the targets and pulses of the Stimulation page. As soon as one location has its own, "
+                               "nothing is stimulated at the others. Clear the field to remove them")
         self.pulses.clicked.connect(self._take_pulses)
         self.go = QtWidgets.QPushButton("Go to")
         self.go.setIcon(theme.own_icon("go-to"))

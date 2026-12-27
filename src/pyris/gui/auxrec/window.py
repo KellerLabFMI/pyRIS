@@ -91,7 +91,8 @@ def outside_sections(cfg: dict) -> list[tuple]:
             F(("harp", "dio"), "Read the lines DIO0 to DIO2 of the ports", "bool"),
             *(f for k in range(2) for f in (
                 F(("harp", f"camera{k}"), f"Triggers for camera {k}, at DO{k}", "choice", CAMERA, tip="The board gives them and tells the time of each one. In a recording they begin some ms after its start."),
-                F(("harp", f"camera{k}_hz"), f"Rate of camera {k}", "int", lo=LIMITS["camera_hz"][0], hi=LIMITS["camera_hz"][1], suffix=" Hz"))),
+                F(("harp", f"camera{k}_hz"), f"Rate of camera {k}", "int", lo=LIMITS["camera_hz"][0], hi=LIMITS["camera_hz"][1], suffix=" Hz",
+                  tip="Triggers per second. The camera has to be able to follow"))),
             *(F(("harp", key), f"Copy of {words}", "choice", COPY, tip="The board gives the same signal at this output by itself, without the computer in between.") for key, words in COPIES.items()),
             F(("harp", "timestamp"), "Tell the time of its clock at port 2", "bool", tip="Serial pulses once a second, for a device that is not from Harp.")]))
     if str(hardware.get("valves")).startswith("harp"):

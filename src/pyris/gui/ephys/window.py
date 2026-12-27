@@ -226,7 +226,8 @@ def _probe_section(cfg: dict) -> list[tuple]:
     from ...drivers.neuropixels import COLOURS, GAINS, REFERENCES, SITES
 
     def which(key, words, most):
-        return F(("neuropixels", key), words, "choice", [(None, "The only one with a probe"), *((n, f"{n}") for n in range(1, most + 1))])
+        return F(("neuropixels", key), words, "choice", [(None, "The only one with a probe"), *((n, f"{n}") for n in range(1, most + 1))],
+                 tip="Where the probe is plugged in. Only needed if several probes are connected")
     gains, sites = [(g, f"{g}") for g in GAINS], [(0, "None"), *((n, f"{n}") for n in range(1, SITES + 1))]
     ones = "Probes 1.0 and Opto only"
     return [("Neuropixels probe", ("neuropixels",), RESTART, [

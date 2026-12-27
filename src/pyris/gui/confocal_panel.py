@@ -26,6 +26,7 @@ class ConfocalPanel(theme.Panel):
         if "disk" in confocal.kinds:
             self.rpm = QtWidgets.QDoubleSpinBox()
             self.rpm.setDecimals(0)
+            self.rpm.setToolTip("Turns of the disk per minute")
             self.rpm.setRange(0, 100000)
             self.rpm.setSuffix(" rpm")
             self.rpm.setKeyboardTracking(False)
@@ -36,6 +37,7 @@ class ConfocalPanel(theme.Panel):
             v.addWidget(self.disk_state)
             self.scans = theme.ElidedLabel()
             self.fix = QtWidgets.QPushButton()
+            self.fix.setToolTip("Sets the disk or the exposure so that the pinholes cover the image a whole number of times. Then there are no stripes")
             self.fix.clicked.connect(self._take_fitting)
             v.addLayout(theme.side_by_side((self.scans, 1), (self.fix, 1)))
             self.shutter = self._toggle("The shutter of the disk unit", confocal.set_disk_shutter)
@@ -46,6 +48,7 @@ class ConfocalPanel(theme.Panel):
         if "imaging_laser" in confocal.kinds:
             self.nm = QtWidgets.QSpinBox()
             self.nm.setSuffix(" nm")
+            self.nm.setToolTip("Wavelength of the laser. A new one takes the laser some seconds")
             self.nm.setRange(100, 3000)
             self.nm.setKeyboardTracking(False)
             self.nm.setAccessibleName("Wavelength")
@@ -55,6 +58,7 @@ class ConfocalPanel(theme.Panel):
         if "power" in confocal.kinds:
             self.power_words = theme.ElidedLabel("Laser power")
             self.power = SliderWithBox(0, float(engine.cfg["power"]["max_percent"]), 0, 0.5, "%")
+            self.power.setToolTip("Power of the laser. More than the limit in Settings cannot be chosen")
             self.power.value_changed.connect(self._power)
             v.addWidget(theme.form_field(self.power_words, self.power))
         self.status = theme.Status()
@@ -134,7 +138,7 @@ class ConfocalPanel(theme.Panel):
         if there and d is not None:
             if d.highest is not None:
                 self.rpm.setRange(d.lowest, d.highest)
-                self.rpm.setToolTip(f"{d.lowest:g} to {d.highest:g} rpm")
+                self.rpm.setToolTip(f"Turns of the disk per minute, {d.lowest:g} to {d.highest:g}")
             if not self.rpm.hasFocus() and s.get("wanted"):
                 self.rpm.setValue(s["wanted"])
             if tuple(d.parts.items()) != self._built:
@@ -168,6 +172,7 @@ class ConfocalPanel(theme.Panel):
         self.parts = {}
         for k, (name, n) in enumerate(parts.items()):
             box = self.parts[name] = theme.ShortCombo()
+            box.help = f"{PART_NAMES[name]} of the disk unit: the number of its position"
             box.addItems([str(i) for i in range(1, n + 1)])
             box.activated.connect(lambda i, name=name: self._try(lambda: self.confocal.set_part(name, i + 1)))
             self.part_grid.addWidget(theme.form_field(PART_NAMES[name], box), k // 3, k % 3)

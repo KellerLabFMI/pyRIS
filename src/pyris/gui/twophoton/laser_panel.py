@@ -12,6 +12,8 @@ from ...engine.twophoton.devices import shutter_words
 from ...engine.twophoton.settings import pmt_name
 from .. import theme
 
+DISPERSION_TIP = "Makes the pulses short again at the sample. Set it for the brightest image at the same laser power"
+
 
 def show_value(slider: SliderWithBox, value: float) -> None:
     """Without telling the device."""
@@ -60,6 +62,7 @@ class LaserPanel(theme.Panel):
         if cfg["imaging_laser"]["dispersion"]:
             self.dispersion = QtWidgets.QDoubleSpinBox()
             self.dispersion.setKeyboardTracking(False)
+            self.dispersion.setToolTip(DISPERSION_TIP)
             self.dispersion.setAccessibleName("Dispersion compensation")
             self.dispersion.editingFinished.connect(self._dispersion)
             self.by_curve = QtWidgets.QCheckBox("By the laser's own curve")
@@ -139,7 +142,7 @@ class LaserPanel(theme.Panel):
         self.by_curve.setVisible(d is not None and d["can_follow"])
         self.by_curve.setEnabled(free)
         if d is None:
-            self.dispersion.setToolTip("This laser has none that pyRIS can set" if laser.connected else "")
+            self.dispersion.setToolTip("This laser has none that pyRIS can set" if laser.connected else DISPERSION_TIP)
             return
         self.by_curve.setChecked(d["curve"] is not None)
         if not self.dispersion.hasFocus():

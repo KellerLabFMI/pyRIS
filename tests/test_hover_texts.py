@@ -1,9 +1,11 @@
 """Everything that can be clicked or changed says on hover, in one or two lines, what it does: on every page of every kind of program, and in the
 3D windows of the Data viewer."""
 
+import ast
 import gc
 import os
 import re
+from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import numpy as np
@@ -20,6 +22,7 @@ from pyris.gui.viewer_window import ViewerWindow
 from test_detach_everywhere import KINDS, app, start  # noqa: F401  (fixtures)
 from test_playback import _wait
 
+ROOT = Path(__file__).parent.parent
 MOST = 200  # letters: two lines
 PATH = r"\S*[/\\]\S*"  # of a folder: as long as it is
 CONTROLS = (QtWidgets.QAbstractButton, QtWidgets.QComboBox, QtWidgets.QAbstractSpinBox, QtWidgets.QSlider, QtWidgets.QLineEdit)
@@ -116,3 +119,15 @@ def test_every_line_that_a_new_setup_asks_for_does():
     wires = {w.path: w for w in gc.get_objects() if isinstance(w, Wire)}
     assert len(wires) > 50
     assert [path for path, w in wires.items() if not 0 < len(w.hint or settings_tips.tip(path.split("."))) <= MOST] == []
+
+
+def test_every_setting_in_the_code_does_also_those_that_only_some_setups_have():
+    found = []
+    for file in (ROOT / "src/pyris/gui").rglob("*.py"):
+        for call in ast.walk(ast.parse(file.read_text(encoding="utf-8"))):
+            if not isinstance(call, ast.Call) or getattr(call.func, "id", "") not in ("_Field", "F") or not call.args or not isinstance(call.args[0], ast.Tuple):
+                continue
+            path = [p.value if isinstance(p, ast.Constant) else "*" for p in call.args[0].elts]
+            if "tip" not in {k.arg for k in call.keywords} and not settings_tips.tip(path):
+                found.append(f"{file.name}:{call.lineno} {'.'.join(map(str, path))}")
+    assert found == []
