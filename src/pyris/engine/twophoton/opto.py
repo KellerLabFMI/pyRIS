@@ -148,7 +148,7 @@ def _imaging_beam(plan, cfg, line_rate_hz, duration_s, nm, curves) -> tuple[Puls
         visit = beam.visit(on, off, [r[8:10] for r in rows], beam.percent_for(cfg["power"], mw, nm or 0, curves),
                            max(1, round(float(galvo["settle_us"]) * 1e-6 * rate)), lag, per_line)
     except ValueError as error:
-        return None, [str(error)], []
+        return None, [str(error)[0].upper() + str(error)[1:]], []
     dark = float((visit.back - visit.leave).sum()) / rate
     return Pulses(on // per_line, -(-off // per_line), event, repeat, pulse, names, line_rate_hz, float(mw.max()), None, tuple(r[5:10] for r in rows), mw=mw,
                   visit=visit), [], [f"The imaging beam leaves the image for the stimulation: {dark:.3g} s in all are dark in the images. Their times are saved."]

@@ -731,6 +731,8 @@ Anything else with a control voltage is *Pockels cell or AOM on an NI board*. Be
 For two wavelengths in one recording. Both lasers go through one scan path, each behind its own modulator on the same board. In Settings, **Laser power**: *A second imaging laser on the same
 path*. The panel Laser then has *Two lasers in turn* and the power of the second one.
 
+![Panel Laser with the second laser](screenshots/twophoton_two_lasers.png)
+
 - One frame with the first laser, the next with the second: each has half of the frames per second. With a piezo both lasers image a depth before it moves on.
 - They are saved as layers in the same file. The layer list, live and in the Data viewer, has the wavelengths.
 - pyRIS controls only the modulator of the second laser, not its wavelength or its shutter. Enter its wavelength and its power at the sample in Settings.
@@ -742,6 +744,8 @@ What it is good for: two indicators that need different wavelengths, or [FRET wi
 
 Uncaging, two-photon stimulation, or a bleach for [FRAP](fret-frap.md#frap-recovery-after-bleaching) with one laser and one pair of mirrors. It needs two galvos and a modulator as above. Choose
 *The imaging laser itself* as the laser for stimulation.
+
+![Page Stimulation with targets for the imaging beam](screenshots/twophoton_imaging_beam_stimulation.png)
 
 - At the time of an event the beam goes dark, moves to the target, gives its pulses, and goes back to the place where the image is by then. Every frame keeps its time.
 - **The lines meanwhile are dark in the images.** pyRIS says for how long in all, and saves the times of each pulse and of the dark lines in the `_stim.csv` file.

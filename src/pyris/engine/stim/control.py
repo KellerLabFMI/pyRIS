@@ -484,11 +484,16 @@ class NoBoardStim(StimControl):
     """Two-photon: the pulses of the opto laser are planned by the engine; nothing else can be played by its board yet."""
 
     def rate(self):
-        """Lines of the resonant scanner, by which the pulses are timed."""
-        return 2 * float(self.cfg["scan"]["resonance_hz"])
+        """Lines of the scanner, by which the pulses are timed."""
+        from ..twophoton.scan import line_rate
+        return line_rate(self.cfg)
 
     def precision(self, key, us=None):
+        from ..twophoton.beam import pixel_rate_hz, same_beam
         cannot = self.cannot(key)
+        if key == "opto" and same_beam(self.cfg) and not cannot:
+            return Precision(1e6 / pixel_rate_hz(self.cfg), after_start="none, the pulses are counted in pixels of the scanner", needs=(STIMULATOR,),
+                             limit="A pulse of the imaging beam begins and ends with a pixel of the scan. A shorter time for a pixel gives finer steps.")
         return Precision(1e6 / self.rate(), after_start="none, the pulses are counted in lines of the scanner",
                          needs=(Need("A line on this computer", False, cannot),) if cannot else (STIMULATOR,),
                          limit=self._to_aux("A pulse begins and ends with a line of the scanner. For steps of 10 µs put the line of the laser on {there}."))

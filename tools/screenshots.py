@@ -1105,7 +1105,7 @@ def twophoton_one_beam(shots: Path) -> None:
         rig["hardware"].update(scanner="ni-galvos", digitizer="ni-analog-pmts", power="conoptics-pockels", laser="imaging-beam", opto=True)
         rig.setdefault("scan", {}).update(mirrors="galvo_galvo", mirror_types=["resonant_galvo", "galvo_galvo"], pixels=256, lines=256, flyback_lines=10, pixel_us=1.0, turn_us=100.0)
         rig.setdefault("scanner", {}).update(galvo_x="ao0", galvo_y="ao1", piezo="")
-        rig.setdefault("power", {}).update(timed=True, analog_line=f"{rig['scanner'].get('device', 'Dev1')}/ao3", mw_at_full={920: 100.0})
+        rig.setdefault("power", {}).update(timed=True, analog_line=f"{rig['scanner'].get('device', 'Dev1')}/ao3", mw_at_full={930: 100.0})
         rig["second_laser"] = {"present": True, "nm": 1040, "mw_at_full": 60.0, "analog_line": rig["power"]["analog_line"][:-1] + "2"}
         rig.setdefault("laser", {}).update(beam="imaging", power_control="analog", max_power_mw=50.0)
         rig["simulation"].update(fret=0.4, donor=1.0, direct=0.1)
@@ -1124,7 +1124,7 @@ def twophoton_one_beam(shots: Path) -> None:
         w.opto.plan.targets = [OptoTarget(f"Spine {k + 1}", "point", float(r.x), float(r.y)) for k, r in enumerate(e.regions)]
         w.opto.plan.events = [StimEvent(1.0, ["Spine 1"], pulse_ms=2, freq_hz=10, n_pulses=10, power_mw=20), StimEvent(3.0, ["Spine 1", "Spine 2", "Spine 3"], pulse_ms=2, freq_hz=5, n_pulses=5, power_mw=20)]
         w.opto.refresh()
-        p.page("Stimulation")
+        p.page("Stim")
         pump(1)
         p.shot("twophoton_imaging_beam_stimulation")
     finally:

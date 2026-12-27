@@ -175,6 +175,8 @@ def test_stimulation_and_frap_with_the_imaging_beam(start):
     page.refresh()
     page.update_state()
     assert "goes to the targets itself" in page.head_state._label.text()
+    p = e.stim.precision("opto")
+    assert p.step_us == 2 and "pixel" in p.limit and e.stim.rate() == pytest.approx(e.plan()[0].line_rate_hz)
     e.cfg["acquisition"]["duration_s"] = 2.0
     w._record(asked=True)
     wait(lambda: e.state == "recording")

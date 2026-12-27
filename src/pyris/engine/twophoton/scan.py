@@ -134,6 +134,14 @@ def pixel_time(cfg: dict) -> float:
     return float(cfg["scan"]["pixel_us"] if chosen is None else chosen)
 
 
+def line_rate(cfg: dict) -> float:
+    """Lines per second at the present settings, without a check of them."""
+    if cfg["scan"]["mirrors"] == GALVOS:
+        width = (cfg["acquisition"]["roi"] or (0, 0, int(cfg["scan"]["pixels"]), 0))[2]
+        return 1e6 / (pixel_time(cfg) * (width + turn_pixels(cfg)))
+    return _mems(cfg)[0][0] if cfg["scan"]["mirrors"] == MEMS else 2 * float(cfg["scan"]["resonance_hz"])
+
+
 def averages(cfg: dict) -> tuple[int, int]:
     """(times that each line is scanned, frames of which the mean is one frame). 1 where it is switched off (Settings, Averaging). Lines only
     with a resonant mirror: two galvos have the dwell time."""
