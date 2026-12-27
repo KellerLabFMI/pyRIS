@@ -402,6 +402,7 @@ TWOPHOTON: dict = {
         "disk_mb_per_s": 1000,
         "max_lost_percent": 1.0,
         "save_details": False,  # an _acq.json with all details beside each recording
+        "frame_details": False,  # stage, power, PMTs and so on for each frame: engine/framelog.py. New setups have it on (newrig.py)
     },
     "session_info": {"mouse_id": "", "experimenter": "", "experimenters": [], "project": "", "experiment": "",
                      "state": "awake", "notes": ""},

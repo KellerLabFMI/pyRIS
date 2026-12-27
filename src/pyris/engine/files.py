@@ -19,6 +19,7 @@ from pathlib import Path
 
 from .config import check_save_folder, resolve_path
 from .endings import raw_ending
+from .framelog import ENDING
 from .stackid import PER_FOLDER, in_time
 
 
@@ -110,6 +111,7 @@ def recording_names(cfg: dict, stack_id: int, suffixes: list[str] | None = None,
         out[f"wid{i}"] = stem.with_suffix(raw_ending(cfg, ".wid"))
         out[f"wii{i}"] = stem.with_suffix(".wii")
         out[f"frames{i}"] = about / f"{base}_{suffix}_frames.csv"
+        out[f"details{i}"] = about / f"{base}_{suffix}{ENDING}"
     out["json"] = folder / f"{base}_acq.json"
     out["stim"] = about / f"{base}_stim.csv"
     out["estim"] = about / f"{base}_estim.csv"
