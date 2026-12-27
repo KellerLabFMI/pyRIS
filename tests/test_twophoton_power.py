@@ -178,7 +178,7 @@ def test_the_newest_of_each_wavelength(tmp_path):
     add(3, 930, 1)
     add(2, 1040, 2)
     b = add(1, 931, 3)
-    add(1, 931, 9)["id"] != b["id"]
+    assert add(1, 931, 9)["id"] != b["id"]
     add(0, 930, 4, usable=False)
     (tmp_path / "x.json").write_text("{")
     (tmp_path / "other.json").write_text(json.dumps({"measured": "2020-01-01 00:00:00", "rig": "other", "points": [1]}))

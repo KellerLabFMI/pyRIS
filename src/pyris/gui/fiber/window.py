@@ -43,7 +43,7 @@ class DurationField(QtWidgets.QWidget):
         self.box = QtWidgets.QDoubleSpinBox()
         self.box.setToolTip("The recording ends by itself after this time")
         self.unit = QtWidgets.QComboBox()
-        self.unit.setToolTip("The unit of the duration: seconds, minutes or hours")
+        self.unit.setToolTip("The unit of the duration: milliseconds, seconds or minutes")
         self.unit.setAccessibleName("Unit of the duration")
         for words, s in UNITS:
             self.unit.addItem(words, s)
