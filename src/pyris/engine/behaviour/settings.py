@@ -99,7 +99,7 @@ LOOKS = {"bright": "Bright (two-photon laser)", "dark": "Dark (infrared lamp)"} 
 NETWORKS = {"models/behaviour/pupil.onnx": "Pupil, dark or bright", "models/behaviour/mouse_from_the_side.onnx": "Mouse from the side: snout, ear, eye, tail, paw"}
 FOLDER = REPO_ROOT / "models" / "behaviour"  # also for those that were trained with clicked images
 # words in the names of other files of a recording, see engine/recorded.py
-NOT_AN_ENDING = ("acq", "rois", "brain", "config", "aux", "stim", "opto", "estim", "frames", "times", "points", "exposures", "tracked", "repaired", "events", "units", "photometry", "ephys")
+NOT_AN_ENDING = ("few", "acq", "rois", "brain", "config", "aux", "stim", "opto", "estim", "frames", "times", "points", "exposures", "tracked", "repaired", "events", "units", "photometry", "ephys")
 SMALLEST = 32  # pixels of a region, after binning
 
 
