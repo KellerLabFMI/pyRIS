@@ -1,7 +1,7 @@
 """Primary backup and Check backup on all computers of a setup, started on any of them. No Qt.
 
 Each computer copies its own files (backup.py): nothing is read over the network from a computer that may be recording. They find each other by small files in
-the first backup folder, which all of them can reach:
+the first backup folder, which all of them can reach, or if Lab-Config names none, in the shared folder of the Main (shared.py):
 
   <backup folder>/.pyris_backup/20261225-185400-<computer>-<n>.json           what is to be done, and for which setups (streams.linked)
                                 20261225-185400-<computer>-<n>.<setup>.answer   how far the program for this setup is, with its log
@@ -26,8 +26,8 @@ import threading
 import time
 from pathlib import Path
 
-from . import helpers, streams
-from .backup import BOX, Choice, Job, folders
+from . import helpers, shared, streams
+from .backup import BOX, Choice, Job, folders, lab_settings
 from .calliopy_backup import WAYS, make
 from .savefile import read_bytes, write_text
 
@@ -38,10 +38,16 @@ LINES = 3000  # of its log in an answer, the last ones
 _numbers = itertools.count(1)
 
 
-def _box() -> Path | None:
-    """None: there is no backup folder that several computers can reach."""
-    roots = folders()
-    return roots[0][0] / BOX if roots and not roots[0][1] else None
+def _box(cfgs) -> Path | None:
+    """None: there is no folder that several computers can reach."""
+    if lab_settings().get("storage_path"):  # not one that was chosen on this computer: the others do not know it
+        return folders()[0] / BOX
+    place = shared.of(cfgs[0])
+    if place is None or place.folder is None:
+        return None
+    if place.own:
+        place.folder.mkdir(parents=True, exist_ok=True)
+    return place.folder / BOX
 
 
 def _now() -> str:
@@ -83,7 +89,7 @@ class Together:
     """The job of this computer, and what the others say about theirs. To be read like a Job."""
 
     def __init__(self, what: str, cfgs, choice: Choice, whole: bool = True, combined: bool = False, by: str = "pyris"):
-        cfgs = list(cfgs)
+        self._cfgs = cfgs = list(cfgs)
         self.others = streams.linked(cfgs)
         self.own = make(by, what, cfgs, choice, whole, combined, linked=True)
         self.what, self.lines = what, []
@@ -161,9 +167,9 @@ class Together:
 
     def _ask(self) -> Path | None:
         """Raises OSError if the folder cannot be reached."""
-        box = _box()
+        box = _box(self._cfgs)
         if box is None or not box.parent.is_dir():  # what is wrong with the folder is said by the own job
-            self._add("", [(_now(), "WARN", f"Not asked, without a backup folder on a server: {', '.join(self.others)}")])
+            self._add("", [(_now(), "WARN", f"Not asked, without a folder that all of them reach: {', '.join(self.others)}")])
             return None
         box.mkdir(exist_ok=True)
         _clear(box)
@@ -233,7 +239,7 @@ class Listener:
         if not name or cfgs[0].get("_simulate"):  # simulated recordings do not belong into the backup unasked
             return
         try:
-            box = _box()
+            box = _box(cfgs)
             asked = [] if box is None else sorted((e.name for e in os.scandir(box) if e.name.endswith(".json")
                                                    and time.time() - e.stat().st_mtime < KEEP_DAYS * 86400))
         except (OSError, ValueError):
@@ -262,7 +268,7 @@ class Listener:
                 raise ValueError(f"{by} is not known here. Is this pyRIS older than the other one?")
             job = make(by, asks["what"], cfgs, choice, bool(asks.get("whole", True)), bool(asks.get("combined")), linked=True)
         except (TypeError, ValueError) as error:
-            self._tell(answer, name, cfgs, None, ("error", f"The request cannot be understood: {error}"))
+            self._tell(answer, name, cfgs, None, ("error", f"This cannot be done here: {error}"))
             return
         self.asked_by = f"{', '.join(map(str, asks['from']))} ({asks.get('computer')})"
         self.job = job.start()
@@ -286,11 +292,12 @@ class Listener:
 
     def _tell(self, answer: Path, name: str, cfgs, job: Job | None, result=("", "")) -> bool:
         over = job is None or job.over  # asked first: then all lines are there
-        lines = [] if job is None else list(job.lines)
+        why = [(_now(), "ERROR", result[1])] if job is None and result[1] else []  # it has to be seen in the log over there too
+        lines = why if job is None else list(job.lines)
         told = {"name": name, "computer": socket.gethostname(), "setups": sorted({streams.setup_of(c) for c in cfgs} - {""}),
                 "over": over, "result": list(job.result if job is not None else result), "part": 0 if job is None else job.part,
                 "waiting": job is not None and job.waiting, "count": len(lines), "lines": lines[-LINES:],
-                "problems": [] if job is None else job.problems[-LINES:]}
+                "problems": why if job is None else job.problems[-LINES:]}
         try:
             write_text(answer, json.dumps(told), safe=False)
             return True

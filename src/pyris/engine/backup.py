@@ -37,6 +37,8 @@ from .data_paths import own_folders
 from .savefile import replace, write_bytes
 from .stackid import PER_FOLDER, in_time
 
+OWN_STORAGE = REPO_ROOT / "data" / "backup_storage.json"  # {storage_path}: chosen on the page Backup
+NO_STORAGE = "No storage path is entered (storage_path in lab.yaml of Lab-Config)"
 COMBINED = (".h5", ".nwb")
 CHECK_LOG = "_check.log"  # of a .nwb. It grows with each check
 COMBINED_IN_USE = False  # one .h5 for everything with the same stack ID. The window shows the choice, but locked, until that format is in use
@@ -59,11 +61,25 @@ def lab_settings() -> dict:
     return {**read_yaml(users.LAB_FILE), **read_yaml(private_file(users.LAB_FILE))}
 
 
-def folders() -> list[tuple[Path, bool]]:
-    """(backup folder, whether it is only a dummy) from rigs/lab.yaml and the lab's private settings, as for the users (users.py)."""
-    text = lab_settings().get("backup_folders") or []
+def folders() -> list[Path]:
+    """Where recordings are copied to: storage_path of Lab-Config, one or several, else what was chosen on this computer. Empty: nothing can be copied."""
+    text = lab_settings().get("storage_path") or _json(OWN_STORAGE).get("storage_path") or []
     paths = [Path(str(t).strip()) for t in ([text] if isinstance(text, str) else text) if str(t or "").strip()]
-    return [(p, False) if p.is_absolute() else (REPO_ROOT / p, True) for p in paths]
+    if wrong := [str(p) for p in paths if not p.is_absolute()]:
+        raise ValueError(f"storage_path has to be a whole path, not {wrong[0]}")
+    return paths
+
+
+def choose_storage(folder, cfgs) -> None:
+    """For this computer, as long as Lab-Config has no storage_path. ValueError: it cannot be used."""
+    folder = Path(str(folder).strip())
+    if not folder.is_absolute() or not in_time(folder.is_dir, what=f"The folder {folder}"):
+        raise ValueError(f"This folder cannot be reached: {folder}")
+    for save, _ in (place for cfg in cfgs for place in own_folders(cfg)):
+        if folder.resolve().is_relative_to(Path(save).resolve()):
+            raise ValueError(f"The recordings are saved in this folder: {save}. Choose one on another drive or on a server")
+    OWN_STORAGE.parent.mkdir(parents=True, exist_ok=True)
+    write_bytes(OWN_STORAGE, json.dumps({"storage_path": str(folder)}).encode())
 
 
 def stack_ids(text: str) -> list[range]:
@@ -241,10 +257,9 @@ def note_done(bases, when: float) -> None:
 
 
 def not_done(cfgs) -> list[int]:
-    """Stack IDs of the recordings of the last days that no backup on this computer has finished, or that were changed since. Empty for simulated devices
-    and as long as no real backup folder is entered: then there is nothing to do about it."""
+    """Stack IDs of the recordings of the last days that no backup on this computer has finished, or that were changed since. Not those of simulated devices."""
     cfgs = [c for c in cfgs if c.get("file_prefix") and not c.get("_simulate")]
-    if not cfgs or not any(not dummy for _, dummy in folders()):
+    if not cfgs:
         return []
     done = _json(DONE_FILE)
     return sorted({r.stack for r in _collect(cfgs, Choice(since=time.time() - ASK_DAYS * 86400)).values() if max(r.made, r.details) > done.get(r.base, 0)})
@@ -300,7 +315,7 @@ class Job:
         self.now, self.over = "", True
 
     def _note(self, began: float) -> None:
-        if self.what == "backup" and self.done and not any(dummy for _, dummy in folders()):
+        if self.what == "backup" and self.done:
             note_done(self.done, began)
 
     def _say(self, text: str, level: str = "INFO") -> None:
@@ -331,26 +346,22 @@ class Job:
         self._kinds = checksums.kinds_of(checksums.chosen(self.cfgs[0]) if self.cfgs else None)
         roots = folders()
         if not roots:
-            raise RuntimeError("No backup folder is entered (backup_folders in the lab's private rigs/lab.yaml).")
-        for root, dummy in roots:
-            if dummy:
-                root.mkdir(parents=True, exist_ok=True)
-                self._say(f"{root} is a dummy on this computer, no real backup. The folder on the NAS is not entered yet.", "WARN")
-            elif not in_time(root.is_dir, what=f"The backup folder {root}"):  # never made here: the server may be away
+            raise RuntimeError(f"{NO_STORAGE}. Nothing was {'copied' if self.what == 'backup' else 'checked'}.")
+        for root in roots:
+            if not in_time(root.is_dir, what=f"The backup folder {root}"):  # never made here: the server may be away
                 raise RuntimeError(f"The backup folder cannot be reached: {root}")
-            else:
-                self._say(f"Backup folder: {root}")
+            self._say(f"Backup folder: {root}")
         found = find(self.cfgs, self.choice, self._wait)
         self._say(f"{_count(len(found), 'recording')} on this computer, {_count(sum(len(r.files) for r in found), 'file')}, "
                   f"{size_words(sum(s.st_size for r in found for s in r.files.values()))}")
         if left := sum(not self._takes(p) for r in found for p in r.combined):
             self._say(f"{_count(left, 'combined .h5 file')} left out: that format is not in use yet", "WARN")
-        self._owners([root for root, _ in roots], found)
+        self._owners(roots, found)
         for r in found:
             missing = [w for w, there in (("user", r.user or r.at), ("mouse ID", r.mouse)) if not there]
             if missing:
                 self._say(f"{r.base}: no {' and no '.join(missing)} was saved with it. Its folder is {r.place}", "WARN")
-        return [root for root, _ in roots], found
+        return roots, found
 
     def _owners(self, roots, found) -> None:
         """The mouse may belong to somebody else than the user who recorded: its files go where the backup has that mouse already."""

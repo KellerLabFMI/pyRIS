@@ -7,7 +7,7 @@ pyRIS only calls it, in a process of its own, and shows its log. Calliopy decide
 
   data_paths      the file with all folders of recorded data, data/recorded_data.json: data_paths.py. Read the programs with "here": true
   stacks          list of stack IDs that this computer has files of
-  destinations    list of folders, backup_folders of Lab-Config. <destination>/<user>/<mouse>/<file>
+  destinations    list of folders, storage_path of Lab-Config: <destination>/<user>/<mouse>/<file>. Empty if Lab-Config has none: Calliopy knows where to
   files           {stack ID: paths of all its files on this computer}, with the details from the other folder (_stim.csv, _estim.csv, _rois.json ...). All of them belong
                   into the backup: a recording is only complete with every one
   exp_log         a connection for calliopy.explog: only the stack IDs that are in it are copied, to the user and mouse that it says. None: without the ExpLog
@@ -16,7 +16,13 @@ pyRIS only calls it, in a process of its own, and shows its log. Calliopy decide
   log             log(level, text), level INFO, OK, WARN or ERROR. progress(part): 0 to 1
 
 A failure is an exception, or an ERROR line for a single file. As long as something is recorded on this computer, the process stands still.
-Where things are comes from Lab-Config (rigs/lab.yaml in the lab's private settings, lab_config.py): backup_folders, explog, calliopy_python.
+Where things are comes from Lab-Config (rigs/lab.yaml in the lab's private settings, lab_config.py): enforce_calliopy, storage_path, explog, calliopy_python.
+
+Who makes the backup:
+
+  enforce_calliopy: true          only Calliopy. If it or its functions are missing, nothing is copied, and pyRIS says so
+  else, Calliopy has them         Calliopy, if the user or backup_by does not say otherwise
+  else                            pyRIS itself (backup.py), into storage_path, until Calliopy has them
 """
 
 from __future__ import annotations
@@ -39,8 +45,14 @@ from .stackid import in_time
 WAYS = {"explog": "Calliopy with ExpLog", "calliopy": "Calliopy without ExpLog", "pyris": "pyRIS alone"}
 CALL = Path(__file__).with_name("calliopy_call.py")
 LOOK_S = 60.0
+ONLY_CALLIOPY = "Lab-Config allows the backup only by Calliopy (enforce_calliopy)"
 NO_EXPLOG = "Lab-Config does not say where the ExpLog is"
 LEVELS = ("INFO", "OK", "WARN", "ERROR")
+
+
+def enforced() -> bool:
+    """Lab-Config allows no other way than Calliopy. Anything but a plain no counts as yes."""
+    return str(lab_settings().get("enforce_calliopy") or "false").strip().lower() not in ("false", "no", "off", "0")
 
 
 def usual() -> str:
@@ -48,7 +60,12 @@ def usual() -> str:
     by = str(lab_settings().get("backup_by") or "explog")
     if by not in WAYS:
         raise ValueError(f"backup_by in lab.yaml: {by!r} is not one of {', '.join(WAYS)}.")
-    return by
+    return "explog" if by == "pyris" and enforced() else by
+
+
+def really(by: str, why: str) -> str:
+    """Who does it, if `by` was chosen and missing(by) says why: pyRIS itself in place of a Calliopy that cannot do it, unless Lab-Config enforces it."""
+    return "pyris" if why and why != NO_EXPLOG and not enforced() else by
 
 
 def python() -> str:
@@ -60,6 +77,9 @@ def python() -> str:
 
 
 def make(by: str, what: str, cfgs, choice, whole: bool = True, combined: bool = False, linked: bool = False) -> Job:
+    """ValueError if Lab-Config does not allow this way."""
+    if by == "pyris" and enforced():
+        raise ValueError(ONLY_CALLIOPY)
     return Job(what, cfgs, choice, whole, combined, linked) if by == "pyris" else CalliopyJob(by, what, cfgs, choice, whole, linked)
 
 
@@ -182,13 +202,11 @@ class CalliopyJob(Job):
 
     def _call(self) -> tuple[str, str]:
         if any(c.get("_simulate") for c in self.cfgs):
-            raise RuntimeError("Recordings of simulated devices are not given to Calliopy. Choose pyRIS alone to try the backup.")
+            raise RuntimeError("Recordings of simulated devices are not given to Calliopy.")
         self.now = "Looking for the recordings"
         if why := missing(self.by):
             raise RuntimeError(f"{why}. Nothing was {'copied' if self.what == 'backup' else 'checked'}.")
-        roots = [root for root, dummy in folders() if not dummy]
-        if not roots:
-            raise RuntimeError("Lab-Config names no backup folder (backup_folders in lab.yaml).")
+        roots = folders()
         for root in roots:
             if not in_time(root.is_dir, what=f"The backup folder {root}"):
                 raise RuntimeError(f"The backup folder cannot be reached: {root}")

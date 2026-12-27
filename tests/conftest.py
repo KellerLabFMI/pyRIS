@@ -163,6 +163,7 @@ def own_backup_notes(tmp_path_factory):
     folder = tmp_path_factory.mktemp("backup_notes")
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(backup, "DONE_FILE", folder / "backed_up.json")
+        patch.setattr(backup, "OWN_STORAGE", folder / "backup_storage.json")
         patch.setattr(data_paths, "FILE", folder / "recorded_data.json")
         yield folder
 

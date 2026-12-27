@@ -7,15 +7,17 @@
 # TODO: this is a DUMMY, a folder of pyRIS on this computer. Enter the real folder in lab-config; it must exist and be writable.
 user_folder: data/users_dummy_server
 
-# Who makes the backup of the page Backup: explog (Calliopy, only what is in the ExpLog), calliopy (without the ExpLog) or pyris (pyRIS alone). A user can
-# choose another one on that page. For Calliopy lab-config also has explog (an SQLite file; empty: the package calliopy_config connects to it) and
-# calliopy_python (the Python that has Calliopy; empty: .venv in the folder of lab-config, else that of pyRIS). See src/pyris/engine/calliopy_backup.py.
+# The page Backup. pyRIS calls primary_backup and check_backup of Calliopy and shows their log. As long as Calliopy does not have them, pyRIS copies and checks by
+# itself, into storage_path. See src/pyris/engine/calliopy_backup.py.
+# true: only Calliopy, never pyRIS itself. If its functions are missing, nothing is copied and pyRIS says so.
+enforce_calliopy: false
+# Where pyRIS itself copies the recordings to, one folder or a list of them, in each a folder for every user and mouse. It must exist and be writable. Entered in
+# lab-config. Empty: the page asks for one, and until then nothing is copied.
+storage_path:
+# The way at first: explog (Calliopy, only what is in the ExpLog), calliopy (without the ExpLog) or pyris (pyRIS alone). A user can choose another one. For Calliopy
+# lab-config also has explog (an SQLite file; empty: the package calliopy_config connects to it) and calliopy_python (the Python that has Calliopy; empty: .venv
+# in the folder of lab-config, else that of pyRIS).
 backup_by: explog
-
-# Where "Primary backup" of the page Backup copies the recordings to, one or several folders, in each a folder for every user and mouse. See
-# src/pyris/engine/backup.py. Empty: no backup.
-# TODO: this is a DUMMY, a folder of pyRIS on this computer, so it is no backup. Enter the real folders in lab-config; they must exist and be writable.
-backup_folders: [data/backup_dummy_server]
 
 # Which program has recorded which files under a stack ID, a small file from each: see src/pyris/engine/notes.py. Empty: no notes are made.
 # TODO: this is a DUMMY, a folder of pyRIS on this computer. Enter the real folder in lab-config; it must exist and be writable.

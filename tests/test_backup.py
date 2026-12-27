@@ -12,7 +12,6 @@ from labstyle import COLOR
 from pyris import rigs
 from pyris.engine import backup, backup_links, calliopy_backup, checksums, data_paths, helpers, lab_config, streams, users
 from pyris.engine.backup import Choice, Job, find, stack_ids
-from pyris.engine.config import read_yaml
 from pyris.engine.linked import Place
 
 
@@ -22,7 +21,7 @@ def lab(tmp_path):
     roots = [tmp_path / "nas1", tmp_path / "nas2"]
     for r in roots:
         r.mkdir()
-    users.LAB_FILE.write_text(json.dumps({"backup_folders": [str(r) for r in roots]}), encoding="utf-8")
+    users.LAB_FILE.write_text(json.dumps({"storage_path": [str(r) for r in roots]}), encoding="utf-8")
     cfg = {"save_folder": str(tmp_path / "data"), "records_folder": str(tmp_path / "records"), "file_prefix": "S1-T", "min_free_disk_gb": 0,
            "stack_id_folder": str(tmp_path / "ids"), "test_stack_id_folder": str(tmp_path / "test_ids"), "_path": str(tmp_path / "rig.yaml")}
     for n, mouse in ((350012, "AB_1"), (350013, "AB_2")):
@@ -170,21 +169,28 @@ def test_no_space_no_folder_no_server(lab, tmp_path, monkeypatch):
     monkeypatch.setitem(cfg, "min_free_disk_gb", 1e9)
     job = run("backup", cfg)
     assert job.result[0] == "error" and "Not enough space" in job.result[1] and not list(roots[0].iterdir())
-    users.LAB_FILE.write_text(json.dumps({"backup_folders": str(tmp_path / "away")}), encoding="utf-8")
+    users.LAB_FILE.write_text(json.dumps({"storage_path": str(tmp_path / "away")}), encoding="utf-8")
     assert "cannot be reached" in run("backup", cfg).result[1] and not (tmp_path / "away").exists()
     users.LAB_FILE.write_text("{}", encoding="utf-8")
-    assert "No backup folder" in run("check", cfg).result[1]
-    users.LAB_FILE.write_text(json.dumps({"backup_folders": [str(roots[0])]}), encoding="utf-8")
+    assert "No storage path" in run("check", cfg).result[1] and "Nothing was copied" in run("backup", cfg).result[1]
+    users.LAB_FILE.write_text(json.dumps({"storage_path": [str(roots[0])]}), encoding="utf-8")
     cfg["stack_id_folder"] = str(tmp_path / "no_ids")  # the mouse would not be known, and the files would go to the wrong place
     assert "stack IDs cannot be reached" in run("backup", cfg).result[1]
 
 
-def test_a_dummy_is_no_backup(lab, tmp_path, monkeypatch):
-    monkeypatch.setattr(backup, "REPO_ROOT", tmp_path / "pyris")
-    users.LAB_FILE.write_text("backup_folders: [data/dummy]", encoding="utf-8")
-    job = run("backup", lab[0])
-    assert job.result[0] == "ok" and any(level == "WARN" and "no real backup" in words for _, level, words in job.lines)
-    assert (tmp_path / "pyris" / "data" / "dummy" / "Zoe" / "AB_1" / "S1-T350012_ch525.wid").exists()
+def test_the_storage_path_of_this_computer_and_of_lab_config(lab, tmp_path):
+    cfg, data, (a, b) = lab
+    users.LAB_FILE.write_text("{}", encoding="utf-8")
+    assert backup.folders() == []
+    for wrong in ("backup", str(tmp_path / "away"), str(data), str(put(data / "sub" / "x", b"").parent)):
+        with pytest.raises(ValueError):
+            backup.choose_storage(wrong, [cfg])
+    backup.choose_storage(a, [cfg])
+    assert backup.folders() == [a] and run("backup", cfg).result[0] == "ok" and (a / "Zoe" / "AB_1" / "S1-T350012_ch525.wid").exists()
+    users.LAB_FILE.write_text(json.dumps({"storage_path": str(b)}), encoding="utf-8")
+    assert backup.folders() == [b]  # Lab-Config comes first
+    users.LAB_FILE.write_text("storage_path: data/backup", encoding="utf-8")
+    assert "whole path" in run("backup", cfg).result[1]
 
 
 def test_which_recordings_and_whose(lab, tmp_path):
@@ -280,7 +286,7 @@ def test_a_recording_that_is_left_out_is_not_noted_as_backed_up(lab):
 
 def test_buttons_and_log_on_the_page_backup(window, tmp_path):  # noqa: F811
     w, p = window, window.backup.panel
-    users.LAB_FILE.write_text(json.dumps({"backup_folders": [str(tmp_path / "nas")]}), encoding="utf-8")
+    users.LAB_FILE.write_text(json.dumps({"storage_path": [str(tmp_path / "nas")]}), encoding="utf-8")
     (tmp_path / "nas").mkdir()
     p.by.setCurrentIndex(p.by.findData("pyris"))
     w.show_page("Backup")
@@ -405,6 +411,31 @@ def test_a_backup_from_any_computer(two, monkeypatch, from_aux):
     assert other.job is done  # not again
 
 
+def test_without_a_storage_path_of_the_lab_they_meet_in_the_folder_of_the_main(two, monkeypatch, tmp_path):
+    main, aux, (a, _) = two
+    users.LAB_FILE.write_text("{}", encoding="utf-8")
+    backup.choose_storage(a, [main])  # only known on this computer
+    monkeypatch.setattr(backup_links.shared, "of", lambda cfg: backup_links.shared.Place("rig9-2p", "", str(tmp_path / "shared"), own=cfg["_path"] == main["_path"]))
+    monkeypatch.setattr(backup_links, "SILENT_S", 1.0)
+    job, other = backup_links.job("backup", [main], Choice()).start(), backup_links.Listener()
+    until(lambda: other.look([aux]) or job.over)
+    assert "S1-T350012.lvd   AB_1" in text(job) and (a / "Zoe" / "AB_1" / "S1-T350012.lvd").exists() and not (a / backup.BOX).exists()
+    assert list((tmp_path / "shared").rglob(backup.BOX))
+    monkeypatch.setattr(backup_links.shared, "of", lambda cfg: None)
+    job = backup_links.job("backup", [main], Choice()).start()
+    until(lambda: job.over)
+    assert "Not asked, without a folder that all of them reach" in text(job)
+
+
+def test_the_other_computer_does_not_go_round_calliopy(two, monkeypatch):
+    main, aux, (a, _) = two
+    monkeypatch.setattr(backup_links, "SILENT_S", 1.0)
+    job, other = backup_links.job("backup", [main], Choice()).start(), backup_links.Listener()
+    monkeypatch.setattr(calliopy_backup, "enforced", lambda: True)  # its Lab-Config is newer
+    until(lambda: other.look([aux]) or job.over)
+    assert other.job is None and "enforce_calliopy" in text(job) and job.result[0] == "error" and not list(a.rglob("*.lvd"))
+
+
 def test_errors_of_the_other_computer_come_here(two, monkeypatch):
     main, aux, (a, _) = two
     monkeypatch.setattr(backup_links, "SILENT_S", 1.0)
@@ -449,10 +480,10 @@ def test_only_real_programs_ask_others(two, lab):
     main, aux, _ = two
     assert isinstance(backup_links.job("backup", [{**main, "_simulate": True}], Choice()), Job)
     assert isinstance(backup_links.job("backup", [lab[0]], Choice()), Job)
-    users.LAB_FILE.write_text("backup_folders: ''", encoding="utf-8")
+    users.LAB_FILE.write_text("storage_path: ''", encoding="utf-8")
     job = backup_links.job("backup", [main], Choice()).start()
     until(lambda: job.over)
-    assert job.result[0] == "error" and "No backup folder" in job.result[1]
+    assert job.result[0] == "error" and "No storage path" in job.result[1]
 
 
 # ------------------------------------------------------------------ the log
@@ -460,7 +491,7 @@ def test_dots_and_errors_at_the_end(window, tmp_path):  # noqa: F811
     w, p = window, window.backup.panel
     nas = tmp_path / "nas"
     nas.mkdir()
-    users.LAB_FILE.write_text(json.dumps({"backup_folders": [str(nas)]}), encoding="utf-8")
+    users.LAB_FILE.write_text(json.dumps({"storage_path": [str(nas)]}), encoding="utf-8")
     put(tmp_path / "S1-T7_ch525.wid", b"images")
     put(tmp_path / "S1-T8_ch525.wid", b"images")
     put(tmp_path / "ids" / "0" / "7.json", b'{"experimenter": "Zoe", "mouse": "AB_1"}')
@@ -476,7 +507,7 @@ def test_dots_and_errors_at_the_end(window, tmp_path):  # noqa: F811
     assert dots[next(i for i, line in enumerate(lines) if "S1-T8_ch525.wid   AB_1" in line)] == "ok"
     seen = p.log.viewport().grab().toImage()
     assert any(seen.pixelColor(x, y).name() == COLOR["error"].lower() for x in range(seen.width()) for y in range(seen.height()))
-    users.LAB_FILE.write_text("backup_folders: ''", encoding="utf-8")  # else closing the window asks about the one that failed
+    users.LAB_FILE.write_text("storage_path: ''", encoding="utf-8")  # else closing the window asks about the one that failed
 
 
 # ------------------------------------------------------------------ a mouse of somebody else
@@ -498,6 +529,9 @@ FAKE = """
 import json, pathlib, time
 def _do(what, data_paths, stacks, destinations, *, files, exp_log, who, whole, log, progress):
     print("not for pyRIS")
+    if not destinations:
+        log("OK", "Calliopy knows where to")
+        return {n: True for n in stacks}
     here = [f["path"] for e in json.loads(pathlib.Path(data_paths).read_text())["programs"] if e["here"] for f in e["folders"]]
     (pathlib.Path(destinations[0]) / "asked.json").write_text(json.dumps([what, stacks, destinations, exp_log, {str(k): list(v) for k, v in who.items()}, whole, here, {str(k): v for k, v in files.items()}]))
     log("OK", "one is there")
@@ -550,6 +584,12 @@ def test_calliopy_is_the_usual_way(calliopy):
     job = call("calliopy", "check", cfg, Choice(stacks=[range(350012, 350013)]), whole=False)
     asked = json.loads((a / "asked.json").read_text())
     assert asked[:2] == ["check", [350012]] and asked[3:6] == [None, {"350012": ["Zoe", "AB_1"]}, False] and job.result[0] == "ok"
+
+
+def test_calliopy_needs_no_storage_path(calliopy):
+    users.LAB_FILE.write_text("enforce_calliopy: true", encoding="utf-8")
+    job = call("explog", "backup", calliopy[0])
+    assert job.result[0] == "ok" and "Calliopy knows where to" in text(job) and len(job.done) == 2, text(job)
 
 
 def test_calliopy_that_fails_or_is_not_there(calliopy, tmp_path, monkeypatch):
@@ -621,7 +661,7 @@ def test_the_template_of_lab_config_names_every_entry_of_the_backup(tmp_path, mo
     lab_config.make()
     assert backup.lab_settings() == before  # only examples
     words = (tmp_path / "lab/pyris/rigs/lab.yaml").read_text(encoding="utf-8")
-    assert all(f"# {entry}:" in words for entry in ("backup_folders", "backup_by", "explog", "calliopy_python"))
+    assert all(f"# {entry}:" in words for entry in ("enforce_calliopy", "storage_path", "backup_by", "explog", "calliopy_python"))
 
 
 def test_what_is_not_backed_up_yet(lab):
@@ -638,53 +678,106 @@ def test_what_is_not_backed_up_yet(lab):
     for f in [*data.iterdir(), *(data.parent / "records" / "350").iterdir()]:
         os.utime(f, (old, old))
     assert backup.not_done([cfg]) == []
-    users.LAB_FILE.write_text("backup_folders: ''", encoding="utf-8")
-    assert backup.not_done([cfg]) == []
 
 
-@pytest.mark.parametrize("answer", ("Cancel", "Use pyRIS alone"))
-def test_pyris_takes_the_place_of_calliopy_only_if_the_user_says_so(window, tmp_path, monkeypatch, answer):  # noqa: F811
-    from PySide6 import QtWidgets
-    w, p, nas, asked = window, window.backup.panel, tmp_path / "nas", []
-    nas.mkdir()
-    users.LAB_FILE.write_text(json.dumps({"backup_folders": [str(nas)]}), encoding="utf-8")
+NO_FUNCTIONS = "This Calliopy has no primary_backup"
+
+
+@pytest.fixture
+def page(window, tmp_path, tmp_path_factory, monkeypatch):  # noqa: F811
+    """page(why Calliopy cannot be used, whether Lab-Config has a storage path, its other settings) -> window, panel, the storage path. One recording is there."""
+    nas = tmp_path_factory.mktemp("nas")  # not in the save folder, which is tmp_path
     put(tmp_path / "S1-T7_ch525.wid", b"images")
     put(tmp_path / "ids" / "0" / "7.json", b'{"experimenter": "Zoe", "mouse": "AB_1"}')
-    why = ["This Calliopy has no primary_backup"]
 
-    def look(by):
+    def look(why):
         time.sleep(0.3)  # it starts a process
-        return why[0]
-    monkeypatch.setattr(calliopy_backup, "missing", look)
+        return why
+
+    def make(why, storage=True, **lab):
+        users.LAB_FILE.write_text(json.dumps({**lab, **({"storage_path": str(nas)} if storage else {})}), encoding="utf-8")
+        monkeypatch.setattr(calliopy_backup, "missing", lambda by: look(why))
+        window.backup.panel._fill()
+        window.show_page("Backup")
+        return window, window.backup.panel, nas
+    return make
+
+
+def ended(w, p):
+    until(lambda: w.pump(0.05) or not (p.running() or p._timer.isActive() or p._looking), 30)
+    w.pump(0.3)
+
+
+def test_without_the_functions_of_calliopy_pyris_does_it_itself(page):
+    w, p, nas = page(NO_FUNCTIONS)
+    went_on = []
+    p.back_up([7], lambda: went_on.append(True))  # as before closing: it is not known yet whether Calliopy is there
+    assert p.running() and not p.backup_btn.isEnabled()
+    ended(w, p)
+    assert (nas / "Zoe" / "AB_1" / "S1-T7_ch525.wid").exists() and went_on and "pyRIS makes the backup itself" in p.way.text()
+    assert f"{NO_FUNCTIONS}. pyRIS makes the backup itself" in p.log.toPlainText()
+    assert p.by.currentData() == "explog" and w.cfg["display"].get("backup_by") != "pyris"  # Calliopy, as soon as it can
+    p.check_btn.click()
+    ended(w, p)
+    assert "1 of 1 recording completely" in p.log.toPlainText()
+
+
+def test_with_the_functions_of_calliopy_it_is_used_by_itself(page, monkeypatch):
+    w, p, nas = page("")
+    asked = []
+    monkeypatch.setattr(backup_links, "job", lambda *a, by, **k: asked.append(by) or Job("backup", w.all_settings(), Choice(stacks=[range(7, 8)])))
+    p.backup_btn.click()
+    ended(w, p)
+    assert asked == ["explog"] and not p.way.isVisible()
+
+
+def test_calliopy_that_is_enforced_is_never_replaced(page):
+    w, p, nas = page(NO_FUNCTIONS, enforce_calliopy=True)
+    ended(w, p)
+    assert [p.by.itemData(i) for i in range(p.by.count())] == ["explog", "calliopy"]
+    assert not p.backup_btn.isEnabled() and not p.check_btn.isEnabled() and "enforce_calliopy" in p.way.text() and NO_FUNCTIONS in p.backup_btn.toolTip()
+    p.back_up([7], lambda: None)
+    ended(w, p)
+    assert not list(nas.iterdir())
+    with pytest.raises(ValueError):
+        calliopy_backup.make("pyris", "backup", [w.cfg], Choice())
+    assert not p.can_back_up()  # so closing does not ask for what cannot be done
+    users.LAB_FILE.write_text(json.dumps({"enforce_calliopy": False, "backup_by": "pyris"}), encoding="utf-8")
+    assert not calliopy_backup.enforced() and calliopy_backup.usual() == "pyris"
+    users.LAB_FILE.write_text(json.dumps({"enforce_calliopy": True, "backup_by": "pyris"}), encoding="utf-8")
+    assert calliopy_backup.enforced() and calliopy_backup.usual() == "explog"
+
+
+def test_calliopy_that_only_lacks_the_explog_is_not_replaced(page):
+    w, p, _ = page(calliopy_backup.NO_EXPLOG)
+    ended(w, p)
+    assert not p.backup_btn.isEnabled() and "Calliopy without ExpLog" in p.way.text()
+
+
+@pytest.mark.parametrize("answer", ("Cancel", "Choose folder…"))
+def test_without_a_storage_path_it_asks_for_one(page, monkeypatch, answer):
+    from PySide6 import QtWidgets
+    w, p, nas = page(NO_FUNCTIONS, storage=False)
+    asked = []
 
     def press(box):
         asked.append(box.text())
         monkeypatch.setattr(QtWidgets.QMessageBox, "clickedButton", lambda self: next(b for b in self.buttons() if b.text() == answer))
         return 0
     monkeypatch.setattr(QtWidgets.QMessageBox, "exec", press)
-    p.by.setCurrentIndex(p.by.findData("explog"))
-    w.show_page("Backup")
-    went_on = []
-    p.back_up([7], lambda: went_on.append(True))  # as before closing: it is not known yet whether Calliopy is there
-    assert p.running() and not asked and not p.backup_btn.isEnabled()
-    until(lambda: w.pump(0.05) or (asked and not p.running() and not p._timer.isActive()), 30)
-    w.pump(0.1)
-    copied = (nas / "Zoe" / "AB_1" / "S1-T7_ch525.wid").exists()
-    assert asked == ["This Calliopy has no primary_backup."] and copied is (answer == "Use pyRIS alone") and bool(went_on) is copied
-    assert p.by.currentData() == ("pyris" if copied else "explog") and w.cfg["display"].get("backup_by") != "pyris"  # the next start begins with Calliopy again
-    assert p.backup_btn.isEnabled()
-    if copied:
-        p.check_btn.click()
-        until(lambda: w.pump(0.05) or not (p.running() or p._timer.isActive()), 30)
-        assert len(asked) == 1 and "1 of 1 recording completely" in p.log.toPlainText()  # asked once
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getExistingDirectory", lambda *a: str(nas))
+    ended(w, p)
+    assert not p.can_back_up()
+    p.backup_btn.click()
+    ended(w, p)
+    assert len(asked) == 1 and "No storage path" in asked[0]
+    if answer == "Cancel":
+        assert "Nothing was copied" in p.status.text() and p.backup_btn.isEnabled() and not list(nas.iterdir())
     else:
-        assert p.status.text() == "Nothing was copied"
-        why[0] = calliopy_backup.NO_EXPLOG  # Calliopy is there: this is no reason to go without it
-        p._found.clear()
-        p._look_for_the_way()
-        until(lambda: w.pump(0.05) or not p._looking)
-        w.pump(0.3)
-        assert not p.backup_btn.isEnabled() and "ExpLog" in p.backup_btn.toolTip() and "Calliopy without ExpLog" in p.way.text()
+        assert (nas / "Zoe" / "AB_1" / "S1-T7_ch525.wid").exists() and p.can_back_up()
+        p.backup_btn.click()
+        ended(w, p)
+        assert len(asked) == 1
 
 
 @pytest.mark.parametrize("answer", ("Cancel", "Close without backup", "Back up, then close"))
@@ -692,7 +785,7 @@ def test_the_question_before_closing(window, tmp_path, monkeypatch, answer):  # 
     from PySide6 import QtWidgets
     w, nas, asked = window, tmp_path / "nas", []
     nas.mkdir()
-    users.LAB_FILE.write_text(json.dumps({"backup_folders": [str(nas)], "backup_by": "pyris"}), encoding="utf-8")
+    users.LAB_FILE.write_text(json.dumps({"storage_path": [str(nas)], "backup_by": "pyris"}), encoding="utf-8")
     w.backup.panel.by.setCurrentIndex(w.backup.panel.by.findData("pyris"))
     put(tmp_path / "S1-T7_ch525.wid", b"images")
     put(tmp_path / "ids" / "0" / "7.json", b'{"experimenter": "Zoe", "mouse": "AB_1"}')
@@ -709,3 +802,6 @@ def test_the_question_before_closing(window, tmp_path, monkeypatch, answer):  # 
         monkeypatch.setattr(w, "close", lambda: ended.append(w.may_close()))
         until(lambda: w.pump(0.05) or ended)
         assert ended == [True] and len(asked) == 1 and (nas / "Zoe" / "AB_1" / "S1-T7_ch525.wid").exists()
+        monkeypatch.delattr(w, "close")
+    users.LAB_FILE.write_text(json.dumps({"backup_by": "pyris"}), encoding="utf-8")  # nothing to be done about it, so the window can be closed
+    assert w.may_close()

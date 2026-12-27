@@ -252,13 +252,14 @@ by stack ID (`350012, 350020-350031`).
 | Calliopy without ExpLog | all chosen recordings | user and mouse as pyRIS knows them |
 | pyRIS alone | all chosen recordings, for labs without Calliopy | the same |
 
-- **Usually pyRIS calls Calliopy:** *Primary backup* calls its `primary_backup`, *Check backup* its `check_backup`, and what they log is shown in pyRIS while they run. If Calliopy or these
-  functions are not found, the buttons ask first: *Use pyRIS alone* holds until pyRIS is closed, so Calliopy is used as soon as it is there. Who never wants Calliopy chooses *pyRIS alone* under
-  *Backup by*, which is kept in the profile.
+- **Usually pyRIS calls Calliopy:** *Primary backup* calls its `primary_backup`, *Check backup* its `check_backup`, and what they log is shown in pyRIS while they run. As long as Calliopy or these
+  functions are not found, pyRIS makes the backup itself, and the page and the log say so. Calliopy is used as soon as it has them, without any change here. Who never wants Calliopy chooses
+  *pyRIS alone* under *Backup by*, which is kept in the profile.
+- **A lab can enforce Calliopy** (`enforce_calliopy: true` in Lab-Config): then *pyRIS alone* is not offered, and if Calliopy or its functions are missing, nothing is copied and the page says why.
 - The log shows what Calliopy or pyRIS does, with a dot after each line: green is done, yellow a warning, red an error. All errors are written once more at the end.
 - **A recording comes first:** while pyRIS records anything on this computer, all of it stands still.
 - **Before closing,** pyRIS asks if recordings of the last 7 days are not backed up: *Back up, then close*, *Close without backup*, or *Cancel*. It does not ask for simulated devices,
-  when only the profile is changed, or as long as no backup folder is entered.
+  when only the profile is changed, or if nothing can be copied: no storage path, or an enforced Calliopy that is missing.
 
 ### Lab-Config
 
@@ -267,7 +268,8 @@ Calliopy and pyRIS read the same settings of the lab: `pyris/rigs/lab.yaml` in L
 
 | Entry | Meaning |
 |---|---|
-| `backup_folders` | one or several folders on a server. They must exist |
+| `enforce_calliopy` | `true`: only Calliopy makes the backup, never pyRIS itself |
+| `storage_path` | where pyRIS itself copies to: a folder on a server, or a list of them. They must exist. Calliopy gets it too, but can do without |
 | `backup_by` | `explog` (usual), `calliopy` or `pyris`. A user can choose another one on the page |
 | `explog` | the ExpLog as an SQLite file. Empty: the Python package `calliopy_config` of Lab-Config connects to it |
 | `calliopy_python` | the Python that has Calliopy. Empty: `.venv` in Lab-Config, else that of pyRIS |
@@ -282,7 +284,7 @@ the page shows it. This is the one place where Calliopy looks. All files of a re
 program on another computer: each computer backs up its own files, because the other one may be recording.
 
 pyRIS calls `calliopy.backup.primary_backup` and `calliopy.backup.check_backup`; what they get is described in
-[calliopy_backup.py](../src/pyris/engine/calliopy_backup.py). As long as Calliopy does not have them, the page says so, and asks before pyRIS makes the backup alone.
+[calliopy_backup.py](../src/pyris/engine/calliopy_backup.py). As long as Calliopy does not have them, the page says so.
 
 ### pyRIS alone
 
@@ -304,14 +306,14 @@ After `primary_backup` and `check_backup` of the lab's MATLAB code.
   ID comes to the same folder.
   - Each computer copies its own files, when it does not record. pyRIS has to be open there. If it is not, the log says so, and that
     part is done when it is opened within 7 days.
-  - They reach each other by small files in `.pyris_backup` in the first backup folder. Until a real backup folder is entered, and for simulated setups, only
-    the computer with the button does something.
+  - They reach each other by small files in `.pyris_backup` in the first folder of `storage_path`, or if Lab-Config has none, in the
+    [shared folder of the Main](setups-and-devices.md#main-and-listeners-on-several-computers). Without either, and for simulated setups, only the computer with the button does something.
 - **Images that ended too early:** Check backup compares the size of `.bin` and `.lvd` of each recording in the backup. If the `.bin` is at most 5 times as large,
   but not in all recordings of the same mouse and day, it is an error. The MATLAB code compared the recordings of one experiment, which pyRIS does not know yet
   ([issue 354](https://github.com/KellerLabFMI/pyRIS/issues/354)).
 - Recordings that were started by hand and have no stack ID are not included.
-- **The backup folders** are `backup_folders` in the lab's private `pyris/rigs/lab.yaml`, one or several. Until they are entered there, a dummy on the same computer
-  (`data/backup_dummy_server`) is used, which is no backup; the log warns.
+- **The backup folders** are `storage_path` in the lab's private `pyris/rigs/lab.yaml`, one or several. If there is none, the buttons ask for a folder, which then holds for this computer
+  (`data/backup_storage.json`) until Lab-Config has one. Without a folder nothing is copied.
 - **Combined files,** everything with one stack ID: `S1-T350012.nwb` is always copied, beside the separate files, because these may be deleted on the computer later. One that was made again
   takes the place of the older copy, unless it is smaller. `S1-T350012.h5` is prepared, but locked until that format is in use.
 
