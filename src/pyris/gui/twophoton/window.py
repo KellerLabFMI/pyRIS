@@ -34,6 +34,7 @@ from ..quests.place import Finished, QuestsPlace
 from ..session_page import SessionPage, details_on
 from ..settings_page import SettingsPage
 from ..vr.page import VRPlace
+from ..triggers import share
 from .acquisition_panel import AcquisitionPanel
 from .devices_page import DevicesPage
 from .find_panel import CalibrationPart
@@ -339,12 +340,13 @@ class TwoPhotonWindow(BaseWindow):
         self.calibration = CalibrationPart(self.engine)
         self.stage_values = [StageValuesPart(self.engine, axes, self._stage_values_entered) for axes in (("x", "y", "rotation"), ("z_fine", "z_coarse"))]
         below = {"Stage": self.calibration, "Stage x, y, rotation": self.stage_values[0], "Stage z": self.stage_values[1],
-                 "Computers": computers.ComputersPart(self.cfg, self.HERE), "Pages": pages_part.PagesPart(self)}
+                 "Computers": computers.ComputersPart(self.cfg, self.HERE), "Pages": pages_part.PagesPart(self),
+                 "Triggers": share.State(self.link_state)}
         self.resonance = ResonancePart(self.engine, self._problem) if self.engine.resonant else None
         if self.resonance:
             below["Scanner"] = self.resonance
         return SettingsPage(self.engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
-                            sections=[*sections(self.cfg), computers.SECTION, pages_part.SECTION], check=check_channels, before_save=self._may_save,
+                            sections=[*sections(self.cfg), computers.SECTION, share.section(), pages_part.SECTION], check=check_channels, before_save=self._may_save,
                             on_applied=self._applied, parts=below)
 
     def _profile_optics(self):

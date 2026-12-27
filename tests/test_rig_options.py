@@ -69,6 +69,7 @@ def test_opto_line_on_the_auxiliary_board(tmp_path, start):
     e = start(cfg)
     with pytest.raises(RuntimeError, match="auxiliary computer"):
         e.set_static(laser=True)
+    e.stim.add("opto")
     w = MainWindow(e)
     try:
         w.show()
@@ -79,7 +80,7 @@ def test_opto_line_on_the_auxiliary_board(tmp_path, start):
             app.processEvents()
             time.sleep(0.02)
         view = w.stim.views["opto"]
-        assert view.elsewhere.isVisible() and "auxiliary computer" in view.elsewhere.text() and not view.controls.isVisible()
+        assert view.elsewhere.isVisible() and "on the Listener: control it there" in view.elsewhere.text() and not view.controls.isVisible()
         w.stim.buttons["opto"].click()
         assert not e.stim.uses("opto") and w.stim.use_btns["opto"].isHidden()
         e.start_recording(duration_s=0.5)

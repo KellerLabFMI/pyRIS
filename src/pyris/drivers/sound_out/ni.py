@@ -27,7 +27,8 @@ class NiSoundOut(SoundOut):
         self._task = self._thread = None
         self._halt = threading.Event()
         self._lines: list = []
-        self._problem = ""
+        self._problem = self._name = ""
+        self._called = False
 
     def open(self) -> str:
         import nidaqmx
@@ -51,13 +52,18 @@ class NiSoundOut(SoundOut):
             raise
         return task
 
-    def load(self, plays) -> None:
+    def load(self, plays, on_call=None) -> None:
         from nidaqmx.constants import AcquisitionType, Edge, RegenerationMode
         self.end()
-        self._problem = ""
+        self._problem, self._called = "", False
+        if on_call:
+            (self._name, plays), = on_call.items()  # only one module uses the card
         lines = [p.line for p in plays]
         self._lines = list(dict.fromkeys([*self._lines, *lines]))
         self._silence()
+        if on_call:
+            self._load_whole(plays, lines)
+            return
         piece, buffer = round(self.PIECE_S * self.rate), round(self.BUFFER_S * self.rate)
         total = max(buffer, self.length(plays))
         try:
@@ -76,6 +82,31 @@ class NiSoundOut(SoundOut):
         self._halt = threading.Event()
         self._thread = threading.Thread(target=self._refill, args=(task, plays, buffer, total, piece, self._halt), name="sound", daemon=True)
         self._thread.start()
+
+    def _load_whole(self, plays, lines) -> None:
+        """All of it into the memory of the board, to be played again and again."""
+        from nidaqmx.constants import AcquisitionType
+        total = self.length(plays)
+        try:
+            task = self._task = self._outputs(lines)
+            task.timing.cfg_samp_clk_timing(self.rate, sample_mode=AcquisitionType.FINITE, samps_per_chan=total)
+            if abs(float(task.timing.samp_clk_rate) - self.rate) > 1e-6 * self.rate:
+                raise RuntimeError(f"the board cannot give {self.rate:g} samples per second.")
+            task.out_stream.output_buf_size = total
+            self._write(task, plays, 0, total)
+        except Exception:
+            self.end()
+            raise
+
+    def fire(self, name) -> bool:
+        assert name == self._name
+        if self._called:
+            if not self._task.is_task_done():
+                return False
+            self._task.stop()
+        self._task.start()
+        self._called = True
+        return True
 
     def _write(self, task, plays, first, n, timeout=10.0):
         volts = self.chunk(plays, first, n)
