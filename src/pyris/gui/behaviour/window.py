@@ -609,8 +609,12 @@ class BehaviourWindow(BaseWindow):
         self.every_field.setVisible(images == "some")
         self.format_field.setVisible(images == "all" or nothing)
         self.few_note.setVisible(images != "all")
-        self.few_note.setText("Nothing is followed now, so all images are saved." if nothing else "No images are saved: body parts cannot be followed again." if images == "none" else
-                              "Of the others only the values are saved: body parts cannot be followed in them again.")
+        if nothing:
+            self.few_note.setText("Nothing is followed now, so all images are saved.")
+        elif images == "none":
+            self.few_note.setText("No images are saved: body parts cannot be followed again.")
+        else:
+            self.few_note.setText("Of the others only the values are saved: body parts cannot be followed in them again.")
 
     def _tracking(self, **settings):
         self._try(self.engine.set_tracking, **settings)

@@ -23,7 +23,8 @@ from pyris.engine.behaviour import frames as memory
 from pyris.engine.behaviour import offline, trackers, video
 from pyris.engine.behaviour.camera import Recorder
 from pyris.engine.behaviour.engine import BehaviourEngine
-from pyris.engine.behaviour.eyefile import EyeWriter, PointsWriter, read_eye
+from pyris.engine.behaviour.eyefile import EyeWriter, PointsWriter, TimesWriter, read_eye
+from pyris.engine.behaviour.face import Face
 from pyris.engine.behaviour.film import FilmReader
 from pyris.engine.behaviour.frames import MANY, PLACES, Frames, Line
 from pyris.engine.behaviour.model import PoseModel
@@ -128,10 +129,10 @@ def test_a_network_with_points_on_the_edge_gives_the_same_values_as_the_other_me
     assert tracker.parts == ["pupil", *pupil_points.PARTS] and tracker.about["pupil_points"] == pupil_points.EDGE
     points, others = tracker.find(spot(150.3, 98.6, 40))
     without = trackers.load(cfg | {"method": "pupil"}, 300, 200)
-    assert tracker.others == without.others[:4] and np.abs(points[0, :2] - (150.3, 98.6)).max() < binning and points[0, 2] == 1
+    assert tracker.others == (*without.others[:4], *Face.NAMES) and np.abs(points[0, :2] - (150.3, 98.6)).max() < binning and points[0, 2] == 1
     assert others[:3] == pytest.approx(without.find(spot(150.3, 98.6, 40))[1][:3], abs=2 + binning) and points[5, :2] == pytest.approx(points[0, :2])
     points, others = tracker.find(np.full((200, 300), 40, np.uint8))
-    assert np.isnan(points[0, :2]).all() and points[0, 2] == 0 and np.isnan(others).all()
+    assert np.isnan(points[0, :2]).all() and points[0, 2] == 0 and np.isnan(others[:4]).all() and others[4] == 40  # as bright as where it was
     tracker.use(cfg | {"pupil_points": []})
     points, others = tracker.find(spot(150.3, 98.6, 40))
     assert tracker.parts == pupil_points.PARTS and points.shape == (5, 3) and len(others) == len(tracker.others) == 0
@@ -159,6 +160,23 @@ def test_the_direction_of_the_pupil_seen_from_the_side():
     image = np.where(np.hypot(u / 30, v / 22) < 1, 180, 40).astype(np.uint8)
     points, others = trackers.load(settings(method="pupil", binning=1)["tracking"], 300, 200).find(image)
     assert others[1:4] == pytest.approx((60, 44, -35), abs=1.5) and points[0, :2] == pytest.approx((150, 98), abs=0.5)
+
+
+@pytest.mark.parametrize("saved", [None, [20, 10, 90, 60]])
+def test_the_values_that_the_analysis_takes_from_all_images(saved):
+    """As in find_saccades of calliopy: blink is the mean of 21 x 21 pixels at the pupil, facial_mov the mean of what four corners of 50 x 50 pixels gain."""
+    images = np.random.default_rng(1).integers(0, 255, (12, 90, 130), np.uint8)
+    places = [(np.nan, np.nan), (40.4, 30.5), (np.nan, np.nan), *[(60 + k, 5) for k in range(9)]]  # x, y. At last it is near the edge
+    face = Face()
+    bright, motion = np.array([face.measure(image, *at, n + (n > 7), saved) for n, (image, at) in enumerate(zip(images, places))]).T  # number 8 is missing
+    assert np.isnan(bright[0]) and bright[1] == images[1, 21:42, 30:51].mean() and bright[2] == images[2, 21:42, 30:51].mean()  # where it was seen last
+    assert np.array_equal(bright[3:], [images[n, :16, 47 + n:68 + n].mean() for n in range(3, 12)])
+    x, y, w, h = saved or (0, 0, 130, 90)
+    gain = np.clip(np.diff(images[:, y:y + h, x:x + w].astype(int), axis=0), 0, None)
+    gain = np.mean([gain[:, r, c].sum((1, 2)) for r in (slice(50), slice(-50, None)) for c in (slice(50), slice(-50, None))], 0)
+    assert np.isnan(motion[[0, 8]]).all() and np.array_equal(np.delete(motion, [0, 8]), np.delete(gain, 7))
+    for number, part, there in ((13, [0, 0, 60, 49], False), (14, [0, 0, 60, 49], False), (15, saved, False), (16, saved, True)):  # too small, or another part
+        assert np.isfinite(face.measure(images[number % 12], 40, 40, number, part)[1]) == there
 
 
 def test_what_cannot_be_used_is_said(tmp_path, monkeypatch):
@@ -913,6 +931,17 @@ def test_recorded_files_are_followed_again_and_can_be_played(tmp_path, capsys):
         assert [float(next(v for k, v in r.items() if k.endswith("_x"))) for r in rows] == pytest.approx(np.arange(150, 162), abs=0.6)
         assert found_of("S1-T9", out).files
     assert "12 images" in capsys.readouterr().out and (tmp_path / "S1-T9.eye").read_bytes() == before
+    few, times = EyeWriter(tmp_path / "S1-T8_few.eye"), TimesWriter(tmp_path / "S1-T8_eye_times.csv")
+    for n in range(12):
+        if n in (0, 6, 7):
+            few.write(spot(150 + n, 120, 40), 33.0 * n, 1000 + 33.0 * n)
+        times.write((0, 6, 7).index(n) if n in (0, 6, 7) else -1, n, 33.0 * n, 1000 + 33.0 * n)
+    few.close()
+    times.close()
+    offline.main([str(tmp_path / "S1-T8_few.eye"), "--pupil"])
+    rows = lines(tmp_path / "S1-T8_eye_tracked.csv")
+    assert [(r["image"], r["saved"], bool(r["face_motion"])) for r in rows] == [("0", "0", False), ("6", "1", False), ("7", "2", True)]
+    assert [float(r["pupil_x"]) for r in rows] == pytest.approx([150, 156, 157], abs=0.6) and rows[1]["clock_ms"] == "1198.000"
     cfg = settings()
     cfg["simulation"].update(file=str(tmp_path / "S1-T9.eye"), fps=500.0)
     camera = SimulatedBehaviourCamera(cfg)
@@ -1040,10 +1069,21 @@ def test_only_the_values_are_saved(make, tmp_path):
     assert about["images"] == len(times) > 20 and about["saved"]["images"] == "none" and about["images_without_values"] <= about["images_instead_of_values"] == about["images_in_file"]
     names = {p.name for p in data.iterdir() if p.name.startswith("S1-T1_")} - {"S1-T1_few.eye"}  # it is only there if this computer was too busy for some images
     assert names == {"S1-T1_eye.json", "S1-T1_eye_points.csv", "S1-T1_eye_times.csv"}
-    assert all(r[c] for r in rows for c in ("pupil_x", "pupil_y", "pupil_diameter", "whisker_pad_x", "whisker_pad_y")) and not any(r["saved"] for r in rows)
+    assert all(r[c] for r in rows for c in ("pupil_x", "pupil_y", "pupil_diameter", "whisker_pad_x", "whisker_pad_y", "eye_brightness")) and not any(r["saved"] for r in rows)
+    assert about["tracking"]["others"] == [*trackers.SHAPE, "pupil_brightness", "whisker_pad_motion", *Face.NAMES]
     camera, = found_of("S1-T1", data).sources
     assert camera.samples == len(rows) > 5 and not camera.problems
     assert [(r["base"], list(r["signals"])) for r in find_recordings(data, signals=True)] == [("S1-T1", ["Camera"])]  # listed, also without any image
+
+
+def test_the_movement_of_the_face_is_the_one_in_the_saved_part(make, tmp_path, pictures):
+    e = make(tracking={"method": "pupil"}, save={"images": "none"}, file=pictures, period_s=20.0, listen=False)
+    e.set_saving(region=[60, 40, 64, 52])  # there every image is brighter by 1 than the one before, only the first one is darker than the last one
+    e.listen()
+    until(lambda: e.recordings)
+    rows = lines(tmp_path / "data" / "S1-T1_eye_points.csv")
+    motion = [r["face_motion"] for before, r in zip(rows, rows[1:]) if int(r["image"]) == int(before["image"]) + 1]
+    assert len(motion) > 5 and motion.count("2500.000") >= len(motion) - 1 and set(motion) <= {"2500.000", "0.000"}
 
 
 def test_a_few_images_are_saved_and_the_values_of_all(make, tmp_path, pictures):

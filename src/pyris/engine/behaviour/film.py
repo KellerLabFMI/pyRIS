@@ -79,7 +79,7 @@ class Camera(Timed):
             raise ValueError(f"{points.name} has no column {missing[0]}")
         times = about.with_name(f"{base}_{word}_times.csv")
         if self.few and times.exists():  # it says which ones are in the film
-            t = {c: v for c, v in _table(times).items()}
+            t = _table(times)
             there = np.flatnonzero(np.isfinite(t["saved"]))
             _, line, k = np.intersect1d(columns["image"], t["image"][there], return_indices=True)
             columns["saved"][line] = t["saved"][there[k]]

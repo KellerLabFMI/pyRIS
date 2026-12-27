@@ -10,7 +10,7 @@
     use(settings)        takes settings in LIGHT without a new start
 
 A pupil is the point PUPIL and the values SHAPE, whatever finds it. A new one is a new class here and a name in settings.METHODS. Body parts that
-were clicked are followed beside any of them (WithClicked).
+were clicked are followed beside any of them, and with a pupil the values of face.py are measured (WithClicked).
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from __future__ import annotations
 import numpy as np
 
 from .clicked import MOST_LOOKS, Clicked
+from .face import Face
 from .frames import MOST_PARTS
 from .labels import Labels
 from .model import PoseModel
@@ -158,12 +159,14 @@ class PupilAndPad:
 
 
 class WithClicked:
-    """What the method finds, and after it the body parts that were clicked and that the method does not know."""
+    """What the method finds, and after it the body parts that were clicked and that the method does not know, and the values of face.py if it finds a
+    pupil."""
 
     def __init__(self, tracker, settings: dict, width: int, height: int):
         """tracker: None if there is only what was clicked."""
         self.tracker, self.size = tracker, (width, height)
         self.at_a_time = 1 if tracker is None else tracker.at_a_time
+        self.face = Face()
         self._from = None  # what self.clicked was made from
         self.use(settings)
 
@@ -178,7 +181,9 @@ class WithClicked:
             looks = Labels(settings["labels"][0]).looks(names, MOST_LOOKS) if names else {}
             self.clicked = Clicked(looks, *self.size) if looks else None
         clicked = [] if self.clicked is None else self.clicked.parts
-        self.parts, self.others = parts + clicked, () if t is None else t.others
+        self.parts, self.others = parts + clicked, () if t is None else tuple(t.others)
+        if SHAPE[0] in self.others:
+            self.others += Face.NAMES
         if len(self.parts) > MOST_PARTS:
             raise RuntimeError(f"At most {MOST_PARTS} body parts can be followed.")
         about = {"name": "", "network": "", "trained_on": None, "pupil_points": []} if t is None else t.about
@@ -187,14 +192,19 @@ class WithClicked:
     def look(self, image: np.ndarray):
         return None if self.tracker is None else self.tracker.look(image)
 
-    def place(self, image: np.ndarray, seen):
+    def place(self, image: np.ndarray, seen, number: int = 0, saved=None):
+        """number: of the image, as the camera counts. saved: the part of it that is saved. Both are only for the values of face.py."""
         points, others = (np.zeros((0, 3)), ()) if self.tracker is None else self.tracker.place(image, seen)
+        if len(others) < len(self.others):
+            x, y, _ = points[self.parts.index(PUPIL)]
+            there = np.isfinite(others[0])  # its diameter
+            others = (*others, *self.face.measure(image, x if there else NAN, y, number, saved))
         if self.clicked is not None:  # these are searched around their last place
             points = np.vstack([points, self.clicked.find(image)[0]])
         return points, others
 
-    def find(self, image: np.ndarray):
-        return self.place(image, self.look(image))
+    def find(self, image: np.ndarray, number: int = 0):
+        return self.place(image, self.look(image), number)
 
     def find_still(self, image: np.ndarray) -> dict[str, tuple[float, float, float]]:
         """What a network finds in an image that is not the next one of the camera. The other trackers go by the image before."""

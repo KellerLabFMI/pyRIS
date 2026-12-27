@@ -109,8 +109,9 @@ class TimesWriter(_File):
 
 class PointsWriter(_File):
     """image: which one of the recording, counted from 0. saved: which one in the file with the images, empty if it was not saved, or not yet: if not all
-    images are saved, _eye_times.csv says it. ms, clock_ms: as in the .eye file. delay_ms: from the arrival of the image until its points were there. Then x, y (pixels of the camera image, the
-    middle of the first pixel is 0) and the likelihood of each body part, as in DeepLabCut, and other values. Empty: not found."""
+    images are saved, _eye_times.csv says it. ms, clock_ms: as in the .eye file. delay_ms: from the arrival of the image until its points were there.
+    Then x, y (pixels of the camera image, the middle of the first pixel is 0) and the likelihood of each body part, as in DeepLabCut, and other values.
+    Empty: not found."""
 
     def __init__(self, path, parts, others=()):
         super().__init__(path)

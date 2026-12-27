@@ -35,6 +35,7 @@ class _Tracking:
     def __init__(self, images: Frames, line: Line, results: Frames, new_image, messages):
         self.images, self.line, self.results, self.new_image, self.messages = images, line, results, new_image, messages
         self.tracker, self.settings = None, {}
+        self.saved_part = None  # of the image, as cfg["save"]["region"]
         self.least_s = 0.0  # between two images
         self.most = math.inf  # images at the same time, whatever the tracker can
         self.after = self.after_line = -1  # counts of the last images that were taken
@@ -96,7 +97,7 @@ class _Tracking:
         while self.work and (all_of_them or self.work[0].seen.done()):
             image, begin, seen = self.work.popleft()
             try:
-                points, others = self.tracker.place(image.image, seen.result())
+                points, others = self.tracker.place(image.image, seen.result(), image.number, self.saved_part)
             except Exception as error:
                 self.failed(error)
                 return
@@ -111,7 +112,7 @@ def tracking_worker(images: tuple, line: tuple, results: tuple, new_image, comma
     new_image: a semaphore, released for each new image.
 
     commands: ("use", cfg["tracking"], (width, height) of the camera image), ("still", its name, an image of that size),
-              ("at_a_time", at most so many images), ("quit",)
+              ("at_a_time", at most so many images), ("saved_part", cfg["save"]["region"]), ("quit",)
     messages: ("loading", None), ("ready", {parts, others, name, network, trained_on, pupil_points, clicked, missing}), ("off", None), ("failed", why),
               ("still", (its name, {body part: (x, y, likelihood)})),
               ("points", (file, index, saved, t, delay in ms, time it took in ms, points, others, count in the line, or -1))"""
@@ -130,6 +131,8 @@ def tracking_worker(images: tuple, line: tuple, results: tuple, new_image, comma
             t.use(*values)
         elif command == "at_a_time":
             t.most = values[0]
+        elif command == "saved_part":
+            t.saved_part = values[0]
         elif command == "still":
             messages.put(("still", (values[0], {} if t.tracker is None else t.tracker.find_still(values[1]))))
         else:

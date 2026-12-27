@@ -187,7 +187,7 @@ class Slow:
             self.now -= 1
         return int(image[0, 0])
 
-    def place(self, image, seen):
+    def place(self, image, seen, number, saved):
         assert seen == image[0, 0]
         self.placed.append(seen)
         return np.array([[seen, 0, 1.0]]), ()

@@ -211,7 +211,9 @@ class BehaviourEngine(StartsUp):
             return "ok", "Ready"
         rate = (len(newest) - 1) / max(newest[-1][0] - newest[0][0], 1e-6)
         of, late = f"All {camera:.0f}" if rate > 0.97 * camera else f"{rate:.0f} of {camera:.0f}", np.median([p[1] for p in newest]) / 1000
-        return "ok" if late < self.LATE_S else "warning", f"{of} images per second, " + (f"{1000 * late:.0f} ms" if late < self.LATE_S else f"{late:.1f} s") + " after they arrive"
+        if late > self.LATE_S:
+            return "warning", f"{of} images per second, {late:.1f} s after they arrive"
+        return "ok", f"{of} images per second, {1000 * late:.0f} ms after they arrive"
 
     # ------------------------------------------------------------------ the two processes
     def _open(self):
@@ -277,6 +279,7 @@ class BehaviourEngine(StartsUp):
         most = max(step.view_hz, step.tracking_hz)
         self._commands.put(("give", 0.8 / most if most else math.inf))  # 0.8: images do not come exactly evenly
         self._tracking_commands.put(("at_a_time", step.at_a_time))
+        self._tracking_commands.put(("saved_part", (self.cfg["save"] if f is None else f.save)["region"]))
         self._follow_from = time.perf_counter()
 
     def _hear(self, process, messages, do, gone) -> None:

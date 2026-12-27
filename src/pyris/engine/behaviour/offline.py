@@ -1,5 +1,5 @@
-"""Follows the body parts in every image of recorded files (.avi, .eye), with the same code as live: to compare networks and settings, or to
-have the points of all images after a recording. Writes <name>_eye_tracked.csv beside the files, or into another folder.
+"""Follows the body parts in every saved image of recordings (.avi, .eye), with the same code as live: to compare networks and settings, or to
+have the points of all images after a recording that keeps them all. Writes <name>_eye_tracked.csv beside the files, or into another folder.
 
     uv run --extra behaviour python -m pyris.engine.behaviour.offline S1-T350000_eye.avi --model face.onnx --binning 2
     uv run python -m pyris.engine.behaviour.offline S1-T350000.eye --pupil --region 100 50 200 180 --binning 1  [--dark --contrast 5]
@@ -15,14 +15,15 @@ from pathlib import Path
 import numpy as np
 
 from . import trackers
-from .eyefile import PointsWriter
+from .eyefile import PointsWriter, about_of
 from .settings import BEHAVIOUR, check
-from .video import read_images
+from .video import numbers_of, read_images
 
 
 def track(file, settings: dict, out=None, most: int | None = None) -> dict:
     """settings: as cfg["tracking"]. out: the .csv file. Gives {images, ms: median time per image, points, parts}."""
     clock, images = read_images(file)
+    numbers = numbers_of(file, len(images))[:most]
     h, w = images.shape[1:]
     tracker = trackers.load(settings, w, h)
     if tracker is None:
@@ -30,14 +31,14 @@ def track(file, settings: dict, out=None, most: int | None = None) -> dict:
     writer = PointsWriter(out, tracker.parts, tracker.others) if out is not None else None
     times, found = [], []
     try:
-        for n in range(len(images) if most is None else min(most, len(images))):
+        for n, number in enumerate(numbers):
             image = np.array(images[n])
             begin = time.perf_counter()
-            points, others = tracker.find(image)
+            points, others = tracker.find(image, number)
             times.append(1000 * (time.perf_counter() - begin))
             found.append(points)
             if writer is not None:
-                writer.write(n, n, *clock[n], times[-1], points, others)
+                writer.write(number, n, *clock[n], times[-1], points, others)
     finally:
         if writer is not None:
             writer.close()
@@ -66,7 +67,7 @@ def main(arguments=None):
     cfg["tracking"]["pupil"].update(pad=a.pad, looks="dark" if a.dark else "bright", **({"min_contrast": a.contrast} if a.contrast else {}))
     check(cfg)
     for file in a.files:
-        out = (a.out or file.parent) / (file.stem + ("" if file.suffix.lower() == ".avi" else f"_{file.suffix[1:]}") + "_tracked.csv")
+        out = (a.out or file.parent) / f"{about_of(file).stem}_tracked.csv"
         out.parent.mkdir(parents=True, exist_ok=True)
         got = track(file, cfg["tracking"], out)
         sure = (got["points"][:, :, 2] >= cfg["tracking"]["min_likelihood"]).mean(0) if got["images"] else []
