@@ -24,7 +24,7 @@ KINDS = {".czi": ("Zeiss CZI", "zeiss"), ".lsm": ("Zeiss LSM", "tiff"), ".nd2": 
          ".mesc": ("Femtonics MESc", "femtonics"),
          ".stk": ("MetaMorph STK", "tiff"), ".tif": ("TIFF", "tiff"), ".tiff": ("TIFF", "tiff"), ".btf": ("TIFF", "tiff"), ".nwb": ("NWB", "nwb"), ".xml": ("Bruker Prairie View", "bruker"),
          ".rec": ("Trodes", "trodes")}
-WITH_SIGNALS = ("nwb", "bruker", "trodes")  # modules that have signals_of(path, zero)
+WITH_SIGNALS = ("nwb", "bruker", "trodes", "femtonics")  # modules that have signals_of(path, zero)
 OF_FIBERS = ("_config.h5", "_aux.h5")  # beside the .tif of a fiber recording, which is not one of these
 _NUMBER = re.compile(r"\d+(?=\D*$)")  # the last one in a name
 

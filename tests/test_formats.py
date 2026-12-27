@@ -1,6 +1,7 @@
 """Files of other microscopes and NWB in the data viewer. All are made up here: tifffile writes TIFF, h5py Imaris and NWB, _czi() a small Zeiss file. A Nikon file
 cannot be written, so nd2 has a stand-in that says what the real package says."""
 
+import json
 import pickle
 import struct
 import subprocess
@@ -364,11 +365,11 @@ def test_femtonics(tmp_path):
     assert movies[0].layer_names == ["MUnit_2 before", "MUnit_10"] and [m.suffix for m in movies] == ["UG", "UR"]
     for movie, some, dark in zip(movies, films, (786, 1170)):
         assert movie.dtype == np.int16 and movie.factor == 0.5
-        assert np.array_equal(np.stack([movie.frame(i) for i in range(movie.n)]), np.round((some.astype(float) - dark) / 2))
+        assert np.array_equal(np.stack([movie.frame(i) for i in range(movie.n)]), np.round((some[:, ::-1].astype(float) - dark) / 2))  # MESc has its first line at the bottom
     assert movies[0].fps == pytest.approx(31.25) and movies[0].info["pyris.scan.um_per_px"] == "0.5 0.25" and layout_of(movies[0]) is None
     assert any("after image 4: later images were taken up to 0.32 s later" in note for note in movies[0].notes)
     stack, = formats.movies_of(tmp_path / "a.mesc", 1)
-    _same(stack, films[0, :6])
+    _same(stack, films[0, :6, ::-1])
     layout = layout_of(stack)
     assert (len(layout.z_um), layout.step_um, layout.stacks) == (6, 2.0, 1) and layout.z_um[-1] == -10 and stack.fps is None
 
@@ -381,8 +382,102 @@ def test_femtonics_upside_down(tmp_path):
         g = _mesc_unit(f, "MSession_0/MUnit_0", films, 0, 32.0)
         g.attrs.update({"Channel_0_Conversion_ConversionLinearOffset": 65535.0, "Channel_0_Conversion_ConversionLinearScale": -1.0})
     movie, = formats.movies_of(tmp_path / "a.mesc")
-    _same(movie, 65535 - films[0])
+    _same(movie, 65535 - films[0, :, ::-1])
     assert movie.dtype == np.uint16 and not movie.notes
+
+
+def _new_mesc(f, number: int, method: int, images, **more):
+    """As MESc 4.5 and later write it: text in JSON, no roles of the axes."""
+    g = f.create_group(f"MSession_0/MUnit_{number}")
+    g.attrs.update({"MethodType": method, "ImageRole": 0, "TStepInMs": 0.5, "MeasurementDatePosix": 1_700_000_000 + 10 * number, "MeasurementDateNanoSecs": 500_000_000, **more})
+    if images is not None:
+        g.create_dataset("Channel_0", data=images)
+        g.attrs["Channel_0_Name"] = "UG"
+    return g
+
+
+def _curve(unit, number: int, name: str, y, **more):
+    g = unit.create_group(f"Curve_{number}")
+    g["CurveDataYRawData"] = y
+    g.attrs.update({"Name": name, "CurveDataXType": 1, "CurveDataXRawX0": 0.0, "CurveDataXRawDelta": 1.0, "CurveDataXConversionUnitName": "ms",
+                    "CurveDataYConversionUnitName": "V", "CurveDataYConversionConversionLinearScale": 0.5, "CurveDataYConversionConversionLinearOffset": 1.0, **more})
+    return g
+
+
+VIEW = json.dumps({"viewports": [{"width": 8.0, "height": 3.0, "geomTransTransl": [0, 0, 0], "geomTransRot": [0, 0, 0, 1]}]})
+
+
+def test_femtonics_every_kind_of_scan(tmp_path):
+    pattern = json.dumps({"scanPatterns": {"patterns": [{}, {"pixelSizeX": 3, "pixelSizeY": 2}]}})
+    lines, tiles, films, volume = _images(40, 24), _images(5, 8, 24), _images(6, 12, 16), _images(7, 3, 12, 16)
+    with h5py.File(tmp_path / "a.mesc", "w") as f:
+        _new_mesc(f, 0, 1, films[:1], ImageRole=1, ReferenceViewportJSON=VIEW)
+        _new_mesc(f, 1, 6, lines[None], MultiROIProtocolJSON=json.dumps({"scanPatterns": {"patterns": [{"pixelSize": 0.7}]}}), T0InMs=2.0)
+        _new_mesc(f, 2, 8, tiles, MultiROIProtocolJSON=pattern)
+        _new_mesc(f, 3, 1, films, ReferenceViewportJSON=VIEW, YAxisInvertedDisplay=1, XAxisInvertedDisplay=1)
+        _new_mesc(f, 4, 2, films, ReferenceViewportJSON=VIEW, MinZ=-10.0, MaxZ=0.0, ScanningDirection="topToBottom", Empty=h5py.Empty("f"))
+        _new_mesc(f, 5, 3, volume, ReferenceViewportJSON=VIEW, MinZ=0.0, MaxZ=8.0, Comment="four axes")
+        _new_mesc(f, 6, 3, volume.reshape(-1, 12, 16), Slices=3, MinZ=0.0, MaxZ=8.0, Comment="three axes")
+        _new_mesc(f, 7, 12, volume.reshape(-1, 12, 16), LogicalDimSizes=[16, 12, 3, 7])
+        _new_mesc(f, 8, 11, volume.reshape(-1, 12, 16))
+        _new_mesc(f, 9, 5, lines[:, :3])
+        _new_mesc(f, 10, 1, np.zeros((2, 2, 2, 12, 16), np.uint16))
+    of = {name: k for k, name in enumerate(formats.movies_of(tmp_path / "a.mesc")[0].layer_names)}
+    assert list(of) == ["MUnit_1 lines", "MUnit_2 chessboard", "MUnit_3", "MUnit_4", *(f"MUnit_5 volume four axes, depth {d} of 3" for d in (1, 2, 3)),
+                        *(f"MUnit_6 volume three axes, depth {d} of 3" for d in (1, 2, 3)), *(f"MUnit_7 snake, depth {d} of 3" for d in (1, 2, 3)), "MUnit_8 cubes",
+                        "MUnit_9 points", "MUnit_0 reference"]
+
+    def movie(name):
+        return formats.movies_of(tmp_path / "a.mesc", of[name])[0]
+    line = movie("MUnit_1 lines")
+    _same(line, np.repeat(lines[:, None], 16, 1))
+    assert line.fps == pytest.approx(2000) and line.first_s == pytest.approx(10.502) and line.info["pyris.scan.um_per_px"] == "0.7 0.7"
+    assert "16 pixels high" in line.notes[0] and "MUnit_10" in line.notes[-1]
+    board = movie("MUnit_2 chessboard")
+    _same(board, tiles)
+    assert board.info["pyris.scan.um_per_px"] == "3 2"
+    _same(movie("MUnit_3"), films[:, :, ::-1])
+    assert movie("MUnit_3").info["pyris.scan.um_per_px"] == "0.5 0.25" and movie("MUnit_3").fps == pytest.approx(2000)
+    stack = movie("MUnit_4")
+    _same(stack, films[:, ::-1])
+    assert layout_of(stack).z_um[-1] == pytest.approx(10) and stack.fps is None
+    for kind in ("MUnit_5 volume four axes", "MUnit_6 volume three axes"):
+        for d in range(3):
+            _same(movie(f"{kind}, depth {d + 1} of 3"), volume[:, d, ::-1])
+    _same(movie("MUnit_7 snake, depth 2 of 3"), volume[:, 1])
+    assert movie("MUnit_8 cubes").n == 21 and "how many depths" in movie("MUnit_8 cubes").notes[0]
+    _same(movie("MUnit_9 points"), np.repeat(lines[:, None, :3], 16, 1))
+    _same(movie("MUnit_0 reference"), films[:1, ::-1])
+
+
+def test_femtonics_signals(tmp_path):
+    with h5py.File(tmp_path / "a.mesc", "w") as f:
+        _curve(_new_mesc(f, 0, 1, _images(4, 12, 16)), 0, "Analog 1", np.arange(20, dtype=np.int16))
+        g = _new_mesc(f, 1, 1, _images(4, 12, 16))
+        _curve(g, 0, "UG", np.arange(5), Comment="INPUT;TIMESTAMP")
+        _curve(g, 1, "Analog 1", np.arange(1000, dtype=np.float32))
+        held = _curve(g, 2, "Trigger", np.array([0, 4, 0], np.uint8), CurveDataYType=2)
+        held["CurveDataYIdxNextSample"] = np.array([5000, 5001, 9000])
+        given = _curve(g, 3, "Velocity", np.array([2.0, 4.0]), CurveDataXType=0)
+        given["CurveDataXRawData"] = np.array([10.0, 30.0])
+        _curve(g, 4, "Spectrum", np.arange(5), CurveDataXConversionUnitName="nm")
+    movie, = formats.movies_of(tmp_path / "a.mesc", 1)
+    found = everything("a.mesc", [tmp_path], zero=movie.first_s, seconds=1.0)
+    assert found.problems == ["MUnit_1 Spectrum cannot be shown: it is not a signal over time"]
+    steady, trigger, velocity, before = found.sources
+    assert {s.words for s in found.sources} == {"The times are those in the file"}
+    assert [s.kind for s in found.sources] == ["MUnit_1 Analog 1", "MUnit_1 Trigger", "MUnit_1 Velocity", "MUnit_0 Analog 1"]
+    assert steady.time(100) == pytest.approx(0.1) and np.allclose(steady.data()[2:4] * steady.per_bit, [[2.0], [2.5]]) and steady.channels == [("MUnit_1 Analog 1", "V")]
+    assert np.allclose(trigger.data()[:, 0], [1, 1, 3, 1, 1]) and np.allclose([trigger.time(k) for k in range(5)], [0, 4.999, 5, 5.001, 8.999])
+    assert np.allclose([velocity.time(0), velocity.time(1)], [0.01, 0.03]) and before.time(0) == pytest.approx(-10)
+
+
+def test_femtonics_with_signals_only(tmp_path):
+    with h5py.File(tmp_path / "a.mesc", "w") as f:
+        _curve(_new_mesc(f, 0, 4, None), 0, "Patch", np.arange(20, dtype=np.float32))
+    assert formats.movies_of(tmp_path / "a.mesc") == []
+    source, = everything("a.mesc", [tmp_path]).sources
+    assert source.samples == 20
 
 
 def test_other_hdf5_is_not_femtonics(tmp_path):
