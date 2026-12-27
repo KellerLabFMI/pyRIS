@@ -98,6 +98,9 @@ class Opto(Module):
         """The pulses are drawn by chance, anew for each recording."""
         return s["when"] == TRIALS and not int(s["seed"])
 
+    def not_with_triggers(self, s):
+        return "Trials by chance are planned for a whole recording: start them with the recording, or choose Trains." if s["when"] == TRIALS else ""
+
     def needs(self, s, lines):
         if s["when"] != TRIALS:
             return self._trains

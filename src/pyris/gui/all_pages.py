@@ -24,8 +24,8 @@ from .log_panel import LogPanel
 from .page_list import MODULES, module_of
 from .recording_list import RecordingsPanel
 
-ICONS = {"Acquire": "camera", "ePhys": "ephys", "Stim": "lightning", "VR": "virtual-reality", "Behaviour": "mouse", "Training": "drop", "Record": "time-series",
-         "Playback": "play", "Recordings": "clipboard", "Backup": "floppy-disk", "Channels": "channels", "Devices": "plug", "Settings": "gear",
+ICONS = {"Acquire": "camera", "ePhys": "ephys", "Stim": "lightning", "VR": "virtual-reality", "Behaviour": "mouse", "Training": "drop", "Record": "channels",
+         "Playback": "film-strip", "Recordings": "clipboard", "Backup": "floppy-disk", "Channels": "bnc", "Devices": "plug", "Settings": "gear",
          "Optics": "prism", "Quests": "quests"}
 
 

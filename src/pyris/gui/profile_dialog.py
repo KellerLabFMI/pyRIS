@@ -202,6 +202,7 @@ class ProfileDialog(QtWidgets.QDialog):
         self.train_btn.setToolTip("Quests, and the training of the networks that learn from the answers. No setup is needed")
         self.train_btn.clicked.connect(self._train)
         self.view_btn = QtWidgets.QPushButton("Data viewer")
+        self.view_btn.setIcon(theme.own_icon("film-strip"))
         self.view_btn.setToolTip("Look at the recordings in any folder. No setup is needed")
         self.view_btn.clicked.connect(self._view)
         self.next_btn = QtWidgets.QPushButton("Next")
@@ -495,9 +496,12 @@ class ProfileDialog(QtWidgets.QDialog):
         self._say_modules(rig)
         self.machine_box.setToolTip(self._computer_of(rig.id))
         self.name_btn.setEnabled(machines.find(rigs_mod.setups(), rig.id) is not None)
-        self.change_rig_btn.setEnabled(rig.made)
-        self.change_rig_btn.setToolTip("Devices, lines and ports of this setup" if rig.made else
-                                       f"This setup was written by hand: change {rig.folder}/rig.yaml")
+        self.change_rig_btn.setEnabled(not rig.units)
+        self.change_rig_btn.setText("Change setup" if rig.made else "Add equipment")
+        self.change_rig_btn.setToolTip("Devices, lines and ports of this setup, and new equipment" if rig.made else
+                                       f"Several setups in one: change {rig.folder}/rig.yaml" if rig.units else
+                                       f"Another device in this setup, such as a patch clamp or a second microscope. {rig.folder}/rig.yaml, written by hand, "
+                                       "stays as it is")
         if not rig.ready:
             self.sim_box.setChecked(True)
         self.sim_box.setEnabled(rig.ready)
@@ -528,7 +532,7 @@ class ProfileDialog(QtWidgets.QDialog):
 
     def _units(self) -> dict:
         """The units, if the chosen setup consists of several."""
-        return self.rig.units if self.rigs else {}
+        return self.rig.programs if self.rigs else {}
 
     def _is_new(self) -> bool:
         """The user has no profile on this setup yet."""
@@ -554,7 +558,9 @@ class ProfileDialog(QtWidgets.QDialog):
             self.new_btn.setEnabled(False)
             whose = "your profile there; where you have none yet, one is made from the settings of the setup" if self.user \
                 else "its own settings"
-            self.info.set("idle", f"Setups {', '.join(self._units())} open in one window, each with {whose}. "
+            rig = self.rig
+            names = ", ".join(rigs_mod.program_words(n, rigs_mod.read(p).about) for n, p in rig.programs.items()) if rig.beside else f"Setups {', '.join(self._units())}"
+            self.info.set("idle", f"{names} open in one window, each with {whose}. "
                                   "Profiles are changed on the page of each setup.")
             return
         if not name:

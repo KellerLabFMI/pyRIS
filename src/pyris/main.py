@@ -54,8 +54,8 @@ def _main(argv) -> int:
     from labstyle import apply_plot_style, apply_style
 
     from . import rigs
-    from .engine import journal, lab_shared, newrig, profiles, users
-    from .engine.config import load_config, private_missing, setup_id
+    from .engine import journal, lab_shared, lightpath, newrig, profiles, users
+    from .engine.config import around_part, load_config, private_missing, setup_id
 
     lab_shared.start()  # the common lab-config, before anything reads it
     try:
@@ -73,8 +73,8 @@ def _main(argv) -> int:
         if not known[rig].available:
             p.error(rigs.why_not(known[rig]))
     simulate = simulate or a.simulate
-    if rig and a.profile and a.rig and known[rig].units:
-        p.error(f"{rig} has several setups, each with its own profiles: choose them on their pages.")
+    if rig and a.profile and a.rig and known[rig].programs:
+        p.error(f"{rig} has several programs in one window, each with its own profiles: choose them on their pages.")
 
     steps("Qt and the setups loaded")
     journal.start(a.debug)
@@ -128,7 +128,8 @@ def _main(argv) -> int:
         elif rig:
             loader.load(*rigs.modules(known[rig]))
         steps("dialog for the profile made" if name is None else "ready for the window")
-    iris.play(load=lambda: loader.load(*WINDOWS).is_set, prepare=prepare)
+    # In its own violet until somebody is chosen; from then on the logo has the accent of that user's theme, also when it closes
+    iris.play(load=lambda: loader.load(*WINDOWS).is_set, prepare=prepare, colors=None if name else theme.colors(theme.LOGO))
     steps("rest of the logo", own=False)
     from .gui.startup_panel import opened, start_up
     if dialog is not None:
@@ -145,11 +146,13 @@ def _main(argv) -> int:
             known = rigs.rigs()  # one may have been made or changed there
             rigs.remember(setup_id(path), simulate)
         steps("choice of the user", own=False)
+    if lightpath.guarded(Path(path)):  # alone, nothing would keep the other one dark
+        p.error(f"{setup_id(Path(path))} is a part of {setup_id(around_part(Path(path)))}: open that setup.")
     if not simulate and private_missing(Path(path)):
         p.error(private_missing(Path(path)))
     journal.write("INFO", f"Setup {path}, profile {name or 'none'}" + (", simulated" if simulate else ""))
     from .gui.opening import Opening
-    units = known[setup_id(path)].units if known else {}
+    units = known[setup_id(path)].programs if known else {}
     opening = Opening(setup_id(Path(path)), steps=len(units) or 2)
     opening.wait(loader.load().is_set)
     if units:

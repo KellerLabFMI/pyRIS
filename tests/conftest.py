@@ -41,6 +41,20 @@ def _windows():
 
 
 @pytest.fixture(autouse=True)
+def values_of_other_tests_are_gone():
+    """Most tests end the engine of a window and not the window itself, which is what takes its values back (BaseWindow.begin_end). The next test would find them."""
+    def known():
+        live = sys.modules.get("pyris.engine.triggers.live")
+        return live and live.hub
+    before = [s.engine for s in known()._own] if known() else []
+    yield
+    if known():
+        for source in list(known()._own):
+            if source.engine not in before:
+                known().withdraw(source.engine)
+
+
+@pytest.fixture(autouse=True)
 def private_settings(tmp_path_factory):
     """No test reads the lab's own private settings, which may be beside this folder. Gives the folder used instead."""
     folder = tmp_path_factory.mktemp("lab")
@@ -133,6 +147,17 @@ def no_other_recording(tmp_path_factory):
         patch.setattr(helpers, "_marks", lambda: folder)
         patch.setattr(helpers, "_here", {})
         patch.setattr(helpers, "_elsewhere", False)
+        yield
+
+
+@pytest.fixture(autouse=True)
+def no_crash_before(tmp_path_factory):
+    """No test starts with the question about a pyRIS that crashed, in a test before or on this computer: nobody would answer, and the tests wait for ever."""
+    from pyris.engine import journal
+    folder = tmp_path_factory.mktemp("logs")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(journal, "FOLDER", folder)
+        patch.setattr(journal, "crashes", [])
         yield
 
 

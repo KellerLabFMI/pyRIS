@@ -13,8 +13,8 @@ from labstyle import SIZE, StatusDot, set_kind
 
 from ...engine.config import load_config, save_overrides
 from ...engine.ephys import host
-from ...engine.stim.control import PLACES
 from ...engine.stim.joined import JoinedStim
+from ...engine.stim.places import AUX, IMAGING, Places
 from .. import theme
 from ..stim_page import StimPage
 from .window import EphysWindow
@@ -37,13 +37,14 @@ class Boards(QtWidgets.QWidget):
         grid.setVerticalSpacing(SIZE["gap"])
         grid.setColumnStretch(1, 1)
         self.known, self.boxes, self.states = host.setups(), {}, {}
+        there = Places(self.cfg, self.here)
         kinds = page.kinds(self.known)
         for row, (name, rig) in enumerate(self.known.items()):
             box = self.boxes[name] = QtWidgets.QComboBox()
             box.setAccessibleName(f"Board of {name}")
             box.addItem("Not used with this setup", None)
-            for place, words in PLACES.items():
-                box.addItem(words[4].upper() + words[5:] + (" (this one)" if place == self.here else ""), place)
+            for place in (IMAGING, AUX):
+                box.addItem(there.computer(place) + (" (this one)" if place == self.here else ""), place)
             box.activated.connect(lambda _: self._edited())
             self.states[name] = theme.Status()
             grid.addWidget(QtWidgets.QLabel(kinds[name]), 2 * row, 0)
@@ -184,7 +185,7 @@ class EphysPage(QtWidgets.QWidget):
             win.guests.append(guest)
         if self.guests and hasattr(win.engine, "other_needs"):  # the space for both is looked for before a recording starts
             before = win.engine.other_needs
-            win.engine.other_needs = lambda: [*before(), *self._needs()]
+            win.engine.other_needs = lambda: [*before(), *self.needs_of()]
         self.called = self.kinds(self.places)  # as the user has set it in the windows
         for g in self.guests:
             g.as_page(self)
@@ -202,7 +203,7 @@ class EphysPage(QtWidgets.QWidget):
         if place is None:
             return "idle", ""
         if place != self.win.HERE:
-            return "idle", f"On {PLACES[place]}: control it there. The data viewer shows its recordings here too."
+            return "idle", f"On {Places(self.win.cfg, self.win.HERE).said(place)}: control it there. The data viewer shows its recordings here too."
         return ("ok", "On this page") if name in self.names else ("warning", "On this page when pyRIS is started again")
 
     def kind_changed(self) -> None:
@@ -213,11 +214,14 @@ class EphysPage(QtWidgets.QWidget):
         if self.win.starter is not None:
             self.win.starter.show_names()
 
-    def _needs(self) -> list[tuple]:
-        """The program around this page is about to record: what the boards will write meanwhile, and into the folders that are entered now."""
-        for g in self.guests:
+    def needs_of(self, win=None) -> list[tuple]:
+        """The program around this page is about to record: what the boards will write meanwhile, and into the folders that are entered now.
+        win: another imaging of the setup that the boards may follow (mixed_window.py)."""
+        win = win or self.win
+        along = [g for g in self.guests if g.engine.host.begins(win.engine)]
+        for g in along:
             g.engine.use_folder()
-        return [n for g in self.guests for n in g.engine.needs(self.win.planned_s())]
+        return [n for g in along for n in g.engine.needs(win.planned_s())]
 
     def show_guest(self, i: int) -> None:
         self.stack.setCurrentIndex(i)

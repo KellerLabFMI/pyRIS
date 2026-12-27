@@ -4,10 +4,9 @@ import csv
 
 import numpy as np
 import pytest
-from test_stim import Still, aux, until  # noqa: F401  aux is a fixture
+from test_stim import Still, aux, equip, until  # noqa: F401  aux is a fixture
 
 from pyris.engine.auxrec.pulse_out import PulseOut
-from pyris.engine.auxrec.stim import AuxStim
 from pyris.engine.config import REPO_ROOT, load_config
 from pyris.engine.stim.control import Play
 from pyris.engine.stim.events import Events
@@ -115,8 +114,7 @@ def test_visual_onset_only_at_rest():
 # ------------------------------------------------------------------ light at events
 @pytest.fixture
 def still(tmp_path):
-    e = Still(config(tmp_path))
-    e.stim = AuxStim(e, 1.0)
+    e = equip(Still(config(tmp_path)))
     yield e
     e.stim.close()
 
@@ -148,9 +146,9 @@ def test_light_at_every_onset_of_a_recording(still, tmp_path):
     s.set_lines("photoconversion", "aux", **MIRRORS)
     s.arm("photoconversion")
     play(still, spans(40000, (5000, 36000, 1.0)), inputs(still.cfg, BOUTS))
-    assert s.board.fired == 0 and s.armed == {"photoconversion"}  # loaded again for the next recording
+    assert s.board.fired == [] and s.armed == {"photoconversion"}  # loaded again for the next recording
     run = s.runs[0]
-    assert len(run.fired) == 3 and "all 3 stimuli" in str(still.said)
+    assert len(run.fired["photoconversion"]) == 3 and "as often as it may in this recording, 3 times" in str(still.said)
     s.file_saved(5050, tmp_path / "S1-T1", RATE)  # 50 samples were fed before
     light = [r for r in read(tmp_path / "S1-T1_estim.csv") if r["signal"] == "trigger"]
     for r, onset in zip(light, (3, 8, 13), strict=True):  # the recording began at 5 s: the onset at 8 s is at 3 s
@@ -162,21 +160,26 @@ def test_light_at_every_onset_of_a_recording(still, tmp_path):
 def test_time_between_and_first_stimulus(still):
     s = ready(still, gap_s=8.0, start_delay_s=5.0)
     play(still, spans(40000, (1000, 40000, 1.0)), inputs(still.cfg, BOUTS))
-    assert [round(event) for _, event in s.run.fired] == [7, 17, 27, 37]
-    assert s.state("photoconversion") == ("active", "Waits for events, 4 of 50 stimuli given")
+    fired = s.run.fired["photoconversion"]
+    assert [round(event) for _, event in fired] == [7, 17, 27, 37]
+    assert s.state("photoconversion") == ("active", "Waits for its trigger: came 4 of 50 times, 3 left out")
     s.abort()
-    n = len(s.run.fired)
     play(still, np.ones(10000), inputs(still.cfg, BOUTS[:10000]))
-    assert len(s.run.fired) == n and not s.armed
+    assert len(fired) == 4 and not s.armed
 
 
 def test_events_and_other_pulses_not_together(still):
     s = ready(still)
     s.use("opto", True)
-    with pytest.raises(ValueError, match="not both"):
+    s.arm("opto")  # its line is an analog output, the laser of the photoconversion has a digital one
+    assert s.board.on_call.keys() == {"photoconversion"} and [p.module for p in s.board.plays] == ["opto"]
+    s.disarm("opto")
+    s.set_lines("photoconversion", "aux", **MIRRORS)
+    s.arm("photoconversion")
+    with pytest.raises(ValueError, match="Photoconversion waits for a trigger and Opto for the start of the recording. The analog outputs"):
         s.arm("opto")
-    assert s.armed == {"photoconversion"} and s._on_events == "photoconversion"  # still waits
-    s.change("photoconversion", when="times")
+    assert s.armed == {"photoconversion"} and s.looks  # still waits
+    s.change("photoconversion", when="times", start_delay_s=1.0)
     s.arm("photoconversion")
     s.arm("opto")
 
@@ -245,13 +248,21 @@ def test_the_board_plays_a_stimulus_with_every_call(monkeypatch):
     monkeypatch.setattr(b, "_digital", lambda lines: digital)
     monkeypatch.setattr(b, "_analog", lambda lines: analog)
     s = {**M.defaults(), "when": RUNNING, "cm_per_v": 1.0}
-    b.load([Play("photoconversion", k, MIRRORS[k], on, off, M.forms(s).get(k, ())) for k, (on, off) in M.one(s, b.rate).items()], at_once=True)
+    edges, forms = M.one(s, b.rate)
+    plays = [Play("photoconversion", k, MIRRORS[k], on, off, forms.get(k, ())) for k, (on, off) in edges.items()]
+    b.load([], {"photoconversion": plays, "tms": [Play("tms", "trigger", "Dev2/port0/line1", np.array([0]), np.array([5]))]})
     assert not did
     assert digital.triggers.start_trigger.cfg_dig_edge_start_trig.call_args[0][0] == "/Dev2/ao/StartTrigger"
     analog.triggers.start_trigger.cfg_dig_edge_start_trig.assert_not_called()
-    b.fire()
-    b.fire()
-    assert did == ["digital off", "analog off", "digital on", "analog on"] * 2
+    assert digital.write.call_args[0][0].any(axis=1).tolist() == [True, False]
+    assert b.fire("photoconversion") and b.fire("photoconversion")
+    assert did == ["digital on", "analog on", "digital off", "analog off", "digital on", "analog on"]
+    did.clear()
+    assert b.fire("tms")  # only the digital lines, on their own, with its pulses written first
+    assert did == ["digital off", "digital on"] and digital.write.call_args[0][0].sum(axis=1).tolist() == [0, 5]
+    digital.triggers.start_trigger.disable_start_trig.assert_called_once()
+    digital.is_task_done.return_value = False
+    assert not b.fire("photoconversion") and len(did) == 2  # it still plays
 
 
 def test_the_calibration_of_the_ball_comes_from_the_vr_controller(still, tmp_path):
@@ -263,7 +274,7 @@ def test_the_calibration_of_the_ball_comes_from_the_vr_controller(still, tmp_pat
     assert "calibrate the ball" in " ".join(s.problems("photoconversion"))
     status.write(still.vr_file, True, {name: "7.68"})
     ready(still, cm_per_v=0.0)  # arms
-    assert s.settings("photoconversion")["cm_per_v"] == 7.68 and s._loaded[1]
+    assert s.settings("photoconversion")["cm_per_v"] == 7.68 and s._loaded[2]
     status.write(still.vr_file, True, {name: "3.84"})  # another gain: not for what is armed
     s.look_around(at_once=True)
     assert s.settings("photoconversion")["cm_per_v"] == 7.68
@@ -278,7 +289,7 @@ def test_other_channels_while_it_waits_for_events(still):
     s = ready(still)
     still.cfg["channels"] = list(reversed(still.cfg["channels"]))
     s.listen()
-    assert "photoconversion" in s.armed and s._finder is None  # it looks for its channel again
+    assert "photoconversion" in s.armed and s._watches == {"photoconversion": None}  # it looks for its channel again
     still.cfg["channels"] = [c for c in still.cfg["channels"] if c["name"] != still.cfg["events"]["running"]["channel"]]
     s.listen()
     assert not s.armed

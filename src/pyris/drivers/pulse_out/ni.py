@@ -3,6 +3,9 @@
 Digital lines of port0 and analog outputs (0 or 5 V, or the waves of the function generator) of the same board are two parts of it, which start with
 the same edge. The auxiliary recorder samples its inputs on the board at the same time, so nothing here may reset the device.
 
+A part can instead wait to be called, for modules that start with a trigger of their own (engine/triggers/): it has one task with the lines of all these modules, and
+plays the pulses of one of them. Those of the module that was called last are still in its memory; of another one they are written first, which takes some ms.
+
 The board plays from a buffer of BUFFER_S, which is full before the start trigger. A thread refills it if the pattern is longer. Nothing is ever played
 twice: a board that runs dry stops and holds its last sample. The pieces end between two pulses wherever that is possible, so its lines are low then; the
 thread sees it, sets them low in any case, and problem() says so. A block of current (engine/stim/current.py) is longer than a piece: there the board holds
@@ -12,7 +15,8 @@ The digital lines need a clock of their own that a trigger input can start. NI X
 https://www.ni.com/en/support/documentation/supplemental/16/major-differences-between-e-series--m-series--and-x-series-ni-da.html; their analog outputs do.
 
 Not yet run on a board. CHECK there with an oscilloscope: first pulse after the start trigger, a pattern longer than BUFFER_S, all lines low after the
-last pulse, after Stop, when the program is closed and when it is ended by force in the middle of a pulse. The VR controller plays with the clock of the analog outputs as well: an ao line of the same
+last pulse, after Stop, when the program is closed and when it is ended by force in the middle of a pulse; with two modules that wait for different triggers, that each
+one gives its own pulses, and how long that takes. The VR controller plays with the clock of the analog outputs as well: an ao line of the same
 board cannot be used while it does.
 """
 
@@ -24,7 +28,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from ...engine.auxrec.last_resort import LastResort
-from ...engine.auxrec.pulse_out import PulseOut, is_digital, split_line
+from ...engine.auxrec.pulse_out import PulseOut, is_digital, parts_of, split_line
 from ...engine.device import Wire
 from ...engine.stim.own import BOARD_V
 from ...engine.stim.precision import BoardLimits
@@ -38,6 +42,17 @@ class Supply:
     digital: bool
     total: int
     sent: int = 0
+
+
+@dataclass
+class OnCall:
+    """A part of the board that waits to be called."""
+    task: object
+    lines: list
+    digital: bool
+    loaded: str = ""  # whose pulses are in its memory
+    waits: bool = False  # for the clock of the analog outputs
+    fired: bool = False
 
 
 def set_low(lines) -> None:
@@ -57,6 +72,8 @@ class NiPulseOut(PulseOut):
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)
         self._supplies: list[Supply] = []
+        self._on_call: dict[bool, OnCall] = {}  # digital lines or not -> its task
+        self._plays: dict = {}  # name -> its plays, of those that are called
         self._lines: tuple = ([], [])  # digital, analog: those that were used
         self._thread, self._halt = None, threading.Event()
         self._problem, self._given = "", 0
@@ -112,16 +129,24 @@ class NiPulseOut(PulseOut):
             raise
         return task
 
-    def load(self, plays, at_once=False) -> None:
+    def load(self, plays, on_call=None) -> None:
         from nidaqmx.constants import AcquisitionType, Edge, RegenerationMode
         self.end()
-        parts = {True: [p for p in plays if is_digital(p.line)], False: [p for p in plays if not is_digital(p.line)]}
-        self._lines = tuple(list(dict.fromkeys([*old, *(p.line for p in parts[d])])) for old, d in zip(self._lines, (True, False)))
+        self._plays = dict(on_call or {})
+        called = [p for its in self._plays.values() for p in its]
+        parts = {d: [p for p in plays if is_digital(p.line) == d] for d in (True, False)}
+        self._lines = tuple(list(dict.fromkeys([*old, *(p.line for p in (*parts[d], *called) if is_digital(p.line) == d)])) for old, d in zip(self._lines, (True, False)))
         self._low()
         self._last_resort.watch(self._lines)
-        total = self.length(plays)
-        buffer = total if at_once else min(total, round(self.BUFFER_S * self.rate))  # fire() plays the same buffer again and again
+        total = self.length(plays) if plays else 0
+        buffer = min(total, round(self.BUFFER_S * self.rate))
         try:
+            for digital, make in ((True, self._digital), (False, self._analog)):
+                lines = list(dict.fromkeys(p.line for p in called if is_digital(p.line) == digital))
+                if lines:
+                    self._on_call[digital] = OnCall(make(lines), lines, digital)
+            if self._plays:
+                self._prepare(next(iter(self._plays)))  # the board says now if it cannot do that
             for digital, make in ((True, self._digital), (False, self._analog)):
                 its = parts[digital]
                 if not its:
@@ -134,20 +159,16 @@ class NiPulseOut(PulseOut):
                 task.out_stream.output_buf_size = buffer
                 if buffer < total:
                     task.out_stream.regen_mode = RegenerationMode.DONT_ALLOW_REGENERATION
-                if not at_once:
-                    task.triggers.start_trigger.cfg_dig_edge_start_trig(self.start_in, Edge.RISING)
-                elif digital and parts[False]:  # started by software, the digital lines together with the analog ones
-                    task.triggers.start_trigger.cfg_dig_edge_start_trig(f"/{split_line(its[0].line)[0]}/ao/StartTrigger", Edge.RISING)
+                task.triggers.start_trigger.cfg_dig_edge_start_trig(self.start_in, Edge.RISING)
             for s in self._supplies:
                 while self._send(s, buffer - s.sent):
                     pass
-            if not at_once:
-                for s in self._supplies:
-                    s.task.start()
+            for s in self._supplies:
+                s.task.start()
         except Exception:
             self.end()
             raise
-        if not at_once:
+        if self._supplies:
             self._halt = threading.Event()
             self._thread = threading.Thread(target=self._keep_supplied, args=(self._halt,), name="pulses", daemon=True)
             self._thread.start()
@@ -187,11 +208,47 @@ class NiPulseOut(PulseOut):
                 problem += f" Its lines may be high: {again}. Switch the stimulator off."
             self._problem = problem
 
-    def fire(self) -> None:
-        for s in self._supplies:
-            s.task.stop()  # over since the last call; the samples stay in the board's buffer
-        for s in self._supplies:  # digital first: it waits for the analog one
-            s.task.start()
+    def _prepare(self, name: str) -> list[OnCall]:
+        """The parts that these pulses need, digital first, stopped and with the pulses in their memory."""
+        from nidaqmx.constants import AcquisitionType, Edge
+        plays = self._plays[name]
+        parts = [self._on_call[d] for d in (True, False) if d in parts_of(plays)]
+        for c in parts:
+            if c.fired:
+                c.task.stop()  # over since the last call; the samples stay in the board's memory
+        n = self.length(plays)
+        for c in parts:
+            if c.loaded == name:
+                continue
+            its = {p.line: p for p in plays}
+            if c.digital:
+                values = np.zeros((len(c.lines), n), bool)
+                for row, line in zip(values, c.lines):
+                    if line in its:
+                        row[:] = self.samples([its[line]], 0, n)[0]
+            else:
+                values = np.stack([self.volts(its[line], n) if line in its else np.zeros(n) for line in c.lines])
+            c.loaded = ""
+            c.task.timing.cfg_samp_clk_timing(self.rate, sample_mode=AcquisitionType.FINITE, samps_per_chan=n)
+            if abs(float(c.task.timing.samp_clk_rate) - self.rate) > 1e-6 * self.rate:
+                raise RuntimeError(f"the board cannot give {self.rate:g} samples per second.")
+            c.task.out_stream.output_buf_size = n
+            if c.digital and len(parts) > 1:  # started by software, the digital lines together with the analog ones
+                c.task.triggers.start_trigger.cfg_dig_edge_start_trig(f"/{split_line(c.lines[0])[0]}/ao/StartTrigger", Edge.RISING)
+            elif c.waits:
+                c.task.triggers.start_trigger.disable_start_trig()
+            c.waits = c.digital and len(parts) > 1
+            c.task.write(values if len(c.lines) > 1 else values[0], auto_start=False, timeout=10.0)
+            c.loaded = name
+        return parts
+
+    def fire(self, name) -> bool:
+        if any(c.fired and not c.task.is_task_done() for d, c in self._on_call.items() if d in parts_of(self._plays[name])):
+            return False
+        for c in self._prepare(name):  # digital first: it waits for the analog one
+            c.task.start()
+            c.fired = True
+        return True
 
     def problem(self) -> str:
         return self._problem
@@ -212,7 +269,7 @@ class NiPulseOut(PulseOut):
         self._last_resort.close()
 
     def _stop(self) -> None:
-        supplies, self._supplies = self._supplies, []
+        supplies, self._supplies, self._on_call = [*self._supplies, *self._on_call.values()], [], {}
         failed = []
         for s in supplies:
             try:

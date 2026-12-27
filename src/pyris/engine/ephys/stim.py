@@ -98,7 +98,7 @@ class EphysStim(StimControl):
         self.e._msg(f"The command is given in steps of {in_words(us)}.")
 
     def own_refused(self):
-        return "The boards of this program have no line for modules of your own: make them on the auxiliary computer."
+        return "The boards of this program have no line for modules of your own: make them with the auxiliary recorder."
 
     # ------------------------------------------------------------------ current through electrodes
     def problems(self, key):

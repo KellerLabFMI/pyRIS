@@ -106,7 +106,7 @@ class NiGalvos(NiResonant):
             self._put_piezo(float(wave["piezo"][0]) if "piezo" in wave else plan.piezo_v[0])
         self._volts(["galvo_x", "galvo_y"], [wave["galvo_x"][0], wave["galvo_y"][0]])
         if "piezo" in wave:
-            self.first_layer_v, self.layered, self.piezo_at = plan.piezo_v[0], True, None
+            self.piezo_rest_v, self.layered, self.piezo_at = plan.piezo_offset_v, True, None
         t = self.task = nidaqmx.Task()
         for k, row in wave.items():
             top = max(1.0, float(np.abs(row).max()))
@@ -124,6 +124,8 @@ class NiGalvos(NiResonant):
 
     def moving(self):
         return self.task is not None and self.task.out_stream.total_samp_per_chan_generated > 0
+
+    swings = False
 
     def resonance(self, is_on):
         """There is no resonant mirror."""

@@ -602,7 +602,8 @@ class Core:
         """Other units for 1 at an input, or a signal that comes to another input. A file keeps its scale and its channels: during a recording the
         samples are converted; otherwise the scale changes, and what is kept from before is converted."""
         self.cfg["channels"] = self.device.cfg["channels"] = channels
-        order = [self._inputs.index(c["input"]) for c in channels]
+        # simulated devices also run while several inputs are not entered yet: then the place in the list tells them apart
+        order = [self._inputs.index(c["input"]) if c["input"] or "" not in self._inputs else k for k, c in enumerate(channels)]
         self._order = None if order == list(range(len(order))) else order
         new = np.array([self.device.per_bit(c) for c in channels])
         old = new if self.per_bit is None else self.per_bit
@@ -1373,7 +1374,7 @@ class Core:
         elif (short := round(float(self.cfg["recorder"]["pre_s"]) * self.rate) - (part.rise - part.first)) > 0:
             problems.append(f"{short} samples fewer before the start than set: listening had only just started")
         base = f"ephys_{started:%Y%m%d_%H%M%S}_{number}"
-        channels = [{**c, "per_bit": k} for c, k in zip(self.cfg["channels"], self.per_bit)]
+        channels = [{**c, **self.device.place(c), "per_bit": k} for c, k in zip(self.cfg["channels"], self.per_bit)]
         d = self.device
         ending = self.cfg["file_ending"]
         folder = Path(self.cfg["_folder"])

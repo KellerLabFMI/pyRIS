@@ -36,6 +36,9 @@ imaging, an EEG or an ephys recorder, on the same computer or on another one.
   - *Name*: choose one of the lab's known signals (`devices/signal-*.yaml`), which also fills in values, key and description, or type a
     new name. A new name stays in your list.
   - The trigger channel is always saved and keeps its name in the file (`shutter`), because the analysis programs look for it.
+  - *Test inputs*, beside the table, shows what each input reads now, its lowest and highest value in the last 2 s, and the signal of the one you choose, to check
+    the wires. It needs the program to listen, and shows a new channel once it is applied. Outputs are not switched here: valves have their test on the
+    Training page.
   - The table, the trigger and your own names are in the user profile that is open, or in `settings.yaml` of the setup if there is none.
 - **Sampling rate:** in Settings, *Board*. The highest rate that the connected board can give is above this field, and below the table of the Channels page, where it follows the
   table while you add and remove channels. Most boards read their inputs one after the other, so it is shared by all channels in the table, also by those that are neither shown nor saved. A
@@ -45,6 +48,8 @@ imaging, an EEG or an ephys recorder, on the same computer or on another one.
 
 - **Stimulation:** the page *Stimulation* gives the pulses for ECT, TMS, opto and so on, started by the start trigger: see [Stimulation](stimulation.md).
 - **Training:** the page *Training* gives the mouse water or an air puff for its licks: see [Training](training.md).
+- **Triggers:** every trace, and what the other programs record (ROIs, electrophysiology, behaviour camera and so on), can start a stimulation, an air puff, water or an event of your own, also from another
+  computer: see [Triggers](triggers.md).
 
 ## The page VR controller
 

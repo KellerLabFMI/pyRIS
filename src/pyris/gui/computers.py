@@ -8,7 +8,7 @@ from labstyle import SIZE
 
 from ..engine import streams
 from ..engine.config import save_overrides
-from ..engine.stim.control import PLACES
+from ..engine.stim.places import AUX, IMAGING, Places
 from . import theme
 
 # as a section of the Settings page. It has no fields: a choice counts at once
@@ -21,6 +21,7 @@ class ComputersPart(QtWidgets.QWidget):
         """here: imaging | aux, the computer that this program is for."""
         super().__init__()
         self.cfg, self.boxes = cfg, {}
+        there = Places(cfg, here)
         grid = QtWidgets.QGridLayout(self)
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setHorizontalSpacing(2 * SIZE["gap"])
@@ -35,8 +36,8 @@ class ComputersPart(QtWidgets.QWidget):
                 box = self.boxes[stream, name] = QtWidgets.QComboBox()
                 box.setAccessibleName(f"Computer of {name}")
                 box.addItem("Not used with this setup", None)
-                for place, words in PLACES.items():
-                    box.addItem(words[4].upper() + words[5:] + (" (this one)" if place == here else ""), place)
+                for place in (IMAGING, AUX):
+                    box.addItem(there.computer(place) + (" (this one)" if place == here else ""), place)
                 box.activated.connect(lambda _=0, s=stream: self._chosen(s))
                 grid.addWidget(QtWidgets.QLabel(name), row, 0)
                 grid.addWidget(theme.label(streams.title(stream, name)), row, 1)
@@ -52,7 +53,7 @@ class ComputersPart(QtWidgets.QWidget):
 
     def load(self) -> None:
         for (stream, name), box in self.boxes.items():
-            box.setCurrentIndex(max(0, box.findData((self.cfg.get(stream) or {}).get(name))))
+            box.setCurrentIndex(max(0, box.findData(streams.named(self.cfg, stream).get(name))))
 
     def _chosen(self, stream: str) -> None:
         old = dict(self.cfg.get(stream) or {})

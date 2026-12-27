@@ -11,18 +11,21 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 from pathlib import Path
 
 import yaml
 
-from . import renamed
+from . import lightpath, renamed
 from .savefile import write_text
 from .stim.settings import stim_defaults
+from .triggers.share import SHARE
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_CONFIG_PATH = REPO_ROOT / "rigs" / "rig1-wf-2c" / "rig.yaml"
 
 DEFAULTS: dict = {
+    "traces": dict(SHARE),  # what other computers may take for triggers: engine/triggers/share.py
     "save_folder": "data",
     "camera_folders": ["", ""],  # movies of camera 0, 1 in their own folders ("" = save_folder)
     # The folder on the NAS that all setups share, one file per number: see engine/stackid.py. Empty: not in production,
@@ -45,6 +48,7 @@ DEFAULTS: dict = {
     "vr": {},  # and for the virtual reality and the VR controller: {rig4-2p-aux: aux}
     "behaviour": {},  # and for the behaviour camera: {behaviour-camera: aux}
     "started_by": "",  # who starts a recording: empty the imaging, or the name of one of these setups. See gui/ephys/starter.py
+    "follows": {},  # setup of a page: which imaging it records along with, if there are several kinds: either, or the name of one. See gui/mixed_window.py
     "ephys_folders": "",  # for the data viewer: where ePhys, auxiliary recorder, photometry and behaviour camera of other computers save, with ; in between
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost (engine/lostframes.py)
     "file_prefix": "S1-T",
@@ -72,6 +76,7 @@ DEFAULTS: dict = {
     # pco.edge 4.2 CL sensor model. The line time is read from the camera when it opens;
     # the value here is used by the simulator and for planning without a camera.
     "sensor": {
+        "pixel_um": None,  # size of a pixel, from the file of the camera in devices/; only for the ray diagram
         "width": 2048,
         "height": 2048,
         "line_time_us": 9.76,  # fast scan (272 MHz), about 100 Hz full frame
@@ -108,6 +113,9 @@ DEFAULTS: dict = {
         # board: a trigger from the board starts every frame. camera: the camera has no trigger and runs at its own
         # rate; its exposure output (camera_exposure_in) then plays the LED pattern of each frame
         "frames_started_by": "board",
+        # board: this one. listener: the board of a Listener, for LEDs in turn if this board has no clock for its lines (ledswitch.py). The
+        # LEDs and the camera's exposure output are then wired there, and leds.do_line is not used. Only with frames_started_by: camera
+        "leds_by": "board",
         "camera_trigger_lines": ["port0/line0", "port0/line1"],
         "trigger_pulse_us": 100,
         "laser_line": "port0/line4",
@@ -258,16 +266,30 @@ def camera_timed(cfg: dict) -> bool:
     return by == "camera"
 
 
+def leds_apart(cfg: dict) -> bool:
+    """The LEDs are switched by the board of a Listener (ledswitch.py)."""
+    by = cfg["board"].get("leds_by", "board")
+    if by not in ("board", "listener"):
+        raise ValueError(f"board.leds_by is board or listener, not {by}.")
+    if by == "listener" and not camera_timed(cfg):
+        raise ValueError("board.leds_by: listener needs a camera that runs at its own rate (board.frames_started_by: camera).")
+    return by == "listener"
+
+
 def stands_in(cfg: dict) -> bool:
     """A setup from the start window that runs simulated: a line that nobody has entered yet is taken as if it were there. Only while the
     program runs, never in the settings, so that it cannot get into a rig file or a profile and from there to real hardware."""
     return bool(cfg.get("_simulate")) and bool((cfg.get("rig") or {}).get("made_in_pyris"))
 
 
+def board_simulated(cfg: dict) -> bool:
+    return bool(cfg.get("_simulate")) or cfg["hardware"].get("board") == "simulated"
+
+
 def exposure_inputs(cfg: dict) -> list[str]:
     """Counter input terminal of each camera's exposure output ('' = not wired)."""
     ins = list(cfg["board"].get("camera_exposure_in") or [])
-    if stands_in(cfg) and camera_timed(cfg):
+    if camera_timed(cfg) and (stands_in(cfg) or leds_apart(cfg) and board_simulated(cfg)):
         ins = [ins[i] if i < len(ins) and ins[i] else "a simulated input" for i in range(len(cfg["cameras"]))]
     return [str(ins[i]).strip() if i < len(ins) and ins[i] else "" for i in range(len(cfg["cameras"]))]
 
@@ -336,7 +358,21 @@ def complete(cfg: dict) -> dict:
     return cfg
 
 
-PARTS = ("vrcontrol", "vr", "eeg", "behaviour")  # folders in that of a setup: programs with settings of their own that belong to it (rigs.py)
+# folders in that of a setup: programs with settings of their own that belong to it (rigs.py). Those made in the start window are called like their engine
+PARTS = ("vrcontrol", "vr", "eeg", "widefield", "twophoton", "fiber", "ephys", "electrodes", "auxrec", "photometry", "behaviour")
+_PART = re.compile(rf"({'|'.join(PARTS)})(-[2-9])?")  # widefield-2: a second one of this kind in the same setup
+
+
+def kind_of(name: str) -> str:
+    """Which of PARTS this folder is, also for a second one of the same kind. Empty: none, so it is a unit."""
+    found = _PART.fullmatch(name)
+    return found[1] if found else ""
+
+
+def part_files(folder: Path) -> list[Path]:
+    """The rig files of the parts in the folder of a setup, in the order of PARTS."""
+    files = [p for p in folder.glob("*/rig.yaml") if kind_of(p.parent.name)]
+    return sorted(files, key=lambda p: (PARTS.index(kind_of(p.parent.name)), p.parent.name))
 
 
 def _above(path: Path) -> Path | None:
@@ -347,12 +383,18 @@ def _above(path: Path) -> Path | None:
 def whole_setup(path: Path) -> Path | None:
     """The rig file above this one, if this is one unit of a setup that has several (rigs/<setup>/A/rig.yaml). None for a part: it does not have
     the settings of the setup that it is in."""
-    return None if path.parent.name in PARTS else _above(path)
+    return None if kind_of(path.parent.name) else _above(path)
 
 
 def around_part(path: Path) -> Path | None:
     """The rig file of the setup that this part is in (rigs/<setup>/vrcontrol/rig.yaml)."""
-    return _above(path) if path.parent.name in PARTS else None
+    return _above(path) if kind_of(path.parent.name) else None
+
+
+def _beside(path: Path) -> Path | None:
+    """The rig file of the setup, if this is a part that records by itself beside it: with stack IDs of its own (lightpath.py). None for all others."""
+    setup = around_part(path)
+    return setup if setup is not None and (read_yaml(path).get("rig") or {}).get("beside") else None
 
 
 def setup_id(path: Path) -> str:
@@ -428,7 +470,7 @@ LAB_KEYS = ("stack_id_folder", "current_stack_id_file", "mouse_folder")  # not t
 
 def apply_lab(cfg: dict, path: Path) -> dict:
     """What the private settings say about LAB_KEYS comes before saved settings and profiles, which may hold an older value."""
-    files = [read_yaml(private_file(p)) for p in (whole_setup(path), path) if p is not None]
+    files = [read_yaml(private_file(p)) for p in (whole_setup(path) or _beside(path), path) if p is not None]
     cfg["_lab"] = [k for k in LAB_KEYS if any(k in f for f in files)]
     rig = read_rig(path)
     cfg.update({k: rig[k] for k in cfg["_lab"]})
@@ -456,7 +498,10 @@ def read_rig(path: Path) -> dict:
     """Defaults and rig file. Files of a setup are in its own folder unless the rig file says otherwise.
     A unit of a larger setup has what the rig file above says, and over it what its own file says.
     Over each of them comes its private file."""
-    data = {}
+    data, setup = {}, _beside(path)
+    if setup is not None:  # its numbers and mice are those of the setup, and its files go where those of the setup go
+        whole = _merge(read_yaml(setup), read_yaml(private_file(setup)))
+        data = {k: whole[k] for k in (*LAB_KEYS, "save_folder", "records_folder") if k in whole}
     for p in (whole_setup(path), path):
         if p is not None:
             data = _merge(_merge(data, read_yaml(p)), read_yaml(private_file(p)))
@@ -467,6 +512,11 @@ def read_rig(path: Path) -> dict:
         base = complete(copy.deepcopy(base))
         blank(base)
     cfg = _merge(base, data)
+    if setup is not None and lightpath.path_of(rig.get("beside")) == lightpath.SEPARATE and "current_stack_id_file" in cfg \
+            and rig.get("engine", "widefield") in ("widefield", "twophoton", "fiber"):  # they write it, all others read that of the setup
+        # both can record at once, and who listens to the one must not read the number of the other
+        file = Path(cfg["current_stack_id_file"])
+        cfg["current_stack_id_file"] = file.with_name(f"{file.stem}-{path.parent.name}{file.suffix}").as_posix()
     if path.name == "rig.yaml":
         if "optics_file" not in data:
             cfg["optics_file"] = _short(path.with_name("optics.yaml"))
@@ -510,7 +560,7 @@ SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "stor
 
 
 SESSION_KEYS += ("brain", "save_folders",  # of the sources with a folder of their own, see files.raw_folder
-                 "lick_training",
+                 "lick_training", "behaviour_events",
                  "file_ending")  # what a board for electrodes records
 
 
