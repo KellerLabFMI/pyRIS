@@ -399,6 +399,32 @@ def test_a_disk_that_slows_down_is_told(make, monkeypatch):
     assert [t for _, lv, t in e.log if "it has 2000" in t and lv == "ERROR"]
 
 
+def test_a_disk_that_stops_ends_the_light(make):
+    e = make()
+    turn(e)
+    e.start_live()
+    for wrong in (lambda: e.confocal.spin(False),):
+        with pytest.raises(RuntimeError, match="Light is on"):
+            wrong()
+    e.confocal.device("disk").spin(False)  # by itself, or by hand at the unit
+    poll(e, lambda: e.state == "idle" and shutter(e) is False)
+    assert [t for _, lv, t in e.log if "the disk stands" in t and lv == "ERROR"]
+
+
+def test_light_switched_by_hand_needs_a_disk_that_turns(make):
+    e = make()
+    with pytest.raises(RuntimeError, match="disk stands"):
+        e.set_output("led:0", True)
+    e.set_output("led:0", False)
+    turn(e)
+    e.set_output("led:0", True)
+    poll(e, lambda: (e.board_static or {}).get("leds", [False])[0])
+    with pytest.raises(RuntimeError, match="Light is on"):
+        e.confocal.spin(False)
+    e.confocal.device("disk").spin(False)
+    poll(e, lambda: not (e.board_static or {}).get("leds", [False])[0])
+
+
 def test_limits(make):
     e = make()
     c = e.confocal

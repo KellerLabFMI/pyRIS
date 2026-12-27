@@ -30,11 +30,12 @@ move over the camera, a tunable lens for volumes, and an image splitter as two c
 ## Panel "Spinning disk"
 
 - A run is refused while the disk stands, is not at its speed yet, or its shutter is closed. Light on one place of a standing disk can damage it.
+- While light is on, the disk cannot be stopped from pyRIS. If it stops by itself, pyRIS ends the run and switches the light off.
 - **Scans per exposure**: how often the pinholes cover the image while one is taken. With 1.6 scans, some places get light twice and others once, which
   gives stripes. pyRIS warns when the stripes are more than 1 % of the brightness, and offers a speed that fits; if the speed is fixed, an exposure that
   fits. It needs the number of images in one turn, from the maker.
 - Speed, filters and wavelength cannot be changed during a recording. The laser power can, and is then saved with its time.
-- If the disk loses its speed during a recording, the recording goes on, and pyRIS says it at once and in the result.
+- If the disk turns at a wrong speed during a recording, the recording goes on, and pyRIS says it at once and in the result.
 
 At the end of the program the shutter closes first, then the disk stops.
 

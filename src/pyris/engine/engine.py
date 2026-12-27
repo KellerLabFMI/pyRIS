@@ -1591,6 +1591,8 @@ class Engine(StartsUp):
         self._require_devices(())
         if self.leds_apart and leds is not None and any(leds.values() if isinstance(leds, dict) else leds):
             raise RuntimeError("The LEDs are switched by the Listener: they cannot be tested by hand from here. Use Live with one channel.")
+        if self.confocal is not None and leds is not None and (on := [j for j, v in (leds.items() if isinstance(leds, dict) else enumerate(leds)) if v]):
+            self.confocal.require(on)
         d = {}
         if tests is not None:
             d["tests"] = tests

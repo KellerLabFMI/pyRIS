@@ -35,7 +35,7 @@ class Confocal:
         self.engine, self.cfg = engine, engine.cfg
         self.kinds = present(self.cfg)
         self.changes: list[tuple] = []  # (time, words) during a recording
-        self._told = 0.0
+        self._told = self._off_t = 0.0
         self.links = {k: self._link(k) for k in self.kinds}
 
     def _link(self, kind: str) -> Link:
@@ -82,6 +82,14 @@ class Confocal:
         if self.engine.state == "recording":
             raise RuntimeError(f"{what} cannot be changed during a recording.")
 
+    def _light_on(self) -> bool:
+        """In a run, or switched on by hand on the Devices page."""
+        return self.engine.state in ("live", "recording") or any((self.engine.board_static or {}).get("leds") or ())
+
+    def _stands(self) -> bool:
+        s = self.state("disk")
+        return s.get("spinning") is False and s.get("in_beam") is not False
+
     def set_speed(self, rpm: float) -> None:
         self._not_recording("The speed of the disk")
         d = self.device("disk")
@@ -91,6 +99,8 @@ class Confocal:
 
     def spin(self, on: bool) -> None:
         self._not_recording("The disk")
+        if not on and self._light_on():
+            raise RuntimeError("Light is on: a disk that stands in it can be damaged. Press Stop first.")
         self._do("disk", "Disk turns" if on else "Disk stops", lambda d: d.spin(on), "spin")
 
     def set_disk_shutter(self, is_open: bool) -> None:
@@ -99,6 +109,8 @@ class Confocal:
 
     def set_in_beam(self, on: bool) -> None:
         self._not_recording("The disk")
+        if on and self._light_on() and self.state("disk").get("spinning") is False:
+            raise RuntimeError("Light is on, and the disk stands: it could be damaged. Press Stop first.")
         self._do("disk", f"Disk {'in' if on else 'out of'} the light path", lambda d: d.set_in_beam(on), "in beam")
 
     def set_part(self, name: str, position: int) -> None:
@@ -182,7 +194,7 @@ class Confocal:
                 raise RuntimeError(f"{NAMES[k]}: not connected{': ' + link.error if link.error else ''}. Check it on the Devices page.")
         s = self.state("disk")
         if s and s.get("in_beam") is not False:
-            if s.get("spinning") is False:
+            if self._stands():
                 raise RuntimeError("The disk stands: light on one place of it can damage it, and only its pinholes would be seen. Press Disk stands to start it.")
             if why := self._off_speed():
                 raise RuntimeError(f"The disk is not at its speed yet: {why}. Wait a moment, then start again.")
@@ -226,6 +238,20 @@ class Confocal:
             for error in link.take_errors():
                 self.engine._msg(error, "ERROR")
         job, now = self.engine.job, time.time()
+        if self._stands() and self._light_on() and not (job or {}).get("stop_requested"):
+            if now - self._off_t < 2:  # the board was told and has not confirmed it yet
+                return
+            self._off_t = now
+            why = "the disk stands. The light was switched off, because it can damage a disk that stands"
+            self.close_light()
+            if job is not None:
+                job["disk_problem"] = f"spinning disk: {why}"
+                self.engine._msg(f"Spinning disk: {why}.", "ERROR")
+                self.engine.stop()
+            else:
+                self.engine._msg(f"Spinning disk: {why}.", "ERROR")
+                self.engine.set_static(leds=[False] * len(self.cfg["leds"]))
+            return
         if job is None or job["kind"] != "record" or "disk" not in self.kinds or job.get("stop_requested") or now - self._told < DISK_TOLD_S:
             return
         why = "it does not answer" if not self.links["disk"].connected else "" if self.state("disk").get("in_beam") is False else self._off_speed()
