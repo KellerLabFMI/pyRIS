@@ -116,7 +116,7 @@ def engine(tmp_path):
     e.shutdown()
 
 
-def done(e, seconds=60):
+def done(e, seconds=300):  # on a busy computer it took more than 60
     end = time.time() + seconds
     while e.psf.busy:
         e.poll()
