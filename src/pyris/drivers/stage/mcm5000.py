@@ -3,8 +3,12 @@
 It takes text commands (Thorlabs' list "BScopeCommands v1.3", as the lab's present program uses them): /<motor>A<counts>R
 goes to a position, /<motor>?8R asks for the encoder (answer /0<counts>R), /<motor>TR stops. 9600 baud.
 
-Motor number, counts per µm (rotation: per degree) and the allowed travel of every axis are in the rig file. An axis
+Motor number, counts and steps per µm (rotation: per degree) and the allowed travel of every axis are in the rig file. An axis
 without them is not used, and without any the driver refuses to open.
+
+The encoder counts one thing and A takes another: Iris reads x with 2 counts per µm and moves it with 25.6 steps per µm
+(getPosMCM5000.vi, moveAbsMCM5000.vi). A move is ordered from the step position (?0) that belongs to the present place, so it
+is right also if encoder and steps do not have the same zero.
 
 The commands have no checksum. The control box beside the microscope moves the same motors: Stage in
 engine/twophoton/devices.py watches for movement that was not ordered. If the box shares the serial line of this PC, no
@@ -44,7 +48,8 @@ class Mcm5000(Stage):
         Wire("stage.shared_line", "Does the control box send on the same serial line?", "choice",
              options=((True, "yes: pyRIS leaves the stage alone"), (False, "no: only one can send at a time"))),
         Wire("stage.axes.*.motor", "Motor number", "number", needed=False, hint="An axis without it is not used"),
-        Wire("stage.axes.*.counts", "Counts per µm, or per degree", "number", needed=False),
+        Wire("stage.axes.*.counts", "Encoder counts per µm, or per degree", "number", needed=False),
+        Wire("stage.axes.*.steps", "Motor steps per µm, or per degree", "number", needed=False),
         Wire("stage.axes.*.min", "Lowest position allowed", "number", needed=False),
         Wire("stage.axes.*.max", "Highest position allowed", "number", needed=False),
     )
@@ -62,7 +67,7 @@ class Mcm5000(Stage):
                                "Stage (stage.shared_line). To see its position only: Settings, Stage (stage.read_while_locked)")
         entered = {a: x for a, x in self.d["axes"].items() if x.get("motor") is not None}
         for a, x in entered.items():
-            self.need(x, f"stage.axes.{a}", "counts", *(() if self.read_only else ("min", "max")))
+            self.need(x, f"stage.axes.{a}", "counts", *(() if self.read_only else ("steps", "min", "max")))
         if not entered:
             raise RuntimeError("no axis has a motor number in the rig file (stage.axes)")
         self.axes = tuple(a for a in self.axes if a in entered)
@@ -83,9 +88,9 @@ class Mcm5000(Stage):
         self.port.write(f"/{self.d['axes'][axis]['motor']}{command}\r".encode("ascii"))
         return self.port.read_until(b"\r").decode("ascii", errors="replace").strip()
 
-    def _factor(self, axis):
+    def _factor(self, axis, what="counts"):
         x = self.d["axes"][axis]
-        return float(x["counts"]) * (-1 if x.get("invert") else 1)
+        return float(x[what]) * (-1 if x.get("invert") else 1)
 
     def position(self):
         out = {a: self._at(a) for a in self.axes}
@@ -94,8 +99,16 @@ class Mcm5000(Stage):
         self._seen = out
         return out
 
+    def _number(self, axis, what=8):
+        n, answer = _counts_of(self.port, self.d["axes"][axis]["motor"], what)
+        if n is None:
+            raise RuntimeError(f"the stage answered {answer!r} to the position of {axis}")
+        return n
+
     def _at(self, axis):
         counts, answer = _counts_of(self.port, self.d["axes"][axis]["motor"])
+        if counts is None and self._seen is not None and re.search("UL|LL", answer):  # it stands at a limit and tells no number: the last one, as Iris does
+            return self._seen[axis]
         if counts is None:
             raise RuntimeError(f"the stage answered {answer!r} to the position of {axis}")
         return counts / self._factor(axis)
@@ -117,13 +130,21 @@ class Mcm5000(Stage):
             port.close()
 
     def _move(self, target):
+        if self.read_only:
+            raise RuntimeError(LOCKED)
         for a in target:
             if a not in self.axes:
                 raise RuntimeError(f"the axis {a} is not entered in the rig file")
-        for a, v in target.items():
-            answer = self._ask(a, f"A{round(v * self._factor(a))}R")
+        to = {a: self._steps_for(a, v) for a, v in target.items()}  # all are known before anything moves
+        for a, steps in to.items():
+            answer = self._ask(a, f"A{steps}R")
             if "ok" not in answer:
                 raise RuntimeError(f"the stage answered {answer!r} to a move of {a}")
+
+    def _steps_for(self, axis, v):
+        """Where the motor has to go for the position v. The steps are asked before and after the encoder, because the axis may be moving."""
+        before, at, after = self._number(axis, 0), self._number(axis) / self._factor(axis), self._number(axis, 0)
+        return round((before + after) / 2 + (v - at) * self._factor(axis, "steps"))
 
     def _stop(self):
         if self.read_only:

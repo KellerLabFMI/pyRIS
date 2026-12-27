@@ -112,7 +112,9 @@ def sections(cfg: dict) -> list[tuple]:
     for a in cfg["stage"]["axes"]:
         per = "degree" if a == "rotation" else "µm"
         axes[a] = [F(("stage", "axes", a, "motor"), f"{AXES[a]}: motor number", "number"),
-                  F(("stage", "axes", a, "counts"), f"{AXES[a]}: counts per {per}", "number"),
+                  F(("stage", "axes", a, "counts"), f"{AXES[a]}: encoder counts per {per}", "number", tip="In which the position is read"),
+                  F(("stage", "axes", a, "steps"), f"{AXES[a]}: motor steps per {per}", "number",
+                    tip="In which a move is ordered. Not the same as the counts. Negative if the motor counts against its encoder"),
                   F(("stage", "axes", a, "min"), f"{AXES[a]}: lowest position", "number"),
                   F(("stage", "axes", a, "max"), f"{AXES[a]}: highest position", "number"),
                   F(("stage", "axes", a, "invert"), f"{AXES[a]}: other direction", "bool")]

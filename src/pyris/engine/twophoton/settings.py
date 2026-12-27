@@ -168,8 +168,9 @@ TWOPHOTON: dict = {
         # Read the position of a real stage also while that is so, to show it, as Iris did. Only questions are sent, but one can still garble a command
         # of the control box. Settings, Stage: "Show the position while that is locked"
         "read_while_locked": False,
-        # counts_per_um (rotation: per degree), and the travel that is allowed. z is depth: larger is deeper.
-        "axes": {a: {"motor": None, "counts": None, "invert": False, "min": None, "max": None}
+        # counts of the encoder and steps of the motor per µm (rotation: per degree): the position is read in counts and moves are ordered in steps, which
+        # are not alike (Iris: x 2 and 25.6). And the travel that is allowed. z is depth: larger is deeper.
+        "axes": {a: {"motor": None, "counts": None, "steps": None, "invert": False, "min": None, "max": None}
                  for a in ("x", "y", "z_fine", "z_coarse", "rotation")},
         "tolerance": 1.0,  # µm: a go-to has arrived
         "tolerance_deg": 0.1,

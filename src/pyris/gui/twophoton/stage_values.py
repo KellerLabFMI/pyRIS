@@ -29,7 +29,7 @@ def found(course, f) -> tuple[str, str]:
     name, per = AXES[course.axis], "degree" if course.axis == "rotation" else "µm"
     if f.low is not None:
         return "ok", f"{name} may go from {f.low:,.1f} to {f.high:,.1f} {'degrees' if per == 'degree' else per}"
-    words = f"{name} is motor {f.motor}, {f.counts:g} counts per {per}"
+    words = f"{name} is motor {f.motor}, {f.counts:g} counts" + (f" and {f.steps:g} steps" if f.steps else "") + f" per {per}"
     if course.axis.startswith("z"):
         words += ", other direction" if f.invert else ""
     if f.error > GOOD:
@@ -63,7 +63,7 @@ class StageValuesPart(theme.Fold):
         self.sole.toggled.connect(lambda _on: self.update_state())
         v.addWidget(self.sole)
         self.starts = {}
-        for kind, words, tip in (("counts", "Measure counts", "Which motor this axis is, and how much it counts per µm or degree"),
+        for kind, words, tip in (("counts", "Measure counts", "Which motor this axis is, and how many counts and steps it has per µm or degree"),
                                  ("travel", "Measure travel", "How far this axis may go. Needs its counts"),
                                  ("zero", "Check the zero", "Whether the controller still counts from the same zero after it was off. For all motors")):
             b = self.starts[kind] = QtWidgets.QPushButton(words)
@@ -86,8 +86,8 @@ class StageValuesPart(theme.Fold):
             do(*args)
         except Exception as error:
             self.refused = str(error)
-        if self.job.busy:
-            self.sole.setChecked(False)  # holds for one reading
+        if not self.refused:
+            self.sole.setChecked(False)  # holds for one reading, also one that is over already
         self.update_state()
         return not self.refused
 

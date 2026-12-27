@@ -7,7 +7,7 @@ import yaml
 from test_twophoton_engine import make, until
 
 from pyris.engine.twophoton.engine import TwoPhotonEngine
-from pyris.engine.twophoton.stagevalues import check_steps, scale
+from pyris.engine.twophoton.stagevalues import scale, steps_of
 
 
 @pytest.fixture
@@ -15,7 +15,7 @@ def engine(tmp_path):
     cfg = make(tmp_path)
     cfg["stage"]["shared_line"] = True  # as in the rig files
     for x in cfg["stage"]["axes"].values():
-        x.update(motor=None, counts=None, invert=False, min=None, max=None)
+        x.update(motor=None, counts=None, steps=None, invert=False, min=None, max=None)
     e = TwoPhotonEngine(cfg)
     e.wait_ready()
     until(e, lambda: e.position())
@@ -42,24 +42,22 @@ def test_counts_are_worked_out():
     with pytest.raises(ValueError, match="More than one motor"):
         scale("x", [start, {1: 25600, 2: 5000}], 1000, False)
     with pytest.raises(ValueError, match="farther"):
-        scale("x", [start, {1: 100, 2: 50}], 1000, False)
+        scale("x", [start, {1: 90, 2: 50}], 1000, False)
     with pytest.raises(ValueError, match="not back"):
         scale("x", [start, away, away], 1000, False)
     with pytest.raises(ValueError, match="how far"):
         scale("x", [start, away], 0, False)
 
 
-def test_encoder_and_steps_have_to_agree():
+def test_steps_for_each_count():
     zero = ({1: 0, 5: 0}, {1: 0, 5: 0})
-    check_steps(1, zero, ({1: 1000, 5: 0}, {1: 1010, 5: 0}))
-    check_steps(1, ({1: 0}, {1: None}), ({1: 1000}, {1: None}))  # it does not tell its steps
-    for steps in (2560, -1000):
-        with pytest.raises(ValueError, match="somewhere else"):
-            check_steps(1, zero, ({1: 1000, 5: 0}, {1: steps, 5: 0}))
+    assert steps_of(1, zero, ({1: 2000, 5: 0}, {1: 25600, 5: 0})) == 12.8
+    assert steps_of(1, zero, ({1: 2000, 5: 0}, {1: -25600, 5: 0})) == -12.8  # they run against each other
+    assert steps_of(1, ({1: 0}, {1: None}), ({1: 1000}, {1: None})) is None  # it does not tell its steps
     with pytest.raises(ValueError, match="knob"):
-        check_steps(1, zero, ({1: 1000, 5: 0}, {1: 0, 5: 0}))
+        steps_of(1, zero, ({1: 1000, 5: 0}, {1: 0, 5: 0}))
     with pytest.raises(ValueError, match="Motor 5 .* counts nothing"):
-        check_steps(None, zero, ({1: 0, 5: 1}, {1: 0, 5: 5000}))
+        steps_of(None, zero, ({1: 0, 5: 1}, {1: 0, 5: 5000}))
 
 
 def test_counts_travel_and_zero_while_locked(engine):
@@ -76,7 +74,7 @@ def test_counts_travel_and_zero_while_locked(engine):
     assert "not back" in read(e, j.read, hands_off=True) and j.wanted == "back"
     by_hand(e, z_fine=150.0)
     assert not read(e, j.read, hands_off=True) and not j.wanted
-    assert (j.found.motor, j.found.counts, j.found.invert, j.found.error) == (3, 25.6, True, 0)
+    assert (j.found.motor, j.found.counts, j.found.steps, j.found.invert, j.found.error) == (3, 10, 25.6, True, 0)
     j.use()
     j.begin("z_fine", "travel")
     by_hand(e, z_fine=1000.0)
@@ -85,7 +83,7 @@ def test_counts_travel_and_zero_while_locked(engine):
     assert not read(e, j.read, hands_off=True)
     j.use()
     saved = yaml.safe_load(Path(e.cfg["_path"]).with_name("settings.yaml").read_text(encoding="utf-8"))
-    assert saved["stage"]["axes"]["z_fine"] == {"motor": 3, "counts": 25.6, "invert": True, "min": -2000.0, "max": 1000.0}
+    assert saved["stage"]["axes"]["z_fine"] == {"motor": 3, "counts": 10.0, "steps": 25.6, "invert": True, "min": -2000.0, "max": 1000.0}
     assert e.cfg["stage"]["axes"]["z_fine"]["motor"] is None and e.stage_locked and saved["stage"]["shared_line"] is True  # nothing changes now
 
     # the same motor for another axis
@@ -112,7 +110,7 @@ def test_new_counts_take_out_the_old_travel(engine):
     by_hand(e, x=0.0)
     assert not read(e, j.read, hands_off=True)
     j.use()
-    assert e.cfg["_pending"]["stage"]["axes"]["x"] == {"motor": 1, "counts": 25.6, "invert": False, "min": None, "max": None}
+    assert e.cfg["_pending"]["stage"]["axes"]["x"] == {"motor": 1, "counts": 2.0, "steps": 25.6, "invert": False, "min": None, "max": None}
 
 
 def test_moving_stage_is_not_read(engine, monkeypatch):
@@ -199,7 +197,7 @@ def test_part_of_the_settings(engine):
         p.go.click()
         j.join(20)
         p.update_state()
-        assert "motor 3, 25.6 counts per µm" in p.status.text() and p.use.isVisible() and not p.go.isVisible()
+        assert "motor 3, 10 counts and 25.6 steps per µm" in p.status.text() and p.use.isVisible() and not p.go.isVisible()
         p.use.click()
         fields = {f.path[-1]: f for f in w.settings.fields["Stage z"] if f.path[2] == "z_fine"}
         assert fields["motor"].value() == 3 and fields["invert"].value() is True and not p.use.isEnabled()
@@ -207,3 +205,20 @@ def test_part_of_the_settings(engine):
         w.close()
         w.deleteLater()
         app.processEvents()
+
+
+def test_the_tick_goes_out_also_after_a_quick_reading(engine, monkeypatch):
+    from PySide6 import QtWidgets
+
+    from pyris.gui.twophoton.stage_values import StageValuesPart
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    j = engine.stage_values
+    start = j._start
+    monkeypatch.setattr(j, "_start", lambda: (start(), j.join(20)))  # over before the window looks
+    p = StageValuesPart(engine, ("x",), lambda: None)
+    p.caret.click()
+    p.sole.click()
+    p.starts["counts"].click()
+    assert j.wanted == "away" and not p.sole.isChecked() and not p.go.isEnabled()
+    p.deleteLater()
+    app.processEvents()

@@ -184,6 +184,24 @@ def test_an_answer_for_another_motor_is_not_shown(tmp_path, monkeypatch):
     d.close()
 
 
+def test_at_a_limit_the_last_position_stays(tmp_path, monkeypatch):
+    d = mcm5000(tmp_path, monkeypatch, read_while_locked=True)
+    d.open()
+    d.port.strays = [b"/0UL\r"]  # the first motor stands at its upper limit and tells no number
+    assert d.read() == {"x": 100.0, "z_fine": 100.0}
+    d.port.strays = [b"/0?\r"]  # anything else is an error
+    with pytest.raises(RuntimeError, match="position of x"):
+        d.read()
+    d.close()
+
+
+def test_a_stage_that_pyris_moves_needs_its_steps(tmp_path, monkeypatch):
+    d = mcm5000(tmp_path, monkeypatch, read_while_locked=True)  # to show the position, the counts are enough
+    d.cfg["stage"]["shared_line"] = False
+    with pytest.raises(RuntimeError, match="steps"):
+        d.open()
+
+
 def test_the_line_rests_after_an_answer():
     import time
 

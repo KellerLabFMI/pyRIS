@@ -1210,8 +1210,8 @@ and `?0` (steps that were ordered). While the stage is
 locked, `begin` and `read` need `hands_off` for each reading: the user says that nobody touches the control box and that Iris is closed. The box may stay connected, its display and Iris read side by side too; the tick goes out after each. The lock stays as it is.
 Two readings in a row, of at most four, have to agree within 3 counts, encoders and steps: an answer that was garbled or meant for the display of the box is not taken. The motor is the one that counted most; if another moved by more than 5 % of it, the measurement is refused. The counts are the mean
 of the way there and the way back; more than 2 % between them is a warning. z has to be moved up, which gives its direction. The travel is what lies between the two ends that the
-user went to. pyRIS reads the encoder but orders steps, with one number for both: a motor whose encoder and steps
-differ by more than 2 % in the move is refused (`check_steps`). New counts take out a travel that was entered for others, and without one the real stage is not opened. *Enter in the settings* saves for the next start.
+user went to. pyRIS reads the encoder and orders steps, and one µm is not the same number of both (Iris: x 2 counts, 25.6 steps), so an axis has `counts` and `steps`, both from
+the same move (`steps_of`). The driver orders a move from the step position that belongs to the present place, so the two need not have the same zero. New counts take out a travel that was entered for others, and without one the real stage is not opened. *Enter in the settings* saves for the next start.
 
 **Finding a reference again** (`register.py`, `finder.py`).
 
