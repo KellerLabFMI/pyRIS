@@ -14,6 +14,7 @@ import math
 from statistics import median
 
 VENDOR, PRODUCT = 0x04B4, 0x00F9
+PRODUCT_USB2 = 0x00F8  # the same DAQ, if it is connected through USB 2
 WORDS = ("contrast", "gamma", "sharpness")  # the settings of a USB camera that take the three words of a packet, in this order
 FRAME_NUMBER, TRIGGER, RECORDING = "contrast", "gamma", "saturation"  # read, read, written
 QUATERNION = ("saturation", "hue", "gain", "brightness")  # read: w, x, y, z

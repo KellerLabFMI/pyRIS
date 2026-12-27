@@ -118,7 +118,7 @@ def test_only_for_a_miniscope(tmp_path):
 
 
 def table(folder, n=60, first=100.0, held=()):
-    f = ValuesFile(folder / "S1-T5_miniscope.csv", partial(orientation.columns, list(held)))
+    f = ValuesFile(folder / "S1-T5_miniscope.csv", partial(orientation.columns, list(held), []))
     for i in range(n):
         turn = np.radians(i * 12) / 2  # once around in 30 frames
         f.add(i, {"counter": i, "values": {"time_s": first + i / FPS, "trigger": 0, "qw": float(np.cos(turn)), "qx": 0.0, "qy": 0.0, "qz": float(np.sin(turn)),
@@ -139,7 +139,7 @@ def test_the_head_orientation_is_in_line_with_the_images(tmp_path):
 
 
 def test_a_table_without_a_sensor_and_an_empty_one(tmp_path):
-    f = ValuesFile(tmp_path / "S1-T5_miniscope.csv", lambda values: orientation.columns([], values))
+    f = ValuesFile(tmp_path / "S1-T5_miniscope.csv", lambda values: orientation.columns([], [], values))
     for i in range(5):
         f.add(i, {"counter": i, "values": {"time_s": i / FPS, "led_percent": 20.0, "focus": 0.0}})
     f.close()

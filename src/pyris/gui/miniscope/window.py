@@ -94,8 +94,9 @@ class MiniscopeWindow(MainWindow):
 
     def _build_beside_images(self, images):
         self.head = HeadPanel()
-        self.head.set_held(bool(self.cfg["miniscope"]["held_level"]))
+        self._show_held()
         self.head.level_wanted.connect(self._hold_level)
+        self.head.nose_wanted.connect(self._nose_is_down)
         if self.engine.head_orientation:
             images.add(self.head, 320)
         else:
@@ -190,8 +191,20 @@ class MiniscopeWindow(MainWindow):
             self.engine.hold_level(on)
         except Exception as error:
             return self._problem(str(error))
-        self.head.set_held(on)
+        self._show_held()
         self.head.clear()
+
+    def _nose_is_down(self):
+        try:
+            self.engine.nose_is_down()
+        except Exception as error:
+            return self._problem(str(error))
+        self._show_held()
+        self.head.clear()
+
+    def _show_held(self):
+        m = self.cfg["miniscope"]
+        self.head.set_held(len(m["held_level"]) == 4, len(m["nose"]) == 3)
 
     def _draw_traces(self):
         super()._draw_traces()

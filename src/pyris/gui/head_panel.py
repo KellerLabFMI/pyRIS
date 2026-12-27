@@ -18,6 +18,8 @@ LEAST_SPAN = 20.0  # degrees on the axis: a head that is held still does not loo
 class HeadPanel(theme.Panel):
     level_wanted = QtCore.Signal(bool)  # True: count from the pose of now. False: as the sensor gives it
 
+    nose_wanted = QtCore.Signal()  # the nose points down now
+
     def __init__(self):
         super().__init__("Head orientation")
         self.now = theme.label("", kind="numbers")
@@ -47,7 +49,14 @@ class HeadPanel(theme.Panel):
         self.sensor_btn = QtWidgets.QPushButton("Undo")
         self.sensor_btn.setToolTip("Show the angles as the sensor gives them")
         self.sensor_btn.clicked.connect(lambda _=False: self.level_wanted.emit(False))
+        self.nose_btn = QtWidgets.QPushButton("Nose is down now")
+        self.nose_btn.setToolTip("Then tilt the head with its nose down by 30° or more and press this: pyRIS sees from it which way the nose points in the sensor.\n"
+                                 "Without it pitch and roll can be mixed up, because the sensor does not say how it was built in.")
+        self.nose_btn.clicked.connect(lambda _=False: self.nose_wanted.emit())
         self.body.addLayout(theme.side_by_side((self.level_btn, 1), (self.sensor_btn, 0)))
+        self.body.addWidget(self.nose_btn)
+        self.nose_state = theme.Status(short=True)
+        self.body.addWidget(self.nose_state)
         self.clear()
 
     def clear(self) -> None:
@@ -56,8 +65,11 @@ class HeadPanel(theme.Panel):
         self.state.hide()
         self.draw()
 
-    def set_held(self, on: bool) -> None:
+    def set_held(self, on: bool, nose: bool = False) -> None:
+        """on: a pose was held level. nose: it is known which way the nose points."""
         self.sensor_btn.setVisible(on)
+        self.nose_btn.setEnabled(on)
+        self.nose_state.set("ok" if nose else "idle", "Pitch and roll are those of the head" if nose else "Pitch and roll may be mixed up")
 
     def add(self, times, angles) -> None:
         """times in s since the start of the run; angles (n, 3) in degrees, NaN where there is none."""
