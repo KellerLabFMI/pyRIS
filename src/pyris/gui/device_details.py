@@ -98,7 +98,7 @@ class DeviceLines(QtWidgets.QWidget):
 
     def show_needs(self, missing: list) -> None:
         """drivers.needs.Missing of this device: they stay here until they are met."""
-        self.needs.set_rows([("warning", f"Needs: {words}") for words in dict.fromkeys(m.words for m in missing)])
+        self.needs.set_rows([("warning", words) for words in dict.fromkeys(f"NI {m.board} does not fit. {m.words}" if m.board else f"Needs: {m.words}" for m in missing)])
         self.needs.setVisible(bool(missing))
 
     def open(self) -> None:
@@ -208,9 +208,9 @@ class NeedsWindow(_Window):
 
     def __init__(self, missing: list, parent=None):
         super().__init__("Needed for this device", parent)
-        for title in dict.fromkeys(m.title for m in missing):
-            self._head(html.escape(f"{title} needs"))
-            for m in {m.words: m for m in missing if m.title == title}.values():
+        for title, board in dict.fromkeys((m.title, m.board) for m in missing):
+            self._head(html.escape(f"{title}: NI {board} does not fit" if board else f"{title} needs"))
+            for m in {m.words: m for m in missing if (m.title, m.board) == (title, board)}.values():
                 self._text(html.escape(m.words), "")
                 if m.where:
                     self._text(html.escape(f"Choose it under {catalogue.kind_name(m.where)}."))
@@ -221,7 +221,7 @@ class NeedsWindow(_Window):
                     row.addWidget(button)
                     row.addStretch(1)
                     self.lay.addLayout(row)
-        self._text("You can go on without it, but the device does not work, or not fully, until this is there.")
+        self._text("You can go on, but the device does not work, or not fully, until this is solved.")
         self.lay.addStretch(1)
 
     def _fix(self, fix) -> None:

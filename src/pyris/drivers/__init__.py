@@ -254,6 +254,15 @@ def apply(cfg: dict, device_id: str, index: int = 0) -> None:
     cfg.setdefault("_devices", {})[f"{d.kind} {index}" if d.kind == "camera" else d.kind] = d.id
 
 
+def as_chosen(cfg: dict) -> dict:
+    """A copy with the settings of all devices that are chosen, as the setup will have them. In the window for a new setup they are not in cfg yet."""
+    cfg = copy.deepcopy(cfg)
+    for kind, name in list(cfg["hardware"].items()):
+        if isinstance(name, str) and name in devices() and devices()[name].kind == kind:
+            apply(cfg, name)
+    return cfg
+
+
 def led_source(cfg: dict, j: int):
     """The current source of LED j, not yet opened, or None if it is set by hand. Simulated together with the board."""
     name = cfg["leds"][j].get("driver")

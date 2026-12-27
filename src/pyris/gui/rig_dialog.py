@@ -18,7 +18,7 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE, Panel, set_kind
 
 from .. import rigs as rigs_mod
-from ..drivers import NONE, SIMULATED, catalogue, devices, found, lab_devices, needs, optional
+from ..drivers import NONE, SIMULATED, catalogue, devices, found, lab_devices, needs, ni_models, optional
 from ..engine import computer, lightpath, newrig, shared, streams
 from ..engine.behaviour import several as several_cameras
 from ..engine.config import defaults, installed_cameras, kind_of, load_config
@@ -62,6 +62,7 @@ class RigDialog(QtWidgets.QDialog):
         self.on_computer: dict = {}
         self.lines: dict = {}  # kind -> DeviceLines, on the page Devices
         self.board_lines: list = []
+        self.models: dict = {}  # kind -> field for the model of its NI board
         self.missing: list = []  # of needs.Missing, of the kind that is asked for
         self.needs_window = None
         self.this_computer = None  # computer.Here, as soon as it is known
@@ -547,7 +548,7 @@ class RigDialog(QtWidgets.QDialog):
     # ------------------------------------------------------------------ devices
     def _fill_devices(self):
         self._empty(self.devices_lay)
-        self.lines = {}
+        self.lines, self.models = {}, {}
         engine = self.cfg["rig"]["engine"]
         known = catalogue.for_engine(engine)
         for kind in catalogue.engine_kinds(engine):
@@ -582,6 +583,7 @@ class RigDialog(QtWidgets.QDialog):
         what.show_device(box.currentData())
         box.currentIndexChanged.connect(lambda _i: self._choose(kind, box))
         panel.body.addWidget(box)
+        panel.body.addWidget(self._model_field(kind))
         panel.body.addWidget(what)
         if known and not offered:
             panel.body.addWidget(theme.label(NONE_OF_LAB, wrap=True))
@@ -595,11 +597,35 @@ class RigDialog(QtWidgets.QDialog):
             panel.body.addWidget(theme.form_field("How many of them", number))
         return panel
 
+    def _model_field(self, kind) -> QtWidgets.QWidget:
+        """Which NI board it will be, so that its rates can be compared with what the other devices need. Only for this window: the setup finds its board by its name."""
+        box = QtWidgets.QComboBox()
+        box.setObjectName(f"model {kind}")
+        box.addItem("Not known yet", "")
+        for model in sorted(ni_models.MODELS):
+            box.addItem(f"NI {model}", model)
+        box.setCurrentIndex(max(0, box.findData(self.cfg.get("_models", {}).get(kind, ""))))
+        box.currentIndexChanged.connect(lambda _i: self._choose_model(kind, box.currentData()))
+        field = self.models[kind] = theme.form_field("Model of the NI board", box)
+        self._show_model(kind)
+        return field
+
+    def _show_model(self, kind) -> None:
+        d = devices().get(self.cfg["hardware"].get(kind) or "")
+        self.models[kind].setVisible(d is not None and not d.match and (kind, d.driver) in ni_models.TASKS and kind != "digitizer")  # that is the scanner's board
+
+    def _choose_model(self, kind, model) -> None:
+        self.cfg.setdefault("_models", {})[kind] = model
+        for lines in self.lines.values():
+            lines.again()
+        self._look_at_needs(kind)
+
     def _choose(self, kind, box):
         chosen = box.currentData()
         if kind == "laser" and "opto" in self.cfg["hardware"]:
             self.cfg["hardware"]["opto"] = chosen is not None
         newrig.choose(self.cfg, kind, chosen or "")
+        self._show_model(kind)
         self.lines[kind].show_device(chosen)
         for lines in self.lines.values():  # opto stimulation, for example, needs more of the board
             lines.again()
@@ -879,7 +905,7 @@ class RigDialog(QtWidgets.QDialog):
             [("ok", "Everything that the devices need is entered.")]
         for k, cfg in self.cfgs.items():
             others = [c for other, c in {**self.kept, **self.cfgs}.items() if other != k]
-            rows += [("warning", f"{f'{self._called(k)}: ' if several else ''}{m.title} needs: {m.words}") for m in needs.missing(cfg, others)]
+            rows += [("warning", f"{f'{self._called(k)}: ' if several else ''}{m.title}{f': NI {m.board} does not fit.' if m.board else ' needs:'} {m.words}") for m in needs.missing(cfg, others)]
         self.todo.set_rows(rows + [("warning", text) for text in open_])
 
     def _save(self):

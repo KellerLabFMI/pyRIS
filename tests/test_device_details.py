@@ -79,8 +79,9 @@ def test_a_small_usb_board_is_refused_for_triggers_only():
     cfg["board"]["frames_started_by"] = "camera"
     verdict = ni_models.against(board, "board", "ni", cfg)
     assert not verdict.cannot and verdict.know
-    assert ni_models.against(board, "analog_in", "ni", cfg).cannot == ()
-    assert ni_models.against(board, "valves", "ni", cfg).cannot
+    recorder = chosen("auxrec", analog_in="ni-inputs")
+    assert ni_models.against(board, "analog_in", "ni", recorder).cannot == ()
+    assert ni_models.against(board, "valves", "ni", recorder).cannot
 
 
 def test_an_m_series_board_has_no_clock_for_triggers():
@@ -92,8 +93,8 @@ def test_an_m_series_board_has_no_clock_for_triggers():
 
 
 def test_a_model_that_is_not_known_is_never_refused():
-    cfg = chosen("widefield", board="ni-board")
     for kind, driver in ni_models.TASKS:
+        cfg = next(c for c in (chosen(e) for e in ("twophoton", "widefield", "auxrec", "photometry", "vrcontrol", "ephys")) if kind in c["hardware"])
         assert not ni_models.against(ni_models.NiBoard("PXIe-9999"), kind, driver, cfg).cannot, (kind, driver)
 
 

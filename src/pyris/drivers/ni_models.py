@@ -10,6 +10,9 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from ..engine.config import camera_timed, plays_opto
+from ..engine.twophoton.mems import PER_OUTPUT
+from ..engine.twophoton.scan import GALVOS, MEMS
+from . import Device, as_chosen
 
 SPECS = "https://www.ni.com/docs/en-US/bundle/"
 
@@ -31,11 +34,24 @@ class NiBoard:
     pulses: int | None = None  # of the counters, those that can give pulses
     note: str = ""
     source: str = ""
+    ao_together: tuple = ()  # rate of each of 1, 2, 3, 4 outputs at once, where they get less than one alone
+
+    def outputs_hz(self, n: int) -> float | None:
+        """Highest rate of each of n outputs at once."""
+        return self.ao_together[min(n, len(self.ao_together)) - 1] if self.ao_together and n else self.ao_hz
+
+    def inputs_hz(self, n: int) -> float | None:
+        """Highest rate of each of n inputs at once."""
+        return self.ai_hz if self.ai_at_once or n <= 1 or not self.ai_all_hz else self.ai_all_hz / n
+
+
+FAST = (2.86e6, 2e6, 1.54e6, 1.25e6)
 
 
 def _x(model, ai, ai_hz, ai_all_hz, ao, ao_hz, lines, do_hz, source) -> NiBoard:
     """X Series: 63xx."""
-    return NiBoard(model, ai, ai_hz, ai_all_hz, False, ao, ao_hz, lines, do_hz, True, 4, 4, source=source)
+    return NiBoard(model, ai, ai_hz, ai_all_hz, False, ao, ao_hz, lines, do_hz, True, 4, 4, source=source,
+                   ao_together=(900e3, 840e3, 775e3, 719e3) if ao_hz == 900e3 else FAST)
 
 
 def _small(model, ai_hz, ao_hz, source, note="") -> NiBoard:
@@ -53,8 +69,10 @@ MODELS = {b.model: b for b in (
     _x("PCIe-6363", 32, 2e6, 1e6, 4, 2.86e6, 32, 10e6, SPECS + "pcie-6363-specs/page/specs.html"),
     _x("PXIe-6363", 32, 2e6, 1e6, 4, 2.86e6, 32, 10e6, SPECS + "pxie-6363-specs"),
     _x("USB-6363", 32, 2e6, 1e6, 4, 2.86e6, 32, 1e6, SPECS + "usb-6363-specs/page/specs.html"),
-    NiBoard("PCI-6229", 32, 250e3, 250e3, False, 4, 833e3, 32, 1e6, False, 2, 2, source=SPECS + "pci-pxi-usb-6229-specs/page/specs.html"),
-    NiBoard("PCI-6259", 32, 1.25e6, 1e6, False, 4, 2.86e6, 32, 10e6, False, 2, 2, source=SPECS + "pci-pcie-pxi-pxie-usb-6259-specs/page/specs.html"),
+    NiBoard("PCI-6229", 32, 250e3, 250e3, False, 4, 833e3, 32, 1e6, False, 2, 2, source=SPECS + "pci-pxi-usb-6229-specs/page/specs.html",
+            ao_together=(833e3, 740e3, 666e3, 625e3)),
+    NiBoard("PCI-6259", 32, 1.25e6, 1e6, False, 4, 2.86e6, 32, 10e6, False, 2, 2, source=SPECS + "pci-pcie-pxi-pxie-usb-6259-specs/page/specs.html",
+            ao_together=(2.86e6, 2.86e6, 1.54e6, 1.25e6)),
     NiBoard("USB-6211", 16, 250e3, 250e3, False, 2, 250e3, 0, 0, False, 2, 2, source=SPECS + "usb-6211-specs/page/specs.html"),
     _small("USB-6001", 20e3, 5e3, "https://download.ni.com/support/manuals/374369a_0112.pdf"),
     replace(_small("USB-6002", 50e3, 5e3, LOW_COST), counters=None, pulses=None),
@@ -69,6 +87,16 @@ MODELS = {b.model: b for b in (
 def known(model: str) -> NiBoard | None:
     """The board with this product type, as NI-DAQmx says it ("PCIe-6363", "USB-6001")."""
     return next((b for name, b in MODELS.items() if name.lower() == model.lower().removeprefix("ni ").strip()), None)
+
+
+def of_device(d: Device | None, cfg: dict | None = None) -> NiBoard | None:
+    """The model that this file in devices/ is for, or the one that was chosen for it in the window for a new setup (cfg["_models"]: kind -> model). None: not known."""
+    if d is None or (d.kind, d.driver) not in TASKS:
+        return None
+    if d.match:
+        found = [b for b in MODELS.values() if d.match.lower() in b.model.lower()]
+        return found[0] if len(found) == 1 else None
+    return known(((cfg or {}).get("_models") or {}).get(d.kind) or "")
 
 
 def ask(name: str) -> NiBoard:
@@ -152,6 +180,9 @@ class _Notes:
             self.cannot.append(words)
 
 
+AIM = "scan head"  # not a driver: the second board of a scanner, with the galvos of the opto laser
+
+
 def _imaging(b, cfg, n) -> None:
     opto, follows = plays_opto(cfg), camera_timed(cfg)
     hz = float(cfg["board"]["sample_rate_hz"])
@@ -173,8 +204,21 @@ def _imaging(b, cfg, n) -> None:
         n.know.append(f"Only port0/line0 to {b.clocked - 1} can be used for triggers, lights and shutters.")
 
 
+def _has(cfg, kind: str) -> bool:
+    return cfg["hardware"].get(kind) not in (None, "", "simulated", "none", False)
+
+
+def _samples(b, n, signals: int, hz: float, what: str) -> None:
+    """Inputs that are read together."""
+    if b.ai and signals > b.ai:
+        n.cannot.append(f"{signals} {what} are entered, and it has {b.ai} inputs.")
+    elif b.ai and signals and (most := b.inputs_hz(signals)) and most < hz:
+        n.cannot.append(f"Its inputs are too slow: {signals} {what} with {rate(hz)} each are wanted, and it gives each of them {rate(most)}.")
+
+
 def _inputs(b, cfg, n) -> None:
     n.need(b.ai, 1, "It has no analog inputs.")
+    _samples(b, n, len(cfg.get("channels") or []), float(cfg["analog_in"]["sample_rate_hz"]), "signals")
     if b.ai and b.ai_all_hz and not b.ai_at_once:
         n.know.append(f"At most {b.ai} inputs, read one after the other. With all of them each gets at most {rate(b.ai_all_hz / b.ai)}.")
 
@@ -187,10 +231,19 @@ def _outputs(b, cfg, n) -> None:
         n.know.append("Its analog outputs have no clock: the playback of a recorded run is not possible.")
 
 
+def _plays(b, n, outputs: int, hz: float, why: str) -> None:
+    most = b.outputs_hz(outputs)
+    if most and most < hz:
+        n.cannot.append(f"Its analog outputs are too slow {why}: {rate(hz)} are needed, and {outputs} at once get {rate(most)} each." if outputs > 1 else
+                        f"Its analog output is too slow {why}: {rate(hz)} are needed, and it gives {rate(most)}.")
+
+
 def _modulation(b, cfg, n) -> None:
     n.need(b.ao, 2, "Two lights in turn need two analog outputs.")
     if b.ao and b.ao_hz == 0:
         n.cannot.append("Its analog outputs have no clock, so it cannot switch lights in turn.")
+    elif b.ao:
+        _plays(b, n, 2, float(cfg["modulation"]["sample_rate_hz"]), "to switch lights in turn")
 
 
 def _stimulation(b, cfg, n) -> None:
@@ -228,10 +281,31 @@ def _patch(b, cfg, n) -> None:
     n.need(b.ai, 1, "It has no analog inputs for the signals of the amplifier.")
     if b.ao == 0 or b.ao_hz == 0:
         n.cannot.append("The command needs an analog output with a clock.")
+    _samples(b, n, len(cfg.get("channels") or []), float(cfg["patch"]["sample_rate_hz"]), "signals")
     if b.pulses == 0:
         n.know.append("Its counters give no pulses: no stimulation from this board.")
     if b.ai and b.ai_all_hz and not b.ai_at_once:
         n.know.append(f"All inputs together get at most {rate(b.ai_all_hz)}: divide it by the number of recorded signals.")
+
+
+def _line_hz(cfg) -> float:
+    """Lines per second of a resonant scanner."""
+    return 2 * float(cfg["scan"]["resonance_hz"])
+
+
+def _pixel_us(cfg) -> float:
+    return float(cfg["acquisition"].get("pixel_us") or cfg["scan"]["pixel_us"])
+
+
+def _opto_line(b, cfg, n, hz: float) -> bool:
+    """The TTL input of the opto laser is at the board of the scanner, and played with its lines or pixels."""
+    if not plays_opto(cfg) or not _has(cfg, "laser") or cfg["laser"].get("gate") == "modulator":
+        return False
+    if b.clocked == 0:
+        n.cannot.append("Its digital lines have no clock: no pulses for the opto laser.")
+    elif b.do_hz is not None and b.do_hz < hz:
+        n.cannot.append(f"Its digital lines are too slow for the pulses of the opto laser: {rate(hz)} are needed, and they give {rate(b.do_hz)}.")
+    return True
 
 
 def _resonant(b, cfg, n) -> None:
@@ -240,40 +314,91 @@ def _resonant(b, cfg, n) -> None:
         n.know.append("No analog output is left for a piezo, so there are no layers.")
     if b.ao and b.ao_hz == 0:
         n.cannot.append("Its analog outputs have no clock, so they cannot follow the line pulse.")
+    elif b.ao:
+        _plays(b, n, 2, _line_hz(cfg), "to give a value for each line")
+    opto = _opto_line(b, cfg, n, 2 * _line_hz(cfg))
+    if opto and cfg["acquisition"]["opto_turn_round"]:
+        n.need(b.pulses, 2, "Light of the opto laser only between the lines needs two counters that give pulses.")
     if b.clocked == 0:
-        n.know.append("Its digital lines have no clock: no monitor flicker and no opto pulses with the lines.")
+        n.know.append("Its digital lines have no clock: no monitor flicker.")
 
 
 def _galvos(b, cfg, n) -> None:
+    outputs, pixel, detectors = 2 + bool(cfg["scanner"]["piezo"]) * (b.ao is None or b.ao > 2), _pixel_us(cfg), len(cfg["channels"])
     n.need(b.ao, 2, "Galvo x and y need two analog outputs.")
     if b.ao == 2:
         n.know.append("No analog output is left for a piezo, so there are no layers.")
-    if b.ao and b.ao_hz is not None and b.ao_hz < 100e3:
-        n.cannot.append("Its analog outputs are too slow to give a sample for each pixel.")
     n.need(b.ai, 1, "The detectors need analog inputs of the same board.")
-    if b.ai_all_hz and b.ai and not b.ai_at_once:
-        n.know.append(f"Its inputs are shared: two detectors get at most {rate(b.ai_all_hz / 2)} each, so a pixel takes at least {2e6 / b.ai_all_hz:.3g} µs.")
+    if b.ao and b.ao_hz == 0:
+        n.cannot.append("Its analog outputs have no clock, so they cannot give a value for each pixel.")
+        return
+    slow = [(what, hz) for what, hz in ((f"{outputs} analog outputs", b.ao and b.outputs_hz(outputs)), (f"{detectors} detectors", b.ai and b.inputs_hz(detectors)))
+            if hz and hz * pixel < 1e6 * (1 - 1e-9)]
+    if slow:
+        least = max(1e6 / hz for _, hz in slow)
+        n.cannot.append(f"It is too slow for {pixel:g} µs a pixel, which takes {rate(1e6 / pixel)}: " + " and ".join(f"{what} get {rate(hz)} each" for what, hz in slow)
+                        + (f". With {least:.3g} µs or more a pixel it would do." if least <= 20 else "."))
+    elif b.ai and (most := b.inputs_hz(detectors)) and most < float(cfg["digitizer"]["input_rate_mhz"]) * 1e6:
+        n.cannot.append(f"Its inputs give each of {detectors} detectors {rate(most)}, and {float(cfg['digitizer']['input_rate_mhz']):g} MS/s are set: enter {most / 1e6:.3g} or less "
+                        "for the digitizer, with the lines.")
+    _opto_line(b, cfg, n, 1e6 / pixel)
 
 
 def _mems(b, cfg, n) -> None:
+    lens = _has(cfg, "stage") and cfg["hardware"]["stage"] in ("focus-lens", "focus_lens")
+    hz, detectors = float(cfg["digitizer"]["input_rate_mhz"]) * 1e6, len(cfg["channels"])
     n.need(b.ao, 2, "The two axes of the mirror need two analog outputs.")
     if b.ao == 2:
         n.know.append("No analog output is left for a focus lens.")
-    if b.ao and b.ao_hz is not None and b.ao_hz < 100e3:
-        n.cannot.append("Its analog outputs are too slow for the mirror.")
+    if b.ao and b.ao_hz == 0:
+        n.cannot.append("Its analog outputs have no clock, so they cannot move the mirror.")
+    elif b.ao:
+        _plays(b, n, 2 + (lens and b.ao > 2), max(100e3, hz / PER_OUTPUT), "for the mirror")
     n.need(b.ai, 1, "The detectors need analog inputs of the same board.")
-    if b.ai_all_hz and b.ai and not b.ai_at_once:
-        n.know.append(f"Its inputs are shared: two detectors get at most {rate(b.ai_all_hz / 2)} each, which limits the pixels in a line.")
+    _samples(b, n, detectors, hz, "detectors")
+
+
+def _mirrors(b, cfg, n) -> None:
+    """The detectors are at the board that moves the mirrors."""
+    {GALVOS: _galvos, MEMS: _mems}.get(cfg["scan"]["mirrors"], lambda *_: None)(b, cfg, n)
+
+
+def _aim(b, cfg, n) -> None:
+    """Galvos and modulator (Pockels cell, AOM) of the opto or uncaging laser: a value for each line of the scanner, or for each pixel with two galvos."""
+    head = bool(cfg["hardware"].get("opto_scan_head"))
+    outputs = 2 * head + (cfg["laser"].get("power_control") == "analog")
+    if not outputs:
+        return
+    what = " and ".join(["galvo x and y"] * head + ["the modulator of the laser"] * (outputs % 2))
+    n.need(b.ao, outputs, f"{what[0].upper()}{what[1:]} need{'s' * (outputs == 1)} {outputs} analog output{'s' * (outputs > 1)}.")
+    hz = 1e6 / _pixel_us(cfg) if cfg["scan"]["mirrors"] == GALVOS else _line_hz(cfg)
+    if b.ao and b.ao_hz == 0:
+        n.cannot.append("Its analog outputs have no clock, so they cannot follow the scanner.")
+    elif b.ao and b.ao >= outputs:
+        _plays(b, n, outputs, hz, "to follow the scanner")
+
+
+def _pockels(b, cfg, n) -> None:
+    n.need(b.ao, 1, "It has no analog output for the control voltage of the Pockels cell.")
+    if b.ao_hz == 0 and b.ao:
+        n.know.append("Enough for the laser power, which pyRIS sets by software.")
+
+
+def _encoder(b, cfg, n) -> None:
+    if b.counters == 0 or b.pulses == 0:
+        n.cannot.append("It has no counter for the two signals of an encoder. X, M and other series with 32 bit counters have them.")
 
 
 TASKS = {("board", "ni"): _imaging, ("analog_in", "ni"): _inputs, ("analog_out", "ni"): _outputs, ("modulation", "ni"): _modulation,
          ("pulse_out", "ni"): _stimulation, ("sound_out", "ni"): _sound, ("valves", "ni"): _valves, ("led_switch", "ni"): _leds_of_main, ("patch", "ni"): _patch,
-         ("scanner", "ni_resonant"): _resonant, ("scanner", "ni_galvos"): _galvos, ("scanner", "ni_mems"): _mems}
+         ("scanner", "ni_resonant"): _resonant, ("scanner", "ni_galvos"): _galvos, ("scanner", "ni_mems"): _mems,
+         ("digitizer", "ni_analog"): _mirrors, ("laser", "modulated"): _aim, ("laser", AIM): _aim, ("power", "pockels_cell"): _pockels,
+         ("ball", "quadrature_encoder"): _encoder}
 
 
 def against(b: NiBoard, kind: str, driver: str, cfg: dict) -> Verdict:
     """What this board cannot do for the driver of this kind with these settings."""
     notes = _Notes()
     if (kind, driver) in TASKS:
-        TASKS[kind, driver](b, cfg, notes)
+        TASKS[kind, driver](b, as_chosen(cfg), notes)
     return Verdict(tuple(notes.cannot), tuple(notes.know))

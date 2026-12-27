@@ -8,12 +8,15 @@ For NI boards of a known model also what ni_models.py says about the task."""
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from ..engine.config import has_opto
 from ..engine.device import Need
-from ..engine.twophoton.scan import GALVOS, MEMS, RESONANT
-from . import NONE, SIMULATED, catalogue, devices, load, ni_models
+from ..engine.laser import shortest_pulse_us
+from ..engine.twophoton.opto import turn_round
+from ..engine.twophoton.scan import GALVOS, MEMS, RESONANT, make_plan
+from . import NONE, SIMULATED, as_chosen, catalogue, devices, load, ni_models
 
 
 @dataclass(frozen=True)
@@ -24,6 +27,7 @@ class Missing:
     words: str  # what is necessary
     where: str = ""  # kind of device that would bring it
     fix: tuple = ()  # see Need
+    board: str = ""  # model of the NI board that does not fit; the words then say why
 
 
 # ------------------------------------------------------------------ what is there
@@ -71,8 +75,7 @@ def _same_mirrors(cfg, beside) -> bool:
 def free_output(cfg, beside=()) -> bool:
     """The board that moves the mirrors has an output beside theirs, as far as its model is known."""
     digitizer = devices().get(cfg["hardware"].get("digitizer") or "")
-    board = next((b for b in ni_models.MODELS.values() if digitizer.match.lower() in b.model.lower()), None) if digitizer and digitizer.match and \
-        digitizer.driver == "ni_analog" else None
+    board = ni_models.of_device(digitizer, cfg) or ni_models.of_device(devices().get(cfg["hardware"].get("scanner") or ""), cfg)
     return board is None or board.ao is None or board.ao > 2
 
 
@@ -89,8 +92,42 @@ SHUTTER = Need("A shutter that pyRIS can close: the plate lets all the light thr
                "on the next page.", shutter)
 
 
+def one_photon(cfg, beside=()) -> bool:
+    """The imaging laser has a wavelength below 750 nm, or it is not known."""
+    if not is_there(cfg, "imaging_laser"):
+        return True
+    laser = as_chosen(cfg)["imaging_laser"]
+    alone = laser.get("fixed_nm") or laser.get("nm")
+    if getattr(driver_of(cfg, "imaging_laser"), "driver", "") in ("fixed", "by_hand"):
+        return not alone or float(alone) <= 750
+    return float(laser["max_nm"]) <= 750
+
+
 def _is(engine: str):
     return lambda cfg: cfg["rig"]["engine"] == engine
+
+
+def _between_lines(cfg) -> tuple[float, float]:
+    """µs: (light for the opto laser between two lines, the shortest that the laser can do). (inf, 0) if its light is not cut like that."""
+    cfg = as_chosen(cfg)
+    if not is_there(cfg, "scanner") or not cfg["acquisition"]["opto_turn_round"] or cfg["scan"]["mirrors"] == MEMS or cfg["laser"].get("gate") == "modulator":
+        return math.inf, 0.0
+    line_hz = make_plan(cfg).line_rate_hz
+    try:
+        return turn_round(cfg, line_hz)[1], shortest_pulse_us(cfg["laser"])
+    except ValueError:
+        return 0.0, shortest_pulse_us(cfg["laser"])
+
+
+def _light_fits(cfg, beside=()) -> bool:
+    light, least = _between_lines(cfg)
+    return light >= least
+
+
+def _light_words(cfg) -> str:
+    light, least = _between_lines(cfg)
+    return (f"More time between the lines: this laser needs {least:g} µs of light at once, and between two lines of this scanner there are {light:.0f} µs. Take a laser that switches "
+            "faster, or let it shine also while lines are recorded, which gives stripes in the images (Stim page).")
 
 
 def _head_tells(cfg, beside) -> bool:
@@ -126,7 +163,8 @@ OF_KIND = {
                Need("A board that follows its frames, or No board if nothing else records along.", chosen("board"), "board", applies=_is("miniscope"))),
     "board": (Need("A camera whose frames it starts or follows.", chosen("camera"), "camera"),),
     "laser": (Need("A board that gives its pulses and moves its galvos.", chosen("board"), "board", applies=lambda cfg: "board" in cfg["hardware"]),
-              Need("A resonant scanner or two galvos: with a MEMS mirror pyRIS gives no opto pulses yet.", moved_by(RESONANT, GALVOS), "scanner", applies=_is("twophoton"))),
+              Need("A resonant scanner or two galvos: with a MEMS mirror pyRIS gives no opto pulses yet.", moved_by(RESONANT, GALVOS), "scanner", applies=_is("twophoton")),
+              Need(_light_words, _light_fits, "laser", applies=_is("twophoton"))),
     "led": (Need("An imaging laser, whose light it is.", chosen("imaging_laser"), "imaging_laser", applies=lambda cfg: _laser_light(cfg)),
             Need("A board that switches it.", chosen("board"), "board", applies=lambda cfg: "board" in cfg["hardware"] and not _is("miniscope")(cfg)),),  # its own LED
     "signal": (Need("A board with analog inputs that records it.", lambda cfg, beside: any(is_there(cfg, k) for k in ("analog_in", "patch")), "analog_in",
@@ -213,10 +251,9 @@ def missing(cfg: dict, beside=()) -> list[Missing]:
         for need in needs_of(kind, driver, device):
             if (need.applies is None or need.applies(cfg)) and not need.met(cfg, beside):
                 out.append(Missing(kind, name, title, need.words(cfg) if callable(need.words) else need.words, need.kind, need.fix))
-        if device and device.match and (kind, driver) in ni_models.TASKS and has_all(cfg, kind):
-            known = [b for b in ni_models.MODELS.values() if device.match.lower() in b.model.lower()]
-            if len(known) == 1:
-                out += [Missing(kind, name, title, words) for words in ni_models.against(known[0], kind, driver, cfg).cannot]
+        board = ni_models.of_device(device, cfg)
+        if board and has_all(cfg, kind):
+            out += [Missing(kind, name, title, words, board=board.model) for words in ni_models.against(board, kind, driver, cfg).cannot]
     return list(dict.fromkeys(out))
 
 

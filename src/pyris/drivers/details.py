@@ -36,12 +36,13 @@ def of(device_id: str, cfg: dict | None = None) -> About | None:
     if d.driver:
         note = load(d.kind, d.driver).note
         if (d.kind, d.driver) in ni_models.TASKS:
+            board = ni_models.of_device(d, cfg)
             known = [b for b in ni_models.MODELS.values() if d.match.lower() in b.model.lower()]
-            if d.match and len(known) == 1:
-                verdict = ni_models.against(known[0], d.kind, d.driver, cfg) if cfg else ni_models.Verdict()
-                facts = [*ni_models.facts(known[0]), *facts]
-                limits = [*verdict.cannot, *verdict.know, *ni_models.limits(known[0]), *limits]
-                source = source or known[0].source
+            if board:
+                verdict = ni_models.against(board, d.kind, d.driver, cfg) if cfg else ni_models.Verdict()
+                facts = [*([] if d.match else [("Model", f"NI {board.model}")]), *ni_models.facts(board), *facts]
+                limits = [*verdict.cannot, *verdict.know, *ni_models.limits(board), *limits]
+                source = source or board.source
             elif cfg:
                 boards = tuple((b, ni_models.against(b, d.kind, d.driver, cfg)) for b in known)
     return About(d.words, _sentence(d.what), (*facts, *_own(d)), tuple(dict.fromkeys((*d.limits, *limits))), note, source, boards)
@@ -129,7 +130,10 @@ def boards_of(cfg: dict, kind: str) -> dict[str, list]:
         if p.kind != kind or not value or not (p.wire.kind == "board" or "/" in value and (p.wire.full or p.wire.kind == "text")):
             continue
         uses = out.setdefault(value if p.wire.kind == "board" else value.split("/")[0], [])
-        if kind != "analog_out" or p.wire.kind == "ao":  # a digital input of the VR controller can be on any board
+        if p.wire.path.startswith("galvo."):  # the board that aims the opto laser is not the one that scans
+            use = ("laser", ni_models.AIM)
+            uses += [use] if use not in uses else []
+        elif kind != "analog_out" or p.wire.kind == "ao":  # a digital input of the VR controller can be on any board
             uses += [(kind, driver) for driver in drivers if (kind, driver) not in uses]
     return out
 

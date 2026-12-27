@@ -357,7 +357,23 @@ Shown in a window when the device is chosen, below it, and on the last page. Not
       any: [ni_galvos]  # devices or drivers; one of them is enough
   ```
 
-- **An NI board of a known model:** what `drivers/ni_models.py` says about the task.
+- **An NI board:** choose its model below the device. Then its inputs, outputs, clocks and counters are compared with what all chosen devices together need of it
+  (`drivers/ni_models.py`), and on the page with the lines the same is done with the boards that this computer has. The model is only for this comparison and is not saved.
+
+What is compared, among others:
+
+| Device | Needs |
+|---|---|
+| Two galvos | a value for each pixel at all outputs, and a sample for each pixel and detector |
+| MEMS mirror | 256 pixels in a line, at the rate of the inputs, for all detectors |
+| Resonant scanner | a value for each line; for light of the opto laser between the lines, clocked lines and two counters |
+| Pockels cell or AOM of an uncaging laser | a value for each line, or for each pixel with two galvos, beside the galvos that aim it |
+| Opto laser | its shortest pulse fits between two lines |
+| Pockels cell for the imaging power | an output that the mirrors do not use. It is set by software, so any rate will do |
+| Photon timing unit | a resonant scanner, detectors and a pulsed laser. Its pulse rate needs no check: pyRIS sets the divider |
+| Patch clamp, recorded signals | the chosen rate for all signals at once |
+| Lights in turn, sound, stimulation | the rate at which they are played |
+| Rotary encoder | a counter that can read its two signals |
 
 ### The hardware of your lab
 

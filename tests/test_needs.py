@@ -128,6 +128,84 @@ def test_a_plate_that_turns_needs_a_shutter():
     assert not said(cfg, kind="power")
 
 
+def with_models(cfg, **models):
+    cfg["_models"] = models
+    return cfg
+
+
+def test_rates_of_a_board_for_two_galvos():
+    cfg = setup("twophoton", scanner="ni-galvos", digitizer="ni-analog-pmts", detector="pmt-h7422")
+    assert not said(cfg, kind="scanner")  # nobody knows which board
+    slow = said(with_models(cfg, scanner="PCIe-6321"), kind="scanner")
+    assert "500 kS/s" in slow and "125 kS/s" in slow and "8 µs" in slow
+    assert "0.5 or less" in said(with_models(cfg, scanner="PCIe-6363"), kind="scanner")
+    cfg["digitizer"]["input_rate_mhz"] = 0.5
+    assert not said(cfg, kind="scanner")
+    cfg["scanner"]["piezo"] = "ao2"
+    cfg["scan"]["pixel_us"] = 0.6  # 1.67 MS/s: two outputs can do it, three cannot
+    assert "3 analog outputs get 1.54 MS/s" in said(cfg, kind="scanner")
+
+
+def test_the_opto_laser_and_its_modulator_need_a_board_that_follows_the_scanner():
+    cfg = setup("twophoton", scanner="ni-resonant", digitizer="ni5772-7965r", detector="pmt-h7422", laser="uncaging-laser")
+    cfg["hardware"]["opto"] = True
+    assert not said(with_models(cfg, scanner="PCIe-6321", laser="PCIe-6321"))
+    assert "24 kS/s" in said(with_models(cfg, scanner="PCIe-6321", laser="USB-6001"), kind="laser")
+    assert "no clock" in said(with_models(cfg, scanner="USB-6211"), kind="scanner")
+    cfg["hardware"]["opto_scan_head"] = True
+    assert "3 analog outputs" in said(with_models(cfg, laser="PCIe-6321"), kind="laser")
+
+
+def test_a_slow_laser_does_not_fit_between_two_lines():
+    cfg = setup("twophoton", scanner="ni-resonant", digitizer="ni5772-7965r", detector="pmt-h7422", laser="cobolt-06-dpl")
+    cfg["hardware"]["opto"] = True
+    assert "500 µs" in said(cfg, kind="laser")
+    cfg["acquisition"]["opto_turn_round"] = False
+    assert not said(cfg, kind="laser")
+    cfg["acquisition"]["opto_turn_round"] = True
+    newrig.choose(cfg, "laser", "obis-473")
+    assert not said(cfg, kind="laser")
+
+
+def test_rates_of_boards_for_signals():
+    patch = with_models(setup("ephys", patch="ni-patch"), patch="USB-6009")
+    assert "8 signals with 20 kS/s" in said(patch) and not said(with_models(patch, patch="PCIe-6321"))
+    lights = setup("photometry", analog_in="ni-inputs", modulation="ni-lights")
+    assert "10 kS/s" in said(with_models(lights, modulation="USB-6001"), kind="modulation")
+    assert "counter" in said(with_models(setup("vrcontrol", ball="encoder-ab"), ball="USB-6001"), kind="ball")
+
+
+def test_a_disk_for_one_photon():
+    cfg = setup("widefield", disk="xlight-v3", imaging_laser="mai-tai")
+    assert "750 nm" in said(cfg, kind="disk")
+    newrig.choose(cfg, "disk", "yokogawa-csu-mp")
+    assert "750 nm" not in said(cfg, kind="disk")
+
+
+def test_the_model_is_not_written_to_the_setup():
+    assert "_models" not in newrig.rig_file(with_models(setup("ephys", patch="ni-patch"), patch="USB-6009"))
+
+
+def test_the_window_compares_the_model(app, monkeypatch):
+    monkeypatch.setattr(rig_dialog.RigDialog, "_in_thread", lambda self, ask, take, name: None)
+    d = rig_dialog.RigDialog()
+    d.engine_box.setCurrentIndex(d.engine_box.findData("twophoton"))
+    d.name_edit.setText("rig9-2p")
+    d.title_edit.setText("Test")
+    d.show()
+    d.next_btn.click()
+    app.processEvents()
+    box, model = (d.findChild(QtWidgets.QComboBox, f"{what} scanner") for what in ("device", "model"))
+    assert not model.isVisibleTo(d)
+    box.setCurrentIndex(box.findData("ni-galvos"))
+    assert model.isVisibleTo(d)
+    model.setCurrentIndex(model.findData("PCIe-6321"))
+    app.processEvents()
+    assert "500 kS/s" in " ".join(w.text() for w in d.needs_window.findChildren(QtWidgets.QLabel))
+    d.needs_window.close()
+    d.close()
+
+
 def test_another_program_of_this_computer():
     cfg = setup("behaviour", behaviour_camera="camera-ni-max", trigger_in="recorder-start-signal")
     assert "auxiliary recorder" in said(cfg)
