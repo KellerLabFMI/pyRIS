@@ -2354,6 +2354,26 @@ Shreyas, 2026-12-24: the EEG recorded so far with Open Ephys and HACER-MAN has t
   is the one thing here that can destroy something: it needs the name of the headstage in the settings, stays between 3.3 and 10.8 V (what the search of the maker's software can come
   to), and goes to 0 whenever opening fails and at the end. Two headstages would be two clocks, so there is one. Taking its
   160,000 frames per second (electrodes, digital and all analog inputs) needs about 0.3 of one core, measured with an imitated library. All three were tried only against imitations.
+- **EEG of people** (issue #664; `drivers/scalp.py`, `drivers/electrodes/brain_flow.py`, `lsl.py`, `brainvision_rda.py`; for users: `docs/human-eeg.md`). An amplifier for people gives volts and
+  not the steps of a converter that are the same for all, so its samples stay 32-bit floating point numbers on the whole way, and `sample_format` in the `.oebin` says so (`oefile.format_of`; without it
+  they are int16). `settings.of_person` decides by the inputs, `EEG1` and `AUX1`. BrainFlow, because one interface has the open amplifiers and many others; the Lab Streaming Layer, because
+  the makers' programs speak it and stimulus programs send markers through it; Recorder directly, because its blocks are numbered and its markers have a sample. A gap is filled by the
+  number of the packet, which goes from 0 to 255 for most; where the time says that more than one round is missing, the rounds are added. `EphysBoard.markers` gives events in words with
+  their sample, counted from the start of listening. The files of BrainVision are written beside the `.dat` at the end (`brainvision.py`), not instead of it: they are text, and both descriptions fit the same samples.
+- **Stimuli for a person** (issue #664; `engine/person/`, `drivers/person_screen/`, `drivers/person_sound/`; for users: `docs/human-eeg.md`). A part of the electrodes' program and not the virtual
+  reality of the mice: that one follows a ball and has no trials. `plan.py` makes the whole order with all times from one number (seed) before the first trial, so what is shown never waits for anything, and
+  the files have it. A process of its own shows it (`show.py`); it ends by itself if pyRIS has crashed. The picture is one shader in Python (`field.py`), translated for the screen and for the browser of the headset;
+  `plan.look` works out the same with numpy, for the picture in the window and to test the shader against. Sizes are angles, azimuth and elevation from the eye, not flat: at 25° a check drawn flat would be 20 % too large.
+  The headset draws by its own clock and tells when; the offset of the clocks is that of the quickest answer of the last ones. No sound is given without a calibration, and none above the limit: refused, not made quieter.
+  The settings cannot be changed while stimuli run, because the files have one set for each recording.
+- **Virtual reality for a person** (issue #664; `engine/person/world.py`, `walk.py`, `way.py`). The worlds are those of the mice: one shader (`engine/vr/scene.py`), with two more displays, `shape` 2 (flat screen, the ray of each pixel goes from
+  the eye at the viewing distance through its place on the screen) and 3 (an eye of a headset, by the tangents of its field of view). `walk.Walk` draws everything by lot before the start: when a mismatch comes and which, gains, order, dots.
+  `walk.Loop` makes each picture from that plan and from where the person is. In the headset the same class runs in JavaScript (`headset.html`), because a way over the network with each picture would let the world lag behind
+  the head; `tests/test_person_world.py` feeds both with the same steps and compares every number. A change in one needs the same in the other. The headset sends the way of the person, a row per picture, and repeats what was
+  not confirmed. Its times are put into the time of the recording at the end, by the events that both files have (`way.give_time`). In straight tunnels the gain is only for the way along them: a head that moves aside
+  sees what a head sees. A run in the 2D tunnel begins in the direction in which the person looks, other than for a mouse, which cannot turn round on the ball.
+- **EEG or a cell leads a setup without imaging** (`shared.led_by_a_board`): the recorder and the camera beside it read the stack ID in the shared folder of this setup, as they do from an imaging. With simulated devices
+  they follow it through `ephys/host.Led` in place of the wire.
 - **Lost samples** (`drivers/counted.py`): the boards number their samples. Missing ones are filled with the last value and counted; a gap of more
   than 10 s ends listening with a message.
 - **Reference** only in the window and for the detectors, never in the file: a mean that was taken off cannot be put back.

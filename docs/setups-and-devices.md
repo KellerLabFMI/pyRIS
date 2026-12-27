@@ -68,6 +68,8 @@
 | [AlazarTech digitizer](other-boards.md#alazartech), two-photon | `uv sync` | the maker's driver |
 | [Intan controller](ephys.md#intan-through-rhx) | `uv sync` | Intan's program RHX |
 | [Blackrock Cerebus, NeuroPort, Gemini](ephys.md#blackrock) | `uv sync --extra electrodes-blackrock` (adds pycbsdk) | a network card with the address that Blackrock gives |
+| [Amplifiers for the EEG of people](human-eeg.md) | `uv sync --extra human-eeg` (adds brainflow and pylsl) | the program or driver of the amplifier |
+| [Stimuli for a person](human-eeg.md#stimuli-from-pyris) on a screen, and sounds | `uv sync --extra person-stimuli` (adds GLFW, ModernGL and sounddevice) | |
 | [ONIX with a headstage-64](ephys.md#onix) | `uv sync` | the driver of its PCI Express card, liboni |
 | SpikeGadgets Main Control Unit | `uv sync` | [a network card of its own](ephys.md#spikegadgets) |
 | SpikeGadgets Main Control Unit at USB | `uv sync` | [the D2XX driver of FTDI](ephys.md#at-the-usb-socket) |

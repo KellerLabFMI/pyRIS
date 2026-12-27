@@ -25,6 +25,7 @@ from ..drivers import NONE, SIMULATED, catalogue
 from . import lab_shared, labformats, lightpath, profiles, users
 from .config import DEFAULT_CONFIG_PATH, LAB_KEYS, LAB_REPO, _merge, camera_timed, complete, defaults, installed_cameras, kind_of, lab_wide, load_config, private_file, read_rig, read_yaml, setup_id, shared_lab
 from .ephys.device import usual_channels
+from .ephys.settings import of_person
 from .savefile import read_bytes, write_text
 
 IMAGING = ("widefield", "twophoton", "fiber", "miniscope")
@@ -153,7 +154,13 @@ def choose(cfg: dict, kind: str, device_id: str) -> None:
     """A device for this kind; empty: not chosen yet."""
     before, cfg["hardware"][kind] = cfg["hardware"][kind], device_id or not_chosen(cfg["rig"]["engine"], kind)
     if kind == "electrodes" and cfg["channels"] == usual_channels(before):  # not changed by hand
-        cfg["channels"] = usual_channels(cfg["hardware"][kind])
+        cfg["channels"], were = usual_channels(cfg["hardware"][kind]), of_person(cfg)
+        if of_person(cfg) and not were:  # nothing comes in at such an amplifier by itself, so the recordings are started here until somebody enters it
+            cfg.update(file_ending="EEG", started_by="here")
+            cfg["trigger"]["channel"] = ""
+        elif were and not of_person(cfg):
+            cfg.update({k: defaults("electrodes")[k] for k in ("file_ending", "started_by")})
+            cfg["trigger"]["channel"] = defaults("electrodes")["trigger"]["channel"]
     if kind == "camera" and "usual_camera" in cfg["hardware"]:
         cfg["hardware"]["usual_camera"] = device_id
     if kind in ("scanner", "digitizer"):

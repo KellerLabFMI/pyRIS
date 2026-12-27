@@ -89,6 +89,10 @@ class DevicesPage(QtWidgets.QWidget):
             m = e.manipulator
             return ("ok", "Moved by pyRIS" if m.taken else "Moved by the hand control", m.label) if m.connected else \
                 ("busy", "Connecting", "") if m.starting else ("error", "Not found", m.error)
+        if kind in ("person_screen", "person_sound"):
+            p = e.person
+            return ("busy", "Connecting", "") if p.starting else ("error", "Not found", p.errors.get(kind) or p.problem) if kind in p.errors or p.ended else \
+                ("active" if p.showing else "ok", "Running" if p.showing else "Connected", p.labels.get(kind, ""))
         if e.starting:
             return "busy", "Connecting", ""
         if e.device_error:

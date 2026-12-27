@@ -99,6 +99,11 @@ def _main_of(own: str, known: dict, setups: dict) -> tuple[str, str]:
     return next(iter(names.items())) if len(names) == 1 else ("", "")
 
 
+def led_by_a_board(setup) -> bool:
+    """A setup without imaging whose board for cells or electrodes starts the recordings, with an auxiliary recorder or a camera beside it that listens to it."""
+    return setup is not None and setup.engine in ("ephys", "electrodes") and bool(setup.beside) and config.read_yaml(setup.path).get("started_by") == "here"
+
+
 def place(path: Path) -> Place:
     """For the program with this rig file. Only from settings, no server is asked."""
     from .. import rigs
@@ -110,6 +115,8 @@ def place(path: Path) -> Place:
     own = config.setup_id(part or whole)
     rig = known.get(config.setup_id(whole)) or rigs.read(whole)
     if rig.engine in IMAGING:
+        return Place(own, unit, str(here()), True, says=True)
+    if led_by_a_board(known.get(own)):
         return Place(own, unit, str(here()), True, says=True)
     try:
         main, where = _main_of(own, known, rigs.setups(config.REPO_ROOT / "rigs"))

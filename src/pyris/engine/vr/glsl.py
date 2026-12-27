@@ -24,15 +24,15 @@ OPERATORS = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Div: "/", ast.USub: 
              ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}
 
 
-def translate(text: str, name: str = "the shader") -> str:
-    """The GLSL of a fragment shader for OpenGL 3.3, from the text of a file of Python. SyntaxError names what cannot be translated."""
-    return _Translation(name).file(ast.parse(text, name))
+def translate(text: str, name: str = "the shader", browser: bool = False) -> str:
+    """The GLSL of a fragment shader for OpenGL 3.3, or for a browser (WebGL 2, as in a headset), from the text of a file of Python. SyntaxError names what cannot be translated."""
+    return _Translation(name, browser).file(ast.parse(text, name))
 
 
 class _Translation:
-    def __init__(self, name: str):
+    def __init__(self, name: str, browser: bool = False):
         self.name = name
-        self.lines = ["#version 330", "out vec4 colour;"]
+        self.lines = ["#version 300 es", "precision highp float; precision highp int; precision highp sampler2DArray; out vec4 colour;"] if browser else ["#version 330", "out vec4 colour;"]
 
     def refuse(self, node, why: str):
         raise SyntaxError(f"{why} ({self.name}, line {node.lineno})")
@@ -159,10 +159,11 @@ class vec2(_Name): pass
 class vec3(_Name): pass
 class vec4(_Name): pass
 class mat2(_Name): pass
+class mat3(_Name): pass
 class sampler2D(_Name): pass
 class sampler2DArray(_Name): pass
 
 
 gl_FragCoord = vec4()  # place of the pixel, from the lower left corner
-radians = sin = cos = tan = asin = atan = floor = fract = mod = clamp = mix = length = dot = cross = log2 = sqrt = _Name()
+radians = sin = cos = tan = asin = atan = floor = fract = mod = clamp = mix = length = dot = cross = log2 = sqrt = pow = min = max = normalize = _Name()
 textureSize = textureLod = _Name()
