@@ -21,7 +21,6 @@ The files that other computers have of the same recordings: backup_links.py.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -32,7 +31,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import helpers, journal, streams, users
+from . import checksums, endings, helpers, journal, streams, users
 from .config import REPO_ROOT, private_file, read_yaml, resolve_path
 from .data_paths import own_folders
 from .savefile import replace, write_bytes
@@ -329,6 +328,7 @@ class Job:
     def _begin(self) -> tuple[list[Path], list[Found]]:
         self.now = "Looking for the recordings"
         self._wait()
+        self._kinds = checksums.kinds_of(checksums.chosen(self.cfgs[0]) if self.cfgs else None)
         roots = folders()
         if not roots:
             raise RuntimeError("No backup folder is entered (backup_folders in the lab's private rigs/lab.yaml).")
@@ -381,14 +381,14 @@ class Job:
     def _takes(self, combined: str) -> bool:
         return self.combined or combined.endswith(".nwb")
 
-    def _checksum(self, path: Path) -> str:
-        h = hashlib.blake2b(digest_size=20)
+    def _checksum(self, path: Path) -> dict[str, str]:
+        h = checksums.Several(self._kinds)
         with open(path, "rb") as f:
             while True:
                 self._wait()
                 data = f.read(CHUNK)
                 if not data:
-                    return h.hexdigest()
+                    return h.sums()
                 h.update(data)
                 self._done += len(data)
 
@@ -473,7 +473,7 @@ class Job:
         new = to.with_name(f"{to.name}.{socket.gethostname()}.part")
         began, before = time.monotonic(), self._done
         try:
-            h = hashlib.blake2b(digest_size=20)
+            h = checksums.Several(self._kinds)
             with open(file, "rb") as f, open(new, "wb") as g:
                 while True:
                     self._wait()
@@ -491,7 +491,7 @@ class Job:
             if (now.st_size, now.st_mtime_ns) != (stat.st_size, stat.st_mtime_ns):
                 self._problem(f"{file.name}: it was written to meanwhile. Back it up again when that has ended.")
                 return 2
-            if new.stat().st_size != stat.st_size or self.whole and self._checksum(new) != h.hexdigest():
+            if new.stat().st_size != stat.st_size or self.whole and self._checksum(new) != h.sums():
                 self._problem(f"{file.name}: the copy is not the same as the original and was deleted. Try again.")
                 return 2
             os.utime(new, ns=(stat.st_atime_ns, stat.st_mtime_ns))
@@ -600,8 +600,11 @@ class Job:
                 self._wait()
                 mine = {base for base, copies in files.values() if any(path.parent == folder for path, _ in copies)}
                 sizes: dict[str, dict[str, os.stat_result]] = {}  # recording: .bin and .lvd, of several channels the first
-                for e in sorted(_entries(folder), key=lambda e: e.name):
-                    m, end = next((m for n in names if (m := n.match(e.name))), None), os.path.splitext(e.name)[1]
+                there = sorted(_entries(folder), key=lambda e: e.name)
+                beside = {e.name for e in there}
+                for e in there:
+                    m = next((m for n in names if (m := n.match(e.name))), None)
+                    end = endings.format_of(e.path, beside) if m else ""  # a setup may have an ending of its own for them
                     if m and end in (".bin", ".lvd"):
                         try:
                             sizes.setdefault(m[1], {}).setdefault(end, os.stat(e.path))

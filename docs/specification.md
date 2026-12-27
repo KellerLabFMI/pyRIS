@@ -335,7 +335,7 @@ The following is the backup by pyRIS alone.
 - After `primary_backup` and `check_backup` of the lab's MATLAB code. The experiment database that they ask for user and animal is replaced by the file of the
   stack ID (`experimenter`, `mouse`): all computers read the same, so their files come into one folder. If that folder cannot be reached, nothing is copied.
 - One thread for each job. `Job._wait` is called before every piece of 4 MB: it waits while `helpers.recording()`, and ends the job after *Stop*.
-- Copied as `<name>.<computer>.part`, compared by BLAKE2b, then renamed. Never written over, except a combined file by a newer one that is not smaller, and `_check.log` by one that begins with the old one.
+- Copied as `<name>.<computer>.part`, compared by the kind of [checksum](files.md#checksums) that the user has chosen, then renamed. Never written over, except a combined file by a newer one that is not smaller, and `_check.log` by one that begins with the old one.
 - Left out of the MATLAB code: the confirmation of the folders in a dialog, emails, data that should have been deleted, folders that are not in the
   database, and the archive. The sizes of `.bin` and `.lvd` are compared within a mouse and day, not an experiment. "Three copies" is only told if they are in the same backup folder.
 - Other computers of the setup (`streams.linked`: what the rig files name, from any side) are asked by a file in `.pyris_backup` of the first backup folder and answer

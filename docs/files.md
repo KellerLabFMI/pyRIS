@@ -286,7 +286,7 @@ After `primary_backup` and `check_backup` of the lab's MATLAB code.
 - **Primary backup** copies all files of these recordings on this computer, details included, to every backup folder, as `<user>/<mouse>/S1-T350012_ch525.wid`.
   The log says what is done while it runs. *Stop* ends it; the next backup goes on from there.
   - It first checks that there is enough space, with the reserve of the setup.
-  - A file gets its name only when its copy is complete and, with *Compare whole files*, was read again and is the same.
+  - A file gets its name only when its copy is complete and, with *Compare whole files*, was read again and is the same by its [checksum](#checksums), of the kind that the user has chosen.
   - Nothing in the backup is written over. If a file of that name has something else in it, the log says so in an ERROR line.
 - **Check backup** changes nothing. For every file it says whether it is missing in a backup folder, differs (size, content, time), is in the folder of
   another user or mouse, or is there more than once. For stack IDs that you enter it also lists what is only in the backup, and what has a single copy left.

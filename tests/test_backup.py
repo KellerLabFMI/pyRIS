@@ -10,7 +10,7 @@ from test_acquire_layout import window  # noqa: F401
 
 from labstyle import COLOR
 from pyris import rigs
-from pyris.engine import backup, backup_links, calliopy_backup, data_paths, helpers, lab_config, streams, users
+from pyris.engine import backup, backup_links, calliopy_backup, checksums, data_paths, helpers, lab_config, streams, users
 from pyris.engine.backup import Choice, Job, find, stack_ids
 from pyris.engine.config import read_yaml
 from pyris.engine.linked import Place
@@ -291,7 +291,7 @@ def test_buttons_and_log_on_the_page_backup(window, tmp_path):  # noqa: F811
 
     def press(button):
         button.click()
-        assert not button.isEnabled() and p.status.busy()
+        assert p.job.over or not button.isEnabled() and p.status.busy()  # so small a backup may be done at once
         until(lambda: w.pump(0.05) or button.isEnabled(), 30)
         return p.log.toPlainText()
     assert "S1-T7_ch525.wid   AB_1" in press(p.backup_btn) and "1 file copied" in p.status.text()
@@ -315,11 +315,15 @@ def test_the_file_of_the_stack_id_says_the_mouse(window, tmp_path):  # noqa: F81
 
 
 # ------------------------------------------------------------------ images that ended too early
-def test_images_that_are_too_small_for_their_lvd(lab):
+@pytest.mark.parametrize("own", ("", "raw"))
+def test_images_that_are_too_small_for_their_lvd(lab, own):
     cfg, data, (a, b) = lab
     for n, images in ((350012, 90_000), (350013, 20_000), (350014, 80_000)):
-        put(data / f"S1-T{n}_ch525.bin", os.urandom(images))
-        put(data / f"S1-T{n}.lvd", os.urandom(5_000))
+        put(data / f"S1-T{n}_ch525.{own or 'bin'}", os.urandom(images))
+        put(data / f"S1-T{n}.{own or 'lvd'}", os.urandom(5_000))
+        if own:  # an ending of the setup: the settings files say it
+            put(data / f"S1-T{n}_ch525.ini", b'pyris.raw_ending="raw"')
+            put(data / f"S1-T{n}.ach", b'pyris.raw_ending = "raw"')
         put(data.parent / "ids" / "350" / f"{n}.json", b'{"experimenter": "Zoe", "mouse": "AB_1"}')
     run("backup", cfg)
     job = run("check", cfg)
@@ -328,9 +332,27 @@ def test_images_that_are_too_small_for_their_lvd(lab):
     assert run("check", cfg, Choice(stacks=[range(350012, 350013)])).result[0] == "ok"  # the other one was not chosen
     for root in (a, b):
         for n in (350012, 350014):  # all alike: so it was meant
-            f = root / "Zoe" / "AB_1" / f"S1-T{n}_ch525.bin"
+            f = root / "Zoe" / "AB_1" / f"S1-T{n}_ch525.{own or 'bin'}"
             f.write_bytes(f.read_bytes()[:10_000])
     assert not any("times as large" in line[2] for line in run("check", cfg).lines)
+
+
+@pytest.mark.parametrize("choice, kinds", ((None, {"blake3"}), ("sha256", {"sha256"}), ("both", {"blake3", "sha256"})))
+def test_whole_files_are_compared_by_the_checksum_of_the_user(lab, monkeypatch, choice, kinds):
+    cfg, data, (a, _) = lab
+    cfg["_profile"] = "Zoe/rig"
+    if choice:
+        users.save("Zoe", None, users.folder(cfg["_path"]), choice)
+    used, new = set(), checksums.new
+    monkeypatch.setattr(checksums, "new", lambda kind: used.add(kind) or new(kind))
+    assert run("backup", cfg).result[0] == "ok" and used == kinds
+    copy = a / "Zoe" / "AB_1" / "S1-T350012_ch525.wid"
+    stat = copy.stat()
+    data = bytearray(copy.read_bytes())
+    data[1000] ^= 1  # one bit
+    copy.write_bytes(data)
+    os.utime(copy, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    assert "other content, by the checksum" in text(run("check", cfg))
 
 
 # ------------------------------------------------------------------ all computers of a setup
