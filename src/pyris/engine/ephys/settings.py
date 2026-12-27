@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import ipaddress
 import math
 import re
 
@@ -418,6 +419,11 @@ def _check_electrodes(cfg: dict, names: list[str]) -> None:
     number(cfg["stimulator"]["recovery_ms"], "The time for the charge that is left in ms", 0, 100)
     for key in ("blue_site", "red_site"):
         number(cfg["neuropixels"][key], "The site for light of the probe", 0, 14)
+    if address := str(cfg["spikegadgets"]["address"]).strip():  # empty: as it is delivered
+        try:
+            ipaddress.IPv4Address(address)
+        except ValueError:
+            raise ValueError(f"The address of the SpikeGadgets unit has to be four numbers, such as 192.168.0.254, not {address}.") from None
     if cfg["spikegadgets"]["adc_bit_v"] is not None:
         number(cfg["spikegadgets"]["adc_bit_v"], "Volts for 1 at the analog inputs of SpikeGadgets", 0, 0.1, above=True)
     if missing := [n for n in reference(cfg) if n not in electrodes(cfg)]:

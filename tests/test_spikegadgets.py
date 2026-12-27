@@ -27,7 +27,7 @@ class Unit:
         self.electrodes, self.ecu, self.sensors, self.rate, self.kind, self.model, self.paced = electrodes, ecu, sensors, rate, kind, model, paced
         self.commands, self.answers, self.running, self.n, self.open = [], [], False, 0, 0
         self.skip, self.damaged, self.longer, self.silent, self.high = {}, set(), set(), range(0), range(600, 1200)
-        self.taken, self.refuses, self.quiet, self.old = False, 0, set(), 0
+        self.taken, self.refuses, self.quiet, self.old, self.strangers = False, 0, set(), 0, 0
         self.socket = types.SimpleNamespace(**{k: getattr(socket, k) for k in ("AF_INET", "SOCK_DGRAM", "SOL_SOCKET", "SO_RCVBUF")}, socket=self.make)
         self.select = types.SimpleNamespace(select=lambda *a: time.sleep(0.001))
 
@@ -40,6 +40,7 @@ class Unit:
         if data[0] in (sg.START, sg.START_ECU):
             assert (data[0] == sg.START_ECU) == self.ecu
             self.running, self.n, self.began = "data" not in self.quiet, 0, time.monotonic()
+            self.strangers *= 20  # those left over, now among the data
         elif data[0] == sg.STOP:
             self.running = False
         if "unit" in self.quiet:
@@ -78,7 +79,20 @@ class Socket:
         assert where == ("192.168.0.254", 8100)
         self.unit.command(data)
 
+    def connect(self, where):
+        assert where == ("192.168.0.254", 8200)
+        self.unit.strangers = 0
+
     def recv(self, size):
+        return self.recvfrom(size)[0]
+
+    def recvfrom(self, size):
+        if self.unit.strangers > 1:
+            self.unit.strangers -= 1
+            return bytes([self.unit.commands[-1]]) * 90, ("192.168.0.7", 8200)
+        return self._recv(size), ("192.168.0.254", 8200)
+
+    def _recv(self, size):
         if size != sg.BIGGEST:
             return self.unit.packet()
         if self.unit.refuses:
@@ -270,13 +284,32 @@ def test_only_nonsense_comes(connect):
         read(board, 100)
 
 
+def test_the_address_of_the_unit_is_one():
+    cfg = copy.deepcopy(ELECTRODES)
+    newrig.choose(cfg, "electrodes", "spikegadgets-mcu")
+    check(cfg)
+    cfg["spikegadgets"]["address"] = "the unit"
+    with pytest.raises(ValueError, match="address of the SpikeGadgets"):
+        check(cfg)
+
+
+def test_only_the_unit_is_listened_to(connect):
+    """Packets of another computer in the network, also some that look like an answer."""
+    unit = Unit()
+    unit.strangers = 20  # before the answers, and as many again before the data
+    board = connect(unit)
+    board.open()
+    assert board.headstage.electrodes == 64
+    board.close()
+
+
 def test_over_a_real_network_connection(monkeypatch):
     """The same with sockets of this computer: ports, answers, and that a second program does not get the data."""
     unit, there = Unit(paced=True), socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     there.bind(("127.0.0.1", 0))
     there.settimeout(0.02)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as free:
-        free.bind(("", 0))
+        free.bind(("127.0.0.1", 0))
         data = free.getsockname()[1]
     monkeypatch.setattr(sg, "CONTROL", there.getsockname()[1])
     monkeypatch.setattr(sg, "DATA", data)
@@ -306,6 +339,14 @@ def test_over_a_real_network_connection(monkeypatch):
             other.open()
         other.close()
         board.start()
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as stranger, pytest.raises(BlockingIOError):
+            board._halt()
+            time.sleep(0.1)
+            board._empty()
+            stranger.sendto(b"\x55" * 90, ("127.0.0.1", data))
+            time.sleep(0.05)
+            board.data.recv(100)
+        board._go()
         x = read(board, 6000)  # a slow computer may lose some: they are filled then
         assert (x[:, 1] - x[:, 0] == 10).all() and (board.lost or (np.diff(x[:, 0]) % 7 == 1).all())
     finally:

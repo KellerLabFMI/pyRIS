@@ -145,12 +145,11 @@ class SpikeGadgets(CountedBoard):
         self._address = str(self.wish["address"]).strip() or ADDRESS
         try:
             self.control = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            self.control.bind(("", 0))
             self.data = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
                 self.data.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
             self.data.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, MEMORY)
-            self.data.bind(("", DATA))
+            self.data.bind(("", DATA))  # not only at one network card: Windows would then not tell that Trodes has the port. See _look for who may send
             self.data.setblocking(False)
         except OSError as error:
             if error.errno in (errno.EADDRINUSE, errno.EACCES):
@@ -170,13 +169,13 @@ class SpikeGadgets(CountedBoard):
             while (left := until - time.monotonic()) > 0:
                 self.control.settimeout(left)
                 try:
-                    answer = self.control.recv(BIGGEST)
+                    answer, sender = self.control.recvfrom(BIGGEST)
                 except TimeoutError:
                     break
                 except ConnectionError:  # Windows tells so that nobody listens there; the unit may still be starting
                     time.sleep(0.05)
                     continue
-                if len(answer) >= size and answer[0] == command:  # the others only say that a command has arrived
+                if sender[0] == self._address and len(answer) >= size and answer[0] == command:  # the others only say that a command has arrived
                     return answer
         raise RuntimeError(silent)
 
@@ -203,18 +202,24 @@ class SpikeGadgets(CountedBoard):
                                    "not publish them: measure a known voltage.")
 
     def _look(self) -> None:
-        """How long is a packet, and is everything where it should be? Told by the packets, because the headstage may add bytes of its own."""
+        """How long is a packet, and is everything where it should be? Told by the packets, because the headstage may add bytes of its own.
+        From here on the system lets only packets of the unit through: nothing else in the network can get into a recording."""
         self._go()
         packets, until = [], time.monotonic() + NO_DATA_S
         try:
             while len(packets) < LOOK:
+                if time.monotonic() > until:
+                    raise RuntimeError("The Main Control Unit answers, but no data come. The firewall of this computer may hold them back: it has to let "
+                                       f"pyRIS receive at the port {DATA}.")
                 try:
-                    packets.append(self.data.recv(BIGGEST + 1))
+                    packet, sender = self.data.recvfrom(BIGGEST + 1)
                 except BlockingIOError:
-                    if time.monotonic() > until:
-                        raise RuntimeError("The Main Control Unit answers, but no data come. The firewall of this computer may hold them back: it has to let "
-                                           f"pyRIS receive at the port {DATA}.") from None
                     select.select([self.data], [], [], 0.1)
+                    continue
+                if sender[0] == self._address:
+                    if not packets:
+                        self.data.connect(sender)
+                    packets.append(packet)
         finally:
             self._halt()
         size = len(packets[-1])
