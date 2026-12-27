@@ -60,6 +60,15 @@
 | [Harp Behavior board](harp.md) | `uv sync --extra behaviour-board-harp` (adds harp-serial and harp-behavior) | |
 | Neuropixels at a PXIe basestation or OneBox | `uv sync` | [Windows, Open Ephys with its plugin *Neuropixels PXI*, the calibration of the probe](ephys.md#neuropixels-probes) |
 | Neuropixels 2.0 at an XDAQ | `uv sync --extra electrodes-xdaq` | the maker's driver, the calibration of the probe |
+| [Arduino, Teensy, Pico, ESP32](microcontrollers.md) | `uv sync --extra behaviour-board-harp` (the same protocol) | the firmware of pyRIS on the board |
+| [LabJack](other-boards.md#labjack), inputs and valves | `uv sync --extra analog-in-labjack` (adds labjack-ljm) | the maker's LJM library |
+| [Measurement Computing](other-boards.md#measurement-computing), inputs and valves | `uv sync --extra analog-in-mcc` (adds mcculw or uldaq) | InstaCal with the Universal Library, or libuldaq |
+| [Bpod](other-boards.md#bpod) | `uv sync` | its firmware 22 or 23 |
+| [CED Power1401 or Micro1401](other-boards.md#ced-1401), inputs | `uv sync` | the software of CED |
+| [AlazarTech digitizer](other-boards.md#alazartech), two-photon | `uv sync` | the maker's driver |
+| [Intan controller](ephys.md#intan-through-rhx) | `uv sync` | Intan's program RHX |
+| [Blackrock Cerebus, NeuroPort, Gemini](ephys.md#blackrock) | `uv sync --extra electrodes-blackrock` (adds pycbsdk) | a network card with the address that Blackrock gives |
+| [ONIX with a headstage-64](ephys.md#onix) | `uv sync` | the driver of its PCI Express card, liboni |
 | SpikeGadgets Main Control Unit | `uv sync` | [a network card of its own](ephys.md#spikegadgets) |
 | SpikeGadgets Main Control Unit at USB | `uv sync` | [the D2XX driver of FTDI](ephys.md#at-the-usb-socket) |
 | behaviour camera | `uv sync --extra behaviour-camera` (adds PyAV, ONNX Runtime and Harvesters) | the software of the camera's maker ([Basler, FLIR, Allied Vision](behaviour-camera.md#cameras-of-basler-flir-and-allied-vision)), or NI-IMAQdx (NI Vision Acquisition Software) |

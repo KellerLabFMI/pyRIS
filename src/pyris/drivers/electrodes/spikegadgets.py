@@ -106,8 +106,9 @@ class SpikeGadgets(CountedBoard):
 
     # ------------------------------------------------------------------ opening
     def open(self) -> str:
-        for c, (kind, headstage, _) in zip(self.cfg["channels"], self.inputs):
-            if kind == "dc" or kind in ("amp", "lfp") and headstage not in ("H1", "P1", "P2", "P3") or kind == "lfp" and headstage == "H1":
+        for c, (kind, headstage, number) in zip(self.cfg["channels"], self.inputs):
+            if kind == "dc" or kind in ("amp", "lfp") and headstage not in ("H1", "P1", "P2", "P3") or kind == "lfp" and headstage == "H1" or \
+                    kind == "adc" and number > self.analog:
                 raise RuntimeError(f"Channel {c['name']}: {c['input']} is no input of SpikeGadgets hardware. They are H1-1, H1-2 and so on, or P1-1 to P3-384 of "
                                    "Neuropixels probes; ADC1 to ADC8, DIN9 to DIN32, and ACCX, GYROX, MAGX (Y, Z).")
         self._connect()

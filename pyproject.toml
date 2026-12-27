@@ -84,6 +84,19 @@ behaviour-board-harp = [
     "harp-serial>=0.5,<0.6",
     "harp-behavior>=3.4,<4",
 ]
+# LabJack T4, T7 or T8: analog inputs and valves. Also needs the maker's LJM library on the computer.
+analog-in-labjack = [
+    "labjack-ljm>=1.23,<2",
+]
+# A board of Measurement Computing (Digilent), such as the USB-1808X: analog inputs and valves. Also needs the maker's Universal Library on the computer.
+analog-in-mcc = [
+    "mcculw>=1.0,<2; sys_platform == 'win32'",
+    "uldaq>=1.2.3,<2; sys_platform != 'win32'",
+]
+# A neural signal processor of Blackrock (Cerebus, NeuroPort, Gemini): the package brings the library that talks to it.
+electrodes-blackrock = [
+    "pycbsdk>=10.9,<11",
+]
 # The optical mouse at the ball, for the VR controller. Also needs NI-VISA and the driver for this mouse on the computer.
 ball-mouse = [
     "pyvisa",

@@ -10,7 +10,7 @@ simulated devices, never with a real board (issue #116).
 It is also a page of the imaging programs and of the auxiliary recorder, see [below](#as-a-page-of-the-imaging-program).
 
 **On this page:** [As a page](#as-a-page-of-the-imaging-program) · [Devices](#devices-and-wiring) · [Patch clamp](#patch-clamp) · [Electrodes](#electrodes) · [Micromanipulator](#micromanipulator) · [Recording](#recording) ·
-[Events](#events) · [Spike sorting](#spike-sorting) · [Movable tetrodes](#movable-tetrodes) · [Neuropixels probes](#neuropixels-probes) · [SpikeGadgets](#spikegadgets) · [Closed loop](#closed-loop) · [Around an event](#around-an-event) · [Files](#files) · [What comes from Open Ephys](#what-comes-from-open-ephys)
+[Events](#events) · [Spike sorting](#spike-sorting) · [Movable tetrodes](#movable-tetrodes) · [Neuropixels probes](#neuropixels-probes) · [SpikeGadgets](#spikegadgets) · [Intan](#intan-through-rhx) · [Blackrock](#blackrock) · [ONIX](#onix) · [Closed loop](#closed-loop) · [Around an event](#around-an-event) · [Files](#files) · [What comes from Open Ephys](#what-comes-from-open-ephys)
 
 ## As a page of the imaging program
 
@@ -98,6 +98,9 @@ wired to. In the Commander, membrane potential and membrane current have to be a
 | Neuropixels probe at a PXIe basestation or a OneBox | see [Neuropixels probes](#neuropixels-probes) |
 | Neuropixels 2.0 probe at an XDAQ | the same |
 | SpikeGadgets Main Control Unit | see [SpikeGadgets](#spikegadgets) |
+| Intan recording or stimulation/recording controller | see [Intan](#intan-through-rhx) |
+| Blackrock Cerebus, NeuroPort, Gemini | `uv sync --extra electrodes-blackrock`, see [Blackrock](#blackrock) |
+| Open Ephys ONIX with a headstage-64 | see [ONIX](#onix) |
 | for the lines below: any NI board | NI-DAQmx |
 
 - **Display:** all electrodes under each other, the other inputs below. Beside them the spectrum of one electrode, or the sorted spikes. What is chosen for
@@ -141,6 +144,8 @@ Inputs, as they are entered on the page *Channels*:
 | `P1-7lfp` | the LFP band of the same channel, of a probe 1.0 or Opto |
 | `H1-7` | electrode 7 of the headstage at a [SpikeGadgets](#spikegadgets) unit |
 | `ADC1` | analog input 1 of the board |
+
+Intan, Blackrock and ONIX have their own lists of inputs [below](#intan-through-rhx).
 
 ## Neuropixels probes
 
@@ -253,6 +258,74 @@ current and charge. What is different from the XDAQ:
 - While an electrode gives current, the unit puts the steps of the current into its samples instead of the voltage.
 
 What is not possible: a signal from loggers without a cable while they record.
+
+## Intan through RHX
+
+The recording controllers (RHD) and stimulation/recording controllers (RHS) of Intan. Intan's program RHX runs on the same computer and hands the signals to pyRIS.
+
+> **Not tried with a real controller yet.** The driver was written from the published source of RHX 3.5.2 and tried with an imitation. RHX can make signals itself (its
+> demonstration mode), so the connection can be tried without a controller. What to check is at the top of `src/pyris/drivers/electrodes/intan_rhx.py`.
+
+1. Start RHX and choose the sampling rate. Open *Network*, *Remote TCP Control*, and press *Connect* under *Commands*. RHX must not run or record.
+2. Choose *Intan recording or stimulation/recording controller, through RHX* as the board, and enter the same sampling rate.
+3. *Listen* in pyRIS starts RHX, *Stop* stops it. Do not press Run or Stop in RHX meanwhile.
+
+| Input | What |
+|---|---|
+| `A1-1` to `H1-128` | the electrodes at the ports A to H. `A1-1` is `A-000` in RHX, so each number is one higher than there |
+| `A1-1dc` | the same, unfiltered, only from a controller for stimulation |
+| `ADC1` to `ADC8` | `ANALOG-IN-1` to `8`, -10.24 to 10.24 V |
+| `TTL1` to `TTL16` | `DIGITAL-IN-01` to `16` |
+
+- pyRIS sets the band and the offset filter in RHX, and switches its notch filter off. A reference that is chosen in RHX is refused, because the file has to have what the headstage gives.
+- Current and impedances stay with RHX: pyRIS does neither through it.
+- The signals take a way more than from a board that pyRIS reads itself. For a closed loop of 1 ms, take one of those.
+
+## Blackrock
+
+Cerebus and NeuroPort (NSP), Gemini NSP and Gemini Hubs, over the network. Central, the maker's program, may run beside pyRIS or not.
+
+> **Not tried with a real instrument yet.** The driver uses [CereLink](https://github.com/CerebusOSS/CereLink) and was tried with an imitation of it. What to check is at the top of
+> `src/pyris/drivers/electrodes/blackrock.py`; a file played by nPlay goes the same way.
+
+1. Give the network card the address that Blackrock names for the computer that records.
+2. Choose *Blackrock Cerebus, NeuroPort or Gemini* as the board, and in *Settings*, *Blackrock*, which instrument it is.
+
+| Input | What |
+|---|---|
+| `H1-1` to `H1-256` | its electrodes |
+| `ADC1` to `ADC16` | its analog inputs. A Gemini Hub has none |
+| `TTL1` to `TTL16` | the digital input port. All are taken as low until the first of them changes |
+
+- **Sampling rate:** 30 kHz raw, or filtered by the instrument if you choose it; 500, 1,000, 2,000 and 10,000 Hz are always filtered. The band is that of the instrument, so those in *Settings* have
+  no effect.
+- **What pyRIS changes:** channels that the instrument does not send at this rate yet, and the digital port if it is off. Both are put back when pyRIS closes. An electrode is sent raw or
+  filtered at 30 kHz, not both, so look at what Central records if both run.
+- One instrument in a setup. No current and no impedances through pyRIS.
+
+## ONIX
+
+The ONIX system of Open Ephys (PCI Express card and breakout board) with one headstage-64.
+
+> **Not tried with a real one yet.** The driver follows the published source of Open Ephys's package for Bonsai, and was tried with an imitation. What to check is at the top of
+> `src/pyris/drivers/electrodes/onix.py`. **First measure the voltage at the port with no headstage connected.**
+
+> **The wrong voltage breaks a headstage.** pyRIS gives a port no voltage until you have entered in *Settings*, *ONIX*, which headstage is there. It then looks for the voltage that your cable
+> needs, as the maker's software does, asks the headstage who it is, and switches the port off if it is another one, after an error and when it closes. Never enter headstage-64 for another headstage:
+> the voltage is on before pyRIS can ask.
+
+1. Install the driver of the card, and Bonsai with *OpenEphys.Onix1*. Enter the folder with `liboni` in *Settings*, *Folder with the maker's libraries*. Close Bonsai.
+2. Choose *Open Ephys ONIX with a headstage-64* as the board, and enter the port and the headstage.
+
+| Input | What |
+|---|---|
+| `A1-1` to `A1-64` | the electrodes of the headstage at port A; `B1-1` to `B1-64` at port B |
+| `ADC1` to `ADC12` | analog inputs of the breakout board. All are set as inputs, with the range from *Settings* |
+| `TTL1` to `TTL8` | its digital inputs 0 to 7 |
+
+- It always takes 30,000 samples per second.
+- The stimulators for current and light on the headstage are switched off and not used.
+- If pyRIS is ended by force, the port keeps its voltage until pyRIS or Bonsai is started again.
 
 ## Stimulation through electrodes
 

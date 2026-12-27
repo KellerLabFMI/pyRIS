@@ -51,7 +51,7 @@ def joined(cfg: dict) -> dict:
     """The settings of the training, each output with its line."""
     s = copy.deepcopy(cfg["lick_training"])
     for o, wired in cfg["valves"].items():
-        s["outputs"][o].update(wired, board=cfg.get("hardware", {}).get("valves", "simulated"), harp=cfg.get("harp"))
+        s["outputs"][o].update(wired, board=cfg.get("hardware", {}).get("valves", "simulated"), harp=cfg.get("harp"), microcontroller=cfg.get("microcontroller"))
     return s
 
 
@@ -85,7 +85,7 @@ def output_problem(name: str, o: dict) -> str:
     words = OUTPUTS[name]
     if not str(o["line"]).strip():
         return f"{words}: its line is not entered."
-    if why := line_problem(o["line"], float(o["ms"]), o.get("board", "simulated"), o.get("harp")):
+    if why := line_problem(o["line"], float(o["ms"]), o.get("board", "simulated"), o.get("harp"), o.get("microcontroller")):
         return f"{words}: {why}"
     if not float(o["ms"]) > 0:
         return f"{words}: enter how long it is open."

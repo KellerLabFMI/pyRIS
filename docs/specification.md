@@ -554,6 +554,12 @@ For users: [Triggers](triggers.md).
 - **Harp** (`drivers/harp_behavior.py`; settings, limits and what fits together: `engine/licks/harpboard.py`): one connection for valves and inputs. An output only opens as a pulse of the board, after the board has said back the length and that the pulse is on.
   That holds for lights and tones (PWM) too. A servo motor is the exception: the board cannot time its way back, so a timer of the driver sends it, and Stop at once. Camera triggers begin and end with the recording, in the thread
   of the driver: the reader of the recorder only sets a flag. What the board does by itself (camera triggers, motors, copies) is switched off at the connection and at the end. Nothing here is used for imaging: its clock is the board of the setup.
+- **Microcontrollers** (`firmware/pyris_io`, `drivers/microcontroller.py`; settings: `engine/licks/mcu.py`; issue #613): one firmware for all chips, `core.cpp`, with one small `hal_*.cpp` for each family. It speaks the Harp protocol, so the messages, their check
+  sums and the time in each of them come from harp-serial. Firmata was left out because its pulses are timed by the computer. A pulse is ended by a timer of the chip, and once more by the loop 20 ms later; the board holds the longest opening of each line,
+  confirms each length, sets everything low without a word from pyRIS, and has a watchdog. `PYRIS_INTERFACE` in `core.h` and `INTERFACE` in the driver change together. The tests compile `core.cpp` for the computer and run the driver against it.
+- **LabJack, Measurement Computing, Bpod** (`drivers/labjack.py`, `drivers/mcc.py`, `drivers/valves/bpod.py`): lines have the name of the maker in place of an NI device, `OTHERS` in `engine/licks/valves.py`. Only outputs that the board times are
+  taken. Not as a clock for imaging: a LabJack refills its output from the computer too slowly, and a USB-1808X has four digital lines.
+- **CED 1401** (`drivers/analog_in/ced.py`): ADCMEM round a ring in the memory of the 1401, asked for its place with text commands. Inputs only: timed pulses (DIGTIM) differ between the models and were not checked, so it is not in `OTHERS`.
 - **Not run on a board.** What to check: `rigs/rig4-2p-aux/TODO.md`.
 
 ## 6b. Optics (engine/optics.py, gui/optics_tab.py)
@@ -1251,6 +1257,11 @@ in both directions, so files, display, ROIs and data viewer are the same. Never 
   `dark_ms`, and the opto pulses are moved by as many lines.
 - *Opto pulses* have one sample per pixel on the clock of the outputs (`PixelPulseOutput`), without counters.
 - *Numbers in the file* are the mean of the samples of a pixel in steps of the board (16 bit), with the sign of `digitizer.polarity`.
+
+**AlazarTech digitizer** (`drivers/digitizer/alazar.py`; for new setups, never run on hardware). The card has no program of its own, so the line clock comes from the scanner's board: `ticks`
+of `ni_resonant.py`, two per pulse of the resonant scanner, 0.495 of its measured period apart, because the counter has to be ready again before the next pulse. It starts after the card is armed, so record 0 and the first
+sample of the galvo belong together. One record holds both lines of a period; the pixels are cut out in `_pixels`, half a (measured) period apart. Refused: another `line_clock_in` than that counter, an odd number of lines, and a record
+that leaves less than `alazar.rearm_samples` until the next trigger. If the card cannot be stopped, its buffers stay in memory, because it may still write into them. `flicker.calculated` adds `alazar.delay_us`.
 
 **Averaging of lines and frames** (`scan.averages`, `worker.Averager`). `ScanPlan.line_average` scans are one line of the image, `frame_average` frames of a layer
 one frame. Files, display, traces, opto log and all numbers of frames count what is saved; `swept_lines`, `scan_rate_hz` and `look_rate_hz` what the scanner
@@ -2289,6 +2300,13 @@ Shreyas, 2026-12-24: the EEG recorded so far with Open Ephys and HACER-MAN has t
   site, a train that ends by itself; the unit marks the samples in which current flows, which the same check follows as with the XDAQ. The unit does not confirm commands, so the
   pattern and the step are sent twice; at first all its memories are cleared, because a pattern that Trodes has left there would start together with ours; the stimulator is
   switched off when the unit is opened, at Stop and at the end. `spikegadgets.stimulate` is false until somebody has looked at the current. Tried only against an imitation.
+- **Intan, Blackrock, ONIX** (issue #634; `drivers/electrodes/intan_rhx.py`, `blackrock.py`, `onix.py`). Intan goes through RHX and its TCP sockets, because that is the interface that the
+  maker offers; the samples come in blocks of 128, which RHX numbers. Blackrock goes through `pycbsdk` (CereLink), which talks to the instrument without Central; its samples have a time
+  and no number, so `CountedBoard.numbers` counts from time to time, as for ONIX. The digital port sends only changes: they are laid over the samples by their time, and the newest
+  samples wait until the events that belong to them have come. ONIX uses liboni, as the acquisition board of Open Ephys does, with the driver for the PCI Express card. The voltage at its port
+  is the one thing here that can destroy something: it needs the name of the headstage in the settings, stays between 3.3 and 10.8 V (what the search of the maker's software can come
+  to), and goes to 0 whenever opening fails and at the end. Two headstages would be two clocks, so there is one. Taking its
+  160,000 frames per second (electrodes, digital and all analog inputs) needs about 0.3 of one core, measured with an imitated library. All three were tried only against imitations.
 - **Lost samples** (`drivers/counted.py`): the boards number their samples. Missing ones are filled with the last value and counted; a gap of more
   than 10 s ends listening with a message.
 - **Reference** only in the window and for the detectors, never in the file: a mean that was taken off cannot be put back.

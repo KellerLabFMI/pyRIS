@@ -1,0 +1,14 @@
+name: Measurement Computing USB-1808X, analog inputs
+what: "Analog inputs of a board of Measurement Computing (Digilent) for the traces of the auxiliary recorder"
+kind: analog_in
+driver: mcc
+automatic: false
+details:
+  Analog inputs: "8, 18 bit, read at the same moment"
+  Highest rate: "200,000 values a second of each input, 50,000 with a USB-1808"
+  Ranges: "±10 V, ±5 V"
+limits:
+  - "It cannot be the clock of an imaging setup."
+  - "If two inputs are far apart, all in between are read as well."
+source: https://digilent.com/shop/mcc-usb-1808x-high-speed-high-precision-simultaneous-usb-daq-device/
+settings: {}

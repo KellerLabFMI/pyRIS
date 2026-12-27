@@ -75,8 +75,11 @@ To look at recordings in any folder, no setup is needed: press [Data viewer](doc
    | Miniscope | `uv sync --extra camera-miniscope` | UCLA Miniscope V3, V4 and MiniLFOV at a Miniscope DAQ |
    | Two-photon digitizer | `uv sync --extra digitizer-ni-flexrio` | NI 5772 on a FlexRIO card (PXIe-7965R, PXIe-7975R) |
    | XDAQ | `uv sync --extra electrodes-xdaq` | electrodes and Neuropixels 2.0 at an XDAQ of KonteX |
+   | Blackrock signal processor | `uv sync --extra electrodes-blackrock` | electrodes at a Cerebus, NeuroPort or Gemini |
    | Sensapex micromanipulator | `uv sync --extra manipulator-sensapex` | uMp-3, uMp-4 |
-   | Harp Behavior board | `uv sync --extra behaviour-board-harp` | nose pokes, valves and other inputs |
+   | Harp Behavior board | `uv sync --extra behaviour-board-harp` | nose pokes, valves and other inputs; also Arduino, Teensy, Pico and ESP32 with the firmware of pyRIS |
+   | LabJack | `uv sync --extra analog-in-labjack` | T4, T7, T8: analog inputs and valves |
+   | Measurement Computing board | `uv sync --extra analog-in-mcc` | USB-1808X: analog inputs and valves |
    | Optical mouse at the ball | `uv sync --extra ball-mouse` | running, for the VR controller |
 
    | Function | Command | What is in it |
@@ -111,7 +114,7 @@ pyRIS has drivers for these devices. None of them has been tried on a real setup
 | **Two-photon** | resonant and galvo scanners, PMTs, NI FlexRIO and NI analog inputs; lasers Coherent Chameleon and Discovery, Spectra-Physics Mai Tai and InSight, others run by hand |
 | **Stages** | Thorlabs MCM5000 and MCM3000, Sutter MPC-200, Scientifica, ASI, Zaber, PI |
 | **Light** | LEDs switched by TTL, Coherent OBIS and Cobolt lasers, Thorlabs power meter |
-| **Electrophysiology** | MultiClamp, Open Ephys acquisition board, XDAQ, Neuropixels (PXIe, OneBox, XDAQ), micromanipulators Luigs & Neumann, Sensapex, Scientifica |
+| **Electrophysiology** | MultiClamp, Open Ephys acquisition board, XDAQ, Neuropixels (PXIe, OneBox, XDAQ), Intan controllers through RHX, Blackrock Cerebus, NeuroPort and Gemini, ONIX with headstage-64, micromanipulators Luigs & Neumann, Sensapex, Scientifica |
 | **Signals** | NI boards for triggers, analog signals, valves and sound |
 
 Something is missing? [Add a device](docs/setups-and-devices.md#adding-a-device), or [request it](docs/window.md#requesting-a-feature) from inside pyRIS.
@@ -131,6 +134,8 @@ The setups that come with pyRIS, those of the Keller lab, are listed with their 
 | [Triggers and behaviour events](docs/triggers.md) | start a stimulation, an air puff, water or your own event by any recorded trace, or by a script of your own |
 | [Bonsai](docs/bonsai.md) | exchange values, events and triggers with a workflow of Bonsai |
 | [Harp Behavior board](docs/harp.md) | its valves, lights, tones, servo motors, inputs and camera triggers beside the auxiliary recorder; untested |
+| [Microcontrollers](docs/microcontrollers.md) | Arduino, Teensy, Raspberry Pi Pico or ESP32 for valves, lights, inputs and camera triggers; untested |
+| [Other boards](docs/other-boards.md) | LabJack, Measurement Computing, Bpod and CED 1401 in place of the NI board of the auxiliary recorder, AlazarTech for the detectors of a two-photon microscope; untested |
 | [Widefield](docs/widefield.md) | the widefield window: imaging modes, opto stimulation, optics, several setups in one window |
 | [Spinning disk and confocal](docs/confocal.md) | for new setups: disk units, a pulsed laser as the light of a camera, volumes with a tunable lens or piezo, image splitters, a pinhole for a scan head |
 | [Fiber photometry](docs/fiber.md) | the fiber window: fibers, fiber scan, stimulation protocols |

@@ -1,4 +1,4 @@
-"""A table beside each recording with what came from outside of pyRIS (outside.py), written while the recording runs: <recording>_bonsai.csv, <recording>_harp.csv.
+"""A table beside each recording with what came from outside of pyRIS (outside.py), written while the recording runs: <recording>_bonsai.csv, <recording>_harp.csv or _inputs.csv.
 
 Who lays a row down never waits: each file has a queue and a thread of its own. Like the .lvd file it has a temporary name until the recording is completed. A recording in which
 nothing came gets no file.

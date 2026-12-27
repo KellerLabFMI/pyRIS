@@ -1,0 +1,15 @@
+name: Blackrock Cerebus, NeuroPort or Gemini
+what: "Records from the electrodes at a neural signal processor or a Gemini Hub of Blackrock, with its analog and digital inputs"
+kind: electrodes
+driver: blackrock
+automatic: false
+details:
+  Connection: "network, with or without the maker's program Central beside it"
+  Electrodes: "up to 256 of one instrument"
+  Sampling: "30 kHz raw or filtered; 500, 1000, 2000 and 10000 Hz filtered by the instrument"
+  Inputs: "16 analog, 16 digital. A Gemini Hub has no analog inputs"
+limits:
+  - "One instrument in a setup: two Gemini Hubs are two streams."
+  - "pyRIS gives no current through it and measures no impedances with it."
+source: https://github.com/CerebusOSS/CereLink
+settings: {}

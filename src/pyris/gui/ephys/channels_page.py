@@ -23,7 +23,7 @@ NUMBERS = ("per_volt", "gain")
 WORDS = {"patch": "Units per volt: for 1 V at the input with a gain of 1, as in the manual of the amplifier; empty if it is not known yet. The gain is "
                   "what is set at the amplifier. An amplifier that tells its settings (Settings, Amplifier) enters both for the potential and the current.",
          "electrodes": "Inputs: A1-7 is electrode 7 of the headstage A1 (XDAQ: 1-7 for HDMI port 1), in uV. With dc at the end, 1-7dc, the unfiltered signal "
-                       "of a headstage for stimulation, in mV. ADC1 to ADC8 are the analog inputs of the board, in V. P1-7 is channel 7 of a Neuropixels "
+                       "of a headstage for stimulation, in mV. ADC1 to ADC8 (some boards: ADC16) are the analog inputs of the board, in V. P1-7 is channel 7 of a Neuropixels "
                        "probe and P1-7lfp its LFP band, if it gives one by itself (1.0 and Opto), in uV."}
 NO_CHANNEL = "Line of the NI board (Settings)"
 

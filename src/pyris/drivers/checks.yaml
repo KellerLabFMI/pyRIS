@@ -31,6 +31,10 @@ packages:
   glfw: {name: glfw, install: uv sync --extra vr-screen}
   moderngl: {name: moderngl, install: uv sync --extra vr-screen}
   harp: {name: harp-serial, install: uv sync --extra behaviour-board-harp}
+  labjack: {name: labjack-ljm, install: uv sync --extra analog-in-labjack, maker: LJM library of LabJack, library: LabJackM}
+  mcculw: {name: mcculw, install: uv sync --extra analog-in-mcc, maker: InstaCal with the Universal Library of Measurement Computing, library: cbw64}
+  uldaq: {name: uldaq, install: uv sync --extra analog-in-mcc, maker: libuldaq of Measurement Computing}
+  pycbsdk: {name: pycbsdk, install: uv sync --extra electrodes-blackrock, maker: Network connection to the instrument of Blackrock}
 
 kinds:
   any:
@@ -555,6 +559,46 @@ drivers:
     checks:
       - {id: ended, do: "Without water: end pyRIS in the task manager during a long opening. Then pull the USB cable during one.", see: "The valve closes by itself both times.", ask: "What the valve does", risk: true}
       - {id: servo, do: "If a servo motor is used: look at its pulses on an oscilloscope before you connect it.", see: "They stay within the limits in Settings.", ask: "Pulse in µs", risk: true}
+  valves/labjack: &timed
+    note: "An output of the board cannot drive a valve. It needs a valve driver, with a resistor to ground at its input."
+    checks:
+      - {id: length, do: "Nothing connected: open one output for 20 ms and look at it on an oscilloscope.", see: "One pulse of this length, then low.", ask: "Length in ms", risk: true}
+      - {id: ended, do: "Without water: end pyRIS in the task manager during a long opening. Then pull the USB cable during one.", see: "The output goes low by itself at the end of the opening, both times.", ask: "What the output does", risk: true}
+  valves/mcc: *timed
+  valves/microcontroller: *timed
+  valves/bpod:
+    note: "Close the Bpod software first. Only the valve ports can drive a valve by themselves."
+    checks:
+      - {id: length, do: "Nothing connected: open one output for 20 ms and look at it on an oscilloscope.", see: "One pulse of this length, then low.", ask: "Length in ms", risk: true}
+      - {id: ended, do: "Without water: end pyRIS in the task manager during a long opening. Then pull the USB cable during one.", see: "The output goes low by itself at the end of the opening, both times.", ask: "What the output does", risk: true}
+  analog_in/ced: {maker: "Software of CED for the 1401, with its library use1401"}
+  digitizer/alazar:
+    maker: "Driver of AlazarTech for the card, with ATSApi"
+    checks:
+      - {id: trigger, do: "Laser off: look at the line clock at the trigger input of the card, on an oscilloscope.", see: "Two ticks for each period of the resonant scanner, within the range of the trigger input.", ask: "Volts and Hz", risk: true}
+      - {id: still, do: "Record a slide that does not move for as long as an experiment.", see: "It is at the same line in the last frame as in the first one.", ask: "Frames, lines moved", risk: true}
+  electrodes/intan_rhx:
+    maker: "RHX of Intan. Start it before pyRIS"
+    note: "Current and impedances stay with RHX: skip the last two checks."
+  electrodes/blackrock:
+    note: "pyRIS changes which channels the instrument sends. Do not record with Central meanwhile. pyRIS gives no current through it: skip the last two checks."
+  electrodes/onix:
+    instead: true
+    maker: "Open Ephys's driver of the PCI Express card, and liboni"
+    note: "The wrong voltage at the port breaks a headstage. Never enter another headstage than the one that is there."
+    before:
+      - "No headstage is connected, until a check asks for it"
+      - "The headstage is a headstage-64, and not another one of ONIX"
+      - No animal is connected
+      - "I know the highest voltage that the inputs take, and stay below it"
+    checks:
+      - {id: empty, do: "No headstage connected: measure the voltage at the port while pyRIS tries to connect, and after it.", see: "Never above 10 V, and 0 V after the message that no headstage answers.", ask: "Highest volts, volts after it"}
+      - {id: volts, do: "Connect the headstage and let pyRIS find the voltage. Compare with Bonsai for the same cable.", see: "Both are the same within 0.3 V.", ask: "pyRIS, Bonsai", risk: true}
+      - {id: noise, do: "Inputs shorted: listen.", see: "Low even noise on all 64 channels.", ask: "Noise in µV", risk: true}
+      - {id: known, do: "Put a small known sine on the inputs (below 1 mV).", see: "Right amplitude, frequency and order of the channels.", ask: "Put in, shown", risk: true}
+      - {id: together, do: "Give one pulse to a digital and an analog input at once.", see: "Both are in the same sample.", ask: "Samples between them", risk: true}
+      - {id: record, do: "Record for 10 minutes with all inputs.", see: "No samples lost, right length in the file.", ask: "Samples planned, saved", risk: true}
+      - {id: close, do: "Close pyRIS and measure the port.", see: "0 V.", ask: "Volts", risk: true}
   pinhole/thorlabs_mph16: {maker: "Program of Thorlabs for the MPH16. Close it before you start pyRIS"}
   lifetime/timeharp260: {maker: "TH260Lib of PicoQuant with its driver. Close its program before you start pyRIS", library: TH260Lib64}
   lifetime/multiharp150: {maker: "MHLib of PicoQuant with its driver. Close its program before you start pyRIS", library: MHLib64}

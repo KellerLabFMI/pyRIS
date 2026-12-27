@@ -63,6 +63,11 @@ def moved_by(*mirrors):
     return lambda cfg, beside: (scanner := driver_of(cfg, "scanner")) is not None and bool(set(scanner.mirrors) & set(mirrors))
 
 
+def wired(*ways: str):
+    """The analog inputs are measured in one of these ways."""
+    return lambda cfg, beside: cfg["analog_in"]["terminal"] in ways
+
+
 def program(engine: str):
     """This computer has such a program too."""
     return lambda cfg, beside: any(other["rig"]["engine"] == engine for other in beside)
@@ -172,7 +177,7 @@ def _laser_light(cfg, beside=()) -> bool:
     return any(led.get("laser") for led in cfg.get("leds") or [])
 
 
-DIGITIZER = {RESONANT: "an FPGA digitizer", GALVOS: "detectors on the analog inputs of the NI board that moves the mirrors"}
+DIGITIZER = {RESONANT: "an FPGA digitizer or a card of AlazarTech", GALVOS: "detectors on the analog inputs of the NI board that moves the mirrors"}
 DIGITIZER[MEMS] = DIGITIZER[GALVOS]
 SCANNER = {RESONANT: "a resonant scanner", GALVOS: "two galvos", MEMS: "a MEMS mirror"}
 

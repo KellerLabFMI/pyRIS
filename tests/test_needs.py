@@ -175,6 +175,40 @@ def test_rates_of_boards_for_signals():
     assert "counter" in said(with_models(setup("vrcontrol", ball="encoder-ab"), ball="USB-6001"), kind="ball")
 
 
+def test_boards_for_electrodes_and_their_rates():
+    cfg = setup("electrodes", electrodes="onix-headstage-64")
+    assert "wrong one can break" in said(cfg) and "30,000" not in said(cfg)
+    assert not any(m.fix for m in needs.missing(cfg))  # the headstage is entered by a person: no button gives a voltage
+    cfg["onix"]["headstage"] = "headstage-64"
+    assert not said(cfg)
+    cfg["electrodes"]["sample_rate_hz"] = 25000.0
+    assert "30,000" in said(cfg)
+    newrig.choose(cfg, "electrodes", "blackrock-nsp")
+    assert "2,000" in said(cfg)
+    cfg["electrodes"]["sample_rate_hz"] = 2000.0
+    assert not said(cfg)
+
+
+def test_inputs_of_boards_that_are_not_from_ni():
+    cfg = setup("auxrec", analog_in="ced-inputs")
+    assert not said(cfg)
+    cfg["analog_in"]["terminal"] = "DIFF"
+    assert "against ground" in said(cfg)
+    newrig.choose(cfg, "analog_in", "labjack-inputs")
+    assert not said(cfg)
+    cfg["analog_in"]["terminal"], cfg["analog_in"]["sample_rate_hz"] = "NRSE", 200000.0
+    assert "AI SENSE" in said(cfg) and "At most 50,000" in said(cfg)  # 2 channels
+
+
+def test_a_card_of_alazartech_needs_a_resonant_scanner():
+    cfg = setup("twophoton", digitizer="alazar", scanner="ni-galvos", detector="pmt-h7422")
+    assert "resonant scanner" in said(cfg, kind="digitizer")
+    newrig.choose(cfg, "scanner", "ni-resonant")
+    assert not said(cfg)
+    cfg["digitizer"]["samples_per_pixel"] = 20  # 750 pixels: 15000 samples, in 41.7 us at 200 MS/s
+    assert "15,000" in said(cfg, kind="digitizer") and "8,333" in said(cfg, kind="digitizer")
+
+
 def test_a_disk_for_one_photon():
     cfg = setup("widefield", disk="xlight-v3", imaging_laser="mai-tai")
     assert "750 nm" in said(cfg, kind="disk")

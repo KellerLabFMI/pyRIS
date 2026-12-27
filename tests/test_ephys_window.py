@@ -569,3 +569,12 @@ def test_a_spikegadgets_unit_has_its_fields_and_tells_its_electrodes(make):
     w.engine.cfg.pop("_pending")
     usual.click()
     assert page.table.rowCount() == 128 and [page.table.item(127, c).text() for c in range(3)] == ["CH128", "H1-128", "uV"]
+
+
+@pytest.mark.parametrize("device, section", [("intan-rhx", "intan"), ("blackrock-nsp", "blackrock"), ("onix-headstage-64", "onix")])
+def test_boards_of_other_makers_have_their_fields(make, device, section):
+    from pyris.gui.ephys import window
+    cfg = {**ELECTRODES, "hardware": {**ELECTRODES["hardware"], "electrodes": device}}
+    fields = [f.path for _, _, _, fields in window.sections(cfg) for f in fields if f.path[0] == section]
+    assert fields == [(section, key) for key in ELECTRODES[section]] and not any(f.path[0] == section for *_, fs in window.sections(ELECTRODES) for f in fs)
+    make(cfg, _simulate=True).show_page("Settings")

@@ -105,6 +105,9 @@ class Device:
     source: str = ""  # address of the data sheet
     needs: list = field(default_factory=list)  # {words, kind, any: [devices or drivers]}: what only this model needs of the setup (drivers/needs.py)
     engines: list = field(default_factory=list)  # only for setups with one of these engines; empty: for all that have this kind
+    details: dict = field(default_factory=dict)  # name -> value, from the maker's data sheet. Not what `settings` say already (drivers/details.py)
+    limits: list = field(default_factory=list)  # in sentences: what it cannot do, or not with pyRIS
+    source: str = ""  # address of the data sheet
 
     @property
     def words(self) -> str:
