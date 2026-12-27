@@ -30,7 +30,7 @@ Or have a clone of it beside the folder of pyRIS on every computer, or name its 
 
 | Where | What belongs there |
 |---|---|
-| `pyris/rigs/lab.yaml` | what holds for all setups: the folders on the file server for users, Quests and backups |
+| `pyris/rigs/lab.yaml` | what holds for all setups: how the names of all recordings begin (`file_prefix`), the folders on the file server for users, Quests and backups |
 | `pyris/rigs/<setup>/rig.yaml` | one file for each computer, named after the setup that it opens: the name of the computer, network folders, serial numbers, files on it |
 | section `parts:` in it | what is private about the other programs on this computer: VR controller, behaviour camera, EEG, one of several cameras |
 | `pyris/brain-map/` | own outlines of cortical areas for the widefield setups, if the lab has any |
@@ -49,7 +49,11 @@ Devices, wiring and limits are not private: they stay in pyRIS.
 """
 
 LAB = """# What holds for all setups of this lab. It comes over rigs/lab.yaml of pyRIS, where every setting is explained.
-# These are examples: take the # away and enter a folder that exists and can be written to from every setup. No passwords here.
+# These are examples: take the # away and enter the value of your lab. A folder has to exist, and every setup must be able to write to it. No passwords here.
+
+# How the names of all recordings begin; the stack ID follows: S1-T350012_ch525.wid. Letters, digits and -, not a digit at the end. Without this line it is S1-T,
+# or what is entered in Settings. Recordings that were made with another one can still be opened.
+# file_prefix: 'S1-T'
 
 # The users with their profiles and themes.
 # user_folder: '//server/share/pyris-users'
