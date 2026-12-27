@@ -92,6 +92,8 @@ DEFAULTS: dict = {
         "frame_overhead_us": 20,  # extra time per frame on top of max(exposure, readout)
         "trigger_delay_us": 0,  # measured camera trigger delay, shifts LED windows
         "fifo_frames": 2000,  # frames buffered in the driver
+        "fast_mode": {},  # from the file of the camera in devices/: bits and line_time_us of its faster readout; {}: it has none
+        "fast_readout": False,  # True: use it. Fewer bits, so a pixel is full with less light (Settings, Cameras)
     },
     "leds": [
         # 'suffix' names the file of this LED's channel in multiplexed (one camera) recordings;
@@ -258,6 +260,27 @@ def _merge(base: dict, extra: dict) -> dict:
 def installed_cameras(cfg: dict) -> list[int]:
     """Numbers of the cameras this rig has."""
     return [i for i, c in enumerate(cfg["cameras"]) if c.get("installed", True)]
+
+
+def fast_mode(cfg: dict) -> dict:
+    """The faster readout with fewer bits (bits, line_time_us) if it is switched on and this camera has it, else {}."""
+    s = cfg["sensor"]
+    return (s.get("fast_mode") or {}) if s.get("fast_readout") else {}
+
+
+def pixel_bits(cfg: dict) -> int:
+    """How many bits of a pixel the camera uses. In the files every pixel has 16."""
+    return int(fast_mode(cfg).get("bits", 16))
+
+
+def top_count(cfg: dict) -> int:
+    """The largest value of a pixel; one that has it is saturated."""
+    return 2 ** pixel_bits(cfg) - 1
+
+
+def line_time_us(cfg: dict) -> float:
+    """Time in which the camera reads one row, in the mode that is switched on."""
+    return float(fast_mode(cfg).get("line_time_us", cfg["sensor"]["line_time_us"]))
 
 
 def light_places(cfg: dict) -> list[int]:

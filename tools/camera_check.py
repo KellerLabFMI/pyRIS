@@ -16,7 +16,7 @@ import time
 import traceback
 
 from pyris import drivers
-from pyris.drivers.camera.photometrics import GAIN, PORT, SPEED, PhotometricsCamera
+from pyris.drivers.camera.photometrics import MODES, PhotometricsCamera
 from pyris.engine.config import REPO_ROOT, load_config
 
 LOG_FOLDER = REPO_ROOT / "logs"
@@ -156,9 +156,7 @@ def main():
 
         # Each step changes one more thing and then tries a live acquisition.
         def step_port_speed_gain():
-            cam.readout_port = PORT
-            cam.speed = SPEED
-            cam.gain = GAIN
+            cam.readout_port, cam.speed, cam.gain = MODES[16]
 
         def step_processing_off():
             driver.cam, driver.const = cam, constants

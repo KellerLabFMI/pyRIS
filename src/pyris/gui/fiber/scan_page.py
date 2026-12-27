@@ -8,6 +8,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE, icon
 
+from ...engine.config import top_count
 from .. import theme
 from ..borders import SIDE, Borders
 from ..detach import mark, seen
@@ -30,6 +31,7 @@ class ScanPage(QtWidgets.QWidget):
         lay.addWidget(columns)
         t = theme.current()
         self.image = ImagePanel("", (engine.sensor.width, engine.sensor.height))
+        self.image.set_top_count(top_count(engine.cfg))
         self.cross = [pg.InfiniteLine(angle=a, pen=pg.mkPen(t.text2, width=1, style=QtCore.Qt.PenStyle.DashLine)) for a in (90, 0)]
         for line in self.cross:
             self.image.vb.addItem(line, ignoreBounds=True)
