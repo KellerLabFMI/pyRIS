@@ -334,7 +334,7 @@ class FlimWindow(QtWidgets.QWidget):
         self.calibration.setText(f"Light arrives at {r.t0_ns:.2f} ns, spread {1000 * r.sigma_ns:.0f} ps ({r.source})" if r else
                                  "Not calibrated: the image has no lifetimes yet.")
         if self._job is not None:
-            self.status.set("active", "Reading the file")
+            self.status.set("busy", "Reading the file")
         elif saved:
             self.status.set("idle", f"File: {saved[0].info['path']}")
         elif "error" in state:
