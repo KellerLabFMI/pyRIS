@@ -168,7 +168,6 @@ class ThorlabsCamera(CheckedCamera):
         low, high = self._get("frame_rate_control_value_range", n=2)  # 0, 0: it cannot wait between frames
         if high:
             self._call("set_is_frame_rate_control_enabled", self.cam, 0)
-        self.check_rate(self._get("frame_time") * 1e-6)
         if mode == "external":
             pulse = float(self.cfg["board"]["trigger_pulse_us"])
             if pulse <= SHORTEST_PULSE_US:
@@ -177,9 +176,11 @@ class ThorlabsCamera(CheckedCamera):
             self._set("operation_mode", HARDWARE)
             self._set("trigger_polarity", RISING)
             self._call("set_frames_per_trigger_zero_for_unlimited", self.cam, 1)
+            self.check_rate(self._get("frame_time") * 1e-6)  # after this it takes the next trigger
             return
         self._set("operation_mode", SOFTWARE)
         self._call("set_frames_per_trigger_zero_for_unlimited", self.cam, 0)
+        self.check_rate(self._get("frame_time") * 1e-6)
         if high:
             self._call("set_is_frame_rate_control_enabled", self.cam, 1)
             self._call("set_frame_rate_control_value", self.cam, min(max(self.fps, low), high))
