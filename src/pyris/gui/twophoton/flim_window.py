@@ -50,6 +50,8 @@ class FlimWindow(QtWidgets.QWidget):
 
     def __init__(self, engine, parent=None):
         super().__init__(parent, QtCore.Qt.WindowType.Window)
+        import scipy.ndimage
+        import scipy.optimize  # noqa: F401 - now, not when the first photons come: it takes half a second
         self.setWindowTitle("Lifetimes")
         self.engine, self.flim = engine, engine.flim
         self.d = self.flim.d
