@@ -345,6 +345,7 @@ class RayDiagram(QtWidgets.QWidget):
             return
         e = self.elements[self.selected]
         name = QtWidgets.QLineEdit(e["name"])
+        name.setCursorPosition(0)  # a long name shows its beginning
         name.setToolTip("What this element is called in the picture and in the list")
         name.setAccessibleName("Name")
         name.editingFinished.connect(lambda: self._edited("name", name.text().strip()))

@@ -12,14 +12,18 @@ import pyqtgraph as pg
 
 
 def placed(spans, low: float, high: float) -> list[float | None]:
-    """By how much each (start, end) is moved so that it is between low and high. None: it would be on one that comes before it."""
-    taken, moves = [], []
-    for a, b in spans:
+    """By how much each (start, end) is moved so that it is between low and high. None: it would be on another one. The two outermost come first,
+    because they tell the range, then the others in their order."""
+    spans = list(spans)
+    ends = [f(range(len(spans)), key=lambda k: spans[k][0]) for f in (min, max)] if spans else []
+    taken, moves = [], [None] * len(spans)
+    for k in dict.fromkeys((*ends, *range(len(spans)))):
+        a, b = spans[k]
         move = max(low - a, min(0.0, high - b))
         a, b = a + move, b + move
         free = all(b <= c or a >= d for c, d in taken)
-        moves.append(move if free else None)
         if free:
+            moves[k] = move
             taken.append((a, b))
     return moves
 

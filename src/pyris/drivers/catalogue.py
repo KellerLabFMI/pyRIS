@@ -132,7 +132,8 @@ def notes(cfg: dict, kind: str) -> list[str]:
 
 
 EXTRA = "extra_outputs"  # those that the user has added
-_OWN = Wire(f"{EXTRA}.*.line", "Own output", "do_timed", needed=False)
+_OWN = Wire(f"{EXTRA}.*.line", "Own output", "do_timed", needed=False,
+            hint="Line of the board for an output that you added on the page Channels, without the name of the board")
 
 
 def own_output_kind(cfg: dict) -> str:

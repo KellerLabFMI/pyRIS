@@ -126,7 +126,7 @@ class PhotometryWindow(auxrec.AuxRecWindow):
         self.traces = []  # (plot, line, light, is it ΔF/F)
         shown = [(k, False) for k in range(len(lights))] + [(k, True) for k in range(len(lights)) if k != self.control]
         for row, (k, dff) in enumerate(shown):
-            words = [lights[k]["name"] + (" (control)" if k == self.control else ""), "Volts", "without the dark value"]
+            words = [lights[k]["name"] + (" (control)" if k == self.control else ""), "Volts above dark"]
             if dff:
                 words = [lights[k]["name"], "ΔF/F", "baseline 1"] + ([] if self.control is None else [f"corrected with {lights[self.control]['name']}"])
             self._name(self.trace_graphs, row, words)

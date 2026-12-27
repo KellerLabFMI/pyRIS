@@ -21,6 +21,7 @@ def app():
 def test_labels_are_moved_inside_and_none_is_over_another():
     assert placed([(-6, 6), (20, 32), (44, 56)], 0, 50) == [6, 0, -6]
     assert placed([(-6, 6), (2, 14), (20, 32)], 0, 50) == [6, None, 0]
+    assert placed([(40, 52), (30, 42), (20, 32), (10, 22), (0, 12)], 0, 52) == [0, None, 0, None, 0]  # the ends, and the one in the middle
     assert placed([(0, 12), (12, 24)], 0, 24) == [0, 0]  # side by side is not over each other
 
 

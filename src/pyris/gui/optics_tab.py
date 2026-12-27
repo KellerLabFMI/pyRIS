@@ -80,6 +80,7 @@ class OpticsTab(QtWidgets.QWidget):
         self.laser_nm.setRange(0, 1100)
         self.laser_nm.setDecimals(0)
         self.laser_nm.setSuffix(" nm")
+        theme.word_at_lowest(self.laser_nm, "Not entered")
         self.laser_nm.editingFinished.connect(self._paths_edited)
         if has_opto(self.cfg):
             f.addRow("Opto laser", self.laser_nm)
@@ -95,7 +96,7 @@ class OpticsTab(QtWidgets.QWidget):
         self.table.horizontalHeaderItem(2).setToolTip("What it lets through. Of a dichroic, longpass or shortpass: its edge")
         hh = self.table.horizontalHeader()
         hh.setSectionResizeMode(2, QtWidgets.QHeaderView.ResizeMode.Stretch)
-        for col, w in ((0, 125), (1, 96), (3, 50), (4, 38)):
+        for col, w in ((0, 116), (1, 106), (3, 50), (4, 38)):
             self.table.setColumnWidth(col, w)
         self.table.setMinimumHeight(220)
         self.table.itemChanged.connect(self._table_edited)
