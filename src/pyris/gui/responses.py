@@ -28,9 +28,8 @@ FIELDS = (  # key, name for screen readers, lowest value, words after the number
     ("to_s", "Baseline to", 0.0, " s before", "The baseline ends so long before each trigger. 0: it goes up to the trigger"),
     ("before_s", "Shown before", 0.01, " s before", "The plots begin so long before the trigger"),
     ("after_s", "Shown after", 0.01, " s after", "The plots end so long after the trigger"),
-    ("interval_s", "Minimum interval between stimuli", 0.0, " s", "A pulse is a trigger only if so much time has passed since the end of the one before it. So a train of "
-                                                                "pulses counts once, from its first pulse on. Make it shorter than the pause between two pulses to count each "
-                                                                "of them; 0: always every pulse"))
+    ("interval_s", "Minimum interval between stimuli", 0.0, " s", "Pulses that follow each other sooner than this count as one stimulus, from the first pulse on. "
+                                                                "0: every pulse counts"))
 LONGEST_S = 300.0
 
 

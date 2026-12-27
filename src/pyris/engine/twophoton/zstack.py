@@ -307,7 +307,7 @@ def read_stack(movie, layout: Layout, stack: int = 0, region=None, frames_in_lin
     if len(there) < 2:
         raise ValueError("This file has fewer than two depths of the stack.")
     if len(there) * (y1 - y0) * (x1 - x0) > MAX_VOXELS:
-        raise ValueError("The stack is too large. Choose a region.")
+        raise ValueError(f"The stack is too large: more than {MAX_VOXELS / 1e6:.0f} million voxels. Choose a region in the window Spine3D.")
     um = np.array(layout.um_per_px[::-1], float)
     most = max(2, int(round(most_um / um.min())))
     ways = np.zeros((len(layout.z_um), 2)) if shifts is None else np.array(shifts, float)

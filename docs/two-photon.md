@@ -76,6 +76,24 @@ These fields are on the Imaging page, under *Acquisition*. They hold for the liv
 - **Settings, *Averaging*,** has a tick box for line and one for frame averaging. Without it the field is not shown and nothing is averaged. On
   rig2-2p and rig4-2p both are off at first.
 
+### Details of each frame
+
+Settings, *Storage*, **Save the details of each frame in a table**. On for setups made in pyRIS, off for those in `rigs/`. `S1-T350012_framelog.csv`, beside the
+other tables of the recording, has a row for each frame of the `.bin`, and grows while the recording runs:
+
+- begin and end by the scan rate, layer, blank or not, how many scans were averaged
+- position of the stage, planned depth of a z series, voltage of the piezo
+- laser power in % and mW, wavelength, shutter, mode lock and output of the laser
+- gain of each PMT, on or off, pixels at the highest value
+- light of the opto laser in this frame, in ms
+
+**The devices are not asked for each frame**: stage and power up to 10 times a second, laser and PMTs twice. A frame gets the last answer before its end, and
+the `..._age_s` columns say how old it is. Power and gain are what was set, not a measurement; mW is calculated from the last measurement with the power meter.
+A stage that pyRIS may not read (`stage.shared_line`) leaves its columns empty.
+
+With the switch on, the `.ini` always has `pyris.scan.line_average`, `frame_average` and, with a resonant mirror, `dwell_us`: the same time for each pixel. The
+[NWB file](files.md#nwb-files) has the table as `twophoton_frames`. The recording never waits for it: if it cannot be written, a warning says so and the images go on.
+
 ## Scan mirrors
 
 | Mirrors | Speed | State |
@@ -400,7 +418,8 @@ Press **Deconvolve** to see these means sharpened with the measured [PSF](#psf);
   before can then be deconvolved, too. A measured PSF always takes the place of an inferred one.
 - The inferred PSF is the blur of the thinnest dendrites and axons in the z series, for each channel by itself; its widths are given below the check. It is no measurement: it
   includes the thickness of these processes and what moved while a depth was recorded. In made-up images of thin processes it was within 10 % in z and 20 to 30 % too wide at
-  most sideways; if all processes are 1.5 µm thick or more, nearly half too wide. If there are fewer than 12 thin, bright ones, for example in a dim z series or one of cell bodies, there
+  most sideways; if all processes are 1.5 µm thick or more, nearly half too wide. It works for confocal microscopes as well; the z series needs at least 5 depths and has to be
+  1.5 times as deep as the blur is long. If there are fewer than 12 thin, bright ones, for example in a dim z series or one of cell bodies, there
   is no inferred PSF, and pyRIS says so. In real z series of the lab it was 7 to 9 µm in z and about 1 µm sideways;
   whether that is the PSF of the microscope, only beads can tell.
 - It takes the PSF that the recording names, else the newest one of this setup from before the recording at about its wavelength, else a later one. The tooltip says which.
@@ -408,6 +427,7 @@ Press **Deconvolve** to see these means sharpened with the measured [PSF](#psf);
 - Most of the time goes into reading and lining up all frames: 37 s for 30 depths of 200 frames (750 x 400 pixels) on a computer with 4 cores, of which 2 s for the deconvolution.
 - Files of Iris do not say the size of a pixel: the button asks for it once, and can [find it](#size-of-a-pixel). It can be changed in the 3D window.
 - Nothing is calculated while anything is recorded; it goes on by itself afterwards.
+- A large stack needs a lot of memory: 1.4 GB for 176 million voxels, beside its images. If too little is free, pyRIS says so before it begins.
 
 What it can and cannot do is the same as in [the 3D window](#sharpening-with-the-psf).
 
@@ -435,8 +455,8 @@ no network and no graphics card. To look for spines use [Spine3D](#spine3d-dendr
 - **Cut into it:** *From the front*, or Shift and wheel, takes away what is nearest to you. *Keep the cut where it is*, then turn the stack to look at the cut from the
   side. *From depth* and *To depth* show only a part of the depths.
 - **Control the z-spread:** along z everything looks longer than it is, because the focus of the microscope is about ten times as long as it is wide. Tick this to draw
-  z at 10.8 % of its length: then dendrites look round, and the stack can be looked at from the side. The value was chosen by eye on z series of the lab; it is not
-  measured. The picture says it, with a bar in real µm for z, and a clicked place is the same one. Cells are drawn flat like this: they are thicker than the blur.
+  z at 10.8 % of its length: then dendrites look round, and the stack can be looked at from the side. It is only for viewing: the data keep their larger spread in z. The value
+  was chosen by eye on z series of the lab; it is not measured. The picture says it, with a bar in real µm for z, and a clicked place is the same one. Cells are drawn flat like this: they are thicker than the blur.
 - Without it, thin structures are sharpest from above. In densely labelled tissue
   *Solid* shows little more than a crust; use *Brightest points* there, or move the lower limit up.
 - **Click a place** to see where it is; the data viewer goes to its depth.

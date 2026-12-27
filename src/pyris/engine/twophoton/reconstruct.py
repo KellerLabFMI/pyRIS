@@ -126,6 +126,8 @@ def _work(plan: Plan, steps: tuple, folder: str, say) -> None:
 def _read(plan: Plan, folder: Path, part) -> stackcheck.Found:
     from ..playback import open_movie
     movie = open_movie(plan.movie, plan.layer, plan.records or None)
+    x0, y0, x1, y1 = plan.region or (0, 0, movie.width, movie.height)
+    sharpen.room_for(2 * 4 * len(plan.layout.z_um) * (y1 - y0) * (x1 - x0))
     found = plan.found or stacklook.look([movie], plan.layout, plan.stack, part("check"))
     shifts = (found.shifts if plan.even_shift else found.without_even()) if plan.depths_in_line and found.moves else None
     s = zstack.read_stack(movie, plan.layout, plan.stack, plan.region, plan.frames_in_line, shifts, found.elsewhere, found.dark, step=part("read"), samples=plan.samples, threads=plan.threads)

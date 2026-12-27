@@ -15,6 +15,9 @@ class ProblemStrip(labstyle.ProblemStrip):
         self.button.setToolTip("Make an issue for pyRIS on GitHub from this. You see and change the text first")
         self.button.clicked.connect(self._report)
         self.layout().insertWidget(1, self.button)
+        for b in self.findChildren(QtWidgets.QPushButton):
+            if b is not self.button:
+                b.setToolTip("You have seen this: takes the strip away. It does not solve the problem")
 
     def _report(self) -> None:
         from .report_window import ReportWindow
