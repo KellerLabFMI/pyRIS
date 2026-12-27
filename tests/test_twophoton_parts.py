@@ -234,7 +234,7 @@ def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
         def write(self, data):
             text = data.decode()
             sent.append(text)
-            times.append(time.monotonic())
+            times.append(time.perf_counter())
             m, c = text[1], text[2:].strip()
             if c == "?8R":
                 self.answer = f"/0{round(self.at[m] / 12.8) if m == '1' else round(self.at[m] / 2.56)}R\r"

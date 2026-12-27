@@ -13,6 +13,8 @@ class BehaviourCamera(Driver):
     """The camera times itself. Its driver keeps the images until read() fetches them."""
 
     width = height = 0  # known after open()
+    stamp: int | None = None  # ns, on the clock of the camera, of the image that read() gave last. None: it gives none
+    clock: dict | None = None  # drivers/genicam.py, network_clock(). None: its clock follows no other
 
     def __init__(self, cfg: dict, **_):
         self.cfg = cfg

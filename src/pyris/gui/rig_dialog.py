@@ -19,6 +19,7 @@ from labstyle import SIZE, Panel, set_kind
 from .. import rigs as rigs_mod
 from ..drivers import NONE, SIMULATED, catalogue, devices, found, optional
 from ..engine import computer, lightpath, newrig, shared, streams
+from ..engine.behaviour import several as several_cameras
 from ..engine.config import defaults, installed_cameras, kind_of, load_config
 from . import theme
 from .machine_panel import MachinePanel
@@ -804,6 +805,7 @@ class RigDialog(QtWidgets.QDialog):
             return
         all_ = {**self.kept, **cfgs}  # the setup itself first
         newrig.tell_boards_apart({self.main_kind(): all_[self.main_kind()], **all_}, [k for k in cfgs if k not in self.paths])
+        several_cameras.tell_apart(all_, [k for k in cfgs if k not in self.paths])
         try:
             for kind, cfg in cfgs.items():
                 cfg["rig"]["ready"] = checked and not newrig.not_ready(cfg)
