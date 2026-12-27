@@ -1,6 +1,11 @@
 version = 1
 revision = 3
 requires-python = "==3.12.*"
+resolution-markers = [
+    "sys_platform == 'win32'",
+    "sys_platform == 'emscripten'",
+    "sys_platform != 'emscripten' and sys_platform != 'win32'",
+]
 
 [manifest]
 
@@ -586,6 +591,28 @@ wheels = [
 ]
 
 [[package]]
+name = "pandas"
+version = "3.1.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+    { name = "python-dateutil" },
+    { name = "tzdata", marker = "sys_platform == 'emscripten' or sys_platform == 'win32'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/8e/1c/c72c50f6da0283a55096f004c67ecf8f4523eae4dc97fe2b124332ba58f6/pandas-3.1.2.tar.gz", hash = "sha256:66c6613dbc2b5e47c1e716d8b74e78849e19ec8ef61b60d4752e725bf61e758b", size = 5939817, upload-time = "2026-11-30T17:15:19.293Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/87/36/68075a97bc4513e73914b4189999c85aa6dec9af4872068e2e5d15db6f66/pandas-3.1.2-cp312-cp312-macosx_10_13_x86_64.whl", hash = "sha256:591afc1752e934df6ed12b87df3f5901dff47933df90be4b605617e031f6eff4", size = 11594295, upload-time = "2026-11-30T17:12:55.936Z" },
+    { url = "https://files.pythonhosted.org/packages/3c/09/de1a750767d6884efb0aabaed17931d547cecb121f09b0a00b2e3250b377/pandas-3.1.2-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:88f565b046befa51b6729a4c1e919302209cf4026ef0414264f01514842b0984", size = 11177348, upload-time = "2026-11-30T17:12:58.631Z" },
+    { url = "https://files.pythonhosted.org/packages/99/45/4eb0cdd84c095890624587d3583a18cefc93b4e1703babc2015699dfd739/pandas-3.1.2-cp312-cp312-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:ac731e4a1a9b03a8d155ea65171aa37124345ef16ec8370d751386b1f1e2dd62", size = 11487273, upload-time = "2026-11-30T17:13:02.103Z" },
+    { url = "https://files.pythonhosted.org/packages/b3/23/bbcf4ce35c6d19c4b124a988bb7826ce524725468c714e2c25509809cecc/pandas-3.1.2-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:fd9db4e343bdea7949c1daa8c532839ebf3ab00176b435b51cd8528af1e3d045", size = 12029019, upload-time = "2026-11-30T17:13:04.804Z" },
+    { url = "https://files.pythonhosted.org/packages/04/29/7ab020953b001546af726b263752c66179c774d669a03a238d53e8c1161b/pandas-3.1.2-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:b0adace90b89d169d3780425ddd028e6e951d4e684b61178537e59b5d17998e9", size = 12512700, upload-time = "2026-11-30T17:13:07.863Z" },
+    { url = "https://files.pythonhosted.org/packages/f4/6c/6ea8f3987f86373b59e4a2e1e5096084e7990b3acae1e9d4b1f05d54ad6f/pandas-3.1.2-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:f61403e4430861e9a70f09062721c080076a6d6a8004d2f4a063c07e3edadf6d", size = 13107314, upload-time = "2026-11-30T17:13:10.999Z" },
+    { url = "https://files.pythonhosted.org/packages/82/66/4833124c4b62a49127a59c58ac545469b5ed677e2c42872d00f15aba1927/pandas-3.1.2-cp312-cp312-pyemscripten_2024_0_wasm32.whl", hash = "sha256:e4c2eac02e69b812e0194fd14896bbc3db6504559c035887fb3444c5169fc8d3", size = 8097111, upload-time = "2026-11-30T17:13:13.51Z" },
+    { url = "https://files.pythonhosted.org/packages/c4/2f/df6247a8ae7aec2c14fe5adf0e423c0e66f72f9375e93bf96dde7f643699/pandas-3.1.2-cp312-cp312-win_amd64.whl", hash = "sha256:32a1b598e148b8c1ea028f3dc1324dd0d8f4d2850e968151638edf6efd31c276", size = 10679544, upload-time = "2026-11-30T17:13:15.719Z" },
+    { url = "https://files.pythonhosted.org/packages/90/4e/334f3b8031f75ec56dea863d156619744326e1a2b3e2a9248a3ad6d63a48/pandas-3.1.2-cp312-cp312-win_arm64.whl", hash = "sha256:948d13a9a54861004797f0137ef2018df7a0283440e24b5f5ca8429a8b27b811", size = 10128274, upload-time = "2026-11-30T17:13:18.411Z" },
+]
+
+[[package]]
 name = "pco"
 version = "2.6.0"
 source = { registry = "https://pypi.org/simple" }
@@ -639,6 +666,26 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/49/2e/ced460408999b33da6b31b0021b0f37d329e202d4169aeb164493778f25b/pygments-2.21.0.tar.gz", hash = "sha256:610ca751c9bc2492b38eb9a38a7fbc93edbbb2d7182edaf34e66ae493dee5c8c", size = 5005329, upload-time = "2026-08-17T08:02:48.824Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/71/46/17f022dd3e953bf20a04a028a21ec746d942f8d2af30fa0f124fa0e6a684/pygments-2.21.0-py3-none-any.whl", hash = "sha256:2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9", size = 1250147, upload-time = "2026-08-17T08:02:44.912Z" },
+]
+
+[[package]]
+name = "pylablib-lightweight"
+version = "1.4.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+    { name = "pandas" },
+    { name = "scipy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/d5/e0/ffb4afc02946ed16b189486448119cf40c7f67b74cc2758aa48c814ae9b6/pylablib-lightweight-1.4.3.tar.gz", hash = "sha256:c64046af041712edca43c718798e9feaec6202a626e12940ea0ea41071b60575", size = 1780828, upload-time = "2024-05-05T12:42:06.996Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/89/23/0b9e403662f7c0c13dc8e3b562c9996de01315bf6b512b48e2d4612d5fac/pylablib_lightweight-1.4.3-cp312-cp312-macosx_10_9_x86_64.whl", hash = "sha256:4e09d4a9b9bbde1d462d051dcbbd4b0440823a16e1a5788eaaf5457e7bc58aa8", size = 1802148, upload-time = "2024-05-05T12:38:27.508Z" },
+    { url = "https://files.pythonhosted.org/packages/39/46/f4dee32bbd59f21a97f819df7f2c97737cdd9fb3cedfd37543c8551ac578/pylablib_lightweight-1.4.3-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:a1fecdc2c0fda01ea73157acc0f833b2138207e5dfbff9d74d0c4aa24268e53f", size = 2527344, upload-time = "2024-05-05T12:38:36.342Z" },
+    { url = "https://files.pythonhosted.org/packages/c5/86/99751d86eda9f7d0d0cc9727aede68b7581e59a86996c3b9aa19eca56283/pylablib_lightweight-1.4.3-cp312-cp312-manylinux_2_5_i686.manylinux1_i686.manylinux_2_17_i686.manylinux2014_i686.whl", hash = "sha256:df0968b4ae96be5779b9135394a949147c6a61545dfef9db559eaa9fecdbb873", size = 2476238, upload-time = "2024-05-05T12:38:41.319Z" },
+    { url = "https://files.pythonhosted.org/packages/72/da/0c87a30392d7af747f15b0592bf6c56d364c23c8b1f6ce0395c5f803270d/pylablib_lightweight-1.4.3-cp312-cp312-musllinux_1_1_i686.whl", hash = "sha256:b8247c3fe09d852def5ebbd1171087af65749d04ca16acab1617982ad966267b", size = 2464206, upload-time = "2024-05-05T12:38:46.924Z" },
+    { url = "https://files.pythonhosted.org/packages/5f/65/aa311850b167bf91d55c25f885d539cc1330190594603bc6d6319f8ae335/pylablib_lightweight-1.4.3-cp312-cp312-musllinux_1_1_x86_64.whl", hash = "sha256:76938c543c51051feb85d024bfe8795a285eb104900af83ec3542a6a8af3edaf", size = 2528949, upload-time = "2024-05-05T12:38:52.169Z" },
+    { url = "https://files.pythonhosted.org/packages/bc/c5/9c4481f039ac44921a50b5e8c3ed630a9ca624b545ef1b8d291a02a2b2e6/pylablib_lightweight-1.4.3-cp312-cp312-win32.whl", hash = "sha256:274d67fe212f9491b8d6a77033943ae03eafa664619d79337551b12f3cd80a81", size = 1786142, upload-time = "2024-05-05T12:38:56.486Z" },
+    { url = "https://files.pythonhosted.org/packages/91/a1/f840bebd827bbd8abf75a87e0c1768445c377d79ca258bc1265fa609b30e/pylablib_lightweight-1.4.3-cp312-cp312-win_amd64.whl", hash = "sha256:5fea72f478943adafc61d62f613d48f4a411040cb518a8b671a731aac522515d", size = 1815542, upload-time = "2024-05-05T12:39:00.595Z" },
 ]
 
 [[package]]
@@ -771,6 +818,9 @@ behaviour = [
     { name = "av" },
     { name = "onnxruntime" },
 ]
+cameras = [
+    { name = "pylablib-lightweight" },
+]
 hardware = [
     { name = "pco" },
 ]
@@ -804,6 +854,7 @@ coverage = [
 ]
 dev = [
     { name = "packaging" },
+    { name = "pylablib-lightweight" },
     { name = "pytest" },
 ]
 
@@ -828,6 +879,7 @@ requires-dist = [
     { name = "onnxruntime", marker = "extra == 'spines'" },
     { name = "opencv-python-headless", marker = "extra == 'miniscope'", specifier = ">=4.11" },
     { name = "pco", marker = "extra == 'hardware'" },
+    { name = "pylablib-lightweight", marker = "extra == 'cameras'", specifier = ">=1.4.3,<1.5" },
     { name = "pyqtgraph" },
     { name = "pyserial", specifier = ">=3.5" },
     { name = "pyside6-essentials", specifier = ">=6.7.3,<6.8" },
@@ -838,12 +890,13 @@ requires-dist = [
     { name = "scipy" },
     { name = "tifffile", specifier = ">=2026.12.12" },
 ]
-provides-extras = ["hardware", "photometrics", "twophoton", "spines", "behaviour", "vrcontrol", "miniscope", "xdaq", "vr"]
+provides-extras = ["hardware", "photometrics", "cameras", "twophoton", "spines", "behaviour", "vrcontrol", "miniscope", "xdaq", "vr"]
 
 [package.metadata.requires-dev]
 coverage = [{ name = "coverage", specifier = ">=7.10" }]
 dev = [
     { name = "packaging" },
+    { name = "pylablib-lightweight", specifier = ">=1.4.3,<1.5" },
     { name = "pytest" },
 ]
 
@@ -884,6 +937,18 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/79/42/bb4641652e58dedeac2ec51abc1f8cae4fee4ec63899a0999016229a0f2a/pytest-9.2.0.tar.gz", hash = "sha256:97c4f3b1f3c7414aa36465e09b8220f1d03627993bd51b1282e193753c80557b", size = 1797555, upload-time = "2026-10-27T21:30:20.728Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/51/39/1f5d8c8877a0fa327db959c19341d4be61660de1ab6b7391f9eb805bcd67/pytest-9.2.0-py3-none-any.whl", hash = "sha256:07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588", size = 411776, upload-time = "2026-10-27T21:30:19.131Z" },
+]
+
+[[package]]
+name = "python-dateutil"
+version = "4.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "tzdata" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/18/39/b3927f3616f6223832f9b760e4208e8a7c7e1dea2b4d9ad7d32a5d214c3a/python_dateutil-4.0.0.tar.gz", hash = "sha256:d7295ff14fdc0f92f662100bfb6c551d160ca090f2939f1ec5b9794265c03f06", size = 250419, upload-time = "2026-11-01T07:02:42.426Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/2f/a9/52b89563d154433d79b51ed1eb4842bf7334cb2696891a7fe135618853d7/python_dateutil-4.0.0-py3-none-any.whl", hash = "sha256:a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c", size = 92853, upload-time = "2026-11-01T07:02:40.797Z" },
 ]
 
 [[package]]
