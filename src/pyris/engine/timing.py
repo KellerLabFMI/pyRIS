@@ -71,6 +71,7 @@ from __future__ import annotations
 import math
 from dataclasses import asdict, dataclass, field
 
+from . import focus
 from .config import camera_timed, exposure_inputs, leds_apart, line_time_us
 from .config import sensor as sensor_settings
 
@@ -231,6 +232,7 @@ class AcqParams:
     camera_timed: bool = False  # the camera runs at its own rate and the board follows it
     exposure_wired: tuple = ()  # cameras whose exposure output comes to the board
     leds_apart: bool = False  # a Listener's board switches the LEDs, and has the exposure output
+    focus_settle_s: float = 0.0  # volumes: after the last row of a cycle the focus moves, and the next frame waits so long (focus.py)
     board_clock: bool = True  # False: the board sets its digital lines by software only (engine.plan)
 
     @classmethod
@@ -251,7 +253,7 @@ class AcqParams:
             led_min_on_s=float(cfg["led_limits"]["min_on_us"]) * 1e-6,
             led_min_off_s=float(cfg["led_limits"]["min_off_us"]) * 1e-6,
             led_settle_s=float(cfg["led_limits"].get("settle_us", 100)) * 1e-6,
-            camera_timed=camera_timed(cfg), leds_apart=leds_apart(cfg),
+            camera_timed=camera_timed(cfg), leds_apart=leds_apart(cfg), focus_settle_s=focus.settle_s(cfg),
             exposure_wired=tuple(i for i, term in enumerate(exposure_inputs(cfg)) if term),
         )
 
@@ -273,6 +275,7 @@ class Schedule:
     crosstalk_fraction: float = 0.0
     illumination: str = ""  # "global" (minimal_crosstalk) or "full" (sequential)
     led_lead_ticks: int = 0  # sequential: the LED is on this long before the trigger
+    focus_ticks: int = 0  # volumes: when the last row of the last camera has ended, and the focus moves
     errors: list = field(default_factory=list)
     warnings: list = field(default_factory=list)
 
@@ -447,6 +450,11 @@ def _readout_ticks(params: AcqParams, sensor: SensorModel) -> int:
     return _ticks(sensor.readout_s(roi.height, roi.y0), params.sample_rate_hz)
 
 
+def _ended_ticks(params: AcqParams, sensor: SensorModel, exposure_ticks: int) -> int:
+    """From a trigger until the last row has ended its exposure, at the latest."""
+    return _ticks(max(0.0, sensor.trigger_delay_s), params.sample_rate_hz) + exposure_ticks + _readout_ticks(params, sensor) + _line_ticks(params, sensor)
+
+
 def min_cycle_ticks(params: AcqParams, sensor: SensorModel, exposure_ticks: int) -> tuple[int, list]:
     """Shortest cycle for a given exposure, and the reasons it cannot be shorter."""
     rate = params.sample_rate_hz
@@ -486,6 +494,9 @@ def min_cycle_ticks(params: AcqParams, sensor: SensorModel, exposure_ticks: int)
         if params.camera_timed:
             limits.append(("time for the board to get ready for the next exposure",
                            n_ch * (exposure_ticks + rest_ticks(rate, 0))))
+    if params.focus_settle_s:  # the frames of one cycle are spaced equally, so each of them waits
+        frames = n_ch if _multiplexed(params) or _alternating(params) else 1
+        limits.append(("time for the focus to settle", frames * (_ended_ticks(params, sensor, exposure_ticks) + _ticks(params.focus_settle_s, rate))))
     best = max(v for _, v in limits)
     reasons = [name for name, v in limits if v == best]
     return best, reasons
@@ -597,6 +608,8 @@ def build_schedule(params: AcqParams, sensor: SensorModel, exposure_ticks: int, 
             continue
         windows.setdefault(led, []).append(win)
 
+    if params.focus_settle_s:
+        sched.focus_ticks = max(c["trigger"] for c in sched.cameras) + _ended_ticks(params, sensor, exposure_ticks)
     min_on = _ticks(params.led_min_on_s, rate)
     for led, wins in windows.items():
         merged = _normalize(wins, cycle_ticks)

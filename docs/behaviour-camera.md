@@ -132,7 +132,8 @@ hardly matters. At 125 per second the next image is taken before this one has ar
 3. Enter this name in *Settings*, *Exposure pulses*, of the behaviour camera, and restart pyRIS. The recorder has to run on the same computer. Each camera needs a channel of its own.
 
 Then every recording has a file `_exposures.csv` with begin and end of the exposure of each image, **on the clock of the auxiliary recorder**, counted from its start signal: the same
-clock as for running, visual flow and everything else that it records. The data viewer places the images accordingly. The times of arrival stay in their file.
+clock as for running, visual flow and everything else that it records. The data viewer places the images accordingly. The times of arrival stay in their file. If an
+image could not be written to an `.eye` file, the images of that file stay at their arrival: it does not say which one is missing.
 
 - **Lost images are found**, also those that the driver of the camera did not notice: their exposures are in the file without the number of an image.
 - **Listen with the recorder first, then with the camera.** The first image belongs to the first pulse, and from there on they are counted. If pyRIS did not see the first pulse, it

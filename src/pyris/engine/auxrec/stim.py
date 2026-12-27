@@ -556,6 +556,7 @@ class AuxStim(StimControl):
             return False
         run.free.update(dict.fromkeys(parts, now + max(int(p.off[-1]) for p in plays) + 1))
         run.fired[key].append((now, seconds))
+        self.e.outside.given(self.modules[key].name, now / self.rate())
         self.delays_ms[key].append(1000 * (self.e.link.since(sample) if self._source(t) == LINK else now / self.rate() - seconds))
         if len(run.fired[key]) == int(t["most"]):
             self.e._msg(f"{self.modules[key].name}: its trigger has come as often as it may in this recording, {len(run.fired[key])} time{'s' * (len(run.fired[key]) != 1)}.")

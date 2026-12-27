@@ -1,0 +1,9 @@
+name: Two-photon laser run by hand
+what: "Any laser that pyRIS has no driver for, or that has one wavelength: Coherent Axon, Fidelity or Monaco, Light Conversion, and others"
+kind: imaging_laser
+driver: by_hand
+automatic: false
+settings:
+  imaging_laser:
+    name: Two-photon laser
+    own_shutter: false

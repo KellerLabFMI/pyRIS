@@ -7,6 +7,7 @@ from PySide6 import QtWidgets
 from labstyle import icon
 
 from ...drivers import is_simulated
+from ...engine.twophoton.devices import shutter_words
 from ...engine.twophoton.engine import NAMES
 from ...engine.twophoton.settings import pmt_name
 from .. import theme
@@ -29,7 +30,9 @@ class DevicesPage(QtWidgets.QWidget):
         sim = [k for k in engine.kinds if is_simulated(cfg, k)]
         address = {"scanner": cfg["scanner"]["device"], "digitizer": cfg["digitizer"]["resource"],
                    "detector": ", ".join(d.get("com_port") or d["gain_line"] for d in cfg["detectors"]),
-                   **{k: cfg[k]["com_port"] for k in ("imaging_laser", "power", "stage", "laser")}}
+                   **{k: cfg[k]["com_port"] for k in ("imaging_laser", "power", "stage", "laser")},
+                   "lifetime": cfg["lifetime"]["serial"] or "found by itself",
+                   "pinhole": "wheel" if cfg["pinhole"]["library_folder"] else "set by hand"}
         self.cards = {}
         for k in engine.kinds:
             name = cfg[k]["name"] if k in ("imaging_laser", "laser") else NAMES[k]
@@ -68,12 +71,14 @@ class DevicesPage(QtWidgets.QWidget):
             return ("active", "Running", label) if e.state in ("live", "recording") else ("ok", "Connected", label)
         if k == "imaging_laser":
             return ("ok" if s.get("ready") else "warning", s.get("text") or "Connected",
-                    f"{label}, {s.get('wavelength_nm') or 0:g} nm, shutter {'open' if s.get('shutter') else 'closed'}")
+                    f"{label}, {s.get('wavelength_nm') or 0:g} nm, shutter {shutter_words(s)}")
         if k == "power":
             return "ok", "Connected", f"{label}, {s.get('percent', 0):.1f} %"
         if k == "detector":
             return "ok", "Connected", ", ".join(f"{pmt_name(e.cfg, i)} {'on' if on else 'off'} at {g:g} %" for i, (on, g) in
                                               enumerate(zip(s.get("on", []), s.get("gain", []))))
+        if k == "pinhole":
+            return "ok", "Connected", f"{label}, " + (f"{s['um']:g} µm" if s.get("um") else "size not known")
         if k == "laser":
             return ("warning" if s.get("emission") else "ok", "Emission on" if s.get("emission") else "Connected",
                     f"{label}, {s.get('power_mw', 0):.1f} mW (max {s.get('max_mw', 0):.0f} mW)")

@@ -1,0 +1,7 @@
+name: Yokogawa CSU-10
+what: "Older spinning disk unit with a fixed speed of 1800 rpm, set by hand"
+kind: disk
+driver: by_hand
+automatic: false
+settings:
+  disk: {name: Yokogawa CSU-10, min_rpm: 1800, max_rpm: 1800, images_per_turn: 12}

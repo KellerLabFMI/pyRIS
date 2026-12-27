@@ -1,4 +1,4 @@
-"""Luigs & Neumann SM-5, the control box of the Mini 25 micromanipulators (also SM-6, SM-7, SM-8 with the same serial protocol).
+"""Luigs & Neumann SM-5, the control box of the Mini 25 micromanipulators (also SM-6, SM-7, SM-8 with the same serial protocol; the SM-10: sm10.py).
 
 After the maker's "Interface description V1.8" of 2011, and checked against the messages that the program LandNSM5 of Michael Graupner (MIT) has
 exchanged with a real box. A message: 0x16, two bytes with its number, the number of data bytes, the data, two bytes of CRC (polynomial
@@ -41,6 +41,7 @@ def message(number: int, data: bytes = b"") -> bytes:
 
 class Sm5(ManipulatorDevice):
     driver, title = "sm5", "Luigs & Neumann SM-5"
+    BAUD = 38400
     wiring = (Wire("manipulator.com_port", "COM port", "com"),
               *(Wire(f"manipulator.axes.{a}.unit", f"{NAMES[a]}: number of the axis in the control box", "number",
                      needed=lambda cfg, a=a: a == cfg["manipulator"]["goes_in_with"]) for a in NAMES),
@@ -55,7 +56,7 @@ class Sm5(ManipulatorDevice):
             raise RuntimeError("its COM port is not entered (manipulator.com_port)")
         if not self.axes:
             raise RuntimeError("no axis is entered (manipulator.axes)")
-        self.port = serial.Serial(self.d["com_port"], 38400, timeout=0.3, write_timeout=1)
+        self.port = serial.Serial(self.d["com_port"], self.BAUD, timeout=0.3, write_timeout=1)
         self._last = -math.inf  # last message: no connection yet
         for a, unit in self.axes.items():
             if self._ask(PRESENT, a)[:1] != b"\x01":
