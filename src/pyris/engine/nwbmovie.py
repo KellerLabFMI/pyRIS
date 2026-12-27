@@ -9,8 +9,12 @@ An HDF5 file that is being written by the HDF5 library cannot be read any more i
 So the file can be opened at any moment. After a kill it has its planned length, and images_written says how many images are real: complete() ends such a file.
 Until it is closed there is a small file beside it (.nwb.places) with the place of each image: with it the images are found even if the inside of the file is damaged.
 
-  acquisition/<channel>/data      [image, x, y], as NWB has it. One piece for each image, not compressed
+  acquisition/<channel>/data      [image, line, pixel], as the camera gives them. One piece for each image, not compressed
   general/pyris/settings          attributes: what the .wii says of a .wid
+
+NWB has its images as [image, x, y]. To swap lines and pixels of each image would cost about a third of the speed at the disk, so that is not done during the recording:
+the dimensions of `data` are labelled (AXES) and its description says it. A program that does not look there shows the images mirrored at their diagonal. The file of the
+whole recording (combine.py) is made afterwards, and has them as NWB wants.
 """
 
 from __future__ import annotations
@@ -19,15 +23,13 @@ import datetime
 import json
 import os
 import uuid
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
 
 OURS, SETTINGS, WRITTEN = "general/pyris", "general/pyris/settings", "general/pyris/images_written"
 PLACES = ".places"  # added to the name of the file while it is open
-LARGE = 1_000_000  # pixels: from here on several threads turn an image
-STRIP, THREADS = 32, 4
+AXES = ("image", "line", "pixel")  # labels of the dimensions
 
 
 def make(path: Path, channel: str, frame_shape, images: int, fps: float, settings: dict, started=None) -> tuple[list[int], int]:
@@ -46,9 +48,9 @@ def make(path: Path, channel: str, frame_shape, images: int, fps: float, setting
     plane = f.create_imaging_plane(name=f"{channel}_plane", device=device, description=f"Channel {channel}", excitation_lambda=np.nan, indicator="not known",
                                    location="not known", imaging_rate=float(fps),
                                    optical_channel=ophys.OpticalChannel(name=channel, description="As in the name of the file", emission_lambda=light))
-    empty = H5DataIO(shape=(1, line_length, n_lines), dtype=np.dtype("<u2"), chunks=(1, line_length, n_lines))
+    empty = H5DataIO(shape=(1, n_lines, line_length), dtype=np.dtype("<u2"), chunks=(1, n_lines, line_length))
     f.add_acquisition(ophys.OnePhotonSeries(name=channel, data=empty, imaging_plane=plane, unit="counts", rate=float(fps), starting_time=0.0,
-                                            description="Raw images of the camera"))
+                                            description="Raw images of the camera, stored as [image, line, pixel]"))
     with NWBHDF5IO(str(path), "x") as io:
         io.write(f)
     # the list of the places gets one block in front of the images: parts of it between them would keep the room that is not used
@@ -66,13 +68,15 @@ def make(path: Path, channel: str, frame_shape, images: int, fps: float, setting
         count[0] = 0
         # all pieces get their place at once, and nothing is written into them
         how = h5py.h5p.create(h5py.h5p.DATASET_CREATE)
-        how.set_chunk((1, line_length, n_lines))
+        how.set_chunk((1, n_lines, line_length))
         how.set_alloc_time(h5py.h5d.ALLOC_TIME_EARLY)
         how.set_fill_time(h5py.h5d.FILL_TIME_NEVER)
-        space = h5py.h5s.create_simple((0, line_length, n_lines), (h5py.h5s.UNLIMITED, line_length, n_lines))
+        space = h5py.h5s.create_simple((0, n_lines, line_length), (h5py.h5s.UNLIMITED, n_lines, line_length))
         data = h5py.Dataset(h5py.h5d.create(h.id, name.encode(), h5py.h5t.STD_U16LE, space, how))
         for k, v in about.items():
             data.attrs[k] = v
+        for i, axis in enumerate(AXES):
+            data.dims[i].label = axis
         h.flush()
         data.resize(images, 0)  # last: nothing may stand behind the images, or the room that is not used cannot be given back
         places: dict[int, int] = {}
@@ -94,31 +98,17 @@ class NwbWriter:
         self.frames = 0  # in all files
         self.files: list[list] = []  # [path, images in it]
         self._f = None
-        self._pool = ThreadPoolExecutor(THREADS, "turn") if self.shape[0] * self.shape[1] >= LARGE else None
-        self._turned = np.empty(self.shape[::-1], "<u2")
         self._open(self.path)
 
     def _open(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         extra = {"First_frame_in_movie": self.frames} if self.files else {}
         self._places, self._number_at = make(path, self.channel, self.shape, self.planned, self.fps, {**self.settings, **extra})
-        beside(path).write_text(json.dumps({"shape": self.shape, "dtype": "<u2", "turned": True, "channel": self.channel, "fps": self.fps,
+        beside(path).write_text(json.dumps({"shape": self.shape, "dtype": "<u2", "channel": self.channel, "fps": self.fps,
                                             "number_at": self._number_at, "settings": {k: str(v) for k, v in self.settings.items()}, "places": self._places}))
         self._f = open(path, "r+b", buffering=0)
         os.fsync(self._f.fileno())  # the inside of the file is on the disk before the first image
         self.files.append([path, 0])
-
-    def _turn(self, frame: np.ndarray) -> None:
-        def some(first: int, last: int) -> None:
-            for y in range(first, last, STRIP):  # a few lines at a time stay in the cache of the processor
-                end = min(last, y + STRIP)
-                self._turned[:, y:end] = frame[y:end].T
-        n = self.shape[0]
-        if self._pool is None:
-            some(0, n)
-        else:
-            each = -(-n // THREADS)
-            list(self._pool.map(some, range(0, n, each), [min(n, y + each) for y in range(0, n, each)]))
 
     def write(self, frame: np.ndarray) -> None:
         if frame.shape != self.shape:
@@ -127,8 +117,7 @@ class NwbWriter:
             self._shut(False)
             self._open(self.path.with_name(f"{self.path.stem}_{len(self.files) + 1}{self.path.suffix}"))
         now = self.files[-1]
-        self._turn(frame)
-        self._put(self._places[now[1]], memoryview(self._turned).cast("B"))
+        self._put(self._places[now[1]], memoryview(np.ascontiguousarray(frame, "<u2")).cast("B"))
         now[1] += 1
         self._put(self._number_at, now[1].to_bytes(8, "little"))
         self.frames += 1
@@ -150,8 +139,6 @@ class NwbWriter:
 
     def close(self, wait_for_disk: bool = True) -> None:
         self._shut(wait_for_disk)
-        if self._pool:
-            self._pool.shutdown()
 
     def finish(self, settings: dict) -> None:
         for path, images in self.files:
@@ -208,4 +195,4 @@ def images_by_places(path):
         f.seek(about["number_at"])
         for at in about["places"][:int.from_bytes(f.read(8), "little")]:
             f.seek(at)
-            yield np.frombuffer(f.read(2 * n_lines * line_length), about["dtype"]).reshape(line_length, n_lines).T
+            yield np.frombuffer(f.read(2 * n_lines * line_length), about["dtype"]).reshape(n_lines, line_length)

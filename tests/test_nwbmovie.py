@@ -24,7 +24,7 @@ def _writer(path, images=20, shape=SHAPE):
 
 def _all(path):
     with h5py.File(path) as f:
-        return f["acquisition/ch525/data"][:].swapaxes(1, 2), dict(f[nwbmovie.SETTINGS].attrs)
+        return f["acquisition/ch525/data"][:], dict(f[nwbmovie.SETTINGS].attrs)
 
 
 def _valid(path):
@@ -47,7 +47,7 @@ def test_one_file_holds_images_and_settings(tmp_path, saved):
     assert settings == {"FrameRate": "50", "LED": "470 nm", "Frames_saved": str(saved)}
     assert _valid(path) == 50 and [p.name for p in tmp_path.iterdir()] == [path.name]
     if saved:
-        movie = Nwb(path)  # as any other program reads it
+        movie = Nwb(path)
         assert np.array_equal(movie.plane(movie.parts[0], 0, saved - 1, 0, 0, SHAPE[0]), _image(saved - 1))
         movie.close()
 
@@ -71,16 +71,6 @@ def test_more_images_than_planned_go_into_another_file(tmp_path):
     parts = [_all(p) for p, _ in w.files]
     assert np.array_equal(np.concatenate([a for a, _ in parts]), [_image(i) for i in range(10)])
     assert [s.get("First_frame_in_movie") for _, s in parts] == [None, "4", "8"]
-
-
-def test_large_images_are_turned_by_several_threads(tmp_path):
-    shape = (1500, 1410)
-    w = _writer(tmp_path / "a_ch525.nwb", 2, shape)
-    assert w._pool
-    w.write(_image(3, shape))
-    w.close()
-    w.finish({})
-    assert np.array_equal(_all(w.path)[0][0], _image(3, shape))
 
 
 KILLED = """
