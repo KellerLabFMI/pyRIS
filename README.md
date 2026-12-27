@@ -30,7 +30,7 @@ pyRIS is made for laboratories that record from the brain, with the setups they 
 | | |
 |---|---|
 | **Imaging** | [two-photon](docs/two-photon.md), [widefield](docs/widefield.md), [spinning disk](docs/confocal.md), [miniscope](docs/miniscope.md), [lifetimes](docs/flim.md) |
-| **Ephys** | [patch clamp](docs/patch-clamp.md), [electrodes and Neuropixels](docs/electrodes.md), [spike sorting and closed loop](docs/ephys-signals.md), [EEG of people](docs/human-eeg.md) |
+| **Ephys** | [patch clamp](docs/patch-clamp.md), [electrodes](docs/electrodes.md) and [Neuropixels](docs/electrode-boards.md#neuropixels-probes), [spike sorting and closed loop](docs/ephys-signals.md), [EEG of people](docs/human-eeg.md) |
 | **Fibre photometry** | [many fibres](docs/fiber.md) with a camera, or [one](docs/photometry.md) with a detector |
 | **Stimulation** | [opto, ECT, TMS, DBS](docs/stimulation.md), [tTIS and tDCS](docs/ttis-tdcs.md), started by a plan or by [any recorded trace](docs/triggers.md) |
 | **Behaviour** | [camera](docs/behaviour-camera.md) with [live tracking](docs/body-tracking.md), [running](docs/vr-controller.md), [virtual reality](docs/virtual-reality.md), [sound and air puffs](docs/sensory-stimuli.md), [training with licks](docs/training.md) |

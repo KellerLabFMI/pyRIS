@@ -52,4 +52,4 @@ pyRIS gets the mode, the gains, the signals at both outputs and the sensitivity 
 
 ## The pipette
 
-A micromanipulator can be moved from pyRIS, with depth, limits and a stop button: see [Micromanipulator](electrodes.md#micromanipulator).
+A micromanipulator can be moved from pyRIS, with depth, limits and a stop button: see [Micromanipulator](micromanipulator.md).

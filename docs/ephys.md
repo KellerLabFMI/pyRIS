@@ -8,7 +8,9 @@ Record from cells and from the brain: patch clamp, EEG, LFP, spikes of tetrodes 
 |---|---|
 | understand the page and record | this page |
 | patch a cell | [Patch clamp](patch-clamp.md) |
-| connect a board for electrodes, check impedances, stimulate through electrodes | [Electrodes](electrodes.md) |
+| look at electrodes, check impedances, stimulate through them | [Electrodes](electrodes.md) |
+| choose and connect a board for electrodes | [Boards for electrodes](electrode-boards.md) |
+| move a pipette or probe | [Micromanipulator](micromanipulator.md) |
 | find events and spikes, react to them within 1 ms, look at signals beside the images | [Events, spikes and closed loop](ephys-signals.md) |
 | record the EEG of a person | [EEG of people](human-eeg.md) |
 

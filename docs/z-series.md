@@ -1,4 +1,4 @@
-# z series
+# Z series
 
 Look at a stack in 3D, sharpen it, and find its spines. All of this is in the [Data viewer](data-viewer.md). It works with two-photon and confocal stacks, also those of other microscopes.
 

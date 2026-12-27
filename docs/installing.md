@@ -59,11 +59,11 @@ A device that is not in the table, such as an NI board, a stage, or most lasers,
 |---|---|---|
 | Open Ephys acquisition board | `uv sync` | the libraries that the Open Ephys program installs |
 | XDAQ, also with Neuropixels 2.0 | `uv sync --extra electrodes-xdaq` (adds pyxdaq) | the maker's driver; Thunderbolt 3 or USB4; for Neuropixels the calibration of the probe |
-| Neuropixels at a PXIe basestation or OneBox | `uv sync` | [Open Ephys with its plugin *Neuropixels PXI*, and the calibration of the probe](electrodes.md#neuropixels-probes) |
-| [Intan controller](electrodes.md#intan-through-rhx) | `uv sync` | Intan's program RHX |
-| [Blackrock Cerebus, NeuroPort, Gemini](electrodes.md#blackrock) | `uv sync --extra electrodes-blackrock` (adds pycbsdk) | a network card with the address that Blackrock gives |
-| [ONIX with a headstage-64](electrodes.md#onix) | `uv sync` | the driver of its PCI Express card, liboni |
-| [SpikeGadgets Main Control Unit](electrodes.md#spikegadgets) | `uv sync` | a network card of its own, or for USB the D2XX driver of FTDI |
+| Neuropixels at a PXIe basestation or OneBox | `uv sync` | [Open Ephys with its plugin *Neuropixels PXI*, and the calibration of the probe](electrode-boards.md#neuropixels-probes) |
+| [Intan controller](electrode-boards.md#intan-through-rhx) | `uv sync` | Intan's program RHX |
+| [Blackrock Cerebus, NeuroPort, Gemini](electrode-boards.md#blackrock) | `uv sync --extra electrodes-blackrock` (adds pycbsdk) | a network card with the address that Blackrock gives |
+| [ONIX with a headstage-64](electrode-boards.md#onix) | `uv sync` | the driver of its PCI Express card, liboni |
+| [SpikeGadgets Main Control Unit](electrode-boards.md#spikegadgets) | `uv sync` | a network card of its own, or for USB the D2XX driver of FTDI |
 | Sensapex uMp-3, uMp-4 | `uv sync --extra manipulator-sensapex` (adds the maker's library) | a network cable to its control unit |
 | Luigs & Neumann with SM-5 or SM-10 | `uv sync` | its control box at a serial port |
 | Scientifica PatchStar, MicroStar, IVM | `uv sync` | its Motion Card at a COM port; LinLab closed |

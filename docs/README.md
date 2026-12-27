@@ -38,7 +38,9 @@
 |---|---|
 | [Ephys](ephys.md) | the first recording, the page, files |
 | [Patch clamp](patch-clamp.md) | seal, access, protocols |
-| [Electrodes](electrodes.md) | tetrodes, silicon probes, Neuropixels, all boards, micromanipulators |
+| [Electrodes](electrodes.md) | tetrodes and silicon probes: signals, impedances, current through electrodes |
+| [Boards for electrodes](electrode-boards.md) | Neuropixels, Open Ephys, XDAQ, SpikeGadgets, Intan, Blackrock, ONIX |
+| [Micromanipulator](micromanipulator.md) | move a pipette or probe, with its depth |
 | [Events, spike sorting, closed loop](ephys-signals.md) | find something in the signal, and react to it |
 | [EEG of people](human-eeg.md) | amplifiers, pictures, sounds, virtual reality |
 

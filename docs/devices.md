@@ -134,7 +134,7 @@ Before each use pyRIS sets the laser to that input, reads it back, and switches 
 
 ### Micromanipulators
 
-Try them first **without a pipette**: direction of each axis, *Stop*, and that the way along the pipette really follows it over some millimetres. More under [Micromanipulators](electrodes.md#micromanipulator).
+Try them first **without a pipette**: direction of each axis, *Stop*, and that the way along the pipette really follows it over some millimetres. More under [Micromanipulators](micromanipulator.md).
 
 ### Rotary encoders
 

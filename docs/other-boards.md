@@ -2,7 +2,7 @@
 
 LabJack, Measurement Computing, Bpod and CED 1401 can take the place of the NI board of the [auxiliary recorder](auxiliary-recorder.md). AlazarTech digitizers read the detectors of a two-photon microscope.
 
-**None of them can be the clock of an imaging setup.** That needs an NI board. See also [Microcontrollers](microcontrollers.md), [Harp](harp.md), and boards for [electrodes](electrodes.md).
+**None of them can be the clock of an imaging setup.** That needs an NI board. See also [Microcontrollers](microcontrollers.md), [Harp](harp.md), and [boards for electrodes](electrode-boards.md).
 
 > **Untested on real boards.** Before a mouse is there, measure each output with an oscilloscope: the length of a pulse, and that it is low after a pulse, after *Stop* in the middle of one, when the program is ended by force, and when the cable is pulled.
 
