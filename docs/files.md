@@ -176,6 +176,9 @@ by stack ID (`350012, 350020-350031`).
 | Calliopy without ExpLog | all chosen recordings | user and mouse as pyRIS knows them |
 | pyRIS alone | all chosen recordings, for labs without Calliopy | the same |
 
+- **Usually pyRIS calls Calliopy:** *Primary backup* calls its `primary_backup`, *Check backup* its `check_backup`, and what they log is shown in pyRIS while they run. If Calliopy or these
+  functions are not found, the buttons ask first: *Use pyRIS alone* holds until pyRIS is closed, so Calliopy is used as soon as it is there. Who never wants Calliopy chooses *pyRIS alone* under
+  *Backup by*, which is kept in the profile.
 - The log shows what Calliopy or pyRIS does, with a dot after each line: green is done, yellow a warning, red an error. All errors are written once more at the end.
 - **A recording comes first:** while pyRIS records anything on this computer, all of it stands still.
 - **Before closing,** pyRIS asks if recordings of the last 7 days are not backed up: *Back up, then close*, *Close without backup*, or *Cancel*. It does not ask for simulated devices,
@@ -203,7 +206,7 @@ the page shows it. This is the one place where Calliopy looks. All files of a re
 program on another computer: each computer backs up its own files, because the other one may be recording.
 
 pyRIS calls `calliopy.backup.primary_backup` and `calliopy.backup.check_backup`; what they get is described in
-[calliopy_backup.py](../src/pyris/engine/calliopy_backup.py). As long as Calliopy does not have them, the page says so and only *pyRIS alone* can be used.
+[calliopy_backup.py](../src/pyris/engine/calliopy_backup.py). As long as Calliopy does not have them, the page says so, and asks before pyRIS makes the backup alone.
 
 ### pyRIS alone
 

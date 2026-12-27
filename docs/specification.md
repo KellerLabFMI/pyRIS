@@ -296,7 +296,8 @@ to arrival order and says so.
 ## 4b. Backup (engine/calliopy_backup.py, engine/backup.py, engine/backup_links.py, engine/data_paths.py, engine/lab_config.py, gui/backup_panel.py)
 
 - Calliopy makes the backup, with the ExpLog as the usual way. pyRIS only calls it: `engine/calliopy_call.py`, standard library only, is run by the Python that has Calliopy, and its log comes
-  back line by line. There is no silent change to another way: if Calliopy or its function is missing, the page says so and the user chooses.
+  back line by line. There is no silent change to another way: if Calliopy or its function is missing, the page says so, and the buttons ask before pyRIS does it alone,
+  until it is closed.
 - While `helpers.recording()`, the whole process of Calliopy is suspended (Windows: `NtSuspendProcess`, else `SIGSTOP`), so Calliopy needs to know nothing about recordings. It ends
   when pyRIS ends.
 - `data/recorded_data.json` is written in a thread, never while recording, by each window for its programs; what other computers save comes from `linked.py`.

@@ -73,6 +73,7 @@ class BackupPanel(theme.Panel):
         super().__init__("Backup")
         self._cfgs, self.job, self._shown = cfgs, None, 0
         self._then = None  # what comes after a backup that went well: closing
+        self._wanted = None  # (what, choice) that waits until it is known whether Calliopy is there
         self.by = QtWidgets.QComboBox()
         for key, name in calliopy_backup.WAYS.items():
             self.by.addItem(name, key)
@@ -189,9 +190,32 @@ class BackupPanel(theme.Panel):
         self._looking = ""
 
     def _looked(self) -> None:
-        if not self._looking:
-            self._look_at_it.stop()
-            self._look_for_the_way()  # another one may have been chosen meanwhile
+        if self._looking:
+            return
+        self._look_at_it.stop()
+        self._look_for_the_way()  # another one may have been chosen meanwhile
+        if self._wanted is not None and not self._looking:
+            wanted, self._wanted = self._wanted, None
+            self._begin(*wanted)
+
+    def _without_calliopy(self, what: str) -> bool:
+        """Calliopy is the way of the lab: pyRIS takes its place only if the user says so. It holds until pyRIS is closed and is not kept in the profile, so that
+        Calliopy is used as soon as it is there."""
+        Box = QtWidgets.QMessageBox
+        box = Box(Box.Icon.Question, "Backup", f"{self.why}.", parent=self)
+        box.setInformativeText(f"{'Make' if what == 'backup' else 'Check'} the backup without Calliopy? pyRIS then goes by the user and mouse that it knows itself, "
+                               "without the ExpLog, until it is closed.")
+        yes = box.addButton("Use pyRIS alone", Box.ButtonRole.AcceptRole)
+        no = box.addButton("Cancel", Box.ButtonRole.RejectRole)
+        box.setDefaultButton(no)
+        box.setEscapeButton(no)
+        box.exec()
+        if box.clickedButton() is not yes:
+            return False
+        with QtCore.QSignalBlocker(self.by):
+            self.by.setCurrentIndex(self.by.findData("pyris"))
+        self._show_way()
+        return True
 
     def _show_way(self) -> None:
         by = self.by.currentData()
@@ -199,18 +223,20 @@ class BackupPanel(theme.Panel):
         if self._looking == by:
             self.way.set("busy", "Looking for Calliopy")
         elif self.why:
-            self.way.set("warning", f"{self.why}. Without Calliopy, choose pyRIS alone")
+            self.way.set("warning", f"{self.why}. " + ("Without it, choose Calliopy without ExpLog" if self.why == calliopy_backup.NO_EXPLOG else
+                                                       "The buttons ask before pyRIS does it alone"))
         self.way.setVisible(self._looking == by or bool(self.why))
         self.lab_btn.setVisible(lab_config.missing())
         self._enable()
 
     def _enable(self) -> None:
-        free = self.job is None or self.job.over
+        free = not self.running()
+        locked = self.why if self.why == calliopy_backup.NO_EXPLOG else ""  # else the buttons ask whether to go without Calliopy
         for w in (self.by, self.which, self.ids, self.whole):
             w.setEnabled(free)
         for b in (self.backup_btn, self.check_btn):
-            b.setEnabled(free and not self.why)
-        theme.lock([self.backup_btn, self.check_btn], self.why)
+            b.setEnabled(free and not locked)
+        theme.lock([self.backup_btn, self.check_btn], locked)
 
     def _choose_lab_config(self) -> None:
         if LabConfigDialog(self).exec() == QtWidgets.QDialog.DialogCode.Accepted:
@@ -246,7 +272,7 @@ class BackupPanel(theme.Panel):
         self.start("check")
 
     def start(self, what: str) -> None:
-        if self.job is not None and not self.job.over:
+        if self.running():
             return
         try:
             choice = self.choice()
@@ -258,6 +284,17 @@ class BackupPanel(theme.Panel):
         self._begin(what, choice)
 
     def _begin(self, what: str, choice: backup.Choice) -> None:
+        self._look_for_the_way()
+        by = self.by.currentData()
+        if self._looking and by != "pyris" and by not in self._found:
+            self._wanted = what, choice
+            self._enable()
+            return
+        if self.why and self.why != calliopy_backup.NO_EXPLOG and not self._without_calliopy(what):
+            self._then = None
+            self.status.set("idle", f"Nothing was {'copied' if what == 'backup' else 'checked'}")
+            self._enable()
+            return
         self._follow(backup_links.job(what, self._cfgs(), choice, self.whole.isChecked(), self.combined.isEnabled() and self.combined.isChecked(),
                                       by=self.by.currentData()).start())
 
@@ -269,7 +306,7 @@ class BackupPanel(theme.Panel):
         self._begin("backup", backup.Choice(stacks=[range(n, n + 1) for n in stacks]))
 
     def running(self) -> bool:
-        return self.job is not None and not self.job.over
+        return self._wanted is not None or (self.job is not None and not self.job.over)
 
     def _follow(self, job) -> None:
         self.log.clear()
@@ -279,7 +316,7 @@ class BackupPanel(theme.Panel):
 
     def _look_for_a_request(self):
         """Another computer of this setup may have asked for a backup of all of them: it is shown here like one that was started here."""
-        if self.job is not None and not self.job.over:
+        if self.running():
             return
         job = self._listener.job
         if job is not None and job is not self._asked:

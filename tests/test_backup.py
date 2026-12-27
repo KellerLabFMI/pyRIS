@@ -568,6 +568,51 @@ def test_what_is_not_backed_up_yet(lab):
     assert backup.not_done([cfg]) == []
 
 
+@pytest.mark.parametrize("answer", ("Cancel", "Use pyRIS alone"))
+def test_pyris_takes_the_place_of_calliopy_only_if_the_user_says_so(window, tmp_path, monkeypatch, answer):  # noqa: F811
+    from PySide6 import QtWidgets
+    w, p, nas, asked = window, window.backup.panel, tmp_path / "nas", []
+    nas.mkdir()
+    users.LAB_FILE.write_text(json.dumps({"backup_folders": [str(nas)]}), encoding="utf-8")
+    put(tmp_path / "S1-T7_ch525.wid", b"images")
+    put(tmp_path / "ids" / "0" / "7.json", b'{"experimenter": "Zoe", "mouse": "AB_1"}')
+    why = ["This Calliopy has no primary_backup"]
+
+    def look(by):
+        time.sleep(0.3)  # it starts a process
+        return why[0]
+    monkeypatch.setattr(calliopy_backup, "missing", look)
+
+    def press(box):
+        asked.append(box.text())
+        monkeypatch.setattr(QtWidgets.QMessageBox, "clickedButton", lambda self: next(b for b in self.buttons() if b.text() == answer))
+        return 0
+    monkeypatch.setattr(QtWidgets.QMessageBox, "exec", press)
+    p.by.setCurrentIndex(p.by.findData("explog"))
+    w.show_page("Backup")
+    went_on = []
+    p.back_up([7], lambda: went_on.append(True))  # as before closing: it is not known yet whether Calliopy is there
+    assert p.running() and not asked and not p.backup_btn.isEnabled()
+    until(lambda: w.pump(0.05) or (asked and not p.running() and not p._timer.isActive()), 30)
+    w.pump(0.1)
+    copied = (nas / "Zoe" / "AB_1" / "S1-T7_ch525.wid").exists()
+    assert asked == ["This Calliopy has no primary_backup."] and copied is (answer == "Use pyRIS alone") and bool(went_on) is copied
+    assert p.by.currentData() == ("pyris" if copied else "explog") and w.cfg["display"].get("backup_by") != "pyris"  # the next start begins with Calliopy again
+    assert p.backup_btn.isEnabled()
+    if copied:
+        p.check_btn.click()
+        until(lambda: w.pump(0.05) or not (p.running() or p._timer.isActive()), 30)
+        assert len(asked) == 1 and "1 of 1 recording completely" in p.log.toPlainText()  # asked once
+    else:
+        assert p.status.text() == "Nothing was copied"
+        why[0] = calliopy_backup.NO_EXPLOG  # Calliopy is there: this is no reason to go without it
+        p._found.clear()
+        p._look_for_the_way()
+        until(lambda: w.pump(0.05) or not p._looking)
+        w.pump(0.3)
+        assert not p.backup_btn.isEnabled() and "ExpLog" in p.backup_btn.toolTip() and "Calliopy without ExpLog" in p.way.text()
+
+
 @pytest.mark.parametrize("answer", ("Cancel", "Close without backup", "Back up, then close"))
 def test_the_question_before_closing(window, tmp_path, monkeypatch, answer):  # noqa: F811
     from PySide6 import QtWidgets

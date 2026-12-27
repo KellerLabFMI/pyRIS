@@ -39,6 +39,7 @@ from .stackid import in_time
 WAYS = {"explog": "Calliopy with ExpLog", "calliopy": "Calliopy without ExpLog", "pyris": "pyRIS alone"}
 CALL = Path(__file__).with_name("calliopy_call.py")
 LOOK_S = 60.0
+NO_EXPLOG = "Lab-Config does not say where the ExpLog is"
 LEVELS = ("INFO", "OK", "WARN", "ERROR")
 
 
@@ -83,7 +84,7 @@ def missing(by: str) -> str:
     if not there["function"]:
         return "This Calliopy has no primary_backup and check_backup yet (calliopy.backup)"
     if by == "explog" and not there["config"] and not str(lab_settings().get("explog") or "").strip():
-        return "Lab-Config does not say where the ExpLog is"
+        return NO_EXPLOG
     return ""
 
 
