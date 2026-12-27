@@ -4,6 +4,8 @@ import csv
 import threading
 import time
 from functools import partial
+from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -178,3 +180,10 @@ def test_the_button_in_the_data_viewer(tmp_path, monkeypatch):
     finally:
         w.close()
         app.processEvents()
+
+
+def test_a_recording_with_an_ending_of_its_own_can_be_corrected_too():
+    movie = SimpleNamespace(info={"Focus": "0", "LED_percent": "10"}, path=Path("S1-T5_ch525.raw"), format=".wid", other=False)
+    assert corrected.fits(movie) and corrected.path_of(movie).name == "S1-T5_ch525-corrected.wid"
+    movie.other = True  # a file of another program
+    assert not corrected.fits(movie)

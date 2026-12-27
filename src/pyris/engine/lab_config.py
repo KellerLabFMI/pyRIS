@@ -59,6 +59,7 @@ LAB = """# What holds for all setups of this lab. It comes over rigs/lab.yaml of
 # One line for each source of data. An ending of your own for the names of the raw files: {format: wid, ending: raw}, in versions of pyRIS that have it.
 # formats:
 #   widefield: wid  # with .wii
+#   miniscope: wid  # with .wii
 #   two_photon: bin  # with .ini
 #   fibers: tif  # with _config.h5 and _aux.h5
 #   photometry: lvd  # with .ach and _photometry.csv

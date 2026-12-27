@@ -14,6 +14,7 @@ A lab can enter its file formats once for all setups, under `formats` in `pyris/
 ```yaml
 formats:
   widefield: wid
+  miniscope: wid
   two_photon: bin
   fibers: tif
   photometry: lvd
@@ -29,6 +30,7 @@ formats:
 | Entry | Page | Formats | Files that go with it |
 |---|---|---|---|
 | `widefield` | Imaging, widefield | `wid` | `.wii` |
+| `miniscope` | Imaging, one-photon miniscope | `wid` | `.wii` |
 | `two_photon` | Imaging, two-photon | `bin` | `.ini` |
 | `fibers` | Imaging, fibers | `tif` | `_config.h5`, `_aux.h5` |
 | `photometry` | Photometry with a detector | `lvd` | `.ach`, `_photometry.csv` |

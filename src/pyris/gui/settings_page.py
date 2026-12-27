@@ -316,7 +316,7 @@ def default_sections(cfg):
     sections = [
         ("General", ("file_prefix", "raw_ending", "nwb", "stack_id_folder", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
             _Field(("file_prefix",), "File name prefix"),
-            *(own_ending(cfg, ".wid") if (cfg.get("rig") or {}).get("engine", "widefield") == "widefield" else []),  # fibers: TIFF
+            *(own_ending(cfg, ".wid") if (cfg.get("rig") or {}).get("engine", "widefield") in ("widefield", "miniscope") else []),  # fibers: TIFF
             *nwb_file(cfg),
             _Field(("stack_id_folder",), "Folder with the lab's stack IDs",
                    tip="On the NAS, the same for all setups. Empty: test numbers of this computer."),

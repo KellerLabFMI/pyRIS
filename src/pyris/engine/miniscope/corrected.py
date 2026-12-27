@@ -36,7 +36,7 @@ RESERVE_GB = 20.0  # that stay free on the disk: it is the one that recordings g
 
 def fits(movie) -> bool:
     """It was made by a miniscope, and is not such a copy itself."""
-    return {"Focus", "LED_percent"} <= set(movie.info) and "Corrected_from" not in movie.info and movie.path.suffix in (".wid", ".h5")
+    return {"Focus", "LED_percent"} <= set(movie.info) and "Corrected_from" not in movie.info and movie.format == ".wid" and not movie.other
 
 
 def path_of(movie) -> Path:
