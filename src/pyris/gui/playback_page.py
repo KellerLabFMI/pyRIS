@@ -245,7 +245,7 @@ class PlaybackPage(QtWidgets.QWidget):
         bar.addWidget(self.time_label)
         self.layer_label = theme.label("Layer")
         self.layer = QtWidgets.QComboBox()
-        self.layer.setToolTip("Piezo layer. Each layer has its own ROIs.")
+        self.layer.setToolTip("Depth of a volume. Each layer has its own ROIs.")
         self.layer.currentIndexChanged.connect(self._layer_chosen)
         for w in (self.layer_label, self.layer):
             w.hide()

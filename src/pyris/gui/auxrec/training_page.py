@@ -14,6 +14,7 @@ from labstyle import SIZE, icon, set_kind
 
 from ...engine.licks.control import FLUSH_S
 from ...engine.licks.settings import DECIDES, GIVES, KIND, LICKS, LONGEST_WINDOW_S, OUTPUTS, SPOUTS, STARTS
+from ...engine.licks.valves import line_tip
 from ...engine.stim.base import Field
 from .. import tables, theme
 from ..borders import SIDE, Borders
@@ -296,7 +297,7 @@ class TrainingPage(QtWidgets.QWidget):
         for o, words in OUTPUTS.items():
             e = self.lines[o] = QtWidgets.QLineEdit()
             e.setPlaceholderText("Not set")
-            e.setToolTip("Line of the board that opens it: a counter, for example Dev1/ctr0, or port0 of an X Series board, for example Dev1/port0/line8. Kept for this setup")
+            e.setToolTip(f"Line of the board that opens it. {line_tip(self.engine.cfg)}. Kept for this setup")
             e.editingFinished.connect(lambda o=o, e=e: e.text().strip() != self.engine.cfg["valves"][o]["line"] and self._do(self.training.set_line, o, e.text()))
             most = float(self.engine.cfg["valves"][o]["longest_ms"])
             cells += [theme.form_field(f"{words}: line", e),

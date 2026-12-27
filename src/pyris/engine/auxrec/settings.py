@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ..endings import raw_ending
 from ..events.settings import BEHAVIOUR_EVENTS, OWN_EVENTS
+from ..licks.harpboard import SETTINGS as HARP_BOARD
 from ..licks.settings import LICK_TRAINING, VALVES
 from ..stim.settings import stim_defaults
 from ..triggers.share import SHARE
@@ -34,6 +35,8 @@ AUXREC: dict = {
         "pulse_out": "simulated",  # ni | simulated: the lines of the stimulation. Opened only when a module of the Stim page is armed
         "sound_out": "simulated",  # ni-pci-6738 | ni | simulated: the sound card. Opened only when sound is armed
         "valves": "simulated",  # ni | simulated: water and air puffs of the training. Opened only when the training starts or a valve is tested
+        "exchange": "none",  # bonsai | simulated | none: another program that gets and gives values and events, see bonsai
+        "behaviour_board": "none",  # harp-behavior | simulated | none: a board with a clock of its own, whose inputs become traces, see harp
         "led_switch": "none",  # ni | simulated | none: see led_switch
         "opto": False,  # True: this computer has the line of the opto laser (stim_lines.opto)
         "opto_from": "aux",
@@ -72,6 +75,17 @@ AUXREC: dict = {
         **SHARE,
         "from": "",  # names of the computers whose data can start something here, with ; between them. A name of a computer belongs into the private settings
     },
+    # Messages to and from Bonsai (docs/bonsai.md). Names have ; between them
+    "bonsai": {
+        "from": "localhost",  # computers that may connect; no other one. A name of a computer belongs into the private settings
+        "port": 46721,
+        "sends": "",  # traces whose newest values Bonsai gets, by their names; all: every one. Start, stop and triggers are told in any case
+        "every_ms": 10.0,  # at most so often
+        "values": "",  # names of values and events that Bonsai will send, so that they can be chosen as a trigger before it is open. Others are added as they come
+        "events": "",
+    },
+    # The Harp Behavior board: for its outputs (hardware.valves) and its inputs (hardware.behaviour_board)
+    "harp": {**HARP_BOARD},
     # In the order in which they are in the file. values, key and description only go into the .ach file. show: False, not drawn in the
     # window; save: False, sampled but not in the files (the trigger channel is always saved). Neither has to be there.
     "channels": [
@@ -172,5 +186,7 @@ def check(cfg: dict, simulated: bool = False) -> None:
             raise ValueError(f"The time {words} the signal has to be between 0 and {LONGEST_S:g} s.")
     if not abs(float(trigger["threshold_v"])) < float(a["range_v"]):
         raise ValueError("The threshold is outside the input range.")
+    if "bonsai" in cfg and not 1 <= float(cfg["bonsai"]["every_ms"]) <= 60000:
+        raise ValueError("Bonsai: the time between two values has to be between 1 and 60,000 ms.")
     if float(a["sample_rate_hz"]) <= 0:
         raise ValueError("The sampling rate has to be above 0.")

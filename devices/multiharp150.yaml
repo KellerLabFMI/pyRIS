@@ -1,0 +1,8 @@
+# Photon timing unit for fluorescence lifetimes. Needs the driver and the library MHLib of PicoQuant on this computer.
+name: PicoQuant MultiHarp 150
+what: "Times every photon after its laser pulse, for lifetime images; on USB 3 with 4 to 16 inputs, 5 ps (P) or 80 ps (N) steps"
+kind: lifetime
+driver: multiharp150
+match: "MultiHarp 150"
+automatic: false
+settings: {}

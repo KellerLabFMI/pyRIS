@@ -232,6 +232,8 @@ class DevicesPage(QtWidgets.QWidget):
             card("galvo", "Galvo scan head",
                  f"{b.get('device', 'Dev1')}/{b.get('galvo_x', 'ao0')}, {b.get('galvo_y', 'ao1')}")
             card("laser", laser_label(self.cfg), where(self.cfg, "laser", self.cfg["laser"].get("com_port") or "port found by itself"))
+        for k in engine.confocal.kinds if engine.confocal is not None else ():
+            card(k, self.cfg[k]["name"], where(self.cfg, k, self.cfg[k].get("com_port") or self.cfg[k].get("analog_line") or "no address"))
         for j, led in enumerate(self.cfg["leds"]):
             card(f"led{j}", led["name"], "board of the Listener" if engine.leds_apart else led.get("do_line", ""))
         for sh in self.cfg.get("shutters") or []:
@@ -245,7 +247,7 @@ class DevicesPage(QtWidgets.QWidget):
         row.addStretch(1)
         v.addLayout(row)
         if sim:
-            v.addWidget(theme.label("Simulated: " + ", ".join(sim) + ". " + ("Chosen at the start of the program." if self.cfg.get("_simulate")
+            v.addWidget(theme.label("Simulated: " + ", ".join(k.replace("_", " ") for k in sim) + ". " + ("Chosen at the start of the program." if self.cfg.get("_simulate")
                                                                              else "Change in Settings → General."), wrap=True))
         v.addStretch(1)
         columns.add(p, 440)
@@ -318,6 +320,9 @@ class DevicesPage(QtWidgets.QWidget):
             self.cards["laser"].set("warning" if ls["emission"] else "ok",
                                     "Emission on" if ls["emission"] else "Connected",
                                     f"{ls['label']}, {ls['power_mw']:.1f} mW (max {ls['max_mw']:.0f} mW)")
+        for k, link in e.confocal.links.items() if e.confocal is not None else ():
+            self.cards[k].set(*(("ok", "Connected", link.label) if link.connected else ("error", "Not connected", link.error) if link.answered
+                                else ("busy", "Connecting", "")))
         try:
             light = e.light_state()
         except Exception:

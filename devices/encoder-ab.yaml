@@ -1,0 +1,6 @@
+name: Rotary encoder with signals A and B
+what: Any incremental encoder with 5 V outputs at a counter of an NI board, for example of US Digital, Avago or CUI
+kind: ball
+driver: quadrature_encoder
+automatic: false
+settings: {}

@@ -346,6 +346,25 @@ The table under the images has one line for each saved location.
 Each place gets its own stack ID and files. Its `.ini` (and `_acq.json`, if that is switched on) says which location it is and where it
 lies.
 
+**Follow drift.** The tissue moves by some µm in an hour. With this ticked, images are taken at some depths around each location in the first round, before
+its recording. In every later round the live image is compared with them, and the stage goes to where the tissue is now, in x, y and z.
+
+- Press *Calibrate* at *Find reference* once before: it measures how the image moves with the stage.
+- The stage never goes farther than 15 µm from the first round. If the tissue has moved more, the series stops and says so.
+- If a location is not recognised, for example because there is too little to see, it is recorded where it was the last time, with a warning.
+- The saved locations stay as they are. The `_acq.json` says how far the stage followed.
+- Each look takes some seconds, in which the imaging laser is on: about 7 times 30 images in the first round, up to 3 times 30 later. Number of images,
+  depths and the limit are in the settings under *Drift correction*. A setup without it: `drift: {offered: false}` in its rig file.
+
+**Uncaging at some of the locations by itself**, with a [scan head for the opto laser](#uncaging-and-stimulation-of-single-spines-or-cells):
+
+1. *Go to* the location, and on the Stimulation page set its targets and events.
+2. Select the location in the table and press *Take pulses*.
+3. In the column *Pulses* enter the rounds in which they are played: `2`, or `2 to 4`. Clear the field to remove them.
+
+As soon as one location has pulses of its own, those of the Stimulation page are not played at the others. With *Follow drift* the targets also
+move with what is left of the drift. If the tissue is not recognised in a round with pulses, the series stops, because the light could hit something else.
+
 ## Check of every z series
 
 The data viewer checks each z series as soon as it is opened. It takes some seconds, reads only, and waits while anything is recorded. A line above the images
@@ -652,7 +671,7 @@ The table is the same as on the widefield setups. Each event has a start time, p
 - **Timing:** the pulses run on the line clock of the scanner. By default there is light only while the scanner turns round, so the
   images stay free of it.
 - **Field:** the 637 nm laser has no scan head and lights the whole field.
-- **With a scan head** (Settings, General; only simulated so far) the page also has targets, drawn or taken from the ROIs, and sequences
+- **With a scan head** (next section) the page also has targets, drawn or taken from the ROIs, and sequences
   of targets.
   - *Calibrate...* bleaches a grid of spots into a fluorescent slide, finds them in the image and fits the scan head to them.
   - *Check aim* marks the centres of the targets and says how far off they are hit.
@@ -660,6 +679,24 @@ The table is the same as on the widefield setups. Each event has a start time, p
 - **Saved:** pulse times, frames and lines are in `_stim.csv`.
 
 ![Opto stimulation of the whole field](screenshots/twophoton_opto.png)
+
+### Uncaging and stimulation of single spines or cells
+
+For new setups: the stimulation laser has two galvos of its own, beside the imaging scanner. It was tried with simulated devices only, so start with the laser
+blocked and look at the signals on an oscilloscope.
+
+- **What it needs:** a second NI board with analog outputs, on which the clock of the imaging scanner arrives over a cable or RTSI. The outputs of the
+  scanner's own board already follow another clock.
+- **Lasers:** one with a TTL input, or any laser behind a Pockels cell or AOM (device *Laser behind a Pockels cell or AOM*). With the latter each event can have
+  its own power, and the pulses come from a TTL gate or from the modulator itself.
+- **Power** is entered in mW at the sample. For a modulator enter its voltage with the least and the most light, and the power measured there. Power above
+  the maximum in the settings is refused.
+- **In the dark:** the modulator is at its voltage with the least light, and the galvos are parked, whenever no pulse is due, on Stop, after an error, and if the
+  clock of the scanner stops.
+- **Targets** are drawn on the image or taken from the ROIs. Several spots can be visited within one pulse.
+- **By itself at saved locations:** see [Recording at several locations](#recording-at-several-locations).
+
+Not included: holographic stimulation of many cells at once with a spatial light modulator, and uncaging with the imaging beam itself.
 
 ## Monitor flicker
 
