@@ -402,7 +402,8 @@ class Core:
 
     def about(self) -> dict:
         """What a board for electrodes has found and set."""
-        return {} if self.cell else {**self.device.about(), "sample_rate_hz": self.device.rate, "can_measure": self.device.can_measure}
+        return {} if self.cell else {**self.device.about(), "sample_rate_hz": self.device.rate, "can_measure": self.device.can_measure,
+                                      "finds_shunts": self.device.finds_shunts}
 
     def impedances(self) -> tuple[dict, list]:
         """{name of the channel: (ohm, degrees)}, and the shunts: [(name, the other name or GROUND, how much of the voltage of one is also at the other)]"""

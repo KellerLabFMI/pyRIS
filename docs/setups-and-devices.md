@@ -50,6 +50,7 @@
 | Neuropixels at a PXIe basestation or OneBox | `uv sync` | [Windows, Open Ephys with its plugin *Neuropixels PXI*, the calibration of the probe](ephys.md#neuropixels-probes) |
 | Neuropixels 2.0 at an XDAQ | `uv sync --extra xdaq` | the maker's driver, the calibration of the probe |
 | SpikeGadgets Main Control Unit | `uv sync` | [a network card of its own](ephys.md#spikegadgets) |
+| SpikeGadgets Main Control Unit at USB | `uv sync` | [the D2XX driver of FTDI](ephys.md#at-the-usb-socket) |
 | behaviour camera | `uv sync --extra behaviour` (adds PyAV and ONNX Runtime) | NI-IMAQdx (NI Vision Acquisition Software) |
 | every setup | | NI-DAQmx driver, and the [private settings](#private-settings) |
 

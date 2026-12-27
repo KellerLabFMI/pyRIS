@@ -199,7 +199,7 @@ class ElectrodePanel(QtWidgets.QWidget):
         else:
             shunted = len({name for a, b, _ in e.shunts for name in (a, b)} - {GROUND})
             kind, more = ("idle", ", not while recording") if e.state == "recording" else ("error", f", {shunted} shunted") if shunted else (
-                "idle", ", no shunts" if e.impedances else "")
+                "idle", "" if not e.impedances else ", no shunts" if e.about.get("finds_shunts", True) else ", shunts are not looked for")
             self.measure_words.set(kind, f"At {float(self.cfg['electrodes']['impedance_hz']):g} Hz{more}")
         if e.impedances is not self._shown and not e.measuring:
             self._shown, self._shunts = e.impedances, e.shunts

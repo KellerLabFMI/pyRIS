@@ -198,14 +198,49 @@ The Main Control Unit (MCU) with a headstage at its cable, for example for tetro
 | `TTL7`, `TTL8` | its sockets Aux 1 and Aux 2 |
 | `TTL9` to `TTL16` | digital inputs 1 to 8 of the Environmental Control Unit (ECU), if one is connected |
 | `ADC1` to `ADC8` | analog inputs of the ECU, -10 to 10 V |
+| `DIN9` to `DIN32` | digital inputs 9 to 32 of the ECU, each a channel of its own with 0 and 1 |
+| `ACCX`, `ACCY`, `ACCZ` | acceleration of the headstage in g, if this sensor is switched on in Trodes |
+| `GYROX`, `GYROY`, `GYROZ` | how fast it turns, in degrees per second |
+| `MAGX`, `MAGY`, `MAGZ` | magnetometer, in steps: the maker does not say what one step is |
+| `P1-1` to `P3-384` | channels of up to three [Neuropixels probes](#neuropixels-probes-at-a-spikegadgets-headstage) instead of `H1` |
+| `P1-1lfp` | the LFP band of the same channel, of a probe 1.0 |
 
 - **Analog inputs:** the maker does not publish how many volts one step is. Until it is entered in *Settings*, *SpikeGadgets*, pyRIS does not record them.
 - **The headstage does not answer**, for example because its plug is loose: a message says so, and it is written into the details of the recording, which goes on. If no
   data come at all for 3 s, listening ends with a message.
 - **Band and offset filter** are not told by the headstage, so the page shows a dash, and those in *Settings* have no effect.
 
-What is not possible: headstages with Neuropixels probes; the USB socket of the unit; loggers without a cable; digital inputs 9 to 32 of the ECU and the motion sensors of the
-headstage; impedances (measure them in Trodes); current through the electrodes.
+- **Motion sensors** give about 500 values per second. Each one stays in the file until the next one comes.
+- **Impedances:** the tab *Impedances* measures them at 1,000 Hz (*Settings*, *Impedances are measured at*), at most 150 electrodes at once. The phase and shunts between
+  electrodes are not told by this unit. The headstage needs a firmware that can do it.
+
+### At the USB socket
+
+Choose *SpikeGadgets Main Control Unit at USB* as the board. It needs the [D2XX driver of FTDI](https://ftdichip.com/drivers/d2xx-drivers/), which Trodes needs, too. The unit cannot
+stimulate this way. Take Ethernet for many electrodes.
+
+### Neuropixels probes at a SpikeGadgets headstage
+
+Probes 1.0 and 2.0. Set the electrodes, reference and gains in Trodes and look at the signals there, then close it: pyRIS reads these settings and changes none. The gains are counted in.
+imec's calibration of each probe is not, so the size of the signals can be off by some percent. For a probe 1.0 the description of the raw data names the electrode of each channel; for a 2.0
+note it in Trodes. Headstages for other probes (Pixie384, Kodama) are refused, because the order of their channels is not known to pyRIS.
+
+### Current through electrodes at a SpikeGadgets headstage
+
+> **Nobody has tried this with pyRIS.** It is off until somebody switches on *The headstage may give current* in *Settings*, *SpikeGadgets*. Before an animal, look at the current with a resistor on
+> an oscilloscope: its size, which phase comes first, and that Stop ends it. The list is at the top of the driver.
+
+Only the maker's *Stimulation Headstage Combiner Unit* with its stimulation headstages can give current. Sites are entered as [below](#stimulation-through-electrodes), with the same upper limits for
+current and charge. What is different from the XDAQ:
+
+- A train consists of equal pulses. Several bursts in one train are refused.
+- All electrodes have the same step of the current, from 10 nA to 10 µA. Currents that do not fit one step together are refused.
+- One electrode against the ground always begins with the negative phase.
+- The unit plays each train to its end by itself. Stop ends it at once, but if the network cable comes off or the computer fails in the middle of a train, the unit goes on until the train is over.
+  So keep trains short, and switch the unit off if in doubt.
+- While an electrode gives current, the unit puts the steps of the current into its samples instead of the voltage.
+
+What is not possible: a signal from loggers without a cable while they record.
 
 ## Stimulation through electrodes
 

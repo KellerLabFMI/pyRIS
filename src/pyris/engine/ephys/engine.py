@@ -1467,7 +1467,7 @@ class EphysEngine(StartsUp):
                  "start_trigger_low_at_sample": None if f["fall"] is None else f["fall"] - f["first"],
                  **({"start_trigger_of_images": images} if s["started_by"] == "here" else {}),  # which followed. None: not known
                  "problems": problems, "protocols": protocols, "stimulation": f["stimulation"], "board": {"name": self.label, **self.about}, "impedances": self.impedances,
-                 "shunts": self.shunts,
+                 "shunts": self.shunts if self.about.get("finds_shunts", True) else None,
                  "manipulator": f["tip"], "amplifier": self._amplifier_of(f),
                  "settings": {k: s[k] for k in ("started_by", "patch", "amplifier", "electrodes", "channels", "trigger", "lines", "sync", "recorder", "storage", "command",
                                                 "pulse_outputs", "reference", "event_detectors", "closed_loop", "seal", "stim", "stimulator",

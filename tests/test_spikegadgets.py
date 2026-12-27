@@ -230,7 +230,7 @@ def test_what_is_still_there_from_before_is_thrown_away(connect):
     ({"electrodes": 0}, {}, "no headstage"),
     ({"electrodes": 40}, {}, "multiple of 32"),
     ({"electrodes": 32}, {}, "no electrode H1-33"),
-    ({"kind": 1800}, {}, "Neuropixels"),
+    ({"kind": 3800}, {}, "order of the channels"),
     ({"kind": 9999}, {}, "type 9999"),
     ({"model": 1705}, {}, "Logger Dock"),
     ({"rate": 20000}, {}, "20000 samples per second, and 30000"),
@@ -250,7 +250,7 @@ def test_what_cannot_be_used_is_said(connect, has, change, words):
 
 
 def test_an_input_of_another_board_is_refused(connect):
-    for name in ("A1-1", "H1-1dc", "H2-1"):
+    for name in ("A1-1", "H1-1dc", "H2-1", "H1-1lfp", "P4-1"):
         with pytest.raises(RuntimeError, match="no input of SpikeGadgets"):
             connect(Unit(), settings(name)).open()
 

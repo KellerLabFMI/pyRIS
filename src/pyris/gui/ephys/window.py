@@ -161,10 +161,14 @@ def _driver_of(cfg: dict) -> str:
 
 
 def _spikegadgets_section(cfg: dict) -> list[tuple]:
-    if _driver_of(cfg) != "spikegadgets":
+    if _driver_of(cfg) not in ("spikegadgets", "spikegadgets_usb"):
         return []
-    return [("SpikeGadgets", ("spikegadgets",), RESTART, [
+    ethernet = [] if _driver_of(cfg) == "spikegadgets_usb" else [
         F(("spikegadgets", "address"), "Address of the Main Control Unit", tip="In the network. 192.168.0.254 unless somebody has changed it in Trodes"),
+        F(("spikegadgets", "stimulate"), "The headstage may give current", "bool", tip="Needs the maker's Stimulation Headstage Combiner Unit. Nobody has tried it with "
+          "pyRIS: before an animal, look at the current with a resistor on an oscilloscope")]
+    return [("SpikeGadgets", ("spikegadgets",), RESTART, [
+        *ethernet,
         F(("spikegadgets", "adc_bit_v"), "Volts for 1 at the analog inputs", "number", tip="Of the Environmental Control Unit. The maker does not publish it: "
           "measure a known voltage. Empty: not known, the analog inputs are then not recorded")])]
 
