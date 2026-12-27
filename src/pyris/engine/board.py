@@ -240,7 +240,7 @@ class Board(Driver):
             self.static["laser"] = bool(laser)
         if galvo is not None:
             x, y = float(galvo[0]), float(galvo[1])
-            if abs(x) > self.limit or abs(y) > self.limit:
+            if not (abs(x) <= self.limit and abs(y) <= self.limit):  # nor what is not a number
                 raise ValueError(f"Galvo position {x:.3f}, {y:.3f} V is outside ±{self.limit} V.")
             self.static["galvo"] = (x, y)
             self.static["sweep"] = None
