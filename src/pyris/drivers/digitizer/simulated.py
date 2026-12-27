@@ -192,9 +192,10 @@ class SimulatedDigitizer(Digitizer):
         t = i / plan.scan_rate_hz
         light = 0.0
         if w["shutter"] and w["beam"]:
-            power = w["power"] if i % plan.lasers == 0 else w["second"]
+            power = w["second"] if i % plan.lasers == 1 else w["power"]
             light = (power / 15) ** 2 * np.exp(-2 * max(0.0, depth) / LIGHT_LENGTH / 1.6)
-        nm = w["nm"] if i % plan.lasers == 0 else float(self.cfg["second_laser"]["nm"] or w["nm"])
+        second = i % plan.lasers == 1
+        nm = w["nm"] if not second or self.cfg["simulation"]["fret"] is not None else float(self.cfg["second_laser"]["nm"] or w["nm"])
         lit = blank = None
         if self.pulses is not None and self.pulses.marks:  # a slide is under the objective, not the tissue
             base, cells, light = 0.5 * self._bleached(i), [], light * np.exp(2 * max(0.0, depth) / LIGHT_LENGTH / 1.6)
@@ -216,10 +217,10 @@ class SimulatedDigitizer(Digitizer):
             pmt = min(c, 1)
             gain = np.exp((w[f"gain{pmt}"] - 50) / 12) if w[f"on{pmt}"] else 0.0
             tuned = np.exp(-((nm - (930, 1040)[pmt if sim["fret"] is None else 0]) / 70) ** 2)  # of a sensor only the donor is excited
-            f = base * np.float32((0.8 if pmt else 1.0) if sim["fret"] is None else self._split(sim["fret"], sim)[pmt])
+            f = base * np.float32((0.8 if pmt else 1.0) if sim["fret"] is None else self._split(sim["fret"], sim, 1.0, second)[pmt])
             for n, where, shape in cells:
                 if sim["fret"] is not None:
-                    f[where] += shape * np.float32(self._sensor(n, t, there[n], sim)[pmt])
+                    f[where] += shape * np.float32(self._sensor(n, t, there[n], sim, second)[pmt])
                 elif pmt == 0:
                     s = (t * self.rate[n] + self.phase[n]) % 1.0
                     active = 0.45 + 1.6 * np.exp(-s * 9) * (s > 0.02) + self._driven[n]
@@ -260,15 +261,17 @@ class SimulatedDigitizer(Digitizer):
                 self._dark[n] += more * sim["mobile"]
                 self._gone[n] += more * (1 - sim["mobile"])
 
-    def _sensor(self, n, t, acceptor, sim) -> tuple:
+    def _sensor(self, n, t, acceptor, sim, second) -> tuple:
         """(light for the first PMT, for the second one) of a cell with a FRET sensor. acceptor: share of it that is not bleached."""
         s = (t * self.rate[n] + self.phase[n]) % 1.0
-        return self._split(sim["fret"] * (1 + 0.5 * np.exp(-s * 5)) * acceptor, sim)
+        return self._split(sim["fret"] * (1 + 0.5 * np.exp(-s * 5)) * acceptor, sim, acceptor, second)
 
     @staticmethod
-    def _split(e, sim) -> tuple:
-        """e: FRET efficiency; 0 is a donor alone."""
-        return 1 - e, e + sim["leak"] * (1 - e)
+    def _split(e, sim, acceptor, second) -> tuple:
+        """e: FRET efficiency; 0 is a donor alone. The second laser excites only the acceptor, the imaging laser a little of it, too."""
+        if second:
+            return 0.0, acceptor
+        return sim["donor"] * (1 - e), sim["donor"] * (e + sim["leak"] * (1 - e)) + sim["direct"] * acceptor
 
     def _hit(self, i, cells):
         """The cells that the opto laser reaches in this frame: all, or with a scan head those at its spots."""

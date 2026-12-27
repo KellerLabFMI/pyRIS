@@ -493,6 +493,8 @@ TWOPHOTON: dict = {
         "zero": [0.0, 0.0],  # counts of the PMTs in the dark
         "fret": None,  # efficiency at rest: the cells have a FRET sensor whose acceptor is seen by the second PMT
         "leak": 0.0,  # of the simulated donor into the second PMT
+        "direct": 0.0,  # light of the acceptor that the imaging laser excites itself, compared with the second laser at the same power
+        "donor": 1.0,  # 0: a sample with the acceptor alone
         "bleach_per_mj": 0.0,  # how fast the opto laser with a scan head bleaches the cells: with a FRET sensor their acceptor, else the green
         "mobile": 0.7,  # share that is replaced after the bleach
         "recovery_s": 3.0,  # time constant

@@ -53,6 +53,9 @@ def why_not(cfg: dict) -> str:
         return f"{what} a Pockels cell or AOM that is switched together with the mirrors (power.timed)."
     if not timed(cfg):
         return ""
+    from ...drivers import named  # which needs the engine itself
+    if not named(cfg, "power").with_mirrors:
+        return "The laser power is not set by a Pockels cell or AOM, so it cannot be switched together with the mirrors (hardware.power, power.timed)."
     if mirrors == MEMS:
         return "With a MEMS mirror the imaging laser cannot be switched at exact lines yet (power.timed)."
     boards = [board_of(d["analog_line"]) for d in modulators(cfg) if d["analog_line"]]

@@ -1562,7 +1562,7 @@ class TwoPhotonEngine(StartsUp):
         if job["pulses"] is not None:
             p = job["pulses"]
             opto = {"events": len(job["opto_plan"].events), "pulses": len(p.on), "pulses_in_this_file": None,
-                    "laser": cfg["laser"]["name"], "wavelength_nm": now["imaging_laser"].get("wavelength_nm") if self.same_beam else cfg["laser"]["wavelength_nm"], "power_mw": p.power_mw,
+                    "laser": cfg["laser"]["name"], "wavelength_nm": job["at_start"]["imaging_laser"].get("wavelength_nm") if self.same_beam else cfg["laser"]["wavelength_nm"], "power_mw": p.power_mw,
                     "only_in_turn_round": p.turn_us is not None, "turn_round_us": p.turn_us, "mean_power_in_pulse_mw": p.mean_mw,
                     "lines_per_s": p.line_rate_hz,
                     "scan_head": self.has_scan_head and not self.same_beam, "with_imaging_beam": self.same_beam, "calibration": self.calibration.summary() if self.calibration else None}

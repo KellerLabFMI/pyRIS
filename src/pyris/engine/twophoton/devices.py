@@ -278,6 +278,7 @@ class Power(Device):
     angle, a Pockels cell over its voltage."""
 
     light_while_opening = False
+    with_mirrors = False  # a voltage of a board says how much light there is, so it can be played together with the mirrors (power.timed)
 
     def __init__(self, cfg, world=None):
         super().__init__(cfg, world)

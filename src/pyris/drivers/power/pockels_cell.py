@@ -29,6 +29,7 @@ def two(cfg):
 
 class PockelsCell(Power):
     driver, title = "pockels_cell", "Pockels cell or AOM on an NI board"
+    with_mirrors = True
     wiring = (Wire("power.analog_line", "Control voltage of the modulator", "ao", full=True,
                    hint="An output gives 5 mA at most: too little for an input of 50 ohm. Set the input to 1 kohm, or use an amplifier"),
               Wire("power.zero_v", "Voltage with the least light (V)", "number"), Wire("power.full_v", "Voltage with the most light (V)", "number"),
