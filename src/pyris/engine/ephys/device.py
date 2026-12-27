@@ -157,6 +157,7 @@ class ElectrodeBoard(EphysBoard):
 
     opens_s = 60  # it may take so long to open
     channels: tuple = ()  # that a new setup gets with this board; empty: those of the settings
+    analog = 8  # how many analog inputs it has
     can_measure = False  # impedances
     finds_shunts = True  # when it measures them
     can_stimulate = False
@@ -187,9 +188,11 @@ class ElectrodeBoard(EphysBoard):
 
     def only_usual(self) -> None:
         """For the boards that have electrodes and analog inputs only."""
-        for c, (kind, _, _) in zip(self.cfg["channels"], self.inputs):
+        for c, (kind, _, number) in zip(self.cfg["channels"], self.inputs):
             if kind not in ("amp", "dc", "lfp", "adc"):
                 raise RuntimeError(f"Channel {c['name']}: this board has no input {c['input']}. A SpikeGadgets unit has such ones.")
+            if kind == "adc" and number > self.analog:
+                raise RuntimeError(f"Channel {c['name']}: this board has the analog inputs ADC1 to ADC{self.analog}, not {c['input']}.")
 
     def impedances(self, hz: float) -> tuple[dict, list]:
         """{input: (ohm, degrees; None: the board does not tell)}, and the shunts: [(input, the other input or GROUND, how much of the voltage of one is also at the other, 0 to 1)].

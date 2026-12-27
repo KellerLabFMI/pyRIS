@@ -90,6 +90,10 @@ analog-in-mcc = [
     "mcculw>=1.0,<2; sys_platform == 'win32'",
     "uldaq>=1.2.3,<2; sys_platform != 'win32'",
 ]
+# For a neural signal processor of Blackrock (Cerebus, NeuroPort, Gemini): the package brings the library that talks to it.
+electrodes-blackrock = [
+    "pycbsdk>=10.9,<11",
+]
 
 # For Sensapex micromanipulators: the package brings the maker's library.
 manipulators = [

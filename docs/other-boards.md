@@ -1,7 +1,7 @@
 # LabJack, Measurement Computing, Bpod, CED 1401 and AlazarTech
 
 Boards that are not from NI: most of them beside or in place of the NI board of the [auxiliary recorder](auxiliary-and-vr.md#auxiliary-recorder), AlazarTech for the detectors of a two-photon microscope. None of them can be the clock of an imaging setup; that needs an NI board. For Arduino, Teensy, Pico and ESP32
-see [Microcontrollers](microcontrollers.md), and for the Harp Behavior board [Harp](harp.md). No setup in this repository has one of them.
+see [Microcontrollers](microcontrollers.md), and for the Harp Behavior board [Harp](harp.md). Boards for electrodes (Intan, Blackrock, ONIX and others) are in [Electrophysiology](ephys.md#electrodes). No setup in this repository has one of them.
 
 > **Untested.** They were tried with imitated boards only. Before a mouse is there, measure each output with an oscilloscope: the length of a pulse, and that it is low after a pulse, after *Stop* in the middle of one, when
 > the program is ended by force, and when the cable is pulled.

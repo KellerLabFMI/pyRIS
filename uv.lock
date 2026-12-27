@@ -841,6 +841,21 @@ wheels = [
 ]
 
 [[package]]
+name = "pycbsdk"
+version = "10.9.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cffi" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/83/42/5d16d55b9a23ee088f20f6d3b40a29668a16a64912c9414be8a786bd04ac/pycbsdk-10.9.1.tar.gz", hash = "sha256:8ea171aae303fcc53ffc8dc6dd86e53d78ee90eca9f9c8522be8e6c03d713468", size = 109921, upload-time = "2026-12-06T21:49:24.431Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/2d/60/7270f70eb34572a00daaeb7ee1e690472da977780fda54dc26053d2d6e5b/pycbsdk-10.9.1-py3-none-macosx_26_0_universal2.whl", hash = "sha256:e9743f6b7db91d5c2b70d34a9097d670db76a465cee1e66bb827bf21923f16a3", size = 840166, upload-time = "2026-12-06T21:49:19.319Z" },
+    { url = "https://files.pythonhosted.org/packages/71/3d/eca1e6173ea138a688afd9cbe356d1e16b19893cb0704d25f353b9af61e2/pycbsdk-10.9.1-py3-none-manylinux_2_39_aarch64.whl", hash = "sha256:300d771b14cdba691d98ea87eec80354843e9609f7b6b0ee50a6e0bed3e8cc2d", size = 530248, upload-time = "2026-12-06T21:49:20.912Z" },
+    { url = "https://files.pythonhosted.org/packages/b0/1e/86debc889560872d5bb7b5f5ea98d92d0b5c008f7ca1b5e93c62e482dc46/pycbsdk-10.9.1-py3-none-manylinux_2_39_x86_64.whl", hash = "sha256:d0dd55ca817ec51398451930fad16e0275e4bc1c1185b68d80450989c3afcd0e", size = 601899, upload-time = "2026-12-06T21:49:22.279Z" },
+    { url = "https://files.pythonhosted.org/packages/90/57/5c33d4f44132b7041bc42918dcea5131086ac49381cedcb1d02bcad21937/pycbsdk-10.9.1-py3-none-win_amd64.whl", hash = "sha256:9f2bd01a18cb05b4b82b6d9052d45275febed7d8c927cc266385bc313c60e4d9", size = 370159, upload-time = "2026-12-06T21:49:23.365Z" },
+]
+
+[[package]]
 name = "pycparser"
 version = "3.12"
 source = { registry = "https://pypi.org/simple" }
@@ -1099,6 +1114,9 @@ cameras = [
     { name = "harvesters" },
     { name = "pylablib-lightweight" },
 ]
+electrodes-blackrock = [
+    { name = "pycbsdk" },
+]
 hardware = [
     { name = "pco" },
 ]
@@ -1173,6 +1191,7 @@ requires-dist = [
     { name = "onnxruntime", marker = "extra == 'spines'" },
     { name = "opencv-python-headless", marker = "extra == 'miniscope'", specifier = ">=4.11" },
     { name = "pco", marker = "extra == 'hardware'" },
+    { name = "pycbsdk", marker = "extra == 'electrodes-blackrock'", specifier = ">=10.9,<11" },
     { name = "pylablib-lightweight", marker = "extra == 'cameras'", specifier = ">=1.4.3,<1.5" },
     { name = "pynwb", specifier = ">=4.3" },
     { name = "pyqtgraph" },
@@ -1187,7 +1206,7 @@ requires-dist = [
     { name = "tifffile", specifier = ">=2026.12.12" },
     { name = "uldaq", marker = "sys_platform != 'win32' and extra == 'analog-in-mcc'", specifier = ">=1.2.3,<2" },
 ]
-provides-extras = ["hardware", "photometrics", "cameras", "twophoton", "spines", "behaviour", "vrcontrol", "miniscope", "xdaq", "harp", "analog-in-labjack", "analog-in-mcc", "manipulators", "vr"]
+provides-extras = ["hardware", "photometrics", "cameras", "twophoton", "spines", "behaviour", "vrcontrol", "miniscope", "xdaq", "harp", "analog-in-labjack", "analog-in-mcc", "electrodes-blackrock", "manipulators", "vr"]
 
 [package.metadata.requires-dev]
 coverage = [{ name = "coverage", specifier = ">=7.10" }]

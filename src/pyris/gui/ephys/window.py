@@ -19,7 +19,7 @@ from ...engine.auxrec.settings import LONGEST_S, START_IN
 from ...engine.config import START_OUT
 from ...engine.ephys.engine import ARMED
 from ...engine.ephys.host import called
-from ...engine.ephys.settings import LOWEST_MS, RECORDED, check, kind
+from ...engine.ephys.settings import BLACKROCK, LOWEST_MS, ONIX_HEADSTAGES, ONIX_RANGES, ONIX_VOLTS, RECORDED, check, kind
 from ...engine.files import SOURCES, SPACE, FolderWatch
 from ...engine.manipulator import INWARD, LONGEST_PIECE_S, NAMES
 from .. import pages_part, shared_part, theme
@@ -162,8 +162,8 @@ def _electrode_sections(cfg: dict) -> list[tuple]:
             F(("electrodes", "block_ms"), "Read at once", "float", lo=0.5, hi=1000, decimals=1, suffix=" ms",
               tip="While the closed loop is on, less is read at once: see its acceptable delay"),
             F(("electrodes", "impedance_hz"), "Impedances are measured at", "float", lo=20, hi=5000, decimals=0, suffix=" Hz"),
-            F(("electrodes", "library"), "Folder with the maker's libraries", tip="Open Ephys board, and Neuropixels with imec's library. Empty: where Open Ephys has put them")]),
-        *_probe_section(cfg), *_spikegadgets_section(cfg),
+            F(("electrodes", "library"), "Folder with the maker's libraries", tip="Open Ephys board, ONIX, and Neuropixels with imec's library. Empty: where Open Ephys has put them")]),
+        *_probe_section(cfg), *_spikegadgets_section(cfg), *_other_makers(cfg),
         ("Movable tetrodes", ("tetrode_drive",), "For tetrodes that are moved by turning screws by hand. pyRIS then has a tab Depth, where each turn is "
          "entered, and saves their depths with every recording.", [
             F(("tetrode_drive", "on"), "Log how far each tetrode is turned", "bool"),
@@ -209,6 +209,27 @@ def _spikegadgets_section(cfg: dict) -> list[tuple]:
         *ethernet,
         F(("spikegadgets", "adc_bit_v"), "Volts for 1 at the analog inputs", "number", tip="Of the Environmental Control Unit. The maker does not publish it: "
           "measure a known voltage. Empty: not known, the analog inputs are then not recorded")])]
+
+
+def _other_makers(cfg: dict) -> list[tuple]:
+    """Only for a setup with one of these."""
+    return {
+        "intan_rhx": [("Intan RHX", ("intan",), RESTART, [
+            F(("intan", "address"), "Computer with RHX", tip="127.0.0.1 is this one. Another one only over a network of its own: the samples of all electrodes come through it"),
+            F(("intan", "command_port"), "Port for commands", "int", lo=1, hi=65535, tip="As in RHX: Network, Remote TCP Control"),
+            F(("intan", "data_port"), "Port for samples", "int", lo=1, hi=65535, tip="As in RHX: Network, Remote TCP Control, Data Output, Waveform")])],
+        "blackrock": [("Blackrock", ("blackrock",), RESTART, [
+            F(("blackrock", "device"), "Instrument", "choice", list(BLACKROCK.items())),
+            F(("blackrock", "filtered"), "Take the filtered signal", "bool", tip="Only at 30 kHz: behind the filter that is set in the instrument. Off: the raw signal. Lower "
+              "rates are always filtered")])],
+        "onix": [("ONIX", ("onix",), "The wrong voltage breaks a headstage. pyRIS switches a port on only if the headstage is entered here, and off again if another one is "
+                  "there. " + RESTART, [
+            F(("onix", "port"), "Port with the headstage", "choice", [("A", "A"), ("B", "B")]),
+            F(("onix", "headstage"), "Headstage", "choice", [("", "Not entered: no voltage"), *((h, h) for h in ONIX_HEADSTAGES)]),
+            F(("onix", "volts"), "Voltage at the port", "number", tip=f"From {ONIX_VOLTS[0]:g} to {ONIX_VOLTS[1]:g} V. Empty: pyRIS finds what this cable needs, as the maker's "
+              "software does. More than 5.5 V at the headstage itself can break it"),
+            F(("onix", "analog_range_v"), "Range of the analog inputs", "choice", [(r, f"\u00b1{r:g} V") for r in ONIX_RANGES])])],
+    }.get(_driver_of(cfg), [])
 
 
 def _probe_section(cfg: dict) -> list[tuple]:

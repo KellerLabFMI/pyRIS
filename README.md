@@ -67,6 +67,7 @@ To look at recordings in any folder, no setup is needed: press [Data viewer](doc
    | two-photon | `uv sync --extra twophoton` |
    | behaviour camera | `uv sync --extra behaviour` |
    | electrodes with an XDAQ | `uv sync --extra xdaq` |
+   | electrodes with a Blackrock instrument | `uv sync --extra electrodes-blackrock` |
    | optical mouse at the ball (VR controller) | `uv sync --extra vrcontrol` |
    | virtual reality | `uv sync --extra vr` |
    | spines in 3D | `uv sync --extra spines` |
@@ -94,7 +95,7 @@ pyRIS has drivers for these devices. None of them has been tried on a real setup
 | **Two-photon** | resonant and galvo scanners, PMTs, NI FlexRIO and NI analog inputs; lasers Coherent Chameleon, Spectra-Physics Mai Tai and InSight |
 | **Stages** | Thorlabs MCM5000 and MCM3000, Sutter MPC-200, Scientifica, ASI, Zaber |
 | **Light** | LEDs switched by TTL, Coherent OBIS and Cobolt lasers, Thorlabs power meter |
-| **Electrophysiology** | MultiClamp, Open Ephys acquisition board, XDAQ, Neuropixels (PXIe, OneBox, XDAQ), micromanipulator SM-5 |
+| **Electrophysiology** | MultiClamp, Open Ephys acquisition board, XDAQ, Neuropixels (PXIe, OneBox, XDAQ), Intan controllers through RHX, Blackrock Cerebus, NeuroPort and Gemini, ONIX with headstage-64, micromanipulator SM-5 |
 | **Signals** | NI boards for triggers, analog signals, valves and sound |
 
 Something is missing? [Add a device](docs/setups-and-devices.md#adding-a-device), or [request it](docs/window.md#requesting-a-feature) from inside pyRIS.

@@ -2236,6 +2236,13 @@ Shreyas, 2026-12-24: the EEG recorded so far with Open Ephys and HACER-MAN has t
   site, a train that ends by itself; the unit marks the samples in which current flows, which the same check follows as with the XDAQ. The unit does not confirm commands, so the
   pattern and the step are sent twice; at first all its memories are cleared, because a pattern that Trodes has left there would start together with ours; the stimulator is
   switched off when the unit is opened, at Stop and at the end. `spikegadgets.stimulate` is false until somebody has looked at the current. Tried only against an imitation.
+- **Intan, Blackrock, ONIX** (issue #634; `drivers/electrodes/intan_rhx.py`, `blackrock.py`, `onix.py`). Intan goes through RHX and its TCP sockets, because that is the interface that the
+  maker offers; the samples come in blocks of 128, which RHX numbers. Blackrock goes through `pycbsdk` (CereLink), which talks to the instrument without Central; its samples have a time
+  and no number, so `CountedBoard.numbers` counts from time to time, as for ONIX. The digital port sends only changes: they are laid over the samples by their time, and the newest
+  samples wait until the events that belong to them have come. ONIX uses liboni, as the acquisition board of Open Ephys does, with the driver for the PCI Express card. The voltage at its port
+  is the one thing here that can destroy something: it needs the name of the headstage in the settings, stays between 3.3 and 10.8 V (what the search of the maker's software can come
+  to), and goes to 0 whenever opening fails and at the end. Two headstages would be two clocks, so there is one. Taking its
+  160,000 frames per second (electrodes, digital and all analog inputs) needs about 0.3 of one core, measured with an imitated library. All three were tried only against imitations.
 - **Lost samples** (`drivers/counted.py`): the boards number their samples. Missing ones are filled with the last value and counted; a gap of more
   than 10 s ends listening with a message.
 - **Reference** only in the window and for the detectors, never in the file: a mean that was taken off cannot be put back.
