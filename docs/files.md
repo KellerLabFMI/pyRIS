@@ -6,6 +6,44 @@
 The files of the auxiliary recorder are described [with that program](auxiliary-and-vr.md#auxiliary-recorder), those of ePhys
 [there](ephys.md#files), those of the behaviour camera [on its page](behaviour-camera.md#files).
 
+## Standard formats of a lab
+
+A lab can enter its file formats once for all setups, under `formats` in `pyris/rigs/lab.yaml` of its [private settings](setups-and-devices.md#private-settings):
+
+```yaml
+formats:
+  widefield: wid
+  two_photon: bin
+  fibers: tif
+  photometry: lvd
+  auxiliary_recorder: lvd
+  patch_clamp: dat
+  electrodes: dat
+  behaviour_camera: avi
+  compressed_copy: none
+  details_file: false
+```
+
+| Entry | Page | Formats | Files that go with it |
+|---|---|---|---|
+| `widefield` | Imaging, widefield | `wid` | `.wii` |
+| `two_photon` | Imaging, two-photon | `bin` | `.ini` |
+| `fibers` | Imaging, fibers | `tif` | `_config.h5`, `_aux.h5` |
+| `photometry` | Photometry with a detector | `lvd` | `.ach`, `_photometry.csv` |
+| `auxiliary_recorder` | Auxiliary recorder | `lvd` | `.ach`, `.vrd` of the virtual reality |
+| `patch_clamp` | Electrophysiology | `dat` | `.npy`, `.oebin` |
+| `electrodes` | Electrophysiology: EEG, LFP, tetrodes, Neuropixels | `dat` | `.npy`, `.oebin`, `_DIs.npy`, `_DIt.npy` |
+| `behaviour_camera` | Behaviour camera, *File format* | `avi`, `avi_finest`, `avi_coarse`, `eye` (uncompressed) | `_times.csv`, `_points.csv`, `.json` |
+| `compressed_copy` | Settings, *Storage* | `none`, `zstd`, `gzip`: a lossless `.h5` beside the `.wid`, made while recording. Whether the `.wid` is deleted afterwards stays a setting of its own | |
+| `details_file` | Settings, *Storage* | `true`, `false`: `_acq.json` with all details beside the movies | |
+
+- Where only one format stands, pyRIS can write no other one yet. The entry then changes nothing, and keeps the lab at this format when there is a choice later.
+- An ending of its own for the raw file, with the same content: `widefield: {format: wid, ending: raw}`. Not for `tif`, `avi` and `eye`, which other
+  programs open by their ending. A version of pyRIS that cannot do it yet says so in the start window.
+- An entry counts from the next start of pyRIS on, for every setup that has the setting. It comes before Settings and profiles, and the input is locked.
+- What is not entered stays the choice of each user. A setup with the setting in its own private `rig.yaml` keeps that one.
+- A value that does not exist is told when pyRIS starts. An entry that this version does not know is not used, and the start window says so.
+
 ## Where they are
 
 All files of one recording share the name `S1-T<stackID>`.

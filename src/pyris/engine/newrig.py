@@ -11,6 +11,7 @@ checked (`rig.ready`). Computer names are private: they go into the lab's privat
 from __future__ import annotations
 
 import copy
+import functools
 import os
 import re
 import socket
@@ -21,7 +22,7 @@ import yaml
 
 from . import computer
 from ..drivers import NONE, SIMULATED, catalogue
-from . import lab_shared, lightpath, profiles, users
+from . import lab_shared, labformats, lightpath, profiles, users
 from .config import DEFAULT_CONFIG_PATH, LAB_KEYS, LAB_REPO, _merge, camera_timed, complete, defaults, installed_cameras, kind_of, lab_wide, load_config, private_file, read_rig, read_yaml, setup_id, shared_lab
 from .ephys.device import usual_channels
 from .savefile import read_bytes, write_text
@@ -272,7 +273,9 @@ def rig_file(cfg: dict) -> dict:
     base = complete(copy.deepcopy(defaults(engine)))
     catalogue.blank(base)
     of_lab = set(LAB_KEYS) - ({"file_prefix"} if not lab_wide(DEFAULT_CONFIG_PATH) else set())  # a prefix of this setup alone stays in its file
-    own = {k: v for k, v in cfg.items() if k in base and k != "optics_file" and k not in of_lab}
+    own = copy.deepcopy({k: v for k, v in cfg.items() if k in base and k != "optics_file" and k not in of_lab})
+    for setting in cfg.get("_lab_formats", ()):  # stays in lab-config
+        labformats.put(own, setting, functools.reduce(dict.get, setting.split("."), base))
     out = {"rig": {**cfg["rig"], "computers": []},
            "hardware": {k: v for k, v in cfg["hardware"].items() if k in catalogue.engine_kinds(engine) or v != base["hardware"].get(k)}}
     if "opto" in cfg["hardware"]:

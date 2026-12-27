@@ -117,6 +117,11 @@ def snapshot(cfg: dict) -> dict:
         for k in path:
             at = at[k]
         at.pop(key, None)
+    for *path, key in (setting.split(".") for setting in cfg.get("_lab_formats", ())):
+        at = out
+        for k in path:
+            at = at[k]
+        at.pop(key, None)
     for key in cfg.get("_lab", ()):
         out.pop(key, None)
     out["session_info"] = {**(out.get("session_info") or {}), **NOT_KEPT}

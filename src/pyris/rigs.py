@@ -23,7 +23,7 @@ from pathlib import Path
 
 import yaml
 
-from .engine import aliases, config, shared
+from .engine import aliases, config, labformats, shared
 from .engine.config import (
     REPO_ROOT, _merge, around_part, kind_of, on_computer_of, part_files, private_file, private_missing, read_private, read_rig, read_yaml, setup_id,
     unknown_parts)
@@ -204,7 +204,10 @@ def for_computer(known: dict, computer: str | None = None) -> list[Rig]:
 def not_used(rig: Rig) -> str:
     """Sections in the private file of this setup that no program reads, for example because of a typing mistake, or an empty text."""
     wrong = [] if on_computer_of(rig.path) != rig.path else unknown_parts(rig.path)
-    return f"{private_file(rig.path)}: not used, because nothing with this name runs on the computer of {rig.id}: {', '.join(wrong)} (under parts)." if wrong else ""
+    said = [f"{private_file(rig.path)}: not used, because nothing with this name runs on the computer of {rig.id}: {', '.join(wrong)} (under parts)."] if wrong else []
+    if new := labformats.unknown(config.read_yaml(file := config.lab_file(rig.path)), config.read_rig(rig.path)):
+        said.append(f"{file}: not used, because this version of pyRIS does not know it: {', '.join(new)} (under formats).")
+    return " ".join(said)
 
 
 def last_choice(folder: Path | None = None) -> dict:

@@ -10,7 +10,7 @@ import re
 from PySide6 import QtCore, QtWidgets
 
 from ..drivers import catalogue, choices, devices, drivers, fixed_settings
-from ..engine import newrig
+from ..engine import labformats, newrig
 from ..engine.config import LAB_REPO, START_OUT, complete, defaults, has_opto, installed_cameras, prefix_problem, save_overrides
 from . import clean_up, tables, theme
 from .ephys_traces import SETTING as EPHYS_FOLDERS
@@ -584,7 +584,7 @@ class SettingsPage(QtWidgets.QWidget):
             self._loading = True
             for f in spec:
                 device = fixed.get(tuple(f.path))
-                lab = f.path[0] in self.cfg.get("_lab", ())
+                lab = labformats.fixed(self.cfg, *f.path)
                 f.widget.setEnabled(device is None and not lab)
                 f.widget.setToolTip(f"Belongs to the device {device}: change it in its file in devices/" if device else
                                     f"Set for the lab in {LAB_REPO}: change it there." if lab else f.tip)
@@ -608,6 +608,8 @@ class SettingsPage(QtWidgets.QWidget):
             while len(d[key]) < len(self.cfg[key]):
                 d[key].append(copy.deepcopy(self.cfg[key][len(d[key])]))
         d.update({k: self.cfg[k] for k in self.cfg.get("_lab", ())})
+        for setting in self.cfg.get("_lab_formats", ()):
+            labformats.put(d, setting, _get(self.cfg, setting.split(".")))
         self.load(complete(d))
         self.msg.setText("Defaults shown. Apply to keep them.")
 
