@@ -62,7 +62,7 @@ def recorder(tmp_path):
     yield make
     for w in made:
         w._may_close = True
-        w.close()
+        assert w.close() and not any(p.is_alive() for g in w.guests for p in (g.engine._camera_process, g.engine._tracking_process) if p is not None)
         w.deleteLater()
     app.processEvents()
 
@@ -163,9 +163,9 @@ def test_each_camera_has_its_tab_and_a_word_that_no_other_has(recorder, own_fold
     every.stop_btn.click()
     w.until(lambda: every.listen_btn.isEnabled() and not every.stop_btn.isEnabled())
     for word, now in (("EYE", "eye2"), ("no space", "eye2"), ("body", "body")):  # taken, not possible, free
-        second.ending.setText(word)
-        second.ending.editingFinished.emit()
-        assert second.ending.text() == second.cfg["save"]["ending"] == now
+        second.word_edit.setText(word)
+        second.word_edit.editingFinished.emit()
+        assert second.word_edit.text() == second.cfg["save"]["ending"] == now
     w.until(lambda: every.tabs.tabText(2) == "Camera body")
 
 

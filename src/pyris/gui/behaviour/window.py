@@ -367,12 +367,12 @@ class BehaviourWindow(BaseWindow):
         self.format_field = theme.form_field("File format", self.format)
         g.body.addWidget(self.format_field)
         g.body.addWidget(self._region_row("save"))
-        self.ending = QtWidgets.QLineEdit(str(save["ending"]))
-        self.ending.setMaxLength(20)
-        self.ending.setToolTip("It says which camera it was: S1-T350000_eye.avi. As in LabVIEW, eye, and eyeR for the right eye. With several cameras each needs its own word.\n"
+        self.word_edit = QtWidgets.QLineEdit(str(save["ending"]))
+        self.word_edit.setMaxLength(20)
+        self.word_edit.setToolTip("It says which camera it was: S1-T350000_eye.avi. As in LabVIEW, eye, and eyeR for the right eye. With several cameras each needs its own word.\n"
                                "The images in which body parts were clicked, and the networks trained with them, belong to this word.")
-        self.ending.editingFinished.connect(self._ending_changed)
-        g.body.addWidget(theme.form_field("Word in the names of the files", self.ending))
+        self.word_edit.editingFinished.connect(self._ending_changed)
+        g.body.addWidget(theme.form_field("Word in the names of the files", self.word_edit))
         self.folder_edit = theme.PathEdit(str(self.cfg["save_folder"]))
         self.folder_edit.editingFinished.connect(self._folder_changed)
         g.body.addWidget(theme.form_field("Save folder", theme.folder_row(self.folder_edit, self._choose_folder)))
@@ -627,7 +627,7 @@ class BehaviourWindow(BaseWindow):
         self._show_saving()
 
     def _ending_changed(self):
-        if (word := self.ending.text().strip()) != self.cfg["save"]["ending"]:
+        if (word := self.word_edit.text().strip()) != self.cfg["save"]["ending"]:
             self._saving(ending=word)
 
     def _enter_input(self):
@@ -643,7 +643,7 @@ class BehaviourWindow(BaseWindow):
         self.every_field.setVisible(images == "some")
         self.format_field.setVisible(images == "all" or nothing)
         self.few_note.setVisible(images != "all")
-        self.ending.setText(str(self.cfg["save"]["ending"]))
+        self.word_edit.setText(str(self.cfg["save"]["ending"]))
         self.finished.view = set_name(self.cfg)
         if nothing:
             self.few_note.setText("Nothing is followed now, so all images are saved.")
@@ -840,7 +840,7 @@ class BehaviourWindow(BaseWindow):
         self.hand_btn.setText("End recording by hand" if by_hand else "Record by hand")
         theme.show_icon(self.hand_btn, "stop" if by_hand else "record")
         self.hand_btn.setEnabled(e.ready and (by_hand or not recording))
-        for w in (self.folder_edit, self.folder_edit.browse, self.ending):
+        for w in (self.folder_edit, self.folder_edit.browse, self.word_edit):
             w.setEnabled(not recording)
         if self._new_log_entries():
             self.log.refresh()
