@@ -92,7 +92,7 @@ pyRIS has drivers for these devices. None of them has been tried on a real setup
 | **Two-photon** | resonant and galvo scanners, PMTs, NI FlexRIO and NI analog inputs; lasers Coherent Chameleon and Discovery, Spectra-Physics Mai Tai and InSight, others run by hand |
 | **Stages** | Thorlabs MCM5000 and MCM3000, Sutter MPC-200, Scientifica, ASI, Zaber |
 | **Light** | LEDs switched by TTL, Coherent OBIS and Cobolt lasers, Thorlabs power meter |
-| **Electrophysiology** | MultiClamp, Open Ephys acquisition board, XDAQ, Neuropixels (PXIe, OneBox, XDAQ), micromanipulator SM-5 |
+| **Electrophysiology** | MultiClamp, Open Ephys acquisition board, XDAQ, Neuropixels (PXIe, OneBox, XDAQ), micromanipulators Luigs & Neumann, Sensapex, Scientifica |
 | **Signals** | NI boards for triggers, analog signals, valves and sound |
 
 Something is missing? [Add a device](docs/setups-and-devices.md#adding-a-device), or [request it](docs/window.md#requesting-a-feature) from inside pyRIS.

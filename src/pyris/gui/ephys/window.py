@@ -21,7 +21,7 @@ from ...engine.ephys.engine import ARMED
 from ...engine.ephys.host import called
 from ...engine.ephys.settings import LOWEST_MS, RECORDED, check, kind
 from ...engine.files import SOURCES, SPACE, FolderWatch
-from ...engine.manipulator import INWARD, LONGEST_PIECE_S, NAMES
+from ...engine.manipulator import FLATTEST_DEG, INWARD, LONGEST_PIECE_S, NAMES
 from .. import pages_part, shared_part, theme
 from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
@@ -107,14 +107,21 @@ def _manipulator_section(cfg: dict) -> tuple:
     def limit(key, words, suffix, tip=""):
         return F(("manipulator", key), words, "float", lo=1, hi=20000, decimals=0, suffix=suffix, tip=tip)
     name = cfg["hardware"].get("manipulator")
-    in_network = (devices("manipulator")[name].driver if name in devices("manipulator") else name) == "ump"
-    number = "Number of {} in the control box" if not in_network else "{} is the axis"
-    units = [(None, "Not used"), *((n, str(n)) for n in range(1, 10))]
+    driver = devices("manipulator")[name].driver if name in devices("manipulator") else name
+    in_network = driver == "ump"
+    axes = {"ump": SENSAPEX_AXES, "scientifica": SCIENTIFICA_AXES}.get(driver)
+    number = "Number of {} in the control box" if axes is None else "{} is the axis"
+    units = axes or [(None, "Not used"), *((n, str(n)) for n in range(1, 10))]
     ways = [(None, "Not known"), (1, "Up"), (-1, "Down")]
     return ("Micromanipulator", ("hardware", "manipulator"), RESTART, [
         F(("hardware", "manipulator"), "Micromanipulator", "choice", choices("manipulator")),
         *(_sensapex_fields(name in devices("manipulator")) if in_network else [F(("manipulator", "com_port"), "COM port", tip="Of the control box, for example COM3")]),
-        *(F(("manipulator", "axes", a, "unit"), number.format(words), "choice", SENSAPEX_AXES if in_network else units) for a, words in NAMES.items()),
+        *(F(("manipulator", "axes", a, "unit"), number.format(words), "choice",
+             units if a == "approach" or driver != "scientifica" else units[:-1]) for a, words in NAMES.items()),
+        *([F(("manipulator", "approach_deg"), "Angle of the pipette above the horizontal (°)", "number", tip=f"{FLATTEST_DEG} to {90 - FLATTEST_DEG}. For the way "
+             "along the pipette"),
+           F(("manipulator", "approach_x"), "Along the pipette, the count of X goes", "choice", [(None, "Not known"), (1, "As that of Z"), (-1, "Against that of Z")],
+             tip="Without a pipette, look at the positions while the approach switch of the hand control is on")] if driver == "scientifica" else []),
         *(F(("manipulator", "axes", a, "deeper"), f"The count of {NAMES[a]} goes, on the way into the brain", "choice", ways,
             tip="Try it without a pipette. Until it is known, only single steps are possible") for a in INWARD),
         F(("manipulator", "goes_in_with"), "Into the brain goes", "choice", [(a, NAMES[a]) for a in INWARD]),
@@ -126,6 +133,7 @@ def _manipulator_section(cfg: dict) -> tuple:
 
 
 SENSAPEX_AXES = [(None, "Not used"), (1, "X"), (2, "Y"), (3, "Z"), (4, "D")]
+SCIENTIFICA_AXES = [(None, "Not used"), (1, "X"), (2, "Y"), (3, "Z"), (4, "X and Z together, along the pipette")]
 
 
 def _sensapex_fields(defined: bool) -> list:

@@ -2230,7 +2230,13 @@ the one of the lab's protocol (Jordan 2021): Luigs & Neumann Mini 25, SM-5.
     fresh and from the library's memory, where such an axis is left out.
   - Numbers from 20 on are refused: these are Sensapex's stages and pressure controls.
   - Tried with the maker's library 1.504.7 on Linux against an imitated uMp-4 in the network: ways, stop, lost confirmations, silence.
-- Not run with a real box or a real uMp.
+- **Scientifica** (`drivers/manipulator/scientifica.py`; the card itself, also of the stages: `drivers/motion_card.py`): commands as in ACQ4 and Micro-Manager.
+  - The way along a tilted pipette is made of the motors X and Z, because no public program orders the card's own approach mode from a PC, and ACQ4 found that setting its angle
+    switches it. The axes that pyRIS shows are independent of each other: `approach` = Z / sin(angle), `x` = X - cos(angle) * `approach`. An order that is sent again keeps to the line
+    of the first one, also when only one of the two motors has arrived.
+  - Speeds are never set: versions 2 and 3 of the card read the same number differently.
+  - The card says what it runs (`type`): the stage driver refuses a manipulator, this one a stage.
+- Not run with a real box, a real uMp or a real PatchStar.
 
 ## Virtual reality (engine/vr/, gui/vr/, drivers/vr_screen/, vr_position/, vr_marker/)
 
