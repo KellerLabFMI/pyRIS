@@ -18,6 +18,7 @@ from __future__ import annotations
 import collections
 import mmap
 import os
+import secrets
 import sys
 import time
 
@@ -70,7 +71,7 @@ class Teller(_Shared):
 
     def __init__(self, name: str = NAME):
         super().__init__(name)
-        self._me = time.time_ns()
+        self._me = 1 + secrets.randbits(62)  # not the time: on Windows two that start together would have the same
 
     def begin(self, rate: float, block_s: float) -> None:
         """Listening starts. RuntimeError if another recorder on this computer tells already."""
