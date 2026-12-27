@@ -13,7 +13,6 @@ from .. import rigs as rigs_mod
 from ..engine import optics as om
 from ..engine import aliases, checksums, journal, lab_shared, machines, profiles, users
 from ..engine.config import load_config
-from ..engine.renamed import new_name
 from labstyle import SIZE, icon, set_kind
 
 from . import theme
@@ -285,7 +284,7 @@ class ProfileDialog(QtWidgets.QDialog):
                 text += " There are no users yet: New user makes one."
             self.user_info.set("idle", text)
             return
-        here = sorted({new_name(p.parent.name) for p in (self.root / name).glob("*/*.yaml")}, key=str.lower)
+        here = sorted({p.parent.name for p in (self.root / name).glob("*/*.yaml")}, key=str.lower)
         self.user_info.set("idle", f"Theme {theme.THEMES[theme.known(users.theme(name, self.root))]['title']}. "
                            + (f"Profiles on {', '.join(here)}." if here else "No profile on any setup yet."))
 

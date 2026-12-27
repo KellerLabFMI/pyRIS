@@ -27,9 +27,8 @@ from . import alone, helpers, journal
 from .config import REPO_ROOT
 
 MUCH_GB = 10  # in the pyRIS folder: then the program says so
-LEFT_DAYS = 30  # folders of versions that did not write the number of their program into the name
 START_S = 60.0  # after the start of the program, which has the disk for itself until then
-_SCRATCH = re.compile(r"pyris_(?:3d|cells|scale|quests)_(?:(\d+)_)?[a-z0-9_]{8}")
+_SCRATCH = re.compile(r"pyris_(?:3d|cells|scale|quests)_(\d+)_[a-z0-9_]{8}")
 MOVIES = (".wid", ".bin", ".h5", ".tif", ".tiff", ".avi", ".mkv", ".mp4", ".dat", ".lvd", ".ach", ".nwb")
 
 # (words, folders in the pyRIS folder, what it is). A folder with a line of its own is not counted in the line of the folder around it
@@ -167,8 +166,7 @@ def left_behind(stop=_recording) -> list[tuple[Path, int]]:
         return []
     for folder in folders:
         try:
-            pid = _SCRATCH.fullmatch(folder.name)[1]
-            if alone.alive(int(pid)) if pid else time.time() - folder.stat().st_mtime < LEFT_DAYS * 86400:
+            if alone.alive(int(_SCRATCH.fullmatch(folder.name)[1])):
                 continue
         except OSError:
             continue

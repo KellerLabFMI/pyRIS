@@ -396,7 +396,7 @@ def default_sections(cfg):
                        "Recordings made before a change are then found only without these."),
             _Field(("ephys_folders",), EPHYS_FOLDERS,
                    tip="Only for folders that are not found by themselves. Those of the linked computers are, if they are shared in Windows. "
-                       "The save folders of ePhys, auxiliary recorder, photometry, behaviour camera, and the folder of the ePhys program for events and settings, with ; between them. The data viewer then shows all of it in line with the images."),
+                       "The save folders of ephys, auxiliary recorder, photometry, behaviour camera, and the folder of the ephys program for events and settings, with ; between them. The data viewer then shows all of it in line with the images."),
             _Field(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
             _Field(("hardware", "camera"), "Cameras", "choice", choices("camera", engine)),
             _Field(("hardware", "board"), "Board", "choice", choices("board", engine)),
@@ -477,6 +477,9 @@ def default_sections(cfg):
                    tip="A text file with everything pyRIS knows about a recording. Only in this file: session details and notes, devices, "
                        "start time, timing of cameras and LEDs, calibration, and the full result of the frame check.\n"
                        "Off: only the movies and their .wii files are saved."),
+            _Field(("storage", "frame_details"), "Save the details of each frame in a table (_framelog.csv)", "bool",
+                   tip="One row for each frame: its time, the camera counter, saturated pixels, and how long the opto laser or another "
+                       "stimulation was on. The NWB file has the same table."),
             _Field(("storage", "online_compression"), "Make a compressed copy while recording (lossless .h5 beside the .wid)", "bool",
                    tip="Only of .wid files, not of images that are recorded straight into NWB."),
             _Field(("storage", "codec"), "Codec of the compressed copy", "choice",

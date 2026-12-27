@@ -1,4 +1,4 @@
-"""An amplifier that tells its settings: the packets of the MultiClamp Commander, and what the ePhys engine does with them."""
+"""An amplifier that tells its settings: the packets of the MultiClamp Commander, and what the ephys engine does with them."""
 
 import copy
 import ctypes

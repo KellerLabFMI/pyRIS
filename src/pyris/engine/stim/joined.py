@@ -1,6 +1,6 @@
-"""The Stim page of a program that has the page ePhys as well: one list of modules, of which each belongs to one engine.
+"""The Stim page of a program that has the page ephys as well: one list of modules, of which each belongs to one engine.
 
-Patch clamp, DBS and transcranial stimulation come from the board of the ePhys engine if that board is on this computer; everything else, also
+Patch clamp, DBS and transcranial stimulation come from the board of the ephys engine if that board is on this computer; everything else, also
 what is on the other computer, comes from the program's own engine.
 """
 

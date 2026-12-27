@@ -1,4 +1,4 @@
-"""Defaults of a setup with the ePhys engine, each with its explanation, and what makes settings unusable."""
+"""Defaults of a setup with the ephys engine, each with its explanation, and what makes settings unusable."""
 
 from __future__ import annotations
 

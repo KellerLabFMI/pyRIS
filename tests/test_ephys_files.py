@@ -1,4 +1,4 @@
-"""A long recording that is started by the ePhys goes on in other files with stack IDs of their own: nothing is missing between them, and what runs goes on."""
+"""A long recording that is started by the ephys goes on in other files with stack IDs of their own: nothing is missing between them, and what runs goes on."""
 
 import json
 import threading
@@ -279,7 +279,7 @@ def test_a_protocol_goes_on_and_one_that_waits_starts_once(make, tmp_path):  # n
     assert exact and told_how_late(e, "starts", [at - 1.3 * e.rate], 1.01) and details[2]["protocols"][0]["at_sample"] < 0
 
 
-# ------------------------------------------------------------------ the imaging listens to an ePhys on the other computer
+# ------------------------------------------------------------------ the imaging listens to an ephys on the other computer
 class Says:
     """The file of the leader."""
 
@@ -329,7 +329,7 @@ def test_the_images_have_the_files_of_the_leader(start, tmp_path, monkeypatch, k
     time.sleep(0.3)
     stackid.write_current(file, "S1-T41", "rig2-wf-1c eeg", [41], 3 / 60)
     w.until(lambda: w.engine.state == "recording")
-    stackid.write_current(file, "S1-T41", "rig2-wf-1c eeg", [41, 42], 3 / 60)  # and no third one: the ePhys has ended its recording
+    stackid.write_current(file, "S1-T41", "rig2-wf-1c eeg", [41, 42], 3 / 60)  # and no third one: the ephys has ended its recording
     w.until(lambda: w.engine.state == "idle", 40)
     names = sorted({p.name.split("_")[0] for p in (tmp_path / "raw").iterdir()})
     own, = set(names) - {"S1-T41", "S1-T42"}

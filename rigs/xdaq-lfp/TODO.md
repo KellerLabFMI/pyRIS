@@ -44,7 +44,7 @@ two limits are entered, nothing is given.
 
 **To check with the real device, first without a mouse**
 
-- [ ] `uv sync --extra xdaq` on that PC, and `xdaq-diagnosis` of the maker finds the device and the headstage. A device that shows "0-0-0" needs the maker's
+- [ ] `uv sync --extra electrodes-xdaq` on that PC, and `xdaq-diagnosis` of the maker finds the device and the headstage. A device that shows "0-0-0" needs the maker's
       Firmware Updater first. The first start in the mode for stimulation can take minutes, because the device loads another program: pyRIS waits 5
 - [ ] A sine from a generator at one electrode: right electrode, right size, at 1, 10, 100, 1000 and 5000 Hz
 - [ ] Impedances of known resistors

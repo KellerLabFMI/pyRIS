@@ -14,6 +14,8 @@ from test_common_hardware import AWAY, MotionCard, stage
 from test_ephys_window import make as window  # noqa: F401
 from test_manipulator import arrived, until
 
+pytestmark = pytest.mark.usefixtures("first_checks_done")
+
 TILTED = {"x": {"unit": 1}, "y": {"unit": 2}, "z": {"unit": None}, "approach": {"unit": 4, "deeper": -1}}
 UPRIGHT = {"x": {"unit": 1}, "y": {"unit": 2}, "z": {"unit": 3, "deeper": -1}, "approach": {"unit": None}}
 

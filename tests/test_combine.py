@@ -478,15 +478,15 @@ def test_what_the_programs_have_noted(recording, tmp_path):
 
 
 def test_every_kind_of_checksum(recording, tmp_path):
-    """Each file keeps the kind of its note, also that from before, and gets the chosen one."""
+    """Each file keeps the kind of its note, and gets the chosen one."""
     folders, *_ = recording
     def noted(kind, name, folder):
         return {"kind": "imaging", "setup": "rig9", "finished": True, "expects": [], "files": [{"name": name, "folder": str(folder), kind: checksums.of(folder / name, kind)}]}
-    told = [noted("blake2b", f"{BASE}_ch525.wid", folders[0]), noted("blake3", f"{BASE}.lvd", folders[1])]
+    told = [noted("sha256", f"{BASE}_ch525.wid", folders[0]), noted("blake3", f"{BASE}.lvd", folders[1])]
     made = whole(BASE, folders, tmp_path, told, say=quiet, checksum="sha256")
     with h5py.File(made) as f:
         kinds = {name: tuple(checksums.told(g.attrs)) for name, g in f["general/pyris/originals"].items()}
-    assert kinds.pop(f"{BASE}_ch525.wid") == ("sha256", "blake2b") and kinds.pop(f"{BASE}.lvd") == ("blake3", "sha256") and set(kinds.values()) == {("sha256",)}
+    assert kinds.pop(f"{BASE}_ch525.wid") == ("sha256",) and kinds.pop(f"{BASE}.lvd") == ("blake3", "sha256") and set(kinds.values()) == {("sha256",)}
     assert all(combine.check(made).values())
     whole(BASE, folders, tmp_path, say=quiet, again=True)  # with another kind it is still seen that nothing is lost
     with h5py.File(made) as f:

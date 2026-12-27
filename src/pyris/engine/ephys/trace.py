@@ -452,7 +452,7 @@ def folders_of(text: str) -> list[Path]:
     return [Path(f.strip()) for f in str(text or "").split(";") if f.strip()]
 
 
-KINDS = ((Board, "_*.oebin", "the ePhys data"), (Fibers, "_aux.h5", "the traces of the fibers"), (Lights, "_photometry.csv", "the fibre photometry"),
+KINDS = ((Board, "_*.oebin", "the ephys data"), (Fibers, "_aux.h5", "the traces of the fibers"), (Lights, "_photometry.csv", "the fibre photometry"),
          (Head, "_miniscope.csv", "the head orientation"))
 
 

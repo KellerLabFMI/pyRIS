@@ -62,10 +62,9 @@ def test_the_standard_of_new_setups_and_not_of_the_lab(folder, tmp_path):  # noq
         assert load_config(path)["nwb"] is True and nwb.makes(load_config(path))
         assert (load_config(path).get("storage") or {}).get("record_nwb", False) is straight
         old = path.read_text(encoding="utf-8").replace("  record_nwb: true\n", "").replace("nwb: true\n", "")
-        path.write_text(old, encoding="utf-8")  # as before there was this setting
-        assert load_config(path)["nwb"] is False
+        path.write_text(old, encoding="utf-8")  # without these lines, when somebody changes the setup
         newrig.write(path, newrig.read(path))
-        assert load_config(path)["nwb"] is False and not (load_config(path).get("storage") or {}).get("record_nwb")
+        assert load_config(path)["nwb"] is True and not (load_config(path).get("storage") or {}).get("record_nwb")
     real = sorted(Path(rigs.__file__).parents[2].glob("rigs/**/rig.yaml"))
     assert len(real) > 10 and not any(load_config(p).get("nwb") for p in real)
     assert not any((load_config(p).get("storage") or {}).get("record_nwb") for p in real)

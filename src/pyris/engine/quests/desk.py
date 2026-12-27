@@ -47,7 +47,6 @@ class Desk:
         self.folder, self.dummy = folder, dummy
         self.start_folder, self.rests, self.say, self.networks_here = Path(start), rests, say, Path(networks_here or networks.COPIES)
         self.kept = Path(kept or sources.KEPT)
-        networks.bring_over()
         self.scales: dict | None = None  # settings with the sizes of a pixel that were entered or found, for files that do not say it (zlayout.um_for)
         self.game, self.me, self.own_folder = "spines", "", ""
         self.long = False  # spines: longer pieces of dendrites are wanted, for the headset

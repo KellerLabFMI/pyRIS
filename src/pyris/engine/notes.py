@@ -36,7 +36,7 @@ from .users import LAB_FILE
 
 LOCAL = REPO_ROOT / "data" / "recording_notes"  # waiting/: not in the folder yet. test/: of stack IDs that are not the lab's
 # Which files of a recording are whose. Two programs can write a list of pulses: if both save into the same folder, both name it
-MINE = {"imaging": r"_[^_.]+\.(wid|wii|bin|ini|h5|nwb)|(_[^_.]+)_\d+\.nwb|\.tif|_acq\.json|(_[^_.]+)?_frames\.csv|_ref_.+\.png|_rois\.json|_e?stim\.csv|_opto\.yaml"
+MINE = {"imaging": r"_[^_.]+\.(wid|wii|bin|ini|h5|nwb)|(_[^_.]+)_\d+\.nwb|\.tif|_acq\.json|(_[^_.]+)?_frame(s|log)\.csv|_ref_.+\.png|_rois\.json|_e?stim\.csv|_opto\.yaml"
                    r"|_galvo_calibration\.yaml",
         "auxiliary": r"\.lvd|\.ach|_photometry\.csv|_e?stim\.csv|_opto\.yaml"}
 EXPECTED = {"auxrec": "auxiliary", "ephys": "ephys", "behaviour": "camera"}  # the entries in rig.yaml for the setups that belong to this one

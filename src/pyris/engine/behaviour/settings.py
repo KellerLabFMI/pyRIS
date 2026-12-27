@@ -127,13 +127,6 @@ def offered() -> dict[str, str]:
     return {**NETWORKS, **{f: Path(f).name for f in own if f not in NETWORKS}}
 
 
-def present(model: str) -> str:
-    """tracking.model as it is now: until 26 December 2026 the networks that come with pyRIS were in networks/, and saved settings still say so."""
-    old, file = REPO_ROOT / "networks", REPO_ROOT / model
-    now = f"models/behaviour/{file.name}"
-    return now if now in NETWORKS and file.parent == old and not file.is_file() else model
-
-
 def format_of(save: dict) -> str:
     """Format and quality in cfg["save"], as the keys of FORMATS."""
     return f"avi {save['quality']}" if save["format"] == "avi" else save["format"]

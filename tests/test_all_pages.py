@@ -28,7 +28,7 @@ def opened(tmp_path, monkeypatch):
         return w
     yield open_it
     for w in made:
-        for x in w.windows:  # its pages ePhys and Behaviour camera have engines of their own, whose processes would go on and slow down all later tests
+        for x in w.windows:  # its pages ephys and Behaviour camera have engines of their own, whose processes would go on and slow down all later tests
             x.timer.stop()  # it asks the engine for images
             x._may_close = True
             x.ended = True
@@ -94,10 +94,10 @@ def test_quests_is_switched_off_for_a_setup_and_not_for_a_user(opened, tmp_path,
 
 def test_the_eeg_of_the_rig_2_widefield_is_on_its_listener(opened):
     w = opened("rig2-wf-1c-aux")  # its inputs are not entered yet
-    assert w.ephys.names == ["rig2-wf-1c eeg"] and not {"ePhys", "VR", "Record", "Stim"} & set(w.page_list.locked)
-    w.show_page("ePhys")
+    assert w.ephys.names == ["rig2-wf-1c eeg"] and not {"Ephys", "VR", "Record", "Stim"} & set(w.page_list.locked)
+    w.show_page("Ephys")
     assert w.ephys.isVisible()
-    assert "ePhys" in opened("rig2-wf-1c").page_list.locked
+    assert "Ephys" in opened("rig2-wf-1c").page_list.locked
 
 
 def test_a_part_can_be_on_another_computer_than_its_setup(tmp_path, monkeypatch):
@@ -112,7 +112,7 @@ def test_a_part_can_be_on_another_computer_than_its_setup(tmp_path, monkeypatch)
 
 def test_a_planned_listener_opens_with_its_electrodes(opened):
     w = opened("rig8-wf-2c-aux")
-    assert w.ephys.names == ["xdaq-lfp"] and not {"ePhys", "Stim", "Record"} & set(w.page_list.locked)
+    assert w.ephys.names == ["xdaq-lfp"] and not {"Ephys", "Stim", "Record"} & set(w.page_list.locked)
 
 
 def test_the_led_switched_by_hand_names_the_file():

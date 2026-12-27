@@ -153,7 +153,7 @@ class _Samples:
 
     def __init__(self, path, name: str, dtype, count: int, offset: float):
         self._h5 = h5py.File(path, "r")
-        self._data, self._dtype, self._count, self._offset = self._h5[name]["data"], dtype, count, offset
+        self._data, self._dtype, self._count, self._offset = self._h5[name], dtype, count, offset
 
     def __getitem__(self, some):
         out = np.asarray(self._data[some]).reshape(-1, self._count).astype(self._dtype, copy=False)
@@ -163,10 +163,12 @@ class _Samples:
 class Series(Source):
     """Of a fixed rate."""
 
+    SAID = WORDS
+
     def __init__(self, path, group, name: str, clock: tuple, zero: float):
         data = group["data"]
         first, self.rate, _ = clock
-        self.path, self.kind, self.label, self._name = Path(path), name, name, group.name
+        self.path, self.kind, self.label, self._name = Path(path), name, name, data.name
         self.samples, self.count = len(data), int(np.prod(data.shape[1:]))
         self.channels, scale, self._offset = _described(group, self.count)
         self.per_bit = np.full(self.count, scale)
@@ -176,7 +178,7 @@ class Series(Source):
         self._ready()
 
     def line_up(self, seconds, of="") -> None:
-        self.words = WORDS
+        self.words = self.SAID
 
     def time(self, sample, channel: int = 0):
         return self._first + sample / self.rate

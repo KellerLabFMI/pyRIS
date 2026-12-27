@@ -145,7 +145,7 @@ class PreviewFeeder:
     The recording comes first: waiting() is the number of frames not yet read from the camera or not
     yet written. Above MAX_WAITING nothing is copied until it has been fine again for HOLD_S, and the
     rate is halved, down to MIN_RATE_HZ. After RECOVER_S without delay it goes up again, step by step.
-    limit() is for the closed loop of the page ePhys: what is not drawn is not copied either.
+    limit() is for the closed loop of the page ephys: what is not drawn is not copied either.
 
     This thread keeps the normal priority of its process: a low-priority thread can be suspended
     while it holds the Python lock, and the camera reader would wait for it.

@@ -100,7 +100,7 @@ def test_the_computer_with_the_camera_is_chosen_in_the_settings(recorder):
 
 
 def test_on_the_computer_of_the_auxiliary_recorder_it_records_along(recorder, own_folder, tmp_path):
-    pytest.importorskip("av", reason="uv sync --extra behaviour")
+    pytest.importorskip("av", reason="uv sync --extra behaviour-camera")
     w = recorder(behaviour=HERE)
     guest, = w.guests
     assert "Behaviour" not in w.page_list.locked and guest.window() is w and guest.host is w
@@ -117,7 +117,7 @@ def test_on_the_computer_of_the_auxiliary_recorder_it_records_along(recorder, ow
 
 
 def test_on_the_imaging_computer_it_records_along(start, own_folder, tmp_path):  # noqa: F811
-    pytest.importorskip("av", reason="uv sync --extra behaviour")
+    pytest.importorskip("av", reason="uv sync --extra behaviour-camera")
     w = start(behaviour={"behaviour-camera": "imaging"})
     guest, = w.guests
     w.until(lambda: guest.engine.listening and guest.engine.now["fps"] > 0)
@@ -134,7 +134,7 @@ TWO = {**HERE, "rig1-wf-2c-aux": "aux"}  # both cameras on the computer of the r
 
 
 def test_two_cameras_record_along_under_the_same_stack_id(recorder, own_folder):
-    pytest.importorskip("av", reason="uv sync --extra behaviour")
+    pytest.importorskip("av", reason="uv sync --extra behaviour-camera")
     w = recorder(behaviour=TWO)
     first, second = w.guests
     every = w.behaviour.together
@@ -151,7 +151,7 @@ def test_two_cameras_record_along_under_the_same_stack_id(recorder, own_folder):
 
 
 def test_each_camera_has_its_tab_and_a_word_that_no_other_has(recorder, own_folder):
-    pytest.importorskip("av", reason="uv sync --extra behaviour")
+    pytest.importorskip("av", reason="uv sync --extra behaviour-camera")
     w = recorder(behaviour=TWO)
     first, second = w.guests
     every = w.behaviour.together
@@ -170,7 +170,7 @@ def test_each_camera_has_its_tab_and_a_word_that_no_other_has(recorder, own_fold
 
 
 def test_a_camera_that_cannot_be_opened_does_not_keep_the_others_from_it(recorder, own_folder, monkeypatch):
-    pytest.importorskip("av", reason="uv sync --extra behaviour")
+    pytest.importorskip("av", reason="uv sync --extra behaviour-camera")
     why_not = host.why_not
     monkeypatch.setattr(host, "why_not", lambda rig, simulate: "not finished" if rig.id == "behaviour-camera" else why_not(rig, simulate))
     w = recorder(behaviour=TWO)
@@ -193,7 +193,7 @@ def test_images_that_wait_are_seen():
 @pytest.mark.parametrize("saved, words", [("all", "Live view and tracking paused"), ("some", "Live view paused")])
 def test_view_and_tracking_give_way_to_the_images_of_the_program_around_it(start, own_folder, monkeypatch, saved, words):  # noqa: F811
     """some: the values are in place of the images, so the tracking goes on."""
-    pytest.importorskip("av", reason="uv sync --extra behaviour")
+    pytest.importorskip("av", reason="uv sync --extra behaviour-camera")
     from pyris.engine.ephys.host import Host
     w = start(behaviour={"behaviour-camera": "imaging"}, acquisition={**DEFAULTS["acquisition"], "binning": 4})
     guest, = w.guests
