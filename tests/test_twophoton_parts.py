@@ -219,6 +219,7 @@ def test_devices_refuse_what_is_outside_and_what_is_not_entered(cfg):
             drivers.connect(cfg, kind, world=world)
 
 
+@pytest.mark.usefixtures("first_checks_done")
 def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
     import time
 

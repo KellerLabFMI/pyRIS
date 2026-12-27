@@ -5,3 +5,7 @@ driver: ni_galvos
 automatic: false
 settings:
   scan: {mirrors: galvo_galvo}
+limits:
+  - "Galvos on both axes are slower than a resonant mirror."
+  - "Galvos and detectors have to be on the same board."
+  - "Without a shutter the beam would stand still on the sample between scans: a shutter line is needed."

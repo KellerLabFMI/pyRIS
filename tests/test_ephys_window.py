@@ -89,7 +89,7 @@ def test_an_amplifier_that_tells_its_settings(make):
 
 def test_it_listens_by_itself_and_follows_the_start_trigger(make):
     w = make()
-    assert w.PAGES[0] == "ePhys" and w.rec_btn.text() == "Record alone"
+    assert w.PAGES[0] == "Ephys" and w.rec_btn.text() == "Record alone"
     w.until(lambda: w.state_shown() == ("idle", "Listening, not saving"))
     w.until(lambda: w.state_shown() == ("active", "Recording") and w.rec_name.text() == "S1-T1")
     assert not w.rec_btn.isEnabled()  # it ends with the start trigger
@@ -395,7 +395,7 @@ def test_channels_page_of_electrodes(make):
 
 def test_the_stim_page_has_the_protocol_and_the_micromanipulator(make):
     w = make(started_by="here", hardware={"patch": "simulated", "manipulator": "simulated"})
-    assert w.PAGES[:5] == ("ePhys", "Stim", "Channels", "Devices", "Settings")
+    assert w.PAGES[:5] == ("Ephys", "Stim", "Channels", "Devices", "Settings")
     w.show_page("Stim")
     view = w.stim_views["patch"]
     w.until(lambda: view.run.button.isEnabled() and w.tip.state.text() == "Moved by the hand control")
@@ -569,3 +569,12 @@ def test_a_spikegadgets_unit_has_its_fields_and_tells_its_electrodes(make):
     w.engine.cfg.pop("_pending")
     usual.click()
     assert page.table.rowCount() == 128 and [page.table.item(127, c).text() for c in range(3)] == ["CH128", "H1-128", "uV"]
+
+
+@pytest.mark.parametrize("device, section", [("intan-rhx", "intan"), ("blackrock-nsp", "blackrock"), ("onix-headstage-64", "onix")])
+def test_boards_of_other_makers_have_their_fields(make, device, section):
+    from pyris.gui.ephys import window
+    cfg = {**ELECTRODES, "hardware": {**ELECTRODES["hardware"], "electrodes": device}}
+    fields = [f.path for _, _, _, fields in window.sections(cfg) for f in fields if f.path[0] == section]
+    assert fields == [(section, key) for key in ELECTRODES[section]] and not any(f.path[0] == section for *_, fs in window.sections(ELECTRODES) for f in fs)
+    make(cfg, _simulate=True).show_page("Settings")

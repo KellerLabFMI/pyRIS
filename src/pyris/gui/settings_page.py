@@ -15,7 +15,7 @@ from ..engine.config import (LAB_REPO, START_OUT, camera_modes, complete, defaul
                              top_count, usual_mode)
 from ..engine.endings import SETTINGS, raw_ending
 from ..engine.splitter import LAYOUTS
-from . import clean_up, tables, theme
+from . import clean_up, settings_tips, tables, theme
 from .ephys_traces import SETTING as EPHYS_FOLDERS
 from .pages import Room
 
@@ -45,10 +45,6 @@ def _set(cfg, path, value):
     v[path[-1]] = value
 
 
-# of settings that every program has on its own page
-TIPS = {("file_prefix",): "How the names of the files begin; the stack ID follows: S1-T350012. Main and Listeners need the same one, else their files are not "
-                          f"put together. For all setups at once: file_prefix in pyris/rigs/lab.yaml of {LAB_REPO}."}
-
 
 class _Field:
     """One input bound to a config path."""
@@ -59,7 +55,7 @@ class _Field:
         off: {value: why} of a choice: shown, but it cannot be chosen. empty: what a number means that is not entered."""
         self.path, self.label, self.kind = path, label, kind
         self.options = options or []
-        self.tip, self.warning = tip or TIPS.get(tuple(path), ""), warning
+        self.tip, self.warning = tip or settings_tips.tip(path), warning
         self.new_row, self.box = kind == "light", None  # box: its cell on the page; hidden while it does not apply
         if kind in ("bool", "not"):
             w = QtWidgets.QCheckBox(label)
@@ -183,8 +179,8 @@ def own_ending(cfg: dict, usual: str) -> list[_Field]:
     if not (cfg.get("rig") or {}).get("made_in_pyris"):
         return []
     field = _Field(("raw_ending",), "Ending of the raw files",
-                   tip=f"Letters and digits, for example raw. Empty: {usual[1:]}. Only the end of the name changes, not what is in the file. The data viewer "
-                       f"finds these files by the settings file beside them ({SETTINGS[usual]}): keep the two together. Other programs may look for {usual}.")
+                   tip=f"Letters and digits, for example raw. Empty: {usual[1:]}. Keep the settings file ({SETTINGS[usual]}) beside each file: by "
+                       "it the data viewer finds them" + (". Images straight in NWB end in .nwb" if usual in (".wid", ".bin") else f". Other programs may need {usual}"))
     field.widget.setPlaceholderText(usual[1:])
     field.usual = usual
     return [field]
@@ -193,8 +189,14 @@ def own_ending(cfg: dict, usual: str) -> list[_Field]:
 def nwb_file(cfg: dict) -> list[_Field]:
     """Not for a page or a Listener: there it depends on the program with the images."""
     return [] if not nwb.can(cfg) else [_Field(("nwb",), "Make an NWB file of each recording, after it", "bool",
-                  tip="One file with everything of the recording, for example S1-T350001.nwb, that the programs of other laboratories can open. It is made of the raw files "
-                      "while nothing is recorded, and compared with them. They stay, so a recording needs up to twice the space.")]
+                  tip="One file with the whole recording, which programs of other laboratories can open. It is made after the recording; the raw "
+                      "files stay, so it needs up to twice the space")]
+
+
+def record_nwb(raw: str) -> _Field:
+    """raw: the endings of the usual files."""
+    return _Field(("storage", "record_nwb"), "Record images straight into NWB", "bool",
+                  tip=f"One file per channel, for example S1-T350001_ch525.nwb, with its settings inside, instead of {raw}. It is as fast.")
 
 
 class CameraModes(_Field):
@@ -238,6 +240,7 @@ class CameraModes(_Field):
                     w = QtWidgets.QComboBox()
                     w.addItems(list(of))
                     w.currentIndexChanged.connect(self._say)
+                w.setToolTip(f"{what}, as the maker of the camera calls it. What the choice means is said below")
                 self.boxes[what] = w
                 self.lay.addWidget(theme.form_field(what, w), k // 2, k % 2)
             self.lay.addWidget(self.status, len(modes), 0, 1, 2)
@@ -388,8 +391,8 @@ def default_sections(cfg):
                    tip="Frame lists of recordings that lost frames, stimulation, ROIs, snapshots. The save folder gets only the movies with their settings. "
                        "Recordings made before a change are then found only without these."),
             _Field(("ephys_folders",), EPHYS_FOLDERS,
-                   tip="Only for folders that are not found by themselves. Those of the linked computers are, if they are shared in Windows. "
-                       "The save folders of ePhys, auxiliary recorder, photometry, behaviour camera, and the folder of the ePhys program for events and settings, with ; between them. The data viewer then shows all of it in line with the images."),
+                   tip="Only for save folders of other programs (ephys, auxiliary recorder, behaviour camera ...) that are not found by "
+                       "themselves, with ; between them. The data viewer shows them with the images"),
             _Field(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
             _Field(("hardware", "camera"), "Cameras", "choice", choices("camera", engine)),
             _Field(("hardware", "board"), "Board", "choice", choices("board", engine)),
@@ -460,17 +463,20 @@ def default_sections(cfg):
         *volumes(cfg),
         ("Shutters", ("shutters",), RESTART, "shutters"),
         ("Storage", ("storage",), LIVE, [
-            *file_limit(),
+            *file_limit(), record_nwb(".wid and .wii"),
             _Field(("storage", "max_lost_percent"), "Stop at the next file if more frames than this were lost",
                    "float", lo=0, hi=100, decimals=2, suffix=" %"),
             _Field(("storage", "disk_mb_per_s"), "Speed of one drive", "int", lo=10, hi=100000, suffix=" MB/s",
                    tip="What the drive writes for minutes on end. A recording that is faster gets a warning, because "
                        "the difference waits in memory."),
             _Field(("storage", "save_details"), "Save all details of each recording in a file beside the movies (_acq.json)", "bool",
-                   tip="A text file with everything pyRIS knows about a recording. Only in this file: session details and notes, devices, "
-                       "start time, timing of cameras and LEDs, calibration, and the full result of the frame check.\n"
-                       "Off: only the movies and their .wii files are saved."),
-            _Field(("storage", "online_compression"), "Make a compressed copy while recording (lossless .h5 beside the .wid)", "bool"),
+                   tip="A text file with everything pyRIS knows about a recording, such as notes, devices, timing and the frame check. Off: only "
+                       "the movies and their .wii files are saved"),
+            _Field(("storage", "frame_details"), "Save the details of each frame in a table (_framelog.csv)", "bool",
+                   tip="One row for each frame: its time, the camera counter, saturated pixels, and how long the opto laser or another "
+                       "stimulation was on. The NWB file has the same table."),
+            _Field(("storage", "online_compression"), "Make a compressed copy while recording (lossless .h5 beside the .wid)", "bool",
+                   tip="Only of .wid files, not of images that are recorded straight into NWB."),
             _Field(("storage", "codec"), "Codec of the compressed copy", "choice",
                    [("zstd", "zstd (fast, needs the HDF5 plugin in MATLAB)"), ("gzip", "gzip (plain MATLAB h5read)")]),
             _Field(("storage", "level"), "Compression level", "int", lo=1, hi=9),
@@ -479,9 +485,8 @@ def default_sections(cfg):
         ]),
         ("Display", ("display",), LIVE, [
             _Field(("display", "session_details"), "Session details and notes", "bool",
-              tip="Experimenter, project, experiment, state and notes on the Recordings page, and a note for each recording on the "
-                  "Imaging page. Off: the user profile is saved as the experimenter. What was entered before is kept.\n"
-                  "They are saved in the _acq.json of a recording, which is switched on in Storage."),
+              tip="Shows fields for experimenter, project, experiment, state and notes. Off: the user profile is the experimenter. They are saved "
+                  "only in the _acq.json (Storage)"),
             _Field(("display", "playback_after_recording"), "Open the data viewer when a recording has ended", "bool"),
             _Field(("display", "live_during_recording"), "Update the images while recording (display copies only)",
                    "bool"),
@@ -530,8 +535,11 @@ class SettingsPage(QtWidgets.QWidget):
         row.addWidget(self.msg, 1)
         self.defaults_btn = QtWidgets.QPushButton("Restore defaults")
         self.defaults_btn.setProperty("kind", "quiet")
+        self.defaults_btn.setToolTip("Puts the values of the setup into the fields of this page. They count after Apply")
         self.cancel_btn = QtWidgets.QPushButton("Cancel")
         self.apply_btn = QtWidgets.QPushButton("Apply")
+        self.cancel_btn.setToolTip(theme.CANCEL)
+        self.apply_btn.setToolTip("Saves this page. Whether it counts at once or after a restart is said above")
         for b in (self.defaults_btn, self.cancel_btn, self.apply_btn):
             row.addWidget(b)
         pv.addLayout(row)
@@ -664,6 +672,8 @@ class SettingsPage(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout()
         add = QtWidgets.QPushButton("Add shutter")
         rem = QtWidgets.QPushButton("Remove")
+        add.setToolTip("A new row for a shutter at a digital output")
+        rem.setToolTip("Takes the chosen rows out. It counts after Apply")
         add.clicked.connect(lambda: self._sh_row({"name": f"Shutter {self.sh_table.rowCount() + 1}",
                                                   "line": "port0/line7", "mode": "auto", "covers": ["laser"],
                                                   "open_ms": 20}))
@@ -680,6 +690,7 @@ class SettingsPage(QtWidgets.QWidget):
         self.sh_table.setItem(r, 0, QtWidgets.QTableWidgetItem(sh["name"]))
         self.sh_table.setItem(r, 1, QtWidgets.QTableWidgetItem(sh.get("line", "")))
         box = QtWidgets.QComboBox()
+        box.setToolTip("Automatic: opens and closes with the light that it covers. Manual: only with its button")
         box.addItem("Automatic", "auto")
         box.addItem("Manual", "manual")
         box.setCurrentIndex(0 if sh.get("mode", "auto") == "auto" else 1)

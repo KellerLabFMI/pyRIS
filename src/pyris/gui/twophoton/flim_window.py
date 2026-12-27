@@ -191,6 +191,7 @@ class FlimWindow(QtWidgets.QWidget):
         panel = theme.Panel("Display")
         f = theme.body_layout(panel, QtWidgets.QFormLayout)
         self.detector = QtWidgets.QComboBox()
+        self.detector.setToolTip("Whose photons are shown")
         for k, n in enumerate(self._inputs()):
             if n is not None:
                 self.detector.addItem(pmt_name(self.engine.cfg, k), k)
@@ -203,6 +204,8 @@ class FlimWindow(QtWidgets.QWidget):
             self._planes()
         self.plane.activated.connect(self._other_plane)
         self.low, self.high = (self._number("tau_ns", 0, 100, 0.1, " ns", 2, i) for i in (0, 1))
+        self.low.setToolTip("Lifetime with the first colour. Shorter ones have it, too")
+        self.high.setToolTip("Lifetime with the last colour. Longer ones have it, too")
         f.addRow("Colours from, to", theme.side_by_side(self.low, self.high))
         self.seconds = self._number("seconds", 0.5, 600, 1, " s", 1)
         self.seconds.setToolTip("The live images are made from the photons of this time")
@@ -223,6 +226,7 @@ class FlimWindow(QtWidgets.QWidget):
         panel = theme.Panel("Fit")
         f = theme.body_layout(panel, QtWidgets.QFormLayout)
         self.parts = QtWidgets.QComboBox()
+        self.parts.setToolTip("Two: if a part of the molecules is in another state, such as bound. Needs more photons")
         self.parts.addItem("One lifetime", 1)
         self.parts.addItem("Two lifetimes", 2)
         f.addRow("Model", self.parts)
@@ -257,6 +261,7 @@ class FlimWindow(QtWidgets.QWidget):
         self.dye.setValue(4.0)
         self.dye.setSuffix(" ns")
         self.dye.setAccessibleName("Lifetime of the dye")
+        self.dye.setToolTip("Lifetime of the dye with which you calibrate, from the literature")
         self.dye_btn = self._button("Dye of this lifetime", "Fill the whole image with a dye whose lifetime you know, and start the live view. Calibrates every detector that sees it", self._with_dye)
         self.fit_btn = self._button("Take from the fit", "When the light of a pulse arrives and how much it is spread, from the fit of the decay that is shown. "
                                     "Less exact than a dye that is known", self._from_fit)

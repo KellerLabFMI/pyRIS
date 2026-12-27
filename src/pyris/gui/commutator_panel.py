@@ -22,9 +22,8 @@ class CommutatorPanel(theme.Panel):
         self.body.addWidget(self.twist)
         self.follow_btn = QtWidgets.QPushButton("Follow the head")
         self.follow_btn.setCheckable(True)
-        self.follow_btn.setToolTip("Turn the commutator with the animal, so that its cable does not twist. It turns while the images come, in Live and while recording.\n"
-                                   "Try first without an animal: turn the miniscope by hand by one full turn to the left. The commutator has to make one full turn\n"
-                                   "to the left, too. If it goes the other way, or not as far: Settings, Commutator.")
+        self.follow_btn.setToolTip("Turns the commutator with the animal, in Live and while recording. Try it first by hand, without an animal: it "
+                                   "has to turn the same way and as far. If not: Settings, Commutator")
         self.follow_btn.clicked.connect(self._follow)
         self.left_btn = theme.icon_button("rotate-left", "Turn the commutator by a quarter turn to the left, seen from above", lambda: self._turn(-STEP))
         self.right_btn = theme.icon_button("rotate-right", "Turn the commutator by a quarter turn to the right, seen from above", lambda: self._turn(STEP))

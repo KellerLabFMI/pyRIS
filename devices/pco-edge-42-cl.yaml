@@ -30,3 +30,6 @@ settings:
     timestamp: binary
     frame_overhead_us: 20
     readout_overlap: true
+details:
+  Connection: "Camera Link, frame grabber me4"
+  Software: "pco.sdk and the runtime of the frame grabber"

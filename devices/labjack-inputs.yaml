@@ -1,0 +1,13 @@
+name: LabJack T4, T7 or T8, analog inputs
+what: "Analog inputs of a LabJack for the traces of the auxiliary recorder"
+kind: analog_in
+driver: labjack
+automatic: false
+details:
+  Connection: "USB or network"
+limits:
+  - "It cannot be the clock of an imaging setup."
+  - "The inputs of a T4 and T7 are read one after the other, not at the same moment."
+  - "How long the program may stand still cannot be set: its library decides that."
+source: https://support.labjack.com/docs/t-series-datasheet
+settings: {}

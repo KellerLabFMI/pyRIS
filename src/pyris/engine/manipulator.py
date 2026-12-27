@@ -567,6 +567,12 @@ class Manipulator:
         reach = self._device.travel(axis)
         if reach is not None and not reach[0] <= target <= reach[1]:
             raise Refused(f"{NAMES[axis]} goes from {reach[0]:,.0f} to {reach[1]:,.0f} µm. {target:,.0f} µm is outside.")
+        first = self._device.first_use
+        if first and not out:  # the way out of the brain is always free
+            try:
+                first.check(NAMES[axis], target - here, "um")
+            except ValueError as error:
+                raise Refused(str(error)) from None
         fastest = float(s["fastest_in_um_s" if inwards or axis in INWARD and deeper is None else "fastest_um_s"])
         if speed > fastest:
             raise Refused(f"{speed:g} µm/s is faster than allowed {'inwards ' if inwards else ''}({fastest:g} µm/s).")

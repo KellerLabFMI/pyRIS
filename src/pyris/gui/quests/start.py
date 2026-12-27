@@ -28,6 +28,7 @@ class Start(QtWidgets.QWidget):
             b = self.buttons[game] = QtWidgets.QPushButton()
             b.setAccessibleName(title)
             b.setAccessibleDescription(about[game])
+            b.setToolTip(f"Starts this quest: {about[game]}")
             b.clicked.connect(lambda _on=False, game=game: self.chosen.emit(game))
             lay = QtWidgets.QVBoxLayout(b)
             lay.setContentsMargins(*4 * (2 * SIZE["padding"],))

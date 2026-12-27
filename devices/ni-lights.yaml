@@ -4,3 +4,5 @@ kind: modulation
 driver: ni
 automatic: false
 settings: {}
+limits:
+  - "The light is off and on, with one voltage for on: no steps between."

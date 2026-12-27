@@ -39,3 +39,9 @@ settings:
     timestamp: none  # the number comes with each frame
     readout_overlap: false  # overlap mode off: exposure, then readout
     frame_overhead_us: 100  # CHECK
+details:
+  Software: "Andor SDK3, which comes with Solis"
+  Connection: "Camera Link or USB 3"
+limits:
+  - "Over USB 3 only 40 to 53 images per second at full frame, over Camera Link 100."
+  - "If its memory for images overflows, Andor's driver does not say which images are gone: the recording then ends with an error."

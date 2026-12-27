@@ -19,7 +19,7 @@ from ...drivers import choices
 from ...engine import labformats
 from ...engine.auxrec.settings import START_IN
 from ...engine.behaviour.engine import FREE
-from ...engine.behaviour.settings import ANIMALS, FOLDER, FORMATS, LOOKS, METHODS, NETWORKS, format_of, offered, present
+from ...engine.behaviour.settings import ANIMALS, FOLDER, FORMATS, LOOKS, METHODS, NETWORKS, format_of, offered
 from ...engine.behaviour.small import part_of
 from ...engine.behaviour.trackers import PUPIL, SHAPE
 from ...engine.behaviour.training import set_name
@@ -76,8 +76,8 @@ def sections(cfg: dict) -> list[tuple]:
             F(("trigger", "line"), "Digital input", tip="Not used with the trigger channel of the auxiliary recorder")]),
         ("Exposure pulses", ("exposures",), RESTART, [
             F(("exposures", "channel"), "Channel of the auxiliary recorder",
-              tip="The name of the channel that has the exposure (strobe) output of this camera. The recorder has to be on this computer. "
-                  "Then the true time of each image is saved too, and lost images are found. Empty: not used"),
+              tip="The recorded channel with the exposure (strobe) output of this camera, on this computer. It gives the true time of each image "
+                  "and finds lost ones. Empty: not used"),
             F(("exposures", "low"), "The line is low during the exposure", "bool")]),
         (STIMULATION, ("hardware", "stimulation"), RESTART, [
             F(("hardware", "pulse_in"), "Read by", "choice", choices("pulse_in")),
@@ -107,6 +107,7 @@ class TickMenu(QtWidgets.QMenu):
             self.boxes = {}
             for name in names:
                 box = self.boxes[name] = QtWidgets.QCheckBox(words_of(name))
+                box.setToolTip("With the tick this body part lies on the edge of the pupil")
                 box.clicked.connect(lambda: self.ticked.emit([n for n, b in self.boxes.items() if b.isChecked()]))
                 line = QtWidgets.QWidget()
                 lay = QtWidgets.QHBoxLayout(line)
@@ -142,6 +143,7 @@ class PartsTable(QtWidgets.QTableWidget):
         self.boxes = []
         for k, name in enumerate(names):
             box = QtWidgets.QCheckBox(words_of(name))
+            box.setToolTip("Draws this body part on the image. It is followed and saved in any case")
             box.setIcon(mark_icon(k))
             box.setChecked(shown[k])
             box.toggled.connect(lambda on, name=name: self.ticked.emit(name, on))
@@ -276,6 +278,7 @@ class BehaviourWindow(BaseWindow):
         self.listen_btn.setToolTip(f"Start the camera, watch {START_IN} and record whenever it is high")
         self.listen_btn.clicked.connect(self._listen)
         self.stop_btn = QtWidgets.QPushButton("Stop listening")
+        self.stop_btn.setToolTip("Ends the waiting for the start trigger and stops the camera. A recording that runs is ended and saved")
         self.stop_btn.setIcon(icon("stop"))
         self.stop_btn.clicked.connect(self._stop)
         self.hand_btn = QtWidgets.QPushButton("Record by hand")
@@ -334,13 +337,12 @@ class BehaviourWindow(BaseWindow):
         self.what.addItem("All images", "all")
         self.what.addItem("A few images", "some")
         self.what.addItem("Only the values", "none")
-        self.what.setToolTip("The values of every image that is followed are saved in each case: body parts, pupil.\n"
-                             "A few images: one in so many seconds, uncompressed. Only the values: none.\n"
-                             "Then an image waits until its values are saved. If they do not come within 4 s, the image itself is saved.\n"
-                             "As long as nothing is followed, all images are saved.")
+        self.what.setToolTip("What is saved while body parts or the pupil are followed: all images, a few, or only the values. The values are "
+                             "always saved. While nothing is followed, all images are")
         self.what.setCurrentIndex(self.what.findData(save["images"]))
         self.what.activated.connect(lambda _i: self._saving(images=self.what.currentData()))
         self.every = QtWidgets.QDoubleSpinBox()
+        self.every.setToolTip("Only one image in so much time is saved, uncompressed. The values of all others are saved")
         self.every.setRange(0.1, 3600)
         self.every.setDecimals(1)
         self.every.setSuffix(" s")
@@ -348,6 +350,8 @@ class BehaviourWindow(BaseWindow):
         self.every.setValue(float(save["some_every_s"]))
         self.every.valueChanged.connect(lambda v: self._saving(some_every_s=v))
         self.exposure = QtWidgets.QDoubleSpinBox()
+        self.exposure.setToolTip("How long each image collects light. Longer is brighter, but fast movement blurs. As in the camera: pyRIS does "
+                                 "not change it")
         self.exposure.setRange(0, 10000)
         self.exposure.setSuffix(" ms")
         theme.word_at_lowest(self.exposure, "As in the camera")
@@ -356,9 +360,8 @@ class BehaviourWindow(BaseWindow):
         self.exposure.valueChanged.connect(self._exposure_changed)
         self.every_field = theme.form_field("One every", self.every)
         self.format = theme.ShortCombo()
-        self.format.help = ("Motion JPEG: each image is compressed by itself, with small losses. The time of every image is in a .csv file beside the video.\n"
-                            "Finest is for very faint whiskers. Coarse is enough for pupil, nose, ears and paws, but faint whiskers are lost in it.\n"
-                            "The live tracking always gets the images as they come from the camera.")
+        self.format.help = ("How much the video is compressed. Finest keeps very faint whiskers, Coarse is enough for the pupil and paws. "
+                            "The live tracking gets the uncompressed images")
         for key, words in FORMATS.items():
             self.format.addItem(words, key)
         if format_of(save) not in FORMATS:  # another quality, from the rig.yaml
@@ -374,8 +377,8 @@ class BehaviourWindow(BaseWindow):
         g.body.addWidget(self._region_row("save"))
         self.word_edit = QtWidgets.QLineEdit(str(save["ending"]))
         self.word_edit.setMaxLength(20)
-        self.word_edit.setToolTip("It says which camera it was: S1-T350000_eye.avi. As in LabVIEW, eye, and eyeR for the right eye. With several cameras each needs its own word.\n"
-                               "The images in which body parts were clicked, and the networks trained with them, belong to this word.")
+        self.word_edit.setToolTip("The end of the file names, S1-T350000_eye.avi, for example eye, or eyeR for the right eye. Each camera needs "
+                                  "its own; its clicked images and networks belong to it")
         self.word_edit.editingFinished.connect(self._ending_changed)
         g.body.addWidget(theme.form_field("Word in the names of the files", self.word_edit))
         self.folder_edit = theme.PathEdit(str(self.cfg["save_folder"]))
@@ -398,11 +401,14 @@ class BehaviourWindow(BaseWindow):
         self.training = TrainingState(self.engine, self._try)
         g.body.addWidget(self.training)
         self.method = QtWidgets.QComboBox()
+        self.method.setToolTip("How the animal is followed: by its pupil, by a trained network for body parts, or as a dark or bright shape on the "
+                               "floor")
         for key, words in METHODS.items():
             self.method.addItem(words, key)
         self.method.activated.connect(lambda _i: self._tracking(method=self.method.currentData()))
         g.body.addWidget(theme.form_field("Method", self.method))
         self.model = theme.ShortCombo()
+        self.model.help = "The trained network that finds the body parts in the images"
         self.model.addItem("None", "")
         for file, words in offered().items():
             self.model.addItem(words, file)
@@ -432,18 +438,16 @@ class BehaviourWindow(BaseWindow):
         self.numbers: dict[str, QtWidgets.QAbstractSpinBox] = {}
         binning = self._number("binning", 1, 16, 0, "", "So many pixels in each direction become one for the tracking. The images are saved at full size.\n"
                                                       "More: faster, and the body parts look smaller to the network. It has to be as in the training.")
-        rate = self._number("max_rate_hz", 0, 1000, 0, " per s", "Images that are followed at most. What is reached is said above.\n"
-                            "If a large network can hardly follow the camera, a lower rate makes its points known sooner.\n"
-                            "Of the others there are no values, and no image either if not all images are saved.")
+        rate = self._number("max_rate_hz", 0, 1000, 0, " per s", "How many images per second are followed at most. Lower helps if a large network can hardly "
+                            "follow the camera. The others have no values")
         theme.word_at_lowest(rate, "No limit")
-        cores = self._number("cores", 0, 128, 0, "", "Cores of the processor that the network may use at a time. All spare: all but two, as many as it needs for each image\n"
-                                                     "of the camera. Other programs always go first, and during a recording the tracking gives way as soon as an image waits.")
+        cores = self._number("cores", 0, 128, 0, "", "How many cores of the processor the network may use. All spare: all but two. A recording always goes first")
         theme.word_at_lowest(cores, "All spare")
         sure = self._number("min_likelihood", 0, 1, 2, "", "Points that are less likely are not drawn, and not used for the pupil.\n"
                                                            "They are saved all the same, with their likelihood.")
         sure.setSingleStep(0.05)
         small, large = (self._number(key, 4, 2000, 0, " px", tip) for key, tip in (
-            ("min_diameter", "Set it above the size of the reflections of lamps in the eye"), ("max_diameter", "")))
+            ("min_diameter", "Set it above the size of the reflections of lamps in the eye"), ("max_diameter", "What is wider is not taken for the pupil, for example the shadow of the eyelid")))
         contrast = self._number("min_contrast", 1, 255, 0, "", "Difference in brightness between the pupil and what is around it, in grey levels")
         self.cores_field, self.sure_field = theme.form_field("Cores", cores), theme.form_field("Likelihood", sure)
         g.body.addLayout(theme.side_by_side(theme.form_field("Binning", binning), theme.form_field("Highest rate", rate), self.cores_field, self.sure_field))
@@ -462,6 +466,7 @@ class BehaviourWindow(BaseWindow):
     def _build_arena(self) -> QtWidgets.QWidget:
         """What the method for an animal seen from above has to know."""
         self.animal = QtWidgets.QComboBox()
+        self.animal.setToolTip("Whether the animal is darker or brighter than the floor")
         for key, words in ANIMALS.items():
             self.animal.addItem(words, key)
         self.animal.activated.connect(lambda _i: self._tracking(arena={"looks": self.animal.currentData()}))
@@ -745,7 +750,6 @@ class BehaviourWindow(BaseWindow):
 
     def _show_network(self, path: str):
         """One's own networks have the names of their files, and stay in the list while the window is open."""
-        path = present(path)
         if self.model.findData(path) < 0:
             self.model.addItem(Path(path).name, path)
         self.model.setCurrentIndex(self.model.findData(path))

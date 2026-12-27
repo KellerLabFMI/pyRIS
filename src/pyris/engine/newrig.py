@@ -100,6 +100,10 @@ def empty(engine: str) -> dict:
     cfg["rig"] = {"title": "", "engine": engine, "computers": [], "ready": False, "made_in_pyris": True}
     if "nwb" in cfg:
         cfg["nwb"] = True  # the standard. The setups of the lab, whose files are written by hand, keep their present files
+    if "record_nwb" in cfg.get("storage", {}) and engine != "fiber":
+        cfg["storage"]["record_nwb"] = True
+    if "frame_details" in cfg.get("storage", {}):
+        cfg["storage"]["frame_details"] = True
     for kind in catalogue.engine_kinds(engine):
         cfg["hardware"][kind] = not_chosen(engine, kind)
     if "opto" in cfg["hardware"]:
@@ -115,7 +119,11 @@ def read(path: Path) -> dict:
     """The settings of a setup that was made here, to change them: from its public file, and its lines also from the Settings page. Nothing
     of the lab's private settings, because what is changed here is written into the public file."""
     data = read_yaml(path)
-    cfg = _merge(empty(data["rig"]["engine"]), {"nwb": False, **data})  # one from before there was this setting keeps its files
+    base = empty(data["rig"]["engine"])
+    for new in ("record_nwb", "frame_details"):  # one from before there were these settings keeps its files
+        if new in base.get("storage", {}):
+            base["storage"][new] = False
+    cfg = _merge(base, data)
     own = _merge(cfg, read_yaml(path.with_name("settings.yaml")))
     for p in catalogue.places(cfg):
         value = p.value(own)

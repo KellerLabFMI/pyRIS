@@ -12,6 +12,7 @@ from pyris.engine import config, newrig, profiles
 from pyris.engine.config import load_config, read_rig
 from pyris.engine.engine import Engine
 from pyris.engine.waveforms import OutputLines
+from test_catalogue import digitizer_for
 
 ENGINES = [e for e, made in rigs.ENGINES.items() if made is not None]
 
@@ -30,7 +31,7 @@ def first_of_each(engine):
     cfg = newrig.empty(engine)
     for kind, known in catalogue.for_engine(engine).items():
         if kind in cfg["hardware"]:
-            newrig.choose(cfg, kind, known[0].id)
+            newrig.choose(cfg, kind, digitizer_for(cfg["hardware"]["scanner"]) if kind == "digitizer" else known[0].id)
     if "leds" in cfg:
         newrig.add(cfg, drivers.devices()["led-470"])
     return cfg

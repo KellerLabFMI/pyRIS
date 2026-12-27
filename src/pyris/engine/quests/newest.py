@@ -19,7 +19,6 @@ class Newest:
     def __init__(self, game: str, rests=helpers.recording, folder=None, here=None):
         """rests: this computer has something more important to do. folder: that all setups share; None: the one that is entered."""
         self.game, self.rests, self.folder, self.here = game, rests, folder, Path(here or networks.COPIES)
-        networks.bring_over()
         self.file: Path | None = networks.at_hand(self.here, game)
         self._looked = -self.LOOK_S
         self._thread: threading.Thread | None = None

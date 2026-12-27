@@ -26,7 +26,7 @@ from ..journal import commands
 from ..licks.harpboard import bare
 from ..licks.settings import OUTPUTS
 from ..licks.settings import given as given_by
-from ..licks.valves import split_line
+from ..licks.valves import shares_clock, split_line
 from ..triggers.settings import LINK, SCRIPT, SPEED, TRACE, check_values, complete, how_late, with_unit
 from ..triggers.watch import Watch
 from . import settings as rules
@@ -518,6 +518,8 @@ class BehaviourEvents:
 
 
 def _same_clock(a: str, b: str) -> bool:
-    """Both on port0 of the same board."""
+    """Both on port0 of the same board, or on another board that opens one line at a time."""
+    if shares_clock(a, b):
+        return True
     a, b = bare(a), bare(b)
     return "/port0/" in a and "/port0/" in b and a.split("/")[0] == b.split("/")[0]

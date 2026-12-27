@@ -346,7 +346,7 @@ class MiniscopeCamera(Camera):
         try:
             import cv2
         except ImportError:
-            raise RuntimeError("the package for it is missing: uv sync --extra miniscope") from None
+            raise RuntimeError("the package for it is missing: uv sync --extra camera-miniscope") from None
         self._props = {name: getattr(cv2, f"CAP_PROP_{name.upper()}") for name in {*protocol.WORDS, *protocol.QUATERNION}}
         options = [cv2.CAP_PROP_FRAME_WIDTH, self.sensor_width, cv2.CAP_PROP_FRAME_HEIGHT, self.sensor_height]
         api = self._api(cv2)

@@ -233,7 +233,7 @@ def test_record_waits_for_a_board_that_is_connecting(start, monkeypatch, kind): 
     assert w.rec_btn.toolTip().startswith("EEG is connecting")
     monkeypatch.setattr(w.starter, "PATIENCE_S", 0.0)  # it takes too long: then without it
     w.until(w.rec_btn.isEnabled)
-    assert w.rec_btn.toolTip() == ""
+    assert w.rec_btn.toolTip() == w.RECORD_TIP
 
 
 def test_a_board_that_is_not_open_cannot_start(start, monkeypatch):  # noqa: F811
@@ -262,7 +262,7 @@ def test_the_choice_on_the_auxiliary_computer(start, tmp_path):  # noqa: F811
     w.until(lambda: guest.engine.now.get("seconds", 0) > 0.3 and guest.rec_btn.text() == "End recording")
     guest.rec_btn.click()
     w.until(lambda: guest.engine.recordings and guest.engine.state == "live")
-    assert list((tmp_path / "records").rglob("*_EEG_ephys.json"))  # in the folder of the ePhys setup: the auxiliary recorder has none for details
+    assert list((tmp_path / "records").rglob("*_EEG_ephys.json"))  # in the folder of the ephys setup: the auxiliary recorder has none for details
     guest.who.setCurrentIndex(0)
     guest.who.activated.emit(0)
     w.until(lambda: guest.engine.listening and guest.rec_btn.text() == "Record alone" and not guest.trigger_state.isHidden())

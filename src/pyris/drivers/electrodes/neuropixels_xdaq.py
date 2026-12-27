@@ -34,7 +34,7 @@ LATE_S = 1.0  # so long the inputs may come after the samples of the probe
 class NeuropixelsXdaq(NeuropixelsBoard):
     driver, title = "neuropixels_xdaq", "Neuropixels 2.0, XDAQ"
     source, stream = "XDAQ Neuropixels", "Probe"
-    digital, analog, ticks, wrap = 16, True, 1e6, 1 << 62
+    digital, analog, ticks, wrap = 16, 8, 1e6, 1 << 62
     opens_s = 300  # it may have to load the program for this mode first
     wiring = (Wire("neuropixels.basestation", "Serial number of the XDAQ", "serial", needed=False, hint="Only if there are several of them"),
               Wire("neuropixels.port", "Port of the probe at the XDAQ", "number", needed=False, hint="From 1. Only if there are several probes"),

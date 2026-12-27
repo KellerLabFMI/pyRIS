@@ -934,6 +934,9 @@ class Core:
 
     def lead(self, on: bool) -> None:
         """The start trigger of simulated boards while the program around this one records."""
+        if self.listening and not self.taken:  # the first samples are older than this, as on a real board: a recording needs a start that can be seen
+            self.step()
+            self.catch_up()
         self.device.lead.led = on
 
     def record(self, on: bool, early: bool = False) -> None:

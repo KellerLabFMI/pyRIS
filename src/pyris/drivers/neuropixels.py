@@ -132,7 +132,7 @@ class NeuropixelsBoard(CountedBoard):
     digital = 1
     opens_s = 120
     ticks, wrap = 100e3, 1 << 30  # of the time that comes with the samples: per second, and when it begins at 0 again
-    analog = False  # are there analog inputs on the same clock?
+    analog = 0  # how many analog inputs are on the same clock
 
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)
@@ -170,8 +170,8 @@ class NeuropixelsBoard(CountedBoard):
         if self.rate != RATE:
             raise RuntimeError(f"A Neuropixels probe takes {RATE:g} samples per second, not {self.rate:g}.")
         for c, (kind, headstage, number) in zip(self.cfg["channels"], self.inputs):
-            if kind == "adc" and not self.analog:
-                raise RuntimeError(f"Channel {c['name']}: there are no analog inputs on the clock of the probe.")
+            if kind == "adc" and number > self.analog:
+                raise RuntimeError(f"Channel {c['name']}: there is no analog input {c['input']} on the clock of the probe.")
             if kind == "dc" or kind != "adc" and (headstage != "P1" or number > CHANNELS):
                 raise RuntimeError(f"Channel {c['name']}: {c['input']} is no input of a probe. They are P1-1 to P1-{CHANNELS}. The button Usual channels on the "
                                    "page Channels enters them.")

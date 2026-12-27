@@ -82,6 +82,7 @@ class ChecklistPanel(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout()
         row.addStretch(1)
         self.button = QtWidgets.QPushButton("Close")
+        self.button.setToolTip("Closes this list. It can be opened again on the page Devices")
         self.button.clicked.connect(self.close)
         row.addWidget(self.button)
         lay.addLayout(row)

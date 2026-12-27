@@ -8,3 +8,9 @@ settings:
   laser:
     power_control: analog
     min_pulse_us: 20
+details:
+  Shortest event: "20 µs, set in the setup"
+limits:
+  - "The laser is on all the time: only the modulator and a shutter keep its light away."
+  - "Its board cannot be the one of the imaging scanner."
+  - "The wavelength is set at the laser."

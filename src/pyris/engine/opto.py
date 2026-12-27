@@ -46,6 +46,7 @@ class OptoTarget:
     fill: str = "center"
     spacing_px: float = 20.0
     aspect: float = 1.0  # height / width in pixels of what is round or square in the tissue (two-photon: pixels are not square)
+    z_um: float = 0.0  # below the imaging plane; only a hologram reaches other depths
 
     def points(self) -> list[tuple[float, float]]:
         if self.aspect == 1.0:
@@ -229,7 +230,7 @@ def expand(plan: OptoPlan, calibration, rate_hz: float, galvo_cfg: dict, laser_c
             errors.append(f"{tag}: a target point needs more than ±{limit} V on the galvos (outside the scan field).")
             continue
         if not 0 <= ev.power_mw <= max_mw:  # nor what is not a number
-            errors.append(f"{tag}: power {ev.power_mw} mW is outside 0..{max_mw} mW (max in config).")
+            errors.append(f"{tag}: power {ev.power_mw} mW is outside 0..{max_mw:g} mW. {laser_cfg.get('why') or '(max in config)'}")
             continue
         if ev.freq_hz <= 0 or ev.n_pulses < 1:
             errors.append(f"{tag}: frequency and number of pulses must be positive.")

@@ -88,6 +88,7 @@ class Signals(theme.Panel):
         top.addWidget(theme.ElidedLabel("Newest at the right. Dashed: threshold of a detector"), 1)
         top.addWidget(theme.label("Show the last"))
         self.seconds = QtWidgets.QDoubleSpinBox()
+        self.seconds.setToolTip(theme.LIVE_SECONDS)
         self.seconds.setRange(0.1, 55)
         self.seconds.setDecimals(1)
         self.seconds.setSuffix(" s")
@@ -98,6 +99,7 @@ class Signals(theme.Panel):
         top.addWidget(self.keep)
         top.addWidget(theme.label("Over the cell"))
         self.over = theme.ShortCombo(8)
+        self.over.help = "The signal that the button beside it draws over that of the cell"
         self.over.setMaximumWidth(150)
         self.over.setAccessibleName("Over the cell")
         self.over.addItems([c["name"] for c in self.cfg["channels"]])
@@ -241,6 +243,7 @@ class AroundRow(QtWidgets.QWidget):
             row.addWidget(box)
         for key, words in (("before_s", "s before"), ("after_s", "s after")):
             box = self.boxes[key] = QtWidgets.QDoubleSpinBox()
+            box.setToolTip("How much of the signal around each event the mean shows")
             box.setRange(0.01, 10)
             box.setDecimals(2)
             box.setSingleStep(0.1)
@@ -472,6 +475,7 @@ class ElectrodeAnswers(_Below):
         self.channel.setToolTip("The electrode whose spectrum is shown")
         self.channel.currentIndexChanged.connect(self._again)
         self.highest = QtWidgets.QDoubleSpinBox()
+        self.highest.setToolTip("The highest frequency that is drawn")
         self.highest.setRange(5, 10000)
         self.highest.setDecimals(0)
         self.highest.setPrefix("to ")

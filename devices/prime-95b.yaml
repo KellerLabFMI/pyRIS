@@ -29,3 +29,7 @@ settings:
     timestamp: none  # no time stamp in the pixels; the frame number comes with each frame's metadata
     readout_overlap: false  # measured free running: a frame takes exposure + readout. CHECK with triggers
     frame_overhead_us: 100  # CHECK
+details:
+  Software: "PVCAM"
+limits:
+  - "With 12 bit it is twice as fast, but a pixel is full with about 10,000 instead of 80,000 electrons."

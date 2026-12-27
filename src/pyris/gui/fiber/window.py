@@ -28,7 +28,7 @@ from .scan_page import ScanPage
 from .traces_page import TracesPage
 
 UNITS = (("ms", 1e-3), ("s", 1.0), ("min", 60.0))
-PAGES = ("Acquire", "Traces", "ePhys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Fiber scan", "Optics", "Recordings", "Devices", "Settings")
+PAGES = ("Acquire", "Traces", "Ephys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Fiber scan", "Optics", "Recordings", "Devices", "Settings")
 PAGE_ICONS = ("camera", "pulse", "ephys", "channels", "mouse", "lightning", "virtual-reality", "film-strip", "quests", "crosshair", "prism", "clipboard", "plug", "gear")
 
 
@@ -41,7 +41,9 @@ class DurationField(QtWidgets.QWidget):
         super().__init__()
         self._s = float(seconds)
         self.box = QtWidgets.QDoubleSpinBox()
+        self.box.setToolTip("The recording ends by itself after this time")
         self.unit = QtWidgets.QComboBox()
+        self.unit.setToolTip("The unit of the duration: seconds, minutes or hours")
         self.unit.setAccessibleName("Unit of the duration")
         for words, s in UNITS:
             self.unit.addItem(words, s)
@@ -115,6 +117,7 @@ class FiberWindow(MainWindow):
         self.exp = number(a["exposure_ms"], 0.01, 2000, " ms", "Exposure of every frame")
         self.fps = number(a["fps"], 0.1, 5000, " Hz", "Frames per second. A frame has to hold the exposure, the readout and a laser pulse.")
         self.binning = QtWidgets.QComboBox()
+        self.binning.setToolTip("2 x 2 joins four pixels to one: brighter and smaller files, but less sharp")
         for b in (1, 2, 4):
             self.binning.addItem(f"{b} x {b}", b)
         self.binning.setCurrentIndex([1, 2, 4].index(int(a["binning"])))
@@ -415,7 +418,7 @@ class FiberWindow(MainWindow):
         self._show_region()
 
     def _protocol_accepted(self, ask: bool = True) -> bool:
-        """ask=False: the ePhys on the other computer has started already, so no question may hold the images up."""
+        """ask=False: the ephys on the other computer has started already, so no question may hold the images up."""
         self._look_at_use()
         if not self._stimulates():
             return True

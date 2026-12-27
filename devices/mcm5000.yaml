@@ -7,3 +7,10 @@ settings:
   stage:
     name: MCM5000
     baud: 9600
+details:
+  Connection: "COM port"
+  Axes: "x, y, fine and coarse z, rotation"
+limits:
+  - "Only pyRIS or the control box may be on its serial line: together they garble each other, and pyRIS then refuses the stage."
+  - "No program can tell which axis moves the image where: enter motor, direction and travel of each. An axis without them is not moved."
+  - "Check the direction of z with small moves, without a sample."

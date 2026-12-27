@@ -4,7 +4,7 @@
 [Lost frames](#lost-frames) · [PSF](#psf-measurements) · [Laser power](#laser-power) · [Compression](#compression) · [Stack IDs](#stack-ids) ·
 [NWB files](#nwb-files) · [Checksums](#checksums) · [All files of a recording in one](#all-files-of-a-recording-in-one)
 
-The files of the auxiliary recorder are described [with that program](auxiliary-and-vr.md#auxiliary-recorder), those of ePhys
+The files of the auxiliary recorder are described [with that program](auxiliary-and-vr.md#auxiliary-recorder), those of ephys
 [there](ephys.md#files), those of the behaviour camera [on its page](behaviour-camera.md#files).
 
 ## Standard formats of a lab
@@ -29,9 +29,9 @@ formats:
 
 | Entry | Page | Formats | Files that go with it |
 |---|---|---|---|
-| `widefield` | Imaging, widefield | `wid` | `.wii` |
-| `miniscope` | Imaging, one-photon miniscope | `wid` | `.wii` |
-| `two_photon` | Imaging, two-photon | `bin` | `.ini` |
+| `widefield` | Imaging, widefield | `wid`, or `nwb`: [straight into NWB](#images-straight-into-nwb) | `.wii`, with `nwb` none |
+| `miniscope` | Imaging, one-photon miniscope | `wid`, `nwb` | `.wii`, with `nwb` none |
+| `two_photon` | Imaging, two-photon | `bin`, `nwb` | `.ini`, with `nwb` none |
 | `fibers` | Imaging, fibers | `tif` | `_config.h5`, `_aux.h5` |
 | `photometry` | Photometry with a detector | `lvd` | `.ach`, `_photometry.csv` |
 | `auxiliary_recorder` | Auxiliary recorder | `lvd` | `.ach`, `.vrd` of the virtual reality |
@@ -68,7 +68,7 @@ file_prefix: 'Mouse-'     # Mouse-350012_ch525.wid
 
 | Folder | What is in it |
 |---|---|
-| save folder of the Imaging page | the movies with their settings (`.wid` and `.wii`, `.bin` and `.ini`, or `.tif` and `.h5`), and what is switched on in Settings, *Storage*: `_acq.json` and the compressed copy |
+| save folder of the Imaging page | the movies with their settings (`.wid` and `.wii`, `.bin` and `.ini`, `.tif` and `.h5`, or [`.nwb`](#images-straight-into-nwb) alone), and what is switched on in Settings, *Storage*: `_acq.json` and the compressed copy |
 | folder for the details of recordings (`records_folder`; Settings, *General*) | everything else, in subfolders of 1000 stack IDs: `data/records/350/S1-T350012_rois.json` |
 
 - **Each program has its own save folder**, on its Imaging or Record page: widefield, two-photon and the auxiliary recorder. It is kept with
@@ -79,11 +79,11 @@ file_prefix: 'Mouse-'     # Mouse-350012_ch525.wid
 - The folder for the details is `data/records` in the pyRIS folder unless you change it. **It is on this computer only: include it in the
   backup**, or enter one on the file server.
 - The data viewer finds the details from the name of the recording, and lists all of its files, also those in the folders of other computers.
-- Older recordings have these files beside the movies and are read as they are.
+- They are looked for only there, not beside the movies. The *Data viewer* without a setup finds them in the folder that you choose, also below it.
 
 ### Another ending for the raw files
 
-`.wid`, `.bin`, `.lvd` and `.dat` (ePhys) are the usual endings. A setup that was made in the start window can have one of its own, for example
+`.wid`, `.bin`, `.lvd` and `.dat` (ephys) are the usual endings. A setup that was made in the start window can have one of its own, for example
 `.raw`: Settings, *General*, *Ending of the raw files*, after a restart. In a rig file written by hand it is `raw_ending: raw`. Each program of a setup has
 its own setting.
 
@@ -96,7 +96,7 @@ its own setting.
 
 ### Recordings on the linked computers
 
-The data viewer also shows what Main and Listeners have saved on their own computers: images, ePhys, auxiliary recordings with their trigger channels,
+The data viewer also shows what Main and Listeners have saved on their own computers: images, ephys, auxiliary recordings with their trigger channels,
 stimulation, behaviour camera. Files with the same stack ID are shown together, whichever computer has them; a channel that both have is taken
 from this one. The programs find each other through the *File with the running stack ID*, which they share already.
 
@@ -124,6 +124,7 @@ the details of the recordings (events, ROIs, frame lists) share the folder for t
 | `_acq.json` | optional, off by default. Everything: schedule, ROI, board clock, devices, result of the frame checks |
 | `.h5` | optional: a lossless compressed copy beside the `.wid`, verified against it. The Imaging page says when it is on |
 | `_chXXX_frames.csv` | only when frames were lost. Per frame: camera counter (gaps are lost frames), arrival time, and whether it is a blank one in the place of a lost frame |
+| `_chXXX_framelog.csv` | optional (Settings, *Storage*, *Save the details of each frame in a table*): on for new setups, off for those of the lab. One row for each frame: begin and end, camera counter, arrival, blank or not, saturated pixels, and how long the opto laser or another stimulation was on in it |
 | `_stim.csv` | every laser pulse: time, target, galvo volts, power, and the frame of each camera |
 | `_miniscope.csv` | only of a [miniscope](miniscope.md#files): per image its times, the orientation of the head, light, gain and focus |
 | `_ch525-corrected.wid`, `.wii`, `.csv` | only if it was asked for in the data viewer: a [corrected copy](miniscope.md#corrected-copy) of a miniscope recording |
@@ -132,6 +133,7 @@ the details of the recordings (events, ROIs, frame lists) share the folder for t
 | `_events.csv`, `_trigger_….py` | [behaviour events](triggers.md#files) of the auxiliary recorder: air puffs, water and events of your own, with the time of the trigger; and the scripts that were used as triggers |
 | `_bonsai.csv` | messages from and to [Bonsai](bonsai.md#file) during the recording |
 | `_harp.csv` | inputs and camera triggers of a [Harp Behavior board](harp.md#inputs), with the time of its own clock |
+| `_inputs.csv` | the same of a [microcontroller](microcontrollers.md#inputs) |
 | `_estim.csv` | pulses of ECT, TMS, DBS, transcranial, tTIS and tDCS stimulation and your own modules: module, line, begin and end, shape, volts (µA through an electrode), frame. See [Stimulation](stimulation.md#what-is-saved) |
 | `_opto.yaml`, `_galvo_calibration.yaml` | the stimulation plan and the calibration used |
 
@@ -145,6 +147,7 @@ One pair of `.bin` and `.ini` per channel, in the format of the present program.
 | `_ch525.ini`, `_ch610.ini` | settings, see below |
 | `_acq.json` | optional, off by default. Everything: plan, changes during the recording, depths, laser power and gain, stage positions, devices, result of the frame checks |
 | `_frames.csv` of each movie | only when frames were lost: which ones. A blank frame is in the place of each, so the times stay right |
+| `_framelog.csv` | optional (Settings, *Storage*, *Save the details of each frame in a table*): on for new setups, off for those of the lab. One row for each frame: begin and end, blank or not, scans averaged, stage, depth, piezo, laser power, wavelength and shutter, gain of the PMTs, saturated pixels, light of the opto laser. See [two-photon.md](two-photon.md#details-of-each-frame) |
 | `_rois.json` | saved locations, stage position and mouse |
 | `_ref_ch525.png`, `_ref_ch610.png` | the mean image of each channel (and piezo layer), as 16-bit PNG |
 | `_stim.csv`, `_opto.yaml` | only with opto stimulation: every pulse with its time, frame and line; the plan |
@@ -243,7 +246,7 @@ Several programs record under one stack ID, each on its own computer and into it
 (`notes_folder` in the lab's private `rigs/lab.yaml`, see [private settings](setups-and-devices.md#private-settings); the public file has a dummy):
 
 ```
-<folder>/350/350012/rig4-2p_imaging_in.json     it takes part; the imaging program also says which auxiliary recorder, ePhys and behaviour camera belong to the setup
+<folder>/350/350012/rig4-2p_imaging_in.json     it takes part; the imaging program also says which auxiliary recorder, ephys and behaviour camera belong to the setup
 <folder>/350/350012/rig4-2p_imaging_out.json    its files are closed: names, folder, sizes, [checksums](#checksums), and problems
 ```
 
@@ -254,11 +257,29 @@ Several programs record under one stack ID, each on its own computer and into it
 
 ## NWB files
 
-A setup [made in pyRIS](setups-and-devices.md#adding-a-setup) also gets one file of each recording in the format of [Neurodata Without Borders](https://nwb.org),
-`S1-T350012.nwb`, in the save folder. Programs that read NWB open it, and so does the data viewer. The setups in `rigs/` keep their files as they are. Settings,
+A setup [made in pyRIS](setups-and-devices.md#adding-a-setup) works with [NWB](https://nwb.org) from the start. The setups in `rigs/` keep their files as they are.
+
+### Images straight into NWB
+
+Each channel is recorded into one file that needs no other beside it: `S1-T350012_ch525.nwb`, instead of `.wid` and `.wii`, or `.bin` and `.ini`. Settings, *Storage*,
+*Record images straight into NWB* changes it.
+
+- **What is in it:** the images, and in `general/pyris/settings` everything that the `.wii` or `.ini` says. If images were lost, `general/pyris/frames` says which.
+- **As fast as the usual files:** the file is made with room for all images before the first one comes. During the recording only the images are written.
+- **After a crash** the file opens with all images that were written. Beside a file that is not closed yet there is a small `.nwb.places`.
+- **Images are [image, line, pixel]**, as the camera or the scanner gives them, and the dimensions are labelled so. NWB has [image, x, y]: a program that does not look at the
+  labels shows them mirrored at the diagonal. In the file of the whole recording, below, they are turned.
+- **A name with a number at its end** (`_ch525_2.nwb`) has the images that were more than planned. The data viewer shows both as one movie.
+- **Windows** reserves the room for all planned images when the file is made. What is not used is given back at the end.
+- The lab's MATLAB functions for `.wid` and `.bin` do not read these files; `h5read` does. Fiber recordings are not recorded into NWB.
+
+### One file of the whole recording
+
+Such a setup also gets one file of each recording in the format of [Neurodata Without Borders](https://nwb.org),
+`S1-T350012.nwb`, in the save folder. Programs that read NWB open it, and so does the data viewer. Settings,
 *General* changes it for a setup.
 
-- **When:** after the recording. pyRIS records into the raw files as always, because an NWB file cannot be read any more if the program is killed while it is written.
+- **When:** after the recording. Signals, videos and images are recorded into files of their own first.
   Until it is complete it is called `.nwb.partial`.
 - **What is in it:** images, signals and pulses with their times, and every original file, losslessly compressed. A video (`.avi`) stays beside it.
 - **Checked before it gets its name:** pyRIS reads it back and compares every original by its [checksum](#checksums). If one differs, there is no file, and pyRIS says so.
@@ -291,7 +312,7 @@ button, *Checksums*.
 | **SHA-256** | slower, but Windows can check it without pyRIS: `certutil -hashfile <file> SHA256` |
 | **both** | slowest: two independent checks of every file |
 
-Every checksum is saved with its kind. So files stay checkable after a change, also older ones with BLAKE2b.
+Every checksum is saved with its kind. So files stay checkable after a change.
 
 ## All files of a recording in one
 
@@ -305,7 +326,7 @@ uv run pyris-combine --restore S1-T350012.h5 --out <folder>
 ```
 
 - **As NWB for other programs:** `--nwb` makes the [NWB file](#nwb-files), with the images in it.
-- **The images of the microscope** (`.wid`, `.bin`) stay files of their own, to be deleted as before once their Adata file is made and checked. The `.h5` has their name,
+- **The images of the microscope** (`.wid`, `.bin`, `_ch525.nwb`) stay files of their own, to be deleted as before once their Adata file is made and checked. The `.h5` has their name,
   checksum and the time of every image, also when they are gone. With `--images` they are put into it, losslessly compressed.
 - **Nothing is lost:** every other original comes out of the file again, byte for byte. This is tried before the file gets its name; until then it ends in `.h5.partial`.
 - **One clock:** time 0 is the start trigger, by the clock of the images. Nothing is resampled: every signal keeps its samples, and gets a start and a rate in the time of

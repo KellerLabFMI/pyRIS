@@ -567,6 +567,15 @@ wheels = [
 ]
 
 [[package]]
+name = "labjack-ljm"
+version = "1.23.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/08/50/393ea6095093c69b71446375499794940a1306a4765c64e3f0dfcc7768b6/labjack-ljm-1.23.0.tar.gz", hash = "sha256:9d47838c59a74468b81de348689c6c534214bb93ee5a99b91c94b291cd4a49c0", size = 20811, upload-time = "2023-12-04T22:33:42.83Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ae/0e/d9cc7e3115ce34008da045adda75b4f3f2ffe157fac878b6f60e71644d36/labjack_ljm-1.23.0-py2.py3-none-any.whl", hash = "sha256:88bca9fb2cfa2d57e5d17f495d86d2d2e929f5129b8ca4331987fc50abfee210", size = 21359, upload-time = "2023-12-04T22:33:41.764Z" },
+]
+
+[[package]]
 name = "liffile"
 version = "2026.12.12"
 source = { registry = "https://pypi.org/simple" }
@@ -588,6 +597,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/d6/42/7307c420a8571c10f5a10ecc9f5cccbb433093f4ba69e03f32efb09e05e6/markdown_it_py-4.4.0.tar.gz", hash = "sha256:fd3818d620986c906b06e15cd8d2013a55fe58c948ce1fe6f2ebf926145a0503", size = 266697, upload-time = "2026-12-16T14:30:19.294Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/18/9e/fe8e0e95757f448e97099819bdfcd0efeea28b85abb4944c13fa9165fe16/markdown_it_py-4.4.0-py3-none-any.whl", hash = "sha256:54aabf22be5c222fb6267aa11bed4c616658c7cee1ba0dc9bd87a1e3258395ad", size = 100181, upload-time = "2026-12-16T14:30:17.97Z" },
+]
+
+[[package]]
+name = "mcculw"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/ce/b6/6660584a8b05f9325114949eae71778dc4abcee1b544e147cf1a3a64ec82/mcculw-1.0.0.tar.gz", hash = "sha256:233e0146798c184c02250ed2a9518642c924c09da4b826ba0014244e76198665", size = 85981, upload-time = "2020-08-25T20:06:02.31Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b9/d6/f296a574d444a28038db26b4b30c130412ccfb7cb32c39e2b5dc7819fe22/mcculw-1.0.0-py2.py3-none-any.whl", hash = "sha256:2c7f97b6f5a498c1543f784b0a6813fcd762d3de253a98b7eedf931a8b7af6cd", size = 89369, upload-time = "2020-08-25T20:05:59.498Z" },
 ]
 
 [[package]]
@@ -820,6 +838,21 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/0c/04/6cc16162d2d5eb6ad480bb94d41056db3aae16f89929ae846e05c4f6f536/protobuf-7.37.1-cp310-abi3-win32.whl", hash = "sha256:f2451de396a6af66a83f30ee5fdbbe45bd3d1e85f5c3b56b30715140560e5a5e", size = 459864, upload-time = "2026-12-18T21:01:31.807Z" },
     { url = "https://files.pythonhosted.org/packages/42/58/ad17a11e101083565f338e9d21aa31bff4a10a81cbfec25f3dc6153bee11/protobuf-7.37.1-cp310-abi3-win_amd64.whl", hash = "sha256:95e9203bdda228df098d4edee78602d00d31939189cddebd488e2c3990834cc8", size = 473735, upload-time = "2026-12-18T21:01:33.124Z" },
     { url = "https://files.pythonhosted.org/packages/f3/bc/b6e53029e29a62f5c1d0390027f4e05232454fa94a4dc888e99aaa7d78ae/protobuf-7.37.1-py3-none-any.whl", hash = "sha256:4bd055200f6efc2ce1a7bdfc73c9849092b2c12b3a3f6be4d39cc1d1c4a7331d", size = 181457, upload-time = "2026-12-18T21:01:34.288Z" },
+]
+
+[[package]]
+name = "pycbsdk"
+version = "10.9.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cffi" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/83/42/5d16d55b9a23ee088f20f6d3b40a29668a16a64912c9414be8a786bd04ac/pycbsdk-10.9.1.tar.gz", hash = "sha256:8ea171aae303fcc53ffc8dc6dd86e53d78ee90eca9f9c8522be8e6c03d713468", size = 109921, upload-time = "2026-12-06T21:49:24.431Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/2d/60/7270f70eb34572a00daaeb7ee1e690472da977780fda54dc26053d2d6e5b/pycbsdk-10.9.1-py3-none-macosx_26_0_universal2.whl", hash = "sha256:e9743f6b7db91d5c2b70d34a9097d670db76a465cee1e66bb827bf21923f16a3", size = 840166, upload-time = "2026-12-06T21:49:19.319Z" },
+    { url = "https://files.pythonhosted.org/packages/71/3d/eca1e6173ea138a688afd9cbe356d1e16b19893cb0704d25f353b9af61e2/pycbsdk-10.9.1-py3-none-manylinux_2_39_aarch64.whl", hash = "sha256:300d771b14cdba691d98ea87eec80354843e9609f7b6b0ee50a6e0bed3e8cc2d", size = 530248, upload-time = "2026-12-06T21:49:20.912Z" },
+    { url = "https://files.pythonhosted.org/packages/b0/1e/86debc889560872d5bb7b5f5ea98d92d0b5c008f7ca1b5e93c62e482dc46/pycbsdk-10.9.1-py3-none-manylinux_2_39_x86_64.whl", hash = "sha256:d0dd55ca817ec51398451930fad16e0275e4bc1c1185b68d80450989c3afcd0e", size = 601899, upload-time = "2026-12-06T21:49:22.279Z" },
+    { url = "https://files.pythonhosted.org/packages/90/57/5c33d4f44132b7041bc42918dcea5131086ac49381cedcb1d02bcad21937/pycbsdk-10.9.1-py3-none-win_amd64.whl", hash = "sha256:9f2bd01a18cb05b4b82b6d9052d45275febed7d8c927cc266385bc313c60e4d9", size = 370159, upload-time = "2026-12-06T21:49:23.365Z" },
 ]
 
 [[package]]
@@ -1065,47 +1098,65 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
-behaviour = [
+analog-in-labjack = [
+    { name = "labjack-ljm" },
+]
+analog-in-mcc = [
+    { name = "mcculw", marker = "sys_platform == 'win32'" },
+    { name = "uldaq", marker = "sys_platform != 'win32'" },
+]
+ball-mouse = [
+    { name = "pyvisa" },
+]
+behaviour-board-harp = [
+    { name = "harp-behavior" },
+    { name = "harp-serial" },
+]
+behaviour-camera = [
     { name = "av" },
     { name = "harvesters" },
     { name = "onnxruntime" },
 ]
-cameras = [
-    { name = "harvesters" },
+camera-andor = [
     { name = "pylablib-lightweight" },
 ]
-hardware = [
-    { name = "pco" },
+camera-basler = [
+    { name = "harvesters" },
 ]
-harp = [
-    { name = "harp-behavior" },
-    { name = "harp-serial" },
+camera-flir = [
+    { name = "harvesters" },
 ]
-manipulators = [
-    { name = "sensapex" },
+camera-hamamatsu = [
+    { name = "pylablib-lightweight" },
 ]
-miniscope = [
+camera-miniscope = [
     { name = "cv2-enumerate-cameras" },
     { name = "opencv-python-headless" },
 ]
-photometrics = [
+camera-pco = [
+    { name = "pco" },
+]
+camera-photometrics = [
     { name = "pyvcam" },
 ]
-spines = [
-    { name = "onnxruntime" },
-]
-twophoton = [
+digitizer-ni-flexrio = [
     { name = "nifpga" },
 ]
-vr = [
+electrodes-blackrock = [
+    { name = "pycbsdk" },
+]
+electrodes-xdaq = [
+    { name = "pyxdaq" },
+]
+find-cells-spines = [
+    { name = "onnxruntime" },
+]
+manipulator-sensapex = [
+    { name = "sensapex" },
+]
+vr-screen = [
     { name = "glfw" },
     { name = "moderngl" },
-]
-vrcontrol = [
-    { name = "pyvisa" },
-]
-xdaq = [
-    { name = "pyxdaq" },
 ]
 
 [package.dev-dependencies]
@@ -1122,44 +1173,50 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "av", marker = "extra == 'behaviour'" },
+    { name = "av", marker = "extra == 'behaviour-camera'" },
     { name = "blake3", specifier = ">=1.0.8" },
     { name = "cryptography" },
-    { name = "cv2-enumerate-cameras", marker = "extra == 'miniscope'", specifier = ">=1.3" },
+    { name = "cv2-enumerate-cameras", marker = "extra == 'camera-miniscope'", specifier = ">=1.3" },
     { name = "czifile", specifier = ">=2026.12.12" },
-    { name = "glfw", marker = "extra == 'vr'" },
+    { name = "glfw", marker = "extra == 'vr-screen'" },
     { name = "h5py" },
-    { name = "harp-behavior", marker = "extra == 'harp'", specifier = ">=3.4,<4" },
-    { name = "harp-serial", marker = "extra == 'harp'", specifier = ">=0.5,<0.6" },
-    { name = "harvesters", marker = "extra == 'behaviour'", specifier = ">=1.4.3,<1.5" },
-    { name = "harvesters", marker = "extra == 'cameras'", specifier = ">=1.4.3,<1.5" },
+    { name = "harp-behavior", marker = "extra == 'behaviour-board-harp'", specifier = ">=3.4,<4" },
+    { name = "harp-serial", marker = "extra == 'behaviour-board-harp'", specifier = ">=0.5,<0.6" },
+    { name = "harvesters", marker = "extra == 'behaviour-camera'", specifier = ">=1.4.3,<1.5" },
+    { name = "harvesters", marker = "extra == 'camera-basler'", specifier = ">=1.4.3,<1.5" },
+    { name = "harvesters", marker = "extra == 'camera-flir'", specifier = ">=1.4.3,<1.5" },
     { name = "hdf5plugin" },
     { name = "imagecodecs" },
+    { name = "labjack-ljm", marker = "extra == 'analog-in-labjack'", specifier = ">=1.23,<2" },
     { name = "liffile", specifier = ">=2026.12.12" },
-    { name = "moderngl", marker = "extra == 'vr'" },
+    { name = "mcculw", marker = "sys_platform == 'win32' and extra == 'analog-in-mcc'", specifier = ">=1.0,<2" },
+    { name = "moderngl", marker = "extra == 'vr-screen'" },
     { name = "nd2", specifier = ">=0.12.1" },
     { name = "nidaqmx" },
-    { name = "nifpga", marker = "extra == 'twophoton'" },
+    { name = "nifpga", marker = "extra == 'digitizer-ni-flexrio'" },
     { name = "numpy" },
     { name = "oiffile", specifier = ">=2026.10.15" },
-    { name = "onnxruntime", marker = "extra == 'behaviour'" },
-    { name = "onnxruntime", marker = "extra == 'spines'" },
-    { name = "opencv-python-headless", marker = "extra == 'miniscope'", specifier = ">=4.11" },
-    { name = "pco", marker = "extra == 'hardware'" },
-    { name = "pylablib-lightweight", marker = "extra == 'cameras'", specifier = ">=1.4.3,<1.5" },
+    { name = "onnxruntime", marker = "extra == 'behaviour-camera'" },
+    { name = "onnxruntime", marker = "extra == 'find-cells-spines'" },
+    { name = "opencv-python-headless", marker = "extra == 'camera-miniscope'", specifier = ">=4.11" },
+    { name = "pco", marker = "extra == 'camera-pco'" },
+    { name = "pycbsdk", marker = "extra == 'electrodes-blackrock'", specifier = ">=10.9,<11" },
+    { name = "pylablib-lightweight", marker = "extra == 'camera-andor'", specifier = ">=1.4.3,<1.5" },
+    { name = "pylablib-lightweight", marker = "extra == 'camera-hamamatsu'", specifier = ">=1.4.3,<1.5" },
     { name = "pynwb", specifier = ">=4.3" },
     { name = "pyqtgraph" },
     { name = "pyserial", specifier = ">=3.5" },
     { name = "pyside6-essentials", specifier = ">=6.7.3,<6.8" },
-    { name = "pyvcam", marker = "extra == 'photometrics'" },
-    { name = "pyvisa", marker = "extra == 'vrcontrol'" },
-    { name = "pyxdaq", marker = "extra == 'xdaq'", specifier = ">=0.8,<0.9" },
+    { name = "pyvcam", marker = "extra == 'camera-photometrics'" },
+    { name = "pyvisa", marker = "extra == 'ball-mouse'" },
+    { name = "pyxdaq", marker = "extra == 'electrodes-xdaq'", specifier = ">=0.8,<0.9" },
     { name = "pyyaml" },
     { name = "scipy" },
-    { name = "sensapex", marker = "extra == 'manipulators'", specifier = ">=1.504.7,<1.505" },
+    { name = "sensapex", marker = "extra == 'manipulator-sensapex'", specifier = ">=1.504.7,<1.505" },
     { name = "tifffile", specifier = ">=2026.12.12" },
+    { name = "uldaq", marker = "sys_platform != 'win32' and extra == 'analog-in-mcc'", specifier = ">=1.2.3,<2" },
 ]
-provides-extras = ["hardware", "photometrics", "cameras", "twophoton", "spines", "behaviour", "vrcontrol", "miniscope", "xdaq", "harp", "manipulators", "vr"]
+provides-extras = ["camera-pco", "camera-photometrics", "camera-hamamatsu", "camera-andor", "camera-basler", "camera-flir", "camera-miniscope", "digitizer-ni-flexrio", "electrodes-xdaq", "manipulator-sensapex", "behaviour-board-harp", "analog-in-labjack", "analog-in-mcc", "electrodes-blackrock", "ball-mouse", "behaviour-camera", "vr-screen", "find-cells-spines"]
 
 [package.metadata.requires-dev]
 coverage = [{ name = "coverage", specifier = ">=7.10" }]
@@ -1480,6 +1537,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/d8/89/2bd035df331499589fc92e59375c17c6cea6a500453b2c5f6a6ec9572825/tzlocal-5.4.5.tar.gz", hash = "sha256:ba976898bad27945178c9ca25c222c19e322b30c10342b9f40b46714f70d2d5f", size = 31483, upload-time = "2026-10-22T09:09:26.38Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/7b/c1/9be4e1a8a30db8729a86628073910e56f85aaf8a659e053f376a2e6ea5a8/tzlocal-5.4.5-py3-none-any.whl", hash = "sha256:ecab534f6d65d9deb4c4ea52c121ab6dd5958e9b878e71dcb102578269752454", size = 18215, upload-time = "2026-10-22T09:09:24.447Z" },
+]
+
+[[package]]
+name = "uldaq"
+version = "1.2.3"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/9d/9d/cae9cbdb8285730e8c7a6eae85f6120330a8e833a97cec95d9e288c3dfba/uldaq-1.2.3.tar.gz", hash = "sha256:2d405ead334bb4e37c20b72d8ec498f0e372b08f1d3323f622abe0581ac28b98", size = 94936, upload-time = "2021-11-12T21:59:06.076Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d8/7a/1335cf0fc8db9ffa283307b321686d2283abc22abc07ba2cecb8e1222544/uldaq-1.2.3-py2.py3-none-any.whl", hash = "sha256:44e29c0951d0c9a2b982f57ba85db0625a321717640a265cd64df51a6b61af82", size = 67060, upload-time = "2021-11-12T21:59:04.087Z" },
 ]
 
 [[package]]

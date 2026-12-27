@@ -43,15 +43,15 @@ class HeadPanel(theme.Panel):
             self.plots.append(plot)
             self.body.addWidget(plot, 1)
         self.level_btn = QtWidgets.QPushButton("Head is level now")
-        self.level_btn.setToolTip("Press while the head is held level, nose straight ahead: heading, pitch and roll count from there, so that it does not matter how\n"
-                                  "the miniscope is tilted on the head. Kept for the next start. The files keep what the sensor gave.")
+        self.level_btn.setToolTip("Press while the head is held level, nose straight ahead: heading, pitch and roll count from there. Kept for the "
+                                  "next start. The files keep what the sensor gave")
         self.level_btn.clicked.connect(lambda _=False: self.level_wanted.emit(True))
         self.sensor_btn = QtWidgets.QPushButton("Undo")
         self.sensor_btn.setToolTip("Show the angles as the sensor gives them")
         self.sensor_btn.clicked.connect(lambda _=False: self.level_wanted.emit(False))
         self.nose_btn = QtWidgets.QPushButton("Nose is down now")
-        self.nose_btn.setToolTip("Then tilt the head with its nose down by 30° or more and press this: pyRIS sees from it which way the nose points in the sensor.\n"
-                                 "Without it pitch and roll can be mixed up, because the sensor does not say how it was built in.")
+        self.nose_btn.setToolTip("Then tilt the head with its nose down by 30° or more and press this, so that pyRIS knows where the nose points. "
+                                 "Without it pitch and roll can be mixed up")
         self.nose_btn.clicked.connect(lambda _=False: self.nose_wanted.emit())
         self.body.addLayout(theme.side_by_side((self.level_btn, 1), (self.sensor_btn, 0)))
         self.body.addWidget(self.nose_btn)

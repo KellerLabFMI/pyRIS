@@ -161,8 +161,9 @@ class PsfPage(QtWidgets.QWidget):
         w.valueChanged.connect(lambda v: self._set(key, v))
         return w
 
-    def _text(self, key, hint):
+    def _text(self, key, hint, tip):
         w = QtWidgets.QLineEdit(str(self.cfg[key] or ""))
+        w.setToolTip(tip)
         w.setPlaceholderText(hint)
         w.textChanged.connect(lambda v: self._set(key, v.strip()))
         return w
@@ -174,9 +175,10 @@ class PsfPage(QtWidgets.QWidget):
         self.bead = self._spin("bead_um", 0, 10, 3, 0.05, " µm", "Diameter as given by the maker. It is taken out of the measured widths. Beads of "
                                "0.1 to 0.2 µm are smaller than the PSF, so their exact size matters little.")
         theme.word_at_lowest(self.bead, "enter it")
-        self.bead_name = self._text("bead_name", "maker, colour, lot")
-        self.objective = self._text("objective", "e.g. 16x 0.8 W")
+        self.bead_name = self._text("bead_name", "maker, colour, lot", "Which beads they are. Saved with the measurement")
+        self.objective = self._text("objective", "e.g. 16x 0.8 W", "The objective that is in place. Saved with the measurement")
         self.note = QtWidgets.QLineEdit()
+        self.note.setToolTip("Anything to remember about this measurement")
         self.note.setPlaceholderText("saved with it")
         self.zoom = self._spin("zoom", 1.5, MAX_ZOOM, 1, 1, " x", "Smaller field with the same number of pixels: both scanners move less")
         self.range = self._spin("range_um", 2, 200, 1, 1, " µm", "Above and below the present depth. About 3 times the expected width in z",

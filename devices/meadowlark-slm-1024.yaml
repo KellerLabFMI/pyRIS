@@ -1,0 +1,23 @@
+# Data sheet HSP/UHSP 1024 x 1024, rev. 08/22: 17.4 mm, 8 bits, 488 to 1650 nm by version. At 1064 nm the liquid crystal follows within 5.5 ms (HSP)
+# or 2.0 ms (UHSP): slm.settle_ms. The highest intensity is not in it: ask the maker before a pulsed laser is let in. Not run on a rig yet.
+name: Meadowlark SLM 1024 x 1024 (HSP, UHSP)
+what: "Splits the beam of the stimulation laser into one spot for each target; on a PCIe card, over the maker's library"
+kind: slm
+driver: meadowlark
+automatic: false
+settings:
+  slm:
+    pixels: [1024, 1024]
+    pitch_um: 17.0
+details:
+  Image: "1024 x 1024 pixels of 17 µm"
+  Wavelength: "488 to 1650 nm, by version"
+  Response at 1064 nm: "3.4 or 5.5 ms (HSP), 1.7 or 2.0 ms (UHSP), by coating"
+  Connection: "PCIe card"
+limits:
+  - "Ask the maker how much light it stands before you let a pulsed laser in."
+  - "It needs the LUT file for the wavelength of the laser."
+  - "The light that it does not bend stays in the middle: block it in the light path. Targets near it are refused."
+  - "The pattern changes only in the dark. A pulse whose pattern is not there in time stays dark."
+  - "Without a modulator for the laser, all patterns of a recording have to need the same power."
+source: https://photonics.laser2000.co.uk/wp-content/uploads/2022/10/SLM-HSP-UHSP-1024-x-1024-Data-Sheet-Rev.0822.pdf

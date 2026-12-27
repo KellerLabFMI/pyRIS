@@ -63,10 +63,8 @@ class PiezoPanel(theme.Panel):
         self.steps = QtWidgets.QCheckBox("Stand still at each layer")
         self.steps.setChecked(a["piezo_movement"] == STEPS)
         lines = int(piezo["retrace_lines"])
-        self.steps.setToolTip(f"Off: the piezo moves at one speed through all layers and goes back in the last {lines} lines of the last layer, so "
-                              "the images are slightly tilted in z. "
-                              f"On: it goes to the next layer in the first {lines} lines of each image and then stands still. "
-                              "The layers are at the same depths, on and off.")
+        self.steps.setToolTip(f"On: each layer is flat, because the piezo moves only in the first {lines} lines of an image. Off: it moves all the "
+                              "time, so the images are slightly tilted in z")
         self.steps.setVisible(not self.lens)
         v.addWidget(self.steps)
         self.words = theme.ElidedLabel()
@@ -119,12 +117,12 @@ class PiezoPanel(theme.Panel):
             self.words.setText("")  # what is wrong is said below the acquisition
         elif self.lens:
             self.words.setText(f"{scan.rate_hz:.4g} Hz" + (f" each, down to {scan.planes_um[-1]:g} µm below the focus" if scan.layers > 1 else ""))
-        elif scan.layers == 1:
+        elif scan.depths == 1:
             self.words.setText(f"Piezo off, it stands at {scan.piezo_v[0]:g} V. {scan.rate_hz:.4g} Hz")
         else:
             apart = f", {scan.layer_um:.1f} µm apart" if scan.layer_um else ", µm not measured"
             at = "Middle of the layers at " if scan.piezo_movement == STEADY else "Layers at "
-            self.words.setText("Layers at " + ", ".join(f"{x:.2f}".rstrip("0").rstrip(".") for x in scan.piezo_v) + f" V{apart}. {scan.rate_hz:.4g} Hz each", detail=at + ", ".join(f"{x:g}" for x in scan.piezo_v) + f" V{apart}. "
+            self.words.setText("Layers at " + ", ".join(f"{x:.2f}".rstrip("0").rstrip(".") for x in scan.piezo_v[::scan.lasers]) + f" V{apart}. {scan.rate_hz:.4g} Hz each", detail=at + ", ".join(f"{x:g}" for x in scan.piezo_v[::scan.lasers]) + f" V{apart}. "
                                f"{scan.frame_rate_hz:.4g} frames per second, {scan.rate_hz:.4g} of each layer")
 
     def update_state(self):

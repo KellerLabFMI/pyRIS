@@ -1,0 +1,18 @@
+# Gooch & Housego, drivers of the series 2910 with analog modulation: 0 to +1 V at 50 ohm, never beyond +-1.5 V. Not run on a rig yet.
+name: Gooch & Housego AOM, driver 2910
+what: "AOM with an analog driver of the series 2910, 0 to 1 V. Its input has 50 ohm: use an amplifier"
+kind: power
+driver: pockels_cell
+automatic: false
+settings:
+  power:
+    limit_v: [0.0, 1.0]
+details:
+  Input: "0 to 1 V, 50 ohm"
+  Highest input: "±1.5 V"
+limits:
+  - "Its input has 50 ohm, too little for an NI output: put an amplifier in between."
+  - "More than 1.5 V at its input can break it."
+  - "Its voltages with the least and the most light have to be measured and entered."
+  - "It needs a free analog output of an NI board."
+source: https://www.lasercomponents.com/fileadmin/user_upload/home/Datasheets/gooch-housego/acousto-optic-modulators-driver-2910-series.pdf

@@ -33,3 +33,12 @@ settings:
     timestamp: none  # the number comes with each frame
     readout_overlap: false  # overlap mode off: exposure, then readout
     frame_overhead_us: 100  # CHECK
+details:
+  Connection: "CoaXPress or USB 3"
+  Software: "Andor SDK3"
+  Noise: "1.6 electrons at 16 bit, 1.0 at 12 bit"
+  Full pixel: "42,000 electrons at 16 bit"
+limits:
+  - "Over USB 3 only 40 images per second at full frame."
+  - "It is not found by itself: how it calls itself is not known."
+source: https://andor.oxinst.com/assets/uploads/products/andor/documents/andor-sona-scmos-specifications.pdf

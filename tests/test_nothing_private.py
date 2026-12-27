@@ -18,7 +18,7 @@ from pyris.engine.config import LAB_REPO, REPO_ROOT, read_yaml
 SEP = r"(?:\\{1,2}|/)"
 PART = r"[^\\/:*?\"'`<>|\n]+"
 FOLDER = re.compile(rf"(?<![A-Za-z])[A-Za-z]:{SEP}({PART}){SEP}{PART}")  # two levels or more: one level says nothing about a computer
-OF_USER = re.compile(rf"(?i)(?:\bRawData|(?<=[\\/])Users|/home){SEP}\w")
+OF_USER = re.compile(rf"(?i)(?:\bRawData|(?<=[\\/])Users|(?<!\w)/home){SEP}\w")  # a home folder begins the path: .../upload/home/... is part of a web address
 SERVER = re.compile(r"(?:(?<![\w\\:>)])(?:\\{4}|\\{2})|(?<=[\"'\s=])//)([A-Za-z][\w.-]+)(?:\\{1,2}|/)\w")
 COMPUTER = re.compile(r"(?i)\b[a-z]{3,}-rig\d+-\w+")  # our setups are called rig<n>-..., computers have a word before it
 # folders that every Windows PC has, made-up ones

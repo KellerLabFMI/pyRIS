@@ -25,6 +25,7 @@ class LabConfigDialog(QtWidgets.QDialog):
         lay.addWidget(theme.label("The private settings of your lab: names of the computers, folders on the server, serial numbers. One folder for all computers, for "
                                   "example on the file server. This computer keeps a copy and brings it up to date at each start.", wrap=True))
         self.edit = QtWidgets.QLineEdit(config.shared_lab())
+        self.edit.setToolTip("The path as this computer reaches it, for example \\\\server\\lab-config")
         self.edit.setAccessibleName("Folder of lab-config")
         self.edit.setPlaceholderText("Empty: the folder lab-config beside that of pyRIS")
         lay.addWidget(theme.form_field("Folder of lab-config", theme.folder_row(self.edit, self._browse)))
@@ -33,6 +34,8 @@ class LabConfigDialog(QtWidgets.QDialog):
         row = QtWidgets.QHBoxLayout()
         cancel, self.make_btn, self.use_btn = (QtWidgets.QPushButton(t) for t in ("Cancel", "Make a template here", "Use this folder"))
         self.make_btn.setToolTip("Makes the folder with a README and a file for each setup, to be filled in. Existing files are not changed")
+        cancel.setToolTip("Leaves everything as it was")
+        self.use_btn.setToolTip("From now on pyRIS reads the private settings of the lab from this folder")
         set_kind(cancel, "quiet")
         set_kind(self.use_btn, "primary")
         self.use_btn.setDefault(True)

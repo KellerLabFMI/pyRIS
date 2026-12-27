@@ -6,3 +6,8 @@ kind: amplifier
 driver: multiclamp
 automatic: false
 settings: {}
+details:
+  Software: "MultiClamp Commander, open on this computer"
+limits:
+  - "pyRIS reads its mode and gains, but cannot change them: do that in the Commander."
+  - "Its signals are recorded by an NI board, which has to be chosen too."

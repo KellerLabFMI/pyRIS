@@ -6,3 +6,15 @@ kind: electrodes
 driver: neuropixels_onebox
 automatic: false
 settings: {}
+details:
+  Probes: "1.0; 2.0 with one or four shanks"
+  Rate: "30 kHz, LFP band 2.5 kHz"
+  Connection: "USB 3"
+  Software: "Open Ephys with the plugin Neuropixels PXI"
+limits:
+  - "One probe at a time in one setup."
+  - "384 of the electrodes at once: two that share a channel cannot be recorded together."
+  - "No impedances, and no current through the electrodes."
+  - "Without the calibration files of imec the probe is refused, unless you allow it."
+  - "Its twelve analog inputs are not recorded: they run on another clock."
+  - "Only with Windows."

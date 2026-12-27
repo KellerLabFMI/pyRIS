@@ -5,3 +5,10 @@ kind: ball
 driver: quadrature_encoder
 automatic: false
 settings: {}
+details:
+  Pulses in one turn: "4 to 1024"
+  Highest rate: "160 kHz"
+  Supply: "5 to 24 V, or 8 to 30 V: take the one for 5 V"
+limits:
+  - "It measures forwards and backwards only, not whether a ball turns."
+source: https://www.farnell.com/datasheets/1702880.pdf

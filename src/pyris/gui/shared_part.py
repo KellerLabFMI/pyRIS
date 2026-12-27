@@ -34,6 +34,7 @@ class SharedPart(QtWidgets.QWidget):
         self.role = theme.label("", wrap=True)
         lay.addWidget(self.role)
         self.main = QtWidgets.QComboBox()
+        self.main.setToolTip("The setup whose start trigger this computer follows")
         self.main_field = theme.form_field("Main that starts the recordings", self.main)
         self.main.addItem("Not chosen", "")
         for r in rigs.rigs().values():
@@ -42,6 +43,7 @@ class SharedPart(QtWidgets.QWidget):
         self.main.activated.connect(self._entered)
         lay.addWidget(self.main_field)
         self.folder = QtWidgets.QLineEdit()
+        self.folder.setToolTip("With it this computer finds the stack ID and the settings of the Main by itself")
         self.folder.editingFinished.connect(self._entered)
         row = QtWidgets.QWidget()
         row.setLayout(theme.folder_row(self.folder, self._browse))
@@ -49,6 +51,7 @@ class SharedPart(QtWidgets.QWidget):
         self.folder_field = theme.form_field("Shared folder of the Main, as this computer reaches it", row)
         lay.addWidget(self.folder_field)
         self.own = QtWidgets.QLineEdit()
+        self.own.setToolTip("Enter this path at the Listeners, as they reach it over the network")
         self.own.setReadOnly(True)
         self.own_field = theme.form_field("Shared folder on this computer", self.own)
         lay.addWidget(self.own_field)

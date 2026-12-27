@@ -249,12 +249,13 @@ def aux(tmp_path):
     """The recorder with simulated devices, and with what a new setup can have beside it."""
     engines = []
 
-    def make(first_s=1.0, high_s=1.0, bonsai=(), harp=(), **hardware):
+    def make(first_s=1.0, high_s=1.0, bonsai=(), harp=(), micro=(), **hardware):
         cfg = load_config(str(REPO_ROOT / "rigs" / "rig4-2p-aux" / "rig.yaml"))
         cfg.update(_simulate=True, _path=str(tmp_path / "rig.yaml"), save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0)
         cfg["hardware"].update(hardware)
         cfg["bonsai"].update(bonsai)
         cfg["harp"].update(harp)
+        cfg["microcontroller"].update(micro)
         cfg["simulation"].update(first_s=first_s, high_s=high_s, period_s=100.0)
         cfg["recorder"].update(pre_s=0.1, post_s=0.1)
         e = AuxRecEngine(cfg)
@@ -322,6 +323,14 @@ def test_the_harp_board_gives_camera_triggers_in_a_recording(aux, tmp_path):
     assert [int(r["value"]) for r in rows if r["input"] == "Camera 0"] == list(range(1, len(times) + 1))
 
 
+def test_the_simulated_microcontroller_has_its_own_names_and_file(aux, tmp_path):
+    e = aux(first_s=2.0, high_s=1.0, behaviour_board="microcontroller-inputs", micro={"inputs": "Lick = 7", "camera0": "recording", "camera0_hz": 100.0})
+    until(lambda: {"Microcontroller: Lick", "Microcontroller: Camera 0"} <= {c["name"] for c in e.stim.traces()})
+    until(lambda: e.recordings, 40)
+    rows = list(csv.DictReader(next((tmp_path / "data").rglob("*_inputs.csv")).open(encoding="utf-8")))
+    assert list(rows[0]) == ["time_s", "board_s", "input", "value"] and "Camera 0" in {r["input"] for r in rows} and not list((tmp_path / "data").rglob("*_harp.csv"))
+
+
 # ------------------------------------------------------------------ only for setups that ask for it
 @pytest.mark.parametrize("name", sorted(rigs.rigs()))
 def test_no_setup_of_the_lab_has_them(name):
@@ -330,19 +339,25 @@ def test_no_setup_of_the_lab_has_them(name):
         cfg = load_config(path)
         assert {cfg["hardware"].get(k, "none") for k in ("exchange", "behaviour_board")} == {"none"}
         assert not str(cfg["hardware"].get("valves", "")).startswith("harp") and "harp" not in path.read_text(encoding="utf-8").lower()
+        assert not {str(cfg["hardware"].get(k, "")).split("-")[0] for k in ("valves", "analog_in")} & {"microcontroller", "labjack", "mcc", "ced", "bpod"}
 
 
 def test_the_settings_of_both_only_where_they_are(tmp_path):
     from PySide6 import QtWidgets
 
     from pyris.engine.auxrec.settings import AUXREC
-    from pyris.gui.auxrec.window import BONSAI, HARP, HARP_OUT, AuxRecWindow, sections
+    from pyris.gui.auxrec.window import BONSAI, HARP, HARP_OUT, MICRO, OTHER, AuxRecWindow, sections
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     cfg = copy.deepcopy(AUXREC)
     cfg.update(save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0, _path=str(tmp_path / "rig.yaml"))
-    assert not {BONSAI, HARP, HARP_OUT} & {s[0] for s in sections(cfg)}  # a setup without them does not even show their settings
+    assert not {BONSAI, HARP, HARP_OUT, MICRO, OTHER} & {s[0] for s in sections(cfg)}  # a setup without them does not even show their settings
     cfg["hardware"].update(exchange="simulated", behaviour_board="simulated")
     assert HARP_OUT not in {s[0] for s in sections(cfg)} and HARP_OUT in {s[0] for s in sections({**cfg, "hardware": {**cfg["hardware"], "valves": "harp-behavior-valves"}})}
+
+    def names(**hardware):
+        return {s[0] for s in sections({**cfg, "hardware": {**cfg["hardware"], "behaviour_board": "none", **hardware}})} & {HARP, HARP_OUT, MICRO, OTHER}
+    assert names(behaviour_board="microcontroller-inputs") == names(valves="microcontroller-valves") == {MICRO}
+    assert names(valves="bpod-valves") == names(analog_in="labjack-inputs") == names(analog_in="ced-inputs") == names(valves="mcc") == {OTHER} and names(valves="ni") == set()
     w = AuxRecWindow(AuxRecEngine(cfg))
     try:
         w.show()
@@ -356,6 +371,8 @@ def test_the_settings_of_both_only_where_they_are(tmp_path):
             w._check({**cfg, "harp": two})
         with pytest.raises(ValueError, match="more than the 30 mA"):
             w._check({**cfg, "hardware": {**cfg["hardware"], "valves": "harp-behavior-valves"}, "harp": {**cfg["harp"], "led0_ma": 50}})
+        with pytest.raises(ValueError, match="enter the pin"):
+            w._check({**cfg, "hardware": {**cfg["hardware"], "valves": "microcontroller-valves"}, "microcontroller": {**cfg["microcontroller"], "patterns": "5: fast"}})
     finally:
         w._may_close = True
         w.close()

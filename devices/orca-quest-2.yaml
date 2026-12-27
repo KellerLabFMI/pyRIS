@@ -35,3 +35,14 @@ settings:
     timestamp: none  # the number comes with each frame
     readout_overlap: true  # the exposure may go on while the frame before is read out (manual, formula for the edge trigger)
     frame_overhead_us: 0  # as rows, above
+details:
+  Software: "Hamamatsu DCAM-API"
+  Connection: "CoaXPress or USB 3"
+  Noise: "0.43 electrons (rms), 0.30 in ultra quiet scan"
+  Full pixel: "7000 electrons"
+limits:
+  - "A pixel is full with 7000 electrons: for weak light, not for bright widefield images."
+  - "Over USB 3 only 17 images per second at full frame."
+  - "Ultra quiet scan: 25 images per second."
+  - "Two of them on one computer: not known whether Hamamatsu's driver allows it, because pyRIS runs each camera in a process of its own."
+source: https://hep.hamamatsu.com/eu/en/products/C15550-22UP.html

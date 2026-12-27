@@ -5,7 +5,7 @@
   trials    tables with a beginning and an end (intervals): events, around which the mean response can be shown
 
 The standard has the images as [time, x, y], so they are turned. A file that was written as [time, line, pixel] is seen mirrored at its diagonal: it cannot
-be told from the other. All times in it count from the start of the session. In the data viewer they count from the first image, as in every recording; without images they stay.
+be told from the other, unless its dimensions are labelled (nwbmovie.py). All times in it count from the start of the session. In the data viewer they count from the first image, as in every recording; without images they stay.
 """
 
 from __future__ import annotations
@@ -72,6 +72,11 @@ def _is_images(group) -> bool:
     return data.ndim in (3, 4) and data.dtype.kind in "buif" and min(data.shape[1:3]) > 1 and len(data) > 0 and _type(group) not in ("DecompositionSeries",)
 
 
+def _by_line(data) -> bool:
+    """[time, line, pixel]: only if the file says so."""
+    return data.ndim == 3 and data.dims[1].label == "line"
+
+
 class Nwb(File):
     by_lines = True
 
@@ -85,7 +90,8 @@ class Nwb(File):
         images = [g for g in _series(f) if _is_images(g) and not g.name.strip("/").startswith(SHOWN)]
         for g in images:
             data = g["data"]
-            n, w, h = data.shape[:3]
+            by_line = _by_line(data)
+            n, w, h = (data.shape[0], data.shape[2], data.shape[1]) if by_line else data.shape[:3]
             colours = data.ndim == 4 and _type(g) == "ImageSeries" and data.shape[3] in (3, 4)
             depths = data.shape[3] if data.ndim == 4 and not colours else 1
             first, hz, even = _clock(g)
@@ -128,6 +134,8 @@ class Nwb(File):
 
     def plane(self, part, channel, time, depth, y0, y1):
         data = part.where["data"]
+        if _by_line(data):
+            return data[time, y0:y1]
         image = data[time, :, y0:y1] if data.ndim == 3 else data[time, :, y0:y1, :] if part.samples > 1 else data[time, :, y0:y1, depth]
         return np.swapaxes(image, 0, 1)
 
@@ -145,7 +153,7 @@ class _Samples:
 
     def __init__(self, path, name: str, dtype, count: int, offset: float):
         self._h5 = h5py.File(path, "r")
-        self._data, self._dtype, self._count, self._offset = self._h5[name]["data"], dtype, count, offset
+        self._data, self._dtype, self._count, self._offset = self._h5[name], dtype, count, offset
 
     def __getitem__(self, some):
         out = np.asarray(self._data[some]).reshape(-1, self._count).astype(self._dtype, copy=False)
@@ -155,10 +163,12 @@ class _Samples:
 class Series(Source):
     """Of a fixed rate."""
 
+    SAID = WORDS
+
     def __init__(self, path, group, name: str, clock: tuple, zero: float):
         data = group["data"]
         first, self.rate, _ = clock
-        self.path, self.kind, self.label, self._name = Path(path), name, name, group.name
+        self.path, self.kind, self.label, self._name = Path(path), name, name, data.name
         self.samples, self.count = len(data), int(np.prod(data.shape[1:]))
         self.channels, scale, self._offset = _described(group, self.count)
         self.per_bit = np.full(self.count, scale)
@@ -168,7 +178,7 @@ class Series(Source):
         self._ready()
 
     def line_up(self, seconds, of="") -> None:
-        self.words = WORDS
+        self.words = self.SAID
 
     def time(self, sample, channel: int = 0):
         return self._first + sample / self.rate

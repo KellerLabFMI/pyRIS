@@ -16,16 +16,25 @@ WRAP = 1 << 32  # the boards count with 32 bits: after 40 hours at 30 kHz they b
 class CountedBoard(ElectrodeBoard):
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)
-        self._next, self._taken, self._seen = 0, 0, None
+        self._next, self._taken, self._seen, self._at = 0, 0, None, None
 
     def begin(self, first: int | None) -> None:
         """Sampling has started. first: number that the board gives to the first sample, None if any."""
-        self._next, self._taken = first, 0
+        self._next, self._taken, self._at = first, 0, None
         self.lost, self._last, self._seen = 0, None, time.perf_counter()
         self._first_at, self._firsts, self._newer = self._seen, (np.inf, np.inf), self._seen + CLOCK_S  # when the first sample was taken
 
     def ended(self) -> None:
         self._seen = None
+
+    def numbers(self, times: np.ndarray, per_s: float) -> np.ndarray:
+        """Of the samples, for a board that does not number them but says when it took each (int64, per_s in a second). Counted from sample to sample, because
+        its clock is not exactly that of the samples. Two samples are never the same one, also if that clock was set back a little."""
+        last, number = self._at or (int(times[0]) - round(per_s / self.rate), -1)
+        steps = np.maximum(1, np.rint(np.diff(times, prepend=last) * (self.rate / per_s)).astype(np.int64))
+        out = number + np.cumsum(steps)
+        self._at = int(times[-1]), int(out[-1])
+        return out
 
     def in_order(self, at: np.ndarray, samples: np.ndarray) -> np.ndarray:
         """The samples with the numbers at (int64). What is missing gets the values before it, so that the time stays right."""

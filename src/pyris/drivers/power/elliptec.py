@@ -18,6 +18,7 @@ import time
 
 from ...engine.device import Wire
 from ...engine.twophoton.devices import Power
+from ..needs import SHUTTER
 
 STATES = {1: "communication time out", 2: "mechanical time out", 3: "unknown command", 4: "value out of range", 5: "module isolated", 6: "module out of isolation",
           7: "initialising error", 8: "thermal error", 9: "busy", 10: "sensor error", 11: "motor error", 12: "out of range", 13: "over current"}
@@ -30,6 +31,7 @@ MOVE = "a move"
 class Elliptec(Power):
     driver, title = "elliptec", "Half-wave plate in a Thorlabs Elliptec mount"
     light_while_opening = True
+    needs = (SHUTTER,)
     note = "The plate turns once when pyRIS connects, to find its zero. pyRIS closes the laser's shutter before that."
     wiring = (Wire("power.com_port", "COM port of the rotation mount", "com"), Wire("power.zero_deg", "Angle with the least light (degrees)", "number"))
     ANSWER_S = 5.0  # a whole turn takes about one second

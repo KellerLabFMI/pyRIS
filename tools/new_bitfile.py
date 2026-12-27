@@ -1,6 +1,6 @@
 r"""Take a newly compiled bitfile of the NI 5772 into use, beside the present one.
 
-    uv run --extra twophoton python tools/new_bitfile.py "C:\path\to\new.lvbitx" bitfile-v0\rig.yaml bitfile-new\rig.yaml
+    uv run --extra digitizer-ni-flexrio python tools/new_bitfile.py "C:\path\to\new.lvbitx" bitfile-v0\rig.yaml bitfile-new\rig.yaml
 
 The first settings file is the one that works with the present bitfile. The new file has to be for the same card and to have the same registers and
 the same FIFO as the present one, otherwise nothing is changed. Then its signature goes into the device file (devices/ni5772-7975r-phase.yaml),

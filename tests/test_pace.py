@@ -98,10 +98,11 @@ def test_every_kind_of_window_has_the_line(rig, lines, monkeypatch, tmp_path):
             app.processEvents()
             time.sleep(0.02)
     finally:
-        w.timer.stop()
-        w.ended = True
+        for x in w.windows:  # its page ePhys has an engine of its own
+            x.timer.stop()
+            x.ended = True
+            x.engine.shutdown()
         w.close()
-        engine.shutdown()
     got = lines()
     assert "current_stack_id" not in lines.whole  # asked for four times a second by the auxiliary recorder
     assert any(re.match(r"Window .*: (idle|live|recording) for \d+ s, \d+ updates of \d+ ms", x) and "memory" in x for x in got)

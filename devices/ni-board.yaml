@@ -1,8 +1,11 @@
-# Any NI board with a hardware-timed port0 (M or X series) as the clock of a setup.
+# Any NI board with a hardware-timed port0 (X series; M series only with galvos) as the clock of a setup.
 # One file per board model, with its model name as 'match', is better: then the board is also found when NI MAX gave
 # it another name than board.device, and a wrong board is refused.
 name: NI board
-what: "Any NI board that plays port0 from a hardware clock (X or M series), for camera triggers, lights, opto laser and galvos"
+what: "Any NI board that plays port0 from a hardware clock (X series, 63xx), for camera triggers, lights, opto laser and galvos"
 kind: board
 driver: ni
 settings: {}
+limits:
+  - "What it can do depends on the board. Details lists the models that pyRIS knows."
+  - "M Series boards (62xx) start the frames only together with galvos: their digital lines have no clock of their own."

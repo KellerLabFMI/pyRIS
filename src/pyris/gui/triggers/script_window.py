@@ -116,6 +116,8 @@ class ScriptWindow(QtWidgets.QDialog):
         columns.setSizes([590, 690])
 
         self.cancel_btn, self.use_btn = QtWidgets.QPushButton("Cancel"), QtWidgets.QPushButton("Use this script")
+        self.cancel_btn.setToolTip("Closes the window. The script that was used before stays")
+        self.use_btn.setToolTip("Closes the window. From now on this script decides when it is given")
         set_kind(self.use_btn, "primary")
         self.cancel_btn.clicked.connect(self.close)
         self.use_btn.clicked.connect(self._use)

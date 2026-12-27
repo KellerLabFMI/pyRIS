@@ -6,3 +6,9 @@ driver: by_hand
 automatic: false
 settings:
   disk: {name: Yokogawa CSU-MP, min_rpm: 1500, max_rpm: 10000}
+details:
+  Speed: "up to 10,000 rpm"
+  Pinholes: "100 µm"
+limits:
+  - "Everything is set by hand: its commands are not public. pyRIS cannot see whether the disk turns."
+  - "The images in one turn are not known: ask the maker."

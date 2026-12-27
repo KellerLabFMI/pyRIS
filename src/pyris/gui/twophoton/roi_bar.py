@@ -13,6 +13,7 @@ from labstyle import SIZE, plot_pen
 from ...engine.playback import Region
 from ...engine.stim.rows import rows_of_run
 from ...engine.twophoton.rois import WINDOW_S
+from ...engine.twophoton.scan import layer_names
 from .. import theme
 from ..regions import RoiHands, delete_buttons, dragged, next_name, reshaped, shape_buttons
 from ..stim_trace import StimStrip, StimSwitch
@@ -39,6 +40,7 @@ class RoiBar(QtWidgets.QWidget):
         lay.addStretch(1)
         self.layer_label = theme.label("Layer")
         self.layer = QtWidgets.QComboBox()
+        self.layer.setToolTip("The piezo layer in which ROIs are drawn and shown")
         self.layer.currentIndexChanged.connect(self._layer_chosen)
         lay.addWidget(self.layer_label)
         lay.addWidget(self.layer)
@@ -137,11 +139,12 @@ class RoiBar(QtWidgets.QWidget):
         self.set_regions([r for r in self.engine.regions if r.name != self.chosen])
 
     # ------------------------------------------------------------------ display
-    def set_layers(self, n):
-        if self.layer.count() != n:
+    def set_layers(self, n, names=None):
+        names = names or layer_names(n)
+        if [self.layer.itemText(k) for k in range(self.layer.count())] != names:
             self.layer.blockSignals(True)
             self.layer.clear()
-            self.layer.addItems([f"{k + 1} of {n}" for k in range(n)])
+            self.layer.addItems(names)
             self.engine.layer = min(self.engine.layer, n - 1)
             self.layer.setCurrentIndex(self.engine.layer)
             self.layer.blockSignals(False)

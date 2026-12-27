@@ -320,12 +320,12 @@ def test_a_video_without_its_library_is_told_and_its_traces_are_there(tmp_path, 
     r.want(1.0)
     r._thread.join(5)
     assert s.samples == 100 and r.error == ("S1-T5_eye.avi cannot be read: the library for videos is not installed. In the folder of pyRIS: "
-                                            "uv sync --extra behaviour")
+                                            "uv sync --extra behaviour-camera")
 
 
 @pytest.mark.parametrize("known", ["all", "no details", "no times"])
 def test_the_images_of_a_video(tmp_path, known):
-    pytest.importorskip("av", reason="uv sync --extra behaviour")
+    pytest.importorskip("av", reason="uv sync --extra behaviour-camera")
     camera(tmp_path, writer=video.AviWriter, about=known == "all", tracked=known != "no times")
     if known == "no times":
         (tmp_path / "S1-T5_eye_times.csv").unlink()  # as a video of another program
@@ -340,7 +340,7 @@ def test_the_images_of_a_video(tmp_path, known):
 
 def test_a_video_that_was_cut_off_stays_open_and_waits_for_a_recording(tmp_path, monkeypatch):
     """To open it, all of it has to be read."""
-    pytest.importorskip("av", reason="uv sync --extra behaviour")
+    pytest.importorskip("av", reason="uv sync --extra behaviour-camera")
     monkeypatch.setattr(film.FilmReader, "IDLE_S", 0.05)
     camera(tmp_path, writer=video.AviWriter, about=False, crash=True)
     s, asked = one(tmp_path), []

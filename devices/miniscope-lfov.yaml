@@ -50,3 +50,12 @@ settings:
     readout_overlap: true
     frame_overhead_us: 0
     fifo_frames: 300
+details:
+  Connection: "Miniscope DAQ, USB"
+limits:
+  - "Its pixels are added 2 x 2."
+  - "Gains of 16x and 32x only multiply the numbers: they show nothing more."
+  - "It has no trigger input: it runs at its own rate."
+  - "Its frames are timed by the computer and the camera, not by a board."
+  - "Only with Windows, and only one program at a time can use its Miniscope DAQ."
+source: https://github.com/Aharoni-Lab/Miniscope-LFOV

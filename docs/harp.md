@@ -9,7 +9,7 @@ tones, servo motors and [events of your own](triggers.md#behaviour-events), its 
 
 ## Switch it on
 
-1. `uv sync --extra harp`, with the other extras of the setup.
+1. `uv sync --extra behaviour-board-harp`, with the other extras of the setup.
 2. In the window for a new setup choose *Harp Behavior board* for the valves, for the inputs, or for both, and enter its serial port, such as `COM5`. In a rig file: `hardware: {valves: harp-behavior-valves,
    behaviour_board: harp-behavior-inputs}` and `harp: {port: COM5}`.
 3. Everything else is in *Settings, Harp board* (port, inputs, cameras) and *Settings, Harp outputs* (lights, tones, motors). Both parts use the same connection. New settings hold after a restart.

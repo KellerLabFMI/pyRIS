@@ -25,9 +25,9 @@ from ..stim.modules import MODULES, PULSES, Field, Module
 from ..stim.pattern import Timing
 from .settings import input_of, number
 
-FIELDS = (Field("current_ua", "Current of a phase", " µA", hi=2550.0),
+FIELDS = (Field("current_ua", "Current of a phase", " µA", hi=2550.0, tip="The same height in both phases"),
           Field("phase_us", "Length of a phase", " µs", lo=10.0, hi=5000.0, decimals=1, tip="A pulse has two phases of the same length and opposite current"),
-          Field("gap_us", "Gap between the phases", " µs", hi=5000.0, decimals=1),
+          Field("gap_us", "Gap between the phases", " µs", hi=5000.0, decimals=1, tip="No current flows between the first and the second phase for so long"),
           *(f for f in PULSES if f.key != "pulse_ms"))
 SITE = {"electrode": "", "back": "", "start": "recording", "current_ua": 0.0, "phase_us": 100.0, "gap_us": 0.0, "first": "negative"}  # back: empty is the ground
 FIRST = ("negative", "positive")  # phase
