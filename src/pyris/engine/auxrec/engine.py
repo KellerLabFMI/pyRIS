@@ -30,6 +30,7 @@ from ... import drivers
 from .. import journal, savefile, stackid
 from ..config import check_save_folder, resolve_path, save_session
 from ..events.control import BehaviourEvents
+from ..endings import raw_ending, said
 from ..files import check_folders
 from ..journal import commands
 from ..licks.control import LickTraining
@@ -74,6 +75,7 @@ class _File:
         self.vr: dict | str = {}  # lines of the VR controller at the start, or why there are none
         self.vr_look: threading.Thread | None = None
         self.started = datetime.datetime.now()
+        self.raw = raw_ending(cfg, ".lvd")
 
 
 def _claim(file: Path) -> bool:
@@ -609,7 +611,7 @@ class AuxRecEngine(StartsUp):
             if (self._saves_to / f"{f.base}.ach").exists():
                 continue
             try:
-                f.writer = LvdWriter(self._saves_to / f"{f.base}.lvd", rate, len(f.channels), f.started,
+                f.writer = LvdWriter(self._saves_to / f"{f.base}{f.raw}", rate, len(f.channels), f.started,
                                      float(self.cfg["analog_in"]["range_v"]))
             except FileExistsError:
                 continue
@@ -719,11 +721,11 @@ class AuxRecEngine(StartsUp):
             f.problems.append(f"no stack ID: {f.look.why or 'the main program did not answer in time'}")
         elif f.writer is not None:
             name = f"{self.cfg['file_prefix']}{number}"
-            if (folder / f"{name}.lvd").exists() or not _claim(folder / f"{name}.ach"):
+            if (folder / f"{name}{f.raw}").exists() or not _claim(folder / f"{name}.ach"):
                 f.problems.append(f"there are files of {name} already, they were not touched")
             else:
                 try:
-                    savefile.replace(f.writer.path, folder / f"{name}.lvd")
+                    savefile.replace(f.writer.path, folder / f"{name}{f.raw}")
                     f.base = name
                 except OSError as error:
                     (folder / f"{name}.ach").unlink(missing_ok=True)
@@ -757,6 +759,7 @@ class AuxRecEngine(StartsUp):
                     "samples_trigger_high": "" if f.part.fall is None else f.part.fall - f.part.rise,
                     "started": f.started.isoformat(timespec="milliseconds"), "recorded_as": temporary,
                     "problems": "; ".join(f.problems),
+                    **({"raw_ending": own} if (own := said(f.raw, ".lvd")) else {}),
                     **({"channels_not_saved": ", ".join(f.left_out)} if f.left_out else {}), **more, **trained, **vr_start,
                     **{f"stim.{k}": words for k, words in (stim.settings if stim else {}).items()}}, vr)
             except OSError as error:

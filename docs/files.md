@@ -1,6 +1,6 @@
 # Files
 
-**On this page:** [Where they are](#where-they-are) · [Widefield](#widefield) · [Two-photon](#two-photon) · [Fiber photometry](fiber.md#files) ·
+**On this page:** [Where they are](#where-they-are) · [Another ending](#another-ending-for-the-raw-files) · [Widefield](#widefield) · [Two-photon](#two-photon) · [Fiber photometry](fiber.md#files) ·
 [Lost frames](#lost-frames) · [PSF](#psf-measurements) · [Laser power](#laser-power) · [Compression](#compression) · [Stack IDs](#stack-ids)
 
 The files of the auxiliary recorder are described [with that program](auxiliary-and-vr.md#auxiliary-recorder), those of ePhys
@@ -24,6 +24,19 @@ All files of one recording share the name `S1-T<stackID>`.
   backup**, or enter one on the file server.
 - The data viewer finds the details from the name of the recording, and lists all of its files, also those in the folders of other computers.
 - Older recordings have these files beside the movies and are read as they are.
+
+### Another ending for the raw files
+
+`.wid`, `.bin`, `.lvd` and `.dat` (ePhys) are the usual endings. A setup that was made in the start window can have one of its own, for example
+`.raw`: Settings, *General*, *Ending of the raw files*, after a restart. In a rig file written by hand it is `raw_ending: raw`. Each program of a setup has
+its own setting.
+
+- Letters and digits. Endings of other files (`.h5`, `.json`, `.tif`, ...) are refused.
+- Only the end of the name changes, not what is in the file. Programs that look for the usual ending do not find it.
+- **Keep the settings file beside the raw file** (`.wii`, `.ini`, `.ach`, `.oebin`). Its ending stays, and it says which ending the raw file has. That is how the data
+  viewer finds the recording, on every computer.
+- If the settings file is lost, or the auxiliary recorder was cut off before it wrote one, give the raw file its usual ending: it can then be opened.
+- Fiber movies stay `.tif`. The behaviour camera has a [word of its own](behaviour-camera.md#files) in its names.
 
 ### Recordings on the linked computers
 

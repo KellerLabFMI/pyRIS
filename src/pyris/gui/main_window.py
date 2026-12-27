@@ -19,6 +19,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..engine.config import resolve_path
 from ..engine.ephys.drawing import FULL
+from ..engine.endings import raw_ending
 from ..engine.files import drive_use, file_minutes, recording_folders
 from ..engine.optics import load_optics, wavelength_color
 from ..engine.stim.rows import rows_of_run
@@ -550,7 +551,7 @@ class MainWindow(BaseWindow):
         self.split_folders.setChecked(any(own) and two)
         self.split_folders.setVisible(two)
         self.split_folders.setToolTip("Movies of each camera go to its own folder, for example on two drives")
-        self.folder.setToolTip(self._save_folder_tip(".wid", ".wii"))
+        self.folder.setToolTip(self._save_folder_tip(raw_ending(self.cfg, ".wid"), ".wii"))
         v.addLayout(theme.side_by_side((theme.label("Save folder"), 1), (self.split_folders, 0)))
         v.addLayout(folder_row(self.folder))
         self.folder_watch = FolderWatch()

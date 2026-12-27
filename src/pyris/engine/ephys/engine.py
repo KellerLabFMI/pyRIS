@@ -47,6 +47,7 @@ from ... import drivers
 from .. import journal, savefile, stackid
 from ..auxrec.follower import Follower
 from ..config import START_OUT, resolve_path, rig_name, save_session
+from ..endings import raw_ending
 from ..files import SPACE, check_folders, file_minutes, record_folder, records_folder
 from ..journal import commands
 from ..manipulator import Manipulator, has_one
@@ -1251,7 +1252,7 @@ class EphysEngine(StartsUp):
         self.cfg.update(copy.deepcopy(sections))
         if renamed:
             self.source = source_of(self.cfg)
-            self._msg(f"{called(self.cfg)} from now on: the raw data are called {self.cfg['file_prefix']}…_{self.cfg['file_ending']}.dat and go to "
+            self._msg(f"{called(self.cfg)} from now on: the raw data are called {self.cfg['file_prefix']}…_{self.cfg['file_ending']}{raw_ending(self.cfg, '.dat')} and go to "
                       f"{self.folder()}.")
         if {"event_detectors", "reference"} & set(sections):
             self._came.clear()  # what the old ones found
@@ -1297,7 +1298,7 @@ class EphysEngine(StartsUp):
 
     def _complete_old(self, folder: Path) -> None:
         """Recordings that were under way when the program or the computer ended: their files can be read after this."""
-        for dat in sorted(folder.glob("ephys_*.dat")):
+        for dat in sorted(folder.glob(f"ephys_*{raw_ending(self.cfg, '.dat')}")):
             try:
                 if time.time() - dat.stat().st_mtime < 60 or time.time() - dat.stat().st_mtime > 7 * 86400:  # another program may be writing it
                     continue
@@ -1453,7 +1454,7 @@ class EphysEngine(StartsUp):
         s = f["settings"]
         images = {k: None if at is None else at - f["first"] for k, at in zip(("high_at_sample", "low_at_sample"), f.get("images") or ())} or None
         ending, digital = f["ending"], bool(self.digital)
-        files = endings(ending, digital)
+        files = endings(ending, digital, f["raw"])
         if f["samples"] is None:  # the process has died
             f["samples"] = repair(raw / f"{temporary}{files[0]}") if (raw / f"{temporary}{files[0]}").exists() else 0
         protocols = self._protocols_of(f, raw / f"{temporary}{files[0]}") if self.cell else []

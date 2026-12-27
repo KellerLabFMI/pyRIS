@@ -9,6 +9,7 @@ import re
 from .. import manipulator
 from . import amplifier
 from ..auxrec.settings import LONGEST_S
+from ..endings import raw_ending
 from ..triggers.share import SHARE
 from .around import AROUND
 
@@ -22,6 +23,7 @@ EPHYS: dict = {
     "save_folder": "data",
     "save_folders": {},  # of a kind of source (patch, eeg, lfp, tetrode) with a folder of its own, see files.raw_folder
     "file_prefix": "S1-T",
+    "raw_ending": "",  # of the names of the raw files, for example raw. Empty: the usual one, .dat. See engine/endings.py
     "records_folder": "data/records",  # events, spikes and all settings of a recording; the save folder gets the raw data
     "min_free_disk_gb": 5,  # less is an error message; the recording is made all the same
     # trigger: another program starts the recordings (two-photon, widefield): "pyRIS start trigger in" and its stack ID.
@@ -148,7 +150,7 @@ def _electrode_channels(headstage: str, count: int) -> list[dict]:
 
 
 ANALOG_INPUTS = [{"name": f"ADC{k}", "input": f"ADC{k}", "units": UNITS["adc"]} for k in range(1, 9)]
-SAME = ("save_folder", "save_folders", "file_prefix", "records_folder", "min_free_disk_gb", "started_by", "stack_id_folder", "test_stack_id_folder",
+SAME = ("save_folder", "save_folders", "file_prefix", "raw_ending", "records_folder", "min_free_disk_gb", "started_by", "stack_id_folder", "test_stack_id_folder",
         "stack_id_first", "current_stack_id_file", "traces", "rig", "recorder", "storage", "manipulator", "session_info", "simulation")
 
 ELECTRODES: dict = {
@@ -360,6 +362,7 @@ def check(cfg: dict) -> None:
     number(cfg["storage"]["max_file_min"], "The longest file in min", 0)
     if not re.fullmatch(r"\w+", str(cfg["file_ending"])):
         raise ValueError("The ending of the files can only have letters and digits.")
+    raw_ending(cfg, ".dat")
     number(p["sample_rate_hz"], "The sampling rate in Hz", 100, 500000)
     number(p["block_ms"], "The time of a block in ms", 0.5, 1000)
     (_check_command if cell else _check_electrodes)(cfg, names)

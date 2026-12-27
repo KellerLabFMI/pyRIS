@@ -26,6 +26,7 @@ from ... import drivers
 from ..config import check_save_folder, on_aux, plays_opto, resolve_path, rig_name, save_overrides, save_session
 from ..calibration import GalvoCalibration
 from ..journal import commands
+from ..endings import raw_ending, said
 from ..files import check_disks, record_folder, recording_folders, records_folder, write_png16
 from ..guard import SWITCHED, Guard
 from ..lostframes import LostFrames, remove
@@ -1143,11 +1144,12 @@ class TwoPhotonEngine(StartsUp):
         """The next stack ID and its file names, "bin" and "ini" for each of these channels. One whose files exist is passed over: nothing is written over.
         given: the one that another program has taken."""
         info = {"setup": rig_name(cfg), "experimenter": self.session.get("experimenter", "")}
+        raw = raw_ending(cfg, ".bin")
         while True:
             stack = given if given is not None else stackid.take_next(cfg, self.test_numbers, info)
             folder, base = resolve_path(cfg, cfg["save_folder"]), f"{cfg['file_prefix']}{stack}"
             about = record_folder(records_folder(cfg), base)
-            files = {"json": folder / f"{base}_acq.json", "bin": [folder / f"{base}_{s}.bin" for s in channels],
+            files = {"json": folder / f"{base}_acq.json", "bin": [folder / f"{base}_{s}{raw}" for s in channels],
                      "ini": [folder / f"{base}_{s}.ini" for s in channels], "rois": about / f"{base}_rois.json",
                      "stim": about / f"{base}_stim.csv", "opto": about / f"{base}_opto.yaml",
                      "calibration": about / f"{base}_galvo_calibration.yaml"}
@@ -1209,6 +1211,8 @@ class TwoPhotonEngine(StartsUp):
                  "laser_power_percent": now["power"].get("percent", "not known"),
                  "laser_power_mw": now["power_mw"] if now["power_mw"] is not None else "not measured",
                  "laser_power_measured": (self.sample_power.log.last(now["imaging_laser"].get("wavelength_nm") or 0) or {}).get("measured", "never")}
+        if own := said(raw_ending(cfg, ".bin"), ".bin"):
+            extra["raw_ending"] = own
         extra.update({f"fpga_{k}": v for k, v in self._fpga(cfg).items()})
         extra.update({f"stage_{a}_{'deg' if a == 'rotation' else 'um'}": round(v, 3) for a, v in now["stage"]["position"].items()})
         if job["place"]:

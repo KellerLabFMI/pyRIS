@@ -55,6 +55,7 @@ from ... import drivers
 from ..auxrec.splitter import Splitter
 from ..stim.control import HEAD
 from . import detectors
+from ..endings import raw_ending
 from .electrical import Failed, Runner
 from .images import Images
 from .loop import Loop, command_volts
@@ -155,7 +156,7 @@ class _Recording:
 
     def __init__(self, base, details, rate, channels, first, about):
         self.base, self.details, self.first, self.rate = Path(base), Path(details), first, rate
-        self.how = about["ending"], rate, channels, first, about["source"], about["stream"], about["digital"], about["here"], about["rise"]
+        self.how = about["ending"], rate, channels, first, about["source"], about["stream"], about["digital"], about["here"], about["rise"], about["raw"]
         self.stream: StreamWriter | None = None
         self.failed, self.missing = "", 0
         self.events = self._lines("events", EVENTS_HEAD)
@@ -1376,14 +1377,14 @@ class Core:
         base = f"ephys_{started:%Y%m%d_%H%M%S}_{number}"
         channels = [{**c, **self.device.place(c), "per_bit": k} for c, k in zip(self.cfg["channels"], self.per_bit)]
         d = self.device
-        ending = self.cfg["file_ending"]
+        ending, raw = self.cfg["file_ending"], raw_ending(self.cfg, ".dat")
         folder = Path(self.cfg["_folder"])
         self.writer.put("open", number, folder / base, Path(self.cfg["_records"]), self.rate, channels, part.first,
                         {"ending": ending, "source": d.source or d.label, "stream": d.stream or ending, "digital": d.digital, "here": self.here,
-                         "rise": part.rise})
+                         "rise": part.rise, "raw": raw})
         if self._loop is not None and not follows:
             self._loop.new_recording()
-        self.tell("started", (number, {"base": base, "ending": ending, "started": started, "rise": part.rise, "first": part.first, "follows": follows,
+        self.tell("started", (number, {"base": base, "ending": ending, "raw": raw, "started": started, "rise": part.rise, "first": part.first, "follows": follows,
                                        "whole": part.whole, "alone": part.alone, "folder": folder}))
 
     def _run_sites(self, part) -> None:
