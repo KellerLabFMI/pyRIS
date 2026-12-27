@@ -54,6 +54,7 @@ DEFAULTS: dict = {
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost (engine/lostframes.py)
     "file_prefix": "S1-T",
     "raw_ending": "",  # of the names of the raw files, for example raw. Empty: the usual one, .wid. See engine/endings.py
+    "nwb": False,  # after each recording all its files in one .nwb file too, see engine/nwb.py. Setups made in the start window have it
     "min_free_disk_gb": 20,
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
     "optics_file": "config/optics.yaml",  # a rig file without this line keeps it in its own folder

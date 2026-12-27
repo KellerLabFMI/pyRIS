@@ -68,6 +68,7 @@ LAB = """# What holds for all setups of this lab. It comes over rigs/lab.yaml of
 #   behaviour_camera: avi  # Motion JPEG, about 10 times smaller. Or avi_finest (4 times), avi_coarse (20 times), eye (uncompressed)
 #   compressed_copy: none  # a lossless .h5 beside the raw images of a widefield camera, made while recording. Or zstd (fast, MATLAB needs a plugin), gzip (plain h5read)
 #   details_file: false  # true makes a text file with all details beside the images (_acq.json)
+#   nwb_file: false  # true makes one .nwb file of each recording, after it, with all its files in it. The raw files stay
 
 # The users with their profiles and themes.
 # user_folder: '//server/share/pyris-users'

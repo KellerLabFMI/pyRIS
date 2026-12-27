@@ -56,6 +56,12 @@ def test_an_entry_counts_wherever_there_is_such_a_setting(private_settings):
     assert not cfg_of(CAMERA)["_lab_formats"] and config.DEFAULTS["storage"]["codec"] == "zstd"
 
 
+def test_nwb_files_for_all_setups_of_the_lab(private_settings):
+    assert not cfg_of(RIG)["nwb"]
+    write(private_settings, "lab.yaml", formats={"nwb_file": True})
+    assert cfg_of(RIG)["nwb"] is True and cfg_of(RIG)["_lab_formats"] == ["nwb"]
+
+
 def test_saved_settings_and_profiles_do_not_hide_it(private_settings, monkeypatch, tmp_path):
     rig = tmp_path / "rigs" / "x" / "rig.yaml"
     rig.parent.mkdir(parents=True)

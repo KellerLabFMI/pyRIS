@@ -37,6 +37,7 @@ from .files import camera_folder, check_disks, file_minutes, recording_folders, 
 from .guard import Guard
 from .laser import MissingLaser, NoLaser
 from .optics import laser_label
+from .notes import Notes
 from .playback import Player
 from .stim.control import ImagingStim, write_given
 from .shutdown import Checklist, NotUsed, end_process, files_told, wait_for
@@ -75,6 +76,7 @@ class Engine(StartsUp):
         self.log: list[tuple] = []  # (HH:MM:SS, INFO | WARN | ERROR, text)
         self.session: dict = {}  # mouse, experimenter, project ... (Session page), saved with each recording
         self.recordings: list[dict] = []  # recordings of this run of the program
+        self.notes = Notes("imaging", self._msg)
         self.cam_info: list[dict | None] = [None] * self.n_cams
         self.cam_error: dict[int, str] = {}  # why an installed camera is not connected
         self.cam_progress = [{} for _ in range(self.n_cams)]
@@ -772,6 +774,7 @@ class Engine(StartsUp):
         minutes = led.minutes if led else file_minutes(self.cfg)
         per_file = int(round(minutes * 60 * sched.fps)) if saved else 0
         per_file = min(n_cycles, per_file) if per_file > 0 else n_cycles
+        given = stack is not None
         stack, names = stackid.in_time(lambda: self._new_files(self.cfg, chans, stack), meanwhile=self.meanwhile)
         self.told = led is not None or self._tell_auxiliary(self.cfg, names["base"], [stack], minutes if per_file < n_cycles else 0.0, self.meanwhile)
         gen = self._generator(sched, n_cycles, table, dark=dark,
@@ -798,7 +801,7 @@ class Engine(StartsUp):
                     "frame_bytes": frame_bytes,
                     "session": dict(self.session), "brain": self.brain.record(),
                     "led_sources": {self.cfg["leds"][j]["name"]: s.status() for j, s in self.led_sources.items()},
-                    "per_file": per_file, "file_min": minutes, "led": led, "n_files": -(-n_cycles // per_file), "parts": [], "reserve": None,
+                    "per_file": per_file, "file_min": minutes, "led": led, "given": given, "n_files": -(-n_cycles // per_file), "parts": [], "reserve": None,
                     "writing": threading.Lock(), "failed": set(),  # cameras that gave up while the others went on
                     # n_files gets smaller if a file goes on because there is no stack ID. numbers: the stack ID for each time that the start signal rises
                     "units": 0, "numbers": [], "wanted": None, "telling": threading.Lock()}
@@ -826,6 +829,7 @@ class Engine(StartsUp):
         self._write_planned(self.job, part)
         if self.cfg["storage"]["online_compression"]:
             self._start_compressors(self.job, [e["channel"] for e in saved])
+        self._sign_in(self.job, part)
         files = f", in {self.job['n_files']} files" if self.job["n_files"] > 1 else ""
         off = [e["suffix"] for e in chans if e not in saved]
         if saved:
@@ -1070,10 +1074,15 @@ class Engine(StartsUp):
             part["started"] = True
             job["names"], job["stack"] = part["names"], part["stack"]
             self._write_planned(job, part)
+            self._sign_in(job, part)
             self._msg(f"Recording goes on in {part['names']['base']} (file {part['index'] + 1} of {job['n_files']})")
             for k, q in (job.get("compress") or {}).items():
                 if not any(e["channel"] == k and e["camera"] in job["failed"] for e in job["channels"]):
                     q.put(str(part["names"][f"wid{k}"]))
+
+    def _sign_in(self, job, part) -> None:
+        self.notes.sign_in(job["cfg"], part["stack"], part["names"]["base"], self.test_numbers, role="listener" if job["given"] else "main",
+                           file=part["index"] + 1, first_stack_id=job["parts"][0]["stack"])
 
     def _part_checked(self, job, cam, data) -> None:
         """A camera has gone on to the next file: is the last one good enough to continue?"""
@@ -1466,6 +1475,8 @@ class Engine(StartsUp):
             "frames": min((c["written"] for c in summary["channels"].values()), default=0),
             "frames_planned": part["frames"], "mouse": meta["session"].get("mouse_id", ""),
             "status": "Problem" if problems else "Saved" if job["channels"] else "No images", "problems": problems})
+        self.notes.sign_out(cfg, part["stack"], names["base"], [names["folder"], names["records"], *(camera_folder(cfg, e["camera"]) for e in job["channels"])],
+                            problems, self.test_numbers, started=meta["started"], seconds=meta["duration_s"])
         part["with_run"] = ended
         part["saved"] = time.time()
 

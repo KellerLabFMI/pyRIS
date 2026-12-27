@@ -32,6 +32,7 @@ EXTRAS: dict[str, dict] = {
                         "zstd": {"storage.online_compression": True, "storage.codec": "zstd"},
                         "gzip": {"storage.online_compression": True, "storage.codec": "gzip"}},
     "details_file": {True: {"storage.save_details": True}, False: {"storage.save_details": False}},
+    "nwb_file": {True: {"nwb": True}, False: {"nwb": False}},
 }
 ENDING = "raw_ending"  # setting: of the names of the raw files
 CAN_END = ("wid", "bin", "lvd", "dat")  # formats whose files can have it. Other programs open .tif, .avi and .eye by their ending

@@ -25,6 +25,7 @@ EPHYS: dict = {
     "save_folders": {},  # of a kind of source (patch, eeg, lfp, tetrode) with a folder of its own, see files.raw_folder
     "file_prefix": "S1-T",
     "raw_ending": "",  # of the names of the raw files, for example raw. Empty: the usual one, .dat. See engine/endings.py
+    "nwb": False,  # after each recording all its files in one .nwb file too, see engine/nwb.py. Setups made in the start window have it
     "records_folder": "data/records",  # events, spikes and all settings of a recording; the save folder gets the raw data
     "min_free_disk_gb": 5,  # less is an error message; the recording is made all the same
     # trigger: another program starts the recordings (two-photon, widefield): "pyRIS start trigger in" and its stack ID.
@@ -152,7 +153,7 @@ def _electrode_channels(headstage: str, count: int) -> list[dict]:
 
 
 ANALOG_INPUTS = [{"name": f"ADC{k}", "input": f"ADC{k}", "units": UNITS["adc"]} for k in range(1, 9)]
-SAME = ("save_folder", "save_folders", "file_prefix", "raw_ending", "records_folder", "min_free_disk_gb", "started_by", "stack_id_folder", "test_stack_id_folder",
+SAME = ("save_folder", "save_folders", "file_prefix", "raw_ending", "nwb", "records_folder", "min_free_disk_gb", "started_by", "stack_id_folder", "test_stack_id_folder",
         "stack_id_first", "current_stack_id_file", "traces", "rig", "recorder", "storage", "manipulator", "session_info", "simulation")
 
 ELECTRODES: dict = {

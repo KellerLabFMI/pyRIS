@@ -30,6 +30,7 @@ import math
 import multiprocessing as mp
 import os
 import queue
+import re
 import shutil
 import socket
 import tempfile
@@ -46,6 +47,7 @@ from ..auxrec.start_signal import name_for
 from ..config import check_save_folder, resolve_path, save_session
 from ..files import check_folders, file_minutes
 from ..journal import commands
+from ..notes import Notes, are_tests
 from ..shutdown import Checklist, NotUsed, end_process
 from ..startup import StartsUp
 from . import settings as defaults
@@ -124,6 +126,7 @@ class BehaviourEngine(StartsUp):
         self.others: tuple = ()  # the engines of the other behaviour cameras on this computer (several.py)
         self.log: list[tuple] = []
         self.recordings: list[dict] = []  # since the start, oldest first
+        self.notes = Notes("camera", self._msg)
         self.camera: dict = {}  # what the camera process says about it: camera, trigger, width, height, exposure_range
         self.device_error = ""
         self.starting, self.listening = True, False
@@ -436,6 +439,7 @@ class BehaviourEngine(StartsUp):
         f.rate_limited = float(self.cfg["tracking"]["max_rate_hz"]) > 0
         if not f.by_hand:
             f.look = self.follower.rise(told["follows"], told["seen"])
+            self.notes.sign_in(self.cfg, f.look, "", are_tests(self), role="listener")
         f.stim_lost = self.pulses_error
         with self._lock:
             f.pulses = [p for p in self.pulses.over if p[2] > f.rise]
@@ -1051,6 +1055,8 @@ class BehaviourEngine(StartsUp):
         self.recordings.append({"base": f.base, "started": f.started.strftime("%Y-%m-%d %H:%M:%S"), "seconds": about["seconds"],
                                 "images": about["images"], "bytes": size, "followed": tracking.get("images", 0), "stack_id": number,
                                 "status": "Problem" if f.problems else "Saved", "problems": list(f.problems), "folder": str(f.folder)})
+        self.notes.sign_out(self.cfg, number, f.base, [f.folder], f.problems, are_tests(self),
+                            mine=rf"[._]{re.escape(f.save['ending'])}([._].*)?", started=about["started"], seconds=about["seconds"])
         self._msg(f"{f.base}: {about['images']} images in {about['seconds']:.1f} s" +
                   (f", body parts followed in {tracking['images']}" if tracking.get("images") else "") +
                   (f", {instead} saved because their values did not come in time" if instead else "") +

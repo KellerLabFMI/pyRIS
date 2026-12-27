@@ -173,6 +173,8 @@ class PlaybackPage(QtWidgets.QWidget):
         body.addLayout(row)
         ll.addWidget(p, 3)
         self.files = FilesPanel()
+        self.files.check_wanted.connect(self._check_file)
+        self.check_window = None  # of the NWB file
         ll.addWidget(self.files, 2)
 
         # ---- right: status, images, transport, traces
@@ -695,6 +697,15 @@ class PlaybackPage(QtWidgets.QWidget):
         if new:
             self._more_there, self._listed = True, False
             self.refresh()
+
+    def _check_file(self, file):
+        from .nwb_check import CheckWindow
+        if self.check_window is not None:
+            self.check_window.close()
+            self.check_window.deleteLater()
+        self.check_window = CheckWindow(self, self.engine.cfg, file, let_go=lambda f: self.open(str(f)))
+        self.check_window.deleted.connect(self.refresh)
+        self.check_window.show()
 
     def _more_of_this(self):
         """The list of the other computers has come: signals of the recording on screen that were not looked for yet."""

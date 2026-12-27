@@ -29,7 +29,7 @@ from ..detach import seen
 from ..live_view import NoView
 from ..manipulator_panel import ManipulatorPanel
 from ..recording_list import RecordingsPanel
-from ..settings_page import RESTART, SettingsPage, _Field as F, file_limit, own_ending
+from ..settings_page import RESTART, SettingsPage, _Field as F, file_limit, nwb_file, own_ending
 from ..stim_page import StimPage
 from ..triggers import share
 from .cell_panel import CellPanel
@@ -53,11 +53,12 @@ BY_HAND = "From the manual of the amplifier. Not used if the amplifier tells it"
 def sections(cfg: dict, imaging: bool = False) -> list[tuple]:
     """imaging: as a page of an imaging program, whose own page Settings has what counts for all its recordings."""
     return [
-        ("General", ("file_prefix", "raw_ending", "records_folder", "stack_id_folder", "min_free_disk_gb"), RESTART, [
+        ("General", ("file_prefix", "raw_ending", "nwb", "records_folder", "stack_id_folder", "min_free_disk_gb"), RESTART, [
             F(("stack_id_folder",), "Folder with the stack IDs", tip="Only needed if this is the main program, the one that starts the recordings"),
             F(("records_folder",), "Folder for events and settings of the recordings", tip="The save folder gets only the raw data"),
             F(("file_prefix",), "File name prefix"),
             *own_ending(cfg, ".dat"),
+            *([] if imaging else nwb_file(cfg)),
             F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
         ("Storage", (), "The limit for the length of a file is set for all recordings of this program together, on its own page Settings (Storage, Limit the "
          "length of a file).", []) if imaging else

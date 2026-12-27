@@ -10,7 +10,7 @@ import re
 from PySide6 import QtCore, QtWidgets
 
 from ..drivers import catalogue, choices, devices, drivers, fixed_settings
-from ..engine import labformats, newrig
+from ..engine import labformats, newrig, nwb
 from ..engine.config import LAB_REPO, START_OUT, complete, defaults, has_opto, installed_cameras, prefix_problem, save_overrides
 from ..engine.endings import SETTINGS, raw_ending
 from . import clean_up, tables, theme
@@ -178,6 +178,13 @@ def own_ending(cfg: dict, usual: str) -> list[_Field]:
     return [field]
 
 
+def nwb_file(cfg: dict) -> list[_Field]:
+    """Not for a page or a Listener: there it depends on the program with the images."""
+    return [] if not nwb.can(cfg) else [_Field(("nwb",), "Make an NWB file of each recording, after it", "bool",
+                  tip="One file with everything of the recording, for example S1-T350001.nwb, that the programs of other laboratories can open. It is made of the raw files "
+                      "while nothing is recorded, and compared with them. They stay, so a recording needs up to twice the space.")]
+
+
 def _no_fast_mode(cfg) -> str:
     return "" if cfg["sensor"].get("fast_mode") else f"This camera has none: pyRIS knows no mode of it that is faster with fewer bits than with {cfg['sensor'].get('bits', 16)}."
 
@@ -245,9 +252,10 @@ def default_sections(cfg):
                     suffix=" µs")]
     limits[0].new_row = True
     sections = [
-        ("General", ("file_prefix", "raw_ending", "stack_id_folder", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
+        ("General", ("file_prefix", "raw_ending", "nwb", "stack_id_folder", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
             _Field(("file_prefix",), "File name prefix"),
             *(own_ending(cfg, ".wid") if (cfg.get("rig") or {}).get("engine", "widefield") == "widefield" else []),  # fibers: TIFF
+            *nwb_file(cfg),
             _Field(("stack_id_folder",), "Folder with the lab's stack IDs",
                    tip="On the NAS, the same for all setups. Empty: test numbers of this computer."),
             _Field(("records_folder",), "Folder for the details of recordings",

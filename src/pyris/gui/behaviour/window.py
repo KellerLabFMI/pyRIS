@@ -33,7 +33,7 @@ from ..image_panel import ImagePanel
 from ..log_panel import LogPanel
 from ..quests.place import Finished
 from ..recording_list import RecordingsPanel
-from ..settings_page import LIVE, RESTART, SettingsPage, _Field as F, file_limit
+from ..settings_page import LIVE, RESTART, SettingsPage, _Field as F, file_limit, nwb_file
 from ..stim_trace import StimStrip, StimSwitch
 from ..triggers import share
 from .marks import Marks, mark_icon, words_of
@@ -49,8 +49,8 @@ REGIONS = {"save": ("Saved part", "Whole image"), "look": ("Tracked part", "Whol
 
 def sections(cfg: dict) -> list[tuple]:
     return [
-        ("General", ("file_prefix", "min_free_disk_gb"), RESTART, [
-            F(("file_prefix",), "File name prefix"),
+        ("General", ("file_prefix", "nwb", "min_free_disk_gb"), RESTART, [
+            F(("file_prefix",), "File name prefix"), *nwb_file(cfg),
             F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
         ("Storage", ("storage",), LIVE,
          file_limit(f"No limit: a recording by hand is one file, however long it is. {WITH_SIGNAL}",

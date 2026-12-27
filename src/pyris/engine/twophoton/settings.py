@@ -37,6 +37,7 @@ TWOPHOTON: dict = {
     "iris": {"x": "", "y": "", "z": ""},  # does the axis count like that of the program Iris? same | opposite; empty: not known
     "file_prefix": "S1-T",
     "raw_ending": "",  # of the names of the raw files, for example raw. Empty: the usual one, .bin. See engine/endings.py
+    "nwb": False,  # after each recording all its files in one .nwb file too, see engine/nwb.py. Setups made in the start window have it
     "min_free_disk_gb": 20,
     "rig": {},
     "hardware": {

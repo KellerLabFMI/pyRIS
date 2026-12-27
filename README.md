@@ -14,7 +14,7 @@ One program to record neural activity, structure and behaviour: two-photon, wide
 [![license: GPL-3.0](docs/badges/license.svg)](LICENSE)
 [![python: 3.12](docs/badges/python.svg)](#try-it)
 [![platform: Windows | Linux (simulated devices)](docs/badges/platform.svg)](docs/setups-and-devices.md#installing-and-starting)
-[![NWB: opens in the data viewer](docs/badges/nwb.svg)](docs/window.md#files-of-other-microscopes-and-nwb)
+[![NWB: reads and writes](docs/badges/nwb.svg)](docs/files.md#nwb-files)
 [![documentation: read](docs/badges/documentation.svg)](#read-more)
 
 </div>

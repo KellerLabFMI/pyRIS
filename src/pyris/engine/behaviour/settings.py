@@ -12,6 +12,7 @@ EXAMPLE = "example"  # as tracking.model: a network that nobody trained and that
 BEHAVIOUR: dict = {
     "save_folder": "data",
     "file_prefix": "S1-T",
+    "nwb": False,  # after each recording all its files in one .nwb file too, see engine/nwb.py. Setups made in the start window have it
     "min_free_disk_gb": 5,  # less is an error message; the recording is made all the same
     # A longer recording by hand goes on in a new file. The files of the start signal are as long as those of the Main computer
     "storage": {"limit_file": True, "max_file_min": 5.0},

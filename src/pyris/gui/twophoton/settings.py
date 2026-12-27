@@ -7,7 +7,7 @@ from ...engine.twophoton.engine import NAMES
 from ...engine.twophoton.scan import GALVOS, MIRRORS, why_not
 from ..ephys_traces import SETTING as EPHYS_FOLDERS
 from ..image_panel import FLIP_NOTE
-from ..settings_page import LIVE, RESTART, _Field as F, file_limit, own_ending
+from ..settings_page import LIVE, RESTART, _Field as F, file_limit, nwb_file, own_ending
 
 AXES = {"x": "x", "y": "y", "z_fine": "Fine z", "z_coarse": "Coarse z", "rotation": "Rotation"}
 
@@ -123,9 +123,10 @@ def sections(cfg: dict) -> list[tuple]:
                   F(("stage", "axes", a, "max"), f"{AXES[a]}: highest position", "number"),
                   F(("stage", "axes", a, "invert"), f"{AXES[a]}: other direction", "bool")]
     return [
-        ("General", ("file_prefix", "raw_ending", "stack_id_folder", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
+        ("General", ("file_prefix", "raw_ending", "nwb", "stack_id_folder", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
             F(("file_prefix",), "File name prefix"),
             *own_ending(cfg, ".bin"),
+            *nwb_file(cfg),
             F(("stack_id_folder",), "Folder with the lab's stack IDs",
               tip="On the NAS, the same for all setups. Empty: test numbers of this computer."),
             F(("records_folder",), "Folder for the details of recordings",
