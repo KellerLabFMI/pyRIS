@@ -209,7 +209,7 @@ class Finder(StageJob):
     def _calibrate(self) -> None:
         e = self.e
         by, turn = float(e.cfg["stage"]["calibration_um"]), e.position().get("rotation", 0.0)
-        m = self._px_per_um((by, by), max(20, int(self._job["scan"].rate_hz / 2)))
+        m = self._px_per_um((by, by), max(20, int(self._job["scan"].look_rate_hz / 2)))
         e.map.set_calibration(m, turn)
         size = self.um_per_px()
         e._msg(f"The image moves with the stage as measured: a pixel is {size[0]:.3f} x {size[1]:.3f} µm")
@@ -242,7 +242,7 @@ class Finder(StageJob):
 
     def _compare_with(self, compare, ref, m, range_um, remaining) -> None:
         e = self.e
-        rate, home = self._job["scan"].rate_hz, e.position()
+        rate, home = self._job["scan"].look_rate_hz, e.position()
         few = max(8, int(rate / 4))
         edge, table, z_error, best = "", [], 0.0, home.get("z_fine")
         if range_um:

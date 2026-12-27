@@ -213,7 +213,8 @@ def test_what_is_pressed_and_typed(log):
 
 
 # ------------------------------------------------------------------ a program that did not close
-def test_a_crash_is_told_at_the_next_start(tmp_path):
+def test_a_crash_is_told_at_the_next_start(tmp_path, monkeypatch):
+    monkeypatch.setattr(journal, "crashes", [])  # else a later test that starts the program is asked about this crash, and waits for ever
     crash = ("import faulthandler, pathlib, sys\nfrom pyris.engine import journal\n"
              "journal.start(folder=pathlib.Path(sys.argv[1]))\nfaulthandler._sigsegv()")
     subprocess.run([sys.executable, "-c", crash, str(tmp_path)], capture_output=True, timeout=60)
