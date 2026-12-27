@@ -208,14 +208,15 @@ class SimulatedDigitizer(Digitizer):
         for c in range(plan.channels):
             pmt = min(c, 1)
             gain = np.exp((w[f"gain{pmt}"] - 50) / 12) if w[f"on{pmt}"] else 0.0
-            tuned = np.exp(-((w["nm"] - (930, 1040)[pmt]) / 70) ** 2)
-            f = base * (0.8 if pmt else 1.0)
+            tuned = np.exp(-((w["nm"] - (930, 1040)[pmt if sim["fret"] is None else 0]) / 70) ** 2)  # of a sensor only the donor is excited
+            f = base * np.float32((0.8 if pmt else 1.0) if sim["fret"] is None else self._split(sim["fret"], sim)[pmt])
             for n, where, shape in cells:
                 if sim["fret"] is not None:
                     f[where] += shape * np.float32(self._sensor(n, t, there[n], sim)[pmt])
                 elif pmt == 0:
                     s = (t * self.rate[n] + self.phase[n]) % 1.0
-                    f[where] += shape * np.float32(0.45 + 1.6 * np.exp(-s * 9) * (s > 0.02) + self._driven[n]) * np.float32(there[n])
+                    active = 0.45 + 1.6 * np.exp(-s * 9) * (s > 0.02) + self._driven[n]
+                    f[where] += shape * np.float32((1.5 if sim["bleach_per_mj"] else active) * there[n])  # what is bleached here is a steady label
                 elif self.red[n]:
                     f[where] += 1.3 * shape
             f[:plan.flyback_lines] = f[:plan.flyback_lines][::-1] * 0.6
@@ -253,7 +254,11 @@ class SimulatedDigitizer(Digitizer):
     def _sensor(self, n, t, acceptor, sim) -> tuple:
         """(light for the first PMT, for the second one) of a cell with a FRET sensor. acceptor: share of it that is not bleached."""
         s = (t * self.rate[n] + self.phase[n]) % 1.0
-        e = (sim["fret"] + 0.2 * np.exp(-s * 5)) * acceptor
+        return self._split(sim["fret"] * (1 + 0.5 * np.exp(-s * 5)) * acceptor, sim)
+
+    @staticmethod
+    def _split(e, sim) -> tuple:
+        """e: FRET efficiency; 0 is a donor alone."""
         return 1 - e, e + sim["leak"] * (1 - e)
 
     def _hit(self, i, cells):

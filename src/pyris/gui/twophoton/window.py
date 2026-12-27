@@ -301,6 +301,12 @@ class TwoPhotonWindow(BaseWindow):
             self.lifetime_btn.setToolTip("Fluorescence lifetimes from the photon timing unit: image, decays, phasors and ROIs, in a window of their own")
             self.lifetime_btn.clicked.connect(self._open_lifetimes)
             self.show_row.addWidget(self.lifetime_btn)
+        self.fret = None  # as above
+        if self.cfg["fret"]["offered"] and len(self.panels) > 1:
+            self.fret_btn = QtWidgets.QPushButton("FRET")
+            self.fret_btn.setToolTip("The ratio of two channels: image, traces of the ROIs, and what is taken off for the light of the other molecule, in a window of its own")
+            self.fret_btn.clicked.connect(self._open_fret)
+            self.show_row.addWidget(self.fret_btn)
 
         # ---- the other pages
         self.playback = PlaybackPage(engine, self.guests)
@@ -314,6 +320,7 @@ class TwoPhotonWindow(BaseWindow):
                 p.color_chosen.connect(self._color_chosen)
             self.opto.live_requested.connect(lambda on: self._live() if on else self._stop())
             self.opto.settings_changed.connect(self._settings_changed)
+            self.opto.frap_planned.connect(self._frap_planned)
         self.stim = self.ephys.stim_page({"opto": self.opto})
         self.stim.parts_made.connect(self.detach.restore)
         self._optics_then = load_optics(self.cfg)  # read now: the profile can be deleted or damaged before the page is opened
@@ -901,6 +908,18 @@ class TwoPhotonWindow(BaseWindow):
             from .flim_window import FlimWindow
             self.lifetimes = FlimWindow(self.engine, self)
         self.lifetimes.open()
+
+    def _open_fret(self):
+        if self.fret is None:
+            from .fret_window import FretWindow, LiveSource
+            self.fret = FretWindow(LiveSource(self), self)
+            self.closed.connect(self.fret.close)
+        self.fret.open()
+
+    def _frap_planned(self, seconds: float):
+        """The recording that the bleach needs. The type and length can be changed before the start as always."""
+        self.acq.duration.setValue(seconds)
+        self.acq.types["time"].click()
 
     def _tick(self):
         before = self.engine.state

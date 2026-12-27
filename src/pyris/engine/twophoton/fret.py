@@ -19,9 +19,9 @@ from dataclasses import dataclass
 import numpy as np
 
 FULL = 32767  # of a 16 bit pixel: brighter is not known
+DARK = 0.1  # of its median: with less light the donor of an ROI is not lit (a closed shutter)
 GAIN_TOLERANCE = 0.5  # %; the readings of a gain vary a little
 BRIGHT_PIXELS = 500  # for the bleed-through
-DARK_FRAMES = 30
 
 
 @dataclass(frozen=True)
@@ -86,10 +86,11 @@ def numbers(d: dict, gains, nm) -> tuple[Numbers | None, list[str]]:
 
 
 def ratio(donor, acceptor, n: Numbers) -> np.ndarray:
-    """Of means of ROIs. NaN where no light of the donor is left."""
-    d, a = n.light(donor, acceptor)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        return np.where(d > 0, a / np.where(d > 0, d, 1), np.nan)
+    """Of means of ROIs, over time along the last axis. NaN where the donor has no light, or hardly any compared with the rest of the time."""
+    d, a = np.atleast_1d(*n.light(donor, acceptor))
+    middle = [np.median(x[np.isfinite(x)]) if np.isfinite(x).any() else 0.0 for x in d.reshape(-1, d.shape[-1])]
+    ok = (d > 0) & (d > DARK * np.reshape(middle, (*d.shape[:-1], 1)))
+    return np.where(ok, a / np.where(ok, d, 1), np.nan)
 
 
 def image(donor, acceptor, n: Numbers, smooth: int, least: float) -> tuple[np.ndarray, np.ndarray]:
@@ -156,9 +157,21 @@ def for_file(d: dict, suffixes, gains, nm) -> dict:
 
 
 def of_file(meta: dict) -> tuple[str, str, Numbers | None] | None:
-    """(donor, acceptor, numbers) from the details of a recording (_acq.json), or None."""
-    f = (meta or {}).get("fret") or {}
+    """(donor, acceptor, numbers) from the details of a recording (_acq.json) or the lines of its .ini, or None."""
+    m = meta or {}
+    f = m.get("fret") or {k.removeprefix("pyris."): v for k, v in m.items() if k.startswith("pyris.fret_")}
     if "fret_donor" not in f:
         return None
-    n = None if "fret_zero_donor" not in f else Numbers((float(f["fret_zero_donor"]), float(f["fret_zero_acceptor"])), float(f["fret_leak"]), float(f["fret_back"]))
-    return f["fret_donor"], f["fret_acceptor"], n
+    try:
+        n = Numbers((float(f["fret_zero_donor"]), float(f["fret_zero_acceptor"])), float(f["fret_leak"]), float(f["fret_back"]))
+    except (KeyError, TypeError, ValueError):
+        n = None
+    return str(f["fret_donor"]), str(f["fret_acceptor"]), n
+
+
+def of_recording(rec):
+    """(donor, acceptor, numbers) of a recording that has files of both channels, or None."""
+    if rec is None or not rec.movies or rec.other is not None:
+        return None
+    got = of_file(rec.meta) or of_file(getattr(rec.movies[0], "info", {}))
+    return got if got and {got[0], got[1]} <= {m.suffix for m in rec.movies} else None

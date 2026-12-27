@@ -1029,6 +1029,73 @@ def twophoton_scan_head(shots: Path) -> None:
         p.close()
 
 
+def twophoton_fret(shots: Path) -> None:
+    """The ratio of two channels, live, and the recovery of a bleached cell."""
+    from pyris.engine.opto import OptoTarget
+    from pyris.engine.twophoton import fret
+    from pyris.engine.twophoton.head import nominal_calibration
+    from pyris.gui.twophoton.frap_window import FrapDialog, event_of
+
+    def change(sensor):
+        def set_up(rig):
+            rig["hardware"]["opto_scan_head"] = True
+            rig["fret"], rig["frap"] = {"offered": True}, {"offered": True}
+            rig["simulation"].update({"fret": 0.4, "leak": 0.15, "zero": [120.0, 35.0]} if sensor else {"bleach_per_mj": 1.0, "recovery_s": 3.0, "scan_head": [0, 1, 0, 0]})
+        return set_up
+    p = TwoPhoton(shots, change=change(True))
+    try:
+        w, e = p.w, p.engine
+        p.go(z_fine=150.0)
+        p.live(2)
+        p.regions_on_cells(4)
+        w.fret_btn.click()
+        e.fret.measure("zero")
+        until(lambda: not e.fret.busy, "the zero")
+        for key, value in (("leak", 0.15), ("back", 0.0)):
+            e.cfg["fret"][key] = {**fret.as_measured(value, *e.fret.now()), "donor": 0, "acceptor": 1}
+        pump(12)
+        p.shot("twophoton_fret", w.fret)
+        w.fret.close()
+    finally:
+        p.close()
+    p = TwoPhoton(shots, change=change(False))
+    try:
+        w, e = p.w, p.engine
+        e.calibration = nominal_calibration(e.cfg)
+        p.go(z_fine=150.0)
+        p.live(2)
+        p.regions_on_cells(3)
+        w._stop()
+        p.idle()
+        cell, regions = e.regions[0], list(e.regions)
+        w.opto.plan.targets = [OptoTarget("Cell", "circle", float(cell.x), float(cell.y), radius=6, fill="spiral", spacing_px=3, aspect=float(cell.aspect))]
+        e.cfg["frap"].update(before_s=5.0, after_s=20.0, pulse_ms=50.0, passes=3, power_mw=15.0)
+        d = FrapDialog(e.cfg, ["Cell"], w)
+        d.show()
+        p.shot("twophoton_frap_dialog", d)
+        d.close()
+        event = event_of(e.cfg["frap"], ["Cell"], float(e.cfg["galvo"]["settle_us"]))
+        w.opto.plan.events = [event]
+        w.opto.refresh()
+        w._frap_planned(event.end_s() + 20)
+        p.record(1)
+        p.idle()
+        p.page("Playback")
+        view = w.playback
+        until(lambda: view._rec is not None and view.frap_btn.isVisible(), "the recording", 20)
+        x0, y0 = view._rec.movies[0].sensor_region()[:2]
+        view.regions = [dataclasses.replace(r, x=r.x - x0, y=r.y - y0, corners=()) for r in regions]
+        view._regions_changed()
+        view.frap_btn.click()
+        f = view.frap_window
+        f.reference.setCurrentIndex(2)
+        until(lambda: f.fits, "the fit", 60)
+        p.shot("twophoton_frap", f)
+        f.close()
+    finally:
+        p.close()
+
+
 def _training(w, shots: Path) -> None:
     """The page Training while a mouse learns to lick for one of two gratings. The lines are examples."""
     from pyris.engine.licks.settings import KIND
@@ -2028,7 +2095,7 @@ def triggered(rig: dict) -> None:
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, brain_areas, playback, other_pages, modes, files_and_profiles)),
             "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
-WINDOWS = {f.__name__: f for f in (any_folder, auxrec, behaviour, hologram, stim, triggers, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, playback_camera, playback_responses, four_setups, manipulator, quests, train_models, twophoton,
+WINDOWS = {f.__name__: f for f in (any_folder, auxrec, behaviour, hologram, stim, triggers, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, playback_camera, playback_responses, four_setups, manipulator, quests, train_models, twophoton, twophoton_fret,
                                    twophoton_images, twophoton_locations, twophoton_power, twophoton_psf, twophoton_miniscope, twophoton_scan_head, twophoton_viewer, vr, vrcontrol)}
 PARTS = (*PROGRAMS, *WINDOWS)
 

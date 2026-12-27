@@ -10,6 +10,8 @@ from dataclasses import replace
 import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
+from ...engine.frap import LABEL
+from ...engine.laser import shutter_ms
 from ...engine.opto import OptoPlan, OptoTarget
 from ...engine.twophoton.settings import pmt_name
 from .. import theme
@@ -25,7 +27,7 @@ def targets_from(regions, aspect: float, taken=()) -> list[OptoTarget]:
         while name in taken:
             name, n = f"{r.name} ({n})", n + 1
         taken.add(name)
-        t = OptoTarget(name, "circle", r.x, r.y, fill="spiral", spacing_px=6.0, aspect=aspect)
+        t = OptoTarget(name, "circle", float(r.x), float(r.y), fill="spiral", spacing_px=6.0, aspect=aspect)
         if r.shape == "rect":
             t.shape, t.width, t.height, t.fill = "rect", r.width, r.height, "grid"
         elif r.shape == "polygon":
@@ -94,6 +96,7 @@ class CalibrationDialog(QtWidgets.QDialog):
 class OptoPage(OptoTab):
     IMAGE = "Two-photon image"
     settings_changed = QtCore.Signal()  # the plan of the recording has to be looked at again
+    frap_planned = QtCore.Signal(float)  # s: the length of the recording that it needs
 
     def __init__(self, engine, problem):
         self.problem = problem
@@ -137,6 +140,11 @@ class OptoPage(OptoTab):
                                 "Nothing is saved. Switches the opto laser on.")
         self.try_btn.clicked.connect(self._test)
         self.event_row.addWidget(self.try_btn)
+        if cfg["frap"]["offered"] and engine.has_scan_head:
+            self.frap_btn = QtWidgets.QPushButton("FRAP…")
+            self.frap_btn.setToolTip("Plan a recording in which the selected targets (all, if none is selected) are bleached once, and their recovery is imaged")
+            self.frap_btn.clicked.connect(self._plan_frap)
+            self.event_row.addWidget(self.frap_btn)
         self.laser = theme.Status(short=True)
         self.turn = QtWidgets.QCheckBox("Light only while the scanner turns round")
         self.turn.setChecked(bool(cfg["acquisition"]["opto_turn_round"]))
@@ -264,6 +272,23 @@ class OptoPage(OptoTab):
             if not h.busy:
                 self.check()  # targets can be played once it is calibrated
                 self.settings_changed.emit()
+
+    # ------------------------------------------------------------ FRAP
+    def _plan_frap(self):
+        from .frap_window import FrapDialog, event_of
+        rows = sorted({i.row() for i in self.tt.selectedIndexes()}) or range(len(self.plan.targets))
+        names = [self.plan.targets[r].name for r in rows]
+        if not names:
+            self.problem("Add a target on the place to bleach first.")
+            return
+        cfg = self.engine.cfg
+        dialog = FrapDialog(cfg, names, self)
+        if not dialog.exec():
+            return
+        event = event_of(cfg["frap"], names, float(cfg["galvo"]["settle_us"]), shutter_ms(cfg["laser"])[1])
+        self.plan.events = [e for e in self.plan.events if e.label != LABEL] + [event]
+        self.refresh()
+        self.frap_planned.emit(event.end_s() + float(cfg["frap"]["after_s"]))
 
     # ------------------------------------------------------------ run
     def _test(self):

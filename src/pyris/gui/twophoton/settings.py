@@ -149,7 +149,8 @@ def sections(cfg: dict) -> list[tuple]:
                   F(("detector", "max_percent"), "Highest gain (refused above)", "float", lo=0, hi=100, suffix=" %"),
                   *([] if silicon else [F(("detector", "volts_at_100"), "Control voltage at 100 %", "float", lo=0, hi=10, suffix=" V")])]
     # for setups made with pyRIS, and wherever one is entered. Others keep the settings that they had; the tick box of the scan head brings these
-    aims = (cfg.get("rig") or {}).get("made_in_pyris") or cfg["hardware"]["opto_scan_head"] or cfg["laser"]["power_control"] != "usb"
+    made = (cfg.get("rig") or {}).get("made_in_pyris")
+    aims = made or cfg["hardware"]["opto_scan_head"] or cfg["laser"]["power_control"] != "usb"
     stage = [F(("stage", "shared_line"), "Move the stage with pyRIS", "not",
                tip="Arrows, Go to, Move there, Calibrate, z series and recordings at several locations. Without the tick only the physical controller "
                    "moves the stage, and pyRIS does not open a real one at all.",
@@ -281,6 +282,12 @@ def sections(cfg: dict) -> list[tuple]:
             F(("galvo", "park_v"), "Park position x, y (V), outside the field", "pair"),
             F(("galvo", "settle_us"), "Settle time", "float", lo=0, hi=100000, decimals=0, suffix=" µs", tip="Dark while the galvos move")])] if aims else []),
         *([("Photon timing unit", ("lifetime",), RESTART, _lifetime(cfg))] if cfg["hardware"]["lifetime"] != "none" else []),
+        *([("FRET", ("fret",), RESTART, [
+            F(("fret", "offered"), "FRET as the ratio of two channels", "bool", tip="Shows the button FRET above the images. Donor and acceptor are chosen in its window")])]
+          if len(cfg["channels"]) > 1 and (made or cfg["fret"]["offered"]) else []),
+        *([("FRAP", ("frap",), RESTART, [
+            F(("frap", "offered"), "FRAP with the optogenetic laser", "bool", tip="Shows the button FRAP on the Opto stimulation page. It needs a scan head for this laser")])]
+          if made or cfg["frap"]["offered"] else []),
         ("Averaging", ("averaging",), LIVE, [
             *([F(("averaging", "lines"), "Line averaging", "bool",
                  tip="Shows a field on the Imaging page: how many times each line is scanned, for the mean of them, in live view and recordings")]

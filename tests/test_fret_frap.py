@@ -94,7 +94,7 @@ def test_a_recording_keeps_what_its_ratio_needs():
 FRAME = 0.05
 
 
-def bleached(rng, mobile=0.6, half=4.0, first=0.2, seconds=60.0, noise=0.03, imaging_s=150.0, light=900.0, zero=100.0):
+def bleached(rng, mobile=0.6, half=4.0, first=0.2, seconds=60.0, noise=0.03, imaging_s=250.0, light=900.0, zero=100.0):
     """(times, ROI, reference): the bleach is from 5.02 to 5.31 s."""
     t = np.arange(0, 5.3 + seconds, FRAME)
     after = t + FRAME / 2 - 5.31
@@ -126,7 +126,7 @@ def test_without_a_reference_bleaching_by_the_imaging_is_told():
 
 
 @pytest.mark.parametrize("more, words", [({"seconds": 8.0}, "half-times were recorded"), ({"half": 0.04}, "only an upper limit"), ({"mobile": 0.0}, "No recovery"),
-                                         ({"first": 0.8}, "was bleached"), ({"imaging_s": 80.0}, "bleaches too much")])
+                                         ({"first": 0.8}, "was bleached"), ({"half": 0.25}, "longer than the half-time"), ({"imaging_s": 80.0}, "bleaches too much")])
 def test_what_makes_a_fit_doubtful_is_said(more, words):
     t, roi, ref = bleached(np.random.default_rng(3), **more)
     f = frap.fit(frap.recovery(t, FRAME, roi, 5.02, 5.31, ref, 100.0))
@@ -151,6 +151,37 @@ def test_efficiency_from_acceptor_bleaching():
     donor = 100 + 600 * np.where(t > 5.1, 1.0, 0.7) + rng.normal(0, 20, len(t))
     e, error = frap.efficiency(frap.recovery(t, FRAME, donor, 5.02, 5.31, np.full(len(t), 800.0), 100.0))
     assert e == pytest.approx(0.3, abs=2 * error) and error < 0.02
+
+
+@pytest.mark.parametrize("left", [0.0, 0.3, 0.5])
+def test_efficiency_when_some_acceptors_are_left(left):
+    """Each donor has one acceptor. With a share left, the donor is only partly free."""
+    rng, t = np.random.default_rng(1), np.arange(0, 30, FRAME)
+    late, truth = t > 5.1, 0.4
+    there = np.where(late, left, 1.0)
+    donor = 1000 * (1 - truth * there) + rng.normal(0, 10, len(t))
+    acceptor = 800 * there + rng.normal(0, 10, len(t))
+    r, a = (frap.recovery(t, FRAME, x, 5.02, 5.31) for x in (donor, acceptor))
+    e, error = frap.efficiency(r, a)
+    assert e == pytest.approx(truth, abs=2 * error) and error < 0.01
+    assert frap.efficiency(r)[0] == pytest.approx(1 - 0.6 / (1 - truth * left), abs=0.01)  # too small without it
+
+
+def test_efficiency_is_refused_when_hardly_anything_was_bleached_or_the_donor_was():
+    t = np.arange(0, 30, FRAME)
+    same, less = (frap.recovery(t, FRAME, np.where(t > 5.1, x, 1.0) * 500, 5.02, 5.31) for x in (0.9, 0.4))
+    with pytest.raises(ValueError, match="too little was bleached"):
+        frap.efficiency(same, same)
+    with pytest.raises(ValueError, match="it was bleached, too"):
+        frap.efficiency(less, less)
+
+
+def test_a_closed_shutter_is_a_gap_in_the_ratio():
+    donor, acceptor = np.full((2, 50), 100.0), np.full((2, 50), 50.0)
+    donor[:, 20:30], acceptor[:, 20:30] = 0.3, -4.0
+    donor[1, 40] = np.nan
+    r = fret.ratio(donor, acceptor, fret.Numbers())
+    assert np.isnan(r[:, 20:30]).all() and np.isnan(r[1, 40]) and r[0, 40] == r[1, 0] == 0.5
 
 
 def test_bleaches_of_a_file(tmp_path):

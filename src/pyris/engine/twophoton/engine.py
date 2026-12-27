@@ -44,6 +44,7 @@ from .acquisition import Acquisition, plan_acquisition
 from .binfile import ini_values, scan_block, write_frames_csv
 from .devices import AXES, LOCKED, NOT_TAKEN, WORLD, check_power, locked, measured_nm, mw_at, shutter_words
 from .finder import Finder
+from .fretjob import FretCalibration
 from .gridslide import GridSlide
 from .link import Link
 from .mouse import MousePlaces
@@ -128,6 +129,7 @@ class TwoPhotonEngine(StartsUp):
             except Exception as error:
                 self._msg(f"The calibration of the opto scan head cannot be read: {error}", "ERROR")
         self.distortion = GridSlide(self, folder)
+        self.fret = FretCalibration(self)
         self._corrected_at = None  # focus for which the ROIs were last placed
         self.head = HeadCalibration(self)
         self.finder = Finder(self)
@@ -484,7 +486,7 @@ class TwoPhotonEngine(StartsUp):
             raise RuntimeError(f"{what} cannot be changed during a recording.")
 
     def _not_finding(self):
-        for job in (self.finder, self.place_image, self.pixel_size, self.psf, self.sample_power, self.distortion):
+        for job in (self.finder, self.place_image, self.pixel_size, self.psf, self.sample_power, self.distortion, self.fret):
             if job.busy:
                 raise RuntimeError(f"{job.busy}: wait, or press Stop.")
         self._not_touring()
@@ -506,10 +508,10 @@ class TwoPhotonEngine(StartsUp):
     def busy_with(self) -> str:
         """The job that has the stage or the live view for itself, in words."""
         return (self.finder.busy or self.place_image.busy or self.pixel_size.busy or self.psf.busy or self.head.busy or self.tour.busy
-                or self.sample_power.busy or self.distortion.busy or self.stage_values.busy)
+                or self.sample_power.busy or self.distortion.busy or self.fret.busy or self.stage_values.busy)
 
     def _cancel_jobs(self) -> None:
-        for job in (self.finder, self.place_image, self.pixel_size, self.psf, self.tour, self.sample_power, self.distortion):
+        for job in (self.finder, self.place_image, self.pixel_size, self.psf, self.tour, self.sample_power, self.distortion, self.fret):
             job.cancel()
 
     def _not_calibrating(self):

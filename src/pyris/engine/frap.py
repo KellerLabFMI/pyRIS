@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+LABEL = "FRAP"  # of the event that the dialog plans
 LEAST_AFTER = 8  # images of the recovery
 
 
@@ -46,6 +47,25 @@ def bleaches(path) -> list[Bleach]:
     return sorted((Bleach(f"{e}, {r}" if e in many else e, *v) for (e, r), v in found.items()), key=lambda b: b.start_s)
 
 
+def stim_file(rec):
+    """The pulses of this recording, or None."""
+    if rec is None or not rec.movies:
+        return None
+    return next((p for p in (rec.records / f"{rec.base}_stim.csv", rec.folder / f"{rec.base}_stim.csv") if p.exists()), None)
+
+
+def offered(rec, cfg: dict) -> bool:
+    """The recording has a bleach that was planned here, or this setup has FRAP and the recording has pulses."""
+    path = stim_file(rec)
+    if path is None or not rec.rate_known:
+        return False
+    try:
+        found = bleaches(path)
+    except OSError:
+        return False
+    return any(b.name.startswith(LABEL) for b in found) or bool(found) and bool((cfg.get("frap") or {}).get("offered"))
+
+
 @dataclass
 class Recovery:
     t: np.ndarray  # s from the end of the bleach, of the middle of each image
@@ -53,6 +73,7 @@ class Recovery:
     before: float  # uncertainty of the mean before the bleach, as a share of it
     kept: float = 1.0  # of the light of the reference at the end
     notes: list = field(default_factory=list)
+    bleach_s: float = 0.0  # how long the bleach took
 
 
 def recovery(times, frame_s: float, roi, start_s: float, end_s: float, reference=None, background=0.0, until: float = math.inf, since: float = -math.inf) -> Recovery:
@@ -86,7 +107,7 @@ def recovery(times, frame_s: float, roi, start_s: float, end_s: float, reference
     elif kept < 0.7:
         notes.append(f"The reference has kept only {100 * kept:.0f} % of its light: the imaging bleaches too much. Use less laser power")
     use = after | before
-    return Recovery((t + frame_s / 2 - end_s)[use], (y / level)[use], float(_error_of_mean(y[before]) / level), kept, notes)
+    return Recovery((t + frame_s / 2 - end_s)[use], (y / level)[use], float(_error_of_mean(y[before]) / level), kept, notes, end_s - start_s)
 
 
 def _spread(rest) -> float:
@@ -157,6 +178,8 @@ def fit(r: Recovery) -> Fit:
         notes.append("The recovery is hardly slower than the images: its half-time is only an upper limit")
     elif t[-1] < 4 * half:
         notes.append(f"Only {t[-1] / half:.1f} half-times were recorded. Record at least 4, or the mobile fraction is a guess")
+    if r.bleach_s > half:
+        notes.append("The bleach took longer than the half-time: much came back and was bleached meanwhile, so the mobile fraction is too small. Use a shorter bleach")
     if first > 0.7:
         notes.append(f"Only {100 * (1 - first):.0f} % was bleached")
     if plateau > 1.05:
@@ -169,11 +192,25 @@ def _limits(half: float, wide: float) -> tuple:
     return (half * math.exp(-wide), half * math.exp(wide)) if wide < 50 else (0.0, math.inf)
 
 
-def efficiency(r: Recovery) -> tuple[float, float]:
-    """(E, half of the 95 % interval) from the donor before and after its acceptor was bleached: E = 1 - before / after. Only as good as the bleach was complete:
-    where acceptors are left, E is larger than this."""
+MOST_LEFT = 0.7  # share of acceptors after the bleach
+
+
+def efficiency(r: Recovery, acceptor: Recovery | None = None) -> tuple[float, float]:
+    """(E, half of the 95 % interval) from the donor before and after its acceptor was bleached. acceptor: the light of the acceptor alone, in the same images. It
+    says which share `left` of the acceptors is still there, for one acceptor per donor (Roszik et al. 2008, doi:10.1186/1471-2105-9-346):
+
+        E = 1 - (1 - left) / (after / before - left)
+
+    Without it all are taken as bleached, and E is larger than this where some are left."""
     after = r.f[r.t > 0]
     a, error = float(after.mean()), _error_of_mean(after)
-    if not a > 0:
-        raise ValueError("The donor has no light after the bleach.")
-    return 1 - 1 / a, 1.96 * math.hypot(error / a ** 2, r.before / a)
+    left = left_error = 0.0
+    if acceptor is not None:
+        there = acceptor.f[acceptor.t > 0]
+        left, left_error = max(0.0, float(there.mean())), math.hypot(_error_of_mean(there), acceptor.before * float(there.mean()))
+        if left > MOST_LEFT:
+            raise ValueError(f"{100 * left:.0f} % of the acceptor's light is still there: too little was bleached.")
+    if not a > left:
+        raise ValueError("The donor has no light after the bleach." if not a > 0 else "The donor got darker with the acceptor: it was bleached, too.")
+    by = (a - left) ** 2
+    return 1 - (1 - left) / (a - left), 1.96 * math.hypot((1 - left) * error / by, (1 - left) * r.before * a / by, (a - 1) * left_error / by)
