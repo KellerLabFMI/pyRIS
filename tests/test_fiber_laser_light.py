@@ -39,6 +39,9 @@ def test_no_light_by_hand_that_is_not_allowed(engine):  # noqa: F811
     e.laser.connected = False
     with pytest.raises(RuntimeError, match="not connected"):
         e.set_light(True)
+    with pytest.raises(ValueError):  # kept for when it is connected again, so it is checked now
+        e.set_laser_power(most + 0.1)
+    assert e.cfg["fiber"]["power_mw"] == most
     e.laser.connected = True
     assert not e.hand_laser and not e.laser.emission
 
@@ -101,6 +104,28 @@ def test_nothing_else_moves_the_mirrors_or_the_power_in_a_protocol(engine):  # n
     e.stop()
     e.wait_idle()
     assert not e.laser.emission
+
+
+def test_a_protocol_in_several_movies(engine):  # noqa: F811
+    """Every trial is in the table of the movie where its light comes, and each movie says where it belongs."""
+    e = engine
+    e.cfg["storage"].update(limit_file=True, max_file_min=1 / 60)
+    scanned(e)
+    e.start_protocol(a_protocol(blocks=2))
+    with pytest.raises(RuntimeError):
+        e.start_protocol(a_protocol())
+    job = e.job
+    e.wait_idle()
+    assert e.last_result["problems"] == [] and len(job["parts"]) > 2
+    first, trials = 0, []
+    for i, part in enumerate(job["parts"]):
+        said = fiberfile.read_h5(next(f for f in part["names"].values() if str(f).endswith("_config.h5")))
+        rec = said["recording"]
+        assert (rec["file"], rec["files"], rec["first_frame"], rec["first_stack_id"]) == (i + 1, len(job["parts"]), first, job["parts"][0]["stack"])
+        assert rec["frames"] == job["n_frames"]
+        trials += list(said["protocol"]["trials"]["trial"])
+        first += part["frames"]
+    assert trials == [1, 2, 3, 4] and first == job["n_frames"]
 
 
 def test_a_protocol_needs_a_laser_that_is_well(engine):  # noqa: F811

@@ -90,6 +90,8 @@ def test_the_details_beside_the_images_agree_with_them(make):
         frames = len(WidReader(part["names"]["wid0"]))
         assert (meta["stack_id"], meta["frames_per_channel"], meta["notes"]) == (stacks[i], frames, "a note")
         rec = meta["recording"]
+        began = time.mktime(time.strptime(meta["started"], "%Y-%m-%d %H:%M:%S"))
+        assert began == pytest.approx(job["t_start"] + first / fps, abs=1.01)
         assert (rec["file"], rec["of"], rec["first_stack_id"], rec["first_frame"]) == (i + 1, 3, stacks[0], first)
         assert rec["start_s"] == pytest.approx(first / fps, rel=1e-3) and meta["duration_s"] == pytest.approx(frames / fps)
         wii = read_wii(part["names"]["wii0"])
@@ -288,6 +290,20 @@ def test_shutters_by_hand_and_by_themselves(make):
     assert not e.shutters()["Lamp"]["open"] and e.shutters()["Hand"]["open"]  # it stays as the user set it
     e.make_safe(keep_shutters=False)
     poll(e, lambda: not e.shutters()["Hand"]["open"])
+
+
+def test_reading_waits_while_images_pile_up(make):
+    """Playback and compression leave the disk alone for a while as soon as images wait to be written."""
+    e = make(short_files)
+    e.start_recording(duration_s=3)
+    poll(e, lambda: e.finished_files() and not e._playback_waits())
+    assert not e._disk_hold.value
+    few = {"received": 1, "written": 1, "peak": e.READING_MAX_WAITING}
+    e._handle("cam0", "progress", few)
+    assert not e._playback_waits() and not e._disk_hold.value
+    e._handle("cam0", "progress", {**few, "peak": e.READING_MAX_WAITING + 1})
+    assert e._playback_waits() and 8 < e._disk_hold.value - time.time() <= 10
+    assert e.wait_idle(30)["problems"] == []
 
 
 def test_the_live_view_can_be_switched_off_while_it_records(make):

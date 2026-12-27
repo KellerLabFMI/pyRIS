@@ -186,6 +186,28 @@ def test_the_screen_that_was_left_is_closed_also_if_the_next_one_fails(d, monkey
     assert d.screen.closed and made[0].closed and "vr_screen" not in d.devices and d.told()[-1][2] == {"vr_screen": "no screen 3"}
 
 
+def test_the_place_of_the_picture_changes_with_the_next_one(d):
+    d.cfg["screen"].update(background=51)
+    assert is_grey(d, draw(d)) and d.screen.pictures[-1]["blank"] == pytest.approx(0.2)
+    before = d.screen.pictures[-1]
+    d._command("screen", {"centre_x": 0.25, "rotate_deg": 90, "background": 102})
+    after = draw(d)
+    assert after["centre"] == (0.25, before["centre"][1]) and after["oriented"] != before["oriented"] and after["blank"] == pytest.approx(0.4)
+
+
+def test_the_dots_that_were_shown_are_told_with_their_marker_and_the_end_is_grey(d):
+    show(d, "sparse_noise", total_s=1.0, frame_s=0.4)
+    n, told = d.noise, []
+    for at in (0.0, 0.1, 0.41, 0.81):
+        picture, (marks,) = d._what(100 + at)
+        new = [e[1] for e in d.told() if e[0] == "noise"]
+        told += new
+        assert new == ([] if at == 0.1 else [n.dots]) and picture == n.picture()
+        assert marks == {"Dev1/ao0": 0.0 if at == 0.1 else n.volts()} and d.shared.get()["shown"] == len(told)
+    picture, marks = d._what(101.0)
+    assert is_grey(d, picture) and d.told() == [("finished",)] and d.showing == "" and len(told) == 3
+
+
 def test_the_process_ends_with_the_reason_and_everything_closed(d, monkeypatch):
     d.commands.put(("show", {"stimulus": "tunnel"}, None))
     d.screen.broken = "graphics card lost"
@@ -259,6 +281,18 @@ def test_a_vrd_file_that_cannot_be_written_is_told_once(engine):
     for _ in range(3):
         e._save_runs()
     assert len(errors(e)) == 1 and "cannot be kept for the .vrd files" in errors(e)[0] and e.state == "live"
+
+
+def test_turning_the_picture_twice_over_gives_the_first_one(engine):
+    e = engine
+    was = copy.deepcopy(e.cfg["screen"])
+    e.turn("right")
+    assert e.cfg["screen"]["rotate_deg"] == (was["rotate_deg"] + 90) % 360
+    e.turn("left")
+    e.turn("across")
+    assert e.cfg["screen"]["mirrored"] is not was["mirrored"]
+    e.turn("across")
+    assert e.cfg["screen"] == was
 
 
 def test_the_length_of_the_tunnel_goes_to_the_screen_and_into_the_settings(engine):
