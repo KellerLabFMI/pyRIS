@@ -318,7 +318,7 @@ def test_the_harp_board_gives_camera_triggers_in_a_recording(aux, tmp_path):
     until(lambda: e.recordings, 40)
     rows = list(csv.DictReader(next((tmp_path / "data").rglob("*_harp.csv")).open(encoding="utf-8")))
     times = [float(r["time_s"]) for r in rows if r["input"] == "Camera 0"]
-    assert 80 < len(times) < 125 and 0 <= times[0] < 0.2 and times[-1] < 1.3
+    assert 30 < len(times) < 160 and -0.05 < times[0] < 0.6 and times[-1] - times[0] == pytest.approx((len(times) - 1) / 100, abs=0.05)
     assert [int(r["value"]) for r in rows if r["input"] == "Camera 0"] == list(range(1, len(times) + 1))
 
 

@@ -230,9 +230,8 @@ def test_a_light_and_a_tone_are_pulses_of_the_board_too(board):
     assert last(fw, 73) == [2, 40] and last(fw, 75) == [50]  # the current is never above the highest one, and never above what was entered
     assert last(fw, 72) == [int.from_bytes(bytes((2, 1, 3)), "little")]  # green, red, blue
     assert last(fw, 61) == [4000] and last(fw, 65) == [20] and fw.regs[45] == 56 | 0x40 | 0x200 | 0x800
-    v.give("Harp/LED0", 30)
-    v.give("Harp/RGB1", 30)
-    v.give("Harp/PWM1", 30)
+    for line in ("Harp/LED0", "Harp/RGB1", "Harp/PWM1"):
+        v.give(line, 1500)  # long enough for a slow computer to see all three
     assert fw.is_high(0x40) and fw.is_high(0x200) and fw.is_high(0x800) and last(fw, 68) == [2] and not any(w & 0x800 for w in last(fw, 34))
     until(lambda: not any(map(fw.is_high, (0x40, 0x200, 0x800))))
     v.give("Harp/PWM1", 5000)
@@ -247,10 +246,10 @@ def test_a_servo_goes_there_and_back(board):
     v.use(["Harp/Servo2"])
     assert fw.regs[101] == 1200 and fw.regs[100] == 20000 and fw.running["servo"] == 4 and not last(fw, 34)
     t = time.perf_counter()
-    v.give("Harp/Servo2", 60)
+    v.give("Harp/Servo2", 1000)
     assert fw.regs[101] == 1800
     v.give("Harp/Servo2", 5000)  # only after it is back
-    assert time.perf_counter() - t > 0.06 and last(fw, 101)[-3:] == [1800, 1200, 1800]
+    assert time.perf_counter() - t > 0.95 and last(fw, 101)[-3:] == [1800, 1200, 1800]
     v.stop()
     assert fw.regs[101] == 1200
     v.use(["Harp/Servo2"])
