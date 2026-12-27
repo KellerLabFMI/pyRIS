@@ -9,6 +9,7 @@ make the program run fully simulated.
 from __future__ import annotations
 
 import copy
+import json
 import os
 from pathlib import Path
 
@@ -335,7 +336,7 @@ def complete(cfg: dict) -> dict:
     return cfg
 
 
-PARTS = ("vrcontrol", "vr", "eeg")  # folders in that of a setup: programs with settings of their own that belong to it (rigs.py)
+PARTS = ("vrcontrol", "vr", "eeg", "behaviour")  # folders in that of a setup: programs with settings of their own that belong to it (rigs.py)
 
 
 def _above(path: Path) -> Path | None:
@@ -364,13 +365,33 @@ LAB_REPO = "lab-config"  # the lab's private repository on GitHub, and the folde
 START_OUT = "pyRIS start trigger out"  # name of board.recording_trigger_line in the window
 
 
+LAB_COPY = REPO_ROOT / "data" / "lab-config"  # of the common one on a file server (lab_shared.py), and in shared.json where that is
+_shared: str | None = None  # None: not read yet
+
+
+def shared_lab(again: bool = False) -> str:
+    """The folder of the lab-config that all computers of the lab share, if one was chosen in the start window and LAB_CONFIG names no other one."""
+    global _shared
+    if os.environ.get("LAB_CONFIG"):
+        return ""
+    if _shared is None or again:
+        try:
+            _shared = str(json.loads((LAB_COPY / "shared.json").read_text(encoding="utf-8"))["folder"])
+        except (OSError, ValueError, KeyError, TypeError):
+            _shared = ""
+    return _shared
+
+
 def private_folder() -> Path:
+    """Where the private settings are read. Of a common lab-config it is the copy on this computer."""
+    if shared_lab():
+        return LAB_COPY / "pyris"
     return Path(os.environ.get("LAB_CONFIG") or REPO_ROOT.parent / LAB_REPO) / "pyris"
 
 
 def private_file(path: Path) -> Path | None:
-    """The private file that belongs to this rig file: pyris/rigs/<setup>/rig.yaml in the clone of LAB_REPO, which is
-    beside the pyRIS folder or where LAB_CONFIG says. None for a settings file outside rigs/."""
+    """The private file that belongs to this rig file: pyris/rigs/<setup>/rig.yaml in LAB_REPO, which is chosen in the start
+    window, beside the pyRIS folder or where LAB_CONFIG says. None for a settings file outside rigs/."""
     folder = private_folder()
     own = path.resolve()
     if not own.is_relative_to(REPO_ROOT / "rigs"):
@@ -384,13 +405,22 @@ def private_file(path: Path) -> Path | None:
 def private_missing(path: Path) -> str:
     """What to do if the private settings of this setup are not on this computer, or an empty text."""
     whole = whole_setup(path) or path
-    file = private_file(whole)
-    if file is None or file.is_file():
+    file, folder = private_file(whole), private_folder()
+    if file is None:
+        return ""
+    empty = file.is_file() and bool((read_yaml(file).get("rig") or {}).get("template"))  # from lab_config.py, and nobody has filled it in
+    if file.is_file() and not empty:
         return ""
     if around_part(whole):  # what is said about the computer holds for all that runs on it
         return private_missing(around_part(whole))
-    return (f"The private settings of this setup are missing: {file}\nClone KellerLabFMI/{LAB_REPO} beside the pyRIS "
-            "folder, or name its folder in the environment variable LAB_CONFIG. Without them no hardware is used.")
+    if shared_lab():  # name the one in which something can be entered
+        file = Path(shared_lab()) / "pyris" / file.relative_to(folder)
+    if empty:
+        return (f"The private settings of this setup are still a template: {file}\nEnter what is private about it and delete the line "
+                "template: true. Until then no hardware is used.")
+    return (f"The private settings of this setup are missing: {file}\nChoose the lab-config of your lab in the start window, or make "
+            f"one there. Or clone KellerLabFMI/{LAB_REPO} beside the pyRIS folder, or name its folder in the environment variable LAB_CONFIG. "
+            "Without them no hardware is used.")
 
 
 LAB_KEYS = ("stack_id_folder", "current_stack_id_file", "mouse_folder")  # not the user's choice once the private settings have them

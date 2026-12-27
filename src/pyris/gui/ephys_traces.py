@@ -152,6 +152,8 @@ class EphysTraces(QtCore.QObject):
         return self.page.player.busy() or self.page.player.gentle() or self.others_record()
 
     def _folders(self, rec) -> list:
+        if rec.other:  # not made by pyRIS: all that there is of it is in that file
+            return [rec.folder]
         beside = [rec.entry["beside"]] if "beside" in rec.entry else []
         return [*self.others(), rec.folder, *beside, *rec.entry.get("places", ()), *self.places(), rec.records]
 
@@ -167,7 +169,7 @@ class EphysTraces(QtCore.QObject):
         self.over_btn.setVisible(bool(rec.movies))
         if rec.found is None:
             self.look = Look(rec.base, self.searched, self.page.engine.stim.modules, self.cfg, rec.n / rec.fps if rec.rate_known else None,
-                             busy=self.waits)
+                             zero=rec.movies[0].first_s, busy=self.waits)
         self._use([])
         self._take(rec.found or Found())
 

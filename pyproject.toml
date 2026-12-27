@@ -21,6 +21,12 @@ dependencies = [
     "tifffile>=2026.12.12",
     "scipy",  # filters of the ePhys engine
     "cryptography",  # the certificate with which a VR headset can open the hologram (engine/twophoton/headset.py). Loaded only for that
+    # Files of other microscopes in the data viewer (engine/formats/). Loaded only when such a file is opened.
+    "czifile>=2026.12.12",  # Zeiss
+    "imagecodecs",  # compressed images in them, and in TIFF
+    "liffile>=2026.12.12",  # Leica
+    "nd2>=0.12.1",  # Nikon
+    "oiffile>=2026.10.15",  # Olympus
 ]
 
 [project.optional-dependencies]
@@ -80,6 +86,13 @@ dev = [
 name = "pyxdaq"
 version = "0.8.0"
 requires-dist = ["dataclass-wizard>=0.36.0", "pylibxdaq==0.9.*", "numpy", "rich", "tqdm"]
+
+# nd2 asks for dask and ome-types, and those for a dozen more, to give its images as dask arrays and its details as OME. pyRIS uses neither, and the images
+# are read without them (tests/test_formats.py). For 0.12.1 only: another version brings them along until somebody has looked at its code.
+[[tool.uv.dependency-metadata]]
+name = "nd2"
+version = "0.12.1"
+requires-dist = ["numpy>=1.26.4", "typing-extensions>=4.6.0"]
 
 [build-system]
 requires = ["hatchling"]

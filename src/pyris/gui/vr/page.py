@@ -183,8 +183,8 @@ class VRPage(QtWidgets.QWidget):
             whole.host_state = theme.StateDot("idle", "")
             self.win.guest_states.addWidget(whole.host_state)
         part.show_setup(name, whole, windows)
-        if hasattr(self.win, "detach"):
-            self.win.detach.place_borders()
+        whole.part_scope = name
+        self.win.detach.restore()  # its panels may have been in windows of their own
         self.win.guests.extend(windows)
         start_up(windows, self.window())
 
@@ -204,6 +204,7 @@ class VRPage(QtWidgets.QWidget):
         if ending:
             shut_down([w for p in ending for w in p.windows], self)
         for p in ending:
+            self.win.detach.leave(p.whole)
             for w in p.windows:
                 self.win.guests.remove(w)
                 w.open_windows.discard(w)
