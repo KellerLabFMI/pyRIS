@@ -29,6 +29,7 @@ from multiprocessing import shared_memory
 import numpy as np
 
 from .alone import QUIET_S, Alone
+from .config import top_count
 from .resources import share_of_memory
 from .widfile import MAX_COUNTS
 
@@ -344,6 +345,8 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
         job["fps"] = 1 / (cam.period_s * n_out)  # what it does, not what was asked for, goes into the .wii
     names = list(job.get("preview_names") or [preview.name])
     previews = [preview if nm == preview.name else Preview(nm, preview.max_pixels, create=False) for nm in names]
+    for p in previews:
+        p.saturated = top_count(cam.cfg)
     frame_bytes = cam.frame_shape[0] * cam.frame_shape[1] * 2 + 4
     max_queue = max(16, int(_queue_bytes() // frame_bytes))
 

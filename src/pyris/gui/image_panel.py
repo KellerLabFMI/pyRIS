@@ -912,6 +912,18 @@ class ImagePanel(QtWidgets.QWidget):
         self._place_axis()
         self.draw_thumb()
 
+    def set_top_count(self, top: int) -> None:
+        """The largest count that the camera can report: less than 16 bits allow, if it reads with fewer."""
+        s, top = self._scales["counts"], float(top)
+        if s.full[1] == top:
+            return
+        s.full, s.bounds, s.levels = (0.0, top), (0.0, top), (0.0, top)
+        if self.kind == "counts":
+            self._use_scale()
+            self._follower.reset()
+            self._set_levels(*s.levels)
+            self._place_axis()
+
     def _use_scale(self):
         self._scale = s = self._scales[self.kind]
         lo, hi = s.bounds
@@ -922,7 +934,7 @@ class ImagePanel(QtWidgets.QWidget):
         words = f"{a:g} to {b:g} ΔF/F (baseline 1)" if self.kind == "dff" else \
             "0 to 32,767, the largest value of the digitizer" if self.kind == "int16" else \
             "0 to 255, the largest value of these images" if self.kind == "bytes" else \
-            f"0 to {MAX_COUNTS:,} counts, the largest value the camera can report"
+            f"0 to {b:,.0f} counts, the largest value the camera can report"
         self.full_btn.setText(f"{a:g} to {b:g}" if self.kind == "dff" else "Full range")
         self.full_btn.setToolTip(f"Show {words}")
         self.auto.setToolTip(f"Follow the brightness of the image. Off: {words}. "

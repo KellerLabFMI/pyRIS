@@ -1,4 +1,4 @@
-# Photometrics Prime 95B, 16 bit (combined gain). It reads row by row; only the number of rows matters for the speed.
+# Photometrics Prime 95B, 16 bit (combined gain), or 12 bit in half the time (fast_mode, only if it is switched on in the settings). It reads row by row; only the number of rows matters for the speed.
 name: Photometrics Prime 95B
 what: "Back-illuminated sCMOS camera, 1200 x 1200, 16 bit"
 kind: camera
@@ -12,6 +12,8 @@ settings:
     height: 1200
     pixel_um: 11
     line_time_us: 20.56  # measured with FiberQuest: 12.336 ms for 600 rows
+    # 12 bit: 12.5 ms for 1200 rows (manual). CHECK: not measured. A pixel is full with about 10,000 instead of 80,000 electrons (data sheet)
+    fast_mode: {bits: 12, line_time_us: 10.42}
     dual_half_readout: false
     roi_x_step: 4  # CHECK: the camera may take finer steps
     roi_y_step: 4
