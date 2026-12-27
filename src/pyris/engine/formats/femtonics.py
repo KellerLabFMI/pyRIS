@@ -1,4 +1,4 @@
-"""Femtonics .mesc (MESc, and MES from version 8 on): an HDF5 file with every measurement of a session, MSession_<i>/MUnit_<k>/Channel_<c>.
+"""Femtonics .mesc (MESc; for .mes of the older MES see femtonics_mes.py): an HDF5 file with every measurement of a session, MSession_<i>/MUnit_<k>/Channel_<c>.
 
 All about a measurement is in the attributes of its MUnit. MESc 4.5 and later say in MethodType what it is (METHODS), and have text in JSON; in older files the
 third axis is time or depth, as ZAxisGeomRole and its unit say. How the numbers lie in a channel:

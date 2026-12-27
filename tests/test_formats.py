@@ -480,6 +480,77 @@ def test_femtonics_with_signals_only(tmp_path):
     assert source.samples == 20
 
 
+def _save_mes(path, variables: dict, kind: str):
+    """As MATLAB of version 5 writes it, or 7.3: there each field of several entries is a list of references, and texts are numbers."""
+    if kind != "7.3":
+        from scipy.io import savemat
+        return savemat(path, variables, do_compression=kind == "packed")
+    with h5py.File(path, "w", userblock_size=512) as f:
+        def put(where, name, value):
+            if isinstance(value, dict):
+                g = where.create_group(name)
+                for k, v in value.items():
+                    put(g, k, v)
+            elif isinstance(value, str):
+                where.create_dataset(name, data=np.array([[ord(c)] for c in value], np.uint16)).attrs["MATLAB_class"] = np.bytes_("char")
+            else:
+                where.create_dataset(name, data=np.atleast_2d(np.asarray(value)).T)
+        for name, value in variables.items():
+            if not isinstance(value, list):
+                put(f, name, value)
+                continue
+            for key in value[0]:
+                for k, entry in enumerate(value):
+                    put(f.require_group("#refs#"), f"{name}_{key}_{k}", entry[key])
+                f.require_group(name).create_dataset(key, data=np.array([[f[f"#refs#/{name}_{key}_{k}"].ref] for k in range(len(value))], h5py.ref_dtype), dtype=h5py.ref_dtype)
+    with open(path, "r+b") as f:
+        f.write(b"MATLAB 7.3 MAT-file, Platform: PCWIN64".ljust(126) + b"\x00\x02")
+
+
+@pytest.mark.parametrize("kind", ("plain", "packed", "7.3"))
+def test_femtonics_mes(tmp_path, kind):
+    """The format before .mesc: a z series with two channels, a time series folded into one image, a line scan, and one that is not whole."""
+    stack, films, lines = _images(2, 5, 12, 16), _images(6, 12, 16), _images(40, 24)
+    um = {"WidthStep": 0.5, "WidthUnit": "um", "HeightStep": 0.25, "HeightUnit": "um", "HeightDirection": "normal", "Comment": ""}
+    out = {}
+
+    def entry(name, image, **more):
+        out[name] = image.T  # pixels of a line first
+        return {"Type": "XY", "Context": "Zstack", "Channel": "UG", "IMAGE": name, "Zlevel": 0.0, **um, **more}
+    out["DF0002"] = [entry(f"IF0002_{2 * z + c + 1:04}", stack[c, z], Channel=("UG", "UR")[c], Zlevel=-100.0 + 2 * z) for z in range(5) for c in range(2)]
+    before = np.full((3, 16), 9, np.uint16)
+    folded = {"firstFramePos": 4.0, "numFrameLines": 12.0, "numFrames": 6.0, "frameTimeLength": 40.0}
+    out["DF0010"] = [entry("IF0010_0001", np.concatenate([before, films.reshape(-1, 16), before]), Type="FF", Context="Measure", FoldedFrameInfo=folded, HeightUnit="ms")]
+    out["DF0011"] = [entry("IF0011_0001", lines, Type="Line2", Context="Measure", HeightStep=2.0, HeightUnit="ms")]
+    out["DF0012"] = [entry("IF0012_0001", films[0], Context="Photo", HeightDirection="reverse")]
+    out["DF0013"] = [entry("IF0013_0001", films[0], Type="FF", FoldedFrameInfo={**folded, "numFrames": 0.0})]
+    path = tmp_path / "a.mes"
+    _save_mes(path, out, kind)
+    green, red = formats.movies_of(path)
+    assert green.layer_names == ["DF0002 Zstack", "DF0010 Measure", "DF0011 Measure lines", "DF0012 Photo"] and (green.suffix, red.suffix) == ("UG", "UR")
+    for movie, images in ((green, stack[0]), (red, stack[1])):
+        _same(movie, images[:, ::-1])
+    assert layout_of(green).z_um[-1] == pytest.approx(-8) and green.info["pyris.scan.um_per_px"] == "0.5 0.25" and "DF0013" in green.notes[-1]
+    film, = formats.movies_of(path, 1)
+    _same(film, films[:, ::-1])
+    assert film.fps == pytest.approx(25) and film.layout is None
+    line, = formats.movies_of(path, 2)
+    _same(line, np.repeat(lines[:, None], 16, 1))
+    assert line.fps == pytest.approx(500) and "16 pixels high" in line.notes[0]
+    _same(formats.movies_of(path, 3)[0], films[:1])
+
+
+def test_a_mes_file_that_is_cut_off_or_none(tmp_path):
+    path = tmp_path / "a.mes"
+    entry = {"Type": "XY", "Context": "Photo", "Channel": "UG", "Zlevel": 0.0}
+    _save_mes(path, {"DF0001": [{**entry, "IMAGE": "IF0001_0001"}], "IF0001_0001": _images(12, 16).T, "DF0002": [{**entry, "IMAGE": "IF0002_0001"}], "IF0002_0001": _images(12, 16).T}, "plain")
+    path.write_bytes(path.read_bytes()[:-50])
+    assert formats.movies_of(path)[0].layer_names == ["DF0001 Photo"]
+    path.write_bytes(b"something else" * 20)
+    with pytest.raises(ValueError, match="not a file of MES"):
+        formats.movies_of(path)
+
+
 def test_other_hdf5_is_not_femtonics(tmp_path):
     with h5py.File(tmp_path / "a.mesc", "w") as f:
         f["x"] = 1
