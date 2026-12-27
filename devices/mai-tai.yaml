@@ -13,3 +13,4 @@ details:
   Connection: "COM port"
 limits:
   - "pyRIS never switches the laser on or off, it only tunes it and moves its shutter."
+  - "Its safety timer (TIMer:WATChdog) stays as another program has set it. If it is on, the laser switches itself off some time after pyRIS is closed."

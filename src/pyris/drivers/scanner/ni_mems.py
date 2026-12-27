@@ -132,6 +132,11 @@ class NiMems(NiGalvos):
         finally:
             self.connected = False
 
+    def _range(self, name):
+        if name == "piezo":
+            return max(abs(float(self.cfg["lens"][e])) for e in ("lowest_v", "highest_v")) if self.has_lens else super()._range(name)
+        return max(1.0, float(self.m["fast_limit_v" if name == "galvo_x" else "slow_limit_v"]))
+
     def _mirror_at_zero(self):
         self._volts(["galvo_x", "galvo_y"], [0.0, 0.0])
         self._tell(mirror_zero=1)
@@ -196,9 +201,8 @@ class NiMems(NiGalvos):
         self.chunk = max(1, int(self.STEP_S * rate))
         room = max(2 * self.chunk, int(float(self.m["ahead_recording_s" if self.calm else "ahead_s"]) * rate))
         t = self.task = nidaqmx.Task()
-        for k, row in zip(("galvo_x", "galvo_y", "piezo"), (*self.wave, *([] if self.lens_v is None else [self.lens_v]))):
-            top = max(1.0, float(np.abs(row).max())) if k != "piezo" or not self.has_lens else max(abs(float(self.cfg["lens"][e])) for e in ("lowest_v", "highest_v"))
-            t.ao_channels.add_ao_voltage_chan(self._ao(k), min_val=-top, max_val=top)
+        for k in ("galvo_x", "galvo_y", *([] if self.lens_v is None else ["piezo"])):
+            t.ao_channels.add_ao_voltage_chan(self._ao(k), min_val=-self._range(k), max_val=self._range(k))
         t.timing.cfg_samp_clk_timing(rate, sample_mode=AcquisitionType.CONTINUOUS, samps_per_chan=room)
         same_rate(t, rate, "digitizer.input_rate_mhz")
         t.triggers.start_trigger.cfg_dig_edge_start_trig(f"/{self.s['device']}/ai/StartTrigger")

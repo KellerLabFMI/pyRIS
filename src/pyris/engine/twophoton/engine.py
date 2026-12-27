@@ -497,6 +497,7 @@ class TwoPhotonEngine(StartsUp):
         def do(d):
             d.set_power(pulses.power_mw)
             d.set_emission(True)
+            d.wait_for_light(float(pulses.on[0]) / pulses.line_rate_hz if len(pulses.on) else 0.0)
         try:
             link = self.links["laser"]
             link.do(do, quiet=True).result(timeout=5 + getattr(link.driver, "START_S", 0.0))
