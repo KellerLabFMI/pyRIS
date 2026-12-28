@@ -19,6 +19,7 @@ from .pieces import Piece, Pieces, regular_times
 from .signals import Table
 
 WORDS = "Times as in the file"
+MOST = 1 << 27  # values that are read at once: a small file can say that it has any number of them
 SECONDS = {"ms": 1e-3, "us": 1e-6, "µs": 1e-6}
 AMPLITUDES = {1: "", 101: "phase", 201: "gated", 301: "time domain"}  # and up to 50 more of each: fluorescence and others
 
@@ -72,17 +73,20 @@ def _source(path, name, channels, group, scale: float, zero: float, rows=()):
     count = values.shape[1] if values.ndim == 2 else 1
     if at.shape[0] == 2 and n != 2:  # the first one, and the step
         first, step = (float(x) for x in at[()])
-        regular = (first, 1 / step) if step > 0 else None
-        times = first + step * np.arange(n)
+        if not (np.isfinite(first) and np.isfinite(step) and step > 0):
+            raise ValueError(f"{name} does not say when its values are from")
+        regular = first, 1 / step
     elif at.shape[0] != n:
         raise ValueError(f"{name} has {n:,} values and {at.shape[0]:,} times")
     else:
-        regular, times = regular_times(at), at
+        regular = regular_times(at)
     channels = (channels or [])[:count] + [(f"{name} {k + 1}", "") for k in range(len(channels or []), count)]
     if regular:
         read = (lambda a, b: values[a:b]) if values.ndim == 2 else lambda a, b: values[a:b][:, None]
         return Pieces(path, name, channels, 1.0, regular[1] / scale, [Piece(n, regular[0] * scale - zero, read)], np.float64, words=WORDS, rows=rows)
-    out = Table(path, name, channels, np.asarray(times[()], float) * scale - zero, np.asarray(values[()], float).reshape(n, count), WORDS)
+    if values.size > MOST:
+        raise ValueError(f"{name} has too many values without a regular time")
+    out = Table(path, name, channels, np.asarray(at[()], float) * scale - zero, np.asarray(values[()], float).reshape(n, count), WORDS)
     out.events = lambda places: list(rows)
     return out
 
@@ -100,7 +104,7 @@ def signals_of(path, zero: float = 0.0) -> tuple[list, list[str]]:
         rows = []
         for one in _all(nirs, "stim"):
             data = one.get("data")
-            if data is None or data.ndim != 2 or not data.shape[0]:
+            if data is None or data.ndim != 2 or not data.shape[0] or data.size > MOST:
                 continue
             data = np.asarray(data[()], float)
             data = data[np.argsort(data[:, 0])]
