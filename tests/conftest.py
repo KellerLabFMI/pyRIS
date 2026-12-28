@@ -250,7 +250,8 @@ def own_trust(tmp_path_factory):
         patch.setattr(lab_shared, "_signed", None)
         patch.setattr(lab_shared, "_trouble", "")
         yield folder
-    os.environ.pop(config.SIGNED, None)
+    for name in (config.SIGNED, config.FIXED):
+        os.environ.pop(name, None)
 
 
 @pytest.fixture

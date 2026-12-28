@@ -209,7 +209,7 @@ parts:
   Which rights the folders need: [a page for your IT team](file-server.md).
   Also there: `enforce_calliopy` or `storage_path`, for the [backup](files.md#backup).
 - **If the file of a setup is missing,** its hardware is not used, and the start dialog says what to do. `--simulate` works without it, and
-  so does `--config`, which reads only the file it names.
+  so does `--config`, which reads only the file it names. Where [only a signed lab-config counts](signed-lab-config.md), `--config` needs `--simulate`.
 - **These network folders** cannot be changed on the Settings page, and no profile keeps them, once the private settings have them. So a
   new address there reaches every user.
 - **Passwords and tokens** go into neither repository, but into environment variables of the PC. pyRIS needs none today.

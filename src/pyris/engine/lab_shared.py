@@ -7,8 +7,8 @@ The copy is brought up to date at the start of the program, before a setup is op
 not answer, the copy stays as it is and is used. The server is only asked in a thread of its own, because an answer can take minutes.
 
 Optional: on a computer where an administrator has switched it on (lab_trust.py), only a lab-config that is signed by an admin of the lab is taken over
-(lab_signing.py), from wherever it comes: the server, a clone beside pyRIS or LAB_CONFIG. Else the last signed version goes on being used, and the start window
-says so. There always is one, so this never keeps a setup from recording."""
+(lab_signing.py), and only from the folder that the administrator has fixed: what an ordinary user can change, such as shared.json and LAB_CONFIG, does not
+count then. Else the last signed version goes on being used, and the start window says so. There always is one, so this never keeps a setup from recording."""
 
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ from .savefile import read_bytes, write_bytes, write_text
 
 START_S = 3.0  # as long the start of the program waits for the server
 PRESSED_S = 15.0  # and somebody who has pressed a button
+HOW_TO_MOVE = "To change it, enter the new folder, press Admins and then Renew on the page This computer. It needs the administrator password of the computer."
 MOST_MB = 50  # of a lab-config. More: a wrong folder was chosen
 
 _asked = None  # the _Ask of this start, until its answer is used
@@ -143,15 +144,46 @@ def signed() -> lab_signing.Signed | None:
     return _signed
 
 
+def fixed() -> str:
+    """The only folder of lab-config that this computer uses, where its administrator has fixed one."""
+    return os.environ.get(config.FIXED, "")
+
+
+def only_simulated(path: Path) -> str:
+    """Why this settings file cannot be used with hardware, or an empty text. Where signatures are checked, that needs private settings, which only a setup in
+    rigs/ has."""
+    if not checked() or config.private_file(path) is not None:
+        return ""
+    return (f"This computer uses its hardware only with a lab-config that an admin has signed, and that does not speak for a settings file outside rigs/: {path}\n"
+            "With --simulate it can be opened.")
+
+
+def look_again() -> bool:
+    """Before a setup is opened: is the signed version still as it was at the start? If not, it is put right. True: the settings may be others now. Quick,
+    because only files of this computer are read, unless something has changed."""
+    if not checked():
+        return False
+    try:
+        if lab_signing.check(lab_trust.all_in(config.private_folder()), _signed.admin_list).data == _signed.data:
+            return False
+    except (OSError, lab_signing.NotSigned):
+        pass
+    start()
+    return True
+
+
 def _begin() -> None:
     """At the start: are signatures checked here, and what is the last signed version? Only files of this computer are read."""
     global _signed, _trouble
     os.environ.pop(config.SIGNED, None)
+    os.environ.pop(config.FIXED, None)
     _signed, _trouble = None, ""
     try:
         if trust := lab_trust.read():
             _signed, folder = lab_trust.last_signed(trust)
             os.environ[config.SIGNED] = str(folder)
+            if trust.folder:
+                os.environ[config.FIXED] = trust.folder
     except (lab_trust.Damaged, OSError, ValueError) as error:  # no ordinary user can cause this, so it is no reason to keep a setup from recording
         _signed = None
         _trouble = ("The signature of lab-config cannot be checked on this computer, so lab-config is used unchecked. Switch the check on again: "
@@ -168,7 +200,9 @@ def _take(folder: str, files: dict) -> None:
         os.environ[config.SIGNED] = str(lab_trust.keep(new, files))
         _signed = new
     if config.shared_lab() or folder != str(original()):  # not for a clone beside pyRIS, which nobody has chosen
-        _remember(folder)
+        _remember(folder)  # also a fixed one: it is still the right one if the check is switched off
+    elif fixed():
+        (config.LAB_COPY / "shared.json").unlink(missing_ok=True)
     _tell("ok", f"lab-config is signed by {_signed.by}, {_signed.when}.\n{folder}")
 
 
@@ -258,6 +292,10 @@ def choose(folder: str, seconds: float = PRESSED_S) -> None:
     if helpers.recording():
         raise ValueError("Something is recorded on this computer. Try again afterwards.")
     folder = folder.strip()
+    if fixed():
+        if folder and within(seconds, lambda: lab_trust.real(Path(folder))) != Path(fixed()):
+            raise ValueError(f"The folder of lab-config is fixed on this computer: {fixed()}\n{HOW_TO_MOVE}")
+        folder = fixed()
     if not folder:
         (config.LAB_COPY / "shared.json").unlink(missing_ok=True)
         config.shared_lab(again=True)

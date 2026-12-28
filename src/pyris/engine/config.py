@@ -524,8 +524,11 @@ _shared: str | None = None  # None: not read yet
 
 
 def shared_lab(again: bool = False) -> str:
-    """The folder of the lab-config that all computers of the lab share, if one was chosen in the start window and LAB_CONFIG names no other one."""
+    """The folder of the lab-config that all computers of the lab share, if one was chosen in the start window and LAB_CONFIG names no other one.
+    Where the administrator of the computer has fixed the folder (FIXED), it is that one, unless it is the one beside pyRIS."""
     global _shared
+    if fixed := os.environ.get(FIXED):
+        return "" if Path(fixed) == (REPO_ROOT.parent / LAB_REPO).resolve() else fixed
     if os.environ.get("LAB_CONFIG"):
         return ""
     if _shared is None or again:
@@ -537,6 +540,7 @@ def shared_lab(again: bool = False) -> str:
 
 
 SIGNED = "PYRIS_LAB_SIGNED"  # environment variable, set by lab_shared.start for this program and all that it starts: the folder pyris of the signed version in use
+FIXED = "PYRIS_LAB_FOLDER"  # the same for the only folder of lab-config that this computer uses, if its administrator has fixed one (lab_trust.py)
 
 
 def private_folder() -> Path:
@@ -548,8 +552,8 @@ def private_folder() -> Path:
 
 def private_source() -> Path:
     """The folder pyris in which somebody enters something: that on the server if one was chosen."""
-    if shared_lab():
-        return Path(shared_lab()) / "pyris"
+    if folder := os.environ.get(FIXED) or shared_lab():
+        return Path(folder) / "pyris"
     return Path(os.environ.get("LAB_CONFIG") or REPO_ROOT.parent / LAB_REPO) / "pyris"
 
 

@@ -58,7 +58,7 @@ def sign(folder, **more):
 
 def switch_on(folder):
     seen = lab_admin.to_trust(folder)
-    lab_trust.install(lab_trust.prepare(seen.before, seen.files))
+    lab_trust.install(lab_trust.prepare(seen.before, seen.files, seen.folder))
     start()
 
 
@@ -192,6 +192,7 @@ def test_a_damaged_list_of_the_administrator_stops_no_setup(lab, what):
 def test_only_a_signed_lab_config_can_be_chosen(lab, tmp_path):
     other = tmp_path / "other"
     filled_in(other, "PC-EVIL")
+    not_fixed(lab)
     with pytest.raises(ValueError, match="an admin has signed"):
         lab_shared.choose(str(other))
     assert config.shared_lab() == str(lab) and computers() == ("pc-1",)
@@ -200,6 +201,7 @@ def test_only_a_signed_lab_config_can_be_chosen(lab, tmp_path):
 
 
 def test_a_folder_named_by_the_environment_is_checked_too(lab, tmp_path, monkeypatch):
+    not_fixed(lab)
     filled_in(tmp_path / "other", "PC-EVIL")
     monkeypatch.setenv("LAB_CONFIG", str(tmp_path / "other"))
     monkeypatch.setenv(config.SIGNED, str(tmp_path / "other" / "pyris"))
@@ -208,6 +210,146 @@ def test_a_folder_named_by_the_environment_is_checked_too(lab, tmp_path, monkeyp
     monkeypatch.setenv("LAB_CONFIG", str(lab))
     start()
     assert computers() == ("pc-1",) and lab_shared.state()[0] == "ok"
+
+
+# ------------------------------------------------------------------ the folder
+def not_fixed(lab):
+    """The file of the administrator as it was before the folder was in it."""
+    data = json.loads(lab_trust.place().read_bytes())
+    assert data.pop("folder") == str(lab.resolve()) == lab_shared.fixed()
+    lab_trust.place().write_text(json.dumps(data), encoding="utf-8")
+    start()
+    assert lab_shared.checked() and not lab_shared.fixed()
+
+
+@pytest.mark.parametrize("how", ("environment", "environment of the program", "shared.json", "no shared.json", "damaged shared.json"))
+def test_only_the_folder_of_the_administrator_counts(lab, tmp_path, monkeypatch, how):
+    shutil.copytree(lab, tmp_path / "mine")
+    choice = config.LAB_COPY / "shared.json"
+    if how == "environment":
+        monkeypatch.setenv("LAB_CONFIG", str(tmp_path / "mine"))
+    elif how == "environment of the program":
+        monkeypatch.setenv(config.FIXED, str(tmp_path / "mine"))
+    elif how == "no shared.json":
+        choice.unlink()
+    else:
+        choice.write_text(json.dumps({"folder": str(tmp_path / "mine")}) if how == "shared.json" else "{", encoding="utf-8")
+    filled_in(lab, "PC-22")
+    sign(lab)
+    start()
+    assert computers() == ("pc-22",) and lab_shared.state()[0] == "ok" and lab_shared.original() == lab.resolve()
+
+
+def test_a_fixed_folder_is_moved_by_the_administrator_only(lab, tmp_path):
+    new = tmp_path / "new"
+    shutil.copytree(lab, new)
+    for other in (str(new), str(tmp_path / "nothing")):
+        with pytest.raises(ValueError, match="fixed on this computer"):
+            lab_shared.choose(other)
+    lab_shared.choose(str(lab))  # the same is no change
+    lab_shared.choose("")
+    assert lab_shared.original() == lab.resolve() and lab_shared.state()[0] == "ok"
+    switch_on(new)
+    filled_in(new, "PC-22")
+    sign(new)
+    start()
+    assert computers() == ("pc-22",) and lab_shared.original() == new.resolve()
+    shutil.rmtree(lab)
+    lab_trust.install(None)  # the new one stays the choice without the check, too
+    start()
+    assert not lab_shared.checked() and not lab_shared.fixed() and config.shared_lab() == str(new.resolve()) and computers() == ("pc-22",)
+    lab_shared.choose("")
+    assert config.shared_lab() == ""
+
+
+def test_a_fixed_folder_that_is_not_reached_stops_no_setup(lab, tmp_path):
+    lab.rename(tmp_path / "gone")
+    start()
+    assert computers() == ("pc-1",) and not config.private_missing(PATH) and lab_shared.state()[0] == "warning" and "not reached" in lab_shared.state()[1]
+    assert not lab_shared.look_again()
+    with pytest.raises((OSError, ValueError)):
+        lab_shared.choose("")
+    assert computers() == ("pc-1",) and lab_shared.checked()
+
+
+def test_the_lab_config_beside_pyris_can_be_the_fixed_one(server, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.delenv("LAB_CONFIG", raising=False)
+    monkeypatch.setattr(config, "LAB_REPO", str(server.resolve()))  # an absolute path takes the place of the one beside pyRIS
+    filled_in(server)
+    lab_signing.make_key("Anna", WORDS)
+    sign(server)
+    shutil.copytree(server, tmp_path / "mine")
+    lab_shared.choose(str(tmp_path / "mine"))
+    switch_on(server)
+    assert config.shared_lab() == "" and lab_shared.original() == server.resolve() and computers() == ("pc-1",) and lab_shared.state()[0] == "ok"
+    filled_in(server, "PC-22")
+    sign(server)
+    lab_shared.choose("")
+    assert computers() == ("pc-22",) and not (config.LAB_COPY / "shared.json").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a link needs rights there")
+def test_a_link_is_not_what_is_fixed(lab, tmp_path):
+    (tmp_path / "link").symlink_to(lab)
+    switch_on(tmp_path / "link")
+    assert lab_shared.fixed() == str(lab.resolve())
+    lab_shared.choose(str(tmp_path / "link"))
+    assert lab_shared.state()[0] == "ok"
+
+
+# ------------------------------------------------------------------ before a setup is opened
+def test_the_version_in_use_is_looked_at_again(lab):
+    assert not lab_shared.look_again()
+    file = config.private_file(PATH)
+    file.write_text(yaml.safe_dump({"rig": {"computers": ["PC-EVIL"]}}), encoding="utf-8")
+    assert lab_shared.look_again() and computers() == ("pc-1",) and lab_shared.state()[0] == "ok" and not lab_shared.look_again()
+    wiped()
+    assert lab_shared.look_again() and computers() == ("pc-1",)
+
+
+@pytest.mark.parametrize("spoil", ("a file", "no data folder"))
+def test_signatures_are_checked_also_where_nothing_can_be_written(lab, spoil):
+    wiped()
+    if spoil == "a file":
+        (config.LAB_COPY / "signed").write_text("", encoding="utf-8")
+    else:
+        shutil.rmtree(config.LAB_COPY)
+        config.LAB_COPY.write_text("", encoding="utf-8")
+    filled_in(lab, "PC-EVIL")
+    start()
+    assert lab_shared.checked() and computers() == ("pc-1",) and lab_shared.state()[0] == "warning"
+    shutil.rmtree(config.private_folder().parents[1])
+
+
+def test_a_settings_file_outside_rigs(lab, tmp_path):
+    file = tmp_path / "own.yaml"
+    file.write_text("save_folder: data", encoding="utf-8")
+    assert "--simulate" in lab_shared.only_simulated(file) and not lab_shared.only_simulated(PATH)
+    lab_trust.install(None)
+    start()
+    assert not lab_shared.only_simulated(file)
+
+
+def test_the_program_refuses_it_and_opens_it_simulated(app, lab, tmp_path, monkeypatch, capsys):  # noqa: F811
+    from pyris import main, rigs
+    monkeypatch.setattr(QtWidgets, "QApplication", lambda *a: app)
+    monkeypatch.setattr("labstyle.apply_style", lambda app: None)
+    monkeypatch.setattr("pyris.gui.base_window.tell_unexpected_errors", lambda: None)
+    monkeypatch.setattr("pyris.gui.report_window.offer_crash", lambda: None)
+
+    def load_class(name, window=False):
+        raise KeyboardInterrupt  # far enough
+    monkeypatch.setattr(rigs, "load_class", load_class)
+    file = tmp_path / "rig.yaml"
+    file.write_text("save_folder: data", encoding="utf-8")
+    with pytest.raises(SystemExit):
+        main.main(["--config", str(file), "--profile", ""])
+    assert "outside rigs/" in capsys.readouterr().err
+    with pytest.raises(KeyboardInterrupt):
+        main.main(["--config", str(file), "--profile", "", "--simulate"])
+    lab_trust.install(None)
+    with pytest.raises(KeyboardInterrupt):  # nothing is different without the check
+        main.main(["--config", str(file), "--profile", ""])
 
 
 def test_what_pyris_enters_waits_for_an_admin(lab):
@@ -457,6 +599,29 @@ def test_from_the_first_key_to_a_checked_computer(window, server, key):  # noqa:
     settle(d)
     assert not lab_shared.checked() and lab_trust.read() is None
     d.close()
+
+
+def test_the_window_shows_and_moves_the_fixed_folder(app, lab, tmp_path, monkeypatch):  # noqa: F811
+    from pyris.gui.lab_config_dialog import LabConfigDialog
+    said, new = [], tmp_path / "new"
+    monkeypatch.setattr(lab_admin_dialog.LabAdminDialog, "_sure", lambda self, title, words, yes: said.append(words) or True)
+    shutil.copytree(lab, new)
+    c = LabConfigDialog()
+    assert c.edit.text() == str(lab.resolve()) and "fixed" in c.msg.text() and c.edit.isEnabled()
+    c.edit.setText(str(new))
+    c.use_btn.click()
+    assert "Renew" in c.msg.text() and lab_shared.fixed() == str(lab.resolve()) and c.result() == 0
+    d = LabAdminDialog(c, new)
+    settle(d)
+    assert str(lab.resolve()) in d.here.text()
+    d.on_btn.click()
+    settle(d)
+    assert "Folder until now" in said[-1] and str(new.resolve()) in said[-1] and lab_shared.fixed() == str(new.resolve()) and str(new.resolve()) in d.here.text()
+    not_fixed(new)
+    d._show_here()
+    assert "not fixed yet" in d.here.text()
+    d.close()
+    c.close()
 
 
 def test_without_the_administrator_password_there_is_the_command(window, server, monkeypatch):  # noqa: F811
