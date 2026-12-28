@@ -339,6 +339,8 @@ first and then makes a folder.
 
 - *Save here* keeps the position of the stage together with an image of that place. pyRIS waits until the stage has come to rest and then takes
   this image from new frames, so it can be pressed right after a move.
+- While the stage is at the chosen location, the button is *Replace reference* (*Add reference* if it has no image yet). The original
+  reference image is always kept otherwise, also when positions are updated. This button and the one that deletes a location ask first.
 - The list shows the chosen location. It opens to choose another one and closes again.
 - On the map, a small arrow beside a location says that it is above or below the present plane.
 - *Load* opens what was saved with a recording (`_rois.json` and `_ref_*.png`): its position, reference image and locations. It warns
@@ -368,13 +370,16 @@ To compare by eye:
 not move the stage, the values and arrows say how far to move it by hand.
 
 **Unless they are outdated.** A saved location is an image and the numbers of the stage. The image shows the place in the tissue; the numbers
-fit only as long as nothing has shifted. pyRIS therefore asks whether to update them, with the numbers, and *Cancel* leaves all as it was:
+fit only as long as nothing has shifted. pyRIS therefore asks whether to update them. The question begins with what pyRIS recommends, then says why,
+with the numbers, and what each button does. *Cancel* leaves all as it was.
 
 - *Measure shift* found the location clearly, but not where it was saved: the tissue has drifted, or the mouse has slipped or was mounted again.
   It asks from 2 µm in x and y, 3 µm in z or 0.5° on; less may be the error of the measurement. After the mouse was mounted again it always asks.
-- *Here it is* says that the location is where the stage is now, found by eye.
+- *Here it is* says that the location is where the stage is now, found by eye. If the images were not compared there, pyRIS recommends
+  to press *Measure shift* first.
 
-All locations of the list are updated by the same shift and turn. What is still off after the next *Move there*, up to 5 µm, is then corrected
+All locations of the list are updated by the same shift and turn. Only the positions change: the original reference images are kept. To replace one
+as well, go to the location at its new position and press *Replace reference*. What is still off after the next *Move there*, up to 5 µm, is then corrected
 without a second question.
 
 ![A reference found again, with the suggested move](screenshots/twophoton_find_reference.png)

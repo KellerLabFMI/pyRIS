@@ -19,7 +19,7 @@ from pyris.engine.twophoton.mouse import between, rescaled
 from pyris.engine.twophoton.rois import load_rois
 from pyris.engine.twophoton.stage import depth
 from pyris.gui.image_panel import view_flip
-from pyris.gui.twophoton import find_panel
+from pyris.gui.twophoton import find_panel, locations_panel
 from pyris.gui.twophoton.find_panel import direction
 from pyris.gui.twophoton.mouse_field import MouseId, OwnerDialog
 from pyris.gui.twophoton.window import TwoPhotonWindow
@@ -237,6 +237,7 @@ def test_any_place_is_checked_and_only_told(start):
     with pytest.raises(RuntimeError, match="Another location"):
         e.finder.change_places(off)
     show(e, origin)
+    assert off.score is None  # the images were not compared here
     e.finder.change_places(off)
     assert [x.at["x"] - v["x"] for x, v in zip(e.map.locations, before)] == pytest.approx([6, 6], abs=0.1)
 
@@ -578,10 +579,15 @@ def test_window(start, app, monkeypatch, tmp_path):
         assert [x.name for x in e.map.locations] == ["Origin", "L1"] and w.locations.table.item(0, 0).text() == "Origin"
         w.locations.table.selectRow(0)
         w.locations.update_state()
-        assert not w.locations.delete.isEnabled() and w.locations.save.text() == "New image"
+        assert not w.locations.delete.isEnabled() and w.locations.save.text() == "Replace reference"
         before = dict(e.map.locations[0].kept["reference"])
         w.rois._drawn("rect", 210, 110, 230, 130)
         time.sleep(1.1)  # its file name has the time
+        said_first = []
+        monkeypatch.setattr(locations_panel, "go_on", lambda parent, title, words, yes: said_first.append(words) or len(said_first) > 1)
+        w.locations.save.click()
+        assert e.map.locations[0].kept["reference"] == before and w.locations._then is None  # the answer was no
+        assert said_first[0].startswith("pyRIS recommends: keep the original reference image of Origin")
         w.locations.save.click()
         saved()
         assert e.map.locations[0].kept["reference"] != before and len(e.map.locations) == 2 and "rois" not in e.map.locations[0].kept
@@ -616,11 +622,13 @@ def test_window(start, app, monkeypatch, tmp_path):
 
         def measured():
             e.finder.proposed = e.finder._shift_to({**place.at, "x": place.at["x"] + 30}, None)
+            e.finder.proposed.score = 0.86
             w.find.update_state()
             w.find.update_state()
             wait(lambda: e.finder.proposed is None and not w.find._asking)
         measured()
-        assert len(asks) == 1 and "x +30.0 µm" in asks[0] and "all 3 saved locations" in asks[0] and "earlier sessions stay" in asks[0]
+        assert len(asks) == 1 and "x +30.0 µm" in asks[0] and "original reference images are kept" in asks[0] and "earlier sessions" in asks[0]
+        assert asks[0].startswith("pyRIS recommends: update all 3 saved locations.") and "mounted again" in asks[0] and "similarity 86 %" in asks[0]
         assert e.mouse.hold and [x.at for x in e.map.locations] == kept
         measured()
         assert len(asks) == 2 and not e.mouse.hold and [x.at["x"] - k["x"] for x, k in zip(e.map.locations, kept)] == pytest.approx([30] * 3)

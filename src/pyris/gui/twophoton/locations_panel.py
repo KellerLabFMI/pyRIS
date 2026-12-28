@@ -206,7 +206,7 @@ class LocationsPanel(theme.Panel):
 
     def _delete(self):
         i = self.selected()
-        if i is not None and self.own:
+        if i is not None and self.own and self._may_delete(self.map.locations[i]):
             try:
                 self.engine.map.remove(i)
             except OSError as error:
@@ -216,6 +216,29 @@ class LocationsPanel(theme.Panel):
             self.table.clearSelection()
             self.fill()
             self.edited.emit()
+
+    def _may_delete(self, place) -> bool:
+        words = (f"pyRIS recommends: delete {place.name} only if nobody needs it any more.\n\nWhy: its position is then gone from the list, "
+                 "and this cannot be undone.")
+        if self.engine.mouse.mouse:
+            words += " Files of earlier sessions stay as they are."
+        return go_on(self, "Delete saved location?", f"{words}\n\nCancel: {place.name} stays.", "Delete")
+
+    @staticmethod
+    def _has_image(place) -> bool:
+        return bool(place.kept.get("reference") or place.kept.get("file"))
+
+    def _may_replace(self, place) -> bool:
+        name = place.name
+        if self._has_image(place):
+            words = (f"pyRIS recommends: keep the original reference image of {name}.\n\nWhy: every search compares with it. If the live image is not exactly {name}, "
+                     f"the wrong place is found from then on.\n\nReplace reference: the live image becomes the reference of {name}, and the present position of the "
+                     "stage its saved position. The old image file stays on the disk.")
+        else:
+            words = (f"pyRIS recommends: do this only if the live image clearly shows {name}.\n\nWhy: {name} has no reference image yet, and every search compares with "
+                     "it.\n\nAdd reference: the live image becomes the reference, and the present position of the stage the saved position.")
+        return go_on(self, "Reference image of the saved location", f"{words}\n\nCancel: {name} stays as it is.",
+                     "Replace reference" if self._has_image(place) else "Add reference")
 
     # ------------------------------------------------------------------ the reference
     def _refer_to(self, place, again: bool = False):
@@ -332,7 +355,7 @@ class LocationsPanel(theme.Panel):
             self.problem(f"Not saved: {error}")
 
     def _at_chosen(self) -> bool:
-        """The stage is at the chosen location: saving gives that one a new image."""
+        """The stage is at the chosen location: saving replaces its reference image."""
         place = self.place()
         return self.own and place is not None and self.engine.mouse.here() is place
 
@@ -347,7 +370,8 @@ class LocationsPanel(theme.Panel):
             elif self._at_chosen():
                 if not e.place_image.possible:
                     raise RuntimeError(f"Start Live first: {place.name} gets an image of what is there now.")
-                self.with_image(lambda images: self._new_image(place, images))
+                if self._may_replace(place):
+                    self.with_image(lambda images: self._new_image(place, images))
             else:
                 if e.mouse.mouse and not e.place_image.possible:
                     raise RuntimeError("Start Live first: a location of a mouse is saved with its image.")
@@ -417,7 +441,7 @@ class LocationsPanel(theme.Panel):
         for b in (self.load_btn, self.close_file):
             b.setEnabled(free)
         here = connected and known and self._at_chosen()
-        self.save.setText("New image" if here else "Save here" if self.own else "Keep" if i is not None else "Keep all")
+        self.save.setText(("Replace reference" if self._has_image(place) else "Add reference") if here else "Save here" if self.own else "Keep" if i is not None else "Keep all")
         self.save.setToolTip(f"The stage is at {place.name}: give it an image taken now as its new reference" if here else
                              SAVE_TIP if self.own else "Add the chosen place (or all of them) to the own saved locations, for example to "
                              "record at them again")

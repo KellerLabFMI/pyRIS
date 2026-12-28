@@ -133,7 +133,7 @@ WORDS = {
     "set_origin": "Stage: origin set",
     "save_location": "Stage: location saved",
     "keep_location": "Stage: location saved",
-    "save_image": "Stage: new image for the location",
+    "save_image": "Stage: reference image of the location replaced",
     "set_regions": None,
     "finder.set_file": "Reference: loaded",
     "finder.here_it_is": "Reference: this is the place",

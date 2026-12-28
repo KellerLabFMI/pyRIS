@@ -12,7 +12,7 @@ from test_twophoton_mouse import to, until
 
 from pyris.engine.playback import Region
 from pyris.gui.regions import at_point
-from pyris.gui.twophoton import find_panel
+from pyris.gui.twophoton import find_panel, locations_panel
 
 
 def test_roi_under_the_mouse():
@@ -178,7 +178,7 @@ def test_locations_without_a_mouse_have_images_too(twophoton_window, monkeypatch
     saved = type(e.map).load(e.map.path).locations
     assert [x.kept for x in saved] == [{}, {"file": place.kept["file"], "turned": 0.0}]
     p.update_state()
-    assert p.save.text() == "New image"
+    assert p.save.text() == "Replace reference"
     # the list
     t = p.table
     low = t.height()
@@ -202,11 +202,15 @@ def test_locations_without_a_mouse_have_images_too(twophoton_window, monkeypatch
     asks, answers = [], [False, True]
     monkeypatch.setattr(find_panel, "go_on", lambda parent, title, words, yes: asks.append(words) or answers.pop(0))
     w.find.here.click()
-    assert [x.at for x in e.map.locations] == before and "x +7.0 µm" in asks[0] and "similarity" not in asks[0] and "are replaced" in asks[0]
+    assert [x.at for x in e.map.locations] == before and "x +7.0 µm" in asks[0] and asks[0].startswith("pyRIS recommends: Cancel, and press Measure shift") and "are replaced" in asks[0]
     assert [x.at for x in type(e.map).load(e.map.path).locations] == before
     w.find.here.click()
     assert len(asks) == 2
     assert [x.at["x"] - b["x"] for x, b in zip(e.map.locations, before)] == pytest.approx([7, 7], abs=0.05)
+    said, yes = [], [False, True]
+    monkeypatch.setattr(locations_panel, "go_on", lambda parent, title, words, button: said.append(words) or yes.pop(0))
+    p.delete.click()
+    assert len(e.map.locations) == 2 and "cannot be undone" in said[0]
     p.delete.click()
     assert p.place() is None and e.reference is None and "Choose one of 1" in p.list.none.text()
 

@@ -62,7 +62,12 @@ class Shift:
     angle: float | None  # of its image; None: not measured
     by: dict  # µm, z: fine + coarse
     turn: float  # degrees
-    score: float | None = None  # similarity, if it was measured
+    score: float | None = None  # similarity, if it was measured there
+
+    @property
+    def far(self) -> float:
+        """µm"""
+        return float(np.linalg.norm(list(self.by.values())))
 
     @property
     def drifted(self) -> bool:
@@ -203,7 +208,11 @@ class Finder(StageJob):
 
     def here(self) -> Shift | None:
         """What here_it_is would change. None: no saved place, only the positions of a loaded file, which are not saved."""
-        return self._shift_to(self.e.position(), self._angle_here())
+        angle = self._angle_here()
+        shift = self._shift_to(self.e.position(), angle)
+        if shift is not None and angle is not None:
+            shift.score = self.result.score
+        return shift
 
     def change_places(self, shift: Shift) -> None:
         """All saved places are updated by this. Only after the user said so."""
