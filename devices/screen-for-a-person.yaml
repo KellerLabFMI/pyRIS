@@ -1,5 +1,5 @@
-name: Screen or projector for a person
-what: "Shows pictures to a person whose EEG is recorded, on a screen of this computer"
+name: Screen or projector for a participant
+what: "Shows pictures to the participant whose EEG is recorded, on a screen of this computer"
 kind: person_screen
 driver: screen
 automatic: false

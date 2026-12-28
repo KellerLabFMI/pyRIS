@@ -473,7 +473,7 @@ def test_what_goes_wrong_leaves_the_recording_alone(person):
     p._events.put(("opened", {}, {"person_screen": "no screen 2"}, {}))
     p.wait(lambda: not p.starting)
     p.recorder.state = "recording"
-    p.wait(lambda: any(t.startswith("The recording runs without stimuli: The screen for the person cannot be used: no screen 2") for t, _ in p.log))
+    p.wait(lambda: any(t.startswith("The recording runs without stimuli: The screen for the participant cannot be used: no screen 2") for t, _ in p.log))
     p.connect()
     assert p._commands.get(timeout=5) == ("open",) and p.starting
     p._events.put(OPENED)

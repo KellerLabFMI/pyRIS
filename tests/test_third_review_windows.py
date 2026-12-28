@@ -255,7 +255,7 @@ def test_brain_areas_left_with_escape_look_at_nothing_any_more(with_map):  # noq
     assert b.isVisible() and b.timer.isActive()
 
 
-# ---------------------------------------------------------------- recordings of people
+# ---------------------------------------------------------------- human recordings
 def test_the_brain_is_read_again_if_it_was_left_while_it_was_read(scan, page):  # noqa: F811
     opened_file(page, scan / "sub-01_task-tap_bold.nii.gz")
     page.human_brain_btn.click()

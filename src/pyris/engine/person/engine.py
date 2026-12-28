@@ -1,4 +1,4 @@
-"""The stimuli for a person, beside the recording of their EEG: the object that the window and the engine of the electrodes talk to. No Qt in here.
+"""The stimuli for a participant, beside the recording of their EEG: the object that the window and the engine of the electrodes talk to. No Qt in here.
 
     settings -> [process that shows: show.py] -> screen, headset, sound card
                       | when each trial was really shown
@@ -52,9 +52,9 @@ class PersonStimuli:
         self._commands, self._events, self.numbers = ctx.Queue(), ctx.Queue(), ctx.Array("d", 3, lock=False)
         mine = {k: copy.deepcopy(cfg[k]) for k in ("hardware", "person_stimuli", "simulation")}
         mine.update({k: v for k, v in cfg.items() if k.startswith("_") and isinstance(v, (str, bool, int, float))})
-        self.process = ctx.Process(target=run, args=(mine, self._commands, self._events, self.numbers, self.replica.values), name="pyRIS stimuli for a person", daemon=True)
+        self.process = ctx.Process(target=run, args=(mine, self._commands, self._events, self.numbers, self.replica.values), name="pyRIS stimuli for a participant", daemon=True)
         self.process.start()
-        self._thread = threading.Thread(target=self._listen, name="stimuli for a person", daemon=True)
+        self._thread = threading.Thread(target=self._listen, name="stimuli for a participant", daemon=True)
         self._thread.start()
 
     # ------------------------------------------------------------------ for the window
@@ -64,7 +64,7 @@ class PersonStimuli:
 
     @property
     def device_error(self) -> str:
-        return " ".join(f"{'The screen for the person' if k == 'person_screen' else 'The sound card'} cannot be used: {e}" for k, e in self.errors.items())
+        return " ".join(f"{'The screen for the participant' if k == 'person_screen' else 'The sound card'} cannot be used: {e}" for k, e in self.errors.items())
 
     @property
     def world(self) -> bool:
@@ -145,7 +145,7 @@ class PersonStimuli:
                 for k in labels.keys() - self.labels.keys():
                     self._msg(f"{labels[k]} is ready for the stimuli.")
                 for e in (e for k, e in errors.items() if self.starting or self.errors.get(k) != e):
-                    self._msg(f"Stimuli for a person: {e}", "ERROR")
+                    self._msg(f"Stimuli for a participant: {e}", "ERROR")
                 self.labels, self.errors, self.starting = labels, errors, False
             elif name == "started":
                 self.plan, self.start_at = args

@@ -5,7 +5,7 @@
   <name>_EEG.oebin  JSON: sample rate, and name, bit_volts and unit of each channel; keys as Open Ephys writes them
   <name>_DIs.npy, <name>_DIt.npy   changes of the digital inputs: +line or -line (from 1), and when, in s
 
-The EEG of people is float32 instead of int16, because its amplifiers measure with 24 bits. The .oebin file then says "sample_format": "float32", and has the electrodes for
+Human EEG is float32 instead of int16, because its amplifiers measure with 24 bits. The .oebin file then says "sample_format": "float32", and has the electrodes for
 reference and ground. brainvision.py writes two more files beside it, for other programs.
 
 Other recordings have another ending than EEG, also in the names of the digital inputs (<name>_LFP_DIs.npy), so that several boards can record under one

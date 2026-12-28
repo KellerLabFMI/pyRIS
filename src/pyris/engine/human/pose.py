@@ -298,7 +298,7 @@ def places_in(session, rgb: np.ndarray) -> np.ndarray:
     seen, k, x0, y0 = _seen(rgb)
     x, y = session.run(None, {session.get_inputs()[0].name: seen})[:2]
     if x.shape[-1] != 2 * SIZE[0] or y.shape[-1] != 2 * SIZE[1] or x.shape[1] != len(PARTS):
-        raise ValueError("this network does not give the 17 body parts of people")
+        raise ValueError("this network does not give the 17 body parts of one human")
     at = np.column_stack([x[0].argmax(1) / 2 * k + x0, y[0].argmax(1) / 2 * k + y0])
     return np.column_stack([at, np.clip(np.minimum(x[0].max(1), y[0].max(1)), 0, 1)])
 

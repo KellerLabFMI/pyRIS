@@ -71,7 +71,7 @@ def block_of(data: bytes, channels: int) -> tuple[int, np.ndarray, list[tuple[in
 class BrainVisionRda(ScalpAmplifier):
     driver, title = "brainvision_rda", "BrainVision Recorder"
     note = ("Switch on Remote Data Access in Recorder, and start its monitor first. The names of the electrodes come from its workspace: Usual channels on the page Channels takes them over. "
-            "pyRIS records only, through any amplifier for people.")
+            "pyRIS records only, through any amplifier for human EEG.")
     channels = ten_twenty("Fp1", "Fp2", "F3", "F4", "C3", "C4", "P3", "P4", "O1", "O2", "F7", "F8", "T7", "T8", "P7", "P8",
                           "Fz", "Cz", "Pz", "Oz", "FC1", "FC2", "CP1", "CP2", "FC5", "FC6", "CP5", "CP6", "TP9", "TP10", "POz", "ECG")
 

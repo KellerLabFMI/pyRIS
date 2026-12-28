@@ -71,7 +71,7 @@ class TogetherWindow(QtWidgets.QWidget):
         body.addWidget(self.table, 1)
         self.add_btn = self._button("Add file", "An EEG file, a video, or a result of DeepLabCut, Suite2p (stat.npy), CaImAn (.hdf5), Inscopix (.isxd), Kilosort or Phy (params.py). No file is changed", self._add, "folder-open")
         self.remove_btn = self._button("Take out", "It is not shown with this recording any more. The file itself stays", self._remove)
-        self.follow_btn = self._button("Follow body parts", "Finds 17 body parts of one person in the chosen video, or in the recording if that is a video, with the ready-made network of DeepLabCut", self._follow)
+        self.follow_btn = self._button("Follow body parts", "Finds 17 body parts of one human in the chosen video, or in the recording if that is a video, with the ready-made network of DeepLabCut", self._follow)
         row = theme.side_by_side((self.add_btn, 0), (self.remove_btn, 0), (self.follow_btn, 0))
         row.addStretch(1)
         body.addLayout(row)
@@ -286,7 +286,7 @@ class TogetherWindow(QtWidgets.QWidget):
             return
         network = cfg["network"]
         if not network or not Path(network).is_file():
-            network, _ = QtWidgets.QFileDialog.getOpenFileName(self, "The network for people, made with tools/deeplabcut/export_human.py", "", "Network (*.onnx)")
+            network, _ = QtWidgets.QFileDialog.getOpenFileName(self, "The network for the human body, made with tools/deeplabcut/export_human.py", "", "Network (*.onnx)")
             if not network:
                 return
             cfg["network"] = network

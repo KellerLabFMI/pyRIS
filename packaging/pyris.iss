@@ -45,7 +45,7 @@ Name: icon; Description: "Icon on the desktop"
 Name: pco; Description: "Cameras of pco (pco.edge, pco.panda), 10 MB"; GroupDescription: "Packages with libraries of the makers, downloaded from PyPI (pypi.org):"; Flags: unchecked
 Name: harvesters; Description: "GenICam cameras (Basler, FLIR, Allied Vision), 2 MB"; GroupDescription: "Packages with libraries of the makers, downloaded from PyPI (pypi.org):"; Flags: unchecked
 Name: pyxdaq; Description: "XDAQ of KonteX, 7 MB"; GroupDescription: "Packages with libraries of the makers, downloaded from PyPI (pypi.org):"; Flags: unchecked
-Name: brainflow; Description: "EEG amplifiers for people (BrainFlow), 31 MB"; GroupDescription: "Packages with libraries of the makers, downloaded from PyPI (pypi.org):"; Flags: unchecked
+Name: brainflow; Description: "Human EEG amplifiers (BrainFlow), 31 MB"; GroupDescription: "Packages with libraries of the makers, downloaded from PyPI (pypi.org):"; Flags: unchecked
 Name: sensapex; Description: "Micromanipulators of Sensapex, 1 MB"; GroupDescription: "Packages with libraries of the makers, downloaded from PyPI (pypi.org):"; Flags: unchecked
 Name: sonpy; Description: "Spike2 files of CED (.smrx), 1 MB"; GroupDescription: "Packages with libraries of the makers, downloaded from PyPI (pypi.org):"; Flags: unchecked
 
