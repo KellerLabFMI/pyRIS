@@ -385,7 +385,16 @@ the right accepts what it says. *Choose an answer* needs at least two answers wi
 most common answer, each without some of the recordings; so the first training takes longer. The one that knows photos is downloaded once from GitHub (47 MB). Without the internet it
 begins from nothing, and needs many more images.
 
-**Use the network** of *Choose an answer* on all images and videos of a folder, for a table with one line for each image:
+**Label a folder:** the network of *Choose an answer* can answer all images of a folder by itself, for example a whole day of video. On the page *Training*, choose the quest under *Quests of your own* and press **Label a folder**.
+Choose the folder and where the table goes. You get a `.csv` with one line for each image: its file, its number in the file (from 0), the answer, and how likely each answer is, from 0 to 1.
+
+- Images, videos and folders in folders, as above. Of a video you can take only every tenth image, for example. The images are only read.
+- The network is not always right. The window says how many images it answered as people did in recordings that it never saw. Look at some lines of the table before you use it.
+- A file that cannot be read is left out, and pyRIS says how many there were.
+- *Stop* ends it. If this computer begins to record, it is ended, and begins anew afterwards. The table is there only when it is complete.
+- If the quest has a `train()` of its own, only that code knows how to use the network, so there is no such button for it.
+
+The same as a command, for example for a job of a cluster:
 
 ```
 uv run python -m pyris.engine.quests.choice <shared folder>/<quest>/networks/<newest>.onnx <folder with images> table.csv

@@ -2229,6 +2229,8 @@ to use it: `quests.md`.
   decided by a hash of their names; so the new name says how the old one was sorted and whether it is kept apart (`networks.number`), else a network would be tested with what it learned from.
   What comes back is not trusted: names of files are compared with those that we give, the weights (Python's pickle) may name nothing but tables of numbers, and each network is tried before it is used.
   Packing and opening is a process of its own, started and ended by the thread of the page *Training*, as a training is.
+- **Label a folder** (`choice.label`; a wish of the lab, 2026-12-28): the same kind of process, with the newest network of a quest. The table is written beside its place and moved there when it is
+  complete: half a table would look like a whole one. Only for *Choose an answer*; points and outlines have their own ways to be used.
 
 ## Fibre photometry with a point detector (engine/photometry/, gui/photometry/, drivers/modulation/)
 

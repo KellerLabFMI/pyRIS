@@ -1,6 +1,7 @@
 """Quests that a lab has described itself: the file with the description, its own code and who has to allow it, the questions that are made of its images, how
 they are played, saved and trained."""
 
+import csv
 import hashlib
 import importlib.util
 import json
@@ -14,7 +15,7 @@ import numpy as np
 import pytest
 import tifffile
 
-from pyris.engine.quests import choice, desk, files, making, networks, own, own_making, own_template
+from pyris.engine.quests import choice, desk, files, making, networks, own, own_making, own_template, training
 from pyris.engine.quests.desk import Desk
 from pyris.engine.quests.files import UNSURE, YES
 from pyris.engine.quests.own import Quest
@@ -182,7 +183,7 @@ def test_an_image_that_is_none_does_not_hold_up_the_others(images, tmp_path):
     assert len(told) == 1 and "tiny.tif" in told[0]
     (images / "animal 1" / "bad.png").write_bytes(b"nothing")
     told.clear()
-    assert len(list(own_making.everything_in(images, say=told.append))) == 32  # for the table of a network
+    assert sum(len(list(own_making.images_of(f, 1, told.append))) for f in own_making.files_in(images)) == 32  # for the table of a network
     assert sorted(words.partition(" ")[0] for words in told) == ["bad.png", "tiny.tif"]
 
 
@@ -468,6 +469,128 @@ def test_training_of_a_choice(tmp_path, images, trainer, monkeypatch):
     net = choice.Network(tmp_path / "new" / got["network"])
     assert got["choices"] == ["left", "right"] and net.choices == ("left", "right")
     assert net.likely(picture(0)).sum() == pytest.approx(1, abs=1e-4)
+
+
+# ------------------------------------------------------------------ a folder that a network labels
+def left_or_right(file: Path) -> Path:
+    """A network that says on which side an image is brighter, as an .onnx file (protobuf: numbered fields), without the packages that write one."""
+    def number(n):
+        return bytes([n]) if n < 128 else bytes([n & 127 | 128]) + number(n >> 7)
+
+    def field(k, what):
+        return number(k << 3) + number(what) if isinstance(what, int) else number(k << 3 | 2) + number(len(what)) + what
+
+    def value(name, *shape):
+        return field(1, name) + field(2, field(1, field(1, 1) + field(2, b"".join(field(1, field(1, n)) for n in shape))))
+    weights = np.zeros((choice.SIZE, choice.SIZE, 2), np.float32)
+    weights[:, :choice.SIZE // 2, 0] = weights[:, choice.SIZE // 2:, 1] = 0.01
+    graph = b"".join(field(1, b"".join(field(1, i) for i in inputs) + field(2, output) + field(4, kind)) for inputs, output, kind in (
+        ([b"image"], b"flat", b"Flatten"), ([b"flat", b"weights"], b"sums", b"MatMul"), ([b"sums"], b"likely", b"Softmax")))
+    graph += field(2, b"a") + field(5, field(1, choice.SIZE ** 2) + field(1, 2) + field(2, 1) + field(8, b"weights") + field(9, weights.tobytes()))
+    graph += field(11, value(b"image", 1, 1, choice.SIZE, choice.SIZE)) + field(12, value(b"likely", 1, 2))
+    file.write_bytes(field(1, 8) + field(7, graph) + field(8, field(2, 17)) + field(14, field(1, b"choices") + field(2, b'["left", "right"]')))
+    return file
+
+
+def rows(table) -> list[dict]:
+    with open(table, newline="", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def test_a_folder_is_labelled(tmp_path, images):
+    net, table, said = left_or_right(tmp_path / "net.onnx"), tmp_path / "t.csv", []
+    tifffile.imwrite(images / "long.tif", np.stack([picture(k) for k in range(50)]))  # more pages than questions are made of
+    (images / "bad.png").write_bytes(b"nothing")
+    words = choice.label(net, images, table, rests=lambda: False, say=said.append)
+    got = rows(table)
+    assert len(got) == 82 and "82 images (left: 41, right: 41). 1 file could not be read" in words and any("bad.png" in w for w in said)
+    long = [r for r in got if r["file"] == "long.tif"]
+    assert [r["answer"] for r in long] == ["left", "right"] * 25 and [int(r["image"]) for r in long] == list(range(50))
+    assert all(float(r[r["answer"]]) > 0.5 for r in got) and any(r["file"].startswith("animal 1/") for r in got)
+    with pytest.raises(ValueError, match="already"):
+        choice.label(net, images, table, rests=lambda: False)
+    choice.label(net, images, table, 10, replace=True, rests=lambda: False)
+    assert [int(r["image"]) for r in rows(table) if r["file"] == "long.tif"] == [0, 10, 20, 30, 40]
+
+
+def test_a_table_is_whole_or_not_there(tmp_path, images):
+    net, table = left_or_right(tmp_path / "net.onnx"), tmp_path / "t.csv"
+    with pytest.raises(InterruptedError):
+        choice.label(net, images, table, rests=lambda: True)
+    (tmp_path / "bad").mkdir()
+    (tmp_path / "empty").mkdir()
+    (tmp_path / "bad" / "a.png").write_bytes(b"nothing")
+    for folder, words in (("bad", "a.png cannot be read"), ("empty", "No images"), ("away", "cannot be reached")):
+        with pytest.raises(ValueError, match=words):
+            choice.label(net, tmp_path / folder, table, rests=lambda: False)
+    assert not list(tmp_path.glob("t.csv*"))
+
+
+@pytest.fixture
+def labels(tmp_path, images):
+    """(Training, page Training) with a network for the quest."""
+    from PySide6 import QtWidgets
+
+    from pyris.gui.quests.training_page import TrainingPage
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    records = []
+    own.write(tmp_path / "shared", side(images), new=True)
+    networks.put(tmp_path / "shared", "choice-side", left_or_right(tmp_path / "net.onnx"), {"old": {}, "new": {"right": 114, "missed": 6, "wrong": 0}})
+    t = Training(tmp_path / "shared", rests=lambda: bool(records), kept=tmp_path / "kept.json", python=lambda: None)
+    t.records = records
+    page = TrainingPage(t)
+
+    def looked(what):
+        app.processEvents()
+        page.look()
+        return what()
+    try:
+        until(lambda: looked(lambda: page.own.game and page.own.label_btn.isEnabled()))
+        yield t, page, lambda what: until(lambda: looked(what))
+    finally:
+        page.timer.stop()
+        t.close()
+        page.deleteLater()
+
+
+def test_the_button_labels_a_folder(labels, tmp_path, images, monkeypatch):
+    from PySide6 import QtWidgets
+
+    from pyris.gui.quests.label_dialog import LabelDialog
+    t, page, seen = labels
+    table, words = tmp_path / "Which side.csv", []
+
+    def chosen(box):
+        words.extend(w.text() for w in box.findChildren(QtWidgets.QLabel))
+        box.go_btn.click()
+        assert not box.result()  # no folder yet
+        box.where.setText(str(images))
+        box.go_btn.click()
+        return box.result()
+    monkeypatch.setattr(LabelDialog, "exec", chosen)
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a: (str(table), ""))
+    page.own.label_btn.click()
+    assert any("114 of 120" in w for w in words)
+    seen(lambda: t.labelled[1] == "ok")
+    assert len(rows(table)) == 32 and "32 images (left: 16, right: 16)" in t.labelled[2] and not page.own.labelled.isHidden()
+
+
+def test_labelling_gives_way_and_can_be_stopped(labels, tmp_path, images, monkeypatch):
+    t, _, seen = labels
+    slow, real, table = "import sys, time; open(sys.argv[1] + '.part', 'w').close(); time.sleep(60)", training.Program, tmp_path / "t.csv"
+    monkeypatch.setattr(training, "Program", lambda command, say, env=None: real([sys.executable, "-c", slow, str(table)], say, env))
+    t.label("choice-side", images, 1, table)
+    seen(lambda: list(tmp_path.glob("t.csv.part")))
+    t.records.append(1)
+    seen(lambda: not t.busy)
+    assert "afterwards" in t.labelled[2] and not list(tmp_path.glob("t.csv*"))
+    t.records.clear()  # it begins anew
+    seen(lambda: list(tmp_path.glob("t.csv.part")))
+    t.stop()
+    seen(lambda: not t.busy)
+    assert t.labelled[1:] == ("idle", "Ended. There is no table") and not list(tmp_path.glob("t.csv*"))
+    t.quests = {"choice-side": replace(t.quests["choice-side"], code=b"def propose(image, network): pass\ndef train(labels, old, new, say): pass")}
+    assert "code of its own" in t.why_no_label("choice-side")
 
 
 # ------------------------------------------------------------------ the page

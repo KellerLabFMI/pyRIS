@@ -29,7 +29,7 @@ from pathlib import Path
 from .. import helpers, own_process
 from ..config import REPO_ROOT
 from ..savefile import write_bytes
-from . import files, networks, own, parcel, sources, turns
+from . import choice, files, networks, own, parcel, sources, turns
 
 TRAINER = REPO_ROOT / "tools" / "quests" / "trainer.py"
 KEPT = REPO_ROOT / "data" / "quest_training.json"  # on this computer: which Python, and whether it trains by itself
@@ -44,6 +44,7 @@ END_S = 15.0  # a training that was told to end gets so long; then it is ended f
 LINES = 400  # of what the program says
 CHECKING, NOT_FOUND = "Looking what is installed for the training", "The programs for the training are not installed on this computer"
 ZIPS = {"export": "The zip is being written", "peek": "Looking into the zip", "import": "The zip is being checked and opened"}
+RESTS_LABEL = "This computer records: the folder is labelled afterwards, from the beginning"
 RESTS = "This computer records: the training waits until it has ended."
 
 
@@ -176,6 +177,7 @@ class Training:
         self.error = ""  # why the shared folder cannot be used
         self.busy = ""  # game that is trained from here, "install", or a game whose first network is put in place ("begin")
         self.zip = ("", "")  # (status kind, what became of the last zip)
+        self.labelled = ("", "", "")  # (game, status kind, what became of the last folder that its network has labelled)
         self.opened: tuple | None = None  # (zip that was chosen, what is in it: parcel.look, {network's game: doubts}), until the page takes it
         self.game = ""  # that `busy` is about
         self.ending = self.resting = False
@@ -200,6 +202,11 @@ class Training:
     def by_itself(self) -> bool:
         """Whether a training begins here as soon as there are enough new answers."""
         return bool(self.kept.get("by_itself"))
+
+    def says(self) -> str:
+        """The last line of the program that runs now."""
+        program = self._program
+        return program.last if program is not None else ""
 
     def set_by_itself(self, on: bool) -> None:
         self._tried.clear()
@@ -228,6 +235,22 @@ class Training:
     def bring(self, file, replace: bool = False) -> None:
         """Takes over a zip from another computer. replace: networks also if there are doubts, which somebody has read."""
         self._tasks.put(("import", "", str(file), *(["--replace"] if replace else [])))
+
+    def label(self, game: str, folder, every: int, table) -> None:
+        """The newest network of a quest in which an answer is chosen answers for all images of a folder. A table that is there already is replaced."""
+        self._tasks.put(("label", game, str(folder), int(every), str(table)))
+
+    def why_no_label(self, game: str) -> str:
+        """Why its network cannot label a folder now. Empty: it can."""
+        if self.resting:
+            return RESTS
+        if self.busy:
+            return "Something else is done on this computer now"
+        if not (known := self.known.get(game)) or not known.networks:
+            return "There is no network yet: answer images and train it first"
+        if game in self.quests and "train" in self.quests[game].does:
+            return "This quest trains with code of its own, and only that code knows how to use the network"
+        return ""
 
     def why_no_zip(self) -> str:
         """Why none can be written or opened now. Empty: it can."""
@@ -344,7 +367,7 @@ class Training:
                         return
                     continue
                 if self.resting:
-                    if task and task[0] in ("check", "begin", "install", "enough", "export", "peek", "import"):  # afterwards
+                    if task and task[0] in ("check", "begin", "install", "enough", "export", "peek", "import", "label"):  # afterwards
                         self._again.append(task)
                     continue
                 self._look()
@@ -383,6 +406,13 @@ class Training:
         elif what == "import":
             (file, *how), self._mark = more, uuid.uuid4().hex[:12]
             self._start(what, "", own_process.command(parcel.__name__, "open", file, self.folder, "--mark", self._mark, *how), {**os.environ, "PYTHONUTF8": "1"})
+        elif what == "label":
+            folder, every, table = more
+            found = networks.newest(self.folder, game)
+            if found is None:
+                raise FileNotFoundError("The network is not there any more")
+            self.labelled = game, "", ""
+            self._start(what, game, own_process.command(choice.__name__, found[0], folder, table, "--every", every, "--replace"), {**os.environ, "PYTHONUTF8": "1"})
         elif what == "tidy":
             for left in self.folder.glob(f".zip_{more[0]}_*"):
                 shutil.rmtree(left, ignore_errors=True)
@@ -449,6 +479,11 @@ class Training:
                 Path(self._task[3] + ".part").unlink(missing_ok=True)
             if what == "import" and (stopped or self._recorded):
                 self._again.insert(0, ("tidy", "", self._mark))
+        if what == "label":
+            ended = stopped or self._recorded and self._again  # it had no time to take its beginning away
+            self.labelled = self.game, *(("idle", RESTS_LABEL if self._recorded and self._again else "Ended. There is no table") if ended else ("error" if code else "ok", last))
+            if ended:
+                Path(self._task[4] + ".part").unlink(missing_ok=True)
         self._program, self.busy, self.game, self.ending = None, "", "", False
         self._looked = -1e9
         if what == "install":

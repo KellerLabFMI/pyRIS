@@ -73,7 +73,7 @@ class GamePanel(theme.Panel):
         self.bar = QtWidgets.QProgressBar()
         self.bar.setTextVisible(False)
         self.body.addWidget(self.bar)
-        row = QtWidgets.QHBoxLayout()
+        self.row = row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
         self.train_btn = QtWidgets.QPushButton("Train now")
         self.train_btn.clicked.connect(lambda: work.train(self.game))
@@ -145,6 +145,11 @@ class OwnPanel(GamePanel):
         self.which.setAccessibleName("Quest")
         self.which.activated.connect(self._chosen)
         self.body.insertWidget(0, self.which)
+        self.label_btn = QtWidgets.QPushButton("Label a folder")
+        self.label_btn.clicked.connect(self._label)
+        self.row.insertWidget(self.row.count() - 1, self.label_btn)
+        self.labelled = theme.Status()
+        self.body.insertWidget(self.body.indexOf(self.results), self.labelled)
         self._quests: dict = {}
         self.hide()
 
@@ -165,6 +170,31 @@ class OwnPanel(GamePanel):
             self._chosen()
         elif self.game:
             super().look()
+            self._look_label()
+
+    def _look_label(self) -> None:
+        work = self.work
+        why = work.why_no_label(self.game)
+        self.label_btn.setVisible(like(self.game) == "choice")
+        self.label_btn.setEnabled(not why)
+        self.label_btn.setToolTip(why or "The network answers all images of a folder by itself, and you get a table (.csv)")
+        game, *state = work.labelled
+        if work.busy == "label" and work.game == self.game:
+            state = "busy", work.says() or "Looking for the images"
+        self.labelled.set(*(state if game == self.game else ("", "")))
+        self.labelled.setVisible(game == self.game and bool(state[1]))
+
+    def _label(self) -> None:
+        from .label_dialog import LabelDialog
+        game, found = self.game, self.work.known[self.game].networks
+        if not found:
+            return
+        row = Results.row(found[-1][1])
+        tested = f"In recordings that it never saw, it answered {row[2]} images as people did." if "of" in row[2] else "It is not known how good it is."
+        box = LabelDialog(self, title_of(game, self._quests), tested)
+        if box.exec() == QtWidgets.QDialog.DialogCode.Accepted:
+            self.work.label(game, box.folder, box.every, box.table)
+        box.deleteLater()
 
 
 class TrainingPage(QtWidgets.QWidget):

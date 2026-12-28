@@ -2,7 +2,8 @@
 
     python -m pyris.engine.quests.choice NETWORK.onnx FOLDER TABLE.csv
 
-answers all images and videos of a folder: a line for each image, with the answer and how likely each answer is. --every N: only every Nth image of a video.
+answers all images and videos of a folder: a line for each image, with the answer and how likely each answer is. --every N: only every Nth image of a video,
+or of a file with several images. The button "Label a folder" on the page Training does the same.
 """
 
 from __future__ import annotations
@@ -10,11 +11,18 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import sys
+import time
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
 from scipy import ndimage
 
+from .. import helpers, savefile
+from . import own_making
+
+SAY_S = 3.0  # between two reports of how far it is
 SIZE = 224  # pixels of a side that the network gets
 
 
@@ -60,26 +68,68 @@ class Network:
         return self.choices[int(likely.argmax())], float(likely.max())
 
 
-def main(arguments=None) -> None:
-    from . import own_making
+def label(network, folder, table, every: int = 1, replace: bool = False, rests=helpers.recording, say=lambda words: None) -> str:
+    """The table with the answers for all images in the folder, as a whole or not at all. Gives what came out, in words. ValueError: why not."""
+    folder, table = Path(folder), Path(table)
+    if not folder.is_dir():
+        raise ValueError(f"The folder cannot be reached: {folder}")
+    if table.exists() and not replace:
+        raise ValueError(f"{table} is there already")
+    net, found = Network(network, 4), own_making.files_in(folder)
+    if not found:
+        raise ValueError(f"No images were found: {folder}")
+    part, n, bad, said, counts = table.with_name(table.name + ".part"), 0, [], -SAY_S, Counter()
+
+    def cannot(words):
+        bad.append(words)
+        say(words)
+    try:
+        with open(part, "w", newline="", encoding="utf-8") as f:
+            rows = csv.writer(f)
+            rows.writerow(["file", "image", "answer", *net.choices])
+            for k, file in enumerate(found, 1):
+                for number, image in own_making.images_of(file, max(1, every), cannot):
+                    if rests():
+                        raise InterruptedError("This computer records")
+                    likely = net.likely(image)
+                    answer = net.choices[int(likely.argmax())]
+                    counts[answer] += 1
+                    rows.writerow([file.relative_to(folder).as_posix(), number, answer, *(f"{v:.3f}" for v in likely)])
+                    n += 1
+                    if time.monotonic() - said > SAY_S:
+                        said = time.monotonic()
+                        say(f"File {k} of {len(found)}, {n} image{'s' * (n != 1)}")
+        if not n:
+            raise ValueError(f"None of the files could be read. {bad[0] if bad else ''}".strip())
+        savefile.replace(part, table)
+    finally:
+        part.unlink(missing_ok=True)
+    left = f". {len(bad)} file{'s' * (len(bad) != 1)} could not be read to the end" if bad else ""
+    return f"{n} image{'s' * (n != 1)} ({', '.join(f'{c}: {counts[c]}' for c in net.choices)}){left}. The table: {table}"
+
+
+def main(*arguments) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("network", type=Path)
     p.add_argument("folder", type=Path)
     p.add_argument("table", type=Path)
     p.add_argument("--every", type=int, default=1)
-    a = p.parse_args(arguments)
-    if a.table.exists():
-        p.error(f"{a.table} is there already")
-    network, n = Network(a.network, 4), 0
-    with open(a.table, "x", newline="", encoding="utf-8") as f:
-        table = csv.writer(f)
-        table.writerow(["file", "image", "answer", *network.choices])
-        for file, k, image in own_making.everything_in(a.folder, max(1, a.every)):
-            likely = network.likely(image)
-            table.writerow([file.relative_to(a.folder).as_posix(), k, network.choices[int(likely.argmax())], *(f"{v:.3f}" for v in likely)])
-            n += 1
-    print(f"{n} images: {a.table}")
+    p.add_argument("--replace", action="store_true", help="a table that is there already")
+    a = p.parse_args(arguments or None)
+    if hasattr(sys.stdout, "reconfigure"):  # as in parcel.py
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    from ..compression import _set_low_priority
+    _set_low_priority()
+
+    def say(words):
+        print(words, flush=True)
+    try:
+        say(label(a.network, a.folder, a.table, a.every, a.replace, say=say))
+    except (OSError, ValueError, RuntimeError) as error:
+        say(str(error) or repr(error))
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

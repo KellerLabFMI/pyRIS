@@ -524,6 +524,11 @@ def measure_windows():
         opened("New quest", lambda: OwnDialog(None, Shelf(None)))
     except ImportError:  # versions before #726
         pass
+    try:
+        from pyris.gui.quests.label_dialog import LabelDialog
+        opened("Label a folder", lambda: LabelDialog(None, "A", ""))
+    except ImportError:  # versions before #759
+        pass
     print(RESULT + json.dumps(out), flush=True)
     sys.stdout.flush()
     os._exit(0)

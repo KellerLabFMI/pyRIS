@@ -83,14 +83,14 @@ def grey(a) -> np.ndarray:
     return np.nan_to_num(a.astype(np.float32)) if a.dtype.kind in "fb" or a.itemsize > 2 else a
 
 
-def pages(path) -> Iterator[tuple[int, np.ndarray]]:
-    """(number, image) of a file with one image or several."""
+def pages(path, most: int = PAGES) -> Iterator[tuple[int, np.ndarray]]:
+    """(number, image) of a file with one image or several. most: only so many of them, at equal distances; 0: all."""
     path = Path(path)
     if path.suffix.lower() in (".tif", ".tiff"):
         import tifffile
         with tifffile.TiffFile(path) as tif:
             n = len(tif.pages)
-            for k in np.unique(np.linspace(0, n - 1, min(n, PAGES)).round().astype(int)).tolist():
+            for k in np.unique(np.linspace(0, n - 1, min(n, most or n)).round().astype(int)).tolist():
                 yield k, tif.pages[k].asarray()
     else:
         import imagecodecs
@@ -126,27 +126,23 @@ def _film(path, most: int = 0) -> Iterator[tuple[int, np.ndarray]]:
                     break
 
 
-def everything_in(folder, every: int = 1, say=print) -> Iterator[tuple[Path, int, np.ndarray]]:
-    """(file, number, image) of all images and videos in a folder and those in it. say: told of each file that cannot be read; the others go on."""
-    for f in sources._folders(Path(folder)):
-        for path in sorted(p for p in f.iterdir() if p.is_file() and not p.name.startswith(".")):
-            images = _images_of(path, every)
-            while True:
-                try:
-                    k, image = next(images)
-                except StopIteration:
-                    break
-                except Exception as error:
-                    say(f"{path.name} cannot be read: {error}")
-                    break
-                yield path, k, image
+def files_in(folder) -> list[Path]:
+    """All images and videos in a folder and those in it."""
+    return [p for f in sources._folders(Path(folder)) for p in sorted(f.iterdir()) if p.suffix.lower() in STILLS + FILMS + VIDEOS and not p.name.startswith(".") and p.is_file()]
+
+
+def images_of(path: Path, every: int = 1, say=print) -> Iterator[tuple[int, np.ndarray]]:
+    """(number, image) of all images in a file; of a file with several only every so many. say: told if it cannot be read, or not to its end."""
+    try:
+        yield from _images_of(path, every)
+    except Exception as error:
+        say(f"{path.name} cannot be read: {error}")
 
 
 def _images_of(path: Path, every: int) -> Iterator[tuple[int, np.ndarray]]:
     end = path.suffix.lower()
     if end in STILLS:
-        for k, image in pages(path):
-            yield k, grey(image)
+        yield from ((k, grey(image)) for k, image in pages(path, 0) if k % every == 0)
     elif end in FILMS:
         yield from ((k, image) for k, image in _film(path) if k % every == 0)
     elif end in VIDEOS:
