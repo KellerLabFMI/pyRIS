@@ -40,6 +40,9 @@ def test_what_counts_as_a_best_depth():
     best, error, clear, end = judge(z, peak + rng.normal(0, 0.1, 13), peak + rng.normal(0, 0.1, 13))
     assert best == pytest.approx(6, abs=1) and error < 1 and clear and not end
     assert sum(judge(z, *(10 + rng.normal(0, 0.1, (2, 13))))[2] for _ in range(200)) <= 2  # noise alone
+    for n in (9, 13, 21):  # and without any light, when nothing is as often above 0 as below
+        dark = rng.normal(size=(400, 2, n))
+        assert sum(judge(np.arange(n), *(np.sign(d) * np.sqrt(np.abs(d))))[2] for d in dark) <= 8
     assert judge(z, z + 50, z + 50)[2:] == (True, "high") and judge(z, 50 - z, 50 - z)[2:] == (True, "low")
     assert not judge(z, [np.nan] * 13, [np.nan] * 13)[2]
 

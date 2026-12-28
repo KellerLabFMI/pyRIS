@@ -45,7 +45,7 @@ from .stagejob import Cancelled, StageJob, _ids
 
 DETAIL, SIGNAL, REFERENCE = "detail", "signal", "reference"
 PIEZO, STAGE = "piezo", "stage"
-MOST_DEPTHS = 21  # of the first look
+LEAST_DEPTHS, MOST_DEPTHS = 9, 21  # of the first look. From fewer the noise cannot be told
 MOST_UM = 50.0  # on each side, also if the settings allow more
 SWING = 0.25  # share of a step by which a piezo may go too far before it stands: added to the deepest place
 PLACE_UM, PLACE_DEG = 500.0, 2.0  # moved farther than this, the free space below the objective is not known any more
@@ -53,7 +53,7 @@ DEEPER, HIGHER = "deeper", "higher"  # piezo.more_volts
 CLOSER = 7  # depths of the second look, within 1.5 steps of the first one on both sides
 LOOK_S = 15.0  # one look at all depths, about; active cells change within seconds, so many rounds are better than a few
 LEAST_LINES = 64  # that are left without those in which the piezo moves
-SURE = 6.0  # so many times the noise the best depth has to be better than the worst: noise alone reaches about 3
+SURE, SURE_FEW = 6.0, 30.0  # SURE + SURE_FEW / (depths - 1) times the noise the best depth has to be better than the worst: noise alone gets there less than once in 500 searches
 LEAST_GAIN = 0.05  # and by this share of it
 STAYED_UM = 1.0  # the stage, while the piezo looks
 
@@ -86,10 +86,12 @@ class Found:
 
 
 def detail(halves: np.ndarray) -> float:
-    """Fine structure of all channels in two images of the same place [half, channel, line, pixel]. What only one of them has is noise, and does not count."""
+    """Fine structure of all channels in two images of the same place [half, channel, line, pixel]. What only one of them has is noise, and does not count.
+    Less than 0 if they have less in common than nothing: noise alone is as often below 0 as above, and has to look like noise."""
     fine, slow = _blur(halves.astype(np.float32), 1.0, 4.0)
     a, b = fine - slow
-    return math.sqrt(max(0.0, float((a * b).mean(axis=(-1, -2)).sum())))
+    energy = float((a * b).mean(axis=(-1, -2)).sum())
+    return math.copysign(math.sqrt(abs(energy)), energy)
 
 
 def signal(halves: np.ndarray) -> float:
@@ -111,8 +113,8 @@ def judge(z, one, two, noise_counts: bool = True) -> tuple[float, float, bool, s
     k = int(np.argmax(both))
     error = abs(best_depth(z, one)[0] - best_depth(z, two)[0]) / 2
     gain = float(np.ptp(both))
-    noise = float(np.sqrt(np.mean((one - two - np.mean(one - two)) ** 2))) / 2
-    clear = np.isfinite(both).all() and (not noise_counts or gain > SURE * noise and gain > LEAST_GAIN * abs(float(both.max())))
+    noise = float(np.std(one - two, ddof=1)) / 2
+    clear = np.isfinite(both).all() and (not noise_counts or gain > (SURE + SURE_FEW / (len(both) - 1)) * noise and gain > LEAST_GAIN * abs(float(both.max())))
     return best, float(error), bool(clear), "" if inside else "low" if k == 0 else "high"
 
 
@@ -393,7 +395,7 @@ class FocusFinder(StageJob):
 
     def _depths(self, lo: float, hi: float) -> np.ndarray:
         """Of the first look, in volts."""
-        n = int(np.clip(round((hi - lo) * abs(self.um_per_v()) / float(self.d["step_um"])) + 1, 5, MOST_DEPTHS))
+        n = int(np.clip(round((hi - lo) * abs(self.um_per_v()) / float(self.d["step_um"])) + 1, LEAST_DEPTHS, MOST_DEPTHS))
         return np.linspace(lo, hi, n)
 
     def _plan(self, volts) -> ScanPlan:
@@ -469,7 +471,7 @@ class FocusFinder(StageJob):
                 if piezo:
                     depths = self._depths(*self.window(reach))
                 else:
-                    depths = np.linspace(home - reach, home + reach, int(np.clip(round(2 * reach / float(self.d["step_um"])) + 1, 5, MOST_DEPTHS)))
+                    depths = np.linspace(home - reach, home + reach, int(np.clip(round(2 * reach / float(self.d["step_um"])) + 1, LEAST_DEPTHS, MOST_DEPTHS)))
                 self._search(found, depths, scorer, look)
             finally:
                 scorer.close()
