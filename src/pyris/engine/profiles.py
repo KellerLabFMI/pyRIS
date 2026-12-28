@@ -9,17 +9,23 @@ would switch on the laser in the next recording). The galvo calibration stays th
 
 While a profile is open (cfg["_profile"]), rig.yaml, settings.yaml, session.yaml and optics.yaml
 are not changed: Apply in Settings, Save session and changes of the optics go to the profile.
+
+Profiles come from a folder that all users share. What a computer would run because of one (RUNS: a script, the library of a maker, a bitfile) is
+only used if it was entered on this computer, is the same in the setup itself, or somebody here has agreed to it (Unseen, ask).
 """
 
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
 from pathlib import Path
 
 import yaml
 
 from . import users
 from .config import DEFAULT_CONFIG_PATH, _merge, apply_lab, complete, defaults, load_config, read_rig
+from .savefile import write_text
 from .users import check_name  # noqa: F401  of one part of the name
 
 # what describes the rig, not the user: differences are shown before a profile is opened
@@ -30,6 +36,14 @@ DEVICE_KEYS = ("hardware", "cameras", "sensor", "leds", "led_limits", "board", "
                 "commutator", "stimulator", "ephys", "auxrec", "behaviour", "vr", "camera", "disk", "pinhole", "focus", "splitter", "fret", "slm")
 NOT_KEPT = {"mouse_id": "", "notes": ""}  # of session_info
 MAIN = "Standard"
+RUNS = {"script": "Trigger script", "library": "Library", "library_folder": "Folder of a library", "bitfile": "Bitfile"}  # settings that name something to run
+SEEN = "seen_here.json"  # in the folder of the users on this computer, never on the NAS: hashes of what may run here
+
+ask = None  # (name, [(what, value)]) -> bool, set by the program: whether somebody at this computer agrees to it
+
+
+class Unseen(ValueError):
+    """The profile brings something to run that nobody has agreed to on this computer."""
 
 
 # ------------------------------------------------------------------ names
@@ -137,10 +151,58 @@ def comparable(settings: dict) -> dict:
     return out
 
 
+# ------------------------------------------------------------------ what a profile would run
+def _runs(settings) -> list[tuple[str, str]]:
+    """(key, value) of everything in these settings that names something to run."""
+    if isinstance(settings, dict):
+        own = [(k, v) for k, v in settings.items() if k in RUNS and isinstance(v, str) and v.strip()]
+        return own + [x for v in settings.values() for x in _runs(v)]
+    return [x for v in settings for x in _runs(v)] if isinstance(settings, (list, tuple)) else []
+
+
+def _hash(item: tuple[str, str]) -> str:
+    return hashlib.sha256("\0".join(item).encode("utf-8", "surrogatepass")).hexdigest()
+
+
+def _seen(cfg_path) -> list[str]:
+    try:
+        return [str(x) for x in json.loads((users.folder(cfg_path) / SEEN).read_text(encoding="utf-8"))]
+    except (OSError, ValueError, TypeError):
+        return []  # asked again
+
+
+def _agree(items, cfg_path) -> None:
+    seen = _seen(cfg_path)
+    if new := [h for h in dict.fromkeys(map(_hash, items)) if h not in seen]:
+        root = users.folder(cfg_path)
+        root.mkdir(parents=True, exist_ok=True)
+        write_text(root / SEEN, json.dumps([*seen, *new], indent=0))
+
+
+def unseen(settings: dict, cfg_path=None) -> list[tuple[str, str]]:
+    """(what it is, value) of what these settings of a profile would run, and nobody has entered or agreed to on this computer."""
+    seen = _seen(cfg_path)
+    items = [x for x in dict.fromkeys(_runs(settings)) if _hash(x) not in seen]
+    if items:
+        of_setup = _runs(load_config(cfg_path, session=False))
+        items = [x for x in items if x not in of_setup]
+    return items
+
+
 def load(name: str, cfg_path=None) -> dict:
     """The configuration of a profile, ready for the engine. Settings that the profile does not know
-    (made by an older version) come from the rig file and the defaults."""
+    (made by an older version) come from the rig file and the defaults. Unseen: see the top of this file."""
     data = read(name, cfg_path)
+    if items := unseen(data["config"], cfg_path):
+        shown = [(RUNS[key], value) for key, value in items]
+        if ask is None or not ask(name, shown):
+            raise Unseen(f"The profile {title(name)} is not opened: nobody on this computer has agreed to what it would run "
+                         f"({', '.join(dict.fromkeys(what for what, _ in shown))}).")
+        _agree(items, cfg_path)
+    return _load(name, data, cfg_path)
+
+
+def _load(name: str, data: dict, cfg_path) -> dict:
     path = Path(cfg_path or DEFAULT_CONFIG_PATH)
     cfg = _merge(read_rig(path), data["config"])
     cfg["session_info"].update(NOT_KEPT)
@@ -151,7 +213,9 @@ def load(name: str, cfg_path=None) -> dict:
 
 def save(name: str, cfg: dict, optics: dict) -> Path:
     """Write all present settings under this name (new, or over the old ones)."""
-    return _write(name, {"config": snapshot(cfg), "optics": optics}, cfg.get("_path"))
+    config = snapshot(cfg)
+    _agree(_runs(config), cfg.get("_path"))
+    return _write(name, {"config": config, "optics": optics}, cfg.get("_path"))
 
 
 def create(user: str, cfg_path=None) -> str:
@@ -171,6 +235,7 @@ def update(cfg: dict, sections: dict | None = None, optics: dict | None = None) 
     except ValueError as error:  # deleted or damaged while it was open
         raise OSError(str(error)) from None
     data["config"].update(copy.deepcopy(sections or {}))
+    _agree(_runs(sections or {}), cfg.get("_path"))  # not the rest of the file: it may have come from another computer meanwhile
     if "session_info" in (sections or {}):
         data["config"]["session_info"].update(NOT_KEPT)
     if optics is not None:
@@ -196,7 +261,7 @@ def _differences(a, b, path=()):
 
 def device_differences(name: str, cfg_path=None) -> list[tuple]:
     """(setting, value of the rig, value in the profile) for the settings that describe the devices."""
-    rig, own = load_config(cfg_path), load(name, cfg_path)
+    rig, own = load_config(cfg_path), _load(name, read(name, cfg_path), cfg_path)  # only to be shown
     return [d for k in DEVICE_KEYS for d in _differences(_wired(rig.get(k)), _wired(own.get(k)), (k,))]
 
 
