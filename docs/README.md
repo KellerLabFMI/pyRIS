@@ -101,7 +101,7 @@
 | Page | |
 |---|---|
 | [For developers](developing.md) | how it is built, rules, a new device |
-| [Specification](specification.md) | design, and the reasons for it. Long |
+| [Specification](specification.md) | design, and the reasons for it, a page for each part of the program |
 
 ## The Keller lab
 
