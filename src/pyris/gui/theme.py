@@ -20,6 +20,8 @@ import labstyle.apply
 from labstyle import COLOR, SIZE, Panel, StatusDot, icon, set_kind, set_state  # noqa: F401
 from labstyle.tokens import IMAGE_COLORMAP_ALTERNATIVE, IMAGE_COLORMAP_DEFAULT, PLOT_LINES
 
+from ..engine import users
+
 # plot lines, opto targets, LED rows in the timing diagram: colours that carry no meaning
 SET2 = PLOT_LINES
 # Pseudocolours of the image channels: black to this colour. They are image data, not part of the look.
@@ -34,7 +36,9 @@ DEFAULT = "graphite"  # for whoever has not chosen another one
 LOGO = "carbon"  # the logo has the colours of this theme: gui/logo, docs/logo, and the opening film while the user is not known
 _LAB_COLORS = dict(COLOR)
 THEMES = yaml.safe_load((Path(__file__).parent / "themes.yaml").read_text(encoding="utf-8"))
-_worn = DEFAULT
+_worn = DEFAULT, THEMES
+# The colours that a user can change, in the order of the editor (own_theme.py). The others follow from them.
+EDITABLE = ("window", "panel", "control", "border", "text", "text_secondary", "accent", "ok", "warning", "error")
 
 # on hover, of buttons that every window has
 CANCEL = "Forgets what you have changed here and shows what is used now"
@@ -46,40 +50,95 @@ LIVE_SECONDS = "How far back the signals on the screen go. The files have everyt
 
 
 
-def colors(name: str) -> dict:
-    """All colour roles of a theme."""
-    return {**_LAB_COLORS, **THEMES[name]["colors"]}
+def own(themes: dict) -> dict[str, dict]:
+    """Themes that a user has made (users.themes) in the form of THEMES. What cannot be used in one, such as a damaged code, is as in the theme it began with."""
+    out = {}
+    for name, t in themes.items():
+        if name.lower() in THEMES:
+            continue
+        begun = known(str(t.get("from")))
+        chosen = t.get("colors") if isinstance(t.get("colors"), dict) else {}
+        chosen = {r: c for r, c in chosen.items() if r in EDITABLE and re.fullmatch("#[0-9a-fA-F]{6}", str(c))}
+        out[name] = {"title": name, "about": f"Your own, made from {title(begun)}", "from": begun, "chosen": chosen,
+                     "colors": {**THEMES[begun]["colors"], **chosen, **_following(colors(begun), chosen)}}
+    return dict(sorted(out.items(), key=lambda item: item[0].lower()))
 
 
-def known(name: str) -> str:
+def mix(a: str, b: str, share: float) -> str:
+    """Colour a with this share of colour b in it."""
+    a, b = QtGui.QColor(a).getRgb()[:3], QtGui.QColor(b).getRgb()[:3]
+    return QtGui.QColor(*(round(x + (y - x) * share) for x, y in zip(a, b))).name()
+
+
+def _following(begun: dict, chosen: dict) -> dict:
+    """The colour roles that nobody chooses, for those that were changed."""
+    c, out = {**begun, **chosen}, {}
+    if "accent" in chosen:
+        out.update(accent_hover=mix(c["accent"], "white", 0.25), accent_pressed=mix(c["accent"], "black", 0.2), active=c["accent"],
+                   on_accent=mix(c["accent"], "black", 0.85))
+    if "error" in chosen:
+        out["on_error"] = mix(c["error"], "black", 0.85)
+    if {"text", "window"} & set(chosen):
+        out["text_disabled"] = out["idle"] = mix(c["window"], c["text"], 0.4)
+    if {"panel", "control"} & set(chosen):
+        out["control_disabled"] = mix(c["panel"], c["control"], 0.5)
+    return out
+
+
+def of_user(user: str, root: Path) -> tuple[str, dict]:
+    """(theme of the user, all themes that the user can choose), as wear() takes them."""
+    among = {**THEMES, **own(users.themes(user, root))}
+    return known(users.theme(user, root), among), among
+
+
+def colors(name: str, among: dict = THEMES) -> dict:
+    """All colour roles of a theme. among: the themes there are, THEMES and perhaps those of a user (of_user)."""
+    return {**_LAB_COLORS, **among[name]["colors"]}
+
+
+def title(name: str, among: dict = THEMES) -> str:
+    return among[name]["title"]
+
+
+def known(name: str, among: dict = THEMES) -> str:
     """This theme, or the default if there is none of this name."""
-    return name if name in THEMES else DEFAULT
+    return name if name in among else DEFAULT
 
 
 def worn() -> str:
+    return _worn[0]
+
+
+def wearing() -> tuple[str, dict]:
+    """What wear() was called with, to go back to it."""
     return _worn
 
 
-def use(name: str) -> bool:
+def is_worn(name: str, among: dict = THEMES) -> bool:
+    """Is it this theme that is seen, with the colours that it has now?"""
+    return name == worn() and all(COLOR[role] == c for role, c in colors(name, among).items())
+
+
+def use(name: str, among: dict = THEMES) -> bool:
     """The colours of this theme from now on. True: they are others than before."""
     global _worn
-    name = known(name)
-    changed, _worn = name != _worn, name
-    COLOR.update(colors(name))
+    name = known(name, among)
+    changed, _worn = not is_worn(name, among), (name, among)
+    COLOR.update(colors(name, among))
     return changed
 
 
-def wear(app, name: str) -> None:
+def wear(app, name: str, among: dict = THEMES) -> None:
     """Change the program to this theme. Painted items that are there already keep their colours: open main windows are made anew."""
-    if use(name):
+    if use(name, among):
         labstyle.apply._icon_folder = None  # Qt keeps the pictures of a style sheet by their file name: new files, new colours
         labstyle.apply_style(app)
         labstyle.apply_plot_style()
 
 
-def theme_icon(name: str) -> QtGui.QIcon:
+def theme_icon(name: str, among: dict = THEMES) -> QtGui.QIcon:
     """A small window in the colours of a theme."""
-    c, pix = colors(name), QtGui.QPixmap(64, 40)
+    c, pix = colors(name, among), QtGui.QPixmap(64, 40)
     p = QtGui.QPainter(pix)
     for role, x, y, w, h in (("border", 0, 0, 64, 40), ("window", 1, 1, 62, 38), ("panel", 5, 5, 54, 30), ("accent", 10, 22, 22, 8),
                              ("text", 10, 10, 30, 3), ("text_secondary", 10, 15, 22, 3), ("ok", 37, 23, 5, 5), ("warning", 44, 23, 5, 5),

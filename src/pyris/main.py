@@ -84,11 +84,11 @@ def _main(argv) -> int:
     name, path = a.profile, a.config or (known[rig].path if rig else None)
     root = users.folder(path)
 
-    def theme_of(profile: str) -> str:
-        return users.theme(profiles.split(profile)[0], root)
+    def theme_of(profile: str) -> tuple[str, dict]:
+        return theme.of_user(profiles.split(profile)[0], root)
     app = QtWidgets.QApplication(sys.argv[:1])
     theme.set_program_icon(app)
-    theme.use(theme_of(profiles.last_user(path) if name is None else name))
+    theme.use(*theme_of(profiles.last_user(path) if name is None else name))
     if name is not None and not path:
         p.error("Say which setup: --rig NAME.")
     if name:
@@ -138,7 +138,7 @@ def _main(argv) -> int:
         if dialog.viewing:
             return without_setup(app, loader, dialog.chosen, root, "Data viewer", "pyris.gui.viewer_window:ViewerWindow")
         name, path, simulate = dialog.chosen, dialog.cfg_path, dialog.simulate
-        theme.wear(app, theme_of(name))
+        theme.wear(app, *theme_of(name))
         if offered:
             known = rigs.rigs()  # one may have been made or changed there
             rigs.remember(setup_id(path), simulate)
@@ -198,7 +198,7 @@ def _main(argv) -> int:
         steps = Steps("Other profile")
         name = win.next_profile  # another profile (or theme) was chosen: the engine has closed, start it with that one
         win.deleteLater()
-        theme.wear(app, theme_of(name))
+        theme.wear(app, *theme_of(name))
         opening = Opening(setup_id(Path(path)), steps=2)
 
 
@@ -210,7 +210,7 @@ def without_setup(app, loader, user: str, root: Path, title: str, window: str) -
     from .engine import journal, users
     from .gui import iris, theme
     from .gui.opening import Opening
-    theme.wear(app, users.theme(user, root))
+    theme.wear(app, *theme.of_user(user, root))
     journal.write("INFO", f"{title}, user {user or 'none'}")
     module, name = window.split(":")
     opening = Opening(title, steps=1)

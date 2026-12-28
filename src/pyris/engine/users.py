@@ -1,6 +1,6 @@
 """The users of pyRIS and where their files are: on this computer, and on the NAS for all setups.
 
-  users/<user>/user.yaml                what belongs to the user on every setup: the theme, the kind of checksum (checksums.py)
+  users/<user>/user.yaml                what belongs to the user on every setup: the theme, own themes, the kind of checksum (checksums.py)
   users/<user>/<setup>/<profile>.yaml   what belongs to the user on one setup (profiles.py)
   users/.deleted, users/.replaced       what was deleted or replaced, to be put back by hand
 
@@ -91,13 +91,28 @@ def checksum(user: str, root: Path) -> str:
     return _of_user(user, root, "checksum")
 
 
-def save(user: str, theme: str | None, root: Path, checksum: str | None = None) -> None:
-    """A new user, or another choice of one. None: as it was."""
+def themes(user: str, root: Path) -> dict[str, dict]:
+    """The themes that a user has made: {name: {"from": theme that it began with, "colors": {role: "#rrggbb"}}}. gui/theme.py checks what is in them."""
+    try:
+        own = read_yaml(root / user / USER_FILE).get("themes") if user else None
+    except (OSError, ValueError):
+        return {}
+    return {str(name): t for name, t in own.items() if isinstance(t, dict)} if isinstance(own, dict) else {}
+
+
+def save(user: str, theme: str | None, root: Path, checksum: str | None = None, themes: dict | None = None) -> None:
+    """A new user, or another choice of one. None: as it was, and so is everything else in the file."""
     problem = check_name(user)
     if problem:
         raise ValueError(problem)
-    chosen = {"theme": _of_user(user, root, "theme") if theme is None else theme, "checksum": _of_user(user, root, "checksum") if checksum is None else checksum}
-    write(root / user / USER_FILE, {"name": user, "saved": now(), **{k: v for k, v in chosen.items() if v or k == "theme"}})
+    file = root / user / USER_FILE
+    try:
+        data = read_yaml(file)
+    except ValueError:
+        data = {}  # damaged: written anew
+    data.update({k: v for k, v in (("theme", theme), ("checksum", checksum), ("themes", themes)) if v is not None})
+    write(file, {"name": user, "saved": now(), "theme": data.get("theme") or "",
+                 **{k: v for k, v in data.items() if k not in ("name", "saved", "theme") and v not in ("", None, {})}})
 
 
 def now() -> str:

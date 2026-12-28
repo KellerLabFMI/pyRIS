@@ -482,10 +482,8 @@ class BaseWindow(QtWidgets.QMainWindow):
         menu.addSeparator()
         self.switch_action = menu.addAction("Open another profile or user…", self._switch_profile)
         self.theme_menu = menu.addMenu("Theme")
-        for name, t in theme.THEMES.items():
-            a = self.theme_menu.addAction(theme.theme_icon(name), t["title"], lambda n=name: self._choose_theme(n))
-            a.setCheckable(True)
-            a.setData(name)
+        self.theme_menu.aboutToShow.connect(self._fill_themes)  # own ones may have come from another computer
+        self._fill_themes()
         self.checksum_menu = menu.addMenu("Checksums")
         for kind, title in checksums.CHOICES.items():
             a = self.checksum_menu.addAction(title, lambda k=kind: self._choose_checksum(k))
@@ -653,7 +651,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.switch_action.setEnabled(self.engine.state in ("idle", "live"))
         self.theme_menu.setEnabled(bool(name) and self.engine.state in ("idle", "live"))  # it belongs to a user
         for a in self.theme_menu.actions():
-            a.setChecked(a.data() == theme.worn())
+            a.setChecked(a.data() == theme.worn())  # only themes can be checked
         self.checksum_menu.setEnabled(bool(name))
         kind = checksums.chosen(self.cfg)
         for a in self.checksum_menu.actions():
@@ -703,20 +701,67 @@ class BaseWindow(QtWidgets.QMainWindow):
         if not self.close():
             self.next_profile = None
 
-    def _choose_theme(self, name: str) -> None:
-        """It is kept for the user on all setups. Plots and pictures have their colours from when they were made, so the window opens again."""
-        profile, path = self.cfg["_profile"], self.cfg.get("_path")
-        user, root = profiles.split(profile)[0], users.folder(path)
+    def _user(self) -> tuple[str, Path]:
+        """(the user of the open profile, the folder of all users)"""
+        return profiles.split(self.cfg.get("_profile") or "")[0], users.folder(self.cfg.get("_path"))
+
+    def _fill_themes(self) -> None:
+        """The themes of pyRIS, those of the user, and what can be done with these."""
+        menu, (_, among) = self.theme_menu, theme.of_user(*self._user())
+        for old in menu.findChildren(QtWidgets.QMenu):
+            old.deleteLater()
+        menu.clear()
+        for name in among:
+            a = menu.addAction(theme.theme_icon(name, among), theme.title(name, among).replace("&", "&&"), lambda n=name: self._choose_theme(n))
+            a.setCheckable(True)
+            a.setData(name)
+            a.setChecked(name == theme.worn())
+        menu.addSeparator()
+        menu.addAction("Make your own theme…", self._edit_theme)
+        mine = [name for name in among if name not in theme.THEMES]
+        if mine:
+            change, delete = menu.addMenu("Change own theme"), menu.addMenu(icon("trash"), "Delete own theme")
+            for name in mine:
+                change.addAction(f"{name}…", lambda n=name: self._edit_theme(n))
+                delete.addAction(name, lambda n=name: self._delete_theme(n))
+
+    def _edit_theme(self, name: str = "") -> None:
+        """A new theme, or another look or name of an own one (name). It is the theme of the user then."""
+        from .own_theme import edit_theme
+        user, root = self._user()
+        made = edit_theme(self, users.themes(user, root), name, begin=theme.of_user(user, root)[0])
+        if made:
+            self._choose_theme(*made)
+
+    def _delete_theme(self, name: str) -> None:
+        user, root = self._user()
+        now, among = theme.of_user(user, root)
+        begun = among[name]["from"]
+        words = f"Delete the theme {name}?" + (f" {theme.title(begun)}, from which it was made, is your theme then." if name == now else "")
+        if QtWidgets.QMessageBox.question(self, "Delete own theme", words) != QtWidgets.QMessageBox.StandardButton.Yes:
+            return
+        own = {n: t for n, t in users.themes(user, root).items() if n != name}
+        if name == now:
+            return self._choose_theme(begun, own)
+        try:
+            users.save(user, None, root, themes=own)
+        except OSError as error:
+            self._problem(f"The theme could not be deleted: {error}")
+
+    def _choose_theme(self, name: str, own: dict | None = None) -> None:
+        """own: the own themes of the user from now on, if they changed. It is kept for the user on all setups. Plots and pictures have their colours from when they were made, so the window opens again."""
+        profile, (user, root) = self.cfg["_profile"], self._user()
         self._show_profile()  # the tick stays at the theme that is seen
         try:
-            if name != theme.known(users.theme(user, root)):
-                users.save(user, name, root)
+            if own is not None or name != theme.of_user(user, root)[0]:
+                users.save(user, name, root, themes=own)
         except OSError as error:
             self._problem(f"The theme could not be saved: {error}")
             return
-        if name == theme.worn():
+        among = theme.of_user(user, root)[1]
+        if theme.is_worn(name, among):
             return
-        words = f"{theme.THEMES[name]['title']} is the theme of {user} now, on every setup."
+        words = f"{theme.title(name, among)} is the theme of {user} now, on every setup."
         if self.window() is not self:  # one of several setups in one window
             QtWidgets.QMessageBox.information(self, "Theme", f"{words} It is seen at the next start of pyRIS.")
             return
