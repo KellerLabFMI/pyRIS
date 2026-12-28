@@ -46,6 +46,8 @@ Name: pco; Description: "Cameras of pco (pco.edge, pco.panda), 10 MB"; GroupDesc
 Name: harvesters; Description: "GenICam cameras (Basler, FLIR, Allied Vision), 2 MB"; GroupDescription: "Packages with libraries of the makers, downloaded from PyPI (pypi.org):"; Flags: unchecked
 Name: pyxdaq; Description: "XDAQ of KonteX, 7 MB"; GroupDescription: "Packages with libraries of the makers, downloaded from PyPI (pypi.org):"; Flags: unchecked
 Name: brainflow; Description: "EEG amplifiers for people (BrainFlow), 31 MB"; GroupDescription: "Packages with libraries of the makers, downloaded from PyPI (pypi.org):"; Flags: unchecked
+Name: sensapex; Description: "Micromanipulators of Sensapex, 1 MB"; GroupDescription: "Packages with libraries of the makers, downloaded from PyPI (pypi.org):"; Flags: unchecked
+Name: sonpy; Description: "Spike2 files of CED (.smrx), 1 MB"; GroupDescription: "Packages with libraries of the makers, downloaded from PyPI (pypi.org):"; Flags: unchecked
 
 [Dirs]
 ; also for the other users of this computer
@@ -53,6 +55,7 @@ Name: "{app}"; Permissions: users-modify
 
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\_internal"
+Type: filesandordirs; Name: "{app}\licences"
 Type: filesandordirs; Name: "{app}\src"
 Type: filesandordirs; Name: "{app}\tools"
 Type: filesandordirs; Name: "{app}\labstyle"
@@ -143,9 +146,9 @@ var
   Words: String;
   I, Code: Integer;
 begin
-  Names := ['pco', 'harvesters', 'pyxdaq', 'brainflow'];
+  Names := ['pco', 'harvesters', 'pyxdaq', 'brainflow', 'sensapex', 'sonpy'];
   Words := '';
-  for I := 0 to 3 do
+  for I := 0 to GetArrayLength(Names) - 1 do
     if WizardIsTaskSelected(Names[I]) then
       Words := Words + ' ' + Names[I];
   if Words = '' then

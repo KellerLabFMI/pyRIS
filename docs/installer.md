@@ -30,7 +30,7 @@ Get-FileHash .\pyRIS-0.1.0-setup.exe
 
 ## Packages of makers
 
-Some packages contain libraries of the makers that may not be handed on together with pyRIS. The installer downloads them from PyPI, where the makers publish
+Some packages contain libraries of the makers that may not be handed on together with pyRIS, or whose source code is not published. The installer downloads them from PyPI, where the makers publish
 them, and checks that they are the files that this pyRIS was made with.
 
 | Tick | For |
@@ -39,6 +39,8 @@ them, and checks that they are the files that this pyRIS was made with.
 | GenICam cameras | cameras of Basler, FLIR and Allied Vision, for imaging and as behaviour camera |
 | XDAQ of KonteX | electrodes and Neuropixels 2.0 at an XDAQ |
 | EEG amplifiers for people | OpenBCI, g.tec, Muse and others, through BrainFlow |
+| Micromanipulators of Sensapex | uMp-3, uMp-4 |
+| Spike2 files of CED | opening `.smrx` files in the Data viewer |
 
 Everything else that `uv sync --extra ...` names on other pages is in the installer already.
 
@@ -65,6 +67,11 @@ you do not need them.
 - `pyris-console.exe` in the folder of pyRIS is the same program with a command line. `pyris-console --check` loads every part and says what is missing,
   `pyris-console --version` says which version it is.
 - What pyRIS did is in the folder `logs`.
+
+## Licences
+
+pyRIS is free software (GPL-3.0). The folder `licences` of an installed pyRIS has the licence of each package that came with it, and `SOURCES.md` there says where the
+source code is. If a package with another licence is added, no installer is made until a person has looked at it (`packaging/prepare.py`).
 
 ## Making the installer
 

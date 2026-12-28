@@ -12,7 +12,7 @@ import pkgutil
 import tempfile
 from pathlib import Path
 
-BY_NAME = ("neo", "sonpy", "zarr", "oirfile", "pydicom", "pyxdf", "mne", "nibabel", "onnxruntime", "av", "cv2")  # packages that are loaded only when a file or device needs them
+BY_NAME = ("neo", "zarr", "oirfile", "pydicom", "pyxdf", "mne", "nibabel", "onnxruntime", "av", "cv2")  # packages that are loaded only when a file or device needs them
 ASKED = ("--version", "--check", "--add")
 
 
