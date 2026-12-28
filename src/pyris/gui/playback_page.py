@@ -1731,7 +1731,7 @@ class PlaybackPage(QtWidgets.QWidget):
             return
         if not rec.movies:
             first = "Only the behaviour camera has recorded images" if self.cameras.cameras else "This recording has no images"
-            self.trace_status.set("idle", f"{first}. Everything else of it is below, in line with the start trigger.")
+            self.trace_status.set("idle", f"{first}. Everything else of it is below{'' if rec.other else ', in line with the start trigger'}.")
             return
         some = self._with_traces()
         traces = {(k, i): self.player.trace(k, self.regions[i]) for k in range(len(rec.movies)) for i in some}

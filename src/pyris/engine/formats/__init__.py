@@ -156,6 +156,19 @@ def _main_beside(path: Path) -> Path:
     return path
 
 
+def part_of(name: str, beside) -> str:
+    """What a file is that belongs to one of several kinds, in words. Empty: it is none. beside: the names of the files around it."""
+    ending = os.path.splitext(name)[1].lower()
+    if ending in (".bin", ".cbin") and f"{name[:-len(ending)]}.meta" in beside:
+        return "Raw data, SpikeGLX"
+    if name == "continuous.dat":
+        return "Raw data, Open Ephys"
+    if ending == ".dat" and any(n in beside for n in ("info.rhd", "info.rhs")):
+        return "Raw data, Intan"
+    return {".tev": "Raw data, TDT", ".sev": "Raw data, TDT", ".tbk": "Channels, TDT", ".tdx": "Channels, TDT", ".nse": "Spikes, Neuralynx", ".ntt": "Spikes, Neuralynx",
+            ".nst": "Spikes, Neuralynx"}.get(ending, "")
+
+
 def files_of(path) -> list[Path]:
     """All files of the recording, where several of one kind belong together."""
     path, kind = Path(path), kind_of(path)

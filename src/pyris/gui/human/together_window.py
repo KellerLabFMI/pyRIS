@@ -321,7 +321,7 @@ class TogetherWindow(QtWidgets.QWidget):
                 self.files = [g for g in self.files if g["path"] != str(out)] + [f]
             f.update(path=str(out), video=f["path"])
             self.apply()
-        if self.status.busy() and not doing and self.page.ephys.sources is not self._then and (self.page.ephys.look is None or self.page.ephys.look.done):
+        if self.status.busy() and not doing and self.page.ephys.sources is not self._then and (self.page.ephys.look is None or self.page.ephys.look.seen):
             row = self.table.currentRow()
             self._list(max(0, row))
             wrong = self.page.ephys.problems

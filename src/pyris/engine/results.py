@@ -33,7 +33,7 @@ from .formats.pieces import Piece, Pieces, counts_of
 from .playback import Region
 from .stim.rows import Row
 
-FOLDERS = re.compile(r"suite2p|plane\d|caiman|cnmf|kilosort|^ks\d|phy|sort|spyking|analys|result", re.I)  # in which results are looked for by themselves
+FOLDERS = re.compile(r"suite2p|plane\d|caiman|cnmf|kilosort|(^|[_-])ks\d*([_-]|$)|phy|sort|spyking|analys|result", re.I)  # in which results are looked for by themselves
 DEEP, MOST_FOLDERS = 5, 300
 PICKLED = 1 << 30  # bytes: larger ones are not read
 MOST_CELLS = 20_000

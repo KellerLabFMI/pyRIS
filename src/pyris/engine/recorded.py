@@ -99,6 +99,8 @@ def what_is(name: str, beside=()) -> str:
     for ending, words in WHAT:
         if m := ending.search(name):
             return words.format(*(g or "EEG" for g in m.groups()))
+    if words := formats.part_of(name, beside):
+        return words
     stem, _, word = name.rpartition(".")
     return f"Images of the behaviour camera, {word}, uncompressed" if f"{stem}_{word}.json" in beside else OTHER  # it can have any word: .eye, .face
 
@@ -299,6 +301,11 @@ class Look:
         """What was found, once for each time that there is more."""
         found, self._new = self._new, None
         return found
+
+    @property
+    def seen(self) -> bool:
+        """It has ended, and what it found was taken."""
+        return self.done and self._new is None
 
     def close(self) -> None:
         self._closed = True
