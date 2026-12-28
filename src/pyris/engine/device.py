@@ -102,6 +102,7 @@ class Driver:
     wiring: tuple = ()  # of Wire: what has to be entered for this device
     needs: tuple = ()  # of Need: what other devices, settings or rates it needs, beside what its whole kind does
     note = ""  # what somebody has to know before anything is plugged in
+    position_is: str | None = None  # of what moves: what its position is worth (follows.py). None: nobody has said it
     first_use = None  # engine.firstuse.Limit while pyRIS has never run a real one and its checklist is not done: what it refuses
     match = ""  # from the device definition: text that the device's own name must contain
 

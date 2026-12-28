@@ -178,13 +178,13 @@ def test_an_axis_that_stays_where_it_is(m, lib):
     m.step_in(5)
     until(lambda: not m.taken)
     assert len(lib.orders) == Manipulator.ORDERS and lib.at[3] == 8000
-    assert m.ended == "Approach did not arrive. If nothing is in its way, move this axis a little with the wheel, then take control again."
+    assert m.ended == "Approach was sent 5.0 µm, but its position does not change. If nothing is in its way, move this axis a little with the wheel, then take control again."
     lib.failed = True
     lib.miss = [-5.0] * 9
     m.take()
     m.step("x", 5)
     until(lambda: not m.taken)
-    assert m.ended.startswith("x did not arrive. The manipulator could not go there.")
+    assert m.ended.startswith("x was sent 5.0 µm, but its position does not change. The manipulator could not go there.")
 
 
 def test_a_step_is_longer_than_what_counts_as_arrived(of, lib):
@@ -248,8 +248,8 @@ def test_no_answer_ends_the_way(m, lib):
     until(lambda: m.depth > 5)
     lib.silent = True
     until(lambda: not m.taken)
-    assert m.ended == "the manipulator did not answer" and "was not confirmed" in m._stop_error
-    assert "did not answer. It is left to the hand control" in m.told[-1][1]
+    assert m.ended == "Approach was on its way and gives no position any more (the manipulator did not answer)." and "was not confirmed" in m._stop_error
+    assert "did not answer). It is left to the hand control" in m.told[-1][1]
 
 
 def test_an_axis_that_it_does_not_have_is_no_position_of_0(of, lib):

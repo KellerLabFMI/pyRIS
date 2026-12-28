@@ -1,10 +1,12 @@
 """Simulated pinhole wheel."""
 
 from ...engine.confocal.pinhole import Pinhole
+from ...engine.follows import MEASURED
 
 
 class SimulatedPinhole(Pinhole):
     driver, title, simulated = "simulated", "Simulated pinhole wheel", True
+    position_is = MEASURED
     at = 0
 
     def open(self):

@@ -7,7 +7,9 @@ unit itself). What a unit cannot do is not there: `can` names what it can.
 from __future__ import annotations
 
 import time
+from contextlib import contextmanager
 
+from ..follows import Blocked
 from ..twophoton.devices import Device, do_all
 
 PART_NAMES = {"emission": "Emission filter", "emission_2": "Emission filter 2", "excitation": "Excitation filter", "dichroic": "Dichroic", "disk": "Disk",
@@ -16,6 +18,7 @@ PART_NAMES = {"emission": "Emission filter", "emission_2": "Emission filter 2", 
 
 
 class Disk(Device):
+    PART_S, SPIN_S, SHUTTER_S = 20.0, 60.0, 5.0  # it is there by then, after the unit has taken the order
     can: tuple = ()  # speed, spin, shutter, in_beam
 
     def __init__(self, cfg: dict, world=None):
@@ -36,6 +39,22 @@ class Disk(Device):
         if what not in self.can:
             raise RuntimeError(f"{self.title} cannot do this from pyRIS: use its own controls.")
 
+    @contextmanager
+    def _told(self, name: str, value, wait_s: float, words: str):
+        """Around an order: it is followed until the unit says that it is done."""
+        try:
+            yield
+        except (RuntimeError, OSError) as error:
+            raise Blocked(f"{words}, but did not do it: {error}.") from error
+        self.watch.order(name, value, wait_s, f"{words}, but the unit does not say that it is there. It may be blocked.")
+
+    def follow_up(self, status):
+        for name in ("spinning", "shutter", "in_beam"):
+            self.watch.look(name, status.get(name))
+        for name in self.parts:
+            self.watch.look(name, (status.get("parts") or {}).get(name))
+        return self.watch.late()
+
     def set_speed(self, rpm: float) -> None:
         self._need("speed")
         if self.highest is None:
@@ -46,23 +65,27 @@ class Disk(Device):
 
     def spin(self, on: bool) -> None:
         self._need("spin")
-        self._spin(bool(on))
+        with self._told("spinning", bool(on), self.SPIN_S, f"The disk was told to {'turn' if on else 'stop'}"):
+            self._spin(bool(on))
 
     def set_shutter(self, is_open: bool) -> None:
         self._need("shutter")
-        self._shutter(bool(is_open))
+        with self._told("shutter", bool(is_open), self.SHUTTER_S, f"The shutter was told to {'open' if is_open else 'close'}"):
+            self._shutter(bool(is_open))
 
     def set_in_beam(self, on: bool) -> None:
         """False: the disk is out of the light path, for an image of the whole field."""
         self._need("in_beam")
-        self._in_beam(bool(on))
+        with self._told("in_beam", bool(on), self.PART_S, f"The disk was told to go {'into' if on else 'out of'} the light path"):
+            self._in_beam(bool(on))
 
     def set_part(self, name: str, position: int) -> None:
         if name not in self.parts:
             raise ValueError(f"{self.title} has no {PART_NAMES.get(name, name).lower()}.")
         if int(position) != position or not 1 <= position <= self.parts[name]:
             raise ValueError(f"{PART_NAMES[name]}: there is no position {position}, only 1 to {self.parts[name]}.")
-        self._part(name, int(position))
+        with self._told(name, int(position), self.PART_S, f"{PART_NAMES[name]} was sent to position {position}"):
+            self._part(name, int(position))
 
     def _speed(self, rpm):
         raise NotImplementedError

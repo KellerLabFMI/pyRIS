@@ -6,6 +6,7 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE
 
+from ...engine.follows import PIEZO
 from ...engine.twophoton import lens
 from ...engine.twophoton.scan import STEADY, STEPS
 from .. import theme
@@ -47,7 +48,7 @@ class PiezoPanel(theme.Panel):
                               "Volts by which the piezo would move in one whole round of layers, as in the LabVIEW program. The layers are "
                               "this divided by their number apart. Volts outside the limits of the setup are refused.")
         self.offset = spin(low, high, float(a["piezo_offset_v"]), " V", 0.1, 2,
-                           "Volts where the movement through the layers begins. With one layer the piezo stands there.")
+                           "Volts where the movement through the layers begins. With one layer the piezo stands there. " + PIEZO)
         cells = [theme.form_field("Amplitude", self.amplitude), theme.form_field("Offset", self.offset)]
         apart = theme.form_field("Distance", self.apart)
         layers = theme.form_field("Planes" if self.lens else "Piezo layers", self.layers)

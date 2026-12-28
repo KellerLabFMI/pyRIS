@@ -22,6 +22,7 @@ from collections import deque
 
 from .. import drivers
 from .device import Driver
+from .follows import ORDERED, unseen
 from .miniscope import orientation
 
 STEEP = 65.0  # degrees of pitch
@@ -37,6 +38,8 @@ DEFAULTS = {  # section commutator of a setup
 
 class CommutatorDevice(Driver):
     """What a driver in drivers/commutator/ does."""
+
+    position_is = ORDERED  # none of them tells how far the cable was turned
 
     def __init__(self, cfg: dict, **_):
         self.d = {**DEFAULTS, **(cfg.get("commutator") or {})}
@@ -96,10 +99,12 @@ def _about_vertical(a, b) -> float:
 class Commutator:
     EVERY_S = 0.05
     AGAIN_S = 5.0  # after it could not be opened
+    BUSY_S = 60.0  # one that takes no turn for so long is blocked. The one of Open Ephys charges for up to 30 s
 
-    def __init__(self, cfg: dict, tell=lambda text, level: None):
-        """tell(text, level): a message for the user, from the thread."""
-        self.cfg, self._tell = cfg, tell
+    def __init__(self, cfg: dict, tell=lambda text, level: None, alarm=lambda text: None):
+        """tell(text, level): a message for the user, from the thread. alarm(text): the animal may be in danger."""
+        self.cfg, self._tell, self._alarm = cfg, tell, alarm
+        self._busy_since = None  # since when it has taken no turn
         self.simulated = drivers.is_simulated(cfg, "commutator")
         self.device, self.label, self.error = None, "", ""
         self.following = False
@@ -139,6 +144,11 @@ class Commutator:
     def level_changed(self) -> None:
         with self._lock:
             self._turned.forget_level()
+
+    @property
+    def unseen(self) -> str:
+        """What cannot be noticed with it, in words."""
+        return unseen(CommutatorDevice.position_is)
 
     @property
     def ready(self) -> bool:
@@ -199,9 +209,15 @@ class Commutator:
             freed, hand, more = self._freed, self._hand, self._hand - self._hand_done
             turns = self._head() + hand - self._done if self.following else more
         if not more and abs(turns) * 360 < max(float(s["least_deg"]), 0.5):
+            self._busy_since = None
             return
         to = self._at + (-turns if s["reversed"] else turns)
-        if self.device.go(to):
+        if not self.device.go(to):
+            self._busy_since = self._busy_since or time.monotonic()
+            if time.monotonic() - self._busy_since > self.BUSY_S:
+                raise RuntimeError(f"it has taken no turn for {self.BUSY_S:g} s")
+        else:
+            self._busy_since = None
             with self._lock:
                 self._at = to
                 if freed == self._freed:  # not counted anew meanwhile
@@ -209,8 +225,12 @@ class Commutator:
                     self._hand_done += more
 
     def _failed(self, error) -> None:
+        followed, self._busy_since = self.following, None
         self.error, self.following = str(error) or type(error).__name__, False
-        self._tell(f"The commutator does not turn any more: {self.error}. The recording goes on; look at the cable.", "ERROR")
+        text = f"The commutator does not turn any more: {self.error}. The recording goes on; look at the cable."
+        self._tell(text, "ERROR")
+        if followed:
+            self._alarm(f"{text} It twists with every turn of the animal.")
         self._shut()
 
     def _shut(self) -> None:

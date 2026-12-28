@@ -29,11 +29,13 @@ from dataclasses import dataclass
 
 from .. import drivers
 from .device import Driver
+from .follows import unseen
 from .journal import commands
 
 NAMES = {"x": "x", "y": "y", "z": "z", "approach": "Approach"}  # approach: along the pipette
 INWARD = ("z", "approach")  # those that can go into the brain
 LONGEST_PIECE_S = 5.0
+UNMOVED = 0.2  # of a piece: a position that changes by less does not follow
 FLATTEST_DEG = 10  # of a pipette: flatter or steeper, one of its two motors would hardly move
 
 MANIPULATOR: dict = {
@@ -194,6 +196,7 @@ class Manipulator:
     QUIET_S = 2.0  # the same during a recording, which might pick up the messages. The control box ends the connection after 3 s without one
     STILL_UM = 0.3  # what moves less between two readings stands still
     SMALLEST_UM = 1.0  # step of a way: a slow way has fewer steps per second, not smaller ones
+    UNMOVED_S = 1.5  # the same for one that does not move at all
     LATE_S = 3.0  # a step has to have arrived within this, and the time that it takes
     REST_S, ORDERS = 0.3, 5  # one that stands still beside its place gets its order again after this, so often in all
     ANSWER_S = 5.0
@@ -229,6 +232,11 @@ class Manipulator:
     @property
     def connected(self) -> bool:
         return self._device is not None
+
+    @property
+    def unseen(self) -> str:
+        """What cannot be noticed with this one, in words, or an empty text."""
+        return unseen(self._device.position_is) if self._device is not None else ""
 
     @property
     def axis(self) -> str:
@@ -659,7 +667,10 @@ class Manipulator:
     def _way_on(self) -> None:
         w, d, now = self._way, self._device, time.monotonic()
         d.speed_um_s = w.speed
-        at = d.position(w.axis)
+        try:
+            at = d.position(w.axis)
+        except Exception as error:
+            raise Stuck(f"{NAMES[w.axis]} was on its way and gives no position any more ({error}).") from error
         margin = float(self.s["unexpected_um"])
         if not min(w.last, w.sent) - margin <= at <= max(w.last, w.sent) + margin:
             raise RuntimeError(f"{NAMES[w.axis]} is where it was not sent to. Was the hand control used?")
@@ -676,8 +687,12 @@ class Manipulator:
             if stuck and w.orders < self.ORDERS:
                 w.again, w.orders = now, w.orders + 1
                 d.go(w.axis, w.sent)
-            elif stuck or now - w.since > self.LATE_S + abs(w.sent - w.last) / w.speed:
-                raise Stuck(f"{NAMES[w.axis]} did not arrive. " + (d.hindered(w.axis) or "Is it blocked, or switched off at the control box?"))
+            else:
+                piece, late = abs(w.sent - w.last), now - w.since - abs(w.sent - w.last) / w.speed
+                unmoved = abs(at - w.last) < UNMOVED * piece
+                if stuck or late > (self.UNMOVED_S if unmoved else self.LATE_S):
+                    raise Stuck((f"{NAMES[w.axis]} was sent {piece:.1f} µm, but its position does not change. " if unmoved else f"{NAMES[w.axis]} did not arrive. ")
+                                + (d.hindered(w.axis) or "Is it blocked, or switched off at the control box?"))
             return
         left = w.target - at
         if abs(left) <= self._near:

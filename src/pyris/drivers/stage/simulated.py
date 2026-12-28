@@ -4,6 +4,7 @@ import time
 
 import numpy as np
 
+from ...engine.follows import MEASURED
 from ...engine.twophoton import lens
 from ...engine.twophoton.devices import Stage
 
@@ -14,6 +15,7 @@ START = {"x": 0.0, "y": 0.0, "z_fine": 150.0, "z_coarse": 0.0, "rotation": 0.0}
 
 class SimulatedStage(Stage):
     driver, title, simulated = "simulated", "Simulated stage", True
+    position_is = MEASURED
     can_be_lens = True
 
     def open(self):

@@ -2,11 +2,13 @@
 
 import time
 
+from ...engine.follows import MEASURED
 from ...engine.twophoton.devices import Power
 
 
 class SimulatedPower(Power):
     driver, title, simulated = "simulated", "Simulated power control", True
+    position_is = MEASURED
     with_mirrors = True
     _there = 0.0
 

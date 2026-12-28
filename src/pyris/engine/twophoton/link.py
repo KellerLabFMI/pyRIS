@@ -7,6 +7,7 @@ import time
 from collections import OrderedDict, deque
 from concurrent.futures import Future
 
+from ..follows import Blocked
 from ..journal import device
 
 
@@ -31,6 +32,7 @@ class Link:
         self._todo: OrderedDict = OrderedDict()
         self._count = 0
         self._errors: list[str] = []
+        self._alarms: list[str] = []
         self.close_error = ""
         self._wake = threading.Condition()
         self._closing = False
@@ -68,6 +70,16 @@ class Link:
         with self._wake:
             out, self._errors = self._errors, []
         return out
+
+    def take_alarms(self) -> list[str]:
+        """Critical: it was told to move and did not."""
+        with self._wake:
+            out, self._alarms = self._alarms, []
+        return out
+
+    def _alarm(self, text):
+        with self._wake:
+            self._alarms.append(f"{self.name}: {text}")
 
     def _fail(self, text):
         with self._wake:
@@ -109,7 +121,9 @@ class Link:
                     done.set_result(f(device(self.name, self.driver)))
                 except Exception as error:
                     done.set_exception(error)
-                    if not quiet:
+                    if isinstance(error, Blocked) and not quiet:
+                        self._alarm(str(error))
+                    elif not quiet:
                         self._fail(f"{self.name}: {error}")
                 next_read = 0.0  # show the effect at once
             if self.driver is not None and time.monotonic() >= next_read:
@@ -117,12 +131,16 @@ class Link:
                 try:
                     self._keep(self._read(self.driver))
                     failed = 0
+                    for text in getattr(self.driver, "follow_up", lambda state: ())(self.state):
+                        self._alarm(text)
                 except Exception as error:
                     failed += 1
                     since = time.monotonic() if failed == 1 else since
                     if failed >= 3 and time.monotonic() - since >= self.LOST_S:  # one garbled answer is no news
                         self._fail(f"{self.name} does not answer any more: {error}. Check it, then connect it again on the "
                                    "Devices page.")
+                        if getattr(getattr(self.driver, "watch", None), "waits", False):
+                            self._alarm("It was told to move and does not answer any more. Nobody knows where it is.")
                         self._let_go(str(error))
                         failed = 0
         self._let_go()

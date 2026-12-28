@@ -12,6 +12,7 @@ import time
 import numpy as np
 
 from ..device import Driver
+from ..follows import Watch
 from ..function_generator import TRAIN_S
 from . import lens
 from .scan import MIRRORS, RESONANT
@@ -35,6 +36,11 @@ class Device(Driver):
         self.cfg = cfg
         self.world = world
         self.connected = False
+        self.watch = Watch()  # what was ordered and is not there yet
+
+    def follow_up(self, status: dict) -> list[str]:
+        """With each reading: what was told to move and is not there in time, in words. Each only once."""
+        return []
 
     def open(self) -> None:
         self.connected = True
@@ -270,6 +276,7 @@ class ImagingLaser(Device):
 
     talks: False for a laser that is run by hand, of which pyRIS knows only the wavelength that was entered."""
 
+    SHUTTER_S = 5.0  # it has moved by then
     talks = True
     network = False  # it is reached over the network, not at a serial port
 
@@ -294,7 +301,17 @@ class ImagingLaser(Device):
         raise NotImplementedError
 
     def set_shutter(self, is_open: bool) -> None:
+        self._write_shutter(bool(is_open))
+        self.watch.order("shutter", bool(is_open), self.SHUTTER_S, f"The shutter was told to {'open' if is_open else 'close'}, but the laser says that it is "
+                         + ("closed." if is_open else "still open. Block the beam, or switch the laser off."))
+
+    def _write_shutter(self, is_open):
         raise NotImplementedError
+
+    def follow_up(self, status):
+        shutter = status.get("shutter")
+        self.watch.look("shutter", None if shutter is None else bool(shutter))
+        return self.watch.late()
 
     # ---- dispersion compensation: only with imaging_laser.dispersion, and only if the laser has one
     def set_dispersion(self, value: float) -> None:
@@ -342,6 +359,7 @@ class Power(Device):
     Both kinds in the lab follow a squared sine: a half-wave plate on a rotation stage in front of a polariser over its
     angle, a Pockels cell over its voltage."""
 
+    ARRIVE_S = 15.0  # after this it is stuck: the slowest plate needs about 5 s
     light_while_opening = False
     with_mirrors = False  # a voltage of a board says how much light there is, so it can be played together with the mirrors (power.timed)
 
@@ -361,6 +379,21 @@ class Power(Device):
         self.check(percent)
         self._write(float(percent) / 100)
         self.percent = float(percent)
+        self.watch.order("power", True, self.ARRIVE_S, f"The power was set to {percent:g} %, but its motor did not get there. How much light there is now is not "
+                         "known. Close the shutter if it could be too much, and look whether the motor is blocked.")
+
+    def follow_up(self, status):
+        self.watch.look("power", bool(status.get("arrived", True)))
+        late = self.watch.late()
+        if late:
+            try:
+                self._halt()
+            except Exception as error:
+                late.append(f"Stop of the motor was not confirmed ({error}).")
+        return late
+
+    def _halt(self) -> None:
+        """Stops the motor, where the controller can."""
 
     def check_second(self, percent: float) -> None:
         """Of the second laser (second_laser)."""
@@ -575,6 +608,10 @@ class Stage(Device):
         """Is what position() gives for this axis not a new reading, because the controller does not answer during a move?"""
         return False
 
+    def _stalled(self) -> str:
+        """The axis of which the controller itself says that it is blocked, or an empty text."""
+        return ""
+
     def _alarm(self, why: str, since: float) -> None:
         self.critical, self.stuck_since = True, since
         self.release(why)
@@ -584,6 +621,9 @@ class Stage(Device):
         if self.can_be_lens and self.alone:
             return
         now, wait = time.monotonic(), float(self.d["unmoved_s"])
+        if (a := self._stalled()) in self._still:
+            self._alarm(f"The controller says that {a.replace('_', ' ')} is blocked.", self._still[a].first)
+            return
         for a, w in self._still.items():
             turn = a == "rotation"
             low, high, target = self._ways[a]

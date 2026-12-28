@@ -17,6 +17,7 @@ import re
 import time
 
 from ...engine.device import Wire
+from ...engine.follows import MEASURED
 from ...engine.twophoton.devices import Power
 from ..needs import SHUTTER
 
@@ -30,6 +31,7 @@ MOVE = "a move"
 
 class Elliptec(Power):
     driver, title = "elliptec", "Half-wave plate in a Thorlabs Elliptec mount"
+    position_is = MEASURED
     light_while_opening = True
     needs = (SHUTTER,)
     note = "The plate turns once when pyRIS connects, to find its zero. pyRIS closes the laser's shutter before that."

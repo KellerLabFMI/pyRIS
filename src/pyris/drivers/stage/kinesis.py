@@ -17,6 +17,7 @@ Not yet run with a real one. CHECK there with small moves, first of all the dire
 import struct
 import time
 
+from ...engine.follows import MEASURED
 from ..apt import AT_ONCE, ENABLED, HABITS, HABITS_ARE, HOMED, MOVING, SILENT, STOP, Apt
 from ..serial_stage import SerialStage, wiring
 
@@ -26,6 +27,7 @@ TURNS = {5: "CR1-Z7", 6: "PRM1-Z8"}  # rotation mounts, by what the controller s
 
 class Kinesis(Apt, SerialStage):
     driver, title = "kinesis", "Thorlabs DC servo stage"
+    position_is = MEASURED
     what = "stage"
     wiring = wiring("From Thorlabs' table for this stage, divided by 1,000: they give counts per mm", counts_needed=True)
     MOTORS = (1,)

@@ -30,7 +30,7 @@ class SimulatedImagingLaser(ImagingLaser):
         self.nm = nm
         self._tell(nm=nm)
 
-    def set_shutter(self, is_open):
+    def _write_shutter(self, is_open):
         if self.shutter is None:
             if is_open:
                 raise RuntimeError("pyRIS cannot open the shutter of this laser: open it by hand.")

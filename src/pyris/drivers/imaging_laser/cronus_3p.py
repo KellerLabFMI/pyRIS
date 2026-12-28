@@ -124,7 +124,7 @@ class Cronus3P(ImagingLaser):
     def _is_open(self) -> bool:
         return yes_or_no(self.service.ask("GET", f"{self.beam}/IsOutputEnabled"), "whether its output is open")
 
-    def set_shutter(self, is_open):
+    def _write_shutter(self, is_open):
         self.service.ask("POST", f"{self.beam}/{'EnableOutput' if is_open else 'DisableOutput'}")
         end = time.monotonic() + self.SHUTTER_S
         while self._is_open() != bool(is_open):

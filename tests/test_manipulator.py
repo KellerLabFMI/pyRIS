@@ -229,14 +229,14 @@ def test_the_surface_is_forgotten_with_the_pipette_and_with_a_new_zero(m):
 
 # ------------------------------------------------------------------ trouble
 def test_an_axis_that_does_not_arrive(m, monkeypatch):
-    monkeypatch.setattr(Manipulator, "LATE_S", 0.3)
+    monkeypatch.setattr(Manipulator, "UNMOVED_S", 0.3)
     monkeypatch.setattr(SimulatedManipulator, "go", lambda self, axis, um: None)
     monkeypatch.setattr(SimulatedManipulator, "hindered", lambda self, axis: "The axis has no power.")
     alarms = []
     monkeypatch.setattr(m, "_alarm", alarms.append)
     m.go_to_depth(10, 30)
     until(lambda: not m.taken)
-    assert m.ended == "Approach did not arrive. The axis has no power."
+    assert m.ended == "Approach was sent 3.0 µm, but its position does not change. The axis has no power."
     assert len(alarms) == 1 and "Look at the tip now" in alarms[0]
 
 
@@ -583,7 +583,7 @@ def test_sm5_says_why_an_axis_does_not_move(box, monkeypatch):
     m.take()
     m.step("x", 10)
     until(lambda: not m.taken)
-    assert m.ended == "x did not arrive. It is at its limit switch in positive direction."
+    assert m.ended == "x was sent 3.0 µm, but its position does not change. It is at its limit switch in positive direction."
 
 
 @pytest.mark.parametrize("changes, words", [({"axes": {"x": {"unit": 7}}}, "no axis with the number 7"), ({"axes": {}}, "no axis is entered")])

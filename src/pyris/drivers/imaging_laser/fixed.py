@@ -52,7 +52,7 @@ class FixedLaser(ImagingLaser):
     def _write_wavelength(self, nm):
         pass  # it has only this one, which check_wavelength has seen to
 
-    def set_shutter(self, is_open):
+    def _write_shutter(self, is_open):
         if self.task is not None:
             self._line(is_open)
         elif is_open:

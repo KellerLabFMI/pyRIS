@@ -8,6 +8,7 @@ the pinhole, and NA that of the objective.
 from __future__ import annotations
 
 from ..device import Wire
+from ..follows import Blocked
 from ..twophoton.devices import Device
 
 
@@ -29,6 +30,8 @@ SIZES = (Wire("pinhole.sizes_um", "Sizes of the pinholes (µm), in the order of 
 
 
 class Pinhole(Device):
+    ARRIVE_S = 5.0  # after the wheel has said that it is there
+
     def __init__(self, cfg: dict, world=None):
         super().__init__(cfg, world)
         self.d = cfg["pinhole"]
@@ -42,7 +45,16 @@ class Pinhole(Device):
     def choose(self, um: float) -> None:
         if float(um) not in self.sizes:
             raise ValueError(f"There is no pinhole of {um:g} µm, only {', '.join(f'{v:g}' for v in self.sizes)}.")
-        self._choose(self.sizes.index(float(um)))
+        k, words = self.sizes.index(float(um)), f"The wheel was sent to the pinhole of {um:g} µm"
+        try:
+            self._choose(k)
+        except (RuntimeError, OSError) as error:
+            raise Blocked(f"{words}, but did not do it: {error}.") from error
+        self.watch.order("pinhole", float(um), self.ARRIVE_S, f"{words}, but says that it is at another one. It may be blocked.")
+
+    def follow_up(self, status):
+        self.watch.look("pinhole", self.sizes[k] if (k := status.get("position")) is not None and 0 <= k < len(self.sizes) else k)
+        return self.watch.late()
 
     def _choose(self, k: int) -> None:
         raise NotImplementedError
@@ -53,4 +65,4 @@ class Pinhole(Device):
     def status(self) -> dict:
         k = self.position()
         um = self.sizes[k] if k is not None and 0 <= k < len(self.sizes) else None
-        return {"um": um, "airy": airy_units(um, self.d) if um else None}
+        return {"um": um, "position": k, "airy": airy_units(um, self.d) if um else None}

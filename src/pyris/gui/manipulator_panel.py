@@ -12,6 +12,7 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE
 
+from ..engine.follows import SHORT
 from ..engine.manipulator import NAMES, NotDone
 from . import theme
 
@@ -40,7 +41,10 @@ class ManipulatorPanel(theme.Panel):
         v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
         self.axes = [a for a in NAMES if a in m.used_axes()]
         self.state = theme.Status()
+        self.unseen = theme.ElidedLabel()
+        self.unseen.hide()
         v.addWidget(self.state)
+        v.addWidget(self.unseen)
 
         # ---- where it is
         self.values = {a: theme.label("–", "numbers") for a in self.axes}
@@ -201,6 +205,8 @@ class ManipulatorPanel(theme.Panel):
         waits, steps = self.waiting, all(step for _, step in tuple(self._orders))
         while self._refused:
             self.problem(self._refused.pop(0))
+        self.unseen.setVisible(bool(m.unseen))
+        self.unseen.setText(SHORT if m.unseen else "", detail=m.unseen)
         at, depth, (busy, stepping) = m.at, m.depth, m.doing
         for a, w in self.values.items():
             text = number(at.get(a))
