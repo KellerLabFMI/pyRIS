@@ -6,7 +6,7 @@ An image with an optical section is sharp at every depth, so there is no single 
   signal      where the image is brightest
   reference   where it is most like the reference image of the chosen saved location. finder.py does this too, and x and y with it, but only with the stage
 
-What moves is the piezo or the fine z of the stage (focus_finder.moves). The piezo visits all depths again and again in one live scan, as with piezo
+What moves is the piezo, if the setup has one (scanner.piezo), otherwise the fine z of the stage. The piezo visits all depths again and again in one live scan, as with piezo
 layers, so that slow changes (bleaching, activity, drift) are the same at all of them, and the board gives the times. The order is up over every second depth
 and down over the others: no step is longer than two depths. The lines during which the piezo moves are not looked at.
 
@@ -14,8 +14,16 @@ Two looks, the second one closer. At each depth there are two sets of images, on
 depth at all. Without one, and when it lies at the end of the range, the focus goes back to where it was. It goes back also if the images at the best depth
 are not what the search has promised.
 
-Safeguards: the range is limited (most_um, most_v) and cut to what the piezo may get (piezo.limit_v) or refused by the stage; the laser power is not
-changed; never during a recording. After Stop the piezo is back where it was, and the stage stands still.
+Safeguards. No program can see the objective and the sample, so nothing moves before a person has said how much free space there is below the objective:
+  - Free space: entered for this place, in live view, never saved. What was used up by going deeper is taken off, also over several searches. It is void after a
+    larger move, with another mouse, and at every start of pyRIS (clear_um, set_clear).
+  - At most MOST_UM on each side, whatever the settings say. A range that does not fit is refused, not cut; only the voltages of the piezo are cut to piezo.limit_v.
+  - The piezo needs its µm per volt and its direction (piezo.more_volts). Its way is added to the place of the stage: together they stay in the allowed travel.
+    Counted are also a step that swings too far (SWING), and that the voltage can fall to 0 with the power of the computer.
+  - A stage that moves while the piezo looks ends the search. Back is refused once the stage has moved.
+  - After Stop, an error or the end of the scan the piezo is back where it was, and the stage stands still. A found offset is not kept in the profile, and the
+    stage keeps that much more distance from the end of its travel (Stage.below_um).
+The laser power is not changed, and there is no search during a recording.
 """
 
 from __future__ import annotations
@@ -28,7 +36,6 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from ... import drivers
 from ..journal import commands
 from . import lens
 from .register import ANGLES, Comparer, Picture, _blur, best_depth
@@ -38,7 +45,11 @@ from .stagejob import Cancelled, StageJob, _ids
 
 DETAIL, SIGNAL, REFERENCE = "detail", "signal", "reference"
 PIEZO, STAGE = "piezo", "stage"
-MOST_DEPTHS, UNKNOWN_DEPTHS = 21, 13  # of the first look; without µm per volt
+MOST_DEPTHS = 21  # of the first look
+MOST_UM = 50.0  # on each side, also if the settings allow more
+SWING = 0.25  # share of a step by which a piezo may go too far before it stands: added to the deepest place
+PLACE_UM, PLACE_DEG = 500.0, 2.0  # moved farther than this, the free space below the objective is not known any more
+DEEPER, HIGHER = "deeper", "higher"  # piezo.more_volts
 CLOSER = 7  # depths of the second look, within 1.5 steps of the first one on both sides
 LOOK_S = 15.0  # one look at all depths, about; active cells change within seconds, so many rounds are better than a few
 LEAST_LINES = 64  # that are left without those in which the piezo moves
@@ -54,18 +65,24 @@ class Found:
     began: float  # where the focus was: volts of the piezo, or fine z
     best: float | None  # where it is now; None: it went back
     error: float = 0.0
-    um_per_v: float | None = None
+    um_per_v: float | None = None  # more than 0: more volts are deeper
     words: str = ""  # why it went back
     table: list = field(default_factory=list)  # [depth, score] of the first look
     left_px: tuple | None = None  # reference: so far the image is beside it
+    at: dict = field(default_factory=dict)  # the stage, at the end
 
     @property
     def moved(self) -> float:
         return 0.0 if self.best is None else self.best - self.began
 
-    def in_words(self, by: float) -> str:
-        um = by * self.um_per_v if self.unit == "V" and self.um_per_v else by if self.unit == "µm" else None
-        return ", ".join(([f"{um:+.1f} µm"] if um is not None else []) + ([f"{by:+.2f} V"] if self.unit == "V" else []))
+    @property
+    def deeper_um(self) -> float:
+        """How far it is deeper than before; less than 0: higher."""
+        return self.moved * (self.um_per_v or 1.0)
+
+    def in_words(self) -> str:
+        um = self.deeper_um
+        return f"{abs(um):.1f} µm {DEEPER if um > 0 else HIGHER}" + (f" ({self.moved:+.2f} V)" if self.unit == "V" else "")
 
 
 def detail(halves: np.ndarray) -> float:
@@ -99,13 +116,17 @@ def judge(z, one, two, noise_counts: bool = True) -> tuple[float, float, bool, s
     return best, float(error), bool(clear), "" if inside else "low" if k == 0 else "high"
 
 
-@commands(name="focus finder", but=("poll", "unit", "um_per_v", "window", "most"))
+@commands(name="focus finder", but=("poll", "moves", "um_per_v", "window", "most", "clear_um", "touches"))
 class FocusFinder(StageJob):
     TITLE = "Finding the focus"
 
     def __init__(self, engine):
         super().__init__(engine)
         self.result: Found | None = None
+        self._clear = None  # what a person has said: {"um", "depth", "at", "mouse"}, for the focus at this depth
+        self._from_v = None  # offset of the piezo before the first search of this start
+        self._give_up = False  # for poll(): end the scan
+        self._unit, self._at = "", {}  # of the present search: "V" with the piezo, "µm" with the stage; where the stage stands
         self._want = None  # (makes the plan of a scan, whether it goes back after Stop, answer): for poll()
 
     # ------------------------------------------------------------------ settings
@@ -113,42 +134,102 @@ class FocusFinder(StageJob):
     def d(self) -> dict:
         return self.e.cfg["focus_finder"]
 
-    def um_per_v(self) -> float | None:
-        v = self.e.cfg["piezo"]["um_per_v"]
-        return float(v) if v else None
+    def moves(self) -> str:
+        """The piezo if there is one. Not for photon counting, which has no piezo layers."""
+        cfg = self.e.cfg
+        return STAGE if lens.present(cfg) or not cfg["scanner"].get("piezo") or self.e.flim else PIEZO
 
-    def unit(self) -> str:
-        """Of the range."""
-        return "µm" if self.d["moves"] == STAGE or self.um_per_v() else "V"
+    def um_per_v(self) -> float | None:
+        """More than 0: more volts are deeper. None: how far or in which direction the piezo goes is not entered."""
+        v, way = self.e.cfg["piezo"]["um_per_v"], self.e.cfg["piezo"]["more_volts"]
+        if way not in (DEEPER, HIGHER) or not v or not 0 < float(v) < math.inf:
+            return None
+        return float(v) if way == DEEPER else -float(v)
 
     def most(self) -> float:
-        return float(self.d["most_um" if self.unit() == "µm" else "most_v"])
+        return min(MOST_UM, float(self.d["most_um"]))
 
     def window(self, reach: float) -> tuple[float, float]:
         """The volts of the piezo that are looked at: the range as far as it is allowed for the piezo."""
         home = float(self.e.cfg["acquisition"]["piezo_offset_v"])
         lo, hi = (float(v) for v in self.e.cfg["piezo"]["limit_v"])
-        by = reach / abs(self.um_per_v()) if self.unit() == "µm" else reach
+        by = reach / abs(self.um_per_v())
         return max(lo, home - by), min(hi, home + by)
+
+    # ------------------------------------------------------------------ free space below the objective
+    def touches(self) -> bool:
+        """Can the focus drive something into the sample? A focus lens has nothing that moves outside."""
+        return not lens.present(self.e.cfg)
+
+    def _depth(self) -> float | None:
+        """Of the focus: stage and piezo. None: not known."""
+        at = self.e.position()
+        if "z_fine" not in at and "z_coarse" not in at:
+            return None
+        return depth(at) + float(self.e.cfg["acquisition"]["piezo_offset_v"]) * (self.um_per_v() or 0.0 if self.moves() == PIEZO else 0.0)
+
+    def set_clear(self, um: float) -> None:
+        """A person has looked: there are at least so many µm below the objective, now. 0: not known."""
+        um = float(um)
+        self._clear = None
+        if um == 0:
+            return
+        if not 0 < um < math.inf:
+            raise ValueError("The free space below the objective has to be more than 0 µm.")
+        if self.busy:
+            raise RuntimeError(f"{self.busy}: wait, or press Stop search.")
+        if self.e.state != "live":  # until then the piezo may stand somewhere else
+            raise RuntimeError("Start live view first, then look at the objective: the piezo goes to its offset only then.")
+        deep = self._depth()
+        if deep is None:
+            raise RuntimeError("The place of the stage is not known, so pyRIS cannot tell when the free space is used up.")
+        self._clear = {"um": um, "depth": deep, "at": self.e.position(), "mouse": self.e.mouse.mouse}
+
+    def clear_um(self) -> float | None:
+        """What is left of it. None: nobody has said it for this place."""
+        c, deep = self._clear, self._depth()
+        return None if c is None or deep is None else c["um"] - (deep - c["depth"])
+
+    def _watch_clear(self) -> None:
+        c = self._clear
+        if c is None:
+            return
+        now = self.e.position()
+        if self.e.mouse.mouse != c["mouse"] or now.keys() != c["at"].keys() \
+                or any(abs(now[a] - v) > (PLACE_DEG if a == "rotation" else PLACE_UM) for a, v in c["at"].items()):
+            self._clear = None
+            self.e._msg("Find focus: this is another place, so the free space below the objective has to be entered again.")
+
+    def _need_clear(self, um: float) -> None:
+        """um: so much deeper than now the objective can get."""
+        if not self.touches():
+            return
+        left = self.clear_um()
+        if left is None:
+            raise RuntimeError("Look at the objective, then enter how much free space there is below it.")
+        if not um <= left:
+            raise ValueError(f"The objective could get {um:.0f} µm deeper, but only {max(0.0, left):.0f} µm are free below it. Choose a smaller range, or look again "
+                             "and enter the free space.")
 
     # ------------------------------------------------------------------ start
     def find(self, kind: str, reach: float) -> None:
-        """reach: how far above and below the present depth to look, in unit()."""
-        e, moves, reach = self.e, self.d["moves"], float(reach)
+        """reach: how far above and below the present depth to look, in µm."""
+        e, moves, reach = self.e, self.moves(), float(reach)
         if kind not in (DETAIL, SIGNAL, REFERENCE):
             raise ValueError(f"{kind!r} is not {DETAIL}, {SIGNAL} or {REFERENCE}.")
-        if moves not in (PIEZO, STAGE):
-            raise ValueError(f"focus_finder.moves: {moves!r} is not {PIEZO} or {STAGE}.")
         if not 0 < reach <= self.most():  # nor what is not a number
-            raise ValueError(f"The range has to be more than 0 and at most ± {self.most():g} {self.unit()} (Settings, Find focus).")
+            raise ValueError(f"The range has to be more than 0 and at most ± {self.most():g} µm (Settings, Find focus).")
         if kind == REFERENCE and e.finder.reference is None:
             raise RuntimeError("Choose a saved location with an image first.")
         self._free(moves)
         look = self._piezo_look if moves == PIEZO else self._stage_look
         (self._check_piezo if moves == PIEZO else self._check_stage)(reach)
-        self.result = None
+        self.result, self._give_up = None, False
+        if moves == PIEZO and self._from_v is None:
+            self._from_v = float(e.cfg["acquisition"]["piezo_offset_v"])
         if e.state == "idle":
             e.start_live()
+        self._unit, self._at = "V" if moves == PIEZO else "µm", e.position()
         self._start("Looking for the best depth", self._find, kind, reach, look)
 
     def _free(self, moves: str) -> None:
@@ -181,29 +262,53 @@ class FocusFinder(StageJob):
         e._check_light(percent, z_um=depth(at) - um if "z_fine" in at or "z_coarse" in at else None)
 
     def _check_piezo(self, reach: float) -> None:
-        e, cfg = self.e, self.e.cfg
-        if lens.present(cfg):
-            raise RuntimeError("This setup has a focus lens in place of a piezo: choose the fine z motor (Settings, Find focus), which is the lens here.")
-        if not cfg["scanner"]["piezo"] and not drivers.is_simulated(cfg, "scanner"):
-            raise RuntimeError("No output for a piezo is entered (scanner.piezo).")
+        cfg = self.e.cfg
         if int(cfg["acquisition"]["layers"]) != 1:
             raise RuntimeError("The piezo makes layers now. Set Piezo layers to 1 first.")
-        if e.flim:
-            raise RuntimeError("Not possible with the piezo on a setup that counts photons: choose the fine z motor (Settings, Find focus).")
-        if cfg["power"].get("max_focus_nj") is not None and not self.um_per_v():
-            raise RuntimeError("There is a limit for the energy at the focus (power.max_focus_nj), so it has to be known how far the piezo goes: enter piezo.um_per_v.")
+        if not self.um_per_v():
+            raise RuntimeError("Nobody knows how far and in which direction the piezo moves the objective: enter both in Settings, Scanner (piezo.um_per_v, "
+                               "piezo.more_volts).")
         lo, hi = self.window(reach)
         if hi - lo < 0.02:
             raise RuntimeError("The piezo has no room here (piezo.limit_v).")
-        self._check_highest((hi - lo) * abs(self.um_per_v() or 0.0))
+        self._check_deepest(lo, hi)
+        self._check_highest((hi - lo) * abs(self.um_per_v()))
         self._plan(self._depths(lo, hi))
+
+    def _check_deepest(self, lo: float, hi: float) -> None:
+        """Between these voltages, in steps that may swing too far, or without any voltage: is there space, and is it inside the travel of the stage?"""
+        cfg, per_v, home = self.e.cfg, self.um_per_v(), float(self.e.cfg["acquisition"]["piezo_offset_v"])
+        ends = [float(v) for v in cfg["piezo"]["limit_v"]]
+        swing = SWING * (hi - lo) * abs(per_v)
+        self._need_clear(max(*((v - home) * per_v for v in (lo, hi)), 0.0) + swing if per_v > 0 else max((lo - home) * per_v + swing, -home * per_v))
+        # it is not known where the piezo stood when the travel was measured: counted from its highest place, so never too little
+        deepest = max((v - top) * per_v for v in (lo, hi, *((0.0,) if per_v < 0 else ())) for top in ends) + swing
+        self._inside(self._travel_of_z(), deepest)
+
+    def _travel_of_z(self) -> dict:
+        """Of fine z, with both ends. Without them, or without the place, nobody knows where the stage is in its travel."""
+        e = self.e
+        if "z_fine" not in e.position():
+            raise RuntimeError("The place of the stage is not known, so pyRIS cannot tell how deep the objective gets.")
+        travel = e.links["stage"].driver.d["axes"]["z_fine"]
+        if travel.get("min") is None or travel.get("max") is None:
+            raise RuntimeError("The allowed travel of fine z is not entered (Settings, Stage).")
+        return travel
+
+    def _inside(self, travel: dict, deeper_um: float) -> None:
+        z = self.e.position()["z_fine"]
+        if not float(travel["min"]) <= z <= float(travel["max"]) - deeper_um:
+            raise ValueError(f"Fine z is at {z:.0f} µm, and with the piezo the objective could get as deep as {z + deeper_um:.0f} µm. The allowed travel of the stage ends at "
+                             f"{float(travel['max']):.0f} µm.")
 
     def _check_stage(self, reach: float) -> None:
         e = self.e
         z, driver = e.position().get("z_fine"), e.links["stage"].driver
         if z is None:
             raise RuntimeError("The stage has no fine z axis.")
+        self._travel_of_z()
         play = float(e.cfg["stage"]["backlash_um"])
+        self._need_clear(reach + driver._beyond("z_fine") + float(e.cfg["stage"]["tolerance"]))
         driver.check({"z_fine": z - reach - play})
         driver.check({"z_fine": z + reach})
         first = getattr(driver, "first_use", None)
@@ -213,7 +318,24 @@ class FocusFinder(StageJob):
         self._check_highest(reach + play)
 
     # ------------------------------------------------------------------ scans: started in poll(), in the thread that also starts and stops the others
+    def _keep_distance(self) -> None:
+        """The stage does not know the piezo: it has to stay above the end of its travel by as much as a search has brought the objective deeper."""
+        e, per_v = self.e, self.um_per_v()
+        now = float(e.cfg["acquisition"]["piezo_offset_v"])
+        stage = e.links["stage"].driver if "stage" in e.links else None
+        if stage is not None:  # it is open
+            stage.below_um = max(0.0, (now - self._from_v) * per_v) if per_v and self._from_v is not None else 0.0
+        if self.result is not None and self.result.unit == "V" and self.result.best is not None and now == self.result.best:
+            e.cfg["_piezo_from_v"] = self._from_v  # for the profile
+        elif not self.busy:
+            e.cfg["_piezo_from_v"] = None
+
     def poll(self) -> None:
+        self._watch_clear()
+        self._keep_distance()
+        if self._give_up:
+            self._give_up = False
+            self.e.stop()
         want, self._want = self._want, None
         if want is None:
             return
@@ -222,6 +344,8 @@ class FocusFinder(StageJob):
         try:
             if e.state == "live" and e.job is self._job and not self._job["stop"].is_set() and (back or not self._cancel.is_set()):
                 self._job = e._start_live(make())
+            else:
+                raise Cancelled
         except Exception as error:
             answer["error"] = error
         answer["done"].set()
@@ -245,6 +369,7 @@ class FocusFinder(StageJob):
         """Live view as it is otherwise, with the piezo there."""
         def make():
             self.e.cfg["acquisition"]["piezo_offset_v"] = volts
+            self._keep_distance()
             scan, plan = self.e.plan()
             if scan is None:
                 raise RuntimeError(" ".join(plan.errors))
@@ -254,16 +379,21 @@ class FocusFinder(StageJob):
     def _cancelled(self) -> bool:
         if self._job["errors"] and not self._job.get("stopped"):
             raise RuntimeError(self._job["errors"][0])
+        if self._unit == "V" and self._stage_moved(self._at):
+            raise RuntimeError("The stage was moved during the search, so it has ended. Try again.")
         return super()._cancelled()
 
+    def _stage_moved(self, since: dict) -> bool:
+        now = self.e.position()
+        return now.keys() != since.keys() or any(abs(now[a] - v) > STAYED_UM for a, v in since.items())
+
     def _halt(self) -> None:
-        if self.d["moves"] == STAGE:
+        if self._unit == "µm":
             super()._halt()
 
     def _depths(self, lo: float, hi: float) -> np.ndarray:
         """Of the first look, in volts."""
-        per_v = self.um_per_v()
-        n = UNKNOWN_DEPTHS if not per_v else int(np.clip(round((hi - lo) * abs(per_v) / float(self.d["step_um"])) + 1, 5, MOST_DEPTHS))
+        n = int(np.clip(round((hi - lo) * abs(self.um_per_v()) / float(self.d["step_um"])) + 1, 5, MOST_DEPTHS))
         return np.linspace(lo, hi, n)
 
     def _plan(self, volts) -> ScanPlan:
@@ -307,7 +437,7 @@ class FocusFinder(StageJob):
 
     def _skip(self) -> int:
         fly = self._job["scan"].flyback_lines
-        return max(fly, int(self.e.cfg["piezo"]["retrace_lines"])) if self.d["moves"] == PIEZO else fly
+        return max(fly, int(self.e.cfg["piezo"]["retrace_lines"])) if self._unit == "V" else fly
 
     def _all_layers(self, frames: int) -> dict:
         """layer: two mean images of every channel, as _grab_halves."""
@@ -329,8 +459,8 @@ class FocusFinder(StageJob):
 
     # ------------------------------------------------------------------ the search
     def _find(self, kind: str, reach: float, look) -> None:
-        e, piezo = self.e, self.d["moves"] == PIEZO
-        at = e.position()
+        e, piezo = self.e, self._unit == "V"
+        at = self._at
         home = float(e.cfg["acquisition"]["piezo_offset_v"]) if piezo else at["z_fine"]
         found = Found(kind, "V" if piezo else "µm", home, None, um_per_v=self.um_per_v() if piezo else None)
         scorer = _Scorer(self, kind)
@@ -340,23 +470,31 @@ class FocusFinder(StageJob):
                     depths = self._depths(*self.window(reach))
                 else:
                     depths = np.linspace(home - reach, home + reach, int(np.clip(round(2 * reach / float(self.d["step_um"])) + 1, 5, MOST_DEPTHS)))
-                self._search(found, depths, scorer, look, at)
+                self._search(found, depths, scorer, look)
             finally:
                 scorer.close()
         except BaseException as error:  # Stop too: the stage stands still then
-            if piezo and not self._job["stop"].is_set():
-                self._stand(home, back=True)
-            elif not piezo and not isinstance(error, Cancelled):
+            if piezo:
+                e.cfg["acquisition"]["piezo_offset_v"] = home
+                if not self._job["stop"].is_set():
+                    try:
+                        self._stand(home, back=True)
+                    except Cancelled:  # everything was stopped just now
+                        pass
+                    except BaseException:  # the end of the scan brings it back too
+                        self._give_up = True
+            elif not isinstance(error, Cancelled):
                 self._go_home({"z_fine": home}, ("z_fine",))
             raise
         if found.best is None:
             self.busy = "Going back"
-            self._stand(home) if piezo else self._to({"z_fine": home})
+            self._stand(home, back=True) if piezo else self._to({"z_fine": home})
+        found.at = e.position() if piezo else e.links["stage"].do(lambda d: d.follow(), quiet=True).result(timeout=10)
         self.result = found
-        e._msg(f"Find focus ({kind}): " + (f"{found.in_words(found.moved)} from where it was, ± {found.error:.2g} {found.unit}" if found.best is not None else
+        e._msg(f"Find focus ({kind}): " + (f"{found.in_words()} than it was, ± {found.error:.2g} {found.unit}" if found.best is not None else
                                            f"back to where it was. {found.words}"))
 
-    def _search(self, found: Found, depths, scorer, look, at: dict) -> None:
+    def _search(self, found: Found, depths, scorer, look) -> None:
         """Leaves found.best None, with words, if there is no best depth. The focus is anywhere then."""
         piezo = found.unit == "V"
         images = look(depths)
@@ -380,31 +518,23 @@ class FocusFinder(StageJob):
         self.busy = "Checking the depth"
         if piezo:
             best = round(best, 2)  # as the field of the piezo has it
-            home = float(self.e.cfg["acquisition"]["piezo_offset_v"])
-            self._stand(best)
-            frames = 2 * self._frames(self._job["scan"].look_rate_hz)
-            try:
-                got = np.mean(scorer([[self._lines(self._grab_halves(frames))]])[0])
-            except BaseException:
-                self.e.cfg["acquisition"]["piezo_offset_v"] = home
-                raise
+            got = np.mean(scorer(self._piezo_look([best, best])))  # as layers, so that Stop brings it back
         else:
             self._to({"z_fine": best})
             got = np.mean(scorer([[self._lines(self._grab_halves(2 * self._frames(self._job["scan"].scan_rate_hz)))]])[0])
         scores = [s for _, s in found.table]
-        now = self.e.position()
-        if piezo and any(abs(now[a] - at[a]) > STAYED_UM for a in ("x", "y", "z_fine", "z_coarse") if a in now and a in at):
-            found.words = "The stage was moved during the search. Try again."
-        elif got < (max(scores) + min(scores)) / 2:
+        if got < (max(scores) + min(scores)) / 2:
             found.words = "At the best depth the image was not as good as in the search. Did the animal move? Try again."
         else:
+            if self._cancelled():
+                raise Cancelled
+            if piezo:
+                self._stand(best, back=True)
             found.best, found.left_px = best, scorer.left_px
 
     @staticmethod
     def _end_words(end: str, found: Found) -> str:
-        if found.unit == "µm":
-            return "upper" if end == "low" else "lower"
-        return "low-voltage" if end == "low" else "high-voltage"
+        return "lower" if (end == "high") == ((found.um_per_v or 1.0) > 0) else "upper"
 
     # ------------------------------------------------------------------ back
     def back(self) -> None:
@@ -413,6 +543,10 @@ class FocusFinder(StageJob):
         if r is None or r.best is None:
             raise RuntimeError("There is no search to take back.")
         self._free(PIEZO if r.unit == "V" else STAGE)
+        if self._stage_moved(r.at) or r.unit == "V" and float(self.e.cfg["acquisition"]["piezo_offset_v"]) != r.best:
+            raise RuntimeError("The stage or the piezo was moved since the search, so the depth from before may be too deep now.")
+        self._need_clear((1 + SWING) * max(0.0, -r.deeper_um))
+        self._unit, self._at = r.unit, r.at
         if r.unit == "V":
             self.e.cfg["acquisition"]["piezo_offset_v"] = r.began  # live view starts anew with it: the window looks after that
             self.result = None

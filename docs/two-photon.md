@@ -362,7 +362,10 @@ None of this changes the saved locations.
 > *Find focus (experimental)*; another one with `focus_finder: {offered: true}` in its `rig.yaml`.
 
 *Find focus* goes through the depths around the present one while the laser scans, and stays at the best one. *Back* returns to the depth from before.
-It needs no extra hardware: either the piezo or the motorized fine z of the stage moves the focus (Settings, *What moves the focus*).
+It needs no extra hardware. If the setup has a piezo (`scanner.piezo`), the piezo moves the focus; otherwise the motorized fine z of the stage does.
+
+> **pyRIS cannot see the objective or the sample.** Nothing moves before you have looked and entered how much free space there is below the objective. If this number is
+> too large, or the µm per volt of the piezo are wrong, no program can prevent a collision. Try the search first with nothing under the objective.
 
 An image with an optical section is sharp at every depth, so choose what the best depth is:
 
@@ -373,29 +376,35 @@ An image with an optical section is sharp at every depth, so choose what the bes
 | Like the saved image | the depth that is most like the image of the chosen saved location | to come back to the same cells |
 
 1. Start live view and set the laser power. The search does not change it.
-2. Choose what to look for, and how far to look above and below (*Range*).
-3. Press *Find focus*. The panel then says by how much the focus has moved, or why it went back.
+2. Look at the objective and enter the *Free space below the objective*: at least so much, down to the glass or the sample.
+3. Choose what to look for, and how far to look above and below (*Range*).
+4. Press *Find focus*. The panel then says how much deeper or higher the focus is, or why it went back.
 
 **It goes back to where it was** if no depth is clearly better than the others, if the best one lies at the end of the range, if the image there is not as good as
 in the search, or if the stage was moved meanwhile. Active cells change the image within seconds: more *Images at each depth* (Settings) make the result
 steadier.
 
-- **The piezo at 0 V can look to one side only**, because it cannot go below 0 V. The panel says which voltages it will look at. For both sides, set the
-  offset of the piezo to the middle of its way first and focus by the stage.
-- **Without `piezo.um_per_v`** the range is in volts.
+- **A piezo at the end of its way can look to one side only.** The panel says which voltages it will look at.
 - **Saved locations hold the place of the stage, not the offset of the piezo.** After a search with the piezo, *Go to* returns to the saved place only
   with the same offset. Each recording has its offset in the `.ini` (`pyris.piezo_offset_v`).
 
-<details>
-<summary>Limits, and what is refused</summary>
+**To enter once for a piezo** (Settings, *Scanner*), measured with nothing under the objective: how many µm the objective moves for one volt, and whether it goes deeper or
+higher with more volts. Without both the search refuses. It also refuses without the allowed travel of fine z (Settings, *Stage*).
 
-- At most ± 50 µm, or ± 1 V if the µm per volt are not known (`most_um`, `most_v`). The piezo stays within `piezo.limit_v`; the stage refuses a range that
-  leaves its allowed travel, that is locked, or that is longer than its first checks allow.
-- *Stop search* ends it at once: the piezo goes back to where it was, the stage stands still. *Stop* of the window also closes the shutter.
-- It is not possible during a recording, with several piezo layers, or with the piezo on a setup that counts photons.
-- If there is a limit for the energy at the focus (`power.max_focus_nj`), it has to hold at the highest depth of the range too.
-- The piezo goes through all depths again and again in one scan, so bleaching and drift are the same at each of them. The lines during which it moves are
-  not looked at.
+<details>
+<summary>What keeps the objective away from the sample</summary>
+
+- **Free space:** the search refuses a range that needs more. What was used up by going deeper is taken off, also over several searches and by hand. It has to be entered
+  again after a move of more than 500 µm, for another mouse and at every start. It is never saved.
+- **Range:** at most ± 50 µm, whatever the settings say. A range that does not fit is refused.
+- **Piezo and stage together** stay in the allowed travel of fine z. A quarter of the range is added, because a piezo can swing too far after a step. If the piezo
+  goes deeper with *less* voltage, its whole way down to 0 V is added too: there it goes when the computer loses its power.
+- **After a search with the piezo** fine z stops that much earlier, and the found offset is not kept in the profile: at the next start, with another mouse, it could be too deep.
+- **The stage moves during a search with the piezo:** the search ends, and the piezo goes back.
+- *Stop search*, *Stop* and errors: the piezo goes back to where it was, the stage stands still. If the way back fails, the scan ends, which brings it back too.
+- *Back* is refused once the stage or the piezo has moved.
+- The motorized fine z also keeps its own limits: allowed travel, room since *Take control*, first checks, and a stop if it moves without an order.
+- No search during a recording or with several piezo layers. If there is a limit for the energy at the focus (`power.max_focus_nj`), it has to hold at the highest depth too.
 
 </details>
 

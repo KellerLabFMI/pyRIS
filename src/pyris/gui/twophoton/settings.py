@@ -77,6 +77,7 @@ def _scanner(cfg: dict) -> list:
             F(("scanner", "shutter_open_ms"), "Shutter opens in", "float", lo=0, hi=1000, suffix=" ms"),
             *(_lens(cfg) if cfg["lens"]["present"] else [
                 F(("scanner", "piezo"), "Piezo output"), F(("piezo", "um_per_v"), "Piezo µm per volt", "number"),
+                F(("piezo", "more_volts"), "With more volts the piezo moves the objective", "choice", [(None, "not known"), ("deeper", "deeper"), ("higher", "higher")]),
                 F(("piezo", "limit_v"), "Piezo lowest and highest voltage (refused outside)", "pair"),
                 F(("piezo", "retrace_lines"), "Piezo goes back, or to the next layer, within", "int", lo=1, hi=1000, suffix=" lines")]),
             *last]
@@ -450,9 +451,7 @@ def sections(cfg: dict) -> list[tuple]:
           if made or cfg["frap"]["offered"] else []),
         *([("Find focus (experimental)", ("focus_finder",), RESTART, [
             F(("focus_finder", "offered"), "Find focus on the Imaging page", "bool", tip="Shows the panel that looks for the best depth around the present one"),
-            F(("focus_finder", "moves"), "What moves the focus", "choice", [("piezo", "the piezo"), ("stage", "the fine z motor of the stage")]),
-            F(("focus_finder", "most_um"), "Farthest from the present depth, up and down", "float", lo=1, hi=200, suffix=" µm", tip="A larger range is refused. The objective comes nearer to the sample by as much"),
-            F(("focus_finder", "most_v"), "The same for a piezo whose µm per volt are not entered", "float", lo=0.1, hi=5, decimals=2, suffix=" V"),
+            F(("focus_finder", "most_um"), "Farthest from the present depth, up and down", "float", lo=1, hi=50, suffix=" µm", tip="A larger range is refused. The objective comes nearer to the sample by as much"),
             F(("focus_finder", "step_um"), "Distance of the depths in the first look", "float", lo=0.5, hi=20, suffix=" µm", tip="Not more than the thickness of an optical section"),
             F(("focus_finder", "frames"), "Images at each depth", "int", lo=4, hi=200)])]
           if made or cfg["focus_finder"]["offered"] else []),

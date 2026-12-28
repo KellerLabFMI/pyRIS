@@ -136,7 +136,8 @@ TWOPHOTON: dict = {
     },
     "piezo": {
         "max_layers": 4,
-        "um_per_v": None,  # only to show the distance of the layers in µm
+        "um_per_v": None,  # measured at the sample: shows the distance of the layers in µm. The focus finder does not move without it
+        "more_volts": None,  # deeper | higher: where the objective goes with more volts. Nobody has looked yet: the focus finder does not move
         "limit_v": [0.0, 10.0],  # refused outside
         "retrace_lines": 150,  # steady: it goes back within this many lines, the last of a round; steps: it reaches each layer within so many
         "settle_ms": 50,  # before the scan starts, after the piezo was somewhere else
@@ -434,11 +435,8 @@ TWOPHOTON: dict = {
     },
     "focus_finder": {  # looks for the best depth around the present one (focusfinder.py), experimental
         "offered": False,  # True: its panel is on the Imaging page. Not on the setups that existed before it
-        "moves": "piezo",  # piezo | stage: what goes through the depths. stage: its motorized fine z
         "range_um": 20.0,  # up to so far from the present depth on both sides, as last chosen
-        "range_v": 0.5,  # the same for a piezo without piezo.um_per_v
-        "most_um": 50.0,  # farther is refused
-        "most_v": 1.0,
+        "most_um": 50.0,  # farther is refused; more than 50 is never possible
         "step_um": 3.0,  # between two depths of the first look, about
         "frames": 16,  # at each depth
     },

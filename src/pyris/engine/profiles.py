@@ -123,6 +123,8 @@ def snapshot(cfg: dict) -> dict:
     for key in cfg.get("_lab", ()):
         out.pop(key, None)
     out["session_info"] = {**(out.get("session_info") or {}), **NOT_KEPT}
+    if cfg.get("_piezo_from_v") is not None:  # found by the focus finder for this place: at the next start it could be too deep
+        out["acquisition"]["piezo_offset_v"] = cfg["_piezo_from_v"]
     from .viewing import without
     return without(out, cfg)
 

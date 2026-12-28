@@ -22,7 +22,7 @@ class FocusFinderPanel(theme.Panel):
     def __init__(self, engine, problem):
         super().__init__("Find focus (experimental)")
         self.engine, self.job, self.problem = engine, engine.focus_finder, problem
-        self.by_stage = engine.cfg["focus_finder"]["moves"] == STAGE
+        self.by_stage = self.job.moves() == STAGE
         v = self.body
         v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
         self.kind = theme.ShortCombo()
@@ -30,15 +30,19 @@ class FocusFinderPanel(theme.Panel):
             self.kind.addItem(words, key)
             self.kind.setItemData(self.kind.count() - 1, tip, QtCore.Qt.ItemDataRole.ToolTipRole)
         self.kind.help = "What the best depth is. " + ". ".join(f"{words}: {tip[0].lower()}{tip[1:]}" for _, words, tip in KINDS)
-        um = self.job.unit() == "µm"
-        self.key = "range_um" if um else "range_v"
         most, mover = self.job.most(), "The fine z motor of the stage" if self.by_stage else "The piezo"
-        self.range = spin(1 if um else 0.05, most, min(most, float(engine.cfg["focus_finder"][self.key])), f" {self.job.unit()}", 5 if um else 0.1, 0 if um else 2,
-                          f"How far above and below the present depth to look, at most {most:g} {self.job.unit()}. {mover} does it"
-                          + ("" if um else ". In volts, because it is not entered how many µm the piezo moves for 1 V"))
+        self.range = spin(1, most, min(most, float(engine.cfg["focus_finder"]["range_um"])), " µm", 5, 0,
+                          f"How far above and below the present depth to look, at most {most:g} µm. {mover} does it")
         self.range.setPrefix("± ")
-        self.range.valueChanged.connect(lambda value: engine.cfg["focus_finder"].update({self.key: float(value)}))
+        self.range.valueChanged.connect(lambda value: engine.cfg["focus_finder"].update(range_um=float(value)))
         v.addLayout(theme.side_by_side((theme.form_field("Look for", self.kind), 3), (theme.form_field("Range", self.range), 2)))
+        self.clear = spin(0, 5000, 0, " µm", 50, 0,
+                          "Look at the objective in live view and enter how much free space there is below it at least, down to the glass or the sample. pyRIS cannot see "
+                          "that. The search never uses more, and counts what it has used. It has to be entered again at another place, for another mouse and after a start")
+        theme.word_at_lowest(self.clear, "Look and enter")
+        self.clear.valueChanged.connect(self._set_clear)
+        if self.job.touches():
+            v.addWidget(theme.form_field("Free space below the objective", self.clear))
         self.find = QtWidgets.QPushButton("Find focus")
         self.find.setToolTip(f"{mover} goes through the depths while the laser scans, and stays at the best one. The laser power stays as it is")
         self.find.clicked.connect(self._find)
@@ -60,6 +64,9 @@ class FocusFinderPanel(theme.Panel):
         self._try(self.job.back)
         self.changed.emit()
 
+    def _set_clear(self, um):
+        self._try(self.job.set_clear, um)
+
     def _try(self, do, *args):
         try:
             do(*args)
@@ -71,8 +78,15 @@ class FocusFinderPanel(theme.Panel):
         e, job = self.engine, self.job
         free = e.state in ("idle", "live") and not e.busy_with
         r = job.result
-        for w in (self.find, self.kind, self.range):
+        left = job.clear_um()
+        for w in (self.kind, self.range):
             w.setEnabled(free)
+        self.find.setEnabled(free and (left is not None or not job.touches()))
+        self.clear.setEnabled(free and e.state == "live")
+        if not self.clear.hasFocus() or left is None:
+            self.clear.blockSignals(True)
+            self.clear.setValue(max(0, int(left)) if left is not None else 0)
+            self.clear.blockSignals(False)
         self.back.setEnabled(free and r is not None and r.best is not None)
         self.stop.setEnabled(bool(job.busy))
         if self.by_stage:
@@ -87,13 +101,17 @@ class FocusFinderPanel(theme.Panel):
             self.status.set("warning", f"Back to where it was. {r.words}")
         else:
             beside = r.left_px and max(abs(p) for p in r.left_px) >= 5
-            self.status.set("ok", f"Moved by {r.in_words(r.moved)}" + (f". The image is {abs(r.left_px[0]):.0f} x {abs(r.left_px[1]):.0f} pixels beside the saved one"
+            self.status.set("ok", f"Now {r.in_words()} than before" + (f". The image is {abs(r.left_px[0]):.0f} x {abs(r.left_px[1]):.0f} pixels beside the saved one"
                                                                       if beside else ""))
 
     def _room(self) -> str:
         """The piezo cannot look on both sides when it stands at the end of its way."""
+        if self.job.touches() and self.job.clear_um() is None:
+            return "Look at the objective and enter the free space below it" if self.engine.state == "live" else "Start live view first"
         if self.by_stage:
             return "Not searched yet"
+        if not self.job.um_per_v():
+            return "Enter first how far, and in which direction, the piezo moves (Settings, Scanner)"
         lo, hi = self.job.window(self.range.value())
         home = float(self.engine.cfg["acquisition"]["piezo_offset_v"])
         way = f"Looks from {lo:.2f} to {hi:.2f} V"

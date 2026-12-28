@@ -115,6 +115,7 @@ class TwoPhotonEngine(StartsUp):
         lens.set_reach(cfg)
         set_timing(cfg)
         self.resonant = cfg["scan"]["mirrors"] == RESONANT
+        cfg.update(_surface_um=None, _z_um=None, _piezo_from_v=None)  # here from the start: the devices copy cfg in their threads, so no key may come later
         folder = Path(cfg["_path"]).parent if cfg.get("_path") else None
         self.map = StageMap()
         self._no_map = ""
