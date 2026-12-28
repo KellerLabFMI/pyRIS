@@ -133,12 +133,19 @@ class _Reader:
         return some
 
     def tags(self) -> dict[str, list]:
-        """The comments of Axon. Neo takes their times for samples, which they are in few files."""
+        """The comments of Axon. Neo takes their times for samples, which they are in few files, and looks for those of the first version at a wrong place."""
         info = self.io._axon_info
         of = info if "fSynchTimeUnit" in info else info["protocol"]
         unit = float(of["fSynchTimeUnit"]) * 1e-6 or 1 / float(self.io._sampling_rate) / len(self.header["signal_channels"])
         end = max(float(self.io.segment_t_stop(b, s)) for b, s in self.parts)
-        tags = [(t["lTagTime"] * unit, bytes(t["sComment"]).split(b"\0")[0].decode("cp1252", "replace").strip(" <>") or "Tag") for t in info["listTag"] if 0 <= t["nTagType"] <= 4]
+        if of is info:
+            with open(self.path, "rb") as f:
+                f.seek(max(0, int(info["lTagSectionPtr"])) * 512)
+                some = f.read(64 * min(max(0, int(info["lNumTagEntries"])), 100_000))
+            found = list(struct.iter_unpack("<i56shh", some[:len(some) // 64 * 64]))
+        else:
+            found = [(t["lTagTime"], bytes(t["sComment"]), t["nTagType"], 0) for t in info["listTag"]]
+        tags = [(at * unit, words.split(b"\0")[0].decode("cp1252", "replace").strip(" <>") or "Tag") for at, words, kind, _ in found if 0 <= kind <= 4]
         tags = [t for t in tags if 0 < t[0] <= end]  # others are left over from a part of the file that is not there
         return {"Tag": [(np.array([t for t, _ in tags]), np.zeros(len(tags)), [w for _, w in tags])]} if tags else {}
 
@@ -271,7 +278,7 @@ def _rows(readers, shifts) -> tuple[list[Row], list[Row], list[str]]:
         if np.nanmax(long, initial=0) > 0:
             order = np.argsort(at, kind="stable")
             out.append(Row(name, at[order], at[order] + np.nan_to_num(long[order], posinf=0)))
-        elif len(set(words)) <= 1:
+        elif not any(words):
             out.append(Row(name, np.sort(at), np.sort(at)))
         else:
             out += [row if row.name == name else row._replace(name=f"{name} {row.name}") for row in rows_of_words(at, words, name)]

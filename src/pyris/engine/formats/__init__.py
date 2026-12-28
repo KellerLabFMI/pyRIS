@@ -127,6 +127,8 @@ def main_of(path) -> Path:
         return whole
     second = _main_beside(path)
     kind = NAMES.get(second.name) or KINDS.get(second.suffix.lower())
+    if second.name in NAMES:
+        return second
     if kind and kind[1] in SEVERAL and _whole(second):
         try:
             names = [e.name for e in os.scandir(path.parent)]

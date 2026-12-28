@@ -149,8 +149,8 @@ def runs(numbers) -> list[tuple[int, int]]:
 def changes_in(parts, rate: float, bits: int = 16) -> dict:
     """{(bit, column): (times, high)} of all digital lines that change. parts: (samples, time of the first one, read) of each piece, with a line in each bit."""
     found: dict = {}
+    before = None  # also from one piece to the next
     for count, start, read in parts:
-        before = None
         for a in range(0, count, AT_ONCE):
             words = np.asarray(read(a, min(count, a + AT_ONCE))).astype(np.uint16)
             here = np.vstack([words[:1] if before is None else before, words])
