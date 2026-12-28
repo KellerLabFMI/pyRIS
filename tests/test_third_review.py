@@ -605,3 +605,29 @@ def test_the_board_of_the_auxiliary_recorder_stops_if_nobody_reads_it(tmp_path, 
         assert e.listening
     finally:
         e.shutdown()
+
+
+def test_a_job_with_the_stage_names_the_error_that_ended_the_live_view(tmp_path):
+    from pyris.engine.twophoton.stagejob import StageJob
+    from pyris.engine.twophoton.engine import TwoPhotonEngine
+    from test_twophoton_engine import make as two_photon
+    from test_twophoton_engine import light, until
+    e = TwoPhotonEngine(two_photon(tmp_path))
+    try:
+        e.wait_ready()
+        for stop, words in ((lambda: e._handle("error", "the buffer of the FPGA card is full"), "the buffer of the FPGA card is full"), (e.stop, "Stopped.")):
+            light(e)
+            e.start_live()
+            until(e, lambda: e.state == "live")
+            job = StageJob(e)
+            e.finder, before = job, e.finder  # Stop ends it
+            job._start("looks", lambda job=job: job._grab(10 ** 6))
+            time.sleep(0.2)
+            stop()
+            until(e, lambda job=job: not job.busy)
+            e.finder = before
+            assert job.error == words
+            e.commands.put(("stop",))  # the process that scans, which had no error here
+            e.wait_idle(20)
+    finally:
+        e.shutdown()
