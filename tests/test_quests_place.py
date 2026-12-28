@@ -121,6 +121,12 @@ def test_other_files(tmp_path):
     t = template.read(tmp_path / "grid.mat")
     assert t.names == ("V1", "M2") and t.marks[0][0] == "lambda" and t.shapes[0][0][0] < t.shapes[1][0][0]
 
+    many = np.zeros(4, [(k, "O") for k in ("indices", "name", "ML_index", "AP_index", "Allen_acronym")])  # as in the templates of calliope
+    for k in range(4):
+        many[k] = indices(y, x + 12 * k), "right hemisphere" if k < 2 else np.zeros((0, 0)), k, -1, "VISp" if k < 2 else np.zeros((0, 0))
+    savemat(tmp_path / "many.mat", {"struct_ROIs": {"ROIs": many, "parameters": {"SIZE_TEMPLATE": [40, 60]}}})
+    assert template.read(tmp_path / "many.mat").names == ("VISp ML0 AP-1", "VISp ML1 AP-1", "ROI 3", "ROI 4")
+
     def roi(kind, top, left, bottom, right, corners=()):
         head = bytearray(64)
         head[:4], head[4:6], head[6] = b"Iout", struct.pack(">H", 227), kind

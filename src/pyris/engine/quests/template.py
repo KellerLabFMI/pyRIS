@@ -19,6 +19,7 @@ import io
 import json
 import struct
 import zipfile
+from collections import Counter
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -260,6 +261,12 @@ def _outlined(name: str, y, x):
     return [(r.name, r.corners)] if len(y) > 1 and (r := outlined(name, y, x)) else []
 
 
+def _of_matlab(thing, field: str) -> str:
+    """As text. An empty field is an empty array there."""
+    value = np.asarray(getattr(thing, field, ""))
+    return str(value.item()).strip() if value.size == 1 else ""
+
+
 def _mat(path: Path):
     """The templates of the lab's MATLAB programs: a list of ROIs with the field `indices`, their pixels in an image, counted from 1 column by column."""
     from scipy.io import loadmat
@@ -283,7 +290,7 @@ def _mat(path: Path):
         size = next((v.shape for v in got.values() if isinstance(v, np.ndarray) and v.ndim == 2 and min(v.shape) > 16 and v.dtype.kind in "buif"), None)
     if size is None:
         raise Unreadable("It does not say how large the image of the template is")
-    out = []
+    out, names = [], Counter(_of_matlab(r, "name") for r in rois)
     for n, r in enumerate(rois, 1):
         at = np.atleast_1d(np.asarray(r.indices)).ravel().astype(np.int64) - 1
         if not len(at):
@@ -291,7 +298,9 @@ def _mat(path: Path):
         if at.min() < 0 or at.max() >= size[0] * size[1]:
             raise Unreadable("Its ROIs are outside of its image")
         x, y = np.divmod(at, size[0])
-        name = str(getattr(r, "name", "") or f"ROI {n}")
+        name = _of_matlab(r, "name") or f"ROI {n}"
+        if names[name] > 1 and (place := [f"{word}{v}" for word in ("ML", "AP") if (v := _of_matlab(r, f"{word}_index"))]):  # hundreds have the name of their hemisphere
+            name = " ".join([_of_matlab(r, "Allen_acronym") or name, *place])
         out += [(name, [(x[0] + 0.5, y[0] + 0.5)])] if len(at) == 1 else _outlined(name, y, x)  # one pixel: a point of reference, like lambda
     return out
 
