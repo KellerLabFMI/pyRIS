@@ -46,9 +46,10 @@ class SteadyLaser(Power):
     LOOK_S = 2.0  # and so often later
     MORE_PART, MORE_MW = 1.25, 1.0  # so much more light than was set is a fault
     laser, full_mw, least_mw = None, 0.0, 0.0
+    AFTER_S = 0.5  # until its own reading follows a new power, and between two looks before too much light counts as a fault
     started = None  # when its emission was switched on. None: it is off
     problem = ""
-    _lit, _next = False, 0.0
+    _lit, _next, _too_much = False, 0.0, False
 
     def open(self):
         self.need(self.d, "power", "com_port")
@@ -68,11 +69,19 @@ class SteadyLaser(Power):
         self.label = f"{self.laser.label}, {self.full_mw:g} mW ({self.d['com_port']})"
         self.set_percent(0.0)
 
+    @property
+    def least_percent(self):
+        return 100 * self.least_mw / self.full_mw if self.full_mw else 0.0
+
+    def check(self, percent):
+        super().check(percent)
+        mw = percent / 100 * self.full_mw
+        if 0 < mw < self.least_mw * (1 - 1e-9):
+            raise ValueError(f"{percent:g} % are {mw:.3g} mW, and this laser gives at least {self.least_mw:.3g} mW ({self.least_percent:.3g} %). For less put a filter in its beam.")
+
     def _write(self, fraction):
         mw = fraction * self.full_mw
-        if 0 < mw < self.least_mw:
-            raise ValueError(f"{100 * fraction:g} % are {mw:.3g} mW, and this laser gives at least {self.least_mw:.3g} mW ({100 * self.least_mw / self.full_mw:.3g} %). For less put a filter in its beam.")
-        self.problem = ""
+        self.problem, self._too_much = "", False
         try:
             if not mw:
                 self._off()
@@ -84,7 +93,7 @@ class SteadyLaser(Power):
             if self.started is None:
                 self.started, self._lit = time.monotonic(), False
                 self.laser._start()
-            self._next = 0.0
+            self._next = time.monotonic() + self.AFTER_S
         except Exception:
             self._give_up()
             raise
@@ -113,13 +122,19 @@ class SteadyLaser(Power):
         elif not is_on and (self._lit or time.monotonic() > self.started + max(self.laser.START_S, 1.0)):
             wrong = f"the laser went off by itself. {self.laser._wrong()}".strip() if self._lit else f"the laser did not switch its emission on{self.laser._why_not_on()}"
         elif is_on and (light := self.laser._measured()) > self.MORE_PART * (mw := self.percent / 100 * self.full_mw) + self.MORE_MW:
+            if not self._too_much:  # its reading may still be that of the power before
+                self._too_much, self._next = True, time.monotonic() + self.AFTER_S
+                return self._lit
             wrong = f"the laser gives {light:.3g} mW, and {mw:.3g} mW are set"
         if wrong:
             self._give_up(wrong)
             raise RuntimeError(wrong)
-        self._lit = is_on
+        self._lit, self._too_much = is_on, False
         self._next = time.monotonic() + (self.LOOK_S if is_on or self.started is None else self.ON_AGAIN_S)
         return self.started is None or is_on
+
+    def still_dark(self):
+        return "" if self.started is None or self._lit else "The laser still starts, and gives light only some seconds after its power was set"
 
     def close(self):
         try:

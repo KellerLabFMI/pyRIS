@@ -609,15 +609,22 @@ def with_piezo(cfg: dict) -> bool:
     return bool(cfg["scanner"]["piezo"]) and not cfg["lens"]["present"]
 
 
-def add_piezo(cfg: dict, data: dict) -> None:
-    """A setup made before the piezo was a module, with its output entered: it has one. data: what its file says."""
-    if "piezo" not in (data.get("hardware") or {}) and (data.get("scanner") or {}).get("piezo") and not _plays_lens(cfg):
-        cfg["hardware"]["piezo"] = "voltage-piezo"
+def ask_for_piezo(cfg: dict, data: dict) -> None:
+    """data: what the file of a setup says. If it was made before the piezo was a module, complete_piezo decides once all settings are together: its output
+    may have been entered in Settings or in a user profile."""
+    if "piezo" not in (data.get("hardware") or {}):
+        cfg["hardware"]["piezo"] = ""
 
 
-def without_piezo(cfg: dict) -> None:
-    """If the module was taken out of a setup made with New setup: nothing is sent to its output any more, and no planes take turns."""
-    if (cfg.get("rig") or {}).get("made_in_pyris") and not with_piezo(cfg) and not _plays_lens(cfg):
+def complete_piezo(cfg: dict) -> None:
+    """Only setups made with New setup. One from before there was the module has it if an output is entered. If there is none, nothing is sent to its output any
+    more, no planes take turns, and the voltages of one that was taken out do not count."""
+    if not (cfg.get("rig") or {}).get("made_in_pyris"):
+        return
+    if cfg["hardware"]["piezo"] == "":
+        cfg["hardware"]["piezo"] = "voltage-piezo" if cfg["scanner"]["piezo"] and not _plays_lens(cfg) else "none"
+    if not with_piezo(cfg) and not _plays_lens(cfg):
+        cfg["piezo"]["limit_v"] = list(TWOPHOTON["piezo"]["limit_v"])
         cfg["scanner"]["piezo"] = ""
         cfg["acquisition"].update(layers=1, piezo_offset_v=0.0)
 

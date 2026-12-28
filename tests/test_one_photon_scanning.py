@@ -136,7 +136,7 @@ def test_a_recording_and_the_window(tmp_path, nwb):
     from pyris.gui.twophoton.pinhole_panel import PinholePanel
     _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     cfg = make(tmp_path)
-    cfg["hardware"]["pinhole"] = "pinhole-by-hand"
+    cfg["hardware"].update(pinhole="pinhole-by-hand", imaging_laser="fixed-laser")
     cfg["pinhole"].update(sizes_um=[25, 50])
     cfg["imaging_laser"].update(photons=1, fixed_nm=488)
     cfg["power"].update(max_one_photon_mw=0.5, mw_at_full={488: 10.0})
@@ -172,3 +172,72 @@ def test_a_recording_and_the_window(tmp_path, nwb):
     else:
         values = read_ini(next(tmp_path.rglob("*.ini")))
         assert values["pyris.excitation_photons"] == "1" and values["pyris.pinhole_um"] == "none"
+
+
+def test_the_power_of_another_laser_says_nothing(cfg):
+    """Measured with 561 nm: nobody knows how much light the 488 nm laser gives."""
+    cfg["imaging_laser"].update(photons=1, fixed_nm=488)
+    cfg["power"].update(max_one_photon_mw=0.5)
+    for measured in ({561: 1.0}, {405: 0.1, 640: 0.1}):
+        cfg["power"]["mw_at_full"] = measured
+        with pytest.raises(ValueError, match="never measured at 488 nm"):
+            devices.check_light(cfg, 5, 488)
+    cfg["power"]["mw_at_full"] = {561: 1.0, 488: 5.0}
+    devices.check_light(cfg, 5, 488)
+    with pytest.raises(ValueError, match="more than the 0.5 mW"):
+        devices.check_light(cfg, 20, 488)
+
+
+def test_another_laser_takes_nothing_over():
+    c = newrig.empty("twophoton")
+    newrig.choose(c, "imaging_laser", "fixed-laser")
+    c["imaging_laser"].update(photons=1, fixed_nm=488)
+    c["power"]["max_one_photon_mw"] = 0.5
+    newrig.choose(c, "imaging_laser", "fixed-laser")  # the same: nothing changes
+    assert c["imaging_laser"]["fixed_nm"] == 488
+    newrig.choose(c, "imaging_laser", "chameleon")
+    assert c["imaging_laser"]["fixed_nm"] is None and c["imaging_laser"]["photons"] == 2 and c["power"]["max_one_photon_mw"] is None
+    c["imaging_laser"]["fixed_nm"] = 488  # left in an older file
+    assert not needs._visible(c)
+
+
+def test_a_recording_waits_for_the_light(tmp_path):
+    """One that another program has started already goes on, with a warning."""
+    from test_twophoton_engine import make
+
+    from pyris.engine.twophoton.engine import TwoPhotonEngine
+    e = TwoPhotonEngine(make(tmp_path))
+    try:
+        e.wait_ready()
+        e.links["power"].driver.still_dark = lambda: "The laser still starts"
+        with pytest.raises(RuntimeError, match="first images are dark"):
+            e.start_recording()
+        assert e.state == "idle" and not e.recordings
+        e.start_recording(stack=350123)
+        assert any(kind == "WARN" and "first images are dark" in " ".join(map(str, line)) for line in e.log for kind in line[1:2])
+        until(e, lambda: e.recordings and e.state == "idle")
+    finally:
+        e.shutdown()
+
+
+def test_a_z_series_with_a_power_that_the_laser_does_not_take_is_not_started(tmp_path):
+    from test_twophoton_engine import make
+
+    from pyris.engine.twophoton.acquisition import Acquisition, Segment
+    from pyris.engine.twophoton.engine import TwoPhotonEngine
+    e = TwoPhotonEngine(make(tmp_path))
+    try:
+        e.wait_ready()
+        driver, seen = e.links["power"].driver, []
+
+        def check(percent):
+            seen.append(percent)
+            if percent < 10:
+                raise ValueError("this laser gives at least 10 %")
+        driver.check = check
+        plan = Acquisition("time")
+        plan.segments = [Segment(1, 0.0, 0, 0, power=20.0), Segment(1, 5.0, 1, 0, power=5.0)]
+        with pytest.raises(ValueError, match="at least 10 %"):
+            e.check_depths(plan, e.position())
+    finally:
+        e.shutdown()

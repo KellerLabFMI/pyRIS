@@ -4,6 +4,7 @@ what: "Laser power of a Cobolt 06-MLD or 06-DPL with 12 V, set over its own cabl
 kind: power
 driver: cobolt_06
 automatic: false
+engines: [twophoton]
 settings: {}
 details:
   Connection: "USB or RS-232, as a COM port"

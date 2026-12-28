@@ -164,7 +164,9 @@ def _three_photons(cfg) -> bool:
 
 def _visible(cfg) -> bool:
     """A laser of one wavelength whose light excites with one photon."""
-    return _is("twophoton")(cfg) and is_there(cfg, "imaging_laser") and 0 < float(as_chosen(cfg)["imaging_laser"].get("fixed_nm") or 0) < VISIBLE_NM
+    if not _is("twophoton")(cfg) or not is_there(cfg, "imaging_laser") or getattr(driver_of(cfg, "imaging_laser"), "talks", True):
+        return False
+    return 0 < float(as_chosen(cfg)["imaging_laser"].get("fixed_nm") or 0) < VISIBLE_NM
 
 
 def _visible_words(cfg) -> str:

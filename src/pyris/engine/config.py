@@ -457,8 +457,8 @@ def complete(cfg: dict) -> dict:
         for key, value in {"driver": "", "driver_serial": "", "current_percent": 80}.items():
             led.setdefault(key, value)
     if "piezo" in cfg.get("hardware", {}) and "lens" in cfg:
-        from .twophoton.settings import without_piezo
-        without_piezo(cfg)
+        from .twophoton.settings import complete_piezo
+        complete_piezo(cfg)
     return cfg
 
 
@@ -747,8 +747,8 @@ def read_rig(path: Path) -> dict:
         blank(base)
     cfg = _merge(base, data)
     if rig.get("made_in_pyris") and rig.get("engine") == "twophoton":
-        from .twophoton.settings import add_piezo
-        add_piezo(cfg, data)
+        from .twophoton.settings import ask_for_piezo
+        ask_for_piezo(cfg, data)
     if "current_stack_id_file" in cfg and (end := own_numbers(path)):
         file = Path(cfg["current_stack_id_file"])
         cfg["current_stack_id_file"] = file.with_name(f"{file.stem}{end}{file.suffix}").as_posix()

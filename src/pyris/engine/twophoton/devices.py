@@ -344,6 +344,7 @@ class Power(Device):
     angle, a Pockels cell over its voltage."""
 
     light_while_opening = False
+    least_percent = 0.0  # it cannot give less light than this, except none
     with_mirrors = False  # a voltage of a board says how much light there is, so it can be played together with the mirrors (power.timed)
 
     def __init__(self, cfg, world=None):
@@ -403,6 +404,10 @@ class Power(Device):
 
     def arrived(self) -> bool:
         return True
+
+    def still_dark(self) -> str:
+        """Why there is no light yet although a power is set, or an empty text."""
+        return ""
 
     def status(self) -> dict:
         return {"percent": self.percent, "arrived": self.arrived(), "second": self.second}
@@ -806,9 +811,13 @@ def check_one_photon(cfg: dict, percent: float, nm: float) -> None:
     if percent <= 0 or not by_one_photon(cfg, nm):
         return
     most, power, curves = most_one_photon(cfg), cfg["power"], cfg.get("_power_curves")
-    mw = mw_at(power, percent, nm, curves)
-    if mw is None:
-        mw = max((_mw(power, curves, v, percent) for v in measured_nm(power, curves)), default=None)
+    mw, known = mw_at(power, percent, nm, curves), measured_nm(power, curves)
+    alone = cfg["imaging_laser"].get("fixed_nm") == nm  # what lies between the measurements of two other lasers says nothing about this one
+    if nm and known and (mw is None or alone and min(abs(v - nm) for v in known) > NEAR_NM):
+        raise ValueError(f"The power at the sample was never measured at {nm:g} nm: do that first (Laser power page). What was measured at another wavelength "
+                         "says nothing about it.")
+    if mw is None:  # the wavelength is not known: the highest value counts
+        mw = max((_mw(power, curves, v, percent) for v in known), default=None)
     if mw is None:
         raise ValueError("The power at the sample was never measured: do that first (Laser power page). With one photon a little light is already a lot.")
     if not mw <= most + 1e-9:

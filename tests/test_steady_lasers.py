@@ -285,3 +285,64 @@ def test_only_a_tenth_of_its_power_before_its_checks_are_done(bench):
         d.set_percent(11)
     assert d.percent == 10
     d.close()
+
+
+def test_a_reading_that_follows_late_is_no_fault(bench):
+    """After a lower power the laser may say the one before for a moment. More light that stays is one."""
+    d = opened(bench)
+    d.set_percent(50)
+    assert later(bench, d)
+    d.set_percent(5)
+    real, light = d.laser._measured, d.laser._measured()
+    late = [0.5 * bench.full]
+    d.laser._measured = lambda: late.pop() if late else real()
+    for _ in range(60):
+        bench.now[0] += 0.1
+        assert d.arrived()
+    assert not late and d.percent == 5 and light == pytest.approx(0.05 * bench.full, rel=0.02)
+
+
+def test_it_says_that_it_is_still_dark(bench):
+    d = opened(bench)
+    assert d.still_dark() == ""  # 0 %: nobody waits for light
+    d.set_percent(20)
+    assert "still starts" in d.still_dark()
+    assert later(bench, d) and d.still_dark() == ""
+
+
+def test_too_little_is_known_before_a_recording(monkeypatch):
+    """check() is what a z series asks before it starts, so that it does not end half way."""
+    b = make("obis", monkeypatch)
+    b.change = {"least": "0.01400"}
+    d = opened(b)
+    assert d.least_percent == pytest.approx(10)
+    with pytest.raises(ValueError, match="at least 14 mW"):
+        d.check(5)
+    d.check(10)
+    d.check(0)
+
+
+@pytest.mark.parametrize("first, least, steps", [(None, 0.0, [0, 5, 10, 15, 20]), (10.0, 0.0, [0, 5, 10]), (None, 7.0, [0, 10, 15, 20]), (7.0, 0.0, [0, 5, 7])])
+def test_the_power_is_measured_only_in_steps_that_the_laser_takes(first, least, steps):
+    from pyris.engine.twophoton.powerlog import PowerMeasurement
+    cfg = copy.deepcopy(TWOPHOTON)
+    cfg["power_meter"].update(from_percent=0, to_percent=20, step_percent=5)
+    limit = None if first is None else types.SimpleNamespace(most=lambda unit: first)
+    power = types.SimpleNamespace(first_use=limit, least_percent=least)
+    m = types.SimpleNamespace(e=types.SimpleNamespace(cfg=cfg, links={"power": types.SimpleNamespace(driver=power)}))
+    assert PowerMeasurement.plan(m) == steps
+
+
+def test_only_for_scan_heads():
+    for name in ("obis-power", "cobolt-06-power", "omicron-luxx-power"):
+        assert catalogue.fits(drivers.devices()[name], "twophoton") and not catalogue.fits(drivers.devices()[name], "widefield")
+
+
+def test_its_checks_open_again_when_the_code_for_the_laser_changes():
+    from pathlib import Path
+    from pyris.drivers import serial_laser
+    from pyris.drivers.laser import cobolt_06, obis, omicron
+    from pyris.engine import firstuse
+    for name, module in (("obis", obis), ("cobolt_06", cobolt_06), ("omicron", omicron)):
+        assert Path(module.__file__).read_text(encoding="utf-8") in firstuse._sources("power", name)
+    assert Path(serial_laser.__file__).read_text(encoding="utf-8") in firstuse._sources("power", "omicron")

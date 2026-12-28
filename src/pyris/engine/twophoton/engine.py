@@ -1225,10 +1225,8 @@ class TwoPhotonEngine(StartsUp):
         first = getattr(self.links["stage"].driver, "first_use", None) if plan.uses_z else None
         if first and first.most("um") is not None:  # not in the middle of a recording
             raise ValueError(f"No z series yet. {first.why('um')}")
-        powers = [s.power for s in plan.segments if s.power is not None]
-        first = getattr(self.links["power"].driver, "first_use", None) if powers else None
-        if first:
-            first.check("Laser power in the depth", max(powers), "percent")
+        for percent in sorted({s.power for s in plan.segments if s.power is not None}):
+            self.links["power"].driver.check(percent)
 
     @property
     def file_bytes_per_s(self) -> float:
@@ -1288,6 +1286,10 @@ class TwoPhotonEngine(StartsUp):
         if plan.errors:
             raise ValueError("\n".join(plan.errors))
         self._check_light(float(self.links["power"].state.get("percent") or 0.0))  # the limit may be known only since it was set
+        if dark := self.links["power"].driver.still_dark() if self.links["power"].connected else "":
+            if stack is None:
+                raise RuntimeError(f"{dark}: wait until it is there, otherwise the first images are dark.")
+            self._msg(f"{dark}: the first images are dark.", "WARN")  # the other programs record already
         z = settings["zseries"]
         if plan.uses_z:
             if z["gain_on"] and self.pmts_by_hand:

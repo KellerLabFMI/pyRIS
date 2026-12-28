@@ -4,6 +4,7 @@ what: "Laser power of an Omicron LuxX, LuxX+ or PhoxX, set over its own cable, f
 kind: power
 driver: omicron
 automatic: false
+engines: [twophoton]
 settings: {}
 details:
   Connection: "USB or RS-232, as a COM port"

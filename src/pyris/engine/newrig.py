@@ -126,9 +126,11 @@ def read(path: Path) -> dict:
             base["storage"][new] = False
     cfg = _merge(base, data)
     if data["rig"]["engine"] == "twophoton":
-        from .twophoton.settings import add_piezo
-        add_piezo(cfg, data)
-    own = _merge(cfg, read_yaml(path.with_name("settings.yaml")))
+        from .twophoton.settings import ask_for_piezo
+        ask_for_piezo(cfg, data)
+    own = complete(_merge(cfg, read_yaml(path.with_name("settings.yaml"))))
+    if cfg["hardware"].get("piezo") == "":
+        cfg["hardware"]["piezo"] = own["hardware"]["piezo"]
     for p in catalogue.places(cfg):
         value = p.value(own)
         if value is not None:
@@ -166,6 +168,9 @@ def choose(cfg: dict, kind: str, device_id: str) -> None:
             cfg["trigger"]["channel"] = defaults("electrodes")["trigger"]["channel"]
     if kind == "camera" and "usual_camera" in cfg["hardware"]:
         cfg["hardware"]["usual_camera"] = device_id
+    if kind == "imaging_laser" and cfg["hardware"][kind] != before and "photons" in cfg[kind]:  # what was entered for the one before says nothing about this one
+        cfg[kind].update(fixed_nm=None, photons=defaults("twophoton")[kind]["photons"])
+        cfg["power"]["max_one_photon_mw"] = None
     if kind == "piezo" and not device_id:
         cfg["piezo"].update(um_per_v=None, more_volts=None)  # of the one that was taken out: another one has to be entered anew
     if kind in ("piezo", "scanner"):
@@ -281,7 +286,10 @@ def not_checked(cfg: dict) -> list[str]:
     """Devices of the user's settings that are not those of the rig file, for which somebody has checked the wiring."""
     if cfg.get("_simulate") or not cfg["rig"].get("made_in_pyris"):
         return []
-    checked = complete(read_rig(Path(cfg["_path"])))
+    checked = read_rig(Path(cfg["_path"]))
+    if checked["hardware"].get("piezo") == "":  # from before it was a module: nobody has chosen another one
+        checked["hardware"]["piezo"] = cfg["hardware"]["piezo"]
+    checked = complete(checked)
     out = [catalogue.kind_name(k) for k in catalogue.present(cfg) if cfg["hardware"][k] != checked["hardware"].get(k)]
     return out + [led["name"] for led, other in zip(cfg.get("leds") or [], checked.get("leds") or [])
                   if catalogue.light(led) != catalogue.light(other)]

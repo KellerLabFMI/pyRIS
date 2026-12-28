@@ -6,13 +6,19 @@ nothing is sent there, and the motorized z of the stage is what moves the focus 
 
 No value is suggested for the distance and the direction: the objective could touch the sample if one of them were wrong."""
 
-from ...engine.device import Driver, Wire
+from ...engine.device import Driver, Need, Wire
+
+
+def _known(cfg, beside=()) -> bool:
+    return bool(cfg["piezo"]["um_per_v"]) and bool(cfg["piezo"]["more_volts"])
 
 
 class VoltagePiezo(Driver):
     driver, title = "voltage", "Piezo that follows a voltage"
     note = "Leave its controller off until its lowest and highest voltage are entered. The output has 0 V before pyRIS uses it."
-    wiring = (Wire("piezo.um_per_v", "The focus moves for 1 V by (µm)", "number", hint="From the data sheet of the piezo and its controller, better measured"),
-              Wire("piezo.more_volts", "With more volts the focus goes", "choice", options=(("deeper", "deeper into the sample"), ("higher", "higher, out of the sample"))),
+    # not asked for by the wires: a setup from before there was this module works without them
+    needs = (Need("How far and in which direction 1 V moves the focus: enter it on the next page. Without it pyRIS shows no distances in µm.", _known),)
+    wiring = (Wire("piezo.um_per_v", "The focus moves for 1 V by (µm)", "number", needed=False, hint="From the data sheet of the piezo and its controller, better measured"),
+              Wire("piezo.more_volts", "With more volts the focus goes", "choice", needed=False, options=(("deeper", "deeper into the sample"), ("higher", "higher, out of the sample"))),
               Wire("piezo.limit_v.*", "voltage that it may get (V)", "number", start=True,
                    hint="What its controller bears, and less if the objective could touch the sample. Refused outside"))

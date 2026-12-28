@@ -4,6 +4,7 @@ what: "Laser power of a Coherent OBIS (LX, LS), set over its own cable, for one-
 kind: power
 driver: obis
 automatic: false
+engines: [twophoton]
 settings: {}
 details:
   Connection: "USB or RS-232, as a COM port"
