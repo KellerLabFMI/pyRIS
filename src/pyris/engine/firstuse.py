@@ -30,7 +30,7 @@ from pathlib import Path
 
 import yaml
 
-from . import journal
+from . import added, journal
 from .config import REPO_ROOT, YAML_LOADER, rig_name
 from .savefile import read_bytes, write_text
 
@@ -363,7 +363,7 @@ def driver_state(trial: Trial) -> list[Found]:
         try:
             out.append(Found(f"Package {p['name']}", "ok", f"Version {importlib.metadata.version(p['name'])}"))
         except importlib.metadata.PackageNotFoundError:
-            out.append(Found(f"Package {p['name']}", "error", f"Not installed. In the pyRIS folder: {p['install']}"))
+            out.append(Found(f"Package {p['name']}", "error", "Not installed. " + added.how(module, f"In the pyRIS folder: {p['install']}")))
         if p.get("maker"):
             makers[p["maker"]] = p.get("library", "")
     if trial.own.get("maker"):
