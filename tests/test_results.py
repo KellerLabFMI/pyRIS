@@ -109,7 +109,7 @@ def test_params_are_read_and_not_run(tmp_path):
 # ---------------------------------------------------------------------- cells
 def test_suite2p(tmp_path):
     tifffile.imwrite(tmp_path / "m1.tif", _images(20, 30, 40), imagej=True, metadata={"axes": "TYX", "finterval": 0.1})
-    _suite2p(tmp_path, filelist=["C:\\data\\m1.tif"])
+    _suite2p(tmp_path, filelist=["C:\\m1.tif"])
     found = _of(tmp_path, "m1.tif")
     result, = found.results
     assert not found.problems and result.program == "Suite2p" and [s.kind for s in found.sources] == ["Suite2p, brightness", "Suite2p, without 0.5 of the neuropil", "Suite2p, estimated spikes"]
@@ -170,7 +170,7 @@ def test_damaged_results(tmp_path):
 # ---------------------------------------------------------------------- units
 def test_kilosort_of_open_ephys(tmp_path):
     path = _open_ephys(tmp_path / "recording1", gap=500)
-    folder = _kilosort(path.parent / "kilosort4", "D:/sorted/recording1/continuous/Rec-100.0/continuous.dat")
+    folder = _kilosort(path.parent / "kilosort4", "/sorted/recording1/continuous/Rec-100.0/continuous.dat")
     found = everything("structure.oebin", [path.parent], with_results=True)
     result, = found.results
     assert result.program == "Kilosort" and not (folder / "was_run").exists()
