@@ -43,6 +43,8 @@ pyRIS is made for laboratories that record from the brain, with the setups they 
 
 **Data in [Neurodata Without Borders](docs/nwb.md) (NWB),** the open standard of neuroscience: images, signals and settings of a recording in one file that other programs open and archives such as [DANDI](https://dandiarchive.org) take, so your data never depend on pyRIS. New setups use it from the start.
 
+**Works with [Bonsai](docs/bonsai.md):** your [Bonsai](https://bonsai-rx.org) workflow gets live traces and the start and end of each recording, and what it sends back is recorded and can start a stimulation, a puff or water that you have armed. So you can keep the workflows you have.
+
 ## Try it
 
 You need [git](https://git-scm.com) and [uv](https://docs.astral.sh/uv/), and no hardware.
