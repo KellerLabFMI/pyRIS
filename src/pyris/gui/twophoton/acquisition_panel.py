@@ -75,7 +75,8 @@ class AcquisitionPanel(theme.Panel):
         self.duration = _number(0.1, 86400, a["duration_s"], " s", tip="The recording ends by itself after this time")
         self.duration_cell = theme.form_field("Duration", self.duration)
         self.max_file = _number(0.1, 1440, cfg["storage"]["max_file_min"], " min",
-                                tip="Longer recordings go on without a gap in a new file with its own stack ID. Stacks are "
+                                tip="Longer recordings go on in a new file with its own stack ID"
+                                    + (", after 2 s without images" if cfg["scanner"]["restart_for_each_file"] else ", without a gap") + ". Stacks are "
                                     "never divided unless one is longer than this. The limit is switched on and off in Settings, Storage.")
         self.show_file_limit()
         v.addLayout(theme.side_by_side(self.duration_cell, theme.form_field("Longest file", self.max_file)))

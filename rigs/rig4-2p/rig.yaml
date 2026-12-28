@@ -46,6 +46,7 @@ scanner:
   piezo: ao3
   shutter_line: port0/line0
   line_clock_in: /Dev2/PFI0  # daq_ch.line_galvo_clock of the present program
+  restart_for_each_file: true  # one auxiliary file for each file of images; about 2 s without images between two files
   resonant_amplitude_v: 4.5
   galvo_delay_lines: 4  # 0.17 ms, seen in the flyback of an image of a brain slice (2026-12-23)
 

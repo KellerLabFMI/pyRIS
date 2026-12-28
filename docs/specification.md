@@ -1387,9 +1387,17 @@ scanner* in Settings, Scanner, below its amplitude, turns it on before the first
 how long it has been on.
 
 **Start of a scan.** The first frame has come 1.94 s after the start of the FPGA card (rig4, 2026-12-23, two bitfiles), and until then the y galvo most likely gets
-no line pulse. The beam must not stand on one line of the sample, so the shutter opens when the first frame has come. The
-frames of the first `digitizer.dark_ms` (rig4: 100 ms, in whole rounds of layers) are neither shown nor saved nor counted; the opto pulses are
-moved by as many lines, so that their times count from the first frame of the file. (Iris opens the shutter 1.5 s after the start.) How to shorten the 1.9 s is open: a smaller `startup_delay`, or a card that runs on between scans.
+no line pulse. The beam must not stand on one line of the sample, so the shutter opens when the first frame has come. A
+recording saves every frame from the first one on, so its first image belongs to the first movement of the y galvo in the auxiliary file, which is where the analysis takes the images to begin. The
+two or three frames that began before the shutter was open are therefore dark; they are not shown, and `recording.dark_at_start` in `_acq.json` has their number. In a live view the
+frames of the first `digitizer.dark_ms` (rig4: 100 ms, in whole rounds of layers) are left out, and the opto pulses are
+moved by as many lines. (Iris opens the shutter 1.5 s after the start, before the first line.) How to shorten the 1.9 s is open: a smaller `startup_delay`, or a card that runs on between scans.
+
+**A scan for each file** (`scanner.restart_for_each_file`, on for rig2-2p and rig4-2p; `worker.Run`). The shutter line is the start signal of the auxiliary recorder, so it cannot fall between two files while images are taken.
+A time series in several files therefore stops after each file: shutter closed, galvo parked, card stopped, the resonant scanner stays on. Then the scan starts as at the beginning, which takes about 2 s with the FPGA card. The galvo
+rests for `Run.REST_S` (1.2 s) at least, because the auxiliary file begins 1 s before the shutter opens, and a movement of the galvo in that second would be taken for the first images. Once the shutter is closed, the file with the running
+stack ID names the next file as a recording of its own. If the next stack ID is not known when a file ends, the scan goes on in the same file; one that comes later is not used. A start that fails is tried once more.
+Without a pause stay z series, recordings with opto pulses of this computer or with lifetimes (their times count from the start of the scan), and those that another program divides into files. Never run on hardware.
 
 **Full field only.** With `scan.regions: false` (rig2-2p and rig4-2p) `make_plan` gives the full field whatever `acquisition.roi` says, so an old
 region in a user profile has no effect, and the Imaging page has no Region panel. Everything below about regions holds for
@@ -1996,8 +2004,8 @@ main program; files as before (`.lvd`). Song detection, playback, error handling
 - **`.lvd`**: big-endian doubles; samples per second, number of channels, start as the number YYYYMMDDhhmmss, input range in V; then the samples in
   V, channels side by side. **`.ach`**: the `auxrec.` lines as in a file of AuxRec from 2023; its `mfb.` and `VR_controller.` lines
   come from the VR controller (next section). `pyris.` lines are new: samples before the trigger, problems.
-- **Two-photon**: the shutter also opens in Live, and then a recording without a stack ID is made. A recording in several files
-  keeps the shutter open, so it has one auxiliary file, under the number of its first file.
+- **Two-photon**: the shutter also opens in Live, and then a recording without a stack ID is made. A time series in several files closes
+  the shutter between them, so each has its auxiliary file (*A scan for each file*). Where the shutter stays open there is one auxiliary file, under the number of the first file.
 - Not run on a real board: `rigs/rig4-2p-aux/TODO.md`.
 
 ### Training with licks (engine/licks/, gui/auxrec/training_page.py, drivers/valves/)
