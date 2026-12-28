@@ -205,7 +205,7 @@ testpaths = ["tests"]
 
 [tool.coverage.run]
 source = ["pyris"]
-omit = ["*/pyris/engine/vr/scene.py"]  # runs only on the graphics card, never in Python
+omit = ["*/pyris/engine/vr/scene.py", "*/pyris/engine/person/field.py"]  # shaders: they run only on the graphics card, never in Python
 core = "sysmon"  # hardly slows the tests, some of which count on time
 parallel = true  # a file for each process
 concurrency = ["thread", "multiprocessing"]
