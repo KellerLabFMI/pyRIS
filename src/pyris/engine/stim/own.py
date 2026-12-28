@@ -135,7 +135,7 @@ class OwnModule(Module):
             off.append(b)
         return {"trigger": (np.concatenate(on), np.concatenate(off))}
 
-    def forms(self, s):
+    def forms(self, s, rate=None):
         return {"trigger": tuple((self._count(self.step_timing(step)), step["shape"], float(step["volts"])) for step in self.steps(s))} \
             if self.analog else {}
 

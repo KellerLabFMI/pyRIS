@@ -571,6 +571,19 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.f_disk = pair("Disk free")
         return f
 
+    @staticmethod
+    def _numbers_bar(values: dict) -> tuple[QtWidgets.QFrame, QtWidgets.QHBoxLayout]:
+        """A footer with these numbers. values: name -> its label."""
+        f = QtWidgets.QFrame()
+        set_kind(f, "bar")
+        lay = QtWidgets.QHBoxLayout(f)
+        lay.setSpacing(2 * SIZE["gap"])
+        for name, value in values.items():
+            lay.addWidget(theme.label(name))
+            lay.addWidget(value)
+        lay.addStretch(1)
+        return f, lay
+
     def _flash(self, msg, ms=8000):
         """A short note next to the buttons, for things that are not problems (also in Devices, Log)."""
         self.state_label.setText(msg)
@@ -617,8 +630,12 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.left.addWidget(g)
         return g
 
+    def nothing_waits(self):
+        """What waited for the end of the live view does not start any more."""
+        self._record_pending, self._live_pending = None, False
+
     def _stop(self):
-        self._record_pending, self._live_pending = None, False  # what waited for the end of the live view does not start any more
+        self.nothing_waits()
         if self.starter is not None and self.starter.stop():
             return
         if self.engine.state == "recording" and self.engine.job:

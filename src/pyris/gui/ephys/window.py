@@ -20,15 +20,14 @@ from ...engine.config import START_OUT
 from ...engine.ephys.engine import ARMED
 from ...engine.ephys.host import called
 from ...engine.ephys.settings import BLACKROCK, LOWEST_MS, ONIX_HEADSTAGES, ONIX_RANGES, ONIX_VOLTS, RECORDED, check, kind, of_person
-from ...engine.files import SOURCES, SPACE, FolderWatch
+from ...engine.files import SOURCES
 from ...engine.manipulator import FLATTEST_DEG, INWARD, LONGEST_PIECE_S, NAMES
 from .. import pages_part, shared_part, theme
-from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
 from ..detach import seen
+from ..listening import ListeningWindow
 from ..live_view import NoView
 from ..manipulator_panel import ManipulatorPanel
-from ..recording_list import RecordingsPanel
 from ..settings_page import RESTART, SettingsPage, _Field as F, file_limit, nwb_file, own_ending
 from ..stim_page import StimPage
 from ..triggers import share
@@ -41,7 +40,7 @@ from .fields import Fields, Item
 from .lists import ACCEPTABLE, DetectorList, RuleList
 from .protocol_view import ProtocolView
 from .sites_view import SitesView
-from .starter import MAIN, ask_to_end, roles
+from .starter import MAIN, roles
 from .traces import Traces
 from .views import CellAnswers, ElectrodeAnswers, Signals
 
@@ -308,10 +307,9 @@ def _probe_section(cfg: dict) -> list[tuple]:
             "page Stimulation") for c in COLOURS)])]
 
 
-class EphysWindow(BaseWindow):
+class EphysWindow(ListeningWindow):
     DRAWN_S = 0.06
 
-    host_state = None  # in the top bar of the window that this one is a page of
     partners = None  # among_boards
     ALONE_S = 2.0  # so long after the start of its recording the start trigger is missing for certain
 
@@ -325,7 +323,6 @@ class EphysWindow(BaseWindow):
             self.DRAWN_S = 0.1  # many lines
         self._auto = True  # listen as soon as the board is connected
         self._drawn = 0.0
-        self._listed = 0
         self._tried = None  # save folder that was tried last while it listened
         self._alone_since = self._alone_told = None  # the recording of the window around it that this one misses
         self._followed = False  # it has recorded something while the window around it recorded
@@ -347,8 +344,7 @@ class EphysWindow(BaseWindow):
             ElectrodePanel(engine, self._change, self._problem, self._listen)
         self.detectors, self.rules = DetectorList(engine, self._change), RuleList(engine, self._change)
         self.drive = None if self.engine.cell else DrivePanel(engine, self._problem)
-        done = RecordingsPanel(("name", "started", "duration", "status"), "Made since the program started, newest first", kind="Recordings since the start")
-        self.table = done.table
+        done = self._recordings_panel()
         parts = {"Cell": self.source} if self.engine.cell else {"Electrodes": self.source, "Impedances": self.source.impedance_panel, "Depth": self.drive}
         parts.update({"Events": self.detectors, "Closed loop": self.rules, "Recordings": done})
         self.part_names = tuple(parts)
@@ -418,6 +414,18 @@ class EphysWindow(BaseWindow):
         return w
 
     @property
+    def words(self) -> tuple[str, str]:
+        return called(self.cfg), "Ephys"
+
+    @property
+    def first_page(self) -> QtWidgets.QWidget:
+        return self.main_page
+
+    @property
+    def at_the_end(self) -> str:
+        return "The holding value and the light are switched off." if self.engine.cell else "All outputs are switched off."
+
+    @property
     def here(self) -> bool:
         """The recordings are started with the button of this window."""
         return self.cfg["started_by"] == "here"
@@ -449,11 +457,6 @@ class EphysWindow(BaseWindow):
                 self._auto = again
         self.who.setCurrentIndex(self.who.findData(self.cfg["started_by"]))
         self._show_who()
-
-    @property
-    def connecting(self) -> bool:
-        """It will listen in a moment. A recording that starts now would begin without it."""
-        return self._auto or self.engine.starting
 
     def _who_names(self) -> list[tuple]:
         kind_ = called(self.cfg)
@@ -530,11 +533,7 @@ class EphysWindow(BaseWindow):
         self.recorder.show_values({**self.cfg["recorder"], "file_ending": self.cfg["file_ending"]})
         self.recorder.changed.connect(self._recorder_changed)
         g.body.addWidget(self.recorder)
-        self.folder_edit = theme.PathEdit(self._folder())
-        self.folder_edit.editingFinished.connect(self._folder_changed)
-        g.body.addWidget(theme.form_field("Save folder", theme.folder_row(self.folder_edit, self._choose_folder)))
-        self.folder_watch, self.folder_free = FolderWatch(), theme.Status(short=True)
-        g.body.addWidget(self.folder_free)
+        self._add_folder(g.body, self._folder())
         self._show_who()
 
     def _build_stim_views(self):
@@ -557,30 +556,11 @@ class EphysWindow(BaseWindow):
         self.stop_btn.setText("Stop listening")  # the window around has a Stop of its own
 
     def _build_footer(self):
-        f = QtWidgets.QFrame()
-        set_kind(f, "bar")
-        lay = QtWidgets.QHBoxLayout(f)
-        lay.setSpacing(2 * SIZE["gap"])
         self.f_board, self.f_rate, self.f_behind, self.f_queue, self.f_disk = (theme.label("–", "numbers") for _ in range(5))
         self.f_behind.setToolTip("Samples that the board has taken and the program has not looked at yet")
         self.f_dropped = theme.label("0", "numbers")  # for the log file of the program: nothing is ever left out, reading ends instead
-        for words, value in (("Board", self.f_board), ("Rate per channel", self.f_rate), ("Behind the board", self.f_behind),
-                             ("Waits for the disk", self.f_queue), ("Disk free", self.f_disk)):
-            lay.addWidget(theme.label(words))
-            lay.addWidget(value)
-        lay.addStretch(1)
-        return f
-
-    def _show_state(self, kind: str, words: str) -> None:
-        super()._show_state(kind, words)
-        if self.host_state is not None:
-            self.host_state.set_status(kind, f"{called(self.cfg)}: {words[0].lower()}{words[1:]}")
-
-    def _problem(self, message):
-        """Also where the user is, if that is another page of the window around this one."""
-        super()._problem(message)
-        if self.host is not None and not seen(self.main_page):
-            self.host._problem(f"Ephys: {message}")
+        return self._numbers_bar({"Board": self.f_board, "Rate per channel": self.f_rate, "Behind the board": self.f_behind,
+                                  "Waits for the disk": self.f_queue, "Disk free": self.f_disk})[0]
 
     # ------------------------------------------------------------------ what the user does
     def _params(self):
@@ -654,12 +634,6 @@ class EphysWindow(BaseWindow):
                 self.engine._msg(f"{error} Recordings still go to the folder before.", "ERROR")
         threading.Thread(target=work, name="save folder", daemon=True).start()
 
-    def _choose_folder(self):
-        path = QtWidgets.QFileDialog.getExistingDirectory(self, "Save folder", str(self.engine.folder()))
-        if path:
-            self.folder_edit.setText(path)
-            self._folder_changed()
-
     def _listen(self):
         if self.engine.device_error:
             self._auto = True
@@ -688,14 +662,6 @@ class EphysWindow(BaseWindow):
             what()
         except Exception as error:
             self._problem(error)
-
-    def _stop(self):
-        self._auto = False
-        if self.engine.state == "recording":
-            if not ask_to_end(self, "A recording is running.", "The holding value and the light are switched off." if self.engine.cell else
-                              "All outputs are switched off."):
-                return
-        self._do(self.engine.stop)
 
     # ------------------------------------------------------------------ display
     def frames_saved(self) -> int:
@@ -814,23 +780,12 @@ class EphysWindow(BaseWindow):
         if self.engine.drive.on or self.engine.drive.used:
             self.drive.update_status()
 
-    def _show_list(self):
-        done = self.engine.recordings
-        if len(done) != self._listed:
-            self._listed = len(done)
-            self.table.set_recordings([{**r, "duration_s": r["seconds"]} for r in reversed(done)])
-
     def _show_slow(self):
         e = self.engine
         self.leader_state.set(*e.leader_state())
         self.f_board.setText(e.label or "–")
         self.f_rate.setText(f"{e.rate:,.0f} Hz")
-        free = SPACE.of(e.folder())[1]
-        self.f_disk.setText("–" if free is None else f"{free / 1e9:,.0f} GB")
         self._show_folder()
         self._use_folder()
-        if e.folder_text().strip():
-            self.folder_free.set(*self.folder_watch.state(e.folder(), float(self.cfg["min_free_disk_gb"])))
-        else:
-            self.folder_free.set("error", "Enter a save folder.")
+        self._show_room(bool(e.folder_text().strip()))
         self._show_profile()

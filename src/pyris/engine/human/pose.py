@@ -23,6 +23,7 @@ import numpy as np
 from .. import foreign
 from ..behaviour.video import library as videos
 from ..ephys.trace import Timed
+from ..savefile import replace
 
 MOVIES = (".mp4", ".avi", ".mov", ".mkv", ".m4v", ".webm", ".mpg", ".wmv")
 LEAST = 0.4  # likelihood: below it a body part has no place
@@ -180,9 +181,9 @@ class Movie:
         return float(self._at[k]) if self._at is not None else self.offset_s + k / self.fps
 
     def image(self, k: int, gray: bool = True) -> np.ndarray:
-        if self._last is not None and k == self._next - 1:
+        if self._last is not None and self._next is not None and k == self._next - 1:
             return self._as(self._last, gray)
-        if not 0 <= k - self._next < 2 * self._own:
+        if self._next is None or not 0 <= k - self._next < 2 * self._own:  # None: nothing came after the last jump, the video is shorter than it says
             self._file.seek(int((self._first + max(0.0, (k - 0.5) / self._own)) / self._stream.time_base), stream=self._stream)
             self._frames, self._next = self._file.decode(self._stream), None
         for frame in self._frames:
@@ -324,7 +325,7 @@ def follow(video, out, network, tell=lambda share: None, wait=lambda: None) -> P
                 wait()
                 w.writerow([k, *(f"{v:.3f}" for v in places_in(session, film._as(frame, False)).ravel())])
                 tell(min(1.0, (k + 1) / max(film.count, 1)))
-        part.replace(out)
+        replace(part, out)
     finally:
         film.close()
         part.unlink(missing_ok=True)
