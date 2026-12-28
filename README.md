@@ -22,6 +22,7 @@ and ephys from patch clamp, tetrodes, optrodes and Neuropixels to mouse EEG and 
 [![ephys: Open Ephys format](docs/badges/ephys.svg)](docs/ephys.md#files)
 [![Bonsai: live exchange](docs/badges/bonsai.svg)](docs/bonsai.md)
 [![opens images: Bruker | CZI | ND2 | OIF | TIFF](docs/badges/images.svg)](docs/data-viewer.md#files-that-it-opens)
+[![opens ephys: SpikeGLX | Open Ephys | Intan | Axon](docs/badges/opens_ephys.svg)](docs/data-viewer.md#ephys)
 [![opens FLIM: PTU | SDT | FLIM](docs/badges/flim.svg)](docs/flim.md#lifetimes-in-the-data-viewer)
 [![opens recordings of people: NIfTI | EDF | BrainVision](docs/badges/people.svg)](docs/human-recordings.md#files)
 
@@ -42,7 +43,7 @@ pyRIS is made for laboratories that record from the brain, with the setups they 
 | **Fibre photometry** | [many fibres](docs/fiber.md) with a camera, or [one](docs/photometry.md) with a detector |
 | **Stimulation** | [uncaging and holograms](docs/two-photon-stimulation.md) with two-photon, [opto, ECT, TMS, DBS](docs/stimulation.md), [tTIS and tDCS](docs/ttis-tdcs.md), started by a plan or by [any recorded trace](docs/triggers.md) |
 | **Behaviour** | [camera](docs/behaviour-camera.md) with [live tracking](docs/body-tracking.md), [running](docs/vr-controller.md), [virtual reality](docs/virtual-reality.md), [sound and air puffs](docs/sensory-stimuli.md), [training with licks](docs/training.md) |
-| **Looking at data** | [data viewer](docs/data-viewer.md) for pyRIS, other microscopes, TIFF and NWB: ROIs, ΔF/F, spikes, responses. [z series in 3D](docs/z-series.md), [fMRI and EEG of people](docs/human-recordings.md) |
+| **Looking at data** | [data viewer](docs/data-viewer.md) for pyRIS, other microscopes, ephys and photometry programs, TIFF and NWB: ROIs, ΔF/F, spikes, responses. [z series in 3D](docs/z-series.md), [fMRI and EEG of people](docs/human-recordings.md) |
 | **Networks** | [short labelling games](docs/quests.md) that teach networks to find spines, cells and body parts |
 
 **Recording comes first:** display and analysis give way, so that they never cost a frame or delay a signal.
@@ -106,6 +107,7 @@ A device is called after its kind and its maker, a function after what it does.
 |---|---|---|
 | Behaviour camera | `uv sync --extra behaviour-camera` | writing videos, live tracking of body parts and the pupil, cameras of Basler, FLIR and Allied Vision |
 | Virtual reality | `uv sync --extra vr-screen` | drawing the scene on a projector or on displays |
+| Files of other recording programs | `uv sync --extra other-file-formats` | Intan, Axon, Blackrock, Neuralynx, Plexon, Spike2, TDT, OME-Zarr, Olympus `.oir`, DICOM and Lab Streaming Layer in the [Data viewer](docs/data-viewer.md#files-that-it-opens). Others, as SpikeGLX and Open Ephys, need no package |
 | Recordings of people | `uv sync --extra human-fmri-eeg` | fMRI, EEG and DeepLabCut files in the [Data viewer](docs/human-recordings.md), with the brain in 3D |
 | EEG of people | `uv sync --extra human-eeg` | amplifiers of OpenBCI, g.tec, Muse and others, and every one with a stream of the Lab Streaming Layer; events of programs for stimuli |
 | Stimuli for a person | `uv sync --extra person-stimuli` | pictures on a flat screen or a projector, and sounds. A VR headset needs no package |
