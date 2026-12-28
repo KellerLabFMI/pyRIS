@@ -1300,8 +1300,10 @@ Issue #665; for users: `docs/human-recordings.md`. Only the data viewer reads su
 The display gets copies. Slow devices (PMTs, imaging laser, laser power, stage, opto laser) have a thread each (`link.py`).
 
 **The recording comes first.** The loop of that process only reads a frame, puts it into the queue of the writer and hands a reference to the
-display thread; it waits for neither. When more than 6 frames wait to be read or written, live images and traces pause for 5 s and go on
-at half the rate (`Display.offer`), and the data viewer waits. Python's search for unused memory is off while a recording runs. Up to 4 GB may
+display thread; it waits for neither. When more than 0.5 s of frames (and more than 6) wait to be read or written, live images and traces pause until this
+has been over for 0.5 s, and go on at half the rate (`Display.offer`). If it happens again within 10 s the pause is twice as long, up to 5 s. A disk that takes
+0.1 to 0.2 s for a write now and then no longer stops them: until 28 December 2026 more than 6 frames, 0.1 s at 60 Hz, stopped them for 5 s. The log file
+notes each pause and the most frames that waited (`TIME`), and the traces have a gap where values are missing. The data viewer waits too. Python's search for unused memory is off while a recording runs. Up to 4 GB may
 wait for the disk. After Stop, and when the program is closed, all frames that wait are written first. 750 x 400 pixels, 2 channels at 60 Hz
 are 72 MB/s. Time per frame on 1 core of a server, of 16.7 ms: conversion of the FPGA data 0.8 ms, writing 0.3 ms, reference sum 0.4 ms.
 Tested in the simulation in real time for 40 s with 40 ROIs, overlay, changing pages with the data viewer, and all cores busy: no frame lost, at
