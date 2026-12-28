@@ -235,7 +235,7 @@ class Writer(threading.Thread):
                 pass
         try:
             close()
-        except OSError as error:
+        except Exception as error:
             self.tell("error", f"The end of the recording could not be written: {error}")
         left = [self._said] if self._said else []
         while not self.parts.empty():

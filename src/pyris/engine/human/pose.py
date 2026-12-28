@@ -181,9 +181,9 @@ class Movie:
         return float(self._at[k]) if self._at is not None else self.offset_s + k / self.fps
 
     def image(self, k: int, gray: bool = True) -> np.ndarray:
-        if self._last is not None and k == self._next - 1:
+        if self._last is not None and self._next is not None and k == self._next - 1:
             return self._as(self._last, gray)
-        if not 0 <= k - self._next < 2 * self._own:
+        if self._next is None or not 0 <= k - self._next < 2 * self._own:  # None: nothing came after the last jump, the video is shorter than it says
             self._file.seek(int((self._first + max(0.0, (k - 0.5) / self._own)) / self._stream.time_base), stream=self._stream)
             self._frames, self._next = self._file.decode(self._stream), None
         for frame in self._frames:

@@ -52,6 +52,28 @@ def test_a_record_during_live_still_begins(window):  # noqa: F811
     assert begun == [{"asked": True, "stack": None}]
 
 
+def test_stop_holds_a_live_view_that_begins_again_with_another_region(window):  # noqa: F811
+    e = window.engine
+
+    def until(state):
+        end = time.monotonic() + 20
+        while e.state != state:
+            assert time.monotonic() < end, e.state
+            window.pump(0.01)
+    window._live()
+    until("live")
+    window._full_frame()
+    window._stop()
+    until("idle")
+    window.pump(0.6)
+    assert e.state == "idle"
+    window._live()
+    until("live")
+    window._full_frame()
+    until("idle")
+    until("live")  # without Stop it goes on
+
+
 def test_stop_in_the_overview_holds_what_waits(four):  # noqa: F811
     w, _ = four
     begun = []

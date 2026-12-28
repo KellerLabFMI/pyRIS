@@ -405,7 +405,7 @@ class FiberWindow(MainWindow):
 
     def _scan_over(self):
         if self._live_after_scan:
-            self._live_after_scan = False
+            self._live_after_scan, self._live_pending = False, True
             QtCore.QTimer.singleShot(300, self, self._live_again)
 
     # ------------------------------------------------------------------ recording

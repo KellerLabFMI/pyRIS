@@ -501,3 +501,107 @@ def test_a_window_that_was_closed_does_not_keep_the_next_recording_from_being_to
     finally:
         helpers.no_longer(own)
         helpers.tell(who, False)
+
+
+# ---------------------------------------------------------------- the second look
+def test_the_laser_does_not_emit_if_a_recording_cannot_be_prepared(make, monkeypatch):  # noqa: F811
+    from pyris.engine.opto import OptoTarget, StimEvent
+    from test_widefield_engine import straight
+    e = make(with_laser)
+    e.calibration, order = straight(), []
+    monkeypatch.setattr(e, "_laser_on", lambda power: order.append("laser"))
+
+    def fails(job, part):
+        order.append("files")
+        raise OSError("no such folder")
+    monkeypatch.setattr(e, "_part_specs", fails)
+    e.opto_plan.targets = [OptoTarget("A", "point", 1124, 924)]
+    e.opto_plan.events = [StimEvent(0.2, ["A"], pulse_ms=20, freq_hz=5, n_pulses=1, power_mw=3)]
+    with pytest.raises(OSError, match="no such folder"):
+        e.start_recording(duration_s=0.5)
+    assert order == ["files"] and e.job is None and e.state == "idle"
+
+
+def test_spikes_that_give_no_units_are_followed_by_the_next_ones(monkeypatch):
+    from pyris.engine.ephys import sorting
+    real, calls = sorting.fit, []
+
+    def fit(*a):
+        calls.append(1)
+        if len(calls) == 1:
+            raise np.linalg.LinAlgError("Singular matrix")
+        return real(*a)
+    monkeypatch.setattr(sorting, "fit", fit)
+    s, rng = sorting.Sorter(learn=40), np.random.default_rng(1)
+    for want in (1, 2):
+        for k in range(40):
+            s.add(rng.normal(size=(2, 20)) - 5, k)
+        end = time.monotonic() + 20
+        while s._fitting and s.model is None:
+            assert time.monotonic() < end
+            time.sleep(0.01)
+        assert len(calls) == want
+    assert s.model is not None
+
+
+def test_a_video_that_is_shorter_than_it_says_can_be_gone_back_in(tmp_path):
+    from pyris.engine.human import pose
+    m = pose.Movie.__new__(pose.Movie)
+    images = [SimpleNamespace(time=k / 10, k=k) for k in range(20)]
+
+    class File:
+        def seek(self, at, stream):
+            self.at = at
+
+        def decode(self, stream):
+            return iter(images[self.at:])
+    m._file, m._stream, m._first, m._own, m._as = File(), SimpleNamespace(time_base=0.1), 0.0, 10.0, lambda frame, gray: frame.k
+    m._frames, m._next, m._last = iter(images), 0, None
+    assert m.image(3) == 3 and m.image(90) == 3  # nothing comes there: what was shown stays
+    assert m.image(5) == 5 and m.image(6) == 6
+
+
+def test_a_file_held_by_another_program_does_not_keep_the_others_from_the_server(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from pyris.engine.mousefolder import SUB, MouseFolders
+    (tmp_path / "nas" / "annab" / "AB_261224_001").mkdir(parents=True)
+    f = MouseFolders(tmp_path / "nas", tmp_path / "pc")
+    here = f.local / "annab" / "AB_261224_001" / SUB
+    here.mkdir(parents=True)
+    for name in ("a.json", "b.json"):
+        (here / name).write_text(name)
+    held, read = True, Path.read_bytes
+
+    def read_bytes(path):
+        if held and path == here / "a.json":
+            raise PermissionError("held")
+        return read(path)
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    there = tmp_path / "nas" / "annab" / "AB_261224_001" / SUB
+    assert not f.send() and "a.json cannot be read" in f.error
+    assert not (there / "a.json").exists() and (there / "b.json").read_text() == "b.json"
+    held = False
+    assert f.send() and not f.error and (there / "a.json").exists()
+
+
+def test_the_board_of_the_auxiliary_recorder_stops_if_nobody_reads_it(tmp_path, monkeypatch):
+    from pyris.engine.auxrec.engine import AuxRecEngine
+    from test_auxrec import config
+    e = AuxRecEngine(config(tmp_path))
+    try:
+        e.wait_ready()
+        stopped, stop = [], e.device.stop
+        monkeypatch.setattr(e.device, "stop", lambda: (stopped.append(1), stop())[1])
+
+        def fails():
+            raise RuntimeError("no memory")
+        with monkeypatch.context() as m:
+            m.setattr(e.stim, "listen", fails)
+            with pytest.raises(RuntimeError, match="no memory"):
+                e.listen()
+        assert stopped and not e.listening
+        e.listen()
+        assert e.listening
+    finally:
+        e.shutdown()

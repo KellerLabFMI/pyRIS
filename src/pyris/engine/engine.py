@@ -838,26 +838,26 @@ class Engine(StartsUp):
         gen.stim = tuple((line_bit(p.line), p.on, p.off) for p in stim)
         self.before_start()  # nothing is left that could be refused
         self.tests_off()
-        if len(table.laser_on):  # every check has passed: only now the laser may emit
+        run = {"kind": "record", "cams": cams, "armed": set(), "names": names, "stack": stack, "gen": gen,
+               "channels": saved, "all_channels": chans, "shown": [c for c in all_by_cam if c not in by_cam],
+               "cfg": copy.deepcopy({k: v for k, v in self.cfg.items() if k != "_pending"}),
+               "schedule": sched, "params": params, "table": table, "stim": stim, "n_frames": n_cycles, "notes": notes,
+               "duration_s": duration_s, "t_start": time.time(), "waiting_board": True,
+               "frame_bytes": frame_bytes,
+               "session": dict(self.session), "brain": self.brain.record(),
+               "led_sources": {self.cfg["leds"][j]["name"]: s.status() for j, s in self.led_sources.items()},
+               "confocal": self.confocal.at_start(sched) if self.confocal is not None else None,
+               "per_file": per_file, "file_min": minutes, "led": led, "given": given, "n_files": -(-n_cycles // per_file), "parts": [], "reserve": None,
+               "writing": threading.Lock(), "failed": set(),  # cameras that gave up while the others went on
+               # n_files gets smaller if a file goes on because there is no stack ID. numbers: the stack ID for each time that the start signal rises
+               "units": 0, "numbers": [], "wanted": None, "telling": threading.Lock()}
+        part = self._add_part(run, stack, names)
+        specs = self._part_specs(run, part)
+        if len(table.laser_on):  # nothing is left that could go wrong before the start: only now the laser may emit
             self._laser_on(table.powers_used[0] if table.powers_used and self._power_analog() is None else None)
-        self.channels = chans
-        self.job = {"kind": "record", "cams": cams, "armed": set(), "names": names, "stack": stack, "gen": gen,
-                    "channels": saved, "all_channels": chans, "shown": [c for c in all_by_cam if c not in by_cam],
-                    "cfg": copy.deepcopy({k: v for k, v in self.cfg.items() if k != "_pending"}),
-                    "schedule": sched, "params": params, "table": table, "stim": stim, "n_frames": n_cycles, "notes": notes,
-                    "duration_s": duration_s, "t_start": time.time(), "waiting_board": True,
-                    "frame_bytes": frame_bytes,
-                    "session": dict(self.session), "brain": self.brain.record(),
-                    "led_sources": {self.cfg["leds"][j]["name"]: s.status() for j, s in self.led_sources.items()},
-                    "confocal": self.confocal.at_start(sched) if self.confocal is not None else None,
-                    "per_file": per_file, "file_min": minutes, "led": led, "given": given, "n_files": -(-n_cycles // per_file), "parts": [], "reserve": None,
-                    "writing": threading.Lock(), "failed": set(),  # cameras that gave up while the others went on
-                    # n_files gets smaller if a file goes on because there is no stack ID. numbers: the stack ID for each time that the start signal rises
-                    "units": 0, "numbers": [], "wanted": None, "telling": threading.Lock()}
-        part = self._add_part(self.job, stack, names)
+        self.channels, self.job = chans, run
         self._no_reading_until = 0.0
         self.cam_progress = [{} for _ in range(self.n_cams)]
-        specs = self._part_specs(self.job, part)
         for c, es in all_by_cam.items():
             job = dict(common)
             job["n_outputs"] = len(es)

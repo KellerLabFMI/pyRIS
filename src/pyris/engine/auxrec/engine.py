@@ -274,29 +274,35 @@ class AuxRecEngine(StartsUp):
         if not self.simulated and self.leader_file is None and self.host is None:
             self._msg("The shared folder of the Main is not known (Settings, Main and Listeners): recordings will only get temporary names.", "WARN")
         self.device.start()
-        rate = self.device.rate
-        self.follower.restart()
-        if self.giver is not None:
-            self.giver.begin(self.cfg["channels"], rate)
-        self.stim.listen()
-        self.training.listen()
-        self.events.listen()
-        self.outside.listen(rate)
-        with self._lock:
-            self._bin = max(1, round(2 * rate / SHOWN_HZ))
-            self._shown_rate = 2 * rate / self._bin if self._bin > 1 else rate
-            self._rest = np.zeros((0, len(self.cfg["channels"])))
-            self._ring = np.full((max(1, round(self._shown_rate * SHOWN_S)), len(self.cfg["channels"])), np.nan)
-            self._at = 0
-        self._halt = halt = threading.Event()
-        self._block = self.device.block  # as it is written; read() can give smaller ones
-        blocks: queue.Queue = queue.Queue(maxsize=max(10, round(self.QUEUE_S * rate / self._block)))
-        self.listening = True
-        self._threads = [threading.Thread(target=self._look_before, args=(halt,), name="leader", daemon=True),
-                         threading.Thread(target=self._read_loop, args=(halt, blocks), name="read board", daemon=True),
-                         threading.Thread(target=self._write_loop, args=(blocks, rate), name="write", daemon=True)]
-        for t in self._threads:
-            t.start()
+        try:
+            rate = self.device.rate
+            self.follower.restart()
+            if self.giver is not None:
+                self.giver.begin(self.cfg["channels"], rate)
+            self.stim.listen()
+            self.training.listen()
+            self.events.listen()
+            self.outside.listen(rate)
+            with self._lock:
+                self._bin = max(1, round(2 * rate / SHOWN_HZ))
+                self._shown_rate = 2 * rate / self._bin if self._bin > 1 else rate
+                self._rest = np.zeros((0, len(self.cfg["channels"])))
+                self._ring = np.full((max(1, round(self._shown_rate * SHOWN_S)), len(self.cfg["channels"])), np.nan)
+                self._at = 0
+            self._halt = halt = threading.Event()
+            self._block = self.device.block  # as it is written; read() can give smaller ones
+            blocks: queue.Queue = queue.Queue(maxsize=max(10, round(self.QUEUE_S * rate / self._block)))
+            self.listening = True
+            self._threads = [threading.Thread(target=self._look_before, args=(halt,), name="leader", daemon=True),
+                             threading.Thread(target=self._read_loop, args=(halt, blocks), name="read board", daemon=True),
+                             threading.Thread(target=self._write_loop, args=(blocks, rate), name="write", daemon=True)]
+            for t in self._threads:
+                t.start()
+        except Exception:  # nobody reads the board
+            self._halt.set()
+            self.listening = False
+            self.device.stop()
+            raise
         self._msg("Listening.")
 
     def stop(self) -> None:
