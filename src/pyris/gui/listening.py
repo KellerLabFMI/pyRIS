@@ -6,7 +6,7 @@ from __future__ import annotations
 from PySide6 import QtWidgets
 
 from ..engine.files import SPACE, FolderWatch
-from . import theme
+from . import lab_lock, theme
 from .base_window import BaseWindow
 from .detach import seen
 from .ephys.starter import ask_to_end
@@ -50,12 +50,13 @@ class ListeningWindow(BaseWindow):
         self.folder_edit = theme.PathEdit(text)
         self.folder_edit.editingFinished.connect(self._folder_changed)
         layout.addWidget(theme.form_field("Save folder", theme.folder_row(self.folder_edit, self._choose_folder)))
+        lab_lock.folder(self.cfg, self.folder_edit)
         self.folder_watch, self.folder_free = FolderWatch(), theme.Status(short=True)
         layout.addWidget(self.folder_free)
 
     def _folder_changed(self):
         folder = self.folder_edit.text().strip()
-        if folder == self.cfg["save_folder"]:
+        if folder == self.cfg["save_folder"] or self.folder_edit.isReadOnly():
             return
         self.cfg["save_folder"] = folder
         self._disk_t = 0.0

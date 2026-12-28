@@ -5,6 +5,7 @@ import pytest
 from test_twophoton_engine import light, make, until
 
 from pyris import rigs
+from pyris.engine import config
 from pyris.engine.config import load_config
 from pyris.engine.twophoton.devices import WORLD
 from pyris.engine.twophoton.engine import TwoPhotonEngine
@@ -229,7 +230,7 @@ def test_the_voltages_stay_in_the_window_and_begin_where_the_piezo_is(start):
 
 
 def test_no_setup_of_the_lab_has_it():
-    for p in sorted(rigs.RIG_FOLDER.glob("*/rig.yaml")):
+    for p in config.rig_files(rigs.RIG_FOLDER):
         cfg = load_config(p)
         assert not cfg.get("focus_finder", {}).get("offered"), p
 

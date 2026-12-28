@@ -30,7 +30,7 @@ it. In addition it switches the lights and shows one trace for each.
 
 ## For another setup
 
-Copy `rigs/rig1-wf-optostim/photometry/rig.yaml`. Each light is one entry in `lights`: name, wavelength, output, channel of its copy, and whether it is the control.
+Copy `keller-lab-setups/rigs/rig1-wf-optostim/photometry/rig.yaml`. Each light is one entry in `lights`: name, wavelength, output, channel of its copy, and whether it is the control.
 There can be one light or as many as the board has outputs, with or without a control. All settings with their explanation: `src/pyris/engine/photometry/settings.py`.
 
 To separate the lights of any recording that has the copies, also one of the LabVIEW programs:

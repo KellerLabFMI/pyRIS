@@ -222,7 +222,7 @@ Every setup takes its numbers from one folder on the NAS, `stack_id_folder` in t
 
 - **No number twice:** taking a number is creating its file, which the NAS allows only once per name. No lock can be left behind. The file
   says which setup, computer and user took the number, and when.
-- **First number:** 350000 in an empty folder (`stack_id_first`, the same for all setups).
+- **First number:** 350000 in an empty folder (`stack_id_first`, the same for all setups). A lab can enter another one [under `enforce`](setups-and-devices.md#what-to-enforce).
 - **NAS not reachable:** if the folder cannot be reached or does not answer within 15 s, no recording starts. pyRIS does not make the
   folder itself, and there are no spare numbers on the computer yet.
 - **Not used:** a number that was taken but not used stays unused.

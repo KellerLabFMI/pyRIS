@@ -372,15 +372,15 @@ def test_the_window_has_the_panel_only_with_an_output(make):
 
 def test_no_rig_of_the_lab_has_it():
     from pyris import drivers
-    from pyris.engine.config import read_rig
-    for path in (drivers.REPO_ROOT / "rigs").glob("*/rig.yaml"):
+    from pyris.engine.config import read_rig, rig_files
+    for path in rig_files(drivers.REPO_ROOT / "rigs"):
         rig = read_rig(path)
         assert not (rig.get("focus") or {}).get("analog_line") and (rig.get("splitter") or {}).get("layout", "none") == "none", path
 
 
 def test_settings_show_it_for_new_setups_only():
     from pyris import rigs
-    from pyris.engine import newrig
+    from pyris.engine import config, newrig
     from pyris.gui.settings_page import default_sections
     ours = {"Focus steps", "Image splitter"}
 
@@ -388,7 +388,7 @@ def test_settings_show_it_for_new_setups_only():
         return ours & {s[0] for s in default_sections(cfg)}
 
     seen = 0
-    for path in rigs.RIG_FOLDER.rglob("rig.yaml"):
+    for path in config.rig_files(rigs.RIG_FOLDER, "**/rig.yaml"):
         cfg = load_config(path)
         if cfg["rig"].get("engine", "widefield") == "widefield":
             seen += 1

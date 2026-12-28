@@ -15,7 +15,7 @@ from ...engine.fiber import stimulation
 from ...engine.timing import full_roi
 from labstyle import SIZE
 
-from .. import theme
+from .. import lab_lock, theme
 from ..detach import seen
 from ..main_window import MainWindow, _MsAxis, _SettingsColumn
 from ..regions import go_on
@@ -158,6 +158,7 @@ class FiberWindow(MainWindow):
     def _build_recording(self):
         super()._build_recording()
         self.folder.setToolTip(self._save_folder_tip(".tif", "_config.h5, _aux.h5"))
+        lab_lock.folder(self.cfg, self.folder)
         old = self.duration
         self.duration = DurationField(self.cfg["acquisition"]["duration_s"])
         self.duration.setFixedHeight(SIZE["control_height"])

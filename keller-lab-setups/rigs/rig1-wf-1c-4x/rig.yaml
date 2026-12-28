@@ -1,0 +1,34 @@
+# Setup rig1-wf-1c-4x. Its devices are entered, the wiring in part (boards and LED lines, LabVIEW settings,
+# not checked on the setup): work through TODO.md beside this file.
+# rigs/rig1-wf-2c/rig.yaml shows every setting with its explanation; what is not said here has the program's default.
+# Four widefield setups on one computer, A to D: each has its own camera, its own NI board on USB and its own LED.
+# This file holds what they share; <A to D>/rig.yaml what differs. The VR controllers and the displays are its parts, folders vrcontrol and vr. Each is acquired by itself, with its own stack IDs.
+rig:
+  title: "Widefield, four setups A to D, one camera each"
+  engine: widefield
+  room: rig1
+  setup: Widefield 4x parallel
+  machines:  # which modules are on which: src/pyris/engine/machines.py
+    main: [imaging, vr, behaviour, training, auxrec]
+  computers: []  # Windows name of the setup's PC: in the lab's private settings
+  ready: false  # true once the wiring is entered; until then only simulated devices
+hardware:
+  camera: auto
+  usual_camera: pco-panda-42  # tried first, and simulated
+  board: ni-usb-6001  # NI MAX, 26 December 2026. Lines by software only, enough for one LED that stays on
+  laser: auto
+  opto: false
+cameras:
+- {suffix: ch525, serial: 0, led: 0, installed: true}
+- {suffix: ch610, serial: 0, led: 0, installed: false}  # this setup has one camera
+board:
+  recording_trigger_line: port0/line0  # pyRIS start trigger out, to the auxiliary recorder; LabVIEW: loSt.trigger_line, the same on each board
+  frames_started_by: camera  # no trigger input in use: it runs at its own rate. One LED stays on, so no signal has to come back
+leds:  # LabVIEW: rms.led_shutter, the same line on each of the four boards
+- {name: LED 470, do_line: port0/line1, suffix: ch525, center_nm: 470, fwhm_nm: 25}
+acquisition:
+  channel_mode: single
+  mode: simultaneous  # one LED: on during the whole recording
+
+# The virtual reality and the VR controller that belong to this setup, and on which computer each is (imaging or aux). Page VR controller
+vr: {rig1-wf-1c-4x: imaging}  # its parts vrcontrol and vr
