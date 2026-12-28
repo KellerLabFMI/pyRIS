@@ -142,7 +142,7 @@ The setups that come with pyRIS, those of the Keller lab, are listed with their 
 | [Microcontrollers](docs/microcontrollers.md) | Arduino, Teensy, Raspberry Pi Pico or ESP32 for valves, lights, inputs and camera triggers; untested |
 | [Other boards](docs/other-boards.md) | LabJack, Measurement Computing, Bpod and CED 1401 in place of the NI board of the auxiliary recorder, AlazarTech for the detectors of a two-photon microscope; untested |
 | [Widefield](docs/widefield.md) | the widefield window: imaging modes, opto stimulation, optics, several setups in one window |
-| [Spinning disk and confocal](docs/confocal.md) | for new setups: disk units, a pulsed laser as the light of a camera, volumes with a tunable lens or piezo, image splitters, a pinhole for a scan head |
+| [Spinning disk and confocal](docs/confocal.md) | for new setups: disk units, a pulsed laser as the light of a camera, volumes with a tunable lens or piezo, image splitters, a scan head with one photon, with a pinhole or without one |
 | [Fiber photometry](docs/fiber.md) | the fiber window: fibers, fiber scan, stimulation protocols |
 | [Miniscope](docs/miniscope.md) | one-photon imaging of a freely moving mouse: head orientation, commutator, arena camera. For new setups, not tried with a real one |
 | [The window](docs/window.md) | what all share: contrast, profiles, data viewer, settings, detached windows, reporting an error |

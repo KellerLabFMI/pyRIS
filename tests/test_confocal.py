@@ -561,7 +561,7 @@ def test_power_and_laser_have_the_settings_that_their_drivers_know():
     """Those of the two-photon setups: a key that a new driver there needs must not be missing here."""
     ours, theirs = defaults("widefield"), defaults("twophoton")
     with_mirrors = {"curve", "timed", "clock_in", "dark_return", "ahead_s", "ahead_recording_s"}  # a camera setup has no mirrors to switch it with (beam.py)
-    of_a_pulse = {"max_pulse_nj", "max_focus_nj", "photons", "pulse_mhz", "attenuation_um"}  # for one focus with few and strong pulses, not for the many of a disk
+    of_a_pulse = {"max_pulse_nj", "max_focus_nj", "photons", "pulse_mhz", "attenuation_um", "max_one_photon_mw"}  # for one focus with few and strong pulses, not for the many of a disk
     for kind in ("power", "imaging_laser"):
         assert set(theirs[kind]) - with_mirrors - of_a_pulse == set(ours[kind])
 
@@ -671,7 +671,7 @@ def test_pinhole_in_the_two_photon_window(tmp_path):
         poll(e, lambda: e.state == "idle" and e.links["pinhole"].connected)
         p = PinholePanel(e)
         p.update_state()
-        assert [p.size.itemText(i) for i in range(p.size.count())] == ["25 µm", "50 µm"]
+        assert [p.size.itemText(i) for i in range(p.size.count())] == ["25 µm", "50 µm", "No pinhole"]
         e.set_pinhole(50)
         poll(e, lambda: e.links["pinhole"].state.get("um") == 50)
         assert e._settings_now()["pinhole"]["airy"] == pytest.approx(0.985, abs=0.001)

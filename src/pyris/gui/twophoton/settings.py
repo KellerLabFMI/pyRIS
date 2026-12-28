@@ -5,6 +5,7 @@ from __future__ import annotations
 from ...drivers import catalogue, choices, devices, drivers, kinds, load, named
 from ...engine.twophoton.engine import NAMES
 from ...engine.twophoton.scan import BOARD, GALVOS, LASER, MEMS, MIRRORS, MOST_TURN_PERCENT, RESONANT, by_laser, why_not
+from ...engine.twophoton.settings import with_piezo
 from ..ephys_traces import SETTING as EPHYS_FOLDERS
 from ..image_panel import FLIP_NOTE
 from ..settings_page import LIVE, RESTART, _Field as F, file_limit, nwb_file, own_ending, record_nwb, where_the_laser_is
@@ -75,7 +76,7 @@ def _scanner(cfg: dict) -> list:
             F(("scanner", "opto_line"), "Opto laser: digital line of the pulses"),
             F(("scanner", "shutter_line"), "Shutter line"),
             F(("scanner", "shutter_open_ms"), "Shutter opens in", "float", lo=0, hi=1000, suffix=" ms"),
-            *(_lens(cfg) if cfg["lens"]["present"] else [
+            *(_lens(cfg) if cfg["lens"]["present"] else [] if (cfg.get("rig") or {}).get("made_in_pyris") and not with_piezo(cfg) else [
                 F(("scanner", "piezo"), "Piezo output"), F(("piezo", "um_per_v"), "Piezo µm per volt", "number"),
                 F(("piezo", "more_volts"), "With more volts the piezo moves the objective", "choice", [(None, "not known"), ("deeper", "deeper"), ("higher", "higher")]),
                 F(("piezo", "limit_v"), "Piezo lowest and highest voltage (refused outside)", "pair"),
@@ -197,8 +198,10 @@ def _lifetime(cfg: dict) -> list:
 
 def _pulses() -> list:
     """Of the imaging laser. For lasers with few pulses, where the mean power does not say how strong each one is."""
-    return [F(("imaging_laser", "photons"), "A molecule is excited by", "choice", [(2, "Two photons"), (3, "Three photons")],
-              tip="For the Optics page and the size of the focus"),
+    return [F(("imaging_laser", "photons"), "A molecule is excited by", "choice", [(1, "One photon"), (2, "Two photons"), (3, "Three photons")],
+              tip="For the Optics page, the size of the focus and the limit below. One photon: with a pinhole, or without one"),
+            F(("power", "max_one_photon_mw"), "Highest power at the sample with one photon (mW)", "number",
+              tip="Refused above. Far less than with two photons. Needed for one photon and for visible light: without it there is no light"),
             F(("imaging_laser", "pulse_mhz"), "Pulses of light at the sample (MHz)", "number", tip="Behind the pulse picker. 1 MHz is one pulse per µs"),
             F(("power", "max_pulse_nj"), "Highest energy of a pulse at the surface (nJ)", "number", tip="Refused above. mW divided by MHz. Empty: only the limit in mW"),
             F(("power", "max_focus_nj"), "Highest energy of a pulse at the focus (nJ)", "number",
@@ -407,7 +410,7 @@ def sections(cfg: dict) -> list[tuple]:
             F(("power", "full_v"), "Pockels cell: volts with the most light", "number"),
             *(_timed(cfg) if made else [])]),
         *([("Pinhole", ("pinhole",), RESTART, [
-            F(("pinhole", "sizes_um"), "Sizes (µm), in the order of the positions", "list"),
+            F(("pinhole", "sizes_um"), "Sizes (µm), in the order of the positions. 0: none there", "list"),
             F(("pinhole", "library_folder"), "Folder of the Thorlabs library"),
             F(("pinhole", "emission_nm"), "Emission wavelength (nm)", "number", tip="For the size in Airy units, with the two below"),
             F(("pinhole", "magnification"), "Magnification between sample and pinhole", "number"),

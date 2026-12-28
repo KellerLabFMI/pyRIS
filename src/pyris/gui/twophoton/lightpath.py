@@ -141,7 +141,8 @@ class TwoPhotonLightPath(LightPathView):
                 n += 1
         if not n:
             self._beam(_dedupe([D, (B[0] - 75, D[1]), (B[0] - 75, B[1])]), dim, 1.5, dash=True, arrow=False)
-        box("blocker", *B, *part(scope.get("blocker"), "no infrared blocker"), w=150, tooltip="Infrared blocking filter: keeps the "
+        box("blocker", *B, *part(scope.get("blocker"), "no laser blocker" if res["photons"] == 1 else "no infrared blocker"), w=150,
+            tooltip=f"{'Blocking' if res['photons'] == 1 else 'Infrared blocking'} filter: keeps the "
             "scattered laser light from the PMTs")
         if split:
             off = (0.0, -80.0)

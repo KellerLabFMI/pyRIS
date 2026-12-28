@@ -130,3 +130,24 @@ def test_every_part_can_be_loaded(monkeypatch):
     monkeypatch.setattr("pkgutil.walk_packages", lambda *_, **__: [])  # all of them: only in the installed program (packaging/try_installer.py)
     monkeypatch.setattr(added, "CHOICES", {"none": ("", ("no_such_package",))})
     assert installed.check() == 0
+
+
+def test_a_licence_that_nobody_has_looked_at_stops_the_installer(tmp_path, monkeypatch):
+    class Package:
+        version, files = "1.0", ()
+
+        def __init__(self, licence):
+            self.metadata = type("About", (dict,), {"get_all": lambda self, key, other=None: other, "__missing__": lambda self, key: None})(Name="secret", License=licence)
+    for licence in ("All rights reserved", "Proprietary", "GPL-2.0-only", ""):
+        monkeypatch.setattr("importlib.metadata.distributions", lambda licence=licence: [Package(licence)])
+        with pytest.raises(SystemExit, match="secret"):
+            prepare.licences(tmp_path)
+
+
+def test_what_is_kept_out_and_whose_licences_are_there():
+    lock = {p["name"]: p["version"] for p in tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))["package"]}
+    have = {f.name.lower() for f in (ROOT / "packaging" / "licences").glob("*.txt")}
+    for name in prepare.OWN_TEXT:  # a new version of one of these needs its texts anew
+        assert {f"{name}-{lock[name]}.txt", f"{name.replace('-', '_')}-{lock[name]}.txt"} & have
+    assert prepare.kept_out("hdf5plugin/plugins/libh5sz.dll") and prepare.kept_out("imagecodecs/_heif.pyd")
+    assert not prepare.kept_out("hdf5plugin/plugins/libh5zstd.dll") and not prepare.kept_out("libportaudio64bit.dll")

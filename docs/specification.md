@@ -1658,17 +1658,22 @@ not hit the button that comes in its place. Its image is what *Find reference*, 
 
 - *Save here* saves the location with the images of the running live view: in the folder of the mouse, or without a mouse as a `_rois.json` in the folder for
   records, whose path is in `stage.yaml` (`kept`). Without Live a location of the setup is saved without an image. While the stage is at the chosen location
-  (within 5 µm) the button is *New image* and replaces only its image.
+  (within 5 µm) the button is *Replace reference* (without an image yet: *Add reference*) and
+  replaces only its image and its position. It asks first, as deleting a
+  location does. Each of these questions says in a few lines what pyRIS recommends and why.
 - *Load* shows everything that was saved with a recording; its cross goes back to the own list. In it only recordings have an image of their own: for the other
   places that of the file stays the reference.
-- *Here it is* moves all locations of the list, also those of the setup without a mouse.
+- *Here it is* moves all locations of the list, also those of the setup without a mouse. A warning says before by how much (`Finder.here`), and Cancel is
+  the default. Without a mouse the old positions are replaced in `stage.yaml`; with one the files of earlier sessions stay.
 - *Then check* beside *Go to* starts the comparison on arrival; not if the way ended elsewhere.
 
 - *Values*: always the change from the present position of the stage to the best match, so they get smaller on the way there. The sign is that of the
   position on the Stage panel; the word beside it (right, down, deeper) is the arrow button that does it, also in a flipped view. The direction comes from
   *Calibrate*, so it does not matter which way an axis counts. The turn of the tissue is shown and never corrected.
-- *Saved locations stay* when one of them is checked. They move with a measurement only while they are held back, after the mouse was mounted again. If a
-  check shows that the mouse has slipped: *Move there*, then *Here it is* moves all of them.
+- *Saved locations stay* when one of them is checked. No measurement changes them by itself. If the place was found clearly, but not where it was saved
+  (more than `DRIFT`, 2 µm in x and y, 3 µm in z, or 0.5 degrees; always while they are held back, after the mouse was mounted again), the change is in
+  `Finder.proposed`; the window asks, and only `Finder.change_places` updates them. A depth that was not measured is not changed. After a no it is not asked
+  again on *Move there*; after a yes, what is left then is corrected without asking again, up to 5 µm (`LEFT_UM`). If it is seen by eye that the mouse has slipped: *Move there*, then *Here it is* moves all of them.
 - *Preview*: *Show saved image* shows it in place of the live one, *Lay over live image* over it. Every
   channel keeps its colour and the reference gets the opposite one (magenta over green, cyan over red), so that it is white where they agree; for grey, magma and
   pale or dark colours it is magenta over green. The channels are side by side meanwhile. It works while the stage is moved by hand. Display only.
@@ -1691,7 +1696,8 @@ at every start, so that no mouse is taken over from the last user.
   recording, the angle of its images (`turned`) and `site_id`, the first stack ID recorded there. It has no positions of a controller: these are only in
   `stage_<setup>.yaml`, which is why every setup has its own.
 - *Mounted again*: all positions are off by the same shift and turn. Go to, kept z, new places and recording at several locations are refused until one
-  place was found, with *Measure shift*, *Here it is*, or *Not moved* if the mouse was not taken out. Then all places move with it (`MousePlaces.found`).
+  place was found, with *Measure shift*, *Here it is*, or *Not moved* if the mouse was not taken out. Then all places move with it (`MousePlaces.found`),
+  once the user said yes to the warning.
   *Set origin* asks in this state whether this is the old origin (all places move with it) or a new one (the list begins again).
 - *Another setup*: ways are converted with the calibrations of both (`between`), images are scaled to its pixels (`rescaled`). So it has to be
   calibrated first. This assumes that no setup shows the tissue as a mirror image of the other. Power and gain are not taken over.

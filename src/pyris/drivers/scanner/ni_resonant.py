@@ -25,6 +25,7 @@ from ...engine.twophoton.beam import same_beam, timed, why_not
 from ...engine.twophoton.devices import Device, Scanner, do_all
 from ...engine.twophoton.flicker import is_timed, pattern, problem
 from ...engine.twophoton.scan import waveforms
+from ...engine.twophoton.settings import with_piezo
 from .. import devices
 from ..ni_aim import AimOutput
 from ..ni_light import LightOutput, dark as no_light, missing as not_entered
@@ -332,6 +333,15 @@ AIM = (  # a scan head for the opto laser, see ../ni_aim.py
 )
 
 
+def _module(cfg) -> bool:
+    """The piezo is a module of this setup (../piezo/), made with New setup."""
+    return bool(cfg["rig"].get("made_in_pyris"))
+
+
+PIEZO = Wire("scanner.piezo", "Piezo", "ao", needed=lambda cfg: _module(cfg) and with_piezo(cfg), applies=lambda cfg: not _module(cfg) or with_piezo(cfg),
+             hint="The input of its controller. Without it there are no layers")
+
+
 class NiResonant(Scanner):
     driver, title = "ni_resonant", "Resonant scanner on an NI board"
     wiring = (
@@ -342,7 +352,7 @@ class NiResonant(Scanner):
         Wire("scanner.galvo_y", "Galvo y", "ao"),
         Wire("scanner.shutter_line", "Shutter of the imaging laser", "do"),
         Wire("scanner.line_clock_in", "Line pulse of the FPGA card", "terminal", full=True),
-        Wire("scanner.piezo", "Piezo", "ao", needed=False, hint="Without it there are no layers"),
+        PIEZO,
         Wire("scanner.opto_line", "TTL input of the opto laser", "do_timed", applies=own_laser),
         Wire("scanner.opto_counters.*", "Free counter for the opto pulses", "counter", needed=False, applies=own_laser,
              hint="Two, for light in the turn-round of the lines only"),

@@ -1,0 +1,14 @@
+# The laser itself is the device "Laser of one wavelength, or run by hand" (fixed-laser), where its wavelength is entered.
+name: Power of an OBIS
+what: "Laser power of a Coherent OBIS (LX, LS), set over its own cable, for one-photon scanning without a modulator"
+kind: power
+driver: obis
+automatic: false
+engines: [twophoton]
+settings: {}
+details:
+  Connection: "USB or RS-232, as a COM port"
+limits:
+  - "Constant light: it cannot be dark while the mirrors turn round, or change with each line. A Pockels cell or AOM can."
+  - "The shutter of the microscope has to open and close the beam."
+  - "The light comes about 5 s after 0 %, a rule for laser safety."

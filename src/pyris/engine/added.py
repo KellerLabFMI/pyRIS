@@ -1,6 +1,6 @@
 """An installed pyRIS (packaging/): its version, and the packages that are added on the user's computer.
 
-Some packages of makers bring libraries that may not be handed on together with pyRIS (GPL-3.0). The installer downloads them from PyPI if they are
+Some packages of makers bring libraries that may not be handed on together with pyRIS (GPL-3.0), or whose source code is not published. The installer downloads them from PyPI if they are
 ticked there. By hand, with the program for the command line in the folder of pyRIS:
 
     pyris-console --add pco
@@ -23,6 +23,8 @@ CHOICES = {  # what is added together: (as the installer calls it, packages)
     "harvesters": ("GenICam cameras (Basler, FLIR, Allied Vision)", ("harvesters", "genicam")),
     "pyxdaq": ("XDAQ of KonteX", ("pyxdaq", "pylibxdaq")),
     "brainflow": ("EEG amplifiers for people (BrainFlow)", ("brainflow",)),
+    "sensapex": ("Micromanipulators of Sensapex", ("sensapex",)),
+    "sonpy": ("Spike2 files of CED (.smrx)", ("sonpy",)),
 }
 FOLDER = own_process.ROOT / "packages"
 VERSION_FILE = own_process.ROOT / "version.txt"
