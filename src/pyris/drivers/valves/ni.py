@@ -22,6 +22,11 @@ from ...engine.licks.valves import Valves, is_counter, split_line
 RATE = 10000.0  # steps of 0.1 ms on port0
 
 
+def look(_lines) -> None:
+    """What set_low() needs, see last_resort.py."""
+    import nidaqmx  # noqa: F401
+
+
 def set_low(lines) -> None:
     """(digital lines, counters), by another process than the program: see last_resort.py."""
     import nidaqmx
@@ -69,7 +74,7 @@ class NiValves(Valves):
         self._tasks: dict = {}  # counter, or name of a board for its port0 -> task
         self._rows: dict = {}  # name of a board -> its lines, in the order of its task
         self._used: tuple = ([], [])  # digital lines, counters: all that were touched
-        self._last_resort = LastResort(__name__)
+        self._last_resort = LastResort(__name__, "water and air puffs", lambda text, level: self.tell and self.tell(text, level))
 
     def open(self) -> str:
         import nidaqmx

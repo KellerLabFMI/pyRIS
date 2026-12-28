@@ -29,7 +29,7 @@ class Guard:
 
     def __init__(self, cfg: dict):
         self.cfg, self.kinds, self._process = cfg, [], None
-        self._watcher, self._lock = LastResort(__name__), threading.Lock()  # each device is connected in a thread of its own
+        self._watcher, self._lock = LastResort(__name__, "lights, lasers and PMTs"), threading.Lock()  # each device is connected in a thread of its own
 
     def follow(self, process) -> None:
         """This process has the light. If it still records when the program is gone (alone.py), the devices stay on until it has ended."""
@@ -43,12 +43,13 @@ class Guard:
         if drivers.is_simulated(self.cfg, "modulation" if kind == LIGHTS else kind):
             return
         with self._lock:
+            self._watcher.tell = tell
             if kind not in self.kinds:
                 self.kinds.append(kind)
             try:
                 self._watch()
             except Exception as error:  # the device works without it
-                tell(f"If pyRIS crashes, nothing will switch this off: {error}", "WARN")
+                tell(f"If pyRIS crashes, nothing will switch this off: {error}", "ERROR")
 
     def _watch(self) -> None:
         what = {"cfg": self._settings(), "kinds": self.kinds, "program": os.getpid(), "process": self._process}
@@ -64,15 +65,6 @@ class Guard:
         with self._lock:
             self._watcher.close()
             self.kinds = []
-
-
-def _note(lines: list[str]) -> None:
-    """For the log of the next start."""
-    try:
-        with open(journal.FOLDER / journal.AFTER, "a", encoding="utf-8") as f:
-            f.writelines(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {line}\n" for line in lines)
-    except OSError:
-        pass
 
 
 def _plain(value):
@@ -91,6 +83,14 @@ def _wait_for_recording(what: dict) -> None:
         time.sleep(0.2)
 
 
+def look(what: dict) -> None:
+    """Loads the drivers that set_low() will need."""
+    for kind in what["kinds"]:
+        name = what["cfg"]["hardware"].get(kind)
+        if kind != LIGHTS and name in drivers.drivers(kind):
+            drivers.load(kind, name)
+
+
 def set_low(what: dict) -> None:
     """The work of the process, see last_resort.main. Every device, also after one that failed; it is asked again if one did."""
     _wait_for_recording(what)
@@ -107,7 +107,7 @@ def set_low(what: dict) -> None:
             done.append(kind)
         except Exception as error:
             failed.append(f"{kind}: {error}")
-    _note([f"Switched off after the end of the program: {', '.join(NAMES[k] for k in done)}"] * bool(done)
+    journal.note_after([f"Switched off after the end of the program: {', '.join(NAMES[k] for k in done)}"] * bool(done)
           + [f"NOT switched off after the end of the program: {f}. Look at the device" for f in failed if f not in told])
     told += failed  # it is tried again for a while, but told once
     what["kinds"] = [k for k in what["kinds"] if any(f.startswith(f"{k}:") for f in failed)]

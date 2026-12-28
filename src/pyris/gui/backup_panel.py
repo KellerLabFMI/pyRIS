@@ -263,7 +263,7 @@ class BackupPanel(theme.Panel):
         box = Box(Box.Icon.Warning, "Backup", f"{why}.", parent=self)
         say = "Enter explog in lab.yaml of Lab-Config, or choose Calliopy without ExpLog." if why == calliopy_backup.NO_EXPLOG else \
             "To go on with the backup, check that Calliopy is configured correctly: it has to be installed, with primary_backup and check_backup, in the Python " \
-            f"that calliopy_python in lab.yaml of Lab-Config names. Now it is looked for in {calliopy_backup.python()}."
+            f"that calliopy_python in lab.yaml of Lab-Config names." + (f" Now it is looked for in {calliopy_backup.python()}." if calliopy_backup.python() else "")
         box.setInformativeText(say + (f"\n\n{calliopy_backup.ONLY_CALLIOPY}." if calliopy_backup.enforced() else ""))
         again = box.addButton("Check again", Box.ButtonRole.AcceptRole)
         no = box.addButton("Cancel", Box.ButtonRole.RejectRole)

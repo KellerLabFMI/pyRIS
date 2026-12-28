@@ -1115,6 +1115,22 @@ def measure_grid():
     return {"find the grid of the slide, MEMS mirror, ms": _shortest(lambda: find_crossings(image), 3) * 1000}
 
 
+def measure_lines():
+    """What the data viewer does to put the lines of both scan directions in line, and live view to see whether they are."""
+    import numpy as np
+    from pyris.engine.twophoton import lines
+    rng = np.random.default_rng(0)
+    images = [np.repeat(rng.integers(0, 2000, (400, 150)), 5, 1).astype(np.int16) for _ in range(4)]
+
+    class Movie:
+        height, width, skip, blank = 400, 750, 0, np.zeros(1000, bool)
+
+        def rows(self, indices, first, last):
+            return (images[i % 4] for i in indices)
+    return {"lines of a two-photon recording compared, ms": _shortest(lambda: lines.measure(Movie()), 3) * 1000,
+            "lines of 20 images put in line, ms": _shortest(lambda: [lines.straight(images[i % 4], 1.3) for i in range(20)], 5) * 1000}
+
+
 def _recording() -> Path:
     import numpy as np
     from pyris.engine.widfile import WidWriter, write_wii

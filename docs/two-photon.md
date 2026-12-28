@@ -51,11 +51,22 @@ The first scan turns the resonant scanner on, and it stays on until the program 
 - *Stand still at each layer* makes it stop at each layer instead, at the depth that the middle of the image has with the steady movement. It then
   moves in the first 150 lines of every image.
 - With one layer the piezo is off and stands at the offset. Volts outside the limits of the setup are refused.
+- **The piezo counts against the allowed travel of fine z**, once its µm per volt and its direction are entered (Settings, *Scanner*) and the travel (Settings,
+  *Stage*). An offset, an amplitude or a test of the output that would bring the objective deeper is refused, and fine z stops that much earlier. pyRIS counts from the
+  highest place of the piezo, because it does not know where it stood when the travel was measured. If less voltage is deeper, 0 V counts too: there the piezo
+  goes when the computer loses its power. As long as something of this is missing, or the stage gives no position, nothing is counted, and the Piezo panel says so.
 
 ### Phase offset
 
 *Phase offset (Line)* brings the two scan directions in line, by hand or with *Measure phase*. It also works during live view. Measure at the start of
 each session: the offset can change between recordings, although no setting was changed.
+
+- **During live view** pyRIS compares the lines about every 10 s. If they are more than half a pixel apart twice in a row, the block says so: press
+  *Measure phase*, which then uses what was found in these images. Nothing is changed by itself, and nothing is compared during a recording, with line averaging, or if the images show too little.
+- **Files that are already recorded:** the Data viewer measures one shift for the whole recording, to a part of a pixel, and shows the lines of both
+  directions in line. *Straight lines* above the images says by how many pixels they were apart; without its tick the images are shown as recorded. This is for the
+  screen only: the file, the traces and what is computed from the file (ROIs of cells, 3D views) stay as recorded. Nothing is moved if the lines fit, if
+  the images show too little to tell, or if the shift changed during the recording. It also works for files of Iris.
 
 Two faults look similar, but one phase offset does not remove them. Hover over the *i* in the block for what to do with the mirrors of the setup:
 
@@ -207,9 +218,10 @@ has to be measured anew, and pyRIS says so.
 - **Overlay** (above the images) lays both channels on top of each other in one image, each with its own colour and contrast, in live
   view and while recording. Press it again for side by side. It is off while fewer than two channels are ticked.
 - **Register** (above the images) takes the movement of the animal out of the images on screen, in live view and while recording. Each image is
-  moved to lie on the mean of the first 20 after the button was pressed; the line above the image says how far the animal has moved since.
+  moved to lie on the mean of the first 60 after the button was pressed; the line above the image says how far the animal has moved since.
   - **Display only.** The files, *Snapshot* and all other pages have the images as they come. An analysis still has to register the files.
-  - *Average* is taken after the images were moved, so it gets sharper.
+  - *Average* is taken after the images were moved, so it gets sharper. It is not needed for a steady image.
+  - In dim images the place of a single one is uncertain, so the ones before it count too: noise does not make the image jump. Clear movement is followed at once.
   - ROIs lie on the registered image, and their live traces follow slow movement. Fast movement stays in the traces.
   - It begins anew when the stage has moved, with another layer, and when the images do not fit any more for about a second. With too little light it
     says "not registered: too little to see" and leaves the images where they are.
@@ -248,6 +260,12 @@ Once only one of the two can send, allow it in Settings, Stage, *Move the stage 
   x and y, 2 mm up, 0.5 mm down and turn by 10 degrees, not farther (Settings, *Stage x, y, rotation* and *Stage z*). For more, press *Leave to box*, look, and press *Take control* again.
 - *Move with pyRIS* opens arrows for x and y, the rotation beside them, and a pair for fine z. A step is 10 µm and 0.2 degrees at
   the start.
+- **If the stage is told to move and its position does not change** for 1.5 s, or it stops before it is there, pyRIS stops it and shows a critical warning in front of all
+  windows: something may be in its way, or its position is not read. Look at the microscope before you press *Take control* again. This needs no image, so it also works
+  between two locations while the light is off. Small steps add up, so it is also noticed while you hold an arrow button. The time and the distance are in Settings, *Stage*.
+- **The images are compared as well,** the last ones before a move with the first ones after it (moves of at least 12 pixels in x and y, or 20 µm in z). If the position changed but the
+  image is the same, the specimen may stick to the objective, or the position is wrong: a critical warning, and the stage is stopped. During a recording, or a series at several locations, pyRIS
+  only warns, and you decide. It needs enough to see in the image, the full field on the screen, and *Register* off. Too dark or too empty: it says nothing.
 - If the stage moves without an order from pyRIS (control box), pyRIS stops it and moves it again only after *Take control*. The panel of
   the controller can do this too: another objective, or several axes at once.
 - **A new zero.** The panel of the controller can also set a new zero. Then the allowed travel and the saved places are wrong. pyRIS cannot ask the controller about it, but it notices that the
@@ -366,6 +384,58 @@ To compare by eye:
 None of this changes the saved locations.
 
 ![A reference found again, with the suggested move](screenshots/twophoton_find_reference.png)
+
+### Find focus (experimental)
+
+> **Tested with simulated tissue only.** The panel is not shown on the setups of the lab. A setup made with **New setup** switches it on in Settings,
+> *Find focus (experimental)*; another one with `focus_finder: {offered: true}` in its `rig.yaml`.
+
+*Find focus* goes through the depths around the present one while the laser scans, and stays at the best one. *Back* returns to the depth from before.
+It needs no extra hardware. If the setup has a piezo (`scanner.piezo`), the piezo moves the focus; otherwise the motorized fine z of the stage does.
+
+> **pyRIS cannot see the objective or the sample.** Nothing moves before you have looked and entered how much free space there is below the objective. If this number is
+> too large, or the µm per volt of the piezo are wrong, no program can prevent a collision. Try the search first with nothing under the objective.
+
+An image with an optical section is sharp at every depth, so choose what the best depth is:
+
+| Look for | Goes to | Use it |
+|---|---|---|
+| Sharpest detail | the depth with the most fine structure | at a new place; also with one photon and no pinhole |
+| Strongest signal | the brightest depth | with two photons, or with a pinhole. Without one the brightness hardly changes with the depth |
+| Like the saved image | the depth that is most like the image of the chosen saved location | to come back to the same cells |
+
+1. Start live view and set the laser power. The search does not change it.
+2. Look at the objective and enter the *Free space below the objective*: at least so much, down to the glass or the sample.
+3. Choose what to look for, and how far to look above and below (*Range*).
+4. Press *Find focus*. The panel then says how much deeper or higher the focus is, or why it went back.
+
+**It goes back to where it was** if no depth is clearly better than the others, if the best one lies at the end of the range, if the image there is not as good as
+in the search, or if the stage was moved meanwhile. Active cells change the image within seconds: more *Images at each depth* (Settings) make the result
+steadier.
+
+- **A piezo at the end of its way can look to one side only.** The panel says which voltages it will look at.
+- **Saved locations hold the place of the stage, not the offset of the piezo.** After a search with the piezo, *Go to* returns to the saved place only
+  with the same offset. Each recording has its offset in the `.ini` (`pyris.piezo_offset_v`).
+
+**To enter once for a piezo** (Settings, *Scanner*), measured with nothing under the objective: how many µm the objective moves for one volt, and whether it goes deeper or
+higher with more volts. Without both the search refuses. It also refuses without the allowed travel of fine z (Settings, *Stage*).
+
+<details>
+<summary>What keeps the objective away from the sample</summary>
+
+- **Free space:** the search refuses a range that needs more. What was used up by going deeper is taken off, also over several searches and by hand. It has to be entered
+  again after a move of more than 500 µm, for another mouse and at every start. It is never saved.
+- **Range:** at most ± 50 µm, whatever the settings say. A range that does not fit is refused.
+- **Piezo and stage together** stay in the allowed travel of fine z. A quarter of the range is added, because a piezo can swing too far after a step. If the piezo
+  goes deeper with *less* voltage, its whole way down to 0 V is added too: there it goes when the computer loses its power.
+- **After a search with the piezo** the found offset is not kept in the profile: at the next start, with another mouse, it could be too deep.
+- **The stage moves during a search with the piezo:** the search ends, and the piezo goes back.
+- *Stop search*, *Stop* and errors: the piezo goes back to where it was, the stage stands still. If the way back fails, the scan ends, which brings it back too.
+- *Back* is refused once the stage or the piezo has moved.
+- The motorized fine z also keeps its own limits: allowed travel, room since *Take control*, first checks, and a stop if it moves without an order.
+- No search during a recording or with several piezo layers. If there is a limit for the energy at the focus (`power.max_focus_nj`), it has to hold at the highest depth too.
+
+</details>
 
 ## Recording at several locations
 

@@ -284,6 +284,7 @@ class LickTraining:
         """Connect the board if that was not done yet; the lines are low."""
         if self.valves is None:
             self.valves, label, _ = drivers.connect(self.cfg, "valves")
+            self.valves.tell = self.e._msg
             self.e._msg(f"Training: {label} is connected.")
         self.valves.use(lines)
         if not self._threads:

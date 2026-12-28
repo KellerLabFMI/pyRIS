@@ -510,7 +510,7 @@ class Run:
         self.windows = list(job.get("means") or [])  # [first, end) of frames whose mean images are wanted (head.py)
         self._mean = [0, None, 0]  # which window, sum, frames
         self.keeper, self._dark_told = None, 0  # of the holograms: pulses that got no light
-        self.grab = None  # {"number", "layer", "from", "left", "halves"}
+        self.grab = None  # {"number", "from", "left", ...}, see take
         first = job.get("segment")
         if first:  # from the very first frame
             self.segment = (first["number"], 0, first["rounds"] * self.plan.layers)
@@ -589,20 +589,27 @@ class Run:
         self.segment = (s["number"], begin * self.plan.layers, (begin + s["rounds"]) * self.plan.layers)
 
     def take(self, s: dict) -> None:
-        """Mean images for the finder: `frames` frames of a layer as they are scanned, `skip` rounds from now. The even and the odd ones apart."""
+        """Mean images for the finder: `frames` frames of a layer as they are scanned, `skip` rounds from now. The even and the odd ones apart.
+        layer None: of every layer, each told as soon as it is complete."""
         begin = -(-(self.scanned + self.digitizer.waiting()) // self.plan.layers) + s["skip"] + 1
-        self.grab = {**s, "from": begin * self.plan.layers, "n": 0,
-                     "sums": np.zeros((2, self.plan.channels, *self.plan.shape), np.int64)}
+        left = range(self.plan.layers) if s["layer"] is None else [min(s["layer"], self.plan.layers - 1)]
+        self.grab = {**s, "from": begin * self.plan.layers, "left": {k: [0, None] for k in left}}  # layer: frames, their sums
 
     def _take(self, i, frame) -> None:
         g = self.grab
-        if i < g["from"] or i % self.plan.layers != min(g["layer"], self.plan.layers - 1):
+        layer = i % self.plan.layers
+        if i < g["from"] or layer not in g["left"]:
             return
-        g["sums"][g["n"] % 2] += frame
-        g["n"] += 1
-        if g["n"] >= 2 * max(1, g["frames"] // 2):
-            self.grab = None
-            self.tell("grabbed", {"number": g["number"], "halves": (g["sums"] / (g["n"] / 2)).astype(np.float32)})
+        n, sums = g["left"][layer]
+        if sums is None:
+            sums = np.zeros((2, self.plan.channels, *self.plan.shape), np.int64)
+        sums[n % 2] += frame
+        g["left"][layer] = [n + 1, sums]
+        if n + 1 >= 2 * max(1, g["frames"] // 2):
+            del g["left"][layer]
+            if not g["left"]:
+                self.grab = None
+            self.tell("grabbed", {"number": g["number"], "layer": layer, "halves": (sums / ((n + 1) / 2)).astype(np.float32)})
 
     def _mean_of(self, i, frame) -> None:
         k, total, n = self._mean
