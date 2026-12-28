@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).parents[1]
-FUNCTIONS = {"behaviour-camera", "find-cells-spines", "human-eeg", "human-fmri-eeg", "person-stimuli", "vr-screen"}  # named after what they do; all others after a device
+FUNCTIONS = {"behaviour-camera", "find-cells-spines", "human-eeg", "human-fmri-eeg", "other-file-formats", "person-stimuli", "vr-screen"}  # named after what they do; all others after a device
 
 EXTRAS = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["optional-dependencies"]
 NOW = set(EXTRAS)

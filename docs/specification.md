@@ -55,6 +55,9 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
 
 - Merged in this order, later wins: `DEFAULTS` → `rigs/<setup>/rig.yaml` → the lab's private settings, one file per computer with sections for its parts (`read_private`; see `setups-and-devices.md`) → `settings.yaml` and `session.yaml` (or the
   profile) → the settings of the device in use from `devices/`. Exception: `laser.max_power_mw` is the lower one.
+- **Signed lab-config** (optional, `signed-lab-config.md`): `lab_signing.py` (Ed25519, lists of admins that sign each other), `lab_trust.py` (the list that only an administrator of the computer
+  can change; if it exists, signatures are checked), `lab_shared.py` (takes over only what is signed and not older) and `lab_admin.py` (what an admin does). `config.private_folder()` is then the last signed version,
+  told to all processes by an environment variable. A missing or wrong signature never keeps a setup from recording: the administrator's file holds a whole signed version.
 - `drivers.connect` opens a device where it lives (camera and board in their processes, the laser in the engine) and
   reports which one it is; the engine then applies the same settings, so both sides plan with the same numbers.
 - `Driver.check_identity` compares the device's own name with `match` before anything is set on it.
@@ -962,13 +965,17 @@ after a restart because devices are opened at start.
 - **Registered live images** (`engine/registration.py`, button *Register*, `display.register`; issue #419), for the screen only. `OnlineRegistration` runs in one thread of the
   window, not in a process that acquires, and keeps only the newest image of each group (all channels of a scan, or one camera), so nothing waits for it. It gets the
   copies that the window has anyway: when the recording is behind, no images come, and it rests too. `Reference.find` is the comparison of the cell search
-  (`zstack.Aligner`), without waves longer than `SLOW` pixels, which are light and activity; images above 768 pixels are compared 2 or 4 times smaller. The channel in which
-  the place is clearest decides for all. Measured on 4 cores without a graphics card: about 4 ms per channel of 386 x 750 pixels, 25 ms for 2048 x 2048.
-  An image is moved as the median of the last three says (`STEADY`), one image late at most, because with few photons the place found jumps by a pixel or two. Checked with
-  frames that the registration had not seen, in the 15 s with the most movement of 10 real two-photon recordings: with movement of several pixels the images lie clearly better on
-  each other, with hardly any (or very few photons) as well as without registration. Without the median, 3 of the 10 became slightly worse.
+  (`zstack.Aligner`), without waves longer than `SLOW` pixels, which are light and activity; images above 768 pixels are compared 2 or 4 times smaller. A channel in which
+  nothing stands out is left out. Measured on 4 cores without a graphics card: about 6 ms per channel of 386 x 750 pixels, 26 ms for 2048 x 2048.
+  **Dim images:** the best place of one image with few photons is wrong by a pixel or two, so an image moved by it jumps although the animal is still. The median of three
+  (as it was at first) hid only part of that, and came one image late for fast movement. Now each frequency counts by how far the reference stands out of the noise there,
+  and how likely each place is is carried on from image to image (`Reference._go`): `COST` for each pixel the animal goes on, `FAR` at most. A bright image decides alone, of
+  dim ones several count together. The whole pixels on screen change only when the place is clearly another one (`STAYS`). Measured with a dim two-photon recording, 15
+  images per second, single images: with simulated photons and no movement 72 % of the images were shown 1 pixel off before, none now. In its real movement (off by 2.4 and
+  1.6 pixels rms without registration) they lie 0.6 and 0.5 pixels off, before 0.9 and 1.2; that is measured against the same comparison with a better reference. The mean of 4
+  images as they come would be steady too, but lies 1.3 and 1.4 pixels off, because it lags behind.
   Two-photon: while it is on, the acquisition process averages only the frames between two images on screen, the window the rest after they were moved
-  (`TwoPhotonEngine._display`). `set_registered` tells the engine the median shift of the last second, at most twice per second; `regions_now` are the ROIs where
+  (`TwoPhotonEngine._display`). `set_registered` tells the engine the median of the shifts on screen over the last second, at most twice per second; `regions_now` are the ROIs where
   their cells are in the frames as they come, for the live traces and for opto targets made from ROIs. `simulation.moves_px` makes the simulated animal move.
 - `simulation.lose_frames: [40, 41]` makes the simulated cameras lose these images, to test the counting.
 - `simulation.prerendered: true` lets the simulated cameras keep up with the full data rate for such tests.
@@ -1172,13 +1179,31 @@ Issue #665; for users: `docs/human-recordings.md`. Only the data viewer reads su
 - *NAS.* `user_folder` is in `rigs/lab.yaml`, not in a `rig.yaml`, because the user is chosen before the setup. A relative path is a dummy and is
   made; a real folder never is, because a wrong path would look like a lab without users. A thread compares both places at the start and after each save;
   every 30 s while the NAS does not answer. `on_server.json` has the hash of each file when both places had the same: so it is known
-  which side changed, whatever the clocks say. If both did, the later `saved` wins and the other goes to `users/.replaced`.
-  A deleted file goes to `.deleted` in both places; only if it is found there is it deleted on the next computer, so a NAS that was emptied deletes nothing.
+  which side changed, whatever the clocks say. If both did, the later `saved` wins and the other goes to `users/<user>/.replaced`.
+  A deleted file goes to `users/<user>/.deleted` in both places; only if it is found there is it deleted on the next computer, so a NAS that was emptied deletes nothing.
   A damaged file never replaces a good one.
+- *Who may change what* (`engine/rights.py`, 2026-12-28). `rights.why_not(user, root)` is asked in one place each: `users.save`, `users.delete`, `profiles.save`,
+  `profiles.update`, `viewing.keep`. There are two reasons, and the same consequences. (1) The user has a PIN that was not entered: `user.yaml` has a salted hash
+  (PBKDF2), and which PINs were entered is only in memory, until another user is opened. (2) The file server refuses this Windows account: `Sync` opens one file of each
+  user there for writing and closes it again, which changes nothing, and keeps the answer in `on_server.json` for a start without the server.
+- A profile that may not be changed opens as usual. `profiles.update` (Apply in Settings and the like) then keeps the sections in memory (`_only_here`), never raises, and
+  so never disturbs a recording. Closing asks nothing. `profiles.rewrite`, by which profiles follow a changed setup, passes a PIN, because it changes nobody's choice.
+- What the server refuses for one user does not stop the files of the others. For a user who may only be read, the file on the server counts; a change made here goes to
+  `.replaced`. Everything of a user is in one folder, so that the rights can be set there (`docs/file-server.md`).
+- *A user as a zip* (`engine/userzip.py`, `gui/zip_dialog.py`). The file is treated as coming from a stranger: fixed names, sizes, no aliases, nothing unpacked to the disk, no
+  path on another computer is even looked at. An import never changes wiring, devices or limits, also not after a question (decided 2026-12-28). So a profile is not copied but
+  made anew: it begins as that of a new user on the setup here and takes over what `FREE` names, and what `WIRED` names if all device settings other than limits are the same.
+  A setting that is in neither list, such as one of a later version, stays as it is here. `tests/test_userzip.py` changes every value of a profile of every setup and looks at
+  what comes through.
+- *Several Windows accounts on one computer* (`engine/accounts.py`): the temporary folder belongs to one account, so the marks "records now", "goes on alone" and "has this
+  setup open" are in `%ProgramData%\pyRIS`. Each account writes its own files there. Calibrations stay in the folder of each installation.
 - *Themes.* `gui/themes.yaml` gives other values to the colour roles of labstyle, which stays an unchanged copy. `theme.wear` puts them
   into its `COLOR` and applies the style again. Painted items keep the colours they were made with, so an open window is made anew.
   Sizes, fonts, plot lines and image colours are the same in all, and so is the meaning of each colour (tested).
   This departs from the lab's guidelines, which have one look: decided for pyRIS on 2026-12-24.
+- *Themes of a user* are in `user.yaml` (`themes`: name, the theme it began with, only the changed colours) and go where that file goes. `theme.own` makes
+  themes of them: codes that are damaged count as not changed, and the roles that nobody chooses (hover, disabled, text on a fill) follow from the chosen
+  ones. `own_theme.problem` holds the rules of the editor: least contrast, and the hue of OK, warning and error. `users.save` keeps what it does not know in the file.
 - Saved at once: Apply in Settings, Save session, changes on the Optics page. Everything else with Update, or
   when closing (asked if something changed). Device settings applied but waiting for a restart are included.
 - Not kept: mouse ID and notes (a recording must not get the last animal's ID by mistake) and the stimulation plan
@@ -1253,8 +1278,11 @@ Issue #665; for users: `docs/human-recordings.md`. Only the data viewer reads su
   stimulation log with times from its own first trigger. `_acq.json` "recording" and the .wii say which file of which
   recording it is and its first frame. `arrival_s` and the camera counter run on over all files, so a loss between two
   files is seen. The acquisition-active output stays high from the first to the last file.
-- When a file is finished the frames are checked. More than `storage.max_lost_percent` (1 %) lost, or any error,
+- When a file is finished the frames are checked. More than `storage.max_lost_percent` (1 %) lost
   ends the recording; the few frames already in the next file are kept. Camera, board and write errors end it at once.
+- What is not raw data never ends or holds it. The details of a finished file (`_acq.json`, stimulation log, reference images) are saved once their
+  folders have answered (`files.SavedLater`): with a full system disk or a file server that hangs they are tried again every 10 s and at the end.
+  Tables beside the images (`growing.LinesBeside`, list of lost frames) are written by threads of their own.
 - Online compression: one process per channel takes the files one after the other.
 - The data viewer offers during a recording only its finished files and never opens one by itself. It reads at most 80 MB/s,
   and pauses for 10 s when more than 4 frames wait in a camera or for the disk (`Engine._playback_waits`).
@@ -1415,9 +1443,16 @@ the middle of the 41.7 µs of a line. Both channels are always sent, one 32 bit 
 compares the driver with the real bitfiles if `PYRIS_BITFILES` names their folder (they are not in this repository).
 
 **Line offset.** Samples added to `digitizer.start_delay`. One sample more moves the lines of one direction to the left and those
-of the other to the right, so the two are 2 / `samples_per_pixel` pixels further apart. *Measure* compares every second line
-with the mean of its neighbours (`scan.line_shift`) and refuses if they are not alike. It can change in live view, not during a
+of the other to the right, so the two are 2 / `samples_per_pixel` pixels further apart. *Measure phase* compares every second line
+with the mean of its neighbours (`scan.line_shift`) and refuses if they are not alike. Before that the lines are smoothed over 5 pixels and their mean over 51 is
+taken away: with brightness that changes slowly along the lines, and is not quite the same in both directions, the shift came out wrong by some tenths of a pixel. It can change in live view, not during a
 recording. The `.ini` has the sum in `CRS.startdelay` and the offset in `pyris.line_offset`.
+
+`twophoton/lines.py` uses the same comparison twice more, for the screen only. In live view `PhaseWatch` adds up 15 images every 10 s and compares their lines in
+a thread of its own; the window says so after two measurements above 0.5 pixels that agree, and never while something is recorded. In the Data viewer the
+`Player` measures one shift per recording in the thread that also calculates the medians (20 moments of 30 images; the first and the second half must agree within
+0.4 pixels, otherwise nothing is moved), gives way to a recording, and moves each direction by half of it in the thread that reads the images. A
+file is left alone if its lines were averaged or if its frames have an odd number of lines, because the directions then change places in every frame.
 
 **What is recorded** (`acquisition.py`). A list of segments, each a number of rounds at one depth (a round: one frame of each piezo
 layer). A thread moves the stage and sets power and gain; then the acquisition process saves the wanted number of frames,

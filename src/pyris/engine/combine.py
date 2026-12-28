@@ -70,7 +70,7 @@ from .fiber.fiberfile import read_h5, rois_from_config
 from .files import stack_id_of
 from .formats import is_recorded
 from .nwbtypes import photons, photometry, scalp
-from .nwbmovie import TWO_PHOTON, Images, settings_of
+from .nwbmovie import Images, settings_of
 from .playback import FIBER_H5, open_movie
 from .recorded import base_of, everything, files_of
 from .savefile import replace
@@ -474,7 +474,6 @@ class _Build:
         channels = {c.get("suffix"): c for c in self.meta.get("channels") or () if isinstance(c, dict)}
         for name, (fps, layers, skip, numbers) in self._movies.items():
             o = self.files.originals[name]
-            end = o.end
             suffix = Path(name).stem[len(self.base):].strip("_")
             kind = self._kinds[name]
             called = self._name(f"{kind}_{suffix}" if suffix else kind)

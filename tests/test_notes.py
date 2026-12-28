@@ -145,6 +145,27 @@ def test_a_damaged_note_does_not_hold_up_the_others(imaging, own_notes):
         read(own_notes / "shared", 7)
 
 
+def test_two_windows_of_a_kind_on_one_computer_send_the_same_notes(imaging, own_notes, monkeypatch):
+    """The other one has sent and removed a note between the look into the folder and the reading, or before the end of this one."""
+    from pathlib import Path
+    waiting, read_text = own_notes / "local" / "waiting", Path.read_text
+    waiting.mkdir(parents=True)
+    (waiting / "1_x_imaging_in.json").write_text("{}")
+
+    def taken(path, *args, **kwargs):
+        if path.name.startswith("1_"):
+            path.unlink(missing_ok=True)
+        text = read_text(path, *args, **kwargs)
+        if path.parent == waiting:
+            path.unlink()
+        return text
+    monkeypatch.setattr(Path, "read_text", taken)
+    imaging.sign_in(CFG, 7, "S1-T7", False)
+    until(lambda: not imaging.waiting)
+    monkeypatch.undo()
+    assert (own_notes / "shared").is_dir() and list((own_notes / "shared").rglob("*_in.json")) and not imaging.said
+
+
 def test_every_kind_of_file_belongs_to_a_program():
     import re
 

@@ -30,7 +30,7 @@ from ..calibration import GalvoCalibration
 from ..journal import commands
 from ..endings import raw_ending, said
 from ..framelog import ENDING
-from ..files import check_disks, record_folder, recording_folders, records_folder, write_png16
+from ..files import SavedLater, check_disks, record_folder, recording_folders, records_folder, write_png16
 from ..guard import SWITCHED, Guard
 from ..lostframes import LostFrames, remove
 from ..follows import unseen
@@ -43,11 +43,12 @@ from ..shutdown import Checklist, NotUsed, end_process, files_told, wait_for
 from ..startup import StartsUp
 from ..savefile import replace as replace_file
 from ..triggers.quick import Quick
-from . import beam, flicker, fret, lens, slm
+from . import beam, flicker, fret, lens, piezo, slm
 from .acquisition import Acquisition, plan_acquisition
 from .binfile import ini_values, scan_block, write_frames_csv
 from .devices import AXES, LOCKED, NOT_TAKEN, WORLD, check_light, depth_um, locked, measured_nm, mw_at, pulse_nj, reaches_focus, shutter_words
 from .finder import Finder
+from .focusfinder import FocusFinder
 from .fretjob import FretCalibration
 from .gridslide import GridSlide
 from .framedetails import FrameDetails
@@ -80,7 +81,7 @@ NAMES = {"scanner": "Scanner", "digitizer": "Digitizer", "detector": "PMTs", "im
 
 @commands(but=("poll", "read_leader", "latest_frame", "device_state", "power_mw", "pulse_nj", "focus_nj", "opto_pulses", "light_state", "position",
                "shown_position", "way_to", "plan", "roi_from_drawing", "update_display", "set_registered", "set_corrected", "change_correction", "regions_now", "bytes_of",
-               "outputs", "wave_limits", "check_depths", "check_channels", "check_space", "still_needs", "need_stage_control", "finished_files", "wait_ready", "wait_idle"))
+               "outputs", "wave_limits", "check_depths", "check_piezo", "piezo_not_counted", "check_channels", "check_space", "still_needs", "need_stage_control", "finished_files", "wait_ready", "wait_idle"))
 class TwoPhotonEngine(StartsUp):
     FOCUS_ROOM = 1.1  # so much more than the limit at the focus is left on while the stage moves: its position is an estimate, too
     DRIFT_EVERY_S = 0.5  # at most so often the ROIs are told where the animal is
@@ -120,6 +121,8 @@ class TwoPhotonEngine(StartsUp):
         lens.set_reach(cfg)
         set_timing(cfg)
         self.resonant = cfg["scan"]["mirrors"] == RESONANT
+        cfg.update(_surface_um=None, _z_um=None, _piezo_from_v=None)  # here from the start: the devices copy cfg in their threads, so no key may come later
+        self._piezo_volts = ()  # of the last scan
         folder = Path(cfg["_path"]).parent if cfg.get("_path") else None
         self.map = StageMap()
         self._no_map = ""
@@ -146,6 +149,7 @@ class TwoPhotonEngine(StartsUp):
                 self._msg(f"The calibration of the opto scan head cannot be read: {error}", "ERROR")
         self.distortion = GridSlide(self, folder)
         self.fret = FretCalibration(self)
+        self.focus_finder = FocusFinder(self)
         self._corrected_at = None  # focus for which the ROIs were last placed
         self.head = HeadCalibration(self)
         self.finder = Finder(self)
@@ -662,7 +666,7 @@ class TwoPhotonEngine(StartsUp):
             raise RuntimeError(f"{what} cannot be changed during a recording.")
 
     def _not_finding(self):
-        for job in (self.finder, self.place_image, self.pixel_size, self.psf, self.sample_power, self.distortion, self.fret):
+        for job in (self.finder, self.focus_finder, self.place_image, self.pixel_size, self.psf, self.sample_power, self.distortion, self.fret):
             if job.busy:
                 raise RuntimeError(f"{job.busy}: wait, or press Stop.")
         self._not_touring()
@@ -688,11 +692,11 @@ class TwoPhotonEngine(StartsUp):
     @property
     def busy_with(self) -> str:
         """The job that has the stage or the live view for itself, in words."""
-        return (self.finder.busy or self.place_image.busy or self.pixel_size.busy or self.psf.busy or self.head.busy or self.tour.busy
+        return (self.finder.busy or self.focus_finder.busy or self.place_image.busy or self.pixel_size.busy or self.psf.busy or self.head.busy or self.tour.busy
                 or self.sample_power.busy or self.distortion.busy or self.fret.busy or self.stage_values.busy)
 
     def _cancel_jobs(self) -> None:
-        for job in (self.finder, self.place_image, self.pixel_size, self.psf, self.tour, self.sample_power, self.distortion, self.fret):
+        for job in (self.finder, self.focus_finder, self.place_image, self.pixel_size, self.psf, self.tour, self.sample_power, self.distortion, self.fret):
             job.cancel()
 
     def _not_calibrating(self):
@@ -996,6 +1000,7 @@ class TwoPhotonEngine(StartsUp):
         try:
             scan = make_plan(self.cfg)
             waveforms_of(self.cfg, scan)
+            self.check_piezo(piezo.volts_of(scan))
             if scan.planes_um and "z_fine" in self.position():
                 lens.check_planes(self.cfg, scan, self.position()["z_fine"])
         except ValueError as error:
@@ -1011,6 +1016,28 @@ class TwoPhotonEngine(StartsUp):
                 plan.errors += [f"Opto stimulation, {e}" for e in errors]
                 plan.warnings += warnings
         return scan, plan
+
+    def check_piezo(self, volts) -> None:
+        """ValueError if the piezo would bring the objective deeper than the stage may go."""
+        stage = self.links["stage"].driver if "stage" in self.links else None
+        piezo.check(self.cfg, self.position() if stage is not None else {}, stage.d["axes"].get("z_fine") if stage is not None else None, volts)
+
+    def piezo_not_counted(self) -> str:
+        """What is missing to compare the way of the piezo with the travel of the stage; empty: nothing, or there is no piezo."""
+        cfg, stage = self.cfg, self.links["stage"].driver if "stage" in self.links else None
+        if lens.present(cfg) or not cfg["scanner"].get("piezo"):
+            return ""
+        missing = [words for words, there in (
+            ("how many µm the piezo moves for 1 V, and in which direction (Settings, Scanner)", piezo.um_per_v(cfg) is not None),
+            ("the allowed travel of fine z (Settings, Stage)", stage is not None and (stage.d["axes"].get("z_fine") or {}).get("max") is not None),
+            ("the place of the stage, which gives none now", "z_fine" in self.position() if stage is not None else False)) if not there]
+        return "; ".join(missing)
+
+    def _count_piezo(self) -> None:
+        """For fine z: with the voltages that are chosen, and with those of the last scan, because the piezo stands there until the next one."""
+        stage = self.links["stage"].driver if "stage" in self.links else None
+        if stage is not None:
+            stage.below_um = piezo.below_highest(self.cfg, (*piezo.chosen_volts(self.cfg), *self._piezo_volts))
 
     def set_averaging(self, lines: int, frames: int, pixel_us: float | None = None) -> None:
         """For the next scan. pixel_us: dwell time, only with two galvos."""
@@ -1036,8 +1063,12 @@ class TwoPhotonEngine(StartsUp):
                                "Off, press Measure phase, and set it again.")
         first = int(self.cfg["scan"]["flyback_lines"])
         shift, sure = max((line_shift(a, first) for a in images), key=lambda x: x[1], default=(0.0, 0.0))
-        if sure < 0.25:
+        if sure < 0.2:
             raise RuntimeError("The images show too little to measure the phase offset. Go to bright cells or average more frames.")
+        return self.line_offset_for(shift)
+
+    def line_offset_for(self, shift: float) -> int:
+        """The offset at which lines fit that are now so many pixels apart."""
         # one sample more moves the lines of one direction to the left and those of the other to the right
         return int(self.cfg["acquisition"]["line_offset"]) + round(shift * float(self.cfg["digitizer"]["samples_per_pixel"]) / 2)
 
@@ -1166,9 +1197,10 @@ class TwoPhotonEngine(StartsUp):
         import numpy as np
         folder = records_folder(self.cfg) / "snapshots"
         folder.mkdir(parents=True, exist_ok=True)
-        saved = []
+        saved, at = [], time.strftime("%Y%m%d_%H%M%S")
+        at = next(a for a in (at, *(f"{at}-{n}" for n in range(2, 1000))) if not any((folder / f"{a}_{name}.png").exists() for name in frames))  # two in one second
         for name, frame in frames.items():
-            saved.append(f"{time.strftime('%Y%m%d_%H%M%S')}_{name}.png")
+            saved.append(f"{at}_{name}.png")
             write_png16(folder / saved[-1], np.clip(frame, 0, None).astype(np.uint16))
         self._msg(f"Snapshot: {', '.join(saved)} in {folder}")
         return saved
@@ -1203,6 +1235,8 @@ class TwoPhotonEngine(StartsUp):
 
     def _begin(self, scan, kind, **job) -> dict:
         self._require_light()  # each scan comes through here, also those of the jobs that move the stage
+        self.check_piezo(piezo.volts_of(scan))
+        self._piezo_volts = piezo.volts_of(scan)
         self.by_hand.off()
         self._run += 1
         self.job = {"kind": kind, "run": self._run, "scan": scan, "stop": threading.Event(), "errors": [], **job}
@@ -1347,6 +1381,7 @@ class TwoPhotonEngine(StartsUp):
             job = self._begin(scan, "record", plan=plan, cfg=cfg, channels=saved, notes=notes, parts=[], started=time.time(), changes=[], pulses=plan.pulses,
                               opto_plan=copy.deepcopy(self.opto_plan if opto is None else opto), place=place, led=led, given=stack is not None, reserve=None, units=0, wanted=None,
                               session=dict(self.session), at_start=self._settings_now(), segments_done=0, rounds_at=[], writing=threading.Lock())
+            job["saved_later"] = SavedLater(lambda part: self._save_part(job, part, ended=False), lambda text: self._msg(text, "WARN"))
             part = self._add_part(job, names)
             start = {"run": job["run"], "plan": scan, "pulses": plan.pulses, "rounds": plan.rounds, "sizes": [n * scan.layers for n in plan.files],
                      "timing": self._timing(), "details": self._wants_details(job),
@@ -1824,11 +1859,13 @@ class TwoPhotonEngine(StartsUp):
     def poll(self) -> None:
         """To be called regularly (the GUI does it 30 times a second)."""
         self._read_messages()
+        self._count_piezo()
         self._check_hangs()
         if self.flim:
             self.flim.poll()
         if self.job is not None and self.job["kind"] == "record" and "ended" not in self.job:
             self._next_file(self.job)
+            self.job["saved_later"].look()
         if self.job is not None and "ended" in self.job:
             leader = self.job.get("leader")
             if leader is None or not leader.is_alive():  # it puts stage, power and gain back first
@@ -1840,6 +1877,7 @@ class TwoPhotonEngine(StartsUp):
                 self.critical(text)
         self.head.poll()
         self.tour.poll()
+        self.focus_finder.poll()
         self.sample_power.poll()
         self.by_hand.poll()
         self._follow_focus()
@@ -1966,6 +2004,10 @@ class TwoPhotonEngine(StartsUp):
                 job["errors"].append(data)
                 job["stop"].set()
                 self.make_safe()
+        elif kind == "problem":  # to be told with the results. The recording goes on
+            self._msg(data, "ERROR")
+            if job is not None:
+                job["errors"].append(data)
         elif kind == "note":
             self._msg(data, "WARN")
         elif kind == "resonance":
@@ -2028,11 +2070,7 @@ class TwoPhotonEngine(StartsUp):
             last = data["index"] == len(job["plan"].files) - 1
             if last or data["written"] < part["rounds"] * job["scan"].layers:
                 return  # saved when the run has ended, with what went wrong
-            try:
-                self._save_part(job, part, ended=False)
-            except Exception as error:
-                self._end_after(job, part, f"its details could not be saved: {error}")
-                return
+            job["saved_later"].add(part, (part["names"]["records"], part["names"]["folder"]))
             lost, limit = 100 * data["lost"] / max(1, data["written"]), float(job["cfg"]["storage"]["max_lost_percent"])
             if lost > limit:
                 self._end_after(job, part, f"{data['lost']} frames were lost ({lost:.2g} %, limit {limit:g} %)")

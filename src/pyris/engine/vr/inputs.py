@@ -175,7 +175,7 @@ class Inputs:
     def _watch(self) -> None:
         while not self._end.wait(self.LOOK_S):
             with self._lock:
-                if not self.process.is_alive() and not self._end.is_set():
+                if not self._end.is_set() and not self.process.is_alive():
                     self._start()
 
     def close(self) -> None:

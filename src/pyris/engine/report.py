@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import quote
 
-from . import users
+from . import added, lab_shared, lab_signing, users
 from .config import REPO_ROOT, private_folder, read_yaml, setup_id
 
 NEW_ISSUE = "https://github.com/KellerLabFMI/pyRIS/issues/new"
@@ -104,6 +104,13 @@ def names_here(roots=()) -> set[str]:
         pass
     for file in private_folder().rglob("*.yaml") if private_folder().is_dir() else ():
         _in_settings(_yaml(file), found)
+    if signed := lab_shared.signed():  # the start says in the log who signed lab-config
+        found.update(a.name for a in signed.admins)
+    try:
+        if me := lab_signing.my_admin():  # somebody with a key who is not an admin yet
+            found.add(me.name)
+    except (OSError, ValueError):
+        pass
     for root in {users.LOCAL, *roots}:
         try:
             found.update(users.names(root))
@@ -408,7 +415,8 @@ def _block(text: str) -> str:
 
 def _versions(setup: str) -> list[str]:
     qt = sys.modules.get("PySide6")
-    return [f"{VERSION}{commit() or 'unknown'}", *([f"Setup: {setup}"] if setup else []),
+    number = added.version().partition(" ")[0]
+    return [f"{VERSION}{commit() or 'unknown'}" + (f" ({number}, installed)" if number else ""), *([f"Setup: {setup}"] if setup else []),
             f"Python {platform.python_version()}" + (f", PySide6 {qt.__version__}" if qt else "") + f", {platform.platform()}"]
 
 
@@ -431,4 +439,4 @@ def commit(root: Path = REPO_ROOT) -> str:
                 return line[:10]
     except OSError:
         pass
-    return ""
+    return added.version().partition(" ")[2][:10] if root == REPO_ROOT else ""

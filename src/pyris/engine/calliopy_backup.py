@@ -37,9 +37,9 @@ import threading
 import time
 from pathlib import Path
 
-from . import data_paths, helpers
+from . import data_paths, helpers, own_process
 from .backup import Job, Stopped, _count, find, folders, lab_settings
-from .config import private_folder
+from .config import private_folder, private_source, shared_lab
 from .stackid import in_time
 
 WAYS = {"explog": "Calliopy with ExpLog", "calliopy": "Calliopy without ExpLog", "pyris": "pyRIS alone"}
@@ -47,6 +47,7 @@ CALL = Path(__file__).with_name("calliopy_call.py")
 LOOK_S = 60.0
 ONLY_CALLIOPY = "Lab-Config allows the backup only by Calliopy (enforce_calliopy)"
 NO_EXPLOG = "Lab-Config does not say where the ExpLog is"
+NO_PYTHON = "No Python with Calliopy was found: enter calliopy_python in lab.yaml of Lab-Config"
 LEVELS = ("INFO", "OK", "WARN", "ERROR")
 
 
@@ -69,11 +70,12 @@ def really(by: str, why: str) -> str:
 
 
 def python() -> str:
-    """The Python that has Calliopy: as Lab-Config says, else that of the environment in the folder of Lab-Config, else the one of pyRIS."""
+    """The Python that has Calliopy: as Lab-Config says, else that of the environment in the folder of Lab-Config, else the one of pyRIS. Empty: a
+    packed pyRIS has none of its own."""
     if own := str(lab_settings().get("calliopy_python") or "").strip():
         return own
-    env = private_folder().parent / ".venv"
-    return next((str(p) for p in (env / "Scripts" / "python.exe", env / "bin" / "python") if p.is_file()), sys.executable)
+    env = (private_folder() if shared_lab() else private_source()).parent / ".venv"
+    return next((str(p) for p in (env / "Scripts" / "python.exe", env / "bin" / "python") if p.is_file()), "" if own_process.packed() else sys.executable)
 
 
 def make(by: str, what: str, cfgs, choice, whole: bool = True, combined: bool = False, linked: bool = False) -> Job:
@@ -87,6 +89,8 @@ def missing(by: str) -> str:
     """Why this way cannot be used on this computer, or an empty text. It starts a process and can take seconds: not in the thread of the window."""
     if by == "pyris":
         return ""
+    if not python():
+        return NO_PYTHON
     call = Call({"what": "look"})
     try:
         end, there = time.monotonic() + LOOK_S, None

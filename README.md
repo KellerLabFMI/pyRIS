@@ -89,6 +89,7 @@ To look at recordings in any folder, no setup is needed: press [Data viewer](doc
    | Recordings of people | `uv sync --extra human-fmri-eeg` | fMRI, EEG and DeepLabCut files in the [Data viewer](docs/human-recordings.md), with the brain in 3D |
    | EEG of people | `uv sync --extra human-eeg` | amplifiers of OpenBCI, g.tec, Muse and others, and every one with a stream of the Lab Streaming Layer; events of programs for stimuli |
    | Stimuli for a person | `uv sync --extra person-stimuli` | pictures on a flat screen or a projector, and sounds. A VR headset needs no package |
+   | Files of other recording programs | `uv sync --extra other-file-formats` | Intan, Axon, Blackrock, Neuralynx, Plexon, Spike2, TDT, OME-Zarr, Olympus `.oir`, DICOM, Lab Streaming Layer in the [Data viewer](docs/window.md#files-of-other-microscopes-and-nwb). Others, as SpikeGLX and Open Ephys, need no package |
    | Finding cells and spines | `uv sync --extra find-cells-spines` | networks that find cells in time series and spines in z series, in the Data viewer and in Quests |
 
    Everything else, such as NI boards, Thorlabs cameras, stages, lasers and the Open Ephys board, needs only `uv sync`. What the computer needs besides:
@@ -154,6 +155,7 @@ The setups that come with pyRIS, those of the Keller lab, are listed with their 
 | [Quests](docs/quests.md) | labelling spines, cells and body parts as short games, and the networks that learn from the answers |
 | [Files](docs/files.md) | every output file, compression, stack IDs |
 | [Setups and devices](docs/setups-and-devices.md) | hardware and state of each setup, several computers, private settings, how to add a device or a setup |
+| [Signed lab-config](docs/signed-lab-config.md) | optional: only admins can change the private settings of the lab |
 | [Hardware of the lab](docs/lab-hardware.md) | what the lab has, on which setup, and what pyRIS can use of it |
 | [NI DAQ cards](docs/ni-cards.md) | to-do list: every NI card of the setups, its model and its limits |
 | [Specification](docs/specification.md) | design and the reasons for it |

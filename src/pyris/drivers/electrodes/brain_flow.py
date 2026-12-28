@@ -23,6 +23,7 @@ import time
 
 import numpy as np
 
+from ...engine import added
 from ...engine.device import Need, Wire
 from .. import as_chosen
 from ..scalp import EXTRA, NO_DATA_S, ScalpAmplifier, ten_twenty
@@ -72,7 +73,7 @@ class BrainFlow(ScalpAmplifier):
         try:
             from brainflow import board_shim
         except ImportError as error:
-            raise RuntimeError(f"The package brainflow is missing: {EXTRA} ({error})") from None
+            raise RuntimeError(f"The package brainflow is missing: {added.how('brainflow', EXTRA)} ({error})") from None
         return board_shim
 
     def open(self) -> str:

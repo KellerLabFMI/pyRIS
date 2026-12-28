@@ -34,6 +34,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..savefile import replace
 from .hologram import CLOUDY_UM, FADE, PART, WAYS
 
 PORT = 8443  # the first one that is tried. Always the same, so that the headset and the firewall ask only once
@@ -276,7 +277,7 @@ def certificate(folder: Path) -> Path:
     new = path.with_suffix(f".{os.getpid()}.new")
     with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
         f.write(text + made.public_bytes(serialization.Encoding.PEM))
-    os.replace(new, path)
+    replace(new, path)
     return path
 
 

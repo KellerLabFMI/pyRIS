@@ -15,7 +15,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from pyris.engine.twophoton import headset, hologram, render
+from pyris.engine.twophoton import headset, render
 from pyris.engine.twophoton.hologram import Look
 from test_hologram import ABOVE, GREEN, RED, balls, recording, viewer  # noqa: F401
 

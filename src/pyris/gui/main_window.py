@@ -131,6 +131,9 @@ class MainWindow(BaseWindow):
         self._rec_base = "Recording"
         self._files_done = 0  # finished files of the running recording
         self._record_pending = None  # Record was pressed during Live: with these arguments, once Live has stopped
+        self._live_pending = False  # Live starts again in a moment, with the new region
+        self._after_live_s = QtCore.QTimer(self, singleShot=True, interval=300)
+        self._after_live_s.timeout.connect(self._record_again)
         self._optics_then = load_optics(self.cfg)  # read now: the profile can be deleted or damaged before the page is opened
         self.optics_place, self.settings_place = Later(lambda: OpticsTab(engine, optics=self._optics_then)), Later(self._settings_page)
 
@@ -986,10 +989,17 @@ class MainWindow(BaseWindow):
     def _restart_live_if_running(self):
         if self.engine.state == "live":
             self.engine.stop()
-            QtCore.QTimer.singleShot(300, self._live_again)
+            self._live_pending = True
+            QtCore.QTimer.singleShot(300, self, self._live_again)
+
+    def _record_again(self):
+        again, self._record_pending = self._record_pending, None  # none: Stop was pressed meanwhile
+        if again and not self.ending and not self.ended:
+            self._record(**again)
 
     def _live_again(self):
-        if self.engine.state == "idle" and not self._record_pending:  # a recording may have been started meanwhile
+        again, self._live_pending = self._live_pending, False  # not: Stop was pressed meanwhile
+        if again and self.engine.state == "idle" and not self._record_pending and not self.ending and not self.ended:  # a recording may have been started
             self._live()
 
     # ---- the overview of several setups: move the region while Live shows the whole sensor
@@ -1249,9 +1259,8 @@ class MainWindow(BaseWindow):
             w.setEnabled(state in ("idle", "live"))
         for cb in self.save_boxes.values():
             cb.setEnabled(state != "recording")
-        if self._record_pending and state == "idle":
-            again, self._record_pending = self._record_pending, None
-            QtCore.QTimer.singleShot(300, lambda: self._record(**again))
+        if self._record_pending and state == "idle" and not self._after_live_s.isActive():
+            self._after_live_s.start()
         if before == "calibrating" and state == "idle":
             self._calibration_ended()
         if state == "recording":

@@ -15,12 +15,13 @@ import multiprocessing as mp
 import os
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 
-FOLDER = Path(tempfile.gettempdir()) / "pyris_alone"
-WINDOW = "PYRIS_ALONE_WINDOW"  # environment: the module that shows it, set by main.py; without it no window opens
+from . import accounts, own_process
+
+FOLDER = accounts.common() / "pyris_alone"
+WINDOW = own_process.WINDOW  # environment: the module that shows it, set by main.py; without it no window opens
 LOOK_S = 1.0
 STALE_S = 60.0  # a file that nobody has touched for so long is of a process that has gone, whatever has its number now
 QUIET_S = 10.0  # nobody else notices that no image comes any more
@@ -29,11 +30,11 @@ QUIET_S = 10.0  # nobody else notices that no image comes any more
 def alive(pid: int) -> bool:
     if sys.platform == "win32":  # os.kill would end it
         import ctypes
-        kernel = ctypes.windll.kernel32
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel.OpenProcess.restype = ctypes.c_void_p
         handle = kernel.OpenProcess(0x1000, False, pid)  # to ask for its state
         if not handle:
-            return False
+            return ctypes.get_last_error() == 5  # it is there, and belongs to another Windows account
         code = ctypes.c_ulong()
         kernel.GetExitCodeProcess(ctypes.c_void_p(handle), ctypes.byref(code))
         kernel.CloseHandle(ctypes.c_void_p(handle))
@@ -53,7 +54,8 @@ class Alone:
     def __init__(self, name: str, light: bool = False, shows: bool | None = None):
         """light: it drives light, shutter or scanner, so lasers stay on as long as it records alone. shows: it opens the small window; None: if it has the light."""
         self.name, self.light, self.shows, self.gone = name, light, light if shows is None else shows, False
-        self._parent, self._looked, self._file = mp.parent_process(), time.monotonic(), None
+        self._parent, self._looked, self._file, self._window = mp.parent_process(), time.monotonic(), None, None
+        self._made = time.time() - 5  # the clock of the disk may be a little behind
 
     def look(self) -> bool:
         """The program has gone. Costs nothing between two looks."""
@@ -66,7 +68,16 @@ class Alone:
                     os.utime(self._file)
                 except OSError:
                     pass
+            if self._window is not None and self._window.poll() is not None:
+                code, self._window = self._window.returncode, None
+                if code:
+                    self._no_window(f"it ended with the code {code}")
         return self.gone
+
+    @staticmethod
+    def _no_window(why) -> None:
+        from . import journal
+        journal.note_after([f"A recording went on without its window, and so without a button to stop it: {why}"])
 
     def goes_on(self, seconds_left: float | None = None) -> None:
         """This process records on. Called as often as one likes."""
@@ -78,18 +89,26 @@ class Alone:
             self._file.write_text(json.dumps({"name": self.name, "light": self.light,
                                               "ends": None if seconds_left is None else time.time() + seconds_left}), encoding="utf-8")
             if self.shows and os.environ.get(WINDOW):
-                subprocess.Popen([sys.executable, "-m", os.environ[WINDOW], str(self._parent.pid)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                self._window = subprocess.Popen(own_process.command(os.environ[WINDOW], self._parent.pid), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL, start_new_session=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        except OSError:
-            pass  # it records all the same
+        except OSError as error:  # it records all the same
+            self._no_window(error)
 
     @property
     def stop_asked(self) -> bool:
-        return self.gone and _stop_file(self._parent.pid).exists()
+        if not self.gone:
+            return False
+        try:
+            return _stop_file(self._parent.pid).stat().st_mtime > self._made  # not one that was left behind for an earlier program with this number
+        except OSError:
+            return False
 
     def end(self) -> None:
         if self._file is not None:
-            self._file.unlink(missing_ok=True)
+            try:
+                self._file.unlink(missing_ok=True)
+            except OSError:  # another program looks into it; it counts as old after a while
+                pass
 
 
 def _stop_file(program: int) -> Path:
@@ -120,4 +139,7 @@ def stop(program: int) -> None:
 
 def tidy(program: int) -> None:
     """After the last process has ended."""
-    _stop_file(program).unlink(missing_ok=True)
+    try:
+        _stop_file(program).unlink(missing_ok=True)
+    except OSError:
+        pass  # somebody has pressed Stop in another Windows account

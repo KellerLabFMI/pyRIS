@@ -33,7 +33,6 @@ from __future__ import annotations
 import csv
 import json
 import os
-import re
 import threading
 import time
 from concurrent.futures import FIRST_COMPLETED, BrokenExecutor, CancelledError, wait
@@ -100,9 +99,6 @@ def _movie_at(path) -> Path | None:
     return None
 
 
-COMBINED = re.compile(r"S1-T\d+")  # an .h5 of this name
-
-
 def find_recordings(folders, limit: int = 100, base: str = "", signals: bool = False) -> list[dict]:
     """Recordings in one or several folders, newest first; also those made by the older LabVIEW
     program (only .wid and .wii files). Channels in different folders are put together: by the file
@@ -120,6 +116,8 @@ def find_recordings(folders, limit: int = 100, base: str = "", signals: bool = F
             continue
         names = {e.name for e in entries}
         for e in entries:
+            if e.name in formats.NAMES or e.name.endswith(".bin") and f"{e.name[:-4]}.meta" in names:  # Open Ephys and SpikeGLX (formats/)
+                continue
             stem, ext = os.path.splitext(e.name)[0], format_of(folder / e.name, names)
             beside = signals and _signals_in(e.name, names, ext)
             own = ext == ".nwb" and formats.is_recorded(folder / e.name)
@@ -127,7 +125,7 @@ def find_recordings(folders, limit: int = 100, base: str = "", signals: bool = F
                 continue
             if ext not in (".wid", ".h5", ".bin", ".tif") and not own and not e.name.endswith("_acq.json") and not beside or e.name.endswith(FIBER_H5):
                 continue
-            if ext == ".h5" and COMBINED.fullmatch(stem):  # all files of a recording in one (combine.py): no movie
+            if ext == ".h5" and formats.is_combined(folder / e.name):  # no movie
                 continue
             try:
                 modified = e.stat().st_mtime
@@ -171,6 +169,7 @@ class Movie:
     stamp, dtype = STAMP_PIXELS, np.uint16
     skip = 0  # first lines of every frame that are not part of the image (two-photon: flyback)
     aspect = 1.0  # width / height of a pixel on the screen
+    both_ways = False  # every second line was scanned in the other direction, so they can lie beside each other (twophoton/lines.py)
     layout = None  # how the frames are divided into depths (zlayout.Layout), if it is known without the .ini of a two-photon recording
     first_s = 0.0  # time of its first frame, by the clock of the signals in the same file (NWB)
     other = False  # it is a file of formats/
@@ -431,6 +430,8 @@ class BinMovie(Movie):
         if self.fps is None:
             self.problems.append(f"{self.path.name}: no frame rate in {'it' if images else 'the .ini file'}")
         self.blank = self._blank_frames()
+        averaged = (_number(self.info.get("pyris.scan.line_average")) or 1) > 1  # each line is then the mean of both directions
+        self.both_ways = not averaged and (self.height + self.skip) % 2 == 0  # with an odd number the directions change places in every frame
         if self.info.get("pyris.scan.distortion_order") and self.full_field():
             from .twophoton.distortion import Distortion
             try:
@@ -652,7 +653,7 @@ class Recording:
         self.found = look(self)
         first, last = self.found.span()
         if last <= first:
-            raise ValueError(f"no images, no signals and no stimulation of {self.base} were found.")
+            raise ValueError(" ".join([f"no images, no signals and no stimulation of {self.base} were found.", *self.found.problems]))
         self.start_s, self.fps, self.rate_known = first, RATE_HZ, True
         self.n = max(1, round((last - first) * RATE_HZ))
 
@@ -892,6 +893,8 @@ class Player:
         self._average, self._per_depth = 1, None  # see set_average
         self._sums: dict[int, RunningMean] = {}  # channel number: only for the thread that reads the frames
         self._average_part: float | None = None
+        self._lines = False  # see show_straight_lines
+        self.line_shift = None  # lines.Found of this recording, once it is measured
         self._left = False  # an average was left for a frame far away; the next one is finished, so that something is seen while the slider is drawn
         self._wake_median = threading.Event()
         self._wake_frame = threading.Event()
@@ -975,6 +978,7 @@ class Player:
             self._median_part = 0.0
             self._last_index = 0
             self._per_depth = None
+            self.line_shift = None
         self._sums = {}
 
     def show_dff(self, on: bool) -> None:
@@ -986,6 +990,13 @@ class Player:
     def show_flyback(self, on: bool) -> None:
         """Give the frames with their first movie.skip lines."""
         self._whole = bool(on)
+        self._again()
+
+    def show_straight_lines(self, on: bool) -> None:
+        """Give the frames of a scan in both directions with their lines in line, as twophoton/lines.py measures it once for a recording. Until then they come
+        as recorded, and so do the traces always."""
+        self._lines = bool(on)
+        self._wake_median.set()
         self._again()
 
     def set_average(self, frames: int, per_depth: tuple | None = None) -> None:
@@ -1170,6 +1181,7 @@ class Player:
                 if want is not None:
                     self._last_index = want
                 medians, whole = dict(self._medians) if self._dff else {}, self._whole
+                beside = self.line_shift.px if self._lines and self.line_shift is not None else 0.0
             if rec is None or want is None or not rec.movies:
                 continue
             try:
@@ -1180,6 +1192,9 @@ class Player:
                     frames = {k: dff_image(f, medians[k][-len(f):], rec.movies[k].stamp) for k, f in frames.items()}
                 else:  # counts are whole numbers, also when they are a mean
                     frames = {k: f if f.dtype.kind != "f" else np.round(f).astype(rec.movies[k].dtype) for k, f in frames.items()}
+                if beside:
+                    from .twophoton.lines import straight
+                    frames = {k: straight(f, beside, 0 if whole else rec.movies[k].skip) for k, f in frames.items()}
             except Exception as error:
                 self._error(f"Cannot read frame {want} of {rec.base}: {error}")
                 continue
@@ -1187,10 +1202,35 @@ class Player:
                 if gen == self._generation:
                     self._shown = _Shown(want, frames)
 
+    def _measure_lines(self, rec: Recording, gen: int) -> None:
+        """One shift for all channels, from the one that shows it best: they were scanned at the same time."""
+        from .twophoton import lines
+        found = lines.Found(0.0, False, 0.0)
+
+        def go_on(n_bytes):
+            self._pace(n_bytes)
+            return not (self._closing or self._waits() or gen != self._generation or not self._lines)
+        try:
+            for movie in rec.movies:
+                if (one := lines.measure(movie, go_on)) is None:
+                    return  # interrupted: it begins again later
+                found = max(found, one, key=lambda f: (f.clear, f.sure))
+        except Exception as error:
+            self._error(f"The lines of {rec.base} could not be compared: {error}")
+        with self._lock:
+            if gen == self._generation:
+                self.line_shift = found
+        if found.px:
+            self._again()
+
     def _median_loop(self):
         while not self._closing:
             with self._lock:
                 rec, gen = self.recording, self._generation
+            if rec is not None and self._lines and self.line_shift is None and rec.movies and rec.movies[0].both_ways and not self._waits():
+                self._measure_lines(rec, gen)
+                continue
+            with self._lock:
                 todo = [] if rec is None or not self._dff else [k for k in range(len(rec.movies))
                                                                 if k not in self._medians]
             if not todo or self._waits():

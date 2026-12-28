@@ -77,6 +77,7 @@ def _scanner(cfg: dict) -> list:
             F(("scanner", "shutter_open_ms"), "Shutter opens in", "float", lo=0, hi=1000, suffix=" ms"),
             *(_lens(cfg) if cfg["lens"]["present"] else [
                 F(("scanner", "piezo"), "Piezo output"), F(("piezo", "um_per_v"), "Piezo µm per volt", "number"),
+                F(("piezo", "more_volts"), "With more volts the piezo moves the objective", "choice", [(None, "not known"), ("deeper", "deeper"), ("higher", "higher")]),
                 F(("piezo", "limit_v"), "Piezo lowest and highest voltage (refused outside)", "pair"),
                 F(("piezo", "retrace_lines"), "Piezo goes back, or to the next layer, within", "int", lo=1, hi=1000, suffix=" lines")]),
             *last]
@@ -452,6 +453,12 @@ def sections(cfg: dict) -> list[tuple]:
         *([("FRAP", ("frap",), RESTART, [
             F(("frap", "offered"), "FRAP with the optogenetic laser", "bool", tip="Shows the button FRAP on the Opto stimulation page. It needs a scan head for this laser")])]
           if made or cfg["frap"]["offered"] else []),
+        *([("Find focus (experimental)", ("focus_finder",), RESTART, [
+            F(("focus_finder", "offered"), "Find focus on the Imaging page", "bool", tip="Shows the panel that looks for the best depth around the present one"),
+            F(("focus_finder", "most_um"), "Farthest from the present depth, up and down", "float", lo=1, hi=50, suffix=" µm", tip="A larger range is refused. The objective comes nearer to the sample by as much"),
+            F(("focus_finder", "step_um"), "Distance of the depths in the first look", "float", lo=0.5, hi=20, suffix=" µm", tip="Not more than the thickness of an optical section"),
+            F(("focus_finder", "frames"), "Images at each depth", "int", lo=4, hi=200, tip="More of them find a dim depth more surely and take longer")])]
+          if made or cfg["focus_finder"]["offered"] else []),
         ("Averaging", ("averaging",), LIVE, [
             *([F(("averaging", "lines"), "Line averaging", "bool",
                  tip="Shows a field on the Imaging page: how many times each line is scanned, for the mean of them, in live view and recordings")]

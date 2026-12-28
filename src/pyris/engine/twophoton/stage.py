@@ -34,7 +34,7 @@ def depth(at: dict) -> float:
     return float(at.get("z_fine", 0.0)) + float(at.get("z_coarse", 0.0))
 
 
-@commands(name="map", but=("relative", "absolute", "to_dict"))
+@commands(name="map", but=("relative", "to_dict"))
 @dataclass
 class StageMap:
     path: Path | None = None
@@ -74,9 +74,6 @@ class StageMap:
     def relative(self, at: dict) -> dict:
         """As it is shown: counted from the origin."""
         return {a: v - self.origin.get(a, 0.0) for a, v in at.items()}
-
-    def absolute(self, shown: dict) -> dict:
-        return {a: v + self.origin.get(a, 0.0) for a, v in shown.items()}
 
     def set_origin(self, at: dict) -> None:
         self.origin = {a: float(v) for a, v in at.items()}

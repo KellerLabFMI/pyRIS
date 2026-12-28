@@ -155,7 +155,6 @@ class TwoPhotonWindow(BaseWindow):
         self._rec_t0 = None
         self._rec_base = "Recording"
         self._files_done = 0
-        self._last_lost = None
         self._slow_t = self._trace_t = 0.0
 
         page = QtWidgets.QWidget()
@@ -191,6 +190,12 @@ class TwoPhotonWindow(BaseWindow):
         self.scan_box = PiezoPanel(engine)
         self.scan_box.changed.connect(self._settings_changed)
         self.left.addWidget(self.scan_box)
+        self.focus_finder = None
+        if self.cfg["focus_finder"]["offered"]:
+            from .focus_finder_panel import FocusFinderPanel
+            self.focus_finder = FocusFinderPanel(engine, self._problem)
+            self.focus_finder.changed.connect(self._settings_changed)
+            self.left.addWidget(self.focus_finder)
         self.flicker = FlickerPanel(engine, self._problem)
         self.flicker.changed.connect(self._settings_changed)
         self.left.addWidget(self.flicker)
@@ -504,7 +509,7 @@ class TwoPhotonWindow(BaseWindow):
             self._show_size()
             running = (self.engine.job or {}).get("scan")
             if self.engine.state == "live" and running is not None and running != scan and running.zoom == 1 \
-                    and not (self.draw_btn and self.draw_btn.isChecked()) and not self.engine.head.busy:
+                    and not (self.draw_btn and self.draw_btn.isChecked()) and not self.engine.head.busy and not self.engine.focus_finder.busy:
                 self._live_pending = True  # the running one has the old region
                 self.engine.stop()
             if self.acq.across.isChecked():
@@ -962,8 +967,8 @@ class TwoPhotonWindow(BaseWindow):
             self.live_view.instead(state == "recording", self.done_share(), self.counter.text())
             for w in (self.laser, self.scan_box, self.phase, self.flicker, self.acq, self.stage, self.locations, self.tour):
                 w.update_state()
-            if self.pinhole is not None:
-                self.pinhole.update_state()
+            for w in filter(None, (self.pinhole, self.focus_finder)):
+                w.update_state()
             self._update_laid()
             if self.opto:
                 self.opto.update_state()
@@ -989,7 +994,6 @@ class TwoPhotonWindow(BaseWindow):
         possible = state == "idle" and self._scan is not None and not touring
         self.live_btn.setEnabled(possible)
         self._show_record()
-        self.stop_btn.setEnabled(state in ("live", "recording") or touring or self.starter.busy)
         for w in filter(None, (self.draw_btn, self.full_btn, self.folder, *self.save_boxes.values())):
             w.setEnabled(state != "recording" and not touring)
         if state != "live" and not (state == "recording" and self.live_rec.isChecked()):  # no new frames come

@@ -91,13 +91,18 @@ class Link:
         self.readings.append((time.perf_counter(), state))
 
     def _open(self):
-        self._reopen = False
+        self._reopen, driver = False, None
         try:
             driver = self._connect()
             self._keep(self._read(driver))
             self.driver, self.error, self.label, self.lost = driver, "", driver.label, False
         except Exception as error:
             self.error = str(error) or type(error).__name__
+            if driver is not None:  # it is open, but does not answer as it should: it would keep its port, and could not be opened again
+                try:
+                    driver.close()
+                except Exception:
+                    pass  # why it cannot be used is known
         self.answered = True
 
     def _loop(self):

@@ -98,16 +98,16 @@ class _File:
         self._open()
 
     def _open(self) -> None:
-        self.path = self.folder / (self.start + (f"_{self.part}" if self.part > 1 else "") + ".log")
-        self.file = open(self.path, "a", encoding="utf-8")
+        path = self.folder / (self.start + (f"_{self.part}" if self.part > 1 else "") + ".log")
+        self.path, self.file = path, open(path, "a", encoding="utf-8")
 
     def write(self, text: str) -> None:
         self.file.write(text)
         self.file.flush()  # it has to be there after a crash
         if self.file.tell() > FILE_MB * 1e6:
-            self.file.close()
-            self.part += 1
-            self._open()
+            full, self.part = self.file, self.part + 1
+            self._open()  # if that fails the lines go on in the full one
+            full.close()
 
     def close(self) -> None:
         self.file.close()
@@ -179,6 +179,15 @@ def start(debug: bool = False, folder: Path | None = None) -> Path | None:
 # "<log>.running", which is there as long as the program runs: one that is found at the next start tells that it did not close.
 _running = None  # that file
 AFTER = "switched_off.txt"  # what guard.py did after the end of such a program
+
+
+def note_after(lines: list[str]) -> None:
+    """By another process, when the program is gone: for the log of the next start."""
+    try:
+        with open(FOLDER / AFTER, "a", encoding="utf-8") as f:
+            f.writelines(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {line}\n" for line in lines)
+    except OSError:
+        pass
 
 
 def _trace_crashes(path: Path) -> None:

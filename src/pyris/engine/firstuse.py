@@ -30,8 +30,9 @@ from pathlib import Path
 
 import yaml
 
-from . import journal
+from . import added, journal
 from .config import REPO_ROOT, YAML_LOADER, rig_name
+from .savefile import read_bytes, write_text
 
 FOLDER = REPO_ROOT / "data" / "first_use"
 WORKS, FAILS, SKIPPED = "works", "fails", "skipped"
@@ -67,6 +68,7 @@ def _asked(kind: str, driver: str) -> tuple[tuple, tuple]:
 
 # ------------------------------------------------------------------ the answers
 _lock = threading.Lock()
+_writing = threading.Lock()  # one after the other, and the newest last. Not _lock: the window waits for that one
 _answers: dict[Path, dict] = {}  # as in the files: check -> {"is", "text", "print", "day", "version"}
 
 
@@ -74,7 +76,7 @@ def _known(path: Path) -> dict:
     with _lock:
         if path not in _answers:
             try:
-                kept = json.loads(path.read_text(encoding="utf-8"))
+                kept = json.loads(read_bytes(path))
             except (OSError, ValueError):  # nobody has begun, or the file is broken: everything is open
                 kept = {}
             _answers[path] = kept if isinstance(kept, dict) else {}
@@ -84,13 +86,12 @@ def _known(path: Path) -> dict:
 def _write(path: Path) -> None:
     """In a thread of its own: a slow disk must not hold the window, which polls the engine."""
     def work():
-        with _lock:
-            text = json.dumps(_answers[path], ensure_ascii=False, indent=1)
+        with _writing:
+            with _lock:
+                text = json.dumps(_answers[path], ensure_ascii=False, indent=1)
             try:
                 path.parent.mkdir(parents=True, exist_ok=True)
-                new = path.with_suffix(".new")
-                new.write_text(text, encoding="utf-8")
-                new.replace(path)
+                write_text(path, text)
             except OSError as error:
                 journal.write("ERROR", f"The answers of the checklist could not be saved: {error}")
     threading.Thread(target=work, name="first use", daemon=False).start()
@@ -360,7 +361,7 @@ def driver_state(trial: Trial) -> list[Found]:
         try:
             out.append(Found(f"Package {p['name']}", "ok", f"Version {importlib.metadata.version(p['name'])}"))
         except importlib.metadata.PackageNotFoundError:
-            out.append(Found(f"Package {p['name']}", "error", f"Not installed. In the pyRIS folder: {p['install']}"))
+            out.append(Found(f"Package {p['name']}", "error", "Not installed. " + added.how(module, f"In the pyRIS folder: {p['install']}")))
         if p.get("maker"):
             makers[p["maker"]] = p.get("library", "")
     if trial.own.get("maker"):

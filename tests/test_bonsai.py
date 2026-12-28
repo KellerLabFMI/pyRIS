@@ -157,6 +157,7 @@ def test_only_named_computers_may_connect(open_driver, monkeypatch):
     p = Program(d.port)
     with pytest.raises((ConnectionError, OSError)):
         p.next()
+    until(lambda: d.told)  # the connection is closed first
     assert not d.connected and "refused" in d.told[-1] and not d.got
 
 

@@ -55,13 +55,14 @@ from ... import drivers
 from ..auxrec.splitter import Splitter
 from ..endings import raw_ending
 from ..function_generator import TRAIN_S, Blinker, high_ms
+from ..growing import LinesBeside
 from ..stim.control import HEAD
 from . import detectors
-from .electrical import Failed, Runner
+from .electrical import Runner
 from .images import Images
 from .loop import Loop, command_volts
-from .oefile import GrowingFile, StreamWriter
-from .protocol import command_hz, holding_volts, samples, seal_result
+from .oefile import StreamWriter
+from .protocol import command_hz, holding_volts, seal_result
 from .settings import COMMAND, TTL, block_of, electrodes, input_of, kind, late_ms, latency_ms, reference, sample_type, uses_lines
 from .sync import RandomPulses
 from .units import HEAD as UNITS_HEAD, Units
@@ -118,40 +119,6 @@ def _lateness(ms) -> dict | None:
     return {"count": len(ms), "late_ms": float(np.median(ms)), "slowest_ms": max(ms)} if ms else None
 
 
-class _Lines:
-    """A text file beside the raw data (events, pulses). It never holds up the raw data: what cannot be written now waits for the next lines, and at
-    the end goes into a file beside the raw data."""
-
-    def __init__(self, path: Path, spare: Path, head: str):
-        self.path, self.spare, self._head, self._file, self._waits = path, spare, head, None, [head]
-        self.write("")
-
-    def write(self, text: str) -> None:
-        self._waits.append(text)
-        try:
-            self._flush()
-        except OSError:
-            pass
-
-    def _flush(self) -> None:
-        if self._file is None:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            self._file = GrowingFile(self.path)
-        self._file.append("".join(self._waits).encode())
-        self._waits = []
-
-    def close(self) -> str:
-        """What is wrong with it, or an empty text."""
-        try:
-            self._flush()
-            self._file.close()
-            return ""
-        except OSError as error:
-            rest = "".join(self._waits)
-            self.spare.write_text(rest if rest.startswith(self._head) else self._head + rest, encoding="utf-8", newline="\n")
-            return f"{self.path.name} could not be written ({error}), the rest of it is beside the raw data"
-
-
 class _Recording:
     """The files of one recording, while they are written."""
 
@@ -162,12 +129,12 @@ class _Recording:
         self.stream: StreamWriter | None = None
         self.failed, self.missing = "", 0
         self.events = self._lines("events", EVENTS_HEAD)
-        self.given: _Lines | None = None
+        self.given: LinesBeside | None = None
         self.units: dict[str, Units] = {}
 
-    def _lines(self, what, head) -> _Lines:
+    def _lines(self, what, head) -> LinesBeside:
         name = f"{self.base.name}_{self.how[0]}_{what}.csv"
-        return _Lines(self.details / name, self.base.with_name(name), head)
+        return LinesBeside(self.details / name, head, self.base.with_name(name))
 
     def data(self, block) -> None:
         if self.stream is None:
@@ -299,7 +266,7 @@ class Writer:
     def _new_units(self, number, detector):
         self._files[number].units.pop(detector, None)
 
-    def _list_units(self, f, sorted_, end) -> _Lines | None:
+    def _list_units(self, f, sorted_, end) -> LinesBeside | None:
         """The numbers of each unit. sorted_: what the core knows of them, by the name of the detector."""
         rows = []
         for name, s in sorted_.items():

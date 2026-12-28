@@ -104,6 +104,7 @@ class Driver:
     note = ""  # what somebody has to know before anything is plugged in
     position_is: str | None = None  # of what moves: what its position is worth (follows.py). None: nobody has said it
     first_use = None  # engine.firstuse.Limit while pyRIS has never run a real one and its checklist is not done: what it refuses
+    tell = None  # (text, level), given by the engine: what the driver finds out by itself, in any thread
     match = ""  # from the device definition: text that the device's own name must contain
 
     def check_identity(self, name: str) -> None:

@@ -315,6 +315,7 @@ class BehaviourEvents:
     def _connect(self, lines) -> None:
         if self.valves is None:
             self.valves, label, _ = drivers.connect(self.cfg, "valves")
+            self.valves.tell = self.e._msg
             self.e._msg(f"Behaviour events: {label} is connected.")
         self.valves.use(lines)
         if self._thread is None:
@@ -403,7 +404,8 @@ class BehaviourEvents:
         """All inputs, in turn. since: the sample at which the recording began, None: none runs. Never raises."""
         try:
             with self._lock:
-                self._rate, self._seen, self._seen_at = rate, self._pos + len(block), time.perf_counter()
+                first, self._pos = self._pos, self._pos + len(block)  # at once: whatever fails here, the samples are counted
+                self._rate, self._seen, self._seen_at = rate, self._pos, time.perf_counter()
                 if since is not None and since != self._since:
                     self.counts = dict.fromkeys(self.armed, 0)
                 self._since = since
@@ -411,8 +413,7 @@ class BehaviourEvents:
                     if not self._far(key):
                         if w is None:
                             w = self._watches[key] = self._waiting(key, rate)
-                        w.feed(block, self._pos, since)
-                self._pos += len(block)
+                        w.feed(block, first, since)
         except Exception as error:
             threading.Thread(target=self._failed, args=(error,), name="behaviour events failed", daemon=True).start()
 

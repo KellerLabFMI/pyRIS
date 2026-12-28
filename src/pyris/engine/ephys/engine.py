@@ -160,6 +160,7 @@ class EphysEngine(StartsUp):
         self._around: Around | None = None
         self.label = self.device_error = ""
         self.starting, self.listening, self._ending = True, False, False
+        self._core_ends = False  # it was told to: its end is not unexpected
         self._state = threading.Lock()  # for `listening` and _stops: the times that it has ended
         self._again = threading.Lock()  # only one thread lets it begin again; _handled: the stops that it has taken care of
         self._stops = self._handled = self._tried = 0  # _tried: how often it was to begin again since the board was good
@@ -341,7 +342,7 @@ class EphysEngine(StartsUp):
         self._closed = closed
         for answer in list(self._answers.values()):
             answer.put((None, "The program that reads the board has ended."))
-        if pipe is self._pipe and closed is None and not self._ending:
+        if pipe is self._pipe and closed is None and not self._ending and not self._core_ends:
             armed, listened = bool(self.stim.armed), self.listening
             stop = self._no_longer()
             self.now, self.current = {}, ""
@@ -585,7 +586,7 @@ class EphysEngine(StartsUp):
             again = DISK not in why
             self._msg(f"Not listening any more: {why}" + ". The command to the cell stays at its holding value. Press Listen as soon as the disk works."
                       * (self.cell and not again), "ERROR")
-            if again and not self._ending:
+            if again and not self._ending and not self._core_ends:
                 threading.Thread(target=self._listen_again, args=(stop,), name="listen again", daemon=True).start()
         else:
             self._msg("Stopped listening.")
@@ -1461,7 +1462,8 @@ class EphysEngine(StartsUp):
         used = not self.device_error
         if self.amplifier:
             self.amplifier.close()
-        problem = self._end_core()
+        with self._changing:  # it may just be starting again
+            problem = self._end_core()
         if problem:
             raise RuntimeError(problem)
         if not used:
@@ -1476,7 +1478,7 @@ class EphysEngine(StartsUp):
         if self._watch is not None:  # from here on see below
             self._watch.close()
         self._closed = None
-        ending, self._ending = self._ending, True  # its end is not unexpected
+        self._core_ends = True
         try:
             with self._send:
                 try:
@@ -1494,7 +1496,7 @@ class EphysEngine(StartsUp):
                 return "The program that reads the board had to be ended." + self.LEFT * self.cell
             return self._closed or ""
         finally:
-            self._ending = ending
+            self._core_ends = False
             self._pipe.close()
 
     # ------------------------------------------------------------------ finishing files
