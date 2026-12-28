@@ -121,6 +121,7 @@ class ShortText(QtWidgets.QLabel):
 
     LINES = 2
     _END = re.compile(r"(?<=[.!?])\s+|\n+")  # between two sentences
+    _LOADS = re.compile(r"<\s*(img|link|style|body)\b|<[^>]*(\bbackground|\burl\s*\()", re.IGNORECASE)  # would open another file: shown as it is written
 
     def __init__(self, text: str = "", kind: str = "secondary"):
         super().__init__()
@@ -136,7 +137,8 @@ class ShortText(QtWidgets.QLabel):
         if text == self._full:
             return
         self._full, self._fits = text, {}
-        self._rich = self._format == QtCore.Qt.TextFormat.RichText or self._format == QtCore.Qt.TextFormat.AutoText and QtGui.Qt.mightBeRichText(text)
+        self._rich = (self._format == QtCore.Qt.TextFormat.RichText or self._format == QtCore.Qt.TextFormat.AutoText and QtGui.Qt.mightBeRichText(text)) \
+            and not self._LOADS.search(text)
         self._plain = QtGui.QTextDocumentFragment.fromHtml(text).toPlainText() if self._rich else text
         self._show()
         self.updateGeometry()

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import h5py
 import hdf5plugin  # noqa: F401  registers its filters
 import numpy as np
 
+from .. import foreign
 from .other import LARGEST, File, Part, names_of, rate
 
 
@@ -21,7 +21,7 @@ class Ims(File):
     def __init__(self, path):
         from datetime import datetime
         super().__init__(path)
-        self._h5 = h5py.File(path, "r")
+        self._h5 = foreign.open_h5(path)
         try:
             data, info = self._h5["DataSet"], self._h5["DataSetInfo"]
             about = info["Image"].attrs

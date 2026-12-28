@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import html
 import os
 import re
 from pathlib import Path
@@ -10,12 +11,14 @@ from pathlib import Path
 import numpy as np
 import tifffile
 
+from .. import foreign
 from . import _NUMBER
 from .other import LARGEST, SECONDS, UM, File, Part, layers_of, names_of
 
 NUMBERED = 10  # so many files with names that differ only in their number are taken for one recording
 SLICES = 200  # so many "slices" of ImageJ with no step in z are taken for times: it calls images so if nobody has told it what they are
 COARSE_UM = 50.0  # a pixel as large as this comes from a resolution for printing
+_OME_NAMES = re.compile(r"""\bFileName\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 _OME_SIZE = re.compile(r'\bSize[TZC]="(\d+)"')
 
 
@@ -52,6 +55,37 @@ def several_images(path) -> tuple[bool, bool]:
             return page.ndim > 2 and page.samplesperpixel == 1 or bool(tif.is_stk), True
     except Exception:  # whatever is wrong with it: it is not listed
         return False, False
+
+
+def _in_a_circle(tif) -> bool:
+    """Each image says where the next one is. In a damaged file that can be one before it, and tifffile would go on until the memory is full."""
+    n = 64
+    while True:
+        try:
+            tif.pages[n]  # finds all before it
+        except IndexError:
+            break
+        except Exception:
+            pass  # damaged itself, but its place is known
+        if len(set(tif.pages._offsets)) < len(tif.pages._offsets):
+            return True
+        n *= 2
+    return len(set(tif.pages._offsets)) < len(tif.pages._offsets)
+
+
+def _open(path) -> tifffile.TiffFile:
+    """An OME-TIFF can name others that belong to it. If one of them is not beside it, only this file is read."""
+    tif = tifffile.TiffFile(path)
+    if _in_a_circle(tif):
+        tif.close()
+        raise ValueError(f"{Path(path).name} is damaged: its list of images does not end.")
+    if tif.is_ome:
+        about = tif.pages.first.description
+        names = [html.unescape(a or b) for a, b in _OME_NAMES.findall(about)]
+        if "<!ENTITY" in about or not all(map(foreign.is_inside, names)):
+            tif.close()
+            return tifffile.TiffFile(path, _multifile=False)
+    return tif
 
 
 def _step(series, axis: str, units: dict) -> float:
@@ -98,7 +132,7 @@ class _Images:
 class Tiff(File):
     def __init__(self, path):
         super().__init__(path)
-        self._tif, self._raw = tifffile.TiffFile(path), None
+        self._tif, self._raw = _open(path), None
         series = [s for s in self._tif.series if {"Y", "X"} <= set(s.dims)]
         for k, one in enumerate(series):
             whole = one
@@ -186,7 +220,7 @@ class Numbered(File):
     def __init__(self, path, paths):
         super().__init__(path)
         self._paths = paths
-        with tifffile.TiffFile(path) as tif:
+        with _open(path) as tif:
             page = tif.pages.first
             samples = page.shape[2] if page.axes == "YXS" else 1
             um = [_step(tif.series[0], a, UM) for a in "XY"]
@@ -195,7 +229,8 @@ class Numbered(File):
         self.ready()
 
     def plane(self, part, channel, time, depth, y0, y1):
-        image = tifffile.imread(self._paths[time])
+        with _open(self._paths[time]) as tif:
+            image = tif.asarray()
         if image.shape[:2] != (part.height, part.width):
             raise ValueError(f"{self._paths[time].name} has another size than {self.path.name}")
         return image

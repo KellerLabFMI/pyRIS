@@ -19,11 +19,13 @@ from pathlib import Path
 
 import numpy as np
 
+from .. import foreign
 from ..playback import Movie
 from ..twophoton.zlayout import Layout
 
 LARGEST = 1 << 26  # pixels of an image: a larger one, as of a whole slide, is shown smaller if the file has it so, or not at all
 _last: list = []  # in a helper process: the file of the last piece of work, for the next one
+MOST_CHANNELS = 1000  # of a file: more are a damaged one
 KEPT = (np.uint8, np.uint16, np.int16)
 ROOM = 30_000  # up to here values are multiplied, so that brighter images than those that were looked at have room up to 32,767
 RGB = ("red", "green", "blue", "alpha")
@@ -80,6 +82,7 @@ class File:
     def ready(self) -> "File":
         """After the parts were found."""
         for p in self.parts:
+            p.name, p.channels, p.notes = foreign.words(p.name), [foreign.words(c) for c in p.channels], [foreign.words(n) for n in p.notes]
             if p.height * p.width > LARGEST:
                 raise ValueError(f"{self.path.name}: its images are too large to be shown, {p.width:,} x {p.height:,} pixels.")
         self.layers = [(p, z) for p in self.parts for z in (range(p.depths) if self._by_depth(p) else (None,))]
@@ -115,6 +118,8 @@ def layers_of(sizes: dict, known: str) -> list[tuple[str, dict]]:
 
 def names_of(channels, count: int, samples: int = 1, nm=()) -> list[str]:
     """One name for each channel, none of them twice. nm: wavelength of the emission, or None: with it in the name, the image gets that colour."""
+    if count * samples > MOST_CHANNELS:
+        raise ValueError(f"it says that it has {count * samples:,} channels, more than can be shown.")
     out = []
     for k in range(count):
         name = str(channels[k] if k < len(channels) and channels[k] else "").strip()

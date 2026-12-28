@@ -36,7 +36,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import formats
+from .. import foreign, formats
 from ..auxrec.lvdfile import HEAD, read_ach, read_head
 from ..endings import raw_beside
 from ..files import record_folder
@@ -276,10 +276,9 @@ class Fibers(Source):
 
     def __init__(self, h5):
         """OSError or ValueError if it cannot be read."""
-        import h5py
         self.path = Path(h5)
         try:
-            with h5py.File(self.path, "r") as f:
+            with foreign.open_h5(self.path) as f:
                 if "roi_traces" not in f:
                     raise Nothing(f"{self.path.name}: no fibers were marked")
                 traces = f["roi_traces/values"]

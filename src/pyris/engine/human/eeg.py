@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 from scipy import ndimage, signal
 
+from .. import foreign
 from ..ephys.trace import Source
 from ..resources import free_memory
 from ..stim.rows import Row
@@ -49,8 +50,23 @@ def check(path) -> None:
     _raw(path)
 
 
+def _named(path: Path) -> None:
+    """ValueError if the head of a BrainVision file names values or markers that are not beside it."""
+    data = path.read_bytes()
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        text = data.decode("latin-1")
+    for line in text.split("\n"):
+        key, *name = re.split("[=:]", line, maxsplit=1)  # as the configparser of Python, with which MNE reads it
+        if key.strip().lower() in ("datafile", "markerfile") and name and (name := name[0].strip()):
+            foreign.beside(path, name)
+
+
 def _raw(path: Path):
     mne = library("mne")
+    if path.suffix.lower() in (".vhdr", ".ahdr"):
+        _named(path)
     kind = READERS.get(path.suffix.lower())
     if kind is None:
         raise ValueError(f"{path.name} is no EEG file that this can read.")
