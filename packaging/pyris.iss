@@ -83,22 +83,30 @@ begin
 end;
 
 { A program that runs cannot be opened for writing. Also one of another user of this computer, and one that only finishes a recording. }
-function Runs(Folder: String): Boolean;
+function Locked(Name: String): Boolean;
 var
-  Names: array of String;
   Exe: TFileStream;
   I: Integer;
 begin
-  Result := False;
-  Names := ['pyris.exe', 'pyris-console.exe'];
-  for I := 0 to 1 do
-    if FileExists(Folder + '\' + Names[I]) then
-      try
-        Exe := TFileStream.Create(Folder + '\' + Names[I], fmOpenReadWrite or fmShareExclusive);
-        Exe.Free;
-      except
-        Result := True;
-      end;
+  Result := FileExists(Name);
+  I := 0;
+  while Result and (I < 5) do begin  { a scanner for viruses may hold it for a moment }
+    if I > 0 then
+      Sleep(1000);
+    I := I + 1;
+    try
+      Exe := TFileStream.Create(Name, fmOpenReadWrite or fmShareDenyNone);
+      Exe.Free;
+      Result := False;
+    except
+      Log(Name + ': ' + GetExceptionMessage);
+    end;
+  end;
+end;
+
+function Runs(Folder: String): Boolean;
+begin
+  Result := Locked(Folder + '\pyris.exe') or Locked(Folder + '\pyris-console.exe');
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

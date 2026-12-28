@@ -34,7 +34,7 @@ def need(true, text: str) -> None:
 def install(setup: Path, log: str, *options) -> int:
     code = subprocess.run([str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", f"/LOG={log}", *options], timeout=1800).returncode
     text = Path(log).read_text(encoding="utf-8-sig", errors="replace")
-    print("\n".join(line for line in text.splitlines() if "Packages:" in line or "stays as it is" in line or "rror" in line)[-3000:])
+    print("\n".join(line for line in text.splitlines() if "Packages:" in line or "stays as it is" in line or "rror" in line and "Dest filename" not in line)[-3000:])
     return code
 
 
@@ -122,12 +122,14 @@ def main(setup: Path) -> None:
     need(code == 0 and "pco: added" in text, "it still works, with the packages of the makers")
 
     step("removing")
-    subprocess.run([str(APP / "unins000.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], timeout=600)
-    end = time.monotonic() + 120
+    code = subprocess.run([str(APP / "unins000.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", f"/LOG={Path('remove.log').resolve()}"], timeout=600).returncode
+    print("code", code)
+    end = time.monotonic() + 60
     while (APP / "_internal").exists() and time.monotonic() < end:
         time.sleep(2)
     time.sleep(3)
     print(sorted(f.name for f in APP.iterdir()))
+    print("\n".join(line for line in Path("remove.log").read_text(encoding="utf-8-sig", errors="replace").splitlines() if "eleting " not in line)[-3000:])
     need(not (APP / "pyris.exe").exists() and not (APP / "_internal").exists() and not (APP / "packages").exists(), "the program is gone")
     need(own.exists() and added.exists() and changed.exists(), "setups and users stay")
     print("The installer works.")
