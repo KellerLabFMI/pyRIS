@@ -144,6 +144,7 @@ class EphysEngine(StartsUp):
         if self.cell:
             cfg["command"].update(holding_pa=0.0, holding_mv=0.0)
         self.log: list[tuple] = []
+        self.alarms: deque = deque()  # critical warnings that the window has not shown yet
         self.recordings: list[dict] = []  # since the start, oldest first
         self.notes = Notes("ephys", self._msg)
         self.events: list[dict] = []  # newest last, for the window
@@ -199,7 +200,7 @@ class EphysEngine(StartsUp):
         self._heard = self._fewer = 0.0  # when the core has told last that it still writes, and that it has less to write than before
         self._waiting = 0
         self.drawing = Drawing(cfg, self._msg)  # what the windows may draw while the closed loop is on
-        self.manipulator = Manipulator(cfg, self._msg, quiet=lambda: bool(self._files)) if has_one(cfg) else None
+        self.manipulator = Manipulator(cfg, self._msg, quiet=lambda: bool(self._files), alarm=self.alarms.append) if has_one(cfg) else None
         self.drive = None if self.cell else Drive(cfg, self._msg, host)  # the log of tetrodes that are turned by hand
         self._tip: dict | None = None  # where the tip was when the program was closed
         self.stim = EphysStim(self)

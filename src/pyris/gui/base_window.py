@@ -156,6 +156,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.ending = self.ended = False  # the checklist of shutdown_panel.py is being worked through, is finished
         self._problems_shown = set()
         self._lost_box = None  # the warning about lost frames
+        self._alarm_box = None  # critical warnings, as that the stage does not follow
         self._last_problem = ""
         self._n_msgs = 0
         self.next_profile = None  # set when the program is to start again with another profile
@@ -438,7 +439,10 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.clock.setText(f"{s // 3600:02d}:{s // 60 % 60:02d}:{s % 60:02d}")
 
     def _new_log_entries(self) -> bool:
-        """Errors in the log go to the problem strip as well."""
+        """Errors in the log go to the problem strip as well, and what may have damaged something to a window in front of everything."""
+        alarms = getattr(self.engine, "alarms", None)
+        while alarms:
+            self._show_alarm(alarms.popleft())
         if len(self.engine.log) == self._n_msgs:
             return False
         new = self.engine.log[self._n_msgs:]
@@ -605,6 +609,18 @@ class BaseWindow(QtWidgets.QMainWindow):
         box, new = self._lost_box, "\n".join(f"{base}: {n:,} {'frame was' if n == 1 else 'frames were'} lost" for base, n in lost.items())
         box.setText(f"{box.text()}\n{new}" if box.isVisible() else new)
         box.show()
+
+    def _show_alarm(self, text: str) -> None:
+        """In front of all windows until somebody has seen it. Holds up nothing: a recording goes on, and Stop can be pressed."""
+        if self._alarm_box is None:
+            box = self._alarm_box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Critical, "Look at the microscope", "", parent=self)
+            box.addButton("I have looked", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+            box.setModal(False)
+            box.setWindowFlag(QtCore.Qt.WindowType.WindowStaysOnTopHint)
+        box = self._alarm_box
+        box.setText(f"{box.text()}\n\n{text}" if box.isVisible() else text)
+        box.show()
+        box.raise_()
 
     def _save_folder_tip(self, movie, settings):
         kinds = "the movies with their settings inside (.nwb)" if self.cfg["storage"].get("record_nwb") else f"the movies ({movie}) with their settings ({settings})"

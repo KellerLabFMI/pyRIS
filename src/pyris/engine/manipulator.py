@@ -147,6 +147,10 @@ class Refused(RuntimeError):
     """The user asked for something that is not possible. Nothing has moved."""
 
 
+class Stuck(RuntimeError):
+    """It was sent somewhere and did not get there: blocked, or its position is not read."""
+
+
 class NotDone(Refused):
     """Stop was pressed before it began."""
 
@@ -195,8 +199,8 @@ class Manipulator:
     ANSWER_S = 5.0
     CORRECTED_UM = 50.0  # the surface can still be set anew when the tip is only so deep: it was set too early
 
-    def __init__(self, cfg: dict, tell=lambda text, level="INFO": None, quiet=lambda: False):
-        """quiet(): a recording runs, the control box is asked as rarely as possible."""
+    def __init__(self, cfg: dict, tell=lambda text, level="INFO": None, quiet=lambda: False, alarm=lambda text: None):
+        """quiet(): a recording runs, the control box is asked as rarely as possible. alarm(text): something may be damaged."""
         self.cfg, self.s, self._tell = cfg, cfg["manipulator"], tell
         self.simulated = drivers.is_simulated(cfg, "manipulator")
         self.label = self.error = ""
@@ -209,6 +213,7 @@ class Manipulator:
         self._offsets: dict = {}  # axis: difference of its two counters
         self._turn = 0  # which axis is looked at next, where not all are
         self._quiet, self._looked = quiet, 0.0
+        self._alarm = alarm
         self._until = math.inf  # what is ordered now has to begin before this (time.monotonic())
         self._broken = False  # the last contact ended with an error
         self._device: ManipulatorDevice | None = None
@@ -433,6 +438,8 @@ class Manipulator:
             self._device.leave()
         except Exception:
             pass
+        if isinstance(error, Stuck):
+            self._alarm(f"Micromanipulator: {error} It was stopped and is left to the hand control. Look at the tip now, before anything else is moved.")
         self._tell(f"Micromanipulator: {str(error).rstrip('.')}. It is left to the hand control. Look at the tip before you take control again."
                    + (self.FORGOTTEN if forgotten else ""), "ERROR")
 
@@ -670,7 +677,7 @@ class Manipulator:
                 w.again, w.orders = now, w.orders + 1
                 d.go(w.axis, w.sent)
             elif stuck or now - w.since > self.LATE_S + abs(w.sent - w.last) / w.speed:
-                raise RuntimeError(f"{NAMES[w.axis]} did not arrive. " + (d.hindered(w.axis) or "Is it blocked, or switched off at the control box?"))
+                raise Stuck(f"{NAMES[w.axis]} did not arrive. " + (d.hindered(w.axis) or "Is it blocked, or switched off at the control box?"))
             return
         left = w.target - at
         if abs(left) <= self._near:

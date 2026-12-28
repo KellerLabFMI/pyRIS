@@ -247,6 +247,12 @@ Once only one of the two can send, allow it in Settings, Stage, *Move the stage 
   x and y, 2 mm up, 0.5 mm down and turn by 10 degrees, not farther (Settings, *Stage x, y, rotation* and *Stage z*). For more, press *Leave to box*, look, and press *Take control* again.
 - *Move with pyRIS* opens arrows for x and y, the rotation beside them, and a pair for fine z. A step is 10 µm and 0.2 degrees at
   the start.
+- **If the stage is told to move and its position does not change** for 1.5 s, or it stops before it is there, pyRIS stops it and shows a critical warning in front of all
+  windows: something may be in its way, or its position is not read. Look at the microscope before you press *Take control* again. This needs no image, so it also works
+  between two locations while the light is off. Small steps add up, so it is also noticed while you hold an arrow button. The time and the distance are in Settings, *Stage*.
+- **The images are compared as well,** the last ones before a move with the first ones after it (moves of at least 12 pixels in x and y, or 20 µm in z). If the position changed but the
+  image is the same, the specimen may stick to the objective, or the position is wrong: a critical warning, and the stage is stopped. During a recording, or a series at several locations, pyRIS
+  only warns, and you decide. It needs enough to see in the image, the full field on the screen, and *Register* off. Too dark or too empty: it says nothing.
 - If the stage moves without an order from pyRIS (control box), pyRIS stops it and moves it again only after *Take control*. The panel of
   the controller can do this too: another objective, or several axes at once.
 - **A new zero.** The panel of the controller can also set a new zero. Then the allowed travel and the saved places are wrong. pyRIS cannot ask the controller about it, but it notices that the

@@ -318,6 +318,10 @@ def sections(cfg: dict) -> list[tuple]:
                tip="A saved place farther away than this is refused: perhaps the controller counts from another zero since it was off"),
              F(("stage", "unexpected_um"), "Stop if it moves without an order by", "float", lo=1, hi=1000, suffix=" µm",
                tip="Moved by the control box or by a garbled command. More than its readings vary and than it overshoots"),
+             F(("stage", "unmoved_s"), "Stop if its position does not change for", "float", lo=0.5, hi=10, suffix=" s",
+               tip="Although it was sent somewhere: then it is blocked, or its position is not read. Longer only for a stage that starts slowly"),
+             F(("stage", "unmoved_um"), "and it was sent farther than", "float", lo=1, hi=50, suffix=" µm",
+               tip="More than the play of the stage when it turns back"),
              F(("stage", "backlash_um"), "Last part of a go-to, always from above", "float", lo=0, hi=1000, suffix=" µm",
                tip="More than the play of the stage, so that the same z is the same place again"),
              F(("stage", "calibration_um"), "Calibrate: move by", "float", lo=1, hi=1000, suffix=" µm")]

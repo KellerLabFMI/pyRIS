@@ -1549,7 +1549,12 @@ always ends downwards by `stage.backlash_um`. Farther than `stage.max_goto_um` (
 **The control box moves the same stage** (`devices.Stage`). Every reading is compared with what pyRIS ordered: an axis stays where it rests or on
 its way to the target, within `stage.unexpected_um`. If two readings in a row say otherwise, or a move does not arrive in `timeout_s`, the stage is
 stopped and left to the box: pyRIS moves nothing until *Take control*, which is refused while the stage moves. The box also has it after every start and every new connection. *Leave to box* does the same by
-hand. Jobs and z series that are under way end with an error. Stop goes before everything that waits, drops the moves that wait, and has to be
+hand. **The readings have to follow the orders** (`Stage._check_moves`): an axis that was sent farther than `stage.unmoved_um` and whose position does not change for `unmoved_s`, that stops before its
+target, or that gives no position on its way, is stopped, left to the box, and `critical` is set. Orders that count as arrived at once (within `tolerance`) are added up, and an order that comes
+meanwhile does not start the time anew. An MPC-200 says nothing during a move, so its time begins at the end of the move (`_unread`). `engine/twophoton/imagewatch.py` compares small copies of the images on screen
+before and after each move, in a thread of its own: "the same" is a correlation above 0.9 of that between two halves of the images of one place, "another" below 0.6, and nothing is said in between or where the halves are
+not alike (0.3). It tells after such a stop whether the stage did stand still, and warns if the position changed and the image did not; an image alone ends no recording and no series. Critical warnings go through
+`engine.alarms` to a window in front of all others (`base_window._show_alarm`), also "did not arrive" of a micromanipulator. The piezo and a focus lens give no position, so nothing of this can see them. Jobs and z series that are under way end with an error. Stop goes before everything that waits, drops the moves that wait, and has to be
 confirmed by the controller (three tries); z is stopped first. All this lowers the risk; it cannot rule out a collision. The commands of the MCM5000 have no
 checksum, so two senders on one serial line can garble a move into another valid one. So as long as `stage.shared_line` is
 not `false`, moving the stage with pyRIS is locked (`devices.locked`), and that is how every setup starts. It is one lock for everything that moves the stage
