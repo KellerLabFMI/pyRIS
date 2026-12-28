@@ -5,7 +5,7 @@ What the two-photon and the widefield window have in common. The auxiliary recor
 **On this page:** [Parts of the window](#parts-of-the-window) · [Starting and closing](#starting-and-closing) · [Reporting an error](#reporting-an-error) · [Requesting a feature](#requesting-a-feature) · [Cleaning up](#cleaning-up) · [Profiles](#profiles) ·
 [Images and contrast](#images-and-contrast) · [Which channels are saved](#which-channels-are-saved) · [Recording](#recording) ·
 [Mouse ID and notes](#mouse-id-and-notes) · [Devices and test outputs](#devices-and-test-outputs) · [Settings](#settings) ·
-[Data viewer for any folder](#data-viewer-for-any-folder) · [Files of other microscopes, and NWB](#files-of-other-microscopes-and-nwb) · [Borders between panels](#borders-between-panels) · [Windows of their own](#windows-of-their-own) · [Look](#look)
+[Data viewer for any folder](#data-viewer-for-any-folder) · [Files of other microscopes, and NWB](#files-of-other-microscopes-and-nwb) · [Results of other programs](#results-of-suite2p-caiman-inscopix-kilosort-and-phy) · [Borders between panels](#borders-between-panels) · [Windows of their own](#windows-of-their-own) · [Look](#look)
 
 ## Parts of the window
 
@@ -309,14 +309,32 @@ The files are only read.
 | Nikon | `.nd2` | real files |
 | TIFF | `.tif`, `.tiff`, `.btf`: OME, ImageJ, ScanImage, MetaMorph (`.stk`), plain ones, and numbered files with one image each | ImageJ: a real file; others: files made by the tests |
 | Leica | `.lif`, `.lof` | not with a real file |
-| Olympus | `.oib`, `.oif` with its folder | `.oif`: real files |
+| Olympus, Evident | `.oib`, `.oif` with its folder; `.oir` * with its other files in the same folder | `.oif`; `.oir`: five real files with time, depth, wavelengths or one large image |
+| DICOM * | `.dcm`, `.ima`: scanners, ultrasound and others. All files of a series in a folder are one recording: images of the same place are a time series, others a z series | single images and short series that come with pydicom; a scan with depth and time: made-up files |
 | Femtonics (MESc, MES) | `.mesc`, and `.mes` of MES up to version 7 | `.mesc`: short real time series; everything else: made-up files |
 | Imaris | `.ims`, from version 5.5 on | files made by the tests |
 | PicoQuant (SymPhoTime, Leica and others) | `.ptu` with images, with [lifetimes](flim.md#lifetimes-in-the-data-viewer) | time series and single images: real files; z series: made by the tests |
 | Becker & Hickl (SPCM) | `.sdt` with images, with lifetimes | one and two boards: real files; several images of a board: made by the tests |
 | FLIMage | `.flim`, with lifetimes; at least 10 numbered files with one image each are one time series | two channels, `Linear`: real files; z series and other orders of the numbers: made by the tests |
 | Trodes (SpikeGadgets) | `.rec`: electrodes, digital and analog inputs, motion sensors | files made by the tests |
-| NWB | `.nwb`: image series, all signals with a time, trials | real files with signals; images: files made by the tests |
+| NWB | `.nwb`: image series, all signals with a time, trials, ROI masks, spike times of units | real files with signals; images, ROIs and units: files made by the tests |
+| Inscopix | `.isxd`: images, also of several planes or two colors in turn, and exported GPIO. Inputs of the same time in the same folder are shown with the images | short real files; GPIO: files that Inscopix's own program exported |
+| Scanbox | `.sbx` with its `.mat`; TTL inputs | one short real file; two channels and planes: made-up files |
+| Doric | `.doric` of Studio 5 and 6: photometry and all other signals, digital inputs as events, images | short real files; images: made-up files |
+| OME-Zarr * | a folder `.zarr`, versions 0.1 to 0.5: open a file at its top (`.zattrs`, `.zgroup` or `zarr.json`), or choose the folder around it. Series and plates | version 0.5: four real recordings; older versions, series and plates: made-up files |
+| SpikeGLX | `.meta` with its `.bin`: Neuropixels probes, NI board, OneBox; all files of a run are one recording | short real files of each |
+| Open Ephys | `structure.oebin` with its folders; the older `.continuous` | short real files, versions 0.4 to 0.6 |
+| Intan * | `.rhd`, `.rhs`: one file, one for each minute, or `info.rhd` with its `.dat` files | short real files of each kind |
+| Axon (pCLAMP) * | `.abf`, versions 1 and 2: every sweep at its own time, tags as events | 60 real files |
+| Neuralynx * | `.ncs`; all in the folder are one recording, with events and spikes | short real files, Cheetah 1 to 6 |
+| Blackrock * | `.ns1` to `.ns9` and `.nev` with the same name | short real files, versions 2.1 to 3.0 |
+| Plexon * | `.plx`. A `.pl2` can only be read with the maker's library: save it as `.plx` in Offline Sorter or PlexUtil | real files |
+| Spike2 (CED) * | `.smr`, `.smrx` | `.smr`: real files; `.smrx`: one real file |
+| Lab Streaming Layer * | `.xdf` of LabRecorder: every stream of numbers is a signal, every stream of words is events, all at one time | four short real files |
+| fNIRS | `.snirf`: light or hemoglobin of each source and detector (`S1-D2 690`: source 1, detector 2, 690 nm), other inputs, stimuli | three real files |
+| TDT * | `.tsq` with `.tev`, `.tbk` and `.sev`, also of fiber photometry. The files do not say the unit of the values | short real files |
+
+\* These need the extra `uv sync --extra other-file-formats`, together with the other extras of the setup.
 
 fMRI, EEG and results of DeepLabCut have [a page of their own](human-recordings.md).
 
@@ -338,13 +356,37 @@ fMRI, EEG and results of DeepLabCut have [a page of their own](human-recordings.
   - Analog inputs and all other curves of a `.mesc` file become signals. Their names begin with the measurement, and those of the first one shown are lined up with its images.
   - If MESc paused during a recording, the line above the images says when and for how long. ROIs drawn in MESc are not shown.
 - **NWB:** signals and images have the times of the file, counted from the first image. Trials can be chosen as events, for the mean response around them. Images are
-  taken as [time, x, y], as the standard says; a file that has them the other way round is seen mirrored at its diagonal. Not shown: ROI masks, spike times,
-  and images that are in a file beside it.
+  taken as [time, x, y], as the standard says; a file that has them the other way round is seen mirrored at its diagonal. *ROIs of NWB* shows the ROI masks of these images.
+  Sorted units are events, a row for each. Not shown: images that are in a file beside it.
+- **Electrodes and patch clamp:** each recording is listed once, whichever of its files you open. Digital inputs, comments and spikes in the file are events, for the mean response around them.
+  Where a recording has pauses, sweeps or lost samples, the traces have a gap at the right time; if the file does not say how long a pause was, a message says so.
+  Digital lines are not searched for in files above 2 GB. They are then only shown as a signal. SpikeGLX: a compressed `.cbin` has to be unpacked with mtscomp first.
+- **DICOM:** files without an ending are not found; give them the ending `.dcm`. The name of the person in the files is not shown.
+- **Olympus `.oir`:** maps of several places and scans along a line cannot be shown.
+- **Inscopix:** `.gpio` and `.imu`, as the box writes them, cannot be read. Export them as `.isxd` in Inscopix Data Processing. Images with two colors in turn have two channels: the file does not say in words which one is green.
+  The size of a pixel is not shown, because the file has that of the sensor, not that in the brain.
 - **Trodes:** also recordings of loggers without a cable, once Trodes or its *DataLoggerGUI* has made a `.rec` file of them. The electrodes are named by their nTrode, `3-1` is the first one of
   nTrode 3; of the other inputs, those that were displayed in Trodes are there. A Trodes file has no images. Missing samples, as of a radio link, leave a gap at the right
   time, and a message says how many. A recording in several parts is opened part by part. Position tracking and spikes that Trodes keeps in files beside it are not shown.
 - **In the list,** a TIFF counts as a recording if it has more than one image. Figures and masks are left out. A `.ptu` counts if it has images; the photons that pyRIS has saved beside its
   own images are not listed, *Open file* opens their recording.
+
+### Results of Suite2p, CaImAn, Inscopix, Kilosort and Phy
+
+What these programs have found is shown with the recording that it belongs to. It is not a recording of its own, and nothing in it is changed.
+
+| | Files | What you see | Tried with |
+|---|---|---|---|
+| Suite2p | the folder `suite2p` with `plane0`, ... | *ROIs of Suite2p*; brightness, brightness without neuropil, and estimated spikes of each cell. Only what counts as a cell (`iscell.npy`) | real files |
+| CaImAn | `.hdf5` | *ROIs of CaImAn*; ΔF/F, traces without noise and estimated spikes of each accepted cell | real files |
+| Inscopix | `.isxd` with cells or events | *ROIs of Inscopix*; the trace of each cell that was not rejected, and its events | one real pair of images and cells; events: a file that Inscopix's own program wrote |
+| Kilosort, Phy | the folder with `params.py` | each unit as a row of events, named by its group and its strongest electrode, and its spikes per second. Units called "noise" are left out | real files of Kilosort 2.5 and 4, without their raw data |
+
+- **Found by itself:** if the folder is beside the recording, or below it in a folder with a usual name such as `suite2p`, `kilosort4` or `analysis`. Cells must be of images with the same size and number (Inscopix: of the same time);
+  if Suite2p names another file beside this one, they are not shown. Units must name the raw data of this recording in `params.py`.
+- **Chosen by you:** press *Show with it* under *Files of this recording*, then *Add file*, and choose `stat.npy`, the `.hdf5`, the `.isxd` or `params.py`. This is kept for the recording. *Take out* removes it again.
+- **ROIs:** press *ROIs of Suite2p* below the images. They are ROIs like those that you draw: pyRIS reads their traces from the images as well. The program's own traces are under *Signals*.
+- **Several files sorted together:** the files that come before this one in `params.py` have to be beside it, because the times count through all of them.
 
 ## Borders between panels
 
