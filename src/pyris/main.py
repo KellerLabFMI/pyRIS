@@ -76,7 +76,7 @@ def _main(argv) -> int:
     from labstyle import apply_plot_style, apply_style
 
     from . import rigs
-    from .engine import cleanup, journal, lab_shared, lightpath, newrig, profiles, rights, users
+    from .engine import cleanup, journal, lab_shared, lightpath, newrig, profiles, rights, updated, users
     from .engine.config import around_part, load_config, private_missing, setup_id
 
     lab_shared.start()  # the common lab-config, before anything reads it
@@ -98,6 +98,9 @@ def _main(argv) -> int:
 
     steps("Qt and the setups loaded")
     journal.start(a.debug)
+    kind, words = updated.state()
+    if words:
+        journal.write("WARN" if kind == "warning" else "INFO", words.replace("\n", " "))
     if lab_shared.state()[0] == "warning":
         journal.write("WARN", lab_shared.state()[1].replace("\n", " "))
     from .gui import iris, theme

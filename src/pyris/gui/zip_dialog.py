@@ -136,7 +136,7 @@ class Bring(QtWidgets.QDialog):
 
     def _check(self, *_) -> None:
         name, targets = self._name(), self._targets()
-        error = users.check_name(name) or (f"The profile of {name} is open now. Choose another name." if self.open_now and name.lower() == self.open_now.lower() else "") \
+        error = (users.check_name(name) if users.exists(name, self.root) else users.new_name().wrong(name)) or (f"The profile of {name} is open now. Choose another name." if self.open_now and name.lower() == self.open_now.lower() else "") \
             or ("Two profiles of the same name for one setup: leave one of them out." if len(set(targets)) < len(targets) else "")
         self.ok.setEnabled(not error)
         if error:

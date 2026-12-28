@@ -94,6 +94,16 @@ uv run pyris --debug                       # every action and command also on th
 uv run pytest                              # tests
 ```
 
+**With a double-click** (Windows): `pyRIS.bat` in the folder of pyRIS, in place of typed commands. It first brings pyRIS up to date, and the clone of
+[lab-config](#private-settings) beside it, then starts pyRIS. The packages are updated too, with the extras that are installed on this computer. The last line of the start window says
+which version runs. `pyRIS.bat --desktop-icon`, typed once, puts an icon for it on the desktop.
+
+- pyRIS always starts. Without a network, or if the update fails, it is the installed version, and the start window says why.
+- Nothing is updated while another pyRIS is open or something is recorded on this computer, if files of the clone were changed by hand, or if it is on another branch than `master`.
+- If the packages of the new version cannot be installed, the version before is put back.
+- `update_at_start` in the lab's `pyris/rigs/lab.yaml` can be `always` (usual), `ask` or `never`. Once without an update: `pyRIS.bat --no-update`.
+- For a certain setup, name it when the icon is made: `pyRIS.bat --desktop-icon --rig rig2-2p`.
+
 On the PC of a setup, the program selects this setup and its hardware. It knows the PC by its Windows name, under `computers` in the private
 settings. On any other PC it offers all setups, with simulated devices.
 
@@ -207,6 +217,7 @@ parts:
   profiles. It must exist and be writable from the PCs of the setups. Until then `rigs/lab.yaml` here names a dummy on the same PC
   (`data/users_dummy_server`), and the start window warns of it. At the first start with the real folder everything is copied to it.
   Which rights the folders need: [a page for your IT team](file-server.md).
+  Also there: `user_names`, how the name of a new user has to look, or a list of the names that are allowed; users that exist keep theirs.
   Also there: `enforce_calliopy` or `storage_path`, for the [backup](files.md#backup).
 - **If the file of a setup is missing,** its hardware is not used, and the start dialog says what to do. `--simulate` works without it, and
   so does `--config`, which reads only the file it names.

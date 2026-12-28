@@ -22,6 +22,7 @@ import json
 import re
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
@@ -48,6 +49,36 @@ def check_name(name: str) -> str:
     if name.split(".")[0].strip().lower() in _RESERVED:
         return f"Windows does not allow the name {name}."
     return ""
+
+
+@dataclass(frozen=True)
+class NewName:
+    """How the lab wants the names of new users, user_names in lab.yaml. Users that exist keep theirs."""
+    called: str = "Name"
+    example: str = ""
+    pattern: str = ""
+    help: str = ""  # what is wrong with a name that does not fit the pattern
+    only: tuple = ()  # these and no others
+
+    def wrong(self, name: str) -> str:
+        """Why nobody can be called so from now on, or an empty text."""
+        if problem := check_name(name):
+            return problem
+        if self.only:
+            return "" if name in self.only else f"{name} is not in the list of the lab (user_names in lab-config)."
+        if self.pattern and not re.fullmatch(self.pattern, name):
+            return self.help or f"This is no {self.called}" + (f", such as {self.example}." if self.example else ".")
+        return ""
+
+
+def new_name() -> NewName:
+    """A mistake in lab.yaml must not keep anybody from working: then every name is allowed."""
+    try:
+        said = {**read_yaml(LAB_FILE), **read_yaml(private_file(LAB_FILE))}.get("user_names") or {}
+        re.compile(str(said.get("pattern") or ""))
+        return NewName(**{k: str(said[k]) for k in ("called", "example", "pattern", "help") if said.get(k)}, only=tuple(str(n) for n in said.get("only") or ()))
+    except (OSError, ValueError, TypeError, AttributeError, re.error):
+        return NewName()
 
 
 def folder(cfg_path=None) -> Path:
