@@ -20,7 +20,7 @@ You choose a user first, then a setup. That opens **your profile** on this setup
 |---|---|
 | you, on every setup | the theme, your own themes, the kind of [checksum](files.md#checksums), and your choices in the data viewer |
 | you, on one setup (the profile) | everything else: imaging, channels, folders, colours, devices, optics, order of the pages, place of the windows |
-| the animal or the experiment, in no profile | mouse ID, notes, stimulation plan |
+| the animal or the experiment, in no profile | subject ID, notes, stimulation plan |
 
 - **New to a setup?** You begin with the settings of the setup. Only what belongs to you everywhere comes along.
 - **Different experiments?** Make several profiles, with *New profile* in the start window or *Save as new profile* at the profile button. The first one is called Standard.

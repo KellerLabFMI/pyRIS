@@ -93,7 +93,7 @@ It ends with the recording, or with *Stop stimulation*, which leaves the recordi
 
 For a drive on the head whose tetrodes are moved by turning screws. You turn them, and pyRIS keeps how far each one was turned, for each mouse over all days. **It moves nothing.** Switch it on in *Settings, Movable tetrodes*; the page then has the tab *Depth*.
 
-1. Enter the *Mouse ID* and press *Open log*.
+1. Enter the *Subject ID* and press *Open log*.
 2. For a new mouse enter how many tetrodes there are, the pitch of the screws, and the depth at which they are now. Press *Begin the log*.
 3. After you have turned a screw, click its tetrode, choose the *Turns* or type them (`1/8`, `1 1/4`, `0.25`), and press *Turned deeper* or *Turned back up*. Ctrl or Shift chooses several.
 4. [*Learn units again*](ephys-signals.md#spike-sorting) for this tetrode: its units have other shapes now.

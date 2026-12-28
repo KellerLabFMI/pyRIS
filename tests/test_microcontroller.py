@@ -119,7 +119,7 @@ def chips(built, tmp_path, monkeypatch):
 
 
 def config(lines=(("water_a", "MCU/pin5"), ("puff", "MCU/pin6")), longest_ms=1000.0, **s):
-    return {"microcontroller": {**mcu.SETTINGS, "port": "COM5", **s}, "own_events": {}, "hardware": {"valves": "microcontroller-valves", "behaviour_board": "microcontroller-inputs"},
+    return {"microcontroller": {**mcu.SETTINGS, "port": "COM5", **s}, "own_events": {}, "hardware": {"valves": "microcontroller-outputs", "behaviour_board": "microcontroller-inputs"},
             "valves": {key: {"line": line, "longest_ms": longest_ms} for key, line in lines}}
 
 
@@ -297,10 +297,10 @@ def test_settings_and_lines():
         assert any(words in p for p in mcu.problems({**mcu.SETTINGS, **wrong})), wrong
     s = {**mcu.SETTINGS, "inputs": "Lick = 5"}
     assert split_line("MCU/pin5") == ("MCU", "pin5") and not shares_clock("MCU/pin5", "MCU/pin6") and shares_clock("Bpod/Valve1", "bpod/valve2")
-    assert "input Lick" in line_problem("MCU/pin5", 10, "microcontroller-valves", None, s)
-    assert line_problem("MCU/pin6", 10, "microcontroller-valves", None, s) == "" == line_problem("MCU/pin6", 10, "simulated", None, s)
-    assert "not an output of the board" in line_problem("MCU/pin6", 10, "ni") and "not an output of the board" in line_problem("Dev1/ctr0", 10, "microcontroller-valves")
-    assert "whole µs" in line_problem("MCU/pin6", 0.0001, "microcontroller-valves", None, s) and "at most" in line_problem("MCU/pin6", 700_000, "microcontroller-valves", None, s)
+    assert "input Lick" in line_problem("MCU/pin5", 10, "microcontroller-outputs", None, s)
+    assert line_problem("MCU/pin6", 10, "microcontroller-outputs", None, s) == "" == line_problem("MCU/pin6", 10, "simulated", None, s)
+    assert "not an output of the board" in line_problem("MCU/pin6", 10, "ni") and "not an output of the board" in line_problem("Dev1/ctr0", 10, "microcontroller-outputs")
+    assert "whole µs" in line_problem("MCU/pin6", 0.0001, "microcontroller-outputs", None, s) and "at most" in line_problem("MCU/pin6", 700_000, "microcontroller-outputs", None, s)
 
 
 def test_the_simulated_board_has_the_signals_of_the_microcontroller():

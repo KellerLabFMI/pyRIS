@@ -45,16 +45,16 @@ class DrivePanel(QtWidgets.QWidget):
 
     # ------------------------------------------------------------------ parts
     def _mouse(self):
-        p = theme.Panel("Mouse")
+        p = theme.Panel("Subject")
         self.id = QtWidgets.QLineEdit()
         self.id.setPlaceholderText("e.g. AB_261224_001")
-        self.id.setAccessibleName("Mouse ID")
+        self.id.setAccessibleName("Subject ID")
         self.id.setToolTip("Whose tetrodes they are. Empty at every start of the program")
         self.id.returnPressed.connect(self._open)
         self.open_btn = QtWidgets.QPushButton("Open log")
-        self.open_btn.setToolTip("Read how far the tetrodes of this mouse were turned until now")
+        self.open_btn.setToolTip("Read how far the tetrodes of this subject were turned until now")
         self.open_btn.clicked.connect(self._open)
-        p.body.addLayout(theme.side_by_side((theme.form_field("Mouse ID", self.id), 1), (self.open_btn, 0)))
+        p.body.addLayout(theme.side_by_side((theme.form_field("Subject ID", self.id), 1), (self.open_btn, 0)))
         self.state = theme.Status()
         p.body.addWidget(self.state)
         return p
@@ -81,7 +81,7 @@ class DrivePanel(QtWidgets.QWidget):
             box.setSuffix(" µm")
         p.body.addLayout(theme.side_by_side(*cells))
         self.begin_btn = QtWidgets.QPushButton("Begin the log")
-        self.begin_btn.setToolTip("Starts the log of the depths for this mouse, with the numbers above")
+        self.begin_btn.setToolTip("Starts the log of the depths for this subject, with the numbers above")
         self.begin_btn.clicked.connect(lambda: self._try(lambda: self.drive.begin(self.count.value(), self.pitch.value(), self.start.value())))
         p.body.addLayout(theme.side_by_side((theme.label(""), 1), (self.begin_btn, 0)))
         return p
@@ -146,7 +146,7 @@ class DrivePanel(QtWidgets.QWidget):
                 work["value"] = do()
             except Exception as error:
                 work["error"] = error
-        work["thread"] = threading.Thread(target=run, name="mouse of the tetrodes", daemon=True)
+        work["thread"] = threading.Thread(target=run, name="subject of the tetrodes", daemon=True)
         work["thread"].start()
         self.state.set("busy", words)
         self._buttons()
@@ -178,7 +178,7 @@ class DrivePanel(QtWidgets.QWidget):
             self._do("Reading the log", lambda: self.drive.open(found, user), lambda _: self.id.setText(self.drive.mouse))
         self.drive.leave()
         self.done.clear()
-        self._do("Looking for the folder of the mouse", lambda: self.drive.look(text), looked)
+        self._do("Looking for the folder of the subject", lambda: self.drive.look(text), looked)
 
     # ------------------------------------------------------------------ entries
     def _try(self, do) -> bool:
@@ -263,7 +263,7 @@ class DrivePanel(QtWidgets.QWidget):
         if d.error:
             return "error", f"The last entries are not saved yet: {d.error}"
         if now and not d.is_of(now):
-            return "warning", f"This is the log of {d.mouse}, but the mouse is {now}: recordings get no depths"
+            return "warning", f"This is the log of {d.mouse}, but the subject is {now}: recordings get no depths"
         if not d.server:
             return "warning", f"{d.mouse}: the server does not answer. What was entered at other computers is missing here"
         if not begun:

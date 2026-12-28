@@ -103,7 +103,7 @@ A device is called after its kind and its maker, a function after what it does.
 | Harp Behavior board | `uv sync --extra behaviour-board-harp` | nose pokes, valves and other inputs; also Arduino, Teensy, Pico and ESP32 with the firmware of pyRIS |
 | LabJack | `uv sync --extra analog-in-labjack` | T4, T7, T8: analog inputs and valves |
 | Measurement Computing board | `uv sync --extra analog-in-mcc` | USB-1808X: analog inputs and valves |
-| Optical mouse at the ball | `uv sync --extra ball-mouse` | running, for the VR controller |
+| Optical USB mouse as a running sensor | `uv sync --extra ball-mouse` | running, for the VR controller |
 
 | Function | Command | What is in it |
 |---|---|---|

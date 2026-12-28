@@ -122,7 +122,7 @@ These lasers need no modulator: pyRIS sets their power directly. Choose the devi
 
 ### With or without a piezo
 
-The piezo is a module of the setup: in **New setup** or **Change setup**, choose **Piezo for the focus**, or **None** to take it out.
+The piezo is a module of the setup: in **New setup** or **Change setup**, choose your piezo from the list (Physik Instrumente, Thorlabs, nPoint, Mad City Labs, piezosystem jena, Queensgate, Prior, ASI), **Piezo for the focus** for any other whose controller follows a voltage, or **None** to take it out.
 
 | | With a piezo | Without a piezo |
 |---|---|---|
@@ -131,6 +131,10 @@ The piezo is a module of the setup: in **New setup** or **Change setup**, choose
 | Imaging page | panel **Piezo**: layers, amplitude, offset | no such fields, only the frame rate |
 
 pyRIS needs the output of the board, and asks for how far the focus moves for 1 V, and whether more volts go deeper or higher. It suggests none of them, because the objective could touch the sample if one were wrong. Check the lowest and highest voltage too: nothing outside is ever sent. If you take the piezo out, all of this is emptied, and nothing is sent to its output any more. A setup from before there was this module keeps its piezo. The same module is there for two and three photons.
+
+> **No piezo has been tried with pyRIS on a real setup yet.** What is not certain about yours, for example what the maker's documents leave open, is in its entry in the list.
+
+If you know the way per volt only roughly, enter it as `piezo.um_per_v_estimate` in `rig.yaml`. The panel **Piezo** then shows the distance of the layers as an estimate, and recordings still say "not measured".
 
 **Not possible yet:** several visible lasers that are on together or change with each line (two can take turns, frame by frame). The estimate of the size of a pixel from the blur of a z series is only for two and three photons.
 

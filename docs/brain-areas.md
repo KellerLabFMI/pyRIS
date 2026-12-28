@@ -8,7 +8,7 @@ Open it with *Brain areas* in the panel *Recording region* of a [widefield](wide
 
 ## The first day of a mouse
 
-1. Enter the mouse ID, start *Live*, and open *Brain areas*.
+1. Enter the subject ID, start *Live*, and open *Brain areas*.
 2. **Say on which side of the image the right hemisphere is** when the front of the brain is up. Two points on the midline cannot tell whether an image is mirrored. So check this once for each setup, with something that is on one side only. pyRIS keeps the answer.
 3. *Mark the points*: drag them to lambda, and to bregma or the inferior cerebral vein (ICV), whichever you see better. The map follows.
 4. *Use*. The areas are now on the Imaging page, and every recording of this mouse gets the regions.
@@ -30,7 +30,7 @@ If the vessels are not those of the first day, pyRIS says so and changes nothing
 
 | | |
 |---|---|
-| **Regions** | 14 regions come with pyRIS, each with a diameter in mm. More sets are files in your [private settings](lab-config.md): `pyris/brain-map/regions_<name>.csv` |
+| **Regions** | 14 regions come with pyRIS, each with a diameter in mm. More sets are files in your [private settings](lab-config.md): `pyris/brain-map/regions_<name>.csv`. If `size_mm` is empty there, you choose the diameter in the window |
 | **Outlines of the areas** | not part of pyRIS, because the terms of the Allen Institute do not allow it. Put them into the same folder. Without them everything else works |
 
 With two cameras the map is drawn at the same pixels of both. The points hold for the camera on whose image they were marked.

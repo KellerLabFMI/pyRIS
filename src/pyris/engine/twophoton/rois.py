@@ -31,10 +31,10 @@ def mouse_doubt(name: str, saved: str, chosen: str) -> str:
     if saved and saved == chosen:
         return ""
     if saved and chosen:
-        return f"{name} was saved for mouse {saved}, but the mouse is {chosen}."
+        return f"{name} was saved for subject {saved}, but the subject is {chosen}."
     if saved:
-        return f"{name} was saved for mouse {saved}, but there is no mouse ID here to compare it with."
-    return f"{name} does not say of which mouse it is" + (f". The mouse here is {chosen}." if chosen else ", and there is no mouse ID here.")
+        return f"{name} was saved for subject {saved}, but there is no subject ID here to compare it with."
+    return f"{name} does not say of which subject it is" + (f". The subject here is {chosen}." if chosen else ", and there is no subject ID here.")
 
 
 def save_rois(path, roi, full, images: dict | None = None, stage: dict | None = None, note: str = "") -> list[Path]:
@@ -67,7 +67,7 @@ def load_rois(path, images: bool = True) -> dict:
     try:
         d = json.loads(path.read_text(encoding="utf-8"))
         if "places" in d:
-            raise ValueError(f"it holds all places of mouse {d.get('mouse')}. Enter the mouse ID on the Imaging page instead")
+            raise ValueError(f"it holds all places of subject {d.get('mouse')}. Enter the subject ID on the Imaging page instead")
         roi, full = tuple(d["imaged_region"]), tuple(d["full_field"])
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise ValueError(f"{path.name} is not the _rois.json file of a recording: {error}") from None

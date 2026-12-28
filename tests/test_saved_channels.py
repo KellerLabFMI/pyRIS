@@ -88,7 +88,7 @@ def test_an_unticked_channel_in_the_window(tmp_path):
         return [bool(c.xData is not None and len(c.xData)) for _, c in sorted(w._trace_curves.items())]
     try:
         until(lambda: w.engine.state == "idle")
-        w.engine.session["mouse_id"] = "test"
+        w.engine.session["subject_id"] = "test"
         a, b = w.panels
         size = w._loads
         assert [cb.text() for cb in w.save_boxes.values()] == ["Record ch525", "Record ch610"] and a.mark is None

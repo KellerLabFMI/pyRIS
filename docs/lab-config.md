@@ -71,6 +71,7 @@ If the file is missing, or still a template, the hardware of the setup is not us
 | `file_prefix` | the start of all file names | [Files](files.md#names) |
 | `formats` | the [file formats](files.md#formats) for all setups | |
 | `devices` | what the lab has, see [below](#show-only-the-hardware-of-your-lab) | |
+| `rooms` | the names of the rooms, see [below](#devices-rooms-and-brain-regions-of-your-own) | |
 | `quest_folder` | a common folder for the answers of the [Quests](quests.md) | |
 | `notes_folder` | where notes are kept | |
 | `storage_path`, `enforce_calliopy`, `backup_by`, `explog`, `calliopy_python` | where recordings are copied to, and which program does it | [Backup](backup.md) |
@@ -91,3 +92,9 @@ With the tick *Only hardware of this lab*, the window for a new setup offers
 - what needs no further hardware, such as signals, and other tasks of an NI board as soon as the lab has one.
 
 It is only a filter. Without a lab-config, everything is shown.
+
+### Devices, rooms and brain regions of your own
+
+- **Devices and signals:** put a file like those in `devices/` of pyRIS into `pyris/devices/` of the lab-config. It appears in all lists as if it were part of pyRIS, for example a signal with the channel name that your analysis looks for. A file with the same name as one of pyRIS takes its place. It can only use drivers that pyRIS has. A file with a mistake is left out, and the start window says why.
+- **Rooms** of the setups have their names in `lab.yaml`: `rooms: {rig5: Rig 5}`.
+- **Brain regions** are files in `pyris/brain-map/`, see [Brain areas](brain-areas.md).

@@ -965,7 +965,7 @@ class Engine(StartsUp):
     def _new_files(self, cfg, chans, given: int | None = None) -> tuple[int, dict]:
         """The next stack ID and the file names for it. A number whose files already exist (test numbers in a
         folder that has some) is passed over: recorded data is never written over. given: the one that another program has taken."""
-        info = {"setup": rig_name(cfg), "experimenter": self.session.get("experimenter", ""), "mouse": self.session.get("mouse_id", "")}
+        info = {"setup": rig_name(cfg), "experimenter": self.session.get("experimenter", ""), "mouse": self.session.get("subject_id", "")}
         raw_ending(cfg, ".wid")  # one that cannot be used is refused before a number is taken
         while True:
             stack = given if given is not None else stackid.take_next(cfg, self.test_numbers, info)
@@ -1632,7 +1632,7 @@ class Engine(StartsUp):
             "base": names["base"], "folder": str(names["folder"]), "started": meta["started"],
             "duration_s": meta["duration_s"], "channels": [e["suffix"] for e in job["channels"]],
             "frames": min((c["written"] for c in summary["channels"].values()), default=0),
-            "frames_planned": part["frames"], "mouse": meta["session"].get("mouse_id", ""),
+            "frames_planned": part["frames"], "mouse": meta["session"].get("subject_id", ""),
             "status": "Problem" if problems else "Saved" if job["channels"] else "No images", "problems": problems})
         self.notes.sign_out(cfg, part["stack"], names["base"], [names["folder"], names["records"], *(camera_folder(cfg, e["camera"]) for e in job["channels"])],
                             problems, self.test_numbers, started=meta["started"], seconds=meta["duration_s"])
@@ -2186,7 +2186,7 @@ class Engine(StartsUp):
                   for i in self.installed]
         steps.append(("Data viewer", lambda item: self.player.shutdown() or "Files closed"))
         if self.brain.has_folders:
-            steps.append(("Mouse folder", lambda item: self.brain.close()))
+            steps.append(("Subject folder", lambda item: self.brain.close()))
         if self.compressors:
             steps.append(("Compression", lambda item: self._end_compression(item, c.restart)))
         c.work(*steps, ("Processes and memory", self._end_processes))

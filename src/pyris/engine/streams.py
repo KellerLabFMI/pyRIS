@@ -47,7 +47,7 @@ DEVICE = {"widefield": ("camera", ""), "fiber": ("camera", ""), "miniscope": ("c
           "photometry": ("analog_in", "analog_in"), "behaviour": ("behaviour_camera", ""),
           "ephys": ("patch", "patch"), "electrodes": ("electrodes", ""), "vr": ("vr_screen", ""), "vrcontrol": ("analog_out", "")}
 KIND_WORDS = {"camera": "a camera", "scanner": "a scanner", "analog_in": "a board with analog inputs", "patch": "a board for patch clamp",
-              "behaviour_camera": "a behaviour camera", "electrodes": "a board for electrodes", "vr_screen": "a projector or displays for the mouse", "analog_out": "a board with analog outputs"}
+              "behaviour_camera": "a behaviour camera", "electrodes": "a board for electrodes", "vr_screen": "a projector or displays for the animal", "analog_out": "a board with analog outputs"}
 
 
 def this_computer() -> str:

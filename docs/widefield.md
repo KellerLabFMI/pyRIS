@@ -204,7 +204,7 @@ Several microscopes on one computer, each with its own board and camera. *All se
 
 ### Copy settings
 
-*Copy settings* gives the Imaging page of one setup (timing, channels, region, duration) to the other ticked ones. Save folder, mouse ID, note and the other pages stay. The last copy can be undone.
+*Copy settings* gives the Imaging page of one setup (timing, channels, region, duration) to the other ticked ones. Save folder, subject ID, note and the other pages stay. The last copy can be undone.
 
 If a region was copied, a box of its size appears on every image. Drag each box to its place, then press *Use these regions*. *Move regions* does this at any time.
 

@@ -52,7 +52,7 @@ On a widefield setup there is no step 1: *Live* switches the lights itself.
 ## 4. Record
 
 1. Set a short *Duration*, such as 10 s. That is about 0.7 GB.
-2. Press **Record**. pyRIS notices that no mouse ID was entered and asks whether to go on. For a test, go on.
+2. Press **Record**. pyRIS notices that no subject ID was entered and asks whether to go on. For a test, go on.
 3. The top bar counts the saved frames, then says *Saved*.
 
 Every recording gets a number of its own, the **stack ID**. Its files begin with that number: `S1-T1_ch525.bin`, `S1-T1_ch525.ini` and so on. For a simulated setup they are in the folder `data` inside pyRIS, unless you choose another *Save folder*.

@@ -27,7 +27,7 @@ You need only those that the lab wants to use. All must exist, because pyRIS nev
 | Users and their profiles | `user_folder` | everybody | **each person only in their own subfolder** |
 | Stack IDs (running numbers) | `stack_id_folder` | everybody | everybody who records. No clean-up may ever delete files here: their numbers would be given out again |
 | Notes about recordings | `notes_folder` | everybody | everybody who records |
-| Places of the mice (two-photon) | `mouse_folder` | everybody | everybody who records |
+| Subject folder: places of the animals (two-photon) | `mouse_folder` | everybody | everybody who records |
 | Quests (labelling images) | `quest_folder` | everybody | everybody who takes part |
 | Backup of the recordings | `storage_path` | everybody | everybody who records |
 | lab-config (private settings of the lab) | chosen in the start window | everybody | only those who look after the setups. pyRIS can also [accept only what they signed](signed-lab-config.md) |

@@ -84,7 +84,7 @@ def ljm(monkeypatch):
 
 
 def test_a_labjack_gets_one_pulse_and_the_line_low_after_stop(ljm):
-    v = drivers.connect(config("labjack", valves="labjack-valves"), "valves")[0]
+    v = drivers.connect(config("labjack", valves="labjack-outputs"), "valves")[0]
     v.use(["LabJack/DIO2", "LabJack/DIO3"])
     assert ljm.regs["DIO2"] == 0 and ljm.regs["DIO2_EF_INDEX"] == 2
     t = time.perf_counter()
@@ -167,7 +167,7 @@ def board(monkeypatch):
 
 
 def test_a_timer_of_measurement_computing_gives_one_pulse(board):
-    v = drivers.connect(config("mcc", valves="mcc-valves"), "valves")[0]
+    v = drivers.connect(config("mcc", valves="mcc-outputs"), "valves")[0]
     v.use(["MCC/TMR0", "MCC/TMR1"])
     d, = board
     assert v.give("MCC/TMR0", 40) and v.give("MCC/TMR1", 40)  # each for itself
@@ -334,7 +334,7 @@ def machine(monkeypatch):
 def test_a_bpod_opens_one_output_for_one_state(machine, kind):
     made, made_with = machine
     made_with[:] = kind
-    v = drivers.connect(config("bpod", valves="bpod-valves"), "valves")[0]
+    v = drivers.connect(config("bpod", valves="bpod-outputs"), "valves")[0]
     b, = made
     v.use(["Bpod/Valve2", "Bpod/PWM1", "Bpod/BNC2"])
     t = time.perf_counter()
@@ -350,7 +350,7 @@ def test_a_bpod_opens_one_output_for_one_state(machine, kind):
 
 def test_a_bpod_that_is_gone_or_unknown(machine):
     made, made_with = machine
-    v = drivers.connect(config("bpod", valves="bpod-valves"), "valves")[0]
+    v = drivers.connect(config("bpod", valves="bpod-outputs"), "valves")[0]
     v.use(["Bpod/Valve1"])
     with pytest.raises(ValueError, match="no output Valve8"):
         v.use(["Bpod/Valve8"])
@@ -367,12 +367,12 @@ def test_a_bpod_that_is_gone_or_unknown(machine):
     for other in ((21, 3, 16), (22, 1, 8), (22, 4, 20)):
         made_with[:] = other
         with pytest.raises(RuntimeError, match="pyRIS knows the Bpod"):
-            drivers.connect(config("bpod", valves="bpod-valves"), "valves")
+            drivers.connect(config("bpod", valves="bpod-outputs"), "valves")
         assert made[-1].closed
 
 
 def test_lines_of_the_other_boards():
-    for line, board in (("LabJack/DIO2", "labjack-valves"), ("MCC/TMR1", "mcc"), ("Bpod/Valve1", "bpod-valves")):
+    for line, board in (("LabJack/DIO2", "labjack-outputs"), ("MCC/TMR1", "mcc"), ("Bpod/Valve1", "bpod-outputs")):
         assert line_problem(line, 10, board) == "" and "not an output of the board" in line_problem(line, 10, "ni")
-    assert "at most 20 s" in line_problem("MCC/TMR0", 21_000, "mcc-valves") and "0.1 ms" in line_problem("Bpod/Valve1", 0.25, "bpod-valves")
-    assert "is not a line that" in line_problem("MCC/port0/line1", 10, "mcc-valves")
+    assert "at most 20 s" in line_problem("MCC/TMR0", 21_000, "mcc-outputs") and "0.1 ms" in line_problem("Bpod/Valve1", 0.25, "bpod-outputs")
+    assert "is not a line that" in line_problem("MCC/port0/line1", 10, "mcc-outputs")

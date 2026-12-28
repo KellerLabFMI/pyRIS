@@ -68,9 +68,9 @@ class DotLog(QtWidgets.QPlainTextEdit):
             block = block.next()
 
 
-WAYS_HELP = {"explog": "Only recordings that are in the ExpLog, to the user and mouse that it says",
+WAYS_HELP = {"explog": "Only recordings that are in the ExpLog, to the user and subject that it says",
              "calliopy": "All chosen recordings, by Calliopy without the ExpLog",
-             "pyris": "Without Calliopy, by what pyRIS knows of user and mouse. It also takes the place of a Calliopy\nthat has no primary_backup yet, if Lab-Config does not enforce Calliopy"}
+             "pyris": "Without Calliopy, by what pyRIS knows of user and subject. It also takes the place of a Calliopy\nthat has no primary_backup yet, if Lab-Config does not enforce Calliopy"}
 
 
 class BackupPanel(theme.Panel):

@@ -32,7 +32,7 @@ The complete list, with the details and limits of each device, is in the window 
 | **Light modulators (SLM)** | Meadowlark, Hamamatsu, HOLOEYE, any that is a screen of the computer |
 | **Ephys** | Open Ephys, XDAQ, Neuropixels, Intan, Blackrock, ONIX, SpikeGadgets, patch clamp amplifiers at an NI board: see [Ephys](ephys.md) |
 | **Micromanipulators** | Luigs & Neumann, Sensapex, Scientifica |
-| **Running** | rotary encoders, optical mouse at the ball |
+| **Running** (ball or wheel) | rotary encoders, optical USB mouse |
 | **Behaviour cameras** | USB, GigE and USB3 cameras: see [Behaviour camera](behaviour-camera.md) |
 
 Lights with a TTL input (CoolLED, Lumencor, Thorlabs DC2200, Prizmatix) need no driver. Take *LED of another wavelength* and enter its line.

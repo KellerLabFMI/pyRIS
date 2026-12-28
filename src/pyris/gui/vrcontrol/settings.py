@@ -25,7 +25,7 @@ def _encoder(cfg: dict) -> list[F]:
 def sections(cfg: dict) -> list[tuple]:
     return [
         ("General", ("hardware", "vr_controller_file"), RESTART, [
-            F(("hardware", "ball"), "Sensor at the ball", "choice", choices("ball")),
+            F(("hardware", "ball"), "Running sensor (ball or wheel)", "choice", choices("ball")),
             F(("hardware", "analog_out"), "Board", "choice", choices("analog_out")),
             F(("vr_controller_file",), "File with the present settings",
               tip="Read by the auxiliary recorder, which writes them into the .ach file of each recording")]),

@@ -40,13 +40,13 @@ If an update of pyRIS needs another firmware, pyRIS says so and opens nothing un
 ## Switch it on
 
 1. `uv sync --extra behaviour-board-harp`, with the other extras of the setup. The board speaks the protocol of the [Harp](harp.md) devices.
-2. When you [make the setup](new-setup.md), choose *Microcontroller* for the valves, for the inputs, or for both, and enter its serial port, such as `COM5`.
+2. When you [make the setup](new-setup.md), choose *Microcontroller* for the timed outputs (valves), for the inputs, or for both, and enter its serial port, such as `COM5`.
 3. Everything else is in *Settings, Microcontroller*. New settings hold after a restart.
 
 <details>
 <summary>In a rig file written by hand</summary>
 
-`hardware: {valves: microcontroller-valves, behaviour_board: microcontroller-inputs}` and `microcontroller: {port: COM5}`
+`hardware: {valves: microcontroller-outputs, behaviour_board: microcontroller-inputs}` and `microcontroller: {port: COM5}`
 
 </details>
 

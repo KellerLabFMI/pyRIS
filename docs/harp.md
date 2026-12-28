@@ -7,13 +7,13 @@ A [Harp Behavior board](https://harp-tech.org/device.behavior) beside the [auxil
 ## Switch it on
 
 1. `uv sync --extra behaviour-board-harp`, with the other extras of the setup.
-2. When you [make the setup](new-setup.md), choose *Harp Behavior board* for the valves, for the inputs, or for both, and enter its serial port, such as `COM5`.
+2. When you [make the setup](new-setup.md), choose *Harp Behavior board* for the timed outputs (valves), for the inputs, or for both, and enter its serial port, such as `COM5`.
 3. Everything else is in *Settings, Harp board* (port, inputs, cameras) and *Settings, Harp outputs* (lights, tones, motors). New settings hold after a restart.
 
 <details>
 <summary>In a rig file written by hand</summary>
 
-`hardware: {valves: harp-behavior-valves, behaviour_board: harp-behavior-inputs}` and `harp: {port: COM5}`
+`hardware: {valves: harp-behavior-outputs, behaviour_board: harp-behavior-inputs}` and `harp: {port: COM5}`
 
 </details>
 

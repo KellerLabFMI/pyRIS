@@ -462,7 +462,7 @@ class ProfileDialog(QtWidgets.QDialog):
             self.machine_box.currentIndexChanged.connect(self._rig_chosen)
             self.sim_box.clicked.connect(self._rig_chosen)
         lay.addWidget(theme.label("A profile holds all settings on this setup: imaging, channels, folders, colours, devices and optics. "
-                                  "Mouse ID, notes and stimulation plan are not part of it.", wrap=True))
+                                  "Subject ID, notes and stimulation plan are not part of it.", wrap=True))
         self.list = QtWidgets.QListWidget()
         set_kind(self.list, "sidelist")
         self.list.currentItemChanged.connect(self._show)
@@ -513,7 +513,8 @@ class ProfileDialog(QtWidgets.QDialog):
         for r in self.rigs.values():  # programs of their own, and setups from before there were rooms
             if r.id not in placed and (r.made or not self._in_a_room(r, everything)):
                 self._rooms.setdefault("", {})[r.id] = (r.title or r.id, [("Main", r.id)])
-        rooms = sorted(self._rooms, key=lambda room: (not room, list(machines.ROOMS).index(room) if room in machines.ROOMS else len(machines.ROOMS), room))
+        order = list(machines.rooms())
+        rooms = sorted(self._rooms, key=lambda room: (not room, order.index(room) if room in order else len(order), room))
         self._refill(self.room_box, [(machines.room_title(room) or "Other", room) for room in rooms])
         self.choose(select)
 

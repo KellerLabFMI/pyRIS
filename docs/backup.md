@@ -13,7 +13,7 @@ Copy recordings to your server and check the copies, on the page **Recordings**,
 2. Press *Primary backup*. The first time pyRIS asks for a folder on your server, if your [private settings](lab-config.md#what-goes-into-labyaml) do not name one.
 3. Watch the log. A dot stands after each line: green is done, yellow a warning, red an error. All errors are repeated at the end.
 
-Each file goes to `<user>/<mouse>/S1-T350012_ch525.wid`. **Enter the mouse ID when you record,** otherwise the folder is `no_mouse_ID`.
+Each file goes to `<user>/<mouse>/S1-T350012_ch525.wid`. **Enter the subject ID when you record,** otherwise the folder is `no_mouse_ID`.
 
 - **A recording comes first.** While pyRIS records on this computer, the backup stands still.
 - **When you close pyRIS,** it asks if recordings of the last 7 days have no backup yet.

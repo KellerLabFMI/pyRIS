@@ -140,6 +140,12 @@ def recordings_today(cfg: dict, stop=lambda: False) -> list[dict] | None:
     return list(out.values())
 
 
+def subject_of(session: dict | None) -> str:
+    """The subject ID of a recording, from the session in its details. Files from before 2027 call it mouse_id."""
+    session = session or {}
+    return str(session.get("subject_id") or session.get("mouse_id") or "")
+
+
 def _from_details(m: dict, folder: Path) -> dict:
     res = m.get("result") or {}
     chans = res.get("channels") or {}
@@ -148,7 +154,7 @@ def _from_details(m: dict, folder: Path) -> dict:
             "duration_s": m.get("duration_s", 0), "channels": list(chans),
             "frames": min((c.get("written", 0) for c in chans.values()), default=0),
             "frames_planned": m.get("frames_per_channel", 0),
-            "mouse": (m.get("session") or {}).get("mouse_id", ""),
+            "mouse": subject_of(m.get("session")),
             "status": "Problem" if probs else "Saved" if chans else "No images", "problems": probs}
 
 

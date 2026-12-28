@@ -69,7 +69,7 @@ The panel of some controllers can set a new zero. The allowed travel and all sav
 
 ## Saved locations
 
-1. **Enter the mouse ID** and press Enter. Origin, locations and pictures then come from the folder of this mouse on your server and are saved there, for all setups. For a new mouse pyRIS asks before it makes a folder.
+1. **Enter the subject ID** and press Enter. Origin, locations and pictures then come from the folder of this mouse on your server and are saved there, for all setups. For a new mouse pyRIS asks before it makes a folder.
 2. ***Save here*** keeps the position together with an image of the place. You can press it right after a move: pyRIS waits until the stage rests, and then takes new frames.
 3. ***Go to*** takes you there. With *Then check* the picture is compared after every move.
 

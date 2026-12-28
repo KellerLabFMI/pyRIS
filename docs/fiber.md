@@ -19,7 +19,7 @@ If you know the lab's program FiberQuest: its fiber sets, protocols and scripts 
 1. Page **Imaging**, *Live*. Tick *Live view of the whole sensor* to line up the cable. The dashed rectangle is the region that is recorded.
 2. Choose the saved [fiber set](#fibers), or add a circle for each fiber and save the set.
 3. To stimulate: page **Fiber scan**, [*Find fibers*](#find-fibers). Then choose a [protocol](#protocols) on the page **Stimulation**, module *Opto*.
-4. Enter the mouse ID and press *Record*. Without a protocol, a recording lasts as long as the duration says.
+4. Enter the subject ID and press *Record*. Without a protocol, a recording lasts as long as the duration says.
 
 ## Fibers
 

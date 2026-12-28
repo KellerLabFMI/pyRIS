@@ -22,7 +22,7 @@ class MccValves(Valves):
     wiring = (Wire("mcc.device", "Serial number of the board", "text", needed=False, hint="Empty: the only one"),
               *(Wire(f"valves.{key}.line", f"Timer output of {words}", "text", needed=False, hint="MCC/TMR0")
                 for key, words in (("water_a", "the water valve A"), ("water_b", "the water valve B"), ("puff", "the air puff"), ("cue", "the cue"))))
-    note = "An output gives at most 2.5 mA: a valve needs a driver, with a resistor to ground at its input. Measure each output with an oscilloscope before a mouse is there."
+    note = "An output gives at most 2.5 mA: a valve needs a driver, with a resistor to ground at its input. Measure each output with an oscilloscope before an animal is there."
 
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)

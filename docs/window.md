@@ -61,7 +61,7 @@ You choose a user first, then a setup. That opens **your profile** on this setup
 
 - **The profile button**, at the right of the top bar, updates the profile, changes to another profile or user, and changes the theme.
 - **Closing** asks if settings were changed since.
-- **Mouse ID, notes and the stimulation plan** are in no profile, because they belong to one experiment.
+- **Subject ID, notes and the stimulation plan** are in no profile, because they belong to one experiment.
 
 Several profiles, a PIN, a theme of your own, and taking your settings to another computer: [Users, profiles and themes](users.md).
 
@@ -94,14 +94,14 @@ Untick all channels. The button then says *Record without images*. Everything el
 
 </details>
 
-### Mouse ID and notes
+### Subject ID and notes
 
-The mouse ID is empty at every start, so that no recording gets the mouse of yesterday. If you record without one, pyRIS asks first.
+The subject ID says which animal it is. It is empty at every start, so that no recording gets the animal of yesterday. If you record without one, pyRIS asks first.
 
 *Settings, Display, Session details and notes* adds a form for experimenter, project, experiment, state of the animal and notes, and a note for each recording. It is off at first.
 
 <details>
-<summary>Where the mouse ID is saved</summary>
+<summary>Where the subject ID is saved</summary>
 
 In `_acq.json`, if you have switched that file on in *Settings, Storage*. Two-photon recordings also have it in `_rois.json`. The user of the open profile is saved as the experimenter.
 

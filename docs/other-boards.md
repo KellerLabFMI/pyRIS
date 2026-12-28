@@ -14,7 +14,7 @@ LabJack, Measurement Computing, Bpod and CED 1401 can take the place of the NI b
 | [CED Power1401, Micro1401](#ced-1401) | not offered | 16 or 4, more with an expansion |
 
 1. [Install](installing.md#signals-valves-running) what it needs.
-2. Choose the board when you [make the setup](new-setup.md), or in *Settings* under *Training* (valves) and *Board* (inputs).
+2. Choose the board when you [make the setup](new-setup.md), or in *Settings* under *Training*, *Board with the timed outputs* (valves) and *Board* (inputs).
 3. Enter its serial number or port in *Settings, Other boards*.
 4. Enter the line on the [*Training*](training.md) page.
 
@@ -23,7 +23,7 @@ LabJack, Measurement Computing, Bpod and CED 1401 can take the place of the NI b
 <details>
 <summary>In a rig file written by hand</summary>
 
-`hardware: {valves: labjack-valves, analog_in: labjack-inputs}`. The others are `mcc-valves`, `mcc-inputs`, `ced-inputs` and `bpod-valves`.
+`hardware: {valves: labjack-outputs, analog_in: labjack-inputs}`. The others are `mcc-outputs`, `mcc-inputs`, `ced-inputs` and `bpod-outputs`.
 
 </details>
 

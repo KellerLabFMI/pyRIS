@@ -81,7 +81,7 @@ A device that is not in the table, such as an NI board, a stage, or most lasers,
 | [Measurement Computing](other-boards.md#measurement-computing) | `uv sync --extra analog-in-mcc` (adds mcculw or uldaq) | InstaCal with the Universal Library, or libuldaq |
 | [Bpod](other-boards.md#bpod) | `uv sync` | its firmware 22 or 23 |
 | [CED Power1401, Micro1401](other-boards.md#ced-1401) | `uv sync` | the software of CED |
-| Optical mouse at the ball | `uv sync --extra ball-mouse` (adds pyvisa) | NI-VISA, and the driver for this mouse |
+| Optical USB mouse as a running sensor | `uv sync --extra ball-mouse` (adds pyvisa) | NI-VISA, and the driver for this mouse |
 
 ## What some functions need
 
