@@ -390,7 +390,12 @@ def test_form(page, tmp_path):
     from pyris.gui.quests.own_dialog import OwnDialog
     d = OwnDialog(page, page.desk.shelf)
     d.name.setText("Our grid")
+    d.name.clear()
     d.kind.setCurrentIndex(d.kind.findData("place"))
+    assert d.name.text() == "Mind the map"
+    d.name.setText("Our grid")
+    d.long.setValue(8)
+    d.pixel.setValue(12)
     d.of_widefield.setChecked(True)
     d._save()
     assert "Choose a file" in d.state._label.text()
@@ -400,10 +405,11 @@ def test_form(page, tmp_path):
     d.template.setText(str(table(tmp_path)))
     d._read_template()
     seen(page, lambda: "4 ROIs" in d.template_state._label.text())
+    d.long.setValue(8)
     assert "here" in d.template_state._label.text()
     d._save()
     seen(page, lambda: d.saved)
-    assert d.saved.game == "place-our-grid" and d.saved.images == own.WIDEFIELD and len(d.saved.rois.names) == 4
+    assert d.saved.game == "place-our-grid" and d.saved.images == own.WIDEFIELD and len(d.saved.rois.names) == 4 and d.saved.rois.mm == 8 and d.saved.px_um == 12
     again = OwnDialog(page, page.desk.shelf, d.saved)
     assert "4 ROIs" in again.template_state._label.text() and again.of_widefield.isChecked() and again.entered() == d.saved
     d.deleteLater()

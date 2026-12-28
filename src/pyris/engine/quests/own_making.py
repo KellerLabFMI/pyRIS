@@ -368,6 +368,8 @@ def questions(source: Source, networks: tuple, known: set, step, q: Quest, code=
             about |= {"kinds": ("mean",), **proposals.cells(image, across)}
         else:
             image = np.rint(image).astype(np.uint8)
+            if q.kind == "place":
+                about["um"] = (q.px_um * by,) * 2
             if q.kind in ("pose", "place"):
                 about |= getattr(proposals, q.kind)(image)
             else:

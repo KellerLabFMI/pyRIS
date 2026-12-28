@@ -1,6 +1,7 @@
 """A set of ROIs that is placed as a whole on an image, for example a grid over the cortex: how it is read from a file, how a quest keeps it, and where it lies.
 
-    t = read(file)                     .csv, .mat, .roi and .zip of ImageJ, or a label image (.tif, .png). ValueError: why it cannot be used
+    t = read(file)                     .svg (svg.py), .yaml (recipe.py), .csv, .mat, .roi and .zip of ImageJ, or a label image (.tif, .png).
+                                       ValueError: why it cannot be used
     t.regions(placed)                  its ROIs on the image, as [playback.Region]
 
 A quest keeps it as template.json in its folder (own.py). It has units of its own: 0 is its middle, 1 is half of its longer side, x to the right and y down. So
@@ -9,7 +10,7 @@ the answers of a quest do not depend on how large it was in its file.
 Where it lies are five numbers (`placed`): the point z = x + iy of the template is at a * z + b in the image, |a| pixels for a unit, turned by the angle of a.
 They are the real and imaginary parts of a and b, and whether it was mirrored left to right before. Places are in pixels, the middle of the first one is 0.
 
-pyRIS comes with no template: whose they are is up to the lab.
+Some come with pyRIS, in the folder roi_templates.
 """
 
 from __future__ import annotations
@@ -28,7 +29,8 @@ import numpy as np
 
 MOST, MOST_CORNERS, LARGEST = 5000, 200_000, 2 ** 28  # ROIs; corners of all of them; bytes of a file
 MOST_MARKS = 20
-ENDINGS = (".csv", ".mat", ".roi", ".zip", ".tif", ".tiff", ".png")
+LARGEST_DRAWING = 2 ** 24  # bytes
+ENDINGS = (".svg", ".yaml", ".csv", ".mat", ".roi", ".zip", ".tif", ".tiff", ".png")
 ROUND = 24  # corners of a circle or an ellipse
 ANCHORS = np.array([-0.5 - 0.5j, 0.5 - 0.5j, 0.5 + 0.5j, -0.5 + 0.5j])  # points of each template, by which two places of it are compared, and which the network finds
 FITS = 0.8  # of the image, before anybody has placed it
@@ -43,6 +45,7 @@ class Template:
     names: tuple
     shapes: tuple  # for each ROI its corners, ((x, y), ...)
     marks: tuple = ()  # (name, (x, y)): places that help to lay it right, like lambda and bregma. They are no ROIs
+    mm: float = 0.0  # its longer side. 0: not known
 
     def __post_init__(self):
         if not self.names or len(self.names) != len(self.shapes):
@@ -68,10 +71,11 @@ class Template:
         from ..playback import Region  # there a place is counted from the edge of the first pixel
         return [Region.polygon(name, (c + 0.5) * by) for name, c in zip(self.names, self.corners(placed))]
 
-    def start(self, height: int, width: int) -> np.ndarray:
-        """In the middle of an image, as large as fits."""
+    def start(self, height: int, width: int, um: float = 0.0) -> np.ndarray:
+        """In the middle of an image: at its real size, if that and the size of a pixel (um) are known, else as large as fits."""
         w, h = self.half
-        return np.array([FITS * min(width / 2 / max(w, 1e-6), height / 2 / max(h, 1e-6)), 0, (width - 1) / 2, (height - 1) / 2, 0])
+        size = 500 * self.mm / um if self.mm > 0 and um > 0 else FITS * min(width / 2 / max(w, 1e-6), height / 2 / max(h, 1e-6))
+        return np.array([size, 0, (width - 1) / 2, (height - 1) / 2, 0])
 
 
 @lru_cache(maxsize=8)
@@ -148,7 +152,7 @@ def apart(one, other) -> float:
 # ------------------------------------------------------------------ as a quest keeps it
 def to_bytes(t: Template) -> bytes:
     return json.dumps({"rois": [{"name": n, "corners": [[round(x, 6), round(y, 6)] for x, y in s]} for n, s in zip(t.names, t.shapes)],
-                       "marks": [{"name": n, "at": [round(v, 6) for v in at]} for n, at in t.marks]}, ensure_ascii=False).encode()
+                       "marks": [{"name": n, "at": [round(v, 6) for v in at]} for n, at in t.marks], "mm": round(t.mm, 6)}, ensure_ascii=False).encode()
 
 
 @lru_cache(maxsize=8)
@@ -157,17 +161,17 @@ def from_bytes(data: bytes) -> Template:
         got = json.loads(data)
         rois = got["rois"]
         t = Template(tuple(str(r["name"]) for r in rois), tuple(tuple((float(x), float(y)) for x, y in r["corners"]) for r in rois),
-                     tuple((str(m["name"]), (float(m["at"][0]), float(m["at"][1]))) for m in got.get("marks") or ()))
+                     tuple((str(m["name"]), (float(m["at"][0]), float(m["at"][1]))) for m in got.get("marks") or ()), float(got.get("mm") or 0))
     except (ValueError, TypeError, KeyError, IndexError) as error:
         raise ValueError(f"template.json cannot be read: {error}") from None
     if len(t.names) > MOST or sum(map(len, t.shapes)) > MOST_CORNERS or min(map(len, t.shapes)) < 3 or not np.isfinite(t.points()[0]).all() or \
-            len(t.marks) > MOST_MARKS or not np.isfinite([at for _, at in t.marks]).all():
+            len(t.marks) > MOST_MARKS or not np.isfinite([at for _, at in t.marks]).all() or not 0 <= t.mm < np.inf:
         raise ValueError("template.json is damaged")
     return t
 
 
-def made(rois) -> Template:
-    """From [(name, [(x, y), ...])] in any unit, y down. Names that come twice get a number. One place instead of an outline is a mark."""
+def made(rois, unit: float = 0.0) -> Template:
+    """From [(name, [(x, y), ...])] in any unit, y down. unit: how many mm it is, 0 if that is not known. Names that come twice get a number. One place instead of an outline is a mark."""
     rois = [(" ".join(str(name).split()) or "ROI", np.asarray(corners, float).reshape(-1, 2)) for name, corners in rois]
     marks = [(name, c[0]) for name, c in rois if len(c) == 1 and np.isfinite(c).all()][:MOST_MARKS]
     names, shapes, seen, n = [], [], set(), 0
@@ -185,12 +189,12 @@ def made(rois) -> Template:
         names.append(name)
         shapes.append(c)
     if not shapes:
-        raise Unreadable("It has no ROIs with an outline")
+        raise Unreadable("It has no ROIs with a closed outline")
     low, high = (np.array([f(c, 0) for c in shapes]) for f in (np.min, np.max))
     low, high = low.min(0), high.max(0)
     middle, half = (low + high) / 2, (high - low).max() / 2
     return Template(tuple(names), tuple(tuple(map(tuple, ((c - middle) / half).round(6).tolist())) for c in shapes),
-                    tuple((name, tuple(((at - middle) / half).round(6).tolist())) for name, at in marks))
+                    tuple((name, tuple(((at - middle) / half).round(6).tolist())) for name, at in marks), float(2 * half * unit))
 
 
 # ------------------------------------------------------------------ files
@@ -203,8 +207,12 @@ def read(path) -> Template:
             raise Unreadable(f"A template is one of these files: {', '.join(ENDINGS)}")
         if path.stat().st_size > LARGEST:
             raise Unreadable("The file is too large for a template")
-        rois = {".csv": _csv, ".mat": _mat, ".roi": _imagej, ".zip": _imagej_zip}.get(end, _labels)(path)
-        return made(rois)
+        if end == ".yaml":
+            from . import recipe
+            r = recipe.read(path)
+            return made(recipe.rois(r), recipe.UNITS[r.unit])
+        rois = {".svg": _svg, ".csv": _csv, ".mat": _mat, ".roi": _imagej, ".zip": _imagej_zip}.get(end, _labels)(path)
+        return made(rois, 1.0 if end == ".csv" and _of_brain(path) else 0.0)
     except Unreadable as error:
         raise ValueError(f"{path.name}: {error}") from None
     except OSError as error:
@@ -213,11 +221,26 @@ def read(path) -> Template:
         raise ValueError(f"{path.name} cannot be read: {' '.join(str(error).split())[:200] or repr(error)}") from None
 
 
+def _svg(path: Path):
+    from . import svg
+    if path.stat().st_size > LARGEST_DRAWING:
+        raise Unreadable(f"The drawing is larger than {LARGEST_DRAWING >> 20} MB")
+    try:
+        return svg.shapes(path.read_bytes())
+    except svg.NotDrawn as error:
+        raise Unreadable(str(error)) from None
+
+
 def _box(x, y, w, h, round_: bool) -> np.ndarray:
     if round_:
         to = np.arange(ROUND) * 2 * np.pi / ROUND
         return np.stack([x + w / 2 * np.cos(to), y + h / 2 * np.sin(to)], 1)
     return np.array([[x - w / 2, y - h / 2], [x + w / 2, y - h / 2], [x + w / 2, y + h / 2], [x - w / 2, y + h / 2]])
+
+
+def _of_brain(path: Path) -> bool:
+    with open(path, encoding="utf-8-sig") as f:
+        return "ml_mm" in f.readline()
 
 
 def _csv(path: Path):

@@ -2240,6 +2240,12 @@ to use it: `quests.md`.
 - **Place a template** (`template.py`, `placing.py`, `tools/quests/train_place.py`; a wish of the lab, 2026-12-28, for ROIs on widefield images). Where it lies are five numbers, `[a.re, a.im, b.re, b.im, mirrored]`:
   a point z of the template, whose longer side goes from -1 to 1, is at a * z + b on the image. One answer is one placement, not hundreds of outlines, so people are quick and the network has little to
   learn: it finds four points of the template, and if they do not fit together, it is not sure and nothing is proposed. The template is copied into the quest (`template.json`) and never replaced, as the answers would mean something else.
+- **Where templates come from** (a wish of the lab, 2026-12-28: other labs make their own, without code). `recipe.py` describes one by numbers, in a `.yaml` of a few lines that people can read, change and
+  pass on; the window is `gui/quests/template_maker.py`. A grid gets its form by taking ROIs out with the mouse, not by formulas for one brain, and `moved_to` keeps this form for another size of the ROIs.
+  `svg.py` takes drawings from other programs: closed shapes only, nothing that is linked, no entities. What is drawn on a recording is in mm if the size of a pixel is known. The recording and the reference
+  are never saved with a template, so that it can be public when they are not.
+- **`roi_templates/`** has those that come with pyRIS. They were made from positions of the lab's calliope, without the names of the areas: outlines and names of the Allen atlas may not be in a GPL repository.
+- **The real size** (`Template.mm`, `Quest.px_um`) only says how large a template is at first. It can always be changed by hand, as objectives and binning differ.
 - **One image of each widefield recording** (`sources.Entries`): the list of recordings in the shared folder gets a small mean image beside each. Making it reads the recording, so it waits while something
   is recorded, sleeps after each frame, and gives up in the middle when a recording begins. One is enough: within a recording hardly anything changes, and many similar images would only seem to be many.
 - **Quests from the private settings** (`own.bring`): copied once into the shared folder, which is where all computers read quests and where they are changed. A template is only taken from inside the private folder.

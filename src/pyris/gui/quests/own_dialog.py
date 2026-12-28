@@ -10,7 +10,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE, icon, set_kind
 
-from ...engine.quests import own, template
+from ...engine.quests import own, recipe, template
 from .. import theme
 
 LOOK_MS = 50
@@ -21,8 +21,9 @@ PARTS = {"images": ("Reading the images", "Your code opens the files: any format
 KIND_TIPS = "Choose an answer: one of 2 to 9 for the whole image, for example asleep, awake\nPlace points: where something is, for example the paws\n" \
             "Outline objects: which of the outlines are right, and what is missing, for example nuclei\n" \
             "Place a template: a set of ROIs, for example a grid, is moved, turned and made larger as a whole until it fits"
-TEMPLATE_TIP = "The ROIs that are placed. Tables (.csv: name, x, y, size, shape), ROIs of ImageJ (.roi, .zip), label images (.tif, .png)\n" \
-               "or MATLAB (.mat: ROIs with the field indices). Their unit does not matter: whoever answers makes them as large as needed"
+PLACE_TITLE = "Mind the map"
+TEMPLATE_TIP = "The ROIs that are placed. Drawings (.svg: each closed shape is a ROI with its name), templates made here (.yaml), tables (.csv: name, x, y, size, shape),\n" \
+               "ROIs of ImageJ (.roi, .zip), label images (.tif, .png) or MATLAB (.mat: ROIs with the field indices)"
 
 
 def _lines(edit: QtWidgets.QPlainTextEdit) -> tuple:
@@ -85,17 +86,42 @@ class OwnDialog(QtWidgets.QDialog):
         of_template = QtWidgets.QVBoxLayout()
         of_template.setSpacing(SIZE["gap"])
         if quest is None:
-            of_template.addLayout(theme.folder_row(self.template, self._choose_template))
+            self.ready_btn, self.make_btn = QtWidgets.QPushButton("Ready-made"), QtWidgets.QPushButton("Make one")
+            self.ready_btn.setToolTip(f"Templates that come with pyRIS, and those in the folder {recipe.FOLDER} of your private settings")
+            self.make_btn.setToolTip("A grid, circles or rings, from a few numbers")
+            self.make_btn.clicked.connect(self._make_template)
+            menu = QtWidgets.QMenu(self.ready_btn)
+            menu.aboutToShow.connect(lambda: self._list_ready(menu))
+            self.ready_btn.setMenu(menu)
+            row = theme.folder_row(self.template, self._choose_template)
+            row.addWidget(self.ready_btn)
+            row.addWidget(self.make_btn)
+            of_template.addLayout(row)
+            for b in (self.ready_btn, self.make_btn):
+                b.setAutoDefault(False)
         elif quest.kind == "place":
             self.template_state.set("ok" if self.rois else "warning", f"{len(self.rois.names):,} ROIs. They stay as they are: the answers so far belong to them" if self.rois else
                                     f"{own.TEMPLATE} is missing in the folder of this quest")
         of_template.addWidget(self.template_state)
+        self.long, self.pixel = QtWidgets.QDoubleSpinBox(), QtWidgets.QDoubleSpinBox()
+        for box, unit in ((self.long, " mm"), (self.pixel, " µm")):
+            box.setDecimals(3)
+            box.setRange(0, 10_000)
+            box.setSuffix(unit)
+            theme.word_at_lowest(box, "not known")
+        self.long.setToolTip("How long the longer side of the whole template is in reality. With both sizes it begins at its real size on the images")
+        self.pixel.setToolTip("How large a pixel of the camera is on the brain. Leave it if the images have different sizes")
+        self.long.setEnabled(quest is None)
+        if self.rois:
+            self.long.setValue(self.rois.mm)
+        of_template.addLayout(theme.side_by_side(theme.form_field("Its longer side (optional)", self.long), theme.form_field("A pixel of the images (optional)", self.pixel)))
         self.of_kind = QtWidgets.QStackedWidget()
         self.of_kind.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed)
         for w in (theme.form_field("Answers, one in each line", self.answers), theme.form_field("Points, one in each line", self.points), cells,
                   theme.form_field("Template", of_template)):
             self.of_kind.addWidget(w)
         self.kind.currentIndexChanged.connect(self.of_kind.setCurrentIndex)
+        self.kind.currentIndexChanged.connect(self._kind_chosen)
         form.addWidget(self.of_kind)
         self.in_folder, self.of_cameras = QtWidgets.QRadioButton("A folder"), QtWidgets.QRadioButton("The behaviour cameras of all setups")
         self.of_widefield = QtWidgets.QRadioButton("Widefield recordings of all setups")
@@ -160,6 +186,7 @@ class OwnDialog(QtWidgets.QDialog):
         self.points.setPlainText("\n".join(q.points))
         self.object.setText(q.object)
         self.size.setValue(round(q.size_px))
+        self.pixel.setValue(q.px_um)
         cameras = q.images.lower() == own.CAMERAS
         wide = q.images.lower() == own.WIDEFIELD
         self.of_cameras.setChecked(cameras)
@@ -171,6 +198,11 @@ class OwnDialog(QtWidgets.QDialog):
             if q.code:
                 b.setEnabled(False)
                 b.setToolTip(f"As it stands in {own.CODE}: a function that is deleted there is done by pyRIS")
+
+    def _kind_chosen(self, _index: int) -> None:
+        """A name to begin with, as long as nobody has entered one."""
+        if self.quest is None and self.name.text() in ("", PLACE_TITLE):
+            self.name.setText(PLACE_TITLE if self.kind.currentData() == "place" else "")
 
     def _part_toggled(self, *_) -> None:
         if self.parts["train"].isChecked():
@@ -187,8 +219,24 @@ class OwnDialog(QtWidgets.QDialog):
     def _choose_template(self) -> None:
         path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "File with the ROIs", self.template.text(), f"ROIs ({' '.join('*' + e for e in template.ENDINGS)})")
         if path:
-            self.template.setText(path)
-            self._read_template()
+            self._take_template(path)
+
+    def _list_ready(self, menu: QtWidgets.QMenu) -> None:
+        menu.clear()
+        for title, path in recipe.ready().items():
+            menu.addAction(title, lambda path=path: self._take_template(path))
+
+    def _take_template(self, path) -> None:
+        self.template.setText(str(path))
+        self._read_template()
+
+    def _make_template(self) -> None:
+        from .template_maker import TemplateMaker
+        path = Path(self.template.text().strip().strip('"'))
+        box = TemplateMaker(self, path if path.suffix.lower() == ".yaml" else None)
+        if box.exec() and box.saved:
+            self._take_template(box.saved)
+        box.deleteLater()
 
     def _read_template(self) -> None:
         """In a thread: the file may be on a server."""
@@ -219,6 +267,7 @@ class OwnDialog(QtWidgets.QDialog):
             return
         self.rois, n = one, len(one.names)
         marks = f", and to lay it right: {', '.join(name for name, _ in one.marks)}" if one.marks else ""
+        self.long.setValue(one.mm)
         self.template_state.set("ok", f"{n:,} ROI{'s' * (n != 1)}{marks}")
 
     def _open_folder(self) -> None:
@@ -236,11 +285,11 @@ class OwnDialog(QtWidgets.QDialog):
                       self.help.text(), images=images, files=self.files.text() if self.parts["images"].isChecked() else "*",
                       code=self.quest.code if self.quest else b"", template=self.quest.template if self.quest else b"")
         q = replace(q, **{"choice": {"choices": _lines(self.answers)}, "pose": {"points": _lines(self.points)},
-                          "cells": {"object": self.object.text(), "size_px": float(self.size.value())}, "place": {}}[kind])
+                          "cells": {"object": self.object.text(), "size_px": float(self.size.value())}, "place": {"px_um": self.pixel.value()}}[kind])
         if kind == "place" and self.quest is None:
             if self.rois is None:
                 raise ValueError("The ROIs are still being read" if self._reads is not None else "Which ROIs are placed? Choose a file with them")
-            q = replace(q, template=template.to_bytes(self.rois))
+            q = replace(q, template=template.to_bytes(replace(self.rois, mm=self.long.value())))
         return own.checked(q)
 
     def _save(self) -> None:

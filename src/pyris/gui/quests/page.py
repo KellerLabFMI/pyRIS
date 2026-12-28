@@ -641,7 +641,7 @@ class QuestsPage(QtWidgets.QWidget):
         size, placed = self._laid.get((q.game, q.setup), ((), ()))
         if size == q.image.shape[1:]:
             return placed
-        return self._rois.start(*q.image.shape[1:]) if self._rois is not None else ()
+        return self._rois.start(*q.image.shape[1:], q.um[1]) if self._rois is not None else ()
 
     def _put_back(self) -> None:
         """The image that is shown was not finished."""

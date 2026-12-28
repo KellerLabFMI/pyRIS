@@ -525,6 +525,11 @@ def measure_windows():
     except ImportError:  # versions before #726
         pass
     try:
+        from pyris.gui.quests.template_maker import TemplateMaker
+        opened("Make a template of ROIs", TemplateMaker)
+    except ImportError:  # versions before #763
+        pass
+    try:
         from pyris.gui.quests.label_dialog import LabelDialog
         opened("Label a folder", lambda: LabelDialog(None, "A", ""))
     except ImportError:  # versions before #759

@@ -1,0 +1,26 @@
+title: 14 regions of the dorsal cortex
+about: Keller lab, the same as in the window Brain areas of pyRIS. mm from lambda.
+places:
+  at:
+  - [leftV1, -3.44, 0.02]
+  - [rightV1, 2.91, 0.04]
+  - [leftV2am, -2.17, 0.82]
+  - [rightV2am, 1.97, 0.78]
+  - [leftRSC, -0.49, 0.43]
+  - [rightRSC, 0.54, 0.43]
+  - [leftS1, -2.19, 2.97]
+  - [rightS1, 1.95, 2.97]
+  - [leftM1, -2.11, 4.57]
+  - [rightM1, 1.99, 4.49]
+  - [leftACC, -0.61, 4.65]
+  - [rightACC, 0.41, 4.63]
+  - [leftM2, -0.51, 6.37]
+  - [rightM2, 0.45, 6.37]
+  size: 0.2
+  shape: circle
+  parts: 1
+marks:
+- [Lambda, 0.0, 0.0]
+- [Bregma, 0.0, 4.2]
+- [ICV, 0.0, 7.35]
+unit: mm
