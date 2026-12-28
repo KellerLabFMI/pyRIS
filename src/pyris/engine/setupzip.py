@@ -98,6 +98,7 @@ class Bundle:
     files: dict = field(default_factory=dict)  # "<setup>/vrcontrol/rig.yaml" -> its settings
     lab: dict = field(default_factory=dict)
     left: list = field(default_factory=list)  # (kind of WHY, where, what), in words
+    missing: dict = field(default_factory=dict)  # "<setup>/vrcontrol" -> settings in words that the other lab enters or measures itself
 
     @property
     def setups(self) -> list[str]:
@@ -281,6 +282,8 @@ def collect(chosen: list[Group], known: dict | None = None, whole: bool = False,
             for why, path, value in left:
                 if _said(value) and value != _at(usual, path):
                     out.left.append((why, place, _words(path)))
+                    if why != "stays" and hide(words := _words(path)) == words and _PLAIN.fullmatch(words):
+                        out.missing.setdefault(place, []).append(words)
             out.files[f"{place}/rig.yaml"] = cfg
             if (optics := file.with_name("optics.yaml")).exists():
                 data, less = _optics(read_yaml(optics), hide)
@@ -353,7 +356,7 @@ def write_zip(bundle: Bundle, file: Path) -> None:
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr(ABOUT, "# Setups for pyRIS, https://github.com/KellerLabFMI/pyRIS. To use them: start window, Share setups, Import setups.\n"
-                   + yaml.safe_dump({"pyris_setups": 1, "setups": bundle.setups}, sort_keys=False))
+                   + yaml.safe_dump({"pyris_setups": 1, "setups": bundle.setups, "to_enter": bundle.missing}, sort_keys=False))
         for name in (*([LAB] if bundle.lab else []), *bundle.files):
             z.writestr(name, bundle.text(name))
     write_bytes(file, out.getvalue())
@@ -376,12 +379,13 @@ def _no():
     raise ValueError("It is no plain setting.")
 
 
+_PLAIN = re.compile(r"[\w .-]{1,100}")  # the name of a setting in words
 _PLACE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*(?:/[A-Za-z0-9-]{1,40}){0,2}/(?:rig|optics)\.yaml")
 
 
 def read(file: Path) -> Bundle:
     """ValueError, in words, if it is not such a file. Everything in it is looked at again, as if it had never been cleaned."""
-    out, total, damaged = Bundle(), 0, []
+    out, total, damaged, told = Bundle(), 0, [], None
     try:
         with zipfile.ZipFile(file) as z:
             entries = {e.filename: e for e in z.infolist()}
@@ -401,6 +405,7 @@ def read(file: Path) -> Bundle:
                     if name == ABOUT:
                         if data.get("pyris_setups") != 1:
                             raise ValueError
+                        told = data.get("to_enter")
                     elif name == LAB:
                         out.lab = _lab(data)
                     elif name.endswith("/optics.yaml"):
@@ -421,6 +426,9 @@ def read(file: Path) -> Bundle:
         above = name.split("/")[:-1]
         if any(f"{'/'.join(above[:i])}/rig.yaml" not in out.files for i in range(1, len(above) + 1)):
             del out.files[name]
+    for place, words in told.items() if isinstance(told, dict) else ():
+        if f"{place}/rig.yaml" in out.files and isinstance(words, list):
+            out.missing[place] = [w for w in words[:200] if isinstance(w, str) and _PLAIN.fullmatch(w)]
     if not out.files:
         raise ValueError("There is no setup in this file that this pyRIS can use.")
     return out
@@ -556,9 +564,13 @@ def names_problem(names: dict, folder: Path | None = None) -> str:
 
 
 # ------------------------------------------------------------------ bringing it in
-def to_measure(bundle: Bundle, place: str) -> list[str]:
-    """What the other laboratory has measured or limited, and has to be found out here."""
-    return [what for why, where, what in bundle.left if where == place]
+def to_enter(bundle: Bundle, place: str) -> list[str]:
+    """The one list of what this setup, or part of one, still needs here: its own ports and serial numbers, and what is measured at its devices."""
+    data = bundle.files[f"{place}/rig.yaml"]
+    cfg = complete(_merge(newrig.empty(data["rig"].get("engine", "widefield")), data))
+    empty = [p for p in catalogue.places(cfg) if p.value(cfg) is None and (p.needed or p.wire.kind in ("com", "visa", "serial", "file"))]
+    said = {_words(p.path) for p in empty}
+    return list(dict.fromkeys([p.label + ("" if p.needed else " (if there is one)") for p in empty] + [w for w in bundle.missing.get(place, []) if w not in said]))
 
 
 def bring(bundle: Bundle, names: dict, rooms: dict | None = None) -> list[str]:
@@ -588,7 +600,7 @@ def bring(bundle: Bundle, names: dict, rooms: dict | None = None) -> list[str]:
             cfg = complete(_merge(newrig.empty(rig.get("engine", "widefield")), data))
             cfg["rig"].update(computers=[], ready=False, made_in_pyris=True)
             newrig.write(path, cfg)
-            _tell_todo(path.with_name("TODO.md"), to_measure(bundle, "/".join((setup, *inside))))
+            _tell_todo(path.with_name("TODO.md"), to_enter(bundle, "/".join((setup, *inside))))
         for d in done:
             for path in (d / "rig.yaml", *sorted(d.glob("*/rig.yaml")), *sorted(d.glob("*/*/rig.yaml"))):
                 newrig.not_ready(load_config(path))
@@ -605,7 +617,7 @@ def bring(bundle: Bundle, names: dict, rooms: dict | None = None) -> list[str]:
 def _tell_todo(file: Path, left: list[str]) -> None:
     lines = ["", "## From another laboratory", "", "The lines, ports and start values above are those of that laboratory. Check each of them at your setup before the hardware is used."]
     if left:
-        lines += ["", "Not in its file, so to be entered or measured here if it is needed:", "", *(f"- [ ] {what}" for what in dict.fromkeys(left))]
+        lines += ["", "Private to that laboratory, so to be entered or measured here if it is needed:", "", *(f"- [ ] {what}" for what in dict.fromkeys(left))]
     write_text(file, file.read_text(encoding="utf-8").rstrip("\n") + "\n" + "\n".join([*lines, ""]))
 
 

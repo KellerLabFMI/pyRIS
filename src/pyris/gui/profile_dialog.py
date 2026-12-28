@@ -454,10 +454,11 @@ class ProfileDialog(QtWidgets.QDialog):
             self.modules = theme.label("", wrap=True)
             lay.addWidget(self.modules)
             self.share_btn = QtWidgets.QPushButton("Share setups")
-            self.share_btn.setToolTip("Setups as a zip file for a lab with the same hardware, without private details, or setups from such a lab")
+            self.share_btn.setToolTip("Setups as a zip file for a lab with the same hardware, without private details, setups from such a lab, or the chosen setup as one of your own")
             menu = QtWidgets.QMenu(self.share_btn)
             menu.addAction("Share setups with another lab…", self._share_setups)
             menu.addAction("Import setups from another lab…", self._import_setups)
+            menu.addAction("Use this setup for your lab…", self._take_over)
             self.share_btn.setMenu(menu)
             lay.addLayout(theme.side_by_side((self.new_rig_btn, 0), (self.change_rig_btn, 0), (self.name_btn, 0), (self.share_btn, 0), (QtWidgets.QWidget(), 1)))
             lay.addWidget(self.sim_box)
@@ -601,8 +602,15 @@ class ProfileDialog(QtWidgets.QDialog):
 
     def _import_setups(self) -> None:
         from .share_dialog import bring
+        self._bring_setups(lambda: bring(self))
+
+    def _take_over(self) -> None:
+        from .share_dialog import take_over
+        self._bring_setups(lambda: take_over(self, self.rig.id))
+
+    def _bring_setups(self, ask) -> None:
         try:
-            names = bring(self)
+            names = ask()
         except (OSError, ValueError) as error:
             self.info.set("error", f"Could not read it: {error}")
             return

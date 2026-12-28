@@ -159,10 +159,10 @@ class Share(QtWidgets.QDialog):
 class Bring(QtWidgets.QDialog):
     """Which setups of the file, and their names and rooms here. Nothing is written before Import is pressed."""
 
-    def __init__(self, parent, bundle: setupzip.Bundle):
+    def __init__(self, parent, bundle: setupzip.Bundle, title: str = "Import setups from another lab"):
         super().__init__(parent)
         self.bundle, self.names = bundle, []
-        self.setWindowTitle("Import setups from another lab")
+        self.setWindowTitle(title)
         self.resize(900, 640)
         lay = QtWidgets.QVBoxLayout(self)
         lay.setSpacing(SIZE["gap"])
@@ -201,7 +201,10 @@ class Bring(QtWidgets.QDialog):
         self.inside, self.left = _text("The settings in the file, as pyRIS here understands them"), _text("What pyRIS here does not take over, and why")
         self.inside.setPlainText("\n".join(f"----- {name} -----\n{bundle.text(name)}" for name in bundle.files))
         self.left.setPlainText(_sorted_out(bundle.left))
-        self.tabs.addTab(self.inside, "In the file")
+        self.enter = _text("What only your lab knows. The same list is in TODO.md of each setup")
+        self.enter.setPlainText(self._to_enter())
+        self.tabs.addTab(self.enter, "To enter here")
+        self.tabs.addTab(self.inside, "Settings")
         self.tabs.addTab(self.left, "Not taken over")
         lay.addWidget(self.tabs, 1)
         self.lab = setupzip.lab_new(bundle)
@@ -216,6 +219,14 @@ class Bring(QtWidgets.QDialog):
         self.ok.clicked.connect(self._bring)
         lay.addLayout(row)
         self._check()
+
+    def _to_enter(self) -> str:
+        lines = ["For each computer, in Change setup or in your lab-config", "  its Windows name", "  the folders for recordings, mice and stack IDs", ""]
+        for name in self.bundle.files:
+            place, _, kind = name.rpartition("/")
+            if kind == "rig.yaml" and (found := setupzip.to_enter(self.bundle, place)):
+                lines += [place, *(f"  {what}" for what in found), ""]
+        return "\n".join(lines).rstrip()
 
     def _names(self) -> dict:
         return {setup: name.text().strip() if box.isChecked() else "" for setup, (box, name, _) in self.fields.items()}
@@ -260,6 +271,15 @@ def bring(parent) -> list[str]:
     if not file:
         return []
     d = Bring(parent, setupzip.read(Path(file)))
+    d.exec()
+    d.deleteLater()
+    return d.names
+
+
+def take_over(parent, rig: str) -> list[str]:
+    """The same with a setup that is here, such as one that came with pyRIS: a new one with its wiring, for a lab with the same hardware."""
+    group = next(g for g in setupzip.groups() if rig in g.rigs)
+    d = Bring(parent, setupzip.collect([group]), "Use this setup for your lab")
     d.exec()
     d.deleteLater()
     return d.names

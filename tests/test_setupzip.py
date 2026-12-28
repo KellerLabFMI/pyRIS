@@ -178,6 +178,7 @@ def test_all_setups_there_and_back(ours, tmp_path):
     setupzip.write_zip(setupzip.collect(setupzip.groups()), file)
     bundle = setupzip.read(file)
     assert not bundle.left, "what was cleaned here has nothing more to clean there"
+    assert "stage com port" in bundle.missing["rig4-2p"] and any("COM port" in words for words in setupzip.to_enter(bundle, "rig4-2p"))
     names = setupzip.free_names(bundle)
     assert set(names) == {r.id for r in rigs.rigs().values() if not r.is_part} and all(new == f"{old}-2" for old, new in names.items())
     setupzip.bring(bundle, names)
@@ -289,6 +290,12 @@ def test_no_such_file(tmp_path):
     for file, words in ((tmp_path / "text.zip", "cannot be read"), (tmp_path / "other.zip", "no setups"), ("pyris_setups: 2\n", "newer"), ("pyris_setups: 1\n", "no setup")):
         with pytest.raises(ValueError, match=words):
             setupzip.read(zipped(tmp_path, {}, file) if isinstance(file, str) else file)
+
+
+def test_the_list_of_what_is_missing_has_only_names_of_settings(folder, tmp_path):
+    about = yaml.safe_dump({"pyris_setups": 1, "to_enter": {"other-wf": ["stage com port", "\n# x", 5, "x" * 500], "nowhere": ["a"], "../x": ["a"]}})
+    assert setupzip.read(zipped(tmp_path, {"other-wf/rig.yaml": rig_of(folder)}, about)).missing == {"other-wf": ["stage com port"]}
+    assert setupzip.read(zipped(tmp_path, {"other-wf/rig.yaml": rig_of(folder)}, "pyris_setups: 1\nto_enter: 5\n")).missing == {}
 
 
 def test_too_large(folder, tmp_path):

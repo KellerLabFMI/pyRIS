@@ -509,6 +509,11 @@ shared, so look through them.
 
 **In the other lab:** *Share setups*, *Import setups from another lab*. Give each setup a name and a room, or untick it.
 
+**Without a file:** if your lab has the hardware of a setup that is in the list already, such as one that came with pyRIS, choose it, then *Share setups*,
+*Use this setup for your lab*. You get a setup of your own with the same devices and wiring. The setup it came from stays as it is.
+
+In both ways *To enter here* lists what only your lab knows: the names of the computers, folders, COM ports, serial numbers, and what has to be measured at your devices.
+
 - Each becomes a new setup. None that is there is changed, and nothing goes into lab-config unless the box for the device list is ticked.
 - They run with simulated devices until the lab has entered its own ports in *Change setup* and confirmed the wiring there. `TODO.md` in the folder of the setup lists what is missing.
   A setup with several units (A to D) is changed by hand in its `rig.yaml`.

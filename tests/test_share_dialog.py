@@ -100,3 +100,26 @@ def test_from_the_window_of_lab_config(folder, private_settings, monkeypatch, tm
     d = LabConfigDialog()
     d.share_btn.click()
     assert file.exists() and str(private_settings) not in file.read_bytes().decode("latin-1")
+
+
+def test_a_setup_that_came_with_the_program_becomes_one_of_the_lab(ours, monkeypatch):  # noqa: F811
+    """Its wiring is taken over, and one list says what is still to be entered. The setup itself stays."""
+    before = {f: f.read_bytes() for f in ours.rglob("*") if f.is_file()}
+    d = ProfileDialog(ours / "rig4-2p-aux/rig.yaml", rigs=[r for r in rigs.rigs().values() if not r.is_part])
+    seen = []
+
+    def take(self):
+        seen.append(self.enter.toPlainText())
+        self.fields["rig4-2p"][1].setText("lab-2p")
+        self.fields["rig4-2p-aux"][1].setText("lab-2p-aux")
+        self.ok.click()
+    monkeypatch.setattr(share_dialog.Bring, "exec", take)
+    d.share_btn.menu().actions()[2].trigger()
+    assert "Windows name" in seen[0] and "COM port" in seen[0] and "piezo amplitude" in seen[0]
+    known = rigs.rigs()
+    assert not known["lab-2p"].ready and "lab-2p-aux" in known["lab-2p"].linked and "lab-2p/vrcontrol" not in known
+    assert (ours / "lab-2p-aux/vrcontrol/rig.yaml").exists() and (ours / "lab-2p-aux/vr/rig.yaml").exists()  # with its parts
+    a, b = load_config(ours / "rig4-2p/rig.yaml"), load_config(ours / "lab-2p/rig.yaml")
+    assert all(a["scanner"][k] == b["scanner"][k] for k in ("device", "galvo_y", "resonant_amplitude", "piezo", "shutter_line")) and b["stage"]["com_port"] == ""
+    assert "piezo amplitude" in (ours / "lab-2p/TODO.md").read_text(encoding="utf-8")
+    assert all(f.read_bytes() == data for f, data in before.items())
