@@ -10,7 +10,7 @@ import re
 from PySide6 import QtCore, QtWidgets
 
 from ..drivers import catalogue, choices, devices, drivers, fixed_settings, named
-from ..engine import labformats, newrig, nwb
+from ..engine import enforced, labformats, newrig, nwb
 from ..engine.config import (START_OUT, camera_modes, complete, defaults, has_opto, installed_cameras, line_time_us, prefix_problem, save_overrides,
                              top_count, usual_mode)
 from ..engine.endings import SETTINGS, raw_ending
@@ -777,7 +777,7 @@ class SettingsPage(QtWidgets.QWidget):
                 lab = labformats.fixed(self.cfg, *f.path)
                 f.widget.setEnabled(device is None and not lab)
                 f.widget.setToolTip(f"Belongs to the device {device}: change it in its file in devices/" if device else
-                                    lab_lock.WORDS if lab else f.tip)
+                                    lab_lock.WORDS if lab else lab_lock.limit(self.cfg, f.path, f.widget, f.tip) or f.tip)
                 try:
                     f.load(cfg)
                     self._as_loaded[f] = None, _get(cfg, f.path)
@@ -798,6 +798,7 @@ class SettingsPage(QtWidgets.QWidget):
         d.update({k: self.cfg[k] for k in self.cfg.get("_lab", ())})
         for setting in self.cfg.get("_lab_formats", ()):
             labformats.put(d, setting, copy.deepcopy(labformats.get(self.cfg, setting.split("."))))
+        enforced.hold(d, self.cfg.get("_enforced") or {})
         self.load(complete(d))
         self.msg.setText("Defaults shown. Apply to keep them.")
 

@@ -8,7 +8,7 @@ import yaml
 from PySide6 import QtWidgets
 
 from pyris import drivers, rigs
-from pyris.engine import config, enforced, labformats, newrig, profiles
+from pyris.engine import config, enforced, labformats, newrig, profiles, stackid
 from pyris.engine.config import REPO_ROOT, load_config, save_overrides
 from pyris.gui import lab_lock, theme
 from pyris.gui.settings_page import SettingsPage
@@ -55,14 +55,14 @@ def test_it_comes_over_the_setup_the_profile_and_the_saved_settings(private_sett
         assert (now["laser"]["max_power_mw"], now["storage"]["max_file_min"], now["board"]["sample_rate_hz"], now["leds"][0]["current_percent"]) == (30, 4, 5000, 55)
         assert now["leds"][0]["suffix"] == cfg["leds"][0]["suffix"] and "enforce" not in now
         kept = profiles.snapshot(now)
-        assert "max_power_mw" not in kept["laser"] and "max_file_min" not in kept["storage"] and "_enforced" not in kept
-        assert labformats.fixed(now, "laser", "max_power_mw") and labformats.fixed(now, "leds", 0, "current_percent")
+        assert "sample_rate_hz" not in kept["board"] and "max_file_min" not in kept["storage"] and "_enforced" not in kept
+        assert labformats.fixed(now, "board", "sample_rate_hz") and not labformats.fixed(now, "laser", "max_power_mw") and labformats.fixed(now, "leds", 0, "current_percent")
         assert not labformats.fixed(now, "leds", 1, "current_percent") and not labformats.fixed(now, "laser", "com_port")
     data = {"config": profiles.snapshot(cfg_of(RIG)), "optics": None}  # a profile from this time is whole again when nothing is enforced any more
     write(private_settings, "lab.yaml")
     write(private_settings, f"{RIG}/rig.yaml")
     now = profiles._load("Ann", data, path)
-    assert now["laser"]["max_power_mw"] == cfg_of(RIG)["laser"]["max_power_mw"] and set(now["leds"][0]) == set(cfg_of(RIG)["leds"][0])
+    assert now["storage"]["max_file_min"] == cfg_of(RIG)["storage"]["max_file_min"] and set(now["leds"][0]) == set(cfg_of(RIG)["leds"][0])
 
 
 def test_a_part_and_a_unit_have_their_own(private_settings):
@@ -72,7 +72,8 @@ def test_a_part_and_a_unit_have_their_own(private_settings):
 
 
 @pytest.mark.parametrize("entry", [{"laser": 5}, {"laser": {"max_power_mw": "much"}}, {"laser": {"max_power_mw": float("nan")}}, {"storage": {"limit_file": 1}},
-                                   {"board": {"device": {"a": 1}}}, {"leds": 5}, {"leds": {"first": {"name": "a"}}}, {"shutters": {"a": 1}}, "all", ["laser"]])
+                                   {"board": {"device": {"a": 1}}}, {"leds": 5}, {"leds": {"first": {"name": "a"}}}, {"shutters": {"a": 1}}, {"stack_id_first": 0}, {"stack_id_first": 5.5},
+                                   {"piezo": {"limit_v": 5}, "galvo": {"limit_v": [0, 5]}}, "all", ["laser"]])
 def test_a_value_that_cannot_be_used_stops_the_setup_and_names_the_file(private_settings, entry):
     write(private_settings, "lab.yaml", enforce=entry)
     with pytest.raises(ValueError, match=r"lab\.yaml.*cannot be used: enforce"):
@@ -103,7 +104,7 @@ def test_no_way_of_saving_changes_it(private_settings):
     write(private_settings, "lab.yaml", enforce={"laser": {"max_power_mw": 30}, "board": {"laser_line": "port0/line5"}})
     cfg = cfg_of(RIG)
     cfg["laser"]["max_power_mw"] = 80  # as a window that enters it first
-    with pytest.raises(ValueError, match="laser.max_power_mw: enforced for the lab"):
+    with pytest.raises(ValueError, match="laser.max_power_mw .limit 30.: enforced for the lab"):
         save_overrides(cfg, {"laser": dict(cfg["laser"])})
     assert cfg["laser"]["max_power_mw"] == 30
     enforced.allow(cfg, {"laser": {**cfg["laser"], "max_power_mw": 20}, "board": dict(cfg["board"]), "display": {}})  # a device with a lower limit
@@ -177,7 +178,71 @@ def test_the_windows_keep_it(app, private_settings, tmp_path, name):
 
 
 def test_a_new_setup_does_not_take_it_along(private_settings):
-    write(private_settings, "lab.yaml", enforce={"laser": {"max_power_mw": 7}, "stim_lines": {"own1": {"trigger": "port0/line3"}}})
+    write(private_settings, "lab.yaml", enforce={"stack_id_first": 7, "stim_lines": {"own1": {"trigger": "port0/line3"}}})
     cfg = newrig.empty("widefield")
     config.apply_lab(cfg, REPO_ROOT / "rigs" / RIG / "rig.yaml")
-    assert cfg["laser"]["max_power_mw"] == 7 and "7" not in json.dumps(newrig.rig_file(cfg).get("laser", {}).get("max_power_mw", ""))
+    assert cfg["stack_id_first"] == 7 and "stack_id_first" not in newrig.rig_file(cfg) and "own1" not in newrig.rig_file(cfg).get("stim_lines", {})
+
+
+LIMITS = {"laser": {"max_power_mw": 30}, "led_limits": {"max_rate_hz": 500, "min_on_us": 200}, "galvo": {"limit_v": 4, "max_step_v": 6}}
+OF_2P = {"power": {"max_power_mw": 40}, "piezo": {"limit_v": [1, 8]}, "stage": {"axes": {"z_fine": {"min": -300, "max": 200}}}, "detector": {"max_percent": 60}}
+
+
+@pytest.mark.parametrize("name, entry", [(RIG, LIMITS), (TWO, OF_2P)])
+def test_a_limit_can_be_stricter_and_never_looser(private_settings, name, entry):
+    write(private_settings, "lab.yaml", enforce=entry)
+    cfg = cfg_of(name)
+    for s, lab in cfg["_enforced"].items():
+        assert enforced.is_limit(s) and not labformats.fixed(cfg, *s.split("."))
+        least = s in enforced.AT_LEAST or s.endswith(".min")
+        strict, loose = ([2, 7], [-5, 8]) if isinstance(lab, list) else (lab + 1, lab - 1) if least else (lab - 1, lab + 1)
+        assert enforced.within(s, strict, lab) == strict and enforced.within(s, None, lab) == lab
+        assert enforced.within(s, loose, lab) == ([1, 8] if isinstance(lab, list) else lab)
+        for value in (strict, loose):
+            new = json.loads(json.dumps({s.split(".")[0]: cfg[s.split(".")[0]]}))
+            labformats.put(new, s, value)
+            if value == strict:
+                enforced.allow(cfg, new)
+            else:
+                with pytest.raises(ValueError, match=s.replace(".", r"\.")):
+                    enforced.allow(cfg, new)
+    write(private_settings, f"{name}/rig.yaml", **{"laser": {"max_power_mw": 5}} if name == RIG else {"power": {"max_power_mw": 5}})
+    assert cfg_of(name)["laser" if name == RIG else "power"]["max_power_mw"] == 5  # the lab never makes a setup less strict
+
+
+def test_the_input_of_a_limit_ends_at_that_of_the_lab(app, private_settings):
+    write(private_settings, "lab.yaml", enforce=LIMITS)
+    page = SettingsPage(SimpleNamespace(cfg=cfg_of(RIG), state="idle", file_bytes_per_s=1e6))
+    page.show_field(("led_limits", "max_rate_hz"))
+    f = next(f for f in page.fields["LEDs"] if f.path == ("led_limits", "max_rate_hz"))
+    f.widget.setValue(900)
+    assert f.widget.isEnabled() and f.value() == 500 and "at most 500" in f.widget.toolTip()
+    f.widget.setValue(10)
+    assert f.value() == 10
+
+
+def test_wiring_and_devices_can_be_enforced(private_settings):
+    channels = [{"name": "Running", "line": "ai0"}]
+    write(private_settings, "lab.yaml", enforce={"board": {"laser_line": "port0/line6"}, "hardware": {"camera": "auto"}, "stim_lines": {"opto": {"trigger": "port0/line1"}}})
+    write(private_settings, "rig1-wf-2c-aux/rig.yaml", enforce={"channels": channels})
+    cfg, aux = cfg_of(RIG), cfg_of("rig1-wf-2c-aux")
+    assert (cfg["board"]["laser_line"], cfg["hardware"]["camera"], cfg["stim_lines"]["opto"]["trigger"], aux["channels"]) == ("port0/line6", "auto", "port0/line1", channels)
+    for c, sections in ((cfg, {"hardware": {"camera": "x"}}), (cfg, {"stim_lines": {"opto": {"trigger": ""}}}), (aux, {"channels": []})):
+        with pytest.raises(ValueError, match="enforced"):
+            save_overrides(c, sections)
+
+
+def test_the_first_number_of_the_lab_never_gives_one_twice(private_settings, tmp_path):
+    ids = tmp_path / "ids"
+    ids.mkdir()
+
+    def taken():
+        return stackid.take_next({**cfg_of(RIG), "stack_id_folder": str(ids)}, test=False)
+    assert cfg_of(RIG)["stack_id_first"] == 350000 and [taken(), taken()] == [350000, 350001]  # as before
+    write(private_settings, "lab.yaml", enforce={"stack_id_first": 500000})
+    assert all(cfg["stack_id_first"] == 500000 for cfg in map(load_config, paths()) if "stack_id_first" in cfg)
+    assert [taken(), taken()] == [500000, 500001]
+    for lower in (350000, 1, 500001):
+        write(private_settings, "lab.yaml", enforce={"stack_id_first": lower})
+        assert taken() == max(int(f.stem) for f in ids.glob("*/*.json"))
+    assert len(list(ids.glob("*/*.json"))) == 7 and stackid.take_next({**cfg_of(RIG), "test_stack_id_folder": str(tmp_path / "test")}, test=True) == 1

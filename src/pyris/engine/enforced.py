@@ -6,18 +6,21 @@
       leds: {0: {current_percent: 60}}   of the first LED. Cameras, LEDs and detectors have numbers, every other list is entered as a whole
 
 They are entered last (config.apply_lab), over the saved settings, the profile and the last session. Their inputs are locked (labformats.fixed) and no profile keeps
-them. `allow` stops every other way of changing one. A setup comes before lab.yaml. Without `enforce` nothing is different."""
+them. `allow` stops every other way of changing one. A setup comes before lab.yaml. Without `enforce` nothing is different.
+A limit (AT_MOST, AT_LEAST, RANGES) is not locked: a stricter one can be entered, a looser one not."""
 
 from __future__ import annotations
 
 import copy
 import math
 
+from fnmatch import fnmatchcase
+
 from . import labformats
 from .labformats import get, put
 
 KEY = "enforce"
-BY_NUMBER = ("cameras", "leds", "detectors")  # their number is that of the hardware: a user cannot add or remove one
+BY_NUMBER = ("cameras", "leds", "detectors", "lights")  # their number is that of the hardware: a user cannot add or remove one
 # What a user works with in the windows, for each recording or animal, or how something is shown. A lock on it would leave a button that does nothing.
 CHOSEN = frozenset((
     "acquisition", "zseries", "display", "session_info", "brain", "psf", "calibration", "stim", "seal", "protocol", "event_detectors", "closed_loop", "recorder", "file_ending",
@@ -30,6 +33,14 @@ CHOSEN = frozenset((
     "galvo.grid", "galvo.half_range_v", "galvo.mark_ms", "galvo.mark_power_mw", "galvo.mark_average",
     "camera_folders", "save_folders",  # they go with save_folder
     "rig", "simulation", *("stack_id_folder", "current_stack_id_file", "mouse_folder", "file_prefix")))  # the last four are locked as soon as a lab-config has them
+# Limits: a user, a setup and a device can always be stricter than the lab, never less strict. All other settings are locked at the value of the lab.
+AT_MOST = ("laser.max_power_mw", "power.max_percent", "power.max_power_mw", "power.max_one_photon_mw", "power.max_pulse_nj", "power.max_focus_nj", "second_laser.max_power_mw",
+           "second_laser.max_pulse_nj", "lights.*.max_power_mw", "slm.max_mw_per_target", "detector.max_percent", "led_limits.max_rate_hz", "galvo.limit_v", "galvo.max_step_v",
+           "scanner.resonant_limit_v", "scanner.galvo_limit_v", "mems.fast_limit_v", "mems.slow_limit_v", "command.limit_pa", "command.limit_mv", "stimulator.limit_ua",
+           "stimulator.limit_nc", "stage.axes.*.max", "stage.max_goto_um", "stage.max_goto_xy_um", "stage.room_*", "manipulator.fastest_um_s", "manipulator.fastest_in_um_s",
+           "manipulator.deepest_um", "manipulator.longest_um")
+AT_LEAST = ("led_limits.min_on_us", "led_limits.min_off_us", "laser.min_pulse_us", "stage.axes.*.min")
+RANGES = ("piezo.limit_v", "power.limit_v", "laser.limit_v", "second_laser.limit_v")  # lowest and highest voltage
 OWN_FOLDERS = {"save_folders": {}, "camera_folders": []}  # with an enforced save_folder no source and no camera has another one
 
 
@@ -95,6 +106,12 @@ def _wrong_form(value, now) -> bool:
     return isinstance(now, (int, float)) and now != 0 and isinstance(value, str)  # 0: a number that is not known, such as the serial number of a camera
 
 
+def _is_limit_value(setting: str, value) -> bool:
+    numbers = value if any(fnmatchcase(setting, x) for x in RANGES) and isinstance(value, list) and len(value) == 2 else [value]
+    return all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in numbers) and (len(numbers) == 1 or numbers[0] <= numbers[1]) and (
+        len(numbers) == 2 or not any(fnmatchcase(setting, x) for x in RANGES))
+
+
 def apply(cfg: dict, said: list[dict]) -> None:
     """Enter them into the settings of a program. said: the files that hold for it, the one that counts most last. ValueError: a value that cannot be used. It stops the
     setup, because without it a limit of the lab would be missing in silence."""
@@ -105,14 +122,18 @@ def apply(cfg: dict, said: list[dict]) -> None:
     for setting, value in wanted.items():
         if _wrong_form(value, get(cfg, setting.split("."))):
             raise ValueError(f"{KEY}: {setting} cannot be {value}.")
+        if is_limit(setting) and not _is_limit_value(setting, value):
+            raise ValueError(f"{KEY}: {setting} is a limit and cannot be {value}.")
+        if setting == "stack_id_first" and (type(value) is not int or value < 1):
+            raise ValueError(f"{KEY}: {setting} has to be a whole number from 1 on, not {value}.")
     if "save_folder" in wanted:
         wanted.update({k: v for k, v in OWN_FOLDERS.items() if k in cfg})
     if not wanted:
         return
     for setting, value in wanted.items():
-        put(cfg, setting, copy.deepcopy(value))
+        put(cfg, setting, copy.deepcopy(within(setting, get(cfg, setting.split(".")), value)))
     cfg["_enforced"] = wanted
-    cfg["_lab_formats"] = list(dict.fromkeys([*cfg.get("_lab_formats", ()), *wanted]))
+    cfg["_lab_formats"] = list(dict.fromkeys([*cfg.get("_lab_formats", ()), *(s for s in wanted if not is_limit(s))]))
 
 
 def _leaves(entry, above: str = ""):
@@ -131,15 +152,36 @@ def unknown(said: dict, cfgs: list[dict]) -> tuple[list[str], list[str]]:
             [n for n in names if _is_chosen(n)])
 
 
-def is_most(setting: str) -> bool:
-    """A limit upwards. If a device or a user has a lower one, that one counts too."""
-    return setting.split(".")[-1].startswith("max_")
+def is_limit(setting: str) -> bool:
+    return any(fnmatchcase(setting, x) for x in (*AT_MOST, *AT_LEAST, *RANGES))
 
 
-def _breaks(setting: str, new, value) -> bool:
-    if is_most(setting) and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (new, value)):
-        return new > value
-    return new != value
+def within(setting: str, value, lab):
+    """What counts if a user, the setup or a device has `value` and the lab enforces `lab`: of a limit the safer one of the two, otherwise always that of the lab."""
+    if not is_limit(setting) or value is None or value == "":
+        return lab
+    try:
+        if any(fnmatchcase(setting, x) for x in RANGES):
+            low, high = max(value[0], lab[0]), min(value[1], lab[1])
+            return value if [low, high] == list(value) else [low, max(low, high)]
+        if any(fnmatchcase(setting, x) for x in AT_LEAST):
+            return value if value >= lab else lab  # not max(): it would take a value that is no number
+        return value if value <= lab else lab
+    except (TypeError, IndexError, KeyError):
+        return lab
+
+
+def hold(cfg: dict, enforced: dict) -> None:
+    """The limits of the lab over what a device file or the defaults have just entered."""
+    for setting, lab in enforced.items():
+        if is_limit(setting) and labformats.has(cfg, setting):
+            put(cfg, setting, copy.deepcopy(within(setting, get(cfg, setting.split(".")), lab)))
+
+
+def _breaks(setting: str, value, lab) -> bool:
+    if value is None and setting.startswith("stage.axes."):
+        return False  # not known: the stage is not opened, and the next start enters the limit again
+    return within(setting, value, lab) != value
 
 
 def allow(cfg: dict, sections: dict) -> None:
@@ -149,12 +191,13 @@ def allow(cfg: dict, sections: dict) -> None:
         return
     from ..drivers import fixed_settings
     of_device = {".".join(map(str, path)) for path in fixed_settings(cfg)}  # what a device file says about its device comes before
-    wrong = [s for s, value in enforced.items()
-             if s.split(".")[0] in sections and s not in of_device and labformats.has(sections, s) and _breaks(s, get(sections, s.split(".")), value)]
+    wrong = [s for s, lab in enforced.items() if s.split(".")[0] in sections and labformats.has(sections, s) and (is_limit(s) or s not in of_device)
+             and _breaks(s, get(sections, s.split(".")), lab)]
     if not wrong:
         return
     for s in wrong:
-        if labformats.has(cfg, s) and _breaks(s, get(cfg, s.split(".")), enforced[s]):
-            put(cfg, s, copy.deepcopy(enforced[s]))
+        if labformats.has(cfg, s) and _breaks(s, now := get(cfg, s.split(".")), enforced[s]):
+            put(cfg, s, copy.deepcopy(within(s, now, enforced[s])))
     from .config import LAB_REPO
-    raise ValueError(f"{', '.join(wrong)}: enforced for the lab in {LAB_REPO}, so it cannot be changed here.")
+    said = [f"{s} (limit {enforced[s]})" if is_limit(s) else s for s in wrong]
+    raise ValueError(f"{', '.join(said)}: enforced for the lab in {LAB_REPO}, so it cannot be changed here.")

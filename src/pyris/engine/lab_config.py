@@ -73,8 +73,16 @@ LAB = """# What holds for all setups of this lab. It comes over rigs/lab.yaml of
 
 # Settings that no user can change, in no window and no profile. Written like the settings themselves. The rig.yaml of a setup can have such a section too, for this setup
 # alone; it comes before this one. After a change look at the start window: it names what pyRIS does not know.
+# Good to enforce is what could damage something or mix up data. Of a limit (max_..., limit_v, min_on_us) a user can still enter a stricter one. Leave out calibrations, which
+# are measured again. The advice is in docs/setups-and-devices.md of pyRIS, "What to enforce".
 # enforce:
-#   laser: {max_power_mw: 50}
+#   stack_id_first: 500000  # where an empty folder of stack IDs starts (without it 350000). A number that is taken is never given again
+#   save_folder: 'D:/RawData'  # where all recordings go, if it is the same on every computer
+#   power: {max_power_mw: 75}  # highest power of the imaging laser at the sample
+#   laser: {max_power_mw: 50}  # and of the stimulation laser
+#   led_limits: {max_rate_hz: 1000}
+#   galvo: {max_step_v: 10}
+#   piezo: {limit_v: [0, 10]}
 #   storage: {limit_file: true, max_file_min: 5}
 
 # What the lab has, beside the devices that its setups name: names of files in devices/ of pyRIS, without .yaml. The window for a new setup then offers

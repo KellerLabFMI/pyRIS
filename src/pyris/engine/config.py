@@ -707,7 +707,7 @@ def said_enforced(path: Path) -> list[tuple[Path, dict]]:
     setup, whole = beside(path), whole_setup(path)
     out = [(lab_file(path), read_yaml(lab_file(path)))]
     if setup is not None and isinstance(own := _said(setup).get(enforced.KEY), dict):  # the files of a part go where those of its setup go
-        out.append((private_file(setup), {enforced.KEY: {k: v for k, v in own.items() if k in ("save_folder", "records_folder")}}))
+        out.append((private_file(setup), {enforced.KEY: {k: v for k, v in own.items() if k in ("save_folder", "records_folder", "stack_id_first")}}))
     out += [(private_file(on_computer_of(p)), _said(p)) for p in (whole, path) if p is not None]
     return [(file, said) for file, said in out if file is not None and said.get(enforced.KEY)]
 

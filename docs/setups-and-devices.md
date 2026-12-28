@@ -235,11 +235,39 @@ enforce:
 - **Write a setting as in the `rig.yaml` of the setup.** Cameras, LEDs and detectors have numbers, beginning with 0. Any other list is entered as a whole.
 - **In the window** the input is locked and says why. Another way to change it, such as the page Channels, is refused with the name of the setting.
 - **An enforced `save_folder`** holds for every camera and every kind of recording: folders of their own are switched off.
-- **A device can have a lower maximum** (`max_...`) in its file in `devices/`. Then the lower one counts. Everything else that such a file says about its device comes before `enforce`.
+- **A limit** (power, gain, voltage, travel of the stage, switching of the LEDs) is not locked: a user, a setup and a device in `devices/` can be stricter, never less strict.
+- **What a file in `devices/` says about its device**, such as the pixels of a camera, comes before `enforce`, except for limits.
 - **A value that cannot be used**, such as a word where a number belongs, stops the setup from opening, and pyRIS names the file. So a limit is never missing unnoticed.
 - **A name that pyRIS does not know** locks nothing. The start window says so: look there after each change.
 - **Not possible** for what a user chooses for each recording or animal: exposure, region, z series, stimuli, protocols, the display, session details. The start window
   says that too. The network folders and `file_prefix` need no `enforce`: they are locked as soon as lab-config has them.
+
+### What to enforce
+
+Advice for admins. pyRIS enforces nothing by itself. Ask of each setting: could a wrong value damage something, or mix up data?
+
+| What | How | Advice |
+|---|---|---|
+| Folder of the stack IDs, folder of the mice, `file_prefix` | entered in lab-config, without `enforce` | enter them: they are locked then |
+| Folder of the backup (`storage_path`), backup only by Calliopy (`enforce_calliopy`) | in `lab.yaml`, without `enforce` | enter them, if the lab has them |
+| [Formats of the recordings](files.md#standard-formats-of-a-lab) | under `formats` in `lab.yaml`, without `enforce` | enter them, because the analysis reads these files |
+| First stack ID | `stack_id_first: 500000` | yes, in `lab.yaml`, before the first recording. See below |
+| Save folder | `save_folder: 'D:/RawData'` | yes. If one computer saves elsewhere, in the file of its setup |
+| Laser power at the sample | `power: {max_power_mw: 75}`, `laser: {max_power_mw: 50}` | yes, as a limit |
+| Gain of the detectors | `detector: {max_percent: 90}` | yes, as a limit |
+| LEDs | `led_limits: {max_rate_hz: 1000, min_on_us: 100}` | yes, as a limit |
+| Mirrors and piezo | `galvo: {limit_v: 5, max_step_v: 10}`, `piezo: {limit_v: [0, 10]}` | yes, as a limit |
+| Travel of the stage | `stage: {axes: {z_fine: {min: -500, max: 500}}}` | yes, for each setup in its own file |
+| Wiring and devices | `board: {laser_line: port0/line3}`, `hardware: {board: ni-pcie-6363}` | once a setup has passed its checklist |
+| Calibrations: µm per volt, power curve | | leave them open: they are measured again |
+| Exposure, frame rate, regions, stimulation | not possible | the choice of the user |
+| Theme, contrast, order of the pages | not possible | the choice of the user |
+
+**The first stack ID** is where an empty folder of stack IDs starts. Without an entry it is 350000. A number is never given twice, whatever is entered: pyRIS goes on after the
+highest number in the folder, and a higher first number makes it jump there. Enter it in `lab.yaml`, not for one setup, because all setups share the folder. If another
+program of the lab counts too, choose a number that it will not reach. Simulated devices go on with their test numbers from 1.
+
+### Taking it out again
 
 A change counts from the next start of pyRIS on. Profiles do not keep an enforced value, so users have their choice back when the entry is taken out.
 
