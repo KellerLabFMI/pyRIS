@@ -104,7 +104,7 @@ class Share(QtWidgets.QDialog):
         flags = QtCore.Qt.ItemFlag.ItemIsUserCheckable | QtCore.Qt.ItemFlag.ItemIsAutoTristate
         top = QtWidgets.QTreeWidgetItem(self.tree, ["All setups"])
         top.setFlags(top.flags() | flags)
-        order = list(machines.ROOMS)
+        order = list(machines.rooms())
         for g in sorted(self.groups.values(), key=lambda g: (not g.room, order.index(g.room) if g.room in order else len(order), g.room)):
             if g.room not in rooms:
                 rooms[g.room] = QtWidgets.QTreeWidgetItem(top, [machines.room_title(g.room) or "Other"])
@@ -182,7 +182,7 @@ class Bring(QtWidgets.QDialog):
             room.setToolTip("The room in which this setup stands here")
             own = rig.get("machine") if isinstance(rig.get("machine"), dict) else {}
             there = str(rig.get("room") or own.get("room") or "")
-            for value in dict.fromkeys((*([there] if there else []), *machines.ROOMS)):
+            for value in dict.fromkeys((*([there] if there else []), *machines.rooms())):
                 room.addItem(machines.room_title(value), value)
             room.setEnabled(bool(there))
             room.setVisible(bool(there))

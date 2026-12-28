@@ -41,9 +41,7 @@ def folder(tmp_path, monkeypatch, private_settings):
 @pytest.fixture
 def ours(folder):
     """With all setups of this repository."""
-    shutil.copytree(config.Path(__file__).parents[1] / "rigs", folder, dirs_exist_ok=True)
-    for file in folder.rglob("settings.yaml"):
-        file.unlink()
+    shutil.copytree(config.Path(__file__).parents[1] / config.OWN_SETUPS, folder.parent / config.OWN_SETUPS)
     return folder
 
 
@@ -181,7 +179,7 @@ def test_nothing_is_chosen_by_itself_that_came_with_the_program(ours, private_se
 
 # ------------------------------------------------------------------ and back
 def test_all_setups_there_and_back(ours, tmp_path):
-    before = {f: f.read_bytes() for f in ours.rglob("*") if f.is_file()}
+    before = {f: f.read_bytes() for f in ours.parent.rglob("*") if f.is_file()}
     file = tmp_path / "all.zip"
     setupzip.write_zip(setupzip.collect(setupzip.groups()), file)
     bundle = setupzip.read(file)
@@ -197,7 +195,9 @@ def test_all_setups_there_and_back(ours, tmp_path):
         assert known[new].engine == known[old].engine and set(known[new].units or ()) == set(known[old].units or ())
         assert [n.removesuffix("-2") for n in known[new].linked if n in names.values()] == [n for n in known[old].linked if n in names]
         lost = []
-        for file in (ours / old).rglob("rig.yaml"):
+        files = config.rig_files(ours / old, "rig.yaml", "**/rig.yaml")
+        assert files
+        for file in files:
             there = load_config(ours / new / file.relative_to(ours / old))
             for path, value in leaves(read_yaml(file)):  # every line that somebody wrote
                 hidden = setupzip._is(path, (*setupzip.MEASURED, *setupzip._PRIVATE_AT)) or any(setupzip.PRIVATE.search(str(p)) for p in path)

@@ -6,6 +6,7 @@ import pytest
 
 from pyris import drivers, rigs
 from pyris.engine import brainmap, config, machines, newrig, profiles
+from pyris.engine.savefile import write_text
 from test_all_pages import opened  # noqa: F401
 
 OWN = config.REPO_ROOT / config.OWN_SETUPS
@@ -50,8 +51,8 @@ def test_what_is_saved_goes_to_rigs_and_counts(elsewhere):
     path = elsewhere / "rigs" / "rig1-wf-2c" / "rig.yaml"
     before = {p: p.read_bytes() for p in (elsewhere / config.OWN_SETUPS).rglob("*") if p.is_file()}
     cfg = config.load_config(path)
-    assert cfg["_path"] == str(path) and path.parent.is_dir() and not path.exists()
-    path.with_name("settings.yaml").write_text("min_free_disk_gb: 123\n", encoding="utf-8")
+    assert cfg["_path"] == str(path) and not path.parent.exists()  # looking changes nothing
+    write_text(path.with_name("settings.yaml"), "min_free_disk_gb: 123\n")
     assert config.load_config(path)["min_free_disk_gb"] == 123
     assert not cfg["optics_file"].startswith(config.OWN_SETUPS) and profiles.names(path) == []
     assert before == {p: p.read_bytes() for p in (elsewhere / config.OWN_SETUPS).rglob("*") if p.is_file()}

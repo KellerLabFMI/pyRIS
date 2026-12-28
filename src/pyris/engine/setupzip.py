@@ -146,7 +146,7 @@ def groups(known: dict | None = None) -> list[Group]:
 def files_of(rig) -> list[Path]:
     """The rig files in the folder of a setup, that of the setup first."""
     folder = rig.path.parent
-    return [rig.path, *sorted(folder.glob("*/rig.yaml")), *sorted(folder.glob("*/*/rig.yaml"))]
+    return [rig.path, *config.rig_files(folder), *config.rig_files(folder, "*/*/rig.yaml")]
 
 
 # ------------------------------------------------------------------ what is taken out
@@ -292,7 +292,7 @@ def collect(chosen: list[Group], known: dict | None = None, whole: bool = False,
                     if why != "stays" and hide(words := _words(path)) == words and _PLAIN.fullmatch(words):
                         out.missing.setdefault(place, []).append(words)
             out.files[f"{place}/rig.yaml"] = cfg
-            if (optics := file.with_name("optics.yaml")).exists():
+            if config.shipped(optics := file.with_name("optics.yaml")).exists():
                 data, less = _optics(read_yaml(optics), hide)
                 out.files[f"{place}/optics.yaml"] = data
                 out.left += [("private" if what == "notes" else "stays", place, what) for what in less]
@@ -573,7 +573,7 @@ def free_names(bundle: Bundle, folder: Path | None = None) -> dict:
     """setup in the file -> a name that is free here: its own, or with a number."""
     folder, out = Path(folder or rigs_mod.RIG_FOLDER), {}
     for name in bundle.setups:
-        out[name] = next(n for n in (name, *(f"{name[:36]}-{i}" for i in range(2, 1000))) if n not in out.values() and not (folder / n).exists())
+        out[name] = next(n for n in (name, *(f"{name[:36]}-{i}" for i in range(2, 1000))) if n not in out.values() and not config.shipped(folder / n).exists())
     return out
 
 

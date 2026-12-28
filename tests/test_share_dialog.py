@@ -104,7 +104,7 @@ def test_from_the_window_of_lab_config(folder, private_settings, monkeypatch, tm
 
 def test_a_setup_that_came_with_the_program_becomes_one_of_the_lab(ours, monkeypatch):  # noqa: F811
     """Its wiring is taken over, and one list says what is still to be entered. The setup itself stays."""
-    before = {f: f.read_bytes() for f in ours.rglob("*") if f.is_file()}
+    before = {f: f.read_bytes() for f in ours.parent.rglob("*") if f.is_file()}
     d = ProfileDialog(ours / "rig4-2p-aux/rig.yaml", rigs=[r for r in rigs.rigs().values() if not r.is_part])
     seen = []
 

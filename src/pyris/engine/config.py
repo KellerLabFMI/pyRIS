@@ -814,11 +814,6 @@ def rig_name(cfg: dict) -> str:
 def load_config(path: str | Path | None = None, session: bool = True) -> dict:
     """The settings of a setup. session: with those that were used last without a profile."""
     path = in_rigs(Path(path)) if path else DEFAULT_CONFIG_PATH
-    if shipped(path) != path:  # what is saved of this setup has its place in rigs/
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-        except OSError:  # said when something is saved
-            pass
     cfg = _merge(read_rig(path), read_yaml(path.with_name("settings.yaml")))  # written by the Settings page; limits are in it, so it is never left out
     if session:
         cfg = _merge(cfg, _last_used(path.with_name("session.yaml"), cfg))
