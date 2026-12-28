@@ -50,7 +50,7 @@ def _metas(path) -> list[Path]:
     return sorted(dict.fromkeys(found), key=_order) or [path]
 
 
-def main_in(folder, name: str, names) -> Path:
+def main_in(folder, name: str, names, stop=None) -> Path:
     """The file that stands for the whole recording."""
     return _metas(Path(folder) / name)[0]
 

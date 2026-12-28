@@ -933,6 +933,18 @@ wheels = [
 ]
 
 [[package]]
+name = "oirfile"
+version = "2026.12.16"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/fa/5c/9ee9b7153b30634014d99b824844f116e4fa1b94aedfca24d15f840716bf/oirfile-2026.12.16.tar.gz", hash = "sha256:e796312feb136f64f74487c971ee93e921526165de48ad8c58223e30aff0c6f1", size = 47572, upload-time = "2026-12-15T19:50:02.198Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ca/23/2ecfac837d30c657b815f8e34011e303de8d599bb2490e6ccf82aad07a81/oirfile-2026.12.16-py3-none-any.whl", hash = "sha256:85e6c64a470a87d988c84c0f6fdafdc9322102b56cfca8f9cac35a66038fa557", size = 37393, upload-time = "2026-12-15T19:50:01.089Z" },
+]
+
+[[package]]
 name = "onnxruntime"
 version = "1.32.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1165,6 +1177,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/55/27/3fd319e3cd0bb1b26222ea9e85a797175993bac0e9c1250ed3b8de41b1bc/pydantic_yaml-1.8.1.tar.gz", hash = "sha256:96803729cc8da863be6b57e988dcec8fbfd57002b33e6598be8a5c299e12e20b", size = 21171, upload-time = "2026-12-06T11:49:33.958Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/ca/55/e361435ba67484509f59bbb2d2bd4803e55f5686a120e5635f080882df3c/pydantic_yaml-1.8.1-py3-none-any.whl", hash = "sha256:4ef7de9c34386d24ba3694d041f8e4897857535d498ff0f34b0f868a1f506bd1", size = 18491, upload-time = "2026-12-06T11:49:32.951Z" },
+]
+
+[[package]]
+name = "pydicom"
+version = "3.0.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/7a/de/52aaf905f1f0ae7aba85996e2592ea2c1fe49157f3cfbcd1871965bdb51d/pydicom-3.0.2.tar.gz", hash = "sha256:5942bfc2d72c6fa4b3b5b62c527f54b7f2355f21d6f5d296df6bb30188df6a4f", size = 2886792, upload-time = "2026-03-19T21:46:20.935Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/46/e0/60466c6d712dad2cf807df315e39863e91609ffd1064ecb835994460bbda/pydicom-3.0.2-py3-none-any.whl", hash = "sha256:abf971a5440f84dbaf42c4b6758e30e62480902584f8b270b9a5d146e278a07b", size = 2376822, upload-time = "2026-03-19T21:46:19.042Z" },
 ]
 
 [[package]]
@@ -1428,6 +1449,9 @@ manipulator-sensapex = [
 ]
 other-file-formats = [
     { name = "neo" },
+    { name = "oirfile" },
+    { name = "pydicom" },
+    { name = "pyxdf" },
     { name = "sonpy" },
     { name = "zarr" },
 ]
@@ -1486,6 +1510,7 @@ requires-dist = [
     { name = "nifpga", marker = "extra == 'digitizer-ni-flexrio'" },
     { name = "numpy" },
     { name = "oiffile", specifier = ">=2026.10.15" },
+    { name = "oirfile", marker = "extra == 'other-file-formats'", specifier = "==2026.12.16" },
     { name = "onnxruntime", marker = "extra == 'behaviour-camera'" },
     { name = "onnxruntime", marker = "extra == 'find-cells-spines'" },
     { name = "onnxruntime", marker = "extra == 'human-fmri-eeg'" },
@@ -1493,6 +1518,7 @@ requires-dist = [
     { name = "pco", marker = "extra == 'camera-pco'", specifier = ">=2.6,<3" },
     { name = "ptufile", specifier = ">=2026.11.18" },
     { name = "pycbsdk", marker = "extra == 'electrodes-blackrock'", specifier = ">=10.9,<11" },
+    { name = "pydicom", marker = "extra == 'other-file-formats'", specifier = ">=3.0.2,<4" },
     { name = "pylablib-lightweight", marker = "extra == 'camera-andor'", specifier = ">=1.4.3,<1.5" },
     { name = "pylablib-lightweight", marker = "extra == 'camera-hamamatsu'", specifier = ">=1.4.3,<1.5" },
     { name = "pylsl", marker = "extra == 'human-eeg'", specifier = ">=1.18,<2" },
@@ -1503,6 +1529,7 @@ requires-dist = [
     { name = "pyvcam", marker = "extra == 'camera-photometrics'" },
     { name = "pyvisa", marker = "extra == 'ball-mouse'" },
     { name = "pyxdaq", marker = "extra == 'electrodes-xdaq'", specifier = ">=0.8,<0.9" },
+    { name = "pyxdf", marker = "extra == 'other-file-formats'", specifier = ">=1.18,<2" },
     { name = "pyyaml" },
     { name = "scipy" },
     { name = "sdtfile", specifier = ">=2026.12.4" },
@@ -1624,6 +1651,18 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/e7/16/2b3c89ffe748dd83ef12c1a8a6a141f22e36d88d270b3c978530ea8884a7/pyxdaq-0.8.0.tar.gz", hash = "sha256:d828836a7efd8d8c6cd28e35e8df0bb93893782b655cfe291dc92ebb5ea66c4a", size = 49216, upload-time = "2026-09-23T09:54:31.434Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/6d/e5/e2fe6146f8a6dfef506884567a48f6c5a1c7881263c95f4e9543a53393e2/pyxdaq-0.8.0-py3-none-any.whl", hash = "sha256:b27b3ddb68c861e537935d832efc92efab2ce62ee70e4ffe3524d4866aa56806", size = 52944, upload-time = "2026-09-23T09:54:30.152Z" },
+]
+
+[[package]]
+name = "pyxdf"
+version = "1.18.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/9d/28/298505b91f5e6b9325f94e1cc25003fc3cc8dc7073506f30149dfe8bd247/pyxdf-1.18.0.tar.gz", hash = "sha256:9aa78f3c7c50020f0fa30a04f094d7966b3eefde570e488d3ddef40de5c00f31", size = 38003, upload-time = "2026-10-28T08:27:19.673Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/dc/f5/3466677c07801f6a8d7e845660b17b5093fe82f07129db75b7537799d15e/pyxdf-1.18.0-py3-none-any.whl", hash = "sha256:e78ca4c45fdb7f1e0c014f3c4501b5354fe5b8f8fd8ec427cfce577b2592b551", size = 20813, upload-time = "2026-10-28T08:27:18.739Z" },
 ]
 
 [[package]]

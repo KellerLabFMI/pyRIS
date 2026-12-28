@@ -40,7 +40,7 @@ GAP_MS = 1.0  # shorter ones are taken for the drift between two clocks (Neuraly
 _BLACKROCK = [f".ns{k}" for k in range(9, 0, -1)] + [".nev"]
 
 
-def main_in(folder, name: str, names) -> Path:
+def main_in(folder, name: str, names, stop=None) -> Path:
     """The file that stands for the whole recording. names: of all files in the folder."""
     folder, stem, ending = Path(folder), Path(name).stem, Path(name).suffix.lower()
     if ending in _BLACKROCK:

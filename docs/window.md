@@ -309,7 +309,8 @@ The files are only read.
 | Nikon | `.nd2` | real files |
 | TIFF | `.tif`, `.tiff`, `.btf`: OME, ImageJ, ScanImage, MetaMorph (`.stk`), plain ones, and numbered files with one image each | ImageJ: a real file; others: files made by the tests |
 | Leica | `.lif`, `.lof` | not with a real file |
-| Olympus | `.oib`, `.oif` with its folder | `.oif`: real files |
+| Olympus, Evident | `.oib`, `.oif` with its folder; `.oir` * with its other files in the same folder | `.oif`; `.oir`: five real files with time, depth, wavelengths or one large image |
+| DICOM * | `.dcm`, `.ima`: scanners, ultrasound and others. All files of a series in a folder are one recording: images of the same place are a time series, others a z series | single images and short series that come with pydicom; a scan with depth and time: made-up files |
 | Femtonics (MESc, MES) | `.mesc`, and `.mes` of MES up to version 7 | `.mesc`: short real time series; everything else: made-up files |
 | Imaris | `.ims`, from version 5.5 on | files made by the tests |
 | PicoQuant (SymPhoTime, Leica and others) | `.ptu` with images, with [lifetimes](flim.md#lifetimes-in-the-data-viewer) | time series and single images: real files; z series: made by the tests |
@@ -329,6 +330,8 @@ The files are only read.
 | Blackrock * | `.ns1` to `.ns9` and `.nev` with the same name | short real files, versions 2.1 to 3.0 |
 | Plexon * | `.plx`. A `.pl2` can only be read with the maker's library: save it as `.plx` in Offline Sorter or PlexUtil | real files |
 | Spike2 (CED) * | `.smr`, `.smrx` | `.smr`: real files; `.smrx`: one real file |
+| Lab Streaming Layer * | `.xdf` of LabRecorder: every stream of numbers is a signal, every stream of words is events, all at one time | four short real files |
+| fNIRS | `.snirf`: light or hemoglobin of each source and detector (`S1-D2 690`: source 1, detector 2, 690 nm), other inputs, stimuli | three real files |
 | TDT * | `.tsq` with `.tev`, `.tbk` and `.sev`, also of fiber photometry. The files do not say the unit of the values | short real files |
 
 \* These need the extra `uv sync --extra other-file-formats`, together with the other extras of the setup.
@@ -358,6 +361,8 @@ fMRI, EEG and results of DeepLabCut have [a page of their own](human-recordings.
 - **Electrodes and patch clamp:** each recording is listed once, whichever of its files you open. Digital inputs, comments and spikes in the file are events, for the mean response around them.
   Where a recording has pauses, sweeps or lost samples, the traces have a gap at the right time; if the file does not say how long a pause was, a message says so.
   Digital lines are not searched for in files above 2 GB. They are then only shown as a signal. SpikeGLX: a compressed `.cbin` has to be unpacked with mtscomp first.
+- **DICOM:** files without an ending are not found; give them the ending `.dcm`. The name of the person in the files is not shown.
+- **Olympus `.oir`:** maps of several places and scans along a line cannot be shown.
 - **Inscopix:** `.gpio` and `.imu`, as the box writes them, cannot be read. Export them as `.isxd` in Inscopix Data Processing. Images with two colors in turn have two channels: the file does not say in words which one is green.
   The size of a pixel is not shown, because the file has that of the sensor, not that in the brain.
 - **Trodes:** also recordings of loggers without a cable, once Trodes or its *DataLoggerGUI* has made a `.rec` file of them. The electrodes are named by their nTrode, `3-1` is the first one of

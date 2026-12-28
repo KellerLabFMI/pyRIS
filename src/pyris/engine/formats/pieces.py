@@ -146,6 +146,22 @@ def runs(numbers) -> list[tuple[int, int]]:
     return sorted(found)
 
 
+def regular_times(at) -> tuple[float, float] | None:
+    """(time of the first sample, samples per second), if each is where it has to be, to less than one sample."""
+    n = at.shape[0]
+    if n < 2:
+        return None
+    first, last = float(at[0]), float(at[n - 1])
+    if not np.isfinite(last - first) or last <= first:
+        return None
+    hz = (n - 1) / (last - first)
+    for a in range(0, n, AT_ONCE):
+        here = np.asarray(at[a:a + AT_ONCE], float)
+        if not np.all(np.abs((here - first) * hz - np.arange(a, a + len(here))) < 1):
+            return None
+    return first, hz
+
+
 def changes_in(parts, rate: float, bits: int = 16) -> dict:
     """{(bit, column): (times, high)} of all digital lines that change. parts: (samples, time of the first one, read) of each piece, with a line in each bit."""
     found: dict = {}

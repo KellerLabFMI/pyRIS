@@ -13,7 +13,7 @@ import numpy as np
 
 from .. import foreign
 from .other import File, Part, rate
-from .pieces import AT_ONCE, MOST_TO_SEARCH, Piece, Pieces, changes_in, lines_of
+from .pieces import MOST_TO_SEARCH, Piece, Pieces, changes_in, lines_of, regular_times
 from .signals import Table
 
 TIME = re.compile(r"(.*[_\s])?time(\(s\))?", re.I)
@@ -103,22 +103,6 @@ def open_file(path) -> DoricFile:
     return DoricFile(path)
 
 
-def _regular(at) -> tuple[float, float] | None:
-    """(time of the first sample, samples per second), if each is where it has to be, to less than one sample."""
-    n = at.shape[0]
-    if n < 2:
-        return None
-    first, last = float(at[0]), float(at[n - 1])
-    if not np.isfinite(last - first) or last <= first:
-        return None
-    hz = (n - 1) / (last - first)
-    for a in range(0, n, AT_ONCE):
-        here = np.asarray(at[a:a + AT_ONCE], float)
-        if not np.all(np.abs((here - first) * hz - np.arange(a, a + len(here))) < 1):
-            return None
-    return first, hz
-
-
 def signals_of(path, zero: float = 0.0) -> tuple[list, list[str]]:
     path, out, problems = Path(path), [], []
     f = foreign.open_h5(path)
@@ -140,7 +124,7 @@ def signals_of(path, zero: float = 0.0) -> tuple[list, list[str]]:
 
         def read(a, b, signals=signals):
             return np.stack([np.asarray(x[a:b], np.float64) for x in signals], 1)
-        n, regular = at.shape[0], _regular(at)
+        n, regular = at.shape[0], regular_times(at)
         rows = []
         if digital and n * 8 * len(digital) <= MOST_TO_SEARCH:
             def lines(a, b, those=[signals[k] for k in digital]):
