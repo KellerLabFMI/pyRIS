@@ -49,6 +49,7 @@ from .finder import Finder
 from .fretjob import FretCalibration
 from .gridslide import GridSlide
 from .framedetails import FrameDetails
+from .hand_tests import HandTests
 from .link import Link
 from .mouse import MousePlaces
 from .head import HeadCalibration, geometry
@@ -74,7 +75,7 @@ NAMES = {"scanner": "Scanner", "digitizer": "Digitizer", "detector": "PMTs", "im
 
 @commands(but=("poll", "read_leader", "latest_frame", "device_state", "power_mw", "opto_pulses", "light_state", "position",
                "shown_position", "way_to", "plan", "roi_from_drawing", "update_display", "set_registered", "set_corrected", "change_correction", "regions_now", "bytes_of",
-               "check_depths", "check_channels", "check_space", "still_needs", "need_stage_control", "finished_files", "wait_ready", "wait_idle"))
+               "outputs", "wave_limits", "check_depths", "check_channels", "check_space", "still_needs", "need_stage_control", "finished_files", "wait_ready", "wait_idle"))
 class TwoPhotonEngine(StartsUp):
     DRIFT_EVERY_S = 0.5  # at most so often the ROIs are told where the animal is
     SILENT_S = 30  # at the end of the program: the acquisition process gives no sign of life
@@ -148,6 +149,7 @@ class TwoPhotonEngine(StartsUp):
         self.tour = Tour(self)
         self.sample_power = PowerMeasurement(self)
         self.sample_power.log  # noqa: B018 - read now: the limit in mW holds from the start
+        self.by_hand = HandTests(self)  # the panel Test outputs
         self.traces = LiveTraces()
         self.regions: list[Region] = []  # drawn for the live traces, in pixels of the full field; not saved
         self.reference = None  # {"images", "roi", "name", "place"} of the chosen location, to be found again
@@ -295,6 +297,24 @@ class TwoPhotonEngine(StartsUp):
     def _parked_words(self) -> str:
         return {RESONANT: "galvo parked, resonant scanner off", GALVOS: "galvos parked", MEMS: "MEMS mirror stands still"}[self.cfg["scan"]["mirrors"]]
 
+    # ---- outputs by hand (hand_tests.py)
+    @property
+    def board_ok(self) -> bool:
+        return bool(self.device_state("scanner")["connected"])
+
+    def outputs(self) -> list[dict]:
+        return self.by_hand.outputs()
+
+    def wave_limits(self, key: str):
+        return self.by_hand.limits(key)
+
+    def set_output(self, key: str, on: bool, power_mw: float | None = None, wave: dict | None = None, sure: bool = False) -> None:
+        """power_mw: as other engines have it, here it means nothing. sure: both warnings were confirmed."""
+        self.by_hand.set(key, on, wave, sure)
+
+    def tests_off(self) -> None:
+        self.by_hand.off()
+
     # ---- laser and detectors
     @property
     def wavelength_nm(self) -> float:
@@ -339,6 +359,7 @@ class TwoPhotonEngine(StartsUp):
         """The laser's own shutter. The one of the microscope follows the scan."""
         if is_open:
             self._not_measuring_power()
+            self._not_testing()
         self.links["imaging_laser"].do(lambda d: d.set_shutter(is_open), "shutter")
         self._note(f"Laser shutter {'opened' if is_open else 'closed'}")
 
@@ -350,6 +371,8 @@ class TwoPhotonEngine(StartsUp):
         if not 0 <= percent <= float(self.cfg["power"]["max_percent"]):
             raise ValueError(f"Laser power {percent:g} % is outside 0 to {float(self.cfg['power']['max_percent']):g} %.")
         self._not_compensated("power_on", "The laser power")
+        if percent:
+            self._not_testing()
         self._not_measuring_power()
         self._not_on_the_way()
         self._check_light(percent)
@@ -390,6 +413,7 @@ class TwoPhotonEngine(StartsUp):
     def set_pmt(self, k: int, on: bool) -> None:
         if on:
             self._not_measuring_power()
+            self._not_testing()
             self._require_light()
             self._pmt_asked = time.monotonic()
         self.links["detector"].do(lambda d: d.set_on(k, on), f"on{k}")
@@ -398,6 +422,7 @@ class TwoPhotonEngine(StartsUp):
     def set_opto(self, on: bool, power_mw: float | None = None) -> None:
         if on:
             self._not_measuring_power()
+            self._not_testing()
             self._require_light()
 
         def do(d):
@@ -562,6 +587,11 @@ class TwoPhotonEngine(StartsUp):
     def _not_measuring_power(self):
         if self.sample_power.busy:
             raise RuntimeError("The laser power at the sample is being measured: wait, or press Stop.")
+
+    def _not_testing(self):
+        """The shutter may be open and the beam stands still, or a PMT is on."""
+        if name := self.by_hand.busy:
+            raise RuntimeError(f"An output is tried by hand ({name}): switch it off first, page Channels.")
 
     def _not_touring(self):
         if self.tour.busy and not self.tour.starting:
@@ -1065,6 +1095,7 @@ class TwoPhotonEngine(StartsUp):
     def _require_idle(self) -> None:
         if self.state != "idle":
             raise RuntimeError(f"Not possible now ({self.state}).")
+        self.by_hand.off()
         self._not_touring()
         self._not_measuring_power()
 
@@ -1082,7 +1113,7 @@ class TwoPhotonEngine(StartsUp):
         now = self.light_state()
         if any(now["pmts"]) or time.monotonic() - self._pmt_asked < lightpath.ANSWER_S:
             return "PMTs are on"
-        return self.busy_with or ("the opto laser is on" if now["opto"] else "")
+        return self.busy_with or (f"{self.by_hand.busy} is tried by hand" if self.by_hand.busy else "") or ("the opto laser is on" if now["opto"] else "")
 
     def _timing(self) -> dict:
         """Two galvos: what follows from the dwell time of a pixel, for the devices in the acquisition process."""
@@ -1090,6 +1121,7 @@ class TwoPhotonEngine(StartsUp):
 
     def _begin(self, scan, kind, **job) -> dict:
         self._require_light()  # each scan comes through here, also those of the jobs that move the stage
+        self.by_hand.off()
         self._run += 1
         self.job = {"kind": kind, "run": self._run, "scan": scan, "stop": threading.Event(), "errors": [], **job}
         self.progress = {}
@@ -1337,6 +1369,7 @@ class TwoPhotonEngine(StartsUp):
     def stop(self) -> None:
         """End live view or recording: shutter closed, galvo parked; files stay valid."""
         self._cancel_jobs()
+        self.by_hand.off()
         self._stop_scan()
 
     def _stop_scan(self) -> None:
@@ -1712,6 +1745,7 @@ class TwoPhotonEngine(StartsUp):
         self.head.poll()
         self.tour.poll()
         self.sample_power.poll()
+        self.by_hand.poll()
         self._follow_focus()
         if self.state == "starting":
             self._check_start()
@@ -1815,6 +1849,8 @@ class TwoPhotonEngine(StartsUp):
                 self.make_safe()
         elif kind == "resonance":
             self._swings(data)
+        elif kind == "tested":
+            self.by_hand.ended(data)
         elif kind == "flicker":
             if data["error"]:
                 self.flicker = {"mode": "off", "times": []}
@@ -2051,6 +2087,7 @@ class TwoPhotonEngine(StartsUp):
 
     def _end_scan(self, item) -> str:
         self._cancel_jobs()
+        self.by_hand.off()
         self._way = None
         if self.job is None:
             return "None was running"

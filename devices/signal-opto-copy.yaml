@@ -1,6 +1,7 @@
 name: "Copy of the opto laser signal"
 what: "When the stimulation laser was on"
 kind: signal
+module: Stimulation
 entry:
   channels:
     name: "Opto"  # as in the lab's .ach files: the analysis looks for it

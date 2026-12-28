@@ -102,7 +102,7 @@ class ScanPage(QtWidgets.QWidget):
             w.setAccessibleName(f"Target {axis}")
             w.setToolTip(f"Voltage for the {axis} mirror. It moves with Move")
             self.target.append(w)
-        p.body.addLayout(theme.side_by_side(*(theme.form_field(f"Target {a}", w) for a, w in zip("XY", self.target))))
+        p.body.addLayout(theme.side_by_side(*(theme.form_field(f"Target {a}", w) for a, w in zip("xy", self.target))))
         self.move_btn = QtWidgets.QPushButton("Move")
         self.move_btn.setIcon(theme.own_icon("arrows-out-cardinal"))
         self.move_btn.setToolTip("Move the mirrors to the target. The laser light stays as it is.")

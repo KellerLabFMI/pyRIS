@@ -1,6 +1,7 @@
 name: "Visual flow, rotation"
 what: "How far the virtual reality has turned"
 kind: signal
+module: VR controller
 entry:
   channels:
     name: "Visual_Rot"  # as in the lab's .ach files: the analysis looks for it

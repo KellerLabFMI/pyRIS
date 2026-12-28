@@ -71,6 +71,7 @@ class BrainOverlay:
             for item, ml, ap in self.names:
                 x, y = placement.on_sensor(ml, ap)
                 item.setPos(float(x), float(y))
+                item.setAnchor((0.85 if x < placement.on_sensor(0, ap)[0] else 0.15, 0))  # away from the midline, or the names of both sides are over each other
         for item in (self.lines, self.regions, *(n for n, *_ in self.names)):
             item.setVisible(on)
 

@@ -6,6 +6,8 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtWidgets
 
+from labstyle import SIZE
+
 from ..drivers import is_simulated
 from ..engine.calibration import apply_map
 from . import theme
@@ -20,8 +22,11 @@ class CalibTab(QtWidgets.QWidget):
         self.engine = engine
         cc = engine.cfg["calibration"]
         lay = QtWidgets.QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
         holder = QtWidgets.QWidget()
         left = QtWidgets.QVBoxLayout(holder)
+        left.setContentsMargins(0, 0, 0, 0)
+        left.setSpacing(SIZE["gap"])
         columns = Borders(SIDE, "columns")
         lay.addWidget(columns)
         columns.add(holder, 560, least=440)
@@ -52,9 +57,10 @@ class CalibTab(QtWidgets.QWidget):
         self.exp = self._spin(cc["exposure_ms"], 0.1, 1000, " ms")
         self.exp.setToolTip("How long the camera collects light for each spot. Longer if the spots are too dim")
         self.model = QtWidgets.QComboBox()
-        self.model.setToolTip("poly2 also follows a curved field, and is usual. affine only shifts, turns and stretches")
-        self.model.addItems(["poly2", "affine"])
-        self.model.setCurrentText(cc["model"])
+        self.model.setToolTip("Curved field (poly2) also follows bends, and is usual. Straight field (affine) only shifts, turns and stretches")
+        for words, key in (("Curved field", "poly2"), ("Straight field", "affine")):
+            self.model.addItem(words, key)
+        self.model.setCurrentIndex(max(0, self.model.findData(cc["model"])))
         f.addRow("Reference camera", self.camera)
         f.addRow(theme.side_by_side(theme.form_field("Grid centre x", self.cx), theme.form_field("Grid centre y", self.cy)))
         f.addRow(theme.side_by_side(theme.form_field("Half range", self.half), theme.form_field("Points per axis", self.n)))
@@ -77,7 +83,7 @@ class CalibTab(QtWidgets.QWidget):
         self.gx.setToolTip("Voltage for the mirror that moves left and right. It moves with Move")
         self.gy = self._spin(0, -10, 10, " V")
         self.gy.setToolTip("Voltage for the mirror that moves up and down. It moves with Move")
-        self.laser_on = QtWidgets.QCheckBox("Laser on at the power above (CAUTION)")
+        self.laser_on = QtWidgets.QCheckBox("Laser on at the power above")
         self.laser_on.setToolTip("With Move the laser goes on and stays on until Park and close. Wear laser goggles, and have no animal there")
         move = QtWidgets.QPushButton("Move")
         move.setToolTip("Sends the mirrors to the voltages above")
@@ -119,7 +125,7 @@ class CalibTab(QtWidgets.QWidget):
 
     def _run(self):
         try:
-            self.engine.cfg["calibration"]["model"] = self.model.currentText()
+            self.engine.cfg["calibration"]["model"] = self.model.currentData()
             info = self.engine.run_calibration(camera=self.camera.currentData(), center_v=[self.cx.value(), self.cy.value()],
                                                half_range_v=self.half.value(), n=self.n.value(),
                                                exposure_ms=self.exp.value(), power_mw=self.power.value())
@@ -174,6 +180,6 @@ class CalibTab(QtWidgets.QWidget):
                                symbolPen=theme.SET2[0])
                 self.plot.plot(fit[:, 0], fit[:, 1], pen=None, symbol="+", symbolSize=10, symbolPen=theme.current().text)
             if not (result and result.get("error")):
-                self.status.setText(cal.summary())
+                self.status.setText(cal.summary().replace("T", " ", 1))  # between date and time
         elif not result:
             self.status.setText("No calibration yet.")

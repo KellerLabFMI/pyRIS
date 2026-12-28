@@ -35,7 +35,8 @@ class Wire:
     needed: without it the setup cannot use its hardware; or a function of the settings
     applies: a function of the settings that says whether this setup has it at all
     start: the default of the engine is a sensible start value, which only has to be checked. Never for lines and ports
-    full: with the name of the board (Dev1/ao0), because the driver does not add it. Without it: the line alone (ao0)"""
+    full: with the name of the board (Dev1/ao0), because the driver does not add it. Without it: the line alone (ao0)
+    gives: the board gives a signal at this terminal or counter. The other terminals are inputs"""
 
     path: str
     label: str
@@ -46,6 +47,7 @@ class Wire:
     options: tuple = ()  # of a choice: (value, words)
     start: bool = False
     full: bool = False
+    gives: bool = False
 
     def __post_init__(self):
         if self.kind not in WIRE_KINDS:

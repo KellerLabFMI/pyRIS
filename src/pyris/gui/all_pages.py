@@ -16,10 +16,12 @@ from .. import rigs
 from ..drivers import NONE, catalogue, is_simulated, title
 from ..engine import machines, profiles, users
 from ..engine.config import has_opto, load_config, rig_name, setup_id, whole_setup
-from . import tables, theme
+from ..engine.line_edits import addable
+from . import theme
 from .borders import SIDE, Borders
-from .devices_page import _Card
+from .devices_page import TestPanel, _Card
 from .firstuse_window import TryButton
+from .in_out import InOut
 from .later import Later
 from .log_panel import LogPanel
 from .page_list import MODULES, module_of
@@ -146,55 +148,42 @@ class Recordings(QtWidgets.QWidget):
 
 
 class Channels(QtWidgets.QWidget):
-    """The lines and ports of the devices of this program, as they are in its settings; beside them what the window has to try them."""
+    """All inputs and outputs of this program, and beside them what the window has to try them. The inputs of an auxiliary recorder in this program are
+    named and described here."""
 
     def __init__(self, window):
         super().__init__()
-        lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
+        self._lay = QtWidgets.QVBoxLayout(self)
+        self._lay.setContentsMargins(0, 0, 0, 0)
         self.tests = window.devices.tests if hasattr(getattr(window, "devices", None), "tests") else None
-        columns = Borders(SIDE, "columns")
-        panel = theme.Panel("Lines and ports")
-        panel.body.addWidget(theme.label("As this program uses them. They are changed in Settings, or in the start window with Change setup.", wrap=True))
-        self.table = QtWidgets.QTableWidget()
-        self.table.setAccessibleName("Lines and ports")
-        tables.set_up(self.table, ("Device", "Signal", "Line or port"), read_only=True)
-        self._cfg = window.cfg  # until the table is filled
-        self.table.horizontalHeader().setStretchLastSection(True)
-        panel.body.addWidget(self.table, 1)
-        columns.add(panel, share=1)
-        if self.tests is not None:
-            columns.add(self.tests, 500)
-        aux = getattr(getattr(window, "auxrec", None), "guest", None)
-        if not hasattr(aux, "channels"):
-            lay.addWidget(columns)
-            return
-        self.tabs, stack = QtWidgets.QTabBar(), QtWidgets.QStackedWidget()
-        self.tabs.setDrawBase(False)
-        self.tabs.setExpanding(False)
-        for words, w in (("Imaging", columns), ("Auxiliary recorder", aux.channels)):
-            self.tabs.addTab(words)
-            stack.addWidget(w)
-        self.tabs.currentChanged.connect(stack.setCurrentIndex)
+        self.recorder = getattr(getattr(window, "auxrec", None), "guest", None)
+        self.recorded = getattr(self.recorder, "channels", None)
+        engines = (window.engine,) if self.recorded is None else (window.engine, self.recorder.engine)
+        panels = [p for p in (self.tests or self._panel(window.engine), self._panel(self.recorder.engine, "Test stimulation and valves") if self.recorded is not None else None) if p]
+        self.tests = panels[0] if panels else None
+        self.parts = InOut(engines, self.recorded, self._stacked(panels), panels=tuple(panels), recorder=self.recorded)
+        self.tabs = self.parts.tabs
+        self._lay.addWidget(self.parts)
+
+    @staticmethod
+    def _panel(engine, title: str = "Test outputs"):
+        """None if this program has no output that can be tried."""
+        if not callable(getattr(engine, "set_output", None)):
+            return None
+        panel = TestPanel(engine, title, by_itself=True)
+        return panel if panel.rows or addable(engine) else None
+
+    @staticmethod
+    def _stacked(panels: list):
+        if len(panels) < 2:
+            return panels[0] if panels else None
+        out = QtWidgets.QWidget()
+        lay = QtWidgets.QVBoxLayout(out)
+        lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])
-        lay.addWidget(self.tabs)
-        lay.addWidget(stack, 1)
-
-    def showEvent(self, ev) -> None:
-        """What a device has for lines is in its driver, which is not loaded only to open the window."""
-        super().showEvent(ev)
-        if self._cfg is not None:
-            cfg, self._cfg = self._cfg, None
-            self._fill(cfg)
-
-    def _fill(self, cfg: dict) -> None:
-        places = catalogue.places(cfg)
-        self.table.setRowCount(len(places))
-        for r, p in enumerate(places):
-            value = p.value(cfg)
-            for c, text in enumerate((catalogue.kind_name(p.kind), p.label, "not entered" if value is None else str(value))):
-                self.table.setItem(r, c, QtWidgets.QTableWidgetItem(text))
-        self.table.resizeColumnsToContents()
+        for p in panels:
+            lay.addWidget(p, 1)
+        return out
 
 
 class Devices(QtWidgets.QWidget):

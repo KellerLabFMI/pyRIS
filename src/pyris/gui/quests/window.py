@@ -10,6 +10,7 @@ from labstyle import SIZE, set_kind
 from ...engine import journal, users
 from ...engine.quests.desk import Desk
 from ...engine.quests.training import Training
+from .. import theme
 from ..detach import Detacher, FewPages, OwnPlace
 from ..report_window import RequestButton
 from .page import QuestsPage
@@ -40,9 +41,7 @@ class TrainWindow(FewPages, QtWidgets.QMainWindow):
         bar.setProperty("kind", "bar")
         row = QtWidgets.QHBoxLayout(bar)
         row.setContentsMargins(SIZE["padding"], 0, SIZE["padding"], 0)
-        self.tabs = QtWidgets.QTabBar()
-        self.tabs.setExpanding(False)
-        self.tabs.setDrawBase(False)
+        self.tabs = theme.Tabs()
         self.tabs.setAccessibleName("Pages")
         self.tabs.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)  # the arrow keys are for the answers
         row.addWidget(self.tabs)

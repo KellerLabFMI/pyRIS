@@ -153,7 +153,8 @@ class PowerPage(QtWidgets.QWidget):
         self.limit = pg.InfiniteLine(angle=0, pen=pg.mkPen(t.text, width=1, style=QtCore.Qt.PenStyle.DashLine),
                                      label="Limit for animals: {value:g} mW", labelOpts={"position": 0.2, "color": t.text})
         self.limit.setValue(float(self.engine.cfg["power"]["max_power_mw"]))
-        self.plot.addItem(self.limit)
+        self.plot.addItem(self.limit, ignoreBounds=True)
+        self._range([])
         both = QtWidgets.QHBoxLayout()
         both.setSpacing(SIZE["gap"])
         both.addWidget(self.values)
@@ -276,6 +277,12 @@ class PowerPage(QtWidgets.QWidget):
                 self.values.setItem(r, c, item)
         self.values.scrollToBottom()
         self.curve.setData([p["percent"] for p in points], [p["mw"] for p in points])
+        self._range(points)
+
+    def _range(self, points) -> None:
+        """From 0, and always with the limit: how near the readings come to it is what counts."""
+        self.plot.setXRange(0, max([100.0, *(p["percent"] for p in points)]), padding=0.02)
+        self.plot.setYRange(0, 1.1 * max([self.limit.value(), *(p["mw"] for p in points)]), padding=0)
 
     def _entry(self) -> dict | None:
         rows = self.table.selectionModel().selectedRows()

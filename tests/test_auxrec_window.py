@@ -257,6 +257,38 @@ def test_the_line_under_the_save_folder_says_if_it_cannot_be_used(window, tmp_pa
 
 
 @no_recording
+def test_the_pencil_is_seen_only_in_the_cell_under_the_mouse(window):
+    from PySide6 import QtCore, QtGui, QtWidgets
+    window.show_page("Channels")
+    table, typed = window.channels.table, window.channels.typed
+
+    def pencils(row, column):
+        """Is one drawn in this cell?"""
+        seen = []
+        typed.pencil = type("Pencil", (), {"paint": lambda self, painter, at: seen.append(at)})()
+        picture = QtGui.QPixmap(400, 40)
+        option = QtWidgets.QStyleOptionViewItem()
+        option.initFrom(table)
+        option.widget, option.rect = table, QtCore.QRect(0, 0, 300, 30)
+        painter = QtGui.QPainter(picture)
+        typed.paint(painter, option, table.model().index(row, column))
+        painter.end()
+        assert all(at.right() > 290 for at in seen)  # at the right end
+        return len(seen)
+
+    def point(row, column):
+        part, at = table.viewport(), QtCore.QPointF(table.visualRect(table.model().index(row, column)).center())
+        none = QtCore.Qt.MouseButton.NoButton
+        QtWidgets.QApplication.sendEvent(part, QtGui.QMouseEvent(QtCore.QEvent.Type.MouseMove, at, part.mapToGlobal(at), none, none, QtCore.Qt.KeyboardModifier.NoModifier))
+    assert not pencils(0, 3)
+    point(0, 3)
+    assert pencils(0, 3) and not pencils(1, 3) and not pencils(0, 6)
+    point(1, 3)
+    assert pencils(1, 3) and not pencils(0, 3)
+    QtWidgets.QApplication.sendEvent(table.viewport(), QtCore.QEvent(QtCore.QEvent.Type.Leave))
+    assert not pencils(1, 3)
+
+
 def test_a_field_is_opened_with_the_pencil_beside_it(window):
     from PySide6 import QtCore, QtTest, QtWidgets
     w, page = window, window.pages.widget(PAGES.index("Channels"))
@@ -360,6 +392,38 @@ def test_the_highest_rate_is_beside_the_sampling_rate(window, tmp_path):
     w.rate_tip.rate.setValue(1000 + w.rate_tip.rate.value() // 100)
     w.settings.apply()
     assert "Restart" in w.settings.msg.text()
+
+
+@no_recording
+def test_what_is_saved_is_also_shown(window):
+    w = window
+    w.until(lambda: w.engine.listening)
+    page = w.channels
+    show, save = (page.table.cellWidget(1, c).tick for c in (0, 1))
+    save.click()
+    show.click()
+    assert not save.isChecked() and not show.isChecked()
+    page.apply()
+    assert w.shown == [0]
+    show, save = (page.table.cellWidget(1, c).tick for c in (0, 1))
+    save.click()
+    assert show.isChecked()
+    page.apply()
+    assert w.shown == [0, 1] and w.cfg["channels"][1]["save"]
+    show, save = (page.table.cellWidget(1, c).tick for c in (0, 1))
+    show.click()  # saved and not seen is possible too
+    assert save.isChecked() and not show.isChecked()
+
+
+@no_recording
+def test_the_device_stands_beside_the_input(window):
+    from PySide6 import QtCore
+    page = window.channels
+    head = page.table.horizontalHeader()
+    assert [page.table.horizontalHeaderItem(head.logicalIndex(v)).text() for v in range(3, 7)] == ["Input", "Device", "Module", "Values"]
+    assert "simulated" in page.table.item(0, 7).text() and not page.table.item(0, 7).flags() & QtCore.Qt.ItemFlag.ItemIsEditable
+    window.show_page("Channels")
+    assert [page.parts.tabs.tabText(k) for k in range(2)] == ["Inputs", "Outputs"]
 
 
 @no_recording

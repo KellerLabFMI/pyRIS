@@ -1177,7 +1177,7 @@ class PlaybackPage(QtWidgets.QWidget):
         elif job.waits:
             now = "idle", "The check of the z series waits until nothing is recorded any more."
         else:
-            now = "active", f"Checking the z series: {100 * job.part:.0f}%"
+            now = "active", f"Checking the z series: {100 * job.part:.0f} %"
         if job is not None and self._layout.stacks > 1:
             now = now[0], f"Stack {job.stack + 1} of {self._layout.stacks}: {now[1]}"
         if now != self._stack_said:
@@ -1457,10 +1457,10 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def _name_keep(self):
         for i, pct in enumerate(KEEP_PERCENT):
-            text = f"{pct}%" if pct < 100 else "100% (all frames"
+            text = f"{pct} %" if pct < 100 else "100 % (all frames"
             if self._rec is not None and self._rec.rate_known:
                 rate = f"{self._rec.fps / self.keep.itemData(i):.3g} Hz"
-                text = f"{pct}% ({rate})" if pct < 100 else f"{text}, {rate})"
+                text = f"{pct} % ({rate})" if pct < 100 else f"{text}, {rate})"
             elif pct == 100:
                 text += ")"
             self.keep.setItemText(i, text)
@@ -1904,9 +1904,9 @@ class PlaybackPage(QtWidgets.QWidget):
             for k in frames:
                 self._draw_image(k)
         part = self.player.median_progress()
-        waiting = "" if part is None else f"  ΔF/F: median image {100 * part:.0f}%"
+        waiting = "" if part is None else f"  ΔF/F: median image {100 * part:.0f} %"
         if (part := self.player.average_progress()) is not None:
-            waiting += f"  averaging {100 * part:.0f}%"
+            waiting += f"  averaging {100 * part:.0f} %"
         for k, text in self._frame_text.items():
             self.panels[k].info.setText(text + waiting)
         now = time.perf_counter()

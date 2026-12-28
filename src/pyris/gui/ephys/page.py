@@ -16,6 +16,7 @@ from ...engine.ephys import host
 from ...engine.stim.joined import JoinedStim
 from ...engine.stim.places import AUX, IMAGING, Places
 from .. import theme
+from ..pages import Views
 from ..stim_page import StimPage
 from .window import EphysWindow
 
@@ -143,7 +144,7 @@ class EphysPage(QtWidgets.QWidget):
         self.rows: list[Kinds] = []  # one in each window
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        self.stack = QtWidgets.QStackedWidget()
+        self.stack = Views()
         lay.addWidget(self.stack)
         self.boards = None  # made when it is looked at
         self._open()
@@ -270,9 +271,7 @@ def tabs_of(window, page: EphysPage) -> QtWidgets.QWidget:
     lay.setSpacing(SIZE["gap"])
     page.rows.append(Kinds(page, window))
     lay.addWidget(page.rows[-1])
-    tabs = window.tabs = QtWidgets.QTabBar()
-    tabs.setDrawBase(False)
-    tabs.setExpanding(False)
+    tabs = window.tabs = theme.Tabs()
     for name in window.PAGES:
         tabs.addTab("Signals" if name == "Ephys" else name)
     tabs.currentChanged.connect(lambda i: window.show_page(window.PAGES[i]))

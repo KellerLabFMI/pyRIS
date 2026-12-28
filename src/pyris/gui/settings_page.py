@@ -523,6 +523,7 @@ class SettingsPage(QtWidgets.QWidget):
         self.nav = QtWidgets.QListWidget()
         self.nav.setProperty("kind", "sidelist")
         self.nav.setFixedWidth(240)
+        self.nav.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         lay.addWidget(self.nav, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
         self.panel = theme.Panel("Settings")
         self.panel.setFixedWidth(900)
@@ -668,6 +669,8 @@ class SettingsPage(QtWidgets.QWidget):
         self.sh_table = QtWidgets.QTableWidget()
         tables.set_up(self.sh_table, ("Name", "Line", "Mode", "Covers", "Opening time (ms)"), ("Opening time (ms)",))
         self.sh_table.horizontalHeader().setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.Stretch)
+        for c, width in ((1, 120), (2, 120), (3, 160), (4, 150)):
+            self.sh_table.setColumnWidth(c, width)
         self.sh_table.setMinimumHeight(180)
         v.addWidget(self.sh_table)
         row = QtWidgets.QHBoxLayout()
