@@ -65,7 +65,7 @@ class TogetherWindow(QtWidgets.QWidget):
         body.addWidget(self.table, 1)
         self.add_btn = self._button("Add file", "An EEG file, a result of DeepLabCut or a video. Several cameras: add one after the other. No file is changed", self._add, "folder-open")
         self.remove_btn = self._button("Take out", "It is not shown with this recording any more. The file itself stays", self._remove)
-        self.follow_btn = self._button("Follow body parts", "Finds 17 body parts of one person in the chosen video, with the ready-made network of DeepLabCut", self._follow)
+        self.follow_btn = self._button("Follow body parts", "Finds 17 body parts of one person in the chosen video, or in the recording if that is a video, with the ready-made network of DeepLabCut", self._follow)
         row = theme.side_by_side((self.add_btn, 0), (self.remove_btn, 0), (self.follow_btn, 0))
         row.addStretch(1)
         body.addLayout(row)
@@ -85,6 +85,7 @@ class TogetherWindow(QtWidgets.QWidget):
         p = theme.Panel("The chosen file")
         self.form = form = theme.body_layout(p, QtWidgets.QFormLayout)
         self.how = QtWidgets.QComboBox()
+        self.how.setToolTip("How the times of this file are found")
         self.how.currentIndexChanged.connect(self._how_chosen)
         form.addRow("Lined up by", self.how)
         self.marker = QtWidgets.QComboBox()
@@ -159,6 +160,14 @@ class TogetherWindow(QtWidgets.QWidget):
         rows = self.table.selectionModel().selectedRows()
         return self.files[rows[0].row()] if rows and rows[0].row() < len(self.files) else None
 
+    @property
+    def movie(self) -> dict | None:
+        """The video in which body parts would be followed: the chosen one, or the recording itself."""
+        f, own = self.chosen, self.rec.other
+        if f is not None and Path(f["path"]).suffix.lower() in pose.MOVIES:
+            return f
+        return {"path": str(own), "how": "hand", "at_s": 0.0} if own and Path(own).suffix.lower() in pose.MOVIES else None
+
     def _markers(self, file: dict) -> list[str]:
         if is_eeg(file["path"]):
             source = self._sources().get(file["path"])
@@ -169,7 +178,7 @@ class TogetherWindow(QtWidgets.QWidget):
         f = self.chosen
         self.one.setVisible(f is not None)
         self.remove_btn.setEnabled(f is not None)
-        self.follow_btn.setVisible(f is not None and Path(f["path"]).suffix.lower() in pose.MOVIES)
+        self.follow_btn.setVisible(self.movie is not None)
         if f is None:
             self.status.set("idle", "Add the EEG or the videos that were recorded at the same time.")
             return
@@ -199,7 +208,7 @@ class TogetherWindow(QtWidgets.QWidget):
 
     def _rows(self) -> None:
         how = self.how.currentData()
-        self.how.setToolTip(TIPS.get(how, ""))
+        self.how.setToolTip(TIPS.get(how, "How the times of this file are found"))
         self.form.setRowVisible(self.marker, how != "hand")
         self.form.setRowVisible(self.moment, how in ("hand", "event"))
         self.own.parentWidget().setVisible(how == "hand")
@@ -262,7 +271,7 @@ class TogetherWindow(QtWidgets.QWidget):
         self.page.read_again()
 
     def _follow(self) -> None:
-        f, cfg = self.chosen, self.cfg["human"]
+        f, cfg = self.movie, self.cfg["human"]
         if f is None:
             return
         network = cfg["network"]
@@ -303,6 +312,8 @@ class TogetherWindow(QtWidgets.QWidget):
                 self.status.set("error", wrong)
                 continue
             f, out = answer
+            if f not in self.files:  # of the recording itself: what was made before for it goes
+                self.files = [g for g in self.files if g["path"] != str(out)] + [f]
             f.update(path=str(out), video=f["path"])
             self.apply()
         if self._then is not None and not doing and self.page.ephys.sources is not self._then and (self.page.ephys.look is None or self.page.ephys.look.done):

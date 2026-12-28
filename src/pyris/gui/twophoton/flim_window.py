@@ -49,6 +49,7 @@ class _Decades(Axis):
 
 
 class FlimWindow(QtWidgets.QWidget):
+    COURSE = "Over time"
     _read = QtCore.Signal(object)  # a file, from its thread
 
     def __init__(self, engine, parent=None):
@@ -136,7 +137,7 @@ class FlimWindow(QtWidgets.QWidget):
         v.setSpacing(SIZE["gap"])
         t = theme.current()
         accent, text = pg.mkPen(t.accent, width=2), pg.mkBrush(t.text)
-        a, b, c = theme.Panel("Decay"), theme.Panel("Phasors"), theme.Panel("Over time")
+        a, b, c = theme.Panel("Decay"), theme.Panel("Phasors"), theme.Panel(self.COURSE)
         self.decay_plot = self._plot("Time after the laser pulse (ns)", "Photons", {"left": _Decades("left")})
         self.decay_plot.setLogMode(y=True)
         self.points = self.decay_plot.plot(pen=None, symbol="o", symbolSize=4, symbolPen=None, symbolBrush=text)
@@ -147,11 +148,12 @@ class FlimWindow(QtWidgets.QWidget):
         self.phasors.getAxis("bottom").enableAutoSIPrefix(False)
         self.phasors.setRange(xRange=(0, 1), yRange=(0, 0.55))
         turn = np.linspace(0, np.pi, 100)
-        self.phasors.plot(0.5 + 0.5 * np.cos(turn), 0.5 * np.sin(turn), pen=pg.mkPen(t.text2))
+        self.single = self.phasors.plot(0.5 + 0.5 * np.cos(turn), 0.5 * np.sin(turn), pen=pg.mkPen(t.text2))  # where single decays are
         self.marks = self.phasors.plot([], [], pen=None, symbol="o", symbolSize=7, symbolPen=None, symbolBrush=text)
         self.mark = self.phasors.plot([], [], pen=None, symbol="o", symbolSize=13, symbolPen=accent, symbolBrush=None)
         self.course_plot = self._plot("Time (s)", "Lifetime (ns)")
         self.course = self.course_plot.plot(pen=accent, connect="finite")
+        self.course_panel = c
         for panel, plot in ((a, self.decay_plot), (b, self.phasors), (c, self.course_plot)):
             theme.body_layout(panel).addWidget(plot, 1)
             v.addWidget(panel, 1)
@@ -189,6 +191,17 @@ class FlimWindow(QtWidgets.QWidget):
         v = QtWidgets.QVBoxLayout(w)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(SIZE["gap"])
+        for panel in self._panels():
+            v.addWidget(panel)
+        v.addStretch(1)
+        self._model()
+        return w
+
+    def _panels(self) -> list:
+        """Of the settings, from top to bottom."""
+        return [self._display_panel(), self._fit_panel(), *([self._lens()] if self.flim.lens else []), self._calibration_panel(), self._files_panel()]
+
+    def _display_panel(self):
         panel = theme.Panel("Display")
         f = theme.body_layout(panel, QtWidgets.QFormLayout)
         self.detector = QtWidgets.QComboBox()
@@ -208,22 +221,27 @@ class FlimWindow(QtWidgets.QWidget):
         self.low.setToolTip("Lifetime with the first colour. Shorter ones have it, too")
         self.high.setToolTip("Lifetime with the last colour. Longer ones have it, too")
         f.addRow("Colours from, to", theme.side_by_side(self.low, self.high))
-        self.seconds = self._number("seconds", 0.5, 600, 1, " s", 1)
-        self.seconds.setToolTip("The live images are made from the photons of this time")
-        f.addRow("Photons of", self.seconds)
+        self._more_display(f)
         self.smooth = self._number("smooth", 1, 25, 2, " pixels", whole=True)
         self.smooth.setToolTip("The lifetime of a pixel is made from the photons of so many pixels in each direction. The brightness stays sharp only with 1")
         f.addRow("Average over", self.smooth)
         self.least = self._number("least_photons", 1, 100000, 10, whole=True)
         self.least.setToolTip("Pixels with fewer photons are grey")
         f.addRow("Photons at least", self.least)
+        return panel
+
+    def _more_display(self, f):
+        """What only the live images have."""
+        self.seconds = self._number("seconds", 0.5, 600, 1, " s", 1)
+        self.seconds.setToolTip("The live images are made from the photons of this time")
+        f.addRow("Photons of", self.seconds)
         self.sine = QtWidgets.QCheckBox("Places as the mirror moves")
         self.sine.setToolTip("Straight images: the mirror is slower near the ends of the lines. Off: the pixels of the recorded images, on which the ROIs were drawn")
         self.sine.setChecked(bool(self.d["sine"]))
         self.sine.toggled.connect(lambda on: self.flim.set(sine=on))
         f.addRow("", self.sine)
-        v.addWidget(panel)
 
+    def _fit_panel(self):
         panel = theme.Panel("Fit")
         f = theme.body_layout(panel, QtWidgets.QFormLayout)
         self.parts = QtWidgets.QComboBox()
@@ -247,11 +265,9 @@ class FlimWindow(QtWidgets.QWidget):
         self.parts.currentIndexChanged.connect(self._model)
         self.words = theme.label("", wrap=True)
         theme.body_layout(panel).addWidget(self.words)
-        v.addWidget(panel)
+        return panel
 
-        if self.flim.lens:
-            v.addWidget(self._lens())
-
+    def _calibration_panel(self):
         panel = theme.Panel("Calibration")
         body = theme.body_layout(panel)
         self.calibration = theme.label("", wrap=True)
@@ -269,8 +285,9 @@ class FlimWindow(QtWidgets.QWidget):
         body.addLayout(theme.side_by_side((self.dye, 0), (self.dye_btn, 1), (self.fit_btn, 1)))
         self.align_btn = self._button("Align lines", "If odd and even lines are shifted against each other in this image but not in that of the digitizer", self._align)
         body.addWidget(self.align_btn)
-        v.addWidget(panel)
+        return panel
 
+    def _files_panel(self):
         panel = theme.Panel("Files")
         body = theme.body_layout(panel)
         self.record = QtWidgets.QCheckBox("Save the photons of recordings")
@@ -282,10 +299,7 @@ class FlimWindow(QtWidgets.QWidget):
         self.live_btn = self._button("Back to live", "Close the file and show the unit again", self._live)
         self.csv_btn = self._button("Save values", "Lifetimes of all ROIs over time, as a .csv file", self._save_values)
         body.addLayout(theme.side_by_side(self.open_btn, self.live_btn, self.csv_btn))
-        v.addWidget(panel)
-        v.addStretch(1)
-        self._model()
-        return w
+        return panel
 
     def _lens(self):
         panel = theme.Panel("TAG lens")
@@ -461,7 +475,7 @@ class FlimWindow(QtWidgets.QWidget):
         return self._fits
 
     def _fill(self, view, response):
-        k, w = self._row(view), view.clock.omega
+        k, scale = self._row(view), decay.Scale(view.clock, response) if response else None
         t = self.table
         chosen = min(max(t.currentRow(), 0), len(view.names) - 1)
         t.blockSignals(True)
@@ -469,9 +483,8 @@ class FlimWindow(QtWidgets.QWidget):
         points, fits = [], self._some_fits(view, k, chosen, response)
         for r, name in enumerate(view.names):
             z, n = view.phasor_of(k, r)
-            z = complex(*decay.corrected(z.real, z.imag, response, w)) if response else complex(np.nan, np.nan)
-            points.append(z)
-            tau = float(decay.tau_of(z.real, z.imag, w))
+            tau = float(scale.tau(z.real, z.imag)) if scale else np.nan
+            points.append(complex(*scale.corrected(z.real, z.imag)) if scale else complex(np.nan, np.nan))
             f = fits.get(name)
             good = isinstance(f, decay.Fit)
             words = (name, f"{n:,.0f}", f"{tau:.2f}" if np.isfinite(tau) else "", f"{f.tau_mean:.2f}" if good else "",
@@ -486,16 +499,22 @@ class FlimWindow(QtWidgets.QWidget):
         t.blockSignals(False)
         self.marks.setData([z.real for z in points], [z.imag for z in points])
         self.mark.setData([points[chosen].real], [points[chosen].imag])
+        self.course.setData(*self._course(view, k, chosen, scale))
+
+    def _course(self, view, k, chosen, scale) -> tuple:
+        """(times, lifetimes) of the ROI that is chosen."""
         course = [(s, tau) for s, kk, name, _, tau in self.flim.courses if kk == view.detectors[k] and name == view.names[chosen]] if self.saved is None else []
-        self.course.setData([c[0] for c in course], [c[1] for c in course])
+        return [c[0] for c in course], [c[1] for c in course]
 
     def _show_fit(self, view, counts, f):
         good = isinstance(f, decay.Fit)
         self._fit = f if good else None
         some = counts > 0
-        even = view.clock.width.mean() / view.clock.width  # some bins have one channel of the unit less than others
+        width = view.clock.width
+        seen = width > 0
+        even = width[seen].mean() / np.where(seen, width, np.nan)  # some bins have one channel of the unit less than others
         self.points.setData(view.clock.centers[some], (counts * even)[some])
-        self.line.setData(view.clock.centers if good else [], f.expected * even if good else [])
+        self.line.setData(view.clock.centers[seen] if good else [], (f.expected * even)[seen] if good else [])
         if counts.max() > 1:
             self.decay_plot.setYRange(np.log10(max(1, counts[some].min())), np.log10(1.3 * counts.max()), padding=0)
         if not good:

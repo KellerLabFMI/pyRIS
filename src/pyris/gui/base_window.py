@@ -237,6 +237,9 @@ class BaseWindow(QtWidgets.QMainWindow):
             self.pages.addWidget(w)
             if hasattr(w, "built"):
                 w.built.connect(self.detach.restore)  # its panels may have been in windows of their own
+        if self.host is None:
+            self.backup = backup_panel.BackupPanel(self.all_settings)
+            (self.added_pages.get("Recordings") or self.session).rows.add(self.backup, share=2)
         self.timer = QtCore.QTimer(self)
         self.pace = Pace(f"Window {rig_name(self.cfg)}".strip(), self._how_it_goes)
         self.timer.timeout.connect(self._timed_tick)

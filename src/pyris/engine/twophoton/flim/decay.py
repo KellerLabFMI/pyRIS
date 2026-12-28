@@ -21,20 +21,28 @@ GRID = 1024  # places of one laser period on which a decay is calculated
 class Clock:
     """Where the channels of the unit lie in one laser period, and the bins in which decays are kept."""
 
-    def __init__(self, resolution_ps: float, period_ns: float, divider: int = 1, bins: int = 128):
+    def __init__(self, resolution_ps: float, period_ns: float, divider: int = 1, bins: int = 128, window: tuple | None = None):
+        """window: (first channel, the one after the last) in which photons were timed, of a unit that does not see the whole period. None: all."""
         self.period, self.resolution, self.divider = float(period_ns), resolution_ps * 1e-3, int(divider)
         self.used = min(CHANNELS, max(8, int(np.ceil(divider * self.period / self.resolution))))  # channels that a photon can have
-        self.bins = int(min(bins, max(8, self.period // self.resolution)))
+        self.window = None if window is None else (max(0, int(window[0])), min(self.used, int(window[1])))
+        self.bins = int(min(bins, max(8, self.period / self.resolution + 0.01)))
         t = (np.arange(CHANNELS) + 0.5) * self.resolution
         self.times = t % self.period  # with a divider the unit sees only every second or fourth pulse
         self.bin_of = np.minimum((self.times / self.period * self.bins).astype(np.int32), self.bins - 1)
         turn = 2 * np.pi * self.times / self.period
         self.cos, self.sin = np.cos(turn), np.sin(turn)
-        self.width = np.bincount(self.bin_of[:self.used], minlength=self.bins).astype(float)  # channels in each bin: they are not all alike
+        self.seen = slice(*(self.window or (0, self.used)))
+        self.width = np.bincount(self.bin_of[self.seen], minlength=self.bins).astype(float)  # channels in each bin: they are not all alike
         self.centers = (np.arange(self.bins) + 0.5) * self.period / self.bins
 
     def __reduce__(self):  # to another process without its tables
-        return Clock, (self.resolution * 1e3, self.period, self.divider, self.bins)
+        return Clock, (self.resolution * 1e3, self.period, self.divider, self.bins, self.window)
+
+    @property
+    def whole(self) -> bool:
+        """The whole laser period was seen, but for the last channel or two."""
+        return self.window is None or (self.window[1] - self.window[0] + 2) * self.resolution >= self.divider * self.period
 
     @property
     def omega(self) -> float:
@@ -82,16 +90,55 @@ def tau_of(g, s, omega: float):
         return np.where((g > 0) & (s > -0.05 * g), np.maximum(s, 0) / g / omega, np.nan)
 
 
+class Scale:
+    """Lifetimes from phasors, for one response. If only a part of the laser period was seen, a single decay is no longer on the half circle, and light that is
+    evenly spread in time no longer at 0. Then all phasors are taken as seen from the place of such light, and lifetimes come from the calculated phasors of
+    decays in this part. For the whole period this would be the same as `corrected` and `tau_of`, which are used there."""
+
+    def __init__(self, clock: Clock, response: Response):
+        self.clock, self.response = clock, response
+        if clock.whole:
+            return
+        wave = (clock.cos + 1j * clock.sin)[clock.seen]
+        self.even = wave.mean()
+        self.taus = np.geomspace(0.005, 8 * clock.period, 240)
+        z = np.array([(f * wave).sum() / f.sum() for f in (_in_channels(clock, [tau], [1.0], response.t0_ns, max(response.sigma_ns, 0.02)) for tau in self.taus)])
+        self.first = z[0] - self.even
+        self.line = (z - self.even) / self.first
+        angles = np.unwrap(np.angle(self.line))
+        n = len(angles) if (np.diff(angles) > 0).all() else int(np.argmax(np.diff(angles) <= 0)) + 1  # as far as each angle has one lifetime
+        self.angles, self.taus, self.line = angles[:n], self.taus[:n], self.line[:n]
+
+    def corrected(self, g, s):
+        """(g, s) as they would be with a perfect instrument."""
+        if self.clock.whole:
+            return corrected(g, s, self.response, self.clock.omega)
+        z = (np.asarray(g) + 1j * np.asarray(s) - self.even) / self.first
+        return z.real, z.imag
+
+    def tau(self, g, s):
+        """Lifetime in ns of phasors as they were measured; NaN where no lifetime has this angle."""
+        g, s = self.corrected(g, s)
+        if self.clock.whole:
+            return tau_of(g, s, self.clock.omega)
+        angle = np.angle(np.asarray(g) + 1j * np.asarray(s))
+        return np.where(angle > -0.05, np.interp(angle, self.angles, self.taus, right=np.nan), np.nan)
+
+
 def curve(clock: Clock, taus, amounts, t0: float, sigma: float, background: float = 0.0) -> np.ndarray:
     """Share of the photons in each bin. amounts: of the molecules with each lifetime, at the pulse. background: share of all photons that have nothing to do with it."""
+    f = np.maximum(np.bincount(clock.bin_of[clock.seen], _in_channels(clock, taus, amounts, t0, sigma), clock.bins), 1e-12)
+    return (1 - background) * f / f.sum() + background * clock.width / clock.width.sum()
+
+
+def _in_channels(clock: Clock, taus, amounts, t0: float, sigma: float) -> np.ndarray:
+    """How strong the light is in each channel that was seen."""
     w = clock.omega * np.arange(GRID // 2 + 1)
     spectrum = sum(a * tau / (1 + 1j * w * tau) for a, tau in zip(amounts, taus)) / sum(a * tau for a, tau in zip(amounts, taus))
     f = np.fft.irfft(spectrum * np.exp(-(w * sigma) ** 2 / 2 - 1j * w * t0), GRID)
-    at = clock.times[:clock.used] / clock.period * GRID
+    at = clock.times[clock.seen] / clock.period * GRID
     k = at.astype(int)
-    f = f[k % GRID] * (1 - (at - k)) + f[(k + 1) % GRID] * (at - k)
-    f = np.maximum(np.bincount(clock.bin_of[:clock.used], f, clock.bins), 1e-12)
-    return (1 - background) * f / f.sum() + background * clock.width / clock.width.sum()
+    return f[k % GRID] * (1 - (at - k)) + f[(k + 1) % GRID] * (at - k)
 
 
 @dataclass
@@ -159,12 +206,13 @@ def fit(counts, clock: Clock, parts: int = 1, fixed: dict | None = None, start: 
         taus, amounts = taus[::-1], amounts[::-1]
         errors["tau1"], errors["tau2"] = errors["tau2"], errors["tau1"]
     return Fit([float(x) for x in taus], [float(x) for x in amounts], float(v["t0"] % clock.period), float(v["sigma"]), float(v["background"]), errors, float(total), expected(p),
-               float((misfit(p) ** 2).sum() / max(1, clock.bins - len(free))))
+               float((misfit(p) ** 2).sum() / max(1, int((clock.width > 0).sum()) - len(free))))
 
 
 def _guess(counts, clock: Clock) -> Response:
     """t0 where the decay rises most."""
-    c = counts / clock.width
+    seen = clock.width > 0
+    c = np.interp(np.arange(clock.bins), np.flatnonzero(seen), counts[seen] / clock.width[seen], period=clock.bins)
     c = (np.roll(c, 1) + c + np.roll(c, -1)) / 3
     k = int(np.argmax(np.roll(c, -1) - np.roll(c, 1)))
     return Response(float(clock.centers[k]), 0.1)

@@ -14,7 +14,7 @@ from labstyle import SIZE, icon
 
 from ...engine import formats
 from ...engine.human import eeg as eegs
-from ...engine.human import fmri, sources, surface, template, together
+from ...engine.human import fmri, movement, sources, surface, template, together
 from .. import tables, theme
 from ..borders import SIDE, UP, Borders
 from ..reset_view import ResetView
@@ -24,8 +24,12 @@ from .eeg_window import POWER, SIGNED, plot
 from .work import Worker
 
 Qt = QtCore.Qt
-SHOWN = {"fmri": ("fMRI map", "How well each place follows what is chosen below"), "voltage": ("EEG voltage", "The voltage at the electrodes, spread over the brain below them. This is not where it comes from"),
+SHOWN = {"fmri": ("fMRI map", "How well each place follows what is chosen below"),
+         "quality": ("fMRI signal quality", "The mean of each voxel over how much it changes from volume to volume. Below, how the head has moved"),
+         "voltage": ("EEG voltage", "The voltage at the electrodes, spread over the brain below them. This is not where it comes from"),
          "sources": ("EEG sources", "Where in the brain the EEG comes from, calculated with the template head. Right to about 2 cm for one strong source")}
+OF_SCAN = "fmri", "quality"
+FEW = 5  # fewer events make no mean of the EEG
 FROM, TO = 0.2, 0.6  # s around an event, of the EEG
 REST = re.compile(r"rest|baseline|fix", re.I)  # no task
 SMALL = 0.5  # of its size is a picture while it is turned
@@ -178,12 +182,15 @@ class BrainWindow(QtWidgets.QWidget):
         form.addRow("Lasts", self.long)
         self.smooth = self._box(0, 30, float(self.choices["smooth_mm"]), " mm", "Width of the smoothing before the map is calculated. The traces of the areas are not smoothed", self._smooth_changed)
         form.addRow("Smoothing", self.smooth)
+        self.still_box = QtWidgets.QCheckBox("Leave out head movement")
+        self.still_box.setToolTip("What goes along with the movement of the head is not counted for the task. The images are not moved. The first time, the movement has to be found")
+        form.addRow(self.still_box)
         self.map_btn = QtWidgets.QPushButton("Calculate")
-        self.map_btn.setToolTip("Makes the map anew. Drift slower than 128 s is taken out; movement of the head is not corrected")
+        self.map_btn.setToolTip("Makes the map anew. Drift slower than 128 s is taken out")
         self.map_btn.clicked.connect(lambda: self._calculate_map())
         form.addRow(self.map_btn)
         self.map_words = theme.label("", wrap=True)
-        form.addRow(self.map_words)
+        p.body.addWidget(self.map_words)
         return p
 
     def _build_eeg(self):
@@ -205,13 +212,13 @@ class BrainWindow(QtWidgets.QWidget):
         self.when.valueChanged.connect(self._moment_moved)
         self.when_words = theme.label("", "numbers")
         form.addRow("Moment", self.when)
-        form.addRow("", self.when_words)
+        form.addRow(self.when_words)
         self.peak_btn = QtWidgets.QPushButton("Strongest moment")
         self.peak_btn.setToolTip("Goes to the moment at which the electrodes differ most from each other")
         self.peak_btn.clicked.connect(self._to_peak)
         form.addRow(self.peak_btn)
         self.eeg_words = theme.label("", wrap=True)
-        form.addRow(self.eeg_words)
+        p.body.addWidget(self.eeg_words)  # not in the form, which does not see that it became taller
         return p
 
     def _build_areas(self):
@@ -236,6 +243,8 @@ class BrainWindow(QtWidgets.QWidget):
     # ------------------------------------------------------------------ the recording
     def _forget(self):
         self.bold = self.volumes = self.anatomy = self.map = self.eeg = self.head = None
+        self.moved = self.quality = None  # movement.Movement; signal to noise of each voxel
+        self._volume_of = None  # whose values lie in the volume for the slices
         self.mesh = self.move = None  # what is drawn; from the template to the images of the scanner, None: the surface is that of the images
         self.values = {}  # what is shown: value of each corner (fMRI), or [times x ...]
         self.which = None  # the voxel below each corner
@@ -322,7 +331,7 @@ class BrainWindow(QtWidgets.QWidget):
             if usual is None:  # not the pulses of the scanner
                 of = {r.name: r for r in reversed(rows)}
                 tasks = [n for n in names if not together.SCANNER.search(n)]
-                best = sorted(tasks, key=lambda n: (bool(REST.search(n)), not more or not np.median(np.subtract(of[n].off, of[n].on)) > 0.1))  # a task with its length
+                best = sorted(tasks, key=lambda n: (bool(REST.search(n)), not more and len(of[n].on) < FEW, not more or not np.median(np.subtract(of[n].off, of[n].on)) > 0.1))  # a task with its length
                 usual = names.index(best[0]) if best else 0
             combo.setCurrentIndex(usual)
             combo.blockSignals(False)
@@ -346,7 +355,7 @@ class BrainWindow(QtWidgets.QWidget):
             self._calculate_map()
 
     def _offer(self, eeg: bool) -> None:
-        wanted = [k for k in SHOWN if (self.scan if k == "fmri" else eeg)]
+        wanted = [k for k in SHOWN if (self.scan if k in OF_SCAN else eeg)]
         if [self.shown.itemData(k) for k in range(self.shown.count())] == wanted:
             return
         before = self.shown.currentData()
@@ -385,16 +394,26 @@ class BrainWindow(QtWidgets.QWidget):
         make, bold, smooth = self._regressor(), self.bold, self.smooth.value()
         if make is None or bold is None:
             return
-        mesh, words = self.on_images, self.follows.currentText()
+        mesh, words, still, known = self.on_images, self.follows.currentText(), self.still_box.isChecked(), self.moved
 
         def call(wait):
-            found = bold.follow(make(bold), smooth)
-            return found, *surface.from_voxels(mesh, bold.voxels, found.t, bold.mask.shape, bold.affine), words
-        self.worker.ask("map", "Calculating the map", call)
+            moved = known or (movement.find(bold, wait) if still else None)
+            found = bold.follow(make(bold), smooth, moved.regressors if still else None)
+            return found, *surface.from_voxels(mesh, bold.voxels, found.t, bold.mask.shape, bold.affine), words + (", without head movement" if still else ""), moved
+        self.worker.ask("map", "Finding the movement of the head, then the map" if still and known is None else "Calculating the map", call)
+
+    def _calculate_quality(self) -> None:
+        bold, mesh, known = self.bold, self.on_images, self.moved
+
+        def call(wait):
+            values = bold.signal_to_noise()
+            wait()
+            return values, surface.from_voxels(mesh, bold.voxels, values, bold.mask.shape, bold.affine)[0], known or movement.find(bold, wait)
+        self.worker.ask("quality", "Finding the movement of the head", call)
 
     def _eeg_wanted(self, *_) -> None:
         eeg, wanted = self.eeg, self.around.currentData()
-        if eeg is None or wanted is None or self.shown.currentData() == "fmri" or self.mesh is None:
+        if eeg is None or wanted is None or self.shown.currentData() in OF_SCAN or self.mesh is None:
             return
         row = next((r for r in self.page.responses.rows if r.name == wanted[1]), None)
         if row is None:
@@ -442,7 +461,7 @@ class BrainWindow(QtWidgets.QWidget):
                 self._calculate_map()
             self._eeg_wanted()
         elif kind == "map":
-            self.map, self.values["fmri"], self.which, follows = answer
+            self.map, self.values["fmri"], self.which, follows, self.moved = answer
             limit = self.map.limit()
             self._own_limits["fmri"] = (round(limit, 2), round(max(float(np.abs(self.map.t).max()) * 0.6, limit + 1), 2))
             best = int(np.abs(self.map.t).argmax())
@@ -452,6 +471,16 @@ class BrainWindow(QtWidgets.QWidget):
             self._put_limits()
             self._show_planes()
             self._traces()
+        elif kind == "quality":
+            self.quality, self.values["quality"], self.moved = answer
+            values = self.quality
+            self._own_limits["quality"] = (0.0, round(float(np.nanpercentile(self.values["quality"], 95)), 1))
+            self._put_limits()
+            self._show_planes()
+            self._traces()
+            m = self.moved
+            much = f"{m.often} of {len(m.step)} volumes moved more than {movement.MUCH_MM:g} mm from the one before" if m.often else f"No volume moved more than {movement.MUCH_MM:g} mm from the one before"
+            self.status.set("warning" if m.often else "ok", f"Signal quality {np.median(values):.0f} at the median. {much}, at most {m.step.max():.2f} mm.")
         elif kind == "eeg":
             self.eeg, self.electrodes, how, bad = answer
             self.weights = None
@@ -487,7 +516,7 @@ class BrainWindow(QtWidgets.QWidget):
         """The value of each corner that is shown."""
         key = self.shown.currentData()
         v = self.values.get(key)
-        if v is None or key == "fmri":
+        if v is None or key in OF_SCAN:
             return v
         k = min(self.when.value(), len(v) - 1)
         return v[k][self.near] if key == "sources" else self.weights @ v[k].astype(np.float32)
@@ -496,8 +525,12 @@ class BrainWindow(QtWidgets.QWidget):
     def _shown_chosen(self, *_) -> None:
         self.shown.setToolTip(SHOWN.get(self.shown.currentData(), ("", "What the colours are"))[1])
         self._put_limits()
-        if self.shown.currentData() not in (None, "fmri") and self.shown.currentData() not in self.values:
+        if self.shown.currentData() == "quality":
+            if "quality" not in self.values and self.bold is not None:
+                self._calculate_quality()
+        elif self.shown.currentData() not in (None, "fmri") and self.shown.currentData() not in self.values:
             self._eeg_wanted()
+        self._show_planes()
         self._traces()
         self._stale()
 
@@ -527,7 +560,7 @@ class BrainWindow(QtWidgets.QWidget):
     def _moment_moved(self, *_) -> None:
         if self.evoked is not None:
             self.when_words.setText(f"{1000 * self.evoked[0][self.when.value()]:.0f} ms after the event, mean of {self.evoked[2]}")
-            if hasattr(self, "line") and self.shown.currentData() != "fmri":
+            if hasattr(self, "line") and self.shown.currentData() not in OF_SCAN:
                 self.line.setValue(self.evoked[0][self.when.value()])
         self._stale()
 
@@ -637,8 +670,17 @@ class BrainWindow(QtWidgets.QWidget):
         self.mean.clear()
         quiet = theme.current()
         with_bold = self.bold is not None and self.shown.currentData() == "fmri"
-        self.course.setVisible(with_bold)
-        if with_bold:
+        quality = self.shown.currentData() == "quality"
+        self.course.setVisible(with_bold or quality)
+        for p, words in ((self.course, "Movement (mm, degrees)" if quality else "BOLD (% of the mean)"),):
+            p.setLabel("left", words)
+        if (old := self.course.getPlotItem().legend) is not None:
+            old.scene().removeItem(old)
+            self.course.getPlotItem().legend = None
+        if quality:
+            if self.moved is not None and "quality" in self.values:
+                self._show_movement()
+        elif with_bold:
             wanted = self.follows.currentData()
             row = next((r for r in self.page.responses.rows if wanted and wanted[0] == "events" and r.name == wanted[1]), None)
             long = self.long.value()
@@ -675,6 +717,18 @@ class BrainWindow(QtWidgets.QWidget):
         for r in self.resets:
             r.reset()
 
+    def _show_movement(self) -> None:
+        t, m = self.bold.t, self.moved
+        self.course.addLegend(offset=(10, 5), colCount=6)
+        for k, name in enumerate(("Right", "Front", "Up")):
+            self.course.plot(t, m.shift[:, k], pen=pg.mkPen(theme.SET2[k], width=2), name=f"{name} (mm)")
+        for k, name in enumerate(("Nod", "Tilt", "Turn")):
+            self.course.plot(t, m.turn[:, k], pen=pg.mkPen(theme.SET2[k], width=2, style=Qt.PenStyle.DashLine), name=f"{name} (°)")
+        self.mean.setLabel("bottom", "Time (s)")
+        self.mean.setLabel("left", "From the volume before (mm)")
+        self.mean.plot(t, m.step, pen=pg.mkPen(theme.current().text, width=1.5))
+        self.mean.addItem(pg.InfiniteLine(movement.MUCH_MM, angle=0, pen=pg.mkPen(theme.current().text2, width=1, style=Qt.PenStyle.DashLine)))
+
     def _mean_of(self, trace, on, before: float, after: float, color, pen) -> None:
         """Mean and standard error around the events, from the mean before them; between the volumes along a line, because events are not at the same moment of a volume."""
         t = np.arange(-before, after + 0.01, 0.5)
@@ -702,17 +756,19 @@ class BrainWindow(QtWidgets.QWidget):
             return
         image, affine, top = self.anatomy or (self.bold.mean, self.bold.affine, float(np.percentile(self.bold.mean, 99.7)))
         low, high = fmri.box_of(self.bold.mask.shape, self.bold.affine)
-        if self.map is not None and getattr(self, "_volume_of", None) is not self.map:
+        key = "quality" if self.shown.currentData() == "quality" else "fmri"  # the map stays there while the EEG is on the brain
+        shown = self.quality if key == "quality" else self.map.t if self.map is not None else None
+        if shown is not None and self._volume_of is not shown:
             self._volume = np.zeros(self.bold.mask.shape, np.float32)
-            self._volume[self.bold.mask], self._volume_of = self.map.t, self.map
-        limit, most = self._own_limits.get("fmri", (np.inf, np.inf))
+            self._volume[self.bold.mask], self._volume_of = shown, shown
+        limit, most = self._own_limits.get(key, (np.inf, np.inf))
         for axis, plane in enumerate(self.planes):
             grey = np.clip(np.nan_to_num(fmri.slice_at(image, affine, axis, self.at[axis], low, high)) / max(top, 1e-9), 0, 1)
             rgb = np.repeat((235 * grey)[..., None], 3, 2)
-            if self.map is not None:
+            if shown is not None:
                 t = fmri.slice_at(self._volume, self.bold.affine, axis, self.at[axis], low, high, fill=0.0)
-                color, much = surface.colored(t.ravel(), limit, most, table_of(SIGNED), True)
-                rgb += (color.reshape(rgb.shape) - rgb) * much.reshape(t.shape)[..., None]
+                color, much = surface.colored(t.ravel(), limit, most, table_of(SIGNED if key == "fmri" else POWER), key == "fmri")
+                rgb += (color.reshape(rgb.shape) - rgb) * (much.reshape(t.shape) * (t != 0))[..., None]  # 0: outside of the brain
             a, b = [(1, 2), (0, 2), (0, 1)][axis]
             plane.set_picture(np.clip(rgb, 0, 255).astype(np.uint8), (low[a], low[b]), (high[a], high[b]), (self.at[a], self.at[b]))
 
@@ -729,7 +785,7 @@ class BrainWindow(QtWidgets.QWidget):
         self._dirty, self._small = False, self.view.held
         k = (SMALL if self._small else 1.0) * min(self.view.devicePixelRatioF(), surface.LARGEST / max(self.view.width(), self.view.height(), 1))
         key, values = self.shown.currentData(), self._now()
-        signed = key != "sources"
+        signed = key not in ("sources", "quality")
         colors = table_of(SIGNED if signed else POWER)
         how = {"size": (max(8, int(self.view.width() * k)), max(8, int(self.view.height() * k))), "px_mm": self.view.px_mm() * k,
                "background": QtGui.QColor(theme.COLOR["image_background"]).getRgb()[:3], "areas": [(QtGui.QColor(a["color"]).getRgb()[:3], a["corners"]) for a in self.areas]}
@@ -737,7 +793,7 @@ class BrainWindow(QtWidgets.QWidget):
         if values is not None:
             low, high = self.limit.value(), self.top.value()
             how.update(values=values, limit=low, top=high, table=colors, signed=signed)
-            unit = {"fmri": "t = ", "voltage": "", "sources": ""}[key]
+            unit = {"fmri": "t = ", "voltage": "", "sources": "", "quality": ""}[key]
             after = " µV" if key == "voltage" else " x noise" if key == "sources" else ""
             ramp = np.linspace(-high, high, 256) if signed else np.linspace(low, high, 256)
             shades, much = surface.colored(ramp, low, high, colors, signed)

@@ -6,7 +6,7 @@
     brain.changes(voxels)                        # % of the mean over time, without the drift
 
 The map is a general linear model with one regressor and slow cosines for the drift. Neighbouring volumes are alike, which would make every t too large, so data
-and model are both freed of that with one autocorrelation of first order for the whole brain, as SPM does. Movement of the head is not corrected.
+and model are both freed of that with one autocorrelation of first order for the whole brain, as SPM does. The images are not moved, but what goes along with the movement of the head can be left out of the map (movement.py).
 """
 
 from __future__ import annotations
@@ -107,12 +107,16 @@ class Bold:
             self._smooth[mm] = out
         return self._smooth[mm]
 
-    def follow(self, regressor: np.ndarray, smooth_mm: float = SMOOTH_MM) -> "Map":
+    def follow(self, regressor: np.ndarray, smooth_mm: float = SMOOTH_MM, beside=None) -> "Map":
+        """beside: [times x n] signals that are taken into the model too, so that what they explain is not counted."""
         y = self.smoothed(float(smooth_mm))
-        r = regressor - self.drift @ np.linalg.lstsq(self.drift, regressor, rcond=None)[0]
+        known = self.drift if beside is None else np.column_stack([self.drift, beside / np.maximum(np.abs(beside).max(0), 1e-12)])
+        if self.n <= known.shape[1] + 5:
+            raise ValueError("there are too few volumes for this map")
+        r = regressor - known @ np.linalg.lstsq(known, regressor, rcond=None)[0]
         if np.linalg.norm(r) < 1e-3 * max(np.linalg.norm(regressor), 1e-12) or not np.any(regressor):
-            raise ValueError("this changes so slowly, or so little, that it cannot be told from drift")
-        design = np.column_stack([regressor / np.abs(regressor).max(), self.drift])
+            raise ValueError("this changes so slowly, or so little, that it cannot be told from drift" + (" or the movement of the head" if beside is not None else ""))
+        design = np.column_stack([regressor / np.abs(regressor).max(), known])
         rest = y - (y @ np.linalg.pinv(design).T) @ design.T
         rho = float(np.clip(np.median((rest[:, 1:] * rest[:, :-1]).sum(1) / np.maximum((rest ** 2).sum(1), 1e-9)), 0, 0.9))
         first = np.sqrt(1 - rho ** 2)
