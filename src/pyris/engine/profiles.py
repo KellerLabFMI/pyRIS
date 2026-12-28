@@ -223,13 +223,13 @@ def delete(name: str, cfg_path=None) -> Path:
     return file
 
 
-def _differences(a, b, path=()):
+def differences(a, b, path=()):
     if isinstance(a, dict) and isinstance(b, dict):
         for k in [*a, *(k for k in b if k not in a)]:
-            yield from _differences(a.get(k), b.get(k), (*path, str(k)))
+            yield from differences(a.get(k), b.get(k), (*path, str(k)))
     elif isinstance(a, list) and isinstance(b, list) and len(a) == len(b) and any(isinstance(x, dict) for x in a):
         for i, (x, y) in enumerate(zip(a, b)):
-            yield from _differences(x, y, (*path, str(i)))
+            yield from differences(x, y, (*path, str(i)))
     elif a != b:
         yield " ".join(path).replace("_", " "), a, b
 
@@ -237,7 +237,7 @@ def _differences(a, b, path=()):
 def device_differences(name: str, cfg_path=None) -> list[tuple]:
     """(setting, value of the rig, value in the profile) for the settings that describe the devices."""
     rig, own = load_config(cfg_path), load(name, cfg_path)
-    return [d for k in DEVICE_KEYS for d in _differences(_wired(rig.get(k)), _wired(own.get(k)), (k,))]
+    return [d for k in DEVICE_KEYS for d in differences(_wired(rig.get(k)), _wired(own.get(k)), (k,))]
 
 
 def _wired(section):

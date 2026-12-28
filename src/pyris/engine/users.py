@@ -154,6 +154,12 @@ def delete(file: Path, root: Path) -> Path:
     return to
 
 
+def put_aside(file: Path, root: Path) -> Path:
+    """A copy in .replaced, before something else is written there."""
+    to = _aside(root, ".replaced", file.relative_to(root).as_posix())
+    return write_bytes(to, file.read_bytes())
+
+
 def delete_user(user: str, root: Path) -> None:
     for file in [*files_of(root / user), root / user / USER_FILE]:
         if file.exists():

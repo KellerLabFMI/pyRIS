@@ -493,6 +493,7 @@ class BaseWindow(QtWidgets.QMainWindow):
             a.setCheckable(True)
             a.setData(kind)
         self.pin_action = menu.addAction("PIN…", self._pin)
+        self.export_action = menu.addAction("Export all data of this user…", self._export_user)
         self.profile_btn.setMenu(menu)
         lay.addWidget(self.profile_btn)
         self.request_btn = RequestButton(lambda: self.cfg)
@@ -657,6 +658,7 @@ class BaseWindow(QtWidgets.QMainWindow):
                                     "Save all settings under a name, or change to the settings of another profile")
         self.save_as_action.setText("Save a copy for another user…" if why else "Save as new profile…")
         self.pin_action.setText("Enter PIN…" if asks else "Change PIN…" if rights.pin_of(user, root) else "Set a PIN…")
+        self.export_action.setEnabled(bool(name))
         self.pin_action.setEnabled(bool(name) and not rights.refused(user, root))
         self.update_action.setText(f"Update {shown} with the present settings" if name else "Update profile")
         self.update_action.setEnabled(bool(name) and not why)
@@ -720,6 +722,15 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.next_profile = d.chosen
         if not self.close():
             self.next_profile = None
+
+    def _export_user(self) -> None:
+        """As saved, without what was changed since."""
+        from .zip_dialog import save_zip
+        try:
+            if done := save_zip(self, *self._user()):
+                self._flash(done)
+        except (OSError, ValueError) as error:
+            self._problem(f"The zip file could not be saved: {error}")
 
     def _pin(self) -> None:
         """Enter it now, if it was not known at the start, or make another one."""

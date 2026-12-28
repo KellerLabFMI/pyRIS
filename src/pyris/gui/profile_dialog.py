@@ -228,7 +228,13 @@ class ProfileDialog(QtWidgets.QDialog):
     def _build_user_step(self):
         w, lay = self._page()
         self.request_btn = RequestButton()
-        lay.addLayout(theme.side_by_side((QtWidgets.QLabel("Who are you?"), 1), (self.request_btn, 0)))  # the lower row is full
+        self.zip_btn = QtWidgets.QPushButton("Export or import")
+        self.zip_btn.setToolTip("All data of a user as one zip file: to keep it, to share it, or to bring it to another computer")
+        menu = QtWidgets.QMenu(self.zip_btn)
+        self.export_action = menu.addAction("Export the chosen user…", self._export)
+        menu.addAction("Import a user…", self._import)
+        self.zip_btn.setMenu(menu)
+        lay.addLayout(theme.side_by_side((QtWidgets.QLabel("Who are you?"), 1), (self.zip_btn, 0), (self.request_btn, 0)))  # the lower row is full
         lay.addWidget(theme.label("Your theme is the same on every setup. All other settings are yours on each setup.", wrap=True))
         self.user_list = QtWidgets.QListWidget()
         set_kind(self.user_list, "sidelist")
@@ -320,6 +326,7 @@ class ProfileDialog(QtWidgets.QDialog):
 
     def _show_user(self, *_):
         name = self._value(self.user_list)
+        self.export_action.setEnabled(bool(name))
         self.delete_user_btn.setEnabled(bool(name) and name != profiles.split(self.open_now or "")[0])
         if not name:
             text = "Settings from the rig file and the last use without a user, in the default theme."
@@ -359,6 +366,24 @@ class ProfileDialog(QtWidgets.QDialog):
         if name:
             self._fill_users(name)
             self._next()
+
+    def _export(self) -> None:
+        from .zip_dialog import save_zip
+        try:
+            if done := save_zip(self, self._value(self.user_list), self.root):
+                self.user_info.set("ok", done)
+        except (OSError, ValueError) as error:
+            self.user_info.set("error", f"Could not save it: {error}")
+
+    def _import(self) -> None:
+        from .zip_dialog import open_zip
+        try:
+            name = open_zip(self, self.root, rigs_mod.rigs(), profiles.split(self.open_now or "")[0])
+        except (OSError, ValueError) as error:
+            self.user_info.set("error", f"Could not read it: {error}")
+            return
+        if name:
+            self._fill_users(name)
 
     def _next(self) -> None:
         if not ask_pin(self, self._value(self.user_list), self.root, may_go_on=True):

@@ -1183,6 +1183,11 @@ Issue #665; for users: `docs/human-recordings.md`. Only the data viewer reads su
   so never disturbs a recording. Closing asks nothing. `profiles.rewrite`, by which profiles follow a changed setup, passes a PIN, because it changes nobody's choice.
 - What the server refuses for one user does not stop the files of the others. For a user who may only be read, the file on the server counts; a change made here goes to
   `.replaced`. Everything of a user is in one folder, so that the rights can be set there (`docs/file-server.md`).
+- *A user as a zip* (`engine/userzip.py`, `gui/zip_dialog.py`). The file is treated as coming from a stranger: fixed names, sizes, no aliases, nothing unpacked to the disk, no
+  path on another computer is even looked at. An import never changes wiring, devices or limits, also not after a question (decided 2026-12-28). So a profile is not copied but
+  made anew: it begins as that of a new user on the setup here and takes over what `FREE` names, and what `WIRED` names if all device settings other than limits are the same.
+  A setting that is in neither list, such as one of a later version, stays as it is here. `tests/test_userzip.py` changes every value of a profile of every setup and looks at
+  what comes through.
 - *Several Windows accounts on one computer* (`engine/accounts.py`): the temporary folder belongs to one account, so the marks "records now", "goes on alone" and "has this
   setup open" are in `C:\ProgramData\pyRIS`. Each account writes its own files there. Calibrations stay in the folder of each installation.
 - *Themes.* `gui/themes.yaml` gives other values to the colour roles of labstyle, which stays an unchanged copy. `theme.wear` puts them

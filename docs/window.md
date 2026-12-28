@@ -125,6 +125,23 @@ A PIN keeps others from changing your profiles by mistake. It is optional.
 It is no password: profiles are plain files, and a few digits can be found out by trying. Do not use a PIN that you have elsewhere. Real protection comes from the rights on
 the [file server](file-server.md). All computers need a pyRIS that knows the PIN; an older one ignores it.
 
+### Export and import
+
+All data of a user go into one zip file: the theme, own themes, all profiles of all setups and the choices of the data viewer. Keep it, share it, mail it to yourself, or bring it to
+another computer or back after a reset.
+
+- **Export:** in the start window choose the user, then *Export or import*, *Export the chosen user…*. Or press the profile button, *Export all data of this user…*. The PIN is
+  never in it. The names of folders on this computer are, so mind whom you send it.
+- **Import:** *Export or import*, *Import a user…*. Choose the name of the user here and, for each profile, the setup that gets it. A profile of a setup with another name
+  fits every setup of the same kind.
+- **If there is already such a user,** pyRIS says what would be replaced, and asks for the PIN if there is one. What is replaced is kept in the folder `.replaced` of the user.
+- **Before anything is written,** the window lists everything that is left out.
+
+> **An import never changes the wiring, the devices or the limits of a setup,** such as those of lasers and stages. What the file says about them is left out, and the window
+> says so. If the file was made with another wiring, what depends on it (exposure and region, stimulation, optics) is left out too.
+
+Folders that are not on this computer are left out, and so are switches that would start something by themselves or delete raw data. Set these again by hand.
+
 ### On the NAS
 
 Profiles are saved on this computer and copied to the NAS, so a user finds them on every PC. pyRIS opens without the NAS too,

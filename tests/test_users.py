@@ -250,7 +250,7 @@ def test_start_window_user_first_then_setup(app, own_users, monkeypatch):
 def test_own_themes_are_kept_with_the_user_and_nothing_else_in_the_file_is_lost(own_users):
     from pyris.gui import theme
     own = {"Night": {"from": "carbon", "colors": {"accent": "#40c0a0"}}}
-    users.save("Anna", "Night", own_users, "sha256", own)
+    users.save("Anna", "Night", own_users, "sha256", themes=own)
     file = own_users / "Anna" / "user.yaml"
     file.write_text(file.read_text(encoding="utf-8") + "of_a_newer_pyris: 1\n", encoding="utf-8")
     users.save("Anna", "chalk", own_users)
