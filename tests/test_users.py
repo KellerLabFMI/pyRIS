@@ -53,7 +53,7 @@ def test_several_profiles_of_one_user_on_a_setup(tmp_path):
     profiles.delete("Anna/opto", a)
     assert profiles.last_of("Anna", a) == "Anna"
     users.delete_user("Anna", users.folder(a))
-    assert users.names(users.folder(a)) == ["Bert"] and len(list((users.folder(a) / ".deleted").rglob("*.yaml"))) == 2
+    assert users.names(users.folder(a)) == ["Bert"] and len(list((users.folder(a) / "Anna" / ".deleted").rglob("*.yaml"))) == 2
     profiles.remember("", a)
     assert profiles.last_used(a) == profiles.last_user(a) == ""
     for bad in ("../x", "Anna/../x", "Anna/", "/x", ".deleted"):
@@ -100,7 +100,7 @@ def test_changed_on_both_the_newer_one_wins_and_the_other_is_kept(pcs):
     put(a, ONE, "old", "2026-12-24 11:00:00"), put(b, ONE, "new", "2026-12-24 12:00:00")
     a.sync(), b.sync(), a.sync()
     assert value(a.local, ONE) == value(b.local, ONE) == value(a.server, ONE) == "new"
-    kept = list((b.local / ".replaced").rglob("*.yaml"))
+    kept = list((b.local / "Anna" / ".replaced").rglob("*.yaml"))
     assert len(kept) == 1 and yaml.safe_load(kept[0].read_text(encoding="utf-8"))["value"] == "old" and b.replaced == [ONE]
 
 
@@ -113,7 +113,7 @@ def test_deleting_reaches_the_other_computer_but_a_change_there_wins(pcs):
     a.sync(), b.sync(), a.sync()
     assert value(a.local, ONE) is value(b.local, ONE) is value(a.server, ONE) is None
     assert value(a.local, TWO) == value(b.local, TWO) == 2
-    p = next((b.local / ".deleted").rglob("user *.yaml"))
+    p = next((b.local / "Anna" / ".deleted").rglob("user *.yaml"))
     p.replace(b.local / ONE)  # put back by hand
     b.sync(), a.sync()
     assert value(a.local, ONE) == 1

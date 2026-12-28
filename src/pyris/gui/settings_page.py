@@ -14,6 +14,7 @@ from ..engine import labformats, newrig, nwb
 from ..engine.config import (LAB_REPO, START_OUT, camera_modes, complete, defaults, has_opto, installed_cameras, line_time_us, prefix_problem, save_overrides,
                              top_count, usual_mode)
 from ..engine.endings import SETTINGS, raw_ending
+from ..engine.profiles import not_kept, not_saved
 from ..engine.splitter import LAYOUTS
 from . import clean_up, settings_tips, tables, theme
 from .ephys_traces import SETTING as EPHYS_FOLDERS
@@ -874,8 +875,9 @@ class SettingsPage(QtWidgets.QWidget):
                 self.on_storage()
             if self.on_applied is not None:
                 self.on_applied(set(changed))
-            self.msg.set("ok", "Applied and saved.")
+            only = not_kept(self.cfg)
+            self.msg.set("warning", f"Applied. {only}") if only else self.msg.set("ok", "Applied and saved.")
         else:
             # device settings: saved for the next start, the running program keeps what it opened
             self.cfg.setdefault("_pending", {}).update(copy.deepcopy(changed))
-            self.msg.set("warning", " ".join([f"Saved to {path.name}. Restart the program to use them.", *notes]))
+            self.msg.set("warning", " ".join([not_saved(self.cfg) or f"Saved to {path.name}. Restart the program to use them.", *notes]))

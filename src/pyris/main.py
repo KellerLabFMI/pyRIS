@@ -44,8 +44,11 @@ def _main(argv) -> int:
     p.add_argument("--simulate", action="store_true", help="no hardware: every device is simulated")
     p.add_argument("--config", default=None, help="another settings file instead of a setup")
     p.add_argument("--profile", default=None, help='user profile to open without asking ("" for none)')
+    p.add_argument("--remove-pin", metavar="USER", default=None, help="take away the PIN of a user who has forgotten it, then end")
     p.add_argument("--debug", action="store_true", help="show everything that is done in the windows on this command line")
     a = p.parse_args(argv)
+    if a.remove_pin is not None:
+        return remove_pin(a.remove_pin)
 
     from .engine.pace import Steps
     steps = Steps()  # their times go into the log file
@@ -54,7 +57,7 @@ def _main(argv) -> int:
     from labstyle import apply_plot_style, apply_style
 
     from . import rigs
-    from .engine import cleanup, journal, lab_shared, lightpath, newrig, profiles, users
+    from .engine import cleanup, journal, lab_shared, lightpath, newrig, profiles, rights, users
     from .engine.config import around_part, load_config, private_missing, setup_id
 
     lab_shared.start()  # the common lab-config, before anything reads it
@@ -148,6 +151,7 @@ def _main(argv) -> int:
     if not simulate and private_missing(Path(path)):
         p.error(private_missing(Path(path)))
     journal.write("INFO", f"Setup {path}, profile {name or 'none'}" + (", simulated" if simulate else ""))
+    rights.only(profiles.split(name)[0], root)
     from .gui.opening import Opening
     units = known[setup_id(path)].programs if known else {}
     if problem := settings_problem(units.values() if units else [path], "" if units else name):
@@ -178,6 +182,7 @@ def _main(argv) -> int:
             engine._msg(f"{what}: not the device that was checked at this setup.", "WARN")
         steps("settings read, processes of the devices started")
         profiles.remember(name, path)
+        rights.only(profiles.split(name)[0], root)
         opening.step("Making the window")
         win = Window(engine)
         steps("window made")
@@ -199,6 +204,31 @@ def _main(argv) -> int:
         win.deleteLater()
         theme.wear(app, theme_of(name))
         opening = Opening(setup_id(Path(path)), steps=2)
+
+
+def remove_pin(user: str) -> int:
+    """For whoever looks after the setup. The words go to the command line."""
+    from .engine import lab_shared, rights, users
+    lab_shared.start()
+    users.start(lambda level, text: print(text))
+    users.wait_first(30)  # the newest user.yaml may be on the file server
+    try:
+        found = next((n for n in users.names(users.LOCAL) if n.lower() == user.lower()), "")
+        if not found:
+            print(f"There is no user {user}. There are: {', '.join(users.names(users.LOCAL)) or 'none'}.")
+            return 1
+        if not rights.pin_of(found, users.LOCAL):
+            print(f"{found} has no PIN.")
+            return 0
+        rights.known(found, users.LOCAL)
+        users.save(found, None, users.LOCAL, pin="")
+        print(f"{found} has no PIN any more. A new one is made with the profile button.")
+        return 0
+    except OSError as error:
+        print(f"The PIN could not be taken away: {error}")
+        return 1
+    finally:
+        users.finish()
 
 
 def settings_problem(paths, profile: str | None = "") -> str:

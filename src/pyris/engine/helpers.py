@@ -20,6 +20,8 @@ import time
 from concurrent.futures import Future, ProcessPoolExecutor
 from pathlib import Path
 
+from . import accounts
+
 MOST = 61  # Windows cannot wait for more processes at once
 JOBS = 64  # so many can be under way
 MARK_S, FRESH_S = 1.0, 4.0  # how often a recording is marked, and how long a mark counts
@@ -43,7 +45,7 @@ _begins: list = []  # what is called when the first one begins in this program
 
 
 def _marks() -> Path:
-    return Path(tempfile.gettempdir()) / "pyris_recording"
+    return accounts.common() / "pyris_recording"
 
 
 def when_one_begins(call) -> None:

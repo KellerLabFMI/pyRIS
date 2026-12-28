@@ -103,12 +103,28 @@ Choose the user first, then the setup. That opens the profile this user has on t
   button in the top bar. The first one is called Standard.
 - **The profile button** also updates the profile, changes to another profile or user, and changes the theme. The window is then opened
   again, with the devices.
-- **Closing** asks when settings were changed.
+- **Closing** asks when settings were changed, except in a profile that is protected.
 - `uv run pyris --rig SETUP --profile USER` (or `USER/PROFILE`) skips the questions.
 
-**On the NAS:** profiles are saved on this computer and copied to the NAS, so a user finds them on every PC. pyRIS opens without the NAS too,
+### PIN
+
+A PIN keeps others from changing your profiles by mistake. It is optional.
+
+- **Make one** when you create your user, or with the profile button, *Set a PIN…*: 4 to 12 digits. It holds on every setup.
+- **It is asked once,** when you choose your user. It holds until another user is opened or pyRIS is closed.
+- **Without the PIN** others can press *Open without PIN*: open your profiles and record with them. They cannot save over them, delete them, or change your theme. What
+  they change holds until pyRIS is closed, and *Save a copy for another user…* keeps it for them. Closing asks nothing.
+- **Forgotten?** Whoever looks after the setup closes pyRIS and runs `uv run pyris --remove-pin USER`. Nothing else of the user changes.
+
+It is no password: profiles are plain files, and a few digits can be found out by trying. Do not use a PIN that you have elsewhere. Real protection comes from the rights on
+the [file server](file-server.md). All computers need a pyRIS that knows the PIN; an older one ignores it.
+
+### On the NAS
+
+Profiles are saved on this computer and copied to the NAS, so a user finds them on every PC. pyRIS opens without the NAS too,
 and copies them later. If a profile was changed on two PCs meanwhile, the one saved last is used; the other one is kept in
-`users/.replaced`, and the start window says so. The folder on the NAS is still a dummy
+the folder `.replaced` of the user, and the start window says so. If the server allows your Windows account only to read a user, that user's profiles can be opened but not
+changed. Which folders are needed and which rights: [a page for your IT team](file-server.md). The folder on the NAS is still a dummy
 ([how to enter the real one](setups-and-devices.md#private-settings)).
 
 ## Images and contrast

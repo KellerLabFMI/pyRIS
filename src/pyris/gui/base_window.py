@@ -17,7 +17,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
 from ..drivers import fixed_settings
-from ..engine import checksums, data_paths, helpers, journal, page_switch, profiles, report, shared, users, viewing
+from ..engine import accounts, checksums, data_paths, helpers, journal, page_switch, profiles, report, rights, shared, users, viewing
 from ..engine.config import rig_name
 from ..engine.files import SOURCES, raw_folder, recording_folders, records_folder, stack_id_of
 from ..engine.ledswitch import LedSwitchHost, switches
@@ -35,6 +35,7 @@ from .devices_page import StopDialog
 from .live_view import LiveView
 from .page_list import PageList
 from .pages import Room
+from .pin_dialog import ask_pin, ask_whose, make_pin
 from .problem_strip import ProblemStrip
 from .report_window import RequestButton
 from .profile_dialog import NewUser, ProfileDialog, ask_name
@@ -284,6 +285,8 @@ class BaseWindow(QtWidgets.QMainWindow):
         if time.monotonic() - self._locks_t > 0.5:
             self._locks_t = time.monotonic()
             self._lock_pages()
+            if not self.cfg.get("_simulate") and not self.ending:
+                accounts.say_open(rig_name(self.cfg))
             if self.linked is not None:
                 self._say_where()
             for part in self.added_pages.values():
@@ -478,7 +481,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.profile_btn.setToolTip("Save all settings under a name, or change to the settings of another profile")
         menu = QtWidgets.QMenu(self.profile_btn)
         self.update_action = menu.addAction(icon("floppy-disk"), "", self._update_profile)
-        menu.addAction("Save as new profile…", self._save_as_profile)
+        self.save_as_action = menu.addAction("Save as new profile…", self._save_as_profile)
         menu.addSeparator()
         self.switch_action = menu.addAction("Open another profile or user…", self._switch_profile)
         self.theme_menu = menu.addMenu("Theme")
@@ -491,6 +494,7 @@ class BaseWindow(QtWidgets.QMainWindow):
             a = self.checksum_menu.addAction(title, lambda k=kind: self._choose_checksum(k))
             a.setCheckable(True)
             a.setData(kind)
+        self.pin_action = menu.addAction("PIN…", self._pin)
         self.profile_btn.setMenu(menu)
         lay.addWidget(self.profile_btn)
         self.request_btn = RequestButton(lambda: self.cfg)
@@ -647,14 +651,22 @@ class BaseWindow(QtWidgets.QMainWindow):
     def _show_profile(self):
         name = self.cfg.get("_profile")
         shown = profiles.title(name or "")
-        self.profile_btn.setText((shown + (" (changed)" if self._profile_changed() else "")) if name else "None")
+        user, root = profiles.split(name or "")[0], users.folder(self.cfg.get("_path"))
+        why, asks = rights.why_not(user, root), rights.asks(user, root)
+        state = ", ".join(["protected"] * bool(why) + ["changed"] * (bool(name) and self._profile_changed()))
+        self.profile_btn.setText((shown + (f" ({state})" if state else "")) if name else "None")
+        self.profile_btn.setToolTip(f"{why} You can record with it. What you change is kept until pyRIS is closed, or saved as a copy of your own" if why else
+                                    "Save all settings under a name, or change to the settings of another profile")
+        self.save_as_action.setText("Save a copy for another user…" if why else "Save as new profile…")
+        self.pin_action.setText("Enter PIN…" if asks else "Change PIN…" if rights.pin_of(user, root) else "Set a PIN…")
+        self.pin_action.setEnabled(bool(name) and not rights.refused(user, root))
         self.update_action.setText(f"Update {shown} with the present settings" if name else "Update profile")
-        self.update_action.setEnabled(bool(name))
+        self.update_action.setEnabled(bool(name) and not why)
         self.switch_action.setEnabled(self.engine.state in ("idle", "live"))
-        self.theme_menu.setEnabled(bool(name) and self.engine.state in ("idle", "live"))  # it belongs to a user
+        self.theme_menu.setEnabled(bool(name) and not why and self.engine.state in ("idle", "live"))  # it belongs to a user
         for a in self.theme_menu.actions():
             a.setChecked(a.data() == theme.worn())
-        self.checksum_menu.setEnabled(bool(name))
+        self.checksum_menu.setEnabled(bool(name) and not why)
         kind = checksums.chosen(self.cfg)
         for a in self.checksum_menu.actions():
             a.setChecked(a.data() == kind)
@@ -682,13 +694,21 @@ class BaseWindow(QtWidgets.QMainWindow):
             self._flash(f"Profile {profiles.title(name)} updated.")
 
     def _save_as_profile(self):
-        """Of the present user, or of a new one if none is chosen."""
+        """Of the present user, or of a new one if none is chosen. If the profiles of the present one may not be changed: of another user."""
         user, path = profiles.split(self.cfg.get("_profile") or "")[0], self.cfg.get("_path")
+        before, root = user, users.folder(path)
         try:
-            name = ask_name(self, "Save as new profile", path, user) if user else NewUser(self, path, preview=False).ask()
+            if rights.why_not(user, root):
+                user = ask_whose(self, root, user, NewUser(self, path, preview=False).ask)
+                if not user:
+                    return
+            name = NewUser(self, path, preview=False).ask() if not user else \
+                user if user != before and not profiles.of_user(user, path) else ask_name(self, "Save as new profile", path, user)
         except OSError as error:
             self._problem(f"The user could not be made: {error}")
             return
+        if name and before and user != before and "session_info" in self.cfg:
+            self.cfg["session_info"]["experimenter"] = user  # it goes into the recordings
         if name and self._store_profile(name):
             profiles.remember(name, self.cfg.get("_path"))
             self._flash(f"Profile {profiles.title(name)} saved. It is open now.")
@@ -702,6 +722,21 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.next_profile = d.chosen
         if not self.close():
             self.next_profile = None
+
+    def _pin(self) -> None:
+        """Enter it now, if it was not known at the start, or make another one."""
+        name, path = self.cfg["_profile"], self.cfg.get("_path")
+        user, root = profiles.split(name)[0], users.folder(path)
+        try:
+            if rights.asks(user, root):
+                if ask_pin(self, user, root):
+                    profiles.settle(name, path)
+                    self._flash(f"The profiles of {user} can be changed now.")
+            elif done := make_pin(self, user, root):
+                self._flash(done)
+        except OSError as error:
+            self._problem(f"The PIN or the profile could not be saved: {error}")
+        self._show_profile()
 
     def _choose_theme(self, name: str) -> None:
         """It is kept for the user on all setups. Plots and pictures have their colours from when they were made, so the window opens again."""
@@ -742,6 +777,9 @@ class BaseWindow(QtWidgets.QMainWindow):
     def _keep_changes(self) -> bool:
         """Before closing: ask what to do with settings that are not in the profile. False: stay open."""
         name = self.cfg["_profile"]
+        if profiles.why_not(name, self.cfg.get("_path")):  # nothing can be done about it now, so nothing is asked
+            self._profile_told = "Left as it was: it is protected"
+            return True
         self._params()
         if not self._profile_changed():
             return True
@@ -827,6 +865,7 @@ class BaseWindow(QtWidgets.QMainWindow):
             self.led_switch.close()
         if self.linked is not None:
             self.linked.close()
+        accounts.say_closed(rig_name(self.cfg))
         ev.accept()
         self.open_windows.difference_update(self.guests)
         if self in self.open_windows:

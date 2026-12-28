@@ -11,11 +11,12 @@ from PySide6 import QtCore, QtWidgets
 
 from .. import rigs as rigs_mod
 from ..engine import optics as om
-from ..engine import aliases, checksums, journal, lab_shared, machines, profiles, users
+from ..engine import accounts, aliases, checksums, journal, lab_shared, machines, profiles, rights, users
 from ..engine.config import load_config
 from labstyle import SIZE, icon, set_kind
 
 from . import theme
+from .pin_dialog import ask_pin, pin_field
 from .report_window import RequestButton
 
 NO_USER = "No user (settings of the setup)"
@@ -133,10 +134,16 @@ class NewUser(QtWidgets.QDialog):
             sums.addButton(b)
             lay.addWidget(b)
         self.sums[checksums.USUAL].setChecked(True)
+        self.pin = pin_field("Others can still open your profiles and record with them, but not change them. It can be made or changed later")
+        self.pin.setPlaceholderText("4 to 12 digits, or empty")
+        lay.addWidget(theme.form_field("PIN, if only you are to change your profiles", self.pin))
+        pin_problem = theme.Status()
+        lay.addWidget(pin_problem)
         row, self.ok = _buttons(self, "Create user")
         lay.addLayout(row)
         _name_field(self.edit, problem, self.ok, lambda name: users.check_name(name) or (
             f"There is already a user {name}." if users.exists(name, self.root) else ""))
+        self.pin.textChanged.connect(lambda pin: pin_problem.set("warning", rights.wrong(pin)) if pin and rights.wrong(pin) else pin_problem.clear())
         self.choices[self.theme].setChecked(True)
         self.edit.setFocus()
 
@@ -145,11 +152,15 @@ class NewUser(QtWidgets.QDialog):
         if self.preview:
             theme.wear(QtWidgets.QApplication.instance(), name)
 
+    def accept(self) -> None:
+        if not self.pin.text() or not rights.wrong(self.pin.text()):  # else the reason stands below the field
+            super().accept()
+
     def ask(self) -> str:
         """The name of the user, who exists then, or an empty text."""
         if self.exec() == QtWidgets.QDialog.DialogCode.Accepted:
             kind = next(k for k, b in self.sums.items() if b.isChecked())
-            users.save(self.edit.text().strip(), self.theme, self.root, kind)
+            users.save(self.edit.text().strip(), self.theme, self.root, kind, pin=self.pin.text() or None)
             return self.edit.text().strip()
         if self.preview:
             theme.wear(QtWidgets.QApplication.instance(), self.before)
@@ -295,9 +306,11 @@ class ProfileDialog(QtWidgets.QDialog):
                 text += " There are no users yet: New user makes one."
             self.user_info.set("idle", text)
             return
-        here = sorted({p.parent.name for p in (self.root / name).glob("*/*.yaml")}, key=str.lower)
+        here = sorted({p.parent.name for p in users.files_of(self.root / name)} - {"viewer"}, key=str.lower)
+        why = rights.why_not(name, self.root)
+        self.delete_user_btn.setEnabled(self.delete_user_btn.isEnabled() and not rights.refused(name, self.root))
         self.user_info.set("idle", f"Theme {theme.THEMES[theme.known(users.theme(name, self.root))]['title']}. "
-                           + (f"Profiles on {', '.join(here)}." if here else "No profile on any setup yet."))
+                           + (f"Profiles on {', '.join(here)}." if here else "No profile on any setup yet.") + (f" {why}" if why else ""))
 
     def _show_nas(self) -> None:
         self.nas.setVisible(self.root == users.LOCAL)
@@ -327,6 +340,8 @@ class ProfileDialog(QtWidgets.QDialog):
             self._next()
 
     def _next(self) -> None:
+        if not ask_pin(self, self._value(self.user_list), self.root, may_go_on=True):
+            return
         self.user = self._value(self.user_list)
         if self.starting:
             theme.wear(QtWidgets.QApplication.instance(), users.theme(self.user, self.root))
@@ -338,6 +353,8 @@ class ProfileDialog(QtWidgets.QDialog):
         self.accept()
 
     def _view(self) -> None:
+        if not ask_pin(self, self._value(self.user_list), self.root, may_go_on=True):  # what is chosen there is kept for the user
+            return
         self.chosen, self.viewing = self._value(self.user_list), True
         self.accept()
 
@@ -391,6 +408,8 @@ class ProfileDialog(QtWidgets.QDialog):
         lay.addWidget(self.list, 1)
         self.info = theme.Status()
         lay.addWidget(self.info)
+        self.guard = theme.Status()  # the profiles of this user may not be changed now
+        lay.addWidget(self.guard)
         row = QtWidgets.QHBoxLayout()
         self.back_btn = QtWidgets.QPushButton("Back")
         self.back_btn.setToolTip("Choose another user")
@@ -554,6 +573,9 @@ class ProfileDialog(QtWidgets.QDialog):
             self.private.set("warning" if self.simulate else "error", rig.missing)
         elif unused:
             self.private.set("warning", unused)
+        elif not self.simulate and (elsewhere := accounts.open_elsewhere(rig.id)):
+            self.private.setVisible(True)
+            self.private.set("warning", elsewhere)
         self._fill(self._usual())
 
     def _usual(self) -> str:
@@ -583,11 +605,13 @@ class ProfileDialog(QtWidgets.QDialog):
     def _show(self, *_):
         """What is known about the selected line; device settings that differ from the rig's are named."""
         name = self._value(self.list)
-        new = self._is_new()
-        self.delete_btn.setEnabled(bool(name) and not new and not self._units() and name != self.open_now)
+        new, why = self._is_new(), rights.why_not(self.user, self.root)
+        self.guard.setVisible(bool(why))
+        self.guard.set("idle", f"{why} You can open them and record. What you change is kept until pyRIS is closed.")
+        self.delete_btn.setEnabled(bool(name) and not why and not new and not self._units() and name != self.open_now)
         self.open_btn.setEnabled(True)
         rig = self.rig
-        self.new_btn.setEnabled(bool(name) and not new and (rig is None or rig.available))
+        self.new_btn.setEnabled(bool(name) and not why and not new and (rig is None or rig.available))
         if rig is not None and not rig.available:
             self.info.set("warning", rigs_mod.why_not(rig))
             self.open_btn.setEnabled(False)
@@ -607,6 +631,10 @@ class ProfileDialog(QtWidgets.QDialog):
             return
         if not name:
             self.info.set("idle", "Settings from the rig file and the last use without a user.")
+            return
+        if new and why:
+            self.info.set("warning", f"{self.user} has no profile on this setup, and one cannot be made now. Press Back and choose your own user.")
+            self.open_btn.setEnabled(False)
             return
         if new:
             self.info.set("idle", f"{self.user} has not used this setup yet. Open makes a profile that starts with the settings of the "
@@ -642,7 +670,7 @@ class ProfileDialog(QtWidgets.QDialog):
 
     def _sure(self, what: str, detail: str) -> bool:
         box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "Delete", f"Delete {what}?", parent=self)
-        box.setInformativeText(detail + " Recordings are not touched. The files are moved to the folder users/.deleted.")
+        box.setInformativeText(detail + " Recordings are not touched. The files are moved to .deleted in the folder of the user.")
         go = box.addButton("Delete", QtWidgets.QMessageBox.ButtonRole.DestructiveRole)
         set_kind(go, "danger")
         keep = box.addButton("Keep", QtWidgets.QMessageBox.ButtonRole.RejectRole)
@@ -652,6 +680,8 @@ class ProfileDialog(QtWidgets.QDialog):
 
     def _delete_user(self):
         name = self._value(self.user_list)
+        if not ask_pin(self, name, self.root):
+            return
         if not self._sure(f"the user {name}", "All profiles of this user go, on every setup."):
             return
         try:

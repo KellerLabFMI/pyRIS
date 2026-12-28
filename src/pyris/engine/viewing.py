@@ -12,7 +12,7 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 
-from . import journal, users
+from . import journal, rights, users
 from .config import REPO_ROOT, _merge, read_yaml
 from .twophoton.settings import TWOPHOTON
 
@@ -96,7 +96,7 @@ def _changed(before: dict, now: dict) -> dict:
 def keep(cfg: dict) -> None:
     """Writes what was changed here since take() or the last keep(), and takes the sizes of a pixel that another program has written meanwhile."""
     before = cfg.get("_viewing")
-    if before is None:
+    if before is None or rights.why_not(_user(cfg), _root(cfg)):  # somebody else looks at the data with these settings
         return
     now, file = _chosen(cfg), file_of(cfg)
     try:

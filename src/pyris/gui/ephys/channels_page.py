@@ -13,6 +13,7 @@ from ...engine.auxrec.settings import START_IN
 from ...engine.config import save_overrides
 from ...engine.ephys.device import usual_channels
 from ...engine.ephys.settings import UNITS, check, kind, of_person
+from ...engine.profiles import not_saved
 from .. import tables, theme
 from ..borders import SIDE, Borders
 from ..in_out import DEVICE_TIP, InOut
@@ -195,4 +196,4 @@ class ChannelsPage(QtWidgets.QWidget):
             self.msg.set("error", str(error))
             return
         self.cfg.setdefault("_pending", {}).update(changed)
-        self.msg.set("warning", f"Saved to {path.name}. Restart the program to use them.")
+        self.msg.set("warning", not_saved(self.cfg) or f"Saved to {path.name}. Restart the program to use them.")

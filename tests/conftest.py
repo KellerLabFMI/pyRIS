@@ -148,12 +148,14 @@ def copied_ephys_setups(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def own_users(tmp_path_factory):
     """No test sees or changes the users of this computer, or copies them to a NAS. Gives the folder used instead."""
-    from pyris.engine import users
+    from pyris.engine import rights, users
     folder = tmp_path_factory.mktemp("lab_users")
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(users, "LOCAL", folder / "users")
         patch.setattr(users, "LAB_FILE", folder / "lab.yaml")
         yield folder / "users"
+    rights._entered.clear()
+    rights._only_read.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -205,10 +207,11 @@ def own_notes(tmp_path_factory):
 @pytest.fixture(autouse=True)
 def no_other_recording(tmp_path_factory):
     """Neither the recording of a test before, nor one of other tests or of pyRIS on the same computer, makes the data viewer wait here."""
-    from pyris.engine import helpers
+    from pyris.engine import accounts, helpers
     folder = tmp_path_factory.mktemp("recording")
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(helpers, "_marks", lambda: folder)
+        patch.setattr(accounts, "_folder", lambda: folder / "open")
         patch.setattr(helpers, "_here", {})
         patch.setattr(helpers, "_elsewhere", False)
         yield

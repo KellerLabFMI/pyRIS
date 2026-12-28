@@ -9,6 +9,8 @@ would switch on the laser in the next recording). The galvo calibration stays th
 
 While a profile is open (cfg["_profile"]), rig.yaml, settings.yaml, session.yaml and optics.yaml
 are not changed: Apply in Settings, Save session and changes of the optics go to the profile.
+
+A profile that may not be changed now (rights.py) can be opened all the same. What would go to it is then kept only until the program ends.
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ from pathlib import Path
 
 import yaml
 
-from . import users
+from . import rights, users
 from .config import DEFAULT_CONFIG_PATH, _merge, apply_lab, complete, defaults, load_config, read_rig
 from .users import check_name  # noqa: F401  of one part of the name
 
@@ -30,6 +32,7 @@ DEVICE_KEYS = ("hardware", "cameras", "sensor", "leds", "led_limits", "board", "
                 "commutator", "stimulator", "ephys", "auxrec", "behaviour", "vr", "camera", "disk", "pinhole", "focus", "splitter", "fret", "slm")
 NOT_KEPT = {"mouse_id": "", "notes": ""}  # of session_info
 MAIN = "Standard"
+_only_here: dict[Path, dict] = {}  # file of a profile that may not be changed: what would be in it
 
 
 # ------------------------------------------------------------------ names
@@ -61,6 +64,23 @@ def _file(name: str, cfg_path=None) -> Path:
     return folder(user, cfg_path) / f"{own}.yaml"
 
 
+def why_not(name: str, cfg_path=None) -> str:
+    """Why this profile cannot be changed now, or an empty text."""
+    return rights.why_not(split(name or "")[0], users.folder(cfg_path))
+
+
+def not_kept(cfg: dict) -> str:
+    """To be said beside "saved", if it holds only until the program ends, or an empty text."""
+    why = why_not(cfg.get("_profile", ""), cfg.get("_path"))
+    return f"{why} This holds until pyRIS is closed." if why else ""
+
+
+def not_saved(cfg: dict) -> str:
+    """The same for settings that would be used only after the next start."""
+    why = why_not(cfg.get("_profile", ""), cfg.get("_path"))
+    return f"Not saved, and so not used at the next start. {why} Save a copy with the profile button." if why else ""
+
+
 def of_user(user: str, cfg_path=None) -> list[str]:
     """Full names of the profiles of a user on this setup, Standard first."""
     own = sorted((p.stem for p in folder(user, cfg_path).glob("*.yaml")), key=lambda n: (n.lower() != MAIN.lower(), n.lower()))
@@ -78,6 +98,8 @@ def exists(name: str, cfg_path=None) -> bool:
 def read(name: str, cfg_path=None) -> dict:
     """The file: name, saved, config, optics. ValueError when it cannot be used."""
     p = _file(name, cfg_path)
+    if p in _only_here:
+        return copy.deepcopy(_only_here[p])
     try:
         data = yaml.safe_load(p.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -95,12 +117,23 @@ def read(name: str, cfg_path=None) -> dict:
 
 
 def _write(name: str, data: dict, cfg_path=None) -> Path:
-    return users.write(_file(name, cfg_path), {"name": name, "saved": users.now(), "config": data["config"], "optics": data.get("optics")})
+    file = _file(name, cfg_path)
+    _only_here.pop(file, None)
+    return users.write(file, {"name": name, "saved": users.now(), "config": data["config"], "optics": data.get("optics")})
 
 
 def rewrite(name: str, data: dict, cfg_path=None) -> Path:
-    """Replace what read() gave, for changes of the setup that its profiles have to follow."""
-    return _write(name, data, cfg_path)
+    """Replace what read() gave, for changes of the setup that its profiles have to follow. Also of those with a PIN: nobody's choice is changed.
+    Where the file server allows nothing, it would only come back: the start window shows the difference there."""
+    if not rights.refused(split(name)[0], users.folder(cfg_path)):
+        _write(name, data, cfg_path)
+    return _file(name, cfg_path)
+
+
+def settle(name: str, cfg_path=None) -> None:
+    """The PIN was entered: what was kept only here goes to the file."""
+    if (data := _only_here.get(_file(name, cfg_path))) and not why_not(name, cfg_path):
+        _write(name, data, cfg_path)
 
 
 # ------------------------------------------------------------------ settings <-> profile
@@ -150,7 +183,8 @@ def load(name: str, cfg_path=None) -> dict:
 
 
 def save(name: str, cfg: dict, optics: dict) -> Path:
-    """Write all present settings under this name (new, or over the old ones)."""
+    """Write all present settings under this name (new, or over the old ones). NotYours if that is not allowed now."""
+    rights.check(split(name)[0], users.folder(cfg.get("_path")))
     return _write(name, {"config": snapshot(cfg), "optics": optics}, cfg.get("_path"))
 
 
@@ -175,12 +209,18 @@ def update(cfg: dict, sections: dict | None = None, optics: dict | None = None) 
         data["config"]["session_info"].update(NOT_KEPT)
     if optics is not None:
         data["optics"] = optics
+    if why_not(cfg["_profile"], cfg.get("_path")):
+        file = _file(cfg["_profile"], cfg.get("_path"))
+        _only_here[file] = copy.deepcopy(data)
+        return file
     return _write(cfg["_profile"], data, cfg.get("_path"))
 
 
 def delete(name: str, cfg_path=None) -> Path:
-    """Move the profile to users/.deleted, from where it can be put back by hand."""
-    return users.delete(_file(name, cfg_path), users.folder(cfg_path))
+    """Move the profile to .deleted in the folder of the user, from where it can be put back by hand."""
+    file = users.delete(_file(name, cfg_path), users.folder(cfg_path))
+    _only_here.pop(_file(name, cfg_path), None)
+    return file
 
 
 def _differences(a, b, path=()):
