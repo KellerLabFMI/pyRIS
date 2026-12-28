@@ -169,7 +169,8 @@ def _streams(readers: list[_Reader], shifts: list[float]) -> tuple[list, list[st
     """(description of each stream with its pieces, what cannot be shown)"""
     first, out, problems = readers[0], [], []
     channels = first.header["signal_channels"]
-    unknown = "mV" if first.path.suffix.lower() == ".plx" else ""  # Neo knows the steps, but not that they are of mV
+    ending = first.path.suffix.lower()
+    unknown = "mV" if ending == ".plx" else ""  # Neo knows the steps, but not that they are of mV
     for k, stream in enumerate(first.header["signal_streams"]):
         name, of = _named(_clean(stream["name"])), channels[channels["stream_id"] == stream["id"]]
         if not len(of):
@@ -193,7 +194,8 @@ def _streams(readers: list[_Reader], shifts: list[float]) -> tuple[list, list[st
         gain[gain == 0] = 1.0
         offset = np.array([float(c["offset"]) for c in of]) / gain
         whole = np.round(offset)
-        out.append({"name": name, "channels": [(_clean(c["name"]), _clean(c["units"]) or unknown) for c in of], "gain": gain,
+        # TDT writes no unit: V, mV or µV, as the experiment was set up. Neo calls all of them µV
+        out.append({"name": name, "channels": [(_clean(c["name"]), "" if ending == ".tsq" else _clean(c["units"]) or unknown) for c in of], "gain": gain,
                     "offset": np.where(abs(offset - whole) < 1e-3, whole, offset), "rate": float(of[0]["sampling_rate"]), "dtype": np.dtype(str(of[0]["dtype"])), "pieces": pieces})
     return out, problems
 

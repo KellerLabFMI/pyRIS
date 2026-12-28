@@ -325,7 +325,7 @@ The files are only read.
 | Blackrock * | `.ns1` to `.ns9` and `.nev` with the same name | short real files, versions 2.1 to 3.0 |
 | Plexon * | `.plx`. A `.pl2` can only be read with the maker's library: save it as `.plx` in Offline Sorter or PlexUtil | real files |
 | Spike2 (CED) * | `.smr`, `.smrx` | `.smr`: real files; `.smrx`: one real file |
-| TDT * | `.tsq` with `.tev`, `.tbk` and `.sev` | short real files |
+| TDT * | `.tsq` with `.tev`, `.tbk` and `.sev`, also of fiber photometry. The files do not say the unit of the values | short real files |
 
 \* These need the extra `uv sync --extra other-file-formats`, together with the other extras of the setup.
 
