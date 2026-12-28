@@ -22,6 +22,7 @@ import h5py
 import numpy as np
 import tifffile
 
+from .. import foreign
 from ..growing import GrowingFile, Pieces
 from .traces import Roi, roi_means
 
@@ -215,7 +216,7 @@ def read_values(group):
 
 def read_h5(path):
     """Read a whole _config.h5 or _aux.h5 file into a dictionary. For tests and checks."""
-    with h5py.File(path, "r") as f:
+    with foreign.open_h5(path) as f:
         return read_values(f)
 
 
