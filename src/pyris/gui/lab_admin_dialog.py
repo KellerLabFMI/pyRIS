@@ -370,4 +370,6 @@ class LabAdminDialog(QtWidgets.QDialog):
 
     def done(self, result: int) -> None:
         self.timer.stop()  # what a server or an administrator still does is not waited for
+        if self._new is not None and self._ask is None:  # nobody will run the line any more
+            self._new.unlink(missing_ok=True)
         super().done(result)

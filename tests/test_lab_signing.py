@@ -471,7 +471,12 @@ def test_without_the_administrator_password_there_is_the_command(window, server,
     d.again_btn.click()
     settle(d)
     assert lab_shared.checked() and d.by_hand.isHidden()
-    d.close()
+    d.on_btn.click()
+    settle(d)
+    left = d._new
+    assert left.is_file()
+    d.reject()
+    assert not left.exists()  # nothing stays behind
 
 
 def test_every_control_there_says_what_it_does(window):
