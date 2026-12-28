@@ -22,12 +22,16 @@ WINDOWS = ("pyqtgraph", "pyris.gui.actions", "pyris.gui.base_window", "pyris.gui
 
 
 def main(argv=None) -> int:
+    from . import installed
     from .engine import own_process
     os.environ.setdefault("PYRIS_ALONE_WINDOW", "pyris.gui.alone_panel")  # engine/alone.py: opened if this program is gone and a recording goes on
     given = sys.argv[1:] if argv is None else list(argv)
-    if own_process.packed() and sys.stderr is not None:  # reads no PYTHONFAULTHANDLER, and this is where all its processes begin
-        import faulthandler
-        faulthandler.enable()
+    if own_process.packed():  # this is where all its processes begin
+        from .engine import added
+        own_process.begin()
+        added.use()
+    if given[:1] and given[0] in installed.ASKED:
+        return installed.run(given)
     if own_process.is_meant(given):
         return own_process.run(given)
     try:
@@ -52,6 +56,9 @@ def _main(argv) -> int:
     p.add_argument("--config", default=None, help="another settings file instead of a setup")
     p.add_argument("--profile", default=None, help='user profile to open without asking ("" for none)')
     p.add_argument("--debug", action="store_true", help="show everything that is done in the windows on this command line")
+    from .engine import own_process
+    if own_process.without_command_line:
+        p.error = own_process.refuse
     a = p.parse_args(argv)
 
     from .engine.pace import Steps

@@ -39,6 +39,8 @@
 
 ## Installing and starting
 
+This is the way with uv, on a command line. Windows also has [an installer](installer.md), which needs neither uv nor git.
+
 | Setup | Install pyRIS with | Also needed on the PC |
 |---|---|---|
 | none (simulated devices) | `uv sync` | |

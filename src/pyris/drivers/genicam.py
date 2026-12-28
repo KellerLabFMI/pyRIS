@@ -14,6 +14,8 @@ import os
 import time
 from pathlib import Path
 
+from ..engine import added
+
 PRODUCERS = "GENICAM_GENTL64_PATH"
 MAKERS = {"point grey": "spinnaker", "flir": "spinnaker", "teledyne": "spinnaker", "basler": "pylon", "allied": "vimba"}  # word in the maker's name: word in the path of its .cti
 LOOK_S = 0.02  # it is asked for an image so often, whatever the producer says about those that wait
@@ -39,7 +41,8 @@ class GenicamCamera:
         try:
             from harvesters.core import Harvester, ParameterKey, ParameterSet
         except ImportError as error:
-            raise RuntimeError(f"The packages for GenICam cameras are not installed ({error}). In the folder of pyRIS: uv sync --extra camera-basler or --extra camera-flir (imaging), or --extra behaviour-camera") from None
+            how = added.how("harvesters", "In the folder of pyRIS: uv sync --extra camera-basler or --extra camera-flir (imaging), or --extra behaviour-camera")
+            raise RuntimeError(f"The packages for GenICam cameras are not installed ({error}). {how}") from None
         self._harvesters, self._camera, self._running = [], None, False
         files = producers()
         if not files:
