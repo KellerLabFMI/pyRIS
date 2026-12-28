@@ -55,20 +55,20 @@ refuses to guess: the device then stays "not found", with the missing setting in
 
 **Opto laser: cable and lines** (told on 26 December 2026: the cable is probably not connected now)
 
-In the LabVIEW programs the light is given by the **auxiliary computer** (Listener), not by this one. The settings file of its programs (March 2026) has `rms.AO_opto` = `Dev2/ao0`
+In the LabVIEW programs the light is given by the **auxiliary computer** (Aux), not by this one. The settings file of its programs (March 2026) has `rms.AO_opto` = `Dev2/ao0`
 and `rms.AO_opto2` = `Dev2/ao1`; its Dev2 is a PCIe-6321 (NI MAX, 26 December 2026), which has exactly these two analog outputs. The programs of `Optogenetics`, `Project_AxA` and `Project_CAT` use
-them. The settings of Iris on this computer name no opto output, only a second flicker line, `Dev2/port0/line12`, most likely the gate. So pulses come from the Listener, and at most the gate from here.
+them. The settings of Iris on this computer name no opto output, only a second flicker line, `Dev2/port0/line12`, most likely the gate. So pulses come from the Aux computer, and at most the gate from here.
 
 - [ ] Follow the cable with the label *OPTO*. On the photo it is in the top row of the unlabelled panel with numbered sockets above the two *2PI Dev1* panels, by position socket 8. That panel is no NI
       connector: its terminals 1 to 16 are wired on, some by green wires to the digital lines (P0) of the upper *2PI Dev1* panel. Which terminal belongs to the *OPTO* socket, and where does its wire go?
       If to a digital line of this computer, it is the gate and not the pulses
 - [ ] Where is its other end: at the laser (TTL or analog input?), or loose?
 - [ ] Is the laser itself connected and switched on: its USB or serial cable, key, interlock, fibre to the microscope?
-- [ ] Connect `Dev2/ao0` of the Listener to the input of the laser that the programs used. TTL or analog modulation? An analog input makes less light below 5 V
+- [ ] Connect `Dev2/ao0` of the Aux computer to the input of the laser that the programs used. TTL or analog modulation? An analog input makes less light below 5 V
 - [ ] Is `Dev2/ao1` a second laser, or an LED? One label in that settings file is `Opto_led`
 - [ ] The same file also has `Dev2/ao0` for `vr.velM_scaling`, of another program. It must not run together with opto
 - [ ] Copy of the opto signal to an input of the auxiliary recorder (`rms.opto_channel` is 7 there; `rms.AI_opto_trigger` is on Dev4, which is no longer in the computer)
-- [ ] Before the light goes to an animal: pulse from the Listener, with an oscilloscope at the laser's input and a power meter at the objective; dark after Stop and when the program is closed
+- [ ] Before the light goes to an animal: pulse from the Aux computer, with an oscilloscope at the laser's input and a power meter at the objective; dark after Stop and when the program is closed
 
 **To find out or measure**
 

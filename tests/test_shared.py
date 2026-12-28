@@ -209,7 +209,7 @@ def test_the_main_knows_a_listener_that_was_made_on_its_own_computer(monkeypatch
     join(shared.here(), modules=["more"])
     found = rigs.setups()[MAIN]
     assert [(m.opens, m.number) for m in found.machines] == [(MAIN, 0), (AUX, 1), ("rig2-second", 2)] and listener in found.machines
-    assert "Listener 2 (NAS-AUX)" in machines.lock_reasons(rigs.setups(), MAIN, rigs.computers_of)["More"]
+    assert "Aux 2 (NAS-AUX)" in machines.lock_reasons(rigs.setups(), MAIN, rigs.computers_of)["More"]
 
 
 def test_a_listener_that_does_not_fit_stops_nothing():
@@ -224,7 +224,7 @@ def test_the_main_lists_its_listeners_and_where_they_save(app, monkeypatch):
     folder = shared.here() / MAIN
     monkeypatch.setattr(linked, "from_outside", lambda folder: "")
     shared.tell(RIGS / MAIN / "rig.yaml", shared.place(RIGS / MAIN / "rig.yaml"))
-    assert shared.listeners(MAIN) == [("idle", f"Listener 1, {AUX}: has not connected yet")]
+    assert shared.listeners(MAIN) == [("idle", f"Aux, {AUX}: has not connected yet")]
     (folder / "setups" / f"{AUX}.yaml").write_text(yaml.safe_dump({"setup": AUX, "computer": "NAS", "rig": {}}), encoding="utf-8")
     assert "Its save folder comes once" in shared.listeners(MAIN)[0][1]
     (folder / "current_stackid_computers").mkdir()

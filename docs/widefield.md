@@ -139,9 +139,9 @@ Only one LED, on during the whole recording: Channels, *Single channel*, choose 
 no exposure output, and it also works with small boards such as USB-6001 and USB-6009, which cannot switch LEDs with the frames. With one camera
 for several LEDs the file has the suffix of the LED, for example `ch405`.
 
-**The LEDs are at the Listener.** If the board of the Main cannot switch LEDs with the frames, the board of a Listener can: Settings, *LEDs are switched by*
-(`board.leds_by`). The exposure output of the camera and the LEDs are then connected to the Listener's board. pyRIS must be open on the Listener; if it is not,
-imaging does not start and says why. While it images, the Listener compares the light of every exposure with its channel, and the Main tells what did not fit.
+**The LEDs are at the Aux computer.** If the board of the Main cannot switch LEDs with the frames, the board of an Aux computer can: Settings, *LEDs are switched by*
+(`board.leds_by`). The exposure output of the camera and the LEDs are then connected to the Aux computer's board. pyRIS must be open on the Aux computer; if it is not,
+imaging does not start and says why. While it images, the Aux computer compares the light of every exposure with its channel, and the Main tells what did not fit.
 
 ## Brain areas
 

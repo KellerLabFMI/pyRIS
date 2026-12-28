@@ -1,4 +1,4 @@
-"""The computers of a setup, by the names that the user knows: Main, Listener 1, or the name that somebody gave one (engine/machines.py). No Qt in here.
+"""The computers of a setup, by the names that the user knows: Main, Aux, or the name that somebody gave one (engine/machines.py). No Qt in here.
 
 The settings say where the line of a stimulation is with one word (`from`): imaging, the board of the program that images; aux, the board of the auxiliary
 recorder; or the number of another Listener. Each program is one of the first two, and only that one drives lines."""
@@ -30,15 +30,15 @@ class Places:
     def __init__(self, cfg: dict, here: str):
         """here: imaging | aux, what this program is."""
         self.here = here
-        self.all = _of_setup(cfg, here) or (Place(IMAGING, "Main"), Place(AUX, "Listener", said="the Listener"))
+        self.all = _of_setup(cfg, here) or (Place(IMAGING, "Main"), Place(AUX, "Aux", said="the Aux computer"))
 
     def find(self, value) -> Place:
         """Also one that this setup does not have: the settings can come from another one."""
-        there = {AUX: Place(AUX, "Listener", "This setup has no Listener yet", "a Listener"), IMAGING: Place(IMAGING, "Main")}
-        return next((p for p in self.all if p.value == value), None) or there.get(value) or Place(value, f"Listener {value}" if value else "Main")
+        there = {AUX: Place(AUX, "Aux", "This setup has no Aux computer yet", "an Aux computer"), IMAGING: Place(IMAGING, "Main")}
+        return next((p for p in self.all if p.value == value), None) or there.get(value) or Place(value, f"Aux {value}" if value else "Main")
 
     def said(self, value) -> str:
-        """In a sentence: on Listener 1."""
+        """In a sentence: on Aux."""
         p = self.find(value)
         return p.said or p.words
 

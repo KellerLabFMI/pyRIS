@@ -208,7 +208,7 @@ has to be measured anew, and pyRIS says so.
 - **Channels:** PMT 1 is ch525, PMT 2 is ch610. This is also how the file names end. Change both names in Settings, *Detectors*;
   they apply after a restart.
 - **Imaging laser:** wavelength, shutter and power. The power is set with a half-wave plate on a rotation stage, or a Pockels cell.
-- **PMTs:** gain and on/off for each.
+- **PMTs:** gain for each. One press switches all PMTs on or off whose channels are recorded; one without its tick at *Record* is switched alone.
 - **Opto laser:** its power.
 - A button is green while its PMT, laser shutter or opto laser is on.
 - Too much power or gain is refused, not reduced.

@@ -1,6 +1,6 @@
 """The users of pyRIS and where their files are: on this computer, and on the NAS for all setups.
 
-  users/<user>/user.yaml                what belongs to the user on every setup: the theme, own themes, the kind of checksum (checksums.py), the PIN (rights.py)
+  users/<user>/user.yaml                what belongs to the user on every setup: the theme, own themes, the kind of checksum (checksums.py)
   users/<user>/<setup>/<profile>.yaml   what belongs to the user on one setup (profiles.py)
   users/<user>/.deleted, .replaced      what was deleted or replaced, to be put back by hand
 
@@ -22,6 +22,7 @@ import json
 import re
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
@@ -48,6 +49,36 @@ def check_name(name: str) -> str:
     if name.split(".")[0].strip().lower() in _RESERVED:
         return f"Windows does not allow the name {name}."
     return ""
+
+
+@dataclass(frozen=True)
+class NewName:
+    """How the lab wants the names of new users, user_names in lab.yaml. Users that exist keep theirs."""
+    called: str = "Name"
+    example: str = ""
+    pattern: str = ""
+    help: str = ""  # what is wrong with a name that does not fit the pattern
+    only: tuple = ()  # these and no others
+
+    def wrong(self, name: str) -> str:
+        """Why nobody can be called so from now on, or an empty text."""
+        if problem := check_name(name):
+            return problem
+        if self.only:
+            return "" if name in self.only else f"{name} is not in the list of the lab (user_names in lab-config)."
+        if self.pattern and not re.fullmatch(self.pattern, name):
+            return self.help or f"This is no {self.called}" + (f", such as {self.example}." if self.example else ".")
+        return ""
+
+
+def new_name() -> NewName:
+    """A mistake in lab.yaml must not keep anybody from working: then every name is allowed."""
+    try:
+        said = {**read_yaml(LAB_FILE), **read_yaml(private_file(LAB_FILE))}.get("user_names") or {}
+        re.compile(str(said.get("pattern") or ""))
+        return NewName(**{k: str(said[k]) for k in ("called", "example", "pattern", "help") if said.get(k)}, only=tuple(str(n) for n in said.get("only") or ()))
+    except (OSError, ValueError, TypeError, AttributeError, re.error):
+        return NewName()
 
 
 def folder(cfg_path=None) -> Path:
@@ -110,10 +141,9 @@ def themes(user: str, root: Path) -> dict[str, dict]:
     return {str(name): t for name, t in own.items() if isinstance(t, dict)} if isinstance(own, dict) else {}
 
 
-def save(user: str, theme: str | None, root: Path, checksum: str | None = None, pin: str | None = None,
-         themes: dict | None = None) -> None:
-    """A new user, or another choice of one. None: as it was. pin, themes: empty for none any more."""
-    problem = check_name(user) or (rights.wrong(pin) if pin else "")
+def save(user: str, theme: str | None, root: Path, checksum: str | None = None, themes: dict | None = None) -> None:
+    """A new user, or another choice of one. None: as it was. themes: empty for none any more."""
+    problem = check_name(user)
     if problem:
         raise ValueError(problem)
     rights.check(user, root)
@@ -122,11 +152,9 @@ def save(user: str, theme: str | None, root: Path, checksum: str | None = None, 
         data = read_yaml(file)
     except (OSError, ValueError):  # it is made anew
         data = {}
-    given = {"theme": theme, "checksum": checksum, "pin": rights.hashed(pin) if pin else pin, "themes": themes}
+    given = {"theme": theme, "checksum": checksum, "themes": themes}
     data = {"theme": "", **data, **{k: v for k, v in given.items() if v is not None}, "name": user, "saved": now()}
     write(file, {k: v for k, v in data.items() if v or k == "theme"})  # also what is not known here stays
-    if pin:
-        rights.known(user, root)  # whoever makes it has not to enter it
 
 
 def now() -> str:

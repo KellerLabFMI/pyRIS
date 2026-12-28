@@ -1,6 +1,6 @@
 # rig4-ephys: to do
 
-**Planned, not installed yet** (told on 26 December 2026): there is no patch clamp on rig 4 now, but this is the rig for it. It is entered on Listener 1
+**Planned, not installed yet** (told on 26 December 2026): there is no patch clamp on rig 4 now, but this is the rig for it. It is entered on the Aux computer
 (rig4-2p-aux); which computer it will be on was not said, and can be changed: `machines` and `ephys` in `../rig4-2p/rig.yaml`, `ephys` in
 `../rig4-2p-aux/rig.yaml`. When it is installed, take `planned` out of `rig.yaml`.
 
@@ -24,7 +24,7 @@ one of the repository is for rig 2, and is where the signals of this file come f
       enter the two folders of this program there (Settings, General, *Folders with the ephys recordings*)
 - [ ] Running and VisualFlow of the VR controller of rig4-2p-aux are positions, not speeds: a rule that waits for the mouse to run needs the speed, which is not made yet
 - [ ] Light: which laser or LED, and its input for pulses (`pulse_outputs`)
-- [ ] Share the folder of the Main (rig4-2p) once in Windows and look at *Settings, Main and Listeners* on this computer: [how](../../../docs/setups-and-devices.md#main-and-listeners-on-several-computers)
+- [ ] Share the folder of the Main (rig4-2p) once in Windows and look at *Settings, Main and Aux* on this computer: [how](../../../docs/setups-and-devices.md#main-and-aux-on-several-computers)
 
 - [ ] The old patch clamp program of rig 2 had: command at Dev2/ao0, amplifier at Dev1/ai0 to ai2, start of the auxiliary recorder at Dev1/port0/line5 to
       line7, opto trigger at line8, air puff or mismatch trigger at line3 and line4 (LabVIEW settings of rig 2). Only a hint for the wiring here

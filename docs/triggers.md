@@ -5,7 +5,7 @@ A stimulation module, an air puff, water or an event of your own can wait for a 
 - **Stimulation:** choose it on the page [Stimulation](stimulation.md), panel *Starts with*.
 - **Behaviour events:** choose it on the page *Training*, view [Behaviour events](#behaviour-events), panel *Given when*. The air puff is also on the page [*Sensory stimuli*](stimulation.md#air-puff).
 
-Triggers are found by the program with the [auxiliary recorder](auxiliary-and-vr.md#auxiliary-recorder), so the line has to be on that computer, usually the Listener. In the other programs
+Triggers are found by the program with the [auxiliary recorder](auxiliary-and-vr.md#auxiliary-recorder), so the line has to be on that computer, usually the Aux computer. In the other programs
 everything starts with the recording. What they record can be used all the same, see [What can be used](#what-can-be-used).
 
 > **Tried with simulated devices only.** Look at each trigger with an oscilloscope before an animal is connected. What to check is in the `TODO.md` of each setup.
@@ -144,7 +144,7 @@ If 5 ms is too late, use the closed loop of the [ephys program](ephys.md#closed-
 
 ## Data of other computers
 
-What is recorded on Main or on another Listener can start something here. The computers need a network cable to the same network.
+What is recorded on Main or on another Aux computer can start something here. The computers need a network cable to the same network.
 
 1. In each program that has the data: *Settings, Triggers*, *Give the data of this program to other computers*.
 2. At the computer with the line: enter the names of the others in *Computers whose data can start something here*, with `;` between them. `localhost` stands for other pyRIS programs on this computer.
