@@ -191,6 +191,9 @@ are laid on the first one, so their counts are averages of neighbouring pixels; 
 
 *Auto ROIs* below the images of the data viewer lays a whole template of ROIs over the brain, for example a grid.
 
+- **As in an earlier recording:** if a template was used in a recording of the same animal on this computer, the next one is placed there again by the blood vessels, without a network, also another template. If they
+  do not fit clearly, nothing is moved. For this pyRIS keeps a mean image and the place in `data/placed_templates`. Enter the mouse ID when you record: without it only the last three recordings of the setup that have
+  none either are compared.
 - **By a network:** answer a quest [Place a template](quests.md#place-a-template) and train it. Its template then comes first in the list and is placed when the window opens. If the network is not sure,
   nothing is moved.
 - **By hand:** also for a template that comes with pyRIS, or a file (*Open*). Drag it, then hold Shift and drag to turn and enlarge it around the cross. The buttons, the arrow keys, and

@@ -15,7 +15,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE, set_kind
 
-from ..engine.quests import auto_rois, look, sources, template
+from ..engine.quests import auto_rois, look, placed_before, sources, template
 from ..engine.quests.own_making import mean_of_movie
 from . import theme
 from .image_panel import transform
@@ -62,6 +62,8 @@ class PlaceWindow(LayWindow):
         self.choice: auto_rois.Choice | None = None
         self._laid = False  # by the user or a network: another template goes to the same place of the brain
         self._before: list = []  # (where it lay, what was done), to take back
+        self._earlier: list = []  # placed_before.Before, in which this template has a place
+        self._carried = None  # where it was put by the vessels of an earlier recording
         self._last: dict = {}  # {(setup, template): where it was used last, for an image whose longer side is 1}
         self._ready, self._files, self._lab = auto_rois.ready(), [], []
         self._folder, self._looks = None, None  # the thread that looks for the quests of the lab
@@ -165,7 +167,7 @@ class PlaceWindow(LayWindow):
             return
         self._folder, self._lab = got["folder"], got["lab"]
         self._list()
-        if not self._touched and self._lab and self._lab[0].trained:
+        if not self._touched and self._carried is None and self._lab and self._lab[0].trained:
             self._choose(self._lab[0])
             self._find()
 
@@ -188,7 +190,7 @@ class PlaceWindow(LayWindow):
     def _chosen_by_hand(self) -> None:
         self._touched = True
         choice = self._choices()[self.which.currentIndex()]
-        if self._choose(choice) and choice.trained and not self._laid:
+        if self._choose(choice) and self._can_find() and not self._laid:
             self._find()
 
     def _choose(self, choice) -> bool:
@@ -203,6 +205,9 @@ class PlaceWindow(LayWindow):
         self._laid = there is not None or bool(self._images) and self._key() in self._last
         self.which.setCurrentIndex(self._choices().index(choice))
         self._name_areas()
+        self._earlier = placed_before.of(self._setup(), self._rec.mouse, choice.title, rois) if self._rec is not None else []
+        same = self._carried is not None and np.array_equal(self._carried, self.lies)
+        self._carried = there + auto_rois.CORNER if same and there is not None else None
         for w in self._words:
             self.vb.removeItem(w)
         self._words = [pg.TextItem(name, anchor=(0.5, 1.4)) for name, _at in rois.marks]
@@ -245,7 +250,7 @@ class PlaceWindow(LayWindow):
     def _take(self, rec) -> None:
         self._stop()
         self._rec, self._images, self._picture, self._before, self.pin, self.lies = rec, {}, {}, [], None, None
-        self._touched = self._laid = False
+        self._touched, self._laid, self._carried = False, False, None
         self.image.clear()
         self._place()
         self._read()
@@ -273,7 +278,7 @@ class PlaceWindow(LayWindow):
         self._draw()
         self.vb.autoRange(padding=0.02)
         self._choose(self.choice if self.choice in self._choices() else self._choices()[0])
-        if self.choice.trained:
+        if self._can_find():
             self._find()
         else:
             self._look()
@@ -293,15 +298,32 @@ class PlaceWindow(LayWindow):
         if not self._images:
             self._read()
             return
-        image, choice, folder = self._images[0], self.choice, self._folder
+        image, choice, folder, rois, earlier = self._images[0], self.choice, self._folder, self.rois, self._earlier
 
-        def then(found):
-            if found.good:
+        def do(work, stop):
+            for k, before in enumerate(earlier):
+                lies = before.on(image, choice.title, rois, stop, lambda share, k=k: work.__setitem__("share", (k + share) / len(earlier)))
+                if lies is not None:
+                    return before, lies
+            return None, auto_rois.find(image, choice, folder, stop) if choice.trained else None
+
+        def then(got):
+            before, found = got
+            if before is not None:
+                self._put(found)
+                self._carried = self.lies
+                self.said("ok", f"At the same place as in {before.base}, by the blood vessels. Check it, and put it right by hand if needed")
+            elif found is None:
+                self.said("warning", "The blood vessels do not say clearly where it was in the earlier recordings, so nothing was moved. Place it by hand")
+            elif found.good:
                 self._put(found.placed)
                 self.said("ok", "Placed by the network. Check it, and put it right by hand if needed")
             else:
                 self.said("warning", "The network is not sure where it lies, so nothing was moved. Place it by hand")
-        self._do("Placing the template", lambda work, stop: auto_rois.find(image, choice, folder, stop), then)
+        self._do("Placing the template", do, then)
+
+    def _can_find(self) -> bool:
+        return bool(self._earlier) or self.choice is not None and self.choice.trained
 
     # ------------------------------------------------------------------ by hand
     def _put(self, lies, again: str = "") -> None:
@@ -368,10 +390,9 @@ class PlaceWindow(LayWindow):
 
     def _enable(self) -> None:
         ready = self._work is None and bool(self._images)
-        trained = self.choice is not None and self.choice.trained
-        self.find_btn.setEnabled(ready and trained)
-        self.find_btn.setToolTip("A network that your lab has trained in a quest looks for its place. Check it afterwards" if trained else
-                                 "There is no network for this template yet. Answer its quest (Place a template) on the page Quests, then train one")
+        self.find_btn.setEnabled(ready and self._can_find())
+        self.find_btn.setToolTip("By the blood vessels to its place in an earlier recording of this animal, or else by the network of your lab. Check it afterwards" if self._can_find() else
+                                 "It was not used in a recording of this animal yet, and there is no network for this template. Place it by hand: the next recording begins from there")
         for b in (self.which, self.file_btn, *self.tools.values()):
             b.setEnabled(ready)
         self.use_btn.setEnabled(ready and self.lies is not None)
@@ -382,6 +403,11 @@ class PlaceWindow(LayWindow):
     def _use(self) -> None:
         self._last[self._key()] = self.lies / (*[max(self._images[0].shape)] * 4, 1)
         self.placed.emit(auto_rois.regions(self.named, self.lies))
+        if self._carried is None or not np.array_equal(self._carried, self.lies):  # else it is there already, from the recording before
+            try:
+                placed_before.keep(self._setup(), self._rec.mouse, self._rec.base, self._images[0], self.choice.title, self.rois, self.lies)
+            except OSError as error:
+                self.said("warning", f"In use, but its place could not be kept for the next recording of this animal: {error}")
         self._enable()
 
     def _remove(self) -> None:

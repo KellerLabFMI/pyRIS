@@ -223,3 +223,67 @@ def test_shared_folder_away_and_recording(monkeypatch, opened):
     monkeypatch.setattr(w.player, "busy", lambda: True)
     w._look()
     assert w._looks is None
+
+
+# ------------------------------------------------------------------ the same animal on another day
+def test_the_same_animal_again(tmp_path):
+    from test_coregister import SIZE, brain, move
+    from pyris.engine import coregister
+    from pyris.engine.quests import placed_before as before
+    grid, other = (template.made(recipe.rois(r), 1.0) for r in (GRID, recipe.Recipe("Other", grid=recipe.Grid(2, 2, 0.4, 0.1), marks=(("Lambda", 0.3, -1),))))
+    plain = template.made(recipe.rois(GRID))  # its size is not known, so it has no place on the brain
+    lies, day = np.array([70, 12, 170, 190, 1.0]), move(4, 1.02, 9, -7)
+    before.keep("rig", "M1", "S1-T1", brain(), "Grid", grid, lies)
+    assert before.of("rig", "M2", "Grid", grid) == before.of("rig2", "M1", "Grid", grid) == before.of("rig", "", "Grid", grid) == []
+    (found,) = before.of("rig", "M1", "Grid", grid)
+    now = found.on(brain(day), "Grid", grid)
+    z = np.array([1 + 1j, -1 + 1j, -1 - 1j])
+    assert np.abs(template.on_image(z, now) - coregister.moved(template.on_image(z, lies), day)).max() < 2.5
+    # another template at the same place of the brain, and none that has no place there
+    there = before.of("rig", "M1", "Other", other)[0].on(brain(day), "Other", other)
+    assert np.allclose(there, template.carried(now, grid, other), atol=1e-3)
+    assert before.of("rig", "M1", "Plain", plain) == []
+    assert found.on(brain(seed=5), "Grid", grid) is None and found.on(np.zeros((SIZE, SIZE)), "Grid", grid) is None
+    # a large image is kept smaller; the oldest go; a damaged file is as none
+    before.keep("rig", "M3", "S1-T5", np.kron(brain(), np.ones((4, 4))), "Plain", plain, lies * (4, 4, 4, 4, 1))
+    (large,) = before.of("rig", "M3", "Plain", plain)
+    assert max(large.image.shape) <= 1024 and np.allclose(large.on(np.kron(brain(day), np.ones((4, 4))), "Plain", plain) / (4, 4, 4, 4, 1), now, atol=1.5)
+    for k in range(2, 7):
+        before.keep("rig", "M1", f"S1-T{k}", brain(), "Grid", grid, lies)
+        time.sleep(0.02)
+    assert [b.base for b in before.of("rig", "M1", "Grid", grid)] == ["S1-T6", "S1-T5", "S1-T4"]
+    next(before.FOLDER.glob("*S1-T6.npz")).write_bytes(b"x")
+    assert [b.base for b in before.of("rig", "M1", "Grid", grid)] == ["S1-T5", "S1-T4"]
+
+
+def test_the_window_puts_it_there_again(monkeypatch, opened):
+    from pyris.engine import coregister
+    from pyris.engine.quests import placed_before as before
+    monkeypatch.setattr(sources, "shared_folder", lambda: (None, False))
+    shift = np.array([1, 0, 6, -4, 0.0])
+    monkeypatch.setattr(coregister, "find", lambda first, other, stop, step: coregister.Found(shift, 0.8, 0.5, True))
+    page = opened
+    w = ready(page)
+    assert not w.find_btn.isEnabled()
+    grid = [c.title for c in w._choices()].index(next(c.title for c in auto_rois.ready() if "818" in c.title))
+    w.which.setCurrentIndex(grid)
+    w._chosen_by_hand()
+    w._turn(3, 0.9)
+    lies = w.lies
+    w.use_btn.click()
+    assert len(list(before.FOLDER.glob("*.npz"))) == 1
+    w.close()
+    page.open(page._rec.entry)
+    until(lambda: page._rec is not None and page.place_btn.isEnabled())
+    w = ready(page)
+    until(lambda: w._work is None)
+    assert "by the blood vessels" in w.status._label.text() and "S1-T1" in w.status._label.text() and w.find_btn.isEnabled()
+    assert np.allclose(w.lies - lies, (0, 0, 6, -4, 0), atol=0.01)
+    kept = [p.read_bytes() for p in before.FOLDER.glob("*.npz")]
+    w.which.setCurrentIndex(w.which.findText(next(c.title for c in auto_rois.ready() if "EEG electrodes" in c.title and "Rings" not in c.title)))
+    w._chosen_by_hand()
+    w.use_btn.click()
+    assert [p.read_bytes() for p in before.FOLDER.glob("*.npz")] == kept  # only carried over
+    w._arrow(1 + 0j)
+    w.use_btn.click()
+    assert [p.read_bytes() for p in before.FOLDER.glob("*.npz")] != kept

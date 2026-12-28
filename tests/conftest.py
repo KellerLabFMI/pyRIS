@@ -95,6 +95,15 @@ def only_the_networks_of_pyris(tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def no_templates_placed_before(tmp_path_factory):
+    """No test finds or leaves places of templates in data/ of this checkout. Gives the folder that is used instead."""
+    from pyris.engine.quests import placed_before
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(placed_before, "FOLDER", tmp_path_factory.mktemp("placed") / "templates")
+        yield placed_before.FOLDER
+
+
+@pytest.fixture(autouse=True)
 def last_settings_stay():
     """A window that a test opens from rigs/ does not write its last settings there: they may be those of the setup of this computer."""
     from pyris.engine import config
