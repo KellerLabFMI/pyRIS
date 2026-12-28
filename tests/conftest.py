@@ -210,10 +210,10 @@ def own_notes(tmp_path_factory):
 def no_other_recording(tmp_path_factory):
     """Neither the recording of a test before, nor one of other tests or of pyRIS on the same computer, makes the data viewer wait here."""
     from pyris.engine import accounts, helpers
-    folder = tmp_path_factory.mktemp("recording")
+    folder, opened = tmp_path_factory.mktemp("recording"), tmp_path_factory.mktemp("open")  # whatever is new in the first one counts as a recording
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(helpers, "_marks", lambda: folder)
-        patch.setattr(accounts, "_folder", lambda: folder / "open")
+        patch.setattr(accounts, "_folder", lambda: opened)
         patch.setattr(helpers, "_here", {})
         patch.setattr(helpers, "_elsewhere", False)
         yield

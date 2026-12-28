@@ -373,4 +373,3 @@ def _choices(new: dict) -> dict:
                 except _No:
                     pass
     return out
-
