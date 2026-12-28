@@ -1439,9 +1439,16 @@ the middle of the 41.7 µs of a line. Both channels are always sent, one 32 bit 
 compares the driver with the real bitfiles if `PYRIS_BITFILES` names their folder (they are not in this repository).
 
 **Line offset.** Samples added to `digitizer.start_delay`. One sample more moves the lines of one direction to the left and those
-of the other to the right, so the two are 2 / `samples_per_pixel` pixels further apart. *Measure* compares every second line
-with the mean of its neighbours (`scan.line_shift`) and refuses if they are not alike. It can change in live view, not during a
+of the other to the right, so the two are 2 / `samples_per_pixel` pixels further apart. *Measure phase* compares every second line
+with the mean of its neighbours (`scan.line_shift`) and refuses if they are not alike. Before that the lines are smoothed over 5 pixels and their mean over 51 is
+taken away: with brightness that changes slowly along the lines, and is not quite the same in both directions, the shift came out wrong by some tenths of a pixel. It can change in live view, not during a
 recording. The `.ini` has the sum in `CRS.startdelay` and the offset in `pyris.line_offset`.
+
+`twophoton/lines.py` uses the same comparison twice more, for the screen only. In live view `PhaseWatch` adds up 15 images every 10 s and compares their lines in
+a thread of its own; the window says so after two measurements above 0.5 pixels that agree, and never while something is recorded. In the Data viewer the
+`Player` measures one shift per recording in the thread that also calculates the medians (20 moments of 30 images; the first and the second half must agree within
+0.4 pixels, otherwise nothing is moved), gives way to a recording, and moves each direction by half of it in the thread that reads the images. A
+file is left alone if its lines were averaged or if its frames have an odd number of lines, because the directions then change places in every frame.
 
 **What is recorded** (`acquisition.py`). A list of segments, each a number of rounds at one depth (a round: one frame of each piezo
 layer). A thread moves the stage and sets power and gain; then the acquisition process saves the wanted number of frames,
