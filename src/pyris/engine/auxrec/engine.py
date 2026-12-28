@@ -298,6 +298,13 @@ class AuxRecEngine(StartsUp):
         if not self.simulated and self.leader_file is None and self.host is None:
             self._msg("The shared folder of the Main is not known (Settings, Main and Listeners): recordings will only get temporary names.", "WARN")
         self.board.start(folder)
+        try:
+            self._begin_to_listen()
+        except Exception:
+            self.board.stop()  # nobody would take its samples
+            raise
+
+    def _begin_to_listen(self) -> None:
         rate = self.board.rate
         self.follower.restart()
         if self.giver is not None:

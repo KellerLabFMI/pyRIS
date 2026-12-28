@@ -267,3 +267,23 @@ def test_another_follower_goes_on_with_the_numbers(tmp_path):
     assert (look := third.rise(True)).done.wait(5) and look.number == 8
 
 
+
+
+def test_a_start_that_fails_leaves_nothing_running(run, tmp_path):
+    e = run(AuxRecEngine, slow(config(tmp_path), first_s=100.0))
+    begins, e.stim.listen = e.stim.listen, lambda: 1 / 0
+    with pytest.raises(ZeroDivisionError):
+        e.listen()
+    assert e.board._head[1] and not e.listening  # it has stopped reading
+    e.stim.listen = begins
+    e.listen()
+    assert e.listening
+
+
+def test_lights_that_do_not_come_back_do_not_keep_the_recorder(run, tmp_path):
+    e = run(PhotometryEngine, slow(photometry(tmp_path), first_s=100.0))
+    e.listen()
+    e.lights.open = lambda: 1 / 0
+    e.board.process.kill()
+    until(lambda: any("Listening again" in text for *_, text in e.log) and e.listening)
+    assert any("The lights cannot be used" in text for *_, text in e.log) and not e.lights.is_on

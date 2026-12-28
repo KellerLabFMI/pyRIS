@@ -178,7 +178,10 @@ class PhotometryEngine(AuxRecEngine):
 
     def _reopen(self) -> None:
         if self.board.gone:  # its lights were there as well
-            self.lights.open()
+            try:
+                self.lights.open()
+            except Exception as error:  # the recorder works without them
+                self._msg(f"The lights cannot be used: {error}", "ERROR")
         super()._reopen()
 
     def _told_again(self) -> None:
