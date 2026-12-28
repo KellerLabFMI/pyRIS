@@ -24,16 +24,14 @@ from ...engine.behaviour.small import part_of
 from ...engine.behaviour.trackers import PUPIL, SHAPE
 from ...engine.behaviour.training import set_name
 from ...engine.config import LAB_REPO
-from ...engine.files import SPACE, FolderWatch
 from .. import pages_part, shared_part, tables, theme
 from ..auxrec.page import as_page
-from ..base_window import BaseWindow
 from ..detach import seen
 from ..image_panel import ImagePanel
+from ..listening import ListeningWindow
 from ..log_panel import LogPanel
 from ..plots import Axis, name_beside
 from ..quests.place import Finished
-from ..recording_list import RecordingsPanel
 from ..settings_page import LIVE, RESTART, SettingsPage, _Field as F, file_limit, nwb_file
 from ..stim_trace import StimStrip, StimSwitch
 from ..triggers import share
@@ -180,12 +178,11 @@ class LowAxis(Axis):
         return [(step, first)]
 
 
-class BehaviourWindow(BaseWindow):
+class BehaviourWindow(ListeningWindow):
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
     DRAWN_S = 0.05  # what the inputs and the lines with a state show; the image as often as the recording leaves room for it (engine/behaviour/room.py)
     TRACES_S = 0.15  # the plots and the numbers beside them
 
-    host_state = None  # in the top bar of the window that this one is a page of
     tile, told = None, None  # with several cameras on this computer: its image beside those of the others, and what is called after each look (together.py)
     said = ("busy", "Connecting")  # what it does, as shown last
 
@@ -197,7 +194,6 @@ class BehaviourWindow(BaseWindow):
         self.resize(1600, 1000)
         self._auto = True  # listen as soon as the devices are connected
         self._drawn = self._imaged = self._traced = 0.0
-        self._listed = 0
         self.finished = Finished(engine, set_name(engine.cfg))
         self._count = -1  # of the image on the screen
         self._drawing = ""  # the region that is being drawn, a key of REGIONS
@@ -220,7 +216,8 @@ class BehaviourWindow(BaseWindow):
         self.regions: dict[str, tuple] = {}
         self._build_recording()
         self._build_tracking()
-        self._build_list()
+        self.left.addWidget(self._recordings_panel(), 1)
+        self.table.setMinimumHeight(100)
         row.addWidget(scroll)
         right = QtWidgets.QVBoxLayout()
         right.setSpacing(SIZE["gap"])
@@ -241,11 +238,6 @@ class BehaviourWindow(BaseWindow):
         self._show_regions()
         self._start()
 
-    @property
-    def connecting(self) -> bool:
-        """It will listen in a moment. A recording that starts now would begin without it."""
-        return self._auto or self.engine.starting
-
     def as_page(self) -> None:
         """Into the page Behaviour camera of another window."""
         as_page(self)
@@ -255,17 +247,13 @@ class BehaviourWindow(BaseWindow):
         """The name of this camera where there are several."""
         return str(self.cfg["rig"].get("called") or "").strip() or f"Camera {self.cfg['save']['ending']}"
 
+    @property
+    def words(self) -> tuple[str, str]:
+        return "Behaviour", f"Behaviour camera{f', {self.called}' if self.engine.others else ''}"
+
     def _show_state(self, kind: str, words: str) -> None:
         super()._show_state(kind, words)
         self.said = kind, words
-        if self.host_state is not None:
-            self.host_state.set_status(kind, f"Behaviour: {words[0].lower()}{words[1:]}")
-
-    def _problem(self, message):
-        """Also where the user is, if that is another page of the window around this one."""
-        super()._problem(message)
-        if self.host is not None and not seen(self.record_page):
-            self.host._problem(f"Behaviour camera{f', {self.called}' if self.engine.others else ''}: {message}")
 
     # ------------------------------------------------------------------ parts of the window
     def _build_toolbar(self):
@@ -383,12 +371,7 @@ class BehaviourWindow(BaseWindow):
                                   "its own; its clicked images and networks belong to it")
         self.word_edit.editingFinished.connect(self._ending_changed)
         g.body.addWidget(theme.form_field("Word in the names of the files", self.word_edit))
-        self.folder_edit = theme.PathEdit(str(self.cfg["save_folder"]))
-        self.folder_edit.editingFinished.connect(self._folder_changed)
-        g.body.addWidget(theme.form_field("Save folder", theme.folder_row(self.folder_edit, self._choose_folder)))
-        self.folder_watch = FolderWatch()
-        self.folder_free = theme.Status(short=True)
-        g.body.addWidget(self.folder_free)
+        self._add_folder(g.body, str(self.cfg["save_folder"]))
 
     def _build_tracking(self):
         g = self._group("Live tracking")
@@ -499,12 +482,6 @@ class BehaviourWindow(BaseWindow):
         box.valueChanged.connect(lambda v: self._tracking(**({of: {key: v}} if of else {key: v})))
         self.numbers[f"arena.{key}" if of == "arena" else key] = box
         return box
-
-    def _build_list(self):
-        g = RecordingsPanel(("name", "started", "duration", "status"), "Made since the program started, newest first", kind="Recordings since the start")
-        self.table = g.table
-        self.table.setMinimumHeight(100)
-        self.left.addWidget(g, 1)
 
     def _build_image(self):
         g = theme.Panel("Behaviour camera")
@@ -624,18 +601,10 @@ class BehaviourWindow(BaseWindow):
         self._count = -1  # draw the points again
 
     def _build_footer(self):
-        f = QtWidgets.QFrame()
-        set_kind(f, "bar")
-        lay = QtWidgets.QHBoxLayout(f)
-        lay.setSpacing(2 * SIZE["gap"])
         self.f_camera, self.f_rate, self.f_queue, self.f_dropped, self.f_size, self.f_disk = (theme.label("–", "numbers") for _ in range(6))
         self.f_size.setToolTip("From the newest recording")
-        for words, value in (("Camera", self.f_camera), ("Images", self.f_rate), ("Write queue", self.f_queue), ("Lost", self.f_dropped),
-                             ("Files", self.f_size), ("Disk free", self.f_disk)):
-            lay.addWidget(theme.label(words))
-            lay.addWidget(value)
-        lay.addStretch(1)
-        return f
+        return self._numbers_bar({"Camera": self.f_camera, "Images": self.f_rate, "Write queue": self.f_queue, "Lost": self.f_dropped,
+                                  "Files": self.f_size, "Disk free": self.f_disk})[0]
 
     # ------------------------------------------------------------------ what the user does
     def _params(self):
@@ -775,21 +744,6 @@ class BehaviourWindow(BaseWindow):
         if ms:
             self.engine.set_exposure(ms)
 
-    def _folder_changed(self):
-        folder = self.folder_edit.text().strip()
-        if folder == self.cfg["save_folder"]:
-            return
-        self.cfg["save_folder"] = folder
-        self._disk_t = 0.0
-        if self.engine.listening:
-            self._flash("The new save folder counts from the next Listen on.")
-
-    def _choose_folder(self):
-        path = QtWidgets.QFileDialog.getExistingDirectory(self, "Save folder", str(self.engine.folder()))
-        if path:
-            self.folder_edit.setText(path)
-            self._folder_changed()
-
     def _listen(self):
         if not self.engine.ready:
             self._auto = True
@@ -799,21 +753,6 @@ class BehaviourWindow(BaseWindow):
             self.engine.listen()
         except Exception as error:
             self._problem(error)
-
-    def _stop(self):
-        self._auto = False
-        if self.engine.state == "recording":
-            box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, "Stop listening", "A recording is running. End it now?", parent=self)
-            box.setInformativeText("What was recorded so far is kept. The rest of this recording will be missing.")
-            end = box.addButton("End recording", QtWidgets.QMessageBox.ButtonRole.DestructiveRole)
-            set_kind(end, "danger")
-            go_on = box.addButton("Go on recording", QtWidgets.QMessageBox.ButtonRole.RejectRole)
-            box.setDefaultButton(go_on)
-            box.setEscapeButton(go_on)
-            box.exec()
-            if box.clickedButton() is not end:
-                return
-        self.engine.stop()
 
     # ------------------------------------------------------------------ regions
     def _region(self, key):
@@ -1017,12 +956,6 @@ class BehaviourWindow(BaseWindow):
                 room = max(0.05 * (top - low), 0.5)
                 plot.setYRange(low - room, top + room, padding=0)
 
-    def _show_list(self):
-        done = self.engine.recordings
-        if len(done) != self._listed:
-            self._listed = len(done)
-            self.table.set_recordings([{**r, "duration_s": r["seconds"]} for r in reversed(done)])
-
     def _show_slow(self):
         e = self.engine
         self.stack_id_state.set(*e.stack_id_state())
@@ -1039,11 +972,6 @@ class BehaviourWindow(BaseWindow):
             self.exposure.setEnabled(e.camera["exposure_range"] is not None)
             self.exposure.blockSignals(False)
         self._show_size()
-        free = SPACE.of(e.folder())[1]
-        self.f_disk.setText("–" if free is None else f"{free / 1e9:,.0f} GB")
-        if self.cfg["save_folder"]:
-            self.folder_free.set(*self.folder_watch.state(e.folder(), float(self.cfg["min_free_disk_gb"])))
-        else:
-            self.folder_free.set("error", "Enter a save folder.")
+        self._show_room(bool(self.cfg["save_folder"]))
         self._show_profile()
 

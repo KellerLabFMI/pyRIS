@@ -14,7 +14,6 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, icon, plot_pen, set_kind
 
-from ...engine.files import SPACE, FolderWatch
 from ...drivers import choices
 from ...engine.auxrec.outside import there
 from ...engine.auxrec.settings import LONGEST_S, START_IN, saves
@@ -22,14 +21,13 @@ from ...engine.licks import mcu
 from ...engine.licks.harpboard import COPIES, LIMITS, output_problems, problems
 from ...engine.sampling import SHORT_US, n_channels, what_to_know, whole
 from .. import computers, pages_part, shared_part, theme
-from ..base_window import BaseWindow
 from ..behaviour.page import BehaviourPage
 from ..borders import SIDE, Borders
 from ..detach import seen
 from ..limit_tip import LimitTip
+from ..listening import ListeningWindow
 from ..log_panel import LogPanel
 from ..plots import name_beside
-from ..recording_list import RecordingsPanel
 from ..sensory_page import SensoryPage
 from ..settings_page import RESTART, SettingsPage, _Field as F, nwb_file, own_ending
 from ..stim_page import StimPage
@@ -207,13 +205,12 @@ def sections(cfg: dict) -> list[tuple]:
             F(("analog_in", "buffer_s"), "Memory of the driver", "float", lo=1, hi=600, decimals=0, suffix=" s")])]
 
 
-class AuxRecWindow(BaseWindow):
+class AuxRecWindow(ListeningWindow):
     HERE = "aux"
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
     FIRST_PAGE = "Record"
     DRAWN_S = 0.1
 
-    host_state = None  # in the top bar of the window that this one is a page of
 
     def __init__(self, engine, host=None):
         """host: the window with the page Auxiliary recorder (page.py) that shows this one."""
@@ -223,14 +220,13 @@ class AuxRecWindow(BaseWindow):
         self.resize(1400, 900)
         self._auto = True  # listen as soon as the board is connected
         self._drawn = 0.0
-        self._listed = 0
         self.record_page = page = Borders(SIDE, "columns")
         side = QtWidgets.QWidget()
         self.left = QtWidgets.QVBoxLayout(side)
         self.left.setContentsMargins(0, 0, 0, 0)
         self.left.setSpacing(SIZE["gap"])
         self._build_recording()
-        self._build_list()
+        self.left.addWidget(self._recordings_panel(), 1)
         page.add(side, 440)
         page.add(self._build_signals(), share=1)
         self.log = LogPanel(engine)
@@ -265,11 +261,6 @@ class AuxRecWindow(BaseWindow):
         self.outer.addWidget(self._build_footer())
         self._start()
 
-    @property
-    def connecting(self) -> bool:
-        """It will listen in a moment. A recording that starts now would begin without it."""
-        return self._auto or self.engine.starting
-
     def done_share(self) -> None:
         """Nobody knows: a recording lasts as long as the start trigger."""
 
@@ -277,18 +268,11 @@ class AuxRecWindow(BaseWindow):
         """Into the page Auxiliary recorder of another window."""
         as_page(self)
 
-    def _show_state(self, kind: str, words: str) -> None:
-        super()._show_state(kind, words)
-        if self.host_state is not None:
-            self.host_state.set_status(kind, f"Aux: {words[0].lower()}{words[1:]}")
-
-    def _problem(self, message):
-        """Also where the user is, if that is another page of the window around this one."""
-        super()._problem(message)
-        if self.host is not None and not seen(self.record_page):
-            self.host._problem(f"Auxiliary recorder: {message}")
-
     # ------------------------------------------------------------------ parts of the window
+    @property
+    def words(self) -> tuple[str, str]:
+        return "Aux", "Auxiliary recorder"
+
     def _sections(self) -> list[tuple]:
         return sections(self.cfg)
 
@@ -332,18 +316,7 @@ class AuxRecWindow(BaseWindow):
             setattr(self, key, box)
             cells.append(theme.form_field(words, box))
         g.body.addLayout(theme.side_by_side(*cells))
-        self.folder_edit = theme.PathEdit(str(self.cfg["save_folder"]))
-        self.folder_edit.editingFinished.connect(self._folder_changed)
-        g.body.addWidget(theme.form_field("Save folder", theme.folder_row(self.folder_edit, self._choose_folder)))
-        self.folder_watch = FolderWatch()
-        self.folder_free = theme.Status(short=True)
-        g.body.addWidget(self.folder_free)
-
-    def _build_list(self):
-        g = RecordingsPanel(("name", "started", "duration", "status"), "Made since the program started, newest first",
-                            kind="Recordings since the start")
-        self.table = g.table
-        self.left.addWidget(g, 1)
+        self._add_folder(g.body, str(self.cfg["save_folder"]))
 
     def _build_signals(self):
         g = theme.Panel("Signals")
@@ -431,35 +404,12 @@ class AuxRecWindow(BaseWindow):
         self._show_profile()
 
     def _build_footer(self):
-        f = QtWidgets.QFrame()
-        set_kind(f, "bar")
-        lay = QtWidgets.QHBoxLayout(f)
-        lay.setSpacing(2 * SIZE["gap"])
         self.f_board, self.f_rate, self.f_disk = (theme.label("–", "numbers") for _ in range(3))
-        for words, value in (("Board", self.f_board), ("Rate per channel", self.f_rate), ("Disk free", self.f_disk)):
-            lay.addWidget(theme.label(words))
-            lay.addWidget(value)
-        lay.addStretch(1)
-        return f
+        return self._numbers_bar({"Board": self.f_board, "Rate per channel": self.f_rate, "Disk free": self.f_disk})[0]
 
     # ------------------------------------------------------------------ what the user does
     def _params(self):
         """Every input writes its setting at once."""
-
-    def _folder_changed(self):
-        folder = self.folder_edit.text().strip()
-        if folder == self.cfg["save_folder"]:
-            return
-        self.cfg["save_folder"] = folder
-        self._disk_t = 0.0
-        if self.engine.listening:
-            self._flash("The new save folder counts from the next Listen on.")
-
-    def _choose_folder(self):
-        path = QtWidgets.QFileDialog.getExistingDirectory(self, "Save folder", str(self.engine.folder()))
-        if path:
-            self.folder_edit.setText(path)
-            self._folder_changed()
 
     def _listen(self):
         if self.engine.device is None:
@@ -470,22 +420,6 @@ class AuxRecWindow(BaseWindow):
             self.engine.listen()
         except Exception as error:
             self._problem(error)
-
-    def _stop(self):
-        self._auto = False
-        if self.engine.state == "recording":
-            box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, "Stop listening",
-                                        "A recording is running. End it now?", parent=self)
-            box.setInformativeText("What was recorded so far is kept. The rest of this recording will be missing.")
-            end = box.addButton("End recording", QtWidgets.QMessageBox.ButtonRole.DestructiveRole)
-            set_kind(end, "danger")
-            go_on = box.addButton("Go on recording", QtWidgets.QMessageBox.ButtonRole.RejectRole)
-            box.setDefaultButton(go_on)
-            box.setEscapeButton(go_on)
-            box.exec()
-            if box.clickedButton() is not end:
-                return
-        self.engine.stop()
 
     # ------------------------------------------------------------------ display
     def _tick(self):
@@ -551,21 +485,10 @@ class AuxRecWindow(BaseWindow):
         plot.setXRange(-self.seconds.value(), 0, padding=0)
         plot.setYRange(low - room, top + room, padding=0)
 
-    def _show_list(self):
-        done = self.engine.recordings
-        if len(done) != self._listed:
-            self._listed = len(done)
-            self.table.set_recordings([{**r, "duration_s": r["seconds"]} for r in reversed(done)])
-
     def _show_slow(self):
         e = self.engine
         self.leader_state.set(*e.leader_state())
         self.f_board.setText(e.label or "–")
         self.f_rate.setText(f"{e.rate:,.0f} Hz")
-        free = SPACE.of(e.folder())[1]
-        self.f_disk.setText("–" if free is None else f"{free / 1e9:,.0f} GB")
-        if self.cfg["save_folder"]:
-            self.folder_free.set(*self.folder_watch.state(e.folder(), float(self.cfg["min_free_disk_gb"])))
-        else:
-            self.folder_free.set("error", "Enter a save folder.")
+        self._show_room(bool(self.cfg["save_folder"]))
         self._show_profile()
