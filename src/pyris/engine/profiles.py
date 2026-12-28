@@ -19,7 +19,7 @@ from pathlib import Path
 import yaml
 
 from . import users
-from .config import DEFAULT_CONFIG_PATH, _merge, apply_lab, complete, defaults, load_config, read_rig
+from .config import DEFAULT_CONFIG_PATH, YAML_LOADER, _merge, apply_lab, complete, defaults, load_config, read_rig
 from .users import check_name  # noqa: F401  of one part of the name
 
 # what describes the rig, not the user: differences are shown before a profile is opened
@@ -79,7 +79,7 @@ def read(name: str, cfg_path=None) -> dict:
     """The file: name, saved, config, optics. ValueError when it cannot be used."""
     p = _file(name, cfg_path)
     try:
-        data = yaml.safe_load(p.read_text(encoding="utf-8"))
+        data = yaml.load(p.read_text(encoding="utf-8"), Loader=YAML_LOADER)
     except FileNotFoundError:
         raise ValueError(f"There is no profile {title(name)}.") from None
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:
