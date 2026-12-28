@@ -207,7 +207,8 @@ def not_used(rig: Rig) -> str:
     said = [f"{private_file(rig.path)}: not used, because nothing with this name runs on the computer of {rig.id}: {', '.join(wrong)} (under parts)."] if wrong else []
     if new := labformats.unknown(config.read_yaml(file := config.lab_file(rig.path)), config.read_rig(rig.path)):
         said.append(f"{file}: not used, because this version of pyRIS does not know it: {', '.join(new)} (under formats).")
-    return " ".join(said)
+    from .drivers import own_devices, own_folder
+    return " ".join(said + own_devices(*own_folder())[1])
 
 
 def last_choice(folder: Path | None = None) -> dict:

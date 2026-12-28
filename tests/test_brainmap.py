@@ -154,6 +154,19 @@ def test_more_sets_of_regions(private_settings):
         places_of("another")
 
 
+def test_a_set_of_the_lab_can_leave_the_size_to_the_window_and_replace_the_14_regions(private_settings):
+    assert not brainmap.has_sizes(FOURTEEN)
+    folder = private_settings / "pyris" / "brain-map"
+    folder.mkdir(parents=True)
+    before = places_of(FOURTEEN, 0.3)
+    rows = "".join(f"{p.name},{p.ml},{p.ap},,circle\n" for p in before)
+    (folder / f"regions_{FOURTEEN}.csv").write_text("name,ml_mm,ap_mm,size_mm,shape\n" + rows, encoding="utf-8")
+    assert brainmap.region_sets() == [FOURTEEN]
+    assert places_of(FOURTEEN, 0.3) == before and not brainmap.has_sizes(FOURTEEN)
+    (folder / "regions_grid.csv").write_text("name,ml_mm,ap_mm,size_mm,shape\nVISp L,-2.5,0.5,0.25,square\n", encoding="utf-8")
+    assert brainmap.has_sizes("grid")
+
+
 # ---------------------------------------------------------------------- with an engine
 def _engine(tmp_path, mouse="AB_261224_001"):
     cfg = {"hardware": {"camera": "simulated"}, "test_mouse_folder": str(tmp_path / "mice"), "mouse_folder": "", "mouse_folder_local": "",

@@ -188,25 +188,32 @@ def _smoothed(line: np.ndarray, n: int) -> np.ndarray:
 
 def region_sets() -> list[str]:
     """The names of the sets of regions that this computer has."""
-    return [FOURTEEN, *sorted(p.stem.removeprefix("regions_") for p in map_folder().glob("regions_*.csv"))]
+    own = sorted(p.stem.removeprefix("regions_") for p in map_folder().glob("regions_*.csv"))
+    return [FOURTEEN, *(name for name in own if name != FOURTEEN)]
 
 
 def places_of(name: str, size: float = REGION_MM) -> list[Place]:
-    """The regions of a set. size: of the 14 regions, which have none of their own."""
-    if name == FOURTEEN:
+    """The regions of a set. size: of those that have none of their own, as the 14 regions. A file of the lab with that name comes in their place."""
+    file = map_folder() / f"regions_{name}.csv"
+    if name == FOURTEEN and not file.is_file():
         return [Place(n, ml, ap, size) for n, (ml, ap) in REGIONS.items()]
     if name not in region_sets():
         raise ValueError(f"There is no set of regions with the name {name}.")
     out = []
-    with open(map_folder() / f"regions_{name}.csv", encoding="utf-8", newline="") as f:
+    with open(file, encoding="utf-8", newline="") as f:
         for row in csv.DictReader(f):
             try:
-                out.append(Place(row["name"], float(row["ml_mm"]), float(row["ap_mm"]), float(row["size_mm"]), row["shape"]))
-            except (KeyError, TypeError, ValueError):
+                out.append(Place(row["name"], float(row["ml_mm"]), float(row["ap_mm"]), float(row["size_mm"].strip() or size), row["shape"]))
+            except (KeyError, TypeError, AttributeError, ValueError):
                 raise ValueError(f"regions_{name}.csv: not a region: {dict(row)}") from None
             if out[-1].shape not in ("circle", "square"):
                 raise ValueError(f"regions_{name}.csv: {out[-1].name} is neither a circle nor a square")
     return out
+
+
+def has_sizes(name: str) -> bool:
+    """Does each region of the set have its size? If not, it is chosen in the window."""
+    return places_of(name, 1) == places_of(name, 2)
 
 
 def on_sensor(places, at: Placement) -> list[dict]:
