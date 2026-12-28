@@ -70,7 +70,7 @@ from .fiber.fiberfile import read_h5, rois_from_config
 from .files import stack_id_of
 from .formats import is_recorded
 from .nwbtypes import photons, photometry, scalp
-from .nwbmovie import TWO_PHOTON, Images, settings_of
+from .nwbmovie import Images, settings_of
 from .playback import FIBER_H5, open_movie
 from .recorded import base_of, everything, files_of
 from .savefile import replace
