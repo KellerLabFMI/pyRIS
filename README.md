@@ -7,7 +7,9 @@
   </picture>
 </h1>
 
-One program to record and control neural activity, structure and behaviour: two-photon, widefield, ephys, fibre photometry and more.
+One program to record and control neural activity, structure and behaviour:<br>
+two-photon imaging with fluorescence lifetimes (FLIM), widefield, fibre photometry, and ephys<br>
+from patch clamp, tetrodes, optrodes and Neuropixels to the EEG of mice and people.
 
 [![Tests of the last night](https://raw.githubusercontent.com/KellerLabFMI/pyRIS/coverage/tests.svg)](https://github.com/KellerLabFMI/pyRIS/tree/coverage#night-by-night)
 [![Test coverage](https://raw.githubusercontent.com/KellerLabFMI/pyRIS/coverage/coverage.svg)](https://github.com/KellerLabFMI/pyRIS/tree/coverage)
@@ -29,8 +31,8 @@ pyRIS is made for laboratories that record from the brain, with the setups they 
 
 | | |
 |---|---|
-| **Imaging** | [two-photon](docs/two-photon.md), [widefield](docs/widefield.md), [spinning disk](docs/confocal.md), [miniscope](docs/miniscope.md), [lifetimes](docs/flim.md) |
-| **Ephys** | [patch clamp](docs/patch-clamp.md), [electrodes](docs/electrodes.md) and [Neuropixels](docs/electrode-boards.md#neuropixels-probes), [spike sorting and closed loop](docs/ephys-signals.md), [EEG of people](docs/human-eeg.md) |
+| **Imaging** | [two-photon](docs/two-photon.md), [widefield](docs/widefield.md), [spinning disk](docs/confocal.md), [miniscope](docs/miniscope.md), [fluorescence lifetimes (FLIM)](docs/flim.md) |
+| **Ephys** | [patch clamp](docs/patch-clamp.md), [tetrodes, LFP and EEG of mice](docs/electrodes.md), [Neuropixels](docs/electrode-boards.md#neuropixels-probes), [EEG of people](docs/human-eeg.md), [spike sorting, and light or current at events](docs/ephys-signals.md) |
 | **Fibre photometry** | [many fibres](docs/fiber.md) with a camera, or [one](docs/photometry.md) with a detector |
 | **Stimulation** | [opto, ECT, TMS, DBS](docs/stimulation.md), [tTIS and tDCS](docs/ttis-tdcs.md), started by a plan or by [any recorded trace](docs/triggers.md) |
 | **Behaviour** | [camera](docs/behaviour-camera.md) with [live tracking](docs/body-tracking.md), [running](docs/vr-controller.md), [virtual reality](docs/virtual-reality.md), [sound and air puffs](docs/sensory-stimuli.md), [training with licks](docs/training.md) |
@@ -38,6 +40,8 @@ pyRIS is made for laboratories that record from the brain, with the setups they 
 | **Networks** | [short labelling games](docs/quests.md) that teach networks to find spines, cells and body parts |
 
 **Recording comes first:** display and analysis give way, so that they never cost a frame or delay a signal.
+
+**Data in [Neurodata Without Borders](docs/nwb.md) (NWB),** the open standard of neuroscience: images, signals and settings of a recording in one file that other programs open and archives such as [DANDI](https://dandiarchive.org) take, so your data never depend on pyRIS. New setups use it from the start.
 
 ## Try it
 
