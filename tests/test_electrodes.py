@@ -117,8 +117,9 @@ def test_an_eeg_recording_as_it_was_with_open_ephys(make, tmp_path, process):
     first, high = round(r["times"][0] * 30000), volts[:, 33] > 2
     assert abs(first - 135000) <= 300 and abs(len(high) - 112500) <= 300 and abs(int(high.sum()) - 90000) <= 1
     sync = rises(volts[:, 32], 1.0) / 30000  # load_EEG.m of calliope: channel 33, above 1 V
-    # 1 to 2 s from one to the next, by chance: two of them, or only one if it is near the middle
-    assert (np.diff(sync) > 0.99).all() and (np.diff([0, *sync, len(volts) / 30000]) < 2.05).all()
+    # 1 to 2 s from one to the next, by chance: two of them, or only one if it is near the middle. The program sets the line, so a busy computer
+    # gives a pulse late (2.08 s seen on GitHub); both recordings get the same line, so that does not matter
+    assert len(sync) and (np.diff(sync) > 0.99).all() and (np.diff([0, *sync, len(volts) / 30000]) < 2.5).all()
     about = json.loads((tmp_path / "records/0/S1-T1_EEG_ephys.json").read_text(encoding="utf-8"))
     assert about["stack_id"] == 1 and about["problems"] == [] and about["board"]["headstages"] == ["A1: 32 electrodes"]
     assert about["settings"]["sync"] == {"shortest_s": 0.5, "longest_s": 1.0}
