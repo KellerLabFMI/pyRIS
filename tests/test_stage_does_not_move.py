@@ -278,7 +278,8 @@ def test_blocked_and_the_image_stands_still(engine):
     e.step_stage("z_fine", 50)
     until(e, lambda: e.alarms)
     assert "z fine was sent 50 µm deeper" in e.alarms[0] and "Look at the microscope now" in e.alarms[0]
-    assert e.stage_released and e.state == "live"  # the light and the images go on: they help to see what is wrong
+    until(e, lambda: e.stage_released)  # the stage was stopped before the warning; the engine says it a moment later
+    assert e.state == "live"  # the light and the images go on: they help to see what is wrong
     until(e, lambda: len(e.alarms) > 1)
     assert "did not change either" in e.alarms[1]
 
@@ -339,7 +340,8 @@ def test_blocked_without_any_image(engine):
     e.go_to({"x": 300.0})
     until(e, lambda: e.alarms)
     until(e, lambda: e.image_watch._stuck is None)
-    assert len(e.alarms) == 1 and e._way is None and e.stage_released
+    until(e, lambda: e.stage_released)
+    assert len(e.alarms) == 1 and e._way is None
 
 
 def test_an_image_ends_no_recording(engine):
