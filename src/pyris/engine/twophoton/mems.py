@@ -7,7 +7,7 @@ the board plays the sine and samples the detectors from the same clock:
              in too. The frequency is therefore the one next to mems.frequency_hz that the clock of the board can do (frequency)
   a pixel    the mirror moves as a cosine, fast in the middle and slow at the ends. The samples are sorted into pixels of the same width
              (edges) and averaged. The ends, in which the mirror turns, are left out: mems.fill is the used share of the way
-  phase      the mirror follows its voltage late, near the resonance by up to half a period: mems.phase_us, then Line offset
+  phase      the mirror follows its voltage late, near the resonance by up to half a period: mems.phase_us, then Phase offset (Line)
   slow axis  moves on evenly through the lines and returns in the lines of the flyback without a jump of its speed, because jumps make
              the mirror ring
 

@@ -24,10 +24,10 @@ The complete list, with the details and limits of each device, is in the window 
 | **Widefield cameras** | pco.edge, pco.panda; Photometrics Prime 95B, Prime BSI, Kinetix; Hamamatsu ORCA-Flash4.0, Fusion, Quest; Andor Zyla, Neo, Sona, Marana; Thorlabs Kiralux, Quantalux; Basler ace, FLIR Blackfly S; miniscopes |
 | **Boards for lines and signals** | NI DAQ boards; for some tasks [LabJack, Measurement Computing, Bpod, CED 1401](other-boards.md), [Harp](harp.md), [Arduino, Teensy, Pico, ESP32](microcontrollers.md) |
 | **Two-photon digitizers** | NI 5772 on a FlexRIO card, NI boards, [AlazarTech](other-boards.md#alazartech) |
-| **Two-photon lasers** | Spectra-Physics InSight and Mai Tai, Coherent Chameleon Vision and Discovery, [others by hand](#two-photon-lasers) |
+| **Two-photon lasers** | Spectra-Physics InSight and Mai Tai, Coherent Chameleon Vision and Discovery, Light Conversion CRONUS-3P ([three-photon](three-photon.md)), [others by hand](#two-photon-lasers) |
 | **Scan mirrors** | resonant and galvo, two galvos, MEMS: see [Scan mirrors](scanning.md) |
 | **Power of the imaging laser** | half-wave plate in a motor, Pockels cell, acousto-optic modulator |
-| **Stages** | Thorlabs MCM5000 and MCM3000, Sutter MPC-200, Scientifica, ASI, Zaber, PI |
+| **Stages** | Thorlabs MCM5000, MCM3000 and KDC101, Sutter MPC-200, Scientifica, ASI, Zaber, PI |
 | **Stimulation lasers** | Coherent OBIS, Cobolt 06, Omicron LuxX and PhoxX, Vortran Stradus, any laser with a TTL input |
 | **Light modulators (SLM)** | Meadowlark, Hamamatsu, HOLOEYE, any that is a screen of the computer |
 | **Ephys** | Open Ephys, XDAQ, Neuropixels, Intan, Blackrock, ONIX, SpikeGadgets, patch clamp amplifiers at an NI board: see [Ephys](ephys.md) |
@@ -106,6 +106,7 @@ They hold on every page, also if you never open the checklist:
   - Without it you move the shutter by hand. pyRIS then says everywhere that it cannot see it, and the microscope should have a shutter of its own (`scanner.shutter_line`).
   - A modulator inside the laser is the device *Acousto-optic modulator*. Enter its voltage with the least and the most light. For Axon TPC and ALCOR XSight they lie between 0 and 5 V.
 - **A second beam** (Discovery, InSight): pyRIS does not open it. The page *Devices* says when it is open, and it is closed with the program.
+- **Three photons:** pyRIS tunes the CRONUS-3P. Opera-F, ORPHEUS-F, Spirit-NOPA and White Dwarf are run by hand. See [Three-photon imaging](three-photon.md).
 - **Dispersion compensation** stays as you set it in the maker's program. To set it in pyRIS, tick *Set its dispersion compensation in pyRIS* in *Settings, Imaging laser*. The Laser panel then shows it, within the limits that the laser gives for its wavelength. A Chameleon can follow its own curve again; a DeepSee goes to the value of its own table whenever the wavelength changes.
 
 ### Power of the two-photon laser
@@ -165,10 +166,12 @@ Power them with 5 V only, so that their signals fit the board. Check that runnin
 | Thorlabs MCM3000 (Cerna microscopes) | Thorlabs' description of the commands, two Python programs |
 | Zaber stages | Zaber's manual, Micro-Manager, zaber-motion |
 | PI C-884 and C-863 with motor stages | PI's drivers for EPICS and Micro-Manager, Odemis, the manual of the C-863.12 |
+| Thorlabs KDC101, TDC001 with a servo motor (Z8 and Z9 stages) | Thorlabs' protocol as pylablib sends it, Thorlabs' manual of the KDC101 |
 | Thorlabs Elliptec ELL14 | pylablib, Micro-Manager |
 | Thorlabs K10CR1, PRM1-Z8 at a KDC101 or TDC001 | Thorlabs' protocol as pylablib sends it |
 | Pockels cells with a Conoptics amplifier (302RM, 302A, 275, 25A); AOMs with a driver of AA Opto-Electronic, Gooch & Housego, IntraAction, Isomet | the makers' data sheets |
 | Light modulators: Meadowlark on PCIe, Hamamatsu X15213, HOLOEYE PLUTO-2.1 | the makers' data sheets; the meaning of the library calls from slmsuite (MIT) |
+| Light Conversion CRONUS-3P, and the attenuator in it | the maker's Python package lightcon, the manual of Light Composer |
 | Coherent Chameleon Discovery | Coherent's manual, ACQ4 |
 | Cobolt 06-MLD and 06-DPL | Cobolt's manual of the 12 V series, pycobolt, Cobolt's adapter for Micro-Manager |
 | Omicron LuxX, LuxX+, PhoxX | data sheet of the LuxX+, Omicron's adapter for Micro-Manager, navigate; Omicron's list of commands is not public |

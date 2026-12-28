@@ -4,7 +4,8 @@ One frame is `height` lines, in both directions. In the first flyback_lines of t
 are recorded all the same, as in the lab's present files. scan.mirrors says what draws the lines:
 
   resonant_galvo  a resonant mirror. It gives the rate of the lines, so a lower region is faster, a narrower one only makes smaller files
-  galvo_galvo     a second galvo. A line takes scan.pixel_us for each pixel and scan.turn_us to turn round: a narrower region is faster, too
+  galvo_galvo     a second galvo. A line takes scan.pixel_us for each pixel and scan.turn_us to turn round: a narrower region is faster, too. The image can
+                  reach into the turns (scan.turn_recorded_percent): the outer pixels then come from the time in which the mirror slows down (pixel_at)
   mems            one small mirror for both axes, in the head of a miniscope: mems.py. As with a resonant mirror, only a lower region is faster
 
 scan.mirror_types are those that a setup can have.
@@ -25,8 +26,12 @@ from .settings import check_channels
 MAX_ZOOM = 20.0
 RESONANT, GALVOS, MEMS = "resonant_galvo", "galvo_galvo", "mems"
 MIRRORS = {RESONANT: "Resonant x, galvo y", GALVOS: "Two galvos", MEMS: "MEMS mirror"}
+MOST_TURN_PERCENT = 80  # of the turn that can be recorded: at its end the mirror is a fifth as fast, and a pixel there gets five times the light
 MOST_LINES, MOST_FRAMES = 32, 200  # that are averaged
 STEADY, STEPS = "steady", "steps"  # acquisition.piezo_movement: how the piezo goes through the layers
+BOARD, LASER = "board", "laser"  # digitizer.clock: what says when the inputs are read
+CLOCK_LEAST_US = 0.02  # LASER: shortest delay that a counter of the board can make
+CLOCK_REST_US = 0.1  # and the time that it needs after the delay, before the next pulse of the laser: it would miss that one
 
 
 @dataclass(frozen=True)
@@ -42,7 +47,8 @@ class ScanPlan:
     zoom: float = 1.0  # the same pixels and lines on a field that is smaller by this factor, around the same middle
     mirrors: str = RESONANT
     pixel_us: float = 0.0  # two galvos: time for a pixel. MEMS: that of a pixel in the middle of a line, the shortest one
-    turn_px: int = 0  # two galvos: the turn at the end of each line takes as long as so many pixels
+    turn_px: int = 0  # two galvos: the turn at the end of each line takes as long as so many pixels. Without edge_px on both sides of it
+    edge_px: int = 0  # two galvos: for so long before and after each turn the image is recorded while the mirror slows down and gets faster again
     piezo_movement: str = STEADY
     piezo_offset_v: float = 0.0  # where the movement begins; without layers and after a stop the piezo stands there
     piezo_amplitude_v: float = 0.0  # as far as the steady movement would get in one whole round of layers
@@ -72,6 +78,16 @@ class ScanPlan:
         """Width / height of a pixel on the screen. The scanned field, with the lines of the flyback, is a square; without them
         the image is lower than wide by their share."""
         return self.full[1] / self.full[0]
+
+    @property
+    def sweep_px(self) -> int:
+        """Two galvos: how long a line is recorded, in times of a pixel in its middle."""
+        return self.roi[2] if not self.edge_px else _straight(self.roi[2], self.turn_px + 2 * self.edge_px, self.edge_px) + 2 * self.edge_px
+
+    @property
+    def line_px(self) -> int:
+        """Two galvos: from the begin of a line to that of the next one."""
+        return self.sweep_px + self.turn_px
 
     @property
     def swept_lines(self) -> int:
@@ -116,6 +132,7 @@ class ScanPlan:
         out = {**asdict(self), "frame_rate_hz": self.frame_rate_hz, "rate_per_layer_hz": self.rate_hz}
         nothing = [k for k in ("line_average", "frame_average") if out[k] == 1] + ["mirrors", "pixel_us", "turn_px"] * (self.mirrors == RESONANT)
         nothing += ["line_samples", "fill"] * (self.mirrors != MEMS) + ["planes_um"] * (not self.planes_um) + ["lasers"] * (self.lasers == 1)
+        nothing += ["edge_px"] * (not self.edge_px)
         return {k: v for k, v in out.items() if k not in nothing}
 
 
@@ -128,17 +145,55 @@ def why_not(cfg: dict, mirrors: str) -> str:
     return ""
 
 
+def by_laser(cfg: dict) -> bool:
+    """The inputs are read once for each pulse of the laser, and the mirrors move on the same clock (digitizer.clock)."""
+    return cfg["digitizer"].get("clock") == LASER
+
+
+def input_mhz(cfg: dict) -> float:
+    """Samples of each input per µs. 0: nobody has entered how many pulses the laser gives."""
+    return float((cfg["imaging_laser"]["pulse_mhz"] or 0) if by_laser(cfg) else cfg["digitizer"]["input_rate_mhz"])
+
+
+def clock_wrong(cfg: dict) -> str:
+    """Why the laser cannot be the clock as the settings say, or an empty text."""
+    d = cfg["digitizer"]
+    if d.get("clock", BOARD) not in (BOARD, LASER):
+        return f"digitizer.clock: {d['clock']!r} is not {BOARD} or {LASER}."
+    if not by_laser(cfg):
+        return ""
+    if cfg["scan"]["mirrors"] != GALVOS:
+        return "The detectors can be read with the pulses of the laser only with two galvos: other mirrors have a clock of their own (digitizer.clock)."
+    if cfg["second_laser"]["present"] and int(cfg["acquisition"].get("lasers") or 1) == 2:
+        return "Two lasers in turn are not possible while the detectors are read with the pulses of one of them (digitizer.clock)."
+    mhz, delay = input_mhz(cfg), float(d["clock_delay_us"])
+    if not mhz > 0:
+        return "Enter how many pulses per second the laser gives (imaging_laser.pulse_mhz): the detectors are read with them (digitizer.clock)."
+    if not cfg["power"]["max_pulse_nj"]:
+        return "Enter the highest energy of a pulse at the sample (power.max_pulse_nj): with few pulses each one is strong, also at little power."
+    most = 1 / mhz - CLOCK_REST_US
+    if most < CLOCK_LEAST_US:
+        return f"{mhz:g} MHz are too many pulses to read the detectors with each of them: at most {1 / (CLOCK_REST_US + CLOCK_LEAST_US):.3g} MHz (digitizer.clock)."
+    if not CLOCK_LEAST_US <= delay <= most + 1e-9:
+        return f"From a pulse of the laser to the sample {CLOCK_LEAST_US:g} to {most:.3g} µs are possible, not {delay:g} µs (digitizer.clock_delay_us)."
+    return ""
+
+
 def pixel_time(cfg: dict) -> float:
-    """Two galvos: dwell time of a pixel in µs, as chosen for the acquisition, else that of the setup."""
+    """Two galvos: dwell time of a pixel in µs, as chosen for the acquisition, else that of the setup. With the pulses of the laser as clock it is the
+    time of the nearest whole number of pulses, at least one."""
     chosen = cfg["acquisition"]["pixel_us"]
-    return float(cfg["scan"]["pixel_us"] if chosen is None else chosen)
+    chosen = float(cfg["scan"]["pixel_us"] if chosen is None else chosen)
+    mhz = input_mhz(cfg) if by_laser(cfg) else 0
+    return max(1, round(chosen * mhz)) / mhz if mhz > 0 and chosen > 0 else chosen
 
 
 def line_rate(cfg: dict) -> float:
     """Lines per second at the present settings, without a check of them."""
     if cfg["scan"]["mirrors"] == GALVOS:
         width = (cfg["acquisition"]["roi"] or (0, 0, int(cfg["scan"]["pixels"]), 0))[2]
-        return 1e6 / (pixel_time(cfg) * (width + turn_pixels(cfg)))
+        edge, turn = turn_parts(cfg, width), turn_pixels(cfg)
+        return 1e6 / (pixel_time(cfg) * ((_straight(width, turn, edge) if edge else width) + turn))
     return _mems(cfg)[0][0] if cfg["scan"]["mirrors"] == MEMS else 2 * float(cfg["scan"]["resonance_hz"])
 
 
@@ -154,7 +209,53 @@ def averages(cfg: dict) -> tuple[int, int]:
 
 
 def turn_pixels(cfg: dict) -> int:
+    """The whole turn, also the parts of it that are recorded."""
     return round(float(cfg["scan"]["turn_us"]) / pixel_time(cfg))
+
+
+def turn_parts(cfg: dict, width: int) -> int:
+    """For how many pixel times the image reaches into the turn, on each side of it. In a narrow region less than what is wanted: at least half of the image comes
+    from the time in which the mirror moves evenly."""
+    share, turn = float(cfg["scan"]["turn_recorded_percent"]) / 100, turn_pixels(cfg)
+    if share <= 0 or turn < 4:
+        return 0
+    edge = share * turn / 2
+    if width < turn:  # the way of half a turn is a quarter of its time
+        edge = min(edge, turn / 2 * (1 - np.sqrt(1 - width / turn)))
+    return int(min(edge, turn / 2 - 1))
+
+
+def dark_turn_us(cfg: dict) -> float:
+    """Two galvos: how long nothing is recorded at the end of a line."""
+    width = (chosen_roi(cfg) or (0, 0, int(cfg["scan"]["pixels"]), 0))[2]
+    return (turn_pixels(cfg) - 2 * turn_parts(cfg, width)) * pixel_time(cfg)
+
+
+def _way(edge: float, turn: float) -> float:
+    """Pixels that the mirror gets on in the first `edge` pixel times of a turn. In the middle of it, it stands still."""
+    return edge - edge ** 2 / turn
+
+
+def _straight(width: int, turn: int, edge: int) -> int:
+    """Pixel times of a line in which the mirror moves evenly: as many as are left for the pixels, rounded up, so that none is without a sample."""
+    return int(np.ceil(width - 2 * _way(edge, turn) - 1e-9))
+
+
+def pixel_at(plan: ScanPlan, t: np.ndarray) -> np.ndarray:
+    """Two galvos: where the mirror is t pixel times after the begin of a line that goes there. 0: left edge of the first pixel, width: right edge of the last one.
+    It moves evenly and turns with an even acceleration, so its speed never jumps."""
+    width, turn = plan.roi[2], plan.turn_px + 2 * plan.edge_px
+    straight = plan.sweep_px - 2 * plan.edge_px
+    from_middle = np.asarray(t, float) - plan.sweep_px / 2
+    into = np.maximum(np.abs(from_middle) - straight / 2, 0)
+    way = np.minimum(np.abs(from_middle), straight / 2) + _way(into, turn)
+    return width / 2 + np.sign(from_middle) * way * width / (straight + 2 * _way(plan.edge_px, turn))
+
+
+def edges(plan: ScanPlan, per_pixel: int) -> np.ndarray:
+    """With edge_px: for each pixel of a line its first sample, and at the end the first one that is not used any more. per_pixel: samples in a pixel time."""
+    at = pixel_at(plan, (np.arange(plan.sweep_px * per_pixel) + 0.5) / per_pixel)
+    return np.searchsorted(at, np.arange(plan.roi[2] + 1) - 1e-6)
 
 
 def set_timing(cfg: dict) -> None:
@@ -165,13 +266,13 @@ def set_timing(cfg: dict) -> None:
     if scan["mirrors"] == MEMS:
         mems.set_timing(cfg)
     if scan["mirrors"] == GALVOS and pixel_time(cfg) > 0:
-        per_pixel = max(1, round(pixel_time(cfg) * float(d["input_rate_mhz"])))
+        per_pixel = max(1, round(pixel_time(cfg) * input_mhz(cfg)))
         rate = per_pixel / pixel_time(cfg)
         d.update(samples_per_pixel=per_pixel, sample_rate_mhz=rate, start_delay=round(float(scan["mirror_lag_us"]) * rate))
 
 
 def _check_galvos(cfg: dict) -> None:
-    pixel, rate = pixel_time(cfg), float(cfg["digitizer"]["input_rate_mhz"])
+    pixel, rate = pixel_time(cfg), input_mhz(cfg)
     if pixel <= 0 or rate <= 0:
         raise ValueError("The time for a pixel and the rate of the inputs have to be more than 0 (acquisition.pixel_us, digitizer.input_rate_mhz).")
     if pixel * rate < 1 - 1e-9 or abs(pixel * rate - round(pixel * rate)) > 1e-6:
@@ -179,6 +280,8 @@ def _check_galvos(cfg: dict) -> None:
     if turn_pixels(cfg) < 2:
         raise ValueError("The galvos need time to turn round at the end of each line: at least that of 2 pixels (scan.turn_us). "
                          f"The dwell time of a pixel can be {float(cfg['scan']['turn_us']) / 2:g} µs at most.")
+    if not 0 <= float(cfg["scan"]["turn_recorded_percent"]) <= MOST_TURN_PERCENT:
+        raise ValueError(f"0 to {MOST_TURN_PERCENT} % of the turn can be recorded (scan.turn_recorded_percent): the mirror stands still in the middle of it.")
     if float(cfg["scan"]["mirror_lag_us"]) < 0:
         raise ValueError("The mirrors cannot be ahead of their voltage (scan.mirror_lag_us).")
 
@@ -224,7 +327,7 @@ def plain_plan(cfg: dict) -> ScanPlan:
 def make_plan(cfg: dict) -> ScanPlan:
     from . import beam  # it needs this module itself
     check_channels(cfg)
-    wrong = why_not(cfg, cfg["scan"]["mirrors"]) or beam.why_not(cfg)
+    wrong = why_not(cfg, cfg["scan"]["mirrors"]) or beam.why_not(cfg) or clock_wrong(cfg)
     if wrong:
         raise ValueError(wrong)
     scan, a, piezo = cfg["scan"], cfg["acquisition"], cfg["piezo"]
@@ -252,8 +355,9 @@ def make_plan(cfg: dict) -> ScanPlan:
     rest = (int(scan["flyback_lines"]), layers * lasers, levels, round(apart, 3), len(cfg["channels"]))
     if scan["mirrors"] == GALVOS:
         _check_galvos(cfg)
-        pixel, turn = pixel_time(cfg), turn_pixels(cfg)
-        plan = ScanPlan(full, roi, 1e6 / (pixel * (roi[2] + turn)), *rest, mirrors=GALVOS, pixel_us=pixel, turn_px=turn, **moves)
+        pixel, edge = pixel_time(cfg), turn_parts(cfg, roi[2])
+        plan = ScanPlan(full, roi, 1.0, *rest, mirrors=GALVOS, pixel_us=pixel, turn_px=turn_pixels(cfg) - 2 * edge, edge_px=edge, **moves)
+        plan = replace(plan, line_rate_hz=1e6 / (pixel * plan.line_px))
     elif scan["mirrors"] == MEMS:
         rate, more = _mems(cfg)
         plan = ScanPlan(full, roi, *rate, *rest, **more, **moves)
@@ -300,7 +404,7 @@ def _check_piezo(plan: ScanPlan, piezo: dict) -> None:
     lo, hi = (float(v) for v in piezo["limit_v"])
     # the piezo stands at the offset before and after the layers
     least, most = min(v.min(), plan.piezo_offset_v), max(v.max(), plan.piezo_offset_v)
-    if least < lo or most > hi:
+    if not (lo <= least and most <= hi):  # nor what is not a number
         what = "Piezo offset + amplitude reach" if plan.depths > 1 else "The piezo offset is"
         raise ValueError(f"{what} {round(most if most > hi else least, 3):g} V; {lo:g} to {hi:g} V are allowed (piezo.limit_v).")
 
@@ -331,7 +435,7 @@ def waveforms(plan: ScanPlan, scanner: dict, piezo: dict, mirror: dict | None = 
     y, n = np.repeat(y, plan.line_average), plan.flyback_lines * plan.line_average
     y[:n] = y[-1] + (y[n] - y[-1]) * _ease(n)
     galvo = (first + last) / 2 + (last - first) * (y / (plan.full[1] - 1) - 0.5) / plan.zoom
-    if np.abs(galvo).max() > float(scanner["galvo_limit_v"]):
+    if not np.abs(galvo).max() <= float(scanner["galvo_limit_v"]):  # nor what is not a number
         raise ValueError("The y galvo would leave its limit (scanner.galvo_limit_v).")
     delay = int(scanner["galvo_delay_lines"])
     if not 0 <= delay <= n:
@@ -362,23 +466,24 @@ def pixel_waveforms(plan: ScanPlan, scanner: dict, piezo: dict) -> dict:
     """Two galvos: volts for every pixel, with the turn at the end of each line, of one round of all layers; of two rounds if one has an odd
     number of lines, because every second line goes back. {"galvo_x", "galvo_y", "piezo" (only with layers)}.
 
-    x moves evenly while pixels are recorded and turns round with an even acceleration, so its speed never jumps. y moves to the next line
-    during the turn. The voltages are not given earlier: that the mirrors follow late is corrected when the pixels are read (set_timing)."""
+    x moves evenly while pixels are recorded and turns round with an even acceleration, so its speed never jumps. With edge_px the first and last pixels are
+    recorded in the turn (pixel_at). y moves to the next line while nothing is recorded. The voltages are not given earlier: that the mirrors follow late is corrected when the pixels are read (set_timing)."""
     x0, y0, w, h = plan.roi
-    turn, n, a_line = plan.turn_px, plan.flyback_lines, plan.roi[2] + plan.turn_px
+    turn, n, a_line = plan.turn_px, plan.flyback_lines, plan.line_px
     j = np.arange(1, turn + 1)
-    there = np.concatenate([np.arange(w, dtype=float), w - 1 + j * (turn + 1 - j) / (turn + 1)])
+    there = (pixel_at(plan, np.arange(a_line) + 0.5) - 0.5 if plan.edge_px else
+             np.concatenate([np.arange(w, dtype=float), w - 1 + j * (turn + 1 - j) / (turn + 1)]))
     lines = h * plan.layers
     rounds = 1 + lines % 2
     x = x0 + np.resize(np.concatenate([there, w - 1 - there]), a_line * lines * rounds)
     y = np.repeat(y0 + np.arange(h, dtype=float), a_line).reshape(h, a_line)
-    y[:-1, w:] += _ease(turn)
+    y[:-1, plan.sweep_px:] += _ease(turn)
     y = y.ravel()
     y[:n * a_line] = y0 + h - 1 + (n - h + 1) * _ease(n * a_line)
     out = {"galvo_x": _volts(x, scanner["galvo_x_v"], plan.full[0], plan.zoom),
            "galvo_y": np.tile(_volts(y, scanner["galvo_v"], plan.full[1], plan.zoom), plan.layers * rounds)}
     for name, v in out.items():
-        if np.abs(v).max() > float(scanner["galvo_limit_v"]):
+        if not np.abs(v).max() <= float(scanner["galvo_limit_v"]):  # nor what is not a number
             raise ValueError(f"The {name[-1]} galvo would leave its limit (scanner.galvo_limit_v).")
     if plan.depths > 1:
         out["piezo"] = _finer(piezo_lines(plan, piezo), a_line, rounds)

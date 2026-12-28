@@ -51,7 +51,7 @@ A device that is not in the table, such as an NI board, a stage, or most lasers,
 |---|---|---|
 | NI 5772 digitizer on a FlexRIO card | `uv sync --extra digitizer-ni-flexrio` (adds nifpga) | NI R Series / FlexRIO driver (NI-RIO) |
 | PMTs at an NI board | `uv sync` | |
-| [AlazarTech digitizer](other-boards.md#alazartech) | `uv sync` | the maker's driver |
+| [AlazarTech digitizer](other-boards.md#alazartech), two-photon and [three-photon](three-photon.md) | `uv sync` | the maker's driver |
 
 ### Electrophysiology
 

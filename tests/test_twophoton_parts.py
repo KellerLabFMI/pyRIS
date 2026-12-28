@@ -107,6 +107,18 @@ def test_galvo_voltage_comes_earlier_by_its_delay(cfg):
             waveforms(plan, cfg["scanner"], cfg["piezo"])
 
 
+@pytest.mark.parametrize("mirrors", ["resonant_galvo", "galvo_galvo"])
+def test_a_voltage_that_is_no_number_does_not_pass_a_limit(cfg, mirrors):
+    cfg["scan"]["mirrors"] = mirrors
+    plan = make_plan(cfg)
+    waveforms(plan, cfg["scanner"], cfg["piezo"])
+    with pytest.raises(ValueError, match="limit"):
+        waveforms(plan, {**cfg["scanner"], "galvo_v": [float("nan"), 3.0]}, cfg["piezo"])
+    cfg["acquisition"]["piezo_offset_v"] = float("nan")
+    with pytest.raises(ValueError, match="piezo.limit_v"):
+        make_plan(cfg)
+
+
 def test_piezo_outside_its_limits_is_refused(cfg):
     a = cfg["acquisition"]
     for wrong in ({"layers": 5}, {"layers": 0}, {"layers": 4, "piezo_amplitude_v": 9.0, "piezo_offset_v": 2.0},

@@ -63,7 +63,7 @@ Analog inputs only. Written for the Power1401 (all three) and the Micro1401 (the
 
 ## AlazarTech
 
-A digitizer (ATS9440, ATS9350, ATS9352, ATS9360 and others with PCI Express) that reads the detectors of a [two-photon microscope](scanning.md) with a resonant mirror, in place of an FPGA card. The NI board of the scanner stays: it moves the galvo, and one of its counters makes the line clock. Two galvos do not need it: there the NI board reads the detectors.
+A digitizer (ATS9440, ATS9350, ATS9352, ATS9360 and others with PCI Express) that reads the detectors of a [two-photon microscope](scanning.md) with a resonant mirror, in place of an FPGA card. The NI board of the scanner stays: it moves the galvo, and one of its counters makes the line clock. With two galvos the NI board reads the detectors, except for [three photons](#two-galvos-and-a-laser-for-three-photons).
 
 ```mermaid
 flowchart LR
@@ -89,3 +89,20 @@ flowchart LR
 - **If the computer is too slow,** the scan ends with an error. In a test without a card, two channels at 125 MS/s took less than half of the time that there is.
 
 </details>
+
+### Two galvos and a laser for three photons
+
+Choose *AlazarTech digitizer, for each pulse of the laser*. The card records a short time after each pulse, about 1 per µs, adds up the samples with the light, and takes away what the detector gives just before them. The NI board of the galvos then needs no analog inputs, only two outputs and two counters.
+
+| From | To |
+|---|---|
+| Detectors, behind fast amplifiers | inputs A, B, ... of the card |
+| Clock output of the laser, one pulse for each pulse of light | a PFI input of the NI board |
+| Output of the first counter (PFI12 for ctr0 on most X Series boards) | trigger input of the card |
+
+- **Rate:** a record takes at least 256 samples, and the card needs some time after it. For 1 MHz that is about 1 GS/s (ATS9371, for example); 500 MS/s are enough for 0.9 MHz. pyRIS refuses what does not fit.
+- **When the light comes:** enter from when to when, in ns after the trigger, as an oscilloscope shows it. Take 20 ns more than the signal lasts, because the trigger comes in steps of 10 ns.
+- **Range:** if a sample of a pulse is at the end of the range, the pulse counts as the brightest, so that too much light is seen.
+- **A lost trigger is not noticed** here either. The image would stand one pulse to the side from then on.
+
+All else for such a laser: [Three-photon imaging](three-photon.md).

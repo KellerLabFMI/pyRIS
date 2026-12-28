@@ -3,6 +3,8 @@ the laser line, on a linear or logarithmic (optical density) scale, with a reado
 
 from __future__ import annotations
 
+import html
+
 import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -13,7 +15,7 @@ from .reset_view import ResetView
 from .legend import ToggleLegend
 
 FLOOR = 1e-7
-PEAKS = ("ex", "em", "2P", "activation")  # curves of a dye: their colour is that of the highest point
+PEAKS = ("ex", "em", "2P", "3P", "activation")  # curves of a dye: their colour is that of the highest point
 ROLE = QtCore.Qt.ItemDataRole.UserRole
 
 
@@ -277,7 +279,7 @@ class SpectrumExplorer(QtWidgets.QWidget):
                     self.plot.addItem(line)
                     self.legend.addItem(pg.PlotDataItem(pen=pg.mkPen(color, width=2)), name, also=[line])
                     continue
-                if (label in ("ex", "2P") and not self.show_ex.isChecked()) or (label == "em" and not self.show_em.isChecked()):
+                if (label in ("ex", "2P", "3P") and not self.show_ex.isChecked()) or (label == "em" and not self.show_em.isChecked()):
                     continue
                 yy = np.clip(y, FLOOR, None) if log else y
                 pen = {"solid": pg.mkPen(color, width=2),
@@ -321,5 +323,5 @@ class SpectrumExplorer(QtWidgets.QWidget):
                 continue
             v = float(y[i])
             od = f" (OD {-np.log10(max(v, 1e-12)):.1f})" if v < 0.01 else ""
-            parts.append(f"<span style='color:{color}'>{name}</span> {v:.3f}{od}")
+            parts.append(f"<span style='color:{color}'>{html.escape(name)}</span> {v:.3f}{od}")
         self.readout.setText(" · ".join(parts))

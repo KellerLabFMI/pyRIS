@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import formats
+from . import foreign, formats
 from .endings import format_of
 from .stim.modules import MODULES
 from .stim.rows import Row, rows_of_files
@@ -28,6 +28,7 @@ CAMERA = r"_([^\W\d_][^\W_]*)"  # which behaviour camera: eye, eyeR, face
 # How the names of the files go on after the stack ID, and what they are. {0}: the channel or the kind of electrodes in the name. The first that fits counts.
 WHAT = [(re.compile(ending + "$", re.IGNORECASE), words) for ending, words in (
     (r"_([^_.]+)\.(?:wid|bin)", "Images, {0}"),
+    (r"_photons(?:_(\d+))?\.ptu", "Photons with their arrival times"),
     (r"_config\.h5", "Fibers: settings, ROIs and trials"),
     (r"_aux\.h5", "Fibers: traces, and the time of every image"),
     (r"_([^_.]+)\.h5", "Images, {0}, compressed copy"),
@@ -89,7 +90,7 @@ def what_is(name: str, beside=()) -> str:
     stem, ending = os.path.splitext(name)
     if m := formats.RECORDED.fullmatch(name):
         return f"Images and their settings, {m[2]}"
-    if (kind := formats.KINDS.get(ending.lower())) and ending != ".xml" and not (ending == ".tif" and (not beside or any(stem + end in beside for end in formats.OF_FIBERS))):
+    if (kind := formats.KINDS.get(ending.lower())) and ending != ".xml" and not formats.PHOTONS.fullmatch(name) and not (ending == ".tif" and (not beside or any(stem + end in beside for end in formats.OF_FIBERS))):
         return formats.NO_IMAGES.get(ending.lower()) or (kind[0] if kind[1] in ("human_eeg", "video") else f"Images, {kind[0]}")
     if ending == ".xml" and any(n.startswith(f"{stem}_Cycle") for n in beside):
         return "All details of the recording, Bruker Prairie View"
@@ -131,6 +132,13 @@ class Found:
         """From the first to the last of it. (0, 0): there is nothing."""
         ends = [t for s in self.sources if s.samples or s.film for t in s.span] + [t for r in self.stim if len(r.on) for t in (r.on[0], np.max(r.off))]
         return (min(0.0, *ends), max(ends)) if ends else (0.0, 0.0)
+
+    def shown(self) -> Found:
+        """The same with words that can be shown: they are from files that somebody else may have made."""
+        for s in self.sources:
+            s.channels = [(foreign.words(name), foreign.words(unit)) for name, unit in s.channels]
+            s.label = foreign.words(s.label)
+        return Found(self.sources, [foreign.words(p) for p in self.problems], *([r._replace(name=foreign.words(r.name)) for r in rows] for rows in (self.stim, self.events)), self.files)
 
 
 def _same(a: Row, b: Row) -> bool:
@@ -243,7 +251,7 @@ class Look:
         self.done = True
 
     def _tell(self, found: Found) -> None:
-        self._new = found
+        self._new = found.shown()
 
     def take(self) -> Found | None:
         """What was found, once for each time that there is more."""

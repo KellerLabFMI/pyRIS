@@ -8,7 +8,7 @@
 </h1>
 
 One program to record and control neural activity, structure and behaviour:<br>
-two-photon (activity, structure, uncaging, FLIM), miniscope, widefield, fibre photometry,<br>
+multi-photon (activity, structure, uncaging, FLIM), miniscope, widefield, fibre photometry,<br>
 and ephys from patch clamp, tetrodes, optrodes and Neuropixels to mouse EEG and human EEG.
 
 [![Tests of the last night](https://raw.githubusercontent.com/KellerLabFMI/pyRIS/coverage/tests.svg)](https://github.com/KellerLabFMI/pyRIS/tree/coverage#night-by-night)
@@ -31,7 +31,7 @@ pyRIS is made for laboratories that record from the brain, with the setups they 
 
 | | |
 |---|---|
-| **Imaging** | [two-photon](docs/two-photon.md), [widefield](docs/widefield.md), [spinning disk](docs/confocal.md), [miniscope](docs/miniscope.md), [fluorescence lifetimes (FLIM)](docs/flim.md) |
+| **Imaging** | [two-photon](docs/two-photon.md), [three-photon](docs/three-photon.md), [widefield](docs/widefield.md), [spinning disk](docs/confocal.md), [miniscope](docs/miniscope.md), [fluorescence lifetimes (FLIM)](docs/flim.md) |
 | **Ephys** | [patch clamp](docs/patch-clamp.md), [tetrodes, LFP and EEG of mice](docs/electrodes.md), [Neuropixels](docs/electrode-boards.md#neuropixels-probes), [EEG of people](docs/human-eeg.md), [spike sorting, and light or current at events](docs/ephys-signals.md) |
 | **Fibre photometry** | [many fibres](docs/fiber.md) with a camera, or [one](docs/photometry.md) with a detector |
 | **Stimulation** | [uncaging and holograms](docs/two-photon-stimulation.md) with two-photon, [opto, ECT, TMS, DBS](docs/stimulation.md), [tTIS and tDCS](docs/ttis-tdcs.md), started by a plan or by [any recorded trace](docs/triggers.md) |
@@ -117,8 +117,8 @@ pyRIS has drivers for these devices. **None of them has been tried on a real set
 |---|---|
 | **Cameras** | pco.edge and pco.panda, Photometrics Prime 95B, Hamamatsu ORCA, Andor sCMOS, behaviour cameras through NI-IMAQdx |
 | **Miniscopes** | UCLA Miniscope V3, V4 and MiniLFOV through their DAQ, commutators of Open Ephys and AllMotion |
-| **Two-photon** | resonant and galvo scanners, PMTs, NI FlexRIO and NI analog inputs; lasers Coherent Chameleon and Discovery, Spectra-Physics Mai Tai and InSight, others run by hand |
-| **Stages** | Thorlabs MCM5000 and MCM3000, Sutter MPC-200, Scientifica, ASI, Zaber, PI |
+| **Multi-photon** | resonant and galvo scanners, PMTs, NI FlexRIO, NI analog inputs and AlazarTech cards; lasers Coherent Chameleon and Discovery, Spectra-Physics Mai Tai and InSight, Light Conversion CRONUS-3P, others run by hand |
+| **Stages** | Thorlabs MCM5000, MCM3000 and KDC101, Sutter MPC-200, Scientifica, ASI, Zaber, PI |
 | **Light** | LEDs switched by TTL, Coherent OBIS and Cobolt lasers, Thorlabs power meter |
 | **Ephys** | MultiClamp, Open Ephys acquisition board, XDAQ, Neuropixels (PXIe, OneBox, XDAQ), Intan controllers through RHX, Blackrock Cerebus, NeuroPort and Gemini, ONIX with headstage-64, for people OpenBCI, g.tec Unicorn, Muse, BrainVision Recorder and amplifiers with the Lab Streaming Layer, micromanipulators Luigs & Neumann, Sensapex, Scientifica |
 | **Signals** | NI boards for triggers, analog signals, valves and sound |

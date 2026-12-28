@@ -77,7 +77,7 @@ You choose a user first, then a setup. That opens **your profile** on this setup
 
 None of this changes the files. It is only for your eyes.
 
-- **Colour:** each channel has one, such as green for ch525. The button beside the histogram changes it. It is the same in live view, recording and data viewer.
+- **Colour:** each channel has one, such as green for ch525. The button beside the histogram changes it. For a colour of your own type its hex code (`#ff8800`) under the list and press Enter, or pick it with *Other colour…*. It is the same in live view, recording and data viewer.
 - **Limits:** drag the two edges on the histogram for black and white.
 - **Gamma:** drag the handle on the curve between them. Up brightens the dark parts. A double click makes the curve straight again.
 - **Magnifier:** the histogram shows all possible values. The magnifier zooms it to your limits, which helps if they are close together.

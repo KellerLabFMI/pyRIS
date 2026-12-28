@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from ...drivers import catalogue, choices, devices, drivers, kinds, load, named
 from ...engine.twophoton.engine import NAMES
-from ...engine.twophoton.scan import GALVOS, MEMS, MIRRORS, RESONANT, why_not
+from ...engine.twophoton.scan import BOARD, GALVOS, LASER, MEMS, MIRRORS, MOST_TURN_PERCENT, RESONANT, by_laser, why_not
 from ..ephys_traces import SETTING as EPHYS_FOLDERS
 from ..image_panel import FLIP_NOTE
-from ..settings_page import LIVE, RESTART, _Field as F, file_limit, nwb_file, own_ending, record_nwb
+from ..settings_page import LIVE, RESTART, _Field as F, file_limit, nwb_file, own_ending, record_nwb, where_the_laser_is
 
 AXES = {"x": "x", "y": "y", "z_fine": "Fine z", "z_coarse": "Coarse z", "rotation": "Rotation"}
 
@@ -29,8 +29,10 @@ def _scanner(cfg: dict) -> list:
     if galvos:
         first += [F(("scan", "turn_us"), "Turn at the end of each line", "float", lo=1, hi=10000, suffix=" µs",
                     tip="Nothing is recorded meanwhile. Shorter is faster, but the galvos have to follow: see their manual"),
+                  F(("scan", "turn_recorded_percent"), "Record during this share of the turn", "float", lo=0, hi=MOST_TURN_PERCENT, decimals=0, suffix=" %",
+                    tip="A frame is faster then. At its left and right edge the image gets more light: twice as much with 50 %"),
                   F(("scan", "mirror_lag_us"), "The mirrors follow their voltage after", "float", lo=0, hi=10000, suffix=" µs",
-                    tip="Brings the two scan directions in line, together with Line offset on the Acquire page")]
+                    tip="Brings the two scan directions in line, together with Phase offset (Line) on the Imaging page")]
     elif mems:
         first += [F(("mems", "frequency_hz"), "MEMS mirror: frequency of the fast axis (Hz)", "number",
                     tip="Two lines per period. The board plays the next one that its clock can do."),
@@ -56,7 +58,7 @@ def _scanner(cfg: dict) -> list:
                    F(("mems", "fast_limit_v"), "Fast axis: highest voltage (refused above)", "number"),
                    F(("mems", "slow_limit_v"), "Slow axis: highest voltage (refused above)", "number"),
                    F(("mems", "phase_us"), "The fast axis follows its voltage after", "float", lo=0, hi=10000, suffix=" µs",
-                     tip="Up to half a period near the resonance. Then Line offset on the Imaging page"),
+                     tip="Up to half a period near the resonance. Then Phase offset (Line) on the Imaging page"),
                    F(("mems", "fill"), "Used share of each line", "float", lo=0.3, hi=1, decimals=2, tip="The mirror turns at its ends, where nothing is recorded"),
                    F(("mems", "ramp_ms"), "Slow start and stop", "float", lo=50, hi=10000, suffix=" ms", tip="The shutter is closed meanwhile"),
                    F(("mems", "enable_line"), "Amplifier: digital line that switches it on"),
@@ -94,16 +96,31 @@ def _lens(cfg: dict) -> list:
             F(("lens", "settle_ms"), "Focus lens: is at the next plane after", "float", lo=0, hi=1000, decimals=2, suffix=" ms")]
 
 
+def _pulses_of_the_laser(until="the sample", tip="Change it in small steps until the image is brightest") -> list:
+    return [F(("digitizer", "clock_in"), "Pulses of the laser: terminal", tip="For example /Dev1/PFI0. A TTL output of the laser with one pulse for each pulse of light, "
+                                                                          "also while its shutter is closed"),
+            F(("digitizer", "clock_counters"), "Two free counters for these pulses", "list", tip="For example ctr0, ctr1"),
+            F(("digitizer", "clock_delay_us"), f"From such a pulse to {until}", "float", lo=0.02, hi=100, decimals=2, suffix=" µs", tip=tip)]
+
+
 def _digitizer(cfg: dict) -> list:
+    known = devices("digitizer").get(cfg["hardware"]["digitizer"])
+    driver = known.driver if known else cfg["hardware"]["digitizer"]
+    if driver == "alazar_pulses":
+        return _alazar_pulses()
     if cfg["scan"]["mirrors"] != RESONANT:
+        laser = by_laser(cfg)
         return [F(("digitizer", "inputs"), "Analog inputs of the detectors, in their order", "list", tip="On the board of the scanner, for example ai0, ai1"),
                 F(("digitizer", "polarity"), "More light gives", "choice", [(None, "not known"), (1, "a higher voltage"), (-1, "a lower voltage")]),
                 F(("digitizer", "input_range_v"), "Range of the inputs (±)", "float", lo=0.05, hi=10, suffix=" V"),
-                F(("digitizer", "input_rate_mhz"), "Samples of each input", "float", lo=0.01, hi=100, decimals=3, suffix=" MS/s",
-                  tip="A pixel has a whole number of them, which are averaged"),
+                *([F(("digitizer", "clock"), "The inputs are read", "choice", [(BOARD, "All the time"), (LASER, "Once for each pulse of the laser")],
+                     tip="With each pulse for lasers of a few MHz or less, as for three photons. The mirrors then move on the same pulses")]
+                  if cfg["scan"]["mirrors"] == GALVOS else []),
+                *(_pulses_of_the_laser() if laser else
+                  [F(("digitizer", "input_rate_mhz"), "Samples of each input", "float", lo=0.01, hi=100, decimals=3, suffix=" MS/s",
+                     tip="A pixel has a whole number of them, which are averaged")]),
                 F(("digitizer", "buffer_s"), "Buffer", "float", lo=0.1, hi=60, suffix=" s")]
-    known = devices("digitizer").get(cfg["hardware"]["digitizer"])
-    if (known.driver if known else cfg["hardware"]["digitizer"]) == "alazar":
+    if driver == "alazar":
         return _alazar()
     return [F(("digitizer", "resource"), "FPGA card"), F(("digitizer", "bitfile"), "Bitfile"),
             F(("digitizer", "signature"), "Signature of the bitfile"),
@@ -114,7 +131,13 @@ def _digitizer(cfg: dict) -> list:
             F(("digitizer", "buffer_s"), "Buffer", "float", lo=0.1, hi=60, suffix=" s")]
 
 
-def _alazar() -> list:
+def _z_controller(cfg) -> list:
+    """Not with stages whose driver cannot share the axes with another controller."""
+    options = catalogue.choices_of(cfg, "stage", "stage.z_device")
+    return [F(("stage", "z_device"), "Controller of fine z", "choice", options), F(("stage", "z_com_port"), "Serial port of the controller of fine z")] if options else []
+
+
+def _alazar_card(rate) -> list:
     """A card of AlazarTech. What it cannot do, its library refuses."""
     return [F(("digitizer", "inputs"), "Inputs of the detectors, in their order", "list", tip="Letters of the card, for example A, B"),
             F(("digitizer", "polarity"), "More light gives", "choice", [(None, "not known"), (1, "a higher voltage"), (-1, "a lower voltage")]),
@@ -124,18 +147,31 @@ def _alazar() -> list:
             F(("alazar", "bandwidth_limit"), "Limit the bandwidth of the inputs", "bool", tip="The card then takes out fast noise. Its data sheet says from which frequency on"),
             F(("alazar", "clock"), "Sample clock", "choice", [("internal", "of the card"), ("external", "from outside"), ("external slow", "from outside, slow (TTL)")],
               tip="From outside: for example the pulses of the laser"),
-            F(("digitizer", "sample_rate_mhz"), "Samples of each input", "float", lo=1, hi=10000, decimals=3, suffix=" MS/s", tip="With a clock from outside: its frequency"),
+            F(rate, "Samples of each input", "float", lo=1, hi=10000, decimals=3, suffix=" MS/s", tip="With a clock from outside: its frequency"),
+            F(("alazar", "rearm_samples"), "Ready for the next trigger after (samples)", "number", tip="Re-arm time in the data sheet of the card"),
+            F(("alazar", "trigger_range"), "Range of the trigger input", "choice", [(k, k) for k in ("5 V", "2.5 V", "1 V", "TTL")], tip="Has to hold the ticks of the NI board, mostly 5 V"),
+            F(("alazar", "trigger_level_v"), "Level of the trigger", "float", lo=-5, hi=5, decimals=2, suffix=" V", tip="About half the height of the ticks of the NI board"),
+            F(("alazar", "system"), "System", "int", lo=1, hi=16, tip="As the program AlazarDSO counts them. 1 with a single card"), F(("alazar", "board"), "Board", "int", lo=1, hi=16, tip="As the program AlazarDSO counts them"),
+            F(("digitizer", "buffer_s"), "Buffer", "float", lo=0.1, hi=60, suffix=" s")]
+
+
+def _alazar_pulses() -> list:
+    return [*_alazar_card(("alazar", "card_rate_mhz")),
+            F(("alazar", "signal_from_ns"), "Light of a pulse: from", "float", lo=0, hi=100000, decimals=1, suffix=" ns", tip="After the trigger, as an oscilloscope shows it. Change it in small steps "
+                                                                                                                             "until the image is brightest"),
+            F(("alazar", "signal_ns"), "Light of a pulse: for", "float", lo=0.1, hi=100000, decimals=1, suffix=" ns", tip="As long as the signal lasts, and 20 ns more, because the ticks come in steps of 10 ns"),
+            F(("alazar", "background_ns"), "Taken away: the mean of the time before it", "float", lo=0, hi=100000, decimals=1, suffix=" ns", tip="What the detector gives without light. 0: nothing is taken away"),
+            *_pulses_of_the_laser("the trigger of the card", "Longer only if the light of a pulse comes before the trigger")]
+
+
+def _alazar() -> list:
+    return [*_alazar_card(("digitizer", "sample_rate_mhz")),
             F(("digitizer", "samples_per_pixel"), "Samples of a pixel, which are averaged", "int", lo=1, hi=1000, tip="More give less noise, as long as a line fits into half a period of the scanner"),
             F(("digitizer", "start_delay"), "Start delay (brings both scan directions in line)", "int", lo=0, hi=1000000, suffix=" samples"),
-            F(("alazar", "rearm_samples"), "Ready for the next trigger after (samples)", "number", tip="Re-arm time in the data sheet of the card"),
-            F(("alazar", "trigger_range"), "Range of the trigger input", "choice", [(k, k) for k in ("5 V", "2.5 V", "1 V", "TTL")], tip="Has to hold the ticks of the line clock, mostly 5 V"),
-            F(("alazar", "trigger_level_v"), "Level of the trigger", "float", lo=-5, hi=5, decimals=2, suffix=" V", tip="About half the height of the ticks of the line clock"),
             F(("alazar", "sync_in"), "Pulse of the resonant scanner", tip="Terminal of the scanner's NI board, for example /Dev1/PFI0"),
             F(("alazar", "counter"), "Counter that makes the line clock", tip="Of the scanner's NI board, for example ctr0. A cable takes its output to the trigger input of the card."),
             F(("alazar", "delay_us"), "Line clock later than the pulse by", "float", lo=0, hi=1000, decimals=2, suffix=" µs", tip="Only if the pulse does not come where the mirror turns round"),
-            F(("alazar", "delay_counter"), "Second counter, for this delay", tip="Another one of the same NI board, for example ctr1. Empty: no delay"),
-            F(("alazar", "system"), "System", "int", lo=1, hi=16, tip="As the program AlazarDSO counts them. 1 with a single card"), F(("alazar", "board"), "Board", "int", lo=1, hi=16, tip="As the program AlazarDSO counts them"),
-            F(("digitizer", "buffer_s"), "Buffer", "float", lo=0.1, hi=60, suffix=" s")]
+            F(("alazar", "delay_counter"), "Second counter, for this delay", tip="Another one of the same NI board, for example ctr1. Empty: no delay")]
 
 
 def _lifetime(cfg: dict) -> list:
@@ -156,6 +192,18 @@ def _lifetime(cfg: dict) -> list:
             *(F(("lifetime", "boards", k), f"{d['name']}: number of its board", "int", lo=1, hi=4, tip="With several boards at once. Each needs the pulses of the laser and of the lines")
               for k, d in enumerate(cfg["detectors"]) if k < len(cfg["lifetime"]["boards"])),
             *(F(("lifetime", "serials", k), f"Board {k + 1}: serial number", tip="Only with several boards") for k in range(len(cfg["lifetime"]["serials"])))]
+
+
+def _pulses() -> list:
+    """Of the imaging laser. For lasers with few pulses, where the mean power does not say how strong each one is."""
+    return [F(("imaging_laser", "photons"), "A molecule is excited by", "choice", [(2, "Two photons"), (3, "Three photons")],
+              tip="For the Optics page and the size of the focus"),
+            F(("imaging_laser", "pulse_mhz"), "Pulses of light at the sample (MHz)", "number", tip="Behind the pulse picker. 1 MHz is one pulse per µs"),
+            F(("power", "max_pulse_nj"), "Highest energy of a pulse at the surface (nJ)", "number", tip="Refused above. mW divided by MHz. Empty: only the limit in mW"),
+            F(("power", "max_focus_nj"), "Highest energy of a pulse at the focus (nJ)", "number",
+              tip="Refused above. Estimated from the depth of the focus and the length below. Empty: no such limit"),
+            F(("imaging_laser", "attenuation_um"), "The light at the focus falls to 1/e every (µm)", "number",
+              tip="Effective attenuation length of your tissue at this wavelength. Empty: the energy at the focus is not estimated")]
 
 
 def _timed(cfg: dict) -> list:
@@ -182,7 +230,9 @@ def _timed(cfg: dict) -> list:
                F(("second_laser", "limit_v"), "Second laser: lowest and highest voltage (V)", "pair", tip="Nothing outside is ever sent to its modulator"),
                F(("second_laser", "curve"), "Second laser: the light follows the voltage", "choice", curves),
                F(("second_laser", "mw_at_full"), "Second laser: power at the sample with the most light (mW)", "number", tip="Measured with a power meter"),
-               F(("second_laser", "max_power_mw"), "Second laser: highest power at the sample (refused above)", "float", lo=0, hi=1000, suffix=" mW")]
+               F(("second_laser", "max_power_mw"), "Second laser: highest power at the sample (refused above)", "float", lo=0, hi=1000, suffix=" mW"),
+               F(("second_laser", "pulse_mhz"), "Second laser: pulses of light at the sample (MHz)", "number"),
+               F(("second_laser", "max_pulse_nj"), "Second laser: highest energy of a pulse at the surface (nJ)", "number", tip="Refused above. Empty: only the limit in mW")]
               if second else [])]
 
 
@@ -231,7 +281,7 @@ def _slm(cfg: dict) -> list:
 
 def sections(cfg: dict) -> list[tuple]:
     chosen, detectors = devices("detector").get(cfg["hardware"]["detector"]), []
-    silicon = chosen is not None and chosen.driver == "hamamatsu_c11204"
+    silicon, by_hand = chosen is not None and chosen.driver == "hamamatsu_c11204", named(cfg, "detector").by_hand
     for k, d in enumerate(cfg["detectors"]):
         detectors += [F(("detectors", k, "name"), f"Detector {k + 1}: name", tip="Shown with the channel in brackets"),
                       F(("channels", k, "suffix"), f"Detector {k + 1}: channel",
@@ -241,8 +291,10 @@ def sections(cfg: dict) -> list[tuple]:
                          F(("detectors", k, "lowest_v"), f"{d['name']}: voltage at a gain of 0 %", "number", tip="At 25 °C: the breakdown voltage on its sheet"),
                          F(("detectors", k, "highest_v"), f"{d['name']}: voltage at a gain of 100 % (refused above)", "number", tip="At 25 °C")]
                         if silicon else
+                        [F(("detectors", k, "by_hand"), f"{d['name']}: set by hand at its supply", tip="For example 7 kV, 300 V. Written into the files")] if by_hand else
                         [F(("detectors", k, "gain_line"), f"{d['name']}: gain output"), F(("detectors", k, "on_line"), f"{d['name']}: on/off line")])]
-    detectors += [*(F(("detectors", k, "default_percent"), f"{d['name']}: gain at the start", "float", lo=0, hi=100, suffix=" %")
+    detectors += [] if by_hand else [
+                  *(F(("detectors", k, "default_percent"), f"{d['name']}: gain at the start", "float", lo=0, hi=100, suffix=" %")
                     for k, d in enumerate(cfg["detectors"])),
                   F(("detector", "max_percent"), "Highest gain (refused above)", "float", lo=0, hi=100, suffix=" %"),
                   *([] if silicon else [F(("detector", "volts_at_100"), "Control voltage at 100 %", "float", lo=0, hi=10, suffix=" V")])]
@@ -257,6 +309,7 @@ def sections(cfg: dict) -> list[tuple]:
                warning="The physical controller sends on the same RS232 line. Two that send at once garble each other's commands, and a garbled command "
                        "can move the stage anywhere. Tick this only if one of them is unplugged or a switch lets only one send."),
              F(("stage", "com_port"), "Serial port"), F(("stage", "baud"), "Baud rate", "int"),
+             *_z_controller(cfg),
              F(("stage", "tolerance"), "Has arrived within", "float", lo=0.01, hi=100, suffix=" µm"),
              F(("stage", "plane_um"), "Counts as the present plane within", "float", lo=0, hi=1000, suffix=" µm"),
              F(("stage", "max_goto_um"), "Go-to with fine z, at most", "float", lo=0, hi=100000, suffix=" µm",
@@ -332,14 +385,15 @@ def sections(cfg: dict) -> list[tuple]:
             F(("display", "flip_y"), "Flip the PMT images top to bottom (view only, not the saved files)", "bool")]),
         ("Imaging laser", ("imaging_laser", "power", "second_laser") if made else ("imaging_laser", "power"), RESTART, [
             F(("imaging_laser", "name"), "Name"),
-            *([F(("imaging_laser", "com_port"), "Serial port"), F(("imaging_laser", "baud"), "Baud rate", "int"),
-               F(("imaging_laser", "dispersion"), "Set its dispersion compensation in pyRIS", "bool", tip="For a DeepSee, a Chameleon Vision or a Discovery. "
+            *([*where_the_laser_is(cfg),
+               F(("imaging_laser", "dispersion"), "Set its dispersion compensation in pyRIS", "bool", tip="For a DeepSee, a Chameleon Vision, a Discovery or a CRONUS-3P. "
                  "Without the tick it stays as set in the maker's program")] if named(cfg, "imaging_laser").talks else
               [F(("imaging_laser", "fixed_nm"), "Wavelength (nm)", "number", tip="As the laser has it: pyRIS does not ask it. The laser power at the sample "
                                                                                         "and the PSF are kept for each wavelength"),
                F(("imaging_laser", "shutter_line"), "Shutter in its beam: line", tip="High = open. Empty: pyRIS moves no shutter of this laser")]),
             F(("power", "max_percent"), "Highest power (refused above)", "float", lo=0, hi=100, suffix=" %"),
             F(("power", "max_power_mw"), "Highest power at the sample (refused above)", "float", lo=0, hi=1000, suffix=" mW"),
+            *(_pulses() if made else []),
             F(("power", "com_port"), "Rotation stage: serial port"),
             F(("power", "zero_deg"), "Rotation stage: angle with the least light (°)", "number"),
             F(("power", "counts_per_deg"), "Rotation stage: counts per degree", "number"),

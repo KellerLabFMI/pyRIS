@@ -122,7 +122,9 @@ pyRIS sets percent. How many mW reach the sample, only a power meter knows. Meas
 2. Page *Laser power*, press *Measure*. The power goes up in steps of 5 %. The first step can be at most 20 %, to protect the sensor.
 3. A Thorlabs meter (PM100D) is read directly. With another one, type each reading.
 
-From then on pyRIS shows mW, saves them with every recording, and **refuses more than the limit for animals** (`power.max_power_mw`, 75 mW at the setups that come with pyRIS). The Imaging page says when the power was not measured today.
+Outside of the wavelengths that a sensor is made for it shows too little, so pyRIS refuses to measure there. Above 1,100 nm the page asks for these wavelengths, if the meter does not tell them.
+
+From then on pyRIS shows mW, saves them with every recording, and **refuses more than the limit for animals** (`power.max_power_mw`, 75 mW at the setups that come with pyRIS). The Imaging page says when the power was not measured today. A laser with few and strong pulses has a limit [for each pulse](three-photon.md#energy-of-a-pulse) as well.
 
 ## PSF
 

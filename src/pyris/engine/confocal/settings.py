@@ -27,6 +27,9 @@ LASER: dict = {
     "name": "Imaging laser",
     "com_port": "",
     "baud": 9600,
+    "address": "",  # of a laser that is reached over the network: the computer with its maker's program. Empty: this one
+    "serial": "",  # and its serial number, which that program shows
+    "channel": 1,  # and which of its outputs
     "fixed_nm": None,  # wavelength of a laser that pyRIS does not talk to
     "min_nm": None,
     "max_nm": None,

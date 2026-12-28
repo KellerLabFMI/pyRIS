@@ -3,10 +3,13 @@ unit, unchanged. In front of them are tags with a name, a number, a type and a v
 
 The header has its final length from the start, so that the photons can follow at once. At the end only values are written into it. After a crash the
 number of records is missing in it, and the size of the file says it.
+
+The functions that read also take a file that is inside the NWB file of a recording: S1-T5.nwb/S1-T5_photons.ptu, see nwbtypes/photons.py.
 """
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import struct
@@ -14,6 +17,8 @@ import time
 from pathlib import Path
 
 import numpy as np
+
+from ...growing import GrowingFile
 
 EMPTY, BOOL, INT, FLOAT, TIME, TEXT = 0xFFFF0008, 0x00000008, 0x10000008, 0x20000008, 0x21000008, 0x4001FFFF
 DETAILS = "pyRIS_Details"
@@ -49,17 +54,19 @@ class PtuWriter:
             self._at[name] = len(data)
             data += piece
             self._room = len(piece) - 48
-        self.f = open(self.path, "xb", buffering=1 << 22)  # noqa: SIM115 - never over another file
-        self.f.write(data + _tag("Header_End", EMPTY))
+        self._f, self._closed = GrowingFile(self.path), False
+        self._f.append(data + _tag("Header_End", EMPTY))
 
     def write(self, records: np.ndarray) -> None:
-        self.f.write(np.asarray(records, "<u4").data)
+        """If the disk does not take them (OSError), they can be given again."""
+        self._f.append(np.ascontiguousarray(records, "<u4"))
         self.records += len(records)
 
     def close(self, details: dict | None = None, pulse_s: float | None = None) -> None:
         """pulse_s: time from one counted pulse to the next, as the lines have shown it."""
-        if self.f.closed:
+        if self._closed:
             return
+        self._closed = True
         try:
             self._put("TTResult_NumberOfRecords", struct.pack("<q", self.records))
             if pulse_s:
@@ -69,20 +76,49 @@ class PtuWriter:
                 if len(text) >= self._room:
                     raise ValueError("the details of the photon file do not fit into it")
                 self._put(DETAILS, text.ljust(self._room, b"\0"), 48)
-            self.f.flush()
-            os.fsync(self.f.fileno())
         finally:
-            self.f.close()
+            self._f.close()
 
     def _put(self, name, data, after=40) -> None:
-        self.f.seek(self._at[name] + after)
-        self.f.write(data)
+        self._f.write_at([(self._at[name] + after, data)], self._f.size)
+
+
+def _inside(path):
+    """The place in an NWB file, or None: it is a file of its own."""
+    if not Path(path).parent.is_file():
+        return None
+    from ...nwbtypes.photons import Inside
+    return Inside(path)
+
+
+def exists(path) -> bool:
+    try:
+        if (place := _inside(path)) is None:
+            return Path(path).exists()
+    except OSError:
+        return False
+    with place:
+        return True
+
+
+def _head(path):
+    if (place := _inside(path)) is None:
+        return open(path, "rb")
+    with place:
+        return io.BytesIO(place.kept["head"][()].tobytes())
+
+
+def count_records(path) -> int:
+    if (place := _inside(path)) is None:
+        return (os.path.getsize(path) - read_header(path)[1]) // 4
+    with place:
+        return place.count
 
 
 def read_header(path) -> tuple[dict, int]:
     """(tags, where the records begin). ValueError if it is no such file."""
     out = {}
-    with open(path, "rb") as f:
+    with _head(path) as f:
         if f.read(8) != b"PQTTTR\0\0":
             raise ValueError(f"{Path(path).name} is no .ptu file.")
         f.read(8)
@@ -114,6 +150,11 @@ def details_of(path) -> dict:
 
 def read_records(path, size: int = 1 << 21):
     """Pieces of the records, one after the other."""
+    if (place := _inside(path)) is not None:
+        from ...nwbtypes.photons import records
+        with place:
+            yield from records(place.series, place.kept)
+        return
     _, at = read_header(path)
     with open(path, "rb") as f:
         f.seek(at)

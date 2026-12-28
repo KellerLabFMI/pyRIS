@@ -1,0 +1,17 @@
+# Data sheet of Coherent: signal 650 to 900 nm, idler 1200 to 2500 nm, pumped by a Monaco at up to 4 MHz. No public commands were found.
+name: Coherent Opera-F with Monaco
+what: "Tuneable amplifier for three-photon imaging, 1200 to 2500 nm, set in the maker's program: enter the wavelength that it is set to"
+kind: imaging_laser
+driver: fixed
+automatic: false
+settings:
+  imaging_laser:
+    name: Opera-F
+    photons: 3
+details:
+  Wavelength: "1200 to 2500 nm (idler), 650 to 900 nm (signal)"
+  Pulses: "up to 4 MHz, by the pump laser"
+limits:
+  - "Few pulses, so each one is strong: enter the highest energy of a pulse at the sample, and read the detectors with its pulses."
+  - "Run by hand: pyRIS cannot see its wavelength or whether it is on. It moves a shutter in its beam only if you enter a line for one."
+source: https://www.coherent.com/resources/datasheet/lasers/opera-f-ds.pdf

@@ -135,7 +135,10 @@ The settings of a two-photon recording. The keys of the lab's earlier program ar
 
 - the stage position, and the location if it was one of several,
 - whether the view was flipped (the pixels in the file never are),
-- `pyris.scan.*`: region, rates, layers, gains, laser power, and for a z series its depths with the power and gain at each.
+- `pyris.scan.*`: region, rates, layers, gains, laser power, and for a z series its depths with the power and gain at each,
+- with a [laser for three photons](three-photon.md): `pyris.laser_pulse_nj` at the surface and `laser_pulse_mhz`; with an attenuation length also `laser_pulse_nj_at_focus` (an estimate), `attenuation_um` and `depth_below_surface_um`; `pyris.laser_clock_mhz` as counted before the scan,
+- `pyris.scan.turn_recorded_us`, if a part of the turns of the mirror was recorded: the outer pixels had more light then,
+- `pyris.scan.pmt_by_hand`: what somebody entered for detectors that pyRIS does not set.
 
 In MATLAB: `ini = readini(file); ini.pyris.scan`
 

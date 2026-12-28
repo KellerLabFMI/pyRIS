@@ -144,7 +144,7 @@ For the stack ID 350012, beside the other parts of the recording:
 | `S1-T350012_EEG_events.csv` | in the folder for the details of recordings: all events with sample and time. A marker has its text in *name* and its kind in *unit* |
 | `S1-T350012_EEG_walk.csv` | after a virtual reality, a line for each picture, see below |
 
-In MNE: `mne.io.read_raw_brainvision("S1-T350012_EEG.vhdr")`. The three files of BrainVision name each other, so rename them only together. The Data viewer, the combined file and [NWB](nwb.md) take these recordings too.
+In MNE: `mne.io.read_raw_brainvision("S1-T350012_EEG.vhdr")`. The three files of BrainVision name each other, so rename them only together. The Data viewer, the combined file and [NWB](nwb.md#photons-fibre-photometry-and-the-eeg-of-people) take these recordings too. In NWB they keep the labels of the electrodes, the reference and the ground.
 
 <details>
 <summary>What is in _walk.csv; lost samples</summary>

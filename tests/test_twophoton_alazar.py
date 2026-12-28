@@ -9,6 +9,7 @@ import pytest
 
 from nidaqmx_checked import Task
 from pyris import drivers
+from pyris.drivers import alazar_card
 from pyris.drivers.digitizer import alazar
 from pyris.engine.twophoton import flicker
 from pyris.engine.twophoton.scan import make_plan
@@ -125,7 +126,7 @@ def scene(lines=40, pixels=100):
 
 
 def opened(monkeypatch, cfg, card):
-    monkeypatch.setattr(alazar, "_library", lambda: card)
+    monkeypatch.setattr(alazar_card, "_library", lambda: card)
     d = alazar.Alazar(cfg)
     d.open()
     return d
@@ -185,7 +186,7 @@ def test_a_region_and_the_line_offset(ni, monkeypatch):
     frame = d.read(0.1)[1][0] / 32768
     assert np.abs(frame[0::2] - truth[0, 0:20:2, x + 1:x + w + 1]).max() < 2e-4 and np.abs(frame[1::2] - truth[0, 1:20:2, x - 1:x + w - 1]).max() < 2e-4
     for wrong in (-DELAY - 1, 100000):
-        with pytest.raises(ValueError, match="line offset"):
+        with pytest.raises(ValueError, match="phase offset"):
             d.set_line_offset(wrong)
     assert d.line_offset == 40
 

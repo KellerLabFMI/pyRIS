@@ -21,6 +21,7 @@
 |---|---|
 | [Two-photon](two-photon.md) | from the first image to a recording: laser, detectors, layers, images that stand still, PSF |
 | [Two-photon: stage and places](stage.md) | move, avoid collisions, find a place again, z series, several places |
+| [Three-photon](three-photon.md) | what is different with a laser of few, strong pulses |
 | [Scanning hardware](scanning.md) | resonant and galvo mirrors, MEMS miniscopes, modulators, two lasers in turn, gated PMTs |
 | [Fluorescence lifetimes](flim.md) | photon timing units |
 | [FRET and FRAP](fret-frap.md) | the ratio of two channels, recovery after a bleach |

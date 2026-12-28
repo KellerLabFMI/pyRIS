@@ -59,6 +59,16 @@ class LaserPanel(theme.Panel):
         v.addLayout(theme.side_by_side((wavelength, 0), (theme.form_field(self.power_words, self.power), 1)))
         v.addLayout(theme.side_by_side((self.shutter, 0), (self.laser_state, 1)))
 
+        # ---- the depth of the focus, for the energy of a pulse there
+        self.surface = None
+        if cfg["imaging_laser"].get("pulse_mhz") and cfg["imaging_laser"].get("attenuation_um"):
+            self.surface = QtWidgets.QPushButton("Surface is here")
+            self.surface.setToolTip("Click while the surface of the brain is in focus. pyRIS then knows how deep the focus is, and estimates the energy of a pulse there")
+            self.surface.clicked.connect(lambda: self._try(self.engine.set_surface))
+            self.surface.setFixedWidth(150)
+            self.deep = theme.ElidedLabel()
+            v.addLayout(theme.side_by_side((self.surface, 0), (self.deep, 1)))
+
         # ---- a second laser that takes turns with it
         self.second = None
         if cfg["second_laser"]["present"]:
@@ -93,7 +103,11 @@ class LaserPanel(theme.Panel):
 
         # ---- PMTs
         self.pmts = []
-        for k in range(len(cfg["detectors"])):
+        if engine.pmts_by_hand:
+            words = theme.ElidedLabel()
+            words.setText("Detectors: switched and set by hand", detail="pyRIS cannot see whether they are on. Switch them off by hand before the room light goes on")
+            v.addWidget(words)
+        for k in range(len(cfg["detectors"])) if not engine.pmts_by_hand else ():
             on = self._toggle(pmt_name(cfg, k), f"Switch {pmt_name(cfg, k)} on or off", lambda x, k=k: self.engine.set_pmt(k, x),
                               theme.LitButton())
             gain = SliderWithBox(0, float(cfg["detector"]["max_percent"]), 0, 1.0, "%")
@@ -224,9 +238,12 @@ class LaserPanel(theme.Panel):
         self.power.setEnabled(power.connected)
         if not in_use(self.power):
             show_value(self.power, percent)
-        mw = self.engine.power_mw(percent)
-        self.power_words.setText("Laser power" + (f", {mw:.1f} mW at the sample" if mw is not None else
-                                                  ", mW at the sample not measured"))
+        mw, nj = self.engine.power_mw(percent), self.engine.pulse_nj(percent)
+        self.power_words.setText("Laser power" + (", mW at the sample not measured" if mw is None else f", {mw:.1f} mW at the sample" if nj is None else
+                                                  f", {mw:.1f} mW, {nj:.3g} nJ per pulse"), detail="" if nj is None else "At the surface of the sample")
+        if self.surface is not None:
+            deep, there = self.engine.depth_um, self.engine.focus_nj(percent)
+            self.deep.setText("Depth not known" if deep is None else f"{deep:.0f} µm deep" + (f", about {there:.2g} nJ at the focus" if there is not None else ""))
         if self.second is not None:
             d, now = self.engine.cfg["second_laser"], float(power.state.get("second", 0.0))
             self.turns.setEnabled(self.engine.state != "recording")

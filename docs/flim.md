@@ -120,7 +120,7 @@ The file has all photons and the pulses of the lens, so depths, their number and
 
 The button **Lifetimes** below the images of the [Data viewer](data-viewer.md) opens the same window for a finished recording. It needs no setup, so it works at your desk too. It opens
 
-- recordings of pyRIS with their `_photons.ptu` beside the images;
+- recordings of pyRIS with their `_photons.ptu` beside the images, or in the [NWB file](nwb.md#photons-fibre-photometry-and-the-eeg-of-people) of the recording, also when the separate files are gone;
 - files of other programs: `.ptu` (PicoQuant, Leica), `.sdt` (Becker & Hickl) and `.flim` (FLIMage). Their images are the photons of each pixel.
 
 | | What is different from the live images |

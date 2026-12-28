@@ -42,7 +42,8 @@ from .laser import MissingLaser, NoLaser
 from .optics import laser_label
 from .notes import Notes
 from .nwbmovie import beside, recover, takes_all_room
-from .playback import Player
+from .playback import Player, open_movie
+from .recorder import InfoWriter, in_nwb
 from .stim.control import ImagingStim, write_given
 from .shutdown import Checklist, NotUsed, end_process, files_told, wait_for
 from .startup import StartsUp
@@ -50,6 +51,7 @@ from .timing import (AcqParams, Roi, SensorModel, Schedule, build_schedule, chan
                      snap_roi, solve)
 from .waveforms import ExposureClocked, Generator, OutputLines, calibration_generator, line_bit, pulse_generator, steps_time
 from .triggers.quick import Quick
+from .widfile import WidReader
 from .workers import Preview, board_worker, camera_worker
 
 
@@ -112,8 +114,12 @@ class Engine(StartsUp):
         self.opto_plan = opto_mod.OptoPlan()
         self.brain = BrainMap(self)  # the map of the cortex on the images, saved with each recording
         self.stim = ImagingStim(self)  # the modules of the Stim page; opto_plan is that of the module opto
-        self.calibration = GalvoCalibration.load(resolve_path(cfg, cfg["calibration"]["file"])) if self.has_opto \
-            else None
+        self.calibration = None
+        if self.has_opto:
+            try:
+                self.calibration = GalvoCalibration.load(resolve_path(cfg, cfg["calibration"]["file"]))
+            except Exception as error:
+                self._msg(f"The calibration of the opto scan head cannot be read: {error}", "ERROR")
 
         max_px = self.sensor.width * self.sensor.height
         self.previews = [Preview(None, max_px, create=True) for _ in range(self.n_slots)]
@@ -135,6 +141,7 @@ class Engine(StartsUp):
         self.cam_proc = {}  # camera number: process, of the installed cameras
         for i in self.installed:
             self._run_camera(i)
+        self._board_heard = self._board_asked = 0.0  # its last message; since when it owes the end of a run, 0: it does not
         self._board_again = 0  # how often its process was started again
         self._run_board_process()
 
@@ -180,6 +187,22 @@ class Engine(StartsUp):
         self._msg("The board process ended unexpectedly. The board is opened again, which switches all its lines off. "
                   "Check that LEDs and laser are off.", "ERROR")
         self._run_board_process()
+
+    BOARD_SILENT_S = 15.0  # it says something four times a second while it runs, and answers Stop at once
+
+    def _check_board_answers(self) -> None:
+        """A process that hangs keeps its lines as they are, also those of the lights. It is ended, and _board_ended opens the board again."""
+        now = time.monotonic()
+        if self._board_asked and now - max(self._board_heard, self._board_asked) > self.BOARD_SILENT_S and self.board_proc.is_alive():
+            job = self.job or {}
+            if not job.get("stop_requested") and any(time.time() - self.cam_progress[c].get("time", 0) < 5 for c in job.get("cams", [])):
+                return  # the hardware goes on without it, and frames come
+            self._board_asked = 0.0
+            self._msg(f"The board has not answered for {self.BOARD_SILENT_S:g} s. Its process is ended.", "ERROR")
+            self.board_proc.kill()
+            self.board_proc.join(1)
+            if self.job is None or self.job.get("stop_requested"):  # else _check_job does it, and stops the run
+                self._board_ended()
 
     def _open_laser(self) -> bool:
         if not self.has_opto:
@@ -300,6 +323,7 @@ class Engine(StartsUp):
 
     def poll(self) -> list[tuple]:
         out = self._read_messages()
+        self._check_board_answers()
         if self.state == "starting":
             self._check_start()
         if self.board_ok and self.job is None and not self._ending and not self.board_proc.is_alive():
@@ -429,6 +453,9 @@ class Engine(StartsUp):
             elif data:
                 self._msg(f"{name}: {data}", "WARN" if "by hand" in data else "INFO")
         elif src == "board":
+            self._board_heard = time.monotonic()
+            if kind == "error" or kind == "run_done" and data.get("run") == self.run_id:  # a run that did not begin is only told as an error
+                self._board_asked = 0.0
             if kind in ("running", "run_done", "progress") and data.get("run") != (self.job or {}).get("run"):
                 return  # the end of an earlier run
             if kind == "open_failed":
@@ -710,6 +737,7 @@ class Engine(StartsUp):
         self.run_id += 1
         self.job["run"] = self.run_id
         self.board_cmd.put(("run", gen, self.run_id))
+        self._board_asked = time.monotonic()
 
     def _laser_off(self) -> None:
         """Emission off. The light itself is already off by the board's TTL line; a laser that does not
@@ -722,12 +750,15 @@ class Engine(StartsUp):
             self._msg(f"The laser did not confirm that its emission is off: {error}. Its TTL line is low; "
                       "check the laser.", "ERROR")
 
-    def _laser_on(self, power_mw: float | None) -> None:
-        """Power (refused above the maximum) and emission; the light waits for the TTL line."""
+    def _laser_on(self, power_mw: float | None, first_s: float | None = None) -> None:
+        """Power (refused above the maximum) and emission; the light waits for the TTL line. With first_s, when the first pulse comes: waits for a laser
+        that would not be ready for it."""
         try:
             if power_mw is not None:
                 self.laser.set_power(power_mw)
             self.laser.set_emission(True)
+            if first_s is not None:
+                self.laser.wait_for_light(first_s)
         except Exception:
             self._laser_off()
             raise
@@ -849,7 +880,8 @@ class Engine(StartsUp):
         self.before_start()  # nothing is left that could be refused
         self.tests_off()
         if len(table.laser_on):  # every check has passed: only now the laser may emit
-            self._laser_on(table.powers_used[0] if table.powers_used and self._power_analog() is None else None)
+            self._laser_on(table.powers_used[0] if table.powers_used and self._power_analog() is None else None,
+                           float(table.laser_on[0]) / sched.sample_rate_hz)
         self.channels = chans
         self.job = {"kind": "record", "cams": cams, "armed": set(), "names": names, "stack": stack, "gen": gen,
                     "channels": saved, "all_channels": chans, "shown": [c for c in all_by_cam if c not in by_cam],
@@ -1484,6 +1516,26 @@ class Engine(StartsUp):
         """The channels that have a file in this part: not those of a camera that gave up before it began."""
         return [e for e in job["channels"] if e["camera"] not in job["failed"] or part["names"][f"wid{e['channel']}"].exists()]
 
+    def _left_behind(self, job, part, c) -> dict:
+        """What a camera has saved whose process has ended or hangs, so that nobody says it: the frames in its files. Their .wii is written here."""
+        sched, params, written = job["schedule"], job["params"], []
+        job_of = {"fps": sched.fps, "exposure_s": sched.exposure_s, "wii_exposure_s": sched.light_s, "roi": (params.roi or full_roi(self.sensor)).as_list()}
+        for o in self._part_specs(job, part)[c]["outputs"]:
+            n = 0
+            try:
+                if "fiber" in o or in_nwb(o):
+                    n = open_movie(o["wid"]).n if Path(o["wid"]).exists() else 0
+                else:
+                    movie = WidReader(o["wid"])
+                    n = len(movie)
+                    InfoWriter(job_of, movie.shape, False)(o["wii"], {**o["wii_extra"], "Frames_saved": n})
+            except FileNotFoundError:
+                pass
+            except (OSError, ValueError, KeyError, RuntimeError) as error:
+                self._msg(f"{Path(o['wid']).name}: it is not known how many images are in it: {error}", "WARN")
+            written.append(n)
+        return {"received": 0, "written": sum(written), "gaps": 0, "missing": 0, "written_per_channel": written, "blank_per_channel": [0] * len(written)}
+
     def _save_part(self, job, part, run_problems=None, exposures=None) -> None:
         """_acq.json and stimulation files of one finished file. run_problems: given for files saved
         after the recording has ended."""
@@ -1492,9 +1544,7 @@ class Engine(StartsUp):
         summary = {"stack": part["stack"], "frames_planned": part["frames"], "cameras": {}, "channels": {}}
         problems = []
         for c, es in self.channels_by_camera(job["channels"]).items():
-            r = dict(part["results"].get(c) or {"received": 0, "written": 0, "gaps": 0, "missing": 0,
-                                                "written_per_channel": [0] * len(es),
-                                                "blank_per_channel": [0] * len(es)})
+            r = dict(part["results"].get(c) or self._left_behind(job, part, c))
             if ended:
                 run = job["results"].get(c) or {}
                 r.update({k: run[k] for k in ("stopped_early", "error", "exposure_log", "live_view_slowed") if k in run})
@@ -1742,7 +1792,7 @@ class Engine(StartsUp):
             raise ValueError("This target is outside the galvo limits.")
         gen = pulse_generator(self.cfg, OutputLines.from_config(self.cfg), seconds, v, power_mw, self._power_analog())
         self.tests_off()
-        self._laser_on(power_mw)
+        self._laser_on(power_mw, 0.0)
         self.job = {"kind": "pulse", "cams": [], "armed": set(), "waiting_board": True}
         self.state = "testing"
         self._run_board(gen)
@@ -1945,7 +1995,7 @@ class Engine(StartsUp):
                                               power_analog=self._power_analog(), steps=steps)
         common = self._job_common(params, sched, gen)
         self.tests_off()
-        self._laser_on(power)  # every check has passed
+        self._laser_on(power, 0.0)  # every check has passed
         self.cam_progress = [{} for _ in range(self.n_cams)]
         for c in cams:
             job = dict(common)

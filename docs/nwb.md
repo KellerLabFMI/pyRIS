@@ -35,6 +35,27 @@ After a recording pyRIS puts all its files into one, with a common clock: time 0
 - **Space.** The raw files stay, so a recording may need twice the space.
 - Videos (`.avi`) stay beside it.
 
+### Photons, fibre photometry and the EEG of people
+
+NWB itself has no type for photons with their arrival times. pyRIS uses its own types there, and a published one for photometry. Their definitions are written into each file, so any program that reads NWB can read and explain them without pyRIS. The same is in the `.h5` of `pyris-combine`.
+
+| Recording | In the file | Type |
+|---|---|---|
+| Lifetimes (FLIM) | `acquisition/photons`: for each photon the number of its laser pulse, its arrival time after the pulse and its detector; also the marker pulses of the scanner | `PhotonArrivals` (pyRIS) |
+| | `processing/ophys/decays_<channel>`: photons of each pixel in each step of the arrival time [image, x, y, step]; in a z series for each depth | `LifetimeDecays` (pyRIS) |
+| Fibre photometry | the trace of each light or fibre, linked to a table with fibre, light, wavelength and detector | `FiberPhotometryResponseSeries` ([ndx-fiber-photometry](https://pypi.org/project/ndx-fiber-photometry/)) |
+| EEG of a person | the EEG, linked to the table of electrodes with their labels (Fp1, Cz), and the reference and ground. Other inputs of the amplifier are beside it | `ScalpElectricalSeries` (pyRIS), a kind of `ElectricalSeries` |
+
+What pyRIS was not told, such as the emission filter of a photometry, is "not entered" or NaN. In Python, with nothing but `pynwb`:
+
+```python
+from pynwb import NWBHDF5IO
+nwb = NWBHDF5IO("S1-T350012.nwb", "r", load_namespaces=True).read()
+photons = nwb.acquisition["photons"]
+arrival_s = photons.arrival_step[:] * photons.arrival_step__resolution   # rows with source 64 or more are markers, not photons
+decays = nwb.processing["ophys"]["decays_ch525"].data[:]                 # [image, x, y, step]
+```
+
 ### Check it again, and delete the separate files
 
 1. Open the recording in the Data viewer. Under *Files of this recording*, press *Check NWB file*.
