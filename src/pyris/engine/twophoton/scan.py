@@ -503,11 +503,12 @@ def _volts(pixel: np.ndarray, ends, size: int, zoom: float) -> np.ndarray:
 
 def line_shift(image: np.ndarray, first_line: int = 0, most: int = 24) -> tuple[float, float]:
     """By how many pixels the lines of the second scan direction are off, and the correlation there: every second line is
-    compared with the mean of its two neighbours. odd(x) looks like even(x + shift). first_line: which line of the frame the image begins with."""
-    a = np.asarray(image, float)[first_line % 2:]
-    a = a[:len(a) // 2 * 2]
-    even, odd = (a[:-2:2] + a[2::2]) / 2, a[1:-1:2]
-    w = a.shape[1]
+    compared with the mean of its two neighbours. odd(x) looks like even(x + shift). first_line: which line of the frame the image begins with.
+    image: or several [image, line, pixel], for which one shift is found."""
+    a = np.asarray(image, float)[..., first_line % 2:, :]
+    a = a[..., :a.shape[-2] // 2 * 2, :]
+    w = a.shape[-1]
+    even, odd = ((a[..., :-2:2, :] + a[..., 2::2, :]) / 2).reshape(-1, w), a[..., 1:-1:2, :].reshape(-1, w)
     most = min(most, w // 4)
     shifts, scores = np.arange(-most, most + 1), []
     middle = odd[:, most:w - most]

@@ -57,6 +57,13 @@ The first scan turns the resonant scanner on, and it stays on until the program 
 *Phase offset (Line)* brings the two scan directions in line, by hand or with *Measure phase*. It also works during live view. Measure at the start of
 each session: the offset can change between recordings, although no setting was changed.
 
+- **During live view** pyRIS compares the lines about every 10 s. If they are more than half a pixel apart twice in a row, the block says so: press
+  *Measure phase*. Nothing is changed by itself, and nothing is compared during a recording, with line averaging, or if the images show too little.
+- **Files that are already recorded:** the Data viewer measures one shift for the whole recording, to a part of a pixel, and shows the lines of both
+  directions in line. *Straight lines* above the images says by how many pixels they were apart; without its tick the images are shown as recorded. This is for the
+  screen only: the file, the traces and what is computed from the file (ROIs of cells, 3D views) stay as recorded. Nothing is moved if the lines fit, or if
+  the images show too little to tell. It also works for files of Iris.
+
 Two faults look similar, but one phase offset does not remove them. Hover over the *i* in the block for what to do with the mirrors of the setup:
 
 - *Uneven zigzag:* stronger in some parts of the image than in others. The cause is not always known. Things to try: let a resonant scanner run for about

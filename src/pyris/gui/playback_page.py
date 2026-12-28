@@ -395,7 +395,37 @@ class PlaybackPage(QtWidgets.QWidget):
         self.straight_btn.toggled.connect(lambda _: self._straighten())
         self.straight_btn.hide()
         self._straight = None  # the correction for the image that is shown
-        return [self.straight_btn, theme.label("Average"), self.average, theme.label("Images"), self.show_images]
+        self._lines_said = None  # what stands on lines_box
+        self.lines_box = QtWidgets.QCheckBox("Straight lines")
+        self.lines_box.setChecked(True)
+        self.lines_box.toggled.connect(self._straight_lines)
+        self.lines_box.hide()
+        self.player.show_straight_lines(True)
+        return [self.lines_box, self.straight_btn, theme.label("Average"), self.average, theme.label("Images"), self.show_images]
+
+    # ---- without the comb of a phase offset that was not right
+    def _straight_lines(self, on: bool) -> None:
+        self.player.show_straight_lines(on)
+        self._name_lines()
+
+    def _name_lines(self) -> None:
+        """What was found stands on the button, and more on hover."""
+        there = self._rec is not None and bool(self._rec.movies) and self._rec.movies[0].both_ways
+        self.lines_box.setVisible(there)
+        found = self.player.line_shift if there else None
+        text = "Straight lines"
+        if found is None:
+            tip = "Not measured yet."
+        elif found.px:
+            text += f" ({abs(found.px):.1f} px)"
+            tip = f"In this recording every second line lies {abs(found.px):.1f} pixels beside its neighbours, because the phase offset was not right."
+        elif found.clear:
+            tip = "The lines of this recording fit: nothing is moved."
+        else:
+            tip = "The images show too little to compare the lines: nothing is moved."
+        self.lines_box.setText(text)
+        self.lines_box.setToolTip(f"Puts the lines of both scan directions in line, only on screen. {tip}\nThe file, the traces and what is computed "
+                                  "from the file stay as recorded.")
 
     # ---- without the distortion of a MEMS mirror
     def _straighten(self, draw: bool = True) -> None:
@@ -904,6 +934,8 @@ class PlaybackPage(QtWidgets.QWidget):
         self._show_plots()
         self._show_place(rec)
         self._straighten(draw=False)
+        self._lines_said = None
+        self._name_lines()
         if n and any(not (0 <= r.x < w and 0 <= r.y < h) for r in self.regions):
             self.regions = []  # drawn on a recording with a larger frame
         self._set_range()
@@ -1774,7 +1806,7 @@ class PlaybackPage(QtWidgets.QWidget):
     def _set_enabled(self):
         busy = self.player.busy()
         ready = self._rec is not None and not busy
-        for w in (self.layer, self.play_btn, self.slider, self.frame_box, self.speed, self.keep, self.show_images, *self.shape_btns.values()):
+        for w in (self.layer, self.play_btn, self.slider, self.frame_box, self.speed, self.keep, self.show_images, self.lines_box, *self.shape_btns.values()):
             w.setEnabled(ready)
         self.average.setEnabled(ready and not self._depths)
         self.delete_btn.setEnabled(ready and self.chosen is not None and not self.outlines_btn.isChecked())
@@ -1895,6 +1927,9 @@ class PlaybackPage(QtWidgets.QWidget):
                 self._find_cells(self._rec)
         if self._rec is None or busy:
             return
+        if self.player.line_shift is not self._lines_said:
+            self._lines_said = self.player.line_shift
+            self._name_lines()
         if self._play_from is not None:
             t0, i0 = self._play_from
             if self._depths:

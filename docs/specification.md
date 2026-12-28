@@ -1419,6 +1419,12 @@ of the other to the right, so the two are 2 / `samples_per_pixel` pixels further
 with the mean of its neighbours (`scan.line_shift`) and refuses if they are not alike. It can change in live view, not during a
 recording. The `.ini` has the sum in `CRS.startdelay` and the offset in `pyris.line_offset`.
 
+`twophoton/lines.py` uses the same comparison twice more, for the screen only. In live view `PhaseWatch` adds up 15 images every 10 s and compares their lines in
+a thread of its own; the window says so after two measurements above 0.5 pixels that agree, and never while something is recorded. In the Data viewer the
+`Player` measures one shift per recording in the thread that also calculates the medians (10 moments of 30 images; both halves of them must agree within
+0.4 pixels, otherwise nothing is moved), gives way to a recording, and moves each direction by half of it in the thread that reads the images. A
+file is left alone if its lines were averaged or if its frames have an odd number of lines, because the directions then change places in every frame.
+
 **What is recorded** (`acquisition.py`). A list of segments, each a number of rounds at one depth (a round: one frame of each piezo
 layer). A thread moves the stage and sets power and gain; then the acquisition process saves the wanted number of frames,
 counted by frame number, after `zseries.settle_frames` frames. Nothing is timed by a sleep. Compensation: power exponential
