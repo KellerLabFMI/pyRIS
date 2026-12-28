@@ -195,6 +195,11 @@ are laid on the first one, so their counts are averages of neighbouring pixels; 
   nothing is moved.
 - **By hand:** also for a template that comes with pyRIS, or a file (*Open*). Drag it, then hold Shift and drag to turn and enlarge it around the cross. The buttons, the arrow keys, and
   *Take back* (Backspace) are for small steps. Space hides the outlines for a moment.
+- **Another template** goes to the same place of the brain as the one before, so one is placed and all can be used. For this both need their real size and a mark for bregma or lambda, as those that come with pyRIS
+  have, except the round window.
+- **Allen areas**, one ROI for each area and side, and **Area names**, which adds the area to the name of each ROI of the other templates (`<area> L, L7 row 1`), are there if your lab has the map: `cortex_outlines.csv`
+  and `regions_grid.csv` in the folder `brain-map` of its [private settings](setups-and-devices.md#private-settings). They are not part of pyRIS, because the terms of the Allen Institute allow research and other
+  noncommercial use only. Cite the Allen Mouse Brain Common Coordinate Framework if you publish them.
 - *Use* makes ROIs of it, in place of those that were placed before. Drawn ROIs stay. Like these, the placed ones are not saved.
 - With two cameras [align the channels](#align-the-channels) first: the template is placed on the first channel.
 

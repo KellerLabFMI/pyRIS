@@ -16,6 +16,7 @@ Some come with pyRIS, in the folder roi_templates.
 from __future__ import annotations
 
 import csv
+import dataclasses
 import io
 import json
 import struct
@@ -147,6 +148,42 @@ def apart(one, other) -> float:
     """How far two places of a template are from each other, in units of the second one: 0.06 is 3 % of its longer side."""
     p, q = on_image(ANCHORS, one), on_image(ANCHORS, other)
     return float(np.sqrt(np.mean(np.abs(p - q) ** 2)) / max(np.hypot(*np.asarray(other, float)[:2]), 1e-9))
+
+
+# ------------------------------------------------------------------ on the brain
+def on_brain(t: Template) -> tuple[complex, float] | None:
+    """(where lambda is, mm of a unit): it has its real size, and a mark for bregma or lambda. Its front is up then. Bregma counts if it has both: electrodes are placed from there."""
+    marks = {name.lower(): complex(*at) for name, at in t.marks}
+    if t.mm <= 0 or not marks.keys() & {"bregma", "lambda"}:
+        return None
+    if {"bregma", "lambda"} <= marks.keys():
+        way = marks["bregma"] - marks["lambda"]
+        if abs(way) == 0 or abs(way / abs(way) + 1j) > 0.1:  # it is turned
+            return None
+    from ..brainmap import SECOND
+    unit = t.mm / 2
+    return (marks["bregma"] + 1j * SECOND["bregma"][1] / unit if "bregma" in marks else marks["lambda"]), unit
+
+
+def carried(placed, one: Template, other: Template) -> np.ndarray | None:
+    """The other template at the same place of the brain as this one, which lies at placed. None: it is not known where they are on the brain."""
+    a, b = on_brain(one), on_brain(other)
+    if a is None or b is None:
+        return None
+    by = b[1] / a[1]
+    shift, turn = a[0] - by * b[0], complex(*placed[:2])
+    to = turn * (-shift.conjugate() if placed[4] else shift) + complex(*placed[2:4])
+    return np.array([turn.real * by, turn.imag * by, to.real, to.imag, placed[4]], float)
+
+
+def with_areas(t: Template) -> Template:
+    """Its ROIs with the name of the area in which their middle is before their own: "V1 L, L7 row 1". Not on the brain, or without a map: as it is. OSError, ValueError: as brainmap.named_areas."""
+    from ..brainmap import named_areas
+    if (at := on_brain(t)) is None:
+        return t
+    middle = np.array([np.mean([complex(*c) for c in s]) for s in t.shapes])
+    z = (middle - at[0]) * at[1]
+    return dataclasses.replace(t, names=tuple(f"{area}, {name}" if area else name for area, name in zip(named_areas().name_at(z.real, -z.imag), t.names)))
 
 
 # ------------------------------------------------------------------ as a quest keeps it

@@ -11,10 +11,12 @@ from pathlib import Path
 
 import numpy as np
 
+from .. import brainmap
 from ..coregister import Stopped
 from . import networks, own, placing, recipe, template
 from .own_making import in_bytes, small_enough
 
+AREAS = "Allen areas"
 CORNER = np.array([0, 0, 0.5, 0.5, 0])  # a template counts from the middle of the first pixel, a recording (and coregister.py) from its corner
 
 
@@ -24,9 +26,12 @@ class Choice:
     file: Path | None = None  # with its ROIs, if it is of no quest
     quest: own.Quest | None = None
     trained: bool = False  # there is a network for it
+    of_areas: bool = False  # the areas of the cortex, from the map in the lab's private settings
 
     def rois(self) -> template.Template:
         """ValueError, OSError: why it cannot be used."""
+        if self.of_areas:
+            return _areas()
         return self.quest.rois if self.quest else template.read(self.file)
 
     def start(self, shape) -> np.ndarray:
@@ -35,7 +40,18 @@ class Choice:
 
 
 def ready() -> list[Choice]:
-    return [Choice(title, file) for title, file in recipe.ready().items()]
+    return [Choice(title, file) for title, file in recipe.ready().items()] + ([Choice(AREAS, of_areas=True)] if has_areas() else [])
+
+
+def has_areas() -> bool:
+    """This computer has the lab's map of the areas and their names. They are not part of pyRIS: the terms of the Allen Institute do not fit its licence."""
+    folder = brainmap.map_folder()
+    return all((folder / name).is_file() for name in ("cortex_outlines.csv", "regions_grid.csv"))
+
+
+def _areas() -> template.Template:
+    marks = [("Lambda", [(0.0, 0.0)]), *((name, [(0.0, -mm)]) for name, mm in brainmap.SECOND.values())]
+    return template.made([(name, line * (1, -1)) for name, line in brainmap.named_areas().rois()] + marks, 1.0)
 
 
 def of_lab(folder, here=networks.COPIES) -> list[Choice]:

@@ -2265,6 +2265,8 @@ to use it: `quests.md`.
   `svg.py` takes drawings from other programs: closed shapes only, nothing that is linked, no entities. What is drawn on a recording is in mm if the size of a pixel is known. The recording and the reference
   are never saved with a template, so that it can be public when they are not.
 - **Auto ROIs of a widefield recording** (`auto_rois.py`, `gui/place_window.py`) use the same network in the data viewer, on the mean image of the first channel. What it finds is only a proposal, which *Use* makes ROIs of.
+  *Areas:* `brainmap.named_areas` joins the outlines of the map with the names of the squares in `regions_grid.csv` by majority, on the computer of the lab. Areas without a square have no name and are left out, not
+  guessed. `template.carried` keeps the place on the brain from one template to the next, by bregma if both have it.
   The quests of the lab are looked for in a thread of their own: until the shared folder answers, the templates of pyRIS are there.
 - **`roi_templates/`** has those that come with pyRIS. They were made from positions of the lab's calliope, without the names of the areas: outlines and names of the Allen atlas may not be in a GPL repository.
 - **The real size** (`Template.mm`, `Quest.px_um`) only says how large a template is at first. It can always be changed by hand, as objectives and binning differ.

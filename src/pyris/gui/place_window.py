@@ -58,7 +58,9 @@ class PlaceWindow(LayWindow):
                          "Drag: move. Then Shift and drag: turn and enlarge around the cross. Wheel: zoom. Arrow keys: one pixel. Space: outlines on and off")
         self.lies: np.ndarray | None = None  # from the units of the template to the pixels of the image
         self.rois: template.Template | None = None
+        self.named: template.Template | None = None  # the same with the names of the areas
         self.choice: auto_rois.Choice | None = None
+        self._laid = False  # by the user or a network: another template goes to the same place of the brain
         self._before: list = []  # (where it lay, what was done), to take back
         self._last: dict = {}  # {(setup, template): where it was used last, for an image whose longer side is 1}
         self._ready, self._files, self._lab = auto_rois.ready(), [], []
@@ -89,6 +91,12 @@ class PlaceWindow(LayWindow):
         self.find_btn = QtWidgets.QPushButton("Place automatically")
         self.find_btn.clicked.connect(self._find)
         body.addWidget(self.find_btn)
+        self.areas_box = QtWidgets.QCheckBox("Area names")
+        self.areas_box.setToolTip("Adds the area of the cortex to the name of each ROI. From the map of your lab (Allen Mouse Brain Common Coordinate Framework, for research only)")
+        self.areas_box.setChecked(True)
+        self.areas_box.setVisible(auto_rois.has_areas())
+        self.areas_box.toggled.connect(lambda _on: self._name_areas())
+        body.addWidget(self.areas_box)
         self._hand_tools(body, "Mirror it, left to right", "To the middle, not turned", self._reset)
         right.addWidget(panel)
         panel = theme.Panel("View")
@@ -180,7 +188,7 @@ class PlaceWindow(LayWindow):
     def _chosen_by_hand(self) -> None:
         self._touched = True
         choice = self._choices()[self.which.currentIndex()]
-        if self._choose(choice) and choice.trained:
+        if self._choose(choice) and choice.trained and not self._laid:
             self._find()
 
     def _choose(self, choice) -> bool:
@@ -190,20 +198,37 @@ class PlaceWindow(LayWindow):
             self.said("error", f"{choice.title} cannot be used: {error}")
             self._list()  # what was chosen before
             return False
+        there = template.carried(self.lies - auto_rois.CORNER, self.rois, rois) if self._laid and self.lies is not None else None
         self.choice, self.rois, self._before = choice, rois, []
+        self._laid = there is not None or bool(self._images) and self._key() in self._last
         self.which.setCurrentIndex(self._choices().index(choice))
-        self.outlines.show_rois(rois)
+        self._name_areas()
         for w in self._words:
             self.vb.removeItem(w)
         self._words = [pg.TextItem(name, anchor=(0.5, 1.4)) for name, _at in rois.marks]
         for w in self._words:
             self.vb.addItem(w, ignoreBounds=True)
-        self.lies = self._first()
+        self.lies = self._first() if there is None else there + auto_rois.CORNER
         self._place()
         self._enable()
-        if self._images:
+        if there is not None:
+            self.said("ok", "At the same place of the brain as the template before")
+        elif self._images:
             self.said("idle", "Drag the template to its place" + (", or let the network place it" if choice.trained else ""))
         return True
+
+    def _name_areas(self) -> None:
+        """What the ROIs are called; where they are stays."""
+        rois, can = self.rois, self.choice is not None and not self.choice.of_areas and template.on_brain(self.rois) is not None
+        self.named = rois
+        if can and self.areas_box.isVisibleTo(self) and self.areas_box.isChecked():
+            try:
+                self.named = template.with_areas(rois)
+            except (OSError, ValueError) as error:
+                self.said("warning", f"The names of the areas cannot be read: {error}")
+        if self.choice is not None:
+            self.areas_box.setEnabled(can)
+            self.outlines.show_rois(self.named)
 
     def _open_file(self) -> None:
         name = QtWidgets.QFileDialog.getOpenFileName(self, "Template of ROIs", "", "Templates (" + " ".join(f"*{e}" for e in template.ENDINGS) + ")")[0]
@@ -220,7 +245,7 @@ class PlaceWindow(LayWindow):
     def _take(self, rec) -> None:
         self._stop()
         self._rec, self._images, self._picture, self._before, self.pin, self.lies = rec, {}, {}, [], None, None
-        self._touched = False
+        self._touched = self._laid = False
         self.image.clear()
         self._place()
         self._read()
@@ -282,13 +307,14 @@ class PlaceWindow(LayWindow):
     def _put(self, lies, again: str = "") -> None:
         if not (again and self._before and self._before[-1][1] == again):
             self._before.append((self.lies, again))
-        self.lies = np.asarray(lies, float)
+        self.lies, self._laid = np.asarray(lies, float), True
         self._place()
         self._enable()
 
     def _reset(self) -> None:
         self._touched = True
         self._put(self.choice.start(self._images[0].shape))
+        self._laid = False
 
     def _take_back(self) -> None:
         if self._before and self._work is None:
@@ -355,7 +381,7 @@ class PlaceWindow(LayWindow):
     # ------------------------------------------------------------------ in use
     def _use(self) -> None:
         self._last[self._key()] = self.lies / (*[max(self._images[0].shape)] * 4, 1)
-        self.placed.emit(auto_rois.regions(self.rois, self.lies))
+        self.placed.emit(auto_rois.regions(self.named, self.lies))
         self._enable()
 
     def _remove(self) -> None:

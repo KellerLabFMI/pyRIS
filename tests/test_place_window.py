@@ -28,7 +28,7 @@ def lab(tmp_path, monkeypatch):
     """A lab with one quest, and a network for it."""
     shared = tmp_path / "shared"
     shared.mkdir()
-    rois = template.made(recipe.rois(GRID))
+    rois = template.made(recipe.rois(GRID), 1.0)
     folder = own.folder_of(shared, "place-map")
     folder.mkdir(parents=True)
     (folder / own.ABOUT).write_text(own.as_text(own.Quest("place-map", "Mind the map", images=own.WIDEFIELD, template=template.to_bytes(rois))), encoding="utf-8")
@@ -104,6 +104,75 @@ def test_the_network_places_it(lab, opened):
     assert abs(len(page.regions) - len(names)) < 10 and page.regions[0].name == "R1"
     w.remove_btn.click()
     assert [r.name for r in page.regions] == ["R1"] and not w.remove_btn.isEnabled()
+
+
+@pytest.fixture
+def areas(private_settings):
+    """A made-up map: two areas beside the midline, 2.5 mm wide each and 5 mm long, another one over the midline in front of them, and one that nobody has named."""
+    folder, lines = private_settings / "pyris" / "brain-map", np.ones((528, 456))
+    folder.mkdir(parents=True)
+    lines[100:301, [128, 228, 328]] = 0
+    lines[[100, 300], 128:329] = 0
+    lines[60:101, [128, 328]] = 0
+    lines[60, 128:329] = 0
+    lines[100:301, 368] = 0
+    lines[[100, 300], 328:369] = 0
+    np.savetxt(folder / "cortex_outlines.csv", lines, fmt="%d", delimiter=",")
+    (folder / "regions_grid.csv").write_text("name,ml_mm,ap_mm,size_mm,shape\nBack R1 +1,1,3,0.3,square\nBack L1 +1,-1,3,0.3,square\nBack L1 +2,-1,4,0.3,square\nFront L1 +1,-1,7.3,0.3,square\n"
+                                             "Other L1 +1,-1,5,0.3,square\n", encoding="utf-8")
+    return folder
+
+
+def test_areas_of_the_cortex(areas):
+    from pyris.engine.brainmap import named_areas
+    a = named_areas()
+    assert a.name_at([-2, 2, 0.5, -0.5, 3, 9, -1], [3, 3, 7, 7, 3, 3, 5]) == ["Back L", "Back R", "Front R", "Front L", "", "", "Other L"]
+    choice = auto_rois.ready()[-1]
+    t = choice.rois()
+    assert choice.title == auto_rois.AREAS and t.names == ("Back L", "Back R", "Front L", "Front R") and t.mm == pytest.approx(6, abs=0.05)
+    left = np.array(t.shapes[0])
+    assert np.ptp(left, 0) * t.mm / 2 == pytest.approx((2.5, 5), abs=0.06) and (left[:, 0] < 0.02).all()
+    grid = template.made(recipe.rois(GRID), 1.0)
+    named = template.with_areas(grid)
+    assert named.shapes == grid.shapes and any(n.startswith("Back R, ") for n in named.names) and all(n.endswith(m) for n, m in zip(named.names, grid.names))
+
+
+@pytest.mark.parametrize("mirrored", (0, 1))
+def test_another_template_goes_to_the_same_place(mirrored):
+    ready = {c.title: c.rois() for c in auto_rois.ready()}
+    grid, window = (next(t for title, t in ready.items() if word in title) for word in ("818", "window"))
+    lies = np.array([60, 25, 110, 95, mirrored])
+    for title, t in ready.items():
+        there = template.carried(lies, grid, t)
+        if t is window:  # nobody knows where it is on the brain
+            assert there is None
+            continue
+        a, b = (template.on_image(complex(*dict(x.marks)["Bregma"]), at) for x, at in ((grid, lies), (t, there)))
+        assert abs(a - b) < 1e-3 and np.hypot(*there[:2]) / t.mm == pytest.approx(np.hypot(60, 25) / grid.mm) and there[4] == mirrored
+
+
+def test_names_of_areas_and_the_next_template(areas, lab, opened):
+    page = opened
+    w = ready(page)
+    assert w.areas_box.isVisible() and w.areas_box.isEnabled() and any(n.startswith("Back ") for n in w.named.names)
+    at = template.on_image(complex(*w.rois.marks[0][1]), w.lies)
+    w.which.setCurrentIndex(w.which.findText(auto_rois.AREAS))
+    w._chosen_by_hand()
+    assert "same place" in w.status._label.text() and not w.areas_box.isEnabled()
+    assert abs(template.on_image(complex(*dict(w.rois.marks)["Bregma"]), w.lies) - at) < 1e-3
+    w.which.setCurrentIndex(w.which.findText("Mind the map"))
+    w._chosen_by_hand()
+    assert np.allclose(w.lies, TRUE + auto_rois.CORNER) and w._work is None  # the network is not asked again
+    w.areas_box.click()
+    assert w.named.names == w.rois.names
+    w.areas_box.click()
+    w.use_btn.click()
+    assert any(r.name.startswith("Back ") for r in page.regions)
+
+
+def test_without_a_map(lab, opened):
+    w = ready(opened)
+    assert not w.areas_box.isVisible() and w.named is w.rois and auto_rois.AREAS not in [c.title for c in auto_rois.ready()]
 
 
 def test_not_sure_nothing_moves(lab, opened):
