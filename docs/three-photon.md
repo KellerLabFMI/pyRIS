@@ -102,7 +102,7 @@ Go through *Try untested devices…* on the page *Devices* first. Then, with a p
 2. Pull the cable of the clock. The shutter has to close at once.
 3. Measure the laser power at the sample with a thermal sensor, and enter the highest energy of a pulse.
 4. Slide at low power: change *From such a pulse to the sample* in steps of 0.02 µs until the image is brightest. With the AlazarTech card, look at the trigger and the detector on an oscilloscope and enter when the light comes and how long it lasts.
-5. Set *Line offset* on a grid, as with every scanner.
+5. Set *Phase offset (Line)* on a grid, as with every scanner.
 
 ## Not possible
 

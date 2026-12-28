@@ -246,6 +246,17 @@ def test_nobody_else_can_tell_the_headset_anything(headset):
     assert ask(headset, said=HERE)[0] == 200
 
 
+def test_an_answer_to_a_wrong_address_ends_cleanly(headset):
+    """What was sent has to be read first: else the connection is reset, and on Windows the answer can be lost with it."""
+    import socket
+    with ssl._create_unverified_context().wrap_socket(socket.create_connection(("127.0.0.1", headset.port), timeout=10)) as c:
+        c.sendall(b"POST /other HTTP/1.1\r\nHost: x\r\nContent-Length: 90\r\n\r\n")
+        c.sendall(b" " * 90)
+        assert c.recv(4096).startswith(b"HTTP/1.1 404")
+        time.sleep(0.3)
+        assert socket.socket.recv(c, 1) == b""  # below the encryption, which does not tell a reset
+
+
 # ------------------------------------------------------------------ with a recording
 def recorded(tmp_path, s):
     cfg = eeg([f"EEG{k}" for k in range(1, 5)])

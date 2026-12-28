@@ -41,7 +41,7 @@ OF_PYRIS = re.compile(r"_[^_.]+\.(wid|bin|oebin|nwb)$|\.lvd$|_config\.h5$")  # w
 OF_FIBERS = ("_config.h5", "_aux.h5")  # beside the .tif of a fiber recording, which is not one of these
 _NUMBER = re.compile(r"\d+(?=\D*$)")  # the last one in a name
 
-_PHOTONS = re.compile(r"(.+)_photons(_\d+)?\.ptu", re.I)  # beside the images of a recording of pyRIS with lifetimes (twophoton/flim/)
+PHOTONS = re.compile(r"(.+)_photons(_\d+)?\.ptu", re.I)  # beside the images of a recording of pyRIS with lifetimes (twophoton/flim/)
 
 _BRUKER = re.compile(r"(.+)_Cycle\d+_")  # any file of a cycle; the .xml of the recording has the name before that
 
@@ -125,7 +125,7 @@ def main_of(path) -> Path:
     """The file that stands for the whole recording: for a file of a cycle of Bruker its .xml, for the photons of a recording of pyRIS its images, else the
     file itself."""
     path = Path(path)
-    if m := _PHOTONS.fullmatch(path.name):
+    if m := PHOTONS.fullmatch(path.name):
         return next((p for p in sorted(path.parent.glob(f"{glob.escape(m[1])}_*")) if _is_image_of(m[1], p)), path)
     if (m := _BRUKER.match(path.name)) and _is_bruker(whole := path.with_name(f"{m[1]}.xml")):
         return whole
@@ -224,7 +224,7 @@ def found_in(folder, names, stop=lambda: False) -> list[dict]:
             continue
         if ending.lower() not in KINDS or not _whole(folder / name) or any(stem + end in there for end in OF_FIBERS):
             continue
-        if m := _PHOTONS.fullmatch(name):
+        if m := PHOTONS.fullmatch(name):
             if m[2] or any(n.startswith(f"{m[1]}_") and _is_image_of(m[1], folder / n, there) for n in there):
                 continue  # of a recording that is listed itself, or of its second board
         if ending.lower() == ".ptu":

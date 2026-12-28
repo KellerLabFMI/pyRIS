@@ -41,7 +41,8 @@ _numbers = itertools.count(1)
 def _box(cfgs) -> Path | None:
     """None: there is no folder that several computers can reach."""
     if lab_settings().get("storage_path"):  # not one that was chosen on this computer: the others do not know it
-        return folders()[0] / BOX
+        found = folders()
+        return found[0] / BOX if found else None  # the settings may have changed just now
     place = shared.of(cfgs[0])
     if place is None or place.folder is None:
         return None

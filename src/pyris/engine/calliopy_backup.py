@@ -213,6 +213,7 @@ class CalliopyJob(Job):
             self._say(f"Backup folder: {root}")
         data_paths.write(data_paths.entries(self.cfgs))
         found = find(self.cfgs, self.choice, self._wait)
+        self._newest = {r.base: r.newest for r in found}
         self._say(f"{_count(len(found), 'recording')} on this computer, given to {WAYS[self.by]}")
         if not found:
             return "idle", f"No recordings to {'back up' if self.what == 'backup' else 'check'}"

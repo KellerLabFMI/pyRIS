@@ -3,11 +3,15 @@ unit, unchanged. In front of them are tags with a name, a number, a type and a v
 
 The header has its final length from the start, so that the photons can follow at once. At the end only values are written into it. After a crash the
 number of records is missing in it, and the size of the file says it.
+
+The functions that read also take a file that is inside the NWB file of a recording: S1-T5.nwb/S1-T5_photons.ptu, see nwbtypes/photons.py.
 """
 
 from __future__ import annotations
 
+import io
 import json
+import os
 import struct
 import time
 from pathlib import Path
@@ -79,10 +83,42 @@ class PtuWriter:
         self._f.write_at([(self._at[name] + after, data)], self._f.size)
 
 
+def _inside(path):
+    """The place in an NWB file, or None: it is a file of its own."""
+    if not Path(path).parent.is_file():
+        return None
+    from ...nwbtypes.photons import Inside
+    return Inside(path)
+
+
+def exists(path) -> bool:
+    try:
+        if (place := _inside(path)) is None:
+            return Path(path).exists()
+    except OSError:
+        return False
+    with place:
+        return True
+
+
+def _head(path):
+    if (place := _inside(path)) is None:
+        return open(path, "rb")
+    with place:
+        return io.BytesIO(place.kept["head"][()].tobytes())
+
+
+def count_records(path) -> int:
+    if (place := _inside(path)) is None:
+        return (os.path.getsize(path) - read_header(path)[1]) // 4
+    with place:
+        return place.count
+
+
 def read_header(path) -> tuple[dict, int]:
     """(tags, where the records begin). ValueError if it is no such file."""
     out = {}
-    with open(path, "rb") as f:
+    with _head(path) as f:
         if f.read(8) != b"PQTTTR\0\0":
             raise ValueError(f"{Path(path).name} is no .ptu file.")
         f.read(8)
@@ -114,6 +150,11 @@ def details_of(path) -> dict:
 
 def read_records(path, size: int = 1 << 21):
     """Pieces of the records, one after the other."""
+    if (place := _inside(path)) is not None:
+        from ...nwbtypes.photons import records
+        with place:
+            yield from records(place.series, place.kept)
+        return
     _, at = read_header(path)
     with open(path, "rb") as f:
         f.seek(at)

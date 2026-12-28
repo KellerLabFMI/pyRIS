@@ -14,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..endings import said
 from ..growing import GrowingFile
 from ..savefile import write_text
 
@@ -53,6 +54,16 @@ class LvdWriter:
 
 def _bytes(values) -> bytes:
     return np.ascontiguousarray(values, dtype=BIG).tobytes()
+
+
+def about(f, samples: int, recorded_as: str) -> dict:
+    """The lines about a recording that every .ach file has. f: core._File or engine._File."""
+    p, trigger = f.part, f.cfg["trigger"]
+    return {"trigger_channel": trigger["channel"], "trigger_threshold": trigger["threshold_v"],
+            "samples": samples, "samples_before_trigger": p.rise - p.first, "samples_trigger_high": "" if p.fall is None else p.fall - p.rise,
+            "started": f.started.isoformat(timespec="milliseconds"), "recorded_as": recorded_as, "problems": "; ".join(f.problems),
+            **({"raw_ending": own} if (own := said(f.raw, ".lvd")) else {}),
+            **({"channels_not_saved": ", ".join(f.left_out)} if f.left_out else {})}
 
 
 def write_ach(path, cfg: dict, rate: float, stack_id: int | None, computer: str, extra: dict,

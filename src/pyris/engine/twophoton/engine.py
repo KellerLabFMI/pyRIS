@@ -988,9 +988,9 @@ class TwoPhotonEngine(StartsUp):
 
     def set_line_offset(self, samples: int) -> None:
         """Samples added to the start delay, so that the lines of both directions fit. At once in live view."""
-        self._not_recording("The line offset")
+        self._not_recording("The phase offset")
         if int(self.cfg["digitizer"]["start_delay"]) + int(samples) < 0:
-            raise ValueError("The line offset would start the lines before their trigger.")
+            raise ValueError("The phase offset would start the lines before their trigger.")
         self.cfg["acquisition"]["line_offset"] = int(samples)
         if self.state == "live":
             self.commands.put(("line_offset", int(samples)))
@@ -999,11 +999,11 @@ class TwoPhotonEngine(StartsUp):
         """The offset at which the two directions would fit in these images: of the running live view, without the flyback."""
         if self.job and self.job["scan"].line_average > 1:
             raise RuntimeError("Each line on the screen is now the mean of both scan directions, so their offset cannot be seen. Set Line averaging to "
-                               "Off, measure, and set it again.")
+                               "Off, press Measure phase, and set it again.")
         first = int(self.cfg["scan"]["flyback_lines"])
         shift, sure = max((line_shift(a, first) for a in images), key=lambda x: x[1], default=(0.0, 0.0))
         if sure < 0.25:
-            raise RuntimeError("The images show too little to measure the line offset. Go to bright cells or average more frames.")
+            raise RuntimeError("The images show too little to measure the phase offset. Go to bright cells or average more frames.")
         # one sample more moves the lines of one direction to the left and those of the other to the right
         return int(self.cfg["acquisition"]["line_offset"]) + round(shift * float(self.cfg["digitizer"]["samples_per_pixel"]) / 2)
 

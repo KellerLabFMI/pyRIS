@@ -379,6 +379,10 @@ against the `.wid` before the raw file may be deleted (off by default).
 - Files of the older programs say less, and `engine/lineup.py` finds it: the times of the images of Iris in the galvo signal of the auxiliary recorder (read as calliope's
   `get_frame_times` does it), the start of an EEG of Open Ephys by the pattern of the sync pulses (`ADC1` and `EEGsync`), and lost widefield images by the counter in the pco
   time stamp. What does not fit is not used, and `clocks/<name>` says so.
+- What NWB has no type for (`engine/nwbtypes/`, issue #705): photons and their decays (`PhotonArrivals`, `LifetimeDecays`) and the EEG of people (`ScalpElectricalSeries`) have types
+  of ours in `ndx-pyris.extensions.yaml`; fibre photometry has those of the published ndx-fiber-photometry. In December 2026 the catalogue of extensions had none for lifetimes. A type that
+  is out only gets optional fields; anything else needs a new version. A `.ptu` is not kept twice: photons and markers are rows, the head, the tail and the overflows of the
+  counter are beside them in `general/pyris/originals`, and the file comes out again byte for byte. `ptu.read_records` also takes a path inside an NWB file (`S1-T5.nwb/S1-T5_photons.ptu`).
 - NWB: the lab's part is in `general/pyris`. pynwb does not read a file with a group of its own in `/scratch`.
 - Every engine test that looks at its files with `found_of` also combines them, and compares what is restored (tests/test_recorded.py).
 
@@ -803,9 +807,9 @@ after a restart because devices are opened at start.
   button that stops it. Afterwards, and at once if nothing was recorded, the processes close the files, switch the outputs off and end. A pyRIS that is started meanwhile waits for it.
   Not without the window: a two-photon z series (the program moves the stage) and the stack ID of a next file, so the recording goes on in the present file. `_acq.json` and
   the reference image are then missing; the pulses of the stimulation are written as planned when each file begins. The ephys core ends with its window, because its currents
-  need somebody who looks. A camera that gives no image for 10 s ends by itself.
+  need somebody who looks. A camera that gives no image for 10 s ends by itself. The auxiliary recorder and the photometry with a detector go on until the start signal has ended.
 - PMTs, laser power, imaging
-  laser, opto laser and the lights of the fibre photometry belong to the process of the window. `engine/guard.py` starts a small process that waits for the end
+  laser and opto laser belong to the process of the window, the lights of the fibre photometry to the one that records. `engine/guard.py` starts a small process that waits for the end
   of the program, and of a recording that goes on. If the program did not say that all of them are off, it opens each with its driver and closes it again, which leaves it in its safe state, and
   tries again for 30 s if a device does not answer. It never touches a stage. What it did is told at the next start. Nothing is started for simulated devices.
 - **One device that fails does not end what the others record** (`tests/test_one_failure.py`). A camera that is lost, whose process dies or whose disk is full ends its own files;
@@ -1916,12 +1920,17 @@ signal is recorded; 1 s after it, both adjustable; no knowledge of what gives th
 main program; files as before (`.lvd`). Song detection, playback, error handling and automatic restart of AuxRec are left out on purpose.
 
 - **Way of the data**: the board samples on its own clock into the memory of its driver (`buffer_s`, 60 s) → reader thread → queue (30 s) →
-  writer thread, which cuts and writes → finisher thread, which closes, names and describes the file. Unread samples are never overwritten: the
+  writer thread, which cuts and writes: all this in a process of its own (`core.py`, `tests/test_recorder_alone.py`). The program with the window gets the samples through shared memory
+  (`board.py`, up to 30 s) for the stimulation, the training and the live traces, about 0.1 ms after they were read, and its finisher thread names and describes the file. Unread samples are never overwritten: the
   driver reports an error, listening ends, and what was read before is saved. The display has its own copy, above 2 kHz only the lowest and the highest value of each
   millisecond (`SHOWN_HZ`): at 100 kHz and 7 channels drawing all samples took half a second at a time and 450 MB.
 - **Highest rate** (`engine/sampling.py`): `limits` of the driver after `open()`, on an NI board `ai_max_single_chan_rate`, `ai_max_multi_chan_rate` (shared by all channels) and
   `ai_simultaneous_sampling_supported`. `fastest(n)` is shown on the Channels page, for the table as it is, and in the settings. `use_channels` and Apply refuse what is above it;
   at the start of listening the driver decides, so that a wrong number of a board never keeps a setup from recording.
+- **If the program with the window ends without a word**, a recording goes on in `core.py` until the start signal has ended, with its next files and their stack IDs (`Follower.resume`), and is
+  completed there; the `.ach` file says so. Stimulation and training end, their lines are set low. If the program only stands still for longer than the shared memory lasts, the
+  recording goes on, stimulation and training end, and listening begins anew after it. If the process ends, it is started again and what it had written is kept. A LabJack or a board of Measurement
+  Computing that has the valves as well can be opened by one program only: there `core.run` is a thread of the window's program (`board.apart`), as in tests with `PROCESS = False`.
 - **Trigger channel**: the window calls it "pyRIS start trigger in". Its name in the `.ach` file stays (`shutter`): the analysis programs of the
   lab look for the channel by that name.
 - **Channels**: `show` and `save` of each channel (Shreyas, 2026-12-24). In the window, ticking Save also ticks Show (Shreyas, 2026-12-27). All are sampled; the writer picks the columns to save, as they were
