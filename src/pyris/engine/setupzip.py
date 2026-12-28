@@ -436,6 +436,7 @@ def read(file: Path) -> Bundle:
         above = name.split("/")[:-1]
         if any(f"{'/'.join(above[:i])}/rig.yaml" not in out.files for i in range(1, len(above) + 1)):
             del out.files[name]
+            out.left.append(("stays", name, "its setup is not in this file, or has no such part"))
     for place, words in told.items() if isinstance(told, dict) else ():
         if f"{place}/rig.yaml" in out.files and isinstance(words, list):
             out.missing[place] = [w for w in words[:200] if isinstance(w, str) and _PLAIN.fullmatch(w)]
