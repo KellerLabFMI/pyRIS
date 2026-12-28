@@ -21,6 +21,7 @@ Not tried on hardware. CHECK on the first one:
 import time
 
 from ...engine.device import Need, Wire
+from ...engine.follows import ORDERED
 from ...engine.twophoton import lens
 from ...engine.twophoton.devices import WORLD, Stage, do_all
 from ...engine.twophoton.scan import MEMS
@@ -43,6 +44,7 @@ def steps(volts: float) -> int:
 
 class VariopticLens(Stage):
     driver, title = "varioptic_lens", "Varioptic lens on an NI USB-845x"
+    position_is = ORDERED
     can_be_lens = True
     needs = (Need("A MEMS mirror: the lens is in the head of a miniscope and switches the amplifier of its mirror.", moved_by(MEMS), "scanner"),)
     wiring = (

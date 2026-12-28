@@ -21,6 +21,7 @@ Not yet run with a real one. CHECK there with small moves, first of all the dire
 import struct
 import time
 
+from ...engine.follows import COUNTED
 from ..serial_stage import SerialStage, wiring
 
 STOP = b"\x03"
@@ -32,6 +33,7 @@ SLOWEST_UM_S, SPARE_S = 1000, 3.0  # for the end of a move to be told: rather to
 
 class Mpc200(SerialStage):
     driver, title = "mpc200", "Sutter MPC-200"
+    position_is = COUNTED
     ZERO_BY_HAND = False
     wiring = wiring("16 for MP-285, MP-225 and MOM, 21.3333 for MP-845 and MP-865, 12.8 for MT-800", counts_needed=True)
 

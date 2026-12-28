@@ -375,7 +375,7 @@ It holds the pipette or the electrodes. Known so far: the Mini 25 of Luigs & Neu
 
 - **The hand control has it** until *Take control* is pressed, and again after *Leave to the hand*. Before that pyRIS moves nothing.
 - **Surface is here:** press it when the tip touches the brain. From then on the panel shows the depth, *Go to depth* counts from there, and nothing
-  moves sideways while the tip is inside. The surface is forgotten when the tip is out, because the next pipette has another length.
+  moves sideways while the tip is inside. If the tip then moves without an order, also by the wheel, a [critical warning](moving-parts.md) comes and it is left to the hand control. The surface is forgotten when the tip is out, because the next pipette has another length.
 - **One step:** each press of an arrow is one step; further presses are added. Steps, *Go* and *Take out* use the slow speed of the control box, at most the
   speed that is entered.
 - **Stop** comes before everything else, and what was still waiting is not done any more. A way also ends when the hand control is used meanwhile, when an

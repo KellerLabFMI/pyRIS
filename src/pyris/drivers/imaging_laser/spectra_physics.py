@@ -69,7 +69,7 @@ class SpectraPhysics(ImagingLaser):
     def _write_wavelength(self, nm):
         self._send(f"WAVelength {nm:.0f}")
 
-    def set_shutter(self, is_open):
+    def _write_shutter(self, is_open):
         self._send(f"SHUTter {int(bool(is_open))}")
         end = time.monotonic() + self.SHUTTER_S
         while bool(self._number("SHUTter?")) != bool(is_open):

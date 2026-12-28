@@ -14,6 +14,7 @@ import re
 import time
 
 from ..engine.confocal.device import SerialDisk
+from ..engine.follows import UNKNOWN
 from .disk_wires import COM_PORT, IMAGES
 
 WIRING = (COM_PORT, IMAGES)
@@ -21,6 +22,7 @@ WIRING = (COM_PORT, IMAGES)
 
 class Yokogawa(SerialDisk):
     can = ("speed", "spin", "shutter", "in_beam")
+    position_is = UNKNOWN
     simulated = False
     SET: dict = {}  # part -> the command without its position
     wiring = WIRING
