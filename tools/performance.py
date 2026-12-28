@@ -544,6 +544,11 @@ def measure_windows():
     except ImportError:  # versions before #763
         pass
     try:
+        from pyris.engine import aligned
+        out["aligned copy of one image, ms"] = 1000 * _laying(aligned)
+    except ImportError:  # versions before #763
+        pass
+    try:
         from pyris.engine.quests import template
         out["place a template of 900 ROIs, ms"] = 1000 * _placing(app, template)
     except ImportError:  # versions before #763
@@ -562,6 +567,16 @@ def _aligning() -> float:
     vessels = sum(np.exp(-((x * np.cos(a) + y * np.sin(a) - at + 40 * np.sin((x - y) / (90 + 9 * k))) / 7) ** 2) for k, (a, at) in enumerate(((0.3, 500), (1.2, 700), (2.0, 200), (2.6, -300), (0.9, 900))))
     image = 5000 * np.exp(-((x - 512) ** 2 + (y - 512) ** 2) / 500 ** 2) * (1 - 0.3 * vessels) + 100
     return _shortest(lambda: coregister.find(image, image[::-1, ::-1][:, ::-1]), 1)
+
+
+def _laying(aligned) -> float:
+    """s, until an image of 1200 x 1107 pixels lies as that of the first camera."""
+    from types import SimpleNamespace
+
+    import numpy as np
+    movie = SimpleNamespace(height=1107, width=1200, placed=np.array([0.999, 0.03, 1190.0, 4.0, 1.0]))
+    lay, image = aligned.Lay(movie, movie, (False, False)), np.random.default_rng(0).integers(0, 60000, (1107, 1200), np.uint16)
+    return _shortest(lambda: lay(image, 14), 5)
 
 
 def _placing(app, template) -> float:

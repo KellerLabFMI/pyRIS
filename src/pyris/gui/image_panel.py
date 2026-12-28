@@ -793,7 +793,7 @@ class ImagePanel(QtWidgets.QWidget):
         """Buttons that turn the view over, for a camera that sees the brain in a mirror."""
         self.flip_btns = tuple(self._small_button(f"flip-{way}", f"Flip {words}") for way, words in (("horizontal", "left to right"), ("vertical", "top to bottom")))
         for b, words in zip(self.flip_btns, ("left to right", "top to bottom")):
-            b.setToolTip(f"Flip {words}. Only the view: the files and the traces stay as they are")
+            b.setToolTip(f"Flip {words}. Highlighted: shown the other way round than recorded.\nOnly the view: the files and the traces stay as they are")
             b.clicked.connect(lambda _on: self.flip_wanted.emit(*(x.isChecked() for x in self.flip_btns)))
             b.show()
 
@@ -820,10 +820,10 @@ class ImagePanel(QtWidgets.QWidget):
             self.vb.setAspectLocked(True, aspect)
             self._fit()
 
-    def set_flip(self, left_right: bool, top_bottom: bool):
-        """Show the image mirrored. Only how it looks: the frames and all places stay in image pixels."""
+    def set_flip(self, left_right: bool, top_bottom: bool, marked=None):
+        """Show the image mirrored. Only how it looks: the frames and all places stay in image pixels. marked: which of the buttons are highlighted, if lay() flips it as well."""
         self.flip = (bool(left_right), bool(top_bottom))
-        for b, on in zip(self.flip_btns, self.flip):
+        for b, on in zip(self.flip_btns, marked or self.flip):
             b.setChecked(on)
         self.vb.invertX(self.flip[0])
         self.vb.invertY(not self.flip[1])  # rows are counted from the top
@@ -850,7 +850,7 @@ class ImagePanel(QtWidgets.QWidget):
             said.append("Turned, moved and mirrored so that it lies as the first channel. Only the view: the file has it as the camera sees it")
         self.flipped.setText("View aligned" if self._lies is not None else "View flipped")
         self.flipped.setToolTip("\n".join(said))
-        self.flipped.setVisible(bool(said))
+        self.flipped.setVisible(self._lies is not None or bool(said) and not self.flip_btns)  # the buttons say it
 
     def set_mark(self, words: str | None = None):
         """Grey words in the middle of a strip of their own above the image, which they never cover, in the font of the title.

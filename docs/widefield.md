@@ -184,6 +184,9 @@ lies at the same place of the brain in every channel, and its traces are read th
 
 The next recording of the same setup begins with the last alignment, because cameras hardly move. Check it all the same.
 
+**Save aligned copy** writes a second recording beside this one, for programs that know nothing of the alignment: `<stack ID>-aligned_<channel>.wid` with its `.wii`, and all channels as you see them. Aligned channels
+are laid on the first one, so their counts are averages of neighbouring pixels; others are only flipped, and no count changes. The recorded files stay as they are. The copy needs as much room on the disk.
+
 ## Auto ROIs
 
 *Auto ROIs* below the images of the data viewer lays a whole template of ROIs over the brain, for example a grid.

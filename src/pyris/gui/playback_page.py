@@ -13,6 +13,7 @@ from dataclasses import replace
 from functools import cached_property, partial
 from importlib import import_module
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pyqtgraph as pg
@@ -20,7 +21,8 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..engine.config import resolve_path
 from ..engine.files import record_folder, recording_folders, stack_id_of
-from ..engine import coregister, frap, viewing
+from ..engine import coregister, frap, orientation, viewing
+from ..engine.aligned import OF
 from ..engine.formats import KINDS as KINDS_OF_OTHERS, NAMES, OF_FOLDERS
 from ..engine.formats import SCANS, kind_of
 from ..engine.listing import MOST, Listing
@@ -36,6 +38,7 @@ from . import theme
 from .behaviour.film import CameraImages
 from .borders import SIDE, UP, Borders
 from .deconvolve import Deconvolve, Question
+from .aligned_copy import AlignedCopy
 from .detach import join, mark, seen
 from .downsample import KEEP_PERCENT
 from .ephys_traces import DEVICES, EphysTraces
@@ -217,6 +220,10 @@ class PlaybackPage(QtWidgets.QWidget):
         self.corrected_copy = CorrectedCopy(self)
         self.player.beside.append(self.corrected_copy)
         right.addWidget(self.corrected_copy)
+        self.player.beside.append(SimpleNamespace(shutdown=self._stop_ways))
+        self.aligned_copy = AlignedCopy(self)
+        self.player.beside.append(self.aligned_copy)
+        right.addWidget(self.aligned_copy)
         self._say("idle", "No recording open. Choose one in the list, or use Open file.")
         self.rows = Borders(UP, "rows")
         right.addWidget(self.rows, 1)
@@ -567,11 +574,13 @@ class PlaybackPage(QtWidgets.QWidget):
             w.hide()
             row.addWidget(w)
         self.align_window = None
+        self._way_search, self._ways, self._ways_by_hand, self._ways_wanted = None, {}, set(), False  # which way round the cameras are
         self.align_btn = QtWidgets.QPushButton("Align channels")
         self.align_btn.setToolTip(ALIGN_TIP)
         self.align_btn.clicked.connect(self._show_align)
         self.align_btn.hide()
         row.addWidget(self.align_btn)
+        row.addWidget(self.aligned_copy.button)
         self.place_window = None
         self.place_btn = QtWidgets.QPushButton("Auto ROIs")
         self.place_btn.setToolTip(PLACE_TIP)
@@ -948,6 +957,7 @@ class PlaybackPage(QtWidgets.QWidget):
                 self._place(panel, m)
                 panel.reset.reset()
                 self._name_plots(k)
+        self._look_for_ways()
         self._lay_channels()
         for strip in (*self.stim_strips.values(), *self.event_strips.values()):
             strip.set_rows([])
@@ -968,6 +978,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self._set_average()
         self.stack_row.setVisible(self._layout is not None)
         self.corrected_copy.opened(rec)
+        self.aligned_copy.opened(rec)
         self.scale_btn.setVisible(self._layout is not None and not self._layout.known)
         if self.scale_window is not None:
             self.scale_window.close()  # of the recording before
@@ -979,7 +990,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.depths_btn.setText(AS_DEPTHS if self._layout is None else AS_TIMES)
         self.depths_btn.setToolTip(AS_DEPTHS_TIP if self._layout is None else "They are times after all")
         self.brain_btn.setVisible(n > 0 and rec.brain_regions is not None and rec.movies[0].sensor_region() is not None)
-        self.align_btn.setVisible(self._other_cameras())
+        self.align_btn.setVisible(self.has_other_cameras())
         if self.align_window is not None and rec is not self.align_window.recording:
             self.align_window.close()  # of the recording before
         self.place_btn.setVisible(self._is_widefield())
@@ -1054,7 +1065,7 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def _clear(self):
         """Nothing is open, because the last one could not be: what is on screen would be taken for it."""
-        for w in (*self.panels, self.thumb, self.stack_row, self.human_row, self.files.more_btn, self.corrected_copy):
+        for w in (*self.panels, self.thumb, self.stack_row, self.human_row, self.files.more_btn, self.corrected_copy, self.aligned_copy, self.aligned_copy.button):
             w.hide()
         self._frames = {}
         self.time_label.clear()
@@ -1635,7 +1646,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self._add_region(self._as_shown(region, back=True))
 
     # ------------------------------------------------------------------ cameras with a light path of their own (engine/coregister.py)
-    def _other_cameras(self) -> bool:
+    def has_other_cameras(self) -> bool:
         """Widefield channels, which can be from different cameras."""
         return self._is_widefield() and len(self._rec.movies) > 1
 
@@ -1647,11 +1658,16 @@ class PlaybackPage(QtWidgets.QWidget):
         return channel_words(self.engine.cfg, suffix)
 
     def _lay_channels(self) -> None:
-        """Each channel as the first one lies, so that the same place of the brain is at the same place of each image, and an ROI has the same outline in all."""
+        """All channels the same way round, as the first one lies: exactly once they are aligned, so that an ROI has the same outline in all, and until then at least flipped."""
+        first = self._first_flip()
         for k, (p, m) in enumerate(zip(self.panels, self._rec.movies)):
-            aligned = m.placed is not None
+            aligned, turned = m.placed is not None, self._turned(k)
             p.lay(coregister.back(m.placed) if aligned else None)
-            p.set_flip(*self._flip_of(0 if aligned else k))
+            on = first[0] != turned[0], first[1] != turned[1]  # compared with what the camera has seen
+            p.set_flip(*(first if aligned else on), marked=on)
+            for b, words in zip(p.flip_btns, ("left to right", "top to bottom")):
+                what = "all images, which lie the same way" if k == 0 or aligned else "this image; the first one flips all"
+                b.setToolTip(f"Flip {what}, {words}. Highlighted: shown the other way round than the camera has recorded it.\nOnly the view: the files and the traces stay as they are")
             seen = self._rec.movies[0] if aligned else m
             if p.sensor_size != (seen.width, seen.height):
                 p.set_sensor_size(seen.width, seen.height)
@@ -1659,23 +1675,85 @@ class PlaybackPage(QtWidgets.QWidget):
         if self._rec.movies:
             self.thumb.set_flip(*self.panels[0].flip)
 
-    def _flip_key(self, k: int) -> str:
-        return f"{self._rec.meta.get('rig') or ''}/{self._rec.movies[k].suffix}"
+        self.aligned_copy.lies_changed()
 
-    def _flip_of(self, k: int) -> tuple[bool, bool]:
-        """As the user has flipped this channel, else as this setup shows its images."""
+    def flips_shown(self) -> list[tuple[bool, bool]]:
+        """For each channel, as it is on the screen."""
+        first = self._first_flip()
+        return [first if m.placed is not None else (first[0] != t[0], first[1] != t[1]) for k, m in enumerate(self._rec.movies) for t in [self._turned(k)]]
+
+    def _rig(self) -> str:
+        return str(self._rec.meta.get("rig") or ("aligned copies" if OF in self._rec.movies[0].info else ""))
+
+    def _flip_key(self, k: int) -> str:
+        """Of a further channel: compared with the first one."""
+        first, name = self._rec.movies[0].suffix, self._rec.movies[k].suffix
+        return f"{self._rig()}/{name}" + (f" on {first}" if k else "")
+
+    def _chosen_flip(self, k: int) -> tuple[bool, bool] | None:
         chosen = self.engine.cfg["display"].get("flips", {}).get(self._flip_key(k))
-        if isinstance(chosen, (list, tuple)) and len(chosen) == 2:
-            return bool(chosen[0]), bool(chosen[1])
-        return view_flip(self.engine.cfg) if self._rec.other is None else (False, False)
+        return (bool(chosen[0]), bool(chosen[1])) if isinstance(chosen, (list, tuple)) and len(chosen) == 2 else None
+
+    def _first_flip(self) -> tuple[bool, bool]:
+        """As the user has flipped the first channel, else as this setup shows its images."""
+        if not self._rec.movies:
+            return False, False
+        if OF in self._rec.movies[0].info:
+            return self._chosen_flip(0) or (False, False)
+        return self._chosen_flip(0) or (view_flip(self.engine.cfg) if self._rec.other is None else (False, False))
+
+    def _turned(self, k: int) -> tuple[bool, bool]:
+        """How this channel has to be flipped to lie as the first one."""
+        if k == 0:
+            return False, False
+        m = self._rec.movies[k]
+        if m.placed is not None:
+            return orientation.of(m.placed) or (False, False)
+        return self._chosen_flip(k) or self._ways.get(m.suffix) or (False, False)
 
     def _flip(self, panel, left_right: bool, top_bottom: bool) -> None:
-        """This channel, for all recordings of its setup. Channels that are aligned lie as the first one, so all of them are flipped."""
+        """For all recordings of this setup. They lie the same way, so the first channel flips all of them, and so does each one that is aligned. Another one by itself: pyRIS
+        did not know, or was wrong."""
         k = self.panels.index(panel)
         if self._rec is None or k >= len(self._rec.movies):
             return
-        k = 0 if self._rec.movies[k].placed is not None else k
-        self.engine.cfg["display"].setdefault("flips", {})[self._flip_key(k)] = [left_right, top_bottom]
+        by = self._turned(k) if k == 0 or self._rec.movies[k].placed is not None else self._first_flip()
+        if k and self._rec.movies[k].placed is None:
+            self._ways_by_hand.add(self._rec.movies[k].suffix)
+        key = self._flip_key(0 if self._rec.movies[k].placed is not None else k)
+        self.engine.cfg["display"].setdefault("flips", {})[key] = [left_right != by[0], top_bottom != by[1]]
+        self._lay_channels()
+
+    def _look_for_ways(self) -> None:
+        """Another recording: what is known of its cameras, and a search for the rest. Without the name of a setup it may be another one each time, so it is always looked for."""
+        self._stop_ways()
+        self._way_search, self._ways, self._ways_by_hand, self._ways_wanted = None, {}, set(), False
+        if not self.has_other_cameras() or OF in self._rec.movies[0].info:  # a copy lies right already
+            return
+        self._ways = orientation.known(self._rig(), self._rec.movies[0].suffix)
+        self._ways_wanted = any(m.placed is None and not (self._rig() and (self._chosen_flip(k) or m.suffix in self._ways)) for k, m in enumerate(self._rec.movies) if k)
+
+    def _stop_ways(self) -> None:
+        if self._way_search is not None:
+            self._way_search.stop()
+
+    def _rests(self) -> bool:
+        return self.player.busy() or self.player.gentle()
+
+    def _ways_tick(self) -> None:
+        if self._ways_wanted and self._way_search is None and self._rec is not None and not self._rests():
+            self._ways_wanted = False
+            self._way_search = orientation.Search([m for k, m in enumerate(self._rec.movies) if k == 0 or m.placed is None], self._rests)
+        search = self._way_search
+        if search is None or not search.done:
+            return
+        self._way_search = None
+        if search.stopped:
+            self._ways_wanted = True  # again when nothing is recorded any more
+            return
+        for k, m in enumerate(self._rec.movies):
+            if m.placed is None and m.suffix in search.found and m.suffix not in self._ways_by_hand:
+                self.engine.cfg["display"].setdefault("flips", {})[self._flip_key(k)] = list(search.found[m.suffix])
         self._lay_channels()
 
     def _show_align(self):
@@ -1691,6 +1769,10 @@ class PlaybackPage(QtWidgets.QWidget):
         """From now on the ROIs lie at the same place of the brain in each channel. It is kept beside the recording."""
         rec, first = self._rec, self._rec.movies[0].suffix
         self.player.align(channels)
+        for k, m in enumerate(rec.movies):
+            if m.suffix in channels:  # it says that better
+                self.engine.cfg["display"].get("flips", {}).pop(self._flip_key(k), None)
+        self._ways = orientation.known(self._rig(), first)
         self._lay_channels()
         self._draw_regions()
         self._drawn_state = None
@@ -1726,7 +1808,7 @@ class PlaybackPage(QtWidgets.QWidget):
             self.outlines_btn.setChecked(False)
         self._regions_changed()
         words = f"{len(inside)} ROIs in use" + (f", {len(found) - len(inside)} are outside of the image" if len(inside) < len(found) else "") if found else "The placed ROIs are taken away"
-        if inside and self._other_cameras() and not self._rec.alignment:
+        if inside and self.has_other_cameras() and not self._rec.alignment:
             self.place_window.said("warning", words + ". The channels are not aligned: use Align channels, or they lie beside their place in the other ones")
         else:
             self.place_window.said("ok" if inside or not found else "warning", words)
@@ -2008,6 +2090,7 @@ class PlaybackPage(QtWidgets.QWidget):
             if self._rec is None and not self.player.opening:
                 self._say("error", text)
                 self._clear()
+        self._ways_tick()
         busy = self.player.busy()
         recording = self.engine.state == "recording"
         n_files = len(self.engine.finished_files()) if recording else 0

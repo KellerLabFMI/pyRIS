@@ -211,7 +211,9 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
   *Show traces* close and open it at any time, for example to see the stimulation without an ROI. It stays closed for a z series without a time series, and is lower
   for one with. A recording without images always has it.
 - **Flip an image:** the two buttons at the right above each image turn it over, left to right or top to bottom. Only the view: files and traces stay as they are. It is kept for this channel
-  of the setup. Aligned channels are flipped together.
+  of the setup. A button is highlighted while the image is shown the other way round than the camera recorded it.
+- **Several cameras open the same way round** (widefield): all are shown as the first one lies, so a camera that sees the brain in a mirror or upside down is flipped. pyRIS knows this from the last alignment of the
+  setup, or finds it by the blood vessels within some seconds. If it is not sure, the image stays as recorded. The buttons of the first image flip all; those of another image only that one, until it is aligned.
 - **Channels of several cameras** (button *Align channels*, widefield): puts them over each other, so that an ROI lies at the same place of the brain in each. See
   [Align the channels](widefield.md#align-the-channels).
 - **Auto ROIs of a widefield recording:** a grid or another template of ROIs, placed by a network of your lab or by hand. See [Auto ROIs](widefield.md#auto-rois).

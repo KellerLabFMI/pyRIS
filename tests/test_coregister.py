@@ -227,8 +227,9 @@ def test_aligned_by_itself_checked_and_used(opened, recorded):
     there = b.img.mapToParent(QtCore.QPointF(z.real / b._step, z.imag / b._step))
     assert (there.x(), there.y()) == pytest.approx((120, 200), abs=0.01)
     # flipped together, as they lie on each other. The program knows it the next time
+    assert not a.flip_btns[0].isChecked() and b.flip_btns[0].isChecked()  # the second camera saw it in a mirror, and is not shown so
     b.flip_btns[0].click()
-    assert a.flip == b.flip == (True, False) and a.flip_btns[0].isChecked()
+    assert a.flip == b.flip == (True, False) and a.flip_btns[0].isChecked() and not b.flip_btns[0].isChecked()
     assert page.engine.cfg["display"]["flips"] == {"/ch525": [True, False]}
     b.flip_btns[0].click()
     page._select(None)
@@ -236,9 +237,42 @@ def test_aligned_by_itself_checked_and_used(opened, recorded):
     until(lambda: page.chosen is not None)
     w.remove_btn.click()
     assert not c.file_of(recorded, "S1-T1").exists() and page._rec.movies[1].placed is None
-    b.flip_btns[1].click()  # each by itself again
-    assert b.flip == (False, True) and a.flip == (False, False) and b.flipped.text() == "View flipped"
+    b.flip_btns[1].click()  # each by itself again, and still out of the mirror
+    assert b.flip == (True, True) and a.flip == (False, False) and not b.flipped.isVisible()
     assert "ch610" in c.last_of("")[1]  # a good place to begin with the next recording
+
+
+def test_all_cameras_open_the_same_way_round(opened, recorded):
+    """Nobody has aligned them, and nothing is known of the setup: pyRIS looks at the vessels while the images are shown already."""
+    page = opened
+    a, b = page.panels[:2]
+    until(lambda: b.flip == (True, False))
+    assert a.flip == (False, False) and [x.isChecked() for x in (*a.flip_btns, *b.flip_btns)] == [False, False, True, False]
+    assert page._rec.movies[1].placed is None and not c.file_of(recorded, "S1-T1").exists()  # the ROIs wait for somebody who has looked at it
+    a.flip_btns[1].click()  # the first one flips all
+    assert a.flip == (False, True) and b.flip == (True, True)
+    b.flip_btns[0].click()  # another one only itself
+    assert a.flip == (False, True) and b.flip == (False, True)
+    assert page.engine.cfg["display"]["flips"] == {"/ch525": [False, True], "/ch610 on ch525": [False, False]}
+
+
+def test_the_search_gives_way(opened, monkeypatch):
+    from pyris.engine import orientation
+    page = opened
+    movies = page._rec.movies
+    search = orientation.Search(movies, lambda: True)
+    until(lambda: search.done)
+    assert search.stopped and search.found == {}
+
+
+@pytest.mark.parametrize("mirrored, degrees, way", [(False, 3, (False, False)), (True, -4, (True, False)), (True, 178, (False, True)), (False, -179, (True, True)), (False, 91, None)])
+def test_way_round(mirrored, degrees, way):
+    from pyris.engine import orientation
+    placed = move(degrees, 1.02, 3, 4, mirrored)
+    assert orientation.of(placed) == way
+    if way:  # flipped by that much, it moves to the right and down as the first one does
+        right, down = (complex(c.moved(z, placed)) - complex(c.moved(0, placed)) for z in (1, 1j))
+        assert right.real * (-1 if way[0] else 1) > 0.9 and down.imag * (-1 if way[1] else 1) > 0.9
 
 
 def test_by_hand(opened, monkeypatch):

@@ -1050,6 +1050,10 @@ A wish of the lab, 2026-12-28: channels with different light paths have to be al
   roughly at all places there first and closely at the best ones: from the start alone it ended at places where a few vessels happened to agree. It says that it found one only if that is clearly better than the others.
 - Five numbers, as for a template, in pixels of the sensor. So they hold for another region or binning. They are kept beside the recording and, as a beginning for the next one, per setup on this computer.
 - `Movie.placed` moves the ROIs, not the data: raw pixels are averaged, nothing is interpolated. Only on the screen the image of each channel is laid as the first one lies (`ImagePanel.lay`), so an ROI has the same outline in all.
+- *Before anybody has aligned them* all cameras open the same way round (`orientation.py`): only left to right and top to bottom, from the last alignment of the setup, else by `find` in a thread, once per setup. ROIs do not
+  use that, because nobody has checked it. The buttons are highlighted if the image differs from what the camera saw.
+- *Aligned copy* (`aligned.py`, a `Copying` as that of a miniscope): a recording of its own, never in place of the recorded one. The time stamp of the camera stays in the first pixels. Its name has no digit at the end,
+  as that would be a stack ID, and it is no part of the `.h5` of the recording.
 - `LayWindow` is what this window and *Auto ROIs* share: moving by hand around a place that was put right first, work in a thread that ends when something is recorded.
 
 ## Brain areas (engine/brainmap.py, engine/brainalign.py, gui/brain_window.py)
