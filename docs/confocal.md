@@ -128,7 +128,7 @@ diagram says how wide the focus is, and how deep it is with a pinhole of about 1
 - The beam is not dark while the mirrors turn round. For that, and for a Vortran Stradus, use a modulator: a Pockels cell, an AOM, or the input of the laser for a
   voltage (devices **Pockels cell** and **AOM**).
 
-**Piezo.** It is a module of the setup: in **New setup** or **Change setup**, choose **Piezo for the focus**, or **None** to take it out.
+**Piezo.** It is a module of the setup: in **New setup** or **Change setup**, choose your piezo from the list (Physik Instrumente, Thorlabs, nPoint, Mad City Labs, piezosystem jena, Queensgate, Prior, ASI), **Piezo for the focus** for any other whose controller follows a voltage, or **None** to take it out.
 
 | | With a piezo | Without a piezo |
 |---|---|---|
@@ -139,6 +139,9 @@ diagram says how wide the focus is, and how deep it is with a pinhole of about 1
 pyRIS needs the output of the board, and asks for how far the focus moves for 1 V, and whether more volts go deeper or higher. It suggests none of them, because the
 objective could touch the sample if one were wrong. Check the lowest and highest voltage too: nothing outside is ever sent. If you take the piezo out, all of this is
 emptied, and nothing is sent to its output any more. A setup from before there was this module keeps its piezo. The same module is there for two and three photons.
+
+What is not certain about a piezo is in its entry in the list, for example what the maker's documents leave open. No piezo has been tried with pyRIS on a real setup yet. If you know the way per volt only
+roughly, enter it as `piezo.um_per_v_estimate` in `rig.yaml`: the panel **Piezo** then shows the distance of the layers as an estimate, and recordings still say "not measured".
 
 Not possible yet: several visible lasers that are on together or change with each line (two can take turns, frame by frame). The estimate of the size of a pixel from the blur of a z series is only for two and three photons.
 

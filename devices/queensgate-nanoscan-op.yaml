@@ -1,0 +1,14 @@
+name: Queensgate or Prior NanoScan OP400, OP800
+what: "Objective scanner of Queensgate (Prior Scientific), 400 or 800 µm, and its digital controller NPC-D"
+kind: piezo
+driver: voltage
+automatic: false
+settings: {}
+details:
+  Connection: "analog output of the board that moves the mirrors, to the command input of the controller (BNC, 0 to 10 V)"
+  Travel: "OP400: 400 µm; OP800: 800 µm"
+  µm per volt: "40 or 80 if 0 to 10 V are the whole travel. Measure it"
+limits:
+  - "Which way the focus goes with more volts is not in the maker's documents: look at it with nothing under the objective."
+  - "It does not tell pyRIS where it is: the depth is what its voltage should give."
+source: https://www.microscopeworld.com/content/brochures/NanoScan_OP400_Datasheet.pdf
