@@ -95,7 +95,7 @@ class _Waits:
     """Whoever packs or opens asks it between two files."""
 
     def __init__(self, rests, say):
-        self.rests, self.say, self._said = rests, say, 0.0
+        self.rests, self.say, self._said = rests, say, time.monotonic()
 
     def __call__(self, words: str = "") -> None:
         if self.rests():
