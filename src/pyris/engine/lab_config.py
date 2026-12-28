@@ -75,6 +75,12 @@ LAB = """# What holds for all setups of this lab. It comes over rigs/lab.yaml of
 # these first (Only hardware of this lab), in versions of pyRIS that have it.
 # devices: [kinetix, ni-pcie-6363, obis-473]
 
+# Devices and signals that pyRIS does not have: files like those in devices/ of pyRIS, in pyris/devices beside the folder rigs. One of the same name comes in
+# place of that of pyRIS. More brain regions: pyris/brain-map/regions_<name>.csv.
+
+# The rooms of the setups (room in the rig file) and their names in the start window.
+# rooms: {rig5: Rig 5}
+
 # The users with their profiles and themes.
 # user_folder: '//server/share/pyris-users'
 
@@ -109,10 +115,10 @@ COMPUTERS = """  computers: []  # Windows name of the computer, once for all tha
 # (setting, explanation, example): written into the file of a setup that has this setting
 EXAMPLES = (
     ("stack_id_folder", "The lab's folder with the stack IDs, the same for all setups. Until it is entered, pyRIS gives test numbers", "//server/share/StackIDs"),
-    ("mouse_folder", "Places, ROIs and reference images of each mouse", "//server/share/mice"),
+    ("mouse_folder", "Places, ROIs and reference images of each subject", "//server/share/mice"),
     ("save_folder", "Where the recordings go", "D:/RawData"),
     ("digitizer.bitfile", "The FPGA program (.lvbitx) on this computer", "C:/path/to/program.lvbitx"),
-    ("ball.resource", "The sensor at the ball: its VISA name in NI MAX, which has its serial number in it", "USB0::0x0000::0x0000::SERIAL::RAW"),
+    ("ball.resource", "The running sensor: its VISA name in NI MAX, which has its serial number in it", "USB0::0x0000::0x0000::SERIAL::RAW"),
     ("camera.name", "The camera: its name in NI MAX", "cam0"),
 )
 

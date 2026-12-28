@@ -305,8 +305,8 @@ class LocationsPanel(theme.Panel):
                 raise ValueError(f"{path.name} has neither a position of the stage nor a reference image.")
         except ValueError as error:
             return self.problem(str(error))
-        doubt = mouse_doubt(path.name, found["stage"].get("mouse", ""), self.engine.session.get("mouse_id", ""))
-        if doubt and not go_on(self, "Mouse of the recording", f"{doubt}\n\nIts reference image and stage positions may be of another animal. "
+        doubt = mouse_doubt(path.name, found["stage"].get("mouse", ""), self.engine.session.get("subject_id", ""))
+        if doubt and not go_on(self, "Subject of the recording", f"{doubt}\n\nIts reference image and stage positions may be of another animal. "
                                "Load them anyway?", "Load anyway"):
             return
         self.own = False
@@ -369,7 +369,7 @@ class LocationsPanel(theme.Panel):
                     self.with_image(lambda images: self._new_image(place, images))
             else:
                 if e.mouse.mouse and not e.place_image.possible:
-                    raise RuntimeError("Start Live first: a location of a mouse is saved with its image.")
+                    raise RuntimeError("Start Live first: a location of a subject is saved with its image.")
                 self.with_image(self._new_place)
         except Exception as error:
             self.problem(f"Not saved: {error}")

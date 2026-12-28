@@ -201,7 +201,7 @@ def test_which_recordings_and_whose(lab, tmp_path):
     assert [r.stack for r in find([cfg], Choice(since=time.time() - 86400))] == [350013]
     put(data / "S1-T3500130_ch525.wid", b"x")  # another number that begins alike
     put(data / "S1-T350013_ch525.h5.partial", b"x")
-    put(data / "S1-T350013_acq.json", json.dumps({"session": {"experimenter": "Ann", "mouse_id": "M"}}).encode())
+    put(data / "S1-T350013_acq.json", json.dumps({"session": {"experimenter": "Ann", "subject_id": "M"}}).encode())
     (r,) = find([cfg], Choice(stacks=[range(350013, 350014)]))
     assert len(r.files) == 4 and (r.user, r.mouse) == ("Zoe", "AB_2")  # what all computers can read counts first
     (tmp_path / "ids" / "350" / "350013.json").write_text("{}", encoding="utf-8")
@@ -314,7 +314,7 @@ def test_buttons_and_log_on_the_page_recordings(window, tmp_path):  # noqa: F811
 
 def test_the_file_of_the_stack_id_says_the_mouse(window, tmp_path):  # noqa: F811
     e = window.engine
-    e.session.update(mouse_id="AB_1", experimenter="Zoe")
+    e.session.update(subject_id="AB_1", experimenter="Zoe")
     stack, _ = e._new_files(e.cfg, [{"suffix": "ch525", "camera": 0}])
     note = json.loads((tmp_path / "ids" / str(stack // 1000) / f"{stack}.json").read_text(encoding="utf-8"))
     assert note["mouse"] == "AB_1" and note["experimenter"] == "Zoe"
@@ -520,7 +520,7 @@ def test_the_mouse_of_another_user(lab):
     for root in (a, b):
         assert (root / "Kim" / "ab_1" / "S1-T350012_ch525.wid").exists() and not (root / "Zoe" / "AB_1").exists()
         assert (root / "Zoe" / "AB_2" / "S1-T350013_ch525.wid").exists()  # nobody knows whose it is
-    assert "AB_1 is a mouse of Kim" in text(job) and "under Kim, Lou, but not under Zoe" in text(job) and job.result[0] == "ok"
+    assert "AB_1 is a subject of Kim" in text(job) and "under Kim, Lou, but not under Zoe" in text(job) and job.result[0] == "ok"
     assert run("check", cfg).result[0] == "ok"
 
 

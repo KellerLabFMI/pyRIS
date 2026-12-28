@@ -4,7 +4,7 @@ A user has one profile on a setup, or several for different uses. The first is c
 ("Anna"); the others have a name of their own ("Anna/opto"). A user who is new to a setup starts with the settings of the setup.
 
 A profile holds the whole configuration and the microscope set-up of the Optics page. It never holds
-what belongs to one animal or one experiment: mouse ID, session notes and the stimulation plan (which
+what belongs to one animal or one experiment: subject ID, session notes and the stimulation plan (which
 would switch on the laser in the next recording). The galvo calibration stays the rig's.
 
 While a profile is open (cfg["_profile"]), rig.yaml, settings.yaml, session.yaml and optics.yaml
@@ -36,7 +36,7 @@ DEVICE_KEYS = ("hardware", "cameras", "sensor", "leds", "led_limits", "board", "
                 "flicker", "imaging_laser", "power", "stage", "analog_in", "trigger", "ball", "outputs", "stim_modules", "stim_lines",
                 "pulse_out", "sound_out", "valves", "extra_outputs", "bonsai", "harp", "microcontroller", "labjack", "mcc", "ced", "bpod", "lights", "modulation", "patch", "amplifier", "pulse_outputs", "electrodes", "intan", "blackrock", "onix", "brainflow", "lsl", "brainvision", "lines", "manipulator",
                 "commutator", "stimulator", "ephys", "auxrec", "behaviour", "vr", "camera", "disk", "pinhole", "focus", "splitter", "fret", "slm")
-NOT_KEPT = {"mouse_id": "", "notes": ""}  # of session_info
+NOT_KEPT = {"subject_id": "", "notes": ""}  # of session_info
 MAIN = "Standard"
 _only_here: dict[Path, dict] = {}  # file of a profile that may not be changed: what would be in it
 RUNS = {"script": "Trigger script", "library": "Library", "library_folder": "Folder of a library", "bitfile": "Bitfile"}  # settings that name something to run

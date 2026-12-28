@@ -154,7 +154,7 @@ class StageMapView(QtWidgets.QWidget):
         side = StageMap.direction(s, self.now, self.plane)
         words = {ABOVE: f"{-d:,.1f} µm above the present plane", BELOW: f"{d:,.1f} µm below the present plane"}
         self.setToolTip(f"{s.name}: {words.get(side, 'in the present plane')}. Saved {s.saved}" + (
-            f", mouse {s.mouse}" if s.mouse else ""))
+            f", subject {s.mouse}" if s.mouse else ""))
 
 
 class StagePanel(theme.Panel):
@@ -337,7 +337,7 @@ class StagePanel(theme.Panel):
             do()
             return self.origin_changed.emit()
         if not self.engine.place_image.possible:
-            raise RuntimeError("Start Live first: the origin of a mouse is saved with its image.")
+            raise RuntimeError("Start Live first: the origin of a subject is saved with its image.")
 
         def set_it(images):
             do(images)

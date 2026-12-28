@@ -26,7 +26,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from .config import read_yaml
+from .config import private_folder, read_yaml
 
 ROOMS = {"rig1": "Rig 1", "rig2": "Rig 2", "rig4": "Rig 4", "rig8": "Rig 8", "surgery": "Surgery", "wetlab": "Wet lab"}
 # module: (its page in the windows, its name on the screen)
@@ -78,8 +78,17 @@ class Setup:
         return [m for m in DEVICES if self.holder(m) is None]
 
 
+def rooms() -> dict:
+    """Room, as rig.room names it -> its name on the screen: those of pyRIS, then `rooms` in pyris/rigs/lab.yaml of the lab-config, which can also rename one."""
+    try:
+        own = read_yaml(private_folder() / "rigs" / "lab.yaml").get("rooms") or {}
+    except (OSError, ValueError):  # said where the setups are read
+        own = {}
+    return {**ROOMS, **({str(room): str(words) for room, words in own.items()} if isinstance(own, dict) else {})}
+
+
 def room_title(room: str) -> str:
-    return ROOMS.get(room, room)
+    return rooms().get(room, room)
 
 
 def _modules(names, where: str) -> tuple:

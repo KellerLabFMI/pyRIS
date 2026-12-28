@@ -533,7 +533,7 @@ TWOPHOTON: dict = {
         "save_details": False,  # an _acq.json with all details beside each recording
         "frame_details": False,  # stage, power, PMTs and so on for each frame: engine/framelog.py. New setups have it on (newrig.py)
     },
-    "session_info": {"mouse_id": "", "experimenter": "", "experimenters": [], "project": "", "experiment": "",
+    "session_info": {"subject_id": "", "experimenter": "", "experimenters": [], "project": "", "experiment": "",
                      "state": "awake", "notes": ""},
     "display": {
         "channel_colors": {"ch525": "green", "ch610": "red"},
