@@ -71,7 +71,6 @@ An agent can prepare all of this, but it cannot sign: the password has to be typ
 
 ## What it does not do
 
-- **It does not fix what users may set.** Values on the *Settings* page and in a user profile still come before most of lab-config, as without signatures.
 - **It hides nothing.** Everybody who can read the folder can read the settings. Passwords do not belong there.
 - **It does not protect pyRIS itself.** Whoever can change the program or the files in its folder `rigs/`, or is an administrator of the computer, can get around it.
 - **It does not say whether a setting is right.** Look at the changes before you sign.
