@@ -9,9 +9,15 @@ such a call to run() before it does anything else. Without that, the safeguards 
 from __future__ import annotations
 
 import importlib
+import os
 import sys
 
-MODULES = ("pyris.engine.auxrec.last_resort", "pyris.engine.human.sources", "pyris.gui.alone_panel")  # each has main(*arguments), all of them text
+MODULES = ("pyris.engine.auxrec.last_resort", "pyris.engine.human.sources")  # each has main(*arguments), all of them text
+WINDOW = "PYRIS_ALONE_WINDOW"  # environment: one more, the window for a recording that goes on alone (alone.py), set by main.py
+
+
+def modules() -> tuple[str, ...]:
+    return (*MODULES, *filter(None, [os.environ.get(WINDOW)]))
 
 
 def packed() -> bool:
@@ -20,8 +26,8 @@ def packed() -> bool:
 
 
 def command(module: str, *arguments) -> list[str]:
-    if module not in MODULES:
-        raise ValueError(f"{module} is not one of MODULES: a packed pyRIS could not start it.")
+    if module not in modules():
+        raise ValueError(f"{module} is not one of modules(): a packed pyRIS could not start it.")
     return [sys.executable, "-m", module, *map(str, arguments)]
 
 
@@ -32,6 +38,6 @@ def is_meant(arguments) -> bool:
 
 def run(arguments) -> int:
     module = arguments[1] if len(arguments) > 1 else ""
-    if module not in MODULES:
+    if module not in modules():
         raise SystemExit(f"pyRIS has no program {module or 'without a name'}.")
     return importlib.import_module(module).main(*arguments[2:]) or 0

@@ -22,7 +22,7 @@ from pathlib import Path
 from . import own_process
 
 FOLDER = Path(tempfile.gettempdir()) / "pyris_alone"
-WINDOW = "PYRIS_ALONE_WINDOW"  # environment: the module that shows it, set by main.py; without it no window opens
+WINDOW = own_process.WINDOW  # environment: the module that shows it, set by main.py; without it no window opens
 LOOK_S = 1.0
 STALE_S = 60.0  # a file that nobody has touched for so long is of a process that has gone, whatever has its number now
 QUIET_S = 10.0  # nobody else notices that no image comes any more

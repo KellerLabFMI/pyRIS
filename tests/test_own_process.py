@@ -49,7 +49,7 @@ def test_all_are_started_in_the_way_that_a_packed_program_can():
         if n := len(re.findall(r"sys\.executable", file.read_text(encoding="utf-8"))):
             others[file.name] = n
     assert others == {"own_process.py": 2, "calliopy_backup.py": 1}  # the last one only if there is a Python
-    for module in own_process.MODULES:
+    for module in (*own_process.MODULES, "pyris.gui.alone_panel"):
         assert callable(importlib.import_module(module).main)
     with pytest.raises(ValueError):
         own_process.command("pyris.main")
