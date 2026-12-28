@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import quote
 
-from . import lab_shared, users
+from . import lab_shared, lab_signing, users
 from .config import REPO_ROOT, private_folder, read_yaml, setup_id
 
 NEW_ISSUE = "https://github.com/KellerLabFMI/pyRIS/issues/new"
@@ -106,6 +106,11 @@ def names_here(roots=()) -> set[str]:
         _in_settings(_yaml(file), found)
     if signed := lab_shared.signed():  # the start says in the log who signed lab-config
         found.update(a.name for a in signed.admins)
+    try:
+        if me := lab_signing.my_admin():  # somebody with a key who is not an admin yet
+            found.add(me.name)
+    except (OSError, ValueError):
+        pass
     for root in {users.LOCAL, *roots}:
         try:
             found.update(users.names(root))

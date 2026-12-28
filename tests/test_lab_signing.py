@@ -497,3 +497,12 @@ def test_every_control_there_says_what_it_does(window):
 def test_no_admin_is_named_in_a_report(lab):
     from pyris.engine import report
     assert "Anna" in lab_shared.state()[1] and "Anna" in report.names_here()
+
+
+def test_the_owner_of_a_key_is_not_named_in_a_report():
+    """Also before they are an admin of a lab-config."""
+    from pyris.engine import report
+    lab_signing.make_key("Zora Example", WORDS)
+    assert "Zora Example" in report.names_here()
+    lab_signing.key_file().write_text("{", encoding="utf-8")
+    assert "Zora Example" not in report.names_here()
