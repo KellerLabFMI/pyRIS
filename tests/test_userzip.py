@@ -163,7 +163,7 @@ def test_a_profile_for_a_setup_of_another_name(anna, own_users):
 
 def test_folders_that_are_not_here(own_users, tmp_path):
     def change(c):
-        c["save_folder"] = "\\\\stranger\\share"
+        c["save_folder"] = "\\\\server\\share"
         c["psf"]["folder"] = str(tmp_path / "gone")
         c["storage"]["delete_raw_after_verify"] = True
         c["display"]["trace"] = ["a", "list"]
@@ -171,8 +171,8 @@ def test_folders_that_are_not_here(own_users, tmp_path):
     here = load_config(path_of(TWO), session=False)
     plan = userzip.plan(userzip.read(made(tmp_path, change, TWO)).profiles[0], path_of(TWO))
     assert plan.config["save_folder"] == here["save_folder"] and plan.config["psf"] == here["psf"] and plan.config["display"] == here["display"]
-    assert "stranger" in "\n".join(plan.left) and plan.config["storage"] == here["storage"]
-    assert not userzip._there("//stranger/share") and not userzip._there(str(tmp_path / ".." / "x")) and userzip._there(str(tmp_path))
+    assert "server" in "\n".join(plan.left) and plan.config["storage"] == here["storage"]
+    assert not userzip._there("//server/share") and not userzip._there(str(tmp_path / ".." / "x")) and userzip._there(str(tmp_path))
 
 
 def test_files_from_a_stranger(own_users, tmp_path):
