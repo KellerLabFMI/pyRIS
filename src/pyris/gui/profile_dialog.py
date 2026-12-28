@@ -49,6 +49,23 @@ def _name_field(edit, problem, ok, wrong):
     check()
 
 
+def may_run(name: str, items) -> bool:
+    """Whether what a profile from another computer would run here may be used. items: (what it is, value). For profiles.ask."""
+    box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "Profile from another computer",
+                                f"{profiles.title(name)} would run something that was not entered on this computer.", parent=QtWidgets.QApplication.activeWindow())
+    box.setTextFormat(QtCore.Qt.TextFormat.PlainText)
+    short = [f"{what}: {value if len(value) <= 100 and len(value.splitlines()) == 1 else f'{len(value.splitlines())} lines, see Details'}" for what, value in items]
+    more = [f"and {len(short) - SHOWN} more, see Details"] if len(short) > SHOWN else []
+    box.setInformativeText("\n".join([*short[:SHOWN], *more, "", "Use it only if you know who made it. It is asked once on each computer, and again after a change."]))
+    box.setDetailedText("\n\n".join(f"{what}:\n{value}" for what, value in items))
+    use = box.addButton("Use it here", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+    leave = box.addButton("Do not open", QtWidgets.QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(leave)
+    box.setEscapeButton(leave)
+    box.exec()
+    return box.clickedButton() is use
+
+
 def ask_name(parent, title: str, cfg_path, user: str) -> str:
     """The full name of a new profile of this user, or an empty text when cancelled."""
     d = QtWidgets.QDialog(parent)
@@ -680,6 +697,15 @@ class ProfileDialog(QtWidgets.QDialog):
                 name = profiles.create(self.user, self.cfg_path)
             except Exception as error:
                 self.info.set("error", f"Could not make the profile: {error}")
+                return
+        elif name and not self._units():
+            try:
+                profiles.load(name, self.cfg_path)
+            except profiles.Unseen as error:
+                self.info.set("warning", str(error))
+                return
+            except (OSError, ValueError) as error:
+                self.info.set("error", str(error))
                 return
         self.chosen = name
         self.accept()

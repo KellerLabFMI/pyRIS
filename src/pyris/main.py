@@ -94,6 +94,8 @@ def _main(argv) -> int:
     if name:
         try:
             profiles.load(name, path)
+        except profiles.Unseen:
+            pass  # asked before the setup is opened
         except ValueError as error:
             p.error(str(error))
     steps("ready for the logo")
@@ -107,12 +109,14 @@ def _main(argv) -> int:
         steps("logo opened, modules of the windows loaded meanwhile")
         from .gui.actions import Actions
         from .gui.base_window import free_memory_between_events, tell_unexpected_errors
+        from .gui.profile_dialog import may_run
         from .gui.alone_panel import wait_for_recordings
         from .gui.report_window import offer_crash
         from .gui.session_end import wait_for_us
         apply_style(app)  # the only place where the look is set
         apply_plot_style()
         Actions(app)
+        profiles.ask = may_run
         tell_unexpected_errors()
         wait_for_us(app)
         wait_for_recordings()  # of a pyRIS that crashed
@@ -211,6 +215,8 @@ def settings_problem(paths, profile: str | None = "") -> str:
             cfg = profiles.load(profile, path) if profile else load_config(path)
             if "cameras" in cfg or "detectors" in cfg:
                 load_optics(cfg)
+        except profiles.Unseen as error:
+            return str(error)
         except (OSError, ValueError) as error:
             return f"{error}\nPut an older copy of the file back, or give it another name and enter its settings again."
     return ""

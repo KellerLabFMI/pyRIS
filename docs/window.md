@@ -106,6 +106,9 @@ Choose the user first, then the setup. That opens the profile this user has on t
 - **Closing** asks when settings were changed.
 - `uv run pyris --rig SETUP --profile USER` (or `USER/PROFILE`) skips the questions.
 
+**From another computer:** a profile can hold something that pyRIS runs: a trigger script, the library of a maker, or a bitfile. If it was not entered on
+this computer and the setup does not have it either, pyRIS shows it and asks before it opens the profile. It asks once on each computer, and again after a change.
+
 **On the NAS:** profiles are saved on this computer and copied to the NAS, so a user finds them on every PC. pyRIS opens without the NAS too,
 and copies them later. If a profile was changed on two PCs meanwhile, the one saved last is used; the other one is kept in
 `users/.replaced`, and the start window says so. The folder on the NAS is still a dummy
