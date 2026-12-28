@@ -163,7 +163,8 @@ def test_only_what_the_setup_needs_is_loaded(tmp_path, rig, opto):
     assert ("pyris.gui.opto_tab" in loaded) == ("pyris.gui.calib_tab" in loaded) == opto
     assert ("Laser" in sections) == ("Galvo" in sections) == opto
     never = {"pyris.gui.fpbase_dialog", "pyris.engine.fpbase", "pyris.engine.compression", "h5py", "hdf5plugin", "nidaqmx",
-             "serial", "pco", "pyvcam", "pyris.gui.units_window"}
+             "serial", "pco", "pyvcam", "pyris.gui.units_window",
+             "pyris.gui.ephys.person_page", "pyris.engine.person.engine", "pyris.gui.twophoton.headset_window", "scipy"}  # those for people: 60 MB
     assert not never & set(loaded)
     drivers = {m for m in loaded if m.startswith("pyris.drivers.") and m.count(".") == 3}
     assert not {m for m in drivers if not m.endswith(".simulated")}

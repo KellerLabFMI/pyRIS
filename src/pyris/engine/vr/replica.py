@@ -16,7 +16,6 @@ import time
 
 import numpy as np
 
-from ..compression import _set_low_priority
 from ..shutdown import end_process
 from .device import Painter
 from .noise import DOTS
@@ -89,6 +88,7 @@ class _Memory:
 
 def run(shape: str, values: Values, memory: _Memory) -> None:
     """The whole life of the process."""
+    from ..compression import _set_low_priority  # only this process needs it, not the window
     _set_low_priority()
     parent = mp.parent_process()
     try:
