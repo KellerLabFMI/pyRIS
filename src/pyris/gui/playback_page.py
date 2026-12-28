@@ -20,7 +20,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..engine.config import resolve_path
 from ..engine.files import record_folder, recording_folders, stack_id_of
-from ..engine import frap, viewing
+from ..engine import coregister, frap, viewing
 from ..engine.formats import KINDS as KINDS_OF_OTHERS, NAMES, OF_FOLDERS
 from ..engine.formats import SCANS, kind_of
 from ..engine.listing import MOST, Listing
@@ -66,6 +66,7 @@ STACK_TIP = "Show this z series in 3D, and find its dendrites and spines"
 
 AS_DEPTHS, AS_TIMES = "Show as z series", "Show as time series"
 AS_DEPTHS_TIP = "This file names no frame rate. If its images are depths and not times, they can be deconvolved and seen in 3D"
+ALIGN_TIP = "Cameras see the brain from different places. Put their images over each other, so that an ROI lies at the same place of the brain in every channel"
 CELLS, CELLS_TIP = "Auto ROIs (experimental)", "Let a network look for the cells of this time series and make ROIs of them"
 FRET_TIP = "Ratio of the acceptor and the donor of this recording: image and traces of the ROIs, with what was measured for its gains and wavelength"
 FRAP_TIP = "How the light comes back after the bleach: half-time and mobile fraction of the ROIs, or the FRET efficiency from a bleached acceptor"
@@ -538,7 +539,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.outlines_btn.setToolTip("The images with or without the ROIs on them. Their traces stay")
         self.outlines_btn.clicked.connect(self._hide_outlines)
         self.hands = RoiHands(self, self._shown_regions, lambda: None if self.outlines_btn.isChecked() else self.chosen, self._clicked, lambda i, r: self._change_region(i, self._as_shown(r, back=True)),
-                              self._delete_region, self._clicked_twice)
+                              self._delete_region, self._clicked_twice, self._on_first)
         for w in (*self.shape_btns.values(), self.delete_btn, self.delete_all_btn, self.outlines_btn):
             row.addWidget(w)
         self.depths_btn = QtWidgets.QPushButton(AS_DEPTHS)
@@ -564,6 +565,12 @@ class PlaybackPage(QtWidgets.QWidget):
         for w in (self.fret_btn, self.frap_btn, self.lifetimes_btn):
             w.hide()
             row.addWidget(w)
+        self.align_window = None
+        self.align_btn = QtWidgets.QPushButton("Align channels")
+        self.align_btn.setToolTip(ALIGN_TIP)
+        self.align_btn.clicked.connect(self._show_align)
+        self.align_btn.hide()
+        row.addWidget(self.align_btn)
         self._brain_names: set[str] = set()
         self.brain_btn = QtWidgets.QPushButton("Brain regions")
         self.brain_btn.setToolTip("The regions on the brain that were saved with this recording, as ROIs")
@@ -910,8 +917,8 @@ class PlaybackPage(QtWidgets.QWidget):
         w, h = (rec.movies[0].width, rec.movies[0].height) if n else (0, 0)
         while len(self.panels) < n:
             panel = ImagePanel("", (w, h), vertical_lut=True)
-            panel.roi_drawn.connect(self._region_drawn)
-            panel.polygon_drawn.connect(self._polygon_drawn)
+            panel.roi_drawn.connect(partial(self._region_drawn, panel))
+            panel.polygon_drawn.connect(partial(self._polygon_drawn, panel))
             panel.color_chosen.connect(self.color_chosen)
             panel.flyback_wanted.connect(self._show_flyback)
             self.hands.add(panel)
@@ -962,6 +969,9 @@ class PlaybackPage(QtWidgets.QWidget):
         self.depths_btn.setText(AS_DEPTHS if self._layout is None else AS_TIMES)
         self.depths_btn.setToolTip(AS_DEPTHS_TIP if self._layout is None else "They are times after all")
         self.brain_btn.setVisible(n > 0 and rec.brain_regions is not None and rec.movies[0].sensor_region() is not None)
+        self.align_btn.setVisible(self._other_cameras())
+        if self.align_window is not None and rec is not self.align_window.recording:
+            self.align_window.close()  # of the recording before
         self.results_btn.hide()  # until they are found
         if self._result_names and not self._same_file:
             self.regions = [r for r in self.regions if r.name not in self._result_names]
@@ -1604,8 +1614,60 @@ class PlaybackPage(QtWidgets.QWidget):
                 text = f"There are other signals and stimulation of this recording: Show traces. {text}"
         self.hint.setText(text)
 
-    def _region_drawn(self, shape, x0, y0, x1, y1):
-        self._add_region(self._as_shown(dragged(self._next_name(), shape, x0, y0, x1, y1, self._rec.layer, self.panels[0].aspect), back=True))
+    def _region_drawn(self, panel, shape, x0, y0, x1, y1):
+        region = dragged(self._next_name(), shape, x0, y0, x1, y1, self._rec.layer, self.panels[0].aspect)
+        self._add_region(self._as_shown(self._from(panel, region), back=True))
+
+    # ------------------------------------------------------------------ cameras with a light path of their own (engine/coregister.py)
+    def _other_cameras(self) -> bool:
+        """Widefield channels, which can be from different cameras."""
+        rec = self._rec
+        return rec is not None and len(rec.movies) > 1 and rec.other is None and self._layout is None and all(m.format == ".wid" for m in rec.movies)
+
+    def words_of(self, suffix: str) -> str:
+        return channel_words(self.engine.cfg, suffix)
+
+    def _placed(self, panel):
+        """Movie.placed of what this panel shows."""
+        k = self.panels.index(panel) if panel in self.panels else 0
+        return self._rec.movies[k].placed if self._rec is not None and k < len(self._rec.movies) else None
+
+    def _from(self, panel, region: Region) -> Region:
+        """What was drawn on the image of this panel, on that of the first channel."""
+        placed = self._placed(panel)
+        return region if placed is None else region.on(coregister.back(placed))
+
+    def _on_first(self, panel, x: float, y: float) -> tuple[float, float]:
+        """The same place on the image of the first channel."""
+        placed = self._placed(panel)
+        if placed is None:
+            return x, y
+        z = complex(coregister.moved(complex(x, y), coregister.back(placed)))
+        return z.real, z.imag
+
+    def _show_align(self):
+        if self.align_window is None:
+            with stackcheck.LOADING:
+                from .align_window import AlignWindow
+            self.align_window = AlignWindow(self)
+            self.align_window.aligned.connect(self._aligned)
+            join(self, "Align channels", self.align_window)
+        self.align_window.open(self._rec)
+
+    def _aligned(self, channels: dict, by: str):
+        """From now on the ROIs lie at the same place of the brain in each channel. It is kept beside the recording."""
+        rec, first = self._rec, self._rec.movies[0].suffix
+        self.player.align(channels)
+        self._draw_regions()
+        self._drawn_state = None
+        try:
+            coregister.write(rec.alignment_file, first, channels, by)
+            if channels:
+                coregister.remember(str(rec.meta.get("rig") or ""), first, channels)
+        except OSError as error:
+            self.align_window.said("error", f"In use, but it could not be saved beside the recording: {error}")
+            return
+        self.align_window.said("ok", "In use, and saved beside the recording" if channels else "Removed. ROIs lie at the same pixels in each channel")
 
     def _take_brain_regions(self):
         """In place of those that were taken before."""
@@ -1644,11 +1706,11 @@ class PlaybackPage(QtWidgets.QWidget):
     def _next_name(self):
         return next_name([r for rs in (self.regions, *self._other_layers.values()) for r in rs if not _was_found(r)])
 
-    def _polygon_drawn(self, corners):
+    def _polygon_drawn(self, panel, corners):
         if len(corners) < 3:
             self.hint.setText("A polygon needs at least 3 corners. Click them on the image, double click the last.")
             return
-        self._add_region(self._as_shown(Region.polygon(self._next_name(), corners, self._rec.layer), back=True))
+        self._add_region(self._as_shown(self._from(panel, Region.polygon(self._next_name(), corners, self._rec.layer)), back=True))
 
     def _add_region(self, region):
         if not self._n_pixels(region):
@@ -1754,7 +1816,8 @@ class PlaybackPage(QtWidgets.QWidget):
         regions = [] if self.outlines_btn.isChecked() else self._shown_regions()
         for p in self.panels:
             # while drawing, regions stay where they are, so that a new one can start inside another
-            p.set_targets(regions, self.chosen, editable=self._drawing is None, on_moved=self._region_moved)
+            placed = self._placed(p)
+            p.set_targets(regions if placed is None else [r.on(placed) for r in regions], self.chosen, editable=self._drawing is None and placed is None, on_moved=self._region_moved)
 
     # ------------------------------------------------------------------ traces
     def _draw_traces(self):
@@ -1949,6 +2012,7 @@ class PlaybackPage(QtWidgets.QWidget):
         if self._rec is not None and self._layout is None:
             self._offer(self.cells_btn, self.cells_window, CELLS_TIP)
             self._offer(self.frap_btn, self.frap_window, FRAP_TIP)
+            self._offer(self.align_btn, self.align_window, ALIGN_TIP)
             if self._cells_later and self.cells_btn.isEnabled():
                 self._find_cells(self._rec)
         if self._rec is None or busy:

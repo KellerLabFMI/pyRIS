@@ -109,11 +109,13 @@ class RoiHands(QtCore.QObject):
 
     WAYS = {QtCore.Qt.Key.Key_Left: (-1, 0), QtCore.Qt.Key.Key_Right: (1, 0), QtCore.Qt.Key.Key_Up: (0, -1), QtCore.Qt.Key.Key_Down: (0, 1)}
 
-    def __init__(self, parent, shown, selected, select, change, delete, twice=None):
+    def __init__(self, parent, shown, selected, select, change, delete, twice=None, there=None):
         """shown(): the ROIs on the images. selected(): number of the selected one among them, or None. select(number or None).
-        change(number, region). delete(): the selected one. twice(number or None): for the second click of a double click, in place of select."""
+        change(number, region). delete(): the selected one. twice(number or None): for the second click of a double click, in place of select.
+        there(panel, x, y): where this place of the image is in the coordinates of the ROIs, if that is another place."""
         super().__init__(parent)
         self.shown, self.selected, self.select, self.change, self.delete, self.twice = shown, selected, select, change, delete, twice or select
+        self.there = there or (lambda _panel, x, y: (x, y))
         self.panels = {}
 
     def add(self, panel) -> None:
@@ -126,7 +128,7 @@ class RoiHands(QtCore.QObject):
             panel.glw.setFocus()
             said = self.twice if panel.twice else self.select
             # after the mouse handler has returned: the items are replaced
-            QtCore.QTimer.singleShot(0, lambda: said(at_point(self.shown(), x, y, frame=panel.followed)))
+            QtCore.QTimer.singleShot(0, lambda: said(at_point(self.shown(), *self.there(panel, x, y), frame=panel.followed)))
 
     def eventFilter(self, view, ev):
         if ev.type() not in (QtCore.QEvent.Type.KeyPress, QtCore.QEvent.Type.ShortcutOverride):
@@ -141,6 +143,8 @@ class RoiHands(QtCore.QObject):
                 self.delete()
             else:
                 step = 10 if ev.modifiers() & QtCore.Qt.KeyboardModifier.ShiftModifier else 1
-                flip = self.panels[view].flip  # to where it goes on the screen
-                self.change(i, moved(self.shown()[i], *(-step * d if f else step * d for d, f in zip(way, flip))))
+                panel = self.panels[view]
+                way = [-step * d if f else step * d for d, f in zip(way, panel.flip)]  # to where it goes on the screen
+                (x, y), (x0, y0) = self.there(panel, *way), self.there(panel, 0, 0)
+                self.change(i, moved(self.shown()[i], x - x0, y - y0))
         return True

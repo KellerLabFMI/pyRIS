@@ -23,11 +23,13 @@ import numpy as np
 
 from . import brainalign
 from .brainalign import Shot, Stopped
+from .config import REPO_ROOT
 from .quests.template import is_place
 from .savefile import read_bytes, write_text
 from .twophoton.register import _at, _blur, _inside
 
 ENDING = "_channels.json"
+LAST = REPO_ROOT / "data" / "aligned_channels.json"  # on this computer: {setup: as in the file beside a recording}
 SIDE = 512  # px, the longer side of what is compared
 EDGE = 6  # px at the edge of the image, where a curve cannot be measured
 BRAIN = 0.15  # from the darkest to the bright places of an image: what is darker is beside the brain
@@ -35,6 +37,7 @@ SLOW, WIDTHS = 16.0, (2.0, 4.0)  # px of these: wider than a vessel; about half 
 CLEAR, SURE = 0.2, 0.35  # correlation of the vessels: at least; and so good that nothing else has to be tried
 LEAST = 0.25  # of the smaller one has to be on the other
 AHEAD = 0.1  # better than the next best way to look at the brain
+NEAR = 0.15  # `improve`: at most so far, in halves of the image
 SAME = np.array([1.0, 0.0, 0.0, 0.0, 0.0])
 
 
@@ -181,8 +184,45 @@ def find(first: np.ndarray, other: np.ndarray, stop=lambda: False, step=lambda s
 def _best(tried: list, n: int) -> Found:
     order = sorted(tried, key=lambda t: -t[0])
     (like, clear, placed), rest = order[0], [t[0] for t in order[1:]]
-    placed = placed * (1, 1, n, n, 1)
-    return Found(placed, like, like - max([0.0, *rest]), clear)
+    return Found(placed * (1, 1, n, n, 1), like, like - max([0.0, *rest]), clear)
+
+
+def improve(first: np.ndarray, other: np.ndarray, placed, stop=lambda: False) -> Found:
+    """From where somebody has put it: to the best place near there. It helps where `find` is not sure, because vessels are hazy or only few are in the image.
+    clear: the vessels agree there better than where it began."""
+    from scipy.optimize import minimize
+    (a, n), (b, m) = _small(first), _small(other)
+    (dark, light, there), (dark2, light2, too) = lines(a), lines(b)
+    placed = np.asarray(placed, float)
+    began = after(after(of_pixels((0, 0, n, n), 1), placed), back(of_pixels((0, 0, m, m), 1)))
+    middle = complex(a.shape[1] / 2, a.shape[0] / 2)
+    reach = max(a.shape) / 2
+    onto, best = complex(moved(middle, began)), None
+
+    def at(p, start):
+        """Moved by p[0], p[1] pixels, larger and turned around the middle by p[2], p[3] pixels at the edge."""
+        turn = np.exp((p[2] + 1j * p[3]) / reach)
+        shift = onto - turn * onto + complex(p[0], p[1])
+        return after(start, np.array([turn.real, turn.imag, shift.real, shift.imag, 0.0]))
+    for one, two in ((dark, dark2), (dark, light2), (light, dark2)):
+        p, worst = np.zeros(4), None
+        for sigma in (5.0, 2.0, 0.0):
+            f, g = (_blur(v, sigma) if sigma else v for v in (one, two))
+
+            def worse(p, f=f, g=g):
+                if stop():
+                    raise Stopped("a recording has started")
+                far = max(0.0, float(np.abs(p).max()) / (NEAR * reach) - 1)  # it stays near
+                return far - likeness((f, there), (g, too), at(p, began))
+            p = minimize(worse, p, method="Nelder-Mead", options={"initial_simplex": np.array([p, *(p + d for d in np.eye(4) * max(2 * sigma, 1.0))]),
+                                                                   "xatol": 0.02, "fatol": 1e-5, "maxiter": 250}).x
+        like = likeness((one, there), (two, too), at(p, began))
+        worst = likeness((one, there), (two, too), began)
+        if best is None or like > best[0]:
+            best = like, like - worst, at(p, began)
+    like, more, now = best
+    now = after(after(back(of_pixels((0, 0, n, n), 1)), now), of_pixels((0, 0, m, m), 1))
+    return Found(now, like, more, like >= CLEAR / 2 and more > 0)
 
 
 # ------------------------------------------------------------------ files
@@ -190,26 +230,63 @@ def file_of(records, base: str) -> Path:
     return Path(records) / f"{base}{ENDING}"
 
 
-def read(file) -> dict[str, np.ndarray]:
-    """{channel: where a place of the first channel is on it}. Empty: there is no such file. ValueError: it cannot be read."""
+def _channels(got) -> tuple[str, dict[str, np.ndarray]]:
+    out = {str(name): np.array([float(v) for v in one["placed"]]) for name, one in got["channels"].items()}
+    if not all(is_place(p) for p in out.values()):
+        raise ValueError("it is damaged")
+    return str(got["first"]), out
+
+
+def read(file) -> tuple[str, dict[str, np.ndarray]]:
+    """(the first channel, {channel: where a place of the first one is on it}). ("", {}): there is no such file. ValueError: it cannot be read."""
     try:
-        got = json.loads(read_bytes(file))
-        out = {str(name): np.array([float(v) for v in one["placed"]]) for name, one in got["channels"].items()}
+        return _channels(json.loads(read_bytes(file)))
     except FileNotFoundError:
-        return {}
+        return "", {}
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         raise ValueError(f"{Path(file).name} cannot be read: {error}") from None
-    if not all(is_place(p) for p in out.values()):
-        raise ValueError(f"{Path(file).name} is damaged")
-    return out
+
+
+def seen_from(name: str, first: str, channels: dict) -> dict[str, np.ndarray]:
+    """The same with another channel as the first one. Empty: it was not aligned."""
+    if name == first or not channels:
+        return dict(channels)
+    if name not in channels:
+        return {}
+    to_first = back(channels[name])
+    return {first: to_first, **{other: after(to_first, placed) for other, placed in channels.items() if other != name}}
+
+
+def _as_data(first: str, channels: dict, by: str) -> dict:
+    return {"what": "Where a place of the first channel is on the others, in pixels of the sensor from the corner of the first one: a * z + b with z = x + iy, and -conj(z) in "
+                    "place of z if mirrored. placed: a.re, a.im, b.re, b.im, mirrored", "first": first, "by": by, "at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "channels": {name: {"placed": [round(float(v), 6) for v in placed]} for name, placed in channels.items()}}
 
 
 def write(file, first: str, channels: dict, by: str = "") -> None:
-    """channels: {channel: placed}. by: who or what has placed them."""
-    text = {"what": "Where a place of the first channel is on the others, in pixels of the sensor from the corner of the first one: a * z + b with z = x + iy, and -conj(z) in "
-                    "place of z if mirrored. placed: a.re, a.im, b.re, b.im, mirrored", "first": first, "by": by, "at": time.strftime("%Y-%m-%d %H:%M:%S"),
-            "channels": {name: {"placed": [round(float(v), 6) for v in placed]} for name, placed in channels.items()}}
-    write_text(file, json.dumps(text, indent=1))
+    """channels: {channel: placed}; none: the file goes. by: who or what has placed them."""
+    if channels:
+        write_text(file, json.dumps(_as_data(first, channels, by), indent=1))
+    else:
+        Path(file).unlink(missing_ok=True)
 
 
-__all__ = ["ENDING", "SAME", "Found", "Stopped", "after", "back", "file_of", "find", "likeness", "lines", "moved", "of_pixels", "on_images", "read", "write"]
+def last_of(setup: str) -> tuple[str, dict[str, np.ndarray]]:
+    """How the cameras of this setup were aligned last on this computer, as read(). They stay where they are, so it is a good place to begin."""
+    try:
+        return _channels(json.loads(read_bytes(LAST))[setup])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return "", {}
+
+
+def remember(setup: str, first: str, channels: dict) -> None:
+    try:
+        known = json.loads(read_bytes(LAST))
+    except (OSError, ValueError):
+        known = {}
+    LAST.parent.mkdir(parents=True, exist_ok=True)
+    write_text(LAST, json.dumps({**(known if isinstance(known, dict) else {}), setup: _as_data(first, channels, "")}, indent=1))
+
+
+__all__ = ["ENDING", "SAME", "Found", "Stopped", "after", "back", "file_of", "find", "improve", "last_of", "likeness", "lines", "moved", "of_pixels", "on_images", "read", "remember", "seen_from",
+           "write"]
