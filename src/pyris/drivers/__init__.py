@@ -60,7 +60,7 @@ from pathlib import Path
 
 import yaml
 
-from ..engine import firstuse
+from ..engine import enforced, firstuse
 from ..engine.config import DEFAULTS, REPO_ROOT, YAML_LOADER
 
 WIDEFIELD = ("camera", "board", "laser")
@@ -284,6 +284,10 @@ def apply(cfg: dict, device_id: str, index: int = 0) -> None:
             continue
         if section == "laser" and "max_power_mw" in values:
             values["max_power_mw"] = min(float(values["max_power_mw"]), float(cfg["laser"]["max_power_mw"]))
+        for key in values:  # of a limit that the lab enforces and that of the device the lower one, too
+            most = (cfg.get("_enforced") or {}).get(f"{section}.{key}")
+            if most is not None and enforced.is_most(key) and isinstance(values[key], (int, float)):
+                values[key] = min(values[key], most)
         cfg[section].update(values)
     cfg.setdefault("_devices", {})[f"{d.kind} {index}" if d.kind == "camera" else d.kind] = d.id
 

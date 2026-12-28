@@ -25,7 +25,7 @@ from pathlib import Path
 
 import yaml
 
-from . import rights, users
+from . import enforced, labformats, rights, users
 from .config import DEFAULT_CONFIG_PATH, YAML_LOADER, _merge, apply_lab, complete, defaults, load_config, read_rig
 from .savefile import write_text
 from .users import check_name  # noqa: F401  of one part of the name
@@ -163,10 +163,9 @@ def snapshot(cfg: dict) -> dict:
             at = at[k]
         at.pop(key, None)
     for *path, key in (setting.split(".") for setting in cfg.get("_lab_formats", ())):
-        at = out
-        for k in path:
-            at = at[k]
-        at.pop(key, None)
+        at = labformats.get(out, path)
+        if isinstance(at, dict) and not (path and path[0] in enforced.BY_NUMBER):  # a camera or LED keeps all its settings: its list replaces that of the setup
+            at.pop(key, None)
     for key in cfg.get("_lab", ()):
         out.pop(key, None)
     out["session_info"] = {**(out.get("session_info") or {}), **NOT_KEPT}

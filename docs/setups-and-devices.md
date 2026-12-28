@@ -1,6 +1,6 @@
 # Setups and devices
 
-**On this page:** [The setups](#the-setups) · [Installing and starting](#installing-and-starting) · [Private settings](#private-settings) ·
+**On this page:** [The setups](#the-setups) · [Installing and starting](#installing-and-starting) · [Private settings](#private-settings) · [Settings that nobody can change](#settings-that-nobody-can-change) ·
 [Where the settings are](#where-the-settings-are) · [Cooling](#cooling-of-the-cameras) · [Swapping a device](#swapping-a-device) ·
 [Devices of other laboratories](#devices-of-other-laboratories) · [Untested devices](#untested-devices) · [Adding a device](#adding-a-device) ·
 [Adding a setup](#adding-a-setup) · [The computer](#the-computer)
@@ -213,6 +213,37 @@ parts:
 - **These network folders** cannot be changed on the Settings page, and no profile keeps them, once the private settings have them. So a
   new address there reaches every user.
 - **Passwords and tokens** go into neither repository, but into environment variables of the PC. pyRIS needs none today.
+
+## Settings that nobody can change
+
+A value in lab-config is normally a start value: a user can enter another one on the page Settings, and their profile keeps it. What is under `enforce` is **locked for
+everybody**. It comes before Settings, profiles and the last session.
+
+```yaml
+enforce:
+  laser: {max_power_mw: 50}
+  storage: {limit_file: true, max_file_min: 5}
+  leds: {0: {current_percent: 60}}     # the first LED
+```
+
+| Where it stands | For what it counts |
+|---|---|
+| `pyris/rigs/lab.yaml` | all setups that have the setting |
+| `pyris/rigs/<setup>/rig.yaml` | this setup. It comes before `lab.yaml` |
+| the same file, in a section below `parts:` | this program or unit |
+
+- **Write a setting as in the `rig.yaml` of the setup.** Cameras, LEDs and detectors have numbers, beginning with 0. Any other list is entered as a whole.
+- **In the window** the input is locked and says why. Another way to change it, such as the page Channels, is refused with the name of the setting.
+- **An enforced `save_folder`** holds for every camera and every kind of recording: folders of their own are switched off.
+- **A device can have a lower maximum** (`max_...`) in its file in `devices/`. Then the lower one counts. Everything else that such a file says about its device comes before `enforce`.
+- **A value that cannot be used**, such as a word where a number belongs, stops the setup from opening, and pyRIS names the file. So a limit is never missing unnoticed.
+- **A name that pyRIS does not know** locks nothing. The start window says so: look there after each change.
+- **Not possible** for what a user chooses for each recording or animal: exposure, region, z series, stimuli, protocols, the display, session details. The start window
+  says that too. The network folders and `file_prefix` need no `enforce`: they are locked as soon as lab-config has them.
+
+A change counts from the next start of pyRIS on. Profiles do not keep an enforced value, so users have their choice back when the entry is taken out.
+
+Whoever can write in lab-config can also take the entry out. To leave that to admins, have lab-config [signed](signed-lab-config.md).
 
 ## Where the settings are
 

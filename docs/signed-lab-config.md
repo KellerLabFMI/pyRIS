@@ -17,6 +17,9 @@ This is optional and off. A lab that does not switch it on notices nothing of it
 
 A second protection costs nothing: let [only the admins write](file-server.md#the-folders) in the folder on the file server. That already prevents most changes. The signature shows the rest, and also protects the copy on each computer.
 
+A signature protects the files. Most of their values are start values that a user can still change in Settings. List under
+[`enforce`](setups-and-devices.md#settings-that-nobody-can-change) what nobody may change.
+
 ## Set it up
 
 Everything is in the start window: *Choose lab-config*, then *Admins*.

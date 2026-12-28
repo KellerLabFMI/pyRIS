@@ -23,8 +23,7 @@ from ...engine.behaviour.settings import ANIMALS, FOLDER, FORMATS, LOOKS, METHOD
 from ...engine.behaviour.small import part_of
 from ...engine.behaviour.trackers import PUPIL, SHAPE
 from ...engine.behaviour.training import set_name
-from ...engine.config import LAB_REPO
-from .. import pages_part, shared_part, tables, theme
+from .. import lab_lock, pages_part, shared_part, tables, theme
 from ..auxrec.page import as_page
 from ..detach import seen
 from ..image_panel import ImagePanel
@@ -357,7 +356,7 @@ class BehaviourWindow(ListeningWindow):
             self.format.addItem(f"Motion JPEG (.avi), quality {save['quality']}", format_of(save))
         self.format.activated.connect(self._format_chosen)
         if labformats.fixed(self.cfg, "save", "format"):
-            self.format.help = f"Set for the lab in {LAB_REPO}: change it there."
+            self.format.help = lab_lock.WORDS
         g.body.addLayout(theme.side_by_side(theme.form_field("Saved are", self.what), self.every_field, theme.form_field("Exposure", self.exposure)))
         self.few_note = theme.Status()
         g.body.addWidget(self.few_note)

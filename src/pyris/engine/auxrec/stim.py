@@ -21,6 +21,7 @@ from pathlib import Path
 import numpy as np
 
 from ... import drivers
+from .. import enforced
 from ..config import save_overrides
 from ..function_generator import pulses
 from ..sampling import SHORT_US, what_to_know
@@ -91,6 +92,7 @@ class AuxStim(StimControl):
                 raise RuntimeError("Not while a recording runs.")
             if self.runs:
                 raise RuntimeError("The last recording is still being written. Try again in a moment.")
+            enforced.allow(self.cfg, {"pulse_out": {"sample_rate_hz": 1e6 / us}})
             for k in list(self.armed):
                 self._disarm(k)
             for board in self._boards():  # they were made for the other step

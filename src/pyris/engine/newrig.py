@@ -11,7 +11,6 @@ checked (`rig.ready`). Computer names are private: they go into the lab's privat
 from __future__ import annotations
 
 import copy
-import functools
 import os
 import re
 import socket
@@ -311,7 +310,8 @@ def rig_file(cfg: dict) -> dict:
     of_lab = set(LAB_KEYS) - ({"file_prefix"} if not lab_wide(DEFAULT_CONFIG_PATH) else set())  # a prefix of this setup alone stays in its file
     own = copy.deepcopy({k: v for k, v in cfg.items() if k in base and k != "optics_file" and k not in of_lab})
     for setting in cfg.get("_lab_formats", ()):  # stays in lab-config
-        labformats.put(own, setting, functools.reduce(dict.get, setting.split("."), base))
+        if labformats.has(base, setting):
+            labformats.put(own, setting, labformats.get(base, setting.split(".")))
     out = {"rig": {**cfg["rig"], "computers": []},
            "hardware": {k: v for k, v in cfg["hardware"].items() if k in catalogue.engine_kinds(engine) or v != base["hardware"].get(k)}}
     if "opto" in cfg["hardware"]:

@@ -22,7 +22,7 @@ from ...engine.ephys.host import called
 from ...engine.ephys.settings import BLACKROCK, LOWEST_MS, ONIX_HEADSTAGES, ONIX_RANGES, ONIX_VOLTS, RECORDED, check, kind, of_person
 from ...engine.files import SOURCES
 from ...engine.manipulator import FLATTEST_DEG, INWARD, LONGEST_PIECE_S, NAMES
-from .. import pages_part, shared_part, theme
+from .. import lab_lock, pages_part, shared_part, theme
 from ..borders import SIDE, UP, Borders
 from ..detach import seen
 from ..listening import ListeningWindow
@@ -600,7 +600,7 @@ class EphysWindow(ListeningWindow):
 
     def _folder_changed(self):
         folder = self.folder_edit.text().strip()
-        if folder == self._folder():
+        if folder == self._folder() or self.folder_edit.isReadOnly():
             return
         if self.host or self._own_folder():
             own = "" if folder == self._common_folder() else folder  # that of the program follows when it is changed there
@@ -615,7 +615,7 @@ class EphysWindow(ListeningWindow):
         if not self.folder_edit.hasFocus():
             if self.folder_edit.text() != self._folder():
                 self.folder_edit.setText(self._folder())
-            if self.host:
+            if not lab_lock.folder(self.cfg, self.folder_edit) and self.host:
                 self.folder_edit.setToolTip(self._folder() + "\n" + (
                     "Only for these recordings. Leave it empty to use the save folder of the program" if self._own_folder() else
                     "The save folder of the program. Enter another one to keep these recordings apart"))
