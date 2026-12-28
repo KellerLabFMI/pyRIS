@@ -79,7 +79,7 @@ Set the number of layers, the amplitude and the offset. The amplitude is how far
 
 ### Phase offset
 
-If the edges of cells look like a comb, the two scan directions do not fit. Press *Measure phase*, or correct the *Phase offset (Line)* by hand. It works during *Live*.
+If the edges of cells look like a comb, the two scan directions do not fit. Press *Measure phase*, or correct the *Phase offset (Line)* by hand. Both are in the block *Phase offset* of the Imaging page, above *Piezo*. They work during *Live*.
 
 ### Imaging region
 
