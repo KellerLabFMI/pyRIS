@@ -9,6 +9,7 @@ from labstyle import SIZE
 from ...engine.twophoton import lens
 from ...engine.twophoton.piezo import volts_of
 from ...engine.twophoton.scan import STEADY, STEPS
+from ...engine.twophoton.settings import with_piezo
 from .. import theme
 
 
@@ -31,6 +32,8 @@ class PiezoPanel(theme.Panel):
     def __init__(self, engine):
         self.lens = lens.present(engine.cfg)
         one_plane = self.lens and not lens.played(engine.cfg)
+        self.none = bool(engine.cfg["rig"].get("made_in_pyris")) and not self.lens and not with_piezo(engine.cfg)  # the stage alone moves the focus
+        one_plane = one_plane or self.none
         super().__init__("Frame rate" if one_plane else "Planes" if self.lens else "Piezo")
         self.part_kind = "Piezo and lines"  # its first name: user profiles keep its own window under it
         self.engine = engine
@@ -56,7 +59,7 @@ class PiezoPanel(theme.Panel):
         if one_plane:
             self.layers.setValue(1)
         for w in cells:
-            w.setVisible(not self.lens)
+            w.setVisible(not self.lens and not self.none)
         layers.setVisible(not one_plane)
         apart.setVisible(self.lens and not one_plane)
         self.steps = QtWidgets.QCheckBox("Stand still at each layer")
@@ -65,7 +68,7 @@ class PiezoPanel(theme.Panel):
         self.steps.setToolTip(f"On: each layer is flat, because the piezo moves only in the first {lines} lines of an image. Off: it moves all the "
                               "time, so the images are slightly tilted in z")
         v.addWidget(self.steps)
-        self.steps.setVisible(not self.lens)
+        self.steps.setVisible(not self.lens and not self.none)
         self.words = theme.ElidedLabel()
         v.addWidget(self.words)
         self.not_counted = theme.ElidedLabel()
@@ -107,6 +110,8 @@ class PiezoPanel(theme.Panel):
             self.words.setText("")  # what is wrong is said below the acquisition
         elif self.lens:
             self.words.setText(f"{scan.rate_hz:.4g} Hz" + (f" each, down to {scan.planes_um[-1]:g} µm below the focus" if scan.layers > 1 else ""))
+        elif self.none:
+            self.words.setText(f"{scan.rate_hz:.4g} Hz")
         elif scan.depths == 1:
             self.words.setText(f"Piezo off, it stands at {scan.piezo_v[0]:g} V. {scan.rate_hz:.4g} Hz")
         else:

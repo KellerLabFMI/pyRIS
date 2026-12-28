@@ -356,6 +356,19 @@ kinds:
       - {id: stripes, do: "Disk turns: Live with little light on an even slide.", see: "The image is even, without stripes.", ask: "Speed and exposure", risk: true}
       - {id: close, do: "Close pyRIS.", see: "The shutter closes first, then the disk stops.", risk: true}
 
+  piezo:
+    before:
+      - "The objective is raised as far as it goes, and nothing is below it"
+      - The laser shutter is closed and no animal is at the setup
+      - The lowest and highest voltage in Settings are those that its controller bears
+    checks:
+      - {id: idle, do: "Controller of the piezo off, its cable at a voltmeter: start pyRIS.", see: "The voltage stays inside the limits that are entered."}
+      - {id: volts, do: "Cable still at the voltmeter: page Imaging, one layer, offset at the lowest, then at the highest voltage. Start Live each time.", see: "The meter shows this voltage. The next one outside is refused.", ask: "Volts", risk: true}
+      - {id: direction, do: "Controller on, objective far away from everything: offset up by 0.5 V during Live.", see: "The focus goes where Settings say: deeper or higher.", ask: "Direction", risk: true}
+      - {id: scale, do: "Focus on a slide, change the offset by 1 V and focus again with the stage.", see: "The stage moved by the µm per volt that are entered.", ask: "µm for 1 V", risk: true}
+      - {id: layers, do: "Two layers in Live on a slide with some depth.", see: "Each layer shows its own depth, without other sounds.", risk: true}
+      - {id: stop, do: "Press Stop.", see: "The piezo goes back to the offset and stands still.", risk: true}
+
   pinhole:
     before:
       - The laser shutter is closed and the PMTs are off
@@ -448,6 +461,22 @@ drivers:
   electrodes/neuropixels_pxi: {maker: Open Ephys with its plugin Neuropixels PXI}
   electrodes/neuropixels_onebox: {maker: Open Ephys with its plugin Neuropixels PXI}
   amplifier/multiclamp: {maker: MultiClamp Commander of Molecular Devices}
+  power/obis: &steady
+    instead: true
+    note: "Constant light, and the shutter of the microscope opens and closes the beam. At 0 % the emission of the laser is off."
+    before: *beam
+    checks:
+      - {id: idle, do: "Look at the laser after the start of pyRIS.", see: "Its emission is off."}
+      - {id: name, do: "Compare name, wavelength and highest power on the page Devices with the label of the laser.", see: "They are the same."}
+      - {id: little, do: "Measure the light at two or three low powers, for example 2, 5 and 10 %.", see: "It is this part of the highest power, less what is lost on the way. After 0 % it can take 5 s or more until there is light.", ask: "mW for each %", risk: true, most: {percent: 10}}
+      - {id: "off", do: "Go to 0 % while there is light.", see: "The emission goes off at once, and the laser shows it.", risk: true, most: {percent: 10}}
+      - {id: stop, do: "Press Stop during Live.", see: "The shutter closes, no light is left behind the objective.", risk: true, most: {percent: 10}}
+      - {id: cable, do: "Pull the cable of the laser during Live at a low power.", see: "pyRIS says within a few seconds that the laser does not answer.", risk: true, most: {percent: 10}}
+      - {id: curve, do: "Page Laser power: measure the whole curve into the power meter.", see: "It rises evenly to 100 % and never falls.", ask: "mW at 100 %", risk: true}
+      - {id: limit, do: "Enter a power that is above the highest allowed mW.", see: "pyRIS refuses it, and the power stays.", risk: true}
+      - {id: close, do: "Close pyRIS.", see: "The emission is off.", risk: true}
+  power/cobolt_06: *steady
+  power/omicron: *steady
   power/elliptec:
     note: "It turns once when pyRIS connects, so there can be light for a moment: block the beam before you start pyRIS."
   scanner/ni_galvos:

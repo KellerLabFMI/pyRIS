@@ -239,8 +239,9 @@ class LaserPanel(theme.Panel):
         if not in_use(self.power):
             show_value(self.power, percent)
         mw, nj = self.engine.power_mw(percent), self.engine.pulse_nj(percent)
-        self.power_words.setText("Laser power" + (", mW at the sample not measured" if mw is None else f", {mw:.1f} mW at the sample" if nj is None else
-                                                  f", {mw:.1f} mW, {nj:.3g} nJ per pulse"), detail="" if nj is None else "At the surface of the sample")
+        dark = power.driver.still_dark() if power.connected else ""
+        self.power_words.setText("Laser power" + (", still dark" if dark else "") + (", mW at the sample not measured" if mw is None else f", {mw:.1f} mW at the sample" if nj is None else
+                                                  f", {mw:.1f} mW, {nj:.3g} nJ per pulse"), detail=dark if dark or nj is None else "At the surface of the sample")
         if self.surface is not None:
             deep, there = self.engine.depth_um, self.engine.focus_nj(percent)
             self.deep.setText("Depth not known" if deep is None else f"{deep:.0f} µm deep" + (f", about {there:.2g} nJ at the focus" if there is not None else ""))

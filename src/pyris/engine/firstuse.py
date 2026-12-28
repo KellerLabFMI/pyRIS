@@ -216,7 +216,8 @@ def _print(cfg: dict, kind: str, driver: str) -> str:
 def _sources(kind: str, driver: str) -> tuple[str, ...]:
     """The code of a driver, with what it shares with others in drivers/."""
     from ..drivers import load
-    own = {c.__module__ for c in load(kind, driver).__mro__ if c.__module__.startswith("pyris.drivers.")}
+    cls = load(kind, driver)
+    own = {c.__module__ for c in (*cls.__mro__, *getattr(cls, "laser_class", object).__mro__) if c.__module__.startswith("pyris.drivers.")}
     used = {getattr(x, "__module__", None) or "" for m in own for x in vars(sys.modules[m]).values() if inspect.isclass(x) or inspect.isfunction(x)}
     files = {sys.modules[m].__file__ for m in own | {m for m in used if m.startswith("pyris.drivers.")}}
     return tuple(Path(f).read_text(encoding="utf-8") for f in sorted(files))
@@ -330,7 +331,8 @@ def limits(cfg: dict, kind: str) -> tuple[str, str]:
                 f"{number(cfg['laser']['max_power_mw'])} mW"), ""
     if kind == "power":
         pulse = cfg["power"].get("max_pulse_nj")
-        return (f"Highest power at the sample: {number(cfg['power']['max_power_mw'])} mW" + (f" and {number(pulse)} nJ in a pulse" if pulse else "")
+        one = cfg["power"].get("max_one_photon_mw")
+        return (f"Highest power at the sample: {number(cfg['power']['max_power_mw'])} mW" + (f", with one photon {number(one)} mW" if one is not None else "") + (f" and {number(pulse)} nJ in a pulse" if pulse else "")
                 + f", at most {number(cfg['power']['max_percent'])} %"), ""
     if kind == "scanner" and cfg["scan"]["mirrors"] == "mems":
         m = cfg["mems"]

@@ -79,7 +79,7 @@ def test_only_two_or_three(cfg):
     assert photons(cfg) == 3 and many_photons(cfg) == "Three-photon"
     assert many_photons({}) == "Two-photon"  # the setups of the lab
     cfg["imaging_laser"]["photons"] = 4
-    with pytest.raises(ValueError, match="2 or 3, not 4"):
+    with pytest.raises(ValueError, match="1, 2 or 3, not 4"):
         photons(cfg)
 
 
