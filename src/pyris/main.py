@@ -77,8 +77,10 @@ def _main(argv) -> int:
 
     from . import rigs
     from .engine import cleanup, journal, lab_shared, lightpath, newrig, profiles, rights, users
-    from .engine.config import around_part, load_config, private_missing, setup_id
+    from .engine.config import around_part, in_rigs, load_config, private_missing, setup_id
 
+    if a.config:  # one of keller-lab-setups is that setup, which needs its private settings like any other
+        a.config = str(in_rigs(Path(a.config)))
     lab_shared.start()  # the common lab-config, before anything reads it
     try:
         known = {} if a.config else rigs.rigs()

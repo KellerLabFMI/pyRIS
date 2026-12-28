@@ -495,7 +495,7 @@ def shipped(path: Path) -> Path:
 
 def in_rigs(path: Path) -> Path:
     """The place in rigs/ of a file that somebody has chosen in OWN_SETUPS."""
-    place = _under(path if path.is_absolute() else Path.cwd() / path, REPO_ROOT / OWN_SETUPS / "rigs")
+    place = _under(path.resolve(), (REPO_ROOT / OWN_SETUPS / "rigs").resolve())
     return path if place is None else REPO_ROOT / "rigs" / place
 
 
