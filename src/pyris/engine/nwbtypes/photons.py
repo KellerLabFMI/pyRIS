@@ -17,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .. import foreign
 from ..twophoton.flim import ptu
 from ..twophoton.flim.records import CHANNELS, OVERFLOW, SPECIAL, WRAP, Decoder, Lines, raster_of
 from . import types
@@ -175,9 +176,8 @@ class Inside:
     """A .ptu file in an NWB file."""
 
     def __init__(self, path):
-        import h5py
         path = Path(path)
-        self._f = h5py.File(path.parent, "r")
+        self._f = foreign.open_h5(path.parent)
         try:
             self.kept = self._f[f"general/pyris/originals/{path.name}"]
             self.series = self._f[self.kept.attrs["numbers"]]
@@ -198,10 +198,9 @@ class Inside:
 
 def first_in(nwb) -> Path | None:
     """The path of the photons (of the first board) in a file that pyRIS made of a recording. None: it has none, or was not made by pyRIS."""
-    import h5py
     try:
-        with h5py.File(nwb, "r") as f:
+        with foreign.open_h5(nwb) as f:
             names = sorted((n for n, g in f["general/pyris/originals"].items() if g.attrs.get("kept") == KEPT), key=lambda n: (len(n), n))
-    except (OSError, KeyError):
+    except (OSError, KeyError, ValueError):
         return None
     return Path(nwb) / names[0] if names else None

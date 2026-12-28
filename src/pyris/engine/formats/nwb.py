@@ -16,6 +16,7 @@ import h5py
 import hdf5plugin  # noqa: F401  registers its filters
 import numpy as np
 
+from .. import foreign
 from ..ephys.trace import Source
 from ..stim.rows import Row
 from .other import UM, File, Part, names_of
@@ -82,7 +83,7 @@ class Nwb(File):
 
     def __init__(self, path):
         super().__init__(path)
-        self._h5 = f = h5py.File(path, "r")
+        self._h5 = f = foreign.open_h5(path)
         if "nwb_version" not in f.attrs and "nwb_version" not in f:
             raise ValueError(f"{self.path.name} is not an NWB file.")
         if isinstance(who := f.get("general/subject/subject_id"), h5py.Dataset):
@@ -152,7 +153,7 @@ class _Samples:
     """[samples x channels] of a series, read when they are used."""
 
     def __init__(self, path, name: str, dtype, count: int, offset: float):
-        self._h5 = h5py.File(path, "r")
+        self._h5 = foreign.open_h5(path)
         self._data, self._dtype, self._count, self._offset = self._h5[name], dtype, count, offset
 
     def __getitem__(self, some):
@@ -249,7 +250,7 @@ def _trials(f, zero: float) -> list[Row]:
 def signals_of(path, zero: float = 0.0) -> tuple[list[Source], list[str]]:
     """(sources, what is wrong with some of them). zero: time of the first image. The trials are the events of the first source."""
     out, problems, names, left = [], [], set(), AT_FIRST
-    with h5py.File(path, "r") as f:
+    with foreign.open_h5(path) as f:
         found = [g for g in _series(f) if not _is_images(g) and g["data"].dtype.kind in "buif" and len(g["data"]) > 1 and "stimulus/templates" not in g.name]
         found.sort(key=lambda g: _type(g) != "RoiResponseSeries")  # what the images were made for comes first
         for g in found:

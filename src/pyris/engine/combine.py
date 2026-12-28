@@ -59,7 +59,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import checksums, framelog, helpers, lineup, notes, nwbtypes
+from . import checksums, foreign, framelog, helpers, lineup, notes, nwbtypes
 from .auxrec.lvdfile import HEAD, read_head
 from .behaviour.eyefile import META, open_eye
 from .behaviour.film import Camera, Video
@@ -299,6 +299,8 @@ def collect(base: str, folders, noted: list[dict], temp: Path, say=print, checks
         if not f.is_dir():
             raise CombineError(f"There is no folder {f}.")
     told = {f["name"]: (n, f) for n in noted for f in n.get("files") or ()}
+    if wrong := [str(name) for name in told if not foreign.is_name(name)]:
+        raise CombineError(f"The notes of the recording name {', '.join(wrong)}, which is no name of a file. Nothing was combined.")
     paths = [p for p in files_of(base, folders) if not _is_combined(base, p.name) and p.suffix not in (".partial", ".done", ".tmp", ".places")]
     names = {p.name for p in paths}
     for name in told.keys() - names:  # in a folder of another computer that can be reached from here, or without its stack ID in the name
@@ -900,11 +902,21 @@ def _bytes(group, name: str, data: bytes):
 
 
 # ------------------------------------------------------------------ read
+def _read(file):
+    try:
+        return foreign.open_h5(file)
+    except ValueError as error:
+        raise CombineError(str(error)) from None
+
+
 def _originals(f):
     try:
-        return f[f"{OURS}/originals"]
+        out = f[f"{OURS}/originals"]
     except KeyError:
         raise CombineError(f"{Path(f.filename).name} was not made by pyRIS.") from None
+    if wrong := [name for name in out if not foreign.is_name(name)]:
+        raise CombineError(f"{Path(f.filename).name} was not made by pyRIS, or is damaged: {', '.join(wrong)} is no name of a file.")
+    return out
 
 
 class _Columns:
@@ -967,10 +979,9 @@ class Checked:
 def examine(file, choice: str = "", videos: bool = True, apart: bool = False):
     """Checked for each original, one after the other. choice: these checksums, beside those that are in the file. videos: also what is beside it, not in it.
     apart: compare the separate files beside it too."""
-    import h5py
     import hdf5plugin  # noqa: F401  registers the zstd filter
     file, more = Path(file), checksums.kinds_of(choice) if choice else ()
-    with h5py.File(file, "r") as f:
+    with _read(file) as f:
         for name, g in _originals(f).items():
             keep, before = g.attrs["kept"], checksums.told(g.attrs)
             kinds, now, path = dict.fromkeys((*before, *more)), None, file.with_name(name)
@@ -1000,8 +1011,7 @@ def examine(file, choice: str = "", videos: bool = True, apart: bool = False):
 
 def how_many(file) -> int:
     """Originals that a file has or names."""
-    import h5py
-    with h5py.File(file, "r") as f:
+    with _read(file) as f:
         return len(_originals(f))
 
 
@@ -1020,11 +1030,10 @@ def write_log(file, lines) -> Path:
 
 def restore(file, folder, say=print) -> list[Path]:
     """Every original as a file of its own again. Never over one that is there. A video is beside the .h5 already."""
-    import h5py
     import hdf5plugin  # noqa: F401
     folder, out = Path(folder), []
     folder.mkdir(parents=True, exist_ok=True)
-    with h5py.File(file, "r") as f:
+    with _read(file) as f:
         originals = _originals(f)
         if there := [n for n, g in originals.items() if g.attrs["kept"] not in (BESIDE, LEFT) and (folder / n).exists()]:
             raise CombineError(f"{', '.join(there)} is in {folder} already. Nothing was restored.")
@@ -1103,8 +1112,7 @@ def _noted(base: str, folder) -> list[dict]:
 
 
 def _about(file) -> list[dict]:
-    import h5py
-    with h5py.File(file, "r") as f:
+    with _read(file) as f:
         return [dict(g.attrs) for g in _originals(f).values() if g.attrs["kept"] not in (BESIDE, LEFT)]
 
 

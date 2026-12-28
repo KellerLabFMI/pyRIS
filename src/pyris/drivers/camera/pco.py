@@ -20,7 +20,7 @@ from ...engine.resources import share_of_memory
 from ...engine.widfile import decode_pco_timestamp
 
 
-SHUTTERS = {"rolling": (1, "rolling shutter"), "global": (2, "global shutter"), "reset": (4, "global reset")}  # numbers of the camera, words of the package
+SHUTTERS = {"rolling": "rolling shutter", "global": "global shutter", "reset": "global reset"}  # the words of the package (2.6)
 FITS = 0.05  # how far the size and the time per row that the camera says may be from those in its file in devices/
 
 
@@ -53,19 +53,18 @@ class PcoCamera(Camera):
         serial = int(self.cam_cfg.get("serial") or 0) or None
         return pco.Camera(interface=self.cam_cfg.get("interface") or None, serial=serial)
 
-    def _shutter(self) -> int | None:
-        """The number of the shutter mode that the camera has, or None if it has no such modes."""
-        return self._asked(setup=lambda: self.cam.sdk.get_camera_setup()["setup"][0]).get("setup")
+    def _shutter(self) -> str | None:
+        """The shutter mode that the camera has, or None if it has no such modes."""
+        return self._asked(setup=lambda: self.cam.sdk.get_camera_setup("shutter mode")["setup"]).get("setup")
 
     def _set_shutter(self) -> None:
-        number, words = SHUTTERS[self.sensor["shutter"]]
-        now = self._shutter()
-        if now == number or self.sensor["shutter"] == "rolling" and now not in [n for n, _ in SHUTTERS.values()]:
+        words, now = SHUTTERS[self.sensor["shutter"]], self._shutter()
+        if now == words or self.sensor["shutter"] == "rolling" and now not in SHUTTERS.values():
             return
         if now is None:
             raise RuntimeError(f"this camera does not say its shutter mode, so it cannot be set to {words}")
         self.cam.sdk.set_timeouts(2000, 3000, 250)  # as pco asks for before this change
-        self.cam.sdk.set_camera_setup(words)
+        self.cam.sdk.set_camera_setup("shutter mode", words)
         self.cam.sdk.reboot_camera()
         try:
             self.close()
@@ -80,7 +79,7 @@ class PcoCamera(Camera):
                 if time.monotonic() > end:
                     raise RuntimeError(f"the camera did not come back after its change to {words}: {error}. Switch it off and on") from error
                 time.sleep(1.0)
-        if self._shutter() != number:
+        if self._shutter() != words:
             raise RuntimeError(f"the camera did not change to {words}")
 
     def _size(self) -> tuple[int, int]:
@@ -270,6 +269,8 @@ class PcoCamera(Camera):
             st = rec.get_status()
             if st.get("bFIFOOverflow"):
                 raise RuntimeError("pco driver FIFO overflow: frames were lost.")
+            if st.get("dwLastError", 0) & 0xC0000000 == 0x80000000:  # an error, not a warning (PCO_err.h)
+                raise RuntimeError(f"the camera or its frame grabber reports the error 0x{st['dwLastError']:08X}. Are its cable and power on?")
             if st["dwProcImgCount"] > 0:
                 break
             if time.perf_counter() > t_end:

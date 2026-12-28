@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import formats
+from . import foreign, formats
 from .endings import format_of
 from .stim.modules import MODULES
 from .stim.rows import Row, rows_of_files
@@ -133,6 +133,13 @@ class Found:
         ends = [t for s in self.sources if s.samples or s.film for t in s.span] + [t for r in self.stim if len(r.on) for t in (r.on[0], np.max(r.off))]
         return (min(0.0, *ends), max(ends)) if ends else (0.0, 0.0)
 
+    def shown(self) -> Found:
+        """The same with words that can be shown: they are from files that somebody else may have made."""
+        for s in self.sources:
+            s.channels = [(foreign.words(name), foreign.words(unit)) for name, unit in s.channels]
+            s.label = foreign.words(s.label)
+        return Found(self.sources, [foreign.words(p) for p in self.problems], *([r._replace(name=foreign.words(r.name)) for r in rows] for rows in (self.stim, self.events)), self.files)
+
 
 def _same(a: Row, b: Row) -> bool:
     return a.name == b.name and len(a.on) == len(b.on) and np.allclose(a.on, b.on)
@@ -244,7 +251,7 @@ class Look:
         self.done = True
 
     def _tell(self, found: Found) -> None:
-        self._new = found
+        self._new = found.shown()
 
     def take(self) -> Found | None:
         """What was found, once for each time that there is more."""

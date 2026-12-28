@@ -6,6 +6,7 @@ import http.client
 import json
 import os
 import ssl
+import threading
 import time
 from dataclasses import replace
 
@@ -107,6 +108,19 @@ def ask(o, path, code=None, body=None):
         return r, r.read()
     finally:
         c.close()
+
+
+def test_many_wrong_codes_at_the_same_time(offer, monkeypatch):
+    """Each is counted before the next one is looked at."""
+    looked, real = [], headset.secrets.compare_digest
+    monkeypatch.setattr(headset.secrets, "compare_digest", lambda a, b: looked.append(a) or time.sleep(0.05) or real(a, b))
+    wrong = f"{(int(offer.code) + 1) % 10 ** 6:06d}"
+    threads = [threading.Thread(target=ask, args=(offer, "/state", wrong)) for _ in range(3 * headset.WRONG)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(looked) == offer.wrong == headset.WRONG and offer.blocked()
 
 
 def test_the_page_and_the_code(offer, tmp_path):
