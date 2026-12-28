@@ -7,12 +7,12 @@ from pathlib import Path
 from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules, copy_metadata
 
 sys.path.insert(0, SPECPATH)
-from prepare import not_shipped
+from prepare import MADE_WITH as TOOLS
+from prepare import kept_out, not_shipped
 
 ROOT = Path(SPECPATH).parent
 sys.path[:0] = [str(ROOT / "src"), str(ROOT)]
 OWN_HOOKS = {"numpy", "scipy", "PySide6", "shiboken6", "pyqtgraph"}  # PyInstaller knows better which of their files are needed
-TOOLS = {"pyinstaller", "pyinstaller-hooks-contrib", "altgraph", "pefile", "pywin32-ctypes", "pip", "pyris"}
 
 # pyRIS reads the text of its drivers, and Python files of its own are sent to headsets, so its code is there as files too
 datas, binaries, hidden = [(str(ROOT / "src" / "pyris"), "pyris"), (str(ROOT / "labstyle"), "labstyle")], [], []
@@ -40,6 +40,9 @@ for module in sorted(sys.stdlib_module_names - LEFT_OUT):
         hidden += [module, *collect_submodules(module, filter=lambda name: ".test" not in name, on_error="ignore")]
 
 a = Analysis([str(Path(SPECPATH) / "start.py")], pathex=[str(ROOT / "src"), str(ROOT)], datas=datas, binaries=binaries, hiddenimports=hidden, excludes=sorted(LEFT_OUT))
+# What is not handed on (licences/SOURCES.md)
+a.binaries = [b for b in a.binaries if not kept_out(b[0])]
+a.datas = [d for d in a.datas if not kept_out(d[0])]
 a.datas = [d for d in a.datas if "__pycache__" not in d[0]]
 pyz = PYZ(a.pure)
 icon = str(ROOT / "src" / "pyris" / "gui" / "logo" / "pyris.ico")
