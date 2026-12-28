@@ -516,8 +516,8 @@ class Core:
                           {**lvdfile.about(f, f.writer.samples, f.temporary), **more}))
         except OSError as error:
             f.problems.append(f"the .ach file could not be written: {error}")
-        from ..guard import _note
-        _note([f"{f.base}: recorded on after the end of the program, {f.writer.samples / f.rate:.1f} s: {'; '.join(f.problems)}"])
+        from ..journal import note_after
+        note_after([f"{f.base}: recorded on after the end of the program, {f.writer.samples / f.rate:.1f} s: {'; '.join(f.problems)}"])
 
 
 # ---------------------------------------------------------------------- the process

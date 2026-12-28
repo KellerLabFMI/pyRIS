@@ -370,6 +370,7 @@ class AuxStim(StimControl):
         if board is None:
             board, label, _ = drivers.connect(self.cfg, self._KINDS[name])
             setattr(self, name, board)
+            board.tell = self.e._msg
             self.e._msg(f"Stimulation: {label} is connected.")
         return board
 
@@ -704,7 +705,12 @@ class AuxStim(StimControl):
         if run.saved or run is self.run or len(run.files) < len(run.rises):
             return
         run.saved = True
-        self.runs.remove(run)
+        try:
+            self._write(run)
+        finally:
+            self.runs.remove(run)  # not before: until then no other step can be chosen, and whoever asks is told that it is still being written
+
+    def _write(self, run) -> None:
         seen, tick = [], lambda k: round((k - run.rises[0]) / self._input_rate * self.rate())
         if run.vr:
             on, off = (np.array([tick(p[i]) for p in run.vr], np.int64) for i in (0, 1))
