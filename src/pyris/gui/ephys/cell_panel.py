@@ -45,8 +45,8 @@ class CellPanel(QtWidgets.QWidget):
         self.mode.changed.connect(lambda key, value: self._mode(value))
         p.body.addWidget(self.mode)
         self.told = theme.Status()  # an amplifier that tells its settings
-        self.told.setVisible(self.engine.amplifier is not None)
         p.body.addWidget(self.told)
+        self.told.setVisible(self.engine.amplifier is not None)
         self.holding = {}
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])

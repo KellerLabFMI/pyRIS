@@ -1,6 +1,7 @@
 name: "Copy of the 561 nm photometry laser"
 what: "When the 561 nm laser of the fibre photometry was on"
 kind: signal
+module: Fiber photometry
 entry:
   channels:
     name: "Laser561"  # as in the lab's .ach files: the analysis looks for it

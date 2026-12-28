@@ -45,6 +45,7 @@ from ..vrcontrol import status
 from .device import input_problem
 from .edges import TRIGGER, EdgeTeller, place
 from .follower import Follower
+from .hand_tests import HandTests
 from .lvdfile import LvdWriter, write_ach
 from .outside import Outside
 from .settings import check, saves
@@ -92,7 +93,8 @@ def _claim(file: Path) -> bool:
     return True
 
 
-@commands(but=("wait_ready", "read_leader", "leader_state", "link_state", "folder", "latest", "input_problem", "current_name", "current_stack_id"))
+@commands(but=("wait_ready", "read_leader", "leader_state", "link_state", "folder", "latest", "input_problem", "current_name", "current_stack_id",
+               "outputs", "wave_limits"))
 class AuxRecEngine(StartsUp):
     QUEUE_S = 30.0  # blocks that may wait for the disk; the driver holds analog_in.buffer_s more
     # what closing in the middle of a recording, or a start shortly before, does to a file
@@ -134,6 +136,7 @@ class AuxRecEngine(StartsUp):
         self.stim = AuxStim(self, FOLLOWS_S)  # the modules of the Stim page
         self.training = LickTraining(self)  # the Training page
         self.events = BehaviourEvents(self)  # on that page as well
+        self.by_hand = HandTests(self)  # the panel Test outputs
         self.outside = Outside(self)  # another program such as Bonsai, and a board with a clock of its own
         self.giver: Giver | None = None  # of the data of this program, to other computers; both are made with the board
         self.others: Others | None = None  # what other computers record
@@ -265,6 +268,7 @@ class AuxRecEngine(StartsUp):
         for t in self._threads:
             t.join(timeout=5)
         self.check(self.cfg, self.simulated)
+        self.tests_off()  # nothing that was switched on by hand goes on into a recording
         check_save_folder(self.cfg)
         folder = self.folder()
         if problem := check_folders([folder]):
@@ -368,6 +372,24 @@ class AuxRecEngine(StartsUp):
                 self.events.stop()
             finally:
                 self.training.stop()
+
+    # ---- outputs by hand (hand_tests.py)
+    @property
+    def board_ok(self) -> bool:
+        return self.device is not None
+
+    def outputs(self) -> list[dict]:
+        return self.by_hand.outputs()
+
+    def wave_limits(self, key: str):
+        return self.by_hand.limits(key)
+
+    def set_output(self, key: str, on: bool, power_mw: float | None = None, wave: dict | None = None, sure: bool = False) -> None:
+        """power_mw: as other engines have it, here it means nothing. sure: both warnings were confirmed."""
+        self.by_hand.set(key, on, wave, sure)
+
+    def tests_off(self) -> None:
+        self.by_hand.off()
 
     def folder(self) -> Path:
         """As entered now. While it listens, the recordings go to the one that was checked at the start of it, _saves_to."""

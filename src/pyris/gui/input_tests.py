@@ -48,6 +48,7 @@ class InputTests(theme.Panel):
         self.plot.setLabel("bottom", "Time (s)")
         self.plot.setXRange(-self.SHOWN_S, 0, padding=0)
         self.plot.setMinimumHeight(140)
+        self.plot.getPlotItem().setLimits(minYRange=0.01)  # an input that stands still is not blown up
         self.curve = self.plot.plot(pen=plot_pen(0), skipFiniteCheck=True)
         self.curve.setDownsampling(auto=True, method="peak")
         self.body.addWidget(self.plot, 2)

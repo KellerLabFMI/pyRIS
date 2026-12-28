@@ -82,7 +82,7 @@ class NiGalvos(NiResonant):
         *AIM,
         *GATES,
         *SECOND,
-        Wire("scanner.pixel_clock_out", "Terminal that gives the clock of the pixels to that board", "terminal", needed=False, full=True, applies=has_head),
+        Wire("scanner.pixel_clock_out", "Terminal that gives the clock of the pixels to that board", "terminal", needed=False, full=True, applies=has_head, gives=True),
         Wire("flicker.line", "Monitor on or dark", "do_timed", needed=False),
         Wire("flicker.inverted_line", "Monitor on or dark, inverted", "do_timed", needed=False, hint="For a projector"),
     )

@@ -266,6 +266,7 @@ def test_test_outputs_go_off_when_nobody_sees_them_any_more(app, start):
     calls, tests = [], w.devices.tests
     tests.all_off = lambda: calls.append(1)
     w.show_page("Channels")
+    w.added_pages["Channels"].tabs.setCurrentIndex(1)
     w.detach.take_out(tests)
     app.settle()
     w.show_page("Recordings")
@@ -281,6 +282,17 @@ def test_test_outputs_go_off_when_nobody_sees_them_any_more(app, start):
     w.detach.put_back(tests)
     app.settle()
     assert not calls and tests.isVisible()  # it was seen all the time
+
+
+def test_the_panel_shows_what_is_on_while_its_own_page_is_open(app, start):
+    w = start("rig1-wf-2c")
+    w.show_page("Channels")
+    row = w.devices.tests.rows["led:0"]
+    app.until(row.button.isEnabled)
+    row.button.click()
+    app.until(lambda: row.on and row.button.text() == "Switch off" and w.devices.tests.off.isEnabled())
+    w.show_page("Recordings")
+    app.until(lambda: not any(o["on"] for o in w.engine.outputs()))
 
 
 def test_the_menu_of_a_log_offers_it_too(app, start):

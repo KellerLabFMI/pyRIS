@@ -1,6 +1,7 @@
 name: "Infrared LED for the webcams"
 what: "An LED in view of the webcams, to line up their videos with the recording"
 kind: signal
+module: Imaging
 entry:
   channels:
     name: "Sync_LED"  # as in the lab's .ach files: the analysis looks for it

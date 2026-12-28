@@ -448,10 +448,10 @@ class VRWindow(BaseWindow):
                              "picture stands still while the animal runs very slowly")
         self.slow.setChecked(bool(p["keep_small_changes"]))
         self.slow.toggled.connect(lambda on: p.update(keep_small_changes=on))
-        self.kind.currentIndexChanged.connect(self._choose)
         self.kind.setCurrentIndex(self.kind.findData(self.cfg["stimulus"]))
-        self._choose(self.kind.currentIndex())
+        self.kind.currentIndexChanged.connect(self._choose)
         v.addWidget(self.slow)
+        self._choose(self.kind.currentIndex())
         self.note = theme.Status()
         v.addWidget(self.note)
 

@@ -770,13 +770,25 @@ after a restart because devices are opened at start.
 - Emission is switched on only after every check of a run has passed, and off again if its start fails. A laser that
   does not confirm "off" is reported as an error (its TTL line is low all the same).
 - Manual laser in the calibration tab is off by default and marked CAUTION; it uses the power set there.
+- Page Channels (`gui/in_out.py`): the tabs Inputs and Outputs (Shreyas, 2026-12-27), filled when the page is first seen, because that loads the drivers. `catalogue.in_and_out`
+  makes the lists from the `wiring` of the drivers and `Engine.outputs`; a terminal or counter that gives a signal has `gives` in its `Wire`. `catalogue.device_of` names the board.
 - Test outputs (page Channels, `Engine.outputs`, `set_output`; also of the ephys, there through `Core.test`): every digital output by hand, only while idle. They go
-  off when the page is left and before every run. The button shows the state the board has confirmed.
-- Galvo test (same panel): galvo X, galvo Y or both move on a sine around `calibration.center_v` until switched off;
-  both share the amplitude (default `calibration.half_range_v`; refused beyond `galvo.limit_v`) and the frequency (up to
-  100 Hz, default 1 Hz). The sine is a board waveform (`SineGenerator`), not a timer. An axis that is not tested waits
-  at the centre. The laser stays as it is, so off unless it is switched on by hand. Every change of an output during the
-  test stops the sine and starts it again, so a light switched off is off at once. Afterwards the galvos are parked.
+  off when the tab or the page is left and before every run. The button shows the state the board has confirmed.
+- Outputs with a `risk` (`engine/auxrec/hand_tests.py`, `engine/twophoton/hand_tests.py`, those that a user has added): `set_output` refuses them without `sure`, which the panel gives only
+  after both dialogs of `gui/risk_dialog.py` (Shreyas, 2026-12-27). One at a time, 60 s at most (`TRAIN_S`). The auxiliary recorder plays them from the memory of its board. Those of the scanner's board
+  belong to its driver in the acquisition process, which also ends the time.
+- Table of the outputs (`gui/in_out.py`, `engine/line_edits.py`): names and descriptions are in `line_notes`, lines at their place in the settings, outputs that a user has added in `extra_outputs` (one that was
+  removed is None), signals of the function generator in `test_signals`, filters in `channels_shown`. All go through `save_overrides`, so into the profile of the user on this setup. Changes of a device wait
+  in `_pending` for a restart.
+- Function generator (same panel, `engine/function_generator.py`): each output that is on can have a wave. The board plays them all from its sample clock
+  (`HandWaves`), not a timer; exceptions, for a look at a wire only: boards without a clock for their digital lines, and the start trigger and sync pulse of the
+  ephys, which software sets (up to 5 Hz). `limits()` has a highest frequency and a shortest time high or low for each kind of output; beyond them a wave
+  is refused, by the engine and again by the board. The pulse outputs of the ephys play a finite train of 60 s from their counters.
+- Every change of an output meanwhile stops the waves and starts them again, so a light switched off is off at once. A light that pulses keeps its automatic
+  shutter open. A manual shutter that a wave moved is closed at the end.
+- Galvos: each axis with its own shape, frequency, amplitude and offset (default `calibration.center_v`), refused beyond `galvo.limit_v`; square and ramps
+  up to 20 Hz (a choice, not from a data sheet) and with jumps up to `galvo.max_step_v`. An axis without a wave waits at the centre. The laser stays as it is, so off
+  unless it is switched on by hand. Afterwards the galvos are parked.
 - Largest step of the galvos (`galvo.max_step_v`, widefield and fiber photometry): no mirror is moved further than this at once. A longer way is made in equal
   steps, each followed by `galvo.settle_us`, and the laser is off from the first step until the mirrors stand still at the end. In a run the steps are samples of
   the board: a move begins earlier if the next pulse needs it, and a plan without enough dark time for it is refused before the start. While nothing runs (aiming, parking,
@@ -784,7 +796,7 @@ after a restart because devices are opened at start.
   after the program opens and the one after Stop, if the board cannot measure its own analog outputs (`_hw_galvos`), because then the place of the mirrors is not
   known, or only as of the last samples counted. The two-photon scan heads do not have this setting.
 - Test inputs (`gui/input_tests.py`, Channels pages of the auxiliary recorder and of the ephys): only looks at what is read anyway, four times per second and only while the page is
-  seen; with a closed loop that needs the computer as rarely as the other plots (`live_view.due`). The outputs of the ephys are on that page too.
+  seen; with a closed loop that needs the computer as rarely as the other plots (`live_view.due`). The outputs of the ephys are on the other tab.
 - The test pulse of the Opto page is a board waveform (`pulse_generator`), so its length does not depend on the window.
 - **If the program crashes or is killed, a recording goes on to its planned end** (`engine/alone.py`, `tests/test_alone.py`), because the cameras, the board and the two-photon
   scan have processes of their own. They notice within a second that the window is gone. A small window (`gui/alone_panel.py`) then tells until when it records, and has a
@@ -823,7 +835,7 @@ after a restart because devices are opened at start.
   profile is changed, the same kind of panel shows that every device is there and every output in its start state. Widefield: line
   assignments, lights, shutters and board, LED drivers (TTL mode at their set current), opto laser off, each camera. Two-photon: scanner
   (shutter closed, galvo parked, resonance off), imaging laser shutter, laser power 0, PMTs off, opto laser off, digitizer, stage.
-  Auxiliary recorder: its board; its stimulation lines are not touched before a module is armed.
+  Auxiliary recorder: its board; its stimulation lines are not touched before a module is armed or somebody tries one by hand.
   - The devices open by themselves when the engine is made, and their drivers switch off what they can while they open. The steps wait
     for that (60 s at most), switch off once more and take only a confirmed answer as done.
   - It never moves a stage, never homes one and never opens a shutter. (A Thorlabs rotation mount for the laser power turns once while it opens, because it cannot know its angle; the laser's shutter is closed before.) The check itself sends nothing to the stage;
@@ -857,8 +869,8 @@ after a restart because devices are opened at start.
    `board.recording_trigger_gap_ms`).
 10. Without opto: digital outputs on their own clock (needs a board whose port0 is hardware timed, M or X series).
 11. Test outputs on the page Channels: go through all of them once with a scope or by eye. A camera trigger switched by
-    hand starts no picture, because the cameras are armed only for a run. Galvo test: start with a small amplitude and
-    check amplitude and frequency against the manual of the scan head.
+    hand starts no picture, because the cameras are armed only for a run. Function generator: frequency and pulse length of each kind
+    of output with a scope. Galvos: start with a small amplitude and check amplitude and frequency against the manual of the scan head.
 12. Prime 95B: frames started by the board (edge trigger), the shortest time between two triggers, region steps, and what
     PyVCAM reports while it waits for a trigger (`drivers/camera/photometrics.py`).
 13. pco.panda: its name as the camera gives it, trigger delay, shortest time between triggers for small regions.
@@ -1888,7 +1900,7 @@ main program; files as before (`.lvd`). Song detection, playback, error handling
   at the start of listening the driver decides, so that a wrong number of a board never keeps a setup from recording.
 - **Trigger channel**: the window calls it "pyRIS start trigger in". Its name in the `.ach` file stays (`shutter`): the analysis programs of the
   lab look for the channel by that name.
-- **Channels**: `show` and `save` of each channel (Shreyas, 2026-12-24). All are sampled; the writer picks the columns to save, as they were
+- **Channels**: `show` and `save` of each channel (Shreyas, 2026-12-24). In the window, ticking Save also ticks Show (Shreyas, 2026-12-27). All are sampled; the writer picks the columns to save, as they were
   when the recording began, and the `.ach` file numbers only those. The trigger channel is always saved. `use_channels` changes them without a
   restart: listening stops and starts again, and if the board refuses, the old channels are used again. Names come from `devices/signal-*.yaml`; others
   are kept in `own_signals`. Playback in the VR controller needs its channels in the file.

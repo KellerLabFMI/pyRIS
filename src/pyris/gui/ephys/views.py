@@ -18,6 +18,7 @@ from ...engine.ephys.spectrum import spectrum
 from .. import theme
 from ..downsample import Downsample
 from ..overlay import Overlay, reserve
+from ..plots import name_beside
 from ..stim_trace import ROW_PX, StimSwitch, draw
 from .pause import Pause
 from .units_view import UnitsView
@@ -118,11 +119,10 @@ class Signals(theme.Panel):
         channels = self.cfg["channels"]
         main = {self.cfg["patch"]["vm"], self.cfg["patch"]["im"]}
         for k, c in enumerate(channels):
-            words = self.graphs.addLabel(words_of(c, self.cfg), row=k, col=0, justify="left")
-            words.setToolTip(c["name"])
+            name_beside(self.graphs, k, words_of(c, self.cfg), c["name"])
             p = self.graphs.addPlot(row=k, col=1)
             fixed(p)
-            p.setMinimumHeight(24)
+            p.setMinimumHeight(20)
             p.getAxis("left").setWidth(56)
             share = 4 if c["name"] in main else 1
             p.setPreferredHeight(40 * share)
@@ -131,7 +131,7 @@ class Signals(theme.Panel):
             else:
                 p.setLabel("bottom", "Time (s)")
                 p.getAxis("bottom").setHeight(42)
-                p.setMinimumHeight(24 + 42)
+                p.setMinimumHeight(20 + 42)
                 p.setPreferredHeight(40 * share + 42)
             self.graphs.ci.layout.setRowStretchFactor(k, share)
             line = p.plot(pen=theme.signal_pen(k), skipFiniteCheck=True)
@@ -290,9 +290,7 @@ class _Below(theme.Panel):
         self.engine, self.cfg, self.tell = engine, engine.cfg, tell
         top = QtWidgets.QHBoxLayout()
         top.setSpacing(SIZE["gap"])
-        self.tabs = QtWidgets.QTabBar()
-        self.tabs.setDrawBase(False)
-        self.tabs.setExpanding(False)
+        self.tabs = theme.Tabs()
         for v in self.VIEWS:
             self.tabs.addTab(v)
         self.tabs.currentChanged.connect(self._changed)

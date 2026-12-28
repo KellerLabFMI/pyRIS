@@ -351,7 +351,7 @@ class Schedule:
         elif self.illumination:
             lines.append("LED on only while all rows expose: sample lit for the exposure")
         if self.crosstalk_fraction > 0:
-            lines.append(f"rows that may see the other LED: {100 * self.crosstalk_fraction:.0f}%")
+            lines.append(f"rows that may see the other LED: {100 * self.crosstalk_fraction:.0f} %")
         return "\n".join(lines)
 
 
@@ -572,7 +572,7 @@ def build_schedule(params: AcqParams, sensor: SensorModel, exposure_ticks: int, 
     need, reasons = min_cycle_ticks(params, sensor, exposure_ticks)
     if cycle_ticks < need:
         sched.errors.append(
-            f"{params.mode}: {rate / cycle_ticks:.2f} Hz is too fast for {exposure_ticks / rate * 1e3:.3f} ms exposure; "
+            f"{rate / cycle_ticks:.2f} Hz is too fast for {exposure_ticks / rate * 1e3:.3f} ms exposure; "
             f"max {rate / need:.2f} Hz (limited by {', '.join(reasons)}).")
 
     n_ch = len(active)

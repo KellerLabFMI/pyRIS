@@ -42,7 +42,7 @@ def test_the_points_of_a_trace(box):
     assert shown == {KEY: 100} and changed == [1]
     assert d.points(150000, 1000) == 2000  # nor more than two for one: nobody could see them
     d.name(30000)
-    assert d.box.itemText(0) == "100% (30,000 Hz)" and d.box.itemText(6) == "1% (300 Hz)"
+    assert d.box.itemText(0) == "100 % (30,000 Hz)" and d.box.itemText(6) == "1 % (300 Hz)"
 
 
 @pytest.mark.parametrize("defaults", [EPHYS, ELECTRODES])

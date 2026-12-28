@@ -1,6 +1,7 @@
 name: "Power of the opto laser"
 what: "Control voltage of the laser power, on the setup with the galvos"
 kind: signal
+module: Stimulation
 entry:
   channels:
     name: "StimulationPower"  # as in the lab's .ach files: the analysis looks for it
