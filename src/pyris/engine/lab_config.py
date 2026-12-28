@@ -112,7 +112,7 @@ EXAMPLES = (
     ("mouse_folder", "Places, ROIs and reference images of each mouse", "//server/share/mice"),
     ("save_folder", "Where the recordings go", "D:/RawData"),
     ("digitizer.bitfile", "The FPGA program (.lvbitx) on this computer", "C:/path/to/program.lvbitx"),
-    ("ball.resource", "The sensor at the ball: its VISA name in NI MAX, which has its serial number in it", "USB0::0x0000::0x0000::SERIAL::RAW"),
+    ("ball.resource", "The running sensor: its VISA name in NI MAX, which has its serial number in it", "USB0::0x0000::0x0000::SERIAL::RAW"),
     ("camera.name", "The camera: its name in NI MAX", "cam0"),
 )
 
