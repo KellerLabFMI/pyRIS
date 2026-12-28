@@ -345,7 +345,9 @@ Git leaves out all but the two that come with pyRIS: networks of the lab do not 
 - **Give each animal, or each day, a folder of its own.** The images of a folder count as one recording. One of five recordings is never trained with, and shows how good the network is. If the
   images of one animal were on both sides, the network would look better than it is. Images that lie directly in the folder that you have chosen count one by one.
 - Backspace brings back the image before, to choose another answer.
+- New images can be added to the folder at any time. A file that cannot be read is left out, and named in the log.
 - *Options*, *Change this quest* changes its question, answers or images. An answer that you take out is not learned any more.
+- To take a quest away, delete its folder in `own` in the shared folder. The images and answers stay in the folder with its name, until you delete that too.
 
 **The network** is trained as [those of the other quests](#the-networks-learn): on the page *Training*, or by itself after enough answers. After that it proposes answers, and the arrow to
 the right accepts what it says. *Choose an answer* needs at least two answers with 5 images each. As long as there is no network, up to five are trained to compare them with always giving the

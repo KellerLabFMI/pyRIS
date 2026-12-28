@@ -5,6 +5,7 @@ import hashlib
 import importlib.util
 import json
 import sys
+import threading
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -13,7 +14,7 @@ import numpy as np
 import pytest
 import tifffile
 
-from pyris.engine.quests import choice, files, making, networks, own, own_making, own_template
+from pyris.engine.quests import choice, desk, files, making, networks, own, own_making, own_template
 from pyris.engine.quests.desk import Desk
 from pyris.engine.quests.files import UNSURE, YES
 from pyris.engine.quests.own import Quest
@@ -173,6 +174,34 @@ def test_a_damaged_image_does_not_hold_up_the_others(images):
     assert len(made(side(images))) == 32
 
 
+def test_an_image_that_is_none_does_not_hold_up_the_others(images, tmp_path):
+    tifffile.imwrite(images / "animal 0" / "tiny.tif", np.zeros((4, 4), np.uint8))  # it can be read, but asks nothing
+    q, told = side(images), []
+    for s in own_making.recordings(images, q):
+        list(own_making.questions(s, (), set(), lambda words: None, q, warn=told.append))
+    assert len(told) == 1 and "tiny.tif" in told[0]
+    (images / "animal 1" / "bad.png").write_bytes(b"nothing")
+    told.clear()
+    assert len(list(own_making.everything_in(images, say=told.append))) == 32  # for the table of a network
+    assert sorted(words.partition(" ")[0] for words in told) == ["bad.png", "tiny.tif"]
+
+
+def test_two_folders_of_the_same_name_are_not_mixed_up(tmp_path):
+    names = set()
+    for animal in ("a", "b"):
+        folder = tmp_path / animal / "images"
+        folder.mkdir(parents=True)
+        tifffile.imwrite(folder / "1.tif", picture(0))
+        names |= {s.setup for s in own_making.recordings(folder, side(folder))}
+    assert len(names) == 2
+
+
+def test_colours_one_after_the_other(tmp_path):
+    a = np.zeros((3, 100, 120), np.uint8)
+    a[1, :, 60:] = 200
+    assert own_making.grey(a).shape == (100, 120) and own_making.grey(a)[0, -1] > 100
+
+
 def test_large_and_coloured_images(tmp_path):
     a = np.zeros((1500, 3000, 3), np.uint16)
     a[:, 1500:] = 4000
@@ -204,6 +233,28 @@ def test_code_of_the_lab_reads_and_proposes(tmp_path):
     own.allow(pose)
     (one, *_) = made(pose, code=own.load(pose))
     assert np.isnan(one.places[0]).all() and picture(0)[tuple(one.places[1][1:].astype(int))] > 150
+
+
+def test_what_the_code_proposes_is_checked(tmp_path):
+    np.save(tmp_path / "S1.npy", picture(0))
+    told = []
+
+    def proposed(kind, does, **more):
+        q = Quest(f"{kind}-a", "A", images=str(tmp_path), files="*.npy", code=f"import numpy as np\ndef propose(image, network):\n    {does}\n".encode(), **more)
+        own.allow(q)
+        q_ = replace(q, code=b"def images(file): pass")  # so that recordings() gives the file
+        code = own.load(q)
+        code.images = lambda file: [np.load(file)]
+        (s,) = own_making.recordings(tmp_path, q_)
+        return next(own_making.questions(s, (), set(), lambda words: None, q, code, told.append))
+    one = proposed("pose", "return {'left paw': (10, 20, 1), 'tail': (1, 2, 1)}", points=("left_paw",))
+    assert one.places[0].tolist() == [0, 10, 20] and len(told) == 1 and "tail" in told[0]
+    one = proposed("choice", "return 'other', 1.0", choices=("a", "b"))
+    assert not one.proposed and "'other'" in told[-1]
+    one = proposed("cells", "a = np.full(image.shape, -1)\n    a[40:60, 40:60] = 70000\n    a[80:100, 80:100] = 70001\n    image[:] = 0\n    return a")
+    assert len(one.places) == 2 and one.image.max() > 0  # numbers that do not fit into 16 bits; and the image stays as it was
+    one = proposed("cells", "a = np.ones(image.shape, int)\n    a[40:60, 40:60] = 2\n    return a")
+    assert one.marks.max() == 2
 
 
 def test_missing_folder(tmp_path):
@@ -257,6 +308,27 @@ def test_desk_makes_questions(tmp_path, images):
     assert len(files.answered(tmp_path / "shared", "choice-side").__iter__().__next__()[1]) == 1
 
 
+def test_desk_finds_images_that_come_later(tmp_path, monkeypatch):
+    monkeypatch.setattr(desk, "LOOK_S", 0.2)
+    (tmp_path / "images").mkdir()
+    tifffile.imwrite(tmp_path / "images" / "1.tif", picture(0))
+    (tmp_path / "images" / "bad.tif").write_bytes(b"nothing")
+    own.write(tmp_path / "shared", side(tmp_path / "images"), new=True)
+    said = []
+    d = Desk(tmp_path / "shared", start=tmp_path / "none", rests=lambda: False, say=lambda words, *_: said.append(words))
+    try:
+        d.shelf.look()
+        until(lambda: d.shelf.quests)
+        d.use("choice-side", "me")
+        until(lambda: d.made == 1)
+        until(lambda: d._no_more)  # nothing more is in the folder
+        tifffile.imwrite(tmp_path / "images" / "2.tif", picture(1))
+        until(lambda: d.made == 2)
+    finally:
+        d.close()
+    assert sum("bad.tif" in words for words in said) == 1
+
+
 def test_desk_runs_no_code_that_was_not_allowed(tmp_path):
     (tmp_path / "images").mkdir()
     np.save(tmp_path / "images" / "a.npy", picture(0))
@@ -290,6 +362,26 @@ def test_shelf_waits_while_something_is_recorded(tmp_path):
     shelf = own.Shelf(tmp_path, lambda: True)
     shelf.look()
     assert not shelf.busy and not shelf.save(side("/x"), new=True)
+
+
+def test_shelf_looks_once_more_if_it_was_asked_meanwhile(tmp_path, monkeypatch):
+    begun, goes_on, times, real = threading.Event(), threading.Event(), [], own.all_of
+
+    def slow(folder):
+        found = real(folder)
+        times.append(1)
+        begun.set()
+        assert goes_on.wait(20)
+        return found
+    monkeypatch.setattr(own, "all_of", slow)
+    shelf = own.Shelf(tmp_path, lambda: False)
+    shelf.look()
+    assert begun.wait(20)
+    own.write(tmp_path, side("/x"), new=True)
+    shelf.look()
+    goes_on.set()
+    until(lambda: shelf.quests)
+    assert len(times) == 2
 
 
 # ------------------------------------------------------------------ training
@@ -412,6 +504,17 @@ def opened(page, q):
     seen(page, lambda: q.game in page.start.buttons)
     page.start.buttons[q.game].click()
     seen(page, lambda: page.play is not None)
+
+
+def test_page_proposes_no_answer_that_was_taken_out(page, images):
+    opened(page, side(images))
+    page.play.q.proposed = "both"  # by a network that has learned it before
+    page._show()
+    page._pressed(YES)
+    assert page.play is not None and not page.done and "both" not in page.help.text()
+    page.play.q.proposed = "left"
+    page._pressed(YES)
+    assert page.done == 1
 
 
 def test_page_choose_an_answer(page, images):

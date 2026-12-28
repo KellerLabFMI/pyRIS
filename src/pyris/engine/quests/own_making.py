@@ -15,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..behaviour.labels import part_name
 from . import files, sources
 from .files import Question
 from .own import CAMERAS, Quest, short
@@ -37,27 +38,29 @@ def recordings(folder, q: Quest, rests=lambda: False) -> list[Source]:
     top = Path(folder)
     if not top.is_dir():
         raise FileNotFoundError(f"The folder with the images cannot be reached: {folder}")
-    out, setup, by_code = [], sources._name(top.name), "images" in q.does
+    out, by_code = [], "images" in q.does
+    setup = sources._name(short("-".join(filter(None, (top.parent.name, top.name)))))  # both: many folders are called "images"
     for f in sources._folders(top):
         inside = "-".join(f.relative_to(top).parts)
         stills = False
         try:
-            entries = sorted((e.name, e.path) for e in os.scandir(f) if e.is_file() and not e.name.startswith("."))
+            changed = str(f.stat().st_mtime)  # as `at`: with new images it counts as another source, so it is looked through again
+            entries = sorted((e.name, e.path, str(e.stat().st_mtime)) for e in os.scandir(f) if e.is_file() and not e.name.startswith("."))
         except OSError:
             continue
         if rests():
             raise InterruptedError
-        for name, path in entries:
+        for name, path, at in entries:
             end = Path(name).suffix.lower()
             base = short("-".join(filter(None, (inside, name if by_code else Path(name).stem))))
             if by_code:
                 if fnmatch.fnmatch(name.lower(), q.files.lower()):
-                    out.append(Source(q.game, setup, base, path))
+                    out.append(Source(q.game, setup, base, path, at=at))
             elif end in VIDEOS + FILMS:
-                out.append(Source(q.game, setup, base, path, str(f)))
+                out.append(Source(q.game, setup, base, path, str(f), at=at))
             stills |= end in STILLS
         if stills and not by_code:
-            out.append(Source(q.game, setup, short(inside or top.name), str(f), str(top)))
+            out.append(Source(q.game, setup, short(inside or top.name), str(f), str(top), at=changed))
     return out
 
 
@@ -71,6 +74,8 @@ def of_quest(shared, q: Quest, rests=lambda: False) -> list[Source]:
 def grey(a) -> np.ndarray:
     """[line, pixel]. ValueError: it is no image."""
     a = np.asarray(a)
+    if a.ndim == 3 and a.shape[0] in (3, 4) and a.shape[-1] > 4:  # one colour after the other, as some programs write a TIFF
+        a = np.moveaxis(a, 0, -1)
     if a.ndim == 3 and a.shape[-1] in (1, 2, 3, 4):
         a = a[..., 0] if a.shape[-1] < 3 else a[..., :3] @ np.array([0.299, 0.587, 0.114])
     if a.ndim != 2 or min(a.shape) < 8 or a.dtype.kind not in "uifb":
@@ -121,26 +126,36 @@ def _film(path, most: int = 0) -> Iterator[tuple[int, np.ndarray]]:
                     break
 
 
-def everything_in(folder, every: int = 1) -> Iterator[tuple[Path, int, np.ndarray]]:
-    """(file, number, image) of all images and videos in a folder and those in it."""
+def everything_in(folder, every: int = 1, say=print) -> Iterator[tuple[Path, int, np.ndarray]]:
+    """(file, number, image) of all images and videos in a folder and those in it. say: told of each file that cannot be read; the others go on."""
     for f in sources._folders(Path(folder)):
-        for path in sorted(p for p in f.iterdir() if p.is_file()):
-            end = path.suffix.lower()
-            if end in STILLS:
-                for k, image in pages(path):
-                    yield path, k, grey(image)
-            elif end in FILMS:
-                for k, image in _film(path):
-                    if k % every == 0:
-                        yield path, k, image
-            elif end in VIDEOS:
-                from ..behaviour.video import read_images
-                images = read_images(path)[1]
-                for k in range(0, len(images), every):
-                    yield path, k, np.asarray(images[k])
+        for path in sorted(p for p in f.iterdir() if p.is_file() and not p.name.startswith(".")):
+            images = _images_of(path, every)
+            while True:
+                try:
+                    k, image = next(images)
+                except StopIteration:
+                    break
+                except Exception as error:
+                    say(f"{path.name} cannot be read: {error}")
+                    break
+                yield path, k, image
 
 
-def _pictures(source: Source, known: set, code, step) -> Iterator[tuple[int, str, object]]:
+def _images_of(path: Path, every: int) -> Iterator[tuple[int, np.ndarray]]:
+    end = path.suffix.lower()
+    if end in STILLS:
+        for k, image in pages(path):
+            yield k, grey(image)
+    elif end in FILMS:
+        yield from ((k, image) for k, image in _film(path) if k % every == 0)
+    elif end in VIDEOS:
+        from ..behaviour.video import read_images
+        images = read_images(path)[1]
+        yield from ((k, np.asarray(images[k])) for k in range(0, len(images), every))
+
+
+def _pictures(source: Source, known: set, code, step, warn) -> Iterator[tuple[int, str, object]]:
     """(number, name of the place, image or what the lab's code gives for one)"""
     path = Path(source.path)
     if code is not None and hasattr(code, "images"):
@@ -159,9 +174,9 @@ def _pictures(source: Source, known: set, code, step) -> Iterator[tuple[int, str
                 for k, image in pages(path / name):
                     number = _number(f"{name} {k}" if k else name)
                     if number not in known:
-                        yield number, Path(name).stem if alone else "", image
+                        yield number, Path(name).stem if alone else "", grey(image)
             except Exception as error:  # one damaged file does not hold up the others
-                step(f"{name} cannot be read: {error}")
+                warn(f"{name} cannot be read: {error}")
     else:
         from ..behaviour import choose
         step("Looking for images that differ")
@@ -193,8 +208,8 @@ def smaller(a: np.ndarray, by: int) -> np.ndarray:
 class _Proposals:
     """By the lab's code, or by the network, or none."""
 
-    def __init__(self, q: Quest, networks: tuple, code):
-        self.q, self.network = q, networks[0] if networks else None
+    def __init__(self, q: Quest, networks: tuple, code, warn):
+        self.q, self.warn, self.network = q, warn, networks[0] if networks else None
         self.code = code if code is not None and hasattr(code, "propose") else None
         self.made = "quest.py" if self.code else Path(self.network).name if self.network else "without a network"
         self._net = None
@@ -212,9 +227,14 @@ class _Proposals:
                 self._net = cells.Network(self.network, 2)
         return self._net
 
+    def _by_code(self, image):
+        return self.code.propose(image.copy(), self.network)  # what it does to the image does not get into the question
+
     def choice(self, image, choices) -> dict:
         if self.code:
-            got = self.code.propose(image, self.network)
+            got = self._by_code(image)
+            if got and str(got[0]) not in choices:
+                self.warn(f"propose() says {got[0]!r}, which is none of the answers: {', '.join(choices)}")
         else:
             got = self._loaded()(image) if self.network else None
         if not got or str(got[0]) not in choices:
@@ -224,7 +244,9 @@ class _Proposals:
     def pose(self, image) -> dict:
         found = {}
         if self.code:
-            found = {str(p): tuple(map(float, v)) for p, v in (self.code.propose(image, self.network) or {}).items()}
+            found = {part_name(p): tuple(map(float, v)) for p, v in (self._by_code(image) or {}).items()}
+            if unknown := found.keys() - set(self.q.points):
+                self.warn(f"propose() gives {', '.join(sorted(unknown))}, which the quest does not ask for: {', '.join(self.q.points)}")
         elif self.network:
             net = self._loaded()
             found = {p: (y, x, sure) for p, (x, y, sure) in zip(net.parts, net.find(image).tolist())}
@@ -238,12 +260,15 @@ class _Proposals:
         from .making import AT_EDGE, _renumbered
         labels, sure, hints = np.zeros(image.shape, np.uint16), None, None
         if self.code:
-            got = self.code.propose(image, self.network)
+            got = self._by_code(image)
             if got is not None:
                 labels = np.asarray(got)
                 if labels.shape != image.shape or labels.dtype.kind not in "ui":
                     raise ValueError(f"propose() gave {labels.dtype} {labels.shape}, not whole numbers for an image of {image.shape}")
-                labels = labels.astype(np.uint16)
+                kept, labels = np.unique(np.maximum(labels, 0), return_inverse=True)  # 1, 2, 3 ... whatever numbers the code has given
+                if len(kept) > 2 ** 16:
+                    raise ValueError(f"propose() gave {len(kept)} outlines in one image")
+                labels = (labels.reshape(image.shape) + (kept[0] > 0)).astype(np.uint16)
         elif self.network:
             from ..twophoton import cells
             net, s = self._loaded(), cells.Settings(diameter=across, guess=cells.GUESS_PX, picture="mean")
@@ -271,13 +296,15 @@ class _Proposals:
 
 
 # ------------------------------------------------------------------ the questions
-def questions(source: Source, networks: tuple, known: set, step, q: Quest, code=None) -> Iterator[Question]:
-    """code: of the lab, as own.load() gives it."""
+def questions(source: Source, networks: tuple, known: set, step, q: Quest, code=None, warn=print) -> Iterator[Question]:
+    """code: of the lab, as own.load() gives it. warn: told what somebody should put right."""
     from .making import _whole_numbers
-    proposals, n = _Proposals(q, networks, code), 0
+    proposals, n = _Proposals(q, networks, code, warn), 0
     from_camera = Path(source.path).suffix.lower() in VIDEOS
-    for number, place, one in _pictures(source, known, code, step):
+    for number, place, one in _pictures(source, known, code, step, warn):
         more = one if isinstance(one, dict) else {"image": one}
+        if more.get("image") is None:
+            raise ValueError('images() gave a dict without "image"')
         image = grey(more["image"])
         by = max(BINNING if from_camera and q.kind == "pose" else 1, int(np.ceil(max(image.shape) / LARGEST)))
         image = smaller(image if q.kind == "cells" else in_bytes(image), by)
