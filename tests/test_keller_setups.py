@@ -6,7 +6,9 @@ import pytest
 
 from pyris import drivers, rigs
 from pyris.engine import brainmap, config, machines, newrig, profiles
+from pyris.engine.savefile import write_text
 from test_all_pages import opened  # noqa: F401
+from test_lab_config import app  # noqa: F401
 
 OWN = config.REPO_ROOT / config.OWN_SETUPS
 NAMES = sorted(p.parent.name for p in (OWN / "rigs").glob("*/rig.yaml"))
@@ -50,8 +52,8 @@ def test_what_is_saved_goes_to_rigs_and_counts(elsewhere):
     path = elsewhere / "rigs" / "rig1-wf-2c" / "rig.yaml"
     before = {p: p.read_bytes() for p in (elsewhere / config.OWN_SETUPS).rglob("*") if p.is_file()}
     cfg = config.load_config(path)
-    assert cfg["_path"] == str(path) and path.parent.is_dir() and not path.exists()
-    path.with_name("settings.yaml").write_text("min_free_disk_gb: 123\n", encoding="utf-8")
+    assert cfg["_path"] == str(path) and not path.parent.exists()  # looking changes nothing
+    write_text(path.with_name("settings.yaml"), "min_free_disk_gb: 123\n")
     assert config.load_config(path)["min_free_disk_gb"] == 123
     assert not cfg["optics_file"].startswith(config.OWN_SETUPS) and profiles.names(path) == []
     assert before == {p: p.read_bytes() for p in (elsewhere / config.OWN_SETUPS).rglob("*") if p.is_file()}
@@ -90,3 +92,21 @@ def test_without_the_folder_pyris_has_no_setup_of_the_lab(elsewhere, monkeypatch
 def test_the_usual_places_on_the_brain_map():
     assert brainmap.region_sets()[0] == brainmap.FOURTEEN and len(places := brainmap.places_of(brainmap.FOURTEEN, 0.5)) == 14
     assert (places[0].name, places[0].ml, places[0].ap, places[0].size) == ("leftV1", -3.44, 0.02, 0.5)
+
+
+@pytest.mark.parametrize("folder", ["rigs", "keller-lab-setups/rigs"])
+def test_no_hardware_without_private_settings_by_either_path(app, monkeypatch, tmp_path, capsys, folder):  # noqa: F811
+    """--config with the file itself: it is that setup, not a settings file from elsewhere."""
+    from PySide6 import QtWidgets
+
+    import pyqtgraph  # noqa: F401  (before the next line: it keeps the QApplication that it finds when it is loaded)
+    from pyris import main
+    monkeypatch.setenv("LAB_CONFIG", str(tmp_path / "none"))
+    monkeypatch.setattr(QtWidgets, "QApplication", lambda *a: app)
+    monkeypatch.setattr("labstyle.apply_style", lambda app: None)
+    monkeypatch.setattr("pyris.gui.base_window.tell_unexpected_errors", lambda: None)
+    monkeypatch.setattr("pyris.gui.report_window.offer_crash", lambda: None)
+    monkeypatch.setattr(rigs, "load_class", lambda *a, **k: pytest.fail("It would open the hardware."))
+    with pytest.raises(SystemExit):
+        main.main(["--config", str(config.REPO_ROOT / folder / "rig2-2p/rig.yaml"), "--profile", ""])
+    assert "private settings of this setup are missing" in capsys.readouterr().err

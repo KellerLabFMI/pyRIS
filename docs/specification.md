@@ -57,9 +57,13 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
   that is read, `config.rig_files` lists both folders, a file in `rigs/` wins, and everything that is saved goes to `rigs/<setup>/`.
 - Merged in this order, later wins: `DEFAULTS` → `rigs/<setup>/rig.yaml` → the lab's private settings, one file per computer with sections for its parts (`read_private`; see `setups-and-devices.md`) → `settings.yaml` and `session.yaml` (or the
   profile) → the settings of the device in use from `devices/`. Exception: `laser.max_power_mw` is the lower one.
+- **Enforced settings** (`enforced.py`, section `enforce` of the lab-config): entered last, in `config.apply_lab`, listed in `cfg["_enforced"]` and in `cfg["_lab_formats"]`, by which
+  `labformats.fixed` locks inputs and profiles leave them out. `enforced.allow` refuses every change in `save_overrides`, and before that wherever a change counts at once. A device file still says
+  what its device is. Limits (`AT_MOST`, `AT_LEAST`, `RANGES`) are not locked: the stricter of two counts (`within`), so a new limit is entered there. What windows change by themselves is in `enforced.CHOSEN` and cannot be enforced: a new section of that kind is added there.
 - **Signed lab-config** (optional, `signed-lab-config.md`): `lab_signing.py` (Ed25519, lists of admins that sign each other), `lab_trust.py` (the list that only an administrator of the computer
   can change; if it exists, signatures are checked), `lab_shared.py` (takes over only what is signed and not older) and `lab_admin.py` (what an admin does). `config.private_folder()` is then the last signed version,
-  told to all processes by an environment variable. A missing or wrong signature never keeps a setup from recording: the administrator's file holds a whole signed version.
+  told to all processes by an environment variable. The same file fixes the folder of lab-config (`config.FIXED`): then `shared.json` and `LAB_CONFIG`, which every user can change, do not count, and a settings file outside
+  `rigs/` opens only with simulated devices. The version in use is checked again before a setup opens (`lab_shared.look_again`). A missing or wrong signature never keeps a setup from recording: the administrator's file holds a whole signed version.
 - `drivers.connect` opens a device where it lives (camera and board in their processes, the laser in the engine) and
   reports which one it is; the engine then applies the same settings, so both sides plan with the same numbers.
 - `Driver.check_identity` compares the device's own name with `match` before anything is set on it.
@@ -1197,6 +1201,9 @@ Issue #665; for users: `docs/human-recordings.md`. Only the data viewer reads su
   made anew: it begins as that of a new user on the setup here and takes over what `FREE` names, and what `WIRED` names if all device settings other than limits are the same.
   A setting that is in neither list, such as one of a later version, stays as it is here. `tests/test_userzip.py` changes every value of a profile of every setup and looks at
   what comes through.
+- *Setups as a zip for another laboratory* (`engine/setupzip.py`, `gui/share_dialog.py`). Two lists, `SHARED` and `STAYS`, name every section of the settings; a new one stays here until it
+  is in the first (`tests/test_setupzip.py` fails until it is in one of them). Within a shared section, ports, serial numbers, folders and measured values are taken out by name, and
+  every text by what an address looks like. The same is done again with a file that comes in. It becomes a setup made in the start window that nobody has confirmed, so with simulated devices.
 - *Several Windows accounts on one computer* (`engine/accounts.py`): the temporary folder belongs to one account, so the marks "records now", "goes on alone" and "has this
   setup open" are in `%ProgramData%\pyRIS`. Each account writes its own files there. Calibrations stay in the folder of each installation.
 - *Themes.* `gui/themes.yaml` gives other values to the colour roles of labstyle, which stays an unchanged copy. `theme.wear` puts them
@@ -1302,8 +1309,10 @@ Issue #665; for users: `docs/human-recordings.md`. Only the data viewer reads su
 The display gets copies. Slow devices (PMTs, imaging laser, laser power, stage, opto laser) have a thread each (`link.py`).
 
 **The recording comes first.** The loop of that process only reads a frame, puts it into the queue of the writer and hands a reference to the
-display thread; it waits for neither. When more than 6 frames wait to be read or written, live images and traces pause for 5 s and go on
-at half the rate (`Display.offer`), and the data viewer waits. Python's search for unused memory is off while a recording runs. Up to 4 GB may
+display thread; it waits for neither. When more than 0.5 s of frames (and more than 6) wait to be read or written, live images and traces pause until this
+has been over for 0.5 s, and go on at half the rate (`Display.offer`). If it happens again within 10 s the pause is twice as long, up to 5 s. A disk that takes
+0.1 to 0.2 s for a write now and then no longer stops them: until 28 December 2026 more than 6 frames, 0.1 s at 60 Hz, stopped them for 5 s. The log file
+notes each pause and the most frames that waited (`TIME`), and the traces have a gap where values are missing. The data viewer waits too. Python's search for unused memory is off while a recording runs. Up to 4 GB may
 wait for the disk. After Stop, and when the program is closed, all frames that wait are written first. 750 x 400 pixels, 2 channels at 60 Hz
 are 72 MB/s. Time per frame on 1 core of a server, of 16.7 ms: conversion of the FPGA data 0.8 ms, writing 0.3 ms, reference sum 0.4 ms.
 Tested in the simulation in real time for 40 s with 40 ROIs, overlay, changing pages with the data viewer, and all cores busy: no frame lost, at
@@ -2290,6 +2299,8 @@ ported; its sensor is (`drivers/ball/rotary_encoder.py`).
   values for the display come back 30 times a second. A process that has ended is told with an error on its page and is started again with
   Connect all; the others do not notice. If the program of the window is gone, each process sets its outputs to 0 V and ends.
   `settings.shared_by_units` refuses two setups with the same board, sensor or file.
+- **Timer of Windows**: the process of the controller sets it to 1 ms (`_short_sleeps`). Without it NI-VISA wakes only every 10 ms. Measured with a G502 HERO at 1000 reports
+  per second, Windows Server 2016, 5 s each, ball turning: 10 reports at a time every 10 ms without it, about 2 every 2 ms with it, longest 2.5 ms; no report was lost in either.
 - **Delay**, from the moment a report of the sensor is due until the outputs are set. Measured on a cloud computer (Linux, simulated sensor at 1 kHz,
   window open, partly moved and used, 4 times 25 s each): later than 5 ms were 0.21 % of the reports with the engine in the program of the window and
   0.02 % in its own process; 99.9 % were faster than 4.2 to 9.5 ms before and 2.5 to 3.6 ms now. A bare loop has 2.5 ms on that computer. Single
@@ -2649,6 +2660,9 @@ sparse noise.
   picture, without a lock; it never reads a picture back. The replica starts at the first look and rests while no page shows it.
 - **Turned and flipped** (`screen.rotate_deg`, `screen.mirrored`): the shader turns the place of each pixel, about the middle of the ring or of each flat
   display. The page changes the screen of the computer only while nothing is shown, and refuses the one on which its own window is.
+- **Calibration image** (scene 10, `VREngine.calibrate`, 2026-12-28): the directions as lines and words, from one picture of all directions (`calibration.npz`, made by
+  `tools/calibration_image.py`), so it goes through the same mapping as the stimuli and shows what is wrong with it. The edges of the ring are drawn by the shader. It is
+  no stimulus of the settings (`CALIBRATION` is not in `STIMULI`): the chosen one stays, and nothing can begin with it.
 - **Markers**: voltage of the condition while it is shown, 0 V otherwise. Set by software just after the first picture was taken.
 - **Closing** ends the process, which sets the marker outputs to 0 V; it says so if that failed.
 - Not run with a real projector or board: `keller-lab-setups/rigs/rig4-2p-aux/vr/TODO.md`. Not there yet: patches that the VR controller asks for (`lfmSensoryMap.py`).

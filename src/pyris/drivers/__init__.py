@@ -60,7 +60,7 @@ from pathlib import Path
 
 import yaml
 
-from ..engine import firstuse
+from ..engine import enforced, firstuse
 from ..engine.config import DEFAULTS, OWN_SETUPS, REPO_ROOT, YAML_LOADER, private_folder
 
 WIDEFIELD = ("camera", "board", "laser")
@@ -314,6 +314,7 @@ def apply(cfg: dict, device_id: str, index: int = 0) -> None:
         if section == "laser" and "max_power_mw" in values:
             values["max_power_mw"] = min(float(values["max_power_mw"]), float(cfg["laser"]["max_power_mw"]))
         cfg[section].update(values)
+    enforced.hold(cfg, cfg.get("_enforced") or {})
     cfg.setdefault("_devices", {})[f"{d.kind} {index}" if d.kind == "camera" else d.kind] = d.id
 
 

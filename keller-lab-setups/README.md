@@ -14,6 +14,7 @@ window and open with simulated devices, so that you can look at every page and s
 Signals, rooms and regions of your own go into your lab-config, in folders with the same names ([private settings](../docs/setups-and-devices.md#private-settings)).
 
 **How pyRIS reads it.** As if the files were in `rigs/`: a setup is called `rigs/<setup>/rig.yaml` in the lab-config, in profiles and in messages. What a computer saves (last values, settings,
-calibrations, profiles) is written to `rigs/<setup>/`, never here. A file that is in `rigs/` itself comes in place of the one here.
+calibrations, profiles) is written to `rigs/<setup>/`, never here. A file that is in `rigs/` itself comes in place of the one here,
+so put your changes there: each update of an installed pyRIS writes this folder anew, also if it was deleted.
 
 **Nothing private here.** No computer names, network addresses, paths, serial numbers or passwords: they are in the lab's private repository, and `tests/test_nothing_private.py` looks for them.

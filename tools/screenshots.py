@@ -524,18 +524,19 @@ def fpbase(p: Program) -> None:
 def four_setups(shots: Path) -> None:
     """rig1-wf-1c-4x: several setups in one window."""
     from pyris import rigs
+    from pyris.engine.config import shipped
     from pyris.gui.units_window import UnitsWindow
     name = "rig1-wf-1c-4x"
     folder = WORK / name
     source = rigs.rigs()[name]
-    shared = yaml.safe_load(source.path.read_text(encoding="utf-8"))
+    shared = yaml.safe_load(shipped(source.path).read_text(encoding="utf-8"))
     at = folder.relative_to(ROOT).as_posix()
     shared.update(test_stack_id_folder=f"{at}/ids", records_folder=f"{at}/records", min_free_disk_gb=1)
     shared["acquisition"].update(duration_s=6, binning=2)
     folder.mkdir()
     (folder / "rig.yaml").write_text(yaml.safe_dump(shared), encoding="utf-8")
     for unit, path in source.units.items():
-        own = yaml.safe_load(path.read_text(encoding="utf-8"))
+        own = yaml.safe_load(shipped(path).read_text(encoding="utf-8"))
         own.update(save_folder=f"{at}/{unit}")
         (folder / unit).mkdir()
         (folder / unit / "rig.yaml").write_text(yaml.safe_dump(own), encoding="utf-8")

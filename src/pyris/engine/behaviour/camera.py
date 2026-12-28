@@ -23,10 +23,8 @@ the engine and the window crashes, a recording goes on until its signal falls. T
 from __future__ import annotations
 
 import collections
-import ctypes
 import datetime
 import queue
-import sys
 import threading
 import time
 from functools import partial
@@ -38,7 +36,7 @@ import numpy as np
 from ... import drivers
 from ..growing import Insist
 from ..hangs import tell_alive
-from ..workers import _high_priority, _keep_awake, _program_gone
+from ..workers import _high_priority, _keep_awake, _program_gone, _short_sleeps
 from . import video
 from .eyefile import EyeWriter, TimesWriter, ends
 from .frames import Frames, Line
@@ -46,13 +44,6 @@ from .settings import pulse_inputs
 
 FOLLOWS_S = 1.0  # the signal low for less: next file of the same recording of the Main computer
 SIGNAL, HAND = "signal", "hand"  # what a file was started by
-
-
-def _short_sleeps(on: bool) -> None:
-    """Windows before 2018 otherwise sleeps for 16 ms, longer than the gap between two files."""
-    if sys.platform == "win32":
-        winmm = ctypes.WinDLL("winmm")
-        (winmm.timeBeginPeriod if on else winmm.timeEndPeriod)(1)
 
 
 class _File:
