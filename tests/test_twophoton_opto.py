@@ -547,3 +547,16 @@ def test_pulses_fit_the_shutter_of_the_laser(cfg):
     cfg["laser"].update(shutter_open_ms=12, shutter_close_ms=20)
     assert not wrong()
     assert "shortest one of this laser" in wrong(pulse_ms=8)[0] and "do not fit" in wrong(pulse_ms=35)[0]
+
+
+def test_a_scan_waits_until_the_opto_laser_can_give_light():
+    """Some lasers need seconds from the command to the light (OBIS): the first pulses would be dark."""
+    from types import SimpleNamespace as Has
+
+    from pyris.engine.twophoton.engine import TwoPhotonEngine
+    did = []
+    laser = Has(START_S=10.0, set_power=lambda mw: did.append(mw), set_emission=did.append, wait_for_light=lambda lead: did.append(("wait", lead)))
+    link = Has(driver=laser, do=lambda f, quiet: Has(result=lambda timeout: f(laser)))
+    engine = Has(links={"laser": link}, _check_first_use=lambda p: None)
+    TwoPhotonEngine._arm_opto(engine, Has(patterns=(), power_mw=5.0, on=np.array([800, 1600]), line_rate_hz=8000.0))
+    assert did == [5.0, True, ("wait", 0.1)]

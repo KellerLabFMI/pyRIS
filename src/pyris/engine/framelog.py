@@ -73,9 +73,13 @@ def as_text(v) -> str:
     return f"{v:.10g}" if isinstance(v, (float, np.floating)) else str(v)
 
 
-def saturated(frame, full: int) -> int:
-    """Pixels at this value. The largest number is found several times faster than they are counted, and mostly that is all."""
-    return int(np.count_nonzero(frame == full)) if frame.max() >= full else 0
+def saturated(frame, full: int) -> int | None:
+    """Pixels at this value. The largest number is found several times faster than they are counted, and mostly that is all.
+    None: there was no memory to count them, which does not concern the frame itself."""
+    try:
+        return int(np.count_nonzero(frame == full)) if frame.max() >= full else 0
+    except MemoryError:
+        return None
 
 
 class Share:

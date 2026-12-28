@@ -45,7 +45,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from .config import has_opto
+from .config import has_opto, read_yaml
 from .savefile import write_text
 
 WL = np.arange(300.0, 1801.0, 1.0)
@@ -392,9 +392,7 @@ def load_optics(cfg: dict) -> dict:
             return {**copy.deepcopy(base), **own}
     p = optics_path(cfg)
     if p.exists():
-        with open(p, "r", encoding="utf-8") as f:
-            data = yaml.safe_load(f) or {}
-        return {**copy.deepcopy(base), **data}
+        return {**copy.deepcopy(base), **read_yaml(p)}
     return copy.deepcopy(base) if "detectors" in cfg else example_optics(cfg)
 
 

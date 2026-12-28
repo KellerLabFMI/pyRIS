@@ -19,32 +19,45 @@ from pathlib import Path
 
 import numpy as np
 
+from ..growing import GrowingFile, NewText
 from .scan import MEMS, RESONANT
 
 HEADER = struct.Struct("<hh")
 
 
 class BinWriter:
-    """Every frame is written whole, so the file can be read when a recording ends early. Never writes over a file."""
+    """Every frame is written whole, so the file can be read when a recording ends early. Never writes over a file. A write that failed
+    (OSError) counts as not done: the same frame can be given again."""
+
+    can_go_on = True  # for growing.Insist
 
     def __init__(self, path, shape: tuple[int, int]):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.shape, self.frames = tuple(shape), 0
-        self._f = open(self.path, "xb", buffering=0)
-        self._f.write(HEADER.pack(*self.shape))
+        self._f, self._open = GrowingFile(self.path), True
+        self._head = HEADER.pack(*self.shape)
+        try:
+            self._append()
+        except OSError:  # it goes in front of the first frame
+            pass
+
+    def _append(self, *pieces) -> None:
+        self._f.append(self._head, *pieces)
+        self._head = b""
 
     def write(self, frame: np.ndarray) -> None:
         if frame.dtype != np.int16 or frame.shape != self.shape:
             raise ValueError(f"a frame of {self.shape} int16 pixels is needed, not {frame.shape} {frame.dtype}")
-        data = memoryview(np.ascontiguousarray(frame, dtype="<i2")).cast("B")
-        while data:  # an unbuffered file may take only a part
-            data = data[self._f.write(data):]
+        self._append(np.ascontiguousarray(frame, dtype="<i2"))
         self.frames += 1
 
     def close(self) -> None:
-        if not self._f.closed:
-            self._f.close()
+        if self._open:
+            if self._head:
+                self._append()
+            self._f.close(sync=False)
+            self._open = False
 
 
 class BinReader:
@@ -95,11 +108,10 @@ def ini_texts(values: dict) -> dict:
     return {k: text(v) for k, v in values.items()}
 
 
-def write_ini(path, values: dict) -> None:
+def write_ini(path, values: dict, insist=lambda do: do()) -> None:
     """Values that are numbers are written plainly: readini takes them as numbers although they are in quotes."""
-    with open(path, "x", encoding="latin-1", errors="replace", newline="\r\n") as f:
-        for k, v in ini_texts(values).items():
-            f.write(f'{k}="{v}"\n')
+    text = "".join(f'{k}="{v}"\n' for k, v in ini_texts(values).items())
+    insist(NewText(path, text, encoding="latin-1", errors="replace", newline="\r\n"))
 
 
 def read_ini(path) -> dict:
@@ -230,9 +242,9 @@ def scan_block(cfg: dict, scan, plan, saved, now: dict, um_per_px) -> dict:
     return {f"pyris.scan.{k}": v for k, v in out.items()}
 
 
-def write_frames_csv(movies, lost: list[int], frames: int, folder) -> None:
+def write_frames_csv(movies, lost: list[int], frames: int, folder, insist=lambda do: do()) -> None:
     """<movie>_frames.csv in folder with every frame of the file. Nothing is written if none was lost."""
     lost = {k for k in lost if k < frames}
     for movie in map(Path, movies) if lost else ():
-        with open(Path(folder) / f"{movie.stem}_frames.csv", "x", encoding="utf-8", newline="") as csv:
-            csv.write("frame,status\n" + "".join(f"{k},{'blank' if k in lost else 'ok'}\n" for k in range(frames)))
+        text = "frame,status\n" + "".join(f"{k},{'blank' if k in lost else 'ok'}\n" for k in range(frames))
+        insist(NewText(Path(folder) / f"{movie.stem}_frames.csv", text, encoding="utf-8", newline=""))

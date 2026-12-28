@@ -130,9 +130,8 @@ class NiGalvos(NiResonant):
             self.piezo_rest_v, self.layered, self.piezo_at = plan.piezo_offset_v, True, None
         waves = Waves(self.cfg, plan, wave, pulses) if timed(self.cfg) else None
         t = self.task = nidaqmx.Task()
-        for k, row in wave.items():
-            top = max(1.0, float(np.abs(row).max()))
-            t.ao_channels.add_ao_voltage_chan(self._ao(k), min_val=-top, max_val=top)
+        for k in wave:
+            t.ao_channels.add_ao_voltage_chan(self._ao(k), min_val=-self._range(k), max_val=self._range(k))
         for d in modulators(self.cfg) if waves else ():
             lo, hi = (float(v) for v in d["limit_v"])
             t.ao_channels.add_ao_voltage_chan(str(d["analog_line"]), min_val=min(lo, 0.0), max_val=hi)

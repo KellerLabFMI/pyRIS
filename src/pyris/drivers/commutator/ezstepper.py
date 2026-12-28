@@ -16,7 +16,8 @@ import time
 from ...engine.commutator import CommutatorDevice
 from ...engine.device import Wire
 
-STEPS = 200 * 256  # of one turn of the motor: 1.8 degrees for a step, 256 microsteps
+MICROSTEPS = 256  # of a step, the finest that it has
+STEPS = 200 * MICROSTEPS  # of one turn of the motor: 1.8 degrees for a step
 MIDDLE = 1 << 30
 ERRORS = {1: "it could not be initialised", 2: "it does not know the command", 3: "a number is out of range", 5: "it cannot talk to its own parts",
           7: "it is not initialised", 9: "the motor is overloaded", 11: "the turn is not allowed", 15: "it was still busy"}
@@ -42,6 +43,8 @@ class EzStepper(CommutatorDevice):
         self.port = serial.Serial(self.d["com_port"], 9600, timeout=0.3, write_timeout=0.5)
         try:
             self._ask("T")  # whatever it does
+            self._until_ready()
+            self._do(f"j{MICROSTEPS}R")  # another value may be stored in it, and the cable would turn too far
             self._until_ready()
             now = int(self._ask("?0")[2])
             self._do(f"A{now}R")  # to where it is: z is only taken after an A

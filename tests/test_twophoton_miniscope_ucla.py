@@ -59,6 +59,8 @@ class Adapter:
     def ni845xSetIoVoltageLevel(self, *a):
         return -301714  # what an old one says
 
+    ni845xI2cSetPullupEnable = ni845xSetIoVoltageLevel  # nor has it resistors
+
     def _Open(self, name, handle):
         assert name.startswith(b"USB0")
         handle._obj.value, self.open = 2 ** 40 + 7, 1  # a handle of a 64 bit program is not cut

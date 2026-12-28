@@ -31,7 +31,7 @@ class Ni845x:
         self._call("Open", name.encode("ascii"), ctypes.byref(self._device))
         try:
             self._dll.ni845xSetIoVoltageLevel(self._device, ctypes.c_uint8(33))  # 3.3 V. A USB-8451 has no other and refuses this
-            self._call("I2cSetPullupEnable", self._device, ctypes.c_uint8(0))  # the head has its own
+            self._dll.ni845xI2cSetPullupEnable(self._device, ctypes.c_uint8(0))  # the head has its own. A USB-8451 has none and may refuse this
             self._call("I2cConfigurationOpen", ctypes.byref(self._config))
             self._call("I2cConfigurationSetClockRate", self._config, ctypes.c_uint16(KHZ))
             self._call("I2cConfigurationSetAddressSize", self._config, ctypes.c_int32(0))  # 7 bits

@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 import h5py
 import numpy as np
 
+from .. import foreign
 from .nwb import IN_MEMORY, Series
 from .other import SECONDS, UM, File, Part, names_of
 from .signals import AT_FIRST, Table
@@ -107,7 +108,7 @@ class Mesc(File):
 
     def __init__(self, path):
         super().__init__(path)
-        self._h5 = f = h5py.File(path, "r")
+        self._h5 = f = foreign.open_h5(path)
         units = _units(f)
         if not units:
             raise ValueError(f"{self.path.name} is not a file of MESc.")
@@ -386,7 +387,7 @@ class Held(Table):
 def signals_of(path, zero: float = 0.0) -> tuple[list, list[str]]:
     """(sources, what is wrong with some of them). zero: when the images began that are shown. The signals of their measurement come first."""
     found, problems = [], []
-    with h5py.File(path, "r") as f:
+    with foreign.open_h5(path) as f:
         units = _units(f)
         begin = _first_start(f, units)
         for name, where in units:

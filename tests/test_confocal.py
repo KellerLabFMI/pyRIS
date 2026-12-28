@@ -146,6 +146,28 @@ class Csu22:
         return ":A"
 
 
+def test_the_shutter_of_a_csu_opens_at_most_three_times_a_second(monkeypatch):
+    """More can break it (manual of the CSU-X1, 7.4). It closes at once."""
+    now, waited = [100.0], []
+    d, port = unit(monkeypatch, "yokogawa-csu-x1", Yokogawa())
+    monkeypatch.setattr("pyris.drivers.yokogawa.time.monotonic", lambda: now[0])
+
+    def sleep(s):
+        waited.append(s)
+        now[0] += s
+    monkeypatch.setattr("pyris.drivers.yokogawa.time.sleep", sleep)
+    d.set_shutter(True)
+    d.set_shutter(False)
+    assert not any(waited)
+    d.set_shutter(True)
+    assert now[0] >= 100 + 1 / 3
+    now[0] += 5
+    d.set_shutter(False)
+    del waited[:]
+    d.set_shutter(True)
+    assert not any(waited) and port.sent[-1] == "SHO"
+
+
 def test_csu22(monkeypatch):
     fake = Csu22()
     d, port = unit(monkeypatch, "yokogawa-csu-22", fake)

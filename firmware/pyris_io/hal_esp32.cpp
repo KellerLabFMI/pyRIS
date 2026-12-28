@@ -16,7 +16,7 @@ static const uint8_t OUT_PINS[] = {4, 13, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27
 static const uint8_t ANALOG_PINS[ANALOGS] = {36, 39, 34, 35};
 #elif CONFIG_IDF_TARGET_ESP32S3
 const uint8_t HAL_BOARD = 7;
-static const uint8_t OUT_PINS[] = {8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 38};
+static const uint8_t OUT_PINS[] = {8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 21, 38};   // 18 is high for 60 us when the power comes on
 static const uint8_t ANALOG_PINS[ANALOGS] = {4, 5, 6, 7};
 #else
 #error "Only the ESP32 and the ESP32-S3"

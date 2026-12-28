@@ -16,6 +16,9 @@ The frames are counted in units of the longest file. Each unit after the first i
 the outputs as they are now). The engine decides that, so that all cameras do the same: the writer asks for it ("part_wanted")
 if it knows nothing at the first frame of a unit. If no answer comes it goes on in the same file and says so ("part_kept").
 Nothing here ends a recording because of a stack ID.
+
+A disk that is full, or a file server that is gone, does not end it either while there is room in the queue: the writer tries the same frame again
+(growing.py).
 """
 
 from __future__ import annotations
@@ -24,10 +27,12 @@ import queue
 import threading
 import time
 from functools import partial
+from pathlib import Path
 
 from .exposure_log import BLANK
 from .framevalues import ValuesFile
 from .framelog import FrameLog, Share, saturated
+from .growing import Insist
 from .lostframes import LostFrames
 from .widfile import WidWriter, check_counters, wii_values, write_wii
 
@@ -131,6 +136,9 @@ class Recorder:
         self._more = threading.Condition()
         self._part_of: dict[int, _Part] = {}  # unit -> the part that has its frames
         self._open: list[_Part] = []
+        self._ended = threading.Event()  # no frame comes any more
+        self._insist = Insist(lambda text: send("note", text), self._ended.is_set)
+        self._insist_at_end = Insist(lambda text: send("note", text), self._ended.is_set, "The files of the recording that are finished now", "It is tried again")
         self._begin(0, first)  # a folder that cannot be written is found before the start
         self._finish: queue.Queue = queue.Queue()
         self._writer = threading.Thread(target=self._write_loop, name="writer", daemon=True)
@@ -169,6 +177,8 @@ class Recorder:
                 self.queue.put((k, frame, row), timeout=0.5)
                 break
             except queue.Full:
+                if self._insist.trouble:  # what waits in memory is still written with close(), if the disk comes back
+                    raise RuntimeError(f"writing failed, and the memory for waiting frames is full: {self._insist.trouble}") from None
                 if while_full:
                     while_full()
         self.max_fill = max(self.max_fill, self.queue.qsize())
@@ -176,6 +186,7 @@ class Recorder:
     def close(self, meanwhile=None) -> None:
         """Write what is waiting and finish every file. meanwhile() is called while waiting and something happens."""
         ended = False
+        self._ended.set()
         meanwhile = meanwhile or (lambda: None)
         seen, since = None, 0.0
 
@@ -205,7 +216,12 @@ class Recorder:
 
     # ---------------- writer thread
     def _begin(self, unit: int, spec: dict) -> _Part:
-        part = _Part({"first": unit * self.per_file, **spec}, self._last_counter, self.write_info, self._ahead.pop(unit, None))
+        ahead = self._ahead.pop(unit, None)
+
+        def make():
+            return _Part({"first": unit * self.per_file, **spec}, self._last_counter, self.write_info, ahead)
+        again = unit and ahead is None and not any("fiber" in o for o in spec["outputs"])  # else a file is there already at the second try
+        part = self._insist(make, Path(spec["outputs"][0]["wid"]).parent) if again else make()
         part.before = self._open[-1] if self._open else None
         self._open.append(part)
         self._part_of[unit] = part
@@ -272,7 +288,10 @@ class Recorder:
                 self._open.remove(before)
                 self._finish.put(before)
         writer = part.writers[k]
-        writer.write(frame)
+        if getattr(writer, "can_go_on", False):
+            self._insist(lambda: writer.write(frame), writer.path.parent)
+        else:
+            writer.write(frame)
         if hasattr(writer, "write_row"):
             writer.write_row(frame, row)
         if part.values[k] is not None and (problem := part.values[k].add(row["frame"] - part.first, row)):
@@ -300,12 +319,13 @@ class Recorder:
                 if problem := details.close():
                     self.send("note", f"{problem}. The images are not affected.")
             for k, o in enumerate(part.outputs):
+                again = self._insist_at_end if getattr(part.writers[k], "can_go_on", False) else lambda do: do()
                 try:
-                    part.writers[k].close(wait_for_disk=not self._writer.is_alive())
+                    again(partial(part.writers[k].close, wait_for_disk=not self._writer.is_alive()))
                     if part.values[k] is not None and (problem := part.values[k].close()):
                         self.send("note", problem)
                     if result["lost"] and not in_nwb(o):
-                        self._write_rows(o["frames_csv"], part.rows[k], part.first)
+                        again(partial(self._write_rows, o["frames_csv"], part.rows[k], part.first))
                     extra = dict(o.get("wii_extra", {}))
                     extra["Frames_saved"] = part.writers[k].frames
                     extra["Frames_blank"] = result["blank_per_channel"][k]
@@ -315,7 +335,7 @@ class Recorder:
                     elif hasattr(part.writers[k], "finish"):
                         part.writers[k].finish(result)
                     else:
-                        self.write_info(o["wii"], extra)
+                        again(partial(self.write_info, o["wii"], extra))
                     if self.done_marker:  # tells the online compressor that the file is complete
                         with open(str(o["wid"]) + ".done", "w") as f:
                             f.write(str(part.writers[k].frames))

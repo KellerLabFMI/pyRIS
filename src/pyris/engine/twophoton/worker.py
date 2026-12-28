@@ -28,6 +28,7 @@ import numpy as np
 from ... import drivers
 from .. import savefile
 from ..framelog import saturated
+from ..growing import Insist
 from ..lostframes import LostFrames
 from ..alone import Alone
 from ..workers import Preview, _high_priority, _keep_awake, _queue_bytes
@@ -58,6 +59,7 @@ class Writer(threading.Thread):
         self.unit, self._said = 0, None  # which of the sizes is being written; what the engine said about the next one
         self.q, self.parts, self.ending = queue.Queue(), queue.Queue(), threading.Event()
         self.error, self.written, self.max_waiting = "", 0, 0
+        self._insist = Insist(lambda text: tell("note", text), self.ending.is_set)
         self.limit = max(20, int(_queue_bytes() / (plan.frame_bytes * plan.channels)))
         self.start()
 
@@ -65,7 +67,8 @@ class Writer(threading.Thread):
         """frame None: a lost one. note: see framedetails.py."""
         self.max_waiting = max(self.max_waiting, self.q.qsize())
         if self.q.qsize() > self.limit:
-            raise RuntimeError("the disk is too slow: the memory for waiting frames is full")
+            raise RuntimeError(f"writing failed, and the memory for waiting frames is full: {why}" if (why := self._insist.trouble) else
+                               "the disk is too slow: the memory for waiting frames is full")
         self.q.put(("frame", frame, note))
 
     def finish(self, waiting=lambda: None) -> None:
@@ -143,7 +146,7 @@ class Writer(threading.Thread):
         def change(new):
             """More of this file than planned. new: what its details have to say now."""
             a, b = new["mean_of"]
-            if a >= n:  # its reference image comes from what follows
+            if a >= n and total is not None:  # its reference image comes from what follows
                 total[:], count[:] = 0, 0
             for old, ini in zip(part["ini"], new["ini"]):
                 if old["time_now"]:
@@ -157,7 +160,7 @@ class Writer(threading.Thread):
 
         def close():
             for f in files:
-                f.close()
+                self._insist(f.close) if getattr(f, "can_go_on", False) else f.close()
             if not is_open:
                 return
             send_details()
@@ -178,9 +181,12 @@ class Writer(threading.Thread):
                     except OSError as error:
                         problem = problem or f"{Path(ini['path']).name} has the number of frames that was planned first: {error}"
             if "ahead" not in part:
-                write_frames_csv([f.path for f in files], lost.numbers, n, part["records"])
+                write_frames_csv([f.path for f in files], lost.numbers, n, part["records"], self._insist)
             lost.delete()
-            mean = None if total is None else np.clip(total / np.maximum(count, 1)[:, None, None, None], -32768, 32767).astype(np.int16)
+            try:
+                mean = None if total is None else np.clip(total / np.maximum(count, 1)[:, None, None, None], -32768, 32767).astype(np.int16)
+            except MemoryError:
+                mean = None
             self.tell("part_done", {"index": part["index"], "written": n, "lost": len(lost.numbers), "mean": mean,
                                     "error": problem})
         try:
@@ -204,7 +210,10 @@ class Writer(threading.Thread):
                         change(said)
                 if not is_open:
                     n, lost, files = 0, LostFrames(part["lost_file"]), []
-                    total = np.zeros((self.plan.layers, self.plan.channels, *self.plan.shape), np.int64)
+                    try:
+                        total = np.zeros((self.plan.layers, self.plan.channels, *self.plan.shape), np.int64)
+                    except MemoryError:  # there is no mean image then; the frames are saved
+                        total = None
                     count = np.zeros(self.plan.layers, int)
                     if "ahead" in part:
                         files = part["ahead"].take()
@@ -213,19 +222,22 @@ class Writer(threading.Thread):
                             ini["values"]["time"] = ini_time(time.time())
                         counted(ini)
                         if "ahead" not in part:
-                            files.append(BinWriter(path, self.plan.shape))
-                            write_ini(ini["path"], ini["values"])
+                            files.append(self._insist(partial(BinWriter, path, self.plan.shape), Path(path).parent))
+                            write_ini(ini["path"], ini["values"], self._insist)
                     is_open = True
                     self.tell("part_started", {"index": part["index"]})
                 blank = frame is None
                 if blank:
                     lost.add(n)
                     frame = np.zeros((self.plan.channels, *self.plan.shape), np.int16)
-                elif part["mean_of"][0] <= n < part["mean_of"][1]:
+                elif total is not None and part["mean_of"][0] <= n < part["mean_of"][1]:
                     total[n % self.plan.layers] += frame
                     count[n % self.plan.layers] += 1
                 for f, k in zip(files, part["channels"]):
-                    f.write(frame[k])
+                    if getattr(f, "can_go_on", False):
+                        self._insist(partial(f.write, frame[k]), f.path.parent)
+                    else:
+                        f.write(frame[k])
                 if note is not None:  # after the frame is written
                     details.append((n, *note, blank, [0 if blank else saturated(frame[k], BinPreview.saturated) for k in part["channels"]]))
                     if time.perf_counter() - told > DETAILS_S:

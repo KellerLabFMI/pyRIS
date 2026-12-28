@@ -404,7 +404,7 @@ def _check_piezo(plan: ScanPlan, piezo: dict) -> None:
     lo, hi = (float(v) for v in piezo["limit_v"])
     # the piezo stands at the offset before and after the layers
     least, most = min(v.min(), plan.piezo_offset_v), max(v.max(), plan.piezo_offset_v)
-    if least < lo or most > hi:
+    if not (lo <= least and most <= hi):  # nor what is not a number
         what = "Piezo offset + amplitude reach" if plan.depths > 1 else "The piezo offset is"
         raise ValueError(f"{what} {round(most if most > hi else least, 3):g} V; {lo:g} to {hi:g} V are allowed (piezo.limit_v).")
 
@@ -435,7 +435,7 @@ def waveforms(plan: ScanPlan, scanner: dict, piezo: dict, mirror: dict | None = 
     y, n = np.repeat(y, plan.line_average), plan.flyback_lines * plan.line_average
     y[:n] = y[-1] + (y[n] - y[-1]) * _ease(n)
     galvo = (first + last) / 2 + (last - first) * (y / (plan.full[1] - 1) - 0.5) / plan.zoom
-    if np.abs(galvo).max() > float(scanner["galvo_limit_v"]):
+    if not np.abs(galvo).max() <= float(scanner["galvo_limit_v"]):  # nor what is not a number
         raise ValueError("The y galvo would leave its limit (scanner.galvo_limit_v).")
     delay = int(scanner["galvo_delay_lines"])
     if not 0 <= delay <= n:
@@ -483,7 +483,7 @@ def pixel_waveforms(plan: ScanPlan, scanner: dict, piezo: dict) -> dict:
     out = {"galvo_x": _volts(x, scanner["galvo_x_v"], plan.full[0], plan.zoom),
            "galvo_y": np.tile(_volts(y, scanner["galvo_v"], plan.full[1], plan.zoom), plan.layers * rounds)}
     for name, v in out.items():
-        if np.abs(v).max() > float(scanner["galvo_limit_v"]):
+        if not np.abs(v).max() <= float(scanner["galvo_limit_v"]):  # nor what is not a number
             raise ValueError(f"The {name[-1]} galvo would leave its limit (scanner.galvo_limit_v).")
     if plan.depths > 1:
         out["piezo"] = _finer(piezo_lines(plan, piezo), a_line, rounds)

@@ -486,15 +486,13 @@ class Offer:
                 self.wfile.write(data)
 
             def _allowed(self) -> bool:
-                if offer.blocked():
-                    self._tell(403, {"error": "blocked"})
-                    return False
-                if secrets.compare_digest(self.headers.get("X-Code", "").encode(), offer.code.encode()):
-                    return True
-                with offer._lock:
-                    offer.wrong += 1
-                self._tell(403, {"error": "code"})
-                return False
+                with offer._lock:  # one after the other, so that each is counted before the next one is looked at
+                    blocked = offer.blocked()
+                    right = not blocked and secrets.compare_digest(self.headers.get("X-Code", "").encode(), offer.code.encode())
+                    offer.wrong += not right and not blocked
+                if not right:
+                    self._tell(403, {"error": "blocked" if blocked else "code"})
+                return right
 
             def do_GET(self):
                 path, _, asked = self.path.partition("?")
