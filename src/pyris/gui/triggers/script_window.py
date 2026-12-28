@@ -13,7 +13,7 @@ from labstyle import SIZE, icon, set_kind
 
 from ...engine.stim.base import Field
 from ...engine.triggers.live import hub
-from ...engine.triggers.script import data_of, look_at, names_in_script, needed, tried
+from ...engine.triggers.script import data_of, look_at, needed, tried
 from ...engine.triggers.settings import LINK, SCRIPT, in_ms
 from ...engine.triggers.sources import absent
 from .. import tables, theme

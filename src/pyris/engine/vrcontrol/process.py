@@ -15,7 +15,6 @@ import copy
 import itertools
 import multiprocessing as mp
 import threading
-import time
 from types import SimpleNamespace
 
 from .. import journal

@@ -267,7 +267,7 @@ class Photometry(Source):
 
     def new(self, e):
         with e._lock:
-            now, newest = e._at, [seen[-1] if seen else (0, math.nan) for seen in e._seen]
+            newest = [seen[-1] if seen else (0, math.nan) for seen in e._seen]
         if newest == self._last or not any(at for at, _ in newest):  # no light has been on yet
             return None
         self._last = newest

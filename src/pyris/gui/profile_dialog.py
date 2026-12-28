@@ -12,7 +12,6 @@ from PySide6 import QtCore, QtWidgets
 from .. import rigs as rigs_mod
 from ..engine import optics as om
 from ..engine import aliases, checksums, journal, lab_shared, machines, profiles, users
-from ..engine.config import load_config
 from labstyle import SIZE, icon, set_kind
 
 from . import theme

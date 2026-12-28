@@ -658,7 +658,7 @@ def test_a_channel_without_its_tick_is_shown_and_not_saved(tmp_path):
     from PySide6 import QtWidgets
 
     from labstyle import apply_style
-    from pyris.gui.twophoton.window import PAGES, TwoPhotonWindow
+    from pyris.gui.twophoton.window import TwoPhotonWindow
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     apply_style(app)
     e = TwoPhotonEngine(make(tmp_path))

@@ -62,7 +62,7 @@ def test_opto_line_on_the_auxiliary_board(tmp_path, start):
     """Laser, galvos and the board's analog outputs are left alone; only the Stim page says who controls them."""
     from PySide6 import QtWidgets
 
-    from pyris.gui.main_window import PAGES, MainWindow
+    from pyris.gui.main_window import MainWindow
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     cfg = config(tmp_path, opto_from="aux")
     assert OutputLines.from_config(cfg).laser is None and not NiBoard(cfg)._ao_names()

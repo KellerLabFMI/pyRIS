@@ -38,7 +38,6 @@ from ..notes import Notes, are_tests
 from ..shutdown import Checklist, NotUsed
 from ..startup import StartsUp
 from ..triggers.link import Giver, Others, Taker
-from ..triggers.live import hub
 from ..triggers.sources import place_of
 from ..vr import runs
 from ..vrcontrol import status

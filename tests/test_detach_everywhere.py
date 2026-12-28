@@ -284,7 +284,7 @@ def test_test_outputs_go_off_when_nobody_sees_them_any_more(app, start):
 
 
 def test_the_menu_of_a_log_offers_it_too(app, start):
-    from PySide6 import QtCore, QtGui, QtWidgets
+    from PySide6 import QtGui, QtWidgets
     w = start("behaviour-camera")
     w.show_page("Devices")
     app.settle()

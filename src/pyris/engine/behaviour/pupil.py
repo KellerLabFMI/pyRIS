@@ -291,10 +291,6 @@ class PadTracker:
         self.reference = crop(frame, self.region)[0].copy() if self.region else None
         self._spectrum = None
 
-    def forget_last(self) -> None:
-        """Images are missing: the next one has no movement."""
-        self._before = None
-
     def find(self, frame: np.ndarray) -> Pad:
         if not self.region:
             return Pad()

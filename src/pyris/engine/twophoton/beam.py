@@ -149,11 +149,6 @@ class Visit:
         n = lines * self.per_line
         return replace(self, **{k: getattr(self, k) + n for k in ("on", "off", "t", "leave", "back")})
 
-    def lit_s(self, first_line: int, end_line: int, line_rate_hz: float) -> np.ndarray:
-        """Seconds of light of each stay at a target within these lines."""
-        a, b = first_line * self.per_line, end_line * self.per_line
-        return np.clip(np.minimum(self.off, b) - np.maximum(self.on, a), 0, None) / self.per_line / line_rate_hz
-
     def dark_lines(self, first: int, end: int) -> np.ndarray:
         """For each of these lines: is a part of it missing in the image?"""
         lines, a = np.arange(first, end), self.leave // self.per_line

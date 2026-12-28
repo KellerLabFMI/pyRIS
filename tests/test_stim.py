@@ -1,6 +1,5 @@
 """The Stim page and its modules: which pulses are given, by which computer, and when none are."""
 
-import copy
 import csv
 import os
 import time
