@@ -15,11 +15,13 @@ import queue
 import threading
 import time
 from collections import deque
+from functools import partial
 
 import numpy as np
 
 from .... import drivers
 from ...alone import Alone
+from ...growing import Insist
 from ...workers import _high_priority, _queue_bytes
 from .decay import Clock, arrivals, responses
 from .device import each_board
@@ -34,8 +36,15 @@ RATES_S = 0.5
 
 
 class Writer(threading.Thread):
-    def __init__(self, file: PtuWriter):
+    """Of one file. While the disk is full or gone the photons wait in memory."""
+
+    LAST_S = 10.0  # after the end of the scan, a disk that takes nothing for so long is given up
+    AT_ONCE = 1 << 22  # bytes
+
+    def __init__(self, file: PtuWriter, say):
         super().__init__(name="photons", daemon=True)
+        self._ended = threading.Event()
+        self._insist = Insist(say, self._ended.is_set, "The photons", give_up_s=self.LAST_S)
         self.file, self.q, self.error = file, queue.Queue(), ""
         self.waiting, self.most = 0, _queue_bytes() / 4  # bytes in memory
         self.start()
@@ -43,21 +52,25 @@ class Writer(threading.Thread):
     def put(self, records) -> None:
         self.waiting += records.nbytes
         if self.waiting > self.most:
-            raise RuntimeError("the disk is too slow: the memory for waiting photons is full")
+            raise RuntimeError(f"the memory for waiting photons is full, because the disk {'fails: ' + why if (why := self._insist.trouble) else 'is too slow'}")
         self.q.put(records)
 
     def finish(self) -> None:
+        self._ended.set()
         self.q.put(None)
         self.join()
 
     def run(self):
         while (records := self.q.get()) is not None:
+            some = [records]
+            while sum(r.nbytes for r in some) < self.AT_ONCE and not self.q.empty() and self.q.queue[0] is not None:
+                some.append(self.q.get())
             if not self.error:
                 try:
-                    self.file.write(records)
-                except OSError as error:
-                    self.error = str(error)
-            self.waiting -= records.nbytes
+                    self._insist(lambda some=some: self.file.write(np.concatenate(some)), self.file.path.parent)
+                except (OSError, MemoryError) as error:
+                    self.error = str(error) or "there is not enough memory"
+            self.waiting -= sum(r.nbytes for r in some)
 
 
 class Show(threading.Thread):
@@ -203,7 +216,7 @@ class Run:
         self.show = None
         try:
             for path, a, details in zip(self.paths, self.about, self.details):
-                self.writers.append(Writer(PtuWriter(path, a, details, job["room"])))
+                self.writers.append(Writer(PtuWriter(path, a, details, job["room"]), partial(tell, "warning")))
             self.show = Show(job, self.about, [u.used for u in units], cfg["digitizer"], d, tell)
             for unit in units:
                 unit.start(job["plan"])

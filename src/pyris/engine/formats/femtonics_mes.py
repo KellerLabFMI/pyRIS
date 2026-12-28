@@ -20,6 +20,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .. import foreign
 from .femtonics import line_height, line_note
 from .other import SECONDS, UM, File, Part, names_of
 
@@ -118,9 +119,8 @@ class _Version5:
 
 class _Version7:
     def __init__(self, path):
-        import h5py
         import hdf5plugin  # noqa: F401  registers its filters
-        self._h5 = h5py.File(path, "r")
+        self._h5 = foreign.open_h5(path)
 
     def names(self) -> list[str]:
         return [k for k in self._h5 if not k.startswith("#")]

@@ -48,6 +48,7 @@ class PhotometryEngine(AuxRecEngine):
         self._last: list[int] = []  # newest pulse of each light
         self._lit: dict = {}  # what the lights are set to, empty: off
         self._switched = 0  # how often
+        self._went_dark = False  # with a board that stopped by itself
         self._clipped_at = -np.inf
         super().__init__(cfg, host)
 
@@ -112,6 +113,8 @@ class PhotometryEngine(AuxRecEngine):
         p = self.cfg["photometry"]
         self._msg(f"Lights on, in turn: {', '.join(e['name'] for e in self.lights.entries())}; {float(p['on_ms']):g} ms each, "
                   f"{float(p['gap_ms']):g} ms dark after each.")
+        if late := [name for name, laser in self.lights.lasers.items() if laser.START_S]:
+            self._msg(f"{' and '.join(late)}: the light can come some seconds late, because the laser waits after it is switched on. Record once its trace is there.")
 
     def lights_off(self) -> None:
         was = self.lights.is_on
@@ -149,7 +152,7 @@ class PhotometryEngine(AuxRecEngine):
                 self._msg(str(error), "ERROR")
 
     # ------------------------------------------------------------------ live traces
-    def listen(self) -> None:
+    def _listen(self) -> None:
         if not self.listening and not self._recording and self.device is not None:
             rate = self.rate
             check(self.cfg, self.simulated)
@@ -159,15 +162,29 @@ class PhotometryEngine(AuxRecEngine):
             self._seen = [deque() for _ in copies]
             self._last = [0] * len(copies)
             self._clipped_at = -np.inf
-        super().listen()
+        super()._listen()
 
     def _read_loop(self, halt, blocks):
         try:
             super()._read_loop(halt, blocks)
         finally:
+            self._went_dark = self.lights.is_on and not self._over.is_set()
             self._dark("")
 
+    def _told_again(self) -> None:
+        """The lights stay off: they go on only when someone says so."""
+        super()._told_again()
+        if self._went_dark:
+            self._msg("The lights went off when the board stopped. Switch them on again.", "ERROR")
+
     def _show(self, block):
+        try:
+            self._sort(block)
+        finally:  # without new pulses it switches the lights off
+            if self._lit:
+                self._watch()
+
+    def _sort(self, block) -> None:
         super()._show(block)
         limit = self.CLIPPED * float(self.cfg["analog_in"]["range_v"])
         if np.abs(block[:, self._demux.detector]).max(initial=0) >= limit:
@@ -180,8 +197,6 @@ class PhotometryEngine(AuxRecEngine):
             for seen in self._seen:
                 while seen and seen[0][0] < self._at - SHOWN_S * self.rate:
                     seen.popleft()
-        if self._lit:
-            self._watch()
 
     def _watch(self) -> None:
         """Are they really in turn? The copies say so."""

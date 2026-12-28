@@ -360,6 +360,35 @@ def test_image_has_all_colours_and_the_bar_only_a_few_stops(window):
         assert p.img.qimage.format() == p.img.qimage.Format.Format_Indexed8  # the quick way to draw it
 
 
+def test_an_own_colour_is_typed_as_a_hex_code_in_the_list_of_colours(window):
+    from PySide6 import QtCore
+    from PySide6.QtTest import QTest
+    w = window
+    p, other = w.panels
+    before, menu, edit = other.color, p.color_btn.menu(), p.hex_edit
+
+    def enter(code):
+        menu.popup(QtCore.QPoint(0, 0))
+        assert not edit.property("state")
+        w.pump(0.05)
+        shown = edit.text()
+        edit.clear()
+        QTest.keyClicks(edit, code)
+        QTest.keyClick(edit, QtCore.Qt.Key.Key_Return)
+        open_still = menu.isVisible()
+        assert (edit.property("state") == "error") == open_still
+        menu.close()
+        return shown, open_still
+    assert enter("#FF8800") == ("", False)  # nothing in it for a colour of the list; closed after Enter
+    assert p.color == "#ff8800" and other.color == before
+    assert w.cfg["display"]["channel_colors"][p.channel] == "#ff8800"  # kept
+    assert tuple(p.hist.gradient.colorMap().map(1.0)[:3]) == (255, 136, 0)
+    assert enter("0af") == ("#ff8800", False) and p.color == "#00aaff"  # short, and without #
+    assert enter("#12") == ("#00aaff", True) and p.color == "#00aaff"  # not a whole code: the list stays open
+    assert enter("")[1] and enter("")[1]  # the mark of the last time is gone when the list opens
+    assert enter("#12zz34") == ("#00aaff", True) and p.color == "#00aaff"  # letters that do not belong in it are not taken
+
+
 def test_dff_images_have_their_own_limits(window):
     import numpy as np
     p = window.panels[0]

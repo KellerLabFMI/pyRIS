@@ -114,7 +114,8 @@ and copies them later. If a profile was changed on two PCs meanwhile, the one sa
 ## Images and contrast
 
 - **Colours:** images are shown in the colour of their channel (ch525 green, ch610 red). Change it with the colour button beside the
-  histogram. It is the same in live view, recording, data viewer and opto stimulation.
+  histogram. For a colour of your own, type its hex code (`#ff8800`) under the list and press Enter, or pick it with "Other colour…".
+  It is the same in live view, recording, data viewer and opto stimulation.
 - **Limits:** drag the two edges on the histogram for black and white. Drag the handle on the curve between them for the gamma: up
   brightens dark parts, a double click gives a straight curve.
 - **Zoom:** the histogram shows all possible values. The magnifier beside "Full range" zooms it to the limits, which also makes room for

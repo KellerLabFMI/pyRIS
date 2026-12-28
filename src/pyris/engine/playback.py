@@ -42,7 +42,7 @@ from pathlib import Path
 import numpy as np
 import numpy.ma  # noqa: F401  otherwise the first np.median loads it: in the thread of the window, after Record has been pressed
 
-from . import formats, helpers, splitter
+from . import foreign, formats, helpers, splitter
 from .endings import format_of
 from .files import record_folder
 from .journal import commands
@@ -148,7 +148,7 @@ def find_recordings(folders, limit: int = 100, base: str = "", signals: bool = F
             break
         if r["meta"]:
             try:
-                files = json.loads(Path(r["meta"]).read_text(encoding="utf-8")).get("files") or {}
+                files = json_dict(Path(r["meta"])).get("files") or {}
             except (OSError, ValueError):
                 files = {}
             for suffix, path in files.items():
@@ -195,9 +195,8 @@ class Movie:
         self.suffix = _split_name(self.path.stem)[1] or self.path.stem
         self.problems: list[str] = []
         if self.path.suffix == ".h5":
-            import h5py
             import hdf5plugin  # noqa: F401  registers the zstd filter
-            with h5py.File(self.path, "r") as f:
+            with foreign.open_h5(self.path) as f:
                 frames = f.get("frames")
                 if len(getattr(frames, "shape", ())) != 3:
                     raise ValueError(f"{self.path.name} holds no images of a recording.")
@@ -558,6 +557,13 @@ def open_movies(path, layer: int = 0, records=None) -> list[Movie]:
     return [open_movie(f"{path}|{k}", layer, records) for k in range(movie.parts)] or [movie]
 
 
+def json_dict(path: Path) -> dict:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("it has no settings in it")
+    return data
+
+
 class Recording:
     """All channels of one recording with what is known about it. A recording without movies has n positions, RATE_HZ of them per second; time() and
     index() say when each is, in s from the start trigger."""
@@ -570,8 +576,14 @@ class Recording:
         meta = Path(entry.get("meta") or self.folder / f"{self.base}_acq.json")
         self.records = Path(entry["records"]) if entry.get("records") else record_folder(records, self.base) if records else self.folder  # its frame lists and ROIs
         self.movies = []
+        failed = []  # one damaged file does not hide the other channels
         for p in entry["channels"].values():
-            self.movies += open_movies(p, self.layer, self.records)
+            try:
+                self.movies += open_movies(p, self.layer, self.records)
+            except (OSError, ValueError, KeyError, RuntimeError) as error:
+                failed.append(error)
+        if failed and not self.movies:
+            raise failed[0]
         self.layers = max((getattr(m, "layers", 1) for m in self.movies), default=1)
         self.layer_names = next((m.layer_names for m in self.movies if m.other or getattr(m, "lasers", 1) > 1), None) or [f"{k + 1} of {self.layers}" for k in range(self.layers)]
         self.notes = list(dict.fromkeys(note for m in self.movies if m.other for note in m.notes))  # what the user should know, but is no problem
@@ -580,11 +592,11 @@ class Recording:
         self.start_s, self.found = 0.0, None
         if not self.movies and look is None:
             raise ValueError(f"{self.base} has no movie files.")
-        self.problems = [p for m in self.movies for p in m.problems]
+        self.problems = [p for m in self.movies for p in m.problems] + [str(error) for error in failed]
         self.meta = {}
         if meta.exists():
             try:
-                self.meta = json.loads(meta.read_text(encoding="utf-8"))
+                self.meta = json_dict(meta)
             except (OSError, ValueError) as error:
                 self.problems.append(f"{meta.name} cannot be read: {error}")
         if self.other and not self.meta:
@@ -592,7 +604,7 @@ class Recording:
         rois = self.own_rois
         if not self.meta and rois is not None:  # of a two-photon recording: they also say the mouse and where the stage was
             try:
-                stage = json.loads(rois.read_text(encoding="utf-8")).get("stage") or {}
+                stage = json_dict(rois).get("stage") or {}
                 self.meta = {"session": {"mouse_id": stage.get("mouse", "")}, "at_start": {"stage": stage}}
             except (OSError, ValueError):
                 pass

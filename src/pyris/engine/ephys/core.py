@@ -1606,6 +1606,7 @@ def _watch(alive: list, over: threading.Event, tell) -> None:
     told = False
     while not over.wait(STILL_S / 5):
         still = 0.0 if alive[0] is None else time.monotonic() - alive[0]
+        tell("alive", still)
         if still > STILL_S and not told:
             told = True
             stack = traceback.extract_stack(sys._current_frames().get(alive[1]))

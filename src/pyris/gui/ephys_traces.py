@@ -160,7 +160,7 @@ class EphysTraces(QtCore.QObject):
 
     def of_recording(self, rec) -> Found:
         """For a recording without images, called in the thread of the player: its length is that of its signals."""
-        return everything(rec.base, self._folders(rec), self.page.engine.stim.modules, self.cfg)
+        return everything(rec.base, self._folders(rec), self.page.engine.stim.modules, self.cfg).shown()
 
     def open(self, rec) -> None:
         self.close()

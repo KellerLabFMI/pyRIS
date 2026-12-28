@@ -133,6 +133,21 @@ def test_an_output_that_is_not_entered_is_refused_for_real_lights_only():
 
 
 # ------------------------------------------------------------------ engine
+def test_it_says_that_a_laser_gives_its_light_late(run):
+    from pyris.drivers.laser.simulated import SimulatedLaser
+    e = run()
+    name = e.cfg["lights"][0]["name"]
+    laser = e.lights.lasers[name] = SimulatedLaser({"laser": {"max_power_mw": 10.0}})
+    laser.open()
+    e.cfg["photometry"]["power_mw"] = {name: 1.0}
+    for seconds, late in ((0.0, False), (10.0, True)):  # 10 s: as a Coherent OBIS
+        laser.START_S = seconds
+        e.lights_on()
+        assert laser.emission and any(text.startswith(f"{name}: ") and "late" in text for _, _, text in e.log) == late
+        e.lights_off()
+        assert not laser.emission
+
+
 def test_a_recording_has_the_raw_signals_and_one_trace_for_each_light(run, tmp_path):
     e = run()
     assert not e.lights.is_on  # never by itself
@@ -182,6 +197,28 @@ def test_lights_go_off_when_the_board_of_the_inputs_fails(run, monkeypatch):
     monkeypatch.setattr(e.device, "read", broken)
     until(lambda: not e.lights.is_on and not e.listening)
     assert any("cable" in text for _, level, text in e.log if level == "ERROR")
+
+
+def test_lights_stay_off_when_listening_begins_again_by_itself(run, monkeypatch):
+    e, faults = run(), [1]
+    e.WAITS_S, read = (0.0,) * 3, e.device.read
+    e.lights_on()
+    monkeypatch.setattr(e.device, "read", lambda: 1 / faults.pop() and 1 / 0 if faults else read())
+    until(lambda: any("Listening again" in text for *_, text in e.log) and e.listening)
+    until(lambda: any("Switch them on again" in text for _, level, text in e.log if level == "ERROR"))
+    assert not e.lights.is_on
+    e.lights_on()  # and that works
+    until(lambda: e.recordings)
+    assert not e.recordings[-1]["problems"]
+
+
+def test_lights_go_off_if_their_pulses_cannot_be_looked_at(run, monkeypatch):
+    """The recording goes on: it does not need the live traces."""
+    e = run()
+    e.lights_on()
+    monkeypatch.setattr(e._demux, "feed", lambda block: 1 / 0)
+    until(lambda: not e.lights.is_on)
+    assert e.listening and any("no pulses of" in text for *_, text in e.log)
 
 
 def test_a_copy_that_does_not_arrive_switches_the_lights_off_and_the_recorder_goes_on(run):

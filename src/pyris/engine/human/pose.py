@@ -20,6 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .. import foreign
 from ..behaviour.video import library as videos
 from ..ephys.trace import Timed
 
@@ -38,12 +39,11 @@ def is_result(path) -> bool:
     path = Path(path)
     try:
         if path.suffix.lower() == ".h5":
-            import h5py
-            with h5py.File(path, "r") as f:
+            with foreign.open_h5(path) as f:
                 return "df_with_missing" in f
         with open(path, encoding="utf-8", newline="") as f:
             return f.readline().startswith("scorer,")
-    except (OSError, UnicodeDecodeError):
+    except (OSError, ValueError):  # also UnicodeDecodeError
         return False
 
 
@@ -55,8 +55,7 @@ class _Names(pickle.Unpickler):
 
 
 def _read_h5(path: Path) -> tuple[list[tuple], np.ndarray]:
-    import h5py
-    with h5py.File(path, "r") as f:
+    with foreign.open_h5(path) as f:
         if "df_with_missing/table" not in f:
             raise ValueError(f"{path.name} is no result of DeepLabCut that this can read. Save it as .csv there.")
         table = f["df_with_missing/table"]

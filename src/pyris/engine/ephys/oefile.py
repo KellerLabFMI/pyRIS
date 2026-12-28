@@ -29,6 +29,7 @@ import numpy as np
 
 from .. import savefile
 from ..endings import raw_beside, said
+from ..growing import GrowingFile
 
 GUI_VERSION = "0.6.7"  # whose layout this is
 HEAD = 128  # bytes, the same for every length
@@ -41,51 +42,6 @@ def format_of(about: dict) -> np.dtype:
     if name not in ("int16", "float32"):
         raise ValueError(f"samples of the format {name} are not known")
     return np.dtype(name).newbyteorder("<")
-
-
-class GrowingFile:
-    """A file that only gets longer. An append that failed counts as not done: the next one begins at the same place, also when the file had to be
-    opened again for it."""
-
-    def __init__(self, path):
-        self.path, self.size = Path(path), 0
-        self._file = open(self.path, "xb", buffering=0)  # never over an older file
-
-    def append(self, data) -> None:
-        data = memoryview(data).cast("B")
-        self._put(self.size, data)
-        self.size += len(data)
-
-    def _put(self, at: int, data) -> None:
-        try:
-            if self._file is None:
-                self._file = open(self.path, "r+b", buffering=0)
-            self._file.seek(at)
-            done = 0
-            while done < len(data):
-                if not (n := self._file.write(data[done:])):
-                    raise OSError(f"{self.path.name}: the disk takes no more")
-                done += n
-        except OSError:
-            self._drop()  # after a server was gone the handle is of no use any more
-            raise
-
-    def _drop(self) -> None:
-        file, self._file = self._file, None
-        if file is not None:
-            try:
-                file.close()
-            except OSError:
-                pass
-
-    def close(self) -> None:
-        if self._file is None:
-            self._file = open(self.path, "r+b", buffering=0)
-        try:
-            self._file.truncate(self.size)  # what an append that failed has left
-            os.fsync(self._file.fileno())
-        finally:
-            self._drop()
 
 
 class GrowingNpy(GrowingFile):

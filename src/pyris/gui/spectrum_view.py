@@ -3,6 +3,8 @@ the laser line, on a linear or logarithmic (optical density) scale, with a reado
 
 from __future__ import annotations
 
+import html
+
 import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -321,5 +323,5 @@ class SpectrumExplorer(QtWidgets.QWidget):
                 continue
             v = float(y[i])
             od = f" (OD {-np.log10(max(v, 1e-12)):.1f})" if v < 0.01 else ""
-            parts.append(f"<span style='color:{color}'>{name}</span> {v:.3f}{od}")
+            parts.append(f"<span style='color:{color}'>{html.escape(name)}</span> {v:.3f}{od}")
         self.readout.setText(" · ".join(parts))

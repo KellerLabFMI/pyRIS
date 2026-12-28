@@ -24,6 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..growing import Pieces
 from .eyefile import EyeWriter, _File, about_of, read_eye
 
 MISSING = "The library for videos is not installed. In the folder of pyRIS: uv sync --extra behaviour-camera. Or save the images uncompressed (.eye)."
@@ -49,28 +50,37 @@ class AviWriter:
         self._rate, self._quality = Fraction(rate or RATE).limit_denominator(1000), str(int(quality))
         self._file = _File(path)
         try:
-            self._times = _File(times)
+            self._times = _File(times, b"saved,image,ms,clock_ms\r\n")
         except OSError:
-            self._file.close()
-            self._file.path.unlink()  # nothing is in it
+            self._file.discard()
             raise
-        self._times._put(b"saved,image,ms,clock_ms\r\n")
+        self._pieces, self._made = Pieces(), False  # _made: the image is in the video already, and only the disk did not take it
         self._video = None
 
     @property
     def bytes(self) -> int:
-        return self._file._file.tell()
+        return self._file.bytes
 
     def _open(self, h: int, w: int) -> None:
         self._shape = h, w
         H, W = h + h % 2, w + w % 2  # the format wants even numbers: a last row or column is there twice then
         self._planes = np.full((H * 3 // 2, W), 128, np.uint8)  # brightness, and below it the colours: none
-        self._video = self._av.open(self._file._file, "w", format="avi", options={"flush_packets": "1"})
+        self._video = self._av.open(self._pieces, "w", format="avi", options={"flush_packets": "1"})
         self._stream = s = self._video.add_stream("mjpeg", rate=self._rate, options={"qmin": self._quality, "qmax": self._quality})
         c = s.codec_context
         c.width, c.height, c.pix_fmt, c.color_range, c.thread_count = W, H, "yuvj420p", 2, 1  # 2: grey values from 0 to 255, not 16 to 235
 
     def write(self, image: np.ndarray, ms: float, clock_ms: float, index: int) -> None:
+        """An image that the disk did not take (OSError) can be given again."""
+        if not self._made:
+            self._make(image)
+            self._made = True
+        self._pieces.put_into(self._file._file)  # to Windows at once
+        self._times._put(f"{self.images},{index},{ms:.3f},{clock_ms:.3f}\r\n".encode())
+        self._made = False
+        self.images += 1
+
+    def _make(self, image: np.ndarray) -> None:
         if image.dtype != np.uint8 or image.ndim != 2:
             raise ValueError(f"{image.dtype} {image.shape} is not an image of the behaviour camera")
         if self._video is None:
@@ -91,10 +101,7 @@ class AviWriter:
         try:
             self._video.mux(self._stream.encode(frame))
         except self._av.FFmpegError as error:
-            raise OSError(str(error)) from error
-        self._file._put()  # to Windows at once
-        self._times._put(f"{self.images},{index},{ms:.3f},{clock_ms:.3f}\r\n".encode())
-        self.images += 1
+            raise RuntimeError(f"the image cannot be put into the video: {error}") from error
 
     def close(self) -> None:
         try:
@@ -104,6 +111,7 @@ class AviWriter:
                     video.mux(self._stream.encode(None))
                 finally:
                     video.close()
+            self._pieces.put_into(self._file._file)
         except self._av.FFmpegError as error:
             raise OSError(str(error)) from error
         finally:

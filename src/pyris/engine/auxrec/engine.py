@@ -22,6 +22,7 @@ import shutil
 import socket
 import threading
 import time
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -32,9 +33,11 @@ from ..config import check_save_folder, resolve_path, save_session
 from ..events.control import BehaviourEvents
 from ..endings import raw_ending, said
 from ..files import check_folders
+from ..growing import Insist
 from ..journal import commands
 from ..licks.control import LickTraining
 from ..notes import Notes, are_tests
+from ..resources import share_of_memory
 from ..shutdown import Checklist, NotUsed
 from ..startup import StartsUp
 from ..triggers.link import Giver, Others, Taker
@@ -55,6 +58,10 @@ from .stim import AuxStim
 FOLLOWS_S = 1.0  # the signal low for less: next file of the same recording (pyRIS makes a gap of 10 ms)
 SHOWN_S = 60.0  # kept for the display
 SHOWN_HZ = 2000.0  # and at most about so many values per second: drawing must not hold up the reading
+
+
+class _NoRoom(Exception):
+    """The disk takes nothing, and the memory for what waits is nearly full."""
 
 
 class _File:
@@ -95,7 +102,10 @@ def _claim(file: Path) -> bool:
 @commands(but=("wait_ready", "read_leader", "leader_state", "link_state", "folder", "latest", "input_problem", "current_name", "current_stack_id",
                "outputs", "wave_limits"))
 class AuxRecEngine(StartsUp):
-    QUEUE_S = 30.0  # blocks that may wait for the disk; the driver holds analog_in.buffer_s more
+    QUEUE_S, QUEUE_BYTES = 30.0, 5e8  # blocks that may wait for the disk, the larger of the two; the driver holds analog_in.buffer_s more
+    LAST_S = 20.0  # when listening has ended, a disk that takes nothing for so long is given up
+    WAITS_S = (1.0, 5.0, 20.0)  # before each try to listen again after the board has stopped by itself
+    GOOD_S = 60.0  # a board that went on for so long afterwards gets all these tries again
     # what closing in the middle of a recording, or a start shortly before, does to a file
     NO_FAULT = ("listening was stopped", "listening started", "listening had only just started")
     LOOK_S = 5.0  # try again to read the main program's file
@@ -124,8 +134,13 @@ class AuxRecEngine(StartsUp):
         self._shown_rate = 1.0
         self._at = 0  # samples since the start of listening
         self._halt = threading.Event()
+        self._over = threading.Event()  # listening was ended by someone, not by a fault
+        self._tried, self._came_back = 0, -float("inf")  # tries to listen again, and when one worked
+        self._told: set[str] = set()  # what has failed beside the recording since listening began
+        self._changing = threading.RLock()  # listening begins or ends
         self._threads: list[threading.Thread] = []
         self._finish: queue.Queue = queue.Queue()
+        self._at_end = Insist(lambda text: self._msg(text, "WARN"), lambda: True, "The files of the last recording", "It is tried again", self.LAST_S)
         self._finisher = threading.Thread(target=self._finish_loop, name="finish files", daemon=True)
         self._finisher.start()
         self.simulated = drivers.is_simulated(cfg, "analog_in")
@@ -260,6 +275,12 @@ class AuxRecEngine(StartsUp):
     # ------------------------------------------------------------------ commands
     def listen(self) -> None:
         """Start listening. ValueError or RuntimeError if that is not possible."""
+        with self._changing:
+            self._over.clear()
+            self._tried = 0
+            self._listen()
+
+    def _listen(self) -> None:
         if self.listening or self._recording:
             return
         if self.device is None:
@@ -292,9 +313,10 @@ class AuxRecEngine(StartsUp):
                 self._rest = np.zeros((0, len(self.cfg["channels"])))
                 self._ring = np.full((max(1, round(self._shown_rate * SHOWN_S)), len(self.cfg["channels"])), np.nan)
                 self._at = 0
+            self._told.clear()
             self._halt = halt = threading.Event()
             self._block = self.device.block  # as it is written; read() can give smaller ones
-            blocks: queue.Queue = queue.Queue(maxsize=max(10, round(self.QUEUE_S * rate / self._block)))
+            blocks: queue.Queue = queue.Queue(maxsize=max(10, round(self.QUEUE_S * rate / self._block), self._room(rate)))
             self.listening = True
             self._threads = [threading.Thread(target=self._look_before, args=(halt,), name="leader", daemon=True),
                              threading.Thread(target=self._read_loop, args=(halt, blocks), name="read board", daemon=True),
@@ -308,8 +330,40 @@ class AuxRecEngine(StartsUp):
             raise
         self._msg("Listening.")
 
+    def _room(self, rate: float) -> int:
+        """Blocks that the memory has room for."""
+        return int(min(self.QUEUE_BYTES, share_of_memory()) / (8 * self._block * len(self.cfg["channels"])))
+
+    def _listen_again(self) -> None:
+        """The board has stopped by itself. The recording has ended there; the next one must not be lost as well. In a thread that may wait."""
+        if time.monotonic() - self._came_back > self.GOOD_S:
+            self._tried = 0
+        while self._tried < len(self.WAITS_S):
+            self._tried += 1
+            if self._over.wait(self.WAITS_S[self._tried - 1]):
+                return
+            with self._changing:
+                if self._over.is_set() or self.listening:
+                    return
+                try:
+                    if self._tried > 1:  # it may have been without its cable
+                        self.device.close()
+                        self.device.open()
+                    self._listen()
+                except Exception as error:
+                    self._msg(f"Listening could not begin again: {error}", "WARN")
+                    continue
+                self._came_back = time.monotonic()
+                self._told_again()
+                return
+        self._msg("The board does not come back: nothing is recorded any more. Look at its cable, then press Listen.", "ERROR")
+
+    def _told_again(self) -> None:
+        self._msg("Listening again. Look at the last recording: it ended when the board stopped, as did stimulation and training.", "WARN")
+
     def stop(self) -> None:
         """Stop listening. A running recording ends here and is kept. Returns at once."""
+        self._over.set()
         self._halt.set()
 
     def use_channels(self, channels: list, trigger: dict) -> None:
@@ -524,7 +578,7 @@ class AuxRecEngine(StartsUp):
             block = parts[0] if len(parts) == 1 else np.concatenate(parts)
             parts.clear()
             blocks.put(block, timeout=5)
-            self._show(block)
+            self._beside("The live traces", self._show, block)
         try:
             while not halt.is_set():
                 if self.host is not None and self.simulated:
@@ -548,8 +602,8 @@ class AuxRecEngine(StartsUp):
                 since = self.stim.recording_since
                 self.events.feed(block, self.device.rate, since)
                 if self.giver is not None:
-                    self.giver.give(block, first, since)
-                self.outside.feed(block, self.device.rate, since)
+                    self._beside("Sharing the data with other computers", self.giver.give, block, first, since)
+                self._beside("What comes from outside", self.outside.feed, block, self.device.rate, since)
                 first += len(block)
                 self.training.feed(block)
                 parts.append(block)
@@ -581,6 +635,15 @@ class AuxRecEngine(StartsUp):
             blocks.put(reason)  # what was read before is still written
             if reason:
                 self._msg(f"Not listening any more: {reason}", "ERROR")
+
+    def _beside(self, what: str, do, *args) -> None:
+        """What is not the recording never ends it."""
+        try:
+            do(*args)
+        except Exception as error:
+            if what not in self._told:
+                self._told.add(what)
+                self._msg(f"{what}: {type(error).__name__}: {error}. The recording is not affected.", "ERROR")
 
     def _show(self, block):
         """At a high rate only the lowest and the highest value of each short time is kept, so that no pulse is missed."""
@@ -614,6 +677,22 @@ class AuxRecEngine(StartsUp):
     def _write_loop(self, blocks, rate):
         r, trigger = self.cfg["recorder"], self.cfg["trigger"]
         names = [c["name"] for c in self.cfg["channels"]]
+        insist = Insist(lambda text: self._msg(text, "WARN"), self._halt.is_set, "The samples", give_up_s=self.LAST_S)
+
+        def again(do):
+            """Until it works, as long as there is room for what comes in meanwhile."""
+            def once():
+                try:
+                    return do()
+                except FileExistsError:
+                    raise
+                except OSError as error:
+                    if blocks.qsize() > 0.9 * blocks.maxsize:
+                        raise _NoRoom(str(error)) from error
+                    raise
+            return insist(once, self._saves_to)
+        self._again = again
+        why = ""
         cut = Splitter(names.index(trigger["channel"]), float(trigger["threshold_v"]), 0, 0, round(FOLLOWS_S * rate))
         try:
             while not isinstance(block := blocks.get(), str):
@@ -627,15 +706,17 @@ class AuxRecEngine(StartsUp):
                         self._files[part].look.fell.set()
                     else:
                         self._end(part)
+            why = block
             for part in list(self._files):
                 f = self._files[part]
-                why = block or "listening was stopped"
+                because = block or "listening was stopped"
                 if part.fall is None:
-                    f.problems.append(f"ended before the signal went low: {why}")
+                    f.problems.append(f"ended before the signal went low: {because}")
                 else:
-                    f.problems.append(f"less than the set time after the signal: {why}")
+                    f.problems.append(f"less than the set time after the signal: {because}")
                 self._end(part)
-        except Exception as error:  # not expected: nothing is recorded from here on, so it has to be seen
+        except Exception as error:  # not expected
+            why = f"{type(error).__name__}: {error}"
             self._msg(f"Recording has failed: {type(error).__name__}: {error}", "ERROR")
             self._halt.set()
             for part in list(self._files):
@@ -645,6 +726,8 @@ class AuxRecEngine(StartsUp):
                 pass
         finally:
             self.listening = False
+            if why and not why.startswith("The disk") and not self._over.is_set():
+                threading.Thread(target=self._listen_again, name="listen again", daemon=True).start()
 
     def _begin(self, part, rate):
         f = self._files[part] = _File(part, rate, self.cfg)
@@ -670,11 +753,11 @@ class AuxRecEngine(StartsUp):
             if (self._saves_to / f"{f.base}.ach").exists():
                 continue
             try:
-                f.writer = LvdWriter(self._saves_to / f"{f.base}{f.raw}", rate, len(f.channels), f.started,
-                                     float(self.cfg["analog_in"]["range_v"]))
+                f.writer = self._again(partial(LvdWriter, self._saves_to / f"{f.base}{f.raw}", rate, len(f.channels), f.started,
+                                               float(self.cfg["analog_in"]["range_v"])))
             except FileExistsError:
                 continue
-            except OSError as error:
+            except (OSError, _NoRoom) as error:
                 self._failed(f, error)
         self.current, self.saved_s = f.base, 0.0
         if f.writer is not None:
@@ -688,8 +771,8 @@ class AuxRecEngine(StartsUp):
     def _write(self, f, data):
         if not f.failed:
             try:
-                f.writer.write(data if f.columns is None else data[:, f.columns])
-            except OSError as error:
+                self._again(partial(f.writer.write, data if f.columns is None else data[:, f.columns]))
+            except (OSError, _NoRoom) as error:
                 self._failed(f, error)
         if f.failed:
             f.missing += len(data)
@@ -774,12 +857,13 @@ class AuxRecEngine(StartsUp):
             f.problems.append(f"the times of the stimulation could not be written: {error}")
 
     def _complete(self, f):
+        again = self._at_end
         vr, vr_start = self._vr_lines(f)
         folder, temporary, samples = self._saves_to, f.base, 0
         if f.writer is not None:
             folder, samples = f.writer.path.parent, f.writer.samples
             try:
-                f.writer.close()
+                again(f.writer.close)
             except OSError as error:
                 f.problems.append(f"the file could not be completed: {error}")
         if f.missing:
@@ -794,7 +878,7 @@ class AuxRecEngine(StartsUp):
                 f.problems.append(f"there are files of {name} already, they were not touched")
             else:
                 try:
-                    savefile.replace(f.writer.path, folder / f"{name}{f.raw}")
+                    again(partial(savefile.replace, f.writer.path, folder / f"{name}{f.raw}"))
                     f.base = name
                 except OSError as error:
                     (folder / f"{name}.ach").unlink(missing_ok=True)
@@ -823,7 +907,7 @@ class AuxRecEngine(StartsUp):
                 more = {}
                 f.problems.append(f"it is saved, but could not be worked on: {error}")
             try:
-                write_ach(folder / f"{f.base}.ach", {**self.cfg, "channels": f.channels}, f.rate, number, socket.gethostname().lower(), {
+                again(partial(write_ach, folder / f"{f.base}.ach", {**self.cfg, "channels": f.channels}, f.rate, number, socket.gethostname().lower(), {
                     "trigger_channel": trigger["channel"], "trigger_threshold": trigger["threshold_v"],
                     "samples": samples, "samples_before_trigger": f.part.rise - f.part.first,
                     "samples_trigger_high": "" if f.part.fall is None else f.part.fall - f.part.rise,
@@ -831,7 +915,7 @@ class AuxRecEngine(StartsUp):
                     "problems": "; ".join(f.problems),
                     **({"raw_ending": own} if (own := said(f.raw, ".lvd")) else {}),
                     **({"channels_not_saved": ", ".join(f.left_out)} if f.left_out else {}), **more, **trained, **vr_start,
-                    **{f"stim.{k}": words for k, words in (stim.settings if stim else {}).items()}}, vr)
+                    **{f"stim.{k}": words for k, words in (stim.settings if stim else {}).items()}}, vr))
             except OSError as error:
                 f.problems.append(f"the .ach file could not be written: {error}")
         self._save_pulses(f, folder)

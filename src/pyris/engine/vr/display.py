@@ -17,11 +17,13 @@ import queue
 import time
 
 from ... import drivers
+from ..workers import _program_gone
 from .noise import SparseNoise
 from .settings import FOLLOWS, analog_lines, digital_lines, key_of
 from .stimuli import GREY, Position, Sequence, screen_picture, stripes_picture, tunnel_picture
 from .tunnels import LFMTunnel, Tunnel2D
 
+LOOK_S = 1.0  # how often it looks whether pyRIS is still there
 KINDS = ("vr_screen", "vr_position", "vr_marker")
 NUMBERS = ("pictures", "late", "rate_hz", "units", "volts", "shown", "on", "condition", "showing", "slowest_ms", "spread_v",
            "heading_deg", "length", "interval_s", "at")  # at: when they were written (perf_counter)
@@ -176,11 +178,16 @@ class Display:
     # ------------------------------------------------------------------ the loop
     def loop(self) -> None:
         self.open()
-        last, running = time.perf_counter(), True
+        last = looked = time.perf_counter()
+        running = True
         while running:
+            if time.perf_counter() - looked > LOOK_S:
+                looked = time.perf_counter()
+                if _program_gone():  # it has crashed: nobody could end the picture, or use the screens and the board again
+                    return
             try:
                 while running:
-                    running = self._command(*self.commands.get(block="vr_screen" not in self.devices))
+                    running = self._command(*self.commands.get("vr_screen" not in self.devices, LOOK_S))
             except queue.Empty:
                 pass
             if not running or "vr_screen" not in self.devices:

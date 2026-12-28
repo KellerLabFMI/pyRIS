@@ -263,7 +263,6 @@ def test_a_file_of_photons(tmp_path):
     w = ptu.PtuWriter(path, unit, {"pixels": 750, "lines": 400, "segments": []})
     w.write(records[:10])
     w.write(records[10:])
-    w.f.flush()
     assert sum(len(r) for r in ptu.read_records(path)) == 3_000_000  # as after a crash
     w.close({"pixels": 750, "lines": 400, "segments": [[0, 5, None]]}, 12.5e-9)
     tags, _ = ptu.read_header(path)

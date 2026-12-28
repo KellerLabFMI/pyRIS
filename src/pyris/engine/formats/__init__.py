@@ -20,6 +20,8 @@ import weakref
 from importlib import import_module
 from pathlib import Path
 
+from .. import foreign
+
 KINDS = {".czi": ("Zeiss CZI", "zeiss"), ".lsm": ("Zeiss LSM", "tiff"), ".nd2": ("Nikon ND2", "nikon"), ".lif": ("Leica LIF", "leica"),
          ".lof": ("Leica LOF", "leica"), ".oib": ("Olympus OIB", "olympus"), ".oif": ("Olympus OIF", "olympus"), ".ims": ("Imaris", "imaris"),
          ".mesc": ("Femtonics MESc", "femtonics"), ".mes": ("Femtonics MES", "femtonics_mes"),
@@ -60,10 +62,9 @@ def is_recorded(path) -> bool:
     try:
         key = str(path), path.stat().st_mtime_ns
         if key not in _ours:
-            import h5py
-            with h5py.File(path, "r") as f:
+            with foreign.open_h5(path) as f:
                 _ours[key] = "general/pyris/settings" in f
-    except OSError:
+    except (OSError, ValueError):
         return False
     return _ours[key]
 

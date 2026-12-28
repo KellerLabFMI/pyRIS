@@ -30,7 +30,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .endings import raw_beside
+from .endings import raw_beside, raw_ending
 from .savefile import replace
 from .widfile import HEADER, WidReader, WidWriter, read_wii
 
@@ -174,7 +174,7 @@ def h5_to_wid(h5_path, wid_path=None) -> Path:
     h5_path = Path(h5_path)
     wid_path = Path(wid_path) if wid_path else None
     with h5py.File(h5_path, "r") as f:
-        wid_path = wid_path or h5_path.with_suffix(f".{f.attrs.get('Raw_ending', 'wid')}")
+        wid_path = wid_path or h5_path.with_suffix(raw_ending({"raw_ending": f.attrs.get("Raw_ending")}, ".wid"))
         if wid_path.exists():
             raise FileExistsError(f"{wid_path} is there already, and stays as it is.")
         part = wid_path.with_name(wid_path.name + ".partial")
