@@ -74,3 +74,11 @@ def test_pages_that_the_code_names():
             if not (DOCS / page).is_file():
                 wrong.append(f"{file}: docs/{page}")
     assert not wrong, "\n".join(wrong)
+
+
+def test_words_for_who_is_recorded():
+    """Human EEG and human recordings, not "of people"; who is recorded is the participant."""
+    old = re.compile(r"\b(EEG|recordings|fMRI|videos?) (of|from) (people|a person)\b|\bstimuli for (people|a person)\b|\bamplifiers? for people\b", re.IGNORECASE)
+    found = [f"{page.relative_to(ROOT)}: {m.group()}" for page in [ROOT / "README.md", *sorted(DOCS.glob("**/*.md"))]
+             for m in old.finditer(page.read_text(encoding="utf-8"))]
+    assert not found, "\n".join(found)
