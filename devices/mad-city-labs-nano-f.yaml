@@ -1,0 +1,16 @@
+name: Mad City Labs Nano-F with a Nano-Drive
+what: "Objective scanner of Mad City Labs, 100, 200 or 450 µm, and its controller, which follows an analog voltage"
+kind: piezo
+driver: voltage
+automatic: false
+settings: {}
+details:
+  Connection: "analog output of the board that moves the mirrors, to the analog input of the controller"
+  Travel: "Nano-F100: 100 µm; F200: 200 µm; F450: 450 µm"
+  Resonance: "450 to 600 Hz without a load, F450: 240 Hz"
+  µm per volt: "10, 20 or 45 if its input of 0 to 10 V is the whole travel. Measure it"
+limits:
+  - "The usual input is 0 to 10 V, others can be ordered: look at the papers that came with yours."
+  - "Which way the focus goes with more volts is not in the maker's documents: look at it with nothing under the objective."
+  - "It does not tell pyRIS where it is: the depth is what its voltage should give."
+source: https://www.madcitylabs.com/nanofseries.html

@@ -128,7 +128,7 @@ diagram says how wide the focus is, and how deep it is with a pinhole of about 1
 - The beam is not dark while the mirrors turn round. For that, and for a Vortran Stradus, use a modulator: a Pockels cell, an AOM, or the input of the laser for a
   voltage (devices **Pockels cell** and **AOM**).
 
-**Piezo.** It is a module of the setup: in **New setup** or **Change setup**, choose **Piezo for the focus**, or **None** to take it out.
+**Piezo.** It is a module of the setup: in **New setup** or **Change setup**, choose your piezo from the list (Physik Instrumente, Thorlabs, nPoint, Mad City Labs, piezosystem jena, Queensgate, Prior, ASI), **Piezo for the focus** for any other whose controller follows a voltage, or **None** to take it out.
 
 | | With a piezo | Without a piezo |
 |---|---|---|

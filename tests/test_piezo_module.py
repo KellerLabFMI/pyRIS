@@ -6,6 +6,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from pyris import drivers  # noqa: E402
 from pyris.drivers import catalogue, needs  # noqa: E402
 from pyris.engine import newrig  # noqa: E402
 from pyris.engine.config import REPO_ROOT, load_config, read_yaml  # noqa: E402
@@ -47,6 +48,17 @@ def test_a_new_setup_has_none_until_it_is_added(cfg):
     assert asked()
     add(cfg)
     assert not asked()
+
+
+@pytest.mark.parametrize("device", [d.id for d in drivers.devices().values() if d.kind == "piezo"])
+def test_every_piezo_can_be_added_and_none_suggests_how_far_it_goes(cfg, device):
+    newrig.choose(cfg, "piezo", device)
+    here = places(cfg)
+    assert with_piezo(cfg) and all(here[p].value(cfg) is None for p in (OUTPUT, SCALE, WAY))
+    low, high = cfg["piezo"]["limit_v"]
+    assert 0 <= low < high <= 10
+    newrig.enter(cfg, here[OUTPUT], "ao2")
+    assert cfg["scanner"]["piezo"] == "ao2"
 
 
 def test_what_is_taken_out_leaves_nothing_behind(cfg):

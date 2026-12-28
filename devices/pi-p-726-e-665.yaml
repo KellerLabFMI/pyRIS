@@ -1,0 +1,17 @@
+name: PI P-726 PIFOC with an E-665 or E-625
+what: "Objective scanner of Physik Instrumente for heavy objectives, 100 µm, and its controller, which follows an analog voltage"
+kind: piezo
+driver: voltage
+automatic: false
+settings: {}
+details:
+  Connection: "analog output of the board that moves the mirrors, to the analog input of the controller"
+  Travel: "100 µm"
+  Resonance: "1120 Hz without a load, 560 Hz with an objective of 210 g"
+  µm per volt: "10 with servo on (0 to 10 V are the whole travel); with servo off less, and not exactly. Measure it"
+limits:
+  - "Which way the focus goes with more volts is not in the maker's documents: look at it with nothing under the objective."
+  - "The servo switch of the controller changes the µm per volt: measure again after it was moved."
+  - "The controller takes -2 to 12 V. More than 0 to 10 V wears out the piezo."
+  - "It does not tell pyRIS where it is: the depth is what its voltage should give."
+source: https://a.storyblok.com/f/290156928914344/x/043858e225/p-726-datasheet-en.pdf
