@@ -1,6 +1,6 @@
 """Coherent Chameleon (Ultra, Vision) over a serial port. The laser is never switched on or off from here, only tuned and its shutter moved.
 
-Commands: public programs that run this laser, not its manual: github.com/ScopeFoundry/HW_chameleon_laser, williamstoy/chameleon-calibration,
+Commands: the operator's manual of the Chameleon Ultra, Vision and Vision S (Coherent 1313538, tables 5-1 to 5-6), compared with public programs that run it: github.com/ScopeFoundry/HW_chameleon_laser, williamstoy/chameleon-calibration,
 SWC-Advanced-Microscopy/LaserControl, SweepMe/instrument-drivers, anegrean/DAQLab and ACQ4. They agree on ?VW (wavelength), ?TS (0: tuned) and ?MDLK
 (0: off, 1: mode-locked, 2: continuous). It has no command for its name in there, so it is recognised by a sensible wavelength.
 
@@ -48,7 +48,8 @@ class Chameleon(ImagingLaser):
         """Its answer, without the command and the prompt that it may repeat."""
         self.port.reset_input_buffer()
         self.port.write((text + "\r\n").encode("ascii"))
-        answer = self.port.readline().decode("ascii", errors="replace").replace("CHAMELEON>", "").strip()
+        answer = self.port.readline().decode("ascii", errors="replace").strip()
+        answer = re.sub(r"^chameleon>\s*", "", answer, flags=re.I)
         if "error" in answer.lower():
             raise RuntimeError(f"the laser answered {answer!r} to {text}")
         return answer.removeprefix(text).strip()

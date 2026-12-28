@@ -185,6 +185,8 @@ class OptoTab(QtWidgets.QWidget):
         self.et.itemChanged.connect(self._events_edited)
         for table in (self.tt, self.et):  # every heading can be read in full
             table.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
+        tables.widen(self.tt, T_COLS.index("name"))
+        self.et.horizontalHeader().setStretchLastSection(True)
         for k in () if targets else ("targets", "dwell_us"):
             self.et.setColumnHidden(E_COLS.index(k), True)
         el.addWidget(self.et)

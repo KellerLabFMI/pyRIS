@@ -961,6 +961,27 @@ wheels = [
 ]
 
 [[package]]
+name = "ptufile"
+version = "2026.11.18"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/92/1c/f53c111fda8238df53648702abaff03a0b4c65c6ccb04f58c4b461dcdb55/ptufile-2026.11.18.tar.gz", hash = "sha256:45107439aee1bda4ebc4ca0be39fbf753e064f05b8339286d609019327c31d3f", size = 78428, upload-time = "2026-11-18T04:58:05.003Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/cc/09/a39f5fbc714bd00125fe82c344b52fe08f67ae2c305ced88a916c45caf32/ptufile-2026.11.18-cp312-abi3-macosx_10_13_x86_64.whl", hash = "sha256:16b29e5669e1b6ea4f1f6f6b4b64402dca537f9692eb2048f8bcd9afd94dec38", size = 210449, upload-time = "2026-11-18T04:57:38.596Z" },
+    { url = "https://files.pythonhosted.org/packages/56/f3/0a541af15b8bd45584c27c1f7d65792cfd362cb95cb31ca90758df8d84b4/ptufile-2026.11.18-cp312-abi3-macosx_11_0_arm64.whl", hash = "sha256:a10db66eddca639c004a039927a6944ae17e447060c33dd31c8eac4341bbb609", size = 201768, upload-time = "2026-11-18T04:57:39.926Z" },
+    { url = "https://files.pythonhosted.org/packages/eb/0a/10e8d789c6e6d9f9cee7e9f3eca4682e4776862401951f11809b8c9771fb/ptufile-2026.11.18-cp312-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:6cfec244697e8814926606c44f9ca5944eb8826f99fc7db70d7b2b2b7eda387d", size = 1258460, upload-time = "2026-11-18T04:57:41.195Z" },
+    { url = "https://files.pythonhosted.org/packages/6e/1a/ef7071bf434baf35c62892e3b63819ee8725ba3d4661321d592d5a0b8ce7/ptufile-2026.11.18-cp312-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:f2293d05044c8bed5cd179d082f8adb584b331c1ad7667b0ef90df87143f478b", size = 1265325, upload-time = "2026-11-18T04:57:42.316Z" },
+    { url = "https://files.pythonhosted.org/packages/43/c1/cd7a0ea97ff7274387fe3ca2b153dece5747c7e2ba52f3c4a8de5110c29e/ptufile-2026.11.18-cp312-abi3-pyemscripten_2025_0_wasm32.whl", hash = "sha256:bcc48a569f2199869ceeaeb707ba8f8e96358d37c012aaa37745bfeb1e742fb8", size = 102653, upload-time = "2026-11-18T04:57:43.471Z" },
+    { url = "https://files.pythonhosted.org/packages/29/42/99ec214ff1fa812f0fa20b1397f8cd50b8ea159ecf905ede0662fbafa3ba/ptufile-2026.11.18-cp312-abi3-pyemscripten_2026_0_wasm32.whl", hash = "sha256:401a0a89010bece70de14a06307a60a1676a466a29210f859545871ebc0bee5d", size = 102353, upload-time = "2026-11-18T04:57:44.44Z" },
+    { url = "https://files.pythonhosted.org/packages/28/9b/43d85a91f4b8a14912da7a80bcff32a8b9b8efd4a20ebcd8ead951703faa/ptufile-2026.11.18-cp312-abi3-pyemscripten_2026_5_wasm32.whl", hash = "sha256:5def4c1f1f2ae1ad792922b5a4ed688125aaca352ebaec48160c4c735cedc662", size = 101905, upload-time = "2026-11-18T04:57:45.393Z" },
+    { url = "https://files.pythonhosted.org/packages/18/81/08eef6b806709b3105dc0434827631c2b5203ae87294608655da15d480c4/ptufile-2026.11.18-cp312-abi3-win32.whl", hash = "sha256:c131d6f74772caaa3b1a7bdd6666403d918c47aa77e0c4ac21b155cbc5c5a396", size = 166601, upload-time = "2026-11-18T04:57:46.534Z" },
+    { url = "https://files.pythonhosted.org/packages/e3/f6/0093214a280046b1a3d68221f21ba1827a059e28a41b7f6f8c379c94a28d/ptufile-2026.11.18-cp312-abi3-win_amd64.whl", hash = "sha256:a74fcb0b2f26ae6a67936a77d8980a173cf848323a7618bb38bbcb74e9f28b68", size = 182724, upload-time = "2026-11-18T04:57:47.435Z" },
+    { url = "https://files.pythonhosted.org/packages/d2/ee/4eca15e50b4f1dadb90fe58cf0ba029fcb62f765dca0bf66fae444d69f3c/ptufile-2026.11.18-cp312-abi3-win_arm64.whl", hash = "sha256:112b31415905c6f9a113412e576ed5beacc4356e8d804dcf84b30950ff6a01ae", size = 161269, upload-time = "2026-11-18T04:57:48.591Z" },
+]
+
+[[package]]
 name = "pycbsdk"
 version = "10.9.1"
 source = { registry = "https://pypi.org/simple" }
@@ -1224,12 +1245,14 @@ dependencies = [
     { name = "nidaqmx" },
     { name = "numpy" },
     { name = "oiffile" },
+    { name = "ptufile" },
     { name = "pynwb" },
     { name = "pyqtgraph" },
     { name = "pyserial" },
     { name = "pyside6-essentials" },
     { name = "pyyaml" },
     { name = "scipy" },
+    { name = "sdtfile" },
     { name = "tifffile" },
 ]
 
@@ -1357,7 +1380,8 @@ requires-dist = [
     { name = "onnxruntime", marker = "extra == 'find-cells-spines'" },
     { name = "onnxruntime", marker = "extra == 'human-fmri-eeg'" },
     { name = "opencv-python-headless", marker = "extra == 'camera-miniscope'", specifier = ">=4.11" },
-    { name = "pco", marker = "extra == 'camera-pco'" },
+    { name = "pco", marker = "extra == 'camera-pco'", specifier = ">=2.6,<3" },
+    { name = "ptufile", specifier = ">=2026.11.18" },
     { name = "pycbsdk", marker = "extra == 'electrodes-blackrock'", specifier = ">=10.9,<11" },
     { name = "pylablib-lightweight", marker = "extra == 'camera-andor'", specifier = ">=1.4.3,<1.5" },
     { name = "pylablib-lightweight", marker = "extra == 'camera-hamamatsu'", specifier = ">=1.4.3,<1.5" },
@@ -1371,6 +1395,7 @@ requires-dist = [
     { name = "pyxdaq", marker = "extra == 'electrodes-xdaq'", specifier = ">=0.8,<0.9" },
     { name = "pyyaml" },
     { name = "scipy" },
+    { name = "sdtfile", specifier = ">=2026.12.4" },
     { name = "sensapex", marker = "extra == 'manipulator-sensapex'", specifier = ">=1.504.7,<1.505" },
     { name = "sounddevice", marker = "extra == 'person-stimuli'", specifier = ">=0.5,<0.6" },
     { name = "tifffile", specifier = ">=2026.12.12" },
@@ -1606,6 +1631,18 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/91/4c/075e4f66471bac101141ac739e9e135549be1bae584571bd03a530c056e1/scipy-1.18.1-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:d2924a03db38dc2e848bca2fe9f077dafb891480b91a00a0963a8cf86dfc31c1", size = 37480330, upload-time = "2026-08-21T23:24:19.608Z" },
     { url = "https://files.pythonhosted.org/packages/39/e7/979fd14e75008623df31ba70d6bb144700f68feadcea042021c06a05bf82/scipy-1.18.1-cp312-cp312-win_amd64.whl", hash = "sha256:5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2", size = 36658278, upload-time = "2026-08-21T23:24:25.463Z" },
     { url = "https://files.pythonhosted.org/packages/c7/0b/e1525354ff9d7d5feb6d1b31af6d14072e5c91e9607b421fa1ec889660b3/scipy-1.18.1-cp312-cp312-win_arm64.whl", hash = "sha256:d65d448389b8436493abcf629cc94ad0cf32aecaf06e1acca1de53cc795f2f12", size = 24400588, upload-time = "2026-08-21T23:24:30.579Z" },
+]
+
+[[package]]
+name = "sdtfile"
+version = "2026.12.4"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/e8/a7/aea8b09a7d80a203419e7af14c993e3900b03ed2c38d4241eae1dd6ffe20/sdtfile-2026.12.4.tar.gz", hash = "sha256:ddb6e8689470fa00798e4b5e3f78b5b51422a1da00f564f858e60f9c38389b35", size = 41983, upload-time = "2026-12-05T00:14:09.759Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/49/cc/4620ed3022cbdeb73d226e5f36d062410f13fe9c2febd98329e448113114/sdtfile-2026.12.4-py3-none-any.whl", hash = "sha256:ee6200766571df97a5d007944ccbccde002320753d3e2c73801be7aeaf52ddae", size = 38207, upload-time = "2026-12-05T00:14:08.704Z" },
 ]
 
 [[package]]

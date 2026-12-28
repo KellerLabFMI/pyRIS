@@ -367,6 +367,10 @@ def test_the_shutter_opens_only_when_the_mirrors_move(cfg, monkeypatch):
     class Scanner:
         problem = ""
         looks = 0
+        clock_mhz = None
+
+        def go(self):
+            did.append("go")
 
         def __init__(self):
             self.cfg = cfg
@@ -387,7 +391,7 @@ def test_the_shutter_opens_only_when_the_mirrors_move(cfg, monkeypatch):
     pulses = make_pulses(OptoPlan(events=[StimEvent(0.1, [], pulse_ms=5, freq_hz=10, n_pulses=2, power_mw=5)]), cfg, plan.line_rate_hz)[0]
     run = worker.Run({"plan": plan, "pulses": pulses}, Scanner(), digitizer, [], lambda *a: did.append(a))
     run.start()
-    assert did[:3] == ["armed", "moves", ("shutter", True, 4)] and len(did) == 3
+    assert did == ["armed", "moves", "go", ("shutter", True, 4)]
     assert run.dark >= 1 and run.scanner.pulses.on[0] == pulses.on[0] + run.dark * 40  # counted from the first frame with light
     run.display.close()
     did.clear()

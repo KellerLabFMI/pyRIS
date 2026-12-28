@@ -1,6 +1,6 @@
 """Spectra and filters: does a microscope set-up suit the fluorophores and opsin being used?
 
-Model (all curves on a 1 nm grid, 300-1300 nm: the lasers of the two-photon setups are beyond 900 nm):
+Model (all curves on a 1 nm grid, 300-1800 nm: lasers for two photons are beyond 900 nm, those for three at 1300 and 1700 nm):
   LED            Gaussian (centre, FWHM) from config `leds`
   filter         band-pass, long-pass, short-pass or multi-band: transmission `t_max` in the
                  bands with soft edges (`edge_nm` wide), `od` blocking outside; or measured
@@ -48,7 +48,7 @@ import yaml
 from .config import has_opto, read_yaml
 from .savefile import write_text
 
-WL = np.arange(300.0, 1301.0, 1.0)
+WL = np.arange(300.0, 1801.0, 1.0)
 
 # ---------------------------------------------------------------------------- built-in spectra
 # name: (kind, excitation peak, (ex sigma blue side, red side), emission peak, (em sigma blue, red),
@@ -96,6 +96,15 @@ _TWOPHOTON = {
     "mCherry": (1080, "Drobizhev 2011"),
 }
 TWOPHOTON_SIGMA = (45, 40)
+# Three-photon excitation: at which wavelengths it was measured or used for images (nm), and by whom. No curves: the spectra do not follow those for one
+# photon (red proteins are excited at 1300 nm into a higher state, Hontani 2021), so a peak with a guessed width would be wrong. Measured ones: a CSV.
+_THREEPHOTON = {
+    "EGFP": (((1300, 1340),), "Hontani 2021"),
+    "GCaMP6s / 6f (Ca-bound)": (((1300, 1340),), "GCaMP6s: Ouzounov 2017, Hontani 2021"),
+    "tdTomato": (((1300, 1360), (1650, 1700)), "Hontani 2021"),
+    "mCherry": (((1650, 1700),), "Hontani 2021; about 7 times weaker at 1340 nm"),
+    "mScarlet": (((1325, 1360),), "Thornton 2022"),
+}
 
 
 def _skew_gauss(peak, sig):
@@ -113,10 +122,16 @@ class Dye:
     source: str = "built-in (approximate)"
     note: str = ""
     ex2p: np.ndarray | None = None  # two-photon excitation over the wavelength of the laser, 1 at its peak; None: not known
+    ex3p: np.ndarray | None = None  # the same with three photons
+    seen3p: tuple = ()  # without such a curve: ((lowest, highest nm) at which it was excited with three photons, ...)
+    source3p: str = ""
 
     @property
     def ex2p_peak(self) -> float | None:
         return None if self.ex2p is None else float(WL[int(np.argmax(self.ex2p))])
+
+    def excited_by(self, photons: int) -> np.ndarray | None:
+        return {1: self.ex, 2: self.ex2p, 3: self.ex3p}[photons]
 
     @property
     def ex_peak(self) -> float:
@@ -139,6 +154,8 @@ def builtin_dyes() -> dict[str, Dye]:
             peak, source = _TWOPHOTON[name]
             out[name].ex2p = _skew_gauss(peak, TWOPHOTON_SIGMA)
             out[name].note = f"{note}; two-photon peak {peak} nm ({source}), width approximate".lstrip("; ")
+        if name in _THREEPHOTON:
+            out[name].seen3p, out[name].source3p = _THREEPHOTON[name]
     return out
 
 
@@ -184,13 +201,14 @@ def read_spectrum_csv(path) -> dict[str, np.ndarray]:
 
 def dye_from_csv(path, name: str | None = None, kind: str = "fluorophore") -> Dye:
     cols = read_spectrum_csv(path)
-    two = next((c for c in cols if re.search(r"(?<![0-9a-z])2p(?![0-9a-z])|two.?photon", c.lower())), None)
-    ex2p = cols.pop(two) if two else None
-    if ex2p is not None and ex2p.max() <= 0:
-        ex2p = None
-    if not cols:  # two-photon data alone
-        return Dye(name or Path(path).stem, kind, np.zeros_like(WL), None, f"imported from {Path(path).name}",
-                   ex2p=None if ex2p is None else ex2p / ex2p.max())
+    more = {}
+    for field_, words in (("ex2p", r"(?<![0-9a-z])2p(?![0-9a-z])|two.?photon"), ("ex3p", r"(?<![0-9a-z])3p(?![0-9a-z])|three.?photon")):
+        found = next((c for c in cols if re.search(words, c.lower())), None)
+        curve = cols.pop(found) if found else None
+        if curve is not None and curve.max() > 0:
+            more[field_] = curve / curve.max()
+    if not cols:  # data for several photons alone
+        return Dye(name or Path(path).stem, kind, np.zeros_like(WL), None, f"imported from {Path(path).name}", **more)
     ex = em = None
     for col, v in cols.items():
         low = col.lower()
@@ -206,8 +224,7 @@ def dye_from_csv(path, name: str | None = None, kind: str = "fluorophore") -> Dy
     ex = ex / max(ex.max(), 1e-12)
     if em is not None:
         em = em / max(em.max(), 1e-12)
-    return Dye(name or Path(path).stem, kind, ex, em, source=f"imported from {Path(path).name}",
-               ex2p=None if ex2p is None else ex2p / ex2p.max())
+    return Dye(name or Path(path).stem, kind, ex, em, source=f"imported from {Path(path).name}", **more)
 
 
 # ---------------------------------------------------------------------------- filters
@@ -241,6 +258,10 @@ class Component:
             for lo, hi in self.bands:
                 t = np.maximum(t, rise(float(lo)) * (1.0 - rise(float(hi))))
         return np.clip(self.t_max * t, floor, 1.0)
+
+    def known_at(self, nm: float) -> bool:
+        """Measured data end somewhere, often before 1300 nm: beyond, nothing is known. An edge or a band goes on."""
+        return not self.measured or min(m[0] for m in self.measured) <= nm <= max(m[0] for m in self.measured)
 
     def reflection(self) -> np.ndarray:
         """Dichroics: what is not transmitted is reflected (losses ignored)."""
@@ -582,17 +603,17 @@ def evaluate(cfg: dict, optics: dict, channels: list[dict], simultaneous: bool =
             row["items"].append(("idle", f"{row['led_name']} excites {dye.name} with two photons: excitation, crosstalk and the light that reaches the camera are not "
                                          "calculated. The filters must block the laser."))
             row["items"].append(("ok" if col >= 0.4 else "warning" if col >= 0.15 else "error",
-                                 f"Collection {100 * col:.0f}% of the emission (peak {dye.em_peak:.0f} nm)"))
+                                 f"Collection {100 * col:.0f} % of the emission (peak {dye.em_peak:.0f} nm)"))
             out.append(row)
             continue
         exc = _excitation(light, dye.ex)
         sig = exc * col
         row.update(excitation=exc, collection=col, signal=sig)
         row["items"].append(("ok" if exc >= 0.5 else "warning" if exc >= 0.2 else "error",
-                             f"Excitation {100 * exc:.0f}% of peak ({row['led_name']} on {dye.name}, "
+                             f"Excitation {100 * exc:.0f} % of peak ({row['led_name']} on {dye.name}, "
                              f"peak {dye.ex_peak:.0f} nm)"))
         row["items"].append(("ok" if col >= 0.4 else "warning" if col >= 0.15 else "error",
-                             f"Collection {100 * col:.0f}% of the emission (peak {dye.em_peak:.0f} nm)"))
+                             f"Collection {100 * col:.0f} % of the emission (peak {dye.em_peak:.0f} nm)"))
         cross = {}
         for other in present.values():
             if other.name == dye.name or other.em is None:
@@ -602,7 +623,7 @@ def evaluate(cfg: dict, optics: dict, channels: list[dict], simultaneous: bool =
         row["crosstalk"] = cross
         for name, x in cross.items():
             kind = "ok" if x < 0.05 else "warning" if x < 0.2 else "error"
-            row["items"].append((kind, f"Crosstalk from {name}: {100 * x:.1f}% of this channel's signal"))
+            row["items"].append((kind, f"Crosstalk from {name}: {of_signal(x)}"))
         leak = float((light * det).sum() / max(light.sum(), 1e-12))
         row["excitation_leak_od"] = _od(leak)
         row["items"].append(("ok" if leak < 1e-5 else "warning" if leak < 1e-3 else "error",
@@ -628,24 +649,29 @@ def evaluate(cfg: dict, optics: dict, channels: list[dict], simultaneous: bool =
             a = _excitation(paths.excitation[j], opsin.ex)
             kind = "ok" if a < 0.05 else "warning" if a < 0.2 else "error"
             notes.append((kind, f"{opsin.name} activation by imaging {cfg['leds'][j]['name']}: "
-                                f"{100 * a:.0f}% of peak"
+                                f"{100 * a:.0f} % of peak"
                                 + ("" if a < 0.05 else " (imaging light may drive the opsin)")))
         if lnm:
             k = int(round(lnm - WL[0]))
             a = float(opsin.ex[k]) if 0 <= k < len(WL) else 0.0
             notes.append(("ok" if a >= 0.5 else "warning" if a >= 0.2 else "error",
-                          f"{opsin.name} activation by the {lnm:.0f} nm laser: {100 * a:.0f}% of peak "
+                          f"{opsin.name} activation by the {lnm:.0f} nm laser: {100 * a:.0f} % of peak "
                           f"(peak {opsin.ex_peak:.0f} nm)"))
         for d in present.values():
             k = int(round((lnm or 0) - WL[0]))
             if lnm and 0 <= k < len(WL) and d.ex[k] > 0.2:
-                notes.append(("warning", f"The {lnm:.0f} nm laser also excites {d.name} ({100 * d.ex[k]:.0f}% of "
+                notes.append(("warning", f"The {lnm:.0f} nm laser also excites {d.name} ({100 * d.ex[k]:.0f} % of "
                                          f"peak): stimulation will show as fluorescence."))
     if any(d.source.startswith("built-in") for d in present.values()) or (opsin and opsin.source.startswith("built-in")):
         notes.append(("idle", "Built-in spectra are approximate (from published peaks). Import measured "
                               "spectra (CSV, for example from the FPbase spectra viewer) for exact numbers."))
     return {"channels": out, "notes": notes, "paths": paths, "dyes": dyes, "opsin": opsin, "laser_nm": lnm,
             "present": present}
+
+
+def of_signal(x: float) -> str:
+    """Crosstalk x times as large as the signal of the channel, in words."""
+    return f"{100 * x:.1f} % of this channel's signal" if x < 1 else f"{x:.3g} times this channel's signal" if x < 1000 else "far more than this channel's signal"
 
 
 def emission_at_cameras(cfg: dict, scope: dict, dyes: list, lit_leds: list, laser_lit: bool) -> dict:

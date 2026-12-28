@@ -1,6 +1,7 @@
 name: "Place in the virtual reality, y"
 what: "Place along the tunnel"
 kind: signal
+module: VR controller
 entry:
   channels:
     name: "VRypos"  # as in the lab's .ach files: the analysis looks for it

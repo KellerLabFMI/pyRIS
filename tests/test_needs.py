@@ -312,3 +312,24 @@ def test_a_modulator_that_the_board_switches():
     assert "3 analog outputs" in said(with_models(cfg, scanner="PCIe-6321"), kind="scanner")  # it has 2
     cfg["power"]["timed"] = False
     assert "3 analog outputs" not in said(cfg, kind="scanner")
+
+
+def test_a_laser_for_three_photons_needs_detectors_that_are_read_with_its_pulses():
+    cfg = setup("twophoton", scanner="ni-resonant", digitizer="ni5772-7965r", detector="pmt-h7422", power="pockels-cell", imaging_laser="cronus-3p")
+    words = said(cfg, kind="imaging_laser")
+    assert "once for each pulse" in words and "two galvos" in words
+    newrig.choose(cfg, "scanner", "ni-galvos"), newrig.choose(cfg, "digitizer", "ni-analog-pmts")
+    need = next(m for m in needs.missing(cfg) if m.kind == "imaging_laser")
+    assert "two galvos" not in need.words and need.fix[:2] == (("digitizer", "clock"), "laser")
+    cfg["digitizer"]["clock"] = "laser"
+    assert not said(cfg, kind="imaging_laser")
+    cfg["digitizer"]["clock"] = "board"
+    newrig.choose(cfg, "imaging_laser", "mai-tai")
+    assert not said(cfg, kind="imaging_laser")
+
+
+def test_an_attenuator_in_a_laser_needs_that_laser():
+    cfg = setup("twophoton", imaging_laser="mai-tai", power="cronus-3p-attenuator")
+    assert "CRONUS-3P" in said(cfg, kind="power")
+    newrig.choose(cfg, "imaging_laser", "cronus-3p")
+    assert not said(cfg, kind="power")

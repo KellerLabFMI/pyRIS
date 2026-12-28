@@ -406,6 +406,11 @@ def plays_opto(cfg: dict) -> bool:
     return has_opto(cfg) and not on_aux(cfg)
 
 
+def own_outputs(cfg: dict) -> dict:
+    """Outputs that the user has added on the page Channels: name in the settings -> {"name", "line"}. A removed one is None in the settings."""
+    return {k: o for k, o in (cfg.get("extra_outputs") or {}).items() if o}
+
+
 def defaults(engine: str) -> dict:
     """The defaults of this kind of engine. The widefield ones are above."""
     if engine == "twophoton":

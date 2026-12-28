@@ -26,19 +26,23 @@ imaging, an EEG or an ephys recorder, on the same computer or on another one.
 - **Stack ID:** the one of the main program, read from the
   [shared folder of the Main](setups-and-devices.md#main-and-listeners-on-several-computers) (its form: [Files](files.md#for-an-auxiliary-program)). If there is no new number, the recording is kept as `aux_<date>_<time>`, with a message that
   stays until it is acknowledged.
-- **Recordings page:** its recordings. **Backup page:** the [backup](files.md#backup) of all computers of the setup, which can be started here too.
-- **Channels** are in the table of the Channels page. They count as soon as you press Apply, without a restart; listening is interrupted for
+- **Recordings page:** its recordings, and the [backup](files.md#backup) of all computers of the setup, which can be started here too.
+- **Channels** are in the table of the Channels page, tab *Inputs*. They count as soon as you press Apply, without a restart; listening is interrupted for
   a moment. During a recording only *Show* can be changed.
-  - The pencil beside input, values, key and description opens a field to type in. An input that the connected board does not have, with the
+  - The pencil at the right end of input, values, key and description, seen while the mouse is on that cell, opens a field to type in. An input that the connected board does not have, with the
     wiring that is set, is refused.
+  - *Device* is the board of the inputs, set in Settings, *Board*. The recorder reads the inputs of one board.
+  - *Values* are the limits and steps of the signal, for example `[0 5]` or `[-10:0.1:10]`.
+  - Ticking *Save* also ticks *Show*; you can take *Show* off again.
   - *Show*: the channel is drawn on the Record page. *Save*: it is in the `.lvd` and `.ach` files. A channel that is shown but not saved
     says so above its trace, and the `.ach` file names the channels that were left out (`pyris.channels_not_saved`).
   - *Name*: choose one of the lab's known signals (`devices/signal-*.yaml`), which also fills in values, key and description, or type a
     new name. A new name stays in your list.
   - The trigger channel is always saved and keeps its name in the file (`shutter`), because the analysis programs look for it.
   - *Test inputs*, beside the table, shows what each input reads now, its lowest and highest value in the last 2 s, and the signal of the one you choose, to check
-    the wires. It needs the program to listen, and shows a new channel once it is applied. Outputs are not switched here: valves have their test on the
-    Training page.
+    the wires. It needs the program to listen, and shows a new channel once it is applied. The tab *Outputs* lists the lines for stimulation and valves, and *Test outputs* beside
+    them switches each by hand, after [two warnings](window.md#outputs-that-can-do-damage). Press *Stop listening* first.
+  - *Device* and *Module* above the table show only the inputs of one board or one part of the setup.
   - The table, the trigger and your own names are in the user profile that is open, or in `settings.yaml` of the setup if there is none.
 - **Sampling rate:** in Settings, *Board*. The highest rate that the connected board can give is above this field, and below the table of the Channels page, where it follows the
   table while you add and remove channels. Most boards read their inputs one after the other, so it is shared by all channels in the table, also by those that are neither shown nor saved. A

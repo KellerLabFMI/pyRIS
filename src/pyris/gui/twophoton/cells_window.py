@@ -230,7 +230,7 @@ class CellsWindow(QtWidgets.QWidget):
     def _say(self):
         job, working = self.job, self.job.state != "idle"
         part = (celljob.STEPS.index(job.step) + job.part) / len(celljob.STEPS) if working else None
-        self.said.emit(("failed" if job.error or self._note[0] == "error" else "") if not working else "waits" if job.state == "waits" else f"{100 * part:.0f}%")
+        self.said.emit(("failed" if job.error or self._note[0] == "error" else "") if not working else "waits" if job.state == "waits" else f"{100 * part:.0f} %")
         if job.state == "waits":
             self.status.set("idle", "Waits: something is being recorded. It goes on by itself afterwards.")
         elif working:

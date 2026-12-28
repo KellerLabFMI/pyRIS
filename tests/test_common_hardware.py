@@ -375,7 +375,8 @@ def test_mcm3000(monkeypatch):
 
 # --- Zaber ----------------------------------------------------------
 class ZaberChain(Line):
-    warning = "--"
+    warnings = ()  # the most urgent one first
+    speed = 81920  # 5 mm/s at 10 microsteps per µm
 
     def __init__(self, monkeypatch):
         super().__init__(monkeypatch)
@@ -391,9 +392,13 @@ class ZaberChain(Line):
             if int(command[9:]) > 100000:
                 return f"@{key[0]:02d} {key[1]} RJ IDLE -- BADDATA\r\n".encode()
             self.at[key] = int(command[9:])
+        elif command == "warnings":
+            out = " ".join((f"{len(self.warnings):02d}", *self.warnings))
+        elif command == "get maxspeed":
+            out = self.speed
         else:
             assert command == "stop"
-        return f"!01 1 IDLE --\r\n@{key[0]:02d} {key[1]} OK IDLE {self.warning} {out}\r\n".encode()  # a message by itself comes first
+        return f"!01 1 IDLE --\r\n@{key[0]:02d} {key[1]} OK IDLE {(*self.warnings, '--')[0]} {out}\r\n".encode()  # a message by itself comes first
 
 
 def test_zaber(monkeypatch):
@@ -406,10 +411,34 @@ def test_zaber(monkeypatch):
     dev.stop()
     assert [s for s in c.sent if b"stop" in s] == [b"/2 2 stop\n", b"/1 1 stop\n", b"/2 1 stop\n"]  # z first
     dev.close()
-    c.warning = "WR"
-    with pytest.raises(RuntimeError, match="has not been homed"):
-        stage("zaber", 10, **motors)
+    for c.warnings in (("WR",), ("FS", "WM", "WR")):  # the second time hidden behind others: only "warnings" names it
+        with pytest.raises(RuntimeError, match="has not been homed"):
+            stage("zaber", 10, **motors)
     assert not [s for s in c.sent if b"home" in s]
+
+
+def test_zaber_with_a_fault_is_not_moved_but_can_be_stopped(monkeypatch):
+    c = ZaberChain(monkeypatch)
+    dev = stage("zaber", 10, x={"motor": 1}, y={"motor": 2}, z_fine={"motor": "2.2"})
+    c.warnings = ("FS",)
+    with pytest.raises(RuntimeError, match="fault FS of"):
+        dev.move_to({"x": 110.0, "y": 210.0})
+    c.warnings = ("WT", "WR")  # its power was off in between
+    with pytest.raises(RuntimeError, match="has not been homed"):
+        dev.move_to({"x": 110.0})
+    assert not [s for s in c.sent if b"move" in s]
+    c.warnings = ("WR",)
+    dev._stop()
+    assert len([s for s in c.sent if b"stop" in s]) >= 3
+    dev.close()
+
+
+def test_zaber_that_is_too_fast_is_not_moved(monkeypatch):
+    c = ZaberChain(monkeypatch)
+    c.speed = 160000  # microsteps in 1.6384 s: 9.8 mm/s
+    with pytest.raises(RuntimeError, match=r"up to 9\.77 mm/s.*maxspeed of this axis to 81920"):
+        stage("zaber", 10, x={"motor": 1}, y={"motor": 2}, z_fine={"motor": "2.2"})
+    assert not [s for s in c.sent if b"move" in s]
 
 
 # --- what all of these stages have in common ------------------------

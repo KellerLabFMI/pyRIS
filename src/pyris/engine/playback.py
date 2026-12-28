@@ -43,7 +43,7 @@ from pathlib import Path
 import numpy as np
 import numpy.ma  # noqa: F401  otherwise the first np.median loads it: in the thread of the window, after Record has been pressed
 
-from . import formats, helpers, splitter
+from . import foreign, formats, helpers, splitter
 from .endings import format_of
 from .files import record_folder
 from .journal import commands
@@ -199,9 +199,8 @@ class Movie:
         self.suffix = _split_name(self.path.stem)[1] or self.path.stem
         self.problems: list[str] = []
         if self.path.suffix == ".h5":
-            import h5py
             import hdf5plugin  # noqa: F401  registers the zstd filter
-            with h5py.File(self.path, "r") as f:
+            with foreign.open_h5(self.path) as f:
                 frames = f.get("frames")
                 if len(getattr(frames, "shape", ())) != 3:
                     raise ValueError(f"{self.path.name} holds no images of a recording.")
@@ -629,6 +628,15 @@ class Recording:
         self.n = max(ns)
         self.fps = self.movies[0].fps or 1.0  # without a rate one frame counts as one second
         self.rate_known = self.movies[0].fps is not None
+        self.photons = self._photons()
+
+    photons: Path | None = None  # the file from which its lifetimes can be seen
+
+    def _photons(self) -> Path | None:
+        if self.other:
+            return self.other if formats.with_lifetimes(self.other) else None
+        path = self.movies[0].path.with_name(f"{self.base}_photons.ptu")  # of a setup with a photon timing unit (twophoton/flim/)
+        return path if path.exists() else None
 
     def _without_movies(self, look) -> None:
         self.found = look(self)

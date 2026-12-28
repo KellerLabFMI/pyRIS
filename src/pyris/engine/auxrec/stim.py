@@ -22,6 +22,7 @@ import numpy as np
 
 from ... import drivers
 from ..config import save_overrides
+from ..function_generator import pulses
 from ..sampling import SHORT_US, what_to_know
 from ..stim.control import Play, StimControl, write_given
 from ..stim.modules import MODULES
@@ -36,6 +37,7 @@ from ..vrcontrol import status
 from .pulse_out import LONGEST_ON_CALL_S, is_digital, parts_of, split_line
 from .sound_out import split_output
 
+TEST = "by hand"  # name of what is on call for the panel Test outputs
 NO_RECORDER_HZ = 100  # of what is shown while the recorder does not listen
 LONGEST_S = 4 * 3600.0  # the boards count their samples up to 2 ** 32: 6 h at the 200 kHz of the sound card
 
@@ -415,6 +417,28 @@ class AuxStim(StimControl):
             self._end()
             if armed:
                 self.e._msg("The stimulation was stopped, all its lines are low.", "WARN")
+
+    def test(self, key: str, signal: str, wave: dict | None, seconds: float, form) -> None:
+        """One line by hand (hand_tests.py), from the memory of the board, which ends it. form: volts of an analog output, None for a digital line, or forms of a
+        sound as in Play."""
+        with self._lock:
+            if self.armed or self.run is not None:
+                raise RuntimeError("Not while the stimulation is armed.")
+            if why := self.cannot(key):
+                raise RuntimeError(why)
+            on, off = pulses(wave, self.rate(), seconds)
+            forms = form if isinstance(form, tuple) else () if form is None else ((len(on), "square", float(form)),)
+            board = self._connect(next(name for name, kind in self._KINDS.items() if kind == self.modules[key].board))
+            try:
+                board.load([], on_call={TEST: [Play(key, signal, self.lines(key)[signal], on, off, forms)]})
+                board.fire(TEST)
+            except Exception:
+                board.end()
+                raise
+
+    def end_test(self) -> None:
+        with self._lock:
+            self._end()
 
     def close(self) -> None:
         with self._lock:

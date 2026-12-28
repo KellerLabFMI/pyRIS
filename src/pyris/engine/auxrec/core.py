@@ -168,7 +168,7 @@ class Core:
         elif name in ("off", "close"):
             self.lit = {}
         lights = self.lights
-        return out, {"label": lights.label, "error": lights.error, "is_on": lights.is_on, "limits": {e["name"]: lights.limit(e["name"]) for e in lights.entries()}}
+        return out, {"label": lights.label, "error": lights.error, "is_on": lights.is_on, "late": lights.late, "limits": {e["name"]: lights.limit(e["name"]) for e in lights.entries()}}
 
     def start(self, cfg: dict, folder: str, memory: str, rows: int, room: tuple) -> dict:
         """memory: name of the shared memory. room: (s, bytes) that may wait for the disk, and how long it is tried after the end."""

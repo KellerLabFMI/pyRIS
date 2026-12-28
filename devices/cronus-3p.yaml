@@ -1,0 +1,22 @@
+# Data sheet of Light Conversion: 1250 to 1800 nm, single shot to 1 or 2 MHz, GDD -4500 to +500 fs² at 1300 nm. Its manual (Light Composer) is public.
+name: Light Conversion CRONUS-3P
+what: "Tuneable laser for three-photon imaging, 1250 to 1800 nm, over the web service of its program Light Composer; its output RA suits as the clock of the detectors"
+kind: imaging_laser
+driver: cronus_3p
+automatic: false  # its serial number has to be entered
+settings:
+  imaging_laser:
+    name: CRONUS-3P
+    photons: 3
+    min_nm: 1250  # the laser's own limits hold if they are narrower
+    max_nm: 1800
+details:
+  Connection: "network, over its program Light Composer"
+  Pulses: "shorter than 50 fs at 1300 nm, up to 1 or 2 MHz, by version"
+  Dispersion compensation: "-4500 to 500 fs² at 1300 nm, -12000 to 3500 fs² at 1700 nm"
+limits:
+  - "Few pulses, so each one is strong: enter the highest energy of a pulse at the sample, and read the detectors with its pulses."
+  - "Its program Light Composer has to be open, and to allow the control from this computer."
+  - "pyRIS does not set its pulse picker: enter how many pulses reach the sample."
+  - "pyRIS never switches the laser on or off, it only tunes it and opens and closes its output."
+source: https://lightcon.com

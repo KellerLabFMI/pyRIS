@@ -31,7 +31,7 @@ def cfg():
     c = copy.deepcopy(TWOPHOTON)
     c["scan"].update(mirrors=GALVOS, mirror_types=[RESONANT, GALVOS], pixels=60, lines=40, flyback_lines=6, min_lines=16, min_pixels=16, pixel_us=2.0, turn_us=40.0,
                      mirror_lag_us=2.0 * LAG)
-    c["scanner"].update(device="Dev1", galvo_x="ao0", galvo_y="ao1", piezo="ao2", shutter_line="port0/line7", shutter_open_ms=0)
+    c["scanner"].update(device="Dev1", galvo_x="ao0", galvo_y="ao1", resonant_amplitude="ao4", piezo="ao2", shutter_line="port0/line7", shutter_open_ms=0)
     c["digitizer"].update(inputs=["ai0", "ai1"], polarity=1)
     c["power"].update(analog_line="Dev1/ao3", zero_v=0.1, full_v=1.3, limit_v=[0.0, 1.5], timed=True, mw_at_full={920: 100.0}, max_percent=80.0)
     c["laser"].update(beam="imaging", power_control="analog", max_power_mw=40.0, min_pulse_us=10)
@@ -238,7 +238,7 @@ class Board:
     """nidaqmx with outputs whose clock is moved by the test: `run(samples)`."""
 
     def __init__(self, monkeypatch):
-        self.volts, self.levels, self.tasks, self.log, self.done, self.fail = {}, {}, [], [], 0, ""
+        self.ranges, self.volts, self.levels, self.tasks, self.log, self.done, self.fail = {}, {}, {}, [], [], 0, ""
         self.lock = threading.Lock()
         board = self
 
@@ -255,6 +255,8 @@ class Board:
 
             def _add(self, kind, name, limits):
                 self.kind = kind
+                if kind == "ao":  # another range: a step of the voltage that the output holds
+                    assert board.ranges.setdefault(name, limits) == limits, name
                 self.names.append(name)
                 self.limits.append(limits)
 

@@ -19,6 +19,7 @@ import numpy as np
 
 from ...engine.config import plays_opto
 from ...engine.device import Wire
+from ...engine.function_generator import Blinker, one_period
 from ...engine.twophoton import gate, slm
 from ...engine.twophoton.beam import same_beam, timed, why_not
 from ...engine.twophoton.devices import Device, Scanner, do_all
@@ -384,7 +385,7 @@ class NiResonant(Scanner):
     def close(self):
         try:
             if self.connected:
-                do_all(self.stop, self._opto_dark, self.monitor.close, lambda: self.resonance(False))
+                do_all(self.tests_off, self.stop, self._opto_dark, self.monitor.close, lambda: self.resonance(False))
         finally:
             self.connected = False
 
@@ -447,13 +448,21 @@ class NiResonant(Scanner):
     def flicker_problem(self):
         return self.monitor.problem
 
+    def _range(self, name) -> float:
+        """± V of an output, the same in every task: an output that holds a voltage makes a step when its range is changed."""
+        if name == "piezo":
+            most = (abs(float(v)) for v in self.cfg["piezo"]["limit_v"])
+        elif name == "resonant_amplitude":
+            most = (float(self.s["resonant_limit_v"]),)
+        else:
+            most = (float(self.s["galvo_limit_v"]), abs(float(self.s["galvo_park_v"])))
+        return max(1.0, *most)
+
     def _volts(self, names, values):
         import nidaqmx
-        limit = max(float(self.s["galvo_limit_v"]), float(self.s["resonant_limit_v"]),
-                    *(abs(float(v)) for v in self.cfg["piezo"]["limit_v"]))
         with nidaqmx.Task() as t:
             for n in names:
-                t.ao_channels.add_ao_voltage_chan(self._ao(n), min_val=-limit, max_val=limit)
+                t.ao_channels.add_ao_voltage_chan(self._ao(n), min_val=-self._range(n), max_val=self._range(n))
             t.write([float(v) for v in values], auto_start=True)
 
     def start(self, plan, pulses=None):
@@ -481,9 +490,8 @@ class NiResonant(Scanner):
         if "piezo" in wave:
             self.piezo_rest_v, self.layered, self.piezo_at = plan.piezo_offset_v, True, None
         t = self.task = nidaqmx.Task()
-        for k, row in zip(names, data):
-            top = max(1.0, float(np.abs(row).max()))
-            t.ao_channels.add_ao_voltage_chan(self._ao(k), min_val=-top, max_val=top)
+        for k in names:
+            t.ao_channels.add_ao_voltage_chan(self._ao(k), min_val=-self._range(k), max_val=self._range(k))
         t.timing.cfg_samp_clk_timing(plan.line_rate_hz * 1.05, source=str(self.s["line_clock_in"]),
                                      sample_mode=AcquisitionType.CONTINUOUS, samps_per_chan=n)
         t.out_stream.regen_mode = RegenerationMode.ALLOW_REGENERATION
@@ -527,6 +535,78 @@ class NiResonant(Scanner):
             time.sleep(float(self.s["resonant_start_ms"]) / 1000)  # until it swings fully; the shutter is still closed
         self.swinging_v = volts
 
+    # ---- one output by hand (engine/twophoton/hand_tests.py)
+    TEST_HZ = 10000.0  # samples of a wave
+    GLIDE_V, GLIDE_S = 0.1, 0.01  # the piezo carries the objective: it goes to the first volts of a wave in steps
+    hand = None  # what makes the wave: a task of the board, or a Blinker
+
+    def _test(self, key, wave):
+        name = key.split(".")[1]
+        if key in ("scanner.galvo_x", "scanner.galvo_y", "scanner.piezo"):
+            self._test_wave(name, wave)
+            return
+        put = self.set_shutter if name == "shutter_line" else lambda high: write_lines([self._hand_line(key)], [high])
+        if key.startswith("flicker."):
+            self.monitor.used = True  # lit again afterwards
+        if wave is None:
+            put(True)
+        else:
+            self.hand = Blinker(put, wave, lambda text: setattr(self, "test_problem", text))
+
+    def _hand_line(self, key):
+        *path, name = key.split(".")
+        at = self.cfg
+        for k in path:
+            at = at[k]
+        return f"{self.s['device']}/{at[name]}"
+
+    def _test_wave(self, name, wave):
+        """The board repeats one period from its own clock."""
+        import nidaqmx
+        from nidaqmx.constants import AcquisitionType, RegenerationMode
+        volts = one_period(wave, self.TEST_HZ)
+        low, high = (float(v) for v in self.cfg["piezo"]["limit_v"]) if name == "piezo" else (-float(self.s["galvo_limit_v"]), float(self.s["galvo_limit_v"]))
+        if volts.min() < low - 1e-9 or volts.max() > high + 1e-9:
+            raise ValueError(f"this wave leaves the limits of scanner.{name}")
+        if name == "piezo":
+            self._glide(float(volts[0]))
+            self.piezo_at = None
+        else:
+            self._volts([name], [volts[0]])
+        t = self.hand = nidaqmx.Task()
+        top = max(1.0, float(np.abs(volts).max()))
+        t.ao_channels.add_ao_voltage_chan(self._ao(name), min_val=-top, max_val=top)
+        t.timing.cfg_samp_clk_timing(self.TEST_HZ, sample_mode=AcquisitionType.CONTINUOUS, samps_per_chan=len(volts))
+        t.out_stream.regen_mode = RegenerationMode.ALLOW_REGENERATION
+        t.write(volts, auto_start=False)
+        t.start()
+
+    def _glide(self, volts):
+        begin = self.piezo_rest_v if self.piezo_at is None else self.piezo_at
+        for v in np.linspace(begin, volts, max(2, int(abs(volts - begin) / self.GLIDE_V) + 1)):
+            self._volts(["piezo"], [v])
+            time.sleep(self.GLIDE_S)
+        self.piezo_at = volts
+
+    def _test_off(self, key):
+        hand, self.hand = self.hand, None
+        name = key.split(".")[1]
+        if name == "piezo":
+            steps = [self._glide_back]
+        elif name in ("galvo_x", "galvo_y"):
+            steps = [lambda: self._volts([name], [float(self.s["galvo_park_v"])])]
+        elif name == "shutter_line":
+            steps = [lambda: self.set_shutter(False)]
+        elif key.startswith("flicker."):
+            steps = [lambda: self.monitor.steady(True)]
+        else:
+            steps = [lambda: write_lines([self._hand_line(key)], [False])]
+        do_all(*([] if hand is None else [hand.end if isinstance(hand, Blinker) else hand.close]), *steps)
+
+    def _glide_back(self):
+        """From wherever the wave has ended, so the first step can be as large as the wave."""
+        self._glide(self.piezo_rest_v)
+
     def pulses_per_second(self, terminal, seconds=1.0, counter="ctr0"):
         """Counts the pulses on a terminal of the board: finds the one that gets the line pulses."""
         import nidaqmx
@@ -545,11 +625,11 @@ class NiResonant(Scanner):
             self.piezo_at = volts
             time.sleep(float(self.cfg["piezo"]["settle_ms"]) / 1000)  # before the scan; no frame is timed by this
 
+    def _blade(self, is_open):
+        write_lines([f"{self.s['device']}/{self.s['shutter_line']}"], [is_open])
+
     def set_shutter(self, is_open):
-        import nidaqmx
-        with nidaqmx.Task() as t:
-            t.do_channels.add_do_chan(f"{self.s['device']}/{self.s['shutter_line']}")
-            t.write(bool(is_open), auto_start=True)
+        self._blade(is_open)
         if is_open != self.is_open:  # the way of the blade; no frame is timed by this
             time.sleep(float(self.s["shutter_open_ms"]) / 1000)
         self.is_open = bool(is_open)

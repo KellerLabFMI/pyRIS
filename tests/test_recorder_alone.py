@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -17,10 +18,12 @@ from test_photometry import config as photometry
 
 from pyris.engine import alone, stackid
 from pyris.engine.auxrec import board as board_module
-from pyris.engine.auxrec.board import apart
+from pyris.engine.auxrec.board import FarLights, apart
+from pyris.engine.auxrec.core import Core
 from pyris.engine.auxrec.engine import AuxRecEngine
 from pyris.engine.auxrec.follower import Follower
 from pyris.engine.photometry.engine import PhotometryEngine
+from pyris.engine.photometry.lights import Lights
 
 PROGRAM = """
 import json, os, sys, time
@@ -287,3 +290,18 @@ def test_lights_that_do_not_come_back_do_not_keep_the_recorder(run, tmp_path):
     e.board.process.kill()
     until(lambda: any("Listening again" in text for *_, text in e.log) and e.listening)
     assert any("The lights cannot be used" in text for *_, text in e.log) and not e.lights.is_on
+
+
+def test_lights_that_come_late_are_told_by_the_process(tmp_path):
+    """The lasers are in the process, so what the window says about them has to come from there."""
+    from pyris.drivers.laser.simulated import SimulatedLaser
+    lights = Lights(photometry(tmp_path))
+    name = lights.entries()[0]["name"]
+    lights.lasers[name] = laser = SimulatedLaser({"laser": {"max_power_mw": 10.0}})
+    core = Core(lights.cfg, lambda *message: None, None, None, lights)
+    for seconds, late in ((0.0, []), (10.0, [name])):  # 10 s: as a Coherent OBIS
+        laser.START_S = seconds
+        _, now = core.light("entries", {})
+        far = FarLights(lights.cfg, SimpleNamespace(ask=lambda *a, answer=now, **k: (None, answer), gone=False))
+        far._do("check")
+        assert far.late == late

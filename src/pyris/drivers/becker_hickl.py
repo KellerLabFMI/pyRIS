@@ -209,7 +209,6 @@ class SpcBoard(LifetimeUnit):
         span = 1000 / float(self.d["laser_mhz"]) * self.divider / self.COVERED  # ns
         wide = max(50.0, span)
         gain = min(15, int(wide // span))
-        line, frame = int(self.d["line_marker"]), int(self.d["frame_marker"])
         wanted = self.markers
         edges = sum(1 << 12 + n - 1 for n in wanted) if self.d["marker_edge"] == "rising" else 0
         for what, value in ((MODE, FIFO_32M), (MACRO_CLOCK, 1), (ADC_BITS, 12), (CFD_LOW, light), (CFD_ZERO, zero), (SYNC_LEVEL, sync), (SYNC_ZERO, zero),

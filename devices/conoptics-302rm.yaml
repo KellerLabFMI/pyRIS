@@ -14,6 +14,8 @@ details:
   Speed: "0 to 200 kHz"
 limits:
   - "Set the switch at its back to 1 kohm: an NI output cannot drive 50 ohm."
+  - "Set the switch for the kind of signal at its back to BIPOLAR, which fits -1 to 1 V, before its power is on."
+  - "At 0 V it gives half of its range, also when no program runs: keep a shutter closed until pyRIS is connected."
   - "Its voltages with the least and the most light have to be measured and entered."
   - "It needs a free analog output of an NI board."
 source: https://www.polytec.com/fileadmin/website/optical-systems/laserzubehoer/pdf/PH_WL_CON_MPM.pdf

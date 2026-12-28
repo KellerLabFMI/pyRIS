@@ -361,10 +361,9 @@ def other_pages(p: Program) -> None:
     p.shot("recordings")
 
     p.page("Devices", 1.5)
-    rows = w.devices.tests.rows
     for key in ("led:0", "recording"):
-        rows[key].button.click()
-    until(lambda: rows["recording"].on and rows["led:0"].on, "the test outputs")
+        w.engine.set_output(key, True)
+    until(lambda: {o["key"] for o in w.engine.outputs() if o["on"]} >= {"led:0", "recording"}, "the test outputs")
     pump(1.5)  # the device cards follow once a second
     p.shot("devices")
     w.devices.tests.all_off()

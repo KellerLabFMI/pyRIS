@@ -29,6 +29,14 @@ class SimulatedScanner(Scanner):
     def moving(self):
         return self.cfg["scan"]["mirrors"] != MEMS or time.monotonic() - self.begun >= float(self.cfg["mems"]["ramp_ms"]) / 1000
 
+    def _test(self, key, wave):
+        if key == "scanner.shutter_line":
+            self.set_shutter(True)
+
+    def _test_off(self, key):
+        if key == "scanner.shutter_line":
+            self.set_shutter(False)
+
     def set_shutter(self, is_open):
         self._tell(shutter=is_open)
 

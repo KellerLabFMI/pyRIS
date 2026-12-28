@@ -256,7 +256,7 @@ class FarLights:
     def __init__(self, cfg: dict, board: Board):
         from ..photometry.lights import Lights
         self.cfg, self._board, self._own = cfg, board, Lights(cfg)  # _own: only for what the settings say
-        self.label, self.error, self.is_on, self._limits = "", "not connected yet", False, {}
+        self.label, self.error, self.is_on, self.late, self._limits = "", "not connected yet", False, [], {}
         self.simulated = self._own.simulated
         self._lock = threading.RLock()
 
@@ -271,7 +271,7 @@ class FarLights:
         with self._lock:
             sections = copy.deepcopy({k: self.cfg[k] for k in self.SECTIONS})
             out, now = self._board.ask("light", name, sections, within=within)
-            self.label, self.error, self.is_on, self._limits = now["label"], now["error"], now["is_on"], now["limits"]
+            self.label, self.error, self.is_on, self.late, self._limits = (now[k] for k in ("label", "error", "is_on", "late", "limits"))
             return out
 
     def open(self) -> str:

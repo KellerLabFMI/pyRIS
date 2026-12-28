@@ -99,6 +99,7 @@ class Device:
     automatic: bool = True  # False: cannot be recognised, only used when a rig file names it
     settings: dict = field(default_factory=dict)  # section -> values; 'camera' is the entry of this camera
     what: str = ""  # what it is for, in one sentence
+    module: str = ""  # of a signal: the part of the setup that it comes from, for the filter of the page Channels
     tried: bool = False  # has pyRIS been used with a real one?
     electrodes: list = field(default_factory=list)  # of an amplifier for people: their places in the 10-20 system, in the order of its inputs
     entry: dict = field(default_factory=dict)  # of ENTRY_KINDS: {list of the rig file: the entry for it}
@@ -107,9 +108,6 @@ class Device:
     source: str = ""  # address of the data sheet
     needs: list = field(default_factory=list)  # {words, kind, any: [devices or drivers]}: what only this model needs of the setup (drivers/needs.py)
     engines: list = field(default_factory=list)  # only for setups with one of these engines; empty: for all that have this kind
-    details: dict = field(default_factory=dict)  # name -> value, from the maker's data sheet. Not what `settings` say already (drivers/details.py)
-    limits: list = field(default_factory=list)  # in sentences: what it cannot do, or not with pyRIS
-    source: str = ""  # address of the data sheet
 
     @property
     def words(self) -> str:
@@ -229,6 +227,20 @@ def possible(cfg: dict, kind: str) -> set[str]:
         return set()
 
 
+def each_stage(cfg: dict) -> list[dict]:
+    """The settings of each controller that moves the stage, as if it were the only one: one, or with one for fine z alone (stage.z_device) two."""
+    z = (cfg.get("stage") or {}).get("z_device")
+    if not z or is_simulated(cfg, "stage"):
+        return [cfg]
+    first, second = copy.deepcopy(cfg), copy.deepcopy(cfg)
+    for c, own in ((first, lambda a: a != "z_fine"), (second, lambda a: a == "z_fine")):
+        c["stage"].update(z_device="", z_com_port="", axes={a: x if own(a) else {**x, "motor": None} for a, x in c["stage"]["axes"].items()})
+    second["stage"]["com_port"] = cfg["stage"]["z_com_port"]
+    second["hardware"]["stage"] = z
+    second["_devices"] = {k: v for k, v in (cfg.get("_devices") or {}).items() if k != "stage"}
+    return [first, second]
+
+
 def untested(cfg: dict) -> dict:
     """Kind -> name of the devices that this setup uses and pyRIS has never run (no `tried: true` in their file). Not the simulated ones."""
     out = {}
@@ -247,6 +259,9 @@ def untested(cfg: dict) -> dict:
         lasers = [devices()[i] for light in cfg["lights"] if (i := light.get("device")) in devices()]
         if new := list(dict.fromkeys(d.name for d in lasers if not d.tried)):
             out["laser"] = ", ".join(new)
+    for z in each_stage(cfg)[1:] if "stage" in kinds(cfg) else ():
+        if name := untested(z).get("stage"):
+            out["stage"] = ", ".join(dict.fromkeys((*filter(None, [out.get("stage")]), name)))
     used = {led["driver"] for led in cfg.get("leds") or [] if led.get("driver") and "board" in kinds(cfg) and not is_simulated(cfg, "board")}
     used -= {d.driver for d in devices("led").values() if d.tried}
     if used:
@@ -308,6 +323,10 @@ def fixed_settings(cfg: dict) -> dict:
 def connect(cfg: dict, kind: str, index: int = 0, **links):
     """Open the device that the rig file asks for. Returns (driver object, what its open() gave, device id or "").
     With 'auto' the defined devices are tried one after the other. RuntimeError with the reasons if none opens."""
+    if kind == "stage" and len(each_stage(cfg)) > 1:
+        from .two_stages import TwoStages
+        dev = TwoStages(cfg, **links)
+        return dev, dev.open(), dev.first
     problems = []
     for d, driver in _candidates(cfg, kind):
         cls = load(kind, driver)

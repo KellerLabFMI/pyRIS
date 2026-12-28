@@ -339,9 +339,7 @@ class EphysWindow(BaseWindow):
         lay = QtWidgets.QVBoxLayout(side)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])
-        self.parts = QtWidgets.QTabBar()
-        self.parts.setDrawBase(False)
-        self.parts.setExpanding(False)
+        self.parts = theme.Tabs()
         lay.addWidget(self.parts)
         self.stack = QtWidgets.QStackedWidget()
         lay.addWidget(self.stack, 1)
@@ -522,13 +520,13 @@ class EphysWindow(BaseWindow):
         g.body.addWidget(self.leader_state)
         items = [Item("pre_s", "Before the start", high=LONGEST_S, suffix=" s", tip="So much from before the start trigger is saved too"),
                  Item("post_s", "After the end", high=LONGEST_S, suffix=" s", tip="So long the recording goes on after the trigger has ended"),
-                 Item("longest_s", "Ends by itself after", high=86400, suffix=" s", tip="If it was started in this window. 0: with End recording only")]
+                 Item("longest_s", "Ends after", high=86400, suffix=" s", tip="It then ends by itself, if it was started in this window. 0: with End recording only")]
         if not self.engine.cell:
             endings = dict.fromkeys((*RECORDED, self.cfg["file_ending"]))
             items.append(Item("file_ending", "What is recorded", "choice", options=tuple((e, SOURCES.get(e.lower(), e)) for e in endings),
                               tip="For the names of the files and their save folder. The samples are the same for all: the whole band of the headstage, so "
                                   "a recording of tetrodes has the LFP too"))
-        self.recorder = Fields(items)
+        self.recorder = Fields(items, len(items))  # in one row: the height is for the tabs above
         self.recorder.show_values({**self.cfg["recorder"], "file_ending": self.cfg["file_ending"]})
         self.recorder.changed.connect(self._recorder_changed)
         g.body.addWidget(self.recorder)

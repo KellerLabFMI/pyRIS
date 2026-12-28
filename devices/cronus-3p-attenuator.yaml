@@ -1,0 +1,14 @@
+# "Power control" in the data sheet: not every CRONUS-3P has it.
+name: Attenuator in the CRONUS-3P
+what: "Laser power with the motorised attenuator inside a CRONUS-3P. As slow as a half-wave plate, so it is not dark while the mirrors turn round"
+kind: power
+driver: cronus_3p
+automatic: false
+settings: {}
+details:
+  Connection: "network, over the program of the laser, Light Composer"
+limits:
+  - "Not every CRONUS-3P has it: see \"Power control\" in its data sheet."
+  - "Slow: it cannot blank the beam within a line or change the power with depth quickly."
+needs:
+  - {words: "A CRONUS-3P, in which it is.", kind: imaging_laser, any: [cronus-3p]}

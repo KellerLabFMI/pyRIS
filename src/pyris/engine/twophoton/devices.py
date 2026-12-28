@@ -12,6 +12,7 @@ import time
 import numpy as np
 
 from ..device import Driver
+from ..function_generator import TRAIN_S
 from . import lens
 from .scan import MIRRORS, RESONANT
 
@@ -80,6 +81,10 @@ def do_all(*steps) -> None:
 class Scanner(Device):
     """Mirrors, piezo and laser shutter: what follows the clock of the lines."""
 
+    testing = ""  # the output that is tried by hand (hand_tests.py): its place in the settings, such as scanner.shutter_line
+    test_problem = ""  # why its wave has ended
+    _test_ends = 0.0
+
     mirrors = (RESONANT,)
     problem = ""  # why it cannot go on; the acquisition then ends
     keeper = None  # of the holograms in this run (slm.py)
@@ -90,6 +95,11 @@ class Scanner(Device):
         """Resonance on if it is not yet, galvo and piezo armed: they move with the first line of the digitizer. pulses (opto.Pulses): of the
         opto laser, counted from that line on; dark before, after, and without them."""
         raise NotImplementedError
+
+    clock_mhz = None  # as counted before the scan, if the pulses of the laser are its clock
+
+    def go(self) -> None:
+        """After the digitizer has started: gives the clock, if neither of the two has one of its own."""
 
     def set_shutter(self, is_open: bool) -> None:
         raise NotImplementedError
@@ -118,14 +128,44 @@ class Scanner(Device):
         """Of the monitor (flicker.py): off (lit all the time), flicker or dark. It goes on between the scans, until close()."""
         raise NotImplementedError
 
+    def test(self, key: str, wave: dict | None) -> None:
+        """One output of its board by hand, while nothing is scanned: high, or up and down by itself (function_generator.py). The one before ends."""
+        self.tests_off()
+        self.testing, self.test_problem, self._test_ends = key, "", time.monotonic() + TRAIN_S
+        try:
+            self._test(key, wave)
+        except Exception:
+            self.tests_off()
+            raise
+
+    def tests_off(self) -> None:
+        """Closed, dark, parked. Before each scan and before it closes."""
+        key, self.testing = self.testing, ""
+        if key:
+            self._test_off(key)
+
+    def test_over(self) -> bool:
+        """Ends it when its time is over or its wave has failed: also if nobody asks for it."""
+        if self.testing and (self.test_problem or time.monotonic() >= self._test_ends):
+            self.tests_off()
+            return True
+        return False
+
+    def _test(self, key, wave):
+        raise NotImplementedError
+
+    def _test_off(self, key):
+        raise NotImplementedError
+
     def close(self) -> None:
         if self.connected:
-            do_all(self.stop, lambda: self.resonance(False))
+            do_all(self.tests_off, self.stop, lambda: self.resonance(False))
         super().close()
 
 
 class Digitizer(Device):
     mirrors = (RESONANT,)
+    reads_pulses = False  # can it take one value for each pulse of the laser (digitizer.clock)?
     line_offset = 0  # samples, on top of digitizer.start_delay
     pulses = None  # of the opto laser in this run: only the simulated one looks at them
     keeper = None
@@ -165,7 +205,12 @@ def turn_lines(lines: np.ndarray, first_line: int = 0) -> np.ndarray:
 
 
 class Detector(Device):
-    """The PMTs, or silicon detectors. Gain in % of the highest control voltage, as the lab's present program gives it."""
+    """The PMTs, or silicon detectors. Gain in % of the highest control voltage, as the lab's present program gives it.
+
+    by_hand: pyRIS can neither switch nor set them, nor see whether they are on. `gain` and `on` are empty then."""
+
+    by_hand = False
+    BY_HAND = "The detectors are switched and set by hand on this setup."
 
     def __init__(self, cfg, world=None):
         super().__init__(cfg, world)
@@ -175,6 +220,8 @@ class Detector(Device):
         self.on = [False] * len(self.d)
 
     def check_gain(self, percent: float) -> None:
+        if self.by_hand:
+            raise RuntimeError(self.BY_HAND)
         if not 0 <= percent <= self.max_percent:
             raise ValueError(f"PMT gain {percent:g} % is outside 0 to {self.max_percent:g} % (detector.max_percent).")
 
@@ -184,14 +231,19 @@ class Detector(Device):
         self.gain[k] = float(percent)
 
     def set_on(self, k: int, on: bool) -> None:
+        if self.by_hand:
+            raise RuntimeError(self.BY_HAND)
         self._write_on(k, bool(on))
         self.on[k] = bool(on)
 
     def dark(self) -> None:
-        """All off, the gains stay."""
-        do_all(*(lambda k=k: self.set_on(k, False) for k in range(len(self.d))))
+        """All off, the gains stay. Nothing with detectors that are switched by hand: who calls it has to say so."""
+        if not self.by_hand:
+            do_all(*(lambda k=k: self.set_on(k, False) for k in range(len(self.d))))
 
     def all_off(self) -> None:
+        if self.by_hand:
+            return
         do_all(self.dark,
                *(lambda k=k: self.set_gain(k, 0.0) for k in range(len(self.d))))
 
@@ -219,6 +271,7 @@ class ImagingLaser(Device):
     talks: False for a laser that is run by hand, of which pyRIS knows only the wavelength that was entered."""
 
     talks = True
+    network = False  # it is reached over the network, not at a serial port
 
     @staticmethod
     def has_shutter(d: dict) -> bool:
@@ -323,6 +376,12 @@ class Power(Device):
         mw = percent / 100 * float(d["mw_at_full"] or 0)
         if mw > float(d["max_power_mw"]):
             raise ValueError(f"{percent:g} % are {mw:.3g} mW at the sample; {float(d['max_power_mw']):g} mW are allowed (second_laser.max_power_mw).")
+        if percent and d["max_pulse_nj"] is not None:
+            if not d["pulse_mhz"]:
+                raise ValueError("Enter how many pulses per second the second laser gives (second_laser.pulse_mhz).")
+            nj = mw / float(d["pulse_mhz"])
+            if not nj <= float(d["max_pulse_nj"]):
+                raise ValueError(f"{percent:g} % are {nj:.3g} nJ in each pulse; {float(d['max_pulse_nj']):g} nJ are allowed (second_laser.max_pulse_nj).")
 
     def set_second(self, percent: float) -> None:
         """The scanner plays its modulator: this is only what is wanted."""
@@ -582,6 +641,10 @@ class Stage(Device):
     def position(self) -> dict:
         raise NotImplementedError
 
+    def of_axis(self, axis: str) -> Stage:
+        """The controller of this axis: another one if fine z has its own (drivers/two_stages.py)."""
+        return self
+
     def counts(self) -> dict:
         """What every motor of the controller counts, also one that is entered for no axis: motor -> (encoder, steps that were ordered, or None if it
         does not tell them). Moves nothing."""
@@ -612,6 +675,7 @@ class PowerMeter(Device):
     """Reads the laser power at the sample. Only connected while it is needed (powerlog.py)."""
 
     max_mw = None  # highest reading of the sensor, if it is known
+    nm_range = None  # (lowest, highest) wavelength that the sensor measures, if it is known
 
     def __init__(self, cfg, world=None):
         super().__init__(cfg, world)
@@ -625,7 +689,7 @@ class PowerMeter(Device):
         raise NotImplementedError
 
     def status(self) -> dict:
-        return {"mw": self.read_mw(), "max_mw": self.max_mw}
+        return {"mw": self.read_mw(), "max_mw": self.max_mw, "nm_range": self.nm_range}
 
 
 NEAR_NM = 5.0  # a measurement counts for wavelengths this close to it
@@ -667,3 +731,65 @@ def check_power(power: dict, percent: float, nm: float, curves: dict | None = No
     if mw > float(power["max_power_mw"]) + 1e-9:
         raise ValueError(f"Laser power {percent:g} % is {mw:.1f} mW at {nm:g} nm, more than the "
                          f"allowed {float(power['max_power_mw']):g} mW (power.max_power_mw).")
+
+
+def lit_share(cfg: dict) -> float:
+    """Of the time in which there was light while the power was measured. Less than 1 if a modulator is dark in the turns of the mirrors (beam.py): then the mean
+    power that the meter shows is less than that of the beam on a pixel. The least one of all wavelengths, so that no limit is ever too high."""
+    return min((cfg.get("_power_lit") or {}).values(), default=1.0)
+
+
+def pulse_nj(cfg: dict, mw: float | None) -> float | None:
+    """Energy of a pulse at the surface of the sample, from the mean power that was measured there: mW / MHz are nJ. None: not measured, or nobody has entered
+    how many pulses there are."""
+    mhz = cfg["imaging_laser"].get("pulse_mhz")
+    return None if mw is None or not mhz else mw / float(mhz) / lit_share(cfg)
+
+
+def depth_um(cfg: dict, z_um: float | None = None) -> float | None:
+    """How far below the surface of the sample the focus is, now or at z_um (fine + coarse, as the stage counts). None: nobody has said where the surface is."""
+    surface, at = cfg.get("_surface_um"), cfg.get("_z_um") if z_um is None else z_um
+    return None if surface is None or at is None else max(0.0, at - surface)
+
+
+def reaches_focus(cfg: dict, z_um: float | None = None) -> float:
+    """Share of the light at the surface that reaches the focus, estimated from the depth. All of it if the depth is not known: no limit may be too high."""
+    length, deep = cfg["imaging_laser"].get("attenuation_um"), depth_um(cfg, z_um)
+    return math.exp(-deep / float(length)) if length and deep else 1.0
+
+
+def check_pulse(cfg: dict, percent: float, nm: float, z_um: float | None = None) -> None:
+    """The limits on the energy of a pulse, at the surface (power.max_pulse_nj) and at the focus (power.max_focus_nj). Without a measured power, or the number
+    of pulses, nobody knows it: then no light."""
+    power, curves = cfg["power"], cfg.get("_power_curves")
+    most, focus = power.get("max_pulse_nj"), power.get("max_focus_nj")
+    if (most is None and focus is None) or percent <= 0:
+        return
+    if not cfg["imaging_laser"].get("pulse_mhz"):
+        raise ValueError("The energy of a pulse is not known: enter how many pulses per second the laser gives (imaging_laser.pulse_mhz).")
+    mw = mw_at(power, percent, nm, curves)
+    if mw is None:
+        mw = max((_mw(power, curves, v, percent) for v in measured_nm(power, curves)), default=None)
+    if mw is None:
+        raise ValueError("The energy of a pulse is not known, because the power at the sample was never measured: do that first (Laser power page).")
+    nj = pulse_nj(cfg, mw)
+    if most is not None and not nj <= float(most) + 1e-9:
+        raise ValueError(f"Laser power {percent:g} % is {nj:.3g} nJ in each pulse at {nm:g} nm, more than the allowed {float(most):g} nJ (power.max_pulse_nj).")
+    there = nj * reaches_focus(cfg, z_um)
+    if focus is not None and not there <= float(focus) + 1e-9:
+        deep = depth_um(cfg, z_um)
+        raise ValueError(f"Laser power {percent:g} % is about {there:.3g} nJ in each pulse at the focus, more than the allowed {float(focus):g} nJ (power.max_focus_nj). "
+                         + ("Say where the surface is (Surface, beside the laser power): until then pyRIS takes the focus to be there." if deep is None else
+                            f"The focus is {deep:.0f} µm deep."))
+
+
+def check_light(cfg: dict, percent: float, nm: float, z_um: float | None = None) -> None:
+    """All limits of the imaging laser, in mW and in nJ. z_um: with the focus there, not where it is now."""
+    check_power(cfg["power"], percent, nm, cfg.get("_power_curves"))
+    check_pulse(cfg, percent, nm, z_um)
+
+
+def limit_mw(cfg: dict) -> float:
+    """The mean power at which the first of the two limits at the surface is reached."""
+    most, one = float(cfg["power"]["max_power_mw"]), pulse_nj(cfg, 1.0)
+    return most if cfg["power"].get("max_pulse_nj") is None or not one else min(most, float(cfg["power"]["max_pulse_nj"]) / one)

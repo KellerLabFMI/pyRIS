@@ -615,6 +615,28 @@ def _viewer(path: Path, called: str) -> dict:
     return out
 
 
+def measure_saved_lifetimes():
+    """A file with lifetimes in the data viewer: 20 images of two detectors."""
+    import numpy as np
+    import tifffile
+    from pyris.engine import formats
+    from pyris.engine.playback import Region
+    from pyris.engine.twophoton.flim import decay, saved
+    path, rng = Path(tempfile.gettempdir()) / "a.flim", np.random.default_rng(0)
+    share = decay.curve(decay.Clock(200, 12.5, bins=62), [2.5], [1.0], 1.5, 0.1)
+    page = rng.poisson(100 * share, (2, 256, 256, len(share))).astype(np.uint8).reshape(1, -1)
+    text = "\n".join(["State.Acq.pixelsPerLine = 256;", "State.Acq.linesPerFrame = 256;", "State.Acq.nChannels = 2;", f"State.Spc.spcData.n_dataPoint = {len(share)};",
+                      "State.Spc.spcData.resolution = [200, 200];", "State.Spc.datainfo.syncRate = [80000000, 0];", "Format = Linear;"])
+    with tifffile.TiffWriter(path) as f:
+        for _ in range(20):
+            f.write(page, description=text, metadata=None, contiguous=False)
+    movie, rois = formats.movies_of(path)[0], [Region(str(k), "circle", 40 + 40 * k, 128, radius=15) for k in range(5)]
+    view = saved.load(movie, rois)
+    response = saved.response_of(view.decays[0, 0], view.clock)
+    out = {"lifetimes of a file, 20 images, ms": _shortest(lambda: saved.load(movie, rois), 3) * 1000}
+    return out | {"lifetime of each pixel, ms": _shortest(lambda: view.tau(0, response, 3), 5) * 1000}
+
+
 # What has to be done again and again while a recording runs, faster than the data come. One function for each part of the program: what an older
 # version cannot do yet then costs only its own values.
 def measure_signal_files():
@@ -996,6 +1018,15 @@ def measure_mems_mirror():
     took = _analog_images(digitizer, board)
     scanner.stop()
     return {"MEMS mirror, 20 images from analog inputs, ms": took}
+
+
+def measure_laser_pulses():
+    """A laser with 1 MHz, two detectors at a card with 1 GS/s: one number for each pulse."""
+    t, patch = _imitation("test_alazar_pulses")
+    digitizer, _card, plan = t.opened(patch, t.config(scan__pixels=256, scan__lines=256))
+    digitizer.start(plan)
+    pulses = digitizer.shape[0]
+    return {"AlazarTech card, 0.1 s of laser pulses, ms": _shortest(lambda: digitizer._numbers(digitizer.buffers[0]), 5) * 1e5 / pulses * 1000}
 
 
 def measure_genicam():

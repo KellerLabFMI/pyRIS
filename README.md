@@ -114,8 +114,8 @@ pyRIS has drivers for these devices. None of them has been tried on a real setup
 |---|---|
 | **Cameras** | pco.edge and pco.panda, Photometrics Prime 95B, Hamamatsu ORCA, Andor sCMOS, behaviour cameras through NI-IMAQdx |
 | **Miniscopes** | UCLA Miniscope V3, V4 and MiniLFOV through their DAQ, commutators of Open Ephys and AllMotion |
-| **Two-photon** | resonant and galvo scanners, PMTs, NI FlexRIO and NI analog inputs; lasers Coherent Chameleon and Discovery, Spectra-Physics Mai Tai and InSight, others run by hand |
-| **Stages** | Thorlabs MCM5000 and MCM3000, Sutter MPC-200, Scientifica, ASI, Zaber, PI |
+| **Two-photon** | resonant and galvo scanners, PMTs, NI FlexRIO, NI analog inputs and AlazarTech cards; lasers Coherent Chameleon and Discovery, Spectra-Physics Mai Tai and InSight, Light Conversion CRONUS-3P, others run by hand |
+| **Stages** | Thorlabs MCM5000, MCM3000 and KDC101, Sutter MPC-200, Scientifica, ASI, Zaber, PI |
 | **Light** | LEDs switched by TTL, Coherent OBIS and Cobolt lasers, Thorlabs power meter |
 | **Electrophysiology** | MultiClamp, Open Ephys acquisition board, XDAQ, Neuropixels (PXIe, OneBox, XDAQ), Intan controllers through RHX, Blackrock Cerebus, NeuroPort and Gemini, ONIX with headstage-64, for people OpenBCI, g.tec Unicorn, Muse, BrainVision Recorder and amplifiers with the Lab Streaming Layer, micromanipulators Luigs & Neumann, Sensapex, Scientifica |
 | **Signals** | NI boards for triggers, analog signals, valves and sound |
@@ -128,6 +128,7 @@ The setups that come with pyRIS, those of the Keller lab, are listed with their 
 | Page | What is in it |
 |---|---|
 | [Two-photon](docs/two-photon.md) | the two-photon window: scanning, stage, saved locations, opto stimulation, laser power, PSF |
+| [Three-photon imaging](docs/three-photon.md) | for new setups with two galvos: detectors read in step with the laser, limits on the energy of a pulse, lasers and boards that fit; untested |
 | [Fluorescence lifetimes](docs/flim.md) | FLIM on new two-photon setups: photon timing units, cables, calibration, the window for lifetimes |
 | [FRET and FRAP](docs/fret-frap.md) | for new two-photon setups: the ratio of two channels live and in recordings, its calibration; bleaching with the opto laser or the imaging beam, and the recovery |
 | [Imaging laser switched with the mirrors](docs/two-photon.md#imaging-laser-switched-together-with-the-mirrors) | for new two-photon setups with a Pockels cell or AOM: two lasers in turn, stimulation with the imaging beam, gates of PMTs |

@@ -203,6 +203,59 @@ def test_the_map_finds_what_follows_the_task(scan):
     assert np.abs(nothing.t).max() < found.t.max() / 2
 
 
+def moving(how):
+    """A brain with some structure in it that moves as told: [volumes x 6] mm and degrees."""
+    from pyris.engine.human import fmri, movement
+    shape, rng = (30, 34, 26), np.random.default_rng(3)
+    affine = np.diag([4.0, 4.0, 4.0, 1.0])
+    affine[:3, 3] = -2 * np.array(shape)
+    places = np.indices(shape).reshape(3, -1).T @ affine[:3, :3] + affine[:3, 3]
+    blobs, sizes = rng.uniform(-35, 35, (12, 3)), rng.uniform(150, 400, 12)
+
+    def at(p):
+        ball = 1000 / (1 + np.exp((np.linalg.norm(p / np.array([48, 54, 40]), axis=1) - 1) * 12))
+        return ball + sum(z * np.exp(-((p - b) ** 2).sum(1) / (2 * 9 ** 2)) for b, z in zip(blobs, sizes))
+
+    class Volumes:
+        pass
+    v = Volumes()
+    v.affine, v.mm, v.tr = affine, np.full(3, 4.0), 2.0
+    images = []
+    for row in how:
+        back = np.linalg.inv(movement._matrix(np.r_[row[:3], np.deg2rad(row[3:])], np.zeros(3)))
+        images.append((at(places @ back[:3, :3].T + back[:3, 3]) + rng.normal(0, 8, len(places))).reshape(shape))
+    v.data = np.stack(images, -1).clip(0)
+    return fmri.Bold(v)
+
+
+def test_the_movement_of_the_head_is_found():
+    from pyris.engine.human import movement
+    rng = np.random.default_rng(5)
+    how = np.column_stack([rng.normal(0, 0.5, (14, 3)), rng.normal(0, 0.7, (14, 3))])
+    bold = moving(how)
+    found = movement.find(bold)
+    got = np.column_stack([found.shift, found.turn])
+    off = np.abs((got - got.mean(0)) - (how - how.mean(0)))
+    assert off[:, :3].max() < 0.06 and off[:, 3:].max() < 0.25  # mm, degrees: voxels of 4 mm, and seen from above this brain is nearly round
+    size = np.column_stack([how[:, :3], np.deg2rad(how[:, 3:]) * movement.BALL_MM])
+    assert np.abs(found.step[1:] - np.abs(np.diff(size, axis=0)).sum(1)).max() < 0.35 and found.step[0] == 0
+    assert found.often == (found.step > movement.MUCH_MM).sum()
+
+
+def test_what_only_moves_is_not_on_the_map():
+    from pyris.engine.human import movement
+    how = np.zeros((60, 6))
+    how[:, 2] = 0.8 * (np.arange(60) // 6 % 2) + np.random.default_rng(2).normal(0, 0.05, 60)  # nods with the task
+    bold = moving(how)
+    task = (np.arange(60) // 6 % 2).astype(float)
+    moved = movement.find(bold)
+    plain, still = bold.follow(task, 6.0), bold.follow(task, 6.0, moved.regressors)
+    assert (np.abs(plain.t) > plain.limit()).mean() > 0.1
+    assert (np.abs(still.t) > still.limit()).mean() < 0.01
+    with pytest.raises(ValueError, match="movement of the head"):
+        bold.follow(moved.regressors[:, 2], 6.0, moved.regressors)
+
+
 def test_the_scanner_artefact_goes_and_the_eeg_stays():
     from pyris.engine.human import eeg
     rng, rate, n = np.random.default_rng(0), 1000.0, 40
@@ -217,6 +270,40 @@ def test_the_scanner_artefact_goes_and_the_eeg_stays():
     clean, slow = eeg.without_scanner(x[:, None].astype(np.float32), rate, at)
     inside = slice(int(slow), int(75 * slow))
     assert np.std(clean[inside, 0] - brain[::int(rate / slow)][:len(clean)][inside]) < 4  # of 1000 before
+
+
+def write_edf(path, x, rate, unit):
+    """x: [seconds * rate x channels], whole numbers."""
+    n, seconds = x.shape[1], len(x) // rate
+
+    def words(texts, size):
+        return b"".join(str(t).encode().ljust(size) for t in texts)
+    head = words(["0"], 8) + words(["X", "X"], 80) + words(["01.01.26", "00.00.00", 256 * (n + 1)], 8) + words([""], 44) + words([seconds, 1], 8) + words([n], 4)
+    head += words(NAMES[:n], 16) + words([""] * n, 80) + words([unit] * n, 8) + words([-32768] * n, 8) + words([32767] * n, 8)
+    head += words([-32768] * n, 8) + words([32767] * n, 8) + words([""] * n, 80) + words([rate] * n, 8) + words([""] * n, 32)
+    path.write_bytes(head + x.reshape(seconds, rate, n).transpose(0, 2, 1).astype("<i2").tobytes())
+
+
+@pytest.mark.parametrize("unit", ["uV", ""])
+def test_an_edf_file_without_a_unit_is_in_microvolts(tmp_path, unit):
+    pytest.importorskip("mne")
+    from pyris.engine.human.eeg import Eeg
+    x = np.random.default_rng(0).normal(0, 20, (10 * 128, 4)).round()
+    write_edf(tmp_path / "a.edf", x, 128, unit)
+    eeg = Eeg(tmp_path / "a.edf")
+    assert eeg.rate == 128 and np.abs(eeg.data() - x).max() < 0.01
+    assert any("unit" in w for w in eeg.done) == (not unit)
+
+
+def test_a_file_whose_other_half_is_missing_is_said(tmp_path):
+    nibabel = pytest.importorskip("nibabel")
+    from pathlib import Path
+    beside = Path(nibabel.__file__).parent / "tests" / "data" / "T1.PAR"
+    if not beside.exists():
+        pytest.skip("nibabel came without its example files")
+    (tmp_path / "T1.PAR").write_bytes(beside.read_bytes())
+    with pytest.raises(ValueError, match="T1.PAR needs T1.REC beside it"):
+        formats.open_file(str(tmp_path / "T1.PAR"))
 
 
 def test_bands_and_mean_around_events():
@@ -310,7 +397,7 @@ def test_brain_window(scan, page):
     page.human_brain_btn.click()
     w = page.brain_window
     page.until(lambda: "fmri" in w.values and w.view.picture is not None and not w._dirty)
-    assert w.follows.currentText() == "tap" and [w.shown.itemData(k) for k in range(w.shown.count())] == ["fmri"]  # the EEG needs the template head
+    assert w.follows.currentText() == "tap" and [w.shown.itemData(k) for k in range(w.shown.count())] == ["fmri", "quality"]  # the EEG needs the template head
     assert w.head_btn.isVisibleTo(w)
     w._clicked(int(np.nanargmax(w.values["fmri"])))
     area, = w.areas
@@ -323,6 +410,15 @@ def test_brain_window(scan, page):
     w.map_btn.click()
     page.until(lambda: w.map is not before)
     hovers(w)
+    w.shown.setCurrentIndex(w.shown.findData("quality"))
+    page.until(lambda: "quality" in w.values and not w._dirty)
+    assert w.quality.shape == (len(w.bold.voxels),) and len(w.course.getPlotItem().listDataItems()) == 6 and "Signal quality" in w.status._said[1]
+    w.shown.setCurrentIndex(0)
+    before = w.map
+    w.still_box.setChecked(True)
+    w.map_btn.click()
+    page.until(lambda: w.map is not before)
+    assert w.map.dof == before.dof - 6 and "without head movement" in w.map_words.text()
     w.none_btn.click()
     assert w.table.rowCount() == 0
 
@@ -364,3 +460,34 @@ def test_files_shown_together(scan, page, tmp_path):
     page.until(lambda: len(page.ephys.sources) == 1)
     w.add([str(tmp_path / "nothing.txt")])
     assert "no EEG" in w.status._label.text()
+
+
+def test_body_parts_are_followed_in_a_video_that_is_open_itself(page, tmp_path, monkeypatch):
+    av = pytest.importorskip("av")
+    from pyris.engine.human import pose
+    video = tmp_path / "walk.mp4"
+    with av.open(str(video), "w") as f:
+        stream = f.add_stream("mpeg4", rate=30)
+        stream.codec_context.width, stream.codec_context.height, stream.codec_context.pix_fmt = 64, 48, "yuv420p"
+        for k in range(20):
+            for packet in stream.encode(av.VideoFrame.from_ndarray(np.full((48, 64, 3), 10 * k, np.uint8), format="rgb24")):
+                f.mux(packet)
+        for packet in stream.encode():
+            f.mux(packet)
+
+    def follow(path, out, network, tell, wait):
+        write_pose(out, n=20)
+        return out
+    monkeypatch.setattr(pose, "follow", follow)
+    page.open(str(video))
+    page.until(lambda: page._rec is not None and (page.ephys.look is None or page.ephys.look.done))
+    page._show_together()
+    w = page.together_window
+    assert not w.files and w.follow_btn.isVisibleTo(w)
+    hovers(w)
+    out = tmp_path / "walkDLC.csv"
+    for _ in range(2):  # once more takes the place of the first
+        w.follow(w.movie, "network.onnx", str(out))
+        page.until(lambda: not w.worker.doing and w.status._said[0] == "ok")
+        assert [f["path"] for f in w.files] == [str(out)]
+    assert any(s.path == out for s in page.ephys.sources)

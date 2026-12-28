@@ -120,6 +120,8 @@ class PhotometryEngine(AuxRecEngine):
         p = self.cfg["photometry"]
         self._msg(f"Lights on, in turn: {', '.join(e['name'] for e in self.lights.entries())}; {float(p['on_ms']):g} ms each, "
                   f"{float(p['gap_ms']):g} ms dark after each.")
+        if self.lights.late:
+            self._msg(f"{' and '.join(self.lights.late)}: the light can come some seconds late, because the laser waits after it is switched on. Record once its trace is there.")
 
     def lights_off(self) -> None:
         was = self.lights.is_on or bool(self._lit)

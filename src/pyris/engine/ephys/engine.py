@@ -51,6 +51,7 @@ from ..auxrec.follower import Follower
 from ..config import START_OUT, resolve_path, rig_name, save_session
 from ..endings import raw_ending
 from ..files import SPACE, check_folders, file_minutes, record_folder, records_folder
+from ..function_generator import START_HZ, START_MS, TRAIN_S, Limits, problem, words
 from ..hangs import HangWatch
 from ..journal import commands
 from ..manipulator import Manipulator, has_one
@@ -1225,17 +1226,23 @@ class EphysEngine(StartsUp):
         rows += [(o["name"], o["name"], f"{o['counter']}, {o['terminal']}", "pulse") for o in cfg["pulse_outputs"]]
         return [{"key": key, "name": name, "line": str(line).strip(), "kind": kind, "on": now < self._tests.get(key, 0.0)} for key, name, line, kind in rows]
 
-    def set_output(self, key: str, on: bool, power_mw: float | None = None) -> None:
-        """power_mw: as other engines have it, here it means nothing."""
+    def wave_limits(self, key: str) -> Limits:
+        """Of the function generator for one of the outputs(). The lines are set by software, the pulses come from counters."""
+        return Limits(max_hz=START_HZ, shortest_ms=START_MS) if key == START_LINE else Limits().by_software() if key == SYNC_LINE else Limits()
+
+    def set_output(self, key: str, on: bool, power_mw: float | None = None, wave: dict | None = None) -> None:
+        """power_mw: as other engines have it, here it means nothing. wave: up and down by itself (function_generator.py)."""
         o = next((o for o in self.outputs() if o["key"] == key), None)
         if o is None or not o["line"]:
             raise ValueError(f"{o['name']} has no line." if o else f"No output called {key}.")
         if self.state != "idle":
             raise RuntimeError("Not while the board is read. Press Stop first.")
-        self._ask("test", key, bool(on))
+        if on and wave and (why := problem(wave, self.wave_limits(key))):
+            raise ValueError(f"{o['name']}: {why}")
+        self._ask("test", key, bool(on), wave if on else None)
         pulse = o["kind"] == "pulse"
-        self._tests[key] = (time.monotonic() + TEST_S if pulse else math.inf) if on else 0.0
-        self._msg(f"Test: {o['name']} ({o['line']}) {'one pulse' if pulse else 'on' if on else 'off'}")
+        self._tests[key] = (time.monotonic() + (TRAIN_S if wave else TEST_S) if pulse else math.inf) if on else 0.0
+        self._msg(f"Test: {o['name']} ({o['line']}) {'off' if not on else words(wave) if wave else 'one pulse' if pulse else 'on'}")
 
     def tests_off(self) -> None:
         if self._tests and self.state == "idle" and self.board_ok:
