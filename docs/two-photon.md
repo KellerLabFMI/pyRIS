@@ -65,7 +65,7 @@ Under *Acquisition* on the Imaging page, for less noise at a lower frame rate:
 
 - The rate on the page and in the `.ini` is that of the averaged frames. The `.ini` has `pyris.scan.line_average` and `pyris.scan.frame_average`.
 - *Frames per depth* counts averaged frames. *Frames left out after each move* counts them as the scanner makes them.
-- With line averaging the image is the mean of both scan directions, so the line offset cannot be measured meanwhile.
+- With line averaging the image is the mean of both scan directions, so the phase offset cannot be measured meanwhile.
 
 </details>
 
@@ -77,9 +77,9 @@ Set the number of layers, the amplitude and the offset. The amplitude is how far
 - ***Stand still at each layer*** makes it stop at each one. It then moves in the first lines of every image.
 - With one layer the piezo is off and stands at the offset. Voltages outside the limits of the setup are refused.
 
-### Line offset
+### Phase offset
 
-If the edges of cells look like a comb, the two scan directions do not fit. Press *Measure*, or correct the *Line offset* by hand. It works during *Live*.
+If the edges of cells look like a comb, the two scan directions do not fit. Press *Measure phase*, or correct the *Phase offset (Line)* by hand. It works during *Live*.
 
 ### Imaging region
 

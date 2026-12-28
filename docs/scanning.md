@@ -62,7 +62,7 @@ For 256 pixels with the fast mirror take an **NI PXIe-6386** (14 MS/s for each i
 <summary>Mirror and pixels</summary>
 
 - Start and stop are ramps (*Slow start and stop*), so that the mirror does not ring. The shutter opens after the first and closes before the second.
-- The mirror moves like a pendulum, so the samples are sorted into pixels of the same width. The ends of each line are left out (*Used share of each line*). *Line offset*, or *Measure* beside it, brings both directions in line.
+- The mirror moves like a pendulum, so the samples are sorted into pixels of the same width. The ends of each line are left out (*Used share of each line*). *Phase offset (Line)*, or *Measure phase* beside it, brings both directions in line.
 - Averaging of lines and monitor flicker are not possible with such a mirror.
 
 </details>

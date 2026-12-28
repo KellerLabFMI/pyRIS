@@ -92,7 +92,7 @@ Origin, saved locations and reference images belong to the mouse, not to the set
 
 (`tour.py`, `gui/twophoton/tour_panel.py`)
 
-Each saved location has a `record` in `stage.yaml`: whether it is ticked, the kind of recording, duration or depths, laser power and gains. A new location gets the settings of the Imaging page; if its depth lies outside the z range, the range is moved so that this depth is its middle. Imaging region, piezo layers, line offset and the drawn ROIs are the same for all.
+Each saved location has a `record` in `stage.yaml`: whether it is ticked, the kind of recording, duration or depths, laser power and gains. A new location gets the settings of the Imaging page; if its depth lies outside the z range, the range is moved so that this depth is its middle. Imaging region, piezo layers, phase offset and the drawn ROIs are the same for all.
 
 z start and z stop of a place are taken from the present depth with a button, not typed. If the stage is more than 5 µm away from the place in x and y, or turned by more than 0.5 degrees, a warning says that this may be a different ROI, names the one it is at, and offers to set it anyway or to go there.
 
