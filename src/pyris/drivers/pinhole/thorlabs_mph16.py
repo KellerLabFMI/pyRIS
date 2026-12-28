@@ -16,6 +16,7 @@ from pathlib import Path
 
 from ...engine.confocal.pinhole import SIZES, Pinhole
 from ...engine.device import Wire
+from ...engine.follows import UNKNOWN
 
 NEEDED = ("PARAM_PINHOLE_POS", "PARAM_PINHOLE_POS_CURRENT", "PARAM_PINHOLE_ALIGNMENT_MODE", "STATUS_BUSY")
 
@@ -39,6 +40,7 @@ def read_numbers(text: str) -> dict:
 
 class ThorlabsMph16(Pinhole):
     driver, title = "thorlabs_mph16", "Thorlabs MPH16 pinhole wheel"
+    position_is = UNKNOWN
     wiring = (Wire("pinhole.library_folder", "Folder with ThorPinholeStepper.dll, MPH16_SDK.h and the settings file of the wheel", "file"), *SIZES)
     LIBRARY, HEADER, SETTINGS = "ThorPinholeStepper.dll", "MPH16_SDK.h", "ThorPinholeStepperSettings.xml"
     MOVE_S = 30.0

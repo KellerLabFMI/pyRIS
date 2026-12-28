@@ -151,7 +151,7 @@ def harp_outputs() -> list:
         lo, hi = LIMITS[limits]
         return F(("harp", key), words, "int", lo=lo, hi=hi, suffix=suffix, tip=tip, **more)
 
-    servo = "What the motor can take, from its data sheet. pyRIS refuses everything beyond."
+    servo = "What the motor can take, from its data sheet. pyRIS refuses everything beyond. A servo motor gives no position back, so pyRIS cannot notice that it is blocked."
     out = [field("servo_shortest_us", "Servo motors, shortest pulse allowed", "servo_us", " µs", servo), field("servo_longest_us", "Servo motors, longest pulse allowed", "servo_us", " µs", servo)]
     for k in (2, 3):
         out += [field(f"servo{k}_rest_us", f"Servo{k} at rest", "servo_us", " µs", "Even numbers. It goes there when it is armed, after each time and with Stop."),

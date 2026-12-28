@@ -122,7 +122,8 @@ Values that the sensor marks as unsound are left empty.
 
 The panel says by how many turns the cable is twisted. That counts from *Cable is free now*: pyRIS cannot see the cable. The arrows turn it by a quarter turn.
 An Open Ephys commutator ignores the computer while somebody uses its buttons: press *Cable is free now* after that.
-If the commutator fails, it stands still, the window says so, and the recording goes on.
+If the commutator fails, it stands still, the window says so, and the recording goes on. While it follows the head this is a critical warning in front of all windows, because the cable
+twists with every turn of the animal. No commutator tells how far it has really turned ([more](moving-parts.md)).
 
 ## The animal in its arena
 

@@ -1,5 +1,5 @@
 name: OpenBCI Galea
-what: "Records the EEG of a person, eyes, muscles, skin and pulse, in a headset"
+what: "Records human EEG, eyes, muscles, skin and pulse, in a headset"
 kind: electrodes
 driver: brain_flow
 automatic: false

@@ -12,6 +12,7 @@ Not yet run with a unit. CHECK there: the baud rate, and whether `rsm` tells the
 import re
 
 from ...engine.confocal.device import SerialDisk
+from ...engine.follows import UNKNOWN
 from ..disk_wires import COM_PORT
 
 FULL_LIGHT, SHUT = 4, 2  # bits of rsn
@@ -19,6 +20,7 @@ FULL_LIGHT, SHUT = 4, 2  # bits of rsn
 
 class Csu22(SerialDisk):
     driver, title = "yokogawa_csu22", "Yokogawa CSU-22"
+    position_is = UNKNOWN
     wiring = (COM_PORT,)
     can = ("speed", "shutter")
     TIMEOUT_S = 20.0  # for a new speed

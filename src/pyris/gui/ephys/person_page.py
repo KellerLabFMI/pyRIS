@@ -1,4 +1,4 @@
-"""The page Sensory stimuli of a setup for the EEG of people: what the person sees and hears, when, and how far away it is. Engine: engine/person/."""
+"""The page Sensory stimuli of a setup for human EEG: what the person sees and hears, when, and how far away it is. Engine: engine/person/."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ SECONDS = {"suffix": " s", "decimals": 3, "high": 3600.0}
 HEAD = ("Name", "Picture", "Contrast", "Size", "Place", "Sound")
 STEPS = ("Connect the headset: to the same network as this computer, or by a USB cable with the button below.",
          "Open the address in the browser of the headset. It warns that it does not know this computer: choose Advanced, then Proceed. It asks only the first time.",
-         "Enter the code, put the headset on the person, and let them press Begin. Start the stimuli here.")
+         "Enter the code, put the headset on the participant, and let them press Begin. Start the stimuli here.")
 SEEN_DEG = 90.0  # this much of the view in the headset is drawn here
 DRAWN = (480, 270)  # pixels of the picture
 
@@ -47,7 +47,7 @@ class Picture(QtWidgets.QWidget):
         super().__init__()
         self.image = None
         self.setMinimumSize(240, 135)
-        self.setAccessibleName("What the person sees")
+        self.setAccessibleName("What the participant sees")
 
     def show_picture(self, pixels: np.ndarray) -> None:
         h, w = pixels.shape[:2]
@@ -120,7 +120,7 @@ class PersonPage(QtWidgets.QWidget):
 
     def _build_protocol(self):
         p = theme.TextPanel("Protocol")
-        self.show_ = self._fields([Item("show", "Shown", "choice", options=_options(s_.SHOWN), tip="Trials with pictures and sounds, or the stimuli of the virtual reality of the mice, moved by the person")],
+        self.show_ = self._fields([Item("show", "Shown", "choice", options=_options(s_.SHOWN), tip="Trials with pictures and sounds, or the stimuli of the virtual reality of the mice, moved by the participant")],
                                   lambda k, v: self._set(**{k: v}), 1)
         p.body.addWidget(self.show_)
         self.protocol = theme.ShortCombo()
@@ -173,14 +173,14 @@ class PersonPage(QtWidgets.QWidget):
         self.look = self._fields([
             Item("grey", "Grey", low=0, high=100, suffix=" %", tip="Luminance of the grey, of the brightest that the screen can give. Contrasts are around it"),
             Item("turn_over", "Black and white change with each trial", "tick", tip="Without time between the trials this is a reversing checkerboard"),
-            Item("dot", "Fixation dot", "choice", options=tuple((k, k.capitalize()) for k in s_.DOTS), tip="The person looks at it. Places of the pictures are measured from it"),
+            Item("dot", "Fixation dot", "choice", options=tuple((k, k.capitalize()) for k in s_.DOTS), tip="The participant looks at it. Places of the pictures are measured from it"),
             Item("dot_deg", "Its size", low=0.02, high=10, tip="Diameter in degrees of the visual field", **DEG)], self._look_changed)
         for f in (self.order, self.times, self.look):
             p.body.addWidget(f)
         return p
 
     def _build_view(self):
-        p = theme.Panel("What the person sees")
+        p = theme.Panel("What the participant sees")
         self.view_words = theme.label("", wrap=True)
         p.body.addWidget(self.view_words)
         self.picture = Picture()
@@ -232,7 +232,7 @@ class PersonPage(QtWidgets.QWidget):
         p.body.addWidget(theme.label("Sizes in degrees are right only with these measures. Measure the picture itself, not its frame.", wrap=True))
         cm = {"suffix": " cm", "high": 5000.0}
         self.screen = self._fields([
-            Item("distance_cm", "Viewing distance", tip="From the eyes of the person to the middle of the picture", **cm),
+            Item("distance_cm", "Viewing distance", tip="From the eyes of the participant to the middle of the picture", **cm),
             Item("gamma", "Gamma", low=0.5, high=4, decimals=2, tip="Luminance follows the value to this power. 2.2 is usual, 1 for a projector that is linear by itself. Measure it with a luminance meter"),
             Item("width_cm", "Width of the picture", tip="Measured on the screen", **cm),
             Item("height_cm", "Height of the picture", tip="Measured on the screen", **cm),
@@ -241,7 +241,7 @@ class PersonPage(QtWidgets.QWidget):
             Item("brightest_cd_m2", "White", high=100000, suffix=" cd/m²", tip="As measured. pyRIS only writes it into the files"),
             Item("sensor", "Field for a light sensor", "choice", options=_options(s_.CORNERS), tip="A corner that is white during a trial and black otherwise. A light sensor on it, at an input of the "
                  "amplifier, shows when the picture was really there: the delay of a screen is not known to the computer"),
-            Item("sensor_cm", "Its side", low=0.1, high=50, suffix=" cm", tip="Cover it, so that the person does not see it")], lambda k, v: self._part_changed("screen", k, v))
+            Item("sensor_cm", "Its side", low=0.1, high=50, suffix=" cm", tip="Cover it, so that the participant does not see it")], lambda k, v: self._part_changed("screen", k, v))
         for k in ("distance_cm", "width_cm", "height_cm"):
             theme.word_at_lowest(self.screen.inputs[k], "Not entered")
         theme.word_at_lowest(self.screen.inputs["brightest_cd_m2"], "Not measured")
@@ -270,7 +270,7 @@ class PersonPage(QtWidgets.QWidget):
         how.body.addWidget(theme.label(FIREWALL, wrap=True, whole=True))
         p.body.addWidget(how)
         self.in_headset = self._fields([
-            Item("distance_m", "Distance of the picture", high=100, suffix=" m", tip="So far away it seems. A person sees it most easily at 1 to 2 m"),
+            Item("distance_m", "Distance of the picture", high=100, suffix=" m", tip="So far away it seems. A participant sees it most easily at 1 to 2 m"),
             Item("gamma", "Gamma", low=0.5, high=4, decimals=2, tip="Luminance follows the value to this power"),
             Item("fixed", "The picture is held", "choice", options=_options(s_.FIXED), tip="To the head for the usual visual stimuli: they then stay at the same place of the retina while the eyes look at the dot"),
             Item("eyes", "Eyes", "choice", options=_options(s_.EYES), tip="The other eye sees the grey")], lambda k, v: self._part_changed("headset", k, v))
@@ -285,7 +285,7 @@ class PersonPage(QtWidgets.QWidget):
                  "tone with a sound level meter at the ear and add what it was below full scale. Nothing sounds before this is entered"),
             Item("limit_db", "Not louder than", high=s_.LOUDEST_DB, suffix=" dB SPL", tip="Louder sounds are refused. 85 dB for 8 hours a day is the usual limit at work"),
             Item("ramp_ms", "Rise and fall", high=1000, suffix=" ms", tip="Against clicks at the start and the end of a tone"),
-            Item("pulse", "Pulse for the amplifier", "choice", options=_options(s_.PULSES), tip="The right channel then goes to an auxiliary input of the amplifier, not to the person: it shows when the sound was really there"),
+            Item("pulse", "Pulse for the amplifier", "choice", options=_options(s_.PULSES), tip="The right channel then goes to an auxiliary input of the amplifier, not to the participant: it shows when the sound was really there"),
             Item("pulse_ms", "Its length", low=1, high=1000, suffix=" ms", tip="Of the pulse")], lambda k, v: self._part_changed("sound", k, v))
         theme.word_at_lowest(self.sound.inputs["full_scale_db"], "Not entered")
         p.body.addWidget(self.sound)

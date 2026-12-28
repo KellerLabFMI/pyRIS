@@ -40,7 +40,7 @@ class MiniscopeEngine(Engine):
         self._file = -1  # of the running recording, to which the last image belongs
         self._last_image = 0.0
         super().__init__(cfg)
-        self.commutator = Commutator(cfg, self._msg) if "commutator" in drivers.kinds(cfg) and self.head_orientation else None
+        self.commutator = Commutator(cfg, self._msg, self.alarms.append) if "commutator" in drivers.kinds(cfg) and self.head_orientation else None
 
 
     # ------------------------------------------------------------------ what can be set
