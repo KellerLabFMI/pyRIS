@@ -25,7 +25,9 @@ def config(tmp_path, **simulation):
 
 
 @pytest.fixture
-def run(tmp_path):
+def run(tmp_path, monkeypatch):
+    """The board is read in a thread, so that a test can reach it. In a process of its own: test_recorder_alone.py."""
+    monkeypatch.setattr(PhotometryEngine, "PROCESS", False)
     made = []
 
     def make(cfg=None):
@@ -225,7 +227,8 @@ def test_a_recording_in_the_dark_or_with_a_change_says_so(run, tmp_path):
     assert (tmp_path / "data" / "S1-T1.lvd").exists()
 
 
-def test_closing_switches_the_lights_off_first(tmp_path):
+def test_closing_switches_the_lights_off_first(tmp_path, monkeypatch):
+    monkeypatch.setattr(PhotometryEngine, "PROCESS", False)
     e = PhotometryEngine(config(tmp_path))
     e.wait_ready()
     e.listen()
@@ -265,6 +268,7 @@ def test_power_of_the_lasers_is_refused_above_the_limit_and_they_go_off(tmp_path
 
 
 def test_without_the_lights_the_recorder_still_works(tmp_path, monkeypatch):
+    monkeypatch.setattr(PhotometryEngine, "PROCESS", False)
     def gone(self):
         raise RuntimeError("no board")
     simulated = drivers.load("modulation", "simulated")

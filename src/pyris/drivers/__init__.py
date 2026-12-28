@@ -221,6 +221,14 @@ def _candidates(cfg: dict, kind: str) -> list[tuple]:
     raise ValueError(f"hardware.{kind}: there is no device or driver called {choice!r}.")
 
 
+def possible(cfg: dict, kind: str) -> set[str]:
+    """Names of the drivers that this setup may use for it. Empty: it has no such device, or the rig file is wrong."""
+    try:
+        return {driver for _, driver in _candidates(cfg, kind)}
+    except ValueError:
+        return set()
+
+
 def untested(cfg: dict) -> dict:
     """Kind -> name of the devices that this setup uses and pyRIS has never run (no `tried: true` in their file). Not the simulated ones."""
     out = {}
