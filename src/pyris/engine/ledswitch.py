@@ -489,7 +489,7 @@ def switch_worker(cfg: dict, commands, status) -> None:
         try:
             switcher.step()
         except Exception as error:  # of a message: the lights go on
-            status.put(("failed", f"Messages about the LEDs of the Main: {error}"))
+            status.put(("error", f"Messages about the LEDs of the Main: {error}"))
             time.sleep(1)
     problem = switcher.close()
     if _program_gone():
@@ -518,18 +518,22 @@ class LedSwitchHost:
         self.process = ctx.Process(target=switch_worker, name="pyris-leds", daemon=True, args=({k: v for k, v in cfg.items() if k != "_pending"}, self.commands, self.status))
         self.process.start()
 
-    def poll(self) -> None:
-        if self.process is None:
-            return
+    def _pass_on(self) -> None:
         while True:
             try:
                 kind, text = self.status.get_nowait()
             except queue.Empty:
-                break
+                return
             self.busy = kind == "armed" or self.busy and kind not in ("off", "failed")
-            self.tell(text, "ERROR" if kind == "failed" else "INFO")
+            self.tell(text, "ERROR" if kind in ("failed", "error") else "INFO")
+
+    def poll(self) -> None:
+        if self.process is None:
+            return
+        self._pass_on()
         if not self.process.is_alive():
             self.process = None
+            self._pass_on()  # what it said last
             self.tell("The process that switches the LEDs of the Main has ended: check that they are off, then restart pyRIS here.", "ERROR")
 
     def close(self) -> None:
@@ -539,3 +543,5 @@ class LedSwitchHost:
             process.join(10)
             if process.is_alive():
                 process.terminate()
+                self.tell("The process that switches the LEDs of the Main did not answer and was ended: check that they are off.", "ERROR")
+            self._pass_on()  # it may say at the end that they could not be switched off

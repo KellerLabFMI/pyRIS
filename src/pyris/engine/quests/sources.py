@@ -135,6 +135,9 @@ class Entries:
             except OSError:
                 tries += 1
                 self._waiting.rotate(-1)  # if only this recording is not there any more, it does not hold up the others
+            except Exception:  # one of its files is damaged, and stays so
+                self._waiting.popleft()
+                tries = 0
 
 
 def made_by(folder, base: str) -> list[Source]:

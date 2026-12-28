@@ -57,21 +57,13 @@ The first time you use a window it fills the screen. Make it smaller or move it 
 
 ## Users, profiles and themes
 
-You choose a user first, then a setup. That opens **your profile** on this setup.
+You choose a user first, then a setup. That opens **your profile** on this setup: your channels, colours, folders and the place of your windows. The theme follows you to every setup.
 
-| Belongs to | What |
-|---|---|
-| you, on every setup | the theme, the kind of [checksum](files.md#checksums), and your choices in the data viewer |
-| you, on one setup (the profile) | everything else: imaging, channels, folders, colours, devices, optics, order of the pages, place of the windows |
-| the animal or the experiment, in no profile | mouse ID, notes, stimulation plan |
-
-- **New to a setup?** You begin with the settings of the setup. Only what belongs to you everywhere comes along.
-- **Different experiments?** Make several profiles, with *New profile* in the start window or *Save as new profile* at the profile button. The first one is called Standard.
-- **The profile button**, at the right of the top bar, updates the profile, changes to another profile or user, and changes the theme. The window is then opened again, and the devices with it.
+- **The profile button**, at the right of the top bar, updates the profile, changes to another profile or user, and changes the theme.
 - **Closing** asks if settings were changed since.
-- `uv run pyris --rig SETUP --profile USER` skips the questions. Another profile than the first is `USER/PROFILE`.
+- **Mouse ID, notes and the stimulation plan** are in no profile, because they belong to one experiment.
 
-**The same user on every computer.** Profiles are saved on this computer and copied to a folder on the file server, if [your lab has named one](lab-config.md#what-goes-into-labyaml). pyRIS also opens when the server is away, and copies them later. If a profile was changed on two computers meanwhile, the one saved last counts. The other one is kept in `users/.replaced`, and the start window says so.
+Several profiles, a PIN, a theme of your own, and taking your settings to another computer: [Users, profiles and themes](users.md).
 
 ## Images and contrast
 

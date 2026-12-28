@@ -255,7 +255,10 @@ class MouseFolders:
             self.send()
             if not self.error and cleared != datetime.date.today():
                 cleared = datetime.date.today()
-                self.clear()
+                try:
+                    self.clear()
+                except OSError:
+                    pass  # tomorrow again; what waits to be copied must not wait for this
 
     def send(self) -> bool:
         """Copy what waits. True: all of it is on the server."""
@@ -271,8 +274,14 @@ class MouseFolders:
                         wrong = (f"{mouse} is a mouse of {owners[user, mouse][0]} on the server, but was entered as one of {user} here. "
                                  f"Its files are not copied: {self.local / user / mouse}")
                         continue
-                    state = self._state(self.local / rel)
-                    self._put(self.server / rel, (self.local / rel).read_bytes())
+                    try:
+                        state, data = self._state(self.local / rel), (self.local / rel).read_bytes()
+                    except FileNotFoundError:
+                        continue  # deleted meanwhile
+                    except OSError as error:  # held by another program: the others do not wait for it
+                        wrong = wrong or f"{self.local / rel} cannot be read: {error}"
+                        continue
+                    self._put(self.server / rel, data)
                     self._mark(rel, state)
                 self.error = wrong
             except Exception as error:

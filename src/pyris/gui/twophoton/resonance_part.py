@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtWidgets
 
 from .. import theme
 

@@ -32,6 +32,8 @@ The lab that wrote pyRIS does this with its private repository [lab-config](http
 
 </details>
 
+**Who may change it?** Everybody who can write in the folder changes the settings of all setups. So let only a few people write there ([rights on a file server](file-server.md#the-folders)). If you want more, pyRIS can accept only what [an admin has signed](signed-lab-config.md). That is off by default.
+
 ## What goes into the file of a computer
 
 One file for each computer: `pyris/rigs/<setup>/rig.yaml`, named after the setup that this computer opens. It is merged over the public file of the same setup and may contain any of its settings.
@@ -65,7 +67,7 @@ If the file is missing, or still a template, the hardware of the setup is not us
 
 | Entry | What it does | More |
 |---|---|---|
-| `user_folder` | a folder on the server for the users with their profiles, so that they find their settings on every computer. It must exist and be writable. At the first start everything is copied there | [Users](window.md) |
+| `user_folder` | a folder on the server for the users with their profiles, so that they find their settings on every computer. It must exist and be writable. At the first start everything is copied there | [Users](users.md), [rights on the server](file-server.md) |
 | `file_prefix` | the start of all file names | [Files](files.md#names) |
 | `formats` | the [file formats](files.md#formats) for all setups | |
 | `devices` | what the lab has, see [below](#show-only-the-hardware-of-your-lab) | |

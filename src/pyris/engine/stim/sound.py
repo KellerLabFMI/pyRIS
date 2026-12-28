@@ -166,7 +166,7 @@ class Sound(Module):
         off = on + round(float(s["pulse_ms"]) / 1000 * rate)
         return {"trigger": (on, off)}
 
-    def forms(self, s):
+    def forms(self, s, rate=None):
         try:
             order, ramp = self.order(s), float(s["ramp_ms"])
         except ValueError:

@@ -34,7 +34,7 @@ from .config import (START_OUT, board_simulated, camera_modes, camera_timed, che
                      save_session, save_overrides, top_count, unusual_modes)
 from .journal import commands
 from .endings import raw_ending, said
-from .files import camera_folder, check_disks, file_minutes, recording_folders, recording_names, records_folder
+from .files import SavedLater, camera_folder, check_disks, file_minutes, recording_folders, recording_names, records_folder
 from .function_generator import OWN_RISK, TRAIN_S, Limits, check_sure, limits, problem, words
 from .galvo_steps import Steps
 from .guard import Guard
@@ -329,6 +329,8 @@ class Engine(StartsUp):
         if self.board_ok and self.job is None and not self._ending and not self.board_proc.is_alive():
             self._board_ended()
         self._check_job()
+        if self.job is not None and self.job["kind"] == "record":
+            self.job["saved_later"].look()
         self._end_own()
         if self.confocal is not None:
             self.confocal.poll()
@@ -879,27 +881,28 @@ class Engine(StartsUp):
         gen.stim = tuple((line_bit(p.line), p.on, p.off) for p in stim)
         self.before_start()  # nothing is left that could be refused
         self.tests_off()
-        if len(table.laser_on):  # every check has passed: only now the laser may emit
+        run = {"kind": "record", "cams": cams, "armed": set(), "names": names, "stack": stack, "gen": gen,
+               "channels": saved, "all_channels": chans, "shown": [c for c in all_by_cam if c not in by_cam],
+               "cfg": copy.deepcopy({k: v for k, v in self.cfg.items() if k != "_pending"}),
+               "schedule": sched, "params": params, "table": table, "stim": stim, "n_frames": n_cycles, "notes": notes,
+               "duration_s": duration_s, "t_start": time.time(), "waiting_board": True,
+               "frame_bytes": frame_bytes,
+               "session": dict(self.session), "brain": self.brain.record(),
+               "led_sources": {self.cfg["leds"][j]["name"]: s.status() for j, s in self.led_sources.items()},
+               "confocal": self.confocal.at_start(sched) if self.confocal is not None else None,
+               "per_file": per_file, "file_min": minutes, "led": led, "given": given, "n_files": -(-n_cycles // per_file), "parts": [], "reserve": None,
+               "saved_later": SavedLater(lambda part: self._save_part(run, part), lambda text: self._msg(text, "WARN")),
+               "writing": threading.Lock(), "failed": set(),  # cameras that gave up while the others went on
+               # n_files gets smaller if a file goes on because there is no stack ID. numbers: the stack ID for each time that the start signal rises
+               "units": 0, "numbers": [], "wanted": None, "telling": threading.Lock()}
+        part = self._add_part(run, stack, names)
+        specs = self._part_specs(run, part)
+        if len(table.laser_on):  # nothing is left that could go wrong before the start: only now the laser may emit
             self._laser_on(table.powers_used[0] if table.powers_used and self._power_analog() is None else None,
                            float(table.laser_on[0]) / sched.sample_rate_hz)
-        self.channels = chans
-        self.job = {"kind": "record", "cams": cams, "armed": set(), "names": names, "stack": stack, "gen": gen,
-                    "channels": saved, "all_channels": chans, "shown": [c for c in all_by_cam if c not in by_cam],
-                    "cfg": copy.deepcopy({k: v for k, v in self.cfg.items() if k != "_pending"}),
-                    "schedule": sched, "params": params, "table": table, "stim": stim, "n_frames": n_cycles, "notes": notes,
-                    "duration_s": duration_s, "t_start": time.time(), "waiting_board": True,
-                    "frame_bytes": frame_bytes,
-                    "session": dict(self.session), "brain": self.brain.record(),
-                    "led_sources": {self.cfg["leds"][j]["name"]: s.status() for j, s in self.led_sources.items()},
-                    "confocal": self.confocal.at_start(sched) if self.confocal is not None else None,
-                    "per_file": per_file, "file_min": minutes, "led": led, "given": given, "n_files": -(-n_cycles // per_file), "parts": [], "reserve": None,
-                    "writing": threading.Lock(), "failed": set(),  # cameras that gave up while the others went on
-                    # n_files gets smaller if a file goes on because there is no stack ID. numbers: the stack ID for each time that the start signal rises
-                    "units": 0, "numbers": [], "wanted": None, "telling": threading.Lock()}
-        part = self._add_part(self.job, stack, names)
+        self.channels, self.job = chans, run
         self._no_reading_until = 0.0
         self.cam_progress = [{} for _ in range(self.n_cams)]
-        specs = self._part_specs(self.job, part)
         for c, es in all_by_cam.items():
             job = dict(common)
             job["n_outputs"] = len(es)
@@ -1214,10 +1217,7 @@ class Engine(StartsUp):
         gone = job["failed"] & set(job.get("results", ()))  # they have said all that they will say
         if part["index"] < job["n_files"] - 1 and set(part["results"]) | gone >= set(job["cams"]) and all(
                 r["written_per_channel"] == [part["frames"]] * len(by_cam[c]) for c, r in part["results"].items() if c not in gone):
-            try:
-                self._save_part(job, part)
-            except Exception as error:
-                self._end_after(job, part, f"its details could not be saved: {error}")
+            job["saved_later"].add(part, (part["names"]["records"], part["names"]["folder"]))
 
     def _end_after(self, job, part, why: str) -> None:
         if job.get("stop_requested") or part["index"] >= job["n_files"] - 1:
@@ -1760,6 +1760,8 @@ class Engine(StartsUp):
         if (laser or galvo is not None or any(w and k.startswith("galvo:") for k, w in (waves or {}).items())) and not self.has_opto:
             raise RuntimeError("The opto stimulation is controlled by the auxiliary computer (Settings, General)." if self.opto_on_aux
                                else "This rig has no opto stimulation (Settings, General).")
+        if galvo is not None and not all(abs(float(v)) <= float(self.cfg["galvo"]["limit_v"]) for v in galvo):  # nor what is not a number
+            raise ValueError("This place is outside the galvo limits.")
         if laser:
             if not self.laser.connected:
                 raise RuntimeError(f"The laser is not connected. {self.laser.message}")
@@ -2021,9 +2023,13 @@ class Engine(StartsUp):
         results = job.get("results", {})
         spots = [results.get(c, {}).get("spots", []) for c in range(self.n_cams)]
         n = len(job["volts"])
-        spots = [(s + [None] * n)[:n] for s in spots]
+        missing = [c for c in range(self.n_cams) if (r := results.get(c, {})).get("error") or r.get("missing") or len(spots[c]) != n]
+        spots = [[None] * n if c in missing else s for c, s in enumerate(spots)]  # after a lost image the others are not those of their place
         cc = self.cfg["calibration"]
         try:
+            if job["camera"] in missing:
+                why = str(job.get("error") or "").split("\n")[0].rstrip(".") or ("it was stopped" if job.get("stop_requested") else f"camera {job['camera']} has lost images")
+                raise RuntimeError(f"{why}. The calibration before it stays.")
             cal = calibrate(job["volts"], spots, camera=job["camera"], model=cc["model"], min_snr=float(cc["min_snr"]))
         except Exception as error:
             self._msg(f"Calibration failed: {error}", "ERROR")

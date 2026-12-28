@@ -6,19 +6,21 @@ it is said once and the recording goes on."""
 from __future__ import annotations
 
 import csv
+import io
 from pathlib import Path
+
+from .growing import LinesBeside
 
 
 class ValuesFile:
-    FLUSH = 100  # frames: so many lines at most are missing after a crash
-
     def __init__(self, path, more=None):
         """more(values): further columns that are computed from the others, as {name: value}."""
-        self.more = more
-        self.path, self._file, self._names, self._failed, self._n = Path(path), None, None, False, 0
+        self.path, self.more = Path(path), more
+        self._file: LinesBeside | None = None
+        self._names, self._failed = None, False
 
     def add(self, frame: int, row: dict) -> str:
-        """frame: number in this movie, from 0. Returns what went wrong, once."""
+        """frame: number in this movie, from 0. Never waits for the disk. Returns what went wrong, once."""
         if self._failed:
             return ""
         try:
@@ -28,30 +30,25 @@ class ValuesFile:
             if self._file is None:
                 if not values:
                     return ""
-                self.path.parent.mkdir(parents=True, exist_ok=True)
-                self._file = open(self.path, "x", encoding="utf-8", newline="")
                 self._names = list(values)
-                csv.writer(self._file).writerow(["frame", "camera_counter", *self._names])
-            csv.writer(self._file).writerow([frame, row["counter"], *(_short(values.get(n, "")) for n in self._names)])
-            self._n += 1
-            if self._n % self.FLUSH == 0:
-                self._file.flush()
+                self._file = LinesBeside(self.path, _line(["frame", "camera_counter", *self._names]))
+            self._file.write(_line([frame, row["counter"], *(_short(values.get(n, "")) for n in self._names)]))
         except Exception as error:
-            return self._gave_up(error)
+            self._failed = True
+            return f"{self.path.name} could not be written ({error}). The images are not affected."
         return ""
-
-    def _gave_up(self, error) -> str:
-        self._failed = True
-        return f"{self.path.name} could not be written ({error}). The images are not affected."
 
     def close(self) -> str:
         file, self._file = self._file, None
-        try:
-            if file is not None:
-                file.close()
-        except Exception as error:
-            return "" if self._failed else self._gave_up(error)
-        return ""
+        if file is None or not (problem := file.close()) or self._failed:
+            return ""
+        return f"{problem}. The images are not affected."
+
+
+def _line(cells) -> str:
+    out = io.StringIO()
+    csv.writer(out).writerow(cells)
+    return out.getvalue()
 
 
 def _short(value):

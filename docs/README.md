@@ -11,6 +11,7 @@
 | use pyRIS with my own hardware | [Installing](installing.md), [Your own setup](new-setup.md) |
 | know whether a device works | [Devices](devices.md) |
 | find out what a file contains | [Files](files.md) |
+| keep, protect or take along my settings | [Users, profiles and themes](users.md) |
 | get help | [When something goes wrong](troubleshooting.md) |
 
 ## Record
@@ -95,6 +96,8 @@
 | [Channels and test outputs](channels.md) | names and lines, and each output by hand before the first experiment |
 | [Several computers](several-computers.md) | connect them, and which page is where |
 | [Private settings of a lab](lab-config.md) | network folders and computer names, outside of the public repository |
+| [Only admins change lab-config](signed-lab-config.md) | optional: a computer uses only what an admin has signed |
+| [Folders on a file server](file-server.md) | which folders and rights pyRIS needs, for your IT team |
 | [Bonsai](bonsai.md) | together with a workflow |
 | [Harp Behavior board](harp.md), [Microcontrollers](microcontrollers.md), [Other boards](other-boards.md) | valves, lights and inputs without an NI board |
 

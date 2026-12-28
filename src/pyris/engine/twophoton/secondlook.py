@@ -11,12 +11,16 @@ mark that is none in 86 of 100 pairs. What the network alone says of its marks d
 
 from __future__ import annotations
 
+import io
 import json
+import zipfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import numpy as np
 from scipy import special
+
+from ..savefile import write_bytes
 
 KEY = "second_look"  # in the metadata of the file
 LOW = 0.3  # from here on, what the network takes for a spine is looked at again
@@ -80,8 +84,11 @@ class Again:
         self.network, self.look, self.images, self.size_um, self.file = network, look, images, size_um, file and Path(file)
         self.known: dict[tuple, float] = {}
         if self.file and self.file.exists():
-            with np.load(self.file) as f:
-                self.known = dict(zip(map(tuple, f["places"].tolist()), f["likely"].tolist()))
+            try:
+                with np.load(self.file) as f:
+                    self.known = dict(zip(map(tuple, f["places"].tolist()), f["likely"].tolist()))
+            except (OSError, ValueError, KeyError, zipfile.BadZipFile):  # broken: the network is asked again
+                pass
 
     def __call__(self, place: tuple) -> float:
         if place not in self.known:
@@ -89,7 +96,9 @@ class Again:
         return self.known[place]
 
     def save(self) -> None:
-        np.savez(self.file, places=np.array(list(self.known), int).reshape(-1, 3), likely=np.array(list(self.known.values()), float))
+        data = io.BytesIO()
+        np.savez(data, places=np.array(list(self.known), int).reshape(-1, 3), likely=np.array(list(self.known.values()), float))
+        write_bytes(self.file, data.getvalue())
 
 
 # ---------------------------------------------------------------------- in the file of the network

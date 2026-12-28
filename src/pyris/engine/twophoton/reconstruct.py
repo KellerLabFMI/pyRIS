@@ -290,15 +290,18 @@ def _find(plan: Plan, folder: Path, step) -> dict:
 
 
 # ---------------------------------------------------------------------- in the program
-def _delete(folder: Path) -> None:
+def _delete(folder: Path, reader: threading.Thread | None = None) -> None:
     """Windows refuses it while something still has a file open: a process that was just ended, or a virus scanner. Then it is tried again, without waiting for it."""
     def again():
+        if reader is not None:
+            reader.join()
         for _ in range(20):
             time.sleep(0.5)
             shutil.rmtree(folder, ignore_errors=True)
             if not folder.exists():
                 return
-    shutil.rmtree(folder, ignore_errors=True)
+    if reader is None or not reader.is_alive():
+        shutil.rmtree(folder, ignore_errors=True)
     if folder.exists():
         threading.Thread(target=again, name="delete the files of a 3D view", daemon=True).start()
 
@@ -406,10 +409,11 @@ class Reconstruction:
             self._say.close()
         self.state = "idle"
 
-    def close(self) -> None:
+    def close(self, reader: threading.Thread | None = None) -> None:
+        """reader: a thread that may still read the folder, which is deleted after it."""
         self.stop()
         if self._folder is not None:
-            _delete(self._folder)
+            _delete(self._folder, reader)
             self._folder = None
         self._has.clear()
         self.plan = self.result = None

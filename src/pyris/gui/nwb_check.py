@@ -95,12 +95,12 @@ class CheckWindow(QtWidgets.QDialog):
     def start(self) -> None:
         self.stop()
         self.log.clear()
+        self._may_delete("Only after a check in which everything was the same.")
         try:
             self.check = nwb.Check(self.file, self.kind.currentData(), self.copy)
         except OSError as error:
             self.status.set("error", f"{self.file.name} cannot be read: {error}")
             return
-        self._may_delete("Only after a check in which everything was the same.")
         self.go.setEnabled(False)
         self.backup.setEnabled(False)
         self.kind.setEnabled(False)
@@ -166,6 +166,11 @@ class CheckWindow(QtWidgets.QDialog):
         self.status.set("warning" if problems else "ok", f"Separate files deleted: {len(gone)}." + (f" Problems: {len(problems)}, see the log." if problems else ""))
         self._may_delete("Check the file again first")
         self.deleted.emit()
+
+    def done(self, result):
+        """Also with Esc, which gives no closeEvent."""
+        self.stop()
+        super().done(result)
 
     def closeEvent(self, ev):
         self.stop()

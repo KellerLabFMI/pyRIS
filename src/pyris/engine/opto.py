@@ -238,8 +238,8 @@ def expand(plan: OptoPlan, calibration, rate_hz: float, galvo_cfg: dict, laser_c
         if not 0 <= ev.power_mw <= max_mw:  # nor what is not a number
             errors.append(f"{tag}: power {ev.power_mw} mW is outside 0..{max_mw:g} mW. {laser_cfg.get('why') or '(max in config)'}")
             continue
-        if ev.freq_hz <= 0 or ev.n_pulses < 1:
-            errors.append(f"{tag}: frequency and number of pulses must be positive.")
+        if not (0 < ev.freq_hz < np.inf and 0 < ev.pulse_ms < np.inf and ev.n_pulses >= 1):  # nor what is not a number
+            errors.append(f"{tag}: frequency, length and number of pulses must be positive.")
             continue
         # from point to point, with the steps of the longest way between two of them
         settle = one_step * (steps.longest(volts, round_trip=True) if steps else 1)
@@ -350,13 +350,16 @@ LOG_HEADER = "on_tick,off_tick,on_s,off_s,event,repeat,pulse,target,x_px,y_px,ga
 
 def write_log(table: PulseTable, path, rate_hz: float, frame_of=None, frame_names=None) -> None:
     """One row per laser segment. frame_of(tick) -> list of frame numbers per channel (optional)."""
+    def text(value) -> str:  # a name that somebody has typed
+        return '"' + value.replace('"', '""') + '"' if any(c in value for c in ',"\r\n') else value
+
     with open(path, "w", encoding="utf-8") as f:
         names = frame_names or ["ch0", "ch1"]
         extra = "".join(f",frame_{n}" for n in names) if frame_of else ""
         f.write(LOG_HEADER + extra + "\n")
         for row in table.log:
             on, off, tag, r, p, name, x, y, vx, vy, mw = row
-            line = (f"{on},{off},{on / rate_hz:.6f},{off / rate_hz:.6f},{tag},{r},{p},{name},{x:.2f},{y:.2f},"
+            line = (f"{on},{off},{on / rate_hz:.6f},{off / rate_hz:.6f},{text(tag)},{r},{p},{text(name)},{x:.2f},{y:.2f},"
                     f"{vx:.5f},{vy:.5f},{mw}")
             if frame_of:
                 line += "," + ",".join(str(v) for v in frame_of(on))

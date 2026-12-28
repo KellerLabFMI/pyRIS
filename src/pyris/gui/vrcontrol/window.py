@@ -13,7 +13,7 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
-from labstyle import SIZE, icon, plot_pen, set_kind
+from labstyle import SIZE, icon, plot_pen
 
 from ...engine.config import resolve_path
 from ...engine.vrcontrol.engine import FEEDBACK, SHOWN
@@ -23,8 +23,7 @@ from .. import pages_part, theme
 from ..base_window import BaseWindow
 from ..borders import SIDE, Borders
 from ..detach import mark
-from ..devices_page import _Card, where
-from ..firstuse_window import TryButton
+from ..devices_page import CardsPage
 from ..settings_page import SettingsPage
 from ..vr.page import problem_to_host, tell_host
 from ..triggers import share
@@ -114,52 +113,19 @@ class Signals(QtWidgets.QWidget):
             plot.setXRange(-seconds, 0, padding=0)
 
 
-class DevicesPage(QtWidgets.QWidget):
+class DevicesPage(CardsPage):
     def __init__(self, engine):
-        super().__init__()
-        self.engine, cfg = engine, engine.cfg
-        lay = QtWidgets.QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        columns = Borders(SIDE, "columns")
-        lay.addWidget(columns)
-        p = theme.Panel("Devices")
-        v = theme.body_layout(p)
-        o = cfg["outputs"]
+        ball, o = engine.cfg["ball"], engine.cfg["outputs"]
         lines = ", ".join(str(o[k]) for k in (*FEEDBACK, "running_playback", "light_playback") if o[k])
-        self.cards = {}
-        for name, kind, title, address in (("ball", "ball", "Sensor at the ball", cfg["ball"]["resource"] or cfg["ball"]["input"]),
-                                           ("outputs", "analog_out", "Board", lines)):
-            c = self.cards[name] = _Card(title, where(cfg, kind, address or "address not entered"))
-            v.addWidget(c)
-        self.connect_btn = QtWidgets.QPushButton("Connect all")
-        self.connect_btn.setIcon(icon("plug"))
-        self.connect_btn.setToolTip("Try again to connect what is not connected. Changed settings need a restart.")
-        self.connect_btn.clicked.connect(engine.connect)
-        self.try_btn = TryButton(engine)
-        v.addLayout(theme.side_by_side((self.connect_btn, 0), (self.try_btn, 0), (QtWidgets.QWidget(), 1)))
-        v.addStretch(1)
-        columns.add(p, 520)
-        p = theme.Panel("Log")
-        self.log = QtWidgets.QPlainTextEdit()
-        self.log.setReadOnly(True)
-        set_kind(self.log, "log")
-        theme.body_layout(p).addWidget(self.log)
-        columns.add(p, share=1)
-        self._n = 0
+        super().__init__(engine, (("ball", "ball", "Sensor at the ball", ball["resource"] or ball["input"] or "address not entered"),
+                                  ("outputs", "analog_out", "Board", lines or "address not entered")))
 
-    def update_status(self):
+    def state(self, key):
         e = self.engine
-        for name, c in self.cards.items():
-            if getattr(e, name) is not None:
-                c.set("ok", "Connected", getattr(e, f"{name}_label"))
-            elif e.starting:
-                c.set("busy", "Starting")
-            else:
-                c.set("error", "Not found")
-        self.connect_btn.setEnabled(bool(e.device_error) and not e.starting)
-        for when, level, text in e.log[self._n:]:
-            self.log.appendPlainText(f"{when}  {level:<5}  {text}")
-            self._n += 1
+        return ("ok", "Connected", getattr(e, f"{key}_label")) if getattr(e, key) is not None else ("busy", "Starting") if e.starting else ("error", "Not found")
+
+    def can_connect(self):
+        return bool(self.engine.device_error) and not self.engine.starting
 
 
 class VRControlWindow(BaseWindow):
@@ -424,21 +390,15 @@ class VRControlWindow(BaseWindow):
 
     # ------------------------------------------------------------------ display
     def _build_footer(self):
-        f = QtWidgets.QFrame()
-        set_kind(f, "bar")
-        lay = QtWidgets.QHBoxLayout(f)
-        lay.setSpacing(2 * SIZE["gap"])
         self.f = {}
         for name, tip in (("Forward", "Mean over half a second"), ("Rotation", "Mean over half a second"),
                           ("Perturbations", "Since the start of feedback"),
                           ("Flow gain", "The present factor of the visual flow"),
                           ("Longest delay", "From a report of the sensor until the outputs are set, since the start. The time "
                                             "in the sensor, in Windows' USB driver and at the projector is not in it.")):
-            lay.addWidget(theme.label(name))
             self.f[name] = theme.label("–", "numbers")
             self.f[name].setToolTip(tip)
-            lay.addWidget(self.f[name])
-        lay.addStretch(1)
+        f, lay = self._numbers_bar(self.f)
         lay.addWidget(theme.label("Playback"))
         self.progress = QtWidgets.QProgressBar()
         self.progress.setTextVisible(False)

@@ -237,7 +237,7 @@ def check_protocol(protocol, fibers, max_power_mw, frame_ms=DEFAULT_FRAME_MS, fo
                 )
             if found_fibers is not None and condition.fiber not in found_fibers:
                 error(f"{where}: fiber {condition.fiber} was not found by the fiber scan.")
-        if condition.power_mw <= 0:
+        if not condition.power_mw > 0:  # nor what is not a number
             error(f"{where}: the power must be above 0 mW.")
         elif condition.power_mw > max_power_mw:
             error(

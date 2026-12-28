@@ -127,7 +127,7 @@ class Current(Module):
         """signal -> its Block."""
         return dict.fromkeys(self.signals, self.block(s))
 
-    def forms(self, s):
+    def forms(self, s, rate=None):
         waves, volts = self.waves(s), self.volts(s)
         return {signal: ((int(s.get("blocks", 1)), str(waves[signal]), volts[signal]),) for signal in self.signals}
 

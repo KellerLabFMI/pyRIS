@@ -405,7 +405,7 @@ def test_line_on_the_auxiliary_board(tmp_path):
     """pyRIS records without the opto laser, never opens it, and only the Stim page speaks of it."""
     from PySide6 import QtWidgets
 
-    from pyris.gui.twophoton.window import PAGES, TwoPhotonWindow
+    from pyris.gui.twophoton.window import TwoPhotonWindow
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     cfg = make(tmp_path)
     cfg["hardware"]["opto_from"] = "aux"
@@ -463,7 +463,7 @@ def test_the_page(tmp_path, head):
 
     from labstyle import apply_plot_style, apply_style
     from pyris.gui.opto_tab import E_COLS, SequenceDialog
-    from pyris.gui.twophoton.window import PAGES, TwoPhotonWindow
+    from pyris.gui.twophoton.window import TwoPhotonWindow
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     apply_style(app)
     apply_plot_style()

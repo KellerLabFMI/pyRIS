@@ -296,7 +296,7 @@ def test_the_panel_shows_what_is_on_while_its_own_page_is_open(app, start):
 
 
 def test_the_menu_of_a_log_offers_it_too(app, start):
-    from PySide6 import QtCore, QtGui, QtWidgets
+    from PySide6 import QtGui, QtWidgets
     w = start("behaviour-camera")
     w.show_page("Devices")
     app.settle()

@@ -38,12 +38,13 @@ class TogetherWindow(QtWidgets.QWidget):
         self.page, self.cfg = page, page.engine.cfg
         self.files: list[dict] = []
         self.key, self._filling = "", False
+        self._then = None  # what the data viewer showed when it was asked to read the files again. None: it was not
         self.worker = Worker(page.ephys.waits)
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(*[SIZE["padding"]] * 4)
         lay.setSpacing(SIZE["gap"])
         self.status, self.working = theme.Status(), theme.Working()
-        self.working.stopped.connect(self.worker.stop)
+        self.working.stopped.connect(self._stop)
         lay.addLayout(self.working.beside(self.status))
         lay.addWidget(self._build_list(), 1)
         lay.addWidget(self._build_one())
@@ -301,6 +302,10 @@ class TogetherWindow(QtWidgets.QWidget):
             return f, pose.follow(f["path"], out, network, tell, wait)
         self.worker.ask("follow", f"Following the body parts in {Path(f['path']).name}", call)
 
+    def _stop(self) -> None:
+        self.worker.stop()
+        self.status.set("idle", "Stopped.")
+
     # ------------------------------------------------------------------ in the timer
     def _tick(self) -> None:
         if self.page._rec is not self.rec and self.page._rec is not None:
@@ -321,7 +326,8 @@ class TogetherWindow(QtWidgets.QWidget):
                 self.files = [g for g in self.files if g["path"] != str(out)] + [f]
             f.update(path=str(out), video=f["path"])
             self.apply()
-        if self.status.busy() and not doing and self.page.ephys.sources is not self._then and (self.page.ephys.look is None or self.page.ephys.look.seen):
+        if self._then is not None and not doing and self.page.ephys.sources is not self._then and (self.page.ephys.look is None or self.page.ephys.look.seen):
+            self._then = None
             row = self.table.currentRow()
             self._list(max(0, row))
             wrong = self.page.ephys.problems

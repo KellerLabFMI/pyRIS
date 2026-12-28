@@ -11,7 +11,7 @@ It is the view *VR controller* of the page [Sensory stimuli](sensory-stimuli.md)
 ## Show something
 
 1. Choose the *Screen of the mouse* at the top, and the projector or display that the picture fills.
-2. Choose a stimulus and its settings. Save them as a [profile](window.md#users-profiles-and-themes) if you need them again.
+2. Choose a stimulus and its settings. Save them as a [profile](users.md) if you need them again.
 3. Press *Show*. It can be started and stopped at any time, also during a recording.
 
 **What the mouse sees** is shown beside it, straightened, from the place of the mouse. This is what pyRIS computes, not what a camera would see. If mirror or projector stand wrong, it does not show it.
