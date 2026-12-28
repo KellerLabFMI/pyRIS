@@ -75,6 +75,12 @@ LAB = """# What holds for all setups of this lab. It comes over rigs/lab.yaml of
 # these first (Only hardware of this lab), in versions of pyRIS that have it.
 # devices: [kinetix, ni-pcie-6363, obis-473]
 
+# Devices and signals that pyRIS does not have: files like those in devices/ of pyRIS, in pyris/devices beside the folder rigs. One of the same name comes in
+# place of that of pyRIS. More brain regions: pyris/brain-map/regions_<name>.csv.
+
+# The rooms of the setups (room in the rig file) and their names in the start window.
+# rooms: {rig5: Rig 5}
+
 # The users with their profiles and themes.
 # user_folder: '//server/share/pyris-users'
 

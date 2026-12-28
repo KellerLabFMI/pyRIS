@@ -164,7 +164,7 @@ vessels, and moves the points with them. It takes about a second. Look whether t
 changes nothing; then mark the points by hand. The first day counts only for the setup on which it was saved.
 
 - **Regions:** 14 regions of the lab, with a diameter in mm. More sets are files in the lab's private settings,
-  `pyris/brain-map/regions_<name>.csv`.
+  `pyris/brain-map/regions_<name>.csv`. If `size_mm` is empty there, the diameter is chosen in the window.
 - **Outlines of the areas** are not part of pyRIS, because their terms (Allen Institute) do not allow it. They are in the private settings, too. Without
   them everything else works.
 - **Two cameras:** the map is drawn at the same pixels of both. The points hold for the camera on whose image they were marked.

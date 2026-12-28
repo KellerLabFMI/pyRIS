@@ -13,7 +13,7 @@ from labstyle import SIZE
 
 from ..engine import brainmap
 from ..engine.brainalign import Shot
-from ..engine.brainmap import FOURTEEN, SECOND, Placement
+from ..engine.brainmap import SECOND, Placement
 from ..engine.config import top_count
 from . import theme
 from .image_panel import MANY, ImagePanel
@@ -235,8 +235,8 @@ class BrainWindow(QtWidgets.QDialog):
 
     def _sets_changed(self, *_):
         name = self.set.currentText()
-        self.size_cell.setVisible(name == FOURTEEN)
         try:
+            self.size_cell.setVisible(not brainmap.has_sizes(name))
             self._places = tuple(brainmap.places_of(name, self.size_mm.value()))
             self.brain.choose(name, self.size_mm.value())
         except (OSError, ValueError) as error:
