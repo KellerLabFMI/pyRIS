@@ -148,11 +148,29 @@ class NwbWriter:
         now[1] += 1
         self.frames += 1
 
+    @property
+    def can_go_on(self) -> bool:
+        """For growing.Insist: an image that could not be written can be given again. Not if another file has to be made for it."""
+        return self.files[-1][1] < len(self._places)
+
     def _put(self, at: int, data) -> None:
-        self._f.seek(at)
-        done, data = 0, memoryview(data)
-        while done < len(data):
-            done += self._f.write(data[done:])
+        try:
+            if self._f is None:
+                self._f = open(self.files[-1][0], "r+b", buffering=0)
+            self._f.seek(at)
+            done, data = 0, memoryview(data)
+            while done < len(data):
+                if not (n := self._f.write(data[done:])):
+                    raise OSError(f"{self.path.name}: the disk takes no more")
+                done += n
+        except OSError:
+            f, self._f = self._f, None  # after a server was gone the handle is of no use any more
+            try:
+                if f is not None:
+                    f.close()
+            except OSError:
+                pass
+            raise
 
     def flush(self) -> None:
         pass  # nothing is held back

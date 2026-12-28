@@ -4,7 +4,9 @@ import gc
 import json
 import math
 import multiprocessing as mp
+import os
 import queue
+import signal
 import sys
 import threading
 import time
@@ -89,6 +91,20 @@ def test_no_images_any_more(start):
     assert details(e)["result"]["channels"]["ch525"]["written"] == 40
 
 
+def test_closing_does_not_wait_for_images_that_nobody_reads(start):
+    """Those that a job of the stage has asked for, which was then cancelled."""
+    e = start()
+    e.start_live()
+    until(lambda: e.state == "live" and e.progress.get("rate_hz", 1), e)
+    for number in range(3):
+        e.commands.put(("grab", {"number": number, "frames": 2, "layer": 0, "skip": 0}))
+        time.sleep(0.5)  # one after the other
+    assert not e._steps.empty()
+    began = time.monotonic()
+    c = e.shutdown()
+    assert not c.failed and time.monotonic() - began < 9
+
+
 def test_acquisition_process_dies(start):
     e = start()
     e.set_laser_shutter(True)
@@ -104,6 +120,22 @@ def test_acquisition_process_dies(start):
     until(lambda: not world(e, "shutter") and not world(e, "beam"), e)
     with pytest.raises(RuntimeError, match="not connected"):
         e.start_live()
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGSTOP"), reason="a process cannot be made to hang here")
+@pytest.mark.parametrize("stop", [False, True])
+def test_acquisition_process_hangs_with_the_shutter_open(start, monkeypatch, stop):
+    e = start()
+    monkeypatch.setattr(e, "HANGS_S", (30, 1) if stop else (2, 30))
+    e.set_laser_shutter(True)
+    e.start_recording()
+    until(lambda: e.progress.get("saved", 0) > 60, e)
+    os.kill(e.process.pid, signal.SIGSTOP)
+    if stop:
+        e.stop()
+    r = e.wait_idle(15)
+    assert r["frames"] > 30 and any("process ended" in p for p in r["problems"])
+    until(lambda: not world(e, "shutter") and not world(e, "beam"), e)
 
 
 def test_lost_frames_are_known_after_the_process_died(start, tmp_path):

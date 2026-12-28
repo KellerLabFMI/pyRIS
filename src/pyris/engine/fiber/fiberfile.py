@@ -22,6 +22,7 @@ import h5py
 import numpy as np
 import tifffile
 
+from ..growing import GrowingFile, Pieces
 from .traces import Roi, roi_means
 
 # Written to the header of every movie, so a script can tell how a .tif was recorded.
@@ -51,7 +52,8 @@ def now_text():
 
 
 class TifWriter:
-    """Writes the movie as a BigTIFF file, one page per frame, frame by frame.
+    """Writes the movie as a BigTIFF file, one page per frame, frame by frame. A frame that could not be written because of the disk can be given
+    again (growing.Insist).
 
     The ImageDescription tag of the first page holds a short JSON text:
     {"technique": ..., "fps": ..., "acquisition_start": ...}. The Software tag
@@ -69,10 +71,26 @@ class TifWriter:
             }
         )
         self._software = software_name()
-        self._tif = tifffile.TiffWriter(self.path, bigtiff=True)
+        self._pieces = Pieces()
+        self._tif = tifffile.TiffWriter(self._pieces, bigtiff=True)
+        self._file = GrowingFile(self.path)
+        self._to_disk()
+
+    def _to_disk(self):
+        self._pieces.put_into(self._file)
 
     def write(self, frame):
         """Append one frame (2D array, height x width)."""
+        if not self._pieces.waiting:  # else it is a page already, and only the disk did not take it
+            try:
+                self._make_page(frame)
+            except MemoryError:  # half a page: it cannot be made again
+                raise RuntimeError("there is not enough memory for a page of the TIFF") from None
+        # So the file on disk is complete up to this frame if the program dies.
+        self._to_disk()
+        self.n_frames += 1
+
+    def _make_page(self, frame):
         # contiguous=False: every frame is a complete page, written now. (With
         # contiguous=True tifffile writes the page list only when the file is closed,
         # so a crash would leave a movie of one frame.)
@@ -84,13 +102,10 @@ class TifWriter:
             software=self._software,
             metadata=None,  # no text added by tifffile
         )
-        # So the file on disk is complete up to this frame if the program dies.
-        self._tif.filehandle.flush()
-        self.n_frames += 1
 
     def close(self):
         if self._tif is not None:
-            self._tif.close()
+            self._file.close(sync=False)  # a last page that the disk did not take is not in it, and nothing points to it
             self._tif = None
 
 
@@ -461,8 +476,10 @@ class FiberWriter:
     file are opened with its first frame: acquisition_start is empty then, and is filled in here.
     """
 
+    can_go_on = True  # for growing.Insist: write() can be called again with the frame that could not be written
+
     def __init__(self, tif, config_h5, aux, config):
-        self.config_h5, self.rois = config_h5, list(config["rois"])
+        self.path, self.config_h5, self.rois = Path(tif), config_h5, list(config["rois"])
         self.problem = ""  # of the _aux.h5: the movie goes on without it
         self._new = None  # see changed()
         config = {**config, "acquisition_start": config["acquisition_start"] or now_text()}

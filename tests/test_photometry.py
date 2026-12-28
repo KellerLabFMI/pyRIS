@@ -199,6 +199,28 @@ def test_lights_go_off_when_the_board_of_the_inputs_fails(run, monkeypatch):
     assert any("cable" in text for _, level, text in e.log if level == "ERROR")
 
 
+def test_lights_stay_off_when_listening_begins_again_by_itself(run, monkeypatch):
+    e, faults = run(), [1]
+    e.WAITS_S, read = (0.0,) * 3, e.device.read
+    e.lights_on()
+    monkeypatch.setattr(e.device, "read", lambda: 1 / faults.pop() and 1 / 0 if faults else read())
+    until(lambda: any("Listening again" in text for *_, text in e.log) and e.listening)
+    until(lambda: any("Switch them on again" in text for _, level, text in e.log if level == "ERROR"))
+    assert not e.lights.is_on
+    e.lights_on()  # and that works
+    until(lambda: e.recordings)
+    assert not e.recordings[-1]["problems"]
+
+
+def test_lights_go_off_if_their_pulses_cannot_be_looked_at(run, monkeypatch):
+    """The recording goes on: it does not need the live traces."""
+    e = run()
+    e.lights_on()
+    monkeypatch.setattr(e._demux, "feed", lambda block: 1 / 0)
+    until(lambda: not e.lights.is_on)
+    assert e.listening and any("no pulses of" in text for *_, text in e.log)
+
+
 def test_a_copy_that_does_not_arrive_switches_the_lights_off_and_the_recorder_goes_on(run):
     e = run()
     wires = e.device._wires

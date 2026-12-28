@@ -150,6 +150,8 @@ def _main(argv) -> int:
     journal.write("INFO", f"Setup {path}, profile {name or 'none'}" + (", simulated" if simulate else ""))
     from .gui.opening import Opening
     units = known[setup_id(path)].programs if known else {}
+    if problem := settings_problem(units.values() if units else [path], "" if units else name):
+        return refuse(path, problem)
     opening = Opening(setup_id(Path(path)), steps=len(units) or 2)
     opening.wait(loader.load().is_set)
     if units:
@@ -168,11 +170,8 @@ def _main(argv) -> int:
         cfg = profiles.load(name, path) if name else load_config(path)
         cfg["_simulate"] = simulate
         if newrig.refusal(cfg):
-            journal.write("ERROR", newrig.refusal(cfg))
             opening.hide()
-            QtWidgets.QMessageBox.critical(None, f"pyRIS {setup_id(Path(path))}", newrig.refusal(cfg))
-            users.finish()
-            return 1
+            return refuse(path, newrig.refusal(cfg))
         opening.step("Starting the devices")
         engine = Engine(cfg)
         for what in newrig.not_checked(cfg):
@@ -200,6 +199,33 @@ def _main(argv) -> int:
         win.deleteLater()
         theme.wear(app, theme_of(name))
         opening = Opening(setup_id(Path(path)), steps=2)
+
+
+def settings_problem(paths, profile: str | None = "") -> str:
+    """Which file of these setups cannot be read, before any device is opened. profile: the one that they are opened with."""
+    from .engine import profiles
+    from .engine.config import load_config
+    from .engine.optics import load_optics
+    for path in paths:
+        try:
+            cfg = profiles.load(profile, path) if profile else load_config(path)
+            if "cameras" in cfg or "detectors" in cfg:
+                load_optics(cfg)
+        except (OSError, ValueError) as error:
+            return f"{error}\nPut an older copy of the file back, or give it another name and enter its settings again."
+    return ""
+
+
+def refuse(path, words: str) -> int:
+    """The setup is not opened. Returns the exit code."""
+    from PySide6 import QtWidgets
+
+    from .engine import journal, users
+    from .engine.config import setup_id
+    journal.write("ERROR", words)
+    QtWidgets.QMessageBox.critical(None, f"pyRIS {setup_id(Path(path))}", words)
+    users.finish()
+    return 1
 
 
 def without_setup(app, loader, user: str, root: Path, title: str, window: str) -> int:

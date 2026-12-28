@@ -4,6 +4,7 @@ import copy
 import csv
 import json
 import os
+import signal
 import sys
 import time
 import types
@@ -476,6 +477,19 @@ def test_a_process_that_ends_unexpectedly_is_told_and_can_be_started_again(make)
     e.wait_ready()
     e.listen()
     until(lambda: e.now)  # what happens while it listens: tests/test_patch_safe.py
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGSTOP"), reason="a process cannot be made to hang here")
+def test_a_process_that_hangs_is_ended_and_the_next_recording_is_there(make, monkeypatch):
+    monkeypatch.setattr("pyris.engine.hangs.EVERY_S", 0.2)
+    e = make(process=True)
+    e.WAITS_S = (0.0,) * 3
+    e.listen()
+    until(lambda: e.now)
+    hung = e._core
+    os.kill(hung.pid, signal.SIGSTOP)
+    until(lambda: not hung.is_alive() and e.listening and e._core is not hung)
+    assert any("does not answer" in text for *_, text in e.log) and any("Listening again" in text for *_, text in e.log)
 
 
 def test_gains_change_the_units_and_nothing_is_on_at_the_start(make):
