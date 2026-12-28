@@ -13,6 +13,7 @@ from pyris import drivers
 from pyris.engine import firstuse, report
 from pyris.engine.config import REPO_ROOT, load_config
 from pyris.engine.firstuse import FAILS, SKIPPED, WORKS
+from pyris.engine.savefile import read_bytes
 from pyris.engine.twophoton.devices import Power, Stage
 
 MOVES_OR_LIGHTS = ("laser", "imaging_laser", "power", "stage", "manipulator", "scanner", "detector", "board", "led", "analog_out", "modulation", "pulse_out",
@@ -129,7 +130,7 @@ def test_answers_stay_and_end_with_a_change(cfg, trial):
     do(trial)
     assert trial.all_work and trial.most() == {}
     end = time.time() + 10
-    while not trial.path.exists() or len(json.loads(trial.path.read_text(encoding="utf-8"))) < len(trial.checks):
+    while not trial.path.exists() or len(json.loads(read_bytes(trial.path))) < len(trial.checks):  # it is written anew for each answer
         assert time.time() < end
         time.sleep(0.01)
     firstuse._answers.clear()  # as after a new start
@@ -159,7 +160,7 @@ def test_an_answer_is_saved_also_when_another_program_has_the_file_open(trial, m
     while not trial.path.exists():
         assert time.time() < end
         time.sleep(0.01)
-    assert not refused and trial.checks[0].id in json.loads(trial.path.read_text(encoding="utf-8"))
+    assert not refused and trial.checks[0].id in json.loads(read_bytes(trial.path))
 
 
 def test_a_broken_file_opens_everything(trial):
