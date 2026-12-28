@@ -120,6 +120,8 @@ def find_recordings(folders, limit: int = 100, base: str = "", signals: bool = F
             continue
         names = {e.name for e in entries}
         for e in entries:
+            if e.name in formats.NAMES or e.name.endswith(".bin") and f"{e.name[:-4]}.meta" in names:  # Open Ephys and SpikeGLX (formats/)
+                continue
             stem, ext = os.path.splitext(e.name)[0], format_of(folder / e.name, names)
             beside = signals and _signals_in(e.name, names, ext)
             own = ext == ".nwb" and formats.is_recorded(folder / e.name)
@@ -655,7 +657,7 @@ class Recording:
         self.found = look(self)
         first, last = self.found.span()
         if last <= first:
-            raise ValueError(f"no images, no signals and no stimulation of {self.base} were found.")
+            raise ValueError(" ".join([f"no images, no signals and no stimulation of {self.base} were found.", *self.found.problems]))
         self.start_s, self.fps, self.rate_known = first, RATE_HZ, True
         self.n = max(1, round((last - first) * RATE_HZ))
 

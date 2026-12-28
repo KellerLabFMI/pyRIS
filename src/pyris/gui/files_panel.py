@@ -26,7 +26,7 @@ class FilesPanel(theme.Panel):
         self.check_btn.clicked.connect(lambda: self.check_wanted.emit(self.combined()))
         self.check_btn.hide()
         self.more_btn = QtWidgets.QPushButton("Show with it")
-        self.more_btn.setToolTip("EEG, results of DeepLabCut or videos that belong to this recording, and how each is lined up with it")
+        self.more_btn.setToolTip("EEG, videos, results of DeepLabCut, Suite2p, CaImAn, Kilosort or Phy that belong to this recording, and how each is lined up with it")
         self.more_btn.clicked.connect(lambda: self.more_wanted.emit())
         self.more_btn.hide()
         self.body.addLayout(theme.side_by_side((self.words, 1), (self.more_btn, 0), (self.check_btn, 0)))
