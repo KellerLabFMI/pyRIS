@@ -54,13 +54,14 @@ def until(done, what: str, timeout_s: float = 60) -> None:
 
 def copy_ephys_setups() -> None:
     """The page ephys opens copies of the ephys setups: the last settings beside the real ones stay as they are."""
+    from pyris.engine.config import shipped
     from pyris.engine.ephys import host
     known = {}
     for name, rig in host.setups().items():
         path = WORK / "ephys_setups" / name / "rig.yaml"
         if rig.path != path:
             path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(rig.path, path)
+            shutil.copy(shipped(rig.path), path)
         known[name] = dataclasses.replace(rig, path=path)
     host.setups = lambda: known
 
@@ -112,7 +113,7 @@ class Program:
         self.work, self.shots = work, shots
         work.mkdir(parents=True)
         self.folder = work.relative_to(ROOT).as_posix()  # seen in the pictures, so without the path to it
-        rig = yaml.safe_load((ROOT / "rigs" / work.name / "rig.yaml").read_text(encoding="utf-8"))
+        rig = yaml.safe_load((ROOT / "keller-lab-setups" / "rigs" / work.name / "rig.yaml").read_text(encoding="utf-8"))
         rig.update(save_folder=self.folder, test_stack_id_folder=f"{self.folder}/ids", records_folder=f"{self.folder}/records",
                    optics_file=f"{self.folder}/optics.yaml", min_free_disk_gb=1)
         rig.setdefault("calibration", {})["file"] = f"{self.folder}/calibration.yaml"
@@ -523,18 +524,19 @@ def fpbase(p: Program) -> None:
 def four_setups(shots: Path) -> None:
     """rig1-wf-1c-4x: several setups in one window."""
     from pyris import rigs
+    from pyris.engine.config import shipped
     from pyris.gui.units_window import UnitsWindow
     name = "rig1-wf-1c-4x"
     folder = WORK / name
     source = rigs.rigs()[name]
-    shared = yaml.safe_load(source.path.read_text(encoding="utf-8"))
+    shared = yaml.safe_load(shipped(source.path).read_text(encoding="utf-8"))
     at = folder.relative_to(ROOT).as_posix()
     shared.update(test_stack_id_folder=f"{at}/ids", records_folder=f"{at}/records", min_free_disk_gb=1)
     shared["acquisition"].update(duration_s=6, binning=2)
     folder.mkdir()
     (folder / "rig.yaml").write_text(yaml.safe_dump(shared), encoding="utf-8")
     for unit, path in source.units.items():
-        own = yaml.safe_load(path.read_text(encoding="utf-8"))
+        own = yaml.safe_load(shipped(path).read_text(encoding="utf-8"))
         own.update(save_folder=f"{at}/{unit}")
         (folder / unit).mkdir()
         (folder / unit / "rig.yaml").write_text(yaml.safe_dump(own), encoding="utf-8")
@@ -618,7 +620,7 @@ class TwoPhoton:
         self.shots, work = shots, WORK / name
         folder = work.relative_to(ROOT).as_posix()
         work.mkdir(exist_ok=True)
-        rig = yaml.safe_load((ROOT / "rigs" / "rig2-2p" / "rig.yaml").read_text(encoding="utf-8"))
+        rig = yaml.safe_load((ROOT / "keller-lab-setups" / "rigs" / "rig2-2p" / "rig.yaml").read_text(encoding="utf-8"))
         rig.update(save_folder=f"{folder}/data", test_stack_id_folder=f"{folder}/ids", records_folder=f"{folder}/records", min_free_disk_gb=1,
                    current_stack_id_file=f"{folder}/current.json", optics_file=f"{folder}/optics.yaml",
                    test_mouse_folder=f"{folder}/mice")
@@ -643,8 +645,7 @@ class TwoPhoton:
         until(lambda: w.mouse._work is None and self.engine.mouse.mouse, "the folder of the mouse")
         w.laser.shutter.click()
         w.laser.power._box.setValue(15)
-        for on, _gain in w.laser.pmts:
-            on.click()
+        w.laser.pmts[0][0].click()  # both: their channels are recorded
 
     def go(self, **place) -> None:
         self.engine.go(place)

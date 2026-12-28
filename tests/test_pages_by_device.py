@@ -18,11 +18,11 @@ def test_each_computer_of_a_setup_has_the_pages_of_its_own_devices(monkeypatch):
     monkeypatch.setattr(streams, "this_computer", lambda: "bench")
     imaging, aux = reasons("rig1-wf-2c", "imaging"), reasons("rig1-wf-2c-aux", "aux")
     assert imaging["Acquire"] == "" and aux["Record"] == ""
-    assert imaging["Record"] == "It is on Listener 1 of Widefield dual camera. You are on Main. Its device: NI board Dev1."
-    assert aux["Acquire"] == "It is on Main of Widefield dual camera. You are on Listener 1. Its device: pco.edge 4.2 CL."
+    assert imaging["Record"] == "It is on Aux of Widefield dual camera. You are on Main. Its device: NI board Dev1."
+    assert aux["Acquire"] == "It is on Main of Widefield dual camera. You are on Aux. Its device: pco.edge 4.2 CL."
     assert imaging["Ephys"] == "No machine of Widefield dual camera has Electrophysiology. You are on Main."
-    assert "Listener 1" in imaging["Stim"] and "Listener 1" in imaging["Training"] and not {"Stim", "Training"} & set(aux)
-    assert reasons("rig4-2p-aux", "aux")["Ephys"] == "" and "on Listener 1" in reasons("rig4-2p", "imaging")["Ephys"]
+    assert "Aux" in imaging["Stim"] and "Aux" in imaging["Training"] and not {"Stim", "Training"} & set(aux)
+    assert reasons("rig4-2p-aux", "aux")["Ephys"] == "" and "on Aux" in reasons("rig4-2p", "imaging")["Ephys"]
 
 
 def test_the_names_of_the_computers_decide_if_they_are_known(monkeypatch):
@@ -33,7 +33,7 @@ def test_the_names_of_the_computers_decide_if_they_are_known(monkeypatch):
     assert reasons("rig4-2p", "imaging")["Record"] == ""  # although the rig file says aux
     monkeypatch.setattr(streams, "this_computer", lambda: "three")
     assert reasons("rig4-2p", "imaging")["Record"] == \
-        "It is on Listener 1 (ONE or TWO) of 2p_optostim. You are on Main. Its device: NI board Dev2."
+        "It is on Aux (ONE or TWO) of 2p_optostim. You are on Main. Its device: NI board Dev2."
     assert "ONE or TWO" in reasons("rig4-2p", "imaging", auxrec={"rig4-2p-aux": "imaging"})["Record"]
     assert reasons("rig4-2p", "imaging", auxrec={"rig4-2p-aux": "imaging"}, _simulate=True)["Record"] == ""  # to try it anywhere
 
@@ -41,7 +41,7 @@ def test_the_names_of_the_computers_decide_if_they_are_known(monkeypatch):
 def test_wrong_settings_lock_the_page_and_stop_nothing():
     assert "somewhere" in reasons("rig4-2p", "imaging", auxrec={"rig4-2p-aux": "somewhere"})["Record"]
     assert "There is no setup nobody" in reasons("rig4-2p", "imaging", auxrec={"nobody": "aux"})["Record"]
-    assert "on Listener 1" in reasons("rig4-2p", "imaging", auxrec={"rig4-2p-aux": None})["Record"]
+    assert "on Aux" in reasons("rig4-2p", "imaging", auxrec={"rig4-2p-aux": None})["Record"]
 
 
 def test_every_driver_tells_its_title_without_being_loaded():

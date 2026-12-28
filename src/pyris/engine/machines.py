@@ -1,6 +1,7 @@
 """Rooms, setups, machines and modules. No Qt in here.
 
-A room (rig1, surgery) holds setups. A setup runs on one Main machine and on any number of Listeners, numbered 1, 2, ..., which follow its start signal. A
+A room (rig1, surgery) holds setups. A setup runs on one Main machine and on any number of Listeners, numbered 1, 2, ..., which follow its start signal and are
+called Aux, Aux 2, ... on the screen. A
 module is a page of the program: the seven of DEVICES are each on one machine of a setup only, and locked on the others; those of EVERYWHERE are on all.
 
 The rig file of the Main says which machine has what, and which rig file each Listener opens:
@@ -26,9 +27,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import config
 from .config import private_folder, read_yaml
 
-ROOMS = {"rig1": "Rig 1", "rig2": "Rig 2", "rig4": "Rig 4", "rig8": "Rig 8", "surgery": "Surgery", "wetlab": "Wet lab"}
 # module: (its page in the windows, its name on the screen)
 DEVICES = {"imaging": ("Acquire", "Imaging"), "ephys": ("Ephys", "Electrophysiology"), "stim": ("Stim", "Stimulation"), "vr": ("VR", "VR controller"),
            "behaviour": ("Behaviour", "Behaviour"), "training": ("Training", "Training"), "auxrec": ("Record", "Auxiliary recorder")}
@@ -45,7 +46,7 @@ class Machine:
 
     @property
     def role(self) -> str:
-        return f"Listener {self.number}" if self.number else "Main"
+        return "Main" if not self.number else "Aux" if self.number == 1 else f"Aux {self.number}"
 
     @property
     def words(self) -> str:
@@ -54,7 +55,7 @@ class Machine:
 
     def described(self, computers=()) -> str:
         """With what is behind its name. computers: the Windows names."""
-        more = [*([self.role] if self.alias else []), " or ".join(c.upper() for c in computers)]
+        more = [*([self.role] if self.alias not in ("", self.role) else []), " or ".join(c.upper() for c in computers)]
         more = ", ".join(filter(None, more))
         return f"{self.words} ({more})" if more else self.words
 
@@ -79,12 +80,17 @@ class Setup:
 
 
 def rooms() -> dict:
-    """Room, as rig.room names it -> its name on the screen: those of pyRIS, then `rooms` in pyris/rigs/lab.yaml of the lab-config, which can also rename one."""
-    try:
-        own = read_yaml(private_folder() / "rigs" / "lab.yaml").get("rooms") or {}
-    except (OSError, ValueError):  # said where the setups are read
-        own = {}
-    return {**ROOMS, **({str(room): str(words) for room, words in own.items()} if isinstance(own, dict) else {})}
+    """Room, as rig.room names it -> its name on the screen: `rooms` in keller-lab-setups/rigs/lab.yaml, then in pyris/rigs/lab.yaml of the lab-config, which can also
+    rename one."""
+    out = {}
+    for folder in (config.REPO_ROOT / config.OWN_SETUPS, private_folder()):
+        try:
+            own = read_yaml(folder / "rigs" / "lab.yaml").get("rooms") or {}
+        except (OSError, ValueError):  # said where the setups are read
+            continue
+        if isinstance(own, dict):
+            out.update({str(room): str(words) for room, words in own.items()})
+    return out
 
 
 def room_title(room: str) -> str:
@@ -112,7 +118,7 @@ def _machines(name: str, main: str, entries: dict) -> tuple:
         entry = entry if isinstance(entry, dict) else {"modules": entry}
         number = MAIN if key == "main" else key
         if not isinstance(number, int) or number < MAIN or key == MAIN:
-            raise ValueError(f"{name}: a machine is main or the number of a Listener, not {key!r}.")
+            raise ValueError(f"{name}: a machine is main or the number of an Aux computer, not {key!r}.")
         found.append(Machine(number, main if number == MAIN else str(entry.get("opens") or ""), _modules(entry.get("modules"), name)))
     return tuple(sorted(found, key=lambda m: m.number))
 
@@ -120,7 +126,9 @@ def _machines(name: str, main: str, entries: dict) -> tuple:
 def read(folder: Path) -> dict[str, Setup]:
     """id -> Setup, from the rig files in this folder: that of this pyRIS, or that of the pyRIS on another machine. ValueError if two machines have the
     same module or the same number."""
-    files = {p.parent.name: read_yaml(p).get("rig") or {} for p in sorted(Path(folder).glob("*/rig.yaml"))}
+    both = Path(folder).parent / config.OWN_SETUPS / "rigs", Path(folder)  # a file in rigs/ comes in place of the other
+    files = {p.parent.name: read_yaml(p).get("rig") or {} for place in both for p in sorted(place.glob("*/rig.yaml"))}
+    files = dict(sorted(files.items()))
     return combine(files)
 
 

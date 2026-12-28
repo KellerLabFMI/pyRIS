@@ -15,12 +15,16 @@ from .stimuli import NOISE
 
 
 def patterns() -> dict:
-    """The pictures on the walls of the 2D tunnel and the LFM tunnel, out of the old programs (patterns.npz), first row at the floor, and the empty one for the sparse noise.
+    """The pictures on the walls of the 2D tunnel and the LFM tunnel, out of the old programs (patterns.npz), first row at the floor, the empty one for the sparse noise,
+    and the calibration image (calibration.npz, made by tools/calibration_image.py).
     name: (grey values [height x width], or [layers x height x width], (does it repeat along the width, along the height))."""
+    with np.load(Path(__file__).with_name("calibration.npz")) as f:
+        calibration = f["image"]
     with np.load(Path(__file__).with_name("patterns.npz")) as f:
         blocks = np.repeat(np.unpackbits(f["lfm"], axis=2), 16, axis=1) * np.uint8(255)  # sharp edges also between two rows
         return {"dots": (np.unpackbits(f["dots"], axis=1) * np.uint8(255), (True, False)), "stripes": (f["stripes"][None], (True, True)),
-                "target_dashes": (np.unpackbits(f["target"], axis=1) * np.uint8(255), (True, True)), "blocks": (blocks, (False, False)), "noise": (np.zeros((SIDE, SIDE), np.uint8), (False, False))}
+                "target_dashes": (np.unpackbits(f["target"], axis=1) * np.uint8(255), (True, True)), "blocks": (blocks, (False, False)), "noise": (np.zeros((SIDE, SIDE), np.uint8), (False, False)),
+                "calibration": (calibration, (True, False))}
 
 
 class Painter:

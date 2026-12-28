@@ -95,7 +95,7 @@ To look at recordings in any folder, no setup is needed: press [Data viewer](doc
    Everything else, such as NI boards, Thorlabs cameras, stages, lasers and the Open Ephys board, needs only `uv sync`. What the computer needs besides:
    [Installing and starting](docs/setups-and-devices.md#installing-and-starting).
 
-3. Start it with `uv run pyris`. For a setup that is not in the list, press *New setup*: choose what it records and its devices, and enter the lines you know
+3. Start it with a double-click on `pyRIS.bat` in its folder, which also [keeps it up to date](docs/setups-and-devices.md#installing-and-starting), or with `uv run pyris`. For a setup that is not in the list, press *New setup*: choose what it records and its devices, and enter the lines you know
    ([how](docs/setups-and-devices.md#adding-a-setup)).
 4. Choose the folder for what belongs to your lab alone, such as names of computers and network folders: *Choose lab-config* in the start window
    makes one from a template ([private settings](docs/setups-and-devices.md#private-settings)). The Keller lab has its own,

@@ -17,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .. import enforced
 from ..config import has_opto, save_overrides
 from ..journal import commands
 from ..savefile import replace
@@ -268,6 +269,7 @@ class StimControl:
                     taken[line.lower()] = signal
         self._disarm(key)
         entry = {**({} if key == "opto" else {"from": place}), **new, **connected}
+        enforced.allow(self.cfg, {"stim_lines": {**self.cfg["stim_lines"], key: entry}})
         self.cfg["stim_lines"][key] = entry
         save_overrides(self.cfg, {"stim_lines": copy.deepcopy(self.cfg["stim_lines"])})
 
@@ -295,6 +297,7 @@ class StimControl:
         return {"name": name, "output": output, "lowest_v": float(lowest_v), "highest_v": float(highest_v)}
 
     def _keep_own(self, key, what, lines) -> None:
+        enforced.allow(self.cfg, {"stim_modules": {**(self.cfg.get("stim_modules") or {}), key: what}, "stim_lines": {**self.cfg["stim_lines"], key: lines}})
         self.cfg.setdefault("stim_modules", {})[key] = what
         self.cfg["stim_lines"][key] = lines
         self._find_modules()

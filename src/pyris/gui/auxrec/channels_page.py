@@ -9,7 +9,7 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE
 
 from ...engine.auxrec.settings import ABOUT, START_IN, always_saved, known_signals, module_of, saves, with_new_names
-from ...engine import profiles
+from ...engine import enforced, profiles
 from ...engine.line_edits import addable
 from ...engine.config import save_overrides
 from ...engine.sampling import n_channels, whole
@@ -300,6 +300,7 @@ class ChannelsPage(QtWidgets.QWidget):
         channels = self._entered()
         trigger = {**self.cfg["trigger"], "channel": self.trigger.currentText(), "threshold_v": self.threshold.value()}
         try:
+            enforced.allow(self.cfg, {"channels": channels, "trigger": trigger, "own_signals": with_new_names(self.cfg, channels)})
             self.engine.use_channels(channels, trigger)
         except (ValueError, RuntimeError) as error:
             self.msg.set("error", str(error))

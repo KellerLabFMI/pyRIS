@@ -19,8 +19,8 @@ import time
 from ... import drivers
 from ..workers import _program_gone
 from .noise import SparseNoise
-from .settings import FOLLOWS, analog_lines, digital_lines, key_of
-from .stimuli import GREY, Position, Sequence, screen_picture, stripes_picture, tunnel_picture
+from .settings import CALIBRATION, FOLLOWS, analog_lines, digital_lines, key_of
+from .stimuli import CALIBRATED, GREY, Position, Sequence, screen_picture, stripes_picture, tunnel_picture
 from .tunnels import LFMTunnel, Tunnel2D
 
 LOOK_S = 1.0  # how often it looks whether pyRIS is still there
@@ -66,7 +66,7 @@ class Display:
         self.cfg, self.commands, self.events, self.shared = cfg, commands, events, shared
         self.devices: dict = {}
         self.labels: dict = {}
-        self.showing = ""  # one of settings.STIMULI, or nothing: only the grey
+        self.showing = ""  # one of settings.STIMULI, CALIBRATION, or nothing: only the grey
         self.position, self.sequence, self.tunnel = Position(), None, None  # tunnel: Tunnel2D or LFMTunnel
         self.noise: SparseNoise | None = None
         self._outputs = None  # what was set last
@@ -118,7 +118,7 @@ class Display:
             self.showing = self.cfg["stimulus"]
             self.position = Position()
             self.noise = SparseNoise(self.cfg["sparse_noise"]) if self.showing == "sparse_noise" else None
-            self.sequence = None if self.showing in FOLLOWS or self.noise else Sequence(self.showing, self.cfg[self.showing], common=args[1])
+            self.sequence = None if self.showing in (*FOLLOWS, CALIBRATION) or self.noise else Sequence(self.showing, self.cfg[self.showing], common=args[1])
             self.tunnel = (Tunnel2D(self.cfg["tunnel_2d"], self.cfg["position"]) if self.showing == "tunnel_2d" else
                            LFMTunnel(self.cfg["lfm"], self.cfg["position"]) if self.showing == "lfm" else None)
             self._mark({})  # nothing is left of the stimulus before
@@ -233,6 +233,8 @@ class Display:
             units = self.position(volts, {**self.cfg["position"], **gain})
             self.shared.put(units=units, volts=volts, spread_v=self.position.spread(now, volts))
             return stripes_picture(self.cfg["stripes"], units) if stripes else tunnel_picture(self.cfg["tunnel"], units), None
+        if self.showing == CALIBRATION:
+            return {"scene": CALIBRATED}, None
         if self.sequence is not None:
             s = self.sequence
             lines = self.cfg["marker"]["lines"]

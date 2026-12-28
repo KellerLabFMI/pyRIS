@@ -25,7 +25,7 @@ def fine(name, t):
 @pytest.fixture
 def anna(own_users, tmp_path):
     """A user with settings of her own on two setups, and the zip of them."""
-    users.save("Anna", "Dusk", own_users, "sha256", pin="2580", themes={"Dusk": {"from": "carbon", "colors": {"accent": "#aabbcc"}}})
+    users.save("Anna", "Dusk", own_users, "sha256", themes={"Dusk": {"from": "carbon", "colors": {"accent": "#aabbcc"}}})
     for rig in (RIG, TWO):
         profiles.create("Anna", path_of(rig))
         cfg = profiles.load("Anna", path_of(rig))
@@ -34,6 +34,8 @@ def anna(own_users, tmp_path):
         cfg["display"]["channel_colors"] = {"ch525": "red"}
         profiles.save("Anna/opto", cfg, None)
     users.write(own_users / "Anna" / "viewer" / "choices.yaml", {"saved": "", "stack3d": {}, "display": {"event_trace": False}})
+    file = own_users / "Anna" / users.USER_FILE
+    file.write_text(file.read_text(encoding="utf-8") + "pin: left-by-an-older-version\n", encoding="utf-8")
     file = tmp_path / "anna.zip"
     assert userzip.export("Anna", own_users, file) == 4
     return file
@@ -63,7 +65,7 @@ def test_the_same_after_a_reset(anna, own_users, tmp_path):
     kept = {n: profiles.load(n, path_of(r)) for r in (RIG, TWO) for n in ("Anna", "Anna/opto")}
     with zipfile.ZipFile(anna) as z:
         text = "".join(z.read(n).decode() for n in z.namelist())
-    assert "pin:" not in text and rights.pin_of("Anna", own_users) not in text
+    assert "pin:" not in text and "left-by-an-older-version" not in text
     users.delete_user("Anna", own_users)
     bundle = userzip.read(anna)
     assert bundle.user == "Anna" and not bundle.ignored and [(p.setup, p.name) for p in bundle.profiles] == [
@@ -74,23 +76,22 @@ def test_the_same_after_a_reset(anna, own_users, tmp_path):
     for name, cfg in kept.items():
         assert profiles.snapshot(profiles.load(name, cfg["_path"])) == profiles.snapshot(cfg) or name == "Anna"
     assert users.theme("Anna", own_users) == "Dusk" and users.checksum("Anna", own_users) == "sha256" and list(users.themes("Anna", own_users)) == ["Dusk"]
-    assert not rights.pin_of("Anna", own_users) and (own_users / "Anna" / "viewer" / "choices.yaml").exists()
+    assert (own_users / "Anna" / "viewer" / "choices.yaml").exists()
 
 
 def test_over_a_user_that_is_there(anna, own_users):
     bundle = userzip.read(anna)
     plans = [(p, userzip.plan(p, path_of(p.setup))) for p in bundle.profiles if p.setup == RIG]
-    users.save("Bert", "chalk", own_users, pin="1111")
+    users.save("Bert", "chalk", own_users)
     profiles.create("Bert", path_of(RIG))
     before = (own_users / "Bert" / RIG / "Standard.yaml").read_bytes()
-    pin = rights.pin_of("Bert", own_users)
-    rights._entered.clear()
+    rights.may_only_read(own_users, ["Bert"])
     with pytest.raises(rights.NotYours):
         brought(bundle, "Bert", own_users, plans)
     assert (own_users / "Bert" / RIG / "Standard.yaml").read_bytes() == before and not (own_users / "Bert" / ".replaced").exists()
-    rights.enter("Bert", own_users, "1111")
+    rights.may_only_read(own_users, ())
     brought(bundle, "Bert", own_users, plans)
-    assert rights.pin_of("Bert", own_users) == pin and profiles.of_user("Bert", path_of(RIG)) == ["Bert", "Bert/opto"]
+    assert profiles.of_user("Bert", path_of(RIG)) == ["Bert", "Bert/opto"]
     kept = list((own_users / "Bert" / ".replaced").rglob("*.yaml"))
     assert len(kept) == 2 and before in [p.read_bytes() for p in kept]
     assert profiles.load("Bert", path_of(RIG))["session_info"]["experimenter"] == "Bert"
@@ -212,7 +213,7 @@ def test_the_windows(anna, own_users, tmp_path, monkeypatch):
     file = tmp_path / "again"
     monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a: (str(file), ""))
     d._export()
-    assert (tmp_path / "again.zip").exists() and "without the PIN" in d.user_info.text()
+    assert (tmp_path / "again.zip").exists() and "Saved: the theme" in d.user_info.text()
     monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName", lambda *a: (str(tmp_path / "again.zip"), ""))
 
     def use(b):

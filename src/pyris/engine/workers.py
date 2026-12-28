@@ -67,6 +67,14 @@ def _keep_awake(on: bool) -> None:
             pass
 
 
+def _short_sleeps(on: bool) -> None:
+    """Windows otherwise wakes a program that waits only every 10 to 16 ms: later than the gap between two files, or than the next report of the ball."""
+    if sys.platform == "win32":
+        import ctypes
+        winmm = ctypes.WinDLL("winmm")
+        (winmm.timeBeginPeriod if on else winmm.timeEndPeriod)(1)
+
+
 def _queue_bytes() -> float:
     """How much may wait in memory for the disk, per camera: 4 GB, but never so much that Windows starts to move memory
     to the disk (up to four cameras can record at once, and Windows itself keeps written files in memory for a while)."""

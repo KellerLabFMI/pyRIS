@@ -76,7 +76,8 @@ def page_text() -> str:
     for name, file in (("field", PAGE.with_name("field.py")), ("scene", Path(scene.__file__))):
         out = out.replace(f"/*{name}*/", json.dumps(translate(file.read_text(encoding="utf-8"), file.name, browser=True)))
     # width, height, layers (0: a flat one), does it repeat along both, grey values. Without values: filled later
-    walls = {name: [p.shape[-1], p.shape[-2], p.shape[0] if p.ndim == 3 else 0, repeats, None if name == "noise" else base64.b64encode(p.tobytes()).decode()] for name, (p, repeats) in patterns().items()}
+    walls = {name: [p.shape[-1], p.shape[-2], p.shape[0] if p.ndim == 3 else 0, repeats, None if name == "noise" else base64.b64encode(p.tobytes()).decode()] for name, (p, repeats) in patterns().items()
+             if name != "calibration"}  # the calibration image is for the screens of the animals, and large
     return out.replace("/*patterns*/", json.dumps(walls))
 
 
