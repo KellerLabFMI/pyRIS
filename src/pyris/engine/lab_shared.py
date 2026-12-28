@@ -293,7 +293,7 @@ def choose(folder: str, seconds: float = PRESSED_S) -> None:
         raise ValueError("Something is recorded on this computer. Try again afterwards.")
     folder = folder.strip()
     if fixed():
-        if folder and within(seconds, lambda: lab_trust.real(Path(folder))) != Path(fixed()):
+        if folder not in ("", fixed()) and within(seconds, lambda: lab_trust.real(Path(folder))) != Path(fixed()):
             raise ValueError(f"The folder of lab-config is fixed on this computer: {fixed()}\n{HOW_TO_MOVE}")
         folder = fixed()
     if not folder:
