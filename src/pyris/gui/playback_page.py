@@ -67,6 +67,7 @@ STACK_TIP = "Show this z series in 3D, and find its dendrites and spines"
 AS_DEPTHS, AS_TIMES = "Show as z series", "Show as time series"
 AS_DEPTHS_TIP = "This file names no frame rate. If its images are depths and not times, they can be deconvolved and seen in 3D"
 ALIGN_TIP = "Cameras see the brain from different places. Put their images over each other, so that an ROI lies at the same place of the brain in every channel"
+PLACE_TIP = "Lay a template of ROIs over the brain: by a network that your lab has trained in a quest, or by hand"
 CELLS, CELLS_TIP = "Auto ROIs (experimental)", "Let a network look for the cells of this time series and make ROIs of them"
 FRET_TIP = "Ratio of the acceptor and the donor of this recording: image and traces of the ROIs, with what was measured for its gains and wavelength"
 FRAP_TIP = "How the light comes back after the bleach: half-time and mobile fraction of the ROIs, or the FRET efficiency from a bleached acceptor"
@@ -571,6 +572,13 @@ class PlaybackPage(QtWidgets.QWidget):
         self.align_btn.clicked.connect(self._show_align)
         self.align_btn.hide()
         row.addWidget(self.align_btn)
+        self.place_window = None
+        self.place_btn = QtWidgets.QPushButton("Auto ROIs")
+        self.place_btn.setToolTip(PLACE_TIP)
+        self.place_btn.clicked.connect(self._show_place)
+        self.place_btn.hide()
+        row.addWidget(self.place_btn)
+        self._placed_names: set[str] = set()
         self._brain_names: set[str] = set()
         self.brain_btn = QtWidgets.QPushButton("Brain regions")
         self.brain_btn.setToolTip("The regions on the brain that were saved with this recording, as ROIs")
@@ -972,6 +980,9 @@ class PlaybackPage(QtWidgets.QWidget):
         self.align_btn.setVisible(self._other_cameras())
         if self.align_window is not None and rec is not self.align_window.recording:
             self.align_window.close()  # of the recording before
+        self.place_btn.setVisible(self._is_widefield())
+        if self.place_window is not None and rec is not self.place_window.recording:
+            self.place_window.close()
         self.results_btn.hide()  # until they are found
         if self._result_names and not self._same_file:
             self.regions = [r for r in self.regions if r.name not in self._result_names]
@@ -979,6 +990,9 @@ class PlaybackPage(QtWidgets.QWidget):
         if self._brain_names and not self._same_file:  # they were at other places in another recording
             self.regions = [r for r in self.regions if r.name not in self._brain_names]
             self._brain_names = set()
+        if self._placed_names and not self._same_file:
+            self.regions = [r for r in self.regions if r.name not in self._placed_names]
+            self._placed_names = set()
         self._find_cells(rec if self.cells_btn.isVisibleTo(self.rois) else None)
         self._set_drawing(self._drawing)  # also on new images; a polygon begun on the old ones is dropped
         self._name_keep()
@@ -1621,8 +1635,11 @@ class PlaybackPage(QtWidgets.QWidget):
     # ------------------------------------------------------------------ cameras with a light path of their own (engine/coregister.py)
     def _other_cameras(self) -> bool:
         """Widefield channels, which can be from different cameras."""
+        return self._is_widefield() and len(self._rec.movies) > 1
+
+    def _is_widefield(self) -> bool:
         rec = self._rec
-        return rec is not None and len(rec.movies) > 1 and rec.other is None and self._layout is None and all(m.format == ".wid" for m in rec.movies)
+        return rec is not None and bool(rec.movies) and rec.other is None and self._layout is None and all(m.format == ".wid" for m in rec.movies)
 
     def words_of(self, suffix: str) -> str:
         return channel_words(self.engine.cfg, suffix)
@@ -1668,6 +1685,34 @@ class PlaybackPage(QtWidgets.QWidget):
             self.align_window.said("error", f"In use, but it could not be saved beside the recording: {error}")
             return
         self.align_window.said("ok", "In use, and saved beside the recording" if channels else "Removed. ROIs lie at the same pixels in each channel")
+
+    def _show_place(self):
+        if self.place_window is None:
+            with stackcheck.LOADING:
+                from .place_window import PlaceWindow
+            self.place_window = PlaceWindow(self)
+            self.place_window.placed.connect(self._take_placed)
+            join(self, "Auto ROIs", self.place_window)
+        self.place_window.open(self._rec)
+
+    @property
+    def has_placed(self) -> bool:
+        return bool(self._placed_names)
+
+    def _take_placed(self, found: list) -> None:
+        """The ROIs of a template, in place of those that were placed before. None: only these are taken away. Drawn ones stay."""
+        kept = [r for r in self.regions if r.name not in self._placed_names]
+        taken = {r.name for r in kept}
+        inside = [r if r.name not in taken else replace(r, name=f"{r.name} (template)") for r in found if self._n_pixels(r)]
+        self.regions, self._placed_names = kept + inside, {r.name for r in inside}
+        if inside:
+            self.outlines_btn.setChecked(False)
+        self._regions_changed()
+        words = f"{len(inside)} ROIs in use" + (f", {len(found) - len(inside)} are outside of the image" if len(inside) < len(found) else "") if found else "The placed ROIs are taken away"
+        if inside and self._other_cameras() and not self._rec.alignment:
+            self.place_window.said("warning", words + ". The channels are not aligned: use Align channels, or they lie beside their place in the other ones")
+        else:
+            self.place_window.said("ok" if inside or not found else "warning", words)
 
     def _take_brain_regions(self):
         """In place of those that were taken before."""
@@ -1769,7 +1814,7 @@ class PlaybackPage(QtWidgets.QWidget):
             return [self.chosen]
         if len(self.regions) <= MANY:
             return list(range(len(self.regions)))
-        found = [i for i, r in enumerate(self.regions) if _was_found(r) or r.name in self._brain_names or r.name in self._result_names]
+        found = [i for i, r in enumerate(self.regions) if _was_found(r) or r.name in self._brain_names or r.name in self._placed_names or r.name in self._result_names]
         some = found[:MANY // 2] if self.chosen is None else []
         return [i for i in range(len(self.regions)) if i == self.chosen or i in some or i not in found]
 
@@ -2013,6 +2058,7 @@ class PlaybackPage(QtWidgets.QWidget):
             self._offer(self.cells_btn, self.cells_window, CELLS_TIP)
             self._offer(self.frap_btn, self.frap_window, FRAP_TIP)
             self._offer(self.align_btn, self.align_window, ALIGN_TIP)
+            self._offer(self.place_btn, self.place_window, PLACE_TIP)
             if self._cells_later and self.cells_btn.isEnabled():
                 self._find_cells(self._rec)
         if self._rec is None or busy:

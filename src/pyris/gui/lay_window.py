@@ -26,28 +26,27 @@ SIDE = 340  # pixels: width of the controls
 STOPPED = "Stopped, because something is recorded. Try again afterwards"
 
 
-class ChannelLut(LutStrip):
-    """Contrast, gamma and colours of one channel. Its picture is drawn by the window."""
+class Light(LutStrip):
+    """Contrast, gamma and colours of one image, which is drawn by the window."""
 
-    def __init__(self, words: str, color: str):
-        super().__init__("int16")
+    def __init__(self, words: str = "", kind: str = "int16", white: float = look.WHITE):
+        self.white = float(white)
+        super().__init__(kind)
         self.glw.hide()
         self.title.setText(words)
-        self.title.show()
+        self.title.setVisible(bool(words))
         self.auto.setToolTip("Limits that suit most images. Off: they stay where you put them")
         self.color_chosen.connect(lambda _channel, name: self.set_color(name))
-        self.set_color(color)
         self.auto.setChecked(True)
 
     def best(self):
-        return 0.0, float(look.WHITE)
+        return 0.0, self.white
 
-    def show(self, image: np.ndarray | None = None) -> None:
-        if image is not None:
-            h, w = image.shape
-            self.sensor_size = (w, h)
-            self.show_frame(image, (0, 0, w, h), 1)
-        super().show()
+    def take(self, image: np.ndarray) -> None:
+        """What the histogram is made from."""
+        h, w = image.shape
+        self.sensor_size = w, h
+        self.show_frame(image, (0, 0, w, h), 1)
 
     def paint(self, item: pg.ImageItem) -> None:
         item.setLookupTable(self.hist.getLookupTable)
@@ -175,7 +174,7 @@ class LayWindow(QtWidgets.QWidget):
                 work["value"] = do(work, stop)
             except Exception as error:
                 work["error"] = error
-        work["thread"] = threading.Thread(target=run, name="align channels", daemon=True)
+        work["thread"] = threading.Thread(target=run, name="lay over an image", daemon=True)
         work["thread"].start()
         self.status.set("busy", words)
         self.working.set(0.0)

@@ -1,0 +1,363 @@
+"""Auto ROIs of a widefield recording: a template of ROIs is laid on its mean image. Opened from the data viewer (engine: quests/auto_rois.py).
+
+If a quest of the lab has taught a network where the template lies, that proposes the place. The user always sees it on the image and can move, turn and enlarge it. Only
+"Use" makes ROIs of it; like drawn ones they are temporary. The recording is only read.
+"""
+
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+
+import numpy as np
+import pyqtgraph as pg
+from PySide6 import QtCore, QtGui, QtWidgets
+
+from labstyle import SIZE, set_kind
+
+from ..engine.quests import auto_rois, look, sources, template
+from ..engine.quests.own_making import mean_of_movie
+from . import theme
+from .lay_window import LayWindow, Light, transform
+
+
+class Outlines(QtWidgets.QGraphicsPathItem):
+    """All ROIs of a template, in its own units. Says which one is under the mouse."""
+
+    def __init__(self):
+        super().__init__()
+        self.setAcceptHoverEvents(True)
+        self._names, self._shapes = (), []
+
+    def show_rois(self, rois: template.Template) -> None:
+        path = QtGui.QPainterPath()
+        self._names, self._shapes = rois.names, [QtGui.QPolygonF([QtCore.QPointF(x, y) for x, y in s]) for s in rois.shapes]
+        for shape in self._shapes:
+            path.addPolygon(shape)
+            path.closeSubpath()
+        self.setPath(path)
+
+    def name_at(self, at: QtCore.QPointF) -> str:
+        return next((n for n, s in zip(self._names, self._shapes) if s.containsPoint(at, QtCore.Qt.FillRule.OddEvenFill)), "")
+
+    def shape(self):  # also inside of an outline
+        path = QtGui.QPainterPath()
+        path.addRect(self.path().boundingRect())
+        return path
+
+    def hoverMoveEvent(self, ev) -> None:
+        self.setToolTip(self.name_at(ev.pos()))
+
+
+class PlaceWindow(LayWindow):
+    placed = QtCore.Signal(object)  # [Region] on the image of the first channel; empty: they are taken away
+
+    def __init__(self, page):
+        super().__init__(page, "Auto ROIs", "The template on the mean image of the recording",
+                         "Drag: move. Then Shift and drag: turn and enlarge around the cross. Wheel: zoom. Arrow keys: one pixel. Space: outlines on and off")
+        self.lies: np.ndarray | None = None  # from the units of the template to the pixels of the image
+        self.rois: template.Template | None = None
+        self.choice: auto_rois.Choice | None = None
+        self._before: list = []  # (where it lay, what was done), to take back
+        self._last: dict = {}  # {(setup, template): where it was used last, for an image whose longer side is 1}
+        self._ready, self._files, self._lab = auto_rois.ready(), [], []
+        self._folder, self._looks = None, None  # the thread that looks for the quests of the lab
+        self._touched = False  # by the user, so nothing is chosen or moved by itself any more
+        self._picture: dict = {}
+        self.image, self.outlines = pg.ImageItem(), Outlines()
+        self.marks, self._words = pg.ScatterPlotItem(symbol="x", size=11), []
+        self.vb.addItem(self.image)
+        self.vb.addItem(self.outlines, ignoreBounds=True)
+        self.vb.addItem(self.marks, ignoreBounds=True)
+        right = self.side
+        panel = theme.Panel("Template")
+        body = theme.body_layout(panel)
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(SIZE["gap"])
+        self.which = QtWidgets.QComboBox()
+        self.which.setAccessibleName("Template of ROIs")
+        self.which.setToolTip("The templates of your lab's quests, and those that come with pyRIS")
+        self.which.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.which.activated.connect(lambda _i: self._chosen_by_hand())
+        self.file_btn = QtWidgets.QPushButton("Open")
+        self.file_btn.setToolTip("A template from a file: SVG drawing, CSV, MATLAB, ImageJ or label image")
+        self.file_btn.clicked.connect(self._open_file)
+        row.addWidget(self.which, 1)
+        row.addWidget(self.file_btn)
+        body.addLayout(row)
+        self.find_btn = QtWidgets.QPushButton("Place automatically")
+        self.find_btn.clicked.connect(self._find)
+        body.addWidget(self.find_btn)
+        self._hand_tools(body, "Mirror it, left to right", "To the middle, not turned", self._reset)
+        right.addWidget(panel)
+        panel = theme.Panel("View")
+        body = theme.body_layout(panel)
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(SIZE["gap"])
+        self.show_box, self.vessels = QtWidgets.QCheckBox("Outlines"), QtWidgets.QCheckBox("Vessels")
+        self.show_box.setToolTip("Space switches them off and on, to see what is below")
+        self.show_box.setChecked(True)
+        self.show_box.toggled.connect(self._show_outlines)
+        self.vessels.setToolTip("Brings out hazy blood vessels: each place is compared with its surroundings. Off: the image as it is")
+        self.vessels.toggled.connect(lambda _on: self._draw())
+        row.addWidget(self.show_box)
+        row.addWidget(self.vessels)
+        row.addStretch(1)
+        body.addLayout(row)
+        self.lut = Light()
+        self.lut.setAccessibleName("Contrast of the image")
+        self.lut.changed.connect(lambda: self.image.image is not None and self.lut.paint(self.image))
+        body.addWidget(self.lut)
+        right.addWidget(panel)
+        right.addStretch(1)
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(SIZE["gap"])
+        self.use_btn, self.remove_btn = QtWidgets.QPushButton("Use"), QtWidgets.QPushButton("Remove")
+        set_kind(self.use_btn, "primary")
+        self.use_btn.setToolTip("Makes ROIs of it, in place of those that were placed before. Drawn ROIs stay")
+        self.remove_btn.setToolTip("Takes the placed ROIs away again. Drawn ROIs stay")
+        self.use_btn.clicked.connect(self._use)
+        self.remove_btn.clicked.connect(self._remove)
+        row.addStretch(1)
+        row.addWidget(self.remove_btn)
+        row.addWidget(self.use_btn)
+        right.addLayout(row)
+        QtGui.QShortcut(QtGui.QKeySequence(QtCore.Qt.Key.Key_Space), self, self.show_box.toggle).setContext(QtCore.Qt.ShortcutContext.WindowShortcut)
+        self._list()
+
+    # ------------------------------------------------------------------ the templates
+    def open(self, rec) -> None:
+        super().open(rec)
+        self._look()
+
+    def _look(self) -> None:
+        """For the quests of the lab, in a thread of its own: a folder that does not answer holds nothing."""
+        if self._looks is not None or self._busy():
+            return
+        found = self._looks = {}
+
+        def run():
+            try:
+                found["folder"] = sources.shared_folder()[0]
+                found["lab"] = auto_rois.of_lab(found["folder"]) if found["folder"] else []
+            except Exception as error:
+                found["error"] = error
+            found["done"] = True
+        threading.Thread(target=run, name="templates of the lab", daemon=True).start()
+
+    def _tick(self) -> None:
+        super()._tick()
+        got = self._looks
+        if got is None or not got.get("done") or self._work is not None or not self._images:
+            return
+        self._looks = None
+        if "error" in got:
+            self.said("warning", "The folder with your lab's quests cannot be reached, so only the templates of pyRIS are listed")
+            return
+        self._folder, self._lab = got["folder"], got["lab"]
+        self._list()
+        if not self._touched and self._lab and self._lab[0].trained:
+            self._choose(self._lab[0])
+            self._find()
+
+    def _choices(self) -> list:
+        return [*self._lab, *self._files, *self._ready]
+
+    def _list(self) -> None:
+        self.which.blockSignals(True)
+        self.which.clear()
+        for c in self._choices():
+            self.which.addItem(c.title)
+        titles = [c.title for c in self._choices()]
+        if self.choice is not None and self.choice.title in titles:
+            at = titles.index(self.choice.title)
+            self.which.setCurrentIndex(at)
+            self.choice = self._choices()[at]
+        self.which.blockSignals(False)
+        self._enable()
+
+    def _chosen_by_hand(self) -> None:
+        self._touched = True
+        choice = self._choices()[self.which.currentIndex()]
+        if self._choose(choice) and choice.trained:
+            self._find()
+
+    def _choose(self, choice) -> bool:
+        try:
+            rois = choice.rois()
+        except (OSError, ValueError) as error:
+            self.said("error", f"{choice.title} cannot be used: {error}")
+            self._list()  # what was chosen before
+            return False
+        self.choice, self.rois, self._before = choice, rois, []
+        self.which.setCurrentIndex(self._choices().index(choice))
+        self.outlines.show_rois(rois)
+        for w in self._words:
+            self.vb.removeItem(w)
+        self._words = [pg.TextItem(name, anchor=(0.5, 1.2)) for name, _at in rois.marks]
+        for w in self._words:
+            self.vb.addItem(w, ignoreBounds=True)
+        self.lies = self._first()
+        self._place()
+        self._enable()
+        if self._images:
+            self.said("idle", "Drag the template to its place" + (", or let the network place it" if choice.trained else ""))
+        return True
+
+    def _open_file(self) -> None:
+        name = QtWidgets.QFileDialog.getOpenFileName(self, "Template of ROIs", "", "Templates (" + " ".join(f"*{e}" for e in template.ENDINGS) + ")")[0]
+        if name:
+            self._touched = True
+            choice = auto_rois.Choice(Path(name).name, Path(name))
+            self._files = [choice, *(c for c in self._files if c.file != choice.file)]
+            self._list()
+            if not self._choose(choice):
+                self._files.remove(choice)
+                self._list()
+
+    # ------------------------------------------------------------------ the recording
+    def _take(self, rec) -> None:
+        self._stop()
+        self._rec, self._images, self._picture, self._before, self.pin, self.lies = rec, {}, {}, [], None, None
+        self._touched = False
+        self._look_as_page()
+        self.image.clear()
+        self.lut.set_color(theme.channel_color(self.cfg, rec.movies[0].suffix))
+        self._place()
+        self._read()
+
+    def _read(self) -> None:
+        rec = self._rec
+
+        def do(work, stop):
+            work["rec"] = rec
+
+            def step(done, of):
+                if stop():
+                    raise auto_rois.Stopped("a recording has started")
+                work["share"] = done / of
+            image = mean_of_movie(rec.movies[0], step)
+            ends = np.percentile(image, (0.5, 99.8))
+            return image, look.on_scale(image[None], np.array([[ends[0], max(ends[1], ends[0] + 1)]]))[0], look.of_vessels(image)
+        self._do("Reading the image", do, self._have_image)
+
+    def _have_image(self, got) -> None:
+        self._images = {0: got[0]}
+        self._picture = {False: got[1], True: got[2]}
+        h, w = got[0].shape
+        self.pin = complex(w / 2, h / 2)
+        self._draw()
+        self.vb.autoRange(padding=0.02)
+        self._choose(self.choice if self.choice in self._choices() else self._choices()[0])
+        if self.choice.trained:
+            self._find()
+        else:
+            self._look()
+
+    def _key(self) -> tuple:
+        return self._setup(), self.choice.title
+
+    def _first(self) -> np.ndarray | None:
+        """As it was used last on this setup, which is mostly near."""
+        if not self._images:
+            return None
+        shape = self._images[0].shape
+        last = self._last.get(self._key())
+        return self.choice.start(shape) if last is None else last * (*[max(shape)] * 4, 1)
+
+    def _find(self) -> None:
+        if not self._images:
+            self._read()
+            return
+        image, choice, folder = self._images[0], self.choice, self._folder
+
+        def then(found):
+            if found.good:
+                self._put(found.placed)
+                self.said("ok", "Placed by the network. Check it, and put it right by hand if needed")
+            else:
+                self.said("warning", "The network is not sure where it lies, so nothing was moved. Place it by hand")
+        self._do("Placing the template", lambda work, stop: auto_rois.find(image, choice, folder, stop), then)
+
+    # ------------------------------------------------------------------ by hand
+    def _put(self, lies, again: str = "") -> None:
+        if not (again and self._before and self._before[-1][1] == again):
+            self._before.append((self.lies, again))
+        self.lies = np.asarray(lies, float)
+        self._place()
+        self._enable()
+
+    def _reset(self) -> None:
+        self._touched = True
+        self._put(self.choice.start(self._images[0].shape))
+
+    def _take_back(self) -> None:
+        if self._before and self._work is None:
+            self.lies = self._before.pop()[0]
+            self._place()
+            self._enable()
+
+    def _lies(self) -> np.ndarray:
+        return self.lies
+
+    def _lay(self, lies, again: str = "") -> None:
+        self._touched = True
+        self._put(lies, again)
+
+    def _preview(self, lies) -> None:
+        self.outlines.setTransform(transform(lies))
+        at = [template.on_image(complex(*xy), lies) for _name, xy in self.rois.marks]
+        self.marks.setData([z.real for z in at], [z.imag for z in at])
+        for w, z in zip(self._words, at):
+            w.setPos(z.real, z.imag)
+
+    # ------------------------------------------------------------------ what is seen
+    def _draw(self) -> None:
+        if self._picture:
+            picture = self._picture[self.vessels.isChecked()]
+            self.lut.take(picture)
+            self.image.setImage(picture, autoLevels=False)
+            self.lut.paint(self.image)
+
+    def _show_outlines(self, _on=None) -> None:
+        on = self.lies is not None and self.show_box.isChecked()
+        for item in (self.outlines, self.marks, *self._words):
+            item.setVisible(on)
+
+    def _place(self) -> None:
+        self._show_outlines()
+        self._put_mark()
+        if self.lies is None:
+            self.where.setText("")
+            return
+        pen = pg.mkPen(theme.current().accent, width=1)
+        pen.setCosmetic(True)
+        self.outlines.setPen(pen)
+        self.marks.setPen(pg.mkPen(theme.current().accent, width=2))
+        for w in self._words:
+            w.setColor(theme.current().accent)
+        self._preview(self.lies)
+        angle = np.degrees(np.arctan2(self.lies[1], self.lies[0]))
+        self.where.setText(f"{angle:+.1f}°, {2 * np.hypot(*self.lies[:2]):.0f} px long" + (", mirrored" if self.lies[4] else ""))
+
+    def _enable(self) -> None:
+        ready = self._work is None and bool(self._images)
+        trained = self.choice is not None and self.choice.trained
+        self.find_btn.setEnabled(ready and trained)
+        self.find_btn.setToolTip("A network that your lab has trained in a quest looks for its place. Check it afterwards" if trained else
+                                 "There is no network for this template yet. Answer its quest (Place a template) on the page Quests, then train one")
+        for b in (self.which, self.file_btn, *self.tools.values()):
+            b.setEnabled(ready)
+        self.use_btn.setEnabled(ready and self.lies is not None)
+        self.back_btn.setEnabled(ready and bool(self._before))
+        self.remove_btn.setEnabled(self._work is None and self.page.has_placed)
+
+    # ------------------------------------------------------------------ in use
+    def _use(self) -> None:
+        self._last[self._key()] = self.lies / (*[max(self._images[0].shape)] * 4, 1)
+        self.placed.emit(auto_rois.regions(self.rois, self.lies))
+        self._enable()
+
+    def _remove(self) -> None:
+        self.placed.emit([])
+        self._enable()

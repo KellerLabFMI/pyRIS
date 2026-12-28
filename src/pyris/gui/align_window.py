@@ -21,7 +21,7 @@ from ..engine.coregister import SAME, after, back
 from ..engine.quests import look
 from ..engine.quests.own_making import mean_of_movie
 from . import theme
-from .lay_window import ChannelLut, LayWindow, transform
+from .lay_window import LayWindow, Light, transform
 
 TWO = ("green", "magenta")  # if both channels have the same colour
 
@@ -78,7 +78,7 @@ class AlignWindow(LayWindow):
         self.vessels.toggled.connect(lambda _on: self._draw())
         row.addWidget(self.vessels)
         body.addLayout(row)
-        self.luts: list[ChannelLut] = []
+        self.luts: list[Light] = []
         self._luts = body
         right.addWidget(panel)
         right.addStretch(1)
@@ -127,7 +127,8 @@ class AlignWindow(LayWindow):
         colors = [theme.channel_color(self.cfg, m.suffix) for m in rec.movies]
         for k, m in enumerate(rec.movies):
             color = TWO[min(k, 1)] if len(set(colors)) < len(colors) else colors[k]
-            lut = ChannelLut(self.page.words_of(m.suffix), color)
+            lut = Light(self.page.words_of(m.suffix))
+            lut.set_color(color)
             lut.setAccessibleName(f"Contrast of {self.page.words_of(m.suffix)}")
             lut.changed.connect(self._repaint)
             self._luts.addWidget(lut)
@@ -247,7 +248,7 @@ class AlignWindow(LayWindow):
                 h, w = self._images[0].shape
                 self.pin = complex(w / 2, h / 2)
             for item, k in zip(self.items, (0, self.number)):
-                self.luts[k].show(self._pictures[k, fine])
+                self.luts[k].take(self._pictures[k, fine])
                 item.setImage(self._pictures[k, fine], autoLevels=False)
             self._repaint()
         self._place()
