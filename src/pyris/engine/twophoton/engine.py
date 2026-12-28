@@ -255,7 +255,8 @@ class TwoPhotonEngine(StartsUp):
             if d.released and d.released not in (self._released, LOCKED, NOT_TAKEN):
                 self._way = self._target = None
                 if d.critical:
-                    self.image_watch.stuck(d.stuck_since)
+                    if d.stuck_since is not None:  # else it moved without an order: there is nothing that it did not follow
+                        self.image_watch.stuck(d.stuck_since)
                     self.critical(f"Stage: {d.released} {LOOK_AT_IT}", log=False)
                 self._msg(f"Stage: {d.released} The control box has it now: pyRIS moves nothing until you press Take control.",
                           "INFO" if d.released == HANDED_OVER else "ERROR")

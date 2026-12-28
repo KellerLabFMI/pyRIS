@@ -153,6 +153,10 @@ class Stuck(RuntimeError):
     """It was sent somewhere and did not get there: blocked, or its position is not read."""
 
 
+class Moved(RuntimeError):
+    """It moved without an order while pyRIS had it."""
+
+
 class NotDone(Refused):
     """Stop was pressed before it began."""
 
@@ -196,6 +200,7 @@ class Manipulator:
     QUIET_S = 2.0  # the same during a recording, which might pick up the messages. The control box ends the connection after 3 s without one
     STILL_UM = 0.3  # what moves less between two readings stands still
     SMALLEST_UM = 1.0  # step of a way: a slow way has fewer steps per second, not smaller ones
+    SETTLE_S = 5.0  # after a way or Stop it stands still by then
     UNMOVED_S = 1.5  # the same for one that does not move at all
     LATE_S = 3.0  # a step has to have arrived within this, and the time that it takes
     REST_S, ORDERS = 0.3, 5  # one that stands still beside its place gets its order again after this, so often in all
@@ -217,6 +222,8 @@ class Manipulator:
         self._turn = 0  # which axis is looked at next, where not all are
         self._quiet, self._looked = quiet, 0.0
         self._alarm = alarm
+        self._rest: dict = {}  # axis: where it stands since the last order. Then it has to stay there while the surface is set
+        self._rests_since = None  # since when that is looked for
         self._until = math.inf  # what is ordered now has to begin before this (time.monotonic())
         self._broken = False  # the last contact ended with an error
         self._device: ManipulatorDevice | None = None
@@ -439,6 +446,7 @@ class Manipulator:
         """Something is wrong with the control box or with a position: stop, and move nothing until the user takes control again."""
         self._broken = True
         self._stop_all(str(error))
+        self._ended = str(error)  # also if nothing was under way
         forgotten = self.surface is not None
         self.taken, self.at = False, {}
         self._drop_surface()
@@ -446,13 +454,14 @@ class Manipulator:
             self._device.leave()
         except Exception:
             pass
-        if isinstance(error, Stuck):
+        if isinstance(error, (Stuck, Moved)):
             self._alarm(f"Micromanipulator: {error} It was stopped and is left to the hand control. Look at the tip now, before anything else is moved.")
         self._tell(f"Micromanipulator: {str(error).rstrip('.')}. It is left to the hand control. Look at the tip before you take control again."
                    + (self.FORGOTTEN if forgotten else ""), "ERROR")
 
     def _stop_all(self, why: str) -> None:
         moved, self._way = self._way, None
+        self._rest, self._rests_since = {}, None
         if moved:
             self._ended = why
         problem = ""
@@ -514,14 +523,30 @@ class Manipulator:
             self._device.leave()
 
     def _look(self) -> None:
-        """The positions while nothing moves: the hand control may be used meanwhile."""
-        self._looked = time.monotonic()
+        """The positions while nothing is ordered. Until the surface is set, the hand control may be used meanwhile: that is how the tip gets there."""
+        self._looked, before = time.monotonic(), self.at
         if (anew := self._read([self._next_of(self._device.axes)])) and self.surface is not None:
             self._drop_surface()
             self._tell(f"The control box counts {NAMES[anew]} from a new zero. Set the surface of the brain again.", "WARN")
         if self.surface is not None and self.depth < -float(self.s["out_um"]) - 1:
             self._drop_surface()
             self._tell("Micromanipulator: the tip is out. The surface is forgotten: set it again for the next pipette.")
+        self._stays(before)
+
+    def _stays(self, before: dict) -> None:
+        """The tip is at or in the brain: nothing may move it but an order from here."""
+        if self.surface is None:
+            self._rest, self._rests_since = {}, None
+            return
+        self._rests_since = self._rests_since or time.monotonic()
+        for a, v in self.at.items():
+            if a not in self._rest:
+                if a in before and abs(v - before[a]) <= self.STILL_UM:
+                    self._rest[a] = v
+                elif time.monotonic() - self._rests_since > self.SETTLE_S:
+                    raise Moved(f"{NAMES[a]} does not come to rest: it moves without an order from pyRIS. Was the hand control used?")
+            elif min(abs(v - self._rest[a]), abs(self._device.position(a) - self._rest[a])) > float(self.s["unexpected_um"]):  # twice: one may be garbled
+                raise Moved(f"{NAMES[a]} moved without an order from pyRIS. Was the hand control used?")
 
     def _next_of(self, axes) -> str:
         self._turn += 1
@@ -596,6 +621,7 @@ class Manipulator:
         if under_way is not None:
             under_way.target = target
             return
+        self._rest, self._rests_since = {}, None
         self._way = _Way(axis, target, speed, words, {a: v for a, v in self.at.items() if a != axis}, here, here, step=step, out=out)
 
     def _name(self) -> str:
@@ -635,7 +661,7 @@ class Manipulator:
         self._read([self.axis])
         if abs(self._device.position(self.axis) - self.at[self.axis]) > self.STILL_UM:  # every depth hangs on this one
             raise Refused("It moves. Wait until it stands still, then set the surface.")
-        self.surface = self.at[self.axis]
+        self.surface, self._rest, self._rests_since = self.at[self.axis], {}, None
         self._tell("Micromanipulator: the tip is at the surface of the brain.")
 
     def _drop_surface(self) -> None:
@@ -673,14 +699,14 @@ class Manipulator:
             raise Stuck(f"{NAMES[w.axis]} was on its way and gives no position any more ({error}).") from error
         margin = float(self.s["unexpected_um"])
         if not min(w.last, w.sent) - margin <= at <= max(w.last, w.sent) + margin:
-            raise RuntimeError(f"{NAMES[w.axis]} is where it was not sent to. Was the hand control used?")
+            raise Moved(f"{NAMES[w.axis]} is where it was not sent to. Was the hand control used?")
         self.at = {**self.at, w.axis: at}
         if w.others:
             other = self._next_of(w.others)
             v = d.position(other)
             self.at = {**self.at, other: v}
             if abs(v - w.others[other]) > margin:
-                raise RuntimeError(f"{NAMES[other]} moved without an order from pyRIS. Was the hand control used?")
+                raise Moved(f"{NAMES[other]} moved without an order from pyRIS. Was the hand control used?")
         moves = d.moves()
         if moves or abs(at - w.sent) > self._near:
             stuck = moves is False and now - w.again > self.REST_S

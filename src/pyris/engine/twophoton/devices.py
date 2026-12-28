@@ -39,7 +39,7 @@ class Device(Driver):
         self.watch = Watch()  # what was ordered and is not there yet
 
     def follow_up(self, status: dict) -> list[str]:
-        """With each reading: what was told to move and is not there in time, in words. Each only once."""
+        """With each reading: what was told to move and is not there in time, and what moved without an order, in words. Each only once."""
         return []
 
     def open(self) -> None:
@@ -310,8 +310,8 @@ class ImagingLaser(Device):
 
     def follow_up(self, status):
         shutter = status.get("shutter")
-        self.watch.look("shutter", None if shutter is None else bool(shutter))
-        return self.watch.late()
+        self.watch.look("shutter", None if shutter is None else bool(shutter), lambda was, now: f"The shutter {'opened' if now else 'closed'}")
+        return [*self.watch.late(), *self.watch.moved()]
 
     # ---- dispersion compensation: only with imaging_laser.dispersion, and only if the laser has one
     def set_dispersion(self, value: float) -> None:
@@ -360,6 +360,7 @@ class Power(Device):
     angle, a Pockels cell over its voltage."""
 
     ARRIVE_S = 15.0  # after this it is stuck: the slowest plate needs about 5 s
+    ASTRAY = 1.0  # degrees of the plate, or % of an attenuator: farther from where it rested, something has moved it. It has arrived within 0.2
     light_while_opening = False
     with_mirrors = False  # a voltage of a board says how much light there is, so it can be played together with the mirrors (power.timed)
 
@@ -383,8 +384,16 @@ class Power(Device):
                          "known. Close the shutter if it could be too much, and look whether the motor is blocked.")
 
     def follow_up(self, status):
-        self.watch.look("power", bool(status.get("arrived", True)))
-        late = self.watch.late()
+        arrived, says = bool(status.get("arrived", True)), None
+        if not self.watch.on_its_way("power"):
+            arrived = arrived or self.off() <= self.ASTRAY
+
+            def says(was, now):
+                return ("The motor that sets the laser power is back at its place" if now else
+                        f"The motor that sets the laser power left its place. The light is not the {self.percent:g} % that were set any more. Close the shutter if it "
+                        "could be too much. It moved")
+        self.watch.look("power", arrived, says)
+        late = [*self.watch.late(), *self.watch.moved()]
         if late:
             try:
                 self._halt()
@@ -432,6 +441,10 @@ class Power(Device):
 
     def arrived(self) -> bool:
         return True
+
+    def off(self) -> float:
+        """How far it is from where it was sent, as ASTRAY counts. Asked only if it stands and has not arrived."""
+        return 0.0
 
     def status(self) -> dict:
         return {"percent": self.percent, "arrived": self.arrived(), "second": self.second}
@@ -531,7 +544,8 @@ class Stage(Device):
     present place, whatever the controller counts there. A new zero after that is a jump of the count, which no order explains.
 
     And the readings have to follow the orders: an axis that is sent somewhere, and whose position does not change for `unmoved_s`, is blocked, or its position
-    is not read any more. Both are dangerous, so it is stopped at once and `critical` is set (_check_moves). The same if it gives no position at all on its way.
+    is not read any more. Both are dangerous, so it is stopped at once and `critical` is set (_check_moves). The same if it gives no position at all on its way, and
+    if it moves without an order while it is moved from here (_moves_by_itself). While the control box has it, every movement is one of a person.
 
     While something else may send on the same serial line (stage.shared_line is not false), the stage is locked: `released` from the start,
     and take() is refused. A driver of a real stage then does not open it at all.
@@ -612,9 +626,17 @@ class Stage(Device):
         """The axis of which the controller itself says that it is blocked, or an empty text."""
         return ""
 
-    def _alarm(self, why: str, since: float) -> None:
+    def _alarm(self, why: str, since: float | None) -> None:
+        """since: when the order was sent that it did not follow; None if it moved without one."""
         self.critical, self.stuck_since = True, since
         self.release(why)
+
+    def _moves_by_itself(self, why: str) -> None:
+        """Whether a person did it at the control box does not show in the readings. A lens cannot touch anything."""
+        if self.can_be_lens and self.alone:
+            self.release(why)
+        else:
+            self._alarm(f"{why} If nobody used the control box, something is wrong with the stage or its controller.", None)
 
     def _check_moves(self, at) -> None:
         """Stops all of it if an axis was sent somewhere and its position does not change. Not for a lens, which cannot touch anything."""
@@ -655,7 +677,7 @@ class Stage(Device):
                 if self._outside(at, lambda a: self.room.get(a, (-math.inf, math.inf))):  # nothing that was ordered can end there
                     self.release(f"It stopped outside of the room that it had. {self._new_zero(at)}".strip())
             elif time.monotonic() - self._settling > self.SETTLE_S:
-                self.release("It does not come to rest.")
+                self._moves_by_itself("It does not come to rest: it moves without an order from pyRIS.")
             else:
                 self._last = at
             return at
@@ -664,7 +686,7 @@ class Stage(Device):
             astray = self._astray(at)
             if astray:
                 names = ", ".join(a.replace("_", " ") for a in astray)
-                self.release(f"It moved without an order from pyRIS ({names}). {self._new_zero(at)}".strip())
+                self._moves_by_itself(f"It moved without an order from pyRIS ({names}). {self._new_zero(at)}".strip())
                 return at
         busy = None
         for a, (low, high, v) in self._ways.items():

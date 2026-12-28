@@ -1,9 +1,11 @@
-"""Does something that was told to move do it? For everything that pyRIS moves, except the stage and the micromanipulator, which follow each reading of a way
+"""Does something that was told to move do it, and does it stay where it is otherwise? For everything that pyRIS moves, except the stage and the micromanipulator, which follow each reading of a way
 (twophoton/devices.py, manipulator.py). And what the position of a device is worth: a motor that only counts its own steps cannot tell that it is blocked.
 
     watch.order("emission", 3, 20, "The emission filter was sent to position 3")     # after the device has taken the order
     watch.look("emission", 2)                                                        # with each reading; None: it does not say
     watch.late()                                                                     # the words of what is not there in time, each only once
+    watch.look("emission", 2, lambda was, now: f"The filter went from {was} to {now}")   # with words it is followed at rest as well
+    watch.moved()                                                                    # the words of what changed without an order, each only once
 """
 
 from __future__ import annotations
@@ -25,6 +27,8 @@ WORDS = {
 }
 SHORT = "An obstruction may go unnoticed"
 PIEZO = "The piezo gets a voltage and gives no position back, so pyRIS cannot notice that something is in its way."
+NOT_ORDERED = "without a command from pyRIS. If nobody did that at the device itself, something is wrong with it."
+TWICE = 2  # readings one after the other: one garbled answer is no movement
 LATEST = 4  # times the wait: orders that keep coming do not put it off for longer
 
 
@@ -52,9 +56,19 @@ class _Order:
     last: float
 
 
+@dataclass
+class _Rest:
+    value: object
+    missed: object = None  # what was ordered last and did not come in time: that it comes later is no news
+    others: int = 0  # readings one after the other that say something else
+
+
 class Watch:
     def __init__(self, clock=time.monotonic):
         self._clock, self._orders = clock, {}
+        self._rest: dict[str, _Rest] = {}
+        self._missed: dict[str, object] = {}
+        self._moved: list[str] = []
 
     @property
     def waits(self) -> bool:
@@ -64,14 +78,45 @@ class Watch:
     def order(self, name: str, value, wait_s: float, words: str) -> None:
         now, before = self._clock(), self._orders.get(name)
         self._orders[name] = _Order(value, wait_s, words, before.first if before else now, now)
+        self.forget(name)
 
-    def look(self, name: str, value) -> None:
-        """Once it was there it is not followed any more: later somebody may move it by hand."""
+    def forget(self, name: str) -> None:
+        """Where it rests has to be found out anew: an order may have moved it."""
+        self._rest.pop(name, None)
+        self._missed.pop(name, None)
+
+    def on_its_way(self, name: str) -> bool:
+        return name in self._orders
+
+    def look(self, name: str, value, says=None) -> None:
+        """says(before, now): the words if it changes at rest. Without them it is not followed any more once it was there."""
         o = self._orders.get(name)
-        if o is not None and (value is None or value == o.value):
-            del self._orders[name]
+        if o is not None:
+            if value is None or value == o.value:
+                del self._orders[name]
+            else:
+                return
+        if value is None or says is None:
+            return
+        r = self._rest.get(name)
+        if r is None:
+            self._rest[name] = _Rest(value, self._missed.pop(name, None))
+        elif value == r.value:
+            r.others = 0
+        elif value == r.missed:
+            self._rest[name] = _Rest(value)
+        else:
+            r.others += 1
+            if r.others >= TWICE:
+                self._rest[name] = _Rest(value)
+                self._moved.append(f"{says(r.value, value)} {NOT_ORDERED}")
+
+    def moved(self) -> list[str]:
+        out, self._moved = self._moved, []
+        return out
 
     def late(self) -> list[str]:
         now = self._clock()
         gone = [n for n, o in self._orders.items() if now - o.last >= o.wait_s or now - o.first >= LATEST * o.wait_s]
+        self._missed.update({n: self._orders[n].value for n in gone})
         return [self._orders.pop(n).words for n in gone]

@@ -34,4 +34,7 @@ class CronusAttenuator(Power):
         self.service.ask("PUT", f"{self.beam}/TargetAttenuatorPercentage", {"AttenuatorPercentage": self.target})
 
     def arrived(self):
-        return abs(self.service.number(f"{self.beam}/ActualAttenuatorPercentage") - self.target) <= NEAR
+        return self.off() <= NEAR
+
+    def off(self):
+        return abs(self.service.number(f"{self.beam}/ActualAttenuatorPercentage") - self.target)

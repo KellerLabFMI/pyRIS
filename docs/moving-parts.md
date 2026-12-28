@@ -1,4 +1,4 @@
-# When something is told to move and does not
+# When something does not move as told, or moves by itself
 
 If pyRIS sends something somewhere and its position does not follow, something may be in its way, or the position is not read any more. pyRIS then shows a **critical warning in front of all windows**. It stays until
 you press *I have looked*. A recording goes on.
@@ -14,6 +14,24 @@ you press *I have looked*. A recording goes on.
 | Disk unit: filter wheels, slider, shutter, motor of the disk | the unit refuses, or is not there after 20 s (shutter 5 s, disk 60 s) | nothing more. Light on a disk that stands is switched off as before |
 | Pinhole wheel | it reports an error, or is at another pinhole | nothing more |
 | Commutator that follows the head | it reports an error, or takes no turn for 60 s | stops turning |
+
+## Moved without a command
+
+The same warning comes if something moves although pyRIS sent no command.
+
+| What | Watched | What pyRIS does |
+|---|---|---|
+| Stage of a two-photon microscope | from *Take control* until the control box has it again; also if it does not come to rest after *Stop* | stops all axes and leaves the stage to its control box |
+| Micromanipulator | from *Surface is here* on, and on every way. A change of more than 3 µm (*unexpected_um*) | stops all axes and leaves it to the hand control. The surface is forgotten |
+| Motor of the laser power | always. More than 1° (attenuator: 1 %) from its place | stops the motor where it can. pyRIS does not close the shutter: you decide |
+| Shutter of an imaging laser, disk unit, pinhole wheel | always | nothing more |
+
+**A person or a fault?** The readings only show that the position changed. If somebody turns the wheel of the control box while pyRIS has control, that looks the same as a fault, so it gives the warning and the stop
+too. To move something by hand, press *Leave to box* or *Leave to the hand* first. While the hand control has it, pyRIS gives no warning, because it is meant to move then.
+
+Before the surface is set, the micromanipulator can be moved by hand also after *Take control*: that is how the tip gets to the brain.
+
+What gives no position (see below) cannot show such a movement. A motor that counts its steps shows one that its controller made, but not one that something pushed.
 
 ## Where pyRIS cannot notice an obstruction
 

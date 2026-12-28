@@ -49,12 +49,14 @@ class Pinhole(Device):
         try:
             self._choose(k)
         except (RuntimeError, OSError) as error:
+            self.watch.forget("pinhole")
             raise Blocked(f"{words}, but did not do it: {error}.") from error
         self.watch.order("pinhole", float(um), self.ARRIVE_S, f"{words}, but says that it is at another one. It may be blocked.")
 
     def follow_up(self, status):
-        self.watch.look("pinhole", self.sizes[k] if (k := status.get("position")) is not None and 0 <= k < len(self.sizes) else k)
-        return self.watch.late()
+        self.watch.look("pinhole", self.sizes[k] if (k := status.get("position")) is not None and 0 <= k < len(self.sizes) else k,
+                        lambda was, now: f"The wheel went from the pinhole of {was:g} µm to {f'the one of {now:g} µm' if now in self.sizes else 'a place without one'}")
+        return [*self.watch.late(), *self.watch.moved()]
 
     def _choose(self, k: int) -> None:
         raise NotImplementedError

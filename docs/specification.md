@@ -1566,8 +1566,9 @@ stops and locks the stage at once. pyRIS never sends home (`Z`, through the whol
 
 **A new zero.** The panel of the MCM5000 can set one (`z`), and no command tells that it happened; then `min` and `max` and all saved places are wrong. So:
 - **Everything else that moves** (`engine/follows.py`): a device notes each order in its `watch` once it has taken it, and `follow_up(status)` compares it with each reading in the thread of the device (`Link`). What is
-  not there in time, a driver that raises `Blocked`, and a device that falls silent on its way go to `Link.take_alarms` and from there to `engine.critical`. What was there once is not followed any more, because
-  a person may move it. It covers laser power, disk units, pinhole wheels and the shutter of an imaging laser. It ends no recording. The micromanipulator (`Stuck`) and the commutator do the same in their own threads.
+  not there in time, a driver that raises `Blocked`, and a device that falls silent on its way go to `Link.take_alarms` and from there to `engine.critical`. What was there once
+  is followed on (`watch.moved`): a change at rest that two readings one after the other show is the same warning. A motor of the laser power has to be more than `Power.ASTRAY` away. Stage and
+  micromanipulator warn only while they are moved from here (Shreyas, 2026-12-28): what a hand at the control box does looks the same in the readings. It covers laser power, disk units, pinhole wheels and the shutter of an imaging laser. It ends no recording. The micromanipulator (`Stuck`) and the commutator do the same in their own threads.
   Every driver of a kind that moves says in `position_is` what its position is worth (measured, counted, unknown, ordered); a test asks for it, and the windows show it.
 - `take` gives a room around the place where the stage stands (`Stage.room`; `stage.room_xy_um`, `room_up_um`, `room_down_um`, `room_deg`), while somebody looks at the
   microscope. It is counted from there, so a new zero from before cannot shift it. `check` refuses a target outside of it or outside of `min` and `max`. It ends when the

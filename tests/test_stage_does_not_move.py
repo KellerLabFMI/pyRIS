@@ -105,6 +105,31 @@ def test_an_axis_that_does_not_move_is_stopped_at_once(bench):
     assert not bench.released and bench.arrived
 
 
+def test_a_stage_that_moves_without_an_order(bench):
+    bench.run(1)
+    bench.at["x"] = bench.to["x"] = 5.0  # less than unexpected_um
+    bench.run(1)
+    assert not bench.released
+    bench.at["x"] = bench.to["x"] = 80.0
+    bench.run(1)
+    assert bench.critical and bench.stops and "moved without an order from pyRIS (x)" in bench.released and "If nobody used the control box" in bench.released
+    assert bench.stuck_since is None  # the images are not asked whether it stood still
+    stops = bench.stops
+    bench.at["x"] = bench.to["x"] = 500.0  # the control box has it now
+    bench.run(1)
+    assert bench.stops == stops
+
+
+def test_a_stage_that_does_not_stop(bench):
+    bench.move_to({"x": 400.0})
+    bench.run(0.1)
+    bench.stop()
+    for k in range(40):
+        bench.at["x"] = bench.to["x"] = 100.0 + 30 * k
+        bench.run(0.1)
+    assert bench.critical and "does not come to rest" in bench.released
+
+
 def test_an_axis_that_is_stopped_on_its_way(bench):
     bench.blocked = {"x": 120.0}
     bench.move_to({"x": 400.0, "y": 2000.0})
@@ -281,6 +306,17 @@ def test_blocked_and_the_image_stands_still(engine):
     assert e.stage_released and e.state == "live"  # the light and the images go on: they help to see what is wrong
     until(e, lambda: len(e.alarms) > 1)
     assert "did not change either" in e.alarms[1]
+
+
+def test_moved_without_an_order(engine):
+    e, d = engine, driver(engine)
+    live(e)
+    right = d.position
+    d.position = lambda: {k: v + 200 * (k == "x") for k, v in right().items()}
+    until(e, lambda: e.alarms)
+    assert "moved without an order" in e.alarms[0] and e.stage_released and e.state == "live"
+    until(e, lambda: len(e.alarms) > 1)  # here only the readings moved, and the images say so
+    assert "the image is still the same" in e.alarms[1]
 
 
 def test_the_stage_moves_and_is_not_read(engine):

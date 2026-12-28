@@ -15,6 +15,8 @@ from ..twophoton.devices import Device, do_all
 PART_NAMES = {"emission": "Emission filter", "emission_2": "Emission filter 2", "excitation": "Excitation filter", "dichroic": "Dichroic", "disk": "Disk",
               "port": "Camera port", "aperture": "Aperture", "frap": "FRAP", "magnifier": "Magnifier", "camera_mirror": "Camera slider",
               "iris": "Iris", "filter_t": "Filter T", "neutral": "Neutral filter (1: 10 %)"}
+SWITCHED = {"spinning": ("The disk began to turn", "The disk stopped"), "shutter": ("The shutter opened", "The shutter closed"),
+            "in_beam": ("The disk went into the light path", "The disk went out of the light path")}
 
 
 class Disk(Device):
@@ -45,15 +47,16 @@ class Disk(Device):
         try:
             yield
         except (RuntimeError, OSError) as error:
+            self.watch.forget(name)
             raise Blocked(f"{words}, but did not do it: {error}.") from error
         self.watch.order(name, value, wait_s, f"{words}, but the unit does not say that it is there. It may be blocked.")
 
     def follow_up(self, status):
-        for name in ("spinning", "shutter", "in_beam"):
-            self.watch.look(name, status.get(name))
+        for name, (on, off) in SWITCHED.items():
+            self.watch.look(name, status.get(name), lambda was, now, on=on, off=off: on if now else off)
         for name in self.parts:
-            self.watch.look(name, (status.get("parts") or {}).get(name))
-        return self.watch.late()
+            self.watch.look(name, (status.get("parts") or {}).get(name), lambda was, now, name=name: f"{PART_NAMES.get(name, name)} went from position {was} to {now}")
+        return [*self.watch.late(), *self.watch.moved()]
 
     def set_speed(self, rpm: float) -> None:
         self._need("speed")
@@ -62,6 +65,7 @@ class Disk(Device):
         if not self.lowest <= rpm <= self.highest:
             raise ValueError(f"{rpm:g} rpm is outside {self.lowest:g} to {self.highest:g} rpm.")
         self._speed(float(rpm))
+        self.watch.forget("spinning")  # a unit may stop for a moment on the way to another speed
 
     def spin(self, on: bool) -> None:
         self._need("spin")

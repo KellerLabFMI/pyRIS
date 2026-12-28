@@ -92,7 +92,10 @@ class Kinesis(Apt, Power):
         if self._state() & MOVING:
             return False
         # a tolerance in light would be tiny near zero: 0.2 degrees are less than 0.7 % of the light everywhere
-        return abs(self._at() - self.target) <= 0.2 * self.counts_per_deg
+        return self.off() <= 0.2
+
+    def off(self):
+        return abs(self._at() - self.target) / self.counts_per_deg
 
     def close(self):
         try:

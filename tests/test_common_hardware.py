@@ -541,7 +541,7 @@ def test_elliptec(monkeypatch):
     power.set_percent(50)
     assert power.arrived() and c.at == round(32.5 * per_deg)
     c.at += round(5 * per_deg)
-    assert not power.arrived()
+    assert not power.arrived() and power.off() == pytest.approx(5, abs=0.01) and power.off() > power.ASTRAY
     c.time_out = False
     power.close()
     assert c.at == round(10 * per_deg) and c.closed

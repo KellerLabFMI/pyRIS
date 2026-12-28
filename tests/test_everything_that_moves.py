@@ -71,6 +71,30 @@ def test_orders_that_keep_coming_do_not_put_the_warning_off_for_ever():
     assert said == ["40"]
 
 
+def test_what_changes_at_rest_without_an_order_is_said_once():
+    w = Watch(clock := Clock())
+
+    def look(*values):
+        for v in values:
+            w.look("filter", v, lambda was, now: f"{was} to {now}")
+        return w.moved()
+    assert not look(1, 1, None, 4, 1, 4, 1)  # one garbled answer is no movement
+    said, = look(4, 4, 4, 4)
+    assert said.startswith("1 to 4 without a command from pyRIS")
+    w.order("filter", 6, 10, "sent")
+    assert not look(4, 5, 5, 6, 6)  # on its way
+    assert look(5, 5)
+    w.order("filter", 3, 10, "sent")
+    look(5)
+    clock.now += 11
+    assert w.late() and not look(5, 5, 3, 3, 3)  # it comes after all
+    assert look(2, 2)
+    w.look("other", 1)
+    w.look("other", 2)
+    w.look("other", 2)
+    assert not w.moved()  # without words it is not followed at rest
+
+
 # ------------------------------------------------------------------ what a position is worth
 def test_every_driver_of_something_that_moves_says_what_its_position_is_worth():
     for kind in MOVE:
@@ -136,6 +160,36 @@ def test_a_plate_that_does_not_turn(link, tmp_path, monkeypatch):
     assert "set to 2 %" in said and "Close the shutter" in said and halts == [1]
 
 
+def test_a_plate_that_turns_by_itself(link, tmp_path):
+    d = opened(SimulatedPower, settings(tmp_path))
+    halts = []
+    d._halt = lambda: halts.append(1)
+    one = link(d)
+    one.do(lambda d: d.set_percent(5)).result(5)
+    until(lambda: not d.watch.waits)
+    d.turned = 0.5  # it swings a little
+    time.sleep(0.3)
+    assert not one.take_alarms()
+    d.turned = 4.0
+    said, = alarm(one)
+    assert "not the 5 %" in said and "without a command from pyRIS" in said and halts == [1]
+    time.sleep(0.2)
+    assert not one.take_alarms()
+
+
+def test_a_shutter_and_a_wheel_that_move_by_themselves(link, tmp_path):
+    cfg = settings(tmp_path)
+    laser, wheel = link(opened(SimulatedImagingLaser, cfg)), link(opened(SimulatedPinhole, cfg))
+    time.sleep(0.1)
+    laser.driver.shutter = True
+    assert "The shutter opened without a command from pyRIS" in alarm(laser)[0]
+    wheel.do(lambda d: d.choose(100)).result(5)
+    until(lambda: wheel.state["um"] == 100)
+    time.sleep(0.1)
+    wheel.do(lambda d: d._choose(d.sizes.index(25))).result(5)
+    assert "from the pinhole of 100 µm to the one of 25 µm without a command" in alarm(wheel)[0]
+
+
 def test_a_laser_shutter_that_stays_open(link, tmp_path, monkeypatch):
     monkeypatch.setattr(SimulatedImagingLaser, "SHUTTER_S", 0.2)
     one = link(opened(SimulatedImagingLaser, settings(tmp_path)))
@@ -195,6 +249,23 @@ def test_a_filter_wheel_that_does_not_turn_goes_to_the_window_and_the_recording_
     poll(e, lambda: e.alarms)
     assert "Emission filter was sent to position 5" in e.alarms[0] and "blocked" in e.alarms[0]
     assert [t for _, level, t in e.log if level == "ERROR" and "position 5" in t]
+
+
+def test_a_unit_that_changes_by_itself(confocal):  # noqa: F811
+    e = confocal()
+    disk = e.confocal.device("disk")
+    e.confocal.set_part("emission", 3)
+    e.confocal.spin(True)
+    poll(e, lambda: e.confocal.state("disk")["spinning"] and not disk.watch.waits)
+    time.sleep(0.5)
+    e.poll()
+    assert not e.alarms
+    disk.at["emission"] = 5
+    poll(e, lambda: e.alarms)
+    assert "Emission filter went from position 3 to 5 without a command" in e.alarms[0]
+    disk.turning = False
+    poll(e, lambda: len(e.alarms) > 1)
+    assert "The disk stopped without a command" in e.alarms[1]
 
 
 def test_a_disk_that_does_not_start(confocal):  # noqa: F811
