@@ -34,7 +34,7 @@ that is there, records on one computer or on several together, and keeps all fil
 | **Stimulation** | [opto, ECT, TMS, DBS, transcranial, tTIS and tDCS](docs/stimulation.md), started by hand, by a plan or by [any recorded trace](docs/triggers.md) |
 | **Behaviour** | [camera with live tracking](docs/behaviour-camera.md) of body parts, [running and virtual reality](docs/auxiliary-and-vr.md), sound and air puffs, [training with licks](docs/training.md) |
 | **Looking at data** | [data viewer](docs/window.md#data-viewer-for-any-folder) for recordings of pyRIS, [other microscopes, TIFF and NWB](docs/window.md#files-of-other-microscopes-and-nwb), [fMRI, EEG and videos of people](docs/human-recordings.md): ROIs, ΔF/F, spikes, responses to stimuli, z series in 3D |
-| **Networks** | [short labelling games](docs/quests.md) that teach networks to find spines, cells and body parts |
+| **Networks** | [short labelling games](docs/quests.md) that teach networks to find spines, cells and body parts, and [quests of your own](docs/quests.md#quests-of-your-own) |
 
 Recording comes first: display and analysis give way, so that they never cost a frame or delay a signal.
 

@@ -113,8 +113,10 @@ def here(to, game: str) -> Path | None:
 
 
 def at_hand(to, game: str) -> Path | None:
-    """The newest one from the shared folder, or, if there is none, the last by name in models/<game>/."""
-    return here(to, game) or here(MODELS, game)
+    """The newest one from the shared folder, or, if there is none, the last by name in models/<game>/. For a quest of the lab itself with outlines: then that for
+    cells."""
+    first = here(to, game) or here(MODELS, game)
+    return at_hand(to, "cells") if first is None and game.startswith("cells-") else first  # outlines of other things: what finds cells is a beginning
 
 
 def with_those_of_pyris(network, game: str) -> tuple[str, ...]:

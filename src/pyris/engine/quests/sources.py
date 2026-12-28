@@ -212,7 +212,7 @@ def is_z_series(info: dict) -> bool:
 
 def stage_of(source: Source) -> tuple:
     """x and y of the stage in µm during a two-photon recording; empty: not known. Not z: its zero differs from day to day by far more."""
-    info = _info(Path(source.path)) if source.game != "pose" else {}
+    info = _info(Path(source.path)) if source.game in ("spines", "cells") else {}
     for key in ("pyris.stage_{}_um", "stage.{}.get"):  # the second one: Iris
         try:
             return tuple(float(info[key.format(a)]) for a in "xy")

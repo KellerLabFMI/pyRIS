@@ -518,6 +518,12 @@ def measure_windows():
     opened("data viewer", ViewerWindow)
     from pyris.gui.quests.window import TrainWindow
     opened("Train models", TrainWindow)
+    try:
+        from pyris.engine.quests.own import Shelf
+        from pyris.gui.quests.own_dialog import OwnDialog
+        opened("New quest", lambda: OwnDialog(None, Shelf(None)))
+    except ImportError:  # versions before #726
+        pass
     print(RESULT + json.dumps(out), flush=True)
     sys.stdout.flush()
     os._exit(0)

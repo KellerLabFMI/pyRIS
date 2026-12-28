@@ -10,9 +10,9 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE
 
 from ...engine.quests import training
-from ...engine.quests.files import GAMES as KINDS
+from ...engine.quests.files import GAMES, like
 from .. import tables, theme
-from .page import ABOUT, GAMES
+from .page import about_of, title_of
 
 LOOK_MS = 300
 IMAGES = 10, 10_000  # least and most before a training
@@ -60,9 +60,10 @@ class GamePanel(theme.Panel):
     """One game: its answers, its training, its networks."""
 
     def __init__(self, game: str, work: training.Training):
-        super().__init__(GAMES[game])
+        super().__init__(title_of(game, {}) if game else "Quests of your own")
         self.game, self.work = game, work
-        self.body.addWidget(theme.label(ABOUT[game], wrap=True))
+        self.about = theme.label(about_of(game, {}), wrap=True)
+        self.body.addWidget(self.about)
         self.answered = theme.label("", "", wrap=True)
         self.body.addWidget(self.answered)
         self.state = theme.Status()
@@ -73,10 +74,10 @@ class GamePanel(theme.Panel):
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
         self.train_btn = QtWidgets.QPushButton("Train now")
-        self.train_btn.clicked.connect(lambda: work.train(game))
+        self.train_btn.clicked.connect(lambda: work.train(self.game))
         self.first_btn = QtWidgets.QPushButton("Choose the first network")
         self.first_btn.setToolTip("Spines: a network of DeepD3 (.h5). It is put into the shared folder, and all further ones learn from there" if game == "spines" else
-                                  "Cells: a network of Cellpose 3 (.onnx, with its .pth beside it). It is put into the shared folder, and all further ones learn from there")
+                                  "A network of Cellpose 3 (.onnx, with its .pth beside it). It is put into the shared folder, and all further ones learn from there")
         self.first_btn.clicked.connect(self._first)
         for b in (self.train_btn, self.first_btn):
             row.addWidget(b)
@@ -87,12 +88,14 @@ class GamePanel(theme.Panel):
 
     def _first(self) -> None:
         kinds = "Networks (*.h5 *.onnx)" if self.game == "spines" else "Networks (*.onnx)"
-        file, _ = QtWidgets.QFileDialog.getOpenFileName(self, f"First network for {GAMES[self.game]}", "", kinds)
+        file, _ = QtWidgets.QFileDialog.getOpenFileName(self, f"First network for {title_of(self.game, self.work.quests)}", "", kinds)
         if file:
             self.work.begin(self.game, file)
 
     def look(self) -> None:
-        work, known = self.work, self.work.known[self.game]
+        work, known = self.work, self.work.known.get(self.game)
+        if known is None:  # its quest was just taken away
+            return
         people = ", ".join(f"{who} {n}" for who, n in known.people.most_common(SHOWN))
         self.answered.setText((f"{known.answered} image{'s' * (known.answered != 1)} answered" + (f": {people}" if people else "")) if work.looked else "")
         part = work.part(self.game)
@@ -101,8 +104,8 @@ class GamePanel(theme.Panel):
         why = work.why_not(self.game)
         self.train_btn.setEnabled(not why)
         self.train_btn.setToolTip(why or "With all answers so far. The new network is used only if it is clearly better than the one before")
-        self.first_btn.setVisible(self.game != "pose" and work.looked and not known.networks)
-        self.first_btn.setEnabled(not work.busy and not work.resting and work.missing is not None and not work.missing.get(self.game))
+        self.first_btn.setVisible(work.looked and work.needs_first(self.game))
+        self.first_btn.setEnabled(not work.busy and not work.resting and work.missing is not None and not work.missing.get(like(self.game)))
         self.results.show_networks(known.networks)
 
     def _words(self, part) -> tuple[str, str]:
@@ -121,7 +124,7 @@ class GamePanel(theme.Panel):
             return "busy", "The first network is being put into the shared folder"
         if not work.looked:
             return "idle", ""
-        if self.game != "pose" and not work.known[self.game].networks:
+        if work.needs_first(self.game):
             return "warning", "There is no network yet that the training can begin with."
         missing = work.known[self.game].missing(work.enough)
         words = f"The next network is due after {missing} more image{'s' * (missing != 1)}." if missing else "There are enough new images for the next network."
@@ -129,6 +132,37 @@ class GamePanel(theme.Panel):
         if told.get("state") == "failed":
             return "error", f"The last training failed: {last}\n{words}"
         return ("ok" if told.get("better") else "idle"), f"{last}{'' if last.endswith('.') or not last else '.'} {words}".strip()
+
+
+class OwnPanel(GamePanel):
+    """The same for the quests that the lab has described itself (engine/quests/own.py): the one that is chosen. Hidden as long as there is none."""
+
+    def __init__(self, work: training.Training):
+        super().__init__("", work)
+        self.which = QtWidgets.QComboBox()
+        self.which.setAccessibleName("Quest")
+        self.which.activated.connect(self._chosen)
+        self.body.insertWidget(0, self.which)
+        self._quests: dict = {}
+        self.hide()
+
+    def _chosen(self, _i: int = 0) -> None:
+        self.game = self.which.currentData() or ""
+        self.about.setText(about_of(self.game, self._quests))
+        self.look()
+
+    def look(self) -> None:
+        if self.work.quests != self._quests:
+            self._quests = self.work.quests
+            names = sorted(self._quests, key=lambda g: self._quests[g].title.lower())
+            self.which.clear()
+            for game in names:
+                self.which.addItem(self._quests[game].title, game)
+            self.which.setCurrentIndex(max(0, self.which.findData(self.game)) if names else -1)
+            self.setVisible(bool(names))
+            self._chosen()
+        elif self.game:
+            super().look()
 
 
 class TrainingPage(QtWidgets.QWidget):
@@ -142,9 +176,11 @@ class TrainingPage(QtWidgets.QWidget):
         lay.addWidget(self._build_programs())
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(gap)
-        self.games = {game: GamePanel(game, work) for game in KINDS}
+        self.games = {game: GamePanel(game, work) for game in GAMES}
         for p in self.games.values():
             row.addWidget(p, 1)
+        self.own = OwnPanel(work)
+        row.addWidget(self.own, 1)
         lay.addLayout(row, 3)
         lay.addWidget(self._build_log(), 1)
         self._said, self._edited = 0, None
@@ -262,7 +298,7 @@ class TrainingPage(QtWidgets.QWidget):
                 self.enough.setValue(work.enough)
         self.python.setEnabled(not work.busy)
         self.python.browse.setEnabled(not work.busy)
-        for p in self.games.values():
+        for p in (*self.games.values(), self.own):
             p.look()
         if new := min(work.said - self._said, len(work.lines)):
             self._said = work.said

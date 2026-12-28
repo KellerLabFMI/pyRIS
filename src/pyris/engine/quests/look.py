@@ -23,14 +23,14 @@ BURNT, UNBURNT = 0.9, 99.0  # a camera image: what is nearly as bright as its br
 MIDDLE = 0.35  # half of its pixels are at least so bright, from black to white, with a gamma
 COUNTS = 20  # it has at least so many grey levels from black to white: or the noise of a dark one would look like snow
 SIDE_WHITE = 99.3  # percentile that is white in the views from the side: the dendrite and its spines are bright, what is around them is dark
-GAMMA = {"spines": 0.5, "cells": 0.5, "pose": 0.4}  # not lower
+GAMMA = {"spines": 0.5, "cells": 0.5, "pose": 0.4, "choice": 0.4}  # not lower
 
 
 def _bright(play: Play, k: int) -> tuple[float, float]:
     """How bright what is asked about is in picture k, and its brightest pixel; a spine, in the depths that are shown. As it was proposed: the brightness
     does not change while somebody puts it right."""
     q, at = play.q, play.at
-    if q.game == "spines":
+    if q.like == "spines":
         d, y, x = (int(np.clip(round(float(v)), 0, n - 1)) for v, n in zip(q.places[at], q.image.shape))
 
         def around(r):
@@ -55,24 +55,24 @@ def depth_limits(images: np.ndarray) -> np.ndarray:
 def limits(play: Play) -> tuple[np.ndarray, float]:
     """([picture, (value that is black, value that is white)], gamma)"""
     q = play.q
-    if q.game == "spines":
+    if q.like == "spines":
         ends = depth_limits(q.image)
     else:
         ends = np.array([np.percentile(picture, (DARKEST, BRIGHTEST)) for picture in q.image])
     ends[:, 1] = np.maximum(ends[:, 1], ends[:, 0] + 1e-6)
-    if play.pose:
+    if play.pose or play.choice:
         black, white = ends[0]
         rest = q.image[0][q.image[0] < BURNT * float(q.image[0].max())]
         if len(rest):
             white = np.clip(np.percentile(rest, UNBURNT), black, white)
         white = ends[0, 1] = max(white, black + COUNTS)
-        return ends, _gamma((np.median(q.image[0]) - black) / (white - black), MIDDLE, q.game)
+        return ends, _gamma((np.median(q.image[0]) - black) / (white - black), MIDDLE, q.like)
     if play.stage != MARK:
         return ends, LOOK_FOR
     black, span = ends[:, 0], ends[:, 1] - ends[:, 0]
     bright, own = np.array([_bright(play, k) for k in range(len(ends))]).T - black
-    white = np.clip(TIMES[q.game] * bright, LEAST * span, np.maximum(span, own))
-    return np.stack([black, black + white], 1), _gamma(float((bright / white).min()), SHOWN[q.game], q.game)
+    white = np.clip(TIMES[q.like] * bright, LEAST * span, np.maximum(span, own))
+    return np.stack([black, black + white], 1), _gamma(float((bright / white).min()), SHOWN[q.like], q.like)
 
 
 def side_limits(above: np.ndarray, flat: bool, near: np.ndarray, depths: int) -> tuple[np.ndarray, np.ndarray]:

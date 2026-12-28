@@ -171,10 +171,11 @@ def own_backup_notes(tmp_path_factory):
 @pytest.fixture(autouse=True)
 def own_quests(tmp_path_factory):
     """No test sees what this computer has from the page Quests, or the folder that all setups share. Gives an empty one instead."""
-    from pyris.engine.quests import networks, sources
+    from pyris.engine.quests import networks, own, sources
     folder = tmp_path_factory.mktemp("quests")
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(networks, "COPIES", folder / "copies")
+        patch.setattr(own, "ALLOWED", folder / "quest_code.json")
         patch.setattr(sources, "KEPT", folder / "kept")
         patch.setattr(sources, "shared_folder", lambda: (folder / "shared", False))
         yield folder

@@ -1,0 +1,299 @@
+"""New questions for a quest that a lab has described itself (own.py), in the process of making.py.
+
+The images come from a folder: single images (all of one folder count as one recording), videos, or whatever the lab's own code reads (`images` in quest.py).
+What is proposed comes from the network that was trained with the answers, or from the lab's own code (`propose`). They are only read.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import os
+import zlib
+from collections.abc import Iterator
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+
+from . import files, sources
+from .files import Question
+from .own import CAMERAS, Quest, short
+from .sources import Source
+
+STILLS, VIDEOS, FILMS = (".png", ".jpg", ".jpeg", ".tif", ".tiff"), sources.VIDEOS, (".mp4", ".mov", ".mkv")  # FILMS: only some of their images can be read without all
+EACH = 24  # questions at a time: nothing has to be searched in a whole recording first
+LARGEST = 1024  # pixels of the larger side: larger images are made smaller, by whole numbers
+BINNING = 2  # points in a video of the behaviour camera: as for the live tracking (making.BINNING)
+PAGES = 20  # of a file with several images, at equal distances
+LOOKS = 60  # images of a film that are compared, to take some that differ
+OF_A_FILM = 12  # that are taken of it
+PROPOSED = 0.3  # how sure a network has to be of a point
+
+
+# ------------------------------------------------------------------ where the images are
+def recordings(folder, q: Quest, rests=lambda: False) -> list[Source]:
+    """What questions can be made of: each video, each folder with single images, or each file for the lab's own code. FileNotFoundError: there is no such folder.
+    rests: as for sources.shared()."""
+    top = Path(folder)
+    if not top.is_dir():
+        raise FileNotFoundError(f"The folder with the images cannot be reached: {folder}")
+    out, setup, by_code = [], sources._name(top.name), "images" in q.does
+    for f in sources._folders(top):
+        inside = "-".join(f.relative_to(top).parts)
+        stills = False
+        try:
+            entries = sorted((e.name, e.path) for e in os.scandir(f) if e.is_file() and not e.name.startswith("."))
+        except OSError:
+            continue
+        if rests():
+            raise InterruptedError
+        for name, path in entries:
+            end = Path(name).suffix.lower()
+            base = short("-".join(filter(None, (inside, name if by_code else Path(name).stem))))
+            if by_code:
+                if fnmatch.fnmatch(name.lower(), q.files.lower()):
+                    out.append(Source(q.game, setup, base, path))
+            elif end in VIDEOS + FILMS:
+                out.append(Source(q.game, setup, base, path, str(f)))
+            stills |= end in STILLS
+        if stills and not by_code:
+            out.append(Source(q.game, setup, short(inside or top.name), str(f), str(top)))
+    return out
+
+
+def of_quest(shared, q: Quest, rests=lambda: False) -> list[Source]:
+    if q.images.lower() == CAMERAS:
+        return [replace(s, game=q.game) for s in sources.shared(shared, "pose", rests)]
+    return recordings(q.images, q, rests)
+
+
+# ------------------------------------------------------------------ the images
+def grey(a) -> np.ndarray:
+    """[line, pixel]. ValueError: it is no image."""
+    a = np.asarray(a)
+    if a.ndim == 3 and a.shape[-1] in (1, 2, 3, 4):
+        a = a[..., 0] if a.shape[-1] < 3 else a[..., :3] @ np.array([0.299, 0.587, 0.114])
+    if a.ndim != 2 or min(a.shape) < 8 or a.dtype.kind not in "uifb":
+        raise ValueError(f"{a.dtype} {a.shape} is not an image")
+    return np.nan_to_num(a.astype(np.float32)) if a.dtype.kind in "fb" or a.itemsize > 2 else a
+
+
+def pages(path) -> Iterator[tuple[int, np.ndarray]]:
+    """(number, image) of a file with one image or several."""
+    path = Path(path)
+    if path.suffix.lower() in (".tif", ".tiff"):
+        import tifffile
+        with tifffile.TiffFile(path) as tif:
+            n = len(tif.pages)
+            for k in np.unique(np.linspace(0, n - 1, min(n, PAGES)).round().astype(int)).tolist():
+                yield k, tif.pages[k].asarray()
+    else:
+        import imagecodecs
+        yield 0, imagecodecs.imread(str(path))
+
+
+def _number(words: str) -> int:
+    """Of an image, by its name: it stays the same when other images come into the folder."""
+    return zlib.crc32(words.encode()) % 10 ** 9
+
+
+def _film(path, most: int = 0) -> Iterator[tuple[int, np.ndarray]]:
+    """(number, image) of a film; with `most`, only so many at equal distances."""
+    from ..behaviour.video import library
+    av = library()
+    with av.open(str(path)) as film:
+        stream = film.streams.video[0]
+        rate = float(stream.average_rate or 30)
+        if not most:
+            for k, frame in enumerate(film.decode(stream)):
+                yield k, frame.to_ndarray(format="gray")
+            return
+        seconds = float(film.duration or 0) / av.time_base
+        seen = set()
+        for t in np.linspace(0, seconds, most, endpoint=False):
+            film.seek(int(t * av.time_base))  # to the last whole image before it
+            for frame in film.decode(stream):
+                if frame.time is None or frame.time >= t - 0.5 / rate:
+                    k = round((frame.time or 0.0) * rate)
+                    if k not in seen:
+                        seen.add(k)
+                        yield k, frame.to_ndarray(format="gray")
+                    break
+
+
+def everything_in(folder, every: int = 1) -> Iterator[tuple[Path, int, np.ndarray]]:
+    """(file, number, image) of all images and videos in a folder and those in it."""
+    for f in sources._folders(Path(folder)):
+        for path in sorted(p for p in f.iterdir() if p.is_file()):
+            end = path.suffix.lower()
+            if end in STILLS:
+                for k, image in pages(path):
+                    yield path, k, grey(image)
+            elif end in FILMS:
+                for k, image in _film(path):
+                    if k % every == 0:
+                        yield path, k, image
+            elif end in VIDEOS:
+                from ..behaviour.video import read_images
+                images = read_images(path)[1]
+                for k in range(0, len(images), every):
+                    yield path, k, np.asarray(images[k])
+
+
+def _pictures(source: Source, known: set, code, step) -> Iterator[tuple[int, str, object]]:
+    """(number, name of the place, image or what the lab's code gives for one)"""
+    path = Path(source.path)
+    if code is not None and hasattr(code, "images"):
+        for k, one in enumerate(code.images(path)):
+            if k not in known:
+                yield k, "", one
+    elif path.is_dir():
+        # by itself each image is a place of its own; those in a folder within the chosen one belong together, and a network is never tested with what it has learned from
+        alone = source.records == source.path
+        there = sorted(e.name for e in os.scandir(path) if e.is_file() and Path(e.name).suffix.lower() in STILLS and not e.name.startswith("."))
+        for i in np.random.default_rng(zlib.crc32(source.base.encode())).permutation(len(there)).tolist():
+            name = there[i]
+            if Path(name).suffix.lower() not in (".tif", ".tiff") and _number(name) in known:
+                continue
+            try:
+                for k, image in pages(path / name):
+                    number = _number(f"{name} {k}" if k else name)
+                    if number not in known:
+                        yield number, Path(name).stem if alone else "", image
+            except Exception as error:  # one damaged file does not hold up the others
+                step(f"{name} cannot be read: {error}")
+    else:
+        from ..behaviour import choose
+        step("Looking for images that differ")
+        if path.suffix.lower() in FILMS:
+            looked = [(k, image) for k, image in _film(path, LOOKS) if k not in known]
+            for i in choose.different([image for _, image in looked], OF_A_FILM):
+                yield *looked[i][:1], "", looked[i][1]
+        else:
+            for name, image in choose.from_recording(path, OF_A_FILM, {f"{path.stem}_{k:06d}.png" for k in known}):
+                yield int(name[:-4].rpartition("_")[2]), "", image
+
+
+def in_bytes(a: np.ndarray) -> np.ndarray:
+    if a.dtype == np.uint8:
+        return a
+    low, high = np.percentile(a, (0.1, 99.9))
+    return np.rint(255 * np.clip((np.asarray(a, np.float32) - low) / max(float(high - low), 1e-9), 0, 1)).astype(np.uint8)
+
+
+def smaller(a: np.ndarray, by: int) -> np.ndarray:
+    """by x by pixels made one."""
+    if by < 2:
+        return a
+    h, w = (n // by * by for n in a.shape)
+    return np.asarray(a[:h, :w], np.float32).reshape(h // by, by, w // by, by).mean((1, 3))
+
+
+# ------------------------------------------------------------------ what is proposed
+class _Proposals:
+    """By the lab's code, or by the network, or none."""
+
+    def __init__(self, q: Quest, networks: tuple, code):
+        self.q, self.network = q, networks[0] if networks else None
+        self.code = code if code is not None and hasattr(code, "propose") else None
+        self.made = "quest.py" if self.code else Path(self.network).name if self.network else "without a network"
+        self._net = None
+
+    def _loaded(self):
+        if self._net is None:
+            if self.q.kind == "choice":
+                from .choice import Network
+                self._net = Network(self.network, 2)
+            elif self.q.kind == "pose":
+                from ..behaviour.model import PoseModel
+                self._net = PoseModel(str(Path(self.network).resolve()), 1)
+            else:
+                from ..twophoton import cells
+                self._net = cells.Network(self.network, 2)
+        return self._net
+
+    def choice(self, image, choices) -> dict:
+        if self.code:
+            got = self.code.propose(image, self.network)
+        else:
+            got = self._loaded()(image) if self.network else None
+        if not got or str(got[0]) not in choices:
+            return {}
+        return {"proposed": str(got[0]), "sure": np.array([got[1]], np.float32)}
+
+    def pose(self, image) -> dict:
+        found = {}
+        if self.code:
+            found = {str(p): tuple(map(float, v)) for p, v in (self.code.propose(image, self.network) or {}).items()}
+        elif self.network:
+            net = self._loaded()
+            found = {p: (y, x, sure) for p, (x, y, sure) in zip(net.parts, net.find(image).tolist())}
+        there = [found[p] if p in found and found[p][2] >= PROPOSED else None for p in self.q.points]
+        return {"parts": self.q.points, "places": np.array([(0, *f[:2]) if f else (np.nan,) * 3 for f in there], np.float32),
+                "sure": np.array([f[2] if f else np.nan for f in there], np.float32)}
+
+    def cells(self, image, across: float) -> dict:
+        from scipy import ndimage
+
+        from .making import AT_EDGE, _renumbered
+        labels, sure, hints = np.zeros(image.shape, np.uint16), None, None
+        if self.code:
+            got = self.code.propose(image, self.network)
+            if got is not None:
+                labels = np.asarray(got)
+                if labels.shape != image.shape or labels.dtype.kind not in "ui":
+                    raise ValueError(f"propose() gave {labels.dtype} {labels.shape}, not whole numbers for an image of {image.shape}")
+                labels = labels.astype(np.uint16)
+        elif self.network:
+            from ..twophoton import cells
+            net, s = self._loaded(), cells.Settings(diameter=across, guess=cells.GUESS_PX, picture="mean")
+            if not across:
+                s = cells.sized(cells.find(image, None, (1.0, 1.0), net, replace(s, diameter=s.guess)).labels, (1.0, 1.0), s)
+            raw = cells.ask(image, None, (1.0, 1.0), net, s)
+            found = cells.cells_in(raw, image.shape, (1.0, 1.0), s)
+            labels, sure = found.labels.astype(np.uint16), found.certain
+            hints = np.rint(127 * np.clip(cells.hints(raw, image.shape), -1, 1)).astype(np.int8)
+        there = np.unique(labels[labels > 0]).astype(int)
+        if len(there) == 0:
+            return {} if hints is None else {"hints": hints}
+        middles = np.array(ndimage.center_of_mass(labels > 0, labels, there)).reshape(-1, 2)
+        inside = ((middles >= AT_EDGE) & (middles <= np.array(image.shape) - 1 - AT_EDGE)).all(1)
+        chance = np.random.default_rng(zlib.crc32(image.tobytes()))
+        likely = np.ones(len(there)) if sure is None else np.asarray(sure)[there - 1]
+        some = np.flatnonzero(inside)
+        some = some[np.argsort(-likely[some], kind="stable")]
+        from .making import CLEAREST, OTHERS
+        some = np.concatenate([some[:CLEAREST], chance.permutation(some[CLEAREST:])[:OTHERS]])  # as for the cells: nobody likes to say no all the time
+        some = some[np.lexsort((middles[some, 1], middles[some, 0] // 40))]
+        out = {"marks": _renumbered(labels, there[some]), "places": np.column_stack([np.zeros(len(some)), middles[some]]).astype(np.float32),
+               "sure": likely[some].astype(np.float32) if sure is not None else np.full(len(some), np.nan, np.float32)}
+        return out if hints is None else {**out, "hints": hints}
+
+
+# ------------------------------------------------------------------ the questions
+def questions(source: Source, networks: tuple, known: set, step, q: Quest, code=None) -> Iterator[Question]:
+    """code: of the lab, as own.load() gives it."""
+    from .making import _whole_numbers
+    proposals, n = _Proposals(q, networks, code), 0
+    from_camera = Path(source.path).suffix.lower() in VIDEOS
+    for number, place, one in _pictures(source, known, code, step):
+        more = one if isinstance(one, dict) else {"image": one}
+        image = grey(more["image"])
+        by = max(BINNING if from_camera and q.kind == "pose" else 1, int(np.ceil(max(image.shape) / LARGEST)))
+        image = smaller(image if q.kind == "cells" else in_bytes(image), by)
+        about = {"title": str(more.get("question") or "")}
+        n += 1
+        step(f"Image {n}")
+        if q.kind == "cells":
+            across = q.size_px / by
+            image, about["across_px"] = _whole_numbers(np.asarray(image, np.float64)[None])[0], across
+            about |= {"kinds": ("mean",), **proposals.cells(image, across)}
+        else:
+            image = np.rint(image).astype(np.uint8)
+            if q.kind == "pose":
+                about |= proposals.pose(image)
+            else:
+                about["choices"] = tuple(map(str, more.get("choices") or ()))
+                about |= proposals.choice(image, about["choices"] or q.choices)
+        yield Question(q.game, source.setup, source.base, image[None], made=proposals.made, place=place and f"{source.base}/{place}",
+                       name=files.name_for(source.base, number), **about)

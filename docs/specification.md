@@ -2074,7 +2074,7 @@ to use it: `quests.md`.
   The process that makes questions is ended, not paused: a paused one keeps its memory and its open files, and what it had written is whole anyway. The threads rest, the game
   pauses, and the page is not even loaded, because loading it holds the window for 0.4 s (for the same reason the data viewer does not load its windows for cells and for 3D).
   Answers wait in memory until the recording is over.
-- **The start** (`gui/quests/start.py`) has a button for each quest, and nothing is looked up or calculated before one is chosen. Another page of pyRIS leads back to it; the round and
+- **The start** (`gui/quests/start.py`) has a button for each quest, and no image is looked up or made before one is chosen: a thread only reads which quests the lab has described itself. Another page of pyRIS leads back to it; the round and
   its image are kept.
 - **On the page of a quest nothing stands twice** (a wish of the lab, 2026-12-26). What is needed for each answer is on the page, what one sets once is in *Options*, one click away.
 - **Behind another page it rests, too** (`Desk.pause`): the process is ended, and the shared folder is not looked through any more. So nothing calculates beside a live view.
@@ -2174,6 +2174,15 @@ to use it: `quests.md`.
 - **The training** (`trainer.py`) runs each time in a process of its own, which is ended when its computer records. How far it is stands in `training.json`, which the page reads. DeepD3 is
   trained in PyTorch (`tools/deepd3/network.py`), because its TensorFlow version does not run with the other two in one environment. Doubtful places are left out, not learned as "none".
 - Cells and body parts were trained with made-up answers only, body parts not on a graphics card yet.
+- **Quests of a lab itself** (`own.py`, `own_making.py`, `choice.py`, `gui/quests/own_dialog.py`; a wish of the lab, 2026-12-28: labs define their own quests and train their own networks, from a template, and
+  with their own code if they want to). The first part of the name of its folder says what it is like (`files.like`): `choice-`, `pose-` or `cells-`. So questions, answers, networks and trainings are kept
+  and read like those of the other games, and whoever reads them needs no list. New is only the answer for a whole image. The description is a file of its own (`own/<game>/quest.yaml`),
+  which the form writes, and people can write as well. One that cannot be used is shown with the reason, and does not hide the others.
+- **Code of a lab** (`quest.py`) runs only in the two processes that are ended when something is recorded anyway: the one that makes questions, and the one that trains. Which functions it has
+  is read from its text, without running it. Somebody has to allow it on each computer (`data/quest_code.json` keeps the SHA-256 of what was shown), and what runs are the bytes that were shown, not
+  the file read once more: who can write into the shared folder could otherwise run code on every setup. It is not locked in: it has the rights of the user, and the question says so.
+- **The first network for a choice is compared in turns** (`train_choice.py`): with 100 answered images only 20 would be kept apart, too few to say anything (`networks.FEWEST`). So
+  each recording is kept apart once, in up to five trainings. As soon as there is a network, only recordings that it never saw can be used, as in the other games.
 
 ## Fibre photometry with a point detector (engine/photometry/, gui/photometry/, drivers/modulation/)
 

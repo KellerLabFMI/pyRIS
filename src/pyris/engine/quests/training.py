@@ -28,12 +28,12 @@ from pathlib import Path
 from .. import helpers
 from ..config import REPO_ROOT
 from ..savefile import write_bytes
-from . import files, networks, sources, turns
+from . import files, networks, own, sources, turns
 
 TRAINER = REPO_ROOT / "tools" / "quests" / "trainer.py"
 KEPT = REPO_ROOT / "data" / "quest_training.json"  # on this computer: which Python, and whether it trains by itself
 PLACE = Path.home() / "pyris_training" / "programs"  # where Install puts them
-PACKAGES = ("python=3.11", "deeplabcut>=3.0", "cellpose=3.1", "pytorch=2.5.*=cuda126*", "onnx", "onnxruntime", "h5py")
+PACKAGES = ("python=3.11", "deeplabcut>=3.0", "cellpose=3.1", "pytorch=2.5.*=cuda126*", "onnx", "onnxruntime", "h5py", "timm")
 INSTALLERS = ("micromamba", "mamba", "conda")
 LOOK_S = 30.0  # until the answers in the shared folder are counted again
 STATE_S = 2.0  # the same while something is trained, only for how far it is
@@ -166,7 +166,8 @@ class Training:
         self.missing: dict | None = None  # {game: packages that are not there}; None: not known (yet)
         self.card = ("", "")  # (its name, why there is none)
         self.programs = ("busy", CHECKING)  # (status kind, words)
-        self.known = {game: Known() for game in files.GAMES}
+        self.known = {game: Known() for game in files.GAMES}  # and the quests of the lab itself, as soon as the folder was looked at
+        self.quests: dict[str, own.Quest] = {}  # these
         self.enough = networks.MORE  # images before a training, for the whole lab
         self._wanted = 0  # another number that was entered here, and does not stand in the shared folder yet
         self.looked = False
@@ -235,7 +236,8 @@ class Training:
 
     def why_not(self, game: str) -> str:
         """Why no training of this game can be started here now. Empty: it can."""
-        known = self.known[game]
+        known, quest, kind = self.known.get(game) or Known(), self.quests.get(game), files.like(game)
+        by_code = quest is not None and "train" in quest.does
         if self.resting:
             return RESTS
         if self.busy:
@@ -244,21 +246,30 @@ class Training:
             return self.error or "No folder for Quests is entered"
         if self.missing is None:
             return self.programs[1]
-        if self.missing.get(game):
-            return f"Not installed: {', '.join(self.missing[game])}"
+        if self.missing.get(kind) and not by_code:
+            return f"Not installed: {', '.join(self.missing[kind])}"
         if not self.looked:
             return "Looking into the shared folder"
         if self.is_trained(game):
             return f"It is trained now, on {known.told.get('computer') or 'another computer'}"
         if not known.answered:
             return "No image is answered yet: play Quests first"
-        if game != "pose" and not known.networks:
+        if by_code and not own.is_allowed(quest):
+            return "The code of this quest was not allowed on this computer yet: open the quest once"
+        if self.needs_first(game):
             return "There is no network to begin with: choose the first one"
         return ""
 
+    def needs_first(self, game: str) -> bool:
+        """Whether there is no network from which a training could go on, and one is needed. Outlines of other things begin with that for cells."""
+        quest, kind = self.quests.get(game), files.like(game)
+        if kind not in ("spines", "cells") or quest is not None and "train" in quest.does:
+            return False
+        return not any(self.known[g].networks for g in {game, kind} & self.known.keys())
+
     def is_trained(self, game: str) -> bool:
         """Somewhere, as far as the shared folder says. One that has gone silent does not count."""
-        known = self.known[game]
+        known = self.known.get(game) or Known()
         if known.told.get("state") != "training":
             return False
         return time.monotonic() - known.since < (SILENT_S if known.told.get("computer") == self.me else OTHERS_SILENT_S)
@@ -436,6 +447,8 @@ class Training:
             if everything:
                 images = networks.enough(self.folder)
                 self.enough = self._wanted or images
+                self.quests = own.all_of(self.folder)[0]
+                self.known = {**{game: self.known[game] for game in files.GAMES}, **{game: self.known.get(game) or Known() for game in self.quests}}
             for game, known in self.known.items():
                 told = networks.state(self.folder, game)
                 if told != known.told:

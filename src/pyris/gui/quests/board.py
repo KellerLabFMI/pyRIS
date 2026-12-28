@@ -384,11 +384,16 @@ class Board(QtWidgets.QWidget):
             self.show_marks()
             self.lay_out()
 
+    @property
+    def _in_two(self) -> bool:
+        """The whole image and a close-up of it, instead of three pictures and what is around: there is only one image."""
+        return self.play is not None and (self.play.pose or self.play.q.own)
+
     def lay_out(self) -> None:
         w, h, apart = self.width(), self.height(), self.apart
         column = (w - 2 * apart) // 3
         rest, need = h - 2 * WORDS - apart, self.need()
-        if self.play is not None and self.play.pose:
+        if self._in_two:
             q = self.play.q
             wide = (w - apart) // 2
             high = max(60, min(int(wide * q.image.shape[1] / (q.image.shape[2] * q.aspect)), h - WORDS - apart - need))
@@ -468,7 +473,7 @@ class Board(QtWidgets.QWidget):
 
     def _put_on_scale(self) -> None:
         play, q = self.play, self.play.q
-        now = None if play.pose else (play.stage, play.at)
+        now = None if play.pose or play.choice else (play.stage, play.at)
         views = q.look_from_the_side() if q.game == "spines" else None
         new = self._images is None or now != self._seen
         if new:
@@ -553,7 +558,7 @@ class Board(QtWidgets.QWidget):
             self.lay_out()
         at_end = self.switches.isVisibleTo(self) and play.stage == p.MISSING  # the switches are where the picture of all depths was: it is one of the three above
         for v in (self.left, self.middle, self.around):
-            v.setVisible(not on and (v is self.middle or not play.pose) and not (at_end and v is self.around))
+            v.setVisible(not on and (v is self.middle or not self._in_two) and not (at_end and v is self.around))
         for w in (self.model, self.model_words, self.round, self.round_words):
             if w is not None:
                 w.setVisible(on)
@@ -610,7 +615,7 @@ class Board(QtWidgets.QWidget):
             self.show_marks()
 
     def _turned(self, by: int) -> None:
-        if self.tools and self.play is not None and self.play.q.game == "cells":
+        if self.tools and self.play is not None and self.play.q.like == "cells":
             self.resized.emit(-by)
         else:
             self.turn_depth(by)
@@ -632,7 +637,9 @@ class Board(QtWidgets.QWidget):
         if q.game == "spines":
             y, x = q.places[play.at, 1:] + 0.5
             wide = CLOSE_UM / q.um[1] if min(q.um) > 0 else CLOSE_PX
-        elif q.game == "cells":
+        elif play.choice:
+            return None
+        elif q.like == "cells":
             ys, xs = np.nonzero(q.marks == play.at + 1)  # as it was proposed: the picture stays where it is while somebody puts it right
             if not len(ys):
                 return None
@@ -652,7 +659,7 @@ class Board(QtWidgets.QWidget):
         play, q, images = self.play, self.play.q, self._images
         asked = play.stage == p.MARK
         close = self._close() if asked or play.pose else None
-        choice = q.game == "cells" and set(self.which.choices) <= set(q.kinds)  # older questions have the maximum only
+        choice = q.like == "cells" and not q.own and set(self.which.choices) <= set(q.kinds)  # older questions have the maximum only
         self.which.setVisible(choice)
         self.middle.scale.setVisible(not choice)  # the pictures beside it have the same
         for v in self.views:
@@ -689,7 +696,7 @@ class Board(QtWidgets.QWidget):
                 self.around.show_image(images[self._depth], "Around it, this depth", self._depth, None, q.aspect)
             else:
                 self.around.show_image(images.max(0), "All depths in one", len(images), None, q.aspect)
-        elif q.game == "cells":
+        elif q.like == "cells" and not q.own:
             best = self.which.kind if choice else "max"
             named = {**KINDS, best: self.which.words(self.middle.width())} if choice else KINDS
             for v, kind in ((self.left, "mean"), (self.middle, best), (self.right, "activity")):
@@ -701,7 +708,7 @@ class Board(QtWidgets.QWidget):
             k = q.kinds.index(best) if best in q.kinds else 0
             self.around.show_image(images[k], "Around it" if asked else "Under the mouse", k, None, q.aspect)
         else:
-            self.middle.show_image(images[0], "Image of the camera", 0, None, q.aspect, True)
+            self.middle.show_image(images[0], "Image" if q.own else "Image of the camera", 0, None, q.aspect, True)
             self.right.show_image(images[0], "Close-up" if close else "Under the mouse", 0, close, q.aspect)
 
     def _mouse(self, view: View, x: float, y: float) -> None:
@@ -710,13 +717,13 @@ class Board(QtWidgets.QWidget):
         if play is None:
             return
         q = play.q
-        glass = self.around if q.game == "cells" and play.stage == p.MISSING else \
-            self.right if play.pose and play.stage == p.CLICK and not len(self._asked_places()) else None
+        glass = self.around if q.like == "cells" and not q.own and play.stage == p.MISSING else \
+            self.right if play.choice or q.own and play.stage == p.MISSING or play.pose and play.stage == p.CLICK and not len(self._asked_places()) else None
         if glass is None or glass is view:
             return
         h, w = q.image.shape[1:]
-        wide = (0.3 if q.game == "cells" else 0.2) * w
-        high = wide * q.aspect if q.game == "cells" else wide * h / w
+        wide = (0.3 if q.like == "cells" else 0.2) * w
+        high = wide * q.aspect if q.like == "cells" else wide * h / w
         if glass.picture != view.picture:
             glass.show_image(self._images[view.picture], glass.words.text(), view.picture, None, q.aspect)
         glass.look_at(Rect(x - wide / 2, y - high / 2, wide, high))
@@ -752,18 +759,21 @@ class Board(QtWidgets.QWidget):
         self._lay_pictures()
         self._show_round()
         for v in self.views:
-            v.glw.setCursor(QtCore.Qt.CursorShape.CrossCursor if play.pose or play.stage != p.MARK or self.tools else QtCore.Qt.CursorShape.ArrowCursor)
+            v.glw.setCursor(QtCore.Qt.CursorShape.CrossCursor if play.pose or not play.choice and play.stage != p.MARK or self.tools else QtCore.Qt.CursorShape.ArrowCursor)
         self._mark()
 
     def _mark(self) -> None:
         self._clear()
         play = self.play
-        if play.stage == p.MARK and not play.pose and self.turn is None:
+        if self._in_two:
+            if play.stage == p.MARK and not play.pose and not play.choice:
+                self._frame(self.middle, self.right.rect)
+        elif play.stage == p.MARK and self.turn is None:
             self._frame(self.around, self.middle.rect)
         if self.turn is not None and play.stage == p.MARK:
             self._z_bar()
         if not self.hidden:
-            {"spines": self._mark_spines, "cells": self._mark_cells, "pose": self._mark_parts}[play.q.game]()
+            {"spines": self._mark_spines, "cells": self._mark_cells, "pose": self._mark_parts, "choice": lambda: None}[play.q.like]()
 
     def _color(self, number: int) -> str:
         """How it was answered; or that it is the one that can be put right now."""
@@ -941,7 +951,7 @@ class Board(QtWidgets.QWidget):
     def _drag(self, view: View, start, now, ended: bool) -> None:
         """The mark that is asked about goes with the mouse; while one looks for missing ones, the mark at which the drag began."""
         play = self.play
-        if play is None or play.pose or play.stage == p.DONE or view.picture < 0:
+        if play is None or play.pose or play.choice or play.stage == p.DONE or view.picture < 0:
             return
         if self._held is None:
             self._held = play.at if play.stage == p.MARK else play.near(*self._at(view, start.x(), start.y()))
