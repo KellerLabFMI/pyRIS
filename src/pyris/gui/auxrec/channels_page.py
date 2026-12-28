@@ -315,4 +315,7 @@ class ChannelsPage(QtWidgets.QWidget):
         self.changed(sections)
         self.load()
         profile = self.cfg.get("_profile")
+        if only := profiles.not_kept(self.cfg):
+            self.msg.set("warning", f"In use. {only}")
+            return
         self.msg.set("ok", f"In use, and saved in {f'the profile {profiles.title(profile)}' if profile else path.name}.")

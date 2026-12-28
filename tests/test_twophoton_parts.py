@@ -569,3 +569,13 @@ def test_reference_has_the_colour_that_gives_white_with_the_channel():
     assert theme.over_colors("blue") == ("blue", "yellow") and theme.over_colors("#ff8800") == ("#ff8800", "#0077ff")
     for name in ("grey", "magma", "#ffffff", "#202020"):
         assert theme.over_colors(name) == ("green", "magenta")
+
+
+def test_hints_on_jagged_lines_fit_the_mirrors(cfg):
+    from pyris.gui.twophoton.phase_panel import jumping, uneven
+    def with_(mirrors, digitizer=None):
+        return {**cfg, "scan": {**cfg["scan"], "mirrors": mirrors}, "hardware": {**cfg["hardware"], "digitizer": digitizer or cfg["hardware"]["digitizer"]}}
+    assert "warm" in uneven(with_("resonant_galvo")) and "line trigger" in jumping(with_("resonant_galvo"))
+    assert "Level of the trigger" in jumping(with_("resonant_galvo", "alazar")) and "not set in pyRIS" in jumping(with_("resonant_galvo"))
+    for mirrors in ("galvo_galvo", "mems"):  # no resonance to warm up, no cable with a line trigger
+        assert "warm" not in uneven(with_(mirrors)) and "without a line trigger" in jumping(with_(mirrors))

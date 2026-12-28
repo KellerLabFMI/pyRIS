@@ -54,7 +54,18 @@ The first scan turns the resonant scanner on, and it stays on until the program 
 
 ### Phase offset
 
-*Phase offset (Line)* brings the two scan directions in line, by hand or with *Measure phase*. It also works during live view.
+*Phase offset (Line)* brings the two scan directions in line, by hand or with *Measure phase*. It also works during live view. Measure at the start of
+each session: the offset can change between recordings, although no setting was changed.
+
+Two faults look similar, but one phase offset does not remove them. Hover over the *i* in the block for what to do with the mirrors of the setup:
+
+- *Uneven zigzag:* stronger in some parts of the image than in others. The cause is not always known. Things to try: let a resonant scanner run for about
+  half an hour and measure again, also after each change of its amplitude (zoom). Two galvos may need more time to turn, a MEMS mirror the right
+  delay (*Settings, Scanner*). Measure on something with edges: an evenly bright slide shows no zigzag.
+- *Single lines jump:* rare. If you see it, with a resonant scanner check the cable, the plugs and the grounding of the line trigger, and its level at the
+  digitizer. Two galvos and MEMS mirrors have no line trigger: check the cables of the mirrors and their amplifier.
+
+If many lines in a row bend together, or the zigzag changes from image to image, the animal moves.
 
 ### Imaging region
 
