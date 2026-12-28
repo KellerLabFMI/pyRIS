@@ -44,7 +44,9 @@ def test_the_checks_that_a_merge_needs_wait_for_all_parts():
     """GitHub counts a skipped check as passed, so the check itself must always run, and look at the parts."""
     jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8"))["jobs"]
     by_name = {j["name"]: j for j in jobs.values()}
-    assert len(by_name) == len(jobs) and "Speed against master" in by_name
+    assert len(by_name) == len(jobs)
+    old = by_name["Speed against master"]  # what the rules of the branch require until they are changed to "Speed"
+    assert jobs[old["needs"]] is by_name["Speed"] and "always()" in old["if"] and old["steps"][0]["run"] == 'test "${{ needs.speed.result }}" = success'
     for system in ("Windows", "Linux"):
         check = by_name[f"All tests on {system}"]
         assert "always()" in check["if"]

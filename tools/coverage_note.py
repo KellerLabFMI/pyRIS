@@ -70,7 +70,7 @@ def add(folder: Path, report: dict, commit: str, date: str, failed: bool) -> Non
 def readme(folders: dict, report: dict, rows: list[dict], commit: str, date: str, failed: bool) -> str:
     lines, covered = folders[ALL]
     out = ["# Test coverage of pyRIS", "", f"**The tests run {percent(covered, lines):.1f} % of the code** ({covered:,} of {lines:,} lines), "
-           f"measured on {date} for {commit[:7]} of `master`, on Windows and Linux together, with simulated devices.", ""]
+           f"measured on {date} for the merged version {commit[:7]}, on Windows and Linux together, with simulated devices.", ""]
     if failed:
         out += ["**Not all tests passed or finished in this run, so the true value may be higher.**", ""]
     out += ["A covered line was run by a test. That does not mean that its result was checked. The drivers of real devices cannot be tested without",

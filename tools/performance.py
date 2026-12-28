@@ -1,6 +1,6 @@
 """Is this version slower than another one? Measures both on this computer, in turns, and says what differs much.
 
-    uv run --extra digitizer-ni-flexrio python tools/performance.py                        (against origin/master)
+    uv run --extra digitizer-ni-flexrio python tools/performance.py                        (against the newest merged version)
     uv run --extra digitizer-ni-flexrio python tools/performance.py --against 1a2b3c4      (any commit, branch or tag)
     uv run --extra digitizer-ni-flexrio python tools/performance.py --since                (measures the fixed older version SINCE too)
 
@@ -1336,6 +1336,14 @@ def _git(*args) -> str:
     return subprocess.run(["git", *args], cwd=HERE, check=True, capture_output=True, text=True, encoding="utf-8").stdout.strip()
 
 
+def merged() -> str:
+    """The branch of merged versions: main, or master as long as it is not renamed. A clone may still have the old one after the renaming."""
+    there = _git("for-each-ref", "--format=%(refname)", "refs/remotes/origin/main", "refs/remotes/origin/master").split()
+    if not there:
+        raise SystemExit("origin has neither main nor master here: git fetch origin, or name a version with --against")
+    return there[0]
+
+
 def copies(to: Path, *commits: str) -> list[Path]:
     """This version, with what is not committed yet, and those versions. Copies without the settings and profiles of this computer, which
     only this one would have."""
@@ -1354,7 +1362,7 @@ def copies(to: Path, *commits: str) -> list[Path]:
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--against", default="origin/master", help="the version to compare with: commit, branch or tag")
+    p.add_argument("--against", help="the version to compare with: commit, branch or tag (without it: the newest merged version that was fetched)")
     p.add_argument("--since", nargs="?", const=SINCE, help="measure a fixed older version too (without a commit: SINCE in this file)")
     p.add_argument("--rounds", type=int, default=3)
     p.add_argument("--only", nargs="*", choices=list(MEASURE), default=list(MEASURE))
@@ -1374,7 +1382,7 @@ def main() -> int:
         return 0
     if a.join:
         return tell(joined([json.loads(f.read_text(encoding="utf-8")) for f in a.join]), a)
-    commit = _git("rev-parse", "--short", a.against + "^{commit}")
+    commit = _git("rev-parse", "--short", (a.against or merged()) + "^{commit}")
     since = _git("rev-parse", "--short", a.since + "^{commit}") if a.since else None
     parent = Path(tempfile.mkdtemp(prefix="pyris_versions_"))
     try:

@@ -5,6 +5,7 @@ import argparse
 import csv
 import importlib.util
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -144,3 +145,17 @@ def test_what_borrows_from_the_tests_can_still_be_measured(name):
     """These use the imitated devices of tests/, so a change there or of a driver can break them. In the merge queue that would stop the merge."""
     got = performance.run(name, FILE.parents[1])
     assert "error" not in got and all(v > 0 for v in got.values()), got
+
+
+def test_the_newest_merged_version_is_found_before_and_after_master_is_renamed(tmp_path, monkeypatch):
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@example.org", *args], cwd=tmp_path, check=True, capture_output=True)
+    monkeypatch.setattr(performance, "HERE", tmp_path)
+    git("init")
+    git("commit", "--allow-empty", "-m", "first")
+    with pytest.raises(SystemExit, match="--against"):
+        performance.merged()
+    git("update-ref", "refs/remotes/origin/master", "HEAD")
+    assert performance.merged() == "refs/remotes/origin/master"
+    git("update-ref", "refs/remotes/origin/main", "HEAD")  # fetched, and the old one is still there
+    assert performance.merged() == "refs/remotes/origin/main"
