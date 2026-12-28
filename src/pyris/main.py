@@ -169,10 +169,13 @@ def _main(argv) -> int:
             known = rigs.rigs()  # one may have been made or changed there
             rigs.remember(setup_id(path), simulate)
         steps("choice of the user", own=False)
+    if lab_shared.look_again():
+        journal.write("WARN", "The signed lab-config on this computer had changed since the start. " + lab_shared.state()[1].replace("\n", " "))
+        known = rigs.rigs() if known else known
     if lightpath.guarded(Path(path)):  # alone, nothing would keep the other one dark
         p.error(f"{setup_id(Path(path))} is a part of {setup_id(around_part(Path(path)))}: open that setup.")
-    if not simulate and private_missing(Path(path)):
-        p.error(private_missing(Path(path)))
+    if not simulate and (problem := lab_shared.only_simulated(Path(path)) or private_missing(Path(path))):
+        p.error(problem)
     journal.write("INFO", f"Setup {path}, profile {name or 'none'}" + (", simulated" if simulate else ""))
     rights.only(profiles.split(name)[0], root)
     from .gui.opening import Opening
@@ -194,6 +197,8 @@ def _main(argv) -> int:
     steps("modules of the setup loaded")
     size_asked = False
     while True:
+        if size_asked:  # another profile than at the start
+            lab_shared.look_again()
         cfg = profiles.load(name, path) if name else load_config(path)
         cfg["_simulate"] = simulate
         if newrig.refusal(cfg):

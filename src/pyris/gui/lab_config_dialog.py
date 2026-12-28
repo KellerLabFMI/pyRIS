@@ -55,7 +55,10 @@ class LabConfigDialog(QtWidgets.QDialog):
         lay.addLayout(row)
         self.make_btn.hide()  # until it is known that there is none
         self.edit.textChanged.connect(self._other)
-        if os.environ.get("LAB_CONFIG"):
+        if lab_shared.fixed():
+            self.edit.setText(lab_shared.fixed())
+            self.msg.set("idle", f"The folder is fixed on this computer. {lab_shared.HOW_TO_MOVE}")
+        elif os.environ.get("LAB_CONFIG"):
             self.edit.setText(os.environ["LAB_CONFIG"])
             self.msg.set("warning", "The environment variable LAB_CONFIG of this computer names the folder. Remove it to choose one here.")
             for w in (self.edit, self.edit.browse, self.use_btn):
@@ -69,11 +72,11 @@ class LabConfigDialog(QtWidgets.QDialog):
         if not Path(folder).is_absolute():
             return self.msg.set("error", "Enter the whole path, from the drive or the server on.")
         from .lab_admin_dialog import LabAdminDialog
-        before = lab_shared.checked(), lab_shared.signed()
+        before = lab_shared.checked(), lab_shared.signed(), lab_shared.fixed()
         d = LabAdminDialog(self, Path(folder))
         d.exec()
         d.deleteLater()
-        if (lab_shared.checked(), lab_shared.signed()) != before:  # other settings are in use now
+        if (lab_shared.checked(), lab_shared.signed(), lab_shared.fixed()) != before:  # other settings are in use now
             self.accept()
 
     def _share(self) -> None:

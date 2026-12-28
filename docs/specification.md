@@ -59,7 +59,8 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
   profile) → the settings of the device in use from `devices/`. Exception: `laser.max_power_mw` is the lower one.
 - **Signed lab-config** (optional, `signed-lab-config.md`): `lab_signing.py` (Ed25519, lists of admins that sign each other), `lab_trust.py` (the list that only an administrator of the computer
   can change; if it exists, signatures are checked), `lab_shared.py` (takes over only what is signed and not older) and `lab_admin.py` (what an admin does). `config.private_folder()` is then the last signed version,
-  told to all processes by an environment variable. A missing or wrong signature never keeps a setup from recording: the administrator's file holds a whole signed version.
+  told to all processes by an environment variable. The same file fixes the folder of lab-config (`config.FIXED`): then `shared.json` and `LAB_CONFIG`, which every user can change, do not count, and a settings file outside
+  `rigs/` opens only with simulated devices. The version in use is checked again before a setup opens (`lab_shared.look_again`). A missing or wrong signature never keeps a setup from recording: the administrator's file holds a whole signed version.
 - `drivers.connect` opens a device where it lives (camera and board in their processes, the laser in the engine) and
   reports which one it is; the engine then applies the same settings, so both sides plan with the same numbers.
 - `Driver.check_identity` compares the device's own name with `match` before anything is set on it.
