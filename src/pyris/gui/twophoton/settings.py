@@ -453,7 +453,7 @@ def sections(cfg: dict) -> list[tuple]:
             F(("focus_finder", "offered"), "Find focus on the Imaging page", "bool", tip="Shows the panel that looks for the best depth around the present one"),
             F(("focus_finder", "most_um"), "Farthest from the present depth, up and down", "float", lo=1, hi=50, suffix=" µm", tip="A larger range is refused. The objective comes nearer to the sample by as much"),
             F(("focus_finder", "step_um"), "Distance of the depths in the first look", "float", lo=0.5, hi=20, suffix=" µm", tip="Not more than the thickness of an optical section"),
-            F(("focus_finder", "frames"), "Images at each depth", "int", lo=4, hi=200)])]
+            F(("focus_finder", "frames"), "Images at each depth", "int", lo=4, hi=200, tip="More of them find a dim depth more surely and take longer")])]
           if made or cfg["focus_finder"]["offered"] else []),
         ("Averaging", ("averaging",), LIVE, [
             *([F(("averaging", "lines"), "Line averaging", "bool",
