@@ -132,7 +132,7 @@ Before each use pyRIS sets the laser to that input, reads it back, and switches 
 ### Stages
 
 - **First check, for every stage:** small moves, the direction of z, and *Stop*.
-- **Before pyRIS can use it:** home a Zaber in Zaber's program. For PI, find the reference position and switch the motors on in PIMikroMove.
+- **Before pyRIS can use it:** home a Zaber in Zaber's program, and set the `maxspeed` of each axis to 5 mm/s there. pyRIS does not move an axis that can go faster than 8 mm/s, because it could not stop it in time. For PI, find the reference position and switch the motors on in PIMikroMove.
 - **Zero of the stage.** ASI controllers have a button for a new zero, and Scientifica's may have one. A new zero would make all saved places wrong. pyRIS therefore takes control of these, as of the MCM5000, only if the zero lies outside the allowed travel: see [Stage](stage.md).
 
 ### Micromanipulators
