@@ -45,10 +45,15 @@ def _main(argv) -> int:
     p.add_argument("--config", default=None, help="another settings file instead of a setup")
     p.add_argument("--profile", default=None, help='user profile to open without asking ("" for none)')
     p.add_argument("--remove-pin", metavar="USER", default=None, help="take away the PIN of a user who has forgotten it, then end")
+    p.add_argument("--sign-lab-config", metavar="FOLDER", nargs="?", const="", default=None, help="for an admin: show what has changed in a lab-config and sign it, then end")
+    p.add_argument("--check-lab-config", metavar="FOLDER", nargs="?", const="", default=None, help="whether a lab-config is signed as it is, then end")
     p.add_argument("--debug", action="store_true", help="show everything that is done in the windows on this command line")
     a = p.parse_args(argv)
     if a.remove_pin is not None:
         return remove_pin(a.remove_pin)
+    if a.sign_lab_config is not None or a.check_lab_config is not None:
+        from .engine import lab_admin
+        return lab_admin.check_here(a.check_lab_config) if a.sign_lab_config is None else lab_admin.sign_here(a.sign_lab_config)
 
     from .engine.pace import Steps
     steps = Steps()  # their times go into the log file

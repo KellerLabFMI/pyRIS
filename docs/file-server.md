@@ -30,7 +30,7 @@ You need only those that the lab wants to use. All must exist, because pyRIS nev
 | Places of the mice (two-photon) | `mouse_folder` | everybody | everybody who records |
 | Quests (labelling images) | `quest_folder` | everybody | everybody who takes part |
 | Backup of the recordings | `storage_path` | everybody | everybody who records |
-| lab-config (private settings of the lab) | chosen in the start window | everybody | only those who look after the setups |
+| lab-config (private settings of the lab) | chosen in the start window | everybody | only those who look after the setups. pyRIS can also [accept only what they signed](signed-lab-config.md) |
 
 - **"Writes" means Modify**, not only Write. pyRIS writes a new file beside the old one and then puts it in its place, so that a file is never half written. That needs the right to delete.
 - All folders except the backup are small: many files of a few kB.

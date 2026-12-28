@@ -531,10 +531,20 @@ def shared_lab(again: bool = False) -> str:
     return _shared
 
 
+SIGNED = "PYRIS_LAB_SIGNED"  # environment variable, set by lab_shared.start for this program and all that it starts: the folder pyris of the signed version in use
+
+
 def private_folder() -> Path:
-    """Where the private settings are read. Of a common lab-config it is the copy on this computer."""
+    """Where the private settings are read. Of a common lab-config it is the copy on this computer; where signatures are checked, the last signed version."""
+    if signed := os.environ.get(SIGNED):
+        return Path(signed)
+    return LAB_COPY / "pyris" if shared_lab() else private_source()
+
+
+def private_source() -> Path:
+    """The folder pyris in which somebody enters something: that on the server if one was chosen."""
     if shared_lab():
-        return LAB_COPY / "pyris"
+        return Path(shared_lab()) / "pyris"
     return Path(os.environ.get("LAB_CONFIG") or REPO_ROOT.parent / LAB_REPO) / "pyris"
 
 
@@ -620,8 +630,7 @@ def private_missing(path: Path) -> str:
         return ""
     if (host := on_computer_of(whole)) != whole:  # what is said about the computer holds for all that runs on it
         return private_missing(host)
-    if shared_lab():  # name the one in which something can be entered
-        file = Path(shared_lab()) / "pyris" / file.relative_to(folder)
+    file = private_source() / file.relative_to(folder)  # name the one in which something can be entered
     if empty:
         return (f"The private settings of this setup are still a template: {file}\nEnter what is private about it and delete the line "
                 "template: true. Until then no hardware is used.")

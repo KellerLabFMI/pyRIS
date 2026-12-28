@@ -235,3 +235,17 @@ def look_of_the_lab():
     theme = sys.modules.get("pyris.gui.theme")
     if theme is not None:
         theme.use(theme.DEFAULT)
+
+
+@pytest.fixture(autouse=True)
+def own_trust(tmp_path_factory):
+    """No test sees or changes which admins of a lab-config this computer trusts, or the key of the person at it. Gives the folder used instead."""
+    from pyris.engine import config, lab_shared, lab_signing, lab_trust
+    folder = tmp_path_factory.mktemp("trust")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(lab_trust, "place", lambda: folder / "admin only" / lab_trust.NAME)
+        patch.setattr(lab_signing, "key_file", lambda: folder / "admin-key.json")
+        patch.setattr(lab_shared, "_signed", None)
+        patch.setattr(lab_shared, "_trouble", "")
+        yield folder
+    os.environ.pop(config.SIGNED, None)
