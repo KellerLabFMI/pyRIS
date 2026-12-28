@@ -7,6 +7,7 @@ from PySide6 import QtWidgets
 from labstyle import SIZE
 
 from ...drivers import devices
+from ...engine.twophoton.lines import PhaseWatch
 from ...engine.twophoton.scan import GALVOS, RESONANT, by_laser
 from .. import theme
 from .piezo_panel import spin
@@ -60,12 +61,16 @@ class PhasePanel(theme.Panel):
                          f"{int(engine.cfg['digitizer']['samples_per_pixel'])} samples are one pixel. It is added to the start "
                          "delay of the setup. Not during a recording.")
         self.auto = QtWidgets.QPushButton("Measure phase")
-        self.auto.setToolTip("Measure the phase offset between the two scan directions in the live images and use it. Needs cells in view. "
-                             "Do it at the start of each session: it can change between recordings.")
+        self.auto.setToolTip("Measures the phase offset in the live images and uses it. Needs cells in view. Do it at the start of each session: it can change. "
+                             "During live view pyRIS says when it has.")
         self.auto.clicked.connect(self._measure)
         v.addLayout(theme.side_by_side((theme.form_field("Phase offset (Line)", self.line), 2),
                                        (theme.form_field("From the live image", self.auto), 1)))
         self.line.valueChanged.connect(self._line)
+        self.watch = PhaseWatch()
+        self.moved = theme.Status()  # takes room only while there is something to say
+        self.moved.hide()
+        v.addWidget(self.moved)
         self.hints = [theme.ShortText(words(engine.cfg)) for words in (uneven, jumping)]
         for w in self.hints:
             w.LINES = 1  # the question, then the symbol "i"
@@ -80,9 +85,24 @@ class PhasePanel(theme.Panel):
             self.line.setValue(int(self.engine.cfg["acquisition"]["line_offset"]))
             self.line.blockSignals(False)
 
+    def _look(self, live: bool) -> None:
+        """During live view: whether the phase has moved."""
+        e = self.engine
+        scan = e.job["scan"] if live and e.job else None
+        if scan is None or scan.line_average > 1 or scan.roi[3] % 2:  # the directions are mixed, or change places in every frame
+            self.watch.forget()
+        else:
+            images = self.images()
+            self.watch.give(images, (int(e.cfg["acquisition"]["line_offset"]), scan, len(images)), scan.flyback_lines)
+        apart = self.watch.apart
+        if apart is not None:
+            self.moved.set("warning", f"The lines are {abs(apart):.1f} pixels apart. Press Measure phase.")
+        self.moved.setVisible(apart is not None)
+
     def _measure(self):
         try:
-            self.line.setValue(self.engine.line_offset_from(self.images()))
+            apart = self.watch.apart  # while the notice is there: from 15 images, so it is more exact than from the one on the screen
+            self.line.setValue(self.engine.line_offset_from(self.images()) if apart is None else self.engine.line_offset_for(apart))
         except Exception as error:
             self.problem(str(error))
 
@@ -91,3 +111,4 @@ class PhasePanel(theme.Panel):
         free = e.state != "recording" and not e.busy_with
         self.line.setEnabled(free)
         self.auto.setEnabled(free and e.state == "live")
+        self._look(free and e.state == "live")

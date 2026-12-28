@@ -17,7 +17,7 @@ class VoltagePiezo(Driver):
     driver, title = "voltage", "Piezo that follows a voltage"
     note = "Leave its controller off until its lowest and highest voltage are entered. The output has 0 V before pyRIS uses it."
     # not asked for by the wires: a setup from before there was this module works without them
-    needs = (Need("How far and in which direction 1 V moves the focus: enter it on the next page. Without it pyRIS shows no distances in µm.", _known),)
+    needs = (Need("How far and in which direction 1 V moves the focus: enter it on the next page. Without it the piezo does not count against the travel of the stage, and Find focus does not move.", _known),)
     wiring = (Wire("piezo.um_per_v", "The focus moves for 1 V by (µm)", "number", needed=False, hint="From the data sheet of the piezo and its controller, better measured"),
               Wire("piezo.more_volts", "With more volts the focus goes", "choice", needed=False, options=(("deeper", "deeper into the sample"), ("higher", "higher, out of the sample"))),
               Wire("piezo.limit_v.*", "voltage that it may get (V)", "number", start=True,

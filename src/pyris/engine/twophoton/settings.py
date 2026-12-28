@@ -137,8 +137,8 @@ TWOPHOTON: dict = {
     },
     "piezo": {
         "max_layers": 4,
-        "um_per_v": None,  # only to show the distance of the layers in µm
-        "more_volts": None,  # deeper | higher: where the focus goes with more volts. None: nobody has said it
+        "um_per_v": None,  # measured at the sample: shows the distance of the layers in µm, and counts against the travel of fine z (piezo.py)
+        "more_volts": None,  # deeper | higher: where the objective goes with more volts. None: nobody has looked. Then nothing is counted, and the focus finder does not move
         "limit_v": [0.0, 10.0],  # refused outside
         "retrace_lines": 150,  # steady: it goes back within this many lines, the last of a round; steps: it reaches each layer within so many
         "settle_ms": 50,  # before the scan starts, after the piezo was somewhere else
@@ -289,6 +289,10 @@ TWOPHOTON: dict = {
         "room_deg": 10.0,
         "unexpected_um": 10.0,  # farther than this from its place or its way: moved by something else, the stage is stopped
         "unexpected_deg": 0.5,
+        # Sent somewhere by more than this, and its position does not change for so long: it is blocked, or its position is not read. The stage is stopped
+        "unmoved_um": 3.0,
+        "unmoved_deg": 0.3,
+        "unmoved_s": 1.5,
         "calibration_um": 30.0,  # moved in x and y to measure how the image moves with the stage
         "steps_um": [1, 5, 10, 50, 100, 500],
         "step_um": 10,  # chosen at the start: of the arrows for x, y and z
@@ -434,6 +438,13 @@ TWOPHOTON: dict = {
         "tau_ns": [1.0, 3.5],  # colours of the image
         "least_photons": 20,  # pixels with fewer have no colour
         "smooth": 3,  # lifetime of a pixel from so many pixels in each direction
+    },
+    "focus_finder": {  # looks for the best depth around the present one (focusfinder.py), experimental
+        "offered": False,  # True: its panel is on the Imaging page. Not on the setups that existed before it
+        "range_um": 20.0,  # up to so far from the present depth on both sides, as last chosen
+        "most_um": 50.0,  # farther is refused; more than 50 is never possible
+        "step_um": 3.0,  # between two depths of the first look, about
+        "frames": 16,  # at each depth
     },
     "fret": {  # ratio of two channels (fret.py)
         "offered": False,  # True: the button FRET is there. Not on the setups that existed before it

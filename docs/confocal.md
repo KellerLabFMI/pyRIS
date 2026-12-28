@@ -133,6 +133,7 @@ diagram says how wide the focus is, and how deep it is with a pinhole of about 1
 | | With a piezo | Without a piezo |
 |---|---|---|
 | Moves the focus | the piezo for layers in turn, the stage for a z series | the motorized z of the stage alone |
+| **Find focus** ([two-photon](two-photon.md)) | looks through the depths with the piezo | looks through them with the motorized fine z |
 | Imaging page | panel **Piezo**: layers, amplitude, offset | no such fields, only the frame rate |
 
 pyRIS needs the output of the board, and asks for how far the focus moves for 1 V, and whether more volts go deeper or higher. It suggests none of them, because the
