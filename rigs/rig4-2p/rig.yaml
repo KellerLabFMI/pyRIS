@@ -60,7 +60,7 @@ piezo:
   retrace_lines: 150
 
 acquisition:
-  piezo_amplitude_v: 8.0  # Iris r276; 4 layers are then 2 V apart. The settings file of 2026-12-23 on the PC had 11 V
+  piezo_amplitude_v: 11.0  # as in the present program: moving steadily through 4 layers it gets to 9.96 V
   piezo_offset_v: 0.0
 
 digitizer:
