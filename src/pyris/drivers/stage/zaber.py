@@ -12,6 +12,9 @@ follow from the "microstep size" in the data sheet of each stage.
 A stage that has lost its reference position (after its power was off) does not know where it is, and pyRIS refuses it. It is never sent home from here,
 because that is a long way with an objective above the animal: home it in Zaber's program.
 
+Only a stage with an encoder can notice that it is blocked: it then says FS (Zaber, "Stall Detection and Recovery"). One without an encoder does not know the
+setting encoder.count, and its position is that of the steps.
+
 The knob of a stage has no way to set a new zero (manual of the X-MCC): it is where the home sensor is.
 
 Not yet run with a real one. CHECK there with small moves, first of all the direction of z.
@@ -19,16 +22,19 @@ Not yet run with a real one. CHECK there with small moves, first of all the dire
 
 import re
 
+from ...engine.follows import COUNTED, MEASURED, UNKNOWN, worst
 from ...engine.twophoton.devices import do_all
 from ..serial_stage import SerialStage, wiring
 
 FASTEST_MM_S = 8.0  # as at the stages of ASI: pyRIS looks about every 0.3 s whether the stage is where it should be. Zaber's own setting is often more
+STALLED = "FS"  # stalled and stopped
 NO_REFERENCE = ("WR", "WH")  # no reference position; it has one, but not that of its calibration
 ANSWER = re.compile(r"@(\d\d) (\d) (OK|RJ) (IDLE|BUSY) (\S\S) (.*?)(?::[0-9A-F]{2})?")
 
 
 class Zaber(SerialStage):
     driver, title = "zaber", "Zaber stage"
+    position_is = UNKNOWN
     wiring = wiring("1 / its microstep size in µm", counts_needed=True)
     ZERO_BY_HAND = False
     MOTORS = ()  # any device of the chain
@@ -38,8 +44,20 @@ class Zaber(SerialStage):
         return int(device), int(number or 1)
 
     def _hello(self):
+        self._stands = ""  # the axis that said last that it is blocked
         for a in self.axes:
             self._ready(a)
+        self.position_is = worst(*map(self._place, self.axes))
+
+    def _place(self, axis) -> str:
+        try:
+            self._tell(axis, "get encoder.count")
+        except RuntimeError:
+            return COUNTED
+        return MEASURED
+
+    def _stalled(self):
+        return self._stands
 
     def _ready(self, axis, moves=False) -> None:
         """Refuses an axis that does not know where it is and, before a move, one with a fault."""
@@ -57,6 +75,7 @@ class Zaber(SerialStage):
                                "with the objective well away")
 
     def take(self):
+        self._stands = ""
         for a in self.axes:
             per_mm_s = 1.6384 * 1000 * abs(self._factor(a))  # maxspeed counts microsteps in 1.6384 s
             speed = float(self._tell(a, "get maxspeed")) / per_mm_s
@@ -83,6 +102,8 @@ class Zaber(SerialStage):
             raise RuntimeError(f"the stage refused {command!r} of {axis}: {m[6]}")
         if command != "stop":  # which it has carried out, homed or not
             self._homed(axis, (m[5],))
+        if m[5] == STALLED:
+            self._stands = axis
         return m[6]
 
     def _read_counts(self):

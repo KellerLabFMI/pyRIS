@@ -28,6 +28,7 @@ import re
 import time
 
 from ...engine.device import Wire
+from ...engine.follows import MEASURED
 from ...engine.twophoton.devices import Stage, do_all, zero_too_near
 
 
@@ -59,6 +60,7 @@ def _all_counts(port) -> dict:
 
 class Mcm5000(Stage):
     driver, title = "mcm5000", "Thorlabs MCM5000"
+    position_is = MEASURED
     wiring = (
         Wire("stage.com_port", "COM port of the stage", "com"),
         Wire("stage.shared_line", "Does the control box send on the same serial line?", "choice",

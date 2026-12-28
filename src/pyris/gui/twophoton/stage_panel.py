@@ -12,6 +12,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE
 
+from ...engine.follows import SHORT
 from ...engine.twophoton import lens
 from ...engine.twophoton.devices import LOCKED
 from ...engine.twophoton.stage import ABOVE, BELOW, StageMap, depth
@@ -281,7 +282,10 @@ class StagePanel(theme.Panel):
         self.control = QtWidgets.QPushButton("Take control")
         self.control.clicked.connect(self._change_control)
         self.who = theme.ElidedLabel()
+        self.unseen = theme.ElidedLabel()
+        self.unseen.hide()
         v.addWidget(self.who)
+        v.addWidget(self.unseen)
         v.addLayout(theme.side_by_side(self.stop, self.control))  # in view also while the rest is closed: Go to moves the stage too
 
     def _try(self, do):
@@ -373,6 +377,9 @@ class StagePanel(theme.Panel):
         self.control.setVisible(not locked and (bool(released) or not lens.present(self.engine.cfg)))  # a lens has no control box, but pyRIS lets go of it after a fault
         self.who.setVisible(bool(released) and not locked)
         self.who.setText("Moved by the control box", detail=released)
+        unseen = self.engine.stage_unseen
+        self.unseen.setVisible(bool(unseen))
+        self.unseen.setText(SHORT if unseen else "", detail=unseen)
         s, room = self.engine.cfg["stage"], self.engine.stage_room
         left = ", ".join(f"{NAMES[a]} by -{back:,.0f} to +{on:,.0f}{'°' if a == 'rotation' else ' µm'}" for a, (back, on) in room.items())
         self.control.setText("Take control" if released else "Leave to box")

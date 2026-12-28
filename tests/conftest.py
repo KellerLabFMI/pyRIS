@@ -194,6 +194,17 @@ def own_log(tmp_path_factory):
         yield
 
 
+@pytest.fixture(autouse=True, scope="session")
+def no_notes_afterwards(tmp_path_factory):
+    """What a thread of an engine still writes when its test is over does not come into data/ of this checkout either: every program started there goes on with it."""
+    from pyris.engine import notes, nwb
+    folder = tmp_path_factory.mktemp("notes_afterwards")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(nwb, "WAITING", folder / "nwb")
+        patch.setattr(notes, "LOCAL", folder / "local")
+        yield
+
+
 @pytest.fixture(autouse=True)
 def own_notes(tmp_path_factory):
     """No test leaves notes about its recordings on this computer, or in the folder that all setups share. Gives the folder used instead."""

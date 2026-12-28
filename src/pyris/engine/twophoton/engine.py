@@ -34,6 +34,7 @@ from ..framelog import ENDING
 from ..files import SavedLater, check_disks, record_folder, recording_folders, records_folder, write_png16
 from ..guard import SWITCHED, Guard
 from ..lostframes import LostFrames, remove
+from ..follows import unseen
 from ..notes import Notes
 from ..nwbmovie import recover, takes_all_room
 from ..opto import OptoPlan
@@ -259,13 +260,20 @@ class TwoPhotonEngine(StartsUp):
             if d.released and d.released not in (self._released, LOCKED, NOT_TAKEN):
                 self._way = self._target = None
                 if d.critical:
-                    self.image_watch.stuck(d.stuck_since)
+                    if d.stuck_since is not None:  # else it moved without an order: there is nothing that it did not follow
+                        self.image_watch.stuck(d.stuck_since)
                     self.critical(f"Stage: {d.released} {LOOK_AT_IT}", log=False)
                 self._msg(f"Stage: {d.released} The control box has it now: pyRIS moves nothing until you press Take control.",
                           "INFO" if d.released == HANDED_OVER else "ERROR")
                 self._note(f"stage left to the control box: {d.released}")
             self._released = d.released
         return {**at, "axes": d.axes, "released": d.released, "room": d.room}
+
+    @property
+    def stage_unseen(self) -> str:
+        """What cannot be noticed with this stage, in words; empty if it measures its position or is not moved from here."""
+        d = self.links["stage"].driver if "stage" in self.links else None
+        return "" if d is None or self.stage_released == LOCKED else unseen(d.position_is)
 
     def critical(self, text: str, log: bool = True) -> None:
         """Something may be damaged: the window shows it in front of everything until somebody has seen it."""
@@ -1869,6 +1877,8 @@ class TwoPhotonEngine(StartsUp):
         for link in self.links.values():
             for text in link.take_errors():
                 self._msg(text, "ERROR")
+            for text in link.take_alarms():
+                self.critical(text)
         self.head.poll()
         self.tour.poll()
         self.focus_finder.poll()
@@ -2272,7 +2282,7 @@ class TwoPhotonEngine(StartsUp):
     def _end_files(self, item) -> str:
         """The files are finished, however long the disk takes, as long as it goes on."""
         for link in self.links.values():  # told in the step of that device
-            for text in link.take_errors():
+            for text in (*link.take_errors(), *link.take_alarms()):
                 self._msg(text, "ERROR")
         told, self._heard = len(self.log), time.monotonic()
         while self.job is not None:

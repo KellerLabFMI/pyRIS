@@ -15,12 +15,14 @@ Not yet run by pyRIS with a real one. CHECK there with small moves, first of all
 import struct
 import time
 
+from ...engine.follows import MEASURED
 from ...engine.twophoton.devices import do_all
 from ..serial_stage import SerialStage, wiring
 
 
 class Mcm3000(SerialStage):
     driver, title = "mcm3000", "Thorlabs MCM3000"
+    position_is = MEASURED
     wiring = wiring("4.72441 for ZFM and PLS-X, 25.6 for LNR50S and PHYS24M, 2 for MMP-2XY", counts_needed=True)
     ZERO_BY_HAND = False
     STANDS = 1  # count that a standing axis may differ between two readings

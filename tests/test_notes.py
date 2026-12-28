@@ -117,6 +117,26 @@ def test_what_waited_when_the_program_ended_is_sent_with_the_next_recording(imag
     assert read(away, 7) and read(away, 8)
 
 
+def test_a_full_disk_loses_no_note(imaging, own_notes, monkeypatch):
+    """The disk of this computer takes nothing for a while. Told once, and each note comes afterwards."""
+    full, real = [True], notes.write_text
+
+    def write(file, text, *more, **about):
+        if full:
+            raise OSError(28, "No space left on device")
+        return real(file, text, *more, **about)
+    monkeypatch.setattr(notes, "write_text", write)
+    for number in (350012, 350013):
+        imaging.sign_in(CFG, number, f"S1-T{number}", False)
+    until(lambda: imaging.said)
+    time.sleep(0.3)  # several tries
+    assert imaging.waiting and len(imaging.said) == 1 and "tried again" in imaging.said[0]
+    assert not read(own_notes / "shared", 350012)
+    full.clear()
+    until(lambda: not imaging.waiting)
+    assert [read(own_notes / "shared", n)[0]["recording"] for n in (350012, 350013)] == ["S1-T350012", "S1-T350013"]
+
+
 def test_a_listener_signs_in_as_soon_as_it_knows_the_number(own_notes, monkeypatch):
     monkeypatch.setattr(Notes, "LOOK_S", 0.02)
     listener, look = Notes("auxiliary", rests=lambda: False), SimpleNamespace(done=threading.Event(), number=None)

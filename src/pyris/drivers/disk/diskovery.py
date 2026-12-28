@@ -9,11 +9,13 @@ Not yet run with a unit. CHECK there: that STATUS=1 follows each order.
 import time
 
 from ...engine.confocal.device import SerialDisk
+from ...engine.follows import UNKNOWN
 from ..disk_wires import COM_PORT, FIXED, IMAGES
 
 
 class Diskovery(SerialDisk):
     driver, title = "diskovery", "Andor Diskovery"
+    position_is = UNKNOWN
     wiring = (COM_PORT, FIXED, IMAGES)
     can = ("spin",)
     END, TIMEOUT_S, MOVE_S = b"\n", 3.0, 30.0
