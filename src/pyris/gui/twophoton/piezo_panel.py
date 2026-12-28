@@ -70,9 +70,21 @@ class PiezoPanel(theme.Panel):
         for w in (self.layers, self.amplitude, self.offset, self.apart):
             w.valueChanged.connect(self._changed)
         self.steps.toggled.connect(self._changed)
+        self._offset_v = a["piezo_offset_v"]  # as this panel knows it
         self.store()
 
+    def take_offset(self) -> None:
+        """The focus finder has moved the piezo: the field follows, and nothing starts anew because of it."""
+        a = self.engine.cfg["acquisition"]
+        if a["piezo_offset_v"] != self._offset_v:
+            self.offset.blockSignals(True)
+            self.offset.setValue(a["piezo_offset_v"])
+            self.offset.blockSignals(False)
+            self._offset_v = a["piezo_offset_v"]
+
     def store(self) -> None:
+        self.take_offset()
+        self._offset_v = self.offset.value()
         self.engine.cfg["acquisition"].update(layers=self.layers.value(), piezo_amplitude_v=self.amplitude.value(),
                                               piezo_offset_v=self.offset.value(),
                                               piezo_movement=STEPS if self.steps.isChecked() else STEADY)
@@ -100,6 +112,7 @@ class PiezoPanel(theme.Panel):
 
     def update_state(self):
         e = self.engine
+        self.take_offset()
         free = e.state != "recording" and not e.busy_with
         for w in (self.layers, self.offset):
             w.setEnabled(free)

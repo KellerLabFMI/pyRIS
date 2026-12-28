@@ -46,6 +46,7 @@ from .acquisition import Acquisition, plan_acquisition
 from .binfile import ini_values, scan_block, write_frames_csv
 from .devices import AXES, LOCKED, NOT_TAKEN, WORLD, check_light, depth_um, locked, measured_nm, mw_at, pulse_nj, reaches_focus, shutter_words
 from .finder import Finder
+from .focusfinder import FocusFinder
 from .fretjob import FretCalibration
 from .gridslide import GridSlide
 from .framedetails import FrameDetails
@@ -114,6 +115,7 @@ class TwoPhotonEngine(StartsUp):
         lens.set_reach(cfg)
         set_timing(cfg)
         self.resonant = cfg["scan"]["mirrors"] == RESONANT
+        cfg.update(_surface_um=None, _z_um=None, _piezo_from_v=None)  # here from the start: the devices copy cfg in their threads, so no key may come later
         folder = Path(cfg["_path"]).parent if cfg.get("_path") else None
         self.map = StageMap()
         self._no_map = ""
@@ -140,6 +142,7 @@ class TwoPhotonEngine(StartsUp):
                 self._msg(f"The calibration of the opto scan head cannot be read: {error}", "ERROR")
         self.distortion = GridSlide(self, folder)
         self.fret = FretCalibration(self)
+        self.focus_finder = FocusFinder(self)
         self._corrected_at = None  # focus for which the ROIs were last placed
         self.head = HeadCalibration(self)
         self.finder = Finder(self)
@@ -628,7 +631,7 @@ class TwoPhotonEngine(StartsUp):
             raise RuntimeError(f"{what} cannot be changed during a recording.")
 
     def _not_finding(self):
-        for job in (self.finder, self.place_image, self.pixel_size, self.psf, self.sample_power, self.distortion, self.fret):
+        for job in (self.finder, self.focus_finder, self.place_image, self.pixel_size, self.psf, self.sample_power, self.distortion, self.fret):
             if job.busy:
                 raise RuntimeError(f"{job.busy}: wait, or press Stop.")
         self._not_touring()
@@ -654,11 +657,11 @@ class TwoPhotonEngine(StartsUp):
     @property
     def busy_with(self) -> str:
         """The job that has the stage or the live view for itself, in words."""
-        return (self.finder.busy or self.place_image.busy or self.pixel_size.busy or self.psf.busy or self.head.busy or self.tour.busy
+        return (self.finder.busy or self.focus_finder.busy or self.place_image.busy or self.pixel_size.busy or self.psf.busy or self.head.busy or self.tour.busy
                 or self.sample_power.busy or self.distortion.busy or self.fret.busy or self.stage_values.busy)
 
     def _cancel_jobs(self) -> None:
-        for job in (self.finder, self.place_image, self.pixel_size, self.psf, self.tour, self.sample_power, self.distortion, self.fret):
+        for job in (self.finder, self.focus_finder, self.place_image, self.pixel_size, self.psf, self.tour, self.sample_power, self.distortion, self.fret):
             job.cancel()
 
     def _not_calibrating(self):
@@ -1807,6 +1810,7 @@ class TwoPhotonEngine(StartsUp):
                 self._msg(text, "ERROR")
         self.head.poll()
         self.tour.poll()
+        self.focus_finder.poll()
         self.sample_power.poll()
         self.by_hand.poll()
         self._follow_focus()
