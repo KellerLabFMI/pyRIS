@@ -160,7 +160,7 @@ def test_lines_and_times_that_the_board_cannot_do():
             split_line(bad)
     chosen = "harp-behavior-outputs"
     assert line_problem("Harp/DO0", 20.0, chosen) == "" and "whole ms" in line_problem("Harp/DO0", 2.5, chosen) and "whole ms" in line_problem("Harp/DO0", 70000, chosen)
-    assert "not an output" in line_problem("Dev1/ctr0", 20, chosen) and "not an output" in line_problem("Harp/DO0", 20, "ni-valves")
+    assert "not an output" in line_problem("Dev1/ctr0", 20, chosen) and "not an output" in line_problem("Harp/DO0", 20, "ni-digital-outputs")
     for bad in (0, 0.5, 2.5, 65536):
         with pytest.raises(ValueError):
             harp_behavior.whole_ms(bad)

@@ -1,5 +1,5 @@
 name: Measurement Computing USB-1808X, outputs
-what: "The two timer outputs of a board of Measurement Computing (Digilent), for water, air puffs, lights and own events on the Training page of the auxiliary recorder. The board times each opening"
+what: "The two timer outputs of a board of Measurement Computing (Digilent), for valves, lights or anything else that takes a pulse. What is connected is entered at the setup. The board times each opening"
 kind: valves
 driver: mcc
 automatic: false

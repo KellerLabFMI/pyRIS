@@ -1,5 +1,5 @@
 name: Microcontroller, outputs
-what: "Outputs of an Arduino Uno or Mega, Teensy 4, Raspberry Pi Pico or ESP32 with the firmware of pyRIS, for water, air puffs, lights and own events on the Training page of the auxiliary recorder. The board times each opening"
+what: "Outputs of an Arduino Uno or Mega, Teensy 4, Raspberry Pi Pico or ESP32 with the firmware of pyRIS, for valves, lights or anything else that takes a pulse. What is connected is entered at the setup. The board times each opening"
 kind: valves
 driver: microcontroller
 automatic: false

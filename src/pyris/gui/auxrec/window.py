@@ -186,8 +186,8 @@ def sections(cfg: dict) -> list[tuple]:
               tip="More is refused. It has to be what the amplifier and the speaker can take."),
             F(("hardware", "opto"), "The line of the opto laser is on this computer", "bool")]),
         ("Training", ("hardware",), RESTART, [
-            F(("hardware", "valves"), "Board with the outputs for water, air puffs and events", "choice", choices("valves"),
-              tip="Lines, times and rules are on the Training page.")]),
+            F(("hardware", "valves"), "Board with the timed outputs", "choice", choices("valves"),
+              tip="It times each pulse itself: for valves, lights or anything else. Lines, times and rules are on the Training page.")]),
         ("Triggers", ("traces",), RESTART, [
             F(("traces", "from"), "Computers whose data can start something here",
               tip="Their names in the network, with ; between them. There, Give the data has to be on (Settings, Triggers). localhost: other pyRIS programs on this computer. "

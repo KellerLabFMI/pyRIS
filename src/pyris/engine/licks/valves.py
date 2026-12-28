@@ -91,7 +91,7 @@ def line_problem(line: str, ms: float, board: str, harp_settings: dict | None = 
         return str(error)
     harp = name == HARP
     if board != "simulated" and (name if harp or name in OTHERS else "") != _of(board):
-        return f"{line} is not an output of the board that is chosen for water, air puffs and events (Settings, Training)."
+        return f"{line} is not an output of the board that is chosen for the timed outputs (Settings, Training)."
     if name in OTHERS:
         return _other_problem(name, output, ms, mcu_settings)
     if harp and float(ms) > 0 and (float(ms) != int(ms) or ms > HARP_MS):
