@@ -442,10 +442,10 @@ class PlaceWindow(LayWindow):
         ready = self._work is None and bool(self._images)
         named = self._rec is not None and bool(self._rec.mouse)
         self.find_btn.setEnabled(ready and self._can_find())
-        ways = "By the electrodes of an EEG probe if they are seen, else by the network of your lab, else by the blood vessels to its place in an earlier recording of this animal. Check it afterwards" if self._can_find() else ""
+        ways = "By the electrodes of an EEG probe if they are seen, else by the network of your lab, else by the blood vessels to its place in an earlier recording of this subject. Check it afterwards" if self._can_find() else ""
         if not (self._earlier or self.choice is not None and self.choice.trained):
             ways = (ways and "By the electrodes of an EEG probe, if they are seen. ") + "There is no network for this template" + ("" if ways else ". Place it by hand") + (
-                ": the next recording of this animal begins from where you place it" if named else ". The next recording can begin from where you place it only if the mouse ID was entered when recording")
+                ": the next recording of this subject begins from where you place it" if named else ". The next recording can begin from where you place it only if the subject ID was entered when recording")
         self.find_btn.setToolTip(ways)
         for b in (self.which, self.file_btn, *self.tools.values()):
             b.setEnabled(ready)
@@ -461,7 +461,7 @@ class PlaceWindow(LayWindow):
             try:
                 placed_before.keep(self._setup(), self._rec.mouse, self._rec.base, self._images[0], self.choice.title, self.rois, self.lies)
             except OSError as error:
-                self.said("warning", f"In use, but its place could not be kept for the next recording of this animal: {error}")
+                self.said("warning", f"In use, but its place could not be kept for the next recording of this subject: {error}")
         self._enable()
 
     def _remove(self) -> None:

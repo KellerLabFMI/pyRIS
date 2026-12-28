@@ -24,7 +24,7 @@ GALVOS = ("galvo_x", "galvo_y")
 
 class Photoconversion(Module):
     key, name = "photoconversion", "Photoconversion"
-    about = "Violet laser light at fixed times, or when the mouse starts to run, a visual stimulus begins or the visual flow halts. " \
+    about = "Violet laser light at fixed times, or when the animal starts to run, a visual stimulus begins or the visual flow halts. " \
             "The power is set at the laser."
     everywhere = False
     nm = 405
@@ -40,8 +40,8 @@ class Photoconversion(Module):
               "volt). 0: taken from the VR controller, if its ball is calibrated"),
         Field("rise_cm_s", "Speed rises by", " cm/s", lo=0.01, start=1.4, tip="Within 500 ms"),
         Field("rest_cm_s", "After rest below", " cm/s", start=1.0, tip="Speed from 1500 to 500 ms before"),
-        Field("below_cm_s", "Only when slower than", " cm/s", start=0.5, tip="Speed of the mouse when the visual stimulus begins"),
-        Field("above_cm_s", "Only when faster than", " cm/s", start=2.0, tip="Speed of the mouse when the visual flow halts"),
+        Field("below_cm_s", "Only when slower than", " cm/s", start=0.5, tip="Speed of the animal when the visual stimulus begins"),
+        Field("above_cm_s", "Only when faster than", " cm/s", start=2.0, tip="Speed of the animal when the visual flow halts"),
         Field("x1_v", "Place 1, X", " V", lo=-5, hi=5, start=0.0, tip="Voltage of the mirror. The light goes to place 1 first"),
         Field("y1_v", "Place 1, Y", " V", lo=-5, hi=5, start=0.0, tip="Voltage of the mirror at this place"),
         Field("x2_v", "Place 2, X", " V", lo=-5, hi=5, start=0.0, tip="Voltage of the mirror at this place"),

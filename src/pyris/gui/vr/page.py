@@ -24,7 +24,7 @@ from ..pages import Views
 from ..shutdown_panel import shut_down
 from ..startup_panel import start_up
 
-PARTS = ("Display for the mouse", "Ball and signals")
+PARTS = ("Display for the animal", "Ball and signals")
 
 
 def _single(rig, simulate: bool, profile: str, win):
@@ -97,14 +97,14 @@ class VRPage(QtWidgets.QWidget):
         row.setSpacing(SIZE["gap"])
         self.known = host.screens()
         self.screen = QtWidgets.QComboBox()
-        self.screen.setAccessibleName("Screen of the mouse")
-        self.screen.setToolTip("What the mouse looks at. A change ends what is shown now and opens the other setup.")
+        self.screen.setAccessibleName("Screen of the animal")
+        self.screen.setToolTip("What the animal looks at. A change ends what is shown now and opens the other setup.")
         rigs = streams.setups("vr")
         for name, words in self.known.items():
             self.screen.addItem(f"{words} ({rigs[name].setup})", name)
         self.screen.setCurrentIndex(max(0, self.screen.findData(host.usual_screen(cfg, here))))
         self.screen.activated.connect(self._changed)
-        row.addWidget(theme.label("Screen of the mouse"))
+        row.addWidget(theme.label("Screen of the animal"))
         row.addWidget(self.screen)
         self.tabs = theme.Tabs(*PARTS)
         row.addSpacing(SIZE["padding"])

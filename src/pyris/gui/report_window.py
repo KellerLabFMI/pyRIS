@@ -30,7 +30,7 @@ class ReportWindow(QtWidgets.QDialog):
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(*4 * (SIZE["padding"],))
         lay.setSpacing(SIZE["gap"])
-        lay.addWidget(theme.label("Everybody can read the issues of pyRIS. Folders, computers, people, mice, recordings and serial numbers were taken out: "
+        lay.addWidget(theme.label("Everybody can read the issues of pyRIS. Folders, computers, people, subjects, recordings and serial numbers were taken out: "
                                   "please look whether anything private is left.", wrap=True, whole=True))
         lay.addWidget(theme.label("Title"))
         self.title = QtWidgets.QLineEdit()

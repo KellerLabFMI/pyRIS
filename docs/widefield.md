@@ -164,7 +164,7 @@ vessels, and moves the points with them. It takes about a second. Look whether t
 changes nothing; then mark the points by hand. The first day counts only for the setup on which it was saved.
 
 - **Regions:** 14 regions of the lab, with a diameter in mm. More sets are files in the lab's private settings,
-  `pyris/brain-map/regions_<name>.csv`.
+  `pyris/brain-map/regions_<name>.csv`. If `size_mm` is empty there, the diameter is chosen in the window.
 - **Outlines of the areas** are not part of pyRIS, because their terms (Allen Institute) do not allow it. They are in the private settings, too. Without
   them everything else works.
 - **Two cameras:** the map is drawn at the same pixels of both. The points hold for the camera on whose image they were marked.
@@ -196,7 +196,7 @@ are laid on the first one, so their counts are averages of neighbouring pixels; 
   and mirror the template if needed.
 - **By a network:** answer a quest [Place a template](quests.md#place-a-template) and train it. Its template then comes first in the list and is placed when the window opens, if no electrodes are seen.
 - **As in an earlier recording:** without a network, or if it is not sure. If a template was used in a recording of the same animal on this computer, it is placed there again by the blood vessels, also another
-  template. An error made then is repeated, so check it. If the vessels do not fit clearly, nothing is moved. For this pyRIS keeps a mean image and the place in `data/placed_templates`. Enter the mouse ID when you
+  template. An error made then is repeated, so check it. If the vessels do not fit clearly, nothing is moved. For this pyRIS keeps a mean image and the place in `data/placed_templates`. Enter the subject ID when you
   record: without it nothing is kept or compared, because the vessels of two animals can look alike by chance.
 - **By hand:** also for a template that comes with pyRIS, or a file (*Open*). Drag it, then hold Shift and drag to turn and enlarge it around the cross. The buttons, the arrow keys, and
   *Take back* (Backspace) are for small steps. Space hides the outlines for a moment.

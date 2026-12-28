@@ -1,11 +1,11 @@
-"""The mouse ID of the Acquire page, the session details that can be hidden, and files of another mouse."""
+"""The subject ID of the Acquire page, the session details that can be hidden, and files of another mouse."""
 
 import numpy as np
 import pytest
 from test_acquire_layout import window  # noqa: F401
 from test_twophoton_engine import make
 
-from pyris.engine.files import records_folder
+from pyris.engine.files import records_folder, subject_of
 from pyris.engine.playback import Region
 from pyris.engine.twophoton.engine import TwoPhotonEngine
 from pyris.engine.twophoton.rois import mouse_doubt, save_rois
@@ -19,17 +19,17 @@ def test_when_the_mouse_of_a_file_is_doubtful():
 
 def test_hidden_details_are_kept_but_not_saved(window):  # noqa: F811
     w, s = window, window.session
-    w.cfg["session_info"].update(mouse_id="OLD", experimenter="Zoe", project="p", notes="old note")
+    w.cfg["session_info"].update(subject_id="OLD", experimenter="Zoe", project="p", notes="old note")
     w.cfg["_profile"] = "Tester"
     w.notes.setText("a note")
     s.load()
     assert not s.form.isVisibleTo(s) and w.note_field.isHidden() and w.note() == ""
-    assert w.engine.session == {"mouse_id": "", "experimenter": "Tester"}  # not the last mouse
+    assert w.engine.session == {"subject_id": "", "experimenter": "Tester"}  # not the last mouse
     w.mouse.id.setText("M-1")
     w.cfg["display"]["session_details"] = True
     w._display_settings_changed()
     assert s.form.isVisibleTo(s) and not w.note_field.isHidden() and w.note() == "a note"
-    assert w.engine.session["mouse_id"] == "M-1" and w.engine.session["experimenter"] == "Zoe"
+    assert w.engine.session["subject_id"] == "M-1" and w.engine.session["experimenter"] == "Zoe"
     assert w.engine.session["project"] == "p" and w.engine.session["notes"] == "old note"
     assert "_acq.json" in s.current.text()  # it is off: nobody may think that the details are saved
     w.cfg["storage"]["save_details"] = True
@@ -37,17 +37,17 @@ def test_hidden_details_are_kept_but_not_saved(window):  # noqa: F811
     assert "M-1" in s.current.text()
     w.cfg["display"]["session_details"] = False
     w._display_settings_changed()
-    assert w.engine.session == {"mouse_id": "M-1", "experimenter": "Tester"} and w.cfg["session_info"]["project"] == "p"
+    assert w.engine.session == {"subject_id": "M-1", "experimenter": "Tester"} and w.cfg["session_info"]["project"] == "p"
     w.cfg["_profile"] = ""  # else closing asks whether to keep the changes
 
 
-def test_a_wrong_mouse_id_is_told_and_not_used(window):  # noqa: F811
+def test_a_wrong_subject_id_is_told_and_not_used(window):  # noqa: F811
     m = window.mouse
     m.id.setText("M-1")
     m.id.setText("M 1/2")
-    assert not m.error.isHidden() and window.engine.session["mouse_id"] == ""
+    assert not m.error.isHidden() and window.engine.session["subject_id"] == ""
     m.id.setText("M-12")
-    assert m.error.isHidden() and window.engine.session["mouse_id"] == "M-12"
+    assert m.error.isHidden() and window.engine.session["subject_id"] == "M-12"
 
 
 def test_record_without_a_mouse_asks(window, monkeypatch):  # noqa: F811
@@ -58,7 +58,7 @@ def test_record_without_a_mouse_asks(window, monkeypatch):  # noqa: F811
     monkeypatch.setattr(window.engine, "start_recording", lambda *a, **k: started.append(a) or (_ for _ in ()).throw(RuntimeError("enough")))
     window.show_page("Optics")
     window._record()
-    assert len(asked) == 1 and "mouse ID" in asked[0] and not started and window.pages.currentIndex() == 0
+    assert len(asked) == 1 and "subject ID" in asked[0] and not started and window.pages.currentIndex() == 0
     window.mouse.id.setText("M-1")
     window._record()
     assert len(asked) == 1 and len(started) == 1
@@ -91,13 +91,13 @@ def test_files_of_another_mouse(bar):
     at = {"position": {"x": 1.0, "y": 2.0, "z_fine": 3.0}}
     for name, mouse in (("a", "M1"), ("b", "M1"), ("c", ""), ("d", "")):
         save_rois(about / f"{name}_rois.json", (0, 0, *full), full, None, {**at, "mouse": mouse})
-    e.session["mouse_id"] = "M1"
+    e.session["subject_id"] = "M1"
     w.locations.load(about / "a_rois.json")
     assert not asked and not w.locations.own and [x.name for x in e.finder._others] == ["b"] and w.locations.place().name == "a"
     w.locations.close_file.click()
     assert w.locations.own and w.locations.place() is None and e.finder.file is None and e.reference is None
     for mouse, name in (("M2", "a"), ("M1", "c"), ("", "a"), ("", "c")):  # another one, none in the file, none here, none at all
-        e.session["mouse_id"] = mouse
+        e.session["subject_id"] = mouse
         asked.clear()
         answer[0] = False
         w.locations.load(about / f"{name}_rois.json")
@@ -121,7 +121,7 @@ def test_recordings_in_the_list_of_a_file_can_be_compared(bar):
     for name, x in (("a", 0.0), ("b", 80.0)):
         save_rois(about / f"{name}_rois.json", (0, 0, *full), full, {"ch525": [image]},
                   {"position": {"x": x, "y": 0.0, "z_fine": 150.0}, "mouse": "M1"})
-    e.session["mouse_id"] = "M1"
+    e.session["subject_id"] = "M1"
     e.set_regions([Region("mine", "circle", 100, 100, radius=5)])
     w.locations.load(about / "a_rois.json")
     e.finder.here_it_is()
@@ -131,3 +131,8 @@ def test_recordings_in_the_list_of_a_file_can_be_compared(bar):
     QtWidgets.QApplication.processEvents()
     assert e.finder.file["path"].name == "b_rois.json" and e.finder.anchor is anchor and [r.name for r in e.regions] == ["mine"]
     assert e.finder.away()["x"] == pytest.approx(80, abs=0.1) and w.locations.place().name == "b" and not asked
+
+
+def test_the_subject_of_recordings_from_before_is_still_known():
+    assert subject_of({"subject_id": "S-1"}) == subject_of({"mouse_id": "S-1"}) == "S-1"
+    assert subject_of({}) == subject_of(None) == subject_of({"subject_id": ""}) == ""

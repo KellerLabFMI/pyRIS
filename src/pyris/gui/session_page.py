@@ -24,7 +24,7 @@ def details_on(cfg: dict) -> bool:
 
 
 class MouseField(QtWidgets.QWidget):
-    """The mouse of the next recordings: engine.session["mouse_id"]. Empty at every start, so that no recording gets the last animal."""
+    """The mouse of the next recordings: engine.session["subject_id"]. Empty at every start, so that no recording gets the last animal."""
 
     changed = QtCore.Signal()
 
@@ -33,13 +33,13 @@ class MouseField(QtWidgets.QWidget):
         self.engine = engine
         self.id = QtWidgets.QLineEdit()
         self.id.setPlaceholderText("e.g. AB_261224_001")
-        self.id.setAccessibleName("Mouse ID")
+        self.id.setAccessibleName("Subject ID")
         self.id.setToolTip("Saved with every recording that is started from now on. Empty at every start of the program.")
         self.error = QtWidgets.QLabel("Letters, digits, - _ . only")
         self.error.hide()
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(theme.form_field("Mouse ID", self.id, self.error))
+        lay.addWidget(theme.form_field("Subject ID", self.id, self.error))
         self.id.textChanged.connect(self._typed)
 
     def _typed(self, text):
@@ -47,7 +47,7 @@ class MouseField(QtWidgets.QWidget):
         wrong = bool(text) and not ID_RE.match(text)
         self.error.setVisible(wrong)
         theme.set_error(self.id, wrong)
-        self.engine.session["mouse_id"] = "" if wrong else text
+        self.engine.session["subject_id"] = "" if wrong else text
         self.changed.emit()
 
 
@@ -161,7 +161,7 @@ class SessionPage(QtWidgets.QWidget):
     def use(self):
         """What is saved with the recordings from now on. With the form hidden: the user as experimenter, nothing else of the form."""
         details = self._saved() if details_on(self.cfg) else {"experimenter": split(self.cfg.get("_profile") or "")[0]}
-        self.engine.session = {"mouse_id": self.engine.session.get("mouse_id", ""), **details}
+        self.engine.session = {"subject_id": self.engine.session.get("subject_id", ""), **details}
 
     def load(self):
         info = self._saved()
@@ -198,12 +198,12 @@ class SessionPage(QtWidgets.QWidget):
         s = self.engine.session
         if not self.cfg["storage"].get("save_details"):
             self.current.set("warning", "Not saved with recordings: the file for it (_acq.json) is off. Switch it on in Settings, Storage.")
-        elif s.get("mouse_id"):
-            parts = [s["mouse_id"]] + [s[k] for k in ("experimenter", "project", "experiment") if s.get(k)] + [s.get("state") or "awake"]
+        elif s.get("subject_id"):
+            parts = [s["subject_id"]] + [s[k] for k in ("experimenter", "project", "experiment") if s.get(k)] + [s.get("state") or "awake"]
             self.current.set("ok", "Recordings are saved with: " + " · ".join(parts)
                              + ("  (unsaved changes)" if changed else ""))
         else:
-            self.current.set("warning", "No mouse ID on the Imaging page: recordings will have no animal ID.")
+            self.current.set("warning", "No subject ID on the Imaging page: recordings will not say whose they are.")
 
     def save(self):
         info = self._form()
@@ -226,7 +226,7 @@ class SessionPage(QtWidgets.QWidget):
         import time
         self._extra.append({"base": "(not started)", "started": time.strftime("%Y-%m-%d %H:%M:%S"),
                             "duration_s": 0, "channels": [], "frames": 0, "frames_planned": 0,
-                            "mouse": self.engine.session.get("mouse_id", ""), "status": "Failed",
+                            "mouse": self.engine.session.get("subject_id", ""), "status": "Failed",
                             "problems": [error]})
         self.refresh()
 

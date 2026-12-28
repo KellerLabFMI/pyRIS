@@ -1,0 +1,18 @@
+name: PI P-737 with an E-625 or E-665
+what: "Piezo of Physik Instrumente that moves the sample, 100, 250 or 500 µm, and its controller, which follows an analog voltage"
+kind: piezo
+driver: voltage
+automatic: false
+settings: {}
+details:
+  Version: "E-625.SR or E-665.SR, for its strain gauges"
+  Connection: "analog output of the board that moves the mirrors, to the analog input of the controller"
+  Travel: "P-737.1: 100 µm; .2: 250 µm; .5: 500 µm"
+  µm per volt: "10, 25 or 50 with servo on (0 to 10 V are the whole travel). Measure it"
+limits:
+  - "It moves the sample, not the objective. Deeper is the sample coming up on an upright microscope, and going down on an inverted one."
+  - "Which way the focus goes with more volts is not in the maker's documents: look at it with nothing under the objective."
+  - "The E-665 has a knob, DC-OFFSET, that adds up to 10 V to what pyRIS sends, so the limits in pyRIS do not hold: turn it to 0 and leave it there."
+  - "The servo switch of the controller changes the µm per volt: measure again after it was moved."
+  - "It does not tell pyRIS where it is: the depth is what its voltage should give."
+source: https://www.pi-usa.us/fileadmin/user_upload/pi_us/files/product_datasheets/P737_Precision_Piezo_Nano-Positioning-Stage.pdf

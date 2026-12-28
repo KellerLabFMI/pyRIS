@@ -35,7 +35,7 @@ AUXREC: dict = {
         "analog_in": "simulated",  # ni | labjack | mcc | ced | simulated
         "pulse_out": "simulated",  # ni | simulated: the lines of the stimulation. Opened only when a module of the Stim page is armed
         "sound_out": "simulated",  # ni-pci-6738 | ni | simulated: the sound card. Opened only when sound is armed
-        "valves": "simulated",  # ni | harp-behavior-valves | microcontroller | labjack | mcc | bpod | simulated: water and air puffs of the training. Opened only when the training starts or a valve is tested
+        "valves": "simulated",  # ni | harp-behavior-outputs | microcontroller | labjack | mcc | bpod | simulated: water and air puffs of the training. Opened only when the training starts or a valve is tested
         "exchange": "none",  # bonsai | simulated | none: another program that gets and gives values and events, see bonsai
         "behaviour_board": "none",  # harp | microcontroller | simulated | none: a board with a clock of its own, whose inputs become traces, see harp and microcontroller
         "led_switch": "none",  # ni | simulated | none: see led_switch

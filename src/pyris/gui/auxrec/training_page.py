@@ -209,12 +209,12 @@ class TrainingPage(QtWidgets.QWidget):
         g = theme.Panel("Trials")
         self.fields = {
             "starts": ("A trial begins with", self._bind(_choice(STARTS, "What tells pyRIS that a trial begins. The fields below show what counts then"), "starts")),
-            "decides": ("What the mouse gets", self._bind(_choice(DECIDES, "Whether the licks of the mouse decide what it gets, or every trial gives the same"), "decides")),
+            "decides": ("What the animal gets", self._bind(_choice(DECIDES, "Whether the licks of the animal decide what it gets, or every trial gives the same"), "decides")),
             "low": ("Shortest pause", self._number(SECONDS, "pause_s", 0, tip="After a trial. Signals that come sooner are left out")),
             "high": ("Longest pause", self._number(SECONDS, "pause_s", 1, tip="Each pause is drawn at random between the two")),
             "delay_s": ("Licks count after", self._number(SECONDS, "delay_s", tip="From the start of the trial")),
             "window_s": ("Time to lick", self._number(Field("", "", " s", hi=LONGEST_WINDOW_S, empty="No limit"), "window_s",
-                                                      tip="No limit: the trial lasts until the mouse licks where it gets something")),
+                                                      tip="No limit: the trial lasts until the animal licks where it gets something")),
             "free_chance": ("Free water in", self._number(CHANCE, "free_chance", factor=100, tip="Trials in which the water comes at once, without a lick")),
             "more_after_s": ("More after (s)", self._bind(QtWidgets.QLineEdit(), "more_after_s")),
         }
@@ -224,7 +224,7 @@ class TrainingPage(QtWidgets.QWidget):
         g.body.addLayout(theme.side_by_side(self.cells["starts"], self.cells["decides"]))
         g.body.addLayout(theme.side_by_side(*(w for k, w in self.cells.items() if k not in ("starts", "decides"))))
         self.while_on = self._bind(QtWidgets.QCheckBox("The trial ends when its signal ends"), "while_on")
-        self.while_on.setToolTip("For a reward zone: nothing is given once the mouse has left it")
+        self.while_on.setToolTip("For a reward zone: nothing is given once the animal has left it")
         g.body.addWidget(self.while_on)
         return g
 
@@ -266,7 +266,7 @@ class TrainingPage(QtWidgets.QWidget):
         w = QtWidgets.QWidget()
         w.title = theme.ElidedLabel(words)
         *before, key = path
-        row = theme.side_by_side((theme.form_field(w.title, self._bind(_choice(GIVES, "What the mouse gets then"), *path)), 3),
+        row = theme.side_by_side((theme.form_field(w.title, self._bind(_choice(GIVES, "What the animal gets then"), *path)), 3),
                                  (theme.form_field("Probability", self._number(CHANCE, *before, f"{key}_chance", factor=100)), 2))
         row.setContentsMargins(0, 0, 0, 0)
         w.setLayout(row)
@@ -286,7 +286,7 @@ class TrainingPage(QtWidgets.QWidget):
             self.spouts[p] = [theme.form_field("Input", box), theme.form_field("Threshold", level), theme.form_field("Last second", self.levels[p])]
             g.body.addLayout(theme.side_by_side((theme.form_field(f"{words}: a lick is", counts), 3), (self.spouts[p][0], 2), (self.spouts[p][1], 1), (self.spouts[p][2], 2)))
             self.outside[p] = self._outcome(f"{words}: a lick outside of the trials gives", "outside", p)
-        self.drink = theme.form_field("No puff after water for", self._number(SECONDS, "drink_s", tip="The licks with which the mouse takes its water are not punished"))
+        self.drink = theme.form_field("No puff after water for", self._number(SECONDS, "drink_s", tip="The licks with which the animal takes its water are not punished"))
         g.body.addLayout(theme.side_by_side((self.outside["a"], 3), (self.outside["b"], 3), (self.drink, 2)))
         return g
 

@@ -13,7 +13,7 @@ NOT_HERE = ("frames_started_by", "leds_by", "camera_trigger_lines", "line_time_u
 def sections(cfg) -> list:
     out = []
     for name, keys, note, fields in settings_page.default_sections(cfg):
-        if name in ("Mouse folder", "LEDs"):
+        if name in ("Subject folder", "LEDs"):
             continue
         if name in ("General", "Cameras"):
             fields = [f for f in fields if f.path[-1] not in NOT_HERE]

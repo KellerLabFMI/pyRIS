@@ -306,7 +306,7 @@ def test_the_window_puts_it_there_again(monkeypatch, opened):
     monkeypatch.setattr(coregister, "find", lambda first, other, stop, step: coregister.Found(shift, 0.8, 0.5, True))
     page = opened
     w = ready(page)
-    assert w.find_btn.isEnabled() and "mouse ID" in w.find_btn.toolTip()
+    assert w.find_btn.isEnabled() and "subject ID" in w.find_btn.toolTip()
     w.use_btn.click()
     assert not list(before.FOLDER.glob("*.npz"))  # nobody knows whose brain it is
     monkeypatch.setattr(type(page._rec), "mouse", property(lambda self: "M1"))

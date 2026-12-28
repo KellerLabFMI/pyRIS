@@ -125,7 +125,7 @@ def test_ephys_without_images(tmp_path, monkeypatch, copied_ephys_setups, two_ph
         assert w.rec_btn.text() == "Record without images" and w.rec_btn.isEnabled() and "No images are saved" in w.size_label.text()
         if two_photon:
             w.acq.duration.setValue(1.5)
-            w.engine.session["mouse_id"] = "M1"
+            w.engine.session["subject_id"] = "M1"
             w._record()
         else:
             w.duration.setValue(1.5)

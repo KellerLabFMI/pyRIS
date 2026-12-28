@@ -51,7 +51,7 @@ def test_a_file_in_use_for_a_moment_is_written_all_the_same(tmp_path, monkeypatc
 
 
 def test_settings_are_replaced_as_a_whole(tmp_path, monkeypatch):
-    cfg = {"_path": str(tmp_path / "rig.yaml"), "save_folder": "a", "session_info": {"mouse_id": "M1"}}
+    cfg = {"_path": str(tmp_path / "rig.yaml"), "save_folder": "a", "session_info": {"subject_id": "M1"}}
     save_session(cfg)
     save_overrides(cfg, {"display": {"x": 1}})
     files = {p: p.read_bytes() for p in tmp_path.glob("*.yaml")}
@@ -193,7 +193,7 @@ def test_unexpected_errors_are_shown_in_the_window(window, monkeypatch):  # noqa
 
 def test_record_from_live(window):  # noqa: F811
     w = window
-    w.engine.session = {"mouse_id": "M1"}
+    w.engine.session = {"subject_id": "M1"}
     w.duration.setValue(1.0)
     w.exp.setValue(50)  # ms. Two simulated cameras at 100 full frames per second need more than the 2 cores of GitHub's computer
     w.pump()
@@ -259,7 +259,7 @@ def test_a_session_that_cannot_be_kept_is_told(window, monkeypatch):  # noqa: F8
     s.project.setText("a project")
     window.cfg["storage"]["save_details"] = True
     s.save()
-    assert window.engine.session["mouse_id"] == "M-7" and window.engine.session["project"] == "a project" and "disk full" in s.current.text()
+    assert window.engine.session["subject_id"] == "M-7" and window.engine.session["project"] == "a project" and "disk full" in s.current.text()
     monkeypatch.undo()
 
 

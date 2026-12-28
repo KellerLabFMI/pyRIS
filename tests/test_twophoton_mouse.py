@@ -207,7 +207,7 @@ def test_the_places_of_a_mouse_from_one_day_to_the_next(start, tmp_path):
     e.mouse.check()
     assert e.map.locations[1].at == pytest.approx(b.at, abs=0.01)
     e.mouse.leave()
-    assert e.map is e.mouse.own and e.session["mouse_id"] == "" and e.go_to  # as before a mouse was chosen
+    assert e.map is e.mouse.own and e.session["subject_id"] == "" and e.go_to  # as before a mouse was chosen
 
 
 def test_any_place_is_checked_and_only_told(start):
@@ -525,7 +525,7 @@ def test_the_image_of_a_place_is_taken_after_the_stage_came_to_rest(start):
 
 def test_window(start, app, monkeypatch, tmp_path):
     e = start("one")
-    e.cfg["session_info"]["mouse_id"] = "ME_250101_001"  # of the last time: never taken over
+    e.cfg["session_info"]["subject_id"] = "ME_250101_001"  # of the last time: never taken over
     w = TwoPhotonWindow(e)
     w.show()
     asked, said = [], []
@@ -559,14 +559,14 @@ def test_window(start, app, monkeypatch, tmp_path):
         wait(lambda: w.mouse._work is None)
     try:
         wait(lambda: e.state == "idle")
-        assert e.session["mouse_id"] == "" and w.mouse.id.text() == ""
+        assert e.session["subject_id"] == "" and w.mouse.id.text() == ""
         assert not w.mouse.status.isVisible() and not w.mouse.held.isVisible()  # only the field
         w.mouse.id.setText("x")
         w.locations.update_state()
         assert "Press Enter" in w.mouse.status.text()
         w.locations.save.click()
         enter("me_261224_020")
-        assert len(asked) == len(said) == 1 and e.session["mouse_id"] == MOUSE == w.mouse.id.text() and e.mouse.user == USER
+        assert len(asked) == len(said) == 1 and e.session["subject_id"] == MOUSE == w.mouse.id.text() and e.mouse.user == USER
         assert e.map.locations[0].name == "L1"
         w.find.update_state()
         assert "without an image" in w.find.title.text() and not w.find.over.isEnabled()
@@ -639,7 +639,7 @@ def test_window(start, app, monkeypatch, tmp_path):
         assert len(asked) == 2 and e.mouse.user == "mariexyz" and e.map.locations == [] and e.regions
         assert (tmp_path / "nas" / "mariexyz" / "ME_261224_021").is_dir()
         enter("")
-        assert e.map is e.mouse.own and e.session["mouse_id"] == ""
+        assert e.map is e.mouse.own and e.session["subject_id"] == ""
         enter("a/b")
         assert "only letters" in w.problem_text()
     finally:

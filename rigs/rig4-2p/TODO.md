@@ -107,7 +107,7 @@ refuses to guess: the device then stays "not found", with the missing setting in
       mean power that the page shows
 - [ ] Lists of Iris: do x, y and z count in the same direction in Iris and in pyRIS? Needed only for reading these lists; until it is entered, none is read.
       Nothing under the objective. In Iris, move one axis by a small step; note which way the stage goes and if its number gets larger. Close Iris (one
-      program at a time can use the stage), move it the same way in pyRIS, and enter *same* or *opposite* in Settings, *Mouse folder*.
+      program at a time can use the stage), move it the same way in pyRIS, and enter *same* or *opposite* in Settings, *Subject folder*.
       z may well be opposite: the settings of Iris have `stage.z.invert` True on this setup.
   - [ ] x
   - [ ] y
