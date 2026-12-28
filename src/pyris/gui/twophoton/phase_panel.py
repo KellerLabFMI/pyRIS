@@ -16,15 +16,16 @@ def uneven(cfg: dict) -> str:
     """What to do if the zigzag is not the same everywhere, with the mirrors of this setup. The first sentence is seen, the rest on hover."""
     mirrors = cfg["scan"]["mirrors"]
     if mirrors == RESONANT:
-        do = ("- Let the resonant scanner run until it is warm, about half an hour. Then press Measure phase again.\n"
-              "- Measure again after each change of the resonant amplitude (zoom).")
+        do = ("- Let the resonant scanner run for about half an hour, until it is warm. Then press Measure phase again.\n"
+              "- Measure again at the start of each session, and after each change of the resonant amplitude (zoom).")
     elif mirrors == GALVOS:
         do = ("- The galvos may not follow near the ends of the lines. Give them more time: Settings, Scanner, Turn at the end of each line, or a longer time "
               "for each pixel.\n- Then press Measure phase again.")
     else:
         do = ("- Check in Settings, Scanner, after how long the fast axis follows its voltage, and the used share of each line.\n"
               "- Press Measure phase again after each change of the frequency or the amplitude.")
-    return ("Uneven zigzag?\nThe zigzag is stronger in some parts of the image than in others. One phase offset cannot remove it everywhere.\n" + do +
+    return ("Uneven zigzag?\nThe zigzag is stronger in some parts of the image than in others. One phase offset cannot remove it everywhere, "
+            "and the cause is not always known. Things to try:\n" + do +
             "\n- Measure on something with edges, such as cells, beads or a grid. An evenly bright slide shows no zigzag.\n"
             "If it changes from image to image, the animal moves: that is not the phase.")
 
@@ -41,7 +42,8 @@ def jumping(cfg: dict) -> str:
         do = "- The board makes the lines itself, without a line trigger. Check the cables of the mirrors, their amplifier and its grounding."
         if by_laser(cfg):
             do += "\n- Check the cable that brings the pulses of the laser, too."
-    return ("Single lines jump?\nSingle lines or pairs of lines stand beside their neighbours, at other places in each image. The phase offset does not change that.\n"
+    return ("Single lines jump?\nSingle lines or pairs of lines stand beside their neighbours, at other places in each image. This is rare, and the phase offset does not "
+            "change it. If you see it:\n"
             + do + "\nIf many lines in a row bend together, the animal moves.")
 
 
@@ -58,7 +60,8 @@ class PhasePanel(theme.Panel):
                          f"{int(engine.cfg['digitizer']['samples_per_pixel'])} samples are one pixel. It is added to the start "
                          "delay of the setup. Not during a recording.")
         self.auto = QtWidgets.QPushButton("Measure phase")
-        self.auto.setToolTip("Measure the phase offset between the two scan directions in the live images and use it. Needs cells in view.")
+        self.auto.setToolTip("Measure the phase offset between the two scan directions in the live images and use it. Needs cells in view. "
+                             "Do it at the start of each session: it can change between recordings.")
         self.auto.clicked.connect(self._measure)
         v.addLayout(theme.side_by_side((theme.form_field("Phase offset (Line)", self.line), 2),
                                        (theme.form_field("From the live image", self.auto), 1)))

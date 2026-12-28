@@ -22,7 +22,6 @@ A block that could not be written (disk full, server gone) leaves the files as t
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 import numpy as np

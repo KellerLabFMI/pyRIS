@@ -120,8 +120,8 @@ class VREngine(StartsUp):
             self.runs.end()
             if kind in ("tunnel_2d", "sparse_noise"):
                 self.runs.begin(kind, self.cfg[kind])
+        self.showing = kind  # before the process knows: its answer may come at once
         self._commands.put(("show", copy.deepcopy({k: self.cfg[k] for k in SENT}), common))
-        self.showing = kind
         self._msg(f"On the screen: {SAID.get(kind, kind)}.")
         if kind not in FOLLOWS and not self.cfg["marker"]["lines"]:
             self._msg("No marker output is entered: the recording will not say which stimulus was shown.", "WARN")

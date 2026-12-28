@@ -62,7 +62,6 @@ def jumps(y: np.ndarray, keep: float) -> np.ndarray:
     the end of the one before it is put together with that one."""
     value, weight, length = [], [], []  # of each pool: calcium in its first frame, sum of the squares of its decay, frames
     power = np.power(keep, np.arange(len(y) + 1)).tolist()
-    square = keep * keep
     for now in y.tolist():
         v, w, n = now, 1.0, 1
         while value and v < value[-1] * power[length[-1]]:

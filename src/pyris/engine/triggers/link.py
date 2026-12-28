@@ -253,15 +253,16 @@ class Giver:
 
     def give(self, block, first: int, since: int | None) -> None:
         """In the thread that reads the board. Returns at once."""
+        slow: list = []
         with self._lock:
             for c in self._clients:
                 if c.waiting > WAITING_S * self._rate:
+                    slow.append(c)
                     threading.Thread(target=c.end, daemon=True).start()
                     self._said("The computer that takes what is recorded here does not keep up. It has to connect again.", "WARN")
-                    c.over = True
                 elif not c.over:
                     c.lay(({"first": first, "since": since}, block))
-            self._clients = [c for c in self._clients if not c.over]
+            self._clients = [c for c in self._clients if not c.over and c not in slow]
 
     def close(self) -> None:
         self._closed = True

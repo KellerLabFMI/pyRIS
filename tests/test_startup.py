@@ -9,7 +9,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pyris.engine.engine import Engine
-from pyris.engine.shutdown import DONE, FAILED, UNUSED, Checklist
+from pyris.engine.shutdown import DONE, UNUSED, Checklist
 from pyris.engine.twophoton.engine import TwoPhotonEngine
 from test_rig_options import config
 from test_shutdown import fail, states, text

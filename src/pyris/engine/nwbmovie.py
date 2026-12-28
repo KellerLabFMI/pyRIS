@@ -24,7 +24,9 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import socket
 import threading
+import time
 import uuid
 from pathlib import Path
 
@@ -116,7 +118,7 @@ class NwbWriter:
         path.parent.mkdir(parents=True, exist_ok=True)
         extra = {"First_frame_in_movie": self.frames} if self.files else {}
         self._places, self._number_at = make(path, self.channel, self.shape, self.planned, self.fps, {**self.settings, **extra}, self.dtype)
-        beside(path).write_text(json.dumps({"shape": self.shape, "dtype": self.dtype, "channel": self.channel, "fps": self.fps,
+        beside(path).write_text(json.dumps({"computer": socket.gethostname().lower(), "shape": self.shape, "dtype": self.dtype, "channel": self.channel, "fps": self.fps,
                                             "number_at": self._number_at, "settings": {k: str(v) for k, v in self.settings.items()}, "places": self._places}))
         self._f = open(path, "r+b", buffering=0)
         os.fsync(self._f.fileno())  # the inside of the file is on the disk before the first image
@@ -245,16 +247,6 @@ def beside(path: Path) -> Path:
     return path.with_name(path.name + PLACES)
 
 
-def is_ours(path) -> bool:
-    """It was recorded by this module."""
-    import h5py
-    try:
-        with h5py.File(path, "r") as f:
-            return WRITTEN in f
-    except OSError:
-        return False
-
-
 def settings_of(path) -> tuple[dict, bool]:
     """(the settings in this file, whether it is of a two-photon setup). Empty if it cannot be read."""
     try:
@@ -309,6 +301,15 @@ def complete(path, settings: dict | None = None, images: int | None = None, star
             raise RuntimeError(f"{path.name} was not closed as it should be")
     beside(path).unlink(missing_ok=True)
     return n
+
+
+def written_elsewhere(path) -> str:
+    """The computer that may still write into this unfinished file, or an empty text: it was this one, or nothing has come for a day."""
+    try:
+        computer = json.loads(beside(path).read_text()).get("computer", "")
+        return "" if computer == socket.gethostname().lower() or time.time() - Path(path).stat().st_mtime > 86400 else computer or "another computer"
+    except FileNotFoundError:
+        return ""
 
 
 def recover(path, lost=()) -> int:

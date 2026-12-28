@@ -1,4 +1,4 @@
-"""Files that were not made by pyRIS, for the data viewer: images of other microscopes, TIFF of any kind, NWB, recordings of Trodes, and fMRI, EEG and videos of people. Read only, no Qt.
+"""Files that were not made by pyRIS, for the data viewer: images of other microscopes, TIFF of any kind, NWB, recordings of electrodes and cells, and fMRI, EEG and videos of people. Read only, no Qt.
 
     movies = movies_of("mouse 3.czi", layer=0)    # one for each channel, used as every other playback.Movie
     movies[0].layer_names                         # positions, scenes, or depths with a time series each: what the choice of the layer offers
@@ -32,11 +32,20 @@ KINDS = {".czi": ("Zeiss CZI", "zeiss"), ".lsm": ("Zeiss LSM", "tiff"), ".nd2": 
          ".vhdr": ("EEG, BrainVision", "human_eeg"), ".edf": ("EEG, EDF", "human_eeg"), ".bdf": ("EEG, BDF", "human_eeg"), ".gdf": ("EEG, GDF", "human_eeg"),
          ".set": ("EEG, EEGLAB", "human_eeg"), ".cnt": ("EEG, Neuroscan", "human_eeg"), ".fif": ("EEG, FIF", "human_eeg"), ".nxe": ("EEG, eXimia", "human_eeg"),
          ".lay": ("EEG, Persyst", "human_eeg"), ".eeg": ("EEG, Nihon Kohden", "human_eeg"),
+         ".meta": ("SpikeGLX", "spikeglx"), ".rhd": ("Intan RHD", "recordings"), ".rhs": ("Intan RHS", "recordings"), ".continuous": ("Open Ephys", "recordings"),
+         ".abf": ("Axon ABF", "recordings"), ".tsq": ("TDT", "recordings"), ".ncs": ("Neuralynx", "recordings"), ".plx": ("Plexon PLX", "recordings"), ".pl2": ("Plexon PL2", "recordings"),
+         ".smr": ("Spike2", "recordings"), ".smrx": ("Spike2", "recordings"), ".nev": ("Blackrock", "recordings"), **{f".ns{k}": ("Blackrock", "recordings") for k in range(1, 10)},
+         ".isxd": ("Inscopix", "inscopix"), ".sbx": ("Scanbox", "scanbox"), ".zarr": ("OME-Zarr", "omezarr"), ".doric": ("Doric", "doric"),
+         ".oir": ("Olympus OIR", "oir"), ".dcm": ("DICOM", "dicom"), ".ima": ("DICOM", "dicom"), ".xdf": ("Lab Streaming Layer", "xdf"), ".snirf": ("fNIRS", "snirf"),
          ".mp4": ("Video", "video"), ".mov": ("Video", "video"), ".mkv": ("Video", "video"), ".m4v": ("Video", "video")}
+NAMES = {"structure.oebin": ("Open Ephys", "openephys")}  # files that always have the same name. Their ending is also one of pyRIS
+OF_FOLDERS = (".zgroup", ".zattrs", "zarr.json")  # files at the top of a folder that is one recording (.zarr)
 SCANS = ("nifti",)  # modules of files that a scanner has made of a person
-NO_IMAGES = {".nwb": "Everything of the session, NWB", ".rec": "Electrodes and other inputs, Trodes"}  # what the file is, where "Images" would be wrong
+NO_IMAGES = {".nwb": "Everything of the session, NWB", ".rec": "Electrodes and other inputs, Trodes", ".meta": "Electrodes and other inputs, SpikeGLX", ".doric": "Signals and images, Doric", ".xdf": "Signals and markers, Lab Streaming Layer", ".snirf": "fNIRS", ".abf": "Patch clamp, Axon",
+             **{ending: f"Electrodes and other inputs, {words}" for ending, (words, module) in KINDS.items() if module == "recordings" and ending != ".abf"}}  # what the file is, where "Images" would be wrong
 RECORDED = re.compile(r"([a-z0-9-]*[a-z-]\d+)_([^_.]+)(_\d+)?\.nwb", re.I)  # name of images that pyRIS has recorded straight into NWB (nwbmovie.py), see is_recorded
-WITH_SIGNALS = ("nwb", "bruker", "trodes", "femtonics", "human_eeg", "video")  # modules that have signals_of(path, zero)
+WITH_SIGNALS = ("nwb", "bruker", "trodes", "femtonics", "human_eeg", "video", "spikeglx", "openephys", "recordings", "inscopix", "scanbox", "doric", "xdf", "snirf")  # modules that have signals_of(path, zero)
+SEVERAL = ("spikeglx", "recordings", "dicom")  # modules for which several files can be one recording: main_in(folder, name, names) is the one that is listed
 OF_PYRIS = re.compile(r"_[^_.]+\.(wid|bin|oebin|nwb)$|\.lvd$|_config\.h5$")  # what the viewer lists of pyRIS. Without them its NWB file is listed
 OF_FIBERS = ("_config.h5", "_aux.h5")  # beside the .tif of a fiber recording, which is not one of these
 _NUMBER = re.compile(r"\d+(?=\D*$)")  # the last one in a name
@@ -48,6 +57,7 @@ _BRUKER = re.compile(r"(.+)_Cycle\d+_")  # any file of a cycle; the .xml of the 
 _open: weakref.WeakValueDictionary = weakref.WeakValueDictionary()  # (path, when it was written): File
 _lock = threading.Lock()
 _ours: dict[tuple, bool] = {}  # (path, when it was written): see is_recorded
+_combined: dict[tuple, bool] = {}  # the same for is_combined
 
 
 def is_recorded(path) -> bool:
@@ -68,10 +78,28 @@ def is_recorded(path) -> bool:
     return _ours[key]
 
 
+def is_combined(path) -> bool:
+    """All files of a recording in one .h5 (combine.py), which is called as the recording. With a prefix that is not the usual one a look into the file decides."""
+    path = Path(path)
+    if path.suffix != ".h5" or not re.fullmatch(r"[A-Za-z0-9-]*[A-Za-z-]\d+", path.stem):
+        return False
+    if re.match(r"S\d+-T\d", path.name):
+        return True
+    try:
+        key = str(path), path.stat().st_mtime_ns
+        if key not in _combined:
+            import h5py
+            with h5py.File(path, "r") as f:
+                _combined[key] = "general/pyris/originals" in f
+    except OSError:
+        return False
+    return _combined[key]
+
+
 def kind_of(path) -> tuple[str, str] | None:
     """(what it is in words, module that reads it), or None: it is a file of pyRIS, or no images."""
     path = Path(path)
-    kind = KINDS.get(path.suffix.lower()) if not is_recorded(path) else None
+    kind = NAMES.get(path.name) or KINDS.get(path.suffix.lower()) if not is_recorded(path) else None
     if kind and path.suffix == ".tif" and any(path.with_name(path.stem + end).exists() for end in OF_FIBERS):
         return None
     if kind and kind[1] == "bruker" and not _is_bruker(path) or kind and not _whole(path):
@@ -82,6 +110,28 @@ def kind_of(path) -> tuple[str, str] | None:
 def _whole(path: Path) -> bool:
     """Endings that other files have too, or that only the second file of a recording has."""
     ending, name = path.suffix.lower(), path.name.lower()
+    if ending == ".meta":
+        from .spikeglx import NAME
+        return NAME.fullmatch(path.name) is not None
+    if ending == ".nev":  # Neuralynx has them, too, beside its .ncs
+        try:
+            with open(path, "rb") as f:
+                return f.read(8) in (b"NEURALEV", b"BREVENTS")
+        except OSError:
+            return False
+    if ending == ".isxd":  # cells and their events are results
+        from . import inscopix
+        return inscopix.kind(path) not in (inscopix.CELLS, inscopix.EVENTS)
+    if ending in (".dcm", ".ima"):
+        try:
+            with open(path, "rb") as f:
+                return f.read(132)[128:] == b"DICM"
+        except OSError:
+            return False
+    if ending == ".sbx":
+        return path.with_suffix(".mat").exists()
+    if ending == ".zarr":
+        return is_folder(path)
     if ending == ".gz":
         return name.endswith((".nii.gz", ".mgh.gz"))
     if ending == ".hdr":
@@ -91,6 +141,12 @@ def _whole(path: Path) -> bool:
     if ending == ".vhdr":  # pyRIS writes it beside its own EEG, for other programs
         return not path.with_suffix(".oebin").exists()
     return True
+
+
+def is_folder(path) -> bool:
+    """A folder that is one recording."""
+    path = Path(path)
+    return path.suffix.lower() == ".zarr" and any((path / name).is_file() for name in OF_FOLDERS)
 
 
 def _is_bruker(path) -> bool:
@@ -110,7 +166,62 @@ def main_of(path) -> Path:
         return next((p for p in sorted(path.parent.glob(f"{glob.escape(m[1])}_*")) if _is_image_of(m[1], p)), path)
     if (m := _BRUKER.match(path.name)) and _is_bruker(whole := path.with_name(f"{m[1]}.xml")):
         return whole
+    second = _main_beside(path)
+    kind = NAMES.get(second.name) or KINDS.get(second.suffix.lower())
+    if second.name in NAMES:
+        return second
+    if kind and kind[1] in SEVERAL and _whole(second):
+        try:
+            names = [e.name for e in os.scandir(path.parent)]
+        except OSError:
+            return path
+        return import_module(f".{kind[1]}", __package__).main_in(path.parent, second.name, names)
+    return second
+
+
+def _main_beside(path: Path) -> Path:
+    """For a file with the values of a recording that somebody chose: the one with which it is opened."""
+    ending = path.suffix.lower()
+    if path.name in OF_FOLDERS:
+        return next((p for p in reversed(path.parents) if is_folder(p)), path)
+    if ending == ".mat" and path.with_suffix(".sbx").exists():
+        return path.with_suffix(".sbx")
+    if path.name == "continuous.dat":  # Open Ephys: recording1/continuous/<device>/continuous.dat
+        about = path.parent.parent.parent / "structure.oebin"
+        return about if about.exists() else path
+    if ending == ".nev" and not _whole(path) or ending in (".nse", ".ntt", ".nst"):
+        return next((p for p in sorted(path.parent.glob("*")) if p.suffix.lower() == ".ncs"), path)
+    if ending == ".dat" and (info := next((p for p in (path.with_name("info.rhd"), path.with_name("info.rhs")) if p.exists()), None)):
+        return info
+    if ending in (".tev", ".tbk", ".tdx", ".sev"):  # a .sev has the name of the block, and more
+        blocks = [p for p in path.parent.glob("*") if p.suffix.lower() == ".tsq" and path.name.startswith(p.stem)]
+        return max(blocks, key=lambda p: len(p.name), default=path)
+    if ending in (".bin", ".cbin") and (about := path.with_suffix(".meta")).exists() and _whole(about):
+        return about
     return path
+
+
+def part_of(name: str, beside) -> str:
+    """What a file is that belongs to one of several kinds, in words. Empty: it is none. beside: the names of the files around it."""
+    ending = os.path.splitext(name)[1].lower()
+    if ending in (".bin", ".cbin") and f"{name[:-len(ending)]}.meta" in beside:
+        return "Raw data, SpikeGLX"
+    if name == "continuous.dat":
+        return "Raw data, Open Ephys"
+    if ending == ".mat" and f"{name[:-4]}.sbx" in beside:
+        return "About the images, Scanbox"
+    if ending == ".dat" and any(n in beside for n in ("info.rhd", "info.rhs")):
+        return "Raw data, Intan"
+    return {".tev": "Raw data, TDT", ".sev": "Raw data, TDT", ".tbk": "Channels, TDT", ".tdx": "Channels, TDT", ".nse": "Spikes, Neuralynx", ".ntt": "Spikes, Neuralynx",
+            ".nst": "Spikes, Neuralynx"}.get(ending, "")
+
+
+def files_of(path) -> list[Path]:
+    """All files of the recording, where several of one kind belong together."""
+    path, kind = Path(path), kind_of(path)
+    if not kind or kind[1] not in (*SEVERAL, "openephys"):
+        return [path]
+    return import_module(f".{kind[1]}", __package__).files_of(path)
 
 
 def _is_image_of(base: str, path, names=None) -> bool:
@@ -189,7 +300,7 @@ def entry_of(path) -> dict:
 
 
 def found_in(folder, names, stop=lambda: False) -> list[dict]:
-    """Entries of the files in this folder that belong into a list of recordings. A TIFF does if it has more than one image: others are figures, or masks.
+    """Entries of the files (names, with those of folders that are a recording, see is_folder) in this folder that belong into a list of recordings. A TIFF does if it has more than one image: others are figures, or masks.
     Of files that are numbered, one image each, only the first is listed. A .ptu does if it has images. stop: asked before each TIFF that has to be opened for that."""
     from ..endings import format_of  # which needs KINDS
     folder, there, out = Path(folder), set(names), []
@@ -203,6 +314,9 @@ def found_in(folder, names, stop=lambda: False) -> list[dict]:
             continue  # made by pyRIS of the files beside it (nwb.py): they are listed themselves
         if (m := _BRUKER.match(name)) and f"{m[1]}.xml" in there or ending.lower() == ".xml" and (stop() or not _is_bruker(folder / name)):
             continue
+        if name in NAMES:
+            out.append(name)
+            continue
         if ending.lower() not in KINDS or not _whole(folder / name) or any(stem + end in there for end in OF_FIBERS):
             continue
         if m := PHOTONS.fullmatch(name):
@@ -212,6 +326,8 @@ def found_in(folder, names, stop=lambda: False) -> list[dict]:
             from .ptu import has_images
             if stop() or not has_images(folder / name):
                 continue
+        if KINDS[ending.lower()][1] in SEVERAL and import_module(f".{KINDS[ending.lower()][1]}", __package__).main_in(folder, name, names, stop) != folder / name:
+            continue
         if KINDS[ending.lower()][0] == "FLIMage":
             pages.setdefault(_NUMBER.sub("#", stem), []).append(name)
         elif KINDS[ending.lower()][0] == "TIFF":

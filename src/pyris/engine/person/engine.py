@@ -144,7 +144,7 @@ class PersonStimuli:
                 labels, errors, self.address = args
                 for k in labels.keys() - self.labels.keys():
                     self._msg(f"{labels[k]} is ready for the stimuli.")
-                for e in errors.values():
+                for e in (e for k, e in errors.items() if self.starting or self.errors.get(k) != e):
                     self._msg(f"Stimuli for a person: {e}", "ERROR")
                 self.labels, self.errors, self.starting = labels, errors, False
             elif name == "started":

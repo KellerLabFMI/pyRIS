@@ -405,6 +405,23 @@ def test_after_a_fault_of_the_board_the_next_recording_is_there(run):
     assert any("Listening again" in text for _, level, text in e.log if level == "WARN")
 
 
+def test_what_fails_when_listening_begins_does_not_leave_the_board_running(run):
+    e, stopped = run(listen=False), []
+    outside, stop = e.outside.listen, e.device.stop
+    e.device.stop = lambda: (stopped.append(1), stop())
+
+    def broken(rate):
+        raise OSError("no such port")
+    e.outside.listen = broken
+    with pytest.raises(OSError, match="no such port"):
+        e.listen()
+    assert stopped and not e.listening
+    e.outside.listen = outside
+    e.listen()
+    until(lambda: e.recordings)
+    assert not e.recordings[0]["problems"]
+
+
 def test_stop_ends_the_tries_to_listen_again(run):
     e = run(listen=False)
     e.device.read = lambda: 1 / 0

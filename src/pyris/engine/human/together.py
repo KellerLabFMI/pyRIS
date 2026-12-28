@@ -10,6 +10,7 @@ What the user chooses is kept in together.json beside the other choices of the d
            hand      the first sample, or image, is at `at_s`
   scanner, heart     these artefacts are taken out of the EEG
   bands              [{"low", "high", "electrodes"}]: their power is a signal of its own
+  how      result    cells or units that another program has found (engine/results.py): they have the times of the images, or of the raw data
   video, fps         of a result of DeepLabCut; fps 0: as the video says
 
 A recording that nobody has chosen anything for has the files that BIDS names alike, and results of DeepLabCut that begin with its name.
@@ -54,12 +55,12 @@ def _all(cfg: dict) -> dict:
     return known if isinstance(known, dict) else {}
 
 
-def items(cfg: dict | None, key: str) -> list[dict]:
-    """What was chosen for this recording, or what is beside it."""
+def items(cfg: dict | None, key: str, more=()) -> list[dict]:
+    """What was chosen for this recording, or what is beside it. more: results that were found for it (results.py)."""
     known = _all(cfg).get(key) if cfg is not None else None
     if isinstance(known, dict) and isinstance(known.get("files"), list):
         return [i for i in known["files"] if isinstance(i, dict) and isinstance(i.get("path"), str)]
-    return beside(key)
+    return [*beside(key), *more]
 
 
 def keep(cfg: dict, key: str, files: list[dict]) -> None:
@@ -166,12 +167,12 @@ def by_pulses(source, tr: float, volumes: int, marker: str = "") -> np.ndarray |
     return used
 
 
-def sources(key: str, cfg: dict | None, there: list, tr: float = 0.0, volumes: int = 0, folders=(), wait=lambda: None) -> tuple[list, list[str]]:
-    """(the sources of the files that belong to this recording, what is wrong). there: those that it has itself; an EEG among them is cleaned as chosen.
+def sources(files: list[dict], there: list, tr: float = 0.0, volumes: int = 0, folders=(), wait=lambda: None) -> tuple[list, list[str]]:
+    """(the sources of these items(), what is wrong). there: those that it has itself; an EEG among them is cleaned as chosen.
     tr, volumes: of the images of a scanner, 0: there are none."""
     from .eeg import Bands, Eeg
     out, problems, poses = [], [], []
-    for item in items(cfg, key):
+    for item in files:
         path = Path(item["path"])
         try:
             if formats.KINDS.get(path.suffix.lower(), ("", ""))[1] == "human_eeg":

@@ -487,9 +487,10 @@ class BrainWindow(QtWidgets.QDialog):
             self.status.set("ok", f"Saved as the first day of {day.mouse}, and in use.")
         self._do("Looking for the folder of the mouse", lambda: self.brain.look(mouse), looked)
 
-    def closeEvent(self, ev):
+    def hideEvent(self, ev):
+        """Also with Esc, which gives no closeEvent."""
         self.timer.stop()
-        super().closeEvent(ev)
+        super().hideEvent(ev)
 
     def showEvent(self, ev):
         self.timer.start(100)

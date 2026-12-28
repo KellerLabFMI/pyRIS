@@ -14,6 +14,7 @@ from ..engine import labformats, newrig, nwb
 from ..engine.config import (LAB_REPO, START_OUT, camera_modes, complete, defaults, has_opto, installed_cameras, line_time_us, prefix_problem, save_overrides,
                              top_count, usual_mode)
 from ..engine.endings import SETTINGS, raw_ending
+from ..engine.profiles import not_kept, not_saved
 from ..engine.splitter import LAYOUTS
 from . import clean_up, settings_tips, tables, theme
 from .ephys_traces import SETTING as EPHYS_FOLDERS
@@ -103,7 +104,8 @@ class _Field:
             w.setCurrentIndex(w.findData(catalogue.light(v)))
         elif self.kind == "choice":
             i = w.findData(v)
-            w.setCurrentIndex(max(0, i))
+            w.setPlaceholderText("" if i >= 0 or v in (None, "") else f"{v}: not in this list")
+            w.setCurrentIndex(i)  # -1: empty, never another choice than the one that counts
         elif self.kind == "int":
             w.setValue(int(v or 0))
         elif self.kind == "float":
@@ -751,6 +753,13 @@ class SettingsPage(QtWidgets.QWidget):
         """The settings with the device settings that were applied but wait for a restart."""
         return {**self.cfg, **(self.cfg.get("_pending") or {})}
 
+    @staticmethod
+    def _seen(field):
+        try:
+            return field.value()
+        except ValueError:
+            return None
+
     def load(self, cfg=None):
         cfg = cfg or self._wanted()
         name, _keys, _note, spec = self._current()
@@ -760,7 +769,7 @@ class SettingsPage(QtWidgets.QWidget):
                 self._sh_row(sh)
         else:
             fixed = fixed_settings(self.cfg)
-            self._loading = True
+            self._loading, self._as_loaded = True, {}
             for f in spec:
                 device = fixed.get(tuple(f.path))
                 lab = labformats.fixed(self.cfg, *f.path)
@@ -769,9 +778,11 @@ class SettingsPage(QtWidgets.QWidget):
                                     f"Set for the lab in {LAB_REPO}: change it there." if lab else f.tip)
                 try:
                     f.load(cfg)
+                    self._as_loaded[f] = None, _get(cfg, f.path)
                 except (KeyError, IndexError, TypeError):
                     pass
             self._loading = False
+            self._as_loaded = {f: (self._seen(f), value) for f, (_, value) in self._as_loaded.items()}  # some fields fill others
             if name == "Storage":
                 self._show_file_limit()
         self.msg.clear()
@@ -829,7 +840,10 @@ class SettingsPage(QtWidgets.QWidget):
             else:
                 for f in spec:
                     if f.kind != "light" and not (f.box and f.box.isHidden()):
-                        _set(new, f.path, f.value())
+                        shown, value = self._as_loaded.get(f, (None, None))
+                        now = f.value()
+                        # a field may show less than the setting has (decimals, limits, a list): what nobody touched stays as it was
+                        _set(new, f.path, copy.deepcopy(value) if f in self._as_loaded and now == shown else now)
                     if f.path == ("raw_ending",):
                         raw_ending(new, f.usual)
             if name == "LEDs":
@@ -874,8 +888,9 @@ class SettingsPage(QtWidgets.QWidget):
                 self.on_storage()
             if self.on_applied is not None:
                 self.on_applied(set(changed))
-            self.msg.set("ok", "Applied and saved.")
+            only = not_kept(self.cfg)
+            self.msg.set("warning", f"Applied. {only}") if only else self.msg.set("ok", "Applied and saved.")
         else:
             # device settings: saved for the next start, the running program keeps what it opened
             self.cfg.setdefault("_pending", {}).update(copy.deepcopy(changed))
-            self.msg.set("warning", " ".join([f"Saved to {path.name}. Restart the program to use them.", *notes]))
+            self.msg.set("warning", " ".join([not_saved(self.cfg) or f"Saved to {path.name}. Restart the program to use them.", *notes]))

@@ -420,7 +420,7 @@ def private_place(path: Path) -> tuple[Path | None, str]:
             lab_shared.within(5, lambda: os.listdir(lab_shared.original()))
         except OSError:
             return file, "The common lab-config cannot be reached now, so nothing can be entered there. Save the setup, and add this computer later."
-    elif not file.parents[3].is_dir():
+    elif not lab_shared.original_file(file).parents[3].is_dir():
         return file, ("The lab's private settings are not on this computer: choose or make a lab-config in the start window. "
                       "Until then the setup runs with simulated devices only.")
     return file, ""

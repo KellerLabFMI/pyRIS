@@ -69,18 +69,23 @@ class Listing:
                 return
             below_it[:] = sorted(d for d in below_it if not d.startswith((".", "$"))) if below else []
             folder = Path(at)
+            whole = [d for d in below_it if d.lower().endswith(".zarr") and formats.is_folder(folder / d)]  # one recording each, of very many files
+            below_it[:] = [d for d in below_it if d not in whole]
             for head in {m[1] for name in names if (m := _HEAD.match(name))}:
                 heads.setdefault(head, []).append(folder)
             for name in names:
                 if name.endswith(("_frames.csv", "_rois.json", "_brain.json")) and (m := _HEAD.match(name)):
                     records.setdefault(m[1], folder)
-            if names:
+            if names or whole:
                 there = set(names)
-                for entry in find_recordings(folder, limit=len(names), signals=True):
-                    if is_recording(entry, there):
+                try:
+                    for entry in find_recordings(folder, limit=len(names), signals=True):
+                        if is_recording(entry, there):
+                            add(found, entry, folder)
+                    for entry in formats.found_in(folder, [*names, *whole], lambda: self.busy() or number != self._number):
                         add(found, entry, folder)
-                for entry in formats.found_in(folder, names, lambda: self.busy() or number != self._number):
-                    add(found, entry, folder)
+                except Exception as error:  # a damaged file there: the other folders are looked through all the same
+                    problems.append(f"{folder} could not be looked through: {error or type(error).__name__}")
             if number == self._number:
                 self.folders += 1
             if time.monotonic() > tell_at:  # less and less often: each time the whole list is made anew

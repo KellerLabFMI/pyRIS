@@ -321,6 +321,16 @@ def fixed_settings(cfg: dict) -> dict:
     return out
 
 
+def _copy(value):
+    """A copy of settings that other threads may change now: the devices of a setup are opened at the same time, while the engine still enters what
+    it works out. deepcopy() fails when a key is added meanwhile; dict() and list() of these copy in one piece."""
+    if type(value) is dict:
+        return {key: _copy(v) for key, v in dict(value).items()}
+    if type(value) is list:
+        return [_copy(v) for v in list(value)]
+    return copy.deepcopy(value)
+
+
 def connect(cfg: dict, kind: str, index: int = 0, **links):
     """Open the device that the rig file asks for. Returns (driver object, what its open() gave, device id or "").
     With 'auto' the defined devices are tried one after the other. RuntimeError with the reasons if none opens."""
@@ -331,7 +341,7 @@ def connect(cfg: dict, kind: str, index: int = 0, **links):
     problems = []
     for d, driver in _candidates(cfg, kind):
         cls = load(kind, driver)
-        own = copy.deepcopy(cfg)
+        own = _copy(cfg)
         if d is not None:
             apply(own, d.id, index)
         dev = cls(own, index, **links) if kind == "camera" else cls(own, **links)

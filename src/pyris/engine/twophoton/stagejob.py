@@ -72,13 +72,18 @@ class StageJob:
         try:
             do(*args)
         except Cancelled:
-            self.error = "Stopped."
+            self.error = self._ended_by() or "Stopped."
             self._halt()
         except Exception as error:
             self.error = str(error) or type(error).__name__
             self.e._msg(f"{self.TITLE}: {self.error}", "ERROR")
         finally:
             self.busy = ""
+
+    def _ended_by(self) -> str:
+        """Why the live view ended, if nobody has pressed Stop. The engine has said it already."""
+        job = self._job or {}
+        return "" if self._cancel.is_set() else "; ".join(job.get("errors") or ()) or str((job.get("ended") or {}).get("error") or "")
 
     def _halt(self) -> None:
         """After Stop."""
