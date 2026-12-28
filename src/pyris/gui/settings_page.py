@@ -357,7 +357,7 @@ def default_sections(cfg):
                               "switches the LEDs."))
     cams.insert(1, _Field(("board", "leds_by"), "LEDs are switched by", "choice",
                           [("board", "The board of this computer"), ("listener", "The board of an Aux computer")],
-                          tip="The board of an Aux computer: if the board of this computer has no clock for its digital lines and two LEDs are to take turns. "
+                          tip="Of an Aux computer: if the board of this computer has no clock for its digital lines and two LEDs are to take turns. "
                               "The LEDs and the exposure output of the camera are then wired to that board."))
     cams += [CameraModes(),
              _Field(("sensor", "line_time_us"), "Line time (if not read from the camera)", "float", lo=1, hi=100,
