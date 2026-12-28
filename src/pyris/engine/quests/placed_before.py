@@ -1,5 +1,6 @@
 """Where a template of ROIs was put on an earlier recording of the same animal, to put it there again: the blood vessels of both mean images say how one lies on the other
-(coregister.py). No network is needed for that, and it also works for a template that has none.
+(coregister.py). It is for a template that has no network, or whose network is not sure: an error that
+somebody made when placing it is repeated here.
 
 Each time a template is used, the mean image and its place are kept in data/placed_templates on this computer, a small file for each recording, MOST_EACH of an animal. A place that was
 only carried over is not kept again: errors would add up from day to day.

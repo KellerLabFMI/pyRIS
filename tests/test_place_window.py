@@ -287,3 +287,40 @@ def test_the_window_puts_it_there_again(monkeypatch, opened):
     w._arrow(1 + 0j)
     w.use_btn.click()
     assert [p.read_bytes() for p in before.FOLDER.glob("*.npz")] != kept
+
+
+def test_the_network_comes_before_the_earlier_recording(monkeypatch, opened):
+    from dataclasses import replace
+    from pyris.engine.quests import placed_before as before, placing
+    monkeypatch.setattr(sources, "shared_folder", lambda: (None, False))
+    w = ready(opened)
+    asked, sure, usable = [], [True], [True]
+    there, by_network = w.lies + (0, 0, 9, 9, 0), w.lies + (0, 0, -5, 3, 0)
+
+    class Earlier:
+        base = "S1-T9"
+
+        def on(self, image, title, rois, stop, step):
+            asked.append(title)
+            return there
+
+    def find(image, choice, folder, stop):
+        if not usable[0]:
+            raise RuntimeError("There is no network")
+        return placing.Found(by_network, 0.0, sure[0])
+    monkeypatch.setattr(before, "of", lambda *a: [Earlier()])
+    monkeypatch.setattr(auto_rois, "find", find)
+
+    def place():
+        w._find()
+        until(lambda: w._work is None)
+        return w.lies
+    w.choice, w._earlier = replace(w.choice, trained=True), [Earlier()]
+    assert np.allclose(place(), by_network) and not asked and w._carried is None and "by the network" in w.status._label.text()
+    sure[0] = False
+    assert np.allclose(place(), there) and len(asked) == 1 and "not sure" in w.status._label.text()
+    usable[0] = False
+    assert np.allclose(place(), there) and len(asked) == 2
+    w._earlier = []
+    place()
+    assert "There is no network" in w.status._label.text()

@@ -167,7 +167,7 @@ class PlaceWindow(LayWindow):
             return
         self._folder, self._lab = got["folder"], got["lab"]
         self._list()
-        if not self._touched and self._carried is None and self._lab and self._lab[0].trained:
+        if not self._touched and self._lab and self._lab[0].trained:
             self._choose(self._lab[0])
             self._find()
 
@@ -190,7 +190,7 @@ class PlaceWindow(LayWindow):
     def _chosen_by_hand(self) -> None:
         self._touched = True
         choice = self._choices()[self.which.currentIndex()]
-        if self._choose(choice) and self._can_find() and not self._laid:
+        if self._choose(choice) and self._can_find() and (not self._laid or choice.trained and self._carried is not None):  # a network comes before what was only carried over
             self._find()
 
     def _choose(self, choice) -> bool:
@@ -301,18 +301,28 @@ class PlaceWindow(LayWindow):
         image, choice, folder, rois, earlier = self._images[0], self.choice, self._folder, self.rois, self._earlier
 
         def do(work, stop):
+            """The network first: it does not repeat an error that somebody made when placing it before."""
+            found = None
+            if choice.trained:
+                try:
+                    found = auto_rois.find(image, choice, folder, stop)
+                except RuntimeError:  # it cannot be used
+                    if not earlier:
+                        raise
+                if found is not None and found.good:
+                    return None, found
             for k, before in enumerate(earlier):
                 lies = before.on(image, choice.title, rois, stop, lambda share, k=k: work.__setitem__("share", (k + share) / len(earlier)))
                 if lies is not None:
                     return before, lies
-            return None, auto_rois.find(image, choice, folder, stop) if choice.trained else None
+            return None, found
 
         def then(got):
             before, found = got
             if before is not None:
                 self._put(found)
                 self._carried = self.lies
-                self.said("ok", f"At the same place as in {before.base}, by the blood vessels. Check it, and put it right by hand if needed")
+                self.said("ok", ("The network is not sure, so it is at" if choice.trained else "At") + f" the same place as in {before.base}, by the blood vessels. Check it, and put it right by hand if needed")
             elif found is None:
                 self.said("warning", "The blood vessels do not say clearly where it was in the earlier recordings, so nothing was moved. Place it by hand")
             elif found.good:
@@ -391,7 +401,7 @@ class PlaceWindow(LayWindow):
     def _enable(self) -> None:
         ready = self._work is None and bool(self._images)
         self.find_btn.setEnabled(ready and self._can_find())
-        self.find_btn.setToolTip("By the blood vessels to its place in an earlier recording of this animal, or else by the network of your lab. Check it afterwards" if self._can_find() else
+        self.find_btn.setToolTip("By the network of your lab, or, without one or if it is not sure, by the blood vessels to its place in an earlier recording of this animal. Check it afterwards" if self._can_find() else
                                  "It was not used in a recording of this animal yet, and there is no network for this template. Place it by hand: the next recording begins from there")
         for b in (self.which, self.file_btn, *self.tools.values()):
             b.setEnabled(ready)
