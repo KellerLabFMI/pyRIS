@@ -11,7 +11,9 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE
 
+from . import theme
 from .later import Later
+from .pages import Views
 from .stim_page import StimPage
 from .vr.page import VRPlace
 
@@ -52,9 +54,7 @@ class SensoryPage(QtWidgets.QWidget):
             self.puff = QtWidgets.QWidget()
             self.locked[PUFF] = self.locked[PUFF] or "No device for it is entered on this machine."
         win.elsewhere["VR"] = self.locked[VR] if all(self.locked.values()) else ""
-        self.tabs, self.stack = QtWidgets.QTabBar(), QtWidgets.QStackedWidget()
-        self.tabs.setDrawBase(False)
-        self.tabs.setExpanding(False)
+        self.tabs, self.stack = theme.Tabs(), Views()
         self.stack.addWidget(QtWidgets.QWidget())  # until the page is looked at: opening a view starts what is in it
         for i, (words, view) in enumerate(zip(VIEWS, (self.vr, self.sound, self.puff))):
             self.tabs.addTab(words)

@@ -156,8 +156,7 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
   the time.
 - **Copy button** beside every stack ID (top bar, overview of several setups, lists of recordings, open recording in the data viewer): copies the
   number alone, for your notes. For a recording in several files the top bar copies all of them, "350012, 350013".
-- **Recordings page:** today's recordings with their status.
-- **Backup page:** their [backup](files.md#backup) by Calliopy or by pyRIS, and all folders with recorded data.
+- **Recordings page:** today's recordings with their status, and below them *Primary backup* and *Check backup* with their log: the [backup](files.md#backup) by Calliopy or by pyRIS.
 - **Data viewer:** plays a finished recording and plots the mean of the ROIs you draw (rectangle, circle, polygon). *Images*, "ΔF/F" shows
   every pixel divided by its median over the recording (baseline 1). Settings, Display can open it whenever a recording has ended (off by
   default). Everything else that was recorded with the same stack ID is shown in line with the images: EEG, LFP, patch clamp, the traces of fibers and of
@@ -202,11 +201,68 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 
 ## Devices and test outputs
 
+The page *Channels* has the tabs **Inputs** and **Outputs**. Each lists all lines of this program, with the board of each (*Device*: its name in NI MAX and its model),
+because a setup can have several boards.
+
+- *Inputs*: if the auxiliary recorder runs in this window, its channels are here, with names, values, key and description that
+  you can change ([how](auxiliary-and-vr.md)). *Other inputs* are read by the devices and not recorded, such as the exposure output of a camera. A recorder on another computer has its
+  inputs on its own page *Channels*.
+- *Outputs*: all lines that the boards give, and *Test outputs* beside them.
+- *Device* and *Module* above each table show only the lines of one board or one part of the setup, such as *Shutters* or *Light sources*.
+- The pencils change the name, the line, the board and the description. Each is seen while the mouse is on its cell. Then press *Apply*. A name or a description counts at once, also in *Test outputs*. A line or a board
+  of a device counts after a restart; lines for stimulation and valves at once. A line that another output has is refused. Where all lines of a device are on one
+  board, another board counts for all of them.
+- *Add output*: a line of your own with a name, for whatever you connect, or a line that pyRIS knows and that has none yet. It is low except when you try it in
+  *Test outputs*. On the board of the stimulation it is also a module of the page *Stimulation*, where it gets its pulses. *Remove* asks once. What a device needs, such as the line of an LED,
+  goes only with the device (*Change setup* in the start window).
+- All of this, what the function generators are set to, and the two filters are kept in the open user profile: for this user on this setup. Without a profile they are in `settings.yaml` of the
+  setup. After a start nothing is on because of it. If somebody changes a cable, each profile that has a line of its own has to be changed too; the start window shows where a profile
+  differs from the setup.
+
 The Devices page has a card for each device, with its address and status, *Connect all*, and the log with INFO, WARN and ERROR.
 *Try untested devices…* is a checklist for devices that pyRIS has never been used with, and ends in a report: see [Untested devices](setups-and-devices.md#untested-devices).
 
-*Test outputs*, on the page *Channels*, switches light sources, shutters and trigger lines by hand to check the wiring. All of them go off when you leave the
-page or start Live or a recording.
+*Test outputs*, on the tab *Outputs*, switches light sources, shutters and trigger lines by hand to check the wiring. All of them go off with *All off*, when you
+leave the tab or the page, and before Live or a recording. To see an output at an input of the recorder, take the panel into a window of its own: it stays on
+as long as that is seen.
+
+Each output has a **function generator**: choose a wave in place of *Steady*, enter its numbers below, and press *Start*. Several outputs can run at the same time,
+each with its own wave. A changed number applies at once; all waves then begin anew together.
+
+| Output | Waves | Highest frequency | Shortest time high or low |
+|---|---|---|---|
+| Lights, camera triggers, markers | square, pulses | 1000 Hz | 0.1 ms |
+| Opto laser | square, pulses | 1000 Hz; 5 Hz if a shutter switches it | its shortest pulse; opening and closing time of the shutter |
+| Shutters | square, pulses | 5 Hz | its opening time, at least 20 ms |
+| pyRIS start trigger out | square, pulses | 1 Hz | 50 ms |
+| Galvos | sine, triangle; square, ramp up, ramp down | 100 Hz; 20 Hz | |
+
+- What is beyond these limits is refused. A galvo also stays within its voltage limit, and a square wave or ramp within its *Largest step*.
+- Each pulse of the start trigger starts a recording in every program that listens, as a real one does.
+- A board without a clock for its digital lines (USB-6001, USB-6009) gives waves of up to 5 Hz, timed by the computer.
+- Inputs have no function generator: the board only reads them.
+
+### Outputs that can do damage
+
+The outputs of a two-photon microscope, the lines for stimulation, the valves, and the outputs that you have added can damage a device or give a stimulus that nobody expects. Each of them is
+switched on only after two questions: a warning, which recommends to disconnect the line from everything (*I understand*), and *Are you sure you want to continue?* Enter and Escape mean no.
+You are asked again after you have left the page.
+
+- One of them at a time, and for 1 minute at most. All go off before Live, listening and a recording.
+- Not while the recorder listens, and not while a stimulation is armed.
+- Two-photon: the shutter opens only while the shutter of the laser is closed or its power is 0 %, because the beam stands still. Nothing else can be tried while a PMT is on. The mirrors of a
+  MEMS scan head are not in the panel, because a wave that is not made for them breaks them.
+
+| Output | Limits |
+|---|---|
+| Laser shutter | 5 Hz, its opening time |
+| Galvos | their voltage limit, 100 Hz; square and ramps 20 Hz |
+| Piezo | its voltage limits, sine or triangle, 5 Hz |
+| Monitor lines, TTL of the opto laser, own outputs at the scanner board | 5 Hz, 50 ms |
+| Stimulation, digital | 1000 Hz, 0.1 ms |
+| Stimulation with a current or a mirror, own analog outputs | 0.1 V |
+| Sound | one tone of 2 s, 0.1 V |
+| Valves | 5 Hz, never longer than *longest* on the page Training |
 
 ![Devices](screenshots/devices.png)
 
@@ -255,6 +311,9 @@ The files are only read.
 | Olympus | `.oib`, `.oif` with its folder | `.oif`: real files |
 | Femtonics (MESc, MES) | `.mesc`, and `.mes` of MES up to version 7 | `.mesc`: short real time series; everything else: made-up files |
 | Imaris | `.ims`, from version 5.5 on | files made by the tests |
+| PicoQuant (SymPhoTime, Leica and others) | `.ptu` with images, with [lifetimes](flim.md#lifetimes-in-the-data-viewer) | time series and single images: real files; z series: made by the tests |
+| Becker & Hickl (SPCM) | `.sdt` with images, with lifetimes | one and two boards: real files; several images of a board: made by the tests |
+| FLIMage | `.flim`, with lifetimes; at least 10 numbered files with one image each are one time series | two channels, `Linear`: real files; z series and other orders of the numbers: made by the tests |
 | Trodes (SpikeGadgets) | `.rec`: electrodes, digital and analog inputs, motion sensors | files made by the tests |
 | NWB | `.nwb`: image series, all signals with a time, trials | real files with signals; images: files made by the tests |
 
@@ -283,7 +342,8 @@ fMRI, EEG and results of DeepLabCut have [a page of their own](human-recordings.
 - **Trodes:** also recordings of loggers without a cable, once Trodes or its *DataLoggerGUI* has made a `.rec` file of them. The electrodes are named by their nTrode, `3-1` is the first one of
   nTrode 3; of the other inputs, those that were displayed in Trodes are there. A Trodes file has no images. Missing samples, as of a radio link, leave a gap at the right
   time, and a message says how many. A recording in several parts is opened part by part. Position tracking and spikes that Trodes keeps in files beside it are not shown.
-- **In the list,** a TIFF counts as a recording if it has more than one image. Figures and masks are left out.
+- **In the list,** a TIFF counts as a recording if it has more than one image. Figures and masks are left out. A `.ptu` counts if it has images; the photons that pyRIS has saved beside its
+  own images are not listed, *Open file* opens their recording.
 
 ## Borders between panels
 

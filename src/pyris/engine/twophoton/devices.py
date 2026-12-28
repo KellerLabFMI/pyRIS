@@ -12,6 +12,7 @@ import time
 import numpy as np
 
 from ..device import Driver
+from ..function_generator import TRAIN_S
 from . import lens
 from .scan import MIRRORS, RESONANT
 
@@ -80,6 +81,10 @@ def do_all(*steps) -> None:
 class Scanner(Device):
     """Mirrors, piezo and laser shutter: what follows the clock of the lines."""
 
+    testing = ""  # the output that is tried by hand (hand_tests.py): its place in the settings, such as scanner.shutter_line
+    test_problem = ""  # why its wave has ended
+    _test_ends = 0.0
+
     mirrors = (RESONANT,)
     problem = ""  # why it cannot go on; the acquisition then ends
     keeper = None  # of the holograms in this run (slm.py)
@@ -118,9 +123,38 @@ class Scanner(Device):
         """Of the monitor (flicker.py): off (lit all the time), flicker or dark. It goes on between the scans, until close()."""
         raise NotImplementedError
 
+    def test(self, key: str, wave: dict | None) -> None:
+        """One output of its board by hand, while nothing is scanned: high, or up and down by itself (function_generator.py). The one before ends."""
+        self.tests_off()
+        self.testing, self.test_problem, self._test_ends = key, "", time.monotonic() + TRAIN_S
+        try:
+            self._test(key, wave)
+        except Exception:
+            self.tests_off()
+            raise
+
+    def tests_off(self) -> None:
+        """Closed, dark, parked. Before each scan and before it closes."""
+        key, self.testing = self.testing, ""
+        if key:
+            self._test_off(key)
+
+    def test_over(self) -> bool:
+        """Ends it when its time is over or its wave has failed: also if nobody asks for it."""
+        if self.testing and (self.test_problem or time.monotonic() >= self._test_ends):
+            self.tests_off()
+            return True
+        return False
+
+    def _test(self, key, wave):
+        raise NotImplementedError
+
+    def _test_off(self, key):
+        raise NotImplementedError
+
     def close(self) -> None:
         if self.connected:
-            do_all(self.stop, lambda: self.resonance(False))
+            do_all(self.tests_off, self.stop, lambda: self.resonance(False))
         super().close()
 
 

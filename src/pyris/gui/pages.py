@@ -38,6 +38,18 @@ class _Inside(QtWidgets.QWidget):
         self.pages.setGeometry(self.rect())
 
 
+class Views(QtWidgets.QStackedWidget):
+    """The views of one page. It needs as much room as the open one: with that of Qt a page scrolls because of a view that is not seen."""
+
+    def __init__(self):
+        super().__init__()
+        self.currentChanged.connect(self.updateGeometry)
+
+    def minimumSizeHint(self) -> QtCore.QSize:
+        view = self.currentWidget()
+        return QtCore.QSize(0, 0) if view is None else view.minimumSizeHint().expandedTo(view.minimumSize())
+
+
 class Room(QtWidgets.QScrollArea):
     """The place of the pages in the window."""
 

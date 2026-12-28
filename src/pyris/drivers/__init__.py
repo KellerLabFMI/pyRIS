@@ -99,6 +99,7 @@ class Device:
     automatic: bool = True  # False: cannot be recognised, only used when a rig file names it
     settings: dict = field(default_factory=dict)  # section -> values; 'camera' is the entry of this camera
     what: str = ""  # what it is for, in one sentence
+    module: str = ""  # of a signal: the part of the setup that it comes from, for the filter of the page Channels
     tried: bool = False  # has pyRIS been used with a real one?
     electrodes: list = field(default_factory=list)  # of an amplifier for people: their places in the 10-20 system, in the order of its inputs
     entry: dict = field(default_factory=dict)  # of ENTRY_KINDS: {list of the rig file: the entry for it}

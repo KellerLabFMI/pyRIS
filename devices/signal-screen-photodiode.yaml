@@ -1,6 +1,7 @@
 name: "Photodiode at the screen"
 what: "Light of the virtual reality, for the true time of a stimulus"
 kind: signal
+module: Sensory stimuli
 entry:
   channels:
     name: "ScreenPhotodiode"  # as in the lab's .ach files: the analysis looks for it

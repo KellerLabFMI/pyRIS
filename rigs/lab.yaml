@@ -7,7 +7,7 @@
 # TODO: this is a DUMMY, a folder of pyRIS on this computer. Enter the real folder in lab-config; it must exist and be writable.
 user_folder: data/users_dummy_server
 
-# The page Backup. pyRIS calls primary_backup and check_backup of Calliopy and shows their log. As long as Calliopy does not have them, pyRIS copies and checks by
+# The backup on the page Recordings. pyRIS calls primary_backup and check_backup of Calliopy and shows their log. As long as Calliopy does not have them, pyRIS copies and checks by
 # itself, into storage_path. See src/pyris/engine/calliopy_backup.py.
 # true: only Calliopy, never pyRIS itself. If its functions are missing, nothing is copied and pyRIS says so.
 enforce_calliopy: false

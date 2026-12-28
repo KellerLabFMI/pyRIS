@@ -1,6 +1,7 @@
 name: "Hall sensor at the TMS coil"
 what: "Magnetic field, which shows the true time of a TMS pulse"
 kind: signal
+module: Stimulation
 entry:
   channels:
     name: "hallEffect_sensor"  # as in the lab's .ach files: the analysis looks for it

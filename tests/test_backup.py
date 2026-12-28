@@ -1,4 +1,4 @@
-"""Backup of recordings and its check (engine/backup.py), and the page Backup. The backup folders are folders of the test."""
+"""Backup of recordings and its check (engine/backup.py), and its panel on the page Recordings. The backup folders are folders of the test."""
 
 import json
 import os
@@ -284,12 +284,12 @@ def test_a_recording_that_is_left_out_is_not_noted_as_backed_up(lab):
     assert "S1-T350099" not in job.done and "S1-T350012" in job.done
 
 
-def test_buttons_and_log_on_the_page_backup(window, tmp_path):  # noqa: F811
-    w, p = window, window.backup.panel
+def test_buttons_and_log_on_the_page_recordings(window, tmp_path):  # noqa: F811
+    w, p = window, window.backup
     users.LAB_FILE.write_text(json.dumps({"storage_path": [str(tmp_path / "nas")]}), encoding="utf-8")
     (tmp_path / "nas").mkdir()
     p.by.setCurrentIndex(p.by.findData("pyris"))
-    w.show_page("Backup")
+    w.show_page("Recordings")
     put(tmp_path / "S1-T7_ch525.wid", b"images")
     put(tmp_path / "ids" / "0" / "7.json", b'{"experimenter": "Zoe", "mouse": "AB_1"}')
     w.pump(0.1)
@@ -488,7 +488,7 @@ def test_only_real_programs_ask_others(two, lab):
 
 # ------------------------------------------------------------------ the log
 def test_dots_and_errors_at_the_end(window, tmp_path):  # noqa: F811
-    w, p = window, window.backup.panel
+    w, p = window, window.backup
     nas = tmp_path / "nas"
     nas.mkdir()
     users.LAB_FILE.write_text(json.dumps({"storage_path": [str(nas)]}), encoding="utf-8")
@@ -498,7 +498,7 @@ def test_dots_and_errors_at_the_end(window, tmp_path):  # noqa: F811
     put(tmp_path / "ids" / "0" / "8.json", b'{"experimenter": "Zoe", "mouse": "AB_1"}')
     put(nas / "Zoe" / "AB_1" / "S1-T7_ch525.wid", b"other")
     p.by.setCurrentIndex(p.by.findData("pyris"))
-    w.show_page("Backup")
+    w.show_page("Recordings")
     p.backup_btn.click()
     until(lambda: w.pump(0.05) or p.backup_btn.isEnabled())
     doc, lines = p.log.document(), p.log.toPlainText().splitlines()
@@ -697,9 +697,9 @@ def page(window, tmp_path, tmp_path_factory, monkeypatch):  # noqa: F811
     def make(why, storage=True, **lab):
         users.LAB_FILE.write_text(json.dumps({**lab, **({"storage_path": str(nas)} if storage else {})}), encoding="utf-8")
         monkeypatch.setattr(calliopy_backup, "missing", lambda by: look(why))
-        window.backup.panel._fill()
-        window.show_page("Backup")
-        return window, window.backup.panel, nas
+        window.backup._fill()
+        window.show_page("Recordings")
+        return window, window.backup, nas
     return make
 
 
@@ -735,10 +735,7 @@ def test_calliopy_that_is_enforced_is_never_replaced(page):
     w, p, nas = page(NO_FUNCTIONS, enforce_calliopy=True)
     ended(w, p)
     assert [p.by.itemData(i) for i in range(p.by.count())] == ["explog", "calliopy"]
-    assert not p.backup_btn.isEnabled() and not p.check_btn.isEnabled() and "enforce_calliopy" in p.way.text() and NO_FUNCTIONS in p.backup_btn.toolTip()
-    p.back_up([7], lambda: None)
-    ended(w, p)
-    assert not list(nas.iterdir())
+    assert "configured correctly" in p.way.text() and "enforce_calliopy" in p.way.text() and NO_FUNCTIONS in p.way.text()
     with pytest.raises(ValueError):
         calliopy_backup.make("pyris", "backup", [w.cfg], Choice())
     assert not p.can_back_up()  # so closing does not ask for what cannot be done
@@ -751,7 +748,66 @@ def test_calliopy_that_is_enforced_is_never_replaced(page):
 def test_calliopy_that_only_lacks_the_explog_is_not_replaced(page):
     w, p, _ = page(calliopy_backup.NO_EXPLOG)
     ended(w, p)
-    assert not p.backup_btn.isEnabled() and "Calliopy without ExpLog" in p.way.text()
+    assert "Calliopy without ExpLog" in p.way.text() and p.way_now() == "explog"
+
+
+@pytest.mark.parametrize("what", ("backup", "check"))
+def test_the_user_is_asked_to_check_an_enforced_calliopy(page, monkeypatch, what):
+    from PySide6 import QtWidgets
+    w, p, nas = page(NO_FUNCTIONS, enforce_calliopy=True)
+    asked, made, answers = [], [], ["Check again", "Cancel", "Check again"]
+
+    def press(box):
+        asked.append(f"{box.text()} {box.informativeText()}")
+        answer = answers.pop(0)
+        if not answers:
+            monkeypatch.setattr(calliopy_backup, "missing", lambda by: "")  # the user has corrected it
+        monkeypatch.setattr(QtWidgets.QMessageBox, "clickedButton", lambda self: next(b for b in self.buttons() if b.text() == answer))
+        return 0
+    monkeypatch.setattr(QtWidgets.QMessageBox, "exec", press)
+    monkeypatch.setattr(backup_links, "job", lambda what, *a, by, **k: made.append((what, by)) or Job("check", w.all_settings(), Choice(stacks=[range(7, 8)])))
+    ended(w, p)
+    button = p.backup_btn if what == "backup" else p.check_btn
+    button.click()
+    ended(w, p)
+    assert len(asked) == 2 and all(NO_FUNCTIONS in t and "configured correctly" in t and "calliopy_python" in t for t in asked)
+    assert not made and "Nothing was" in p.status.text() and button.isEnabled() and not list(nas.iterdir())
+    button.click()
+    ended(w, p)
+    assert len(asked) == 3 and made == [(what, "explog")] and not p.way.isVisible()
+    p._found["explog"] = NO_FUNCTIONS  # else closing the window asks about the recording
+
+
+@pytest.mark.parametrize("enforced", (False, True))
+def test_both_buttons_call_calliopy_and_show_its_log(window, calliopy, tmp_path, monkeypatch, enforced):  # noqa: F811
+    """Without a stand-in for anything of pyRIS: the panel finds Calliopy, calls it in its process and shows what it logs."""
+    w, p, (a, _) = window, window.backup, calliopy[2]
+    lab = json.loads(users.LAB_FILE.read_text(encoding="utf-8"))
+    users.LAB_FILE.write_text(json.dumps({**lab, "enforce_calliopy": enforced}), encoding="utf-8")
+    put(tmp_path / "S1-T7_ch525.wid", b"images")
+    p._fill()
+    w.show_page("Recordings")
+    monkeypatch.setitem(w.cfg, "_path", calliopy[0]["_path"])  # the settings of a setup, so that its folders are in the list for Calliopy
+    monkeypatch.setattr(p, "can_back_up", lambda: False)  # else closing the window asks about the recording
+    for button, what in ((p.backup_btn, "backup"), (p.check_btn, "check")):
+        ended(w, p)
+        button.click()
+        ended(w, p)
+        assert "one is there" in p.log.toPlainText(), (p.way.text(), p.log.toPlainText())
+        assert json.loads((a / "asked.json").read_text())[0] == what and "one is there" in p.log.toPlainText(), p.log.toPlainText()
+        assert not (a / "Zoe").exists() and "pyRIS makes" not in p.log.toPlainText()
+
+
+def test_the_buttons_are_on_the_recordings_page_of_every_window(window):  # noqa: F811
+    w = window
+    w.show_page("Recordings")
+    w.pump(0.2)
+    assert w.pages.currentWidget().isAncestorOf(w.backup) and w.backup.log.isVisible() and w.session.table.isVisible()
+    assert "Backup" not in w.PAGES
+    w.backup.paths_btn.click()
+    w.pump(0.1)
+    assert w.backup.paths.isVisible()
+    w.backup.paths.close()
 
 
 @pytest.mark.parametrize("answer", ("Cancel", "Choose folder…"))
@@ -786,7 +842,7 @@ def test_the_question_before_closing(window, tmp_path, monkeypatch, answer):  # 
     w, nas, asked = window, tmp_path / "nas", []
     nas.mkdir()
     users.LAB_FILE.write_text(json.dumps({"storage_path": [str(nas)], "backup_by": "pyris"}), encoding="utf-8")
-    w.backup.panel.by.setCurrentIndex(w.backup.panel.by.findData("pyris"))
+    w.backup.by.setCurrentIndex(w.backup.by.findData("pyris"))
     put(tmp_path / "S1-T7_ch525.wid", b"images")
     put(tmp_path / "ids" / "0" / "7.json", b'{"experimenter": "Zoe", "mouse": "AB_1"}')
 

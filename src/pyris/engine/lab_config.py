@@ -81,7 +81,7 @@ LAB = """# What holds for all setups of this lab. It comes over rigs/lab.yaml of
 # The page Quests: images, answers and networks.
 # quest_folder: '//server/share/pyris-quests'
 
-# The page Backup. pyRIS calls primary_backup and check_backup of Calliopy; as long as Calliopy does not have them, pyRIS copies and checks by itself.
+# The backup on the page Recordings. pyRIS calls primary_backup and check_backup of Calliopy; as long as Calliopy does not have them, pyRIS copies and checks by itself.
 # true: only Calliopy, never pyRIS itself. If its functions are missing, nothing is copied and pyRIS says so.
 # enforce_calliopy: true
 # Where pyRIS itself copies the recordings to: <folder>/<user>/<mouse>. One folder, or a list of them.

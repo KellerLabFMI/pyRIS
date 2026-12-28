@@ -20,6 +20,7 @@ from ...engine.vr import host
 from .. import theme
 from ..auxrec.page import tabs_of
 from ..detach import seen
+from ..pages import Views
 from ..shutdown_panel import shut_down
 from ..startup_panel import start_up
 
@@ -47,7 +48,7 @@ def _as_page(window) -> None:
     window.body.insertWidget(window.body.indexOf(window.toolbar), tabs_of(window))
 
 
-class _Part(QtWidgets.QStackedWidget):
+class _Part(Views):
     """What is open of one setup, or why nothing is."""
 
     def __init__(self):
@@ -105,16 +106,12 @@ class VRPage(QtWidgets.QWidget):
         self.screen.activated.connect(self._changed)
         row.addWidget(theme.label("Screen of the mouse"))
         row.addWidget(self.screen)
-        self.tabs = QtWidgets.QTabBar()
-        self.tabs.setDrawBase(False)
-        self.tabs.setExpanding(False)
-        for words in PARTS:
-            self.tabs.addTab(words)
+        self.tabs = theme.Tabs(*PARTS)
         row.addSpacing(SIZE["padding"])
         row.addWidget(self.tabs)
         row.addStretch(1)
         lay.addLayout(row)
-        self.stack = QtWidgets.QStackedWidget()
+        self.stack = Views()
         self.parts = [_Part() for _ in PARTS]
         for p in self.parts:
             self.stack.addWidget(p)

@@ -8,12 +8,14 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE
 
+from ...drivers import catalogue
 from ...engine.auxrec.settings import START_IN
 from ...engine.config import save_overrides
 from ...engine.ephys.device import usual_channels
 from ...engine.ephys.settings import UNITS, check, kind, of_person
 from .. import tables, theme
-from ..borders import SIDE, UP, Borders
+from ..borders import SIDE, Borders
+from ..in_out import DEVICE_TIP, InOut
 from ..input_tests import InputTests
 from .devices_page import OutputTests
 
@@ -42,20 +44,23 @@ class ChannelsPage(QtWidgets.QWidget):
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         columns = Borders(SIDE, "columns")
-        lay.addWidget(columns)
         panel = columns.add(theme.Panel("Channels"), share=1)
-        right = columns.add(Borders(UP, "tests"), 500)
-        self.inputs = right.add(InputTests(engine, self._read, "Changed channels: after a restart."), share=1)
+        self.inputs = columns.add(InputTests(engine, self._read, "Changed channels: after a restart."), 460)
         self.tests = OutputTests(engine)
-        if self.tests.rows:
-            right.add(self.tests)
+        self.parts = InOut((engine,), columns, self.tests if self.tests.rows else None, 580)
+        lay.addWidget(self.parts)
         panel.body.addWidget(theme.label(
             "In the order in which they are in the file. " + (PERSON if self._person else WORDS[self.kind]), wrap=True))
         self.table = QtWidgets.QTableWidget()
-        tables.set_up(self.table, [words for _, words in self.columns], numbers=("Units per volt", "Gain"))
+        tables.set_up(self.table, [*(words for _, words in self.columns), "Device"], numbers=("Units per volt", "Gain"))
         self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
         for c, width in enumerate((200, 160, 90, 130, 110)[:len(self.columns)]):
             self.table.setColumnWidth(c, width)
+        self.at_device = len(self.columns)  # shown beside the input
+        self.device = catalogue.device_of(self.cfg, self.kind) or "not entered"
+        self.table.horizontalHeaderItem(self.at_device).setToolTip(DEVICE_TIP)
+        self.table.horizontalHeader().moveSection(self.at_device, 2)
+        self.table.setColumnWidth(self.at_device, 200)
         panel.body.addWidget(self.table, 1)
         self.boxes = {}
         trigger = QtWidgets.QHBoxLayout()
@@ -123,6 +128,10 @@ class ChannelsPage(QtWidgets.QWidget):
         for c, (key, _) in enumerate(self.columns):
             value = (channel or self.new).get(key)
             self.table.setItem(r, c, QtWidgets.QTableWidgetItem("" if value is None else f"{value:g}" if key in NUMBERS else str(value)))
+        device = QtWidgets.QTableWidgetItem(self.device)
+        device.setFlags(device.flags() & ~QtCore.Qt.ItemFlag.ItemIsEditable)
+        device.setToolTip(self.device)
+        self.table.setItem(r, self.at_device, device)
         if channel is None:
             self.table.setCurrentCell(r, 0)
 
