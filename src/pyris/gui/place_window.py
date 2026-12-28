@@ -400,9 +400,11 @@ class PlaceWindow(LayWindow):
 
     def _enable(self) -> None:
         ready = self._work is None and bool(self._images)
+        named = self._rec is not None and bool(self._rec.mouse)
         self.find_btn.setEnabled(ready and self._can_find())
         self.find_btn.setToolTip("By the network of your lab, or, without one or if it is not sure, by the blood vessels to its place in an earlier recording of this animal. Check it afterwards" if self._can_find() else
-                                 "It was not used in a recording of this animal yet, and there is no network for this template. Place it by hand: the next recording begins from there")
+                                 "There is no network for this template. Place it by hand" + (": the next recording of this animal begins from there" if named else
+                                 ". The next recording can begin from there only if the mouse ID was entered when recording"))
         for b in (self.which, self.file_btn, *self.tools.values()):
             b.setEnabled(ready)
         self.use_btn.setEnabled(ready and self.lies is not None)

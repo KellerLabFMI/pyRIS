@@ -248,6 +248,8 @@ def test_the_same_animal_again(tmp_path):
     before.keep("rig", "M3", "S1-T5", np.kron(brain(), np.ones((4, 4))), "Plain", plain, lies * (4, 4, 4, 4, 1))
     (large,) = before.of("rig", "M3", "Plain", plain)
     assert max(large.image.shape) <= 1024 and np.allclose(large.on(np.kron(brain(day), np.ones((4, 4))), "Plain", plain) / (4, 4, 4, 4, 1), now, atol=1.5)
+    before.keep("rig", "", "S1-T9", brain(), "Grid", grid, lies)  # without a name: neither kept nor compared
+    assert not list(before.FOLDER.glob("*S1-T9*")) and before.of("rig", "", "Grid", grid) == []
     for k in range(2, 7):
         before.keep("rig", "M1", f"S1-T{k}", brain(), "Grid", grid, lies)
         time.sleep(0.02)
@@ -264,7 +266,10 @@ def test_the_window_puts_it_there_again(monkeypatch, opened):
     monkeypatch.setattr(coregister, "find", lambda first, other, stop, step: coregister.Found(shift, 0.8, 0.5, True))
     page = opened
     w = ready(page)
-    assert not w.find_btn.isEnabled()
+    assert not w.find_btn.isEnabled() and "mouse ID" in w.find_btn.toolTip()
+    w.use_btn.click()
+    assert not list(before.FOLDER.glob("*.npz"))  # nobody knows whose brain it is
+    monkeypatch.setattr(type(page._rec), "mouse", property(lambda self: "M1"))
     grid = [c.title for c in w._choices()].index(next(c.title for c in auto_rois.ready() if "818" in c.title))
     w.which.setCurrentIndex(grid)
     w._chosen_by_hand()

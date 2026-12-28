@@ -194,7 +194,7 @@ are laid on the first one, so their counts are averages of neighbouring pixels; 
 - **By a network:** answer a quest [Place a template](quests.md#place-a-template) and train it. Its template then comes first in the list and is placed when the window opens.
 - **As in an earlier recording:** without a network, or if it is not sure. If a template was used in a recording of the same animal on this computer, it is placed there again by the blood vessels, also another
   template. An error made then is repeated, so check it. If the vessels do not fit clearly, nothing is moved. For this pyRIS keeps a mean image and the place in `data/placed_templates`. Enter the mouse ID when you
-  record: without it only the last three recordings of the setup that have none either are compared.
+  record: without it nothing is kept or compared, because the vessels of two animals can look alike by chance.
 - **By hand:** also for a template that comes with pyRIS, or a file (*Open*). Drag it, then hold Shift and drag to turn and enlarge it around the cross. The buttons, the arrow keys, and
   *Take back* (Backspace) are for small steps. Space hides the outlines for a moment.
 - **Another template** goes to the same place of the brain as the one before, so one is placed and all can be used. For this both need their real size and a mark for bregma or lambda, as those that come with pyRIS

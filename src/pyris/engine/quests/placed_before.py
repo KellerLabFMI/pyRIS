@@ -65,7 +65,9 @@ def _files(setup: str, mouse: str) -> list[Path]:
 
 
 def keep(setup: str, mouse: str, base: str, image: np.ndarray, title: str, rois: template.Template, placed) -> None:
-    """OSError: it could not be written."""
+    """Not without the name of the animal, see of(). OSError: it could not be written."""
+    if not mouse:
+        return
     small, by = small_enough(image)
     low, high = float(small.min()), float(small.max())
     placed = np.asarray(placed, float) / (*[by] * 4, 1)
@@ -79,8 +81,10 @@ def keep(setup: str, mouse: str, base: str, image: np.ndarray, title: str, rois:
 
 
 def of(setup: str, mouse: str, title: str, rois: template.Template) -> list[Before]:
-    """Those in which this template has a place, the newest first. Of a recording that does not name its animal: the last ones of the setup that do not either."""
+    """Those in which this template has a place, the newest first. None for a recording that does not name its animal: the vessels of two animals can look alike by chance, so they alone do not say that it is the same one."""
     out = []
+    if not mouse:
+        return out
     try:
         files = _files(setup, mouse)
     except OSError:
