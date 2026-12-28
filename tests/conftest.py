@@ -251,3 +251,13 @@ def own_trust(tmp_path_factory):
         patch.setattr(lab_shared, "_trouble", "")
         yield folder
     os.environ.pop(config.SIGNED, None)
+
+
+@pytest.fixture
+def own_marks(tmp_path, monkeypatch):
+    """The environment for a program that a test starts: what it leaves for the others on the computer (accounts.py) is in tmp_path, and is looked for there."""
+    from pyris.engine import alone
+    common = tmp_path / "pyRIS" if sys.platform == "win32" else tmp_path
+    common.mkdir(exist_ok=True)
+    monkeypatch.setattr(alone, "FOLDER", common / "pyris_alone")
+    return {**os.environ, **dict.fromkeys(("TMPDIR", "TEMP", "TMP", "PROGRAMDATA"), str(tmp_path))}

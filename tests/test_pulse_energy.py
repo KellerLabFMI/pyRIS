@@ -160,6 +160,7 @@ def engine(tmp_path):
     few_pulses(c, max_power_mw=75.0)
     e = TwoPhotonEngine(c)
     e.wait_ready()
+    settle(e, lambda: "z_fine" in e.position())  # the stage says it a moment later
     e.cfg["_power_curves"] = {930.0: [[0, 0.0], [100, 100.0]]}
     yield e
     e.shutdown()
