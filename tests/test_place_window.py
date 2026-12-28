@@ -188,7 +188,7 @@ def test_electrodes_come_first(monkeypatch, lab, opened, trained):
         monkeypatch.setattr(sources, "shared_folder", lambda: (None, False))
     monkeypatch.setattr(electrodes, "find", lambda image, at, stop, step: electrodes.Place(20 + 1j, 120 + 90j, 30, 0.01))
     w = ready(opened)
-    assert "by the electrodes" in w.status._label.text() and "Left and right" in w.status._label.text()
+    assert "proposal, by the electrodes" in w.status._label.text() and "Left and right" in w.status._label.text()
     assert np.allclose(w.lies, electrodes.on(np.zeros((9, 9)), w.rois))
     monkeypatch.setattr(electrodes, "find", lambda *a: None)  # as if they were not seen
     w.find_btn.click()

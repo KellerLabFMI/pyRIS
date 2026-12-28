@@ -2,7 +2,7 @@
 without vessels, which the electrodes hide.
 
 The pattern of dark discs is looked for in many sizes and directions, then laid on the middles of the discs that are there. Front and back follow from the pattern, which is narrow in front; left
-and right do not, because it is the same in a mirror. That the grid of the brain follows from it assumes that the probe was put with its zero on bregma.
+and right do not, because it is the same in a mirror. That the grid of the brain follows from it assumes that the probe was put with its zero on bregma, which nothing in the image proves: it is a proposal.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from . import recipe, template
 from .own_making import smaller
 
 PROBE = REPO_ROOT / recipe.FOLDER / "eeg_electrodes.yaml"
-FEWEST, FARTHEST = 0.9, 0.06  # share of the electrodes that are seen at their place, and their median distance in mm. In 25 recordings with a probe at worst 0.97 and 0.03, in 64 without at best 0.87 and 0.115
+FEWEST, FARTHEST = 0.9, 0.06  # share of the electrodes that are seen at their place, and their median distance in mm. In 25 recordings with a probe at worst 0.97 and 0.028, in 64 without at best 0.87, and 0.09 for those with many
 SIDE = 700  # px: larger images are made smaller, by whole numbers
 SIZES = np.arange(75, 126, 5) / 1200  # px per mm that are tried, for an image whose longer side is 1: it shows 10 to 16 mm
 TURNS = np.radians(np.r_[np.arange(-18, 19, 6), np.arange(162, 199, 6)])  # the front up or down, and a little turned

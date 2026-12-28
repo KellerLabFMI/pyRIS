@@ -2268,8 +2268,8 @@ to use it: `quests.md`.
   *Areas:* `brainmap.named_areas` joins the outlines of the map with the names of the squares in `regions_grid.csv` by majority, on the computer of the lab. Areas without a square have no name and are left out, not
   guessed. `template.carried` keeps the place on the brain from one template to the next, by bregma if both have it.
   *Electrodes* (`electrodes.py`): the dark discs of the EEG probe are looked for before everything else, for any template with a place on the brain. The pattern is tried in 11 sizes and 14 directions on a darkness map of the
-  image (at most 700 px), the best eight are laid on the middles of the discs. It counts from 90 % of the electrodes at a median distance of at most 0.06 mm: 25 recordings with a probe had at least 97 % at 0.03 mm, 64
-  without at best 87 % at 0.115 mm (the limits were chosen on these same recordings). The zero of the probe is taken for bregma. Left and right cannot be told: the pattern is symmetric.
+  image (at most 700 px), the best eight are laid on the middles of the discs. It counts from 90 % of the electrodes at a median distance of at most 0.06 mm: 25 recordings with a probe had at least 97 % at 0.028 mm, 64
+  without at best 87 %, and 25 of 30 at 0.09 mm (the limits were chosen on these same recordings). The zero of the probe is taken for bregma, which the image does not prove, so the window calls it a proposal. Left and right cannot be told: the pattern is symmetric.
   *The same animal again* (`placed_before.py`): `coregister.find` lays the earlier mean image on the new one, if there is no network or it is not sure: the network comes first, because it does not repeat an
   error that somebody made before. The vessels have to agree better than for two channels of one recording, because it may be another animal (`ALIKE`, `AHEAD`). A place that was only carried over is not kept as a new one, or errors would
   add up from day to day.

@@ -335,7 +335,7 @@ class PlaceWindow(LayWindow):
             before, found = got
             if before is electrodes:
                 self._put(found)
-                self.said("ok", "Placed by the electrodes of the EEG probe, as if its zero is on bregma. Left and right cannot be told from them: check them, and mirror it if needed")
+                self.said("warning", "Only a proposal, by the electrodes of the EEG probe: right only if its zero was put on bregma. Left and right cannot be told from them. Check both")
             elif before is not None:
                 self._put(found)
                 self._carried = self.lies
