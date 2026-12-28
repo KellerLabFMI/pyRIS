@@ -23,7 +23,7 @@ def test_those_of_pyris():
     count = {p.name: len(template.read(p).names) for p in ready.values() if p.is_relative_to(REPO_ROOT)}
     assert count == {"14_regions.yaml": 14, "cortex_grid.yaml": 818, "eeg_electrodes.yaml": 30, "eeg_rings.yaml": 120, "round_window.yaml": 284}
     places = recipe.read(REPO_ROOT / recipe.FOLDER / "14_regions.yaml").places
-    assert {n: (x, y) for n, x, y in places.at} == brainmap.REGIONS
+    assert {n: (x, y) for n, x, y in places.at} == {p.name: (p.ml, p.ap) for p in brainmap.places_of(brainmap.FOURTEEN)}
     grid = template.read(REPO_ROOT / recipe.FOLDER / "cortex_grid.yaml")
     lam, bregma = (dict(grid.marks)[n] for n in ("Lambda", "Bregma"))
     assert (lam[1] - bregma[1]) * grid.mm / 2 == pytest.approx(4.2, abs=0.01)  # bregma is above, at its real distance
