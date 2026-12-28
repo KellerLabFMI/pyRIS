@@ -17,7 +17,7 @@ from labstyle import SIZE
 from ..engine.coregister import Stopped, after
 from ..engine.quests import look
 from . import theme
-from .image_panel import _DrawBox, view_flip
+from .image_panel import _DrawBox
 from .lut_strip import LutStrip
 
 LOOK_MS = 60
@@ -51,12 +51,6 @@ class Light(LutStrip):
     def paint(self, item: pg.ImageItem) -> None:
         item.setLookupTable(self.hist.getLookupTable)
         item.setLevels(self.levels())
-
-
-def transform(placed) -> QtGui.QTransform:
-    p, q, x, y, mirrored = (float(v) for v in placed)
-    side = -1 if mirrored else 1
-    return QtGui.QTransform(side * p, side * q, -q, p, x, y)
 
 
 class LayWindow(QtWidgets.QWidget):
@@ -139,6 +133,7 @@ class LayWindow(QtWidgets.QWidget):
         self.activateWindow()
         if rec is not self._rec:
             self._take(rec)
+        self._look_as_page()
         self.timer.start(LOOK_MS)
 
     @property
@@ -150,8 +145,9 @@ class LayWindow(QtWidgets.QWidget):
 
     def _look_as_page(self) -> None:
         """Up is where it is up in the data viewer."""
-        self.vb.invertX(view_flip(self.cfg)[0])
-        self.vb.invertY(not view_flip(self.cfg)[1])
+        flip = self.page.panels[0].flip
+        self.vb.invertX(flip[0])
+        self.vb.invertY(not flip[1])
 
     def _put_mark(self) -> None:
         self.mark.setPen(pg.mkPen(theme.current().accent, width=2))
@@ -227,7 +223,7 @@ class LayWindow(QtWidgets.QWidget):
             self._by_move(np.array([1.0, 0.0, 2 * self.pin.real, 0.0, 1.0]))
 
     def _arrow(self, way: complex) -> None:
-        flip = view_flip(self.cfg)
+        flip = self.page.panels[0].flip
         way = complex(-way.real if flip[0] else way.real, -way.imag if flip[1] else way.imag) * PIXELS
         self._by_move(np.array([1.0, 0.0, way.real, way.imag, 0.0]), "arrow")
 

@@ -540,7 +540,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.outlines_btn.setToolTip("The images with or without the ROIs on them. Their traces stay")
         self.outlines_btn.clicked.connect(self._hide_outlines)
         self.hands = RoiHands(self, self._shown_regions, lambda: None if self.outlines_btn.isChecked() else self.chosen, self._clicked, lambda i, r: self._change_region(i, self._as_shown(r, back=True)),
-                              self._delete_region, self._clicked_twice, self._on_first)
+                              self._delete_region, self._clicked_twice)
         for w in (*self.shape_btns.values(), self.delete_btn, self.delete_all_btn, self.outlines_btn):
             row.addWidget(w)
         self.depths_btn = QtWidgets.QPushButton(AS_DEPTHS)
@@ -925,10 +925,12 @@ class PlaybackPage(QtWidgets.QWidget):
         w, h = (rec.movies[0].width, rec.movies[0].height) if n else (0, 0)
         while len(self.panels) < n:
             panel = ImagePanel("", (w, h), vertical_lut=True)
-            panel.roi_drawn.connect(partial(self._region_drawn, panel=panel))
-            panel.polygon_drawn.connect(partial(self._polygon_drawn, panel=panel))
+            panel.roi_drawn.connect(self._region_drawn)
+            panel.polygon_drawn.connect(self._polygon_drawn)
             panel.color_chosen.connect(self.color_chosen)
             panel.flyback_wanted.connect(self._show_flyback)
+            panel.offer_flips()
+            panel.flip_wanted.connect(partial(self._flip, panel))
             self.hands.add(panel)
             self.panels.append(panel)
             self.images.add(panel, share=1, at=len(self.panels) - 1)  # the behaviour cameras are on the right
@@ -945,8 +947,8 @@ class PlaybackPage(QtWidgets.QWidget):
                 panel.set_top_count(m.top_count)
                 self._place(panel, m)
                 panel.reset.reset()
-                panel.set_flip(*(view_flip(self.engine.cfg) if rec.other is None else (False, False)))  # the flips are those of this setup
                 self._name_plots(k)
+        self._lay_channels()
         for strip in (*self.stim_strips.values(), *self.event_strips.values()):
             strip.set_rows([])
         self.files.set_files([], "Looking for them")
@@ -1285,7 +1287,7 @@ class PlaybackPage(QtWidgets.QWidget):
         skip = rec.movies[0].skip  # the thumbnail begins below the flyback, too
         if place and skip:
             place, full = (place[0], place[1] - skip, *place[2:]), (full[0], full[1] - skip)
-        self.thumb.set_flip(*view_flip(self.engine.cfg))
+        self.thumb.set_flip(*self.panels[0].flip)
         self.thumb.clear()
         self.thumb.set_roi(place, full, rec.movies[0].aspect)
         self.thumb.setVisible(place is not None)  # older files do not say where the region was
@@ -1628,9 +1630,9 @@ class PlaybackPage(QtWidgets.QWidget):
                 text = f"There are other signals and stimulation of this recording: Show traces. {text}"
         self.hint.setText(text)
 
-    def _region_drawn(self, shape, x0, y0, x1, y1, panel=None):
+    def _region_drawn(self, shape, x0, y0, x1, y1):
         region = dragged(self._next_name(), shape, x0, y0, x1, y1, self._rec.layer, self.panels[0].aspect)
-        self._add_region(self._as_shown(self._from(panel, region), back=True))
+        self._add_region(self._as_shown(region, back=True))
 
     # ------------------------------------------------------------------ cameras with a light path of their own (engine/coregister.py)
     def _other_cameras(self) -> bool:
@@ -1644,23 +1646,37 @@ class PlaybackPage(QtWidgets.QWidget):
     def words_of(self, suffix: str) -> str:
         return channel_words(self.engine.cfg, suffix)
 
-    def _placed(self, panel):
-        """Movie.placed of what this panel shows."""
-        k = self.panels.index(panel) if panel in self.panels else 0
-        return self._rec.movies[k].placed if self._rec is not None and k < len(self._rec.movies) else None
+    def _lay_channels(self) -> None:
+        """Each channel as the first one lies, so that the same place of the brain is at the same place of each image, and an ROI has the same outline in all."""
+        for k, (p, m) in enumerate(zip(self.panels, self._rec.movies)):
+            aligned = m.placed is not None
+            p.lay(coregister.back(m.placed) if aligned else None)
+            p.set_flip(*self._flip_of(0 if aligned else k))
+            seen = self._rec.movies[0] if aligned else m
+            if p.sensor_size != (seen.width, seen.height):
+                p.set_sensor_size(seen.width, seen.height)
+                self._place(p, seen)
+        if self._rec.movies:
+            self.thumb.set_flip(*self.panels[0].flip)
 
-    def _from(self, panel, region: Region) -> Region:
-        """What was drawn on the image of this panel, on that of the first channel."""
-        placed = self._placed(panel)
-        return region if placed is None else region.on(coregister.back(placed))
+    def _flip_key(self, k: int) -> str:
+        return f"{self._rec.meta.get('rig') or ''}/{self._rec.movies[k].suffix}"
 
-    def _on_first(self, panel, x: float, y: float) -> tuple[float, float]:
-        """The same place on the image of the first channel."""
-        placed = self._placed(panel)
-        if placed is None:
-            return x, y
-        z = complex(coregister.moved(complex(x, y), coregister.back(placed)))
-        return z.real, z.imag
+    def _flip_of(self, k: int) -> tuple[bool, bool]:
+        """As the user has flipped this channel, else as this setup shows its images."""
+        chosen = self.engine.cfg["display"].get("flips", {}).get(self._flip_key(k))
+        if isinstance(chosen, (list, tuple)) and len(chosen) == 2:
+            return bool(chosen[0]), bool(chosen[1])
+        return view_flip(self.engine.cfg) if self._rec.other is None else (False, False)
+
+    def _flip(self, panel, left_right: bool, top_bottom: bool) -> None:
+        """This channel, for all recordings of its setup. Channels that are aligned lie as the first one, so all of them are flipped."""
+        k = self.panels.index(panel)
+        if self._rec is None or k >= len(self._rec.movies):
+            return
+        k = 0 if self._rec.movies[k].placed is not None else k
+        self.engine.cfg["display"].setdefault("flips", {})[self._flip_key(k)] = [left_right, top_bottom]
+        self._lay_channels()
 
     def _show_align(self):
         if self.align_window is None:
@@ -1675,6 +1691,7 @@ class PlaybackPage(QtWidgets.QWidget):
         """From now on the ROIs lie at the same place of the brain in each channel. It is kept beside the recording."""
         rec, first = self._rec, self._rec.movies[0].suffix
         self.player.align(channels)
+        self._lay_channels()
         self._draw_regions()
         self._drawn_state = None
         try:
@@ -1751,11 +1768,11 @@ class PlaybackPage(QtWidgets.QWidget):
     def _next_name(self):
         return next_name([r for rs in (self.regions, *self._other_layers.values()) for r in rs if not _was_found(r)])
 
-    def _polygon_drawn(self, corners, panel=None):
+    def _polygon_drawn(self, corners):
         if len(corners) < 3:
             self.hint.setText("A polygon needs at least 3 corners. Click them on the image, double click the last.")
             return
-        self._add_region(self._as_shown(self._from(panel, Region.polygon(self._next_name(), corners, self._rec.layer)), back=True))
+        self._add_region(self._as_shown(Region.polygon(self._next_name(), corners, self._rec.layer), back=True))
 
     def _add_region(self, region):
         if not self._n_pixels(region):
@@ -1861,8 +1878,7 @@ class PlaybackPage(QtWidgets.QWidget):
         regions = [] if self.outlines_btn.isChecked() else self._shown_regions()
         for p in self.panels:
             # while drawing, regions stay where they are, so that a new one can start inside another
-            placed = self._placed(p)
-            p.set_targets(regions if placed is None else [r.on(placed) for r in regions], self.chosen, editable=self._drawing is None and placed is None, on_moved=self._region_moved)
+            p.set_targets(regions, self.chosen, editable=self._drawing is None, on_moved=self._region_moved)
 
     # ------------------------------------------------------------------ traces
     def _draw_traces(self):

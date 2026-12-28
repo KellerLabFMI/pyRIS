@@ -21,7 +21,8 @@ from ..engine.coregister import SAME, after, back
 from ..engine.quests import look
 from ..engine.quests.own_making import mean_of_movie
 from . import theme
-from .lay_window import LayWindow, Light, transform
+from .image_panel import transform
+from .lay_window import LayWindow, Light
 
 TWO = ("green", "magenta")  # if both channels have the same colour
 
@@ -121,7 +122,6 @@ class AlignWindow(LayWindow):
             self.channel.addItem(self.page.words_of(m.suffix))
         self.channel.setVisible(len(rec.movies) > 2)
         self.channel.blockSignals(False)
-        self._look_as_page()
         for item in self.items:
             item.clear()
         colors = [theme.channel_color(self.cfg, m.suffix) for m in rec.movies]

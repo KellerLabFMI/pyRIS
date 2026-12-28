@@ -210,6 +210,8 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 - **Traces in the data viewer:** the panel under the images opens with the first ROI and goes with the last one, so that the images have the room. *Hide traces* and
   *Show traces* close and open it at any time, for example to see the stimulation without an ROI. It stays closed for a z series without a time series, and is lower
   for one with. A recording without images always has it.
+- **Flip an image:** the two buttons at the right above each image turn it over, left to right or top to bottom. Only the view: files and traces stay as they are. It is kept for this channel
+  of the setup. Aligned channels are flipped together.
 - **Channels of several cameras** (button *Align channels*, widefield): puts them over each other, so that an ROI lies at the same place of the brain in each. See
   [Align the channels](widefield.md#align-the-channels).
 - **Auto ROIs of a widefield recording:** a grid or another template of ROIs, placed by a network of your lab or by hand. See [Auto ROIs](widefield.md#auto-rois).

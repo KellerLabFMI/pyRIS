@@ -198,7 +198,7 @@ def drag(window, start, now, ended=True):
 
 def test_aligned_by_itself_checked_and_used(opened, recorded):
     page = opened
-    page._region_drawn("circle", 120, 200, 129, 200, page.panels[0])
+    page._region_drawn("circle", 120, 200, 129, 200)
     page.align_btn.click()
     w = page.align_window
     until(lambda: w._images and w._work is None)
@@ -208,16 +208,26 @@ def test_aligned_by_itself_checked_and_used(opened, recorded):
     first, channels = c.read(c.file_of(recorded, "S1-T1"))
     assert first == "ch525" and off(channels["ch610"], TRUE) < 2 and "automatic" in c.file_of(recorded, "S1-T1").read_text()
     region = page.regions[0]
-    z = complex(c.moved(complex(region.x, region.y), page._rec.movies[1].placed))
-    item = page.panels[1].overlays[0]
-    assert item.pos().x() + region.radius == pytest.approx(z.real, abs=1)
-    page._region_drawn("circle", z.real, z.imag, z.real + 9, z.imag, page.panels[1])  # drawn on the other image: the same place
-    assert (page.regions[1].x, page.regions[1].y) == pytest.approx((region.x, region.y), abs=0.1)
+    # the second channel is shown as the first one lies: its outlines are at the same place, and there is the same place of the brain
+    a, b = page.panels[0], page.panels[1]
+    assert a.overlays[0].pos() == b.overlays[0].pos() and b.flipped.text() == "View aligned" and b.flipped.isVisible() and not a.flipped.isVisible()
+    until(lambda: b._frame is not None)
+    from PySide6 import QtCore
+    z = complex(c.moved(120 + 200j, page._rec.movies[1].placed))
+    there = b.img.mapToParent(QtCore.QPointF(z.real / b._step, z.imag / b._step))
+    assert (there.x(), there.y()) == pytest.approx((120, 200), abs=0.01)
+    # flipped together, as they lie on each other. The program knows it the next time
+    b.flip_btns[0].click()
+    assert a.flip == b.flip == (True, False) and a.flip_btns[0].isChecked()
+    assert page.engine.cfg["display"]["flips"] == {"/ch525": [True, False]}
+    b.flip_btns[0].click()
     page._select(None)
-    page.hands._clicked(page.panels[1], z.real, z.imag)
+    page.hands._clicked(b, region.x, region.y)
     until(lambda: page.chosen is not None)
     w.remove_btn.click()
     assert not c.file_of(recorded, "S1-T1").exists() and page._rec.movies[1].placed is None
+    b.flip_btns[1].click()  # each by itself again
+    assert b.flip == (False, True) and a.flip == (False, False) and b.flipped.text() == "View flipped"
     assert "ch610" in c.last_of("")[1]  # a good place to begin with the next recording
 
 

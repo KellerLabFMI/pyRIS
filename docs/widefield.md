@@ -175,7 +175,7 @@ changes nothing; then mark the points by hand. The first day counts only for the
 ## Align the channels
 
 Each camera sees the brain from its own place: shifted, a little turned, often in a mirror. *Align channels* below the images of the data viewer puts them over each other. From then on an ROI
-lies at the same place of the brain in every channel, and its traces are read there.
+lies at the same place of the brain in every channel, and its traces are read there. All channels are then shown as the first one lies, also turned and out of the mirror (*View aligned*).
 
 1. pyRIS compares the blood vessels and proposes a position. If it is not sure, it says so and moves nothing.
 2. Look whether the vessels lie on each other. *Both*, *First* and *Second* (space) show one or both; each channel has its own contrast, gamma and colours. *Vessels* brings out hazy ones.

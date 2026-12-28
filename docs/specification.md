@@ -1048,7 +1048,7 @@ A wish of the lab, 2026-12-28: channels with different light paths have to be al
 - Only blood vessels are compared, dark or bright, as wavelengths and filters change all else. `find` tries every quarter turn, each also mirrored, and says whether it is sure: the vessels have to agree, and clearly
   better than in any other position. It never moves anything if it is not. `improve` stays near where the user has put it.
 - Five numbers, as for a template, in pixels of the sensor. So they hold for another region or binning. They are kept beside the recording and, as a beginning for the next one, per setup on this computer.
-- `Movie.placed` moves the ROIs, not the images: raw pixels are averaged, nothing is interpolated.
+- `Movie.placed` moves the ROIs, not the data: raw pixels are averaged, nothing is interpolated. Only on the screen the image of each channel is laid as the first one lies (`ImagePanel.lay`), so an ROI has the same outline in all.
 - `LayWindow` is what this window and *Auto ROIs* share: moving by hand around a place that was put right first, work in a thread that ends when something is recorded.
 
 ## Brain areas (engine/brainmap.py, engine/brainalign.py, gui/brain_window.py)

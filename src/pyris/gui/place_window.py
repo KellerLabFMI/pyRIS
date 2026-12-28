@@ -18,7 +18,8 @@ from labstyle import SIZE, set_kind
 from ..engine.quests import auto_rois, look, sources, template
 from ..engine.quests.own_making import mean_of_movie
 from . import theme
-from .lay_window import LayWindow, Light, transform
+from .image_panel import transform
+from .lay_window import LayWindow, Light
 
 
 class Outlines(QtWidgets.QGraphicsPathItem):
@@ -220,7 +221,6 @@ class PlaceWindow(LayWindow):
         self._stop()
         self._rec, self._images, self._picture, self._before, self.pin, self.lies = rec, {}, {}, [], None, None
         self._touched = False
-        self._look_as_page()
         self.image.clear()
         self._place()
         self._read()
