@@ -333,6 +333,29 @@ to arrival order and says so.
 - Simulated devices never touch the lab's folder or the file for the auxiliary program.
 - Left for later: spare numbers on the computer for when the NAS is down.
 
+## 4b. Backup (engine/calliopy_backup.py, engine/backup.py, engine/backup_links.py, engine/data_paths.py, engine/lab_config.py, gui/backup_panel.py)
+
+- Calliopy makes the backup, with the ExpLog as the usual way. pyRIS only calls it: `engine/calliopy_call.py`, standard library only, is run by the Python that has Calliopy, and its log comes
+  back line by line. If Calliopy or its functions are missing, pyRIS makes the backup itself (`calliopy_backup.really`) and says so on the page and in the log. With `enforce_calliopy` in
+  Lab-Config it never does: the buttons then ask to check the configuration of Calliopy, and nothing is copied before it is found.
+- While `helpers.recording()`, the whole process of Calliopy is suspended (Windows: `NtSuspendProcess`, else `SIGSTOP`), so Calliopy needs to know nothing about recordings. It ends
+  when pyRIS ends.
+- `data/recorded_data.json` is written in a thread, never while recording, by each window for its programs; what other computers save comes from `linked.py`.
+- Before closing: a recording of the last 7 days counts as not backed up if no backup of this computer has finished it (`data/backed_up.json`) or a file of it is newer than that backup.
+
+The following is the backup by pyRIS itself.
+
+- After `primary_backup` and `check_backup` of the lab's MATLAB code. The experiment database that they ask for user and animal is replaced by the file of the
+  stack ID (`experimenter`, `mouse`): all computers read the same, so their files come into one folder. If that folder cannot be reached, nothing is copied.
+- One thread for each job. `Job._wait` is called before every piece of 4 MB: it waits while `helpers.recording()`, and ends the job after *Stop*.
+- Copied as `<name>.<computer>.part`, compared by the kind of [checksum](files.md#checksums) that the user has chosen, then renamed. Never written over, except a combined file by a newer one that is not smaller, and `_check.log` by one that begins with the old one.
+- Left out of the MATLAB code: the confirmation of the folders in a dialog, emails, data that should have been deleted, folders that are not in the
+  database, and the archive. The sizes of `.bin` and `.lvd` are compared within a mouse and day, not an experiment. "Three copies" is only told if they are in the same backup folder.
+- Other computers of the setup (`streams.linked`: what the rig files name, from any side) are asked by a file in `.pyris_backup` of the first folder of `storage_path`, or of the Main's shared folder if Lab-Config has none, and answer
+  there with their log. Nothing is read from another computer, because it may be recording. While a computer records it neither looks for requests nor answers, except once
+  that it waits. The window looks every 5 s, in a thread.
+- `S1-T<number>.nwb` is always copied: it may be the only copy left on the computer. `COMBINED_IN_USE` unlocks `S1-T<number>.h5`. Both are copied beside the original files, never in their place.
+
 ## 5. Compression
 
 The `.wid` is always written, unless images go straight into NWB (5a), which has no compressed copy. Online compression (off by default, switched on in Settings, *Storage*; the Imaging page only says that it is on) is a separate low-priority process that reads the
@@ -399,6 +422,7 @@ against the `.wid` before the raw file may be deleted (off by default).
   dwell per point. A generator makes one event per target per block, in order or shuffled (seeded).
 - With several points in one pulse the galvos hop from point to point; the laser is blanked for the
   galvo settle time (300 µs) at each hop.
+- Largest step (`galvo.max_step_v`, `engine/galvo_steps.py`): see section 8.
 - Checks before the start: targets exist, galvo volts within limits, power ≤ `laser.max_power_mw`,
   pulses fit the train, events do not overlap and end inside the recording, a calibration exists.
   Different powers per event need analog power control (`laser.power_control: analog`); over USB one power is set per recording.
@@ -746,15 +770,33 @@ after a restart because devices are opened at start.
 - Emission is switched on only after every check of a run has passed, and off again if its start fails. A laser that
   does not confirm "off" is reported as an error (its TTL line is low all the same).
 - Manual laser in the calibration tab is off by default and marked CAUTION; it uses the power set there.
+- Page Channels (`gui/in_out.py`): the tabs Inputs and Outputs (Shreyas, 2026-12-27), filled when the page is first seen, because that loads the drivers. `catalogue.in_and_out`
+  makes the lists from the `wiring` of the drivers and `Engine.outputs`; a terminal or counter that gives a signal has `gives` in its `Wire`. `catalogue.device_of` names the board.
 - Test outputs (page Channels, `Engine.outputs`, `set_output`; also of the ephys, there through `Core.test`): every digital output by hand, only while idle. They go
-  off when the page is left and before every run. The button shows the state the board has confirmed.
-- Galvo test (same panel): galvo X, galvo Y or both move on a sine around `calibration.center_v` until switched off;
-  both share the amplitude (default `calibration.half_range_v`; refused beyond `galvo.limit_v`) and the frequency (up to
-  100 Hz, default 1 Hz). The sine is a board waveform (`SineGenerator`), not a timer. An axis that is not tested waits
-  at the centre. The laser stays as it is, so off unless it is switched on by hand. Every change of an output during the
-  test stops the sine and starts it again, so a light switched off is off at once. Afterwards the galvos are parked.
+  off when the tab or the page is left and before every run. The button shows the state the board has confirmed.
+- Outputs with a `risk` (`engine/auxrec/hand_tests.py`, `engine/twophoton/hand_tests.py`, those that a user has added): `set_output` refuses them without `sure`, which the panel gives only
+  after both dialogs of `gui/risk_dialog.py` (Shreyas, 2026-12-27). One at a time, 60 s at most (`TRAIN_S`). The auxiliary recorder plays them from the memory of its board. Those of the scanner's board
+  belong to its driver in the acquisition process, which also ends the time.
+- Table of the outputs (`gui/in_out.py`, `engine/line_edits.py`): names and descriptions are in `line_notes`, lines at their place in the settings, outputs that a user has added in `extra_outputs` (one that was
+  removed is None), signals of the function generator in `test_signals`, filters in `channels_shown`. All go through `save_overrides`, so into the profile of the user on this setup. Changes of a device wait
+  in `_pending` for a restart.
+- Function generator (same panel, `engine/function_generator.py`): each output that is on can have a wave. The board plays them all from its sample clock
+  (`HandWaves`), not a timer; exceptions, for a look at a wire only: boards without a clock for their digital lines, and the start trigger and sync pulse of the
+  ephys, which software sets (up to 5 Hz). `limits()` has a highest frequency and a shortest time high or low for each kind of output; beyond them a wave
+  is refused, by the engine and again by the board. The pulse outputs of the ephys play a finite train of 60 s from their counters.
+- Every change of an output meanwhile stops the waves and starts them again, so a light switched off is off at once. A light that pulses keeps its automatic
+  shutter open. A manual shutter that a wave moved is closed at the end.
+- Galvos: each axis with its own shape, frequency, amplitude and offset (default `calibration.center_v`), refused beyond `galvo.limit_v`; square and ramps
+  up to 20 Hz (a choice, not from a data sheet) and with jumps up to `galvo.max_step_v`. An axis without a wave waits at the centre. The laser stays as it is, so off
+  unless it is switched on by hand. Afterwards the galvos are parked.
+- Largest step of the galvos (`galvo.max_step_v`, widefield and fiber photometry): no mirror is moved further than this at once. A longer way is made in equal
+  steps, each followed by `galvo.settle_us`, and the laser is off from the first step until the mirrors stand still at the end. In a run the steps are samples of
+  the board: a move begins earlier if the next pulse needs it, and a plan without enough dark time for it is refused before the start. While nothing runs (aiming, parking,
+  after Stop) the steps are timed by software. Twice `galvo.limit_v` or more (the default, 20 V) divides nothing. Two moves can still be longer: the first one
+  after the program opens and the one after Stop, if the board cannot measure its own analog outputs (`_hw_galvos`), because then the place of the mirrors is not
+  known, or only as of the last samples counted. The two-photon scan heads do not have this setting.
 - Test inputs (`gui/input_tests.py`, Channels pages of the auxiliary recorder and of the ephys): only looks at what is read anyway, four times per second and only while the page is
-  seen; with a closed loop that needs the computer as rarely as the other plots (`live_view.due`). The outputs of the ephys are on that page too.
+  seen; with a closed loop that needs the computer as rarely as the other plots (`live_view.due`). The outputs of the ephys are on the other tab.
 - The test pulse of the Opto page is a board waveform (`pulse_generator`), so its length does not depend on the window.
 - **If the program crashes or is killed, a recording goes on to its planned end** (`engine/alone.py`, `tests/test_alone.py`), because the cameras, the board and the two-photon
   scan have processes of their own. They notice within a second that the window is gone. A small window (`gui/alone_panel.py`) then tells until when it records, and has a
@@ -793,7 +835,7 @@ after a restart because devices are opened at start.
   profile is changed, the same kind of panel shows that every device is there and every output in its start state. Widefield: line
   assignments, lights, shutters and board, LED drivers (TTL mode at their set current), opto laser off, each camera. Two-photon: scanner
   (shutter closed, galvo parked, resonance off), imaging laser shutter, laser power 0, PMTs off, opto laser off, digitizer, stage.
-  Auxiliary recorder: its board; its stimulation lines are not touched before a module is armed.
+  Auxiliary recorder: its board; its stimulation lines are not touched before a module is armed or somebody tries one by hand.
   - The devices open by themselves when the engine is made, and their drivers switch off what they can while they open. The steps wait
     for that (60 s at most), switch off once more and take only a confirmed answer as done.
   - It never moves a stage, never homes one and never opens a shutter. (A Thorlabs rotation mount for the laser power turns once while it opens, because it cannot know its angle; the laser's shutter is closed before.) The check itself sends nothing to the stage;
@@ -816,7 +858,7 @@ after a restart because devices are opened at start.
    with the PC busy (raise `board.buffer_s` if needed).
 3. LED rise/fall times against `led_limits.min_on_us` and the guard time.
 4. OBIS: digital modulation mode and the commands in `ObisLaser.COMMANDS`.
-5. Galvo scale and limits (`galvo.limit_v`, `galvo.park_v`, `galvo.settle_us`).
+5. Galvo scale and limits (`galvo.limit_v`, `galvo.park_v`, `galvo.settle_us`, `galvo.max_step_v`).
 6. Write speed of the data disk (`storage.disk_mb_per_s`; 1.0 GB/s measured on the PC this was written on, a RAID
    behind a PERC H730P; Windows takes more for a while by keeping it in memory): 2 cameras x 1200 x 1108 x 2 bytes x 100 Hz = 530 MB/s.
 7. Meaning of `ROI_Constant`, `ROI_height`, `ROI_width` in the existing `.wii` files.
@@ -827,8 +869,8 @@ after a restart because devices are opened at start.
    `board.recording_trigger_gap_ms`).
 10. Without opto: digital outputs on their own clock (needs a board whose port0 is hardware timed, M or X series).
 11. Test outputs on the page Channels: go through all of them once with a scope or by eye. A camera trigger switched by
-    hand starts no picture, because the cameras are armed only for a run. Galvo test: start with a small amplitude and
-    check amplitude and frequency against the manual of the scan head.
+    hand starts no picture, because the cameras are armed only for a run. Function generator: frequency and pulse length of each kind
+    of output with a scope. Galvos: start with a small amplitude and check amplitude and frequency against the manual of the scan head.
 12. Prime 95B: frames started by the board (edge trigger), the shortest time between two triggers, region steps, and what
     PyVCAM reports while it waits for a trigger (`drivers/camera/photometrics.py`).
 13. pco.panda: its name as the camera gives it, trigger delay, shortest time between triggers for small regions.
@@ -877,7 +919,7 @@ after a restart because devices are opened at start.
   puts entries of `find_recordings` together that have the same stack ID and no file of the same kind; otherwise both are listed. `places` and `records` in an entry
   say where its other files are, so that opening one does not search all folders again. `helpers.recording` holds the search and the player: unlike in an imaging
   program nobody here knows whether cameras and disk of the program that records keep up. Kept: folder and look of the window in `data/viewer/<user>.yaml`, not on the NAS.
-- **The same on every setup** (`engine/viewing.py`; issue #420): `stack3d`, `hologram`, `cells` and what the page keeps in `display` (`viewing.DISPLAY`) belong to the user, not to a
+- **The same on every setup** (`engine/viewing.py`; issue #420): `stack3d`, `hologram`, `cells`, `saved_lifetimes` and what the page keeps in `display` (`viewing.DISPLAY`) belong to the user, not to a
   setup. `PlaybackPage` puts them into the settings of any engine with `viewing.take`, from `users/<user>/viewer/choices.yaml`, which goes to the NAS with the profiles;
   `viewing.keep` writes what was changed, when the page is shown and at the end. Profiles do not hold them (`viewing.without`): each profile had a copy of the defaults of
   the version that saved it, and a size of a pixel that was entered in one program was unknown in the others. A new choice of the page goes into one of these places, never into
@@ -888,9 +930,10 @@ after a restart because devices are opened at start.
   size with times, depths and channels) and `plane()`, which reads one image, or some lines of it if `by_lines`. `other.OtherMovie` makes a `playback.Movie` of each
   channel. One file is a whole recording with all its channels, so what goes to another process as text is `Movie.source`: the path, "|" and the number of the
   channel. `Movie.layout` gives the z series, `Movie.whole_frames` says that a strip costs as much as a whole image. Signals: `signals_of()` of a module in `WITH_SIGNALS`,
-  asked by `trace.find`. Recordings of Trodes (`trodes.py`) have only signals: they are read piece by piece, and missing samples are found from the numbers of the samples by halves,
+  asked by `trace.find`. Files with lifetimes (`lifetimes.LifetimeFile`: `ptu.py`, `sdt.py`, `flimage.py`; issue #675) give `summed()`, the photons of each pixel and step of time, and `clock_of()`;
+  `twophoton/flim/saved.py` makes of them the same `View` as of live photons, and `offline.py` of the photons of pyRIS. Recordings of Trodes (`trodes.py`) have only signals: they are read piece by piece, and missing samples are found from the numbers of the samples by halves,
   so a file of many gigabytes opens at once. `find_recordings` does not know these files: the list of a setup shows only its own recordings until a folder is chosen, and `listing.Listing` asks
-  `formats.found_in`. The packages (czifile, nd2, liffile, oiffile, imagecodecs) are BSD-3-Clause; nd2 is installed without dask and ome-types, which reading does not need
+  `formats.found_in`. The packages (czifile, nd2, liffile, oiffile, ptufile, sdtfile, imagecodecs) are BSD-3-Clause; nd2 is installed without dask and ome-types, which reading does not need
   (`tool.uv.dependency-metadata` in pyproject.toml).
 - **Filters for the signals of electrodes and of a cell** (`engine/ephys/filters.py`, `gui/signal_filter.py`; issue #345), only for the view: each frequency of the
   signal is multiplied by 1 / (1 + q⁴), with q = 1 at the limits and the frequencies scaled as in a digital filter. That is `filtfilt(butter(2, ...))`, compared in
@@ -1008,6 +1051,25 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
   that fails there is a warning, and the recording goes on. A map of another mouse than the present one is not saved.
 - The outlines and regions are drawn once, in mm. A move of the points only changes the transform of the two items.
 - *Not taken over from LabVIEW:* the mean of every region during the recording, which it could calculate; the traces are in the data viewer afterwards.
+
+## Recordings of people (engine/human/, gui/human/)
+
+Issue #665; for users: `docs/human-recordings.md`. Only the data viewer reads such files, and pyRIS never controls a scanner.
+
+- *Files.* nibabel reads the images, MNE-Python the EEG. Both are loaded with the first such file, by `human.library`, which says what to install. MNE's list of packages is without matplotlib
+  (`pyproject.toml`), because that needs Pillow; `tests/test_human.py` reads a file with both blocked. A `.h5` of DeepLabCut is read with h5py; the names in it are pickled, and the reader allows no classes, so nothing in it is run.
+- *What belongs together* is in `together.json` beside the choices of the data viewer, one entry for each recording with a list of files. Without an entry, the names of BIDS count (`together.beside`, `events_beside`).
+- *Clocks.* The time is that of the images. `by_pulses` fits a line through all pulses of the scanner, which gives the offset and the speed of the EEG's clock, and says how far the pulses are from it.
+- *Artefacts.* The mean of the 25 volumes around each one is taken off it, without itself, scaled to fit; then the same with 21 heartbeats. Beats are found relative to the seconds around them, because the ECG in the scanner changes its size.
+- *The map* is a linear model for each voxel with the expected response, its slow drifts (cosines below 1/128 Hz) and noise that follows the volume before (AR(1), one number for the brain). The limit is Bonferroni's for the
+  voxels of the brain: strict, and right without assumptions about smoothness.
+- *Movement of the head* (`movement.py`): six numbers for each volume, by least squares against the mean of all volumes, both smoothed by 5 mm, with 15,000 voxels in and around the brain. For the map they are further
+  columns of the linear model; the images are never resampled. The step from volume to volume counts turns on a ball of 50 mm.
+- *The surface* is drawn in NumPy (`surface.draw`), as the 3D view of spines, because the computers of the setups have no graphics card: about 0.15 s for the 327,000 corners of the template. While it is turned, at half size. A corner shows
+  the strongest voxel within 10 mm below it.
+- *The template* is fitted to the outline of the brain by turning, moving and stretching along three axes (9 numbers), only where the images have the brain. `template.fit` returns how far both are apart, and the window shows it.
+- *Sources.* The model of the head (three layers, from fsaverage) is made in a process of its own, so that it can be stopped, and kept in `data/heads/models` for the same electrodes. The noise is what was before the events.
+- *Threads.* `gui/human/work.py` does one thing after the other for each window. The newest wish of a kind counts, and `wait()` inside the calculations holds while anything is recorded.
 
 ## Files that are written anew, and unexpected errors
 
@@ -1859,7 +1921,7 @@ main program; files as before (`.lvd`). Song detection, playback, error handling
   at the start of listening the driver decides, so that a wrong number of a board never keeps a setup from recording.
 - **Trigger channel**: the window calls it "pyRIS start trigger in". Its name in the `.ach` file stays (`shutter`): the analysis programs of the
   lab look for the channel by that name.
-- **Channels**: `show` and `save` of each channel (Shreyas, 2026-12-24). All are sampled; the writer picks the columns to save, as they were
+- **Channels**: `show` and `save` of each channel (Shreyas, 2026-12-24). In the window, ticking Save also ticks Show (Shreyas, 2026-12-27). All are sampled; the writer picks the columns to save, as they were
   when the recording began, and the `.ach` file numbers only those. The trigger channel is always saved. `use_channels` changes them without a
   restart: listening stops and starts again, and if the board refuses, the old channels are used again. Names come from `devices/signal-*.yaml`; others
   are kept in `own_signals`. Playback in the VR controller needs its channels in the file.
@@ -2325,6 +2387,26 @@ Shreyas, 2026-12-24: the EEG recorded so far with Open Ephys and HACER-MAN has t
   is the one thing here that can destroy something: it needs the name of the headstage in the settings, stays between 3.3 and 10.8 V (what the search of the maker's software can come
   to), and goes to 0 whenever opening fails and at the end. Two headstages would be two clocks, so there is one. Taking its
   160,000 frames per second (electrodes, digital and all analog inputs) needs about 0.3 of one core, measured with an imitated library. All three were tried only against imitations.
+- **EEG of people** (issue #664; `drivers/scalp.py`, `drivers/electrodes/brain_flow.py`, `lsl.py`, `brainvision_rda.py`; for users: `docs/human-eeg.md`). An amplifier for people gives volts and
+  not the steps of a converter that are the same for all, so its samples stay 32-bit floating point numbers on the whole way, and `sample_format` in the `.oebin` says so (`oefile.format_of`; without it
+  they are int16). `settings.of_person` decides by the inputs, `EEG1` and `AUX1`. BrainFlow, because one interface has the open amplifiers and many others; the Lab Streaming Layer, because
+  the makers' programs speak it and stimulus programs send markers through it; Recorder directly, because its blocks are numbered and its markers have a sample. A gap is filled by the
+  number of the packet, which goes from 0 to 255 for most; where the time says that more than one round is missing, the rounds are added. `EphysBoard.markers` gives events in words with
+  their sample, counted from the start of listening. The files of BrainVision are written beside the `.dat` at the end (`brainvision.py`), not instead of it: they are text, and both descriptions fit the same samples.
+- **Stimuli for a person** (issue #664; `engine/person/`, `drivers/person_screen/`, `drivers/person_sound/`; for users: `docs/human-eeg.md`). A part of the electrodes' program and not the virtual
+  reality of the mice: that one follows a ball and has no trials. `plan.py` makes the whole order with all times from one number (seed) before the first trial, so what is shown never waits for anything, and
+  the files have it. A process of its own shows it (`show.py`); it ends by itself if pyRIS has crashed. The picture is one shader in Python (`field.py`), translated for the screen and for the browser of the headset;
+  `plan.look` works out the same with numpy, for the picture in the window and to test the shader against. Sizes are angles, azimuth and elevation from the eye, not flat: at 25° a check drawn flat would be 20 % too large.
+  The headset draws by its own clock and tells when; the offset of the clocks is that of the quickest answer of the last ones. No sound is given without a calibration, and none above the limit: refused, not made quieter.
+  The settings cannot be changed while stimuli run, because the files have one set for each recording.
+- **Virtual reality for a person** (issue #664; `engine/person/world.py`, `walk.py`, `way.py`). The worlds are those of the mice: one shader (`engine/vr/scene.py`), with two more displays, `shape` 2 (flat screen, the ray of each pixel goes from
+  the eye at the viewing distance through its place on the screen) and 3 (an eye of a headset, by the tangents of its field of view). `walk.Walk` draws everything by lot before the start: when a mismatch comes and which, gains, order, dots.
+  `walk.Loop` makes each picture from that plan and from where the person is. In the headset the same class runs in JavaScript (`headset.html`), because a way over the network with each picture would let the world lag behind
+  the head; `tests/test_person_world.py` feeds both with the same steps and compares every number. A change in one needs the same in the other. The headset sends the way of the person, a row per picture, and repeats what was
+  not confirmed. Its times are put into the time of the recording at the end, by the events that both files have (`way.give_time`). In straight tunnels the gain is only for the way along them: a head that moves aside
+  sees what a head sees. A run in the 2D tunnel begins in the direction in which the person looks, other than for a mouse, which cannot turn round on the ball.
+- **EEG or a cell leads a setup without imaging** (`shared.led_by_a_board`): the recorder and the camera beside it read the stack ID in the shared folder of this setup, as they do from an imaging. With simulated devices
+  they follow it through `ephys/host.Led` in place of the wire.
 - **Lost samples** (`drivers/counted.py`): the boards number their samples. Missing ones are filled with the last value and counted; a gap of more
   than 10 s ends listening with a message.
 - **Reference** only in the window and for the detectors, never in the file: a mean that was taken off cannot be put back.

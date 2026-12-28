@@ -45,7 +45,7 @@ class NiPatch(NiOutputs, PatchBoard):
               Wire("command.pa_per_v", "Command in current clamp: pA for 1 V", "number", start=True, needed=lambda cfg: not amplifier.has_one(cfg)),
               Wire("command.mv_per_v", "Command in voltage clamp: mV for 1 V", "number", start=True, needed=lambda cfg: not amplifier.has_one(cfg)),
               Wire("pulse_outputs.*.counter", "Counter of the pulses", "counter", needed=False),
-              Wire("pulse_outputs.*.terminal", "Terminal of the pulses", "terminal", needed=False),
+              Wire("pulse_outputs.*.terminal", "Terminal of the pulses", "terminal", needed=False, gives=True),
               Wire("patch.start_line", "pyRIS start trigger out", "do", needed=False, applies=lambda cfg: cfg["started_by"] == "here"))
 
     def __init__(self, cfg: dict, **_):

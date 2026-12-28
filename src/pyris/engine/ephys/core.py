@@ -53,15 +53,16 @@ import numpy as np
 
 from ... import drivers
 from ..auxrec.splitter import Splitter
+from ..endings import raw_ending
+from ..function_generator import TRAIN_S, Blinker, high_ms
 from ..stim.control import HEAD
 from . import detectors
-from ..endings import raw_ending
 from .electrical import Failed, Runner
 from .images import Images
 from .loop import Loop, command_volts
 from .oefile import GrowingFile, StreamWriter
 from .protocol import command_hz, holding_volts, samples, seal_result
-from .settings import COMMAND, TTL, block_of, electrodes, input_of, kind, late_ms, latency_ms, reference, uses_lines
+from .settings import COMMAND, TTL, block_of, electrodes, input_of, kind, late_ms, latency_ms, reference, sample_type, uses_lines
 from .sync import RandomPulses
 from .units import HEAD as UNITS_HEAD, Units
 
@@ -157,6 +158,7 @@ class _Recording:
     def __init__(self, base, details, rate, channels, first, about):
         self.base, self.details, self.first, self.rate = Path(base), Path(details), first, rate
         self.how = about["ending"], rate, channels, first, about["source"], about["stream"], about["digital"], about["here"], about["rise"], about["raw"]
+        self.more = about["more"]
         self.stream: StreamWriter | None = None
         self.failed, self.missing = "", 0
         self.events = self._lines("events", EVENTS_HEAD)
@@ -170,7 +172,7 @@ class _Recording:
     def data(self, block) -> None:
         if self.stream is None:
             self.base.parent.mkdir(parents=True, exist_ok=True)
-            self.stream = StreamWriter(self.base, *self.how)
+            self.stream = StreamWriter(self.base, *self.how, **self.more)
         if self.stream.lines:  # the last column
             self.stream.write(block[:, :-1], block[:, -1].view(np.uint16))
         else:
@@ -344,9 +346,10 @@ class Writer:
 
 class Core:
     def __init__(self, cfg: dict, tell, ring=None):
-        """tell(kind, content). ring: int16 [samples x channels] and an int64 array whose first number counts the samples, both shared with the engine."""
+        """tell(kind, content). ring: [samples x channels], of settings.sample_type(), and an int64 array whose first number counts the samples, both shared with the engine."""
         self.cfg, self.tell, self.ring = cfg, tell, ring
         self.device, self.listening = None, False
+        self.dtype = np.dtype(sample_type(cfg))
         self.cell = kind(cfg) == "patch"
         self.out = None  # what gives pulses and the start trigger: the board itself, or an NI board beside the one for electrodes
         self.writer = Writer(tell)
@@ -383,6 +386,8 @@ class Core:
         self._order: list[int] | None = None  # of the inputs, if the amplifier has them in another one than the channels
         self._factor: np.ndarray | None = None  # from the present scale to that of the running recording
         self._beyond = 0  # samples that did not fit into that scale
+        self._blinkers: dict = {}  # START_LINE or SYNC_LINE, by hand: what sets it up and down
+        self._trains: dict = {}  # pulse output, by hand: its wave
 
     # ------------------------------------------------------------------ commands
     def open(self) -> str:
@@ -415,19 +420,42 @@ class Core:
         names = {c["input"]: c["name"] for c in self.cfg["channels"]}
         return {c["name"]: found[c["input"]] for c in self.cfg["channels"] if c["input"] in found}, [(names[a], names.get(b, b), share) for a, b, share in shunts]
 
-    def test(self, output: str, on: bool) -> None:
-        """An output by hand, to check its wire: START_LINE and SYNC_LINE stay as they are set, a pulse output gives one pulse of TEST_S."""
+    def test(self, output: str, on: bool, wave: dict | None = None) -> None:
+        """An output by hand, to check its wire: START_LINE and SYNC_LINE stay as they are set, a pulse output gives one pulse of TEST_S. With a wave
+        (function_generator.py) the lines go up and down until they are switched off, and a pulse output gives a train of TRAIN_S."""
         if self.listening:
             raise RuntimeError("Not while listening.")
-        if output == START_LINE:
-            self.out.start_line(on)
-        elif output == SYNC_LINE:
-            self.out.sync(on)
+        if output in (START_LINE, SYNC_LINE):
+            put = self.out.start_line if output == START_LINE else self.out.sync
+            if output in self._blinkers:
+                self._blinkers.pop(output).end()
+            if on and wave:
+                self._blinkers[output] = Blinker(put, wave, lambda why: self.tell("log", (f"The function generator has ended: {why}", "ERROR")))
+            else:
+                put(on)
+            return
+        if self._trains.pop(output, None) is not None:  # the counters are only stopped together: the others begin again
+            self.out.disarm()
+            for other, own in self._trains.items():
+                self._train(other, own)
+        if on and wave:
+            self._train(output, wave)
+            self._trains[output] = wave
         elif on:
             self.out.arm(output, 0.0, TEST_S, 1, 1.0)
             self.out.fire(output)
 
+    def _train(self, output: str, wave: dict) -> None:
+        self.out.arm(output, 0.0, high_ms(wave) / 1000, max(1, round(TRAIN_S * wave["hz"])), wave["hz"])
+        self.out.fire(output)
+
+    def _end_blinkers(self) -> None:
+        while self._blinkers:
+            self._blinkers.popitem()[1].end()
+
     def tests_off(self) -> None:
+        self._trains.clear()
+        self._end_blinkers()
         if self.out is not None and not self.listening:
             self.out.disarm()
             self.out.start_line(False)
@@ -519,7 +547,7 @@ class Core:
         self._flat = {}  # headstage: [its columns, since how many samples all of them stay at one number]
         for k, c in enumerate([] if self.cell else cfg["channels"]):
             what, headstage, _ = input_of(c)
-            if what == "amp":
+            if what in ("amp", "eeg"):
                 self._flat.setdefault(headstage, [[], 0])[0].append(k)
         if self.ring is not None:
             self.ring[1][0] = 0
@@ -623,6 +651,9 @@ class Core:
     def _converted(self, samples, factor, into=None):
         """samples x factor of each channel, as whole numbers. What does not fit any more is the highest or the lowest."""
         into = samples.copy() if into is None else into
+        if samples.dtype.kind == "f":
+            into[:] = samples * factor
+            return into
         for k in np.flatnonzero(np.abs(factor - 1) > 1e-9):
             v = np.rint(samples[:, k] * factor[k])
             self._beyond += int((np.abs(v) > 32767).sum())
@@ -867,6 +898,12 @@ class Core:
         self._note([("by hand", rule, at, 0.0, "")])
         return at
 
+    def mark(self, events: list) -> None:
+        """[(time.perf_counter(), kind, text)]: what pyRIS has shown, at the sample that was taken then."""
+        for at, kind, text in events:
+            sample = self.device.sample_at(at)
+            self._rows.append(("marker", text, max(0, self.pos if sample is None else sample), 0.0, kind))
+
     def learn(self, detector: str) -> None:
         for _, (name, _, _), d in self._detectors:
             if name == detector and hasattr(d, "sorter"):
@@ -1102,6 +1139,7 @@ class Core:
             self.tell("log", (f"The board has left out {lost} samples.", "ERROR"))
         if self.device.silent or self._silent:
             self._no_headstage()
+        self._rows += [("marker", text, at, 0.0, kind) for at, kind, text in self.device.markers()]
         if self._rows:
             rows, self._rows = self._rows, []
             self._note(rows)
@@ -1138,11 +1176,11 @@ class Core:
             if len(block) > 1 and (block[:, columns[0]] == block[0, columns[0]]).all() and (block[:, columns] == block[0, columns]).all():
                 f[1] = since + len(block)
                 if since < FLAT_S * self.rate <= f[1]:
-                    self._trouble(f"headstage {headstage} gives no signal, all its electrodes stay at one number: is its cable in, are the electrodes connected")
+                    self._trouble(f"{'headstage ' + headstage if headstage else 'the amplifier'} gives no signal, all its electrodes stay at one number: is its cable in, are the electrodes connected")
             elif since:
                 f[1] = 0
                 if since >= FLAT_S * self.rate:
-                    self.tell("log", (f"Headstage {headstage} gives a signal again, after {since / self.rate:.1f} s.", "WARN"))
+                    self.tell("log", (f"{'Headstage ' + headstage if headstage else 'The amplifier'} gives a signal again, after {since / self.rate:.1f} s.", "WARN"))
 
     def _stimulate(self, start: int, current, weak) -> None:
         """Compare what the stimulator did with what was planned, and switch its triggers."""
@@ -1330,7 +1368,7 @@ class Core:
         waiting = self.writer.bytes
         if waiting > QUEUE_BYTES:
             raise RuntimeError(DISK)
-        if (slow := waiting > SLOW_S * self.rate * block.shape[1] * 2) != self._slow:
+        if (slow := waiting > SLOW_S * self.rate * block.shape[1] * block.itemsize) != self._slow:
             self._slow = slow
             self.tell("log", ("The disk is slower than the data: they wait in memory." if slow else "The disk has caught up, no data wait any more.", "WARN"))
         samples = {}  # part: its new ones, in pieces
@@ -1398,11 +1436,18 @@ class Core:
         folder = Path(self.cfg["_folder"])
         self.writer.put("open", number, folder / base, Path(self.cfg["_records"]), self.rate, channels, part.first,
                         {"ending": ending, "source": d.source or d.label, "stream": d.stream or ending, "digital": d.digital, "here": self.here,
-                         "rise": part.rise, "raw": raw})
+                         "rise": part.rise, "raw": raw, "more": self._of_person()})
         if self._loop is not None and not follows:
             self._loop.new_recording()
         self.tell("started", (number, {"base": base, "ending": ending, "raw": raw, "started": started, "rise": part.rise, "first": part.first, "follows": follows,
                                        "whole": part.whole, "alone": part.alone, "folder": folder}))
+
+    def _of_person(self) -> dict:
+        """What the description of the raw data says more, if they are of a person."""
+        if self.dtype.kind != "f":
+            return {}
+        p = self.cfg["person"]
+        return {"dtype": self.dtype, "about": {"reference_electrode": str(p["reference"]).strip(), "ground_electrode": str(p["ground"]).strip()}}
 
     def _run_sites(self, part) -> None:
         """The stimulation, counted from the start of this recording."""
@@ -1518,6 +1563,7 @@ class Core:
 
     def close(self, again: bool = False) -> None:
         """again: the board is opened again at once, and listening begins again."""
+        self._end_blinkers()
         try:
             if not again or self.listening:
                 self.stop("the board is opened again" if again else "")

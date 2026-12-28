@@ -23,7 +23,7 @@ def program(tmp_path):
 
 def test_every_setup_has_the_sections(program):
     wide, two = program(), program(base=TWOPHOTON)
-    assert all(wide[k] == two[k] == TWOPHOTON[k] and wide[k] is not TWOPHOTON[k] for k in viewing.SECTIONS)
+    assert all(wide[k] == two[k] == viewing.USUAL[k] and wide[k] is not viewing.USUAL[k] for k in viewing.SECTIONS)
     viewing.keep(wide)
     assert not viewing.file_of(wide).exists()  # nothing was chosen
 

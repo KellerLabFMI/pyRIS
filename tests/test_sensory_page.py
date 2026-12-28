@@ -37,6 +37,8 @@ def test_only_sound_is_sensory():
 
 
 def test_each_module_is_on_one_page(opened, monkeypatch, tmp_path):  # noqa: F811
+    from PySide6 import QtWidgets
+
     from pyris.engine.stim import control
     monkeypatch.setattr(control, "save_overrides", lambda *a: None)  # the setup of the repository stays as it is
     w = opened("rig1-wf-2c-aux")
@@ -53,7 +55,8 @@ def test_each_module_is_on_one_page(opened, monkeypatch, tmp_path):  # noqa: F81
     sensory.new_module()
     light = sensory.shown
     assert not sensory._list_refused and light != "sound"
-    assert sensory.keys == ["sound", light] and not sensory.off_btns[light].isHidden() and light not in brain._listed()
+    QtWidgets.QApplication.processEvents()  # the list shows its new buttons once they have their places
+    assert sensory.keys == ["sound", light] and sensory.off_btns[light].isVisible() and sensory.off_btns["sound"].isHidden() and light not in brain._listed()
     w.engine.stim.edit(light, "Masking light", "digital", 0.0, 5.0)  # another name does not move it to the other page
     assert w.engine.stim.modules[light].sensory
     sensory.off_btns[light].click()
@@ -135,8 +138,8 @@ def test_on_a_single_computer_the_recorder_gives_the_sound(opened):  # noqa: F81
 def test_a_refused_recording_names_the_page():
     from types import SimpleNamespace
 
-    from pyris.engine.stim.own import OwnModule
     from pyris.engine.stim.control import ImagingStim
+    from pyris.engine.stim.own import OwnModule
     m = OwnModule("own_1", {"name": "Masking light", "sensory": True})
     stim = SimpleNamespace(chosen=lambda: ["own_1"], own_page=lambda k: False, modules={"own_1": m}, problems=lambda k: [], armed=set())
     with pytest.raises(RuntimeError, match="Masking light is chosen on the page Sensory stimuli, but not armed"):

@@ -16,8 +16,8 @@ from ..log_panel import LogPanel
 
 
 class OutputTests(TestPanel):
-    WORDS = ("For checking the wiring while the board is not read: stop listening first. A line stays high until you switch it off, leave this page or "
-             "listen again. A pulse output gives one pulse of 0.1 s.")
+    WORDS = ("For checking the wiring while the board is not read: stop listening first. A line stays high, or goes up and down with its function "
+             "generator, until you switch it off, leave this tab or page, or listen again. A pulse output gives one pulse of 0.1 s, or a train of 1 minute.")
 
 
 class DevicesPage(QtWidgets.QWidget):
@@ -52,7 +52,7 @@ class DevicesPage(QtWidgets.QWidget):
         columns.add(p, 520)
         self.tests = OutputTests(engine)
         if self.tests.rows:
-            columns.add(self.tests, 500)
+            columns.add(self.tests, 580)
         self.log = LogPanel(engine)
         columns.add(self.log, share=1)
 
@@ -89,6 +89,10 @@ class DevicesPage(QtWidgets.QWidget):
             m = e.manipulator
             return ("ok", "Moved by pyRIS" if m.taken else "Moved by the hand control", m.label) if m.connected else \
                 ("busy", "Connecting", "") if m.starting else ("error", "Not found", m.error)
+        if kind in ("person_screen", "person_sound"):
+            p = e.person
+            return ("busy", "Connecting", "") if p.starting else ("error", "Not found", p.errors.get(kind) or p.problem) if kind in p.errors or p.ended else \
+                ("active" if p.showing else "ok", "Running" if p.showing else "Connected", p.labels.get(kind, ""))
         if e.starting:
             return "busy", "Connecting", ""
         if e.device_error:

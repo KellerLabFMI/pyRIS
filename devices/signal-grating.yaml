@@ -1,6 +1,7 @@
 name: "Drifting grating"
 what: "Direction of the grating on the screen"
 kind: signal
+module: Sensory stimuli
 entry:
   channels:
     name: "GratingID"  # as in the lab's .ach files: the analysis looks for it

@@ -187,7 +187,8 @@ class StagePanel(theme.Panel):
         fine.setSpacing(4)
         self.fine = theme.label("Fine", "")
         self.fine.setToolTip("The fine motors of x, y and z")
-        self.fine.setVisible(bool(rows[0]))
+        if not rows[0]:
+            self.fine.hide()
         fine.addWidget(self.fine)
         fine.addLayout(grid)
         v.addLayout(fine)

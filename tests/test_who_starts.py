@@ -145,9 +145,9 @@ def quick(w, seconds):
 def test_the_eeg_starts_and_the_imaging_follows(start, tmp_path, kind):  # noqa: F811
     w = start(kind, {"rig2-wf-1c eeg": "imaging"})
     guest, = w.guests
-    assert w.starter.isVisible() and w.starter.currentText() == "Main: Imaging, listener: EEG" and guest.who.currentText() == w.starter.currentText()
+    assert w.starter.isVisible() and w.starter.currentText() == "Main: Imaging, Listener: EEG" and guest.who.currentText() == w.starter.currentText()
     choose(w, "rig2-wf-1c eeg")
-    assert w.cfg["started_by"] == "rig2-wf-1c eeg" and guest.who.currentText() == "Main: EEG, listener: Imaging" and w.rec_btn.text() == "Record"
+    assert w.cfg["started_by"] == "rig2-wf-1c eeg" and guest.who.currentText() == "Main: EEG, Listener: Imaging" and w.rec_btn.text() == "Record"
     quick(w, 1.5)
     w.until(w.rec_btn.isEnabled)
     listened(w)
@@ -202,7 +202,7 @@ def test_the_eeg_on_the_other_computer_starts(start, tmp_path, kind):  # noqa: F
     file = w.engine._follower_file(w.cfg)
     stackid.write_current(file, "S1-T40", "rig2-wf-1c eeg", [40])
     choose(w, "rig2-wf-1c eeg")
-    assert w.starter.currentText() == "Main: EEG on the auxiliary computer, listener: Imaging" and w.rec_btn.text() == "Listen"
+    assert w.starter.currentText() == "Main: EEG on the auxiliary computer, Listener: Imaging" and w.rec_btn.text() == "Listen"
     quick(w, 1.5)
     w._live()
     w.until(lambda: w.engine.state == "live" and w.rec_btn.isEnabled())
@@ -252,7 +252,7 @@ def test_a_board_that_is_not_open_cannot_start(start, monkeypatch):  # noqa: F81
 def test_the_choice_on_the_auxiliary_computer(start, tmp_path):  # noqa: F811
     w = start("auxrec", {"rig2-wf-1c eeg": "aux"})
     guest, = w.guests
-    assert w.starter is None and guest.who.currentText() == "Main: Imaging, listener: EEG" and guest.rec_btn.text() == "Record alone"
+    assert w.starter is None and guest.who.currentText() == "Main: Imaging, Listener: EEG" and guest.rec_btn.text() == "Record alone"
     guest.who.setCurrentIndex(1)
     guest.who.activated.emit(1)
     assert guest.cfg["started_by"] == "here"

@@ -690,7 +690,7 @@ def test_listed_in_any_folder_and_not_on_a_setup(tmp_path):
 def test_the_program_starts_without_them():
     """The packages are loaded with the first file that needs them, and nd2 is used without the large ones that it asks for."""
     code = ("import sys, pyris.engine.playback, pyris.engine.viewer, pyris.engine.recorded\n"
-            "names = 'czifile nd2 liffile oiffile tifffile imagecodecs h5py'.split()\n"
+            "names = 'czifile nd2 liffile oiffile ptufile sdtfile tifffile imagecodecs h5py'.split()\n"
             "assert not (there := [n for n in names if n in sys.modules]), there\n"
             "import pyris.engine.formats.nikon, pyris.engine.formats.bruker, pyris.engine.formats.zeiss, pyris.engine.formats.leica, pyris.engine.formats.olympus\n"
             "assert not (there := [n for n in ('dask', 'ome_types', 'pydantic', 'PIL', 'matplotlib') if n in sys.modules]), there\n")

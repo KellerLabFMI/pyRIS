@@ -264,7 +264,7 @@ class PsfPage(QtWidgets.QWidget):
         v.addLayout(theme.side_by_side((self.last, 1), (self.use, 0), (self.folder, 0)))
         self.table = QtWidgets.QTableWidget()
         tables.set_up(self.table, COLUMNS, COLUMNS[1:7], read_only=True)
-        for c, w in enumerate((150, 62, 62, 62, 54, 72, 66, 120, 0, 120)):
+        for c, w in enumerate((112, 56, 56, 56, 56, 72, 58, 90, 0, 70)):
             self.table.setColumnWidth(c, w)
         self.table.horizontalHeader().setSectionResizeMode(COLUMNS.index("Note"), QtWidgets.QHeaderView.ResizeMode.Stretch)
         self.table.itemSelectionChanged.connect(self._selected)

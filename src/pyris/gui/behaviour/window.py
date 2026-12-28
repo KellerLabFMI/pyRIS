@@ -31,6 +31,7 @@ from ..base_window import BaseWindow
 from ..detach import seen
 from ..image_panel import ImagePanel
 from ..log_panel import LogPanel
+from ..plots import Axis, name_beside
 from ..quests.place import Finished
 from ..recording_list import RecordingsPanel
 from ..settings_page import LIVE, RESTART, SettingsPage, _Field as F, file_limit, nwb_file
@@ -62,7 +63,7 @@ def sections(cfg: dict) -> list[tuple]:
             F(("camera", "exposure_attribute"), "Attribute of the exposure time", tip="NI MAX, Camera Attributes"),
             F(("camera", "exposure_unit_ms"), "One unit of it", "float", lo=1e-6, hi=1e6, decimals=6, suffix=" ms"),
             F(("camera", "buffers"), "Memory of the driver", "int", lo=2, hi=10000, suffix=" images")]),
-        ("GenICam camera (Basler, FLIR, Allied Vision)", ("genicam",), RESTART, [
+        ("GenICam camera", ("genicam",), RESTART, [
             F(("genicam", "fps"), "Images per second", "float", lo=0, hi=2000, decimals=2, tip="0: left as it is in the camera"),
             F(("genicam", "line"), "Output for the exposure pulses",
               tip="Name of the output in the software of the maker, such as Line2. It is then on while an image is exposed. Empty: no output is changed"),
@@ -165,7 +166,7 @@ class PartsTable(QtWidgets.QTableWidget):
                 self.item(k, c).setText(words.format(v) if np.isfinite(v) else "–")
 
 
-class LowAxis(pg.AxisItem):
+class LowAxis(Axis):
     """Of a low plot: only as many numbers as have room."""
     ROW = 14  # pixels for one
 
@@ -583,7 +584,7 @@ class BehaviourWindow(BaseWindow):
         names = max([48, *(min(100, self.fontMetrics().horizontalAdvance(name) + 10) for name in self.engine.pulses.names)])  # those of the strip below
         self._rows = rows
         for n, (what, title) in enumerate(rows):
-            self.graphs.addLabel(title, row=2 * n, col=0, justify="left")
+            name_beside(self.graphs, 2 * n, title)
             p = self.graphs.addPlot(row=2 * n + 1, col=0, axisItems={"left": LowAxis("left")})
             p.setMouseEnabled(x=False, y=False)
             p.setMenuEnabled(False)

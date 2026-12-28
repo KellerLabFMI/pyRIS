@@ -81,10 +81,12 @@ LAB = """# What holds for all setups of this lab. It comes over rigs/lab.yaml of
 # The page Quests: images, answers and networks.
 # quest_folder: '//server/share/pyris-quests'
 
-# The page Backup, in versions of pyRIS that have it.
-# Recordings are copied to <folder>/<user>/<mouse>. One or several folders.
-# backup_folders: ['//server/share/RawData']
-# Who makes the backup: explog (Calliopy, with the ExpLog), calliopy (without it) or pyris (pyRIS alone).
+# The backup on the page Recordings. pyRIS calls primary_backup and check_backup of Calliopy; as long as Calliopy does not have them, pyRIS copies and checks by itself.
+# true: only Calliopy, never pyRIS itself. If its functions are missing, nothing is copied and pyRIS says so.
+# enforce_calliopy: true
+# Where pyRIS itself copies the recordings to: <folder>/<user>/<mouse>. One folder, or a list of them.
+# storage_path: '//server/share/RawData'
+# The way at first: explog (Calliopy, with the ExpLog), calliopy (without it) or pyris (pyRIS alone).
 # backup_by: explog
 # The ExpLog as an SQLite file, and the Python that has Calliopy.
 # explog: '//server/share/explog.sqlite'

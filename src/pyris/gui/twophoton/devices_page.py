@@ -49,7 +49,7 @@ class DevicesPage(QtWidgets.QWidget):
         self.try_btn = TryButton(engine)
         v.addLayout(theme.side_by_side((self.connect_btn, 0), (self.try_btn, 0), (self.message, 1)))
         if sim:
-            v.addWidget(theme.label("Simulated: " + ", ".join(NAMES[k].lower() for k in sim) + ". "
+            v.addWidget(theme.label("Simulated: " + ", ".join(NAMES[k] if k == "detector" else NAMES[k].lower() for k in sim) + ". "
                                     + ("Chosen at the start of the program." if cfg.get("_simulate")
                                        else "Change in Settings, General."), wrap=True))
         v.addStretch(1)

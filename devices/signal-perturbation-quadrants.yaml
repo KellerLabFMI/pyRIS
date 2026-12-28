@@ -1,6 +1,7 @@
 name: "Perturbation in parts of the visual field"
 what: "Says where in the visual field the flow is halted"
 kind: signal
+module: VR controller
 entry:
   channels:
     name: "PerturbationLFM"  # as in the lab's .ach files: the analysis looks for it

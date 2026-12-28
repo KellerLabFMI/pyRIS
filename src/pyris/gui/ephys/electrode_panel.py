@@ -10,7 +10,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from labstyle import COLOR, SIZE
 
 from ...engine.ephys.device import GROUND, is_open
-from ...engine.ephys.settings import REFERENCES, electrodes, reference
+from ...engine.ephys.settings import REFERENCES, electrodes, of_person, reference
 from .. import tables, theme
 from .fields import Fields, Item
 
@@ -51,7 +51,8 @@ class ElectrodePanel(QtWidgets.QWidget):
 
     # ------------------------------------------------------------------ parts
     def _headstages(self):
-        p = theme.Panel("Headstages")
+        person = of_person(self.cfg)
+        p = theme.Panel("Amplifier" if person else "Headstages")
         self.found = theme.Status()
         p.body.addWidget(self.found)
         grid = QtWidgets.QGridLayout()
@@ -62,6 +63,8 @@ class ElectrodePanel(QtWidgets.QWidget):
             v = self.values[key] = theme.label("–", "numbers")
             cell = theme.form_field(words, v)
             cell.setToolTip(tip)
+            if person:  # such an amplifier does not tell its band
+                cell.hide()
             grid.addWidget(cell, 0, n)
         p.body.addLayout(grid)
         self.sync = theme.Status()
@@ -72,9 +75,10 @@ class ElectrodePanel(QtWidgets.QWidget):
 
     def _reference(self):
         p = theme.Panel("Reference and view")
-        self.kind = Fields([Item("kind", "Reference of the electrodes", "choice", options=tuple(REFERENCES.items()),
+        kinds = {**REFERENCES, **({"": "Its reference electrode (as recorded)"} if of_person(self.cfg) else {})}
+        self.kind = Fields([Item("kind", "Reference of the electrodes", "choice", options=tuple(kinds.items()),
                                  tip="A mean is taken off all electrodes for the display, the detectors and the closed loop. The file always has "
-                                     "each electrode against its reference input")])
+                                     "each electrode against its reference input")], 1)
         self.kind.changed.connect(self._kind_changed)
         self.some = Fields([Item("names", "Electrodes, with commas between them", "text", tip="The mean of these is taken off all, for example CH1, CH5")], 1)
         self.some.changed.connect(lambda key, value: self._set(value))

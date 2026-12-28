@@ -670,7 +670,7 @@ def board_worker(cfg, cmd_q, status_q, trigger_queues, static_state, exposure_qu
         send("static", dict(board.static))
 
     def sweep_failed(error):
-        send("error", f"the galvo test ended: {error}. All outputs set by hand are off.")
+        send("error", f"the function generator ended: {error}. All outputs set by hand are off.")
         send("static", dict(board.static))
 
     open_board()

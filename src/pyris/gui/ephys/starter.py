@@ -31,7 +31,7 @@ MAIN = "Main starts every recording and takes its stack ID. A listener records a
 def roles(main: str, listeners) -> str:
     """The words of one choice."""
     *some, last = listeners
-    return f"Main: {main}, listener{'s' * bool(some)}: {f'{', '.join(some)} and ' if some else ''}{last}"
+    return f"Main: {main}, Listener{'s' * bool(some)}: {f'{', '.join(some)} and ' if some else ''}{last}"
 
 
 def ask_to_end(parent, what: str, consequence: str = "") -> bool:
@@ -60,7 +60,8 @@ class Starter(theme.ShortCombo):
         self._second = []  # the same choice on the page ephys
         self.places = page.places
         self._as_choice(self)
-        self.setVisible(bool(self.places))
+        if not self.places:
+            self.hide()
         for g in self.page.guests:
             g.show_starter(self.another())
         self.engine.before_start = self._before_start

@@ -13,13 +13,14 @@ import time
 
 import numpy as np
 
-from .config import exposure_inputs
+from .config import exposure_inputs, plays_opto
 from .device import Driver
 from .exposure_log import ExposureFollower, ExposureMatcher
-from .waveforms import Generator, OutputLines, SineGenerator
+from .function_generator import HandWaves, limits, offset_of, problem
+from .galvo_steps import Steps
+from .waveforms import Generator, OutputLines
 
 LOOK_S = 0.002  # so often a board without a clock is given what has changed
-SINE_MAX_HZ = 100.0  # galvo test
 
 
 def hand_outputs(lines: OutputLines) -> dict:
@@ -27,18 +28,8 @@ def hand_outputs(lines: OutputLines) -> dict:
     out = {f"camera:{i}": b for i, b in enumerate(lines.camera_trigger)}
     out.update(recording=lines.recording, active=lines.active, marker=lines.marker)
     out.update({f"shutter:{n}": lines.shutters[n]["bit"] for n in lines.auto_shutters()})
+    out.update({key: bit for key, (_, bit) in lines.own.items()})
     return {k: b for k, b in out.items() if b is not None}
-
-
-def sine_problem(cfg: dict, amplitude_v: float, hz: float) -> str:
-    """Why this galvo test is refused, or an empty string."""
-    limit = float(cfg["galvo"]["limit_v"])
-    peak = max(abs(float(c)) for c in cfg["calibration"]["center_v"]) + abs(float(amplitude_v))
-    if not amplitude_v > 0 or peak > limit:
-        return f"A sine of ±{amplitude_v:g} V around the centre is outside the galvo limits (±{limit:g} V)."
-    if not 0 < hz <= SINE_MAX_HZ:
-        return f"The galvo test runs at up to {SINE_MAX_HZ:g} Hz, not {hz:g} Hz."
-    return ""
 
 
 class Board(Driver):
@@ -53,11 +44,13 @@ class Board(Driver):
         self.rate = float(cfg["board"]["sample_rate_hz"])
         self.park = tuple(float(v) for v in cfg["galvo"]["park_v"])
         self.limit = float(cfg["galvo"]["limit_v"])
+        self.steps = Steps.of(cfg["galvo"], cfg["laser"], self.rate) if plays_opto(cfg) else None  # None: every way in one step
+        self.at = None  # volts that the mirrors were given last; None: not known yet
         self.ticks_done = 0
         self.total = None
         self.running = False
-        self.sweeping = False  # the run that plays is the galvo test (part of the outputs set by hand)
-        self.on_sweep_error = None  # called with the error if the galvo test ends by itself
+        self.sweeping = False  # the run that plays is the function generator (part of the outputs set by hand)
+        self.on_sweep_error = None  # called with the error if it ends by itself
         self.error = None
         self._stop = threading.Event()
         self._thread = None
@@ -66,7 +59,7 @@ class Board(Driver):
 
     def _all_off(self, shutters: dict) -> dict:
         return {"leds": [False] * len(self.lines.led), "laser": False, "galvo": self.park, "power_v": 0.0,
-                "sweep": None, "tests": {}, "shutters": shutters}
+                "waves": {}, "tests": {}, "shutters": shutters}
 
     def _closed_shutters(self) -> dict:
         return {n: False for n, sh in self.lines.shutters.items() if sh["mode"] == "manual"}
@@ -94,7 +87,46 @@ class Board(Driver):
         if self.running:
             raise RuntimeError("The board is already running.")
         gen.manual_shutter_word = self.lines.shutter_word([n for n, o in self.static["shutters"].items() if o])
+        if self.steps is not None:
+            first = self.park  # of a run that follows a camera
+            if gen.follows is None:
+                gen.limit_steps(self.steps)
+                first = tuple(float(v) for v in gen.chunk(0, 1)[1][:2, 0])
+            if self.at is None or self.steps.count(self.at, first) > 1:  # from where they were aimed by hand
+                self._move(self._static_word() & ~self._laser_bit, first)
         self._play(gen, on_done)
+
+    @property
+    def _laser_bit(self) -> int:
+        return 0 if self.lines.laser is None else 1 << self.lines.laser
+
+    def _move(self, word: int, galvo) -> None:
+        """Untimed outputs. A way longer than the largest step is made in several, in the dark; the laser's line follows when they are done."""
+        galvo = tuple(float(v) for v in galvo)
+        if self.steps is not None:
+            if self.at is None:
+                self.at = self._hw_galvos()
+            way = self.steps.path(self.at, galvo) if self.at is not None else [galvo]
+            if len(way) > 1:
+                dark = word & ~self._laser_bit
+                self._hw_static(dark, self.at)
+                time.sleep(self.steps.dark / self.rate)
+                for place in way:
+                    self._hw_static(dark, place)
+                    self.at = place
+                    time.sleep(self.steps.settle / self.rate)
+        self._hw_static(word, galvo)
+        self.at = galvo
+
+    def _find_mirrors(self, gen) -> None:
+        """Where a run has left the mirrors: as measured if it was ended early, else as in its last sample."""
+        if self.steps is None or gen.follows is not None or not self.clocked:
+            return
+        ended = gen.total_ticks is not None and self.ticks_done >= gen.total_ticks
+        found = None if ended else self._hw_galvos()
+        if found is None and self.ticks_done > 0:
+            found = tuple(float(v) for v in gen.chunk(int(self.ticks_done) - 1, 1)[1][:2, 0])
+        self.at = found or self.at
 
     def _play(self, gen, on_done=None) -> None:
         self.ticks_done = 0
@@ -117,6 +149,10 @@ class Board(Driver):
                 except Exception as error:
                     self.error = (self.error or "") + f" / exposure log: {error}"
                 self._gen = None
+                try:
+                    self._find_mirrors(gen)
+                except Exception as error:
+                    self.error = (self.error or "") + f" / position of the mirrors: {error}"
                 try:
                     # a normal end keeps the manual shutters as the user set them; an error closes them
                     self.make_safe(keep_shutters=self.error is None)
@@ -218,19 +254,24 @@ class Board(Driver):
             self._thread.join(timeout=5)
             self._thread = None
 
-    def set_static(self, leds=None, laser=None, galvo=None, power_v=None, tests=None, sweep=None) -> None:
+    def set_static(self, leds=None, laser=None, galvo=None, power_v=None, tests=None, waves=None, shutters=None) -> None:
         """Untimed outputs, for aiming and testing. Refused while a run is playing. tests: {key: on} of
-        hand_outputs(); power_v: laser power command, only where the power is an analog output.
-        sweep: galvo test, {"axes": {"x" | "y": on}, "amplitude_v", "hz"}; the sine is a board waveform. An axis
-        not named stays as it is. Aiming the galvos (galvo) ends it."""
+        hand_outputs(); shutters: {name: open} of manual ones; power_v: laser power command, only where the power is an analog output.
+        waves: {output: wave (function_generator.py) or None}; outputs not named keep theirs. A wave ends when its line is switched off.
+        A galvo ("galvo:x", "galvo:y") moves as soon as it has one, and aiming the galvos (galvo) ends that."""
         if self.running and not self.sweeping:
             raise RuntimeError("Stop the acquisition first.")
-        if sweep is not None:
-            problem = sine_problem(self.cfg, sweep["amplitude_v"], sweep["hz"])
-            if problem:
-                raise ValueError(problem)
-            axes = {**((self.static["sweep"] or {}).get("axes") or {}), **sweep["axes"]}
-            self.static["sweep"] = {**sweep, "axes": axes} if any(axes.values()) else None
+        now = {}
+        for key, wave in (waves or {}).items():  # all are looked at before one is taken
+            if not key.startswith("galvo:") and self._bit(key) is None:
+                raise ValueError(f"No output called {key}.")
+            if wave is not None:
+                most = limits(self.cfg, key, self.lines.shutters, self.clocked)
+                if why := problem(wave, most):
+                    raise ValueError(why)
+                wave = {**wave, "offset_v": float(offset_of(wave, most))} if most.limit_v else dict(wave)
+            now[key] = wave
+        self.static["waves"] = {k: w for k, w in {**self.static["waves"], **now}.items() if w is not None}
         if isinstance(leds, dict):  # some of them; the others stay
             for j, on in leds.items():
                 self.static["leds"][j] = bool(on)
@@ -243,31 +284,58 @@ class Board(Driver):
             if not (abs(x) <= self.limit and abs(y) <= self.limit):  # nor what is not a number
                 raise ValueError(f"Galvo position {x:.3f}, {y:.3f} V is outside ±{self.limit} V.")
             self.static["galvo"] = (x, y)
-            self.static["sweep"] = None
+            self.static["waves"] = {k: w for k, w in self.static["waves"].items() if not k.startswith("galvo:")}
         for key, on in (tests or {}).items():
             if key not in hand_outputs(self.lines):
                 raise ValueError(f"No output called {key}.")
             self.static["tests"][key] = bool(on)
+        for name, on in (shutters or {}).items():
+            self._set_shutter(name, on)
+        self._end_waves()
         if laser is not None or not self.static["laser"]:
             self.static["power_v"] = float(power_v or 0.0) if self.static["laser"] else 0.0
         self._apply_static()
 
     def _apply_static(self) -> None:
-        """Put self.static on the outputs. A galvo test that is playing is stopped and started again with
+        """Put self.static on the outputs. A function generator that is playing is stopped and started again with
         the change, so that a light switched off is off at once and not after the samples already written."""
         static = self.static
         if self.sweeping:
             self.stop()  # switches everything off
             self.static = static
-        word, sweep = self._static_word(), static["sweep"]
-        if sweep is None:
-            self._hw_static(word, static["galvo"])
+        word = self._static_word()
+        axes = {k[-1]: w for k, w in static["waves"].items() if k.startswith("galvo:")}
+        lines = {self._bit(k): w for k, w in static["waves"].items() if not k.startswith("galvo:")}
+        if not axes and not lines:
+            self._move(word, static["galvo"])
             return
-        center = tuple(float(v) for v in self.cfg["calibration"]["center_v"])
-        self._hw_static(word, center)
+        for bit in lines:
+            word &= ~(1 << bit)
+        volts = static["galvo"]
+        if axes:  # an axis that is not tested waits at the centre
+            volts = tuple(axes[a]["offset_v"] if a in axes else float(v) for a, v in zip("xy", self.cfg["calibration"]["center_v"]))
+        self._move(word, volts)
         self.sweeping = True
-        self._play(SineGenerator(self.rate, word, center, sweep["axes"], sweep["amplitude_v"], sweep["hz"],
-                                 static["power_v"]), self._sweep_ended)
+        self._play(HandWaves(self.rate, word, volts, lines, axes, static["power_v"]), self._sweep_ended)
+
+    def _bit(self, key: str) -> int | None:
+        """The line of an output that is switched by hand."""
+        kind, _, name = key.partition(":")
+        if kind == "led" and name.isdigit():
+            return self.lines.led[int(name)] if int(name) < len(self.lines.led) else None
+        if kind == "laser":
+            return self.lines.laser
+        if kind == "shutter":
+            return (self.lines.shutters.get(name) or {}).get("bit")
+        return hand_outputs(self.lines).get(key)
+
+    def _on(self, key: str) -> bool:
+        kind, _, name = key.partition(":")
+        if kind == "led":
+            return self.static["leds"][int(name)]
+        if kind == "laser":
+            return self.static["laser"]
+        return bool(self.static["shutters"].get(name) if kind == "shutter" and name in self.static["shutters"] else self.static["tests"].get(key))
 
     def _sweep_ended(self, error) -> None:
         if error and self.on_sweep_error:
@@ -277,17 +345,25 @@ class Board(Driver):
         """Open (True) or close manual shutters. While a run plays, the change reaches the outputs
         with the next chunk of samples written to the board (within board.buffer_s)."""
         for name, on in states.items():
-            sh = self.lines.shutters.get(name)
-            if sh is None:
-                raise ValueError(f"No shutter called {name}.")
-            if sh["mode"] != "manual":
-                raise ValueError(f"Shutter {name} opens automatically during acquisition.")
-            self.static["shutters"][name] = bool(on)
+            self._set_shutter(name, on)
+        self._end_waves()
         if self.running and not self.sweeping and self._gen is not None:
             self._gen.manual_shutter_word = self.lines.shutter_word(
                 [n for n, o in self.static["shutters"].items() if o])
         else:
             self._apply_static()
+
+    def _set_shutter(self, name: str, on) -> None:
+        sh = self.lines.shutters.get(name)
+        if sh is None:
+            raise ValueError(f"No shutter called {name}.")
+        if sh["mode"] != "manual":
+            raise ValueError(f"Shutter {name} opens automatically during acquisition.")
+        self.static["shutters"][name] = bool(on)
+
+    def _end_waves(self) -> None:
+        """What was switched off is steady when it is switched on again, also from another page."""
+        self.static["waves"] = {k: w for k, w in self.static["waves"].items() if k.startswith("galvo:") or self._on(k)}
 
     def set_hand(self, galvo, laser: bool) -> None:
         """Aim and light by hand while a run plays (fiber photometry, live view): with the next samples written."""
@@ -308,9 +384,10 @@ class Board(Driver):
 
     def make_safe(self, keep_shutters: bool = False) -> None:
         """All TTLs low (LEDs and laser off, shutters closed unless kept), galvos parked."""
-        shutters = dict(self.static.get("shutters", {})) if keep_shutters else self._closed_shutters()
+        waves = self.static.get("waves", {})  # a shutter that opened and closed by itself is not one that the user left open
+        shutters = {n: on and f"shutter:{n}" not in waves for n, on in self.static.get("shutters", {}).items()} if keep_shutters else self._closed_shutters()
         self.static = self._all_off(shutters)
-        self._hw_static(self._static_word(), self.park)
+        self._move(self._static_word(), self.park)
 
     def focus_row(self, gen, start: int, n: int) -> np.ndarray:
         """Volts for the output of the focus: at 0 µm whenever a run does not say otherwise."""
@@ -342,7 +419,9 @@ class Board(Driver):
         times are those of the computer. No frame depends on them: the LED is on before the camera starts and goes off when it has all its frames.
         A change may come late, but none is left out and none is shorter than planned: the start signal drops before every file."""
         s = gen.s
-        if gen.follows is not None or gen.stim or len(gen.table.laser_on) or any(b is not None for b in self.lines.camera_trigger) or \
+        if getattr(gen, "of_tests", False):
+            pass  # slow waves for a look at a wire: see function_generator.limits
+        elif gen.follows is not None or gen.stim or len(gen.table.laser_on) or any(b is not None for b in self.lines.camera_trigger) or \
                 gen.leds_enabled and any(self.lines.led[j] is not None and sum(b - a for a, b in w) < s.cycle_ticks for j, w in s.led_windows.items()):
             raise RuntimeError("this board has no clock for its digital lines: it can only keep one LED on.")
         total, pos, word = gen.total_ticks, 0, None
@@ -378,6 +457,9 @@ class Board(Driver):
     def _hw_close(self): ...
 
     def _hw_static(self, word: int, galvo) -> None: ...
+
+    def _hw_galvos(self) -> tuple[float, float] | None:
+        """Volts that are on the outputs of the mirrors now, if the board can measure them."""
 
     def _hw_play(self, gen: Generator) -> None:
         """Play gen from its first sample on the board's own clock. Sets self.playing once it runs."""

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 from ..engine.config import has_opto
 from ..engine.device import Need
+from ..engine.ephys.settings import of_person
 from ..engine.laser import shortest_pulse_us
 from ..engine.twophoton import beam
 from ..engine.twophoton.opto import turn_round
@@ -57,6 +58,10 @@ def value(cfg: dict, kind: str, section: str, key: str):
 
 def chosen(kind: str):
     return lambda cfg, beside: is_there(cfg, kind)
+
+
+def _records_person(cfg, beside=()) -> bool:
+    return of_person(cfg)
 
 
 def moved_by(*mirrors):
@@ -260,6 +265,8 @@ OF_KIND = {
     "electrodes": (),
     "lines": (Need("A board for electrodes, beside which it reads the start trigger.", chosen("electrodes"), "electrodes"),),
     "manipulator": (),
+    "person_screen": (Need("An amplifier for the EEG of a person: the stimuli go along with its recordings.", _records_person, "electrodes"),),
+    "person_sound": (Need("An amplifier for the EEG of a person: the stimuli go along with its recordings.", _records_person, "electrodes"),),
     "vr_screen": (Need("The position from the VR controller: without it the picture stands still.", chosen("vr_position"), "vr_position"),),
     "vr_position": (Need("A screen that shows the virtual reality.", chosen("vr_screen"), "vr_screen"),),
     "vr_marker": (Need("A screen, whose pictures it marks.", chosen("vr_screen"), "vr_screen"),),

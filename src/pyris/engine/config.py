@@ -175,7 +175,7 @@ DEFAULTS: dict = {
         "limit_v": 10.0,
         "park_v": [8.0, 8.0],  # outside the field of view
         "settle_us": 300,  # small step settle time; laser is blanked during moves
-        "max_step_v": 20.0,
+        "max_step_v": 20.0,  # a longer way is made in several steps, in the dark (engine/galvo_steps.py); twice limit_v: no limit
     },
     **stim_defaults(),  # stim_lines, stim: the modules of the Stim page (engine/stim/settings.py)
     # Optional shutters on board DO lines (high = open). mode auto: open during live view, recording and
@@ -404,6 +404,11 @@ def on_aux(cfg: dict, stim: str = "opto") -> bool:
 def plays_opto(cfg: dict) -> bool:
     """pyRIS itself controls laser and galvos."""
     return has_opto(cfg) and not on_aux(cfg)
+
+
+def own_outputs(cfg: dict) -> dict:
+    """Outputs that the user has added on the page Channels: name in the settings -> {"name", "line"}. A removed one is None in the settings."""
+    return {k: o for k, o in (cfg.get("extra_outputs") or {}).items() if o}
 
 
 def defaults(engine: str) -> dict:

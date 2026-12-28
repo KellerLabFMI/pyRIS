@@ -95,12 +95,17 @@ class Card:
         return 512
 
 
+def imitated_ni(patch):
+    """The board that counts the ticks of the scanner. tools/performance.py uses it too."""
+    patch.setattr(nidaqmx, "Task", Task)
+    Task.made, Task.happened = [], []
+    patch.setattr(Task, "board", {"read": lambda task, **given: [PERIOD_S] * given["number_of_samples_per_channel"]})
+    return Task
+
+
 @pytest.fixture
 def ni(monkeypatch):
-    monkeypatch.setattr(nidaqmx, "Task", Task)
-    Task.made, Task.happened = [], []
-    monkeypatch.setattr(Task, "board", {"read": lambda task, **given: [PERIOD_S] * given["number_of_samples_per_channel"]})
-    return Task
+    return imitated_ni(monkeypatch)
 
 
 def config(**own):

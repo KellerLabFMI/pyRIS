@@ -18,7 +18,7 @@ def _corner(p, q, first):
 
 
 class TwoPhotonLightPath(LightPathView):
-    result = None  # evaluate() of the set-up that is drawn
+    result = None  # evaluate() of the setup that is drawn
 
     def _draw(self):
         if self._args is None or self.result is None:
@@ -181,4 +181,4 @@ class TwoPhotonLightPath(LightPathView):
 
         self._finish(("Live: coloured beams carry light now, grey dashed ones are dark. " if live else "Plan: as if everything were on. ")
                      + "Curves: transmission of each element, 380-750 nm. Click an element to open it in the spectrum "
-                       "explorer; drag it to match your set-up.", place("note", 0, Y_D - 60))
+                       "explorer; drag it to match your setup.", place("note", 0, Y_D - 60))

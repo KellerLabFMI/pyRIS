@@ -1,6 +1,7 @@
 name: "Sound level"
 what: "Loudness of a tone"
 kind: signal
+module: Sensory stimuli
 entry:
   channels:
     name: "SoundLevel"  # as in the lab's .ach files: the analysis looks for it

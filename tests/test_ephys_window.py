@@ -382,7 +382,7 @@ def test_without_an_output_there_are_no_rules(make):
 def test_channels_page_of_electrodes(make):
     w = make(ELECTRODES, started_by="here")
     page = w.pages.widget(w.PAGES.index("Channels"))
-    assert page.table.columnCount() == 3 and page.boxes["trigger"].currentText() == "TTL1"
+    assert page.table.columnCount() == 4 and page.table.horizontalHeaderItem(3).text() == "Device" and page.boxes["trigger"].currentText() == "TTL1"
     page.table.item(0, 1).setText("ai0")
     page.apply()
     assert "'ai0' is no input" in page.msg.text()
@@ -578,3 +578,18 @@ def test_boards_of_other_makers_have_their_fields(make, device, section):
     fields = [f.path for _, _, _, fields in window.sections(cfg) for f in fields if f.path[0] == section]
     assert fields == [(section, key) for key in ELECTRODES[section]] and not any(f.path[0] == section for *_, fs in window.sections(ELECTRODES) for f in fs)
     make(cfg, _simulate=True).show_page("Settings")
+
+
+@pytest.mark.parametrize("device, section", [("openbci-cyton", "brainflow"), ("lsl-amplifier", "lsl"), ("brainvision-recorder", "brainvision")])
+def test_an_amplifier_for_people(make, device, section):
+    from pyris.engine import newrig
+    from pyris.gui.ephys import window
+    cfg = {**newrig.empty("electrodes"), "rig": {}}
+    newrig.choose(cfg, "electrodes", device)
+    paths = [f.path for *_, fields in window.sections(cfg) for f in fields]
+    assert {(section, k) for k in ELECTRODES[section]} | {("person", k) for k in ELECTRODES["person"]} <= set(paths)
+    assert not any(p[:2] in (("electrodes", "low_hz"), ("electrodes", "impedance_hz")) or p[0] in ("stimulator", "tetrode_drive") for p in paths)  # nothing of a headstage
+    w = make(cfg, _simulate=True)
+    w.show_page("Settings")
+    w.show_page("Channels")
+    assert not w.engine.about["can_measure"] and "scalp" in w.engine.about["headstages"][0]

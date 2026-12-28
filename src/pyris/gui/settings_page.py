@@ -444,7 +444,7 @@ def default_sections(cfg):
             _Field(("galvo", "limit_v"), "Limit (±)", "float", lo=0, hi=10, suffix=" V"),
             _Field(("galvo", "park_v"), "Park position x, y (outside the field)", "pair"),
             _Field(("galvo", "settle_us"), "Settle time", "float", lo=0, hi=100000, decimals=0, suffix=" µs"),
-            _Field(("galvo", "max_step_v"), "Largest step", "float", lo=0, hi=20, suffix=" V"),
+            _Field(("galvo", "max_step_v"), "Largest step", "float", lo=0.5, hi=20, suffix=" V"),
         ]),
         ("Board", ("board",), RESTART, [
             _Field(("board", "device"), "Device"),
@@ -530,6 +530,7 @@ class SettingsPage(QtWidgets.QWidget):
         self.nav = QtWidgets.QListWidget()
         self.nav.setProperty("kind", "sidelist")
         self.nav.setFixedWidth(240)
+        self.nav.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         lay.addWidget(self.nav, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
         self.panel = theme.Panel("Settings")
         self.panel.setFixedWidth(900)
@@ -675,6 +676,8 @@ class SettingsPage(QtWidgets.QWidget):
         self.sh_table = QtWidgets.QTableWidget()
         tables.set_up(self.sh_table, ("Name", "Line", "Mode", "Covers", "Opening time (ms)"), ("Opening time (ms)",))
         self.sh_table.horizontalHeader().setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.Stretch)
+        for c, width in ((1, 120), (2, 120), (3, 160), (4, 150)):
+            self.sh_table.setColumnWidth(c, width)
         self.sh_table.setMinimumHeight(180)
         v.addWidget(self.sh_table)
         row = QtWidgets.QHBoxLayout()

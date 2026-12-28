@@ -158,6 +158,7 @@ def test_inputs_and_outputs_are_tested_on_the_channels_page(make):  # noqa: F811
     w.until(lambda: tests.table.item(0, 2).text().endswith("uV") and w.stop_btn.isEnabled())
     page.table.setCurrentCell(3, 0)
     assert tests.table.currentRow() == 3
+    page.parts.tabs.setCurrentIndex(1)
     sync = page.tests.rows["line:sync"]
     assert not sync.button.isEnabled()
     w.stop_btn.click()

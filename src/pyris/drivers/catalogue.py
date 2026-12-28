@@ -7,10 +7,11 @@ to every engine with a board that has a wire for its list; what has to be entere
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, replace
 from functools import lru_cache
 
-from ..engine.config import defaults, has_opto
+from ..engine.config import defaults, has_opto, own_outputs
 from ..engine.device import Wire
 from . import KIND_NAMES, KINDS, SIMULATED, Device, _candidates, devices, drivers, each_stage, expected, is_simulated, kinds, load, optional
 
@@ -131,9 +132,21 @@ def notes(cfg: dict, kind: str) -> list[str]:
     return [n for k, d in drivers_of(cfg) if k == kind and (n := load(k, d).note)]
 
 
+EXTRA = "extra_outputs"  # those that the user has added
+_OWN = Wire(f"{EXTRA}.*.line", "Own output", "do_timed", needed=False,
+            hint="Line of the board for an output that you added on the page Channels, without the name of the board")
+
+
+def own_output_kind(cfg: dict) -> str:
+    """The device whose board gives the outputs that a user adds. Empty: this program has none for them. Those of a recorder are modules of the stimulation."""
+    return next((k for k in ("board", "scanner") if k in cfg["hardware"] and k in cfg and ("leds" in cfg if k == "board" else "detectors" in cfg)), "")
+
+
 def places(cfg: dict, only: str | None = None) -> list[Place]:
     """Everything that has to be, or can be, entered for the devices of this setup, or for one kind of them."""
     out = {}
+    if (kind := own_output_kind(cfg)) and only in (None, kind):
+        out.update({(EXTRA, k, "line"): Place(_OWN, (EXTRA, k, "line"), kind, f"{o['name']}: {_OWN.label}", False) for k, o in own_outputs(cfg).items()})
     for kind, driver in drivers_of(cfg):
         if only not in (None, kind):
             continue
@@ -147,6 +160,205 @@ def places(cfg: dict, only: str | None = None) -> list[Place]:
                 needed = w.needed(cfg) if callable(w.needed) else w.needed
                 out.setdefault(path, Place(w, path, kind, f"{name}: {w.label}" if name else w.label, bool(needed)))
     return list(out.values())
+
+
+@dataclass(frozen=True)
+class Line:
+    """One input or output for the page Channels."""
+    name: str
+    line: str  # as it is entered, without the name of the board; empty: not entered
+    device: str  # the board, because a setup can have several: Dev1 (NI PCIe-6363)
+    what: str  # what is connected there
+    module: str = ""  # the part of the setup that it belongs to
+    path: tuple = ()  # its place in the settings; empty: it cannot be changed here
+    kind: str = ""  # of the device that it belongs to
+    test: str = ""  # its key in Engine.outputs()
+
+    @property
+    def key(self) -> str:
+        """Under this its own name and description are kept (line_notes)."""
+        return ".".join(map(str, self.path)) or self.test
+
+
+_MODULES = {"leds": "Light sources", "led_switch": "Light sources", "shutters": "Shutters", "cameras": "Cameras", "galvo_x": "Galvos", "galvo_y": "Galvos",
+            "camera_trigger_lines": "Cameras", "camera_exposure_in": "Cameras", "laser_line": "Opto laser", "opto_line": "Opto laser", "flicker": "Monitor",
+            "led": "Light sources", "shutter": "Shutters", "camera": "Cameras", "laser": "Opto laser", "galvo": "Galvos", "piezo": "Piezo", "shutter_line": "Shutters"}
+
+_OF_KIND = {"analog_out": "VR controller", "patch": "Electrophysiology", "modulation": "Light sources"}
+
+
+def _module(kind: str, path: tuple, test: str = "") -> str:
+    """What the line belongs to, in the words of the filter on the page Channels."""
+    names = [str(p) for p in path if isinstance(p, str)] or [test.partition(":")[0]]
+    if path[:1] == (EXTRA,):
+        return "Own outputs"
+    known = next((_MODULES[n] for n in names if n in _MODULES), "") or _OF_KIND.get(kind)
+    return known or ("Triggers and markers" if kind in ("board", "lines") else kind_name(kind) if kind else "")
+
+
+BOARD_OF = {"board": "board", "scanner": "scanner", "modulation": "modulation", "analog_in": "analog_in", "patch": "patch", "led_switch": "led_switch",
+            "lines": "lines"}  # kind of device: section of the settings with the name of its board
+_WITH_BOARD = re.compile(r"/?((?!port\d)[A-Za-z]\w*)/(.+)", re.IGNORECASE)  # Dev1/port0/line2, but not port0/line2
+
+
+def device_of(cfg: dict, kind: str, line: str = "") -> str:
+    """The board with this line, by its name in NI MAX and its model, or the device if it has no such name."""
+    named, own = _WITH_BOARD.fullmatch(line), str((cfg.get(BOARD_OF.get(kind)) or {}).get("device") or "")
+    name = named[1] if named else own
+    if kind not in cfg["hardware"] or (name and kind not in BOARD_OF) or (named and own and named[1].lower() != own.lower()):  # another board than that of this kind
+        return name
+    model = "simulated" if is_simulated(cfg, kind) else _model(cfg, kind)
+    name = name or ("not entered" if kind in BOARD_OF else "")
+    return f"{name} ({model})" if name and model else name or model
+
+
+def _model(cfg: dict, kind: str) -> str:
+    chosen = expected(cfg, kind)
+    return devices()[chosen].name if chosen in devices() else ""
+
+
+def _direction(wire: Wire) -> str:
+    if wire.kind in ("ao", "do", "do_timed") or wire.gives:
+        return "out"
+    return "in" if wire.kind in ("ai", "di", "terminal") else ""  # a counter inside the board has no wire
+
+
+def in_and_out(cfg: dict, switched=()) -> tuple[list[Line], list[Line]]:
+    """The inputs, without those of the list `channels`, and the outputs. switched: Engine.outputs(), those that the panel Test outputs has. They are
+    there also with simulated devices, whose lines nobody has to enter; those with a `risk` are in the settings, so they are there anyway. Lines that were
+    changed and wait for a restart are as changed, and names and descriptions as the user has entered them."""
+    tests = {o["key"] for o in switched if o.get("risk")}
+    wanted, notes = {**cfg, **(cfg.get("_pending") or {})}, cfg.get("line_notes") or {}
+
+    def now(x: Line) -> Line:
+        if x.path:
+            again = _line(wanted, x.kind, x.name, str(_at(wanted, x.path) or ""), x.what, x.path)
+            x = replace(x, line=again.line, device=again.device, test=x.test or (x.key if x.key in tests else ""))
+        own = notes.get(x.key) or {}
+        return replace(x, name=own.get("name") or x.name, what=own.get("what", x.what))
+    ins, outs = _lines({**cfg, EXTRA: wanted.get(EXTRA)}, [o for o in switched if not o.get("risk")])
+    return [now(x) for x in ins], [x for x in map(now, outs) if x.line or not (notes.get(x.key) or {}).get("removed")]
+
+
+def _at(cfg: dict, path: tuple):
+    at = cfg
+    for key in path:
+        try:
+            at = at[key]
+        except (KeyError, IndexError, TypeError):
+            return None
+    return at
+
+
+def _lines(cfg: dict, switched) -> tuple[list[Line], list[Line]]:
+    ways: dict = {"in": [], "out": []}
+    recorded = {str(c.get("input") or "").lower() for c in cfg.get("channels") or [] if isinstance(c, dict)}
+    for p in places(cfg):
+        way = _direction(p.wire)
+        value = str(p.value(cfg) or "")
+        if way and p.path[0] != "channels" and not (p.wire.kind == "ai" and value.lower() in recorded):
+            ways[way].append((p, value))
+    hidden, out = set(), []
+    for o in switched:
+        same = next((k for k, (p, value) in enumerate(ways["out"]) if k not in hidden and
+                     (value and value in o["line"].split(", ") or not value and not o["line"] and p.label.startswith(o["name"]))), None)
+        p = None if same is None else ways["out"][same][0]
+        hidden.add(same)
+        kind = p.kind if p else next((k for k in ("board", "patch", "lines") if k in cfg["hardware"]), "")
+        path = p.path if p and ways["out"][same][1] == o["line"] else ()  # a counter with its terminal is two settings: not changed here
+        out.append(_line(cfg, kind, o["name"], o["line"], p.wire.label if p and p.wire.label != o["name"] else "", path, o["key"]))
+    out += [_of(cfg, p, value) for k, (p, value) in enumerate(ways["out"]) if k not in hidden]
+    return [_of(cfg, p, value) for p, value in ways["in"]], out + _stimulation(cfg)
+
+
+def _line(cfg: dict, kind: str, name: str, line: str, what: str, path: tuple = (), test: str = "") -> Line:
+    named = _WITH_BOARD.fullmatch(line)
+    return Line(name, named[2] if named else line, device_of(cfg, kind, line), what, _module(kind, path, test), path, kind, test)
+
+
+def board_name(shown: str) -> str:
+    """Dev1, of what device_of() gives. Empty if it names no board."""
+    m = re.fullmatch(r"([A-Za-z]\w*)(?: \(.*\))?", shown.strip())
+    return m[1] if m else ""
+
+
+def with_line(cfg: dict, x: Line, line: str, board: str) -> dict:
+    """The changed sections of the settings when this output or input is on another line or board. The board of a line that is entered without
+    it is that of all lines of its device. ValueError if it cannot be. Whether two signals then have the same line is told by problems(). The stimulation and the valves have checks of their own: whole_line()."""
+    p = next((p for p in places(cfg) if p.path == x.path), None)
+    if p is None:
+        raise ValueError(f"{x.name}: its line cannot be changed here.")
+    line, board = line.strip().strip("/"), board.strip()
+    new = copy.deepcopy(cfg)
+    if board and not re.fullmatch(r"[A-Za-z]\w*", board):
+        raise ValueError(f"{x.name}: {board} is not the name of a board, such as Dev1.")
+    if not line and p.needed and p.value(cfg) is not None:
+        raise ValueError(f"{x.name}: this setup needs its line.")
+    if line and p.wire.full:
+        line = f"{'/' if p.wire.kind == 'terminal' else ''}{whole_line(x, line, board)}"
+    if line:
+        try:
+            line = p.wire.read(line)
+        except ValueError as error:
+            raise ValueError(f"{x.name}: {error}") from None
+    at = new
+    for key in p.path[:-1]:
+        at = at[key]
+    at[p.path[-1]] = line
+    sections = {p.path[0]}
+    if not p.wire.full and board and board != board_name(x.device):
+        section = BOARD_OF.get(p.kind)
+        if section is None or "device" not in (cfg.get(section) or {}):
+            raise ValueError(f"{x.name}: its board cannot be changed here.")
+        new[section]["device"] = board
+        sections.add(section)
+    return {k: new[k] for k in sections}
+
+
+def shared_board(x: Line) -> bool:
+    """Its board is entered once for all lines of its device."""
+    kind = x.kind in BOARD_OF and x.path[:1] not in (("stim_lines",), ("valves",))
+    return kind and not any(w.full for k in drivers(x.kind) for w in _wiring(x.kind, k) if _same_place(w.path, x.path))
+
+
+def _same_place(entry: str, path: tuple) -> bool:
+    parts = entry.split(".")
+    return len(parts) == len(path) and all(a in ("*", str(b)) for a, b in zip(parts, path))
+
+
+def whole_line(x: Line, line: str, board: str) -> str:
+    """Dev1/port0/line2"""
+    line = line.strip().strip("/")
+    if not line or _WITH_BOARD.fullmatch(line):
+        return line
+    if not board:
+        raise ValueError(f"{x.name}: enter its board as well, such as Dev1.")
+    return f"{board}/{line}"
+
+
+def _of(cfg: dict, p: Place, line: str) -> Line:
+    entry = p.label.removesuffix(p.wire.label).rstrip(": ")
+    if not entry and p.path[0] == "led_switch" and p.path[-2] == "leds":
+        entry = str(p.path[-1])  # the name of the LED
+    return _line(cfg, p.kind, entry or p.wire.label, line, p.wire.label if entry else "", p.path)
+
+
+def _stimulation(cfg: dict) -> list[Line]:
+    """Lines of an auxiliary computer that belong to the pages for stimulation and training. Only those that are entered."""
+    from ..engine.licks.settings import OUTPUTS
+    from ..engine.stim.modules import MODULES
+    from ..engine.stim.own import own_modules
+    modules = {**MODULES, **own_modules(cfg)}
+    if "pulse_out" not in cfg["hardware"]:
+        return []
+    out = []
+    for key, entered in (cfg.get("stim_lines") or {}).items():
+        m = modules.get(key)
+        for signal, words in (m.signals if m else {}).items():
+            if line := str((entered or {}).get(signal) or "").strip():
+                out.append(replace(_line(cfg, m.board, f"{m.name}: {words}", line, f"Used on the page {m.page}", ("stim_lines", key, signal)), module=m.page))
+    return out + [replace(_line(cfg, "valves", OUTPUTS[k], line, "Used on the page Training", ("valves", k, "line")), module="Valves")
+                  for k, v in (cfg.get("valves") or {}).items() if k in OUTPUTS and (line := str(v.get("line") or "").strip())]
 
 
 def choices_of(cfg: dict, kind: str, path: str) -> list[tuple]:

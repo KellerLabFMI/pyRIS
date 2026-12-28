@@ -105,6 +105,30 @@ class Host:
         return records_folder(self.cfg) if "records_folder" in self.cfg else None
 
 
+class Led:
+    """For an auxiliary recorder or a behaviour camera with simulated devices beside the board that starts the recordings: in place of the wire with the
+    start signal and of the file with the stack ID."""
+
+    def __init__(self, main):
+        """main(): the engine of that board."""
+        self._main = main
+
+    @property
+    def engine(self):
+        return self._main()
+
+    def leader(self) -> dict | None:
+        return self.engine.newest
+
+    def running(self) -> bool:
+        return self.engine.runs
+
+    recording = running
+
+    def behind(self) -> bool:
+        return False
+
+
 def source_of(cfg: dict) -> str:
     """The source of raw data in files.SOURCES that this ephys setup is, or an empty text."""
     source = "patch" if cfg["rig"].get("engine") == "ephys" else str(cfg.get("file_ending", "")).lower().rstrip("0123456789")  # LFP2: another board

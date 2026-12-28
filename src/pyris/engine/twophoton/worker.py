@@ -757,11 +757,21 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world, quic
                         finally:  # the engine took it for done
                             swings = device["scanner"].swings
                             tell("resonance", swings)
+                    elif kind == "test":
+                        if run is None:
+                            try:
+                                device["scanner"].test(*data)
+                            except Exception:
+                                tell("tested", data[0])
+                                raise
+                    elif kind == "tests_off":
+                        device["scanner"].tests_off()
                     elif kind == "stop" and run is not None:
                         end()
                     elif kind == "start":
                         end()
                         starting = data["run"]
+                        device["scanner"].tests_off()
                         run = Run(data, device["scanner"], device["digitizer"], previews, tell, quick)
                         starting = None
                         if run.writer is not None:
@@ -786,6 +796,11 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world, quic
                         run.display.tell(data)
                     continue
                 if run is None and "scanner" in device:
+                    tested, why = device["scanner"].testing, device["scanner"].test_problem
+                    if device["scanner"].test_over():
+                        tell("tested", tested)
+                        if why:
+                            tell("error", f"The test of an output has ended: {why}")
                     device["scanner"].rest()
                 if run is not None:
                     run.step()

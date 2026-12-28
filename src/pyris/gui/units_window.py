@@ -19,7 +19,7 @@ from ..engine.timing import move_roi
 from ..rigs import beside_problems, unit_problems
 from labstyle import SIZE, icon, set_kind
 
-from . import theme
+from . import backup_panel, theme
 from .detach import Detacher, FewPages, OwnPlace, mark, seen
 from .devices_page import StopDialog
 from .image_panel import ImagePanel
@@ -200,9 +200,7 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
         bar.setProperty("kind", "bar")
         row = QtWidgets.QHBoxLayout(bar)
         row.setContentsMargins(SIZE["padding"], 0, SIZE["padding"], 0)
-        self.tabs = QtWidgets.QTabBar()
-        self.tabs.setExpanding(False)
-        self.tabs.setDrawBase(False)
+        self.tabs = theme.Tabs()
         row.addWidget(self.tabs)
         row.addStretch(1)
         self.resources = ResourcesBar(lambda: list(dict.fromkeys(f for w in self.wins.values() if w.cfg.get("save_folder")
@@ -635,9 +633,12 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
         if question and QtWidgets.QMessageBox.question(self, *question) != QtWidgets.QMessageBox.StandardButton.Yes:
             ev.ignore()
             return
+        if not backup_panel.may_close(self, self.wins.values()):
+            ev.ignore()
+            return
         self._regions_done(live_again=False)
         # everything is asked before the first one is closed
-        if not all(w.may_close(recording_asked=True) for w in self.wins.values()):
+        if not all(w.may_close(recording_asked=True, backup_asked=True) for w in self.wins.values()):
             for w in self.wins.values():
                 w._may_close = False
             ev.ignore()
