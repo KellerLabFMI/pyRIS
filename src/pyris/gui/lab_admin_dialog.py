@@ -258,7 +258,7 @@ class LabAdminDialog(QtWidgets.QDialog):
             self.here.set("idle", "Off: this computer uses lab-config whoever changed it.")
             return self.print.setText("")
         self.here.set("ok", "On: this computer uses only what an admin has signed. If something else is there, it goes on with the last signed version.")
-        self.print.setText(f"Admins: {', '.join(a.name for a in lab_signing.list_of(trust.trusted))}. Fingerprint: {lab_signing.fingerprint(trust.trusted)}. "
+        self.print.setText(f"Admins: {', '.join(a.name for a in lab_signing.list_of(trust.admin_list))}. Fingerprint: {lab_signing.fingerprint(trust.admin_list)}. "
                            "Later changes of the list by an admin are followed. After one was removed, press Renew.")
 
     def _buttons(self, *_) -> None:
@@ -336,7 +336,7 @@ class LabAdminDialog(QtWidgets.QDialog):
 
     def _switch_on(self) -> None:
         def found(seen):
-            words = (f"Admins: {', '.join(a.name for a in seen.admins)}\nFingerprint: {lab_signing.fingerprint(seen.before.trusted)}\n\nCompare the fingerprint with that on "
+            words = (f"Admins: {', '.join(a.name for a in seen.admins)}\nFingerprint: {lab_signing.fingerprint(seen.before.admin_list)}\n\nCompare the fingerprint with that on "
                      "the computer of an admin, or on one that is set up already. Then enter the administrator password of this computer.")
             if self._sure("Trust these admins?", words, "Trust them"):
                 self._new = lab_trust.prepare(seen.before, seen.files)

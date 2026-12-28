@@ -182,7 +182,7 @@ def test_a_slow_server_does_not_hold_up_the_start(lab, monkeypatch):
     assert lab_shared._asked.done.wait(30) and lab_shared.look() and lab_shared.state()[0] == "ok"
 
 
-@pytest.mark.parametrize("what", (b"{", b"[]", b'{"trusted": "{}", "files": {}}', b'{"trusted": 1}'))
+@pytest.mark.parametrize("what", (b"{", b"[]", b'{"admin_list": "{}", "files": {}}', b'{"admin_list": 1}'))
 def test_a_damaged_list_of_the_administrator_stops_no_setup(lab, what):
     lab_trust.place().write_bytes(what)
     start()

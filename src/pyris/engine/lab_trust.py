@@ -42,7 +42,7 @@ class Declined(Exception):
 
 @dataclasses.dataclass(frozen=True)
 class Trust:
-    trusted: str  # the text of the list of admins
+    admin_list: str  # the text of the list of admins
     files: dict  # a signed lab-config: name -> content
 
 
@@ -59,8 +59,8 @@ def read() -> Trust | None:
     """None: nothing is checked on this computer."""
     try:
         data = json.loads(place().read_bytes())
-        trust = Trust(data["trusted"], {str(n): base64.b64decode(d) for n, d in data["files"].items()})
-        lab_signing.list_of(trust.trusted)
+        trust = Trust(data["admin_list"], {str(n): base64.b64decode(d) for n, d in data["files"].items()})
+        lab_signing.list_of(trust.admin_list)
         return trust
     except (FileNotFoundError, NotADirectoryError):
         return None
@@ -70,7 +70,7 @@ def read() -> Trust | None:
 
 def content(signed: Signed, files: dict) -> bytes:
     return json.dumps({"what": "The admins of the lab-config that pyRIS trusts on this computer, and a version that they signed",
-                       "trusted": signed.trusted, "files": {n: base64.b64encode(d).decode() for n, d in files.items()}}).encode()
+                       "admin_list": signed.admin_list, "files": {n: base64.b64encode(d).decode() for n, d in files.items()}}).encode()
 
 
 def commands(new: Path | None) -> str:
@@ -207,10 +207,10 @@ def keep(signed: Signed, files: dict, which: str = USED) -> Path:
 
 def last_signed(trust: Trust) -> tuple[Signed, Path]:
     """The newest version on this computer that is right, and its folder pyris. NotSigned or OSError if there is none, not even the one of the administrator."""
-    base = lab_signing.check(trust.files, trust.trusted)
+    base = lab_signing.check(trust.files, trust.admin_list)
     for folder, files in versions(USED):
         try:
-            signed = lab_signing.check(files, trust.trusted)
+            signed = lab_signing.check(files, trust.admin_list)
         except NotSigned:
             continue
         if signed.number >= base.number:

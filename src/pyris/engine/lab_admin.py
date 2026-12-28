@@ -37,10 +37,10 @@ def look(folder: Path, alone: bool = False) -> Look:
     except lab_trust.Damaged:
         trust = None
     kept = [files_ for _, files_ in lab_trust.versions(lab_trust.USED, lab_trust.SIGNED_HERE)]
-    trusted = trust.trusted if trust else None
-    before = lab_signing.newest(files, [*kept, trust.files] if trust else kept, trusted)
+    admin_list = trust.admin_list if trust else None
+    before = lab_signing.newest(files, [*kept, trust.files] if trust else kept, admin_list)
     try:
-        problem = "" if lab_signing.check(files, before.trusted if before else trusted).data == before.data else "It is an older version."
+        problem = "" if lab_signing.check(files, before.admin_list if before else admin_list).data == before.data else "It is an older version."
     except NotSigned as error:
         problem = str(error)
     if trust:
@@ -102,7 +102,7 @@ def check_here(given: str, say=print) -> int:
         for name in seen.changes:
             say(f"  {name}")
         return 1
-    say(f"Signed by {seen.before.by}, {seen.before.when}. Admins: {', '.join(a.name for a in seen.admins)}. Fingerprint: {lab_signing.fingerprint(seen.before.trusted)}")
+    say(f"Signed by {seen.before.by}, {seen.before.when}. Admins: {', '.join(a.name for a in seen.admins)}. Fingerprint: {lab_signing.fingerprint(seen.before.admin_list)}")
     return 0
 
 

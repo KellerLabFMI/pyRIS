@@ -161,7 +161,7 @@ def _begin() -> None:
 def _take(folder: str, files: dict) -> None:
     """Use the lab-config that was read if an admin has signed it and it is not older than the present one. Else NotSigned, and all stays as it was."""
     global _signed
-    new = lab_signing.check(files, _signed.trusted)
+    new = lab_signing.check(files, _signed.admin_list)
     if new.data != _signed.data:
         if new.number <= _signed.number:
             raise lab_signing.NotSigned(f"It is an older version, of {new.when}.")

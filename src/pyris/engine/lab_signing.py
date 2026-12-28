@@ -54,7 +54,7 @@ class Signed:
     number: int
     by: str  # name of the admin
     admins: tuple[Admin, ...]
-    trusted: str  # the text of the last list of admins
+    admin_list: str  # the text of the last list of admins
     data: bytes  # signed.json itself
     files: dict  # name -> SHA-256
 
@@ -118,9 +118,9 @@ def make_key(name: str, password: str, file: Path | None = None) -> Admin:
         raise ValueError(problem)
     file, key, salt = Path(file or key_file()), Ed25519PrivateKey.generate(), os.urandom(16)
     admin = Admin(name, base64.b64encode(key.public_key().public_bytes(s.Encoding.Raw, s.PublicFormat.Raw)).decode())
-    secret = _lock(password, salt).encrypt(key.private_bytes(s.Encoding.Raw, s.PrivateFormat.Raw, s.NoEncryption()))
+    encrypted_key = _lock(password, salt).encrypt(key.private_bytes(s.Encoding.Raw, s.PrivateFormat.Raw, s.NoEncryption()))
     text = json.dumps({"what": "Key of an admin of a pyRIS lab-config. Keep it to yourself, with a copy in a safe place.",
-                       "name": name, "public": admin.key, "salt": base64.b64encode(salt).decode(), "key": secret.decode()}, indent=1, ensure_ascii=False)
+                       "name": name, "public": admin.key, "salt": base64.b64encode(salt).decode(), "key": encrypted_key.decode()}, indent=1, ensure_ascii=False)
     file.parent.mkdir(parents=True, exist_ok=True)
     try:
         with open(os.open(file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
@@ -165,9 +165,9 @@ def digest(name: str, data: bytes) -> str:
     return hashlib.sha256(data.replace(b"\r\n", b"\n") if name.lower().endswith(TEXTS) else data).hexdigest()
 
 
-def fingerprint(trusted: str) -> str:
+def fingerprint(admin_list: str) -> str:
     """Of a list of admins, short enough to be compared by eye: the same on every computer that trusts this list."""
-    text = hashlib.sha256(trusted.encode()).hexdigest()[:20].upper()
+    text = hashlib.sha256(admin_list.encode()).hexdigest()[:20].upper()
     return " ".join(text[k:k + 4] for k in range(0, 20, 4))
 
 
@@ -192,48 +192,48 @@ def _admins(text: str) -> tuple[int, tuple[Admin, ...]]:
     return int(data["version"]), admins
 
 
-def list_of(trusted: str) -> tuple[Admin, ...]:
-    return _admins(trusted)[1]
+def list_of(admin_list: str) -> tuple[Admin, ...]:
+    return _admins(admin_list)[1]
 
 
-def statement(data: bytes, trusted: str | None) -> Signed:
-    """What signed.json says, with all its signatures checked, but not whether the files are still like that. trusted: the list of admins that counts here;
+def statement(data: bytes, admin_list: str | None) -> Signed:
+    """What signed.json says, with all its signatures checked, but not whether the files are still like that. admin_list: the list of admins that counts here;
     None: the first one in it, whoever made it."""
     try:
-        return _statement(data, trusted)
+        return _statement(data, admin_list)
     except NotSigned:
         raise
     except (ValueError, KeyError, TypeError, AttributeError, IndexError, RecursionError):
         raise NotSigned("Its signature cannot be read.") from None
 
 
-def _statement(data: bytes, trusted: str | None) -> Signed:
+def _statement(data: bytes, admin_list: str | None) -> Signed:
     all_ = json.loads(data.decode("utf-8"))
     lists = all_["lists"]
-    if trusted is None:
+    if admin_list is None:
         _text(lists[0], _admins(lists[0]["text"])[1])
-        trusted = lists[0]["text"]
-    at = next((k for k, doc in enumerate(lists) if doc["text"] == trusted), None)
+        admin_list = lists[0]["text"]
+    at = next((k for k, doc in enumerate(lists) if doc["text"] == admin_list), None)
     if at is None:
         raise NotSigned("Its list of admins is not the one that this computer knows, or an older one.")
-    version, admins = _admins(trusted)
+    version, admins = _admins(admin_list)
     for doc in lists[at + 1:]:
         _text(doc, admins)  # by an admin of the list before
         newer, admins = _admins(doc["text"])
         if newer != version + 1:
             raise NotSigned("Its lists of admins do not follow each other.")
-        version, trusted = newer, doc["text"]
+        version, admin_list = newer, doc["text"]
     what, by = _text(all_["files"], admins)
     if what["kind"] != "files":
         raise ValueError
-    return Signed(int(what["number"]), by, admins, trusted, data, {str(name): str(sha) for name, sha in what["files"].items()})
+    return Signed(int(what["number"]), by, admins, admin_list, data, {str(name): str(sha) for name, sha in what["files"].items()})
 
 
-def check(files: dict, trusted: str | None) -> Signed:
+def check(files: dict, admin_list: str | None) -> Signed:
     """files: name -> content of everything in pyris/. NotSigned if an admin has not signed exactly these files."""
     if FILE not in files:
         raise NotSigned("It is not signed.")
-    signed = statement(files[FILE], trusted)
+    signed = statement(files[FILE], admin_list)
     now = {name: digest(name, content) for name, content in files.items() if name != FILE}
     if changed := [name for name in sorted({*signed.files, *now}) if signed.files.get(name) != now.get(name)]:
         more = f" and {len(changed) - 3} more" if len(changed) > 3 else ""
@@ -241,14 +241,14 @@ def check(files: dict, trusted: str | None) -> Signed:
     return signed
 
 
-def newest(files: dict, kept, trusted: str | None) -> Signed | None:
+def newest(files: dict, kept, admin_list: str | None) -> Signed | None:
     """The last signature that is right: the one in there, or one of `kept` (other versions on this computer, the newest first), if somebody has spoiled the one
     in there or put an older one back. None: there is none. What an admin signs next is compared with this, never with an unchecked one."""
     found = []
     for version in (*kept, files):  # the versions on this computer first: what they say about the admins counts for the other one
         try:
-            found.append(statement(version[FILE], trusted))
-            trusted = trusted or json.loads(version[FILE])["lists"][0]["text"]
+            found.append(statement(version[FILE], admin_list))
+            admin_list = admin_list or json.loads(version[FILE])["lists"][0]["text"]
         except (NotSigned, KeyError):
             pass
     return max(found, key=lambda s: s.number, default=None)
@@ -266,7 +266,7 @@ def sign(files: dict, before: Signed | None, key, me: Admin, admins: tuple[Admin
     lists, version, present = [], 0, None
     if before is not None:
         lists, present = json.loads(before.data)["lists"], before.admins
-        version = _admins(before.trusted)[0]
+        version = _admins(before.admin_list)[0]
         if me.key not in [a.key for a in present]:
             raise ValueError(f"{me.name} is not an admin of this lab-config. One of these has to add {me.name}: {', '.join(a.name for a in present)}.")
     admins = tuple(admins or present or (me,))
