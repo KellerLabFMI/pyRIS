@@ -11,7 +11,7 @@ from PySide6 import QtCore, QtWidgets
 
 from .. import rigs as rigs_mod
 from ..engine import optics as om
-from ..engine import accounts, aliases, checksums, journal, lab_shared, machines, profiles, rights, users
+from ..engine import accounts, aliases, checksums, journal, lab_shared, machines, profiles, rights, updated, users
 from labstyle import SIZE, icon, set_kind
 
 from . import theme
@@ -124,12 +124,12 @@ class NewUser(QtWidgets.QDialog):
         self.setWindowTitle("New user")
         lay = QtWidgets.QVBoxLayout(self)
         lay.setSpacing(SIZE["gap"])
-        self.edit = QtWidgets.QLineEdit()
+        self.edit, rule = QtWidgets.QLineEdit(), users.new_name()
         self.edit.setToolTip("The name under which your profiles are kept, on every setup")
-        self.edit.setPlaceholderText("e.g. your name")
+        self.edit.setPlaceholderText(f"e.g. {rule.example or 'your name'}")
         self.edit.setMinimumWidth(460)
         problem = theme.Status()
-        lay.addWidget(theme.form_field("Name", self.edit))
+        lay.addWidget(theme.form_field(rule.called, self.edit))
         lay.addWidget(problem)
         lay.addWidget(theme.label("Theme, the same on every setup. It can be changed later with the profile button.", wrap=True))
         self.choices, self.sums = {}, {}
@@ -151,7 +151,7 @@ class NewUser(QtWidgets.QDialog):
         self.sums[checksums.USUAL].setChecked(True)
         row, self.ok = _buttons(self, "Create user")
         lay.addLayout(row)
-        _name_field(self.edit, problem, self.ok, lambda name: users.check_name(name) or (
+        _name_field(self.edit, problem, self.ok, lambda name: rule.wrong(name) or (
             f"There is already a user {name}." if users.exists(name, self.root) else ""))
         self.choices[self.theme].setChecked(True)
         self.edit.setFocus()
@@ -260,6 +260,11 @@ class ProfileDialog(QtWidgets.QDialog):
         self.lab_btn.clicked.connect(self._choose_lab_config)
         if self.starting:
             lay.addLayout(theme.side_by_side((self.lab, 1), (self.lab_btn, 0)))
+            kind, words = updated.state()  # of pyRIS.bat
+            if words:
+                self.update_info = theme.Status()
+                self.update_info.set(kind, words)
+                lay.addWidget(self.update_info)
         row = QtWidgets.QHBoxLayout()
         self.new_user_btn = QtWidgets.QPushButton("New user")
         self.new_user_btn.setToolTip("Makes a user with a theme. Each user has profiles of their own")

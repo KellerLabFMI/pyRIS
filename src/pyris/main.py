@@ -97,6 +97,10 @@ def _main(argv) -> int:
 
     steps("Qt and the setups loaded")
     journal.start(a.debug)
+    from .engine import updated
+    kind, words = updated.state()
+    if words:
+        journal.write("WARN" if kind == "warning" else "INFO", words.replace("\n", " "))
     if lab_shared.state()[0] == "warning":
         journal.write("WARN", lab_shared.state()[1].replace("\n", " "))
     from .gui import iris, theme

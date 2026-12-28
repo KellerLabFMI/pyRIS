@@ -73,17 +73,22 @@ def e_folder(e):
     return Path(e.cfg["save_folder"])
 
 
+def files_of_a_second(e):
+    """Three files, at 200 Hz. In shorter ones a slow computer has no stack ID for the next file in time, and the recording goes on in the same file, as it should."""
+    e.cfg["storage"]["max_file_min"], e.cfg["acquisition"]["duration_s"] = 1 / 60, 2.5
+
+
 def test_time_series_in_several_files(engine):
     e = engine
     light(e)
     e.set_regions([Region("R1", "circle", 250, 130, radius=8)])
-    e.cfg["storage"]["max_file_min"] = 0.2 / 60  # 40 frames at 200 Hz
+    files_of_a_second(e)
     info = e.start_recording("a note")
     r = e.wait_idle(30)
-    assert info["frames"] == 100 and r["problems"] == [] and r["frames"] == 100 and len(r["files"]) == 3
+    assert info["frames"] == 500 and r["problems"] == [] and r["frames"] == 500 and len(r["files"]) == 3
     metas = sorted((json.loads(p.read_text(encoding="utf-8")) for p in e_folder(e).glob("*_acq.json")), key=lambda m: m["stack_id"])
-    assert [m["frames_per_channel"] for m in metas] == [40, 40, 20]
-    assert [m["recording"]["first_frame"] for m in metas] == [0, 40, 80] and metas[0]["notes"] == "a note"
+    assert [m["frames_per_channel"] for m in metas] == [200, 200, 100]
+    assert [m["recording"]["first_frame"] for m in metas] == [0, 200, 400] and metas[0]["notes"] == "a note"
     for m in metas:
         for s, p in m["files"].items():
             b = BinReader(p)
@@ -178,7 +183,7 @@ def test_a_recording_straight_into_nwb_is_as_one_in_bin(engine, kind):
         e.cfg["acquisition"]["type"] = "z"
         e.cfg["zseries"].update(start_um=150.0, stop_um=170.0, step_um=10.0, frames=5)
     else:
-        e.cfg["storage"]["max_file_min"] = 0.2 / 60  # 40 frames at 200 Hz
+        files_of_a_second(e)
     seen = {}
     for nwb in (False, True):
         e.cfg["storage"]["record_nwb"] = nwb
