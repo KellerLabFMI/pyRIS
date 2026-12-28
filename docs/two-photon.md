@@ -207,9 +207,10 @@ has to be measured anew, and pyRIS says so.
 - **Overlay** (above the images) lays both channels on top of each other in one image, each with its own colour and contrast, in live
   view and while recording. Press it again for side by side. It is off while fewer than two channels are ticked.
 - **Register** (above the images) takes the movement of the animal out of the images on screen, in live view and while recording. Each image is
-  moved to lie on the mean of the first 20 after the button was pressed; the line above the image says how far the animal has moved since.
+  moved to lie on the mean of the first 60 after the button was pressed; the line above the image says how far the animal has moved since.
   - **Display only.** The files, *Snapshot* and all other pages have the images as they come. An analysis still has to register the files.
-  - *Average* is taken after the images were moved, so it gets sharper.
+  - *Average* is taken after the images were moved, so it gets sharper. It is not needed for a steady image.
+  - In dim images the place of a single one is uncertain, so the ones before it count too: noise does not make the image jump. Clear movement is followed at once.
   - ROIs lie on the registered image, and their live traces follow slow movement. Fast movement stays in the traces.
   - It begins anew when the stage has moved, with another layer, and when the images do not fit any more for about a second. With too little light it
     says "not registered: too little to see" and leaves the images where they are.

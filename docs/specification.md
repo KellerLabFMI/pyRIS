@@ -965,13 +965,17 @@ after a restart because devices are opened at start.
 - **Registered live images** (`engine/registration.py`, button *Register*, `display.register`; issue #419), for the screen only. `OnlineRegistration` runs in one thread of the
   window, not in a process that acquires, and keeps only the newest image of each group (all channels of a scan, or one camera), so nothing waits for it. It gets the
   copies that the window has anyway: when the recording is behind, no images come, and it rests too. `Reference.find` is the comparison of the cell search
-  (`zstack.Aligner`), without waves longer than `SLOW` pixels, which are light and activity; images above 768 pixels are compared 2 or 4 times smaller. The channel in which
-  the place is clearest decides for all. Measured on 4 cores without a graphics card: about 4 ms per channel of 386 x 750 pixels, 25 ms for 2048 x 2048.
-  An image is moved as the median of the last three says (`STEADY`), one image late at most, because with few photons the place found jumps by a pixel or two. Checked with
-  frames that the registration had not seen, in the 15 s with the most movement of 10 real two-photon recordings: with movement of several pixels the images lie clearly better on
-  each other, with hardly any (or very few photons) as well as without registration. Without the median, 3 of the 10 became slightly worse.
+  (`zstack.Aligner`), without waves longer than `SLOW` pixels, which are light and activity; images above 768 pixels are compared 2 or 4 times smaller. A channel in which
+  nothing stands out is left out. Measured on 4 cores without a graphics card: about 6 ms per channel of 386 x 750 pixels, 26 ms for 2048 x 2048.
+  **Dim images:** the best place of one image with few photons is wrong by a pixel or two, so an image moved by it jumps although the animal is still. The median of three
+  (as it was at first) hid only part of that, and came one image late for fast movement. Now each frequency counts by how far the reference stands out of the noise there,
+  and how likely each place is is carried on from image to image (`Reference._go`): `COST` for each pixel the animal goes on, `FAR` at most. A bright image decides alone, of
+  dim ones several count together. The whole pixels on screen change only when the place is clearly another one (`STAYS`). Measured with a dim two-photon recording, 15
+  images per second, single images: with simulated photons and no movement 72 % of the images were shown 1 pixel off before, none now. In its real movement (off by 2.4 and
+  1.6 pixels rms without registration) they lie 0.6 and 0.5 pixels off, before 0.9 and 1.2; that is measured against the same comparison with a better reference. The mean of 4
+  images as they come would be steady too, but lies 1.3 and 1.4 pixels off, because it lags behind.
   Two-photon: while it is on, the acquisition process averages only the frames between two images on screen, the window the rest after they were moved
-  (`TwoPhotonEngine._display`). `set_registered` tells the engine the median shift of the last second, at most twice per second; `regions_now` are the ROIs where
+  (`TwoPhotonEngine._display`). `set_registered` tells the engine the median of the shifts on screen over the last second, at most twice per second; `regions_now` are the ROIs where
   their cells are in the frames as they come, for the live traces and for opto targets made from ROIs. `simulation.moves_px` makes the simulated animal move.
 - `simulation.lose_frames: [40, 41]` makes the simulated cameras lose these images, to test the counting.
 - `simulation.prerendered: true` lets the simulated cameras keep up with the full data rate for such tests.
