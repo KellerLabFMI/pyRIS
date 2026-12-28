@@ -84,7 +84,7 @@ flowchart LR
 
 - **Samples of a pixel:** at 8 kHz and 125 MS/s half a period has 7,812 samples. For 750 pixels, 6 to 7 of them fit into the used part of a line.
 - **When the pulse comes:** both lines of a period have to follow one pulse, with time left for the card to get ready again. If the pulse of your scanner comes in the middle of a line, pyRIS says that the lines do not fit. Then enter a delay and a second counter.
-- **Clock from the laser:** choose *Sample clock, from outside*, and enter its frequency as the rate.
+- **Clock from the laser:** choose *from outside* at *Sample clock*, and enter its frequency as the rate.
 - **Monitor flicker and opto pulses** work as with an FPGA card.
 - **If the computer is too slow,** the scan ends with an error. In a test without a card, two channels at 125 MS/s took less than half of the time that there is.
 
