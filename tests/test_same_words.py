@@ -7,7 +7,9 @@ from pathlib import Path
 SOURCE = Path(__file__).resolve().parents[1] / "src" / "pyris"
 OLD = {r"\b[Ll]eader\b|\b[Ff]ollower\b": "the program that starts the recordings is main, the others are listeners",
        r"\bPlayback\b": "the page is called Data viewer",
-       r"\bePhys\b": "it is ephys, or Ephys at the start"}
+       r"\bePhys\b": "it is ephys, or Ephys at the start",
+       r"\b(EEG|recordings|fMRI|videos?) (of|from) (people|a person)\b|\b[Ss]timuli for (people|a person)\b|\bamplifiers? for people\b":
+           "it is human EEG and human recordings, and who is recorded is the participant"}
 REPLAY = ("vrcontrol", "analog_out")  # the VR controller plays visual flow again: that is a playback
 
 

@@ -1,4 +1,4 @@
-"""The virtual reality of the mice for a person: how it moves with them, the picture on a flat screen and in the headset, what the headset tells, and its files."""
+"""The virtual reality of the mice for a participant: how it moves with them, the picture on a flat screen and in the headset, what the headset tells, and its files."""
 
 import copy
 import csv

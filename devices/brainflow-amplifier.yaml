@@ -1,5 +1,5 @@
 name: Another amplifier that BrainFlow knows
-what: "Records the EEG of a person with an amplifier whose name in BrainFlow you enter, such as ANT Neuro eego"
+what: "Records human EEG with an amplifier whose name in BrainFlow you enter, such as ANT Neuro eego"
 kind: electrodes
 driver: brain_flow
 automatic: false

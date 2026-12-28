@@ -26,7 +26,7 @@
   drivers/disk/      spinning disk units in front of a camera: classes of engine.confocal.device.Disk
   drivers/pinhole/   pinholes of a scan head: classes of engine.confocal.pinhole.Pinhole
   drivers/vr_screen/, vr_position/, vr_marker/  of the virtual reality: classes of engine.vr.device
-  drivers/person_screen/, person_sound/  of the stimuli for a person: classes of engine.person.device
+  drivers/person_screen/, person_sound/  of the stimuli for a participant: classes of engine.person.device
 
 A new driver is a new file here, called like the `driver` name of the one class in it. Nothing else has to be changed. Its `wiring` lists
 what has to be entered for it at a setup (engine.device.Wire); catalogue.py and the window for a new setup go by that.
@@ -79,7 +79,7 @@ KIND_NAMES = {"camera": "Camera", "board": "Board for triggers and lights", "las
               "vr_position": "Input for the position", "vr_marker": "Marker outputs",
               "behaviour_camera": "Behaviour camera", "trigger_in": "Input for the start signal",
               "pulse_in": "Inputs for copies of the stimulation", "led_switch": "Board that switches the LEDs of the Main",
-              "exchange": "Exchange with another program", "behaviour_board": "Behaviour board with inputs", "commutator": "Commutator that turns with the head", "disk": "Spinning disk", "pinhole": "Pinhole of the scan head", "person_screen": "Screen or headset for a person", "person_sound": "Sound for a person", "slm": "Light modulator for holograms",
+              "exchange": "Exchange with another program", "behaviour_board": "Behaviour board with inputs", "commutator": "Commutator that turns with the head", "disk": "Spinning disk", "pinhole": "Pinhole of the scan head", "person_screen": "Screen or headset for a participant", "person_sound": "Sound for a participant", "slm": "Light modulator for holograms",
               "led": "Light source", "signal": "Signal"}
 OPTIONAL = ("piezo", "lifetime", "pulse_out", "sound_out", "valves", "amplifier", "lines", "manipulator", "pulse_in", "led_switch", "exchange", "behaviour_board", "commutator", "disk", "pinhole", "slm", "person_screen", "person_sound")  # a setup is complete without them
 OF_ONE_CAMERA = ("speed", "shutter", "start_delay_rows", "min_exposure_rows", "max_exposure_ms", "raw_columns", "frame_overhead_rows", "modes")  # not in every camera's file

@@ -1,4 +1,4 @@
-"""The virtual reality of the mice for a person, on the page Sensory stimuli (person_page.py): what moves it, and the options of each stimulus. Settings: engine/person/world.py."""
+"""The virtual reality of the mice for a participant, on the page Sensory stimuli (person_page.py): what moves it, and the options of each stimulus. Settings: engine/person/world.py."""
 
 from __future__ import annotations
 
@@ -32,24 +32,24 @@ FORMS = {
     "tunnel": [Item("half_width", "Middle to wall", low=0.01, high=10000, tip="The eye is 4 units above the floor", **U), Item("height", "Height", low=0.01, high=10000, tip="From the floor to the upper edge of the walls", **U),
                Item("period", "Length of a stripe", low=0.01, high=10000, tip="Black and white together", **U)],
     "tunnel_2d": [Item("length", "Length", low=3, high=1000, tip="From the start to the target. The eye is 1 unit above the floor, the walls are 4 units to each side", **U),
-                  Item("pause_s", "Pause at the target", tip="Grey. Then the next run begins, in the direction in which the person looks just then: they can turn round and walk back", **S),
+                  Item("pause_s", "Pause at the target", tip="Grey. Then the next run begins, in the direction in which the participant looks just then: they can turn round and walk back", **S),
                   Item("training on", "Longer when they are fast", "tick", tip="As for the mice: if targets are reached faster than wanted the tunnel becomes longer, by half at most, up to the next multiple of 4"),
                   Item("training interval_s", "Wanted: one every", low=0.1, tip="Time from one target to the next", **S), Item("training every", "Look after", "whole", 1, 1000, " runs", tip="Their mean time counts"),
                   Item("training longest", "At most", low=3, high=1000, tip="The greatest length", **U),
                   Item("perturbation on", "Turn the view at once", "tick", tip="Once in a run, to the left or right at random"), Item("perturbation degrees", "By", high=180, suffix="°", tip="How far the view is turned"),
                   Item("perturbation from", "From", high=1, decimals=2, tip="Where it can come at the earliest, as a part of the length"), Item("perturbation to", "To", high=1, decimals=2, tip="Where it can come at the latest, as a part of the length"),
                   Item("perturbation probability", "Part of the runs", high=1, decimals=2, tip="1: in every run")],
-    "lfm": [Item("near", "Patch from", low=-100, high=1000, tip="Ahead of the person; below 0: behind them", **U), Item("far", "to", low=-100, high=1000, tip="How far ahead the patch reaches", **U),
-            Item("next_after", "Next patch after", high=10000, tip="Way from the beginning of a patch until the next one can come: the wall is whole again behind the person", **U)],
-    "gratings": [Item("spatial_frequency", "Stripes", high=200, decimals=2, tip="Over 270° around the person when they are upright"), *IN_TURN],
+    "lfm": [Item("near", "Patch from", low=-100, high=1000, tip="Ahead of the participant; below 0: behind them", **U), Item("far", "to", low=-100, high=1000, tip="How far ahead the patch reaches", **U),
+            Item("next_after", "Next patch after", high=10000, tip="Way from the beginning of a patch until the next one can come: the wall is whole again behind the participant", **U)],
+    "gratings": [Item("spatial_frequency", "Stripes", high=200, decimals=2, tip="Over 270° around the participant when they are upright"), *IN_TURN],
     "patches": [Item("spatial_frequency", "Stripes", high=200, decimals=2, tip="In each unit of a plane 3 units away: 1 unit is 18°"), Item("right_deg", "To the right", low=-180, high=180, suffix="°", tip="Below 0: to the left"),
                 Item("up_deg", "Up", low=-90, high=90, suffix="°", tip="Below 0: down"), Item("radius", "Radius", low=0.01, high=100, decimals=2, tip="1 is 18°"), *IN_TURN],
     "wall_patches": [Item("spatial_frequency", "Stripes along it", high=200, decimals=2, tip="Over the length of a patch"), Item("over_height", "Over its height", low=-200, high=200, decimals=2, tip="Not 0: the stripes lean"),
-                     Item("near", "From", low=-100, high=1000, tip="Ahead of the person; below 0: behind them. The walls are 3.5 units to each side", **U), Item("far", "to", low=-100, high=1000, tip="How far ahead it reaches", **U),
+                     Item("near", "From", low=-100, high=1000, tip="Ahead of the participant; below 0: behind them. The walls are 3.5 units to each side", **U), Item("far", "to", low=-100, high=1000, tip="How far ahead it reaches", **U),
                      Item("low", "Lower edge", low=-20, high=20, tip="Above the floor. The eye is at 2", **U), Item("high", "Upper edge", low=-20, high=20, tip="Above the floor. The eye is at 2", **U), *IN_TURN],
     "sparse_noise": [Item("frame_s", "Each picture", low=0.05, tip="Then come other dots", **S), Item("total_s", "In all", low=0.05, high=86400, suffix=" s", decimals=0, tip="Then it ends"),
-                     Item("size", "Size of a dot", "whole", 5, 60, tip="256 is the whole wall around the person (270°), so 10 is about 10.5°"), Item("blank", "Grey", "whole", 0, 255, tip="Between the black and white dots")],
-    "stripes": [Item("cm_per_m", "Way for each metre", low=-1000, high=1000, suffix=" cm", tip="How far the stripes go on the screen when the person goes 1 m. Below 0: backwards"),
+                     Item("size", "Size of a dot", "whole", 5, 60, tip="256 is the whole wall around the participant (270°), so 10 is about 10.5°"), Item("blank", "Grey", "whole", 0, 255, tip="Between the black and white dots")],
+    "stripes": [Item("cm_per_m", "Way for each metre", low=-1000, high=1000, suffix=" cm", tip="How far the stripes go on the screen when the participant goes 1 m. Below 0: backwards"),
                 Item("period_cm", "From stripe to stripe", low=0.01, high=1000, suffix=" cm", decimals=2, tip="On the screen, evenly spaced for a ruler and not for the eye")],
     "screen_gratings": [Item("spatial_frequency", "Stripes", high=200, decimals=2, tip="Over the width of the screen when they are upright, evenly spaced for a ruler and not for the eye"),
                         Item("same_over_height", "As many over the height", "tick", tip="Otherwise the stripes have the same distance in all directions"), *IN_TURN]}
@@ -100,35 +100,35 @@ class WorldPanels(QtCore.QObject):
     def _build_moving(self):
         p = self.moving = theme.TextPanel("Virtual reality")
         self.kind = self._fields([
-            Item("stimulus", "Stimulus", "choice", options=tuple(w_.WORDS.items()), tip="Those of the mice, as they look from the eyes of a person: every wall and stripe has the same angles in the visual field"),
+            Item("stimulus", "Stimulus", "choice", options=tuple(w_.WORDS.items()), tip="Those of the mice, as they look from human eyes: every wall and stripe has the same angles in the visual field"),
             Item("minutes", "Lasts", low=0.05, high=w_.LONGEST_MIN, suffix=" min", tip="Then it ends")], self._changed)
         p.body.addWidget(self.kind)
         self.by = self._fields([
-            Item("by", "What moves it", "choice", options=tuple(w_.MOVED_BY.items()), tip="In a headset the world follows the head of the person at once: the closed loop. A flat screen does not know where the person is"),
-            Item("gain", "Gain of the visual flow", low=-20, high=20, decimals=2, tip="Flow for the way of the person. 1: as in a real room, 2: twice as far, below 0: backwards. In a straight tunnel only for the way along it"),
+            Item("by", "What moves it", "choice", options=tuple(w_.MOVED_BY.items()), tip="In a headset the world follows the head of the participant at once: the closed loop. A flat screen does not know where the participant is"),
+            Item("gain", "Gain of the visual flow", low=-20, high=20, decimals=2, tip="Flow for the way of the participant. 1: as in a real room, 2: twice as far, below 0: backwards. In a straight tunnel only for the way along it"),
             Item("speed_m_s", "Speed", high=10, suffix=" m/s", decimals=2, tip="By itself; with leaning and the thumbstick the fastest"),
             Item("lean_rest_cm", "Leaning: nothing until", high=50, suffix=" cm", tip="So far the head can be from where it was at the start without any movement of the world"),
             Item("lean_full_cm", "Fastest at", low=1, high=100, suffix=" cm", tip="So far from the start the world moves with the entered speed"),
-            Item("room_m", "Free space around the start", low=0.2, high=50, suffix=" m", decimals=2, tip="Clear the room so far to all sides. Farther away the world becomes grey, until the person comes back. The headset's own boundary stays on"),
-            Item("eye_height_m", "Height of the eyes", low=0.3, high=2.5, suffix=" m", decimals=2, tip="Of this person, as they sit or stand. It makes the world so large that its floor is at their feet"),
+            Item("room_m", "Free space around the start", low=0.2, high=50, suffix=" m", decimals=2, tip="Clear the room so far to all sides. Farther away the world becomes grey, until the participant comes back. The headset's own boundary stays on"),
+            Item("eye_height_m", "Height of the eyes", low=0.3, high=2.5, suffix=" m", decimals=2, tip="Of this participant, as they sit or stand. It makes the world so large that its floor is at their feet"),
             Item("unit_m", "A unit is", high=100, suffix=" m", decimals=3, tip="Lengths are entered in units, as for the mice. A smaller unit makes the world smaller, so that walking moves it faster"),
-            Item("look_deg", "The screen shows what is", low=-180, high=180, suffix="° to the right", tip="0: straight ahead. 60 or more shows the wall beside the person, where a mouse sees most of the flow"),
+            Item("look_deg", "The screen shows what is", low=-180, high=180, suffix="° to the right", tip="0: straight ahead. 60 or more shows the wall beside the participant, where a mouse sees most of the flow"),
             Item("background", "Grey without a stimulus", "whole", 0, 255, tip="Where a stimulus has nothing, for example behind the gratings. 0: black, 255: the brightest"),
             Item("panel_width_m", "Width of its screen", low=0.05, high=50, suffix=" m", decimals=2, tip="This stimulus is on a flat screen. In the headset one hangs at the distance entered below VR headset"),
             Item("panel_height_m", "Height of its screen", low=0.05, high=50, suffix=" m", decimals=2, tip="Of the screen that hangs in the headset")], self._changed)
         theme.word_at_lowest(self.by.inputs["unit_m"], "So that the floor fits")
         p.body.addWidget(self.by)
         self.file = QtWidgets.QPushButton("Choose the recorded walk")
-        self.file.setToolTip("The file ..._walk.csv beside the raw data of a recording. The person sees the same flow again, without moving it themselves")
+        self.file.setToolTip("The file ..._walk.csv beside the raw data of a recording. The participant sees the same flow again, without moving it themselves")
         self.file.clicked.connect(self._choose)
         p.body.addWidget(self.file)
         self.mismatch = self._fields([
-            Item("mismatch on", "Mismatches: the flow stops", "tick", tip="Although the person moves on. In the LFM tunnel its patches come at these times"),
+            Item("mismatch on", "Mismatches: the flow stops", "tick", tip="Although the participant moves on. In the LFM tunnel its patches come at these times"),
             Item("mismatch durations_s", "Last (s)", "text", tip="One duration, or several with commas between them: one is drawn each time"),
             Item("mismatch mean_interval_s", "One every", low=0.5, tip="Mean time from the end of one to the start of the next", **S), Item("mismatch range_s", "more or less by", tip="The time is drawn so far around the mean", **S),
             Item("mismatch flow_left", "Flow that is left", high=1000, suffix=" %", decimals=0, tip="0: it stops. 50: half as fast. Above 100: faster"),
-            Item("mismatch turning", "Turning too", "tick", tip="Then turning the head moves nothing either. Many people get dizzy from it"),
-            Item("mismatch only_moving", "Only while they move", "tick", tip="One that is due waits until the person moves"),
+            Item("mismatch turning", "Turning too", "tick", tip="Then turning the head moves nothing either. Many get dizzy from it"),
+            Item("mismatch only_moving", "Only while they move", "tick", tip="One that is due waits until the participant moves"),
             Item("mismatch moving_m_s", "Moving means", low=0.01, high=5, suffix=" m/s", decimals=2, tip="Smoothed over 0.3 s. Walking is about 1 m/s"),
             Item("flow_gain on", "The gain changes", "tick", tip="At random times, for all of the flow"),
             Item("flow_gain factors", "Factors", "text", tip="Times the gain above, with commas between them. In random order, each once before the first comes again"),
@@ -265,7 +265,7 @@ class WorldPanels(QtCore.QObject):
         for x in (t, self.add_btn, self.remove_btn):
             x.setVisible(bool(columns))
         self.rest.setVisible(not columns)
-        self.hint.setText("Patches of the walls that stand still for the person while everything else moves with them. They come with Mismatches, on the left; none: everything stops. The eye is 2 units above the floor, the walls are "
+        self.hint.setText("Patches of the walls that stand still for the participant while everything else moves with them. They come with Mismatches, on the left; none: everything stops. The eye is 2 units above the floor, the walls are "
                           "4 high." if kind == "lfm" else "")
         self.hint.setVisible(kind == "lfm")
         if not columns:

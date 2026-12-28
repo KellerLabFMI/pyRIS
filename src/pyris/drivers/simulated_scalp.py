@@ -1,4 +1,4 @@
-"""What a simulated amplifier for the EEG of people sends: the electrodes of somebody who sits awake and closes the eyes now and then.
+"""What a simulated amplifier for human EEG sends: the electrodes of somebody who sits awake and closes the eyes now and then.
 
   electrodes  background that is weaker the quicker it is, alpha at 10 Hz at the back of the head, strong while the eyes are closed (EYES_S), blinks at the front, mains at 50 Hz.
               Where an electrode is, its name says (Fp1, O2)

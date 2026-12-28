@@ -1,5 +1,5 @@
 name: Muse S
-what: "Records the EEG of a person with a soft headband of 4 electrodes, also during sleep"
+what: "Records human EEG with a soft headband of 4 electrodes, also during sleep"
 kind: electrodes
 driver: brain_flow
 automatic: false

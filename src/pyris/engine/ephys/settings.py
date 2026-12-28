@@ -148,7 +148,7 @@ EPHYS: dict = {
 # Of the inputs of such a board: an electrode, the same one unfiltered, the LFP band that some probes give beside it, an analog input. Only of a SpikeGadgets
 # unit: a digital line that is recorded as a channel, and the motion sensors of its headstage
 UNITS = {"amp": "uV", "dc": "mV", "lfp": "uV", "adc": "V", "line": "0/1", "acc": "g", "gyro": "deg/s", "mag": "steps", "eeg": "uV", "aux": None}  # None: any
-OF_PERSON = ("eeg", "aux")  # inputs of an amplifier for the EEG of people: an electrode on the scalp, and whatever else it sends
+OF_PERSON = ("eeg", "aux")  # inputs of an amplifier for human EEG: an electrode on the scalp, and whatever else it sends
 
 
 def _electrode_channels(headstage: str, count: int) -> list[dict]:
@@ -175,7 +175,7 @@ ELECTRODES: dict = {
                  # intan_rhx | blackrock | onix | brain_flow | lsl | brainvision_rda | simulated
                  "lines": "none",  # none | ni | simulated; only opened if one of the lines below is entered
                  "manipulator": "none",
-                 "person_screen": "none", "person_sound": "none"},  # stimuli for a person: engine/person/
+                 "person_screen": "none", "person_sound": "none"},  # stimuli for a participant: engine/person/
     "file_ending": "LFP",  # S1-T350012_LFP.dat, see RECORDED
     "electrodes": {
         "sample_rate_hz": 30000.0,
@@ -221,7 +221,7 @@ ELECTRODES: dict = {
         "volts": None,  # at the port. null: pyRIS finds what this cable needs, as the maker's software does
         "analog_range_v": 10.0,  # of the analog inputs, from - to +: 10, 5 or 2.5
     },
-    # Only for an amplifier for the EEG of people: which electrodes the board measures against. Only written into the files. Empty: not entered
+    # Only for an amplifier for human EEG: which electrodes the board measures against. Only written into the files. Empty: not entered
     "person_stimuli": copy.deepcopy(PERSON_STIMULI),  # what a person sees and hears: engine/person/settings.py
     "person": {
         "reference": "",  # for example A1, or linked earlobes
@@ -331,7 +331,7 @@ def input_of(channel: dict) -> tuple[str, str, int]:
 
 
 def of_person(cfg: dict) -> bool:
-    """Is this the EEG of a person? Its samples are then floating point numbers, as such an amplifier gives them, and it says events in words."""
+    """Is this human EEG? Its samples are then floating point numbers, as such an amplifier gives them, and it says events in words."""
     return kind(cfg) == "electrodes" and any(input_of(c)[0] in OF_PERSON for c in cfg["channels"])
 
 
@@ -517,7 +517,7 @@ def _check_onix(o: dict) -> None:
 
 def _check_person(cfg: dict) -> None:
     if other := next((c for c in cfg["channels"] if input_of(c)[0] not in OF_PERSON), None):
-        raise ValueError(f"Channel {other['name']}: an amplifier for people has the inputs EEG1, EEG2 and so on, and AUX1, AUX2 and so on, not {other['input']}.")
+        raise ValueError(f"Channel {other['name']}: an amplifier for human EEG has the inputs EEG1, EEG2 and so on, and AUX1, AUX2 and so on, not {other['input']}.")
     if TTL.fullmatch(cfg["trigger"]["channel"]):
         raise ValueError(f"This amplifier has no input {cfg['trigger']['channel']}. Choose the channel that has the start trigger, or start the recordings here.")
     b, v = cfg["brainflow"], cfg["brainvision"]
