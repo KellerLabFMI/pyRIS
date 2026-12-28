@@ -89,17 +89,51 @@ def test_registered_images_lie_on_each_other_and_the_frames_stay_as_they_were():
     assert ready(o).by == (0, 0)  # a new reference
 
 
-def test_one_image_whose_place_is_wrong_does_not_jump(monkeypatch):
-    places = iter([(0, 0), (0, 0), (0, 0), (7, -5), (0, 0), (0, 0), (2, 0), (2, 0)])
-    monkeypatch.setattr(Reference, "find", lambda *a: next(places))
-    monkeypatch.setattr(Reference, "lost", False)
-    monkeypatch.setattr(registration, "STEADY_S", 1e3)
-    g, a = registration._Group(), np.zeros((20, 20), np.int16)
-    assert [OnlineRegistration._register(g, 1, {0: a}, n, 1, 0).by for n in range(8)] == [(0, 0)] * 7 + [(2, 0)]
+DIM = ndimage.gaussian_filter(RNG.gamma(0.05, 1, (400, 500)), 4) + 0.02  # weak contrast, as in a dim recording: a single image alone says its place to a pixel or two
+DIM /= DIM.mean()
 
 
-def test_the_average_is_of_the_last_frames_after_they_were_moved(monkeypatch):
-    monkeypatch.setattr(registration, "STEADY_S", -1)  # each as it was found. Not 0: the clock of Windows stands still for 16 ms
+def dim(path, photons, seed=5):
+    rng = np.random.default_rng(seed)
+    return [(rng.poisson(DIM[50 - y:350 - y, 60 - x:440 - x] * photons) * 50).astype(np.int16) for y, x in path]
+
+
+def shown(path, photons):
+    """By how much the images are moved on screen, and the slow part, less what was right."""
+    g, out = registration._Group(), []
+    for n, a in enumerate(dim(path, photons)):
+        got = OnlineRegistration._register(g, 1, {0: a}, n, 1, 0)
+        out.append((*got.by, *got.drift))
+    return np.array(out)
+
+
+@pytest.mark.parametrize("photons", (0.3, 1.0))
+def test_dim_images_of_an_animal_that_is_still_stay_where_they_are(photons):
+    """Moved by the best place of each alone, or by the median of three, half of them would jump."""
+    by = shown([(0, 0)] * 100, photons)[20:]
+    assert (np.abs(np.diff(by, axis=0)).max(axis=1) > 0).mean() <= 0.03
+    assert np.abs(by - np.median(by, axis=0)).max() <= 1  # nor do the ROIs jump, which follow the slow part
+
+
+def test_dim_images_follow_a_fast_movement_at_once():
+    path = np.zeros((130, 2), int)
+    for at, to in ((70, (5, -3)), (85, (-4, 6)), (100, (0, -7)), (115, (3, 3))):
+        path[at:at + 5] = to
+    off = shown([tuple(p) for p in path], 1.0)[65:, :2] + path[65:]
+    assert (np.abs(off - np.median(off, axis=0)).max(axis=1) == 0).mean() >= 0.95
+
+
+def test_the_same_image_once_more_says_nothing_new(monkeypatch):
+    calls = []
+    real = Reference.find
+    monkeypatch.setattr(Reference, "find", lambda self, images: calls.append(1) or real(self, images))
+    g, a = registration._Group(), seen((0, 0))
+    for n in (0, 0, 1, 1, 1, 2):
+        OnlineRegistration._register(g, 1, {0: a}, n, 1, 0)
+    assert len(calls) == 3
+
+
+def test_the_average_is_of_the_last_frames_after_they_were_moved():
     o = OnlineRegistration()
     frames = {n: seen((n % 3, 0), 5.0) for n in range(0, 40, 4)}  # not every frame comes to the screen
     for n, frame in frames.items():

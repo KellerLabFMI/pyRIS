@@ -20,6 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .. import own_process
 from . import library, template
 
 METHODS = {"dSPM": "dSPM", "sLORETA": "sLORETA", "eLORETA": "eLORETA", "MNE": "Minimum norm"}
@@ -86,7 +87,7 @@ class Head:
             given = file.with_name(file.name + ".npz")
             np.savez(given, names=np.array(names), places=at, root=str(root or template.FOLDER))
             flags = {"creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
-            run = subprocess.Popen([sys.executable, "-m", "pyris.engine.human.sources", str(given), str(file)], stderr=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True, **flags)
+            run = subprocess.Popen(own_process.command("pyris.engine.human.sources", given, file), stderr=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True, **flags)
             try:
                 while True:
                     try:

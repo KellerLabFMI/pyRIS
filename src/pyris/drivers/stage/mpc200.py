@@ -72,6 +72,9 @@ class Mpc200(SerialStage):
             self._moving = b"\r" not in self._heard
         return not self._moving
 
+    def _unread(self, a):
+        return not self._over()  # it says nothing until the move has ended
+
     def _read_counts(self):
         if not self._over() and time.monotonic() > self._until:
             self.release("The controller did not tell the end of a move.")

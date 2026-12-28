@@ -22,6 +22,18 @@ WINDOWS = ("pyqtgraph", "pyris.gui.actions", "pyris.gui.base_window", "pyris.gui
 
 
 def main(argv=None) -> int:
+    from . import installed
+    from .engine import own_process
+    os.environ.setdefault("PYRIS_ALONE_WINDOW", "pyris.gui.alone_panel")  # engine/alone.py: opened if this program is gone and a recording goes on
+    given = sys.argv[1:] if argv is None else list(argv)
+    if own_process.packed():  # this is where all its processes begin
+        from .engine import added
+        own_process.begin()
+        added.use()
+    if given[:1] and given[0] in installed.ASKED:
+        return installed.run(given)
+    if own_process.is_meant(given):
+        return own_process.run(given)
     try:
         return _main(argv)
     except Exception:
@@ -38,7 +50,6 @@ def _main(argv) -> int:
     # As soon as other programs calculate, a small product then takes 30 times as long (300 x 300: 8 in place of 0.25 ms), and the processor from those that record.
     os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
     os.environ.setdefault("PYTHONFAULTHANDLER", "1")  # a crash in a driver, in one of the processes, tells on the command line where it was
-    os.environ.setdefault("PYRIS_ALONE_WINDOW", "pyris.gui.alone_panel")  # engine/alone.py: opened if this program is gone and a recording goes on
     p = argparse.ArgumentParser(description="pyRIS, the acquisition program of the lab's setups")
     p.add_argument("--rig", default=None, help="setup: a folder in rigs/ (default: the one of this computer)")
     p.add_argument("--simulate", action="store_true", help="no hardware: every device is simulated")
@@ -48,6 +59,9 @@ def _main(argv) -> int:
     p.add_argument("--sign-lab-config", metavar="FOLDER", nargs="?", const="", default=None, help="for an admin: show what has changed in a lab-config and sign it, then end")
     p.add_argument("--check-lab-config", metavar="FOLDER", nargs="?", const="", default=None, help="whether a lab-config is signed as it is, then end")
     p.add_argument("--debug", action="store_true", help="show everything that is done in the windows on this command line")
+    from .engine import own_process
+    if own_process.without_command_line:
+        p.error = own_process.refuse
     a = p.parse_args(argv)
     if a.remove_pin is not None:
         return remove_pin(a.remove_pin)

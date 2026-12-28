@@ -57,6 +57,9 @@ class TwoStages(Stage):
         self._tell_ways()
         return any(p._busy() for p in self.parts)
 
+    def _unread(self, a):
+        return self.of_axis(a)._unread(a)
+
     def take(self):
         for p in self.parts:  # what each has to look at first
             p.take()
