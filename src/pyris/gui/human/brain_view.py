@@ -40,6 +40,7 @@ class BrainView(QtWidgets.QWidget):
         self.picture = self.scale = None  # surface.Picture; (colours, words at the top, words at the bottom)
         self.wide = 180.0  # mm
         self._press = self._begin = None
+        self._went = False  # the mouse was moved since it was pressed: also a line that ends where it began is no click
         self._line: list = []
         self._numbers = theme.label("", "numbers")
         self._numbers.setParent(self)
@@ -107,26 +108,27 @@ class BrainView(QtWidgets.QWidget):
     def mousePressEvent(self, ev):
         if ev.button() == Qt.MouseButton.LeftButton:
             self._press = self._begin = ev.position()
+            self._went = False
             self._line = [ev.position()] if self.still else []
 
     def mouseMoveEvent(self, ev):
         if self._press is None:
             return
         by, self._press = ev.position() - self._press, ev.position()
+        self._went = self._went or (ev.position() - self._begin).manhattanLength() > 4
         if self.still:
             self._line.append(ev.position())
             self.update()
-        elif (ev.position() - self._begin).manhattanLength() > 4:
+        elif self._went:
             self.look((self.around - 0.4 * by.x() + 180) % 360 - 180, float(np.clip(self.tilt + 0.4 * by.y(), -89.9, 89.9)))
 
     def mouseReleaseEvent(self, ev):
         if self._press is None or self.picture is None:
             self._press = None
             return
-        short = (ev.position() - self._begin).manhattanLength() <= 4
         self._press = None
         line, self._line = self._line, []
-        if short:
+        if not self._went:
             if (corner := self._corner(ev.position())) >= 0:
                 self.clicked.emit(corner)
         elif self.still and len(line) > 3:
