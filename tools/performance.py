@@ -553,6 +553,11 @@ def measure_windows():
         out["place a template of 900 ROIs, ms"] = 1000 * _placing(app, template)
     except ImportError:  # versions before #763
         pass
+    try:
+        from pyris.engine.quests import electrodes
+        out["look for electrodes, s"] = _electrodes(electrodes)
+    except ImportError:  # versions before #763
+        pass
     print(RESULT + json.dumps(out), flush=True)
     sys.stdout.flush()
     os._exit(0)
@@ -577,6 +582,15 @@ def _laying(aligned) -> float:
     movie = SimpleNamespace(height=1107, width=1200, placed=np.array([0.999, 0.03, 1190.0, 4.0, 1.0]))
     lay, image = aligned.Lay(movie, movie, (False, False)), np.random.default_rng(0).integers(0, 60000, (1107, 1200), np.uint16)
     return _shortest(lambda: lay(image, 14), 5)
+
+
+def _electrodes(electrodes) -> float:
+    """s, for an image without any, 1108 x 1220 pixels: what every user of Auto ROIs waits for, also without a probe."""
+    import numpy as np
+    y, x = np.mgrid[:1108, :1220]
+    image = 100 + 1500 * np.exp(-((x - 610) ** 2 + (y - 554) ** 2) / 500 ** 2) * (1 + 0.3 * np.sin(x / 40) * np.cos(y / 50))
+    rois = electrodes.probe()
+    return _shortest(lambda: electrodes.on(image, rois), 2)
 
 
 def _placing(app, template) -> float:

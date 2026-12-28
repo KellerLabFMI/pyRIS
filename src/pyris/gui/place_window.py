@@ -15,7 +15,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE, set_kind
 
-from ..engine.quests import auto_rois, look, placed_before, sources, template
+from ..engine.quests import auto_rois, electrodes, look, placed_before, sources, template
 from ..engine.quests.own_making import mean_of_movie
 from . import theme
 from .image_panel import transform
@@ -58,6 +58,7 @@ class PlaceWindow(LayWindow):
                          "Drag: move. Then Shift and drag: turn and enlarge around the cross. Wheel: zoom. Arrow keys: one pixel. Space: outlines on and off")
         self.lies: np.ndarray | None = None  # from the units of the template to the pixels of the image
         self.rois: template.Template | None = None
+        self._bare = False  # no electrodes were seen in this image
         self.named: template.Template | None = None  # the same with the names of the areas
         self.choice: auto_rois.Choice | None = None
         self._laid = False  # by the user or a network: another template goes to the same place of the brain
@@ -91,7 +92,7 @@ class PlaceWindow(LayWindow):
         row.addWidget(self.file_btn)
         body.addLayout(row)
         self.find_btn = QtWidgets.QPushButton("Place automatically")
-        self.find_btn.clicked.connect(self._find)
+        self.find_btn.clicked.connect(lambda: self._find())
         body.addWidget(self.find_btn)
         self.areas_box = QtWidgets.QCheckBox("Area names")
         self.areas_box.setToolTip("Adds the area of the cortex to the name of each ROI. From the map of your lab (Allen Mouse Brain Common Coordinate Framework, for research only)")
@@ -191,7 +192,7 @@ class PlaceWindow(LayWindow):
         self._touched = True
         choice = self._choices()[self.which.currentIndex()]
         if self._choose(choice) and self._can_find() and (not self._laid or choice.trained and self._carried is not None):  # a network comes before what was only carried over
-            self._find()
+            self._find(asked=False)
 
     def _choose(self, choice) -> bool:
         try:
@@ -219,8 +220,11 @@ class PlaceWindow(LayWindow):
         if there is not None:
             self.said("ok", "At the same place of the brain as the template before")
         elif self._images:
-            self.said("idle", "Drag the template to its place" + (", or let the network place it" if choice.trained else ""))
+            self._by_hand()
         return True
+
+    def _by_hand(self) -> None:
+        self.said("idle", "Drag the template to its place" + (", or let the network place it" if self.choice.trained else ""))
 
     def _name_areas(self) -> None:
         """What the ROIs are called; where they are stays."""
@@ -278,10 +282,11 @@ class PlaceWindow(LayWindow):
         self._draw()
         self.vb.autoRange(padding=0.02)
         self._choose(self.choice if self.choice in self._choices() else self._choices()[0])
-        if self._can_find():
-            self._find()
-        else:
+        self._bare = False
+        if not self._lab:
             self._look()
+        if self._can_find():
+            self._find(asked=False)
 
     def _key(self) -> tuple:
         return self._setup(), self.choice.title
@@ -294,14 +299,23 @@ class PlaceWindow(LayWindow):
         last = self._last.get(self._key())
         return self.choice.start(shape) if last is None else last * (*[max(shape)] * 4, 1)
 
-    def _find(self) -> None:
+    def _find(self, asked: bool = True) -> None:
+        """asked: by the button, so it also says that nothing was found."""
         if not self._images:
             self._read()
             return
         image, choice, folder, rois, earlier = self._images[0], self.choice, self._folder, self.rois, self._earlier
+        if self._bare and not asked and not earlier and not choice.trained:
+            return
+        mirrored = self.lies is not None and bool(self.lies[4])
 
         def do(work, stop):
-            """The network first: it does not repeat an error that somebody made when placing it before."""
+            """Electrodes are measured, so they come first. The network is next: it does not repeat an error that somebody made when placing it before."""
+            if electrodes.fits(rois) and not self._bare:
+                lies = electrodes.on(image, rois, mirrored, stop, lambda share: work.__setitem__("share", share))
+                if lies is not None:
+                    return electrodes, lies
+                self._bare = True
             found = None
             if choice.trained:
                 try:
@@ -319,10 +333,20 @@ class PlaceWindow(LayWindow):
 
         def then(got):
             before, found = got
-            if before is not None:
+            if before is electrodes:
+                self._put(found)
+                self.said("ok", "Placed by the electrodes of the EEG probe, as if its zero is on bregma. Left and right cannot be told from them: check them, and mirror it if needed")
+            elif before is not None:
                 self._put(found)
                 self._carried = self.lies
                 self.said("ok", ("The network is not sure, so it is at" if choice.trained else "At") + f" the same place as in {before.base}, by the blood vessels. Check it, and put it right by hand if needed")
+            elif found is None and not earlier:
+                if asked:
+                    self.said("warning", "No electrodes are seen, and there is no network for this template yet. Place it by hand")
+                elif not self._laid:
+                    self._by_hand()
+                else:
+                    self.said("idle", "Where it was last on this setup. Check it")
             elif found is None:
                 self.said("warning", "The blood vessels do not say clearly where it was in the earlier recordings, so nothing was moved. Place it by hand")
             elif found.good:
@@ -333,7 +357,7 @@ class PlaceWindow(LayWindow):
         self._do("Placing the template", do, then)
 
     def _can_find(self) -> bool:
-        return bool(self._earlier) or self.choice is not None and self.choice.trained
+        return bool(self._earlier) or self.choice is not None and self.choice.trained or self.rois is not None and electrodes.fits(self.rois)
 
     # ------------------------------------------------------------------ by hand
     def _put(self, lies, again: str = "") -> None:
@@ -402,9 +426,11 @@ class PlaceWindow(LayWindow):
         ready = self._work is None and bool(self._images)
         named = self._rec is not None and bool(self._rec.mouse)
         self.find_btn.setEnabled(ready and self._can_find())
-        self.find_btn.setToolTip("By the network of your lab, or, without one or if it is not sure, by the blood vessels to its place in an earlier recording of this animal. Check it afterwards" if self._can_find() else
-                                 "There is no network for this template. Place it by hand" + (": the next recording of this animal begins from there" if named else
-                                 ". The next recording can begin from there only if the mouse ID was entered when recording"))
+        ways = "By the electrodes of an EEG probe if they are seen, else by the network of your lab, else by the blood vessels to its place in an earlier recording of this animal. Check it afterwards" if self._can_find() else ""
+        if not (self._earlier or self.choice is not None and self.choice.trained):
+            ways = (ways and "By the electrodes of an EEG probe, if they are seen. ") + "There is no network for this template" + ("" if ways else ". Place it by hand") + (
+                ": the next recording of this animal begins from where you place it" if named else ". The next recording can begin from where you place it only if the mouse ID was entered when recording")
+        self.find_btn.setToolTip(ways)
         for b in (self.which, self.file_btn, *self.tools.values()):
             b.setEnabled(ready)
         self.use_btn.setEnabled(ready and self.lies is not None)

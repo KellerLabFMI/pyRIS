@@ -191,7 +191,9 @@ are laid on the first one, so their counts are averages of neighbouring pixels; 
 
 *Auto ROIs* below the images of the data viewer lays a whole template of ROIs over the brain, for example a grid.
 
-- **By a network:** answer a quest [Place a template](quests.md#place-a-template) and train it. Its template then comes first in the list and is placed when the window opens.
+- **By the electrodes of an EEG probe:** if the 30 electrodes of the ready-made template lie on the brain and are seen, their pattern says where everything else is, so no network is needed. This takes the zero of the
+  probe to be on bregma. The pattern looks the same in a mirror, so check left and right, and mirror the template if needed.
+- **By a network:** answer a quest [Place a template](quests.md#place-a-template) and train it. Its template then comes first in the list and is placed when the window opens, if no electrodes are seen.
 - **As in an earlier recording:** without a network, or if it is not sure. If a template was used in a recording of the same animal on this computer, it is placed there again by the blood vessels, also another
   template. An error made then is repeated, so check it. If the vessels do not fit clearly, nothing is moved. For this pyRIS keeps a mean image and the place in `data/placed_templates`. Enter the mouse ID when you
   record: without it nothing is kept or compared, because the vessels of two animals can look alike by chance.

@@ -181,11 +181,26 @@ def test_not_sure_nothing_moves(lab, opened):
     assert "not sure" in w.status._label.text() and np.allclose(w.lies, w.choice.start((200, 240)))
 
 
+@pytest.mark.parametrize("trained", (True, False))
+def test_electrodes_come_first(monkeypatch, lab, opened, trained):
+    from pyris.engine.quests import electrodes
+    if not trained:
+        monkeypatch.setattr(sources, "shared_folder", lambda: (None, False))
+    monkeypatch.setattr(electrodes, "find", lambda image, at, stop, step: electrodes.Place(20 + 1j, 120 + 90j, 30, 0.01))
+    w = ready(opened)
+    assert "by the electrodes" in w.status._label.text() and "Left and right" in w.status._label.text()
+    assert np.allclose(w.lies, electrodes.on(np.zeros((9, 9)), w.rois))
+    monkeypatch.setattr(electrodes, "find", lambda *a: None)  # as if they were not seen
+    w.find_btn.click()
+    until(lambda: w._work is None)
+    assert ("Placed by the network" if trained else "No electrodes are seen") in w.status._label.text()
+
+
 def test_by_hand(monkeypatch, opened, tmp_path):
     from PySide6 import QtCore, QtWidgets
     monkeypatch.setattr(sources, "shared_folder", lambda: (None, False))
     w = ready(opened)
-    assert not w.find_btn.isEnabled() and "no network" in w.find_btn.toolTip() and "Drag" in w.status._label.text()
+    assert w.find_btn.isEnabled() and "no network" in w.find_btn.toolTip() and "Drag" in w.status._label.text()
     recipe.write(tmp_path / "own.yaml", GRID)
     monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName", staticmethod(lambda *a: (str(tmp_path / "own.yaml"), "")))
     w.file_btn.click()
@@ -271,7 +286,7 @@ def test_the_window_puts_it_there_again(monkeypatch, opened):
     monkeypatch.setattr(coregister, "find", lambda first, other, stop, step: coregister.Found(shift, 0.8, 0.5, True))
     page = opened
     w = ready(page)
-    assert not w.find_btn.isEnabled() and "mouse ID" in w.find_btn.toolTip()
+    assert w.find_btn.isEnabled() and "mouse ID" in w.find_btn.toolTip()
     w.use_btn.click()
     assert not list(before.FOLDER.glob("*.npz"))  # nobody knows whose brain it is
     monkeypatch.setattr(type(page._rec), "mouse", property(lambda self: "M1"))
