@@ -31,6 +31,7 @@ from ..alazar_card import INPUTS, INPUTS_FIT, LEAST, REARM, STEP, AlazarCard
 from ..samples import Samples
 
 BUFFER_S, MOST_BYTES = 0.02, 1 << 24  # of one buffer: soon enough for the screen, and not too large for the card
+BLOCK = 512  # records that are taken together: they stay in the cache of the processor
 SPARE_NS = 20  # by which two ticks can come closer to each other
 FASTER = 1.02  # and the pulses can be faster than what was entered
 
@@ -106,13 +107,20 @@ class AlazarPulses(Samples, AlazarCard):
         sign, middle, more = int(self.d["polarity"]), 32768 if self.wide else 128, 1 if self.wide else 256
         last = ((1 << self.bits) - 1) << ((16 if self.wide else 8) - self.bits) if sign > 0 else 0
         out = np.empty((self.shape[2], self.shape[0]), np.float32)
-        for k in range(len(out)):
-            x = self._of_channel(buffer, k)
-            light = x[:, begin:end]
-            v = light.sum(axis=1, dtype=np.uint32) / np.float32(end - begin)
-            v -= x[:, before:begin].sum(axis=1, dtype=np.uint32) / np.float32(begin - before) if begin > before else np.float32(middle)
-            v[light.max(axis=1) >= last if sign > 0 else light.min(axis=1) <= last] = sign * middle
-            out[k] = v
+        every = (buffer.view(np.uint16) if self.wide else buffer).reshape(self.shape) if self.interleaved else None
+        for r in range(0, self.shape[0], BLOCK):
+            if self.interleaved:  # the detectors take turns in the memory: gone through once for all of them, or it takes most of the time
+                near = every[r:r + BLOCK, before:end].copy()
+                parts = [near[:, :, int(self.order[k])] for k in range(len(out))]
+            else:
+                parts = [self._of_channel(buffer, k)[r:r + BLOCK, before:end] for k in range(len(out))]
+            for k, part in enumerate(parts):
+                part = part.T.copy()  # turned, so that numpy adds up whole rows
+                light, dark = part[begin - before:], part[:begin - before]
+                v = light.sum(axis=0, dtype=np.uint32) / np.float32(end - begin)
+                v -= dark.sum(axis=0, dtype=np.uint32) / np.float32(begin - before) if begin > before else np.float32(middle)
+                v[light.max(axis=0) >= last if sign > 0 else light.min(axis=0) <= last] = sign * middle
+                out[k, r:r + BLOCK] = v
         out *= np.float32(more)
         return out
 
