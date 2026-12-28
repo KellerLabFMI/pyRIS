@@ -165,11 +165,11 @@ def _electrode_sections(cfg: dict) -> list[tuple]:
                 F(("electrodes", "block_ms"), "Read at once", "float", lo=0.5, hi=1000, decimals=1, suffix=" ms",
                   tip="While the closed loop is on, less is read at once: see its acceptable delay")]),
             *_other_makers(cfg),
-            ("Person", ("person",), RESTART, [
+            ("Participant", ("person",), RESTART, [
                 F(("person", "reference"), "Reference electrode", tip="Its place, for example A1. pyRIS only writes it into the files"),
                 F(("person", "ground"), "Ground electrode", tip="Its place, for example Fpz. pyRIS only writes it into the files"),
                 F(("person", "markers"), "Marker stream", tip="Of the Lab Streaming Layer, from PsychoPy or another program for stimuli: its name, or * for all. Empty: none")]),
-            ("Stimuli for a person", ("hardware", "person_stimuli"), "What is shown, and when, is set on the page Sensory stimuli. " + RESTART, [
+            ("Stimuli for a participant", ("hardware", "person_stimuli"), "What is shown, and when, is set on the page Sensory stimuli. " + RESTART, [
                 F(("hardware", "person_screen"), "Screen, projector or VR headset", "choice", choices("person_screen")),
                 F(("person_stimuli", "screen", "monitor"), "Number of the screen", "int", lo=0, hi=16, tip="Of the screens of this computer, 1 is the first. The stimuli fill it, "
                   "so not that of pyRIS. 0: not entered. A VR headset needs none"),

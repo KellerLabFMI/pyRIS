@@ -1,5 +1,5 @@
 name: Sound card
-what: "Plays tones to a person whose EEG is recorded, with headphones or a speaker at this computer"
+what: "Plays tones to the participant whose EEG is recorded, with headphones or a speaker at this computer"
 kind: person_sound
 driver: sound_card
 automatic: false

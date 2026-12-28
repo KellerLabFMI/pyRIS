@@ -48,7 +48,8 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
 
 ## Working in parallel
 
-The open issues and draft pull requests on GitHub are the work plan.
+The open issues and draft pull requests on GitHub are the work plan. `master` will be renamed to `main`: if there is no `master` any more,
+read `main` wherever this file says `master`.
 
 - At the start of a session: update to the latest `master`, then read the open issues, the open pull requests,
   and the files each one changes. If someone is working on the files you need, tell the user before editing.

@@ -1,5 +1,5 @@
 name: OpenBCI Cyton with Daisy
-what: "Records the EEG of a person with 16 electrodes, over a radio dongle"
+what: "Records human EEG with 16 electrodes, over a radio dongle"
 kind: electrodes
 driver: brain_flow
 automatic: false

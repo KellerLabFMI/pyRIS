@@ -27,7 +27,7 @@ What is in the file
     notes             what the programs said about it, see notes.py
     about             JSON: when it was combined, what is missing, problems
 
-What NWB has no type for (photons with their arrival times, the EEG of people) has one of ours, and fibre photometry that of a published extension: nwbtypes/. Their
+What NWB has no type for (photons with their arrival times, human EEG) has one of ours, and fibre photometry that of a published extension: nwbtypes/. Their
 definitions, with a description of every field, are in the file as well.
 
 Time 0 is the start trigger, by the clock of the images. What was recorded before it has times below 0. Nothing is resampled: each signal keeps its
@@ -597,7 +597,7 @@ class _Build:
                 **({"depth": np.array(d.depths, float)} if d.depths else {})))
 
     def _person(self, s, o: Original) -> bool:
-        """The EEG of a person. False: these are other signals."""
+        """Human EEG. False: these are other signals."""
         if (split := scalp.columns_of(s.path.with_suffix(".oebin"))) is None:
             return False
         electrodes, others, about = split

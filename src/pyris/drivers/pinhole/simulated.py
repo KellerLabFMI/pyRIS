@@ -1,11 +1,13 @@
 """Simulated pinhole wheel, or pinhole that is changed by hand."""
 
 from ...engine.confocal.pinhole import OUT, Pinhole
+from ...engine.follows import MEASURED
 from .. import named
 
 
 class SimulatedPinhole(Pinhole):
     driver, title, simulated = "simulated", "Simulated pinhole wheel", True
+    position_is = MEASURED
     at = 0
 
     def open(self):

@@ -16,7 +16,7 @@ class FocusPanel(theme.Panel):
         super().__init__(self.f["name"] or "Focus")
         self.planes = QtWidgets.QSpinBox()
         self.planes.setRange(1, focus.MAX_PLANES)
-        self.planes.setToolTip("1: every frame is at the depth of the first plane")
+        self.planes.setToolTip("1: every frame is at the depth of the first plane. The focus gives no position back, so pyRIS cannot notice that something is in its way")
         self.first, self.last = self._depth("Depth of the first plane"), self._depth("Depth of the last plane. The others are equally far apart in between")
         self.shown = QtWidgets.QSpinBox()
         self.shown.setToolTip("The images on the screen are of this plane. All planes are recorded.")

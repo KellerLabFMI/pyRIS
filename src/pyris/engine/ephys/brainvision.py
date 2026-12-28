@@ -1,4 +1,4 @@
-"""The EEG of a person also as BrainVision files, which MNE, EEGLAB, FieldTrip and BrainVision Analyzer open: a head (.vhdr) and the markers (.vmrk) beside the raw data.
+"""Human EEG also as BrainVision files, which MNE, EEGLAB, FieldTrip and BrainVision Analyzer open: a head (.vhdr) and the markers (.vmrk) beside the raw data.
 
 The samples are not copied: the head names the .dat file that is there already. Written once the recording has its name, because both files hold it. They are made from the
 .oebin file and the list of the events, so they can be made again at any time.

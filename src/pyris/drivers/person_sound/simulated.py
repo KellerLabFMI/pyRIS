@@ -8,7 +8,7 @@ from ...engine.person.device import PersonSound
 
 
 class SimulatedPersonSound(PersonSound):
-    driver, title, simulated = "simulated", "Simulated sound for a person", True
+    driver, title, simulated = "simulated", "Simulated sound for a participant", True
 
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)

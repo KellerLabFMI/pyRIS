@@ -1,4 +1,4 @@
-"""The stimuli for a person: their order and times, what is refused, the pictures, the sound card and the headset (both imitated), and their events in a recording."""
+"""The stimuli for a participant: their order and times, what is refused, the pictures, the sound card and the headset (both imitated), and their events in a recording."""
 
 import copy
 import csv

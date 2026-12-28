@@ -42,7 +42,7 @@ KINDS = (
     ("Users and their profiles", ("users", "data/users_dummy_server"), "Also what was deleted or replaced, to be put back by hand"),
     ("Networks", ("models",), "For cells, spines and body parts"),
     ("Settings and calibrations", ("rigs", "devices", "data/lab-config", "data/shared", "data/viewer"), "Of the setups, and the copy of lab-config"),
-    ("Template head", ("data/heads",), "For the brain in 3D of recordings of people. Can be loaded again"),
+    ("Template head", ("data/heads",), "For the brain in 3D of human recordings. Can be loaded again"),
     ("The program", (".venv", ".git", ".github", "src", "tests", "tools", "docs", "quests", "roi_templates"), "With Python, its packages and its history in git"),
     ("Recordings and other files", ("data", ""), "Movies whose save folder is in the pyRIS folder, and all that has no line here"),
 )

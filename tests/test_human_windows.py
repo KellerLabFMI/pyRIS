@@ -1,4 +1,4 @@
-"""The windows of the Data viewer for recordings of people: the EEG window, the files shown together, and the thread that calculates for them."""
+"""The windows of the Data viewer for human recordings: the EEG window, the files shown together, and the thread that calculates for them."""
 
 import threading
 import time

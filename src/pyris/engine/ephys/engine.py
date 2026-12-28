@@ -1194,7 +1194,7 @@ class EphysEngine(StartsUp):
         self._ask("learn", detector)
 
     def _mark(self, events: list) -> None:
-        """Of the stimuli for a person: [(time.perf_counter(), name)]. From their thread."""
+        """Of the stimuli for a participant: [(time.perf_counter(), name)]. From their thread."""
         s, streams = self.cfg["person_stimuli"], str(self.cfg["person"]["markers"]).strip()
         if s["stream"] and streams in ("*", s["stream"]):
             return  # they come as a marker stream already
@@ -1411,7 +1411,7 @@ class EphysEngine(StartsUp):
                 self.manipulator.halt()  # at once. Whether it stands still is asked after the outputs, which must not wait for its control box
             c.work(("Outputs and recording", self._end_recording), *([("Micromanipulator", self._end_manipulator)] if self.manipulator else []),
                    ("Files", self._end_files), ("Board", self._end_board),
-                   *([("Stimuli for a person", self._end_person)] if self.person else []),
+                   *([("Stimuli for a participant", self._end_person)] if self.person else []),
                    *([("Turns of the tetrodes", lambda item: self.drive.close())] if self.drive and self.drive.used else []))
             for item in c.failed:
                 self._msg(f"Closing, {item.name}: {item.text}", "ERROR")

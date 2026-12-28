@@ -1,4 +1,4 @@
-"""The EEG of people: a file of any common amplifier as a Source for the data viewer, and what is usually done with it. No Qt.
+"""Human EEG: a file of any common amplifier as a Source for the data viewer, and what is usually done with it. No Qt.
 
     eeg = Eeg("sub-01_task-motor_eeg.vhdr")
     eeg.markers                    # {name: s from its first sample}; those of the scanner too

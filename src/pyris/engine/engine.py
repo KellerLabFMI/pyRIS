@@ -18,6 +18,7 @@ import multiprocessing as mp
 import queue
 import threading
 import time
+from collections import deque
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -97,6 +98,7 @@ class Engine(StartsUp):
         self.leds_apart = leds_apart(cfg)  # a Listener's board switches the LEDs
         self.led_link = None if not self.leds_apart else ledswitch.NoLink() if board_simulated(cfg) else ledswitch.LedLink(cfg)
         self.job: dict | None = None
+        self.alarms: deque = deque()  # critical warnings that the window has not shown yet
         self.channels: list[dict] = []  # channels of the last live view or recording (for the display)
         self.unsaved: set[str] = set()  # suffixes of the channels that the next recording shows but does not save
         self.live_limit: float | None = None  # see limit_live
@@ -320,6 +322,11 @@ class Engine(StartsUp):
         self.messages.append(f"{now}  {text}")
         self.log.append((now, level, str(text)))
         journal.message(self, text, level)
+
+    def critical(self, text: str) -> None:
+        """Something may be damaged: the window shows it in front of everything until somebody has seen it."""
+        self.alarms.append(text)
+        self._msg(text, "ERROR")
 
     def poll(self) -> list[tuple]:
         out = self._read_messages()

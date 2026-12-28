@@ -1,4 +1,4 @@
-"""The EEG of people: floating point samples, markers in words, BrainVision files, and the amplifiers with an imitation of what each driver talks to."""
+"""Human EEG: floating point samples, markers in words, BrainVision files, and the amplifiers with an imitation of what each driver talks to."""
 
 import copy
 import csv

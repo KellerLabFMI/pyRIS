@@ -1,4 +1,4 @@
-"""What the drivers of the stimuli for a person have in common: drivers/person_screen/ and person_sound/. They are opened and used in the process that shows (show.py)."""
+"""What the drivers of the stimuli for a participant have in common: drivers/person_screen/ and person_sound/. They are opened and used in the process that shows (show.py)."""
 
 from __future__ import annotations
 

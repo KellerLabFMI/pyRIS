@@ -1,5 +1,5 @@
 name: BrainVision Recorder (Brain Products)
-what: "Records the EEG of a person with actiCHamp, BrainAmp, LiveAmp and others through BrainVision Recorder, with its markers"
+what: "Records human EEG with actiCHamp, BrainAmp, LiveAmp and others through BrainVision Recorder, with its markers"
 kind: electrodes
 driver: brainvision_rda
 automatic: false

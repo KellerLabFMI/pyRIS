@@ -17,6 +17,7 @@ import re
 import time
 
 from ...engine.device import Wire
+from ...engine.follows import MEASURED
 from ...engine.twophoton.devices import Power
 from ..needs import SHUTTER
 
@@ -30,6 +31,7 @@ MOVE = "a move"
 
 class Elliptec(Power):
     driver, title = "elliptec", "Half-wave plate in a Thorlabs Elliptec mount"
+    position_is = MEASURED
     light_while_opening = True
     needs = (SHUTTER,)
     note = "The plate turns once when pyRIS connects, to find its zero. pyRIS closes the laser's shutter before that."
@@ -104,13 +106,15 @@ class Elliptec(Power):
         if self._waits and not self.port.in_waiting:
             return False
         self._finish()
+        # a tolerance in light would be tiny near zero: 0.2 degrees are less than 0.7 % of the light everywhere
+        return self.off() <= 0.2
+
+    def off(self):
         at = int(self._ask("gp", "PO"), 16)
         if at >= 2**31:  # just below its zero
             at -= 2**32
         off = (at - self.target) / self.counts_per_deg
-        off -= 360 * round(off / 360)
-        # a tolerance in light would be tiny near zero: 0.2 degrees are less than 0.7 % of the light everywhere
-        return abs(off) <= 0.2
+        return abs(off - 360 * round(off / 360))
 
     def close(self):
         try:

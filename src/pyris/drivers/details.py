@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from ..engine.config import complete, defaults
+from ..engine.follows import unseen
 from ..engine.timing import SensorModel
 from . import Device, apply, catalogue, devices, load, ni_models
 
@@ -34,7 +35,9 @@ def of(device_id: str, cfg: dict | None = None) -> About | None:
     facts, limits = _from_settings(d)
     note, source, boards = "", d.source, ()
     if d.driver:
-        note = load(d.kind, d.driver).note
+        driver = load(d.kind, d.driver)
+        note = driver.note
+        limits = [*limits, *filter(None, [unseen(driver.position_is)])]
         if (d.kind, d.driver) in ni_models.TASKS:
             board = ni_models.of_device(d, cfg)
             known = [b for b in ni_models.MODELS.values() if d.match.lower() in b.model.lower()]
