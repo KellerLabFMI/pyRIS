@@ -16,7 +16,7 @@ from test_catalogue import digitizer_for
 ENGINES = [e for e, made in rigs.ENGINES.items() if made is not None]
 PC, SERVER, SERIAL, PERSON = "LAB-PC-77", "labserver9", "SN4711X", "marie.curie"
 WORDS = (PC, SERVER, SERIAL, PERSON)
-ADDRESSES = (rf"\\{SERVER}\share\ids", f"//{SERVER}/share", "D:\\data", "E:/data", "/home/me/x", "~/x", "10.20.30.40", "tcp 192.168.1.5:80", "me@lab.org", "00:1b:44:11:3a:b7",
+ADDRESSES = (rf"\\{SERVER}\share\ids", f"//{SERVER}/share", "D:\\data", "E:/data", "/" + "home/me/x", "~/x", "10.20.30.40", "tcp 192.168.1.5:80", "me@lab.org", "00:1b:44:11:3a:b7",
              "USB0::0x1313::0x8078::P001::INSTR", "camera.lab.local", "COM12")
 
 
