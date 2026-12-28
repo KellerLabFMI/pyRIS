@@ -172,7 +172,7 @@ class EphysTraces(QtCore.QObject):
         if rec.found is None:
             from ..engine.results import Images  # only now: the program starts without it
             m = rec.movies[0]
-            images = Images(m.n, m.height, m.width, rec.fps, rec.layer, rec.layers)
+            images = Images(m.n, m.height, m.width, rec.fps, rec.layer, rec.layers, m.path)
             self.look = Look(rec.base, self.searched, self.page.engine.stim.modules, self.cfg, rec.n / rec.fps if rec.rate_known else None,
                              zero=m.first_s, with_results=True, images=images, busy=self.waits)
         self._use([])

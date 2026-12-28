@@ -141,10 +141,11 @@ human-fmri-eeg = [
     "onnxruntime",
 ]
 # Opens recordings of other programs in the data viewer: neo reads Intan, Axon, Blackrock, Neuralynx, Plexon, Spike2, TDT and the older format of Open Ephys. sonpy, of the maker of
-# Spike2, reads its .smrx files. What pyRIS reads without a package (SpikeGLX, Open Ephys, Suite2p and others) does not need this.
+# Spike2, reads its .smrx files, zarr reads OME-Zarr. What pyRIS reads without a package (SpikeGLX, Open Ephys, Suite2p and others) does not need this.
 other-file-formats = [
     "neo>=0.14.6,<0.15",
     "sonpy>=1.9.13,<2",
+    "zarr>=3.5,<4",
 ]
 
 [project.scripts]

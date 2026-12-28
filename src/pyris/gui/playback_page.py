@@ -21,7 +21,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from ..engine.config import resolve_path
 from ..engine.files import record_folder, recording_folders, stack_id_of
 from ..engine import frap, viewing
-from ..engine.formats import KINDS as KINDS_OF_OTHERS, NAMES
+from ..engine.formats import KINDS as KINDS_OF_OTHERS, NAMES, OF_FOLDERS
 from ..engine.formats import SCANS, kind_of
 from ..engine.listing import MOST, Listing
 from ..engine.playback import MEDIAN_FRAMES, Region, divide_by_median, find_recordings
@@ -54,8 +54,8 @@ SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
 EEG_TIP = "Spectrum, power over time, map of the electrodes, and the power of a band as a signal of its own"
 BRAIN_TIP = "The brain as a solid surface with the map of the fMRI, the voltages of the EEG or its sources. Areas can be chosen with the mouse"
 KINDS = {"mean": "mean", "dff": "ΔF/F", "spikes": "estimated spikes"}  # the plots of every channel, and their words. The last one is made when it is wanted
-OTHERS = " ".join((*(f"*{ending}" for ending in KINDS_OF_OTHERS), *NAMES))
-FILTER = f"Recordings (*.wid *.h5 *.bin *.oebin *.dat *.lvd *.avi *.eye *.eyeR {OTHERS});;Of other programs: Zeiss, Nikon, Leica, Olympus, Femtonics, Imaris, TIFF, NWB, lifetimes, electrodes, patch clamp, fMRI, EEG, videos ({OTHERS});;All files of a recording (*)"
+OTHERS = " ".join((*(f"*{ending}" for ending in KINDS_OF_OTHERS), *NAMES, *OF_FOLDERS))
+FILTER = f"Recordings (*.wid *.h5 *.bin *.oebin *.dat *.lvd *.avi *.eye *.eyeR {OTHERS});;Of other programs: Zeiss, Nikon, Leica, Olympus, Femtonics, Imaris, Inscopix, Scanbox, Doric, OME-Zarr, TIFF, NWB, lifetimes, electrodes, patch clamp, fMRI, EEG, videos ({OTHERS});;All files of a recording (*)"
 FEW = 10  # images: of so few nothing is a time series
 DEPTHS_PER_S = 5  # Play goes through the averaged depths so quickly, at speed 1
 BELOW = 100  # row under the plots of all channels

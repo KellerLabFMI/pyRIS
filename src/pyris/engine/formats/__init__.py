@@ -35,13 +35,15 @@ KINDS = {".czi": ("Zeiss CZI", "zeiss"), ".lsm": ("Zeiss LSM", "tiff"), ".nd2": 
          ".meta": ("SpikeGLX", "spikeglx"), ".rhd": ("Intan RHD", "recordings"), ".rhs": ("Intan RHS", "recordings"), ".continuous": ("Open Ephys", "recordings"),
          ".abf": ("Axon ABF", "recordings"), ".tsq": ("TDT", "recordings"), ".ncs": ("Neuralynx", "recordings"), ".plx": ("Plexon PLX", "recordings"), ".pl2": ("Plexon PL2", "recordings"),
          ".smr": ("Spike2", "recordings"), ".smrx": ("Spike2", "recordings"), ".nev": ("Blackrock", "recordings"), **{f".ns{k}": ("Blackrock", "recordings") for k in range(1, 10)},
+         ".isxd": ("Inscopix", "inscopix"), ".sbx": ("Scanbox", "scanbox"), ".zarr": ("OME-Zarr", "omezarr"), ".doric": ("Doric", "doric"),
          ".mp4": ("Video", "video"), ".mov": ("Video", "video"), ".mkv": ("Video", "video"), ".m4v": ("Video", "video")}
 NAMES = {"structure.oebin": ("Open Ephys", "openephys")}  # files that always have the same name. Their ending is also one of pyRIS
+OF_FOLDERS = (".zgroup", ".zattrs", "zarr.json")  # files at the top of a folder that is one recording (.zarr)
 SCANS = ("nifti",)  # modules of files that a scanner has made of a person
-NO_IMAGES = {".nwb": "Everything of the session, NWB", ".rec": "Electrodes and other inputs, Trodes", ".meta": "Electrodes and other inputs, SpikeGLX", ".abf": "Patch clamp, Axon",
+NO_IMAGES = {".nwb": "Everything of the session, NWB", ".rec": "Electrodes and other inputs, Trodes", ".meta": "Electrodes and other inputs, SpikeGLX", ".doric": "Signals and images, Doric", ".abf": "Patch clamp, Axon",
              **{ending: f"Electrodes and other inputs, {words}" for ending, (words, module) in KINDS.items() if module == "recordings" and ending != ".abf"}}  # what the file is, where "Images" would be wrong
 RECORDED = re.compile(r"([a-z0-9-]*[a-z-]\d+)_([^_.]+)(_\d+)?\.nwb", re.I)  # name of images that pyRIS has recorded straight into NWB (nwbmovie.py), see is_recorded
-WITH_SIGNALS = ("nwb", "bruker", "trodes", "femtonics", "human_eeg", "video", "spikeglx", "openephys", "recordings")  # modules that have signals_of(path, zero)
+WITH_SIGNALS = ("nwb", "bruker", "trodes", "femtonics", "human_eeg", "video", "spikeglx", "openephys", "recordings", "inscopix", "scanbox", "doric")  # modules that have signals_of(path, zero)
 SEVERAL = ("spikeglx", "recordings")  # modules for which several files can be one recording: main_in(folder, name, names) is the one that is listed
 OF_PYRIS = re.compile(r"_[^_.]+\.(wid|bin|oebin|nwb)$|\.lvd$|_config\.h5$")  # what the viewer lists of pyRIS. Without them its NWB file is listed
 OF_FIBERS = ("_config.h5", "_aux.h5")  # beside the .tif of a fiber recording, which is not one of these
@@ -97,6 +99,13 @@ def _whole(path: Path) -> bool:
                 return f.read(8) in (b"NEURALEV", b"BREVENTS")
         except OSError:
             return False
+    if ending == ".isxd":  # cells and their events are results
+        from . import inscopix
+        return inscopix.kind(path) not in (inscopix.CELLS, inscopix.EVENTS)
+    if ending == ".sbx":
+        return path.with_suffix(".mat").exists()
+    if ending == ".zarr":
+        return is_folder(path)
     if ending == ".gz":
         return name.endswith((".nii.gz", ".mgh.gz"))
     if ending == ".hdr":
@@ -106,6 +115,12 @@ def _whole(path: Path) -> bool:
     if ending == ".vhdr":  # pyRIS writes it beside its own EEG, for other programs
         return not path.with_suffix(".oebin").exists()
     return True
+
+
+def is_folder(path) -> bool:
+    """A folder that is one recording."""
+    path = Path(path)
+    return path.suffix.lower() == ".zarr" and any((path / name).is_file() for name in OF_FOLDERS)
 
 
 def _is_bruker(path) -> bool:
@@ -135,12 +150,16 @@ def main_of(path) -> Path:
         except OSError:
             return path
         return import_module(f".{kind[1]}", __package__).main_in(path.parent, second.name, names)
-    return path
+    return second
 
 
 def _main_beside(path: Path) -> Path:
     """For a file with the values of a recording that somebody chose: the one with which it is opened."""
     ending = path.suffix.lower()
+    if path.name in OF_FOLDERS:
+        return next((p for p in reversed(path.parents) if is_folder(p)), path)
+    if ending == ".mat" and path.with_suffix(".sbx").exists():
+        return path.with_suffix(".sbx")
     if path.name == "continuous.dat":  # Open Ephys: recording1/continuous/<device>/continuous.dat
         about = path.parent.parent.parent / "structure.oebin"
         return about if about.exists() else path
@@ -163,6 +182,8 @@ def part_of(name: str, beside) -> str:
         return "Raw data, SpikeGLX"
     if name == "continuous.dat":
         return "Raw data, Open Ephys"
+    if ending == ".mat" and f"{name[:-4]}.sbx" in beside:
+        return "About the images, Scanbox"
     if ending == ".dat" and any(n in beside for n in ("info.rhd", "info.rhs")):
         return "Raw data, Intan"
     return {".tev": "Raw data, TDT", ".sev": "Raw data, TDT", ".tbk": "Channels, TDT", ".tdx": "Channels, TDT", ".nse": "Spikes, Neuralynx", ".ntt": "Spikes, Neuralynx",
@@ -253,7 +274,7 @@ def entry_of(path) -> dict:
 
 
 def found_in(folder, names, stop=lambda: False) -> list[dict]:
-    """Entries of the files in this folder that belong into a list of recordings. A TIFF does if it has more than one image: others are figures, or masks.
+    """Entries of the files (names, with those of folders that are a recording, see is_folder) in this folder that belong into a list of recordings. A TIFF does if it has more than one image: others are figures, or masks.
     Of files that are numbered, one image each, only the first is listed. A .ptu does if it has images. stop: asked before each TIFF that has to be opened for that."""
     from ..endings import format_of  # which needs KINDS
     folder, there, out = Path(folder), set(names), []

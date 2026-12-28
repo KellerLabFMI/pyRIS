@@ -1,4 +1,4 @@
-"""What other programs have found in a recording, to be shown with it: cells of Suite2p and CaImAn, sorted units of Kilosort and Phy, ROIs in an NWB file. Read only, no Qt.
+"""What other programs have found in a recording, to be shown with it: cells of Suite2p, CaImAn and Inscopix, sorted units of Kilosort and Phy, ROIs in an NWB file. Read only, no Qt.
 
     found = find(folders, own_files, images, sources)     # those that belong to the recording: [Item]
     result = open_result(path, images, sources)           # the same for one that the user has chosen; ValueError if it is of another recording
@@ -7,6 +7,7 @@
 
   Suite2p         suite2p/plane0/   stat.npy, F.npy, Fneu.npy, spks.npy, iscell.npy, ops.npy
   CaImAn          *.hdf5            estimates/A, C, F_dff, S; dims
+  Inscopix        .isxd             cells with their traces, or the events of cells: formats/inscopix.py
   Kilosort, Phy   a folder          params.py, spike_times.npy, spike_clusters.npy (or spike_templates.npy), cluster_*.tsv, templates.npy, channel_map.npy
 
 They are no recordings of their own: the traces have a value for each image, and the spikes a sample of the raw data. So a result belongs to a recording if the
@@ -53,6 +54,7 @@ class Images:
     fps: float
     layer: int = 0
     layers: int = 1
+    path: Path | None = None
 
 
 @dataclass
@@ -262,6 +264,66 @@ def _caiman(path: Path, images: Images | None) -> Result:
     return out
 
 
+def _around(images: Images | None, d) -> float:
+    """When a result of Inscopix began, s from the first image. ValueError if it is of another recording: all files of a session have the same clock."""
+    from .formats import inscopix
+    if images is None:
+        raise ValueError("it has cells, and the recording no images")
+    if images.path is None or Path(images.path).suffix.lower() != ".isxd":
+        raise ValueError("its cells can only be shown with the images in an .isxd: nothing says where they are in others")
+    movie = inscopix.details(images.path)
+    first, step = d.start - movie.start, max(movie.period, d.period if "timingInfo" in d.about else 0.0)
+    if first < -step or d.end > movie.end + step:
+        raise ValueError("it is of another time than these images")
+    return first
+
+
+def _inscopix(path: Path, images: Images | None) -> Result:
+    from .formats import inscopix
+    d, out = inscopix.details(path), Result(path, "Inscopix")
+    first = _around(images, d)
+    if d.kind == inscopix.EVENTS:
+        rows = [Row(f"events of {name}", at + first, at + first) for name, at, _ in inscopix.values_of(path, d) if len(at)]
+        if not rows:
+            raise ValueError("it has no events")
+        out.sources.append(counts_of(path, rows, "The events that Inscopix found in the cells", "Inscopix, events per second", (first, first + d.end - d.start)))
+        out.sources[0].at_first = []
+        return out
+    if d.kind != inscopix.CELLS:
+        raise ValueError("it holds no cells")
+    names, state, (h, w), n = [str(c) for c in d.about["CellNames"]], d.about.get("CellStatuses") or [], d.shape, d.times
+    one = 4 * (h * w + n)
+    if not names or len(names) > MOST_CELLS or min(h, w, n) < 1 or d.size != one * len(names):
+        raise ValueError("it has no cells" if not names else "its cells are written in a way that pyRIS does not know")
+    chosen = [k for k in range(len(names)) if k >= len(state) or state[k] != 2]  # 0 accepted, 1 undecided, 2 rejected
+    if not chosen:
+        raise ValueError("all of its cells were rejected")
+    movie = inscopix.details(images.path)
+    where = []  # line, and pixel, of the cells below each one of the images: they can be cut to another size, and smaller
+    for axis, count, of in (("y", images.height, h), ("x", images.width, w)):
+        (begin, size), (cells_begin, cells_size) = movie.edges(axis), d.edges(axis)
+        at = np.floor(((np.arange(count) + 0.5) * size + begin - cells_begin) / cells_size).astype(np.int64)
+        if not ((at >= 0) & (at < of)).any():
+            raise ValueError("its cells are outside of these images")
+        where.append(np.where((at >= 0) & (at < of), at, -1))
+    values = np.memmap(path, "<f4", "r", shape=(len(names), h * w + n))
+    out.sources.append(Pieces(path, "Inscopix, cells", [(names[k], "") for k in chosen], 1.0, 1 / d.period, [Piece(n, first, lambda a, b: values[chosen, h * w + a:h * w + b].T)], np.float32,
+                              words="By the clock of the microscope"))
+
+    def cells():
+        for k in chosen:
+            light = np.nan_to_num(np.maximum(values[k, :h * w], 0))
+            order = np.argsort(-light)
+            energy = np.cumsum(light[order].astype(float) ** 2)
+            if not energy[-1] > 0:
+                continue
+            cell = np.zeros((h + 1, w + 1), bool)  # the last line and pixel are outside
+            cell[np.unravel_index(order[:int(np.searchsorted(energy, ENERGY * energy[-1])) + 1], (h, w))] = True
+            yield names[k], *np.nonzero(cell[np.ix_(where[0], where[1])])
+    out.cells = cells
+    return out
+
+
 # ---------------------------------------------------------------------- sorted units
 def read_params(path) -> dict:
     """The settings in params.py of Phy: name = value in each line. It is not run."""
@@ -407,14 +469,23 @@ def is_result(path) -> bool:
     path = Path(path)
     if path.suffix.lower() in (".hdf5", ".h5"):
         return is_caiman(path)
+    if path.suffix.lower() == ".isxd":
+        return _of_inscopix(path)
     folder = path if path.is_dir() else path.parent
     return path.is_dir() and (is_sorted(path) or (path / "stat.npy").exists() or any(path.glob("plane*/stat.npy")) or any(path.glob("suite2p/plane*/stat.npy"))) or \
         path.name in ("stat.npy", "ops.npy", "F.npy", "iscell.npy", "spks.npy", "Fneu.npy") and (folder / "stat.npy").exists() or \
         path.name in ("params.py", "spike_times.npy", "spike_clusters.npy", "spike_templates.npy", "cluster_group.tsv") and is_sorted(folder)
 
 
+def _of_inscopix(path) -> bool:
+    from .formats import inscopix
+    return inscopix.kind(path) in (inscopix.CELLS, inscopix.EVENTS)
+
+
 def words_of(path) -> str:
     path = Path(path)
+    if path.suffix.lower() == ".isxd":
+        return "Inscopix"
     return "CaImAn" if path.suffix.lower() in (".hdf5", ".h5") else "Kilosort, Phy" if is_sorted(path if path.is_dir() else path.parent) else "Suite2p"
 
 
@@ -424,8 +495,10 @@ def open_result(path, images: Images | None, sources, own=()) -> Result:
     try:
         if path.suffix.lower() in (".hdf5", ".h5"):
             return _caiman(path, images)
+        if path.suffix.lower() == ".isxd":
+            return _inscopix(path, images)
         return _sorted(path, own, sources) if is_sorted(path if path.is_dir() else path.parent) else _suite2p(path, images)
-    except (KeyError, TypeError, IndexError, OverflowError, AttributeError) as error:  # something in the files is not what it should be
+    except (KeyError, TypeError, IndexError, OverflowError, AttributeError, ZeroDivisionError) as error:  # something in the files is not what it should be
         raise ValueError(f"{path.name} is damaged, or of another version: {type(error).__name__} {foreign.words(error)}") from error
 
 
@@ -463,6 +536,8 @@ def find(folders, base: str, images: Images | None, sources, own=()) -> list[Pat
                         out.append(folder)
             elif images:
                 out += [p for p in sorted(folder.glob("*.hdf5"))[:50] if is_caiman(p) and _opens(p, images)]
+                if images.path and Path(images.path).suffix.lower() == ".isxd":
+                    out += [p for p in sorted(folder.glob("*.isxd"))[:500] if _of_inscopix(p) and _opens(p, images)]
         except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):
             continue  # of another recording, or none at all
     return out

@@ -19,7 +19,7 @@ VIDEO = {"hand": "By hand", "images": "Pulse of each image"}
 TIPS = {"pulses": "The scanner has given a pulse for each volume, and the EEG has recorded it as a marker, often R128", "event": "The first marker of this name is at the time that you enter",
         "hand": "You say which moment of the file is at which time of the recording", "images": "A pulse of the camera for each image, recorded as a marker of the EEG or at another input",
         "result": "It has a value for each image, or the number of the sample of the raw data for each spike"}
-FILES = "EEG, DeepLabCut, videos, results of Suite2p, CaImAn, Kilosort and Phy (*.vhdr *.edf *.bdf *.gdf *.set *.cnt *.fif *.nxe *.lay *.eeg *.h5 *.csv *.mp4 *.mov *.mkv *.m4v *.avi *.npy *.hdf5 params.py)"
+FILES = "EEG, DeepLabCut, videos, results of Suite2p, CaImAn, Inscopix, Kilosort and Phy (*.vhdr *.edf *.bdf *.gdf *.set *.cnt *.fif *.nxe *.lay *.eeg *.h5 *.csv *.mp4 *.mov *.mkv *.m4v *.avi *.npy *.hdf5 *.isxd params.py)"
 
 
 def is_result(file: dict) -> bool:
@@ -68,7 +68,7 @@ class TogetherWindow(QtWidgets.QWidget):
         self.table.setAccessibleName("Files with this recording")
         self.table.itemSelectionChanged.connect(self._fill)
         body.addWidget(self.table, 1)
-        self.add_btn = self._button("Add file", "An EEG file, a video, or a result of DeepLabCut, Suite2p (stat.npy), CaImAn (.hdf5), Kilosort or Phy (params.py). No file is changed", self._add, "folder-open")
+        self.add_btn = self._button("Add file", "An EEG file, a video, or a result of DeepLabCut, Suite2p (stat.npy), CaImAn (.hdf5), Inscopix (.isxd), Kilosort or Phy (params.py). No file is changed", self._add, "folder-open")
         self.remove_btn = self._button("Take out", "It is not shown with this recording any more. The file itself stays", self._remove)
         self.follow_btn = self._button("Follow body parts", "Finds 17 body parts of one person in the chosen video, or in the recording if that is a video, with the ready-made network of DeepLabCut", self._follow)
         row = theme.side_by_side((self.add_btn, 0), (self.remove_btn, 0), (self.follow_btn, 0))
@@ -250,7 +250,7 @@ class TogetherWindow(QtWidgets.QWidget):
                 scan = self.rec.other and formats.kind_of(self.rec.other)[1] in formats.SCANS
                 self.files.append({"path": str(path), "how": "pulses" if scan else "hand", "at_s": 0.0})
             elif results.is_result(path):  # for those of several files their folder stands for all
-                path = path if path.suffix.lower() in (".hdf5", ".h5") or path.is_dir() else path.parent
+                path = path if path.suffix.lower() in (".hdf5", ".h5", ".isxd") or path.is_dir() else path.parent
                 if not any(Path(f["path"]) == path for f in self.files):
                     self.files.append({"path": str(path), "how": "result"})
             elif path.suffix.lower() in pose.MOVIES or pose.is_result(path):
