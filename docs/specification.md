@@ -1046,7 +1046,8 @@ after a restart because devices are opened at start.
 A wish of the lab, 2026-12-28: channels with different light paths have to be aligned before ROIs are compared. Two points by hand, as before, were not enough.
 
 - Only blood vessels are compared, dark or bright, as wavelengths and filters change all else. `find` tries every quarter turn, each also mirrored, and says whether it is sure: the vessels have to agree, and clearly
-  better than in any other position. It never moves anything if it is not. `improve` stays near where the user has put it.
+  better than in any other position. It never moves anything if it is not. `improve` stays near where the user has put it. It looks
+  roughly at all places there first and closely at the best ones: from the start alone it ended at places where a few vessels happened to agree. It says that it found one only if that is clearly better than the others.
 - Five numbers, as for a template, in pixels of the sensor. So they hold for another region or binning. They are kept beside the recording and, as a beginning for the next one, per setup on this computer.
 - `Movie.placed` moves the ROIs, not the data: raw pixels are averaged, nothing is interpolated. Only on the screen the image of each channel is laid as the first one lies (`ImagePanel.lay`), so an ROI has the same outline in all.
 - `LayWindow` is what this window and *Auto ROIs* share: moving by hand around a place that was put right first, work in a thread that ends when something is recorded.

@@ -98,6 +98,16 @@ def test_from_near_it_comes_to_the_place():
     assert off(c.improve(brain(), brain(seed=5), roughly).placed, roughly) < 0.2 * SIZE  # it stays near
 
 
+def test_it_claims_no_better_place_if_there_is_none():
+    """A few vessels always agree somewhere: with another brain, or with hardly any vessel, that is no reason to move the image."""
+    true, first = move(-3, 0.98, 6, 9, True), brain()
+    assert not c.improve(first, brain(seed=5), true).clear
+    found = c.improve(first, brain(true), true)  # it lies right already
+    assert found.clear and off(found.placed, true) < 2
+    noisy = c.improve(first, brain(true, haze=14, noise=80), true)
+    assert not noisy.clear or off(noisy.placed, true) < 6
+
+
 def test_file(tmp_path):
     file = c.file_of(tmp_path, "S1")
     assert c.read(file) == ("", {})

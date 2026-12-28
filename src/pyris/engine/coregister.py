@@ -38,6 +38,7 @@ CLEAR, SURE = 0.2, 0.35  # correlation of the vessels: at least; and so good tha
 LEAST = 0.25  # of the smaller one has to be on the other
 AHEAD = 0.1  # better than the next best way to look at the brain
 NEAR = 0.15  # `improve`: at most so far, in halves of the image
+STEP, PLACES = 6.0, 3  # px between the places that it tries first; so many of them are looked at closely
 SAME = np.array([1.0, 0.0, 0.0, 0.0, 0.0])
 
 
@@ -143,11 +144,11 @@ def _seen(image: np.ndarray, mirrored: bool, quarters: int) -> tuple[np.ndarray,
     return image, after(turn, np.array([1.0, 0, w, 0, 1])) if mirrored else turn
 
 
-def likeness(first, other, placed) -> float:
-    """first, other: (lines, where the brain is) of each; placed: from pixel to pixel. Correlation of what both show of the brain."""
+def likeness(first, other, placed, most: int = 60_000) -> float:
+    """first, other: (lines, where the brain is) of each; placed: from pixel to pixel. Correlation of what both show of the brain, at `most` places."""
     (f, there), (g, too) = first, other
     y, x = np.nonzero(there)
-    every = len(y) // 60_000 + 1
+    every = len(y) // most + 1
     y, x = y[::every], x[::every]
     z = moved(x + 0.5 + 1j * (y + 0.5), placed) - (0.5 + 0.5j)
     ok = _inside(g, z.real, z.imag)
@@ -189,7 +190,7 @@ def _best(tried: list, n: int) -> Found:
 
 def improve(first: np.ndarray, other: np.ndarray, placed, stop=lambda: False) -> Found:
     """From where somebody has put it: to the best place near there. It helps where `find` is not sure, because vessels are hazy or only few are in the image.
-    clear: the vessels agree there better than where it began."""
+    clear: the vessels agree there as well as where it began, or better, and clearly better than at any other place near it."""
     from scipy.optimize import minimize
     (a, n), (b, m) = _small(first), _small(other)
     (dark, light, there), (dark2, light2, too) = lines(a), lines(b)
@@ -197,32 +198,40 @@ def improve(first: np.ndarray, other: np.ndarray, placed, stop=lambda: False) ->
     began = after(after(of_pixels((0, 0, n, n), 1), placed), back(of_pixels((0, 0, m, m), 1)))
     middle = complex(a.shape[1] / 2, a.shape[0] / 2)
     reach = max(a.shape) / 2
-    onto, best = complex(moved(middle, began)), None
+    onto = complex(moved(middle, began))
 
     def at(p, start):
         """Moved by p[0], p[1] pixels, larger and turned around the middle by p[2], p[3] pixels at the edge."""
         turn = np.exp((p[2] + 1j * p[3]) / reach)
         shift = onto - turn * onto + complex(p[0], p[1])
         return after(start, np.array([turn.real, turn.imag, shift.real, shift.imag, 0.0]))
-    for one, two in ((dark, dark2), (dark, light2), (light, dark2)):
-        p, worst = np.zeros(4), None
-        for sigma in (5.0, 2.0, 0.0):
-            f, g = (_blur(v, sigma) if sigma else v for v in (one, two))
 
-            def worse(p, f=f, g=g):
-                if stop():
-                    raise Stopped("a recording has started")
-                far = max(0.0, float(np.abs(p).max()) / (NEAR * reach) - 1)  # it stays near
-                return far - likeness((f, there), (g, too), at(p, began))
-            p = minimize(worse, p, method="Nelder-Mead", options={"initial_simplex": np.array([p, *(p + d for d in np.eye(4) * max(2 * sigma, 1.0))]),
-                                                                   "xatol": 0.02, "fatol": 1e-5, "maxiter": 250}).x
-        like = likeness((one, there), (two, too), at(p, began))
-        worst = likeness((one, there), (two, too), began)
-        if best is None or like > best[0]:
-            best = like, like - worst, at(p, began)
-    like, more, now = best
-    now = after(after(back(of_pixels((0, 0, n, n), 1)), now), of_pixels((0, 0, m, m), 1))
-    return Found(now, like, more, like >= CLEAR / 2 and more > 0)
+    def likely(p, pair, most=60_000):
+        if stop():
+            raise Stopped("a recording has started")
+        return likeness((pair[0], there), (pair[1], too), at(p, began), most)
+    # first roughly everywhere near it: from the start alone the way often ends at a place where only a few vessels happen to agree
+    around, ends = np.arange(-NEAR * reach, NEAR * reach + 1, STEP), []
+    ways = [(x, y, 0.0, turn) for turn in np.array((-0.03, 0.0, 0.03)) * reach for y in around for x in around if np.hypot(x, y) <= NEAR * reach]
+    for lines_ in ((dark, dark2), (dark, light2), (light, dark2)):
+        rough, fine = ([_blur(v, sigma) for v in lines_] for sigma in (STEP / 2, 2.0))
+        far = [np.zeros(4)]  # places to go on from, none beside another
+        for k in np.argsort([-likely(p, rough, 10_000) for p in ways]):
+            if all(np.abs(np.subtract(ways[k], p)).max() > STEP for p in far[1:]):
+                far.append(np.array(ways[k]))
+            if len(far) > PLACES:
+                break
+        for p in far:
+            for pair, size in ((rough, STEP / 2), (fine, 2.0), (lines_, 1.0)):
+                def worse(p, pair=pair):
+                    return max(0.0, float(np.abs(p).max()) / (NEAR * reach) - 1) - likely(p, pair, 20_000)  # it stays near
+                p = minimize(worse, p, method="Nelder-Mead", options={"initial_simplex": np.array([p, *(p + d for d in np.eye(4) * size)]), "xatol": 0.05, "fatol": 1e-4, "maxiter": 120}).x
+            ends.append((likely(p, lines_), p, lines_))
+    like, p, best = max(ends, key=lambda e: e[0])
+    rest = [e[0] for e in ends if np.abs(e[1] - p).max() > STEP]
+    now = after(after(back(of_pixels((0, 0, n, n), 1)), at(p, began)), of_pixels((0, 0, m, m), 1))
+    ahead = like - max([0.0, *rest])
+    return Found(now, like, ahead, like >= CLEAR / 2 and ahead >= AHEAD / 2 and like > likely(np.zeros(4), best) - 0.02)
 
 
 # ------------------------------------------------------------------ files
