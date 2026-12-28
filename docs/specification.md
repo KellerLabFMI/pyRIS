@@ -1187,7 +1187,7 @@ Issue #665; for users: `docs/human-recordings.md`. Only the data viewer reads su
 - What the server refuses for one user does not stop the files of the others. For a user who may only be read, the file on the server counts; a change made here goes to
   `.replaced`. Everything of a user is in one folder, so that the rights can be set there (`docs/file-server.md`).
 - *Several Windows accounts on one computer* (`engine/accounts.py`): the temporary folder belongs to one account, so the marks "records now", "goes on alone" and "has this
-  setup open" are in `C:\ProgramData\pyRIS`. Each account writes its own files there. Calibrations stay in the folder of each installation.
+  setup open" are in `%ProgramData%\pyRIS`. Each account writes its own files there. Calibrations stay in the folder of each installation.
 - *Themes.* `gui/themes.yaml` gives other values to the colour roles of labstyle, which stays an unchanged copy. `theme.wear` puts them
   into its `COLOR` and applies the style again. Painted items keep the colours they were made with, so an open window is made anew.
   Sizes, fonts, plot lines and image colours are the same in all, and so is the meaning of each colour (tested).

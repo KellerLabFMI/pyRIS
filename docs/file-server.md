@@ -63,10 +63,11 @@ The simplest way is that people make their own subfolder, as with home folders. 
 The same as commands, to be tried on an empty folder first. `LAB\microscopy` stands for the group. The numbers are SYSTEM, administrators and CREATOR OWNER in every language of Windows.
 
 ```
-icacls D:\pyris-users /inheritance:r
-icacls D:\pyris-users /grant "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"
-icacls D:\pyris-users /grant "LAB\microscopy:(OI)(CI)RX" "LAB\microscopy:(AD)"
-icacls D:\pyris-users /grant "*S-1-3-0:(OI)(CI)(IO)M"
+pushd D:\pyris-users
+icacls . /inheritance:r
+icacls . /grant "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"
+icacls . /grant "LAB\microscopy:(OI)(CI)RX" "LAB\microscopy:(AD)"
+icacls . /grant "*S-1-3-0:(OI)(CI)(IO)M"
 ```
 
 <details>
@@ -82,8 +83,9 @@ Leave out *Create folders* and make a subfolder for each person, with Modify for
 They belong to whoever copied them, and then their user cannot write them. Give each subfolder to its person, and check that it inherits the entries above:
 
 ```
-icacls D:\pyris-users\Anna /setowner LAB\anna /T
-icacls D:\pyris-users\Anna /reset /T
+pushd D:\pyris-users
+icacls Anna /setowner LAB\anna /T
+icacls Anna /reset /T
 ```
 
 </details>
@@ -119,7 +121,7 @@ Several accounts can each have a pyRIS of their own on the same computer.
 
 - **Profiles** come from the common folder, so each sees all users.
 - **Stack IDs** cannot be given out twice, also if two accounts ask at the same moment.
-- **Only one pyRIS can use the devices.** If another account has the setup open, the start window names that account. If a recording goes on there after a crash, pyRIS says so and waits. This information is in `C:\ProgramData\pyRIS`, where every account may write.
+- **Only one pyRIS can use the devices.** If another account has the setup open, the start window names that account. If a recording goes on there after a crash, pyRIS says so and waits. This information is in `%ProgramData%\pyRIS`, where every account may write.
 - **What belongs to the setup is not shared by itself.** Calibrations of galvos and optics, settings made without a user, answers of the first checks of a device and a setup made in the start window are in the folder of each pyRIS. After a calibration in one account, the others still have the old one.
 
   So one pyRIS for all accounts is the better choice: a folder such as `D:\pyRIS` in which all of them may write (Modify), and a shortcut to it for each account.
