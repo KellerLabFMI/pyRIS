@@ -9,6 +9,7 @@ import time
 import pytest
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # as in pyris/main.py: numpy is not loaded yet
+MANY_OBJECTS = 50_000  # new since Python has last looked for unused ones
 
 
 @pytest.fixture(autouse=True)
@@ -33,7 +34,8 @@ def windows_are_freed():
     the lambda holds the window, and Python's garbage collection cannot see that circle (with PyQt6 it could). apply_style() restyles
     every widget that is left, so each test would make the next one slower.
 
-    Python looks for unused objects only here, not while Qt makes graphics items (see free_memory_between_events).
+    Python looks for unused objects only here, in the thread of the windows, and not while Qt makes graphics items (see free_memory_between_events).
+    It stays switched off between two tests too: a thread that an earlier test has left would do it there, delete objects of Qt, and both wait for ever.
     """
     before = _windows()
     gc.disable()
@@ -44,8 +46,8 @@ def windows_are_freed():
         for w in new:
             w.deleteLater()
         QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+    if new or gc.get_count()[0] > MANY_OBJECTS:
         gc.collect()
-    gc.enable()
 
 
 def _windows():
