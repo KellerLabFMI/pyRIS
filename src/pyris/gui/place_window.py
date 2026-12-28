@@ -194,7 +194,7 @@ class PlaceWindow(LayWindow):
         self.outlines.show_rois(rois)
         for w in self._words:
             self.vb.removeItem(w)
-        self._words = [pg.TextItem(name, anchor=(0.5, 1.2)) for name, _at in rois.marks]
+        self._words = [pg.TextItem(name, anchor=(0.5, 1.4)) for name, _at in rois.marks]
         for w in self._words:
             self.vb.addItem(w, ignoreBounds=True)
         self.lies = self._first()
@@ -222,7 +222,6 @@ class PlaceWindow(LayWindow):
         self._touched = False
         self._look_as_page()
         self.image.clear()
-        self.lut.set_color(theme.channel_color(self.cfg, rec.movies[0].suffix))
         self._place()
         self._read()
 
@@ -335,7 +334,8 @@ class PlaceWindow(LayWindow):
         self.outlines.setPen(pen)
         self.marks.setPen(pg.mkPen(theme.current().accent, width=2))
         for w in self._words:
-            w.setColor(theme.current().accent)
+            w.setColor(theme.current().text)
+            w.fill = pg.mkBrush(theme.current().window)  # to be read on a bright image too
         self._preview(self.lies)
         angle = np.degrees(np.arctan2(self.lies[1], self.lies[0]))
         self.where.setText(f"{angle:+.1f}°, {2 * np.hypot(*self.lies[:2]):.0f} px long" + (", mirrored" if self.lies[4] else ""))

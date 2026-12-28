@@ -342,6 +342,7 @@ it renews only while it does not record, so a file server that is away stops not
 |---|---|
 | [3D view of a z series](two-photon.md#spine3d-dendrites-and-spines-of-a-z-series) | finds dendrites and spines as soon as the z series is shown |
 | [Data viewer, time series](two-photon.md#rois-of-cells-found-by-themselves-experimental) | finds the cells, which become ROIs |
+| [Data viewer, widefield](widefield.md#auto-rois) | lays the template of a quest *Place a template* over the brain; its ROIs can be used at once |
 | Quests | proposes the marks |
 | [Behaviour camera](behaviour-camera.md) | only when its file is chosen there |
 

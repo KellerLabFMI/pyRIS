@@ -535,6 +535,15 @@ def measure_windows():
     except ImportError:  # versions before #759
         pass
     try:
+        from pyris.gui.align_window import AlignWindow
+        from pyris.gui.place_window import PlaceWindow
+        opened("Align channels", lambda: AlignWindow(windows[0].playback))
+        opened("Auto ROIs, widefield", lambda: PlaceWindow(windows[0].playback))
+        out["align two channels, s"] = _aligning()
+        began = time.perf_counter()
+    except ImportError:  # versions before #763
+        pass
+    try:
         from pyris.engine.quests import template
         out["place a template of 900 ROIs, ms"] = 1000 * _placing(app, template)
     except ImportError:  # versions before #763
@@ -542,6 +551,17 @@ def measure_windows():
     print(RESULT + json.dumps(out), flush=True)
     sys.stdout.flush()
     os._exit(0)
+
+
+def _aligning() -> float:
+    """s, until the place of one camera on the other is found: 1024 x 1024 pixels, turned and in a mirror."""
+    import numpy as np
+
+    from pyris.engine import coregister
+    y, x = np.mgrid[:1024, :1024]
+    vessels = sum(np.exp(-((x * np.cos(a) + y * np.sin(a) - at + 40 * np.sin((x - y) / (90 + 9 * k))) / 7) ** 2) for k, (a, at) in enumerate(((0.3, 500), (1.2, 700), (2.0, 200), (2.6, -300), (0.9, 900))))
+    image = 5000 * np.exp(-((x - 512) ** 2 + (y - 512) ** 2) / 500 ** 2) * (1 - 0.3 * vessels) + 100
+    return _shortest(lambda: coregister.find(image, image[::-1, ::-1][:, ::-1]), 1)
 
 
 def _placing(app, template) -> float:

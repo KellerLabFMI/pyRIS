@@ -1041,6 +1041,16 @@ after a restart because devices are opened at start.
 - The Opto page has a single image and keeps the (grey) thumbnail in its corner; there it hides while something is
   drawn and when the mouse is over it.
 
+## Aligning the channels of several cameras (engine/coregister.py, gui/align_window.py, gui/lay_window.py)
+
+A wish of the lab, 2026-12-28: channels with different light paths have to be aligned before ROIs are compared. Two points by hand, as before, were not enough.
+
+- Only blood vessels are compared, dark or bright, as wavelengths and filters change all else. `find` tries every quarter turn, each also mirrored, and says whether it is sure: the vessels have to agree, and clearly
+  better than in any other position. It never moves anything if it is not. `improve` stays near where the user has put it.
+- Five numbers, as for a template, in pixels of the sensor. So they hold for another region or binning. They are kept beside the recording and, as a beginning for the next one, per setup on this computer.
+- `Movie.placed` moves the ROIs, not the images: raw pixels are averaged, nothing is interpolated.
+- `LayWindow` is what this window and *Auto ROIs* share: moving by hand around a place that was put right first, work in a thread that ends when something is recorded.
+
 ## Brain areas (engine/brainmap.py, engine/brainalign.py, gui/brain_window.py)
 
 Widefield only. It replaces the ROI templates of the LabVIEW program and its call of MATLAB (`imregtform`); pyRIS needs no MATLAB.
@@ -2244,6 +2254,8 @@ to use it: `quests.md`.
   pass on; the window is `gui/quests/template_maker.py`. A grid gets its form by taking ROIs out with the mouse, not by formulas for one brain, and `moved_to` keeps this form for another size of the ROIs.
   `svg.py` takes drawings from other programs: closed shapes only, nothing that is linked, no entities. What is drawn on a recording is in mm if the size of a pixel is known. The recording and the reference
   are never saved with a template, so that it can be public when they are not.
+- **Auto ROIs of a widefield recording** (`auto_rois.py`, `gui/place_window.py`) use the same network in the data viewer, on the mean image of the first channel. What it finds is only a proposal, which *Use* makes ROIs of.
+  The quests of the lab are looked for in a thread of their own: until the shared folder answers, the templates of pyRIS are there.
 - **`roi_templates/`** has those that come with pyRIS. They were made from positions of the lab's calliope, without the names of the areas: outlines and names of the Allen atlas may not be in a GPL repository.
 - **The real size** (`Template.mm`, `Quest.px_um`) only says how large a template is at first. It can always be changed by hand, as objectives and binning differ.
 - **One image of each widefield recording** (`sources.Entries`): the list of recordings in the shared folder gets a small mean image beside each. Making it reads the recording, so it waits while something

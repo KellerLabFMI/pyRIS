@@ -122,13 +122,16 @@ class LayWindow(QtWidgets.QWidget):
             self.tools[name] = b
             row.addWidget(b)
         row.addStretch(1)
+        body.addLayout(row)
+        self.where = theme.label("", "numbers")
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(SIZE["gap"])
+        row.addWidget(self.where, 1)
         self.back_btn = QtWidgets.QPushButton("Take back")
         self.back_btn.setToolTip("The last step (Backspace)")
         self.back_btn.clicked.connect(lambda: self._take_back())
         row.addWidget(self.back_btn)
         body.addLayout(row)
-        self.where = theme.label("", "numbers")
-        body.addWidget(self.where)
 
     def open(self, rec) -> None:
         self.setVisible(True)

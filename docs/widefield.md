@@ -12,7 +12,7 @@ described in [Files](files.md#widefield).
 
 ![Imaging while recording](screenshots/acquire_rec.png)
 
-**On this page:** [Imaging](#imaging) · [Imaging modes](#imaging-modes) · [Brain areas](#brain-areas) · [Lost frames](#lost-frames) · [Disk speed](#disk-speed) ·
+**On this page:** [Imaging](#imaging) · [Imaging modes](#imaging-modes) · [Brain areas](#brain-areas) · [Align the channels](#align-the-channels) · [Auto ROIs](#auto-rois) · [Lost frames](#lost-frames) · [Disk speed](#disk-speed) ·
 [Opto stimulation](#opto-stimulation) · [Calibration](#calibration) · [Optics](#optics) · [Signals](#signals-for-other-devices) ·
 [Adapting to a rig](#adapting-to-a-rig) · [Several setups in one window](#several-setups-in-one-window)
 
@@ -171,6 +171,31 @@ changes nothing; then mark the points by hand. The first day counts only for the
 - **Saved with every recording** as [`_brain.json`](files.md#widefield), never for another mouse than the one of the map.
 - **Data viewer:** *Brain regions* makes them ROIs of the recording, with their traces.
 - During a recording nothing can be changed, and a search for the first day ends when one starts.
+
+## Align the channels
+
+Each camera sees the brain from its own place: shifted, a little turned, often in a mirror. *Align channels* below the images of the data viewer puts them over each other. From then on an ROI
+lies at the same place of the brain in every channel, and its traces are read there.
+
+1. pyRIS compares the blood vessels and proposes a position. If it is not sure, it says so and moves nothing.
+2. Look whether the vessels lie on each other. *Both*, *First* and *Second* (space) show one or both; each channel has its own contrast, gamma and colours. *Vessels* brings out hazy ones.
+3. By hand: drag one crossing of vessels to its place. Then hold Shift and pull a second one to its place, which turns and enlarges the image around the first. *Improve* goes from there to the best place near it.
+4. *Use* saves it in a small file beside the recording (`<stack ID>_channels.json`). The recording itself is never changed.
+
+The next recording of the same setup begins with the last alignment, because cameras hardly move. Check it all the same.
+
+## Auto ROIs
+
+*Auto ROIs* below the images of the data viewer lays a whole template of ROIs over the brain, for example a grid.
+
+- **By a network:** answer a quest [Place a template](quests.md#place-a-template) and train it. Its template then comes first in the list and is placed when the window opens. If the network is not sure,
+  nothing is moved.
+- **By hand:** also for a template that comes with pyRIS, or a file (*Open*). Drag it, then hold Shift and drag to turn and enlarge it around the cross. The buttons, the arrow keys, and
+  *Take back* (Backspace) are for small steps. Space hides the outlines for a moment.
+- *Use* makes ROIs of it, in place of those that were placed before. Drawn ROIs stay. Like these, the placed ones are not saved.
+- With two cameras [align the channels](#align-the-channels) first: the template is placed on the first channel.
+
+Nothing is read or searched in either window while something is recorded.
 
 ## Lost frames
 
