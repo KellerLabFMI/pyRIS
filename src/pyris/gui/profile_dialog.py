@@ -513,7 +513,8 @@ class ProfileDialog(QtWidgets.QDialog):
         for r in self.rigs.values():  # programs of their own, and setups from before there were rooms
             if r.id not in placed and (r.made or not self._in_a_room(r, everything)):
                 self._rooms.setdefault("", {})[r.id] = (r.title or r.id, [("Main", r.id)])
-        rooms = sorted(self._rooms, key=lambda room: (not room, list(machines.ROOMS).index(room) if room in machines.ROOMS else len(machines.ROOMS), room))
+        order = list(machines.rooms())
+        rooms = sorted(self._rooms, key=lambda room: (not room, order.index(room) if room in order else len(order), room))
         self._refill(self.room_box, [(machines.room_title(room) or "Other", room) for room in rooms])
         self.choose(select)
 
