@@ -1,6 +1,7 @@
 """Recordings of people: what is read from files of EEG and of DeepLabCut, the heartbeat in the EEG, and how files are lined up. With made-up files whose content is known."""
 
 import csv
+import inspect
 import json
 import pickle
 import sys
@@ -399,13 +400,19 @@ def saved(path, markers, rate=250.0, seconds=60):
     return str(path)
 
 
+def read(cfg, *more):
+    """The sources of what was chosen. together.sources() takes the files themselves since pull request 718, before it the key of the recording."""
+    by_files = "files" in inspect.signature(together.sources).parameters
+    return together.sources(together.items(cfg, "key"), *more) if by_files else together.sources("key", cfg, *more)
+
+
 def test_a_video_is_put_to_the_pulses_of_its_camera(tmp_path, cfg):
     file = saved(tmp_path / "a_raw.fif", [(5 + 0.1 * k, "frame") for k in range(20)] + [(9.0, "go")])
     write_csv(tmp_path / "walkDLC.csv")
     write_csv(tmp_path / "longDLC.csv", 30)
     videos = [{"path": str(tmp_path / f"{n}DLC.csv"), "how": "images", "marker": m} for n, m in (("walk", "frame"), ("long", "frame"), ("walk", "gone"))]
     together.keep(cfg, "key", [{"path": file, "how": "event", "marker": "go", "at_s": 2.0}, *videos, {"path": file, "how": "event", "marker": "gone"}])
-    (e, walk), problems = together.sources("key", cfg, [])
+    (e, walk), problems = read(cfg, [])
     assert e.offset_s == pytest.approx(-7.0) and "its first go" in e.words
     assert walk.span == pytest.approx((-2.0, -0.1), abs=0.003)
     assert len(problems) == 3 and "20 pulses (frame) for 30 images" in " ".join(problems) and "no signal has the marker gone" in " ".join(problems) and "it has no marker gone" in problems[0]
@@ -415,10 +422,10 @@ def test_artefacts_that_cannot_be_taken_out_are_said_and_the_eeg_is_shown(tmp_pa
     file = saved(tmp_path / "a_raw.fif", [(2.0 * k, "R128") for k in range(28)])
     for markers, words in (("R128", "250 samples per second are too few"), ("other", "it has no scanner pulses")):
         together.keep(cfg, "key", [{"path": file, "how": "pulses", "marker": markers, "scanner": True}])
-        (e,), problems = together.sources("key", cfg, [], 2.0, 28)
+        (e,), problems = read(cfg, [], 2.0, 28)
         assert e.samples == 15000 and words in " ".join(problems)
     together.keep(cfg, "key", [{"path": file, "how": "pulses"}])
-    (e,), problems = together.sources("key", cfg, [])
+    (e,), problems = read(cfg, [])
     assert not problems and not e.exact and "not of a scanner" in e.words
     together.file_of(cfg).write_text("[1, 2]")
     assert together.items(cfg, "key") == []  # a damaged file of choices is as none
