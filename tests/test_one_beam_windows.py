@@ -117,6 +117,7 @@ def test_two_lasers_from_the_panel_to_the_ratio(start, monkeypatch):
     e.stop()
     wait(lambda: e.state == "idle")
     e.cfg["acquisition"]["duration_s"] = 3.0
+    monkeypatch.setattr(w, "_error", lambda error: pytest.fail(f"The recording was refused: {error}"))
     w._record(asked=True)
     wait(lambda: e.state == "recording")
     wait(lambda: e.state == "idle")
