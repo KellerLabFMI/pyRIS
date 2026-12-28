@@ -1,4 +1,4 @@
-"""Recordings page: the recordings made today and, if it is switched on in Settings, Display, a form with the experimenter and the
+"""Recordings page: the recordings made today, below them the backup (backup_panel.py), and, if it is switched on in Settings, Display, a form with the experimenter and the
 experiment, saved with every recording. The mouse is chosen on the Acquire page; it is never kept for the next start."""
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from ..engine.profiles import split
 from labstyle import icon
 
 from . import theme
-from .borders import SIDE, Borders
+from .borders import SIDE, UP, Borders
 from .recording_list import Lister, RecordingsPanel
 
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_\-\.]*$")
@@ -69,13 +69,16 @@ class SessionPage(QtWidgets.QWidget):
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(10)
         self.experimenter = QtWidgets.QComboBox()
+        self.experimenter.setToolTip("Who records. Saved with each recording")
         self.experimenter.setEditable(True)
         self.experimenter.lineEdit().setPlaceholderText("Select or type…")
         for name in info.get("experimenters", []) or []:
             self.experimenter.addItem(name)
         self.project = QtWidgets.QLineEdit()
+        self.project.setToolTip("The project to which the recordings belong")
         self.project.setPlaceholderText("e.g. p-000 Example")
         self.experiment = QtWidgets.QComboBox()
+        self.experiment.setToolTip("What is done, from the list or in words of your own")
         self.experiment.setEditable(True)
         for name in ("Spontaneous activity", "Opto mapping", "Sensory stimulation", "Behaviour"):
             self.experiment.addItem(name)
@@ -84,13 +87,16 @@ class SessionPage(QtWidgets.QWidget):
         grid.addWidget(theme.form_field("Experiment", self.experiment), 1, 1)
         state_row = QtWidgets.QHBoxLayout()
         self.awake = QtWidgets.QRadioButton("Awake")
+        self.awake.setToolTip("The state of the animal, saved with each recording")
         self.anesth = QtWidgets.QRadioButton("Anesthetized")
+        self.anesth.setToolTip("The state of the animal, saved with each recording")
         state_row.addWidget(self.awake)
         state_row.addWidget(self.anesth)
         state_row.addStretch(1)
         grid.addWidget(theme.form_field("State", state_row), 2, 0, 1, 2)
         self.notes = QtWidgets.QTextEdit()
         self.notes.setAcceptRichText(False)
+        self.notes.setToolTip("Anything to remember about this session. Saved with each recording")
         self.notes.setFixedHeight(90)
         grid.addWidget(theme.form_field("Notes", self.notes), 3, 0, 1, 2)
         v.addLayout(grid)
@@ -103,6 +109,7 @@ class SessionPage(QtWidgets.QWidget):
         self.cancel_btn.setProperty("kind", "quiet")
         self.cancel_btn.setToolTip("Back to the saved session")
         self.save_btn = QtWidgets.QPushButton("Save session")
+        self.save_btn.setToolTip("Uses these details for all recordings from now on")
         for b in (self.reset_btn, self.cancel_btn, self.save_btn):
             row.addWidget(b)
         v.addLayout(row)
@@ -120,7 +127,8 @@ class SessionPage(QtWidgets.QWidget):
         p2 = RecordingsPanel(("name", "started", "duration", "mouse", "channels", "frames", "status"),
                              "Made today, newest first", kind="Recordings today")
         self.table = p2.table
-        columns.add(p2, share=1)
+        self.rows = columns.add(Borders(UP, "backup"), share=1)  # the window puts the backup below
+        self.rows.add(p2, share=1)
 
         self.save_btn.setIcon(icon("floppy-disk"))
         self.save_btn.clicked.connect(self.save)

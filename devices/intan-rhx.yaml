@@ -1,0 +1,14 @@
+name: Intan recording or stimulation/recording controller, through RHX
+what: "Records from the electrodes at an Intan controller, with its analog and digital inputs. Intan's own program RHX runs beside pyRIS"
+kind: electrodes
+driver: intan_rhx
+automatic: false
+details:
+  Electrodes: "up to 128 at each port. Ports A to H of the recording controller, A to D of the one for stimulation and recording"
+  Sampling: "1 to 30 kHz, chosen when RHX starts; 16 bit, 0.195 µV for 1"
+  Inputs: "8 analog (-10.24 to 10.24 V), 16 digital"
+limits:
+  - "RHX has to run. It stands between the controller and pyRIS, so the closed loop is slower than with a board that pyRIS reads itself."
+  - "pyRIS gives no current through it and measures no impedances with it: RHX does both."
+source: https://github.com/Intan-Technologies/Intan-RHX
+settings: {}

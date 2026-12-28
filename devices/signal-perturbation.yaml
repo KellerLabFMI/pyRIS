@@ -1,6 +1,7 @@
 name: "Perturbation"
 what: "High while the visual flow is halted, from the VR controller"
 kind: signal
+module: VR controller
 entry:
   channels:
     name: "Perturbation"  # as in the lab's .ach files: the analysis looks for it

@@ -1,10 +1,10 @@
 """Which program is the main one, the imaging or the electrophysiology, and what the Record button of an imaging program does then.
 
 Main and listener are the words in all windows: the main one starts every recording, takes the stack ID and gives the start trigger; a listener waits
-for it and records along. The choice stands beside Record, so it is seen on every page, and on the page ePhys. It is cfg["started_by"]: empty for the
-imaging, or the name of the ePhys setup.
+for it and records along. The choice stands beside Record, so it is seen on every page, and on the page ephys. It is cfg["started_by"]: empty for the
+imaging, or the name of the ephys setup.
 
-  - The imaging is main: the boards of the page ePhys wait for its start trigger, as the auxiliary recorder does.
+  - The imaging is main: the boards of the page ephys wait for its start trigger, as the auxiliary recorder does.
   - A board on this computer is main: its recording begins, then that of the imaging, whose start trigger takes over (EphysEngine.start_first).
     With no channel ticked and no stimulation of the imaging program there is nothing else to run: only the board records, and Live can go on.
   - A board on the other computer is main: Record becomes Listen, and every recording that is started there starts the imaging (waiting.py).
@@ -22,18 +22,16 @@ from labstyle import set_kind
 
 from ...engine.ephys.host import called
 from ...engine.ephys.waiting import Waiting
-from ...engine.renamed import new_name
 from .. import theme
 
 
-MAIN = ("Main starts every recording: it takes the stack ID and gives the start trigger.\n"
-        "A listener waits for it and records along, with the same stack ID.")
+MAIN = "Main starts every recording and takes its stack ID. A listener records along on its trigger."
 
 
 def roles(main: str, listeners) -> str:
     """The words of one choice."""
     *some, last = listeners
-    return f"Main: {main}, listener{'s' * bool(some)}: {f'{', '.join(some)} and ' if some else ''}{last}"
+    return f"Main: {main}, Listener{'s' * bool(some)}: {f'{', '.join(some)} and ' if some else ''}{last}"
 
 
 def ask_to_end(parent, what: str, consequence: str = "") -> bool:
@@ -53,17 +51,17 @@ class Starter(theme.ShortCombo):
     LETTERS = 32  # beside Record. The names of many boards end in an ellipsis; the list and the tooltip have them all
 
     def __init__(self, page):
-        """page: the page ePhys of an imaging program."""
+        """page: the page ephys of an imaging program."""
         super().__init__(self.LETTERS)
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed)
         self._late = {}  # window of a board that is still connecting -> since when
         self.page, self.win, self.cfg, self.engine = page, page.win, page.win.cfg, page.win.engine
         self.waiting: Waiting | None = None
-        self._second = []  # the same choice on the page ePhys
+        self._second = []  # the same choice on the page ephys
         self.places = page.places
-        self.cfg["started_by"] = new_name(self.cfg.get("started_by", ""))  # chosen when the ePhys setup had another name
         self._as_choice(self)
-        self.setVisible(bool(self.places))
+        if not self.places:
+            self.hide()
         for g in self.page.guests:
             g.show_starter(self.another())
         self.engine.before_start = self._before_start
@@ -73,7 +71,7 @@ class Starter(theme.ShortCombo):
         return self.page.called
 
     def _names(self) -> list[tuple]:
-        """(words, name of the ePhys setup) of each choice."""
+        """(words, name of the ephys setup) of each choice."""
         out = [(roles("Imaging", self.called.values()), "")] if self.places else []
         for name, place in self.places.items():
             where = "" if place == self.win.HERE else " on the auxiliary computer"
@@ -88,8 +86,7 @@ class Starter(theme.ShortCombo):
 
     def _as_choice(self, box) -> None:
         box.setAccessibleName("Main and listener")
-        box.help = (f"{MAIN}\nRecord starts them all, whichever is main. If it is on the auxiliary computer, press Record there and Listen here, and set "
-                    "the same there.")
+        box.help = f"{MAIN} If it is another computer, press Listen here"
         for words, name in self._names():
             box.addItem(words, name)
         box.setCurrentIndex(max(0, box.findData(self.cfg.get("started_by", ""))))
@@ -111,7 +108,7 @@ class Starter(theme.ShortCombo):
 
     # ------------------------------------------------------------------ who it is
     def _window(self, name: str):
-        """Of this ePhys setup, None if it is not open on this computer."""
+        """Of this ephys setup, None if it is not open on this computer."""
         return dict(zip(self.page.names, self.page.guests)).get(name)
 
     @property
@@ -157,7 +154,7 @@ class Starter(theme.ShortCombo):
 
     def show_record(self, words: str, images: bool, ready: bool) -> None:
         """On the Record button. words: if the imaging is main, images: a channel is ticked, ready: the imaging could start now."""
-        late, tip = self._connecting(), ""
+        late, tip = self._connecting(), self.win.RECORD_TIP
         if g := self.recording:
             words, ready = f"End {called(g.cfg)} recording", self.engine.state != "recording"
         elif self.elsewhere:

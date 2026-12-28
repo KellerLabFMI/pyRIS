@@ -1,4 +1,4 @@
-"""The modules of the Stim page that the ePhys engine gives itself: patch clamp, by its board and the amplifier; DBS and transcranial, as current
+"""The modules of the Stim page that the ephys engine gives itself: patch clamp, by its board and the amplifier; DBS and transcranial, as current
 through electrodes of a headstage that can do that (electrical.py).
 
 Lines of TTL stimulators (ECT, TMS, opto) belong to the auxiliary recorder or to the imaging computer, so there is nothing of them here.

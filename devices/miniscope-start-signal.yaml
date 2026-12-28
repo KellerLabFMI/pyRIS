@@ -4,3 +4,5 @@ kind: trigger_in
 driver: program
 automatic: false
 settings: {}
+limits:
+  - "Its times are times of arrival over USB: they differ from the exposures by some tens of milliseconds."

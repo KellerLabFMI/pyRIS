@@ -33,10 +33,10 @@ def period_us(cfg: dict) -> float:
 
 def calculated(cfg: dict) -> list[int]:
     """The four times from the timing of the digitizer: dark from the first to the last pixel of each line, and a margin on both
-    sides. It takes for granted that the pulse of the period comes together with the one of its first line."""
+    sides. It takes for granted that the pulse of the period comes together with the one of its first line, or alazar.delay_us before it."""
     d, half = cfg["digitizer"], period_us(cfg) / 2
     per_us, margin = float(d["sample_rate_mhz"]), float(cfg["flicker"]["margin_us"])
-    first = (float(d["start_delay"]) + float(cfg["acquisition"]["line_offset"])) / per_us
+    first = (float(d["start_delay"]) + float(cfg["acquisition"]["line_offset"])) / per_us + float(cfg["alazar"]["delay_us"])
     image = int(cfg["scan"]["pixels"]) * int(d["samples_per_pixel"]) / per_us
     edges = [0]
     for begin in (first, first + half):

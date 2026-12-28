@@ -1,0 +1,23 @@
+# Data sheet PLUTO-2.1: 15.36 x 8.64 mm, 60 Hz over HDMI, 8 bits (versions NIR-113 for 730 to 940 nm and NIR-149 for 1000 to 1100 nm stand more power). How fast the liquid
+# crystal follows is not in it: measure it. Not run on a rig yet.
+name: HOLOEYE PLUTO-2.1
+what: "Splits the beam of the stimulation laser into one spot for each target; connected as a screen"
+kind: slm
+driver: monitor
+automatic: false
+settings:
+  slm:
+    pixels: [1920, 1080]
+    pitch_um: 8.0
+details:
+  Image: "1920 x 1080 pixels of 8 µm"
+  Wavelength: "by version: 730 to 940 nm (NIR-113), 1000 to 1100 nm (NIR-149)"
+  Connection: "HDMI"
+limits:
+  - "For a pulsed laser take the version NIR-113 or NIR-149, made for more light, and ask the maker how much it stands."
+  - "Windows has to show it as a screen of its own, at its own resolution and 100 % scaling, and never as the main screen."
+  - "It cannot confirm that a pattern is on it: enter how long it takes, best measured with a photodiode."
+  - "The light that it does not bend stays in the middle: block it in the light path. Targets near it are refused."
+  - "The pattern changes only in the dark. A pulse whose pattern is not there in time stays dark."
+  - "Without a modulator for the laser, all patterns of a recording have to need the same power."
+source: https://www.lasercomponents.com/fileadmin/user_upload/home/Datasheets/holoeye/pluto-2-1-phase-lcos-slm.pdf

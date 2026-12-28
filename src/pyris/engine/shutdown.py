@@ -58,7 +58,7 @@ class Checklist:
         self.items = self.items + [item]
 
     def add_untested(self, names: list[str]) -> None:
-        self.add_failure("Never used before", f"pyRIS has not been used with a real one yet: {', '.join(names)}", UNTESTED)
+        self.add_failure("Never used before", f"pyRIS has not been used with a real one yet: {', '.join(names)}. Page Devices, Try untested devices, has a checklist", UNTESTED)
 
     @property
     def failed(self) -> list[Item]:

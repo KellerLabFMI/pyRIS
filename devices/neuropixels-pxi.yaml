@@ -6,3 +6,13 @@ kind: electrodes
 driver: neuropixels_pxi
 automatic: false
 settings: {}
+details:
+  Probes: "1.0; 2.0 with one or four shanks; Opto at its own basestation"
+  Rate: "30 kHz, LFP band 2.5 kHz"
+  Software: "Open Ephys with the plugin Neuropixels PXI"
+limits:
+  - "One probe at a time in one setup."
+  - "384 of the electrodes at once: two that share a channel cannot be recorded together."
+  - "No impedances, and no current through the electrodes."
+  - "Without the calibration files of imec the probe is refused, unless you allow it."
+  - "Only with Windows."

@@ -51,12 +51,13 @@ from . import pages_part, shared_part, theme
 from .reset_view import ResetView
 
 CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "single": "Single channel",
-                  "multiplexed": "One camera, LEDs multiplexed"}
+                  "multiplexed": "LEDs multiplexed (one camera)"}
 MODE_LABELS = {"simultaneous": "Simultaneous",
                "minimal_crosstalk": "Minimal crosstalk (alternating + guard)",
                "sequential": "Sequential (LED from before the first row to after the last)"}
 PAGE_ICONS = ("camera", "ephys", "channels", "mouse", "lightning", "virtual-reality", "film-strip", "quests", "crosshair", "prism", "clipboard", "plug", "gear")
-PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Calibration", "Optics", "Recordings", "Devices", "Settings")
+PAGES = ("Acquire", "Ephys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Calibration", "Optics", "Recordings", "Devices", "Settings")
+FPS_TIP = "Frames per second of each channel. Set by hand if Frame rate above is chosen, else calculated from the exposure"
 TRACE_WINDOW_S = 60.0
 
 
@@ -75,8 +76,8 @@ class _SettingsColumn(QtWidgets.QScrollArea):
     """The settings of the Acquire page. The timing diagram gives way first when the window is low or a
     message needs lines, so that every setting stays in view; only a very low window scrolls."""
 
-    DIAGRAM = (72, 130)  # px, lowest and full height
-    ROW = 13  # px for each camera and LED: with more than two of each the diagram gets higher
+    DIAGRAM = (62, 130)  # px, lowest and full height
+    ROW = 16  # px for each camera and LED, so that their names are below each other
     diagram = None
     rows = 4
 
@@ -93,7 +94,7 @@ class _SettingsColumn(QtWidgets.QScrollArea):
         lay = w.layout()
         width = self.viewport().width()
         need = lay.heightForWidth(width) if lay.hasHeightForWidth() else lay.sizeHint().height()
-        low, full = (max(px, self.ROW * self.rows + 26) if self.rows > 4 else px for px in self.DIAGRAM)
+        low, full = (max(px, self.ROW * self.rows + 26) for px in self.DIAGRAM)
         height = max(low, min(full, self.viewport().height() - (need - self.diagram.height())))
         if height != self.diagram.height():
             self.diagram.setFixedHeight(height)
@@ -130,6 +131,9 @@ class MainWindow(BaseWindow):
         self._rec_base = "Recording"
         self._files_done = 0  # finished files of the running recording
         self._record_pending = None  # Record was pressed during Live: with these arguments, once Live has stopped
+        self._live_pending = False  # Live starts again in a moment, with the new region
+        self._after_live_s = QtCore.QTimer(self, singleShot=True, interval=300)
+        self._after_live_s.timeout.connect(self._record_again)
         self._optics_then = load_optics(self.cfg)  # read now: the profile can be deleted or damaged before the page is opened
         self.optics_place, self.settings_place = Later(lambda: OpticsTab(engine, optics=self._optics_then)), Later(self._settings_page)
 
@@ -238,11 +242,10 @@ class MainWindow(BaseWindow):
         self._update_colors()
         self._last_frames = {}
         self._offered = {}  # number of a panel: (key, info) of the newest image that was given to the registration
-        self.register_btn = RegisterButton(self.cfg, "Each camera by itself. It waits while a region is drawn or a closed loop needs the computer, and "
-                                           "does not register an image on which opto targets are placed: the laser goes to places on the sensor.")
+        self.register_btn = RegisterButton(self.cfg, "Not on an image on which opto targets are placed")
         self.register_btn.toggled.connect(self._register_switched)
-        self.register_btn.setVisible(self.REGISTER)
         self.show_row.addWidget(self.register_btn)
+        self.register_btn.setVisible(self.REGISTER)
         self._moving = None  # the region while it is being moved in the overview of several setups
         self._dev_t = 0.0
         self._update_timing()
@@ -256,7 +259,7 @@ class MainWindow(BaseWindow):
         """For what a subclass has at the right of the images of the Acquire page (Borders)."""
 
     def _build_more_pages(self) -> None:
-        """For pages that a subclass has between Acquire and ePhys in its PAGES."""
+        """For pages that a subclass has between Acquire and ephys in its PAGES."""
 
     def _settings_page(self, sections=None, **more) -> SettingsPage:
         return SettingsPage(self.engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
@@ -334,7 +337,7 @@ class MainWindow(BaseWindow):
     def _show_compression(self):
         """Switched on and off in Settings, Storage; here only that it is on."""
         st = self.cfg["storage"]
-        on = bool(st["online_compression"])
+        on = self.engine.compresses
         if on:
             self.compression_note.set("warning" if st["delete_raw_after_verify"] else "active", "Compressed copy (.h5) is on" + (
                 ", then the .wid is deleted" if st["delete_raw_after_verify"] else ""))
@@ -384,6 +387,8 @@ class MainWindow(BaseWindow):
         a = self.cfg["acquisition"]
         v = self._group("Imaging timing").body
         self.mode = theme.ShortCombo()
+        self.mode.help = ("How the LEDs and the exposures of the cameras take turns. Minimal crosstalk keeps the light of one channel out of the "
+                          "other")
         for m in MODES:
             self.mode.addItem(MODE_LABELS[m], m)
         self.mode.setCurrentIndex(MODES.index(a["mode"]) if a["mode"] in MODES else MODES.index("minimal_crosstalk"))
@@ -402,6 +407,7 @@ class MainWindow(BaseWindow):
         self.exp.setSuffix(" ms")
         self.exp.setValue(a["exposure_ms"])
         self.fps = QtWidgets.QDoubleSpinBox()
+        self.fps.setToolTip(FPS_TIP)
         self.fps.setRange(0.1, 5000)
         self.fps.setDecimals(3)
         self.fps.setSuffix(" Hz")
@@ -415,10 +421,12 @@ class MainWindow(BaseWindow):
                               "Sequential: how long an LED is on before its camera starts (at least "
                               f"{self.cfg['led_limits'].get('settle_us', 100):g} µs).")
         self.sim_led = theme.ShortCombo()
+        self.sim_led.help = "Continuously gives the most light. Only while all rows expose: fast movement is not skewed, but there is less light"
         self.sim_led.addItem("LEDs on continuously", "continuous")
         self.sim_led.addItem("LEDs only while all rows expose", "global")
         self.sim_led.setCurrentIndex(0 if a["simultaneous_led"] == "continuous" else 1)
         self.binning = QtWidgets.QComboBox()
+        self.binning.setToolTip("2 x 2 joins four pixels to one: brighter, faster and smaller files, but less sharp")
         for b in (1, 2, 4):
             self.binning.addItem(f"{b} x {b}", b)
         self.binning.setCurrentIndex([1, 2, 4].index(int(a["binning"])))
@@ -469,15 +477,18 @@ class MainWindow(BaseWindow):
         a = self.cfg["acquisition"]
         v = self._group("Channels").body
         self.ch_mode = theme.ShortCombo()
+        self.ch_mode.help = "What is recorded: each camera with its own LED, one channel alone, or several LEDs in turn at one camera"
         cams = self.engine.installed
         for key, label in CHANNEL_LABELS.items():
             if not (key == "separate" and len(cams) < 2 or key == "multiplexed" and len(self.cfg["leds"]) < 2):
                 self.ch_mode.addItem(label, key)
         self.ch_mode.setCurrentIndex(max(0, self.ch_mode.findData(a.get("channel_mode", "separate"))))
         self.ch_cam = theme.ShortCombo()
+        self.ch_cam.help = "The camera that records"
         for i in cams:
-            self.ch_cam.addItem(f"Camera {i} ({self.cfg['cameras'][i]['suffix']})", i)
+            self.ch_cam.addItem(f"{i} ({self.cfg['cameras'][i]['suffix']})", i)
         self.ch_led = theme.ShortCombo()
+        self.ch_led.help = "The LED that is on while this camera records"
         for j, led in enumerate(self.cfg["leds"]):
             self.ch_led.addItem(led["name"], j)
         sc = a.get("single", {})
@@ -492,6 +503,7 @@ class MainWindow(BaseWindow):
         self.ch_leds = []
         for j, led in enumerate(self.cfg["leds"]):
             cb = QtWidgets.QCheckBox(led["name"])
+            cb.setToolTip("With the tick this LED takes turns with the others, frame by frame")
             cb.setChecked(j in [int(x) for x in mc.get("leds", [0, 1])])
             cb.setFixedHeight(SIZE["control_height"])
             row.addWidget(cb)
@@ -500,7 +512,7 @@ class MainWindow(BaseWindow):
         self._cam_cell = theme.form_field("Camera", self.ch_cam)
         self._led_cell = theme.form_field("LED", self.ch_led)
         self._leds_cell = theme.form_field("LEDs", row)
-        v.addLayout(theme.side_by_side((theme.form_field("Recorded", self.ch_mode), 3), (self._cam_cell, 3),
+        v.addLayout(theme.side_by_side((theme.form_field("Recorded", self.ch_mode), 5), (self._cam_cell, 3),
                                        (self._led_cell, 3), (self._leds_cell, 4),
                                        (self._device_menu(), 0)))
         for w in (self.ch_mode, self.ch_cam, self.ch_led):
@@ -534,10 +546,10 @@ class MainWindow(BaseWindow):
         self.draw_btn.setCheckable(True)
         self.draw_btn.toggled.connect(self._toggle_draw)
         full = QtWidgets.QPushButton("Full frame")
+        full.setToolTip("Records the whole sensor again")
         full.clicked.connect(self._full_frame)
-        self.draw_btn.setToolTip("Draw the recording region: drag the box on the first camera's image, then press the button again to use it.\n"
-                                 "The region grows to steps the camera accepts and is kept symmetric about the "
-                                 "sensor middle (dual readout).\nA shorter region reads out faster.")
+        self.draw_btn.setToolTip("Draw the recording region: drag the box on the first camera's image, then press again to use it. It grows to "
+                                 "what the camera accepts. A shorter region is read out faster")
         row.addWidget(self.draw_btn)
         row.addWidget(full)
         self.brain_window, self._brain_overlays = None, []
@@ -579,7 +591,8 @@ class MainWindow(BaseWindow):
         two = len(self.engine.installed) > 1
         self.split_folders = QtWidgets.QCheckBox("Own folder for each camera")
         self.split_folders.setChecked(any(own) and two)
-        self.split_folders.setVisible(two)
+        if not two:
+            self.split_folders.hide()
         self.split_folders.setToolTip("Movies of each camera go to its own folder, for example on two drives")
         self.folder.setToolTip(self._save_folder_tip(raw_ending(self.cfg, ".wid"), ".wii"))
         v.addLayout(theme.side_by_side((theme.label("Save folder"), 1), (self.split_folders, 0)))
@@ -594,6 +607,7 @@ class MainWindow(BaseWindow):
         self.cam_folders, self.cam_free = [], []
         for i, cam in enumerate(self.cfg["cameras"]):
             edit = theme.PathEdit(str(resolve_path(self.cfg, own[i])) if own[i] else "")
+            edit.explain("Only for this camera. Empty: the same folder as the others")
             edit.setPlaceholderText("same as above")
             self.cam_folders.append(edit)
             self.cam_free.append(theme.Status(short=True))
@@ -606,6 +620,7 @@ class MainWindow(BaseWindow):
         self.split_folders.toggled.connect(self._folders_changed)
         v.addWidget(self.cam_folder_box)
         self.duration = QtWidgets.QDoubleSpinBox()
+        self.duration.setToolTip("The recording ends by itself after this time")
         self.duration.setRange(0.1, 86400)
         self.duration.setDecimals(1)
         self.duration.setSuffix(" s")
@@ -637,9 +652,8 @@ class MainWindow(BaseWindow):
             v.addWidget(self.mode_note)
         self.live_rec = QtWidgets.QCheckBox("Live view")
         self.live_rec.setChecked(bool(self.cfg["display"].get("live_during_recording", True)))
-        self.live_rec.setToolTip("Update the images while recording. They are copies for the display; the files are "
-                                 "the same either way. The live view slows down or pauses by itself while the "
-                                 "recording is behind. Can be changed during a recording.")
+        self.live_rec.setToolTip("Update the images while recording. The files are the same either way. The live view slows down or pauses by "
+                                 "itself while the recording is behind")
         self.live_rec.toggled.connect(self.engine.set_live_during_recording)
         self.live_rec.toggled.connect(lambda _: self.engine.state != "recording" and self._update_timing())
         v.addWidget(self.live_rec)
@@ -647,8 +661,8 @@ class MainWindow(BaseWindow):
         if self.engine.test_numbers:
             self.numbers_note.set("warning", "Test stack IDs" + (
                 "" if self.cfg.get("_simulate") else ": the lab's folder is not entered in Settings, General"))
-        self.numbers_note.setVisible(self.engine.test_numbers)
         v.addWidget(self.numbers_note)
+        self.numbers_note.setVisible(self.engine.test_numbers)
         self.live_note = theme.ElidedLabel()
         self.live_note.hide()
         v.addWidget(self.live_note)
@@ -774,7 +788,7 @@ class MainWindow(BaseWindow):
                                        if files > 1 else ""))
         else:
             self.size_label.setText(f"No images are saved. Cameras and LEDs {'run for the live view' if self.live_rec.isChecked() else 'stay off'}",
-                                    detail="No channel is ticked. The start trigger, the stack ID, ePhys, the auxiliary recorder and the "
+                                    detail="No channel is ticked. The start trigger, the stack ID, ephys, the auxiliary recorder and the "
                                            "stimulation are the same as with images. With the live view the cameras and LEDs run and the "
                                            "images are shown; without it they stay off.")
         self._show_record()
@@ -795,9 +809,8 @@ class MainWindow(BaseWindow):
             w.setReadOnly(ro)
             w.setButtonSymbols(QtWidgets.QAbstractSpinBox.ButtonSymbols.NoButtons if ro
                                else QtWidgets.QAbstractSpinBox.ButtonSymbols.UpDownArrows)
-            tip = ("LED light every row integrates per frame. In minimal crosstalk the LED is on for exactly "
-                   "this long; the camera exposure is derived from it. In sequential it is the camera exposure; "
-                   "the LED is on longer.") if w is self.exp else ""
+            tip = ("How long each frame collects light. In minimal crosstalk the LED is on for exactly this long; in sequential it is the exposure "
+                   "of the camera, and the LED is on longer") if w is self.exp else FPS_TIP
             w.setToolTip("Computed maximum (the other value is enforced)" if ro else tip)
         cm = self.ch_mode.currentData()
         self._cam_cell.setVisible(cm in ("single", "multiplexed"))
@@ -839,9 +852,8 @@ class MainWindow(BaseWindow):
             for i, suffix in names:
                 cb = QtWidgets.QCheckBox(f"Record {suffix}")
                 cb.setChecked(True)  # at every start and for other channels, so that none is missed by accident
-                cb.setToolTip("Save this channel when you record. Without the tick it is shown but gets no file. "
-                              "Without any tick Record starts everything else: ePhys, auxiliary recorder, stimulation. "
-                              "It cannot be changed during a recording.")
+                cb.setToolTip("Save this channel when you record. Without the tick it is only shown. Without any tick Record starts everything "
+                              "else: ephys, auxiliary recorder, stimulation")
                 cb.toggled.connect(self._saving_changed)
                 self.show_row.insertWidget(len(self.save_boxes), cb)
                 self.save_boxes[i] = cb
@@ -920,8 +932,8 @@ class MainWindow(BaseWindow):
                 self.diag.addItem(poly)
             k = cam.get("channel", 0)
             name = suffixes[k] if k < len(suffixes) else f"ch{k}"
-            label = pg.TextItem(f"{name} (cam {cam['camera']})", color=t.text2, anchor=(1, 0))
-            label.setPos(-d["lead_ms"], y)
+            label = pg.TextItem(f"{name} (cam {cam['camera']})", color=t.text2, anchor=(1, 0.5))
+            label.setPos(-d["lead_ms"], y + 0.35)
             self.diag.addItem(label)
             y += 1
         for led, spans in d["leds"].items():
@@ -932,10 +944,13 @@ class MainWindow(BaseWindow):
                 r.setBrush(pg.mkBrush(color))
                 r.setPen(pg.mkPen(None))
                 self.diag.addItem(r)
-            label = pg.TextItem(self.cfg["leds"][led]["name"], color=color, anchor=(1, 0))
-            label.setPos(-d["lead_ms"], y)
+            label = pg.TextItem(self.cfg["leds"][led]["name"], color=color, anchor=(1, 0.5))
+            label.setPos(-d["lead_ms"], y + 0.35)
             self.diag.addItem(label)
             y += 1
+        if y != self.left_scroll.rows:
+            self.left_scroll.rows = y
+            self.left_scroll.fit()
         self._diag_range = (-0.5 * d["cycle_ms"], 2 * d["cycle_ms"]), (-0.2, y + 0.2)
         self.diag.invertY(True)
         self.reset_diag.reset()
@@ -974,10 +989,17 @@ class MainWindow(BaseWindow):
     def _restart_live_if_running(self):
         if self.engine.state == "live":
             self.engine.stop()
-            QtCore.QTimer.singleShot(300, self._live_again)
+            self._live_pending = True
+            QtCore.QTimer.singleShot(300, self, self._live_again)
+
+    def _record_again(self):
+        again, self._record_pending = self._record_pending, None  # none: Stop was pressed meanwhile
+        if again and not self.ending and not self.ended:
+            self._record(**again)
 
     def _live_again(self):
-        if self.engine.state == "idle" and not self._record_pending:  # a recording may have been started meanwhile
+        again, self._live_pending = self._live_pending, False  # not: Stop was pressed meanwhile
+        if again and self.engine.state == "idle" and not self._record_pending and not self.ending and not self.ended:  # a recording may have been started
             self._live()
 
     # ---- the overview of several setups: move the region while Live shows the whole sensor
@@ -1096,7 +1118,7 @@ class MainWindow(BaseWindow):
         self._show_record()
 
     def _record(self, _checked=False, *, asked=False, stack=None):
-        """asked: the missing mouse ID was accepted elsewhere (several setups started together). stack: the ePhys on the other computer has started
+        """asked: the missing mouse ID was accepted elsewhere (several setups started together). stack: the ephys on the other computer has started
         with this stack ID."""
         try:
             if stack is None and self.starter.record(self._saves_images()):
@@ -1177,7 +1199,7 @@ class MainWindow(BaseWindow):
         # The light path is refreshed only when the configuration changes: acquisition starts or
         # stops, or a light source or shutter is switched by hand. Never per frame.
         static = self.engine.board_static or {}
-        key = (state, len(self.engine.channels), repr(static.get("leds")), bool(static.get("laser")),
+        key = (state, len(self.engine.channels), repr(static.get("leds")), bool(static.get("laser")), repr(static.get("waves")),
                repr(sorted((static.get("shutters") or {}).items())))
         if key != getattr(self, "_light_key", None):
             self._light_key = key
@@ -1237,9 +1259,8 @@ class MainWindow(BaseWindow):
             w.setEnabled(state in ("idle", "live"))
         for cb in self.save_boxes.values():
             cb.setEnabled(state != "recording")
-        if self._record_pending and state == "idle":
-            again, self._record_pending = self._record_pending, None
-            QtCore.QTimer.singleShot(300, lambda: self._record(**again))
+        if self._record_pending and state == "idle" and not self._after_live_s.isActive():
+            self._after_live_s.start()
         if before == "calibrating" and state == "idle":
             self._calibration_ended()
         if state == "recording":
@@ -1314,8 +1335,9 @@ class MainWindow(BaseWindow):
         self._update_header(state)
         if self._new_log_entries() and seen(self.devices):
             self.devices.log.refresh()
-        if seen(self.devices):
+        if self.devices.tests.isVisible():  # on the page Channels, or in a window of its own
             self.devices.tests.update_state()
+        if seen(self.devices):
             self.devices.cooling.update_state()
             if now - self._dev_t > 1.0:
                 self._dev_t = now

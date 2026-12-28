@@ -1,7 +1,8 @@
-"""Simulated tuneable laser. It needs a moment for a new wavelength. Or one that is run by hand (by_hand.py), with its shutter open."""
+"""Simulated tuneable laser. It needs a moment for a new wavelength. Or one that is run by hand (fixed.py without a shutter line), with its shutter open."""
 
 import time
 
+from ... import drivers
 from ...engine.twophoton.devices import ImagingLaser
 
 
@@ -12,11 +13,15 @@ class SimulatedImagingLaser(ImagingLaser):
         self._sim_open("imaging_laser")
         if not self.d["max_nm"]:
             self.d = {**self.d, "min_nm": 690, "max_nm": 1040}
-        by_hand = not self.d["own_shutter"]
-        self.label = f"simulated {'laser that is run by hand' if by_hand else 'tuneable laser'}"
-        self.nm, self.shutter, self.ready_at = float(self.d["nm"] or 930), None if by_hand else False, 0.0
-        if by_hand:
-            self.d["min_nm"] = self.d["max_nm"] = self.nm
+        real = drivers.named(self.cfg, "imaging_laser")  # the one that it stands for
+        by_hand = not real.has_shutter(self.d)
+        self.label = f"simulated {'tuneable laser' if real.talks else 'laser that is run by hand' if by_hand else 'laser with a shutter line'}"
+        self.nm, self.shutter, self.ready_at = 930.0, None if by_hand else False, 0.0
+        if not float(self.d["min_nm"]) <= self.nm <= float(self.d["max_nm"]):  # one for three photons
+            self.nm = min(max(1300.0, float(self.d["min_nm"])), float(self.d["max_nm"]))
+        if not real.talks:
+            self.nm = float(self.d["fixed_nm"] or self.nm)
+            self.d = {**self.d, "min_nm": self.nm, "max_nm": self.nm}
         self.gdd = None  # None: it follows its curve
         self._tell(nm=self.nm, beam=by_hand)
 
@@ -50,4 +55,4 @@ class SimulatedImagingLaser(ImagingLaser):
     def status(self):
         ready = time.monotonic() >= self.ready_at
         return {**({"dispersion": self.dispersion()} if self.d["dispersion"] else {}), "wavelength_nm": self.nm, "shutter": self.shutter, "ready": ready,
-                "output_w": round(2.9 - ((self.nm - 800) / 170) ** 2, 2), "text": "Ready" if ready else "Tuning"}
+                "output_w": round(max(0.5, 2.9 - ((self.nm - 800) / 170) ** 2), 2), "text": "Ready" if ready else "Tuning"}

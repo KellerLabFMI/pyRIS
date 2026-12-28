@@ -15,11 +15,13 @@ import queue
 import threading
 import time
 from collections import deque
+from functools import partial
 
 import numpy as np
 
 from .... import drivers
 from ...alone import Alone
+from ...growing import Insist
 from ...workers import _high_priority, _queue_bytes
 from .decay import Clock, arrivals, responses
 from .device import each_board
@@ -34,8 +36,15 @@ RATES_S = 0.5
 
 
 class Writer(threading.Thread):
-    def __init__(self, file: PtuWriter):
+    """Of one file. While the disk is full or gone the photons wait in memory."""
+
+    LAST_S = 10.0  # after the end of the scan, a disk that takes nothing for so long is given up
+    AT_ONCE = 1 << 22  # bytes
+
+    def __init__(self, file: PtuWriter, say):
         super().__init__(name="photons", daemon=True)
+        self._ended = threading.Event()
+        self._insist = Insist(say, self._ended.is_set, "The photons", give_up_s=self.LAST_S)
         self.file, self.q, self.error = file, queue.Queue(), ""
         self.waiting, self.most = 0, _queue_bytes() / 4  # bytes in memory
         self.start()
@@ -43,21 +52,25 @@ class Writer(threading.Thread):
     def put(self, records) -> None:
         self.waiting += records.nbytes
         if self.waiting > self.most:
-            raise RuntimeError("the disk is too slow: the memory for waiting photons is full")
+            raise RuntimeError(f"the memory for waiting photons is full, because the disk {'fails: ' + why if (why := self._insist.trouble) else 'is too slow'}")
         self.q.put(records)
 
     def finish(self) -> None:
+        self._ended.set()
         self.q.put(None)
         self.join()
 
     def run(self):
         while (records := self.q.get()) is not None:
+            some = [records]
+            while sum(r.nbytes for r in some) < self.AT_ONCE and not self.q.empty() and self.q.queue[0] is not None:
+                some.append(self.q.get())
             if not self.error:
                 try:
-                    self.file.write(records)
-                except OSError as error:
-                    self.error = str(error)
-            self.waiting -= records.nbytes
+                    self._insist(lambda some=some: self.file.write(np.concatenate(some)), self.file.path.parent)
+                except (OSError, MemoryError) as error:
+                    self.error = str(error) or "there is not enough memory"
+            self.waiting -= sum(r.nbytes for r in some)
 
 
 class Show(threading.Thread):
@@ -78,7 +91,7 @@ class Show(threading.Thread):
         self.placers = [Placer(self.plan, raster, u, u["sync_hz"], arrivals(known, own)) for u, own in zip(units, inputs)]
         self.clock = Clock(units[0]["resolution_ps"], 1e9 / self.sync, units[0]["divider"])
         self.collector = None
-        self.left_out, self._problem, self._t = 0, "", time.monotonic()
+        self.left_out, self._problem, self._t, self.failed = 0, "", time.monotonic(), False
         self.todo, self.wake = deque(), threading.Event()
         self._set(job["show"])
         self.start()
@@ -102,6 +115,8 @@ class Show(threading.Thread):
         return max(p.number for p in self.placers)
 
     def offer(self, what) -> None:
+        if self.failed:  # nobody takes it any more: hours of photons would fill the memory
+            return
         self.todo.append(what)
         self.wake.set()
 
@@ -110,23 +125,23 @@ class Show(threading.Thread):
             self.wake.wait()
             time.sleep(self.EACH_S)
             self.wake.clear()
-            while self.todo:
-                what = self.todo.popleft()
-                if isinstance(what, tuple):
-                    board, more = what[0], [what[1]]
-                    while self.todo and isinstance(self.todo[0], tuple) and self.todo[0][0] == board:
-                        more.append(self.todo.popleft()[1])
-                    what = board, np.concatenate(more)
-                if what is None:
-                    return
-                try:
-                    if isinstance(what, dict):
-                        self._set(what)
+            try:
+                while self.todo:
+                    what = self.todo.popleft()
+                    if isinstance(what, tuple):
+                        board, more = what[0], [what[1]]
+                        while self.todo and isinstance(self.todo[0], tuple) and self.todo[0][0] == board:
+                            more.append(self.todo.popleft()[1])
+                        self._records(board, np.concatenate(more))
+                    elif what is None:
+                        return
                     else:
-                        self._records(*what)
-                except Exception as error:
-                    self.tell("show_failed", str(error) or type(error).__name__)
-                    return
+                        self._set(what)
+            except Exception as error:
+                self.failed = True
+                self.todo.clear()
+                self.tell("show_failed", str(error) or type(error).__name__)
+                return
 
     def _records(self, board: int, records) -> None:
         placer = self.placers[board]
@@ -201,7 +216,7 @@ class Run:
         self.show = None
         try:
             for path, a, details in zip(self.paths, self.about, self.details):
-                self.writers.append(Writer(PtuWriter(path, a, details, job["room"])))
+                self.writers.append(Writer(PtuWriter(path, a, details, job["room"]), partial(tell, "warning")))
             self.show = Show(job, self.about, [u.used for u in units], cfg["digitizer"], d, tell)
             for unit in units:
                 unit.start(job["plan"])
@@ -232,7 +247,7 @@ class Run:
             every = [u.rates() for u in self.units]
             self.tell("rates", {"sync": every[0]["sync"], "inputs": [n for r in every for n in r["inputs"]], "photons": self.photons,
                                 "queue": sum(w.waiting for w in self.writers)})
-            if self.show.number != self._line:
+            if self.show.number != self._line or came and self.show.failed:
                 self._line, self.heard = self.show.number, now
         return came
 

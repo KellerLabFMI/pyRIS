@@ -46,6 +46,7 @@ from ..auxrec.follower import Follower
 from ..auxrec.start_signal import name_for
 from ..config import check_save_folder, resolve_path, save_session
 from ..files import check_folders, file_minutes
+from ..hangs import HangWatch
 from ..journal import commands
 from ..notes import Notes, are_tests
 from ..shutdown import Checklist, NotUsed, end_process
@@ -94,7 +95,6 @@ class _File:
         self.newest_t = 0.0  # of the images with points, also those after this recording
         self.delays: list[float] = []
         self.follow = False  # body parts should have been followed from the beginning
-        self.rate_limited = False  # fewer images are followed because that was chosen
         self.problems: list[str] = []
 
     @property
@@ -112,6 +112,8 @@ class BehaviourEngine(StartsUp):
     EXPOSURES_LATE_S = 1.5  # until the recorder has told them, and some images later have shown whether one was lost
     STUCK_S = 5.0  # no points for so long, or for three images: it is said
     OPEN_S = 30.0
+    WAITS_S = (1.0, 5.0, 20.0)  # before each try to listen again after the camera process has ended by itself
+    GOOD_S = 60.0  # one that went on for so long afterwards gets all these tries again
     MANY_INSTEAD = 0.05  # of the images of a recording were saved for want of values: it is said
     LEAST_IMAGES = 4  # with clicked body parts, for a training
     WIRE_S = 0.005
@@ -174,6 +176,8 @@ class BehaviourEngine(StartsUp):
         self._opened = threading.Event()
         self._halt = threading.Event()  # listening
         self._over = threading.Event()  # the program ends
+        self._stopped = False  # by someone, not by a fault
+        self._tried, self._came_back = 0, -math.inf  # tries to listen again, and when one worked
         self._main_thread: threading.Thread | None = None
         self._finish: queue.Queue = queue.Queue()
         self._finisher = threading.Thread(target=self._finish_loop, name="finish files", daemon=True)
@@ -191,7 +195,7 @@ class BehaviourEngine(StartsUp):
 
     @property
     def ready(self) -> bool:
-        return bool(self.camera)
+        return bool(self.camera) and self._images is not None
 
     @property
     def not_found(self) -> str:
@@ -248,11 +252,11 @@ class BehaviourEngine(StartsUp):
                 p = self._camera_process = self._ctx.Process(target=camera_worker, args=(cfg, self._commands, messages, self._new_image),
                                                              name="behaviour camera", daemon=True)
                 p.start()
-                threading.Thread(target=self._hear, args=(p, messages, self._from_camera, self._camera_gone), name="hear camera", daemon=True).start()
-            else:
+                threading.Thread(target=self._hear, args=(p, messages, self._from_camera, self._camera_gone, HangWatch(p, self._camera_hangs)), name="hear camera", daemon=True).start()
+            elif not self.camera:
                 self._opened.clear()
                 self._commands.put(("open",))
-            if not self._opened.wait(self.OPEN_S):
+            if not self._opened.wait(self.OPEN_S) and not self.camera:
                 self.device_error = "The camera does not answer."
                 self._msg(self.device_error, "ERROR")
             elif self.camera:
@@ -310,7 +314,10 @@ class BehaviourEngine(StartsUp):
         self._tracking_commands.put(("saved_part", (self.cfg["save"] if f is None else f.save)["region"]))
         self._follow_from = time.perf_counter()
 
-    def _hear(self, process, messages, do, gone) -> None:
+    def _camera_hangs(self) -> None:
+        self._msg("The camera process does not answer: it is ended.", "ERROR")
+
+    def _hear(self, process, messages, do, gone, watch: HangWatch | None = None) -> None:
         """All messages of one process, in their order, until it has ended."""
         while True:
             try:
@@ -321,17 +328,22 @@ class BehaviourEngine(StartsUp):
                 break
             except (EOFError, OSError):
                 break
+            if watch is not None:
+                watch.heard()
             try:
                 do(what, value)
             except Exception as error:
                 self._msg(f"{type(error).__name__}: {error}", "ERROR")
             if what == "closed":
                 break
+        if watch is not None:
+            watch.close()
         gone(process)
 
     def _camera_gone(self, process) -> None:
         if self._over.is_set() or process is not self._camera_process:
             return
+        again = self.listening and not self._halt.is_set()  # nobody has stopped it
         self._halt.set()
         self.listening, self.camera = False, {}
         self.device_error = "The camera process has ended unexpectedly."
@@ -346,6 +358,32 @@ class BehaviourEngine(StartsUp):
                 f.told = {}
                 f.problems.append("incomplete: the camera process has ended unexpectedly")
                 self._finish.put(f)
+        if again:
+            threading.Thread(target=self._listen_again, name="listen again", daemon=True).start()
+
+    def _listen_again(self) -> None:
+        """The recording has ended there; the next one must not be lost as well."""
+        if time.monotonic() - self._came_back > self.GOOD_S:
+            self._tried = 0
+        while self._tried < len(self.WAITS_S):
+            self._tried += 1
+            if self._over.wait(self.WAITS_S[self._tried - 1]) or self.listening or self._stopped:
+                return
+            self.connect()
+            self._opener.join()
+            if not self.ready:
+                continue
+            if self._over.is_set() or self.listening or self._stopped:
+                return
+            try:
+                self.listen()
+            except (RuntimeError, ValueError) as error:
+                self._msg(f"Listening could not begin again: {error}", "WARN")
+                continue
+            self._came_back = time.monotonic()
+            self._msg("Listening again. Look at the last recording: it ended with the camera process.", "WARN")
+            return
+        self._msg("The camera does not come back: nothing is recorded any more. Look at its cable, then press Connect and Listen.", "ERROR")
 
     def _tracking_gone(self, process) -> None:
         if self._over.is_set() or process is not self._tracking_process:
@@ -392,6 +430,8 @@ class BehaviourEngine(StartsUp):
             self.camera, self.device_error = value, ""
             self._msg(f"{value['camera']} and {value['trigger']} are connected.")
             self._opened.set()
+            if not self.starting:  # later than it was waited for
+                self.connect()
         elif what == "not_opened":
             self.device_error = " ".join(value)
             for problem in value:
@@ -428,6 +468,8 @@ class BehaviourEngine(StartsUp):
             self.follower.may_have_missed(value)
         elif what == "error":
             self._msg(value, "ERROR")
+        elif what == "note":
+            self._msg(value, "WARN")
         elif what == "stopped":
             self._halt.set()
             self.signal_lost = ""
@@ -438,7 +480,6 @@ class BehaviourEngine(StartsUp):
     def _began(self, told: dict) -> None:
         f = _File({**told, "zero": self._zero})
         f.follow = self.tracking_status == "ready"
-        f.rate_limited = float(self.cfg["tracking"]["max_rate_hz"]) > 0
         if not f.by_hand:
             f.look = self.follower.rise(told["follows"], told["seen"])
             self.notes.sign_in(self.cfg, f.look, "", are_tests(self), role="listener")
@@ -661,6 +702,7 @@ class BehaviourEngine(StartsUp):
             raise RuntimeError("Only the program of a miniscope can start the camera without a wire. Choose another start signal in Settings.")
         if not self.tells_ids:
             self._msg("The shared folder of the Main is not known (Settings, Main and Listeners): recordings will only get temporary names.", "WARN")
+        self._stopped = False
         self.follower.restart()
         self._halt = halt = threading.Event()
         self._main_thread = threading.Thread(target=self._look_before, args=(halt,), name="stack ID", daemon=True)
@@ -683,6 +725,7 @@ class BehaviourEngine(StartsUp):
 
     def stop(self) -> None:
         """Stop the camera. A running recording ends here and is kept. Returns at once."""
+        self._stopped = True
         self._halt.set()
         if self.camera:
             self._commands.put(("stop",))

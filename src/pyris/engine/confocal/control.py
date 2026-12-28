@@ -15,7 +15,7 @@ from .. import journal
 from ... import drivers
 from ..device import Driver
 from ..guard import SWITCHED
-from ..twophoton.devices import check_power, measured_nm, mw_at
+from ..twophoton.devices import check_power, measured_nm, mw_at, shutter_words
 from ..twophoton.link import Link
 from . import match
 from .device import PART_NAMES
@@ -42,7 +42,7 @@ class Confocal:
         def connect():
             dev, _, found = drivers.connect(self.cfg, kind)
             drivers.apply(self.cfg, found)
-            if kind in SWITCHED:
+            if kind in SWITCHED and (kind != "imaging_laser" or dev.has_shutter(self.cfg["imaging_laser"])):
                 self.engine.guard.add(kind, self.engine._msg)
             return dev
         return Link(NAMES[kind], connect, lambda d: d.status(), {"disk": 1.0, "power": 0.2}.get(kind, 0.5))
@@ -309,8 +309,11 @@ class Confocal:
     def shutdown_steps(self) -> list:
         """The light first."""
         def close(kind):
+            by_hand = kind == "imaging_laser" and shutter_words(self.state(kind)) == "by hand"
             if not self.links[kind].close():
                 from ..shutdown import NotUsed
                 raise NotUsed("Not connected")
+            if by_hand:
+                return "As it was: pyRIS cannot close its shutter. Close it by hand"
             return {"disk": "Shutter closed, disk stopped, as far as pyRIS can do it", "power": "0 %", "imaging_laser": "Shutter closed"}[kind]
         return [(NAMES[k], lambda item, k=k: close(k)) for k in ("imaging_laser", "power", "disk") if k in self.kinds]

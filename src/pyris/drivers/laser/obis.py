@@ -1,4 +1,10 @@
-"""Coherent OBIS over its USB virtual COM port (SCPI commands)."""
+"""Coherent OBIS over its USB virtual COM port (SCPI commands).
+
+Compared with Coherent's manual of the CellX, whose lasers take the same commands ("External Control Host Interface"); of the manual of the OBIS LX/LS only
+parts could be read. With its handshake on, the laser answers each command with OK or ERR and a number.
+
+The light comes about 5 s after the command for the emission, a rule for laser safety (SYST:CDRH, on when the laser is new). pyRIS leaves it as it is and
+waits: SYST:STAT? says while it lasts."""
 
 from __future__ import annotations
 
@@ -16,9 +22,13 @@ class ObisLaser(Laser):
     driver, title = "obis", "Coherent OBIS"
     wiring = (OPTO_FROM, Wire("laser.com_port", "COM port of the opto laser", "com", needed=False, applies=plays_opto, hint="Empty: found by itself"),)
     label = "OBIS"
+    DELAY_S = 6.0  # the light comes "five seconds or more" after its command
+    START_S = 10.0
+    DELAYED = 0x10  # in the status
     COMMANDS = {
         "identity": "*IDN?",
         "handshake_on": "SYST:COMM:HAND ON",
+        "prompt_off": "SYST:COMM:PROM OFF",
         "emission_on": "SOUR:AM:STAT ON",
         "emission_off": "SOUR:AM:STAT OFF",
         "emission": "SOUR:AM:STAT?",
@@ -31,6 +41,7 @@ class ObisLaser(Laser):
         "interlock": "SYST:LOCK?",
         "fault": "SYST:FAUL?",
         "auto_start": "SYST:AUT?",
+        "status": "SYST:STAT?",
     }
     # light comes out only while the TTL line is high (OBIS manual 9.5.1): current or power controlled
     DIGITAL_MODES = ("DIGITAL", "DIGSO")
@@ -38,6 +49,7 @@ class ObisLaser(Laser):
     def __init__(self, cfg: dict):
         super().__init__(cfg)
         self.port = None
+        self._asked = float("-inf")  # when the emission was switched on
         self._lock = threading.RLock()  # one command on the cable at a time
 
     def open(self) -> None:
@@ -58,9 +70,12 @@ class ObisLaser(Laser):
         self._write(self.COMMANDS["handshake_on"])
         time.sleep(0.2)
         self.port.reset_input_buffer()
+        self._write(self.COMMANDS["prompt_off"])  # "> " after each answer, if another program has switched it on. Not every laser may know this command
+        time.sleep(0.2)
+        self.port.reset_input_buffer()
         self.label = ident.strip()
         try:
-            self.max_mw = min(self.max_mw, 1000 * float(self._query(self.COMMANDS["max_power"])))
+            self.max_mw = min(self._max_mw, 1000 * float(self._query(self.COMMANDS["max_power"])))
         except ValueError:
             pass
         self._command(self.COMMANDS["emission_off"])
@@ -136,13 +151,34 @@ class ObisLaser(Laser):
         return 1000 * float(self._query(self.COMMANDS["setpoint"]))
 
     def read_emission(self) -> bool:
-        return self._query(self.COMMANDS["emission"]).upper() == "ON"
+        """True once its TTL line gives light."""
+        return self._query(self.COMMANDS["emission"]).upper() == "ON" and not self._delayed()
+
+    def _delayed(self) -> bool:
+        """The light does not come yet, although the emission is on."""
+        status = self._query(self.COMMANDS["status"])
+        try:
+            return bool(int(status, 16) & self.DELAYED)
+        except ValueError:  # it does not tell
+            return time.monotonic() < self._asked + self.DELAY_S
+
+    def wait_for_light(self, lead_s: float = 0.0) -> None:
+        while not self.read_emission():
+            left = self._asked + self.START_S - time.monotonic()
+            if left <= 0:
+                raise RuntimeError("the laser does not say that its emission is on")
+            if lead_s >= left:
+                return
+            time.sleep(0.1)
 
     def _command(self, text: str) -> None:
         with self._lock:
+            self.port.reset_input_buffer()  # nothing late from before counts as the answer
             self._write(text)
             line = self.port.readline().decode("ascii", errors="replace").strip()
-        if line.upper().startswith("ERR"):
+        if not line:
+            raise RuntimeError(f"the laser does not answer {text!r}. Is it on, and its cable in?")
+        if line.upper() != "OK":
             raise RuntimeError(f"OBIS refused {text!r}: {line}")
 
     def set_power(self, mw: float) -> None:
@@ -153,5 +189,7 @@ class ObisLaser(Laser):
     def set_emission(self, on: bool) -> None:
         if self.port is None:
             return
+        if on and not self.emission:
+            self._asked = time.monotonic()
         self._command(self.COMMANDS["emission_on" if on else "emission_off"])
         self.emission = bool(on)

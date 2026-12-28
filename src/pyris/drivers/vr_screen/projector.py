@@ -17,12 +17,17 @@ class Projector(Screen):
     driver, title = "projector", "Projector"
     wiring = (Wire("screen.monitor", "Number of its screen", "number", hint="1 is the first screen of the PC"),)
     window = None
+    PAINTER = Painter
     CHECKED = 40  # pictures at the start, to see that they come at the projector's rate
 
     def open(self) -> str:
         number = int(self.cfg["screen"]["monitor"] or 0)
         if number < 1:
             raise RuntimeError("the screen number of the projector is not entered (screen.monitor).")
+        return self._whole(number)
+
+    def _whole(self, number: int) -> str:
+        """Over the whole of this screen."""
         import glfw
         self._glfw = glfw
         monitor, name = self._screen(number)
@@ -66,7 +71,7 @@ class Projector(Screen):
         glfw.make_context_current(self.window)
         glfw.swap_interval(1)
         self._context = moderngl.create_context(require=330)
-        self.painter = Painter(self._context)
+        self.painter = self.PAINTER(self._context)
         self._target = self._context.detect_framebuffer()
         return self._accept(self._measured_rate(), mode.refresh_rate, words)
 

@@ -113,7 +113,13 @@ class Sorter:
         return unit
 
     def _fit(self, waves, collected) -> None:
-        model = fit(waves, self.most, self.seed)
+        try:
+            model = fit(waves, self.most, self.seed)
+        except (ValueError, TypeError, np.linalg.LinAlgError):  # no groups in these, for example if all are the same: tried again with the next ones
+            with self._lock:
+                if collected is self.waves:
+                    self.waves, self.times, self._fitting = [], [], False
+            return
         with self._lock:
             if collected is not self.waves:  # learn() was called meanwhile
                 return

@@ -4,3 +4,5 @@ kind: vr_position
 driver: ni
 automatic: false
 settings: {}
+limits:
+  - "A board gives its analog inputs to one program only: not the board of the auxiliary recorder's inputs."

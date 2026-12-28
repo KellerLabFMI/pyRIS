@@ -14,6 +14,7 @@ from . import tables, theme
 
 class FilesPanel(theme.Panel):
     check_wanted = QtCore.Signal(object)  # the file with everything of the recording
+    more_wanted = QtCore.Signal()  # files of other devices, to be shown with it
 
     def __init__(self):
         super().__init__("Files of this recording")
@@ -24,7 +25,11 @@ class FilesPanel(theme.Panel):
         self.check_btn.setToolTip("Does everything in it still match the recorded files? Shows a log of each comparison")
         self.check_btn.clicked.connect(lambda: self.check_wanted.emit(self.combined()))
         self.check_btn.hide()
-        self.body.addLayout(theme.side_by_side((self.words, 1), (self.check_btn, 0)))
+        self.more_btn = QtWidgets.QPushButton("Show with it")
+        self.more_btn.setToolTip("EEG, videos, results of DeepLabCut, Suite2p, CaImAn, Kilosort or Phy that belong to this recording, and how each is lined up with it")
+        self.more_btn.clicked.connect(lambda: self.more_wanted.emit())
+        self.more_btn.hide()
+        self.body.addLayout(theme.side_by_side((self.words, 1), (self.more_btn, 0), (self.check_btn, 0)))
         self.table = QtWidgets.QTableWidget()
         tables.set_up(self.table, ("File", "What it is"), read_only=True)
         self.table.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.ResizeToContents)

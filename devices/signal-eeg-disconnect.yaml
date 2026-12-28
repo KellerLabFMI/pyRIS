@@ -1,6 +1,7 @@
 name: "EEG disconnected"
 what: "High while the EEG is disconnected for an ECT stimulus"
 kind: signal
+module: Electrophysiology
 entry:
   channels:
     name: "EEGdisconnect"  # as in the lab's .ach files: the analysis looks for it

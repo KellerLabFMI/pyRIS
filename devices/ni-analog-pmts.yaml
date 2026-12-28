@@ -1,6 +1,9 @@
 name: Analog inputs of the scanner's NI board
-what: Reads the PMTs of a two-photon microscope with two galvos or a MEMS mirror, on the NI board that moves these
+what: "Reads the PMTs of a two-photon microscope with two galvos or a MEMS mirror, on the NI board that moves these. With two galvos also in step with the pulses of a laser for three photons"
 kind: digitizer
 driver: ni_analog
 automatic: false  # used only where a rig file names it
 settings: {}
+limits:
+  - "Only with two galvos or a MEMS mirror, on the same NI board. For a resonant scanner it is too slow."
+  - "The amplifiers of the detectors have to be as fast as a pixel. In step with the pulses of a laser, they have to stretch the light of a pulse to about 100 ns or more."

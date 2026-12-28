@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import quote
 
-from . import users
+from . import lab_shared, lab_signing, users
 from .config import REPO_ROOT, private_folder, read_yaml, setup_id
 
 NEW_ISSUE = "https://github.com/KellerLabFMI/pyRIS/issues/new"
@@ -32,6 +32,8 @@ LOG_LINES = 100
 LOG_LINE = 300  # characters; the text of an issue may have 65,536
 ASKED = "(What did you do just before? Does it happen again?)"
 LOG_HERE = "(Click here, select this line and press Ctrl+V: pyRIS has copied the lines)"  # they are too long for a link
+FAULT = "(What happens, and what did you expect?)"
+NOTHING = "(For example: settings, firmware, what was tried besides)"
 WISH = "Feature request:"
 WISHED = "(What should pyRIS do? For a device: its maker and model)"
 
@@ -102,6 +104,13 @@ def names_here(roots=()) -> set[str]:
         pass
     for file in private_folder().rglob("*.yaml") if private_folder().is_dir() else ():
         _in_settings(_yaml(file), found)
+    if signed := lab_shared.signed():  # the start says in the log who signed lab-config
+        found.update(a.name for a in signed.admins)
+    try:
+        if me := lab_signing.my_admin():  # somebody with a key who is not an admin yet
+            found.add(me.name)
+    except (OSError, ValueError):
+        pass
     for root in {users.LOCAL, *roots}:
         try:
             found.update(users.names(root))
@@ -334,6 +343,36 @@ def of_wish(cfg: dict | None = None, names=()) -> Report:
     path = Path(cfg["_path"]) if cfg and cfg.get("_path") else None
     parts = ["**What is missing**", WISHED, "**What it is for**", "(The experiment, and how you do it now)", "\n".join(f"- {x}" for x in _versions(_name_of(path) if path else ""))]
     return Report(f"{WISH} ", clean("\n\n".join(parts), names), set(names))
+
+
+def of_device(trial, found, connected, label: str, log: Path | None, names=()) -> Report:
+    """What came out of the checklist of an untested device (firstuse.py): trial. found: the state of its driver. connected, label: does it answer."""
+    from .firstuse import FAILS, SKIPPED, WORKS
+    bad = bool(trial.failed) or connected is False or any(f.state == "error" for f in found)
+    good = not bad and trial.all_work
+    title = f"Untested device {'does not work as expected' if bad else 'works' if good else 'partly checked'}: {trial.name} ({trial.kind}/{trial.driver})"
+    log_ = read_log(log)
+    names = {*names, *log_.names}
+
+    def line(c, short: bool) -> str:
+        is_, text = trial.answer(c), " ".join(trial.text(c).split())
+        said = f" {c.ask or 'Noted'}: {text}" if text and is_ else ""
+        if is_ == FAILS:
+            return f"- **{c.id}: does not work.** {c.do} Expected: {c.see}{' What happened: ' + text if text else ''}"
+        return f"- {c.id}: {({WORKS: 'works.', SKIPPED: 'could not be checked.'}).get(is_, 'not done.')}" + ("" if short else f" {c.do}") + said
+    for short in (False, True):
+        parts = ["**What does not work as expected**" if bad else "**Anything that others should know**", FAULT if bad else NOTHING,
+                 "**Driver and device**", "\n".join([*(f"- {f.name}: {f.text}" for f in found),
+                                                    f"- The device {'answers' if connected else 'does not answer' if connected is False else 'has not answered yet'}"
+                                                    + (f": {label}" if label else ""), *(f"- {w}" for w in trial.wired())]),
+                 f"**Checklist, {trial.done} of {len(trial.checks)} done**", "\n".join(line(c, short) for c in trial.checks)]
+        if log_.lines and not good:
+            parts += [f"**The last {len(log_.lines)} lines of the log**", LOG_HERE]
+        parts += ["\n".join(f"- {x}" for x in _versions(log_.setup))]
+        text = clean("\n\n".join(parts), names)
+        if not too_long(title, text + " " * 250):
+            break
+    return Report(clean(title, names), text, names, "" if good else clean("\n".join(log_.lines), names))
 
 
 def _made(messages, traces, log: Log, names) -> Report:

@@ -11,15 +11,17 @@ from __future__ import annotations
 import copy
 import json
 import os
+import pickle
 import re
+import time
 from pathlib import Path
 
 import yaml
 
-from . import labformats, lightpath, renamed
+from . import labformats, lightpath
 from .confocal.settings import DISK, LASER, POWER
 from .focus import FOCUS
-from .savefile import write_text
+from .savefile import replace, write_text
 from .splitter import SPLITTER
 from .stim.settings import stim_defaults
 from .triggers.share import SHARE
@@ -53,7 +55,7 @@ DEFAULTS: dict = {
     "behaviour": {},  # and for the behaviour camera: {behaviour-camera: aux}
     "started_by": "",  # who starts a recording: empty the imaging, or the name of one of these setups. See gui/ephys/starter.py
     "follows": {},  # setup of a page: which imaging it records along with, if there are several kinds: either, or the name of one. See gui/mixed_window.py
-    "ephys_folders": "",  # for the data viewer: where ePhys, auxiliary recorder, photometry and behaviour camera of other computers save, with ; in between
+    "ephys_folders": "",  # for the data viewer: where ephys, auxiliary recorder, photometry and behaviour camera of other computers save, with ; in between
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost (engine/lostframes.py)
     "file_prefix": "S1-T",
     "raw_ending": "",  # of the names of the raw files, for example raw. Empty: the usual one, .wid. See engine/endings.py
@@ -175,7 +177,7 @@ DEFAULTS: dict = {
         "limit_v": 10.0,
         "park_v": [8.0, 8.0],  # outside the field of view
         "settle_us": 300,  # small step settle time; laser is blanked during moves
-        "max_step_v": 20.0,
+        "max_step_v": 20.0,  # a longer way is made in several steps, in the dark (engine/galvo_steps.py); twice limit_v: no limit
     },
     **stim_defaults(),  # stim_lines, stim: the modules of the Stim page (engine/stim/settings.py)
     # Optional shutters on board DO lines (high = open). mode auto: open during live view, recording and
@@ -218,7 +220,9 @@ DEFAULTS: dict = {
     },
     "storage": {
         "save_details": False,  # an _acq.json with all details beside each recording
-        "online_compression": False,  # compress in a background process that follows the raw file
+        "record_nwb": False,  # the images go straight into one .nwb file per channel that has its settings in it, instead of .wid and .wii (nwbmovie.py)
+        "frame_details": False,  # times, camera counter and stimulation for each frame: engine/framelog.py. New setups have it on (newrig.py)
+        "online_compression": False,  # of the .wid: compress in a background process that follows the raw file
         "codec": "zstd",  # zstd (Blosc2) | gzip (readable by plain MATLAB h5read)
         "level": 1,  # higher levels gained 0-3 % on real recordings and are much slower
         "delete_raw_after_verify": False,
@@ -404,6 +408,11 @@ def plays_opto(cfg: dict) -> bool:
     return has_opto(cfg) and not on_aux(cfg)
 
 
+def own_outputs(cfg: dict) -> dict:
+    """Outputs that the user has added on the page Channels: name in the settings -> {"name", "line"}. A removed one is None in the settings."""
+    return {k: o for k, o in (cfg.get("extra_outputs") or {}).items() if o}
+
+
 def defaults(engine: str) -> dict:
     """The defaults of this kind of engine. The widefield ones are above."""
     if engine == "twophoton":
@@ -524,10 +533,20 @@ def shared_lab(again: bool = False) -> str:
     return _shared
 
 
+SIGNED = "PYRIS_LAB_SIGNED"  # environment variable, set by lab_shared.start for this program and all that it starts: the folder pyris of the signed version in use
+
+
 def private_folder() -> Path:
-    """Where the private settings are read. Of a common lab-config it is the copy on this computer."""
+    """Where the private settings are read. Of a common lab-config it is the copy on this computer; where signatures are checked, the last signed version."""
+    if signed := os.environ.get(SIGNED):
+        return Path(signed)
+    return LAB_COPY / "pyris" if shared_lab() else private_source()
+
+
+def private_source() -> Path:
+    """The folder pyris in which somebody enters something: that on the server if one was chosen."""
     if shared_lab():
-        return LAB_COPY / "pyris"
+        return Path(shared_lab()) / "pyris"
     return Path(os.environ.get("LAB_CONFIG") or REPO_ROOT.parent / LAB_REPO) / "pyris"
 
 
@@ -538,10 +557,7 @@ def private_file(path: Path) -> Path | None:
     own = path.resolve()
     if not own.is_relative_to(REPO_ROOT / "rigs"):
         return None
-    file = folder / own.relative_to(REPO_ROOT)
-    if not file.is_file():
-        return next((old for old in renamed.old_files(file, folder / "rigs") if old.is_file()), file)
-    return file
+    return folder / own.relative_to(REPO_ROOT)
 
 
 def on_computer_of(path: Path) -> Path:
@@ -574,17 +590,16 @@ def read_private(path: Path) -> dict:
 
         rig: {computers: [PC-NAME]}
         parts:
-          vrcontrol: {ball: {resource: ...}}
-
-    A private file of its own, as all had before, still counts and comes over its section."""
+          vrcontrol: {ball: {resource: ...}}"""
     file, host = private_file(path), on_computer_of(path)
-    own = {k: v for k, v in read_yaml(file).items() if k != "parts"}
-    if host == path or file is None:
-        return own
+    if file is None:
+        return {}
+    if host == path:
+        return {k: v for k, v in read_yaml(file).items() if k != "parts"}
     section = private_parts(host).get(place_in(path, host)) or {}
     if not isinstance(section, dict):
         raise ValueError(f"{private_file(host)} cannot be read: {place_in(path, host)} under parts has no settings in it.")
-    return _merge(section, own)
+    return section
 
 
 def private_parts(path: Path) -> dict:
@@ -617,8 +632,7 @@ def private_missing(path: Path) -> str:
         return ""
     if (host := on_computer_of(whole)) != whole:  # what is said about the computer holds for all that runs on it
         return private_missing(host)
-    if shared_lab():  # name the one in which something can be entered
-        file = Path(shared_lab()) / "pyris" / file.relative_to(folder)
+    file = private_source() / file.relative_to(folder)  # name the one in which something can be entered
     if empty:
         return (f"The private settings of this setup are still a template: {file}\nEnter what is private about it and delete the line "
                 "template: true. Until then no hardware is used.")
@@ -679,20 +693,30 @@ def apply_lab(cfg: dict, path: Path) -> dict:
     return cfg
 
 
-# safe_load, written in C: ten times faster. The files of all setups are read several times when a window opens.
+# safe_load, written in C: ten times faster
 YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+_known: dict[str, tuple] = {}  # of each file that was read: how the disk described it then, and what is in it
+SURE_S = 3  # a file that is younger is read again: the next change could have the same time and size
 
 
 def read_yaml(path: Path | None) -> dict:
-    """Empty if there is no such file."""
+    """Empty if there is no such file. The files of all setups are asked for some hundred times when a window opens: one that has not changed is not
+    read again. Everybody gets a copy of their own."""
     if path is None or not path.exists():
         return {}
+    s = path.stat()
+    now = s.st_mtime_ns, s.st_ctime_ns, s.st_size, s.st_ino, s.st_dev
+    then, kept = _known.get(str(path), (None, b""))
+    if then == now:
+        return pickle.loads(kept)
     try:
         data = yaml.load(path.read_text(encoding="utf-8"), Loader=YAML_LOADER) or {}
     except (UnicodeDecodeError, yaml.YAMLError) as error:
         raise ValueError(f"{path} cannot be read: {error}") from error
     if not isinstance(data, dict):
         raise ValueError(f"{path} cannot be read: it has no settings in it.")
+    if time.time() - max(s.st_mtime, s.st_ctime) > SURE_S:
+        _known[str(path)] = now, pickle.dumps(data)
     return data
 
 
@@ -746,27 +770,37 @@ def rig_name(cfg: dict) -> str:
 def load_config(path: str | Path | None = None, session: bool = True) -> dict:
     """The settings of a setup. session: with those that were used last without a profile."""
     path = Path(path) if path else DEFAULT_CONFIG_PATH
-    cfg = read_rig(path)
-    overrides = path.with_name("settings.yaml")  # written by the Settings page
-    if overrides.exists():
-        with open(overrides, "r", encoding="utf-8") as f:
-            cfg = _merge(cfg, yaml.safe_load(f) or {})
-    last = path.with_name("session.yaml")  # last values used in the app (written on close)
-    if session and last.exists():
-        with open(last, "r", encoding="utf-8") as f:
-            cfg = _merge(cfg, yaml.safe_load(f) or {})
+    cfg = _merge(read_rig(path), read_yaml(path.with_name("settings.yaml")))  # written by the Settings page; limits are in it, so it is never left out
+    if session:
+        cfg = _merge(cfg, _last_used(path.with_name("session.yaml"), cfg))
     cfg["_path"] = str(path)
     return complete(apply_lab(cfg, path))
 
 
+def _last_used(file: Path, cfg: dict) -> dict:
+    """The last values used in the app, written on close. A damaged file is put aside: only what was last entered is missing then."""
+    try:
+        data = read_yaml(file)
+        if wrong := [k for k, v in data.items() if isinstance(cfg.get(k), (dict, list)) and not isinstance(v, type(cfg[k]))]:
+            raise ValueError(f"{file} cannot be read: '{wrong[0]}' has the wrong form.")
+        return data
+    except ValueError as error:
+        from . import journal
+        aside = file.with_name(f"{file.stem}_damaged{file.suffix}")
+        journal.write("WARN", f"{error} The values that were used last are not known; the file is kept as {aside.name}.")
+        try:
+            replace(file, aside)
+        except OSError:
+            pass
+        return {}
+
+
 SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "storage", "display", "session_info", "psf", "recorder",
                 "feedback", "perturbation", "playback", "stim", "seal", "protocol", "command", "event_detectors", "closed_loop",
-                "fiber", "miniscope", "photometry", "tracking", "training", "save", "exposure_ms")
-
-
-SESSION_KEYS += ("brain", "save_folders",  # of the sources with a folder of their own, see files.raw_folder
-                 "lick_training", "behaviour_events",
-                 "file_ending")  # what a board for electrodes records
+                "fiber", "miniscope", "photometry", "tracking", "training", "save", "exposure_ms",
+                "brain", "save_folders",  # of the sources with a folder of their own, see files.raw_folder
+                "lick_training", "behaviour_events",
+                "file_ending")  # what a board for electrodes records
 
 
 def save_overrides(cfg: dict, sections: dict) -> Path:
@@ -777,10 +811,7 @@ def save_overrides(cfg: dict, sections: dict) -> Path:
         from .profiles import update
         return update(cfg, sections)
     path = Path(cfg.get("_path") or DEFAULT_CONFIG_PATH).with_name("settings.yaml")
-    data = {}
-    if path.exists():
-        with open(path, "r", encoding="utf-8") as f:
-            data = yaml.safe_load(f) or {}
+    data = read_yaml(path)
     data.update(copy.deepcopy(sections))
     return write_text(path, yaml.safe_dump(data, sort_keys=False))
 

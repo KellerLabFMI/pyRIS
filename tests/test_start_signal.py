@@ -176,9 +176,9 @@ def test_images_belong_to_the_recording_by_the_time_of_the_edges(name, tmp_path)
     assert not any(m[0] == "error" for m in told)
 
 
-def test_the_camera_records_with_the_recorder_beside_it(name, tmp_path):
+def test_the_camera_records_with_the_recorder_beside_it(name, tmp_path, monkeypatch):
     for library in ("av", "onnxruntime"):
-        pytest.importorskip(library, reason="uv sync --extra behaviour")
+        pytest.importorskip(library, reason="uv sync --extra behaviour-camera")
     from pyris.engine.behaviour.engine import BehaviourEngine
     aux, eye = copy.deepcopy(AUXREC), copy.deepcopy(BEHAVIOUR)
     for cfg in (aux, eye):
@@ -188,6 +188,7 @@ def test_the_camera_records_with_the_recorder_beside_it(name, tmp_path):
     eye["hardware"].update(trigger_in="recorder-start-signal", pulse_in="none")
     eye["training"]["labels_folder"] = str(tmp_path / "labels")
     camera = BehaviourEngine(eye)
+    monkeypatch.setattr(AuxRecEngine, "PROCESS", False)
     recorder = AuxRecEngine(aux)
     try:
         camera.wait_ready()
@@ -214,6 +215,7 @@ def test_a_recorder_that_cannot_tell_records_all_the_same(name, tmp_path, monkey
     cfg = copy.deepcopy(AUXREC)
     cfg.update(save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0, _start_signal=name)
     cfg["simulation"].update(first_s=2.0, high_s=3.0, period_s=60.0, speed=10.0)
+    monkeypatch.setattr(AuxRecEngine, "PROCESS", False)
     e = AuxRecEngine(cfg)
     try:
         e.wait_ready()

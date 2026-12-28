@@ -53,7 +53,7 @@ def until(done, what: str, timeout_s: float = 60) -> None:
 
 
 def copy_ephys_setups() -> None:
-    """The page ePhys opens copies of the ePhys setups: the last settings beside the real ones stay as they are."""
+    """The page ephys opens copies of the ephys setups: the last settings beside the real ones stay as they are."""
     from pyris.engine.ephys import host
     known = {}
     for name, rig in host.setups().items():
@@ -165,7 +165,7 @@ class Program:
     def record(self, duration_s: float, wait: float) -> None:
         self.w.duration.setValue(duration_s)
         self.w._update_timing()
-        until(self.w.rec_btn.isEnabled, "the devices")  # it waits for the ePhys, too
+        until(self.w.rec_btn.isEnabled, "the devices")  # it waits for the ephys, too
         self.w.rec_btn.click()
         until(lambda: self.engine.state == "recording", "the recording")
         pump(wait)
@@ -361,10 +361,9 @@ def other_pages(p: Program) -> None:
     p.shot("recordings")
 
     p.page("Devices", 1.5)
-    rows = w.devices.tests.rows
     for key in ("led:0", "recording"):
-        rows[key].button.click()
-    until(lambda: rows["recording"].on and rows["led:0"].on, "the test outputs")
+        w.engine.set_output(key, True)
+    until(lambda: {o["key"] for o in w.engine.outputs() if o["on"]} >= {"led:0", "recording"}, "the test outputs")
     pump(1.5)  # the device cards follow once a second
     p.shot("devices")
     w.devices.tests.all_off()
@@ -1029,6 +1028,147 @@ def twophoton_scan_head(shots: Path) -> None:
         p.close()
 
 
+def twophoton_fret(shots: Path) -> None:
+    """The ratio of two channels, live, and the recovery of a bleached cell."""
+    from pyris.engine.opto import OptoTarget
+    from pyris.engine.twophoton import fret
+    from pyris.engine.twophoton.head import nominal_calibration
+    from pyris.gui.twophoton.frap_window import FrapDialog, event_of
+
+    def change(sensor):
+        def set_up(rig):
+            rig["hardware"]["opto_scan_head"] = True
+            rig["fret"], rig["frap"] = {"offered": True}, {"offered": True}
+            rig["simulation"].update({"fret": 0.4, "leak": 0.15, "zero": [120.0, 35.0]} if sensor else {"bleach_per_mj": 1.0, "recovery_s": 3.0, "scan_head": [0, 1, 0, 0]})
+        return set_up
+    p = TwoPhoton(shots, change=change(True))
+    try:
+        w, e = p.w, p.engine
+        p.go(z_fine=150.0)
+        p.live(2)
+        p.regions_on_cells(4)
+        w.fret_btn.click()
+        e.fret.measure("zero")
+        until(lambda: not e.fret.busy, "the zero")
+        for key, value in (("leak", 0.15), ("back", 0.0)):
+            e.cfg["fret"][key] = {**fret.as_measured(value, *e.fret.now()), "donor": 0, "acceptor": 1}
+        pump(12)
+        p.shot("twophoton_fret", w.fret)
+        w.fret.close()
+    finally:
+        p.close()
+    p = TwoPhoton(shots, change=change(False))
+    try:
+        w, e = p.w, p.engine
+        e.calibration = nominal_calibration(e.cfg)
+        p.go(z_fine=150.0)
+        p.live(2)
+        p.regions_on_cells(3)
+        w._stop()
+        p.idle()
+        cell, regions = e.regions[0], list(e.regions)
+        w.opto.plan.targets = [OptoTarget("Cell", "circle", float(cell.x), float(cell.y), radius=6, fill="spiral", spacing_px=3, aspect=float(cell.aspect))]
+        e.cfg["frap"].update(before_s=5.0, after_s=20.0, pulse_ms=50.0, passes=3, power_mw=15.0)
+        d = FrapDialog(e.cfg, ["Cell"], w)
+        d.show()
+        p.shot("twophoton_frap_dialog", d)
+        d.close()
+        event = event_of(e.cfg["frap"], ["Cell"], float(e.cfg["galvo"]["settle_us"]))
+        w.opto.plan.events = [event]
+        w.opto.refresh()
+        w._frap_planned(event.end_s() + 20)
+        p.record(1)
+        p.idle()
+        p.page("Playback")
+        view = w.playback
+        until(lambda: view._rec is not None and view.frap_btn.isVisible(), "the recording", 20)
+        x0, y0 = view._rec.movies[0].sensor_region()[:2]
+        view.regions = [dataclasses.replace(r, x=r.x - x0, y=r.y - y0, corners=()) for r in regions]
+        view._regions_changed()
+        view.frap_btn.click()
+        f = view.frap_window
+        f.reference.setCurrentIndex(2)
+        until(lambda: f.fits, "the fit", 60)
+        p.shot("twophoton_frap", f)
+        f.close()
+    finally:
+        p.close()
+
+
+def twophoton_one_beam(shots: Path) -> None:
+    """Two galvos with a Pockels cell on their board: two lasers in turn, and stimulation with the imaging beam."""
+    from pyris.engine.opto import OptoTarget, StimEvent
+
+    def set_up(rig):
+        rig.setdefault("rig", {})["made_in_pyris"] = True
+        rig["hardware"].update(scanner="ni-galvos", digitizer="ni-analog-pmts", power="conoptics-pockels", laser="imaging-beam", opto=True)
+        rig.setdefault("scan", {}).update(mirrors="galvo_galvo", mirror_types=["resonant_galvo", "galvo_galvo"], pixels=256, lines=256, flyback_lines=10, pixel_us=1.0, turn_us=100.0)
+        rig.setdefault("scanner", {}).update(galvo_x="ao0", galvo_y="ao1", piezo="")
+        rig.setdefault("power", {}).update(timed=True, analog_line=f"{rig['scanner'].get('device', 'Dev1')}/ao3", mw_at_full={930: 100.0})
+        rig["second_laser"] = {"present": True, "nm": 1040, "mw_at_full": 60.0, "analog_line": rig["power"]["analog_line"][:-1] + "2"}
+        rig.setdefault("laser", {}).update(beam="imaging", power_control="analog", max_power_mw=50.0)
+        rig["simulation"].update(fret=0.4, donor=1.0, direct=0.1)
+    p = TwoPhoton(shots, change=set_up)
+    try:
+        w, e = p.w, p.engine
+        p.go(z_fine=150.0)
+        w.laser.turns.click()
+        e.set_second_power(15)
+        p.live(2)
+        p.shot("twophoton_two_lasers", w.laser)
+        p.regions_on_cells(3)
+        w.laser.turns.click()
+        w._stop()
+        p.idle()
+        w.opto.plan.targets = [OptoTarget(f"Spine {k + 1}", "point", float(r.x), float(r.y)) for k, r in enumerate(e.regions)]
+        w.opto.plan.events = [StimEvent(1.0, ["Spine 1"], pulse_ms=2, freq_hz=10, n_pulses=10, power_mw=20), StimEvent(3.0, ["Spine 1", "Spine 2", "Spine 3"], pulse_ms=2, freq_hz=5, n_pulses=5, power_mw=20)]
+        w.opto.refresh()
+        p.page("Stim")
+        pump(1)
+        p.shot("twophoton_imaging_beam_stimulation")
+    finally:
+        p.close()
+
+
+def twophoton_holograms(shots: Path) -> None:
+    """A light modulator in the path of the opto laser: all targets of an event at the same time."""
+    from pyris.engine.calibration import calibrate, grid_points
+    from pyris.engine.opto import OptoTarget, StimEvent
+    from pyris.engine.twophoton import head, slm
+
+    def set_up(rig):
+        rig.setdefault("rig", {})["made_in_pyris"] = True
+        rig["hardware"].update(slm="meadowlark-slm-1024", laser="uncaging-laser", opto=True)
+        rig.setdefault("laser", {}).update(name="Stimulation laser", power_control="analog", analog_line="ao2", mw_at_full=300.0, max_power_mw=200.0, wavelength_nm=1040)
+        rig["slm"] = {"focal_mm": 9.0}
+    p = TwoPhoton(shots, change=set_up)
+    try:
+        w, e = p.w, p.engine
+        um = grid_points((0.0, 0.0), 100.0, 5)
+        marks = [{"x": x, "y": y, "sx": x, "sy": y, "snr": 99.0, "amp": 1.0} for x, y in slm.simulated_field(e.cfg, um).tolist()]
+        fit = calibrate(um, [marks], 0, "poly2", 1.0)
+        fit.made_with = head.geometry(e.cfg)
+        e.set_calibration(fit)
+        p.go(z_fine=150.0)
+        p.live(2)
+        p.regions_on_cells(8)
+        w._stop()
+        p.idle()
+        optics, plan = slm.Optics.of(e.cfg), w.opto.plan
+        at = [(float(r.x), float(r.y)) for r in e.regions]
+        near = [xy for xy, place in zip(at, fit.pixels_to_volts(at)) if not slm.problem_at(e.cfg, optics, place)]
+        plan.targets = [OptoTarget(f"Cell {k + 1}", "point", *xy) for k, xy in enumerate(near[:6])]
+        names = [t.name for t in plan.targets]
+        plan.events = [StimEvent(1.0, names[:3], pulse_ms=10, freq_hz=20, n_pulses=10, power_mw=5), StimEvent(3.0, names[3:], pulse_ms=10, freq_hz=20, n_pulses=10, power_mw=5),
+                       StimEvent(6.0, names, pulse_ms=10, freq_hz=20, n_pulses=10, power_mw=5)]
+        w.opto.refresh()
+        p.page("Stim")
+        pump(1)
+        p.shot("twophoton_holograms")
+    finally:
+        p.close()
+
+
 def _training(w, shots: Path) -> None:
     """The page Training while a mouse learns to lick for one of two gratings. The lines are examples."""
     from pyris.engine.licks.settings import KIND
@@ -1061,7 +1201,7 @@ def auxrec(shots: Path) -> None:
     cfg.update(_simulate=True, save_folder=str(WORK / "auxrec"), test_stack_id_folder=str(WORK / "aux_ids"))
     cfg["simulation"].update(first_s=2, high_s=5, period_s=8)
     w = AuxRecWindow(AuxRecEngine(cfg))
-    w._auto = False  # its first recording begins when the page ePhys listens too
+    w._auto = False  # its first recording begins when the page ephys listens too
     w.show()
     try:
         until(lambda: w.engine.state == "idle" and all(g.engine.state == "live" for g in w.guests if hasattr(g, "connecting")), "the boards", 90)
@@ -1184,7 +1324,7 @@ def ephys_electrodes(shots: Path) -> None:
         sync.button.click()
         until(lambda: sync.on, "the output")
         w.grab().save(str(shots / "ephys_devices.png"))
-        w.show_page("ePhys")
+        w.show_page("Ephys")
         w.listen_btn.click()
         until(lambda: w.engine.listening and w.source.measure_btn.isEnabled(), "the electrodes")
         w.source.measure_btn.click()
@@ -1202,7 +1342,7 @@ def ephys_electrodes(shots: Path) -> None:
 
 
 def ephys_page(shots: Path) -> None:
-    """The page ePhys of the widefield program, with names in the list of pages, while both record."""
+    """The page ephys of the widefield program, with names in the list of pages, while both record."""
     p = Program(WORK / "rig2-wf-1c", shots, lambda rig: rig.update(ephys={"rig2-wf-1c": "imaging", "rig4-ephys": "aux", "xdaq-lfp": "imaging"}))
     guest = p.w.guests[0]
     try:
@@ -1211,7 +1351,7 @@ def ephys_page(shots: Path) -> None:
         p.w.duration.setValue(12)
         p.w._record(asked=True)
         until(lambda: guest.engine.state == "recording", "the recording")
-        p.page("ePhys", 5.5)
+        p.page("Ephys", 5.5)
         p.shot("ephys_page")
         p.idle()
         until(lambda: all(g.engine.state == "live" for g in p.w.guests), "the end of the recording of the electrodes")
@@ -1220,7 +1360,7 @@ def ephys_page(shots: Path) -> None:
 
 
 def playback_ephys(shots: Path) -> None:
-    """Playback of made-up images with a made-up cell of the ePhys program: its potential over the image trace, and the injected current over the potential."""
+    """Playback of made-up images with a made-up cell of the ephys program: its potential over the image trace, and the injected current over the potential."""
     from pyris.engine.ephys.oefile import StreamWriter
     from pyris.engine.playback import Region
     from pyris.engine.widfile import WidWriter
@@ -1438,7 +1578,7 @@ def ephys_dbs(shots: Path) -> None:
         until(lambda: w.engine.state == "recording", "the recording")
         pump(4)
         w.grab().save(str(shots / "ephys_dbs.png"))
-        w.show_page("ePhys")
+        w.show_page("Ephys")
         w.parts.setCurrentIndex(w.part_names.index("Closed loop"))
         pump(1)
         w.stack.currentWidget().ensureWidgetVisible(w.rules.form)
@@ -2028,7 +2168,7 @@ def triggered(rig: dict) -> None:
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, brain_areas, playback, other_pages, modes, files_and_profiles)),
             "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
-WINDOWS = {f.__name__: f for f in (any_folder, auxrec, behaviour, hologram, stim, triggers, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, playback_camera, playback_responses, four_setups, manipulator, quests, train_models, twophoton,
+WINDOWS = {f.__name__: f for f in (any_folder, auxrec, behaviour, hologram, stim, triggers, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, playback_camera, playback_responses, four_setups, manipulator, quests, train_models, twophoton, twophoton_fret, twophoton_one_beam, twophoton_holograms,
                                    twophoton_images, twophoton_locations, twophoton_power, twophoton_psf, twophoton_miniscope, twophoton_scan_head, twophoton_viewer, vr, vrcontrol)}
 PARTS = (*PROGRAMS, *WINDOWS)
 
@@ -2058,7 +2198,7 @@ def main() -> None:
     apply_plot_style()
     shutil.rmtree(WORK, ignore_errors=True)  # of a run that was interrupted
     from pyris.engine.ephys import host
-    own = host.own_settings  # of the ePhys setups that are pages of other programs: their details and settings would go into the folders of this PC
+    own = host.own_settings  # of the ephys setups that are pages of other programs: their details and settings would go into the folders of this PC
     host.own_settings = lambda *setup: {**own(*setup), "records_folder": str(WORK / "page_records"), "_path": str(WORK / "page.yaml")}
     try:
         shots = WORK / "shots"

@@ -165,7 +165,6 @@ class TrainingState(QtWidgets.QWidget):
 
 class PointsWindow(QtWidgets.QDialog):
     """camera: the ImagePanel with the live image, whose contrast is taken over."""
-    ON_CAMERA = "Still image of the camera"
 
     def __init__(self, engine, camera: ImagePanel, parent=None):
         super().__init__(parent)
@@ -197,6 +196,7 @@ class PointsWindow(QtWidgets.QDialog):
         self.note = theme.Status()
         foot.addWidget(self.note, 1)
         close = QtWidgets.QPushButton("Close")
+        close.setToolTip(theme.CLOSE)
         close.clicked.connect(self.close)
         foot.addWidget(close)
         lay.addLayout(foot)
@@ -281,12 +281,13 @@ class PointsWindow(QtWidgets.QDialog):
     def _build_training(self):
         g = theme.Panel("Train a network with these images")
         self.folder = theme.PathEdit(str(self.engine.cfg["training"]["folder"]))
+        self.folder.explain("The images and the finished network are exchanged through it")
         self.folder.setPlaceholderText("A folder on the NAS")
         self.folder.editingFinished.connect(self._folder_changed)
         g.body.addWidget(theme.form_field("Folder shared with the computer that trains", theme.folder_row(self.folder, self._choose_folder)))
         self.any_direction = QtWidgets.QCheckBox("The animal can face any direction")
-        self.any_direction.setToolTip("For a camera under a transparent floor, or above the animal. In the training the images are turned by any angle.\n"
-                                      "Leave it off if the animal is always seen the same way round: then the network learns that better.")
+        self.any_direction.setToolTip("For a camera under a transparent floor or above the animal: the network learns every angle. Off if the "
+                                      "animal is always seen the same way round")
         self.any_direction.setChecked(bool(self.engine.cfg["training"]["any_direction"]))
         self.any_direction.toggled.connect(lambda on: self.engine.set_training(any_direction=on))
         g.body.addWidget(self.any_direction)
@@ -482,6 +483,7 @@ class PointsWindow(QtWidgets.QDialog):
         known = self.known()
         self.own_name = edit = QtWidgets.QLineEdit()
         edit.setPlaceholderText("Name of the body part")
+        edit.setToolTip("Type a name of your own and press Enter. It is on the list from then on")
         edit.setMinimumWidth(200)
 
         def own():

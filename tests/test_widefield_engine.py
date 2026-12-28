@@ -130,26 +130,29 @@ def test_few_lost_images_do_not(make):
     assert 5 not in seen and seen == sorted(seen) and list(result["lost_in"]) == [result["files"][0]]  # told for the file that lost it
 
 
-def test_a_file_that_cannot_be_finished_ends_the_recording(make):
+def test_details_that_cannot_be_saved_do_not_end_the_recording(make):
     e = make(short_files)
-    e.start_recording(duration_s=20)
-    e.job["parts"][0]["names"]["json"].mkdir()  # its details cannot be written
+    e.start_recording(duration_s=3)
+    job = e.job
+    job["parts"][0]["names"]["json"].mkdir()  # its details cannot be written
     result = e.wait_idle(40)
-    assert any("details could not be saved" in p for p in result["problems"])
-    assert result["cameras"]["camera0"]["received"] < result["frames_planned"]
+    assert any("details could not be saved" in p for p in result["problems"]) and said(e, "the recording goes on", "WARN") and not said(e, "Recording stopped after")
+    assert result["cameras"]["camera0"]["received"] == result["frames_planned"]
+    first, *others = [bool(p["saved"]) for p in job["parts"]]
+    assert not first and len(others) >= 2 and all(others)
     assert e.state == "idle" and e.start_recording(duration_s=0.5) and e.wait_idle(40)["problems"] == []
 
 
 def test_files_that_are_finished_can_be_looked_at_while_it_records(make):
     e = make(short_files)
-    e.start_recording(duration_s=30)  # until it is stopped below, also on a slow computer
+    e.start_recording(duration_s=120)  # until it is stopped below, also on a slow computer
     assert e.finished_files() == [] and e._playback_waits()  # none is complete yet
     poll(e, lambda: len(e.finished_files()) >= 2)
     newest, first = e.finished_files()[-2:]
     assert [first["base"], newest["base"]] == [p["names"]["base"] for p in e.job["parts"][:2]]
     assert set(first["channels"]) == {c["suffix"] for c in e.channels} and Path(first["meta"]).exists()
     assert all(Path(f).exists() for f in first["channels"].values())
-    poll(e, lambda: not e._playback_waits(), 5)
+    poll(e, lambda: not e._playback_waits(), 4 * e.READING_HOLD_S)  # frames that waited for a slow disk hold it for that long
     e.cam_progress[0]["time"] -= 5  # a camera that says nothing any more: nobody may use its disk
     assert e._playback_waits()
     e.stop()
@@ -317,14 +320,17 @@ def test_the_live_view_can_be_switched_off_while_it_records(make):
             n += e.latest_frame(0) is not None
             time.sleep(0.005)
         return n
-    assert shown() >= 3
+    # frames that waited for a slow disk pause the live view for HOLD_S (workers.py), so the first images may take longer than that
+    for _ in range(3):
+        poll(e, lambda: e.latest_frame(0) is not None, 20)
     e.set_live_during_recording(False)
     shown(0.5)  # until the camera has heard it
     assert shown() == 0
     e.set_live_during_recording(True)
     e.limit_live(1)
     shown(0.5)
-    assert 1 <= shown(2.5) <= 4
+    poll(e, lambda: e.latest_frame(0) is not None, 20)
+    assert shown(2.5) <= 4
     e.stop()
     result = e.wait_idle(30)
     assert result["cameras"]["camera0"]["lost"] == 0

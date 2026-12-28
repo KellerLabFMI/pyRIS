@@ -1,8 +1,11 @@
 """The virtual reality: position, sequence of gratings, the shader beside pictures of the present programs, engine and window."""
 
 import copy
+import json
 import math
 import os
+import signal
+import subprocess
 import sys
 import time
 import types
@@ -121,7 +124,7 @@ def painter():
     try:
         import moderngl
     except ImportError:
-        missing("moderngl is not installed (extra vr)")
+        missing("moderngl is not installed (extra vr-screen)")
     for how in ({}, {"backend": "egl"}):
         try:
             context = moderngl.create_standalone_context(require=330, **how)
@@ -208,6 +211,38 @@ def test_unusable_settings_are_not_shown(engine):
     with pytest.raises(ValueError):
         engine.start()
     assert engine.state == "idle"
+
+
+PROGRAM = """
+import json, sys, time
+from pyris.engine.vr.engine import VREngine
+if __name__ == "__main__":
+    e = VREngine(json.loads(sys.argv[1]))
+    while e.starting:
+        time.sleep(0.01)
+    if not e.device_error:
+        e.start()
+    print(e.process.pid, e.device_error, flush=True)
+    time.sleep(60)
+"""
+
+
+@pytest.mark.parametrize("screen", [True, False])
+def test_the_picture_ends_when_the_program_with_the_window_is_killed(screen):
+    """Otherwise it stays on the screens, and the next pyRIS gets neither them nor the board. Without a screen the process waits for a command."""
+    cfg = copy.deepcopy(VR)
+    if not screen:
+        cfg["hardware"]["vr_screen"] = "no such screen"
+    program = subprocess.Popen([sys.executable, "-c", PROGRAM, json.dumps(cfg)], stdout=subprocess.PIPE, text=True)
+    pid, problem = program.stdout.readline().strip().partition(" ")[::2]
+    assert bool(problem) != screen
+    program.kill()
+    program.wait()
+    try:
+        program.communicate(timeout=20)  # its output is open as long as one of its processes lives
+    except subprocess.TimeoutExpired:
+        os.kill(int(pid), signal.SIGTERM)
+        raise
 
 
 def test_a_process_that_is_gone_is_told(engine):

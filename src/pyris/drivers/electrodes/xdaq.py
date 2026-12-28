@@ -47,6 +47,10 @@ UNITS = {"amp": "uV", "dc": "mV", "adc": "V"}
 NO_DATA_S = 3.0
 LIST = 128  # commands: createCommandListRegisterConfig of pyxdaq
 READ_NEGATIVE, READ_POSITIVE = 85, 101  # where in it the currents of the electrodes are read back
+READ_STEP, READ_BIAS = 74, 75  # and registers 34 and 35, which make the size of a step
+STEP_REGISTERS = {  # step in uA -> what they have to hold (Intan, data sheet of the RHS2116): three numbers and the bias
+    0.01: (64, 19, 3, 6), 0.02: (40, 40, 1, 7), 0.05: (64, 40, 0, 7), 0.1: (30, 20, 0, 7), 0.2: (25, 10, 0, 8), 0.5: (101, 3, 0, 9), 1: (98, 1, 0, 10),
+    2: (94, 0, 0, 11), 5: (38, 0, 0, 14), 10: (15, 0, 0, 15)}
 TRIGGERS = 8  # that a program can switch
 END_S = 0.005  # for the last command to the headstage, that ends the current
 
@@ -265,7 +269,7 @@ class Xdaq(CountedBoard):
         for (column, chip), numbers in currents.items():
             self._set_currents(chip, numbers, steps.get((column, chip)))
         if currents:
-            self._check_currents({column: numbers for (column, _), numbers in currents.items()})
+            self._check_currents({column: numbers for (column, _), numbers in currents.items()}, {column: step for (column, _), step in steps.items()})
         self._sites = sites
 
     def _set_currents(self, number: int, numbers: dict[int, int], step_ua: float | None) -> None:
@@ -283,21 +287,26 @@ class Xdaq(CountedBoard):
         finally:
             x.enable_auxcmd_on_stream("all")
 
-    def _check_currents(self, wanted: dict[int, dict[int, int]]) -> None:
-        """Are they in every chip as they should be, and 0 in all the others? wanted: column of a chip: {electrode: steps}"""
+    def _check_currents(self, wanted: dict[int, dict[int, int]], step_ua: dict[int, float]) -> None:
+        """Are they in every chip as they should be, and 0 in all the others? wanted: column of a chip: {electrode: steps}. step_ua: of the chips that give current.
+        A wrong size of the step would be another current, up to 1000 times as much."""
         back = self._run_list(self._chip().createCommandListRegisterConfig(update_stim=False, readonly=True))
         for column in range(back.shape[1]):
             steps = [wanted.get(column, {}).get(e, 0) for e in range(CHIP)]
             for at in (READ_NEGATIVE, READ_POSITIVE):
-                if back[at:at + CHIP, column].tolist() != steps:
+                if (back[at:at + CHIP, column] & 0xFF).tolist() != steps:
                     raise RuntimeError("The headstage has not taken the currents.")
+            if column in step_ua:
+                one, two, three, bias = next(v for k, v in STEP_REGISTERS.items() if abs(k / step_ua[column] - 1) < 1e-6)
+                if (int(back[READ_STEP, column]), int(back[READ_BIAS, column])) != (one | two << 7 | three << 13, bias | bias << 4):
+                    raise RuntimeError("The headstage has not taken the size of the steps of the current.")
 
     def _run_list(self, commands) -> np.ndarray:
-        """Send these commands once to the chips. Returns the lower half of each answer [commands x chips]."""
+        """Send these commands once to the chips. Returns the lower 16 bits of each answer [commands x chips]."""
         self.xdaq.stim.disable()  # otherwise the headstage gets the commands of the stimulator, and not this list
         self.xdaq.upload_auxcmd(commands, 0, 0)
         self.xdaq.set_auxcmd_length(0, 0, len(commands) - 1)
-        return self.xdaq.acquire_samples(LIST).aux[:, 0, :, 0] & 0xFF
+        return self.xdaq.acquire_samples(LIST).aux[:, 0, :, 0]
 
     def switch(self, site, on) -> None:
         self.xdaq.stim.trigger(site, on)

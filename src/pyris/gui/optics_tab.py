@@ -4,6 +4,7 @@ whether the current channels suit them. All numbers come from engine/optics.py."
 from __future__ import annotations
 
 import copy
+import itertools
 import shutil
 from pathlib import Path
 
@@ -64,18 +65,23 @@ class OpticsTab(QtWidgets.QWidget):
         f = theme.body_layout(p, QtWidgets.QFormLayout)
         row = QtWidgets.QHBoxLayout()
         self.scope_box = QtWidgets.QComboBox()
+        self.scope_box.setToolTip("The light path that is shown and calculated. A setup can have several")
         self.scope_box.currentIndexChanged.connect(self._scope_changed)
         row.addWidget(self.scope_box, 1)
         for text, fn in (("Copy", self._copy_scope), ("Rename", self._rename_scope), ("Delete", self._delete_scope)):
             b = QtWidgets.QPushButton(text)
+            b.setToolTip({"Copy": "Another light path that starts as a copy of this one", "Rename": "Another name for this light path",
+                          "Delete": "Deletes this light path. The microscope itself is not changed"}[text])
             b.clicked.connect(fn)
             row.addWidget(b)
         f.addRow("Setup", row)
         self._add_laser_rows(f)
         self.laser_nm = QtWidgets.QDoubleSpinBox()
+        self.laser_nm.setToolTip("Wavelength of the stimulation laser, for the opsin and for light that leaks into the cameras")
         self.laser_nm.setRange(0, 1100)
         self.laser_nm.setDecimals(0)
         self.laser_nm.setSuffix(" nm")
+        theme.word_at_lowest(self.laser_nm, "Not entered")
         self.laser_nm.editingFinished.connect(self._paths_edited)
         if has_opto(self.cfg):
             f.addRow("Opto laser", self.laser_nm)
@@ -87,10 +93,11 @@ class OpticsTab(QtWidgets.QWidget):
         v.addWidget(theme.label("Bands as 500-550 or 525/50, several separated by commas. A dichroic transmits "
                                 "above its edge and reflects below. OD is the blocking outside the bands.", wrap=True))
         self.table = QtWidgets.QTableWidget()
-        tables.set_up(self.table, ("Name", "Type", "Bands / edge (nm)", "T max", "OD"), ("T max", "OD"), count=True)
+        tables.set_up(self.table, ("Name", "Type", "Bands (nm)", "T max", "OD"), ("T max", "OD"), count=True)
+        self.table.horizontalHeaderItem(2).setToolTip("What it lets through. Of a dichroic, longpass or shortpass: its edge")
         hh = self.table.horizontalHeader()
         hh.setSectionResizeMode(2, QtWidgets.QHeaderView.ResizeMode.Stretch)
-        for col, w in ((0, 175), (1, 115), (3, 55), (4, 45)):
+        for col, w in ((0, 116), (1, 106), (3, 50), (4, 38)):
             self.table.setColumnWidth(col, w)
         self.table.setMinimumHeight(220)
         self.table.itemChanged.connect(self._table_edited)
@@ -99,6 +106,8 @@ class OpticsTab(QtWidgets.QWidget):
         for text, fn in (("Add", self._add_component), ("Delete", self._delete_component),
                          ("Import measured CSV…", self._import_component)):
             b = QtWidgets.QPushButton(text)
+            b.setToolTip({"Add": "A new row for a filter or dichroic", "Delete": "Deletes the chosen filter or dichroic"}.get(
+                text, "A measured curve from a file with two columns: wavelength in nm and transmission"))
             b.clicked.connect(fn)
             row.addWidget(b)
         v.addLayout(row)
@@ -117,7 +126,7 @@ class OpticsTab(QtWidgets.QWidget):
 
         # --- right: spectra and assessment
         rows = columns.add(Borders(UP, "rows"), share=1)
-        upper = rows.add(mark(QtWidgets.QWidget(), "Light path and spectra"), share=3)
+        upper = rows.add(mark(QtWidgets.QWidget(), "Light path and spectra"), share=2)
         rl = QtWidgets.QVBoxLayout(upper)
         rl.setContentsMargins(0, 0, 0, 0)
         rl.setSpacing(8)
@@ -129,9 +138,7 @@ class OpticsTab(QtWidgets.QWidget):
         self.reset.add(self.plot)
         self._whole()
         self.legend = ToggleLegend(self.plot)
-        self.view_bar = QtWidgets.QTabBar()
-        self.view_bar.setDrawBase(False)
-        self.view_bar.setExpanding(False)
+        self.view_bar = theme.Tabs()
         for name in ("Channels", "Light path", "Ray diagram", "Spectrum explorer"):
             self.view_bar.addTab(name)
         self.view_stack = QtWidgets.QStackedWidget()
@@ -182,7 +189,7 @@ class OpticsTab(QtWidgets.QWidget):
         rs.setWidgetResizable(True)
         rs.setWidget(self.report)
         av.addWidget(rs)
-        rows.add(p, share=2)
+        rows.add(p, share=1)
 
         self._fill_scopes()
 
@@ -263,7 +270,7 @@ class OpticsTab(QtWidgets.QWidget):
         self._fill_scopes()
 
     def _rename_scope(self):
-        name, ok = QtWidgets.QInputDialog.getText(self, "Rename set-up", "Name", text=self.scope["name"])
+        name, ok = QtWidgets.QInputDialog.getText(self, "Rename setup", "Name", text=self.scope["name"])
         name = name.strip()
         if ok and name and name not in {x["name"] for x in self.optics["microscopes"]}:
             self.scope["name"] = name
@@ -284,8 +291,11 @@ class OpticsTab(QtWidgets.QWidget):
         self.table.setRowCount(len(comps))
         for r, c in enumerate(comps):
             comp = om.Component.from_dict(c)
-            self.table.setItem(r, 0, QtWidgets.QTableWidgetItem(comp.name))
+            name = QtWidgets.QTableWidgetItem(comp.name)
+            name.setToolTip(comp.name)
+            self.table.setItem(r, 0, name)
             box = QtWidgets.QComboBox()
+            box.setToolTip("What kind of filter it is. It decides how Bands or edge is read")
             box.addItems(TYPES)
             box.setCurrentText(comp.type if not comp.measured else "measured")
             box.currentTextChanged.connect(lambda _t, r=r: self._table_edited(None))
@@ -297,6 +307,7 @@ class OpticsTab(QtWidgets.QWidget):
             else:
                 spec = ", ".join(f"{a:g}-{b:g}" for a, b in comp.bands)
             item = QtWidgets.QTableWidgetItem(spec)
+            item.setToolTip(spec)
             if comp.measured:
                 item.setFlags(item.flags() & ~QtCore.Qt.ItemFlag.ItemIsEditable)
             self.table.setItem(r, 2, item)
@@ -324,15 +335,14 @@ class OpticsTab(QtWidgets.QWidget):
                 if typ == "measured":
                     if not c.get("measured"):
                         raise ValueError("import a CSV for a measured filter")
-                elif c.get("measured") and typ != c.get("type"):
-                    new.pop("measured", None)
-                    new["type"] = typ
                 else:
                     new["type"] = typ
+                    if new.pop("measured", None):
+                        spec = ""  # it says how many points were measured
                     if typ in ("longpass", "shortpass", "dichroic"):
                         new["edge"] = float(spec.split("-")[0].split("/")[0]) if spec else 500.0
                         new.pop("bands", None)
-                    elif not c.get("measured"):
+                    else:
                         new["bands"] = om.parse_bands(spec) if spec else [[500, 550]]
                         new.pop("edge", None)
                 comps[r] = new
@@ -407,8 +417,9 @@ class OpticsTab(QtWidgets.QWidget):
         self.refresh()
 
     # ------------------------------------------------------------------ light paths
-    def _combo(self, current, items):
+    def _combo(self, current, items, tip="The part at this place in the light path, from the table of filters and dichroics"):
         box = QtWidgets.QComboBox()
+        box.setToolTip(tip)
         box.addItems([NONE] + items)
         box.setCurrentText(current if current in items else NONE)
         box.currentTextChanged.connect(self._paths_edited)
@@ -440,6 +451,7 @@ class OpticsTab(QtWidgets.QWidget):
             for k, step in enumerate([cp, *(cp.get("more") or []), *[{}] * n][:n]):  # one after the other, as the light meets them
                 sp = self._combo(step.get("splitter"), names)
                 use = QtWidgets.QComboBox()
+                use.setToolTip("Whether the light for this camera goes through the splitter or is reflected by it")
                 use.addItems(["transmit", "reflect"])
                 use.setCurrentText(step.get("splitter_use") or "transmit")
                 use.currentTextChanged.connect(self._paths_edited)
@@ -486,12 +498,14 @@ class OpticsTab(QtWidgets.QWidget):
         self.dye_boxes = {}
         for ch in self.channels():
             b = QtWidgets.QComboBox()
+            b.setToolTip("The indicator or dye that this channel shows. Its spectra give the signal and the crosstalk")
             b.addItems([NONE] + fl)
             b.setCurrentText(chosen.get(ch["suffix"]) or NONE)
             b.currentTextChanged.connect(self._sample_edited)
             self.dye_boxes[ch["suffix"]] = b
             self.sample_form.addRow(self._channel_words(ch), b)
         self.opsin_box = QtWidgets.QComboBox()
+        self.opsin_box.setToolTip("The opsin in the sample: how much the imaging light excites it is calculated")
         self.opsin_box.addItems([NONE] + ops)
         self.opsin_box.setCurrentText(sample.get("opsin") or NONE)
         self.opsin_box.currentTextChanged.connect(self._sample_edited)
@@ -538,6 +552,14 @@ class OpticsTab(QtWidgets.QWidget):
         self._fill_sample()
         self.refresh()
 
+    def _place_for(self, folder: Path, path: Path, name: str) -> Path:
+        """Its own name, or with a number behind it if that file belongs to another spectrum."""
+        others = {Path(x["file"]).name.lower() for x in self.optics.get("imported_spectra", []) if x["name"] != name}
+        for k in itertools.count(1):
+            dest = folder / (path.name if k == 1 else f"{path.stem}_{k}{path.suffix}")
+            if dest.name.lower() not in others or dest.is_file() and dest.read_bytes() == path.read_bytes():
+                return dest
+
     def _import_dye(self):
         path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Spectrum (CSV: wavelength, excitation, emission)", "",
                                                         "CSV or text (*.csv *.txt *.tsv);;All files (*)")
@@ -554,7 +576,7 @@ class OpticsTab(QtWidgets.QWidget):
             om.dye_from_csv(path, name.strip(), kind)
             dest_dir = resolve_path(self.cfg, "config/spectra")
             dest_dir.mkdir(parents=True, exist_ok=True)
-            dest = dest_dir / Path(path).name
+            dest = self._place_for(dest_dir, Path(path), name.strip())
             if Path(path).resolve() != dest.resolve():
                 shutil.copyfile(path, dest)
         except Exception as error:
@@ -571,7 +593,7 @@ class OpticsTab(QtWidgets.QWidget):
             self._apply_live(force=True)
 
     def channels_changed(self):
-        """Called by the main window when the channel set-up changes."""
+        """Called by the main window when the channel setup changes."""
         self._fill_sample()
         self.refresh()
 
@@ -668,7 +690,7 @@ class OpticsTab(QtWidgets.QWidget):
         self.view_bar.setCurrentIndex(self.view_stack.indexOf(self.explorer))
 
     def _ray_start(self) -> tuple[list[dict], list[str]]:
-        """The ray diagram until the user changes it, and what is missing there: made from the light path of this set-up."""
+        """The ray diagram until the user changes it, and what is missing there: made from the light path of this setup."""
         return ray_start.widefield(self.cfg, self.optics, self.channels())
 
     def _rays_changed(self, elements):
@@ -696,7 +718,7 @@ class OpticsTab(QtWidgets.QWidget):
         try:
             res = self._evaluate()
         except Exception as error:
-            self.report.set_error(f"Cannot assess this set-up: {error}")
+            self.report.set_error(f"Cannot assess this setup: {error}")
             return
         self.plot.clear()
         self.legend.clear()

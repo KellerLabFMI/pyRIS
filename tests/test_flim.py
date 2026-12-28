@@ -263,7 +263,6 @@ def test_a_file_of_photons(tmp_path):
     w = ptu.PtuWriter(path, unit, {"pixels": 750, "lines": 400, "segments": []})
     w.write(records[:10])
     w.write(records[10:])
-    w.f.flush()
     assert sum(len(r) for r in ptu.read_records(path)) == 3_000_000  # as after a crash
     w.close({"pixels": 750, "lines": 400, "segments": [[0, 5, None]]}, 12.5e-9)
     tags, _ = ptu.read_header(path)
@@ -548,7 +547,7 @@ def window(tmp_path, request):
     w = TwoPhotonWindow(e)
     w.show()
 
-    def wait(true, seconds=20):
+    def wait(true, seconds=120):  # wide: see until()
         end = time.monotonic() + seconds
         while not true():
             assert time.monotonic() < end
@@ -610,6 +609,7 @@ def test_the_window_shows_one_depth_of_the_lens(window):
     f.plane.activated.emit(2)
     wait(lambda: f.saved and f.saved[0].info["plane"] == 1)
     assert 0 < f.saved[0].counts.sum() < 0.5 * whole and e.flim.plane == 1
+    wait(f.live_btn.isEnabled)  # at the next tick of the window; a click before does nothing
     f.live_btn.click()
     e.start_live()
     wait(lambda: e.flim.view is not None and e.flim.view.info["plane"] == 1 and f.depth_btn.isEnabled())

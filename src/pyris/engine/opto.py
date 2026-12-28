@@ -27,6 +27,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 
+from .galvo_steps import Steps, divide
 from .laser import shortest_pulse_us, shutter_ms
 from .savefile import write_text
 
@@ -46,6 +47,7 @@ class OptoTarget:
     fill: str = "center"
     spacing_px: float = 20.0
     aspect: float = 1.0  # height / width in pixels of what is round or square in the tissue (two-photon: pixels are not square)
+    z_um: float = 0.0  # below the imaging plane; only a hologram reaches other depths
 
     def points(self) -> list[tuple[float, float]]:
         if self.aspect == 1.0:
@@ -206,6 +208,11 @@ def expand(plan: OptoPlan, calibration, rate_hz: float, galvo_cfg: dict, laser_c
     except ValueError as error:
         return PulseTable.empty(), [str(error)]
     analog = laser_cfg.get("power_control", "usb") == "analog"
+    try:
+        steps = Steps.of(galvo_cfg, laser_cfg, rate_hz)
+    except ValueError as error:
+        return PulseTable.empty(), [str(error)]
+    one_step = settle
 
     on, off, gt, gv, pt, pp, log = [], [], [], [], [], [], []
     powers = set()
@@ -229,11 +236,13 @@ def expand(plan: OptoPlan, calibration, rate_hz: float, galvo_cfg: dict, laser_c
             errors.append(f"{tag}: a target point needs more than ±{limit} V on the galvos (outside the scan field).")
             continue
         if not 0 <= ev.power_mw <= max_mw:  # nor what is not a number
-            errors.append(f"{tag}: power {ev.power_mw} mW is outside 0..{max_mw} mW (max in config).")
+            errors.append(f"{tag}: power {ev.power_mw} mW is outside 0..{max_mw:g} mW. {laser_cfg.get('why') or '(max in config)'}")
             continue
-        if ev.freq_hz <= 0 or ev.n_pulses < 1:
-            errors.append(f"{tag}: frequency and number of pulses must be positive.")
+        if not (0 < ev.freq_hz < np.inf and 0 < ev.pulse_ms < np.inf and ev.n_pulses >= 1):  # nor what is not a number
+            errors.append(f"{tag}: frequency, length and number of pulses must be positive.")
             continue
+        # from point to point, with the steps of the longest way between two of them
+        settle = one_step * (steps.longest(volts, round_trip=True) if steps else 1)
         period = rate_hz / ev.freq_hz
         plen = int(round(ev.pulse_ms * 1e-3 * rate_hz))
         if plen < min_pulse:
@@ -255,7 +264,7 @@ def expand(plan: OptoPlan, calibration, rate_hz: float, galvo_cfg: dict, laser_c
             dwell = (plen - n * settle) // n
         if dwell < 1:
             errors.append(f"{tag}: {n} points do not fit in a {ev.pulse_ms} ms pulse "
-                          f"({galvo_cfg['settle_us']} µs settle per point). Use fewer points or longer pulses.")
+                          f"({settle / rate_hz * 1e6:g} µs settle per point). Use fewer points or longer pulses.")
             continue
         powers.add(ev.power_mw)
         # points that fit in one pulse; with a fixed dwell that is too long for all of them, the next
@@ -326,6 +335,13 @@ def expand(plan: OptoPlan, calibration, rate_hz: float, galvo_cfg: dict, laser_c
         power_t=np.asarray(pt, dtype=np.int64)[np.argsort(np.asarray(pt, dtype=np.int64), kind="stable")],
         power_mw=np.asarray(pp, dtype=float)[np.argsort(np.asarray(pt, dtype=np.int64), kind="stable")],
         log=[log[i] for i in order], powers_used=sorted(powers))
+    if steps and not errors:
+        try:
+            table = divide(table, park, steps, rate_hz)
+            if table.galvo_t[0] < 0:
+                errors.append(f"{spans[0][2]} starts too early: the mirrors go there in several steps (largest step {steps.volts:g} V) after the first frame.")
+        except ValueError as error:
+            errors.append(str(error))
     return table, errors
 
 
@@ -334,13 +350,16 @@ LOG_HEADER = "on_tick,off_tick,on_s,off_s,event,repeat,pulse,target,x_px,y_px,ga
 
 def write_log(table: PulseTable, path, rate_hz: float, frame_of=None, frame_names=None) -> None:
     """One row per laser segment. frame_of(tick) -> list of frame numbers per channel (optional)."""
+    def text(value) -> str:  # a name that somebody has typed
+        return '"' + value.replace('"', '""') + '"' if any(c in value for c in ',"\r\n') else value
+
     with open(path, "w", encoding="utf-8") as f:
         names = frame_names or ["ch0", "ch1"]
         extra = "".join(f",frame_{n}" for n in names) if frame_of else ""
         f.write(LOG_HEADER + extra + "\n")
         for row in table.log:
             on, off, tag, r, p, name, x, y, vx, vy, mw = row
-            line = (f"{on},{off},{on / rate_hz:.6f},{off / rate_hz:.6f},{tag},{r},{p},{name},{x:.2f},{y:.2f},"
+            line = (f"{on},{off},{on / rate_hz:.6f},{off / rate_hz:.6f},{text(tag)},{r},{p},{text(name)},{x:.2f},{y:.2f},"
                     f"{vx:.5f},{vy:.5f},{mw}")
             if frame_of:
                 line += "," + ",".join(str(v) for v in frame_of(on))

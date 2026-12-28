@@ -30,5 +30,5 @@ acquisition:
 # Modules that the Stimulation page shows from the start; the user adds others there
 stim: {added: [dbs, tdcs, ttis]}
 
-# Setups for electrophysiology that record together with this one: on which computer the board is (imaging or aux). Page ePhys, Boards
+# Setups for electrophysiology that record together with this one: on which computer the board is (imaging or aux). Page ephys, Boards
 ephys: {xdaq-lfp: aux}  # planned: the XDAQ is on rig8-wf-2c-aux

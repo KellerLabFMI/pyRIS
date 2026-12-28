@@ -1,4 +1,4 @@
-"""The panel of the micromanipulator, and what the ePhys engine does with it, with the simulated one."""
+"""The panel of the micromanipulator, and what the ephys engine does with it, with the simulated one."""
 
 import copy
 import json

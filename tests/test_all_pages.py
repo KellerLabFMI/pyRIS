@@ -28,7 +28,7 @@ def opened(tmp_path, monkeypatch):
         return w
     yield open_it
     for w in made:
-        for x in w.windows:  # its pages ePhys and Behaviour camera have engines of their own, whose processes would go on and slow down all later tests
+        for x in w.windows:  # its pages ephys and Behaviour camera have engines of their own, whose processes would go on and slow down all later tests
             x.timer.stop()  # it asks the engine for images
             x._may_close = True
             x.ended = True
@@ -42,7 +42,7 @@ def test_a_listener_has_all_modules(opened, name):
     from PySide6 import QtWidgets
     w = opened(name)
     shown = [module_of(p) for p in w.page_list.order()]
-    assert {m for m in MODULES if m != "Backup"} <= set(shown)
+    assert set(MODULES) <= set(shown)
     always = {"Playback", "Recordings", "Channels", "Devices", "Settings"}
     assert not always & set(w.page_list.locked) and "Acquire" in w.page_list.locked and "Log" not in shown
     above = [p in w.page_list.locked for p in w.page_list.order()[:-3]]
@@ -51,6 +51,8 @@ def test_a_listener_has_all_modules(opened, name):
         w.show_page(page)
         QtWidgets.QApplication.processEvents()
         assert w.PAGES[w.pages.currentIndex()] == page and w.pages.currentWidget().isVisible(), page
+    w.show_page("Recordings")
+    assert w.pages.currentWidget().isAncestorOf(w.backup) and w.backup.check_btn.isVisible()
     if name != "behaviour-camera":  # that one belongs to no room yet
         assert "It is on Main of" in w.page_list.locked["Acquire"]
 
@@ -59,8 +61,37 @@ def test_the_lines_of_an_imaging_setup_and_the_test_of_its_outputs_are_on_channe
     w = opened("rig1-wf-2c")
     w.show_page("Channels")
     page = w.pages.currentWidget()
-    assert page.table.rowCount() > 3 and page.tests is w.devices.tests and page.isAncestorOf(page.tests)
+    outputs = page.parts.outputs.table
+    assert [page.tabs.tabText(k) for k in range(2)] == ["Inputs", "Outputs"] and page.tabs.currentIndex() == 1  # its recorder is on another computer
+    assert outputs.rowCount() > 3 and page.tests is w.devices.tests and page.tests.isVisible()
+    assert all(outputs.item(r, 2).text() == "Dev1 (simulated)" for r in range(outputs.rowCount()))
     assert "Training" in w.page_list.locked  # on Listener 1
+
+
+def test_inputs_and_outputs_of_the_imaging_and_the_recorder_in_one_window(opened):
+    w = opened("rig1-wf-optostim")
+    w.show_page("Channels")
+    page = w.pages.currentWidget()
+    assert page.tabs.currentIndex() == 0 and page.recorded.isVisible() and not page.tests.isVisible()
+    others, outputs = ([[t.item(r, c).text() for c in (0, 1, 2, 4)] for r in range(t.rowCount())] for t in (page.parts.inputs.table, page.parts.outputs.table))
+    assert others == [["Camera 0", "PFI1", "Dev6 (simulated)", "Exposure output of the camera"]]
+    assert ["LED 470", "port0/line2", "Dev6 (simulated)", "TTL input of the light"] in outputs
+    assert ["405 nm", "ao0", "Dev4 (simulated)", "Modulation input of the light"] in outputs  # another board
+    assert {r.name for r in page.tests.rows.values()} <= {row[0] for row in outputs}
+    page.tabs.setCurrentIndex(1)
+    assert page.tests.isVisible() and not page.recorded.isVisible()
+
+
+def test_the_board_of_a_line():
+    from pyris import rigs
+    from pyris.drivers import catalogue
+    from pyris.engine.config import load_config
+    cfg = load_config(rigs.rigs()["rig1-wf-optostim"].path)
+    assert catalogue.device_of(cfg, "board", "port0/line2") == catalogue.device_of(cfg, "board", "/Dev6/PFI1") == "Dev6 (NI PCIe-6363)"
+    assert catalogue.device_of(cfg, "board", "Dev2/ao0") == "Dev2"  # not the board that was chosen, so its model is not known
+    inputs, outputs = catalogue.in_and_out(load_config(rigs.rigs()["rig2-wf-1c-aux"].path))
+    assert ("LED 470", "PFI14") in [(x.name, x.line) for x in outputs] and ("ECT: Trigger line", "port0/line8") in [(x.name, x.line) for x in outputs]
+    assert "PFI2" in [x.line for x in inputs] and "PFI14" not in [x.line for x in inputs]
 
 
 def test_channels_devices_and_settings_are_at_the_lower_border_and_quests_is_last(opened):
@@ -94,10 +125,10 @@ def test_quests_is_switched_off_for_a_setup_and_not_for_a_user(opened, tmp_path,
 
 def test_the_eeg_of_the_rig_2_widefield_is_on_its_listener(opened):
     w = opened("rig2-wf-1c-aux")  # its inputs are not entered yet
-    assert w.ephys.names == ["rig2-wf-1c eeg"] and not {"ePhys", "VR", "Record", "Stim"} & set(w.page_list.locked)
-    w.show_page("ePhys")
+    assert w.ephys.names == ["rig2-wf-1c eeg"] and not {"Ephys", "VR", "Record", "Stim"} & set(w.page_list.locked)
+    w.show_page("Ephys")
     assert w.ephys.isVisible()
-    assert "ePhys" in opened("rig2-wf-1c").page_list.locked
+    assert "Ephys" in opened("rig2-wf-1c").page_list.locked
 
 
 def test_a_part_can_be_on_another_computer_than_its_setup(tmp_path, monkeypatch):
@@ -112,7 +143,7 @@ def test_a_part_can_be_on_another_computer_than_its_setup(tmp_path, monkeypatch)
 
 def test_a_planned_listener_opens_with_its_electrodes(opened):
     w = opened("rig8-wf-2c-aux")
-    assert w.ephys.names == ["xdaq-lfp"] and not {"ePhys", "Stim", "Record"} & set(w.page_list.locked)
+    assert w.ephys.names == ["xdaq-lfp"] and not {"Ephys", "Stim", "Record"} & set(w.page_list.locked)
 
 
 def test_the_led_switched_by_hand_names_the_file():

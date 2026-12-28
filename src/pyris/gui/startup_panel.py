@@ -13,6 +13,7 @@ from PySide6 import QtCore, QtWidgets
 
 from ..engine.config import rig_name
 from ..engine.shutdown import Checklist
+from . import theme
 from .checklist_panel import ChecklistPanel
 
 
@@ -35,7 +36,7 @@ class StartupPanel(ChecklistPanel):
 
     def end_of_steps(self, failed: int) -> None:
         self.button.setText("Close")
-        self.button.setToolTip("")
+        self.button.setToolTip(theme.CLOSE)
         if failed and self.isVisible():  # Qt changes this only while the window is hidden
             self.hide()
             self.setWindowModality(QtCore.Qt.WindowModality.NonModal)

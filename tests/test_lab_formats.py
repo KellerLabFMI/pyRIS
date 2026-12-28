@@ -39,7 +39,7 @@ def test_the_present_formats_entered_change_no_setup(private_settings):
     assert not any(load_config(p, session=False)["_lab_formats"] for p in before)
     write(private_settings, "lab.yaml", file_prefix="S1-T", formats={**{k: next(iter(f)) for k, (_, f) in labformats.SOURCES.items()}, "compressed_copy": "none", "details_file": False})
     assert all_setups() == before
-    assert set(cfg_of(RIG)["_lab_formats"]) == {"storage.online_compression", "storage.save_details"}
+    assert set(cfg_of(RIG)["_lab_formats"]) == {"storage.record_nwb", "storage.online_compression", "storage.save_details"}
 
 
 def test_an_entry_counts_wherever_there_is_such_a_setting(private_settings):
@@ -116,3 +116,13 @@ def test_an_own_ending_counts_for_its_source_only_and_is_told_where_there_is_non
     aux = next(r for r in known.values() if r.engine == "auxrec")
     can = "raw_ending" in load_config(aux.path, session=False)
     assert ("auxiliary_recorder: ending" in rigs.not_used(aux)) != can and not rigs.not_used(known[RIG])
+
+
+def test_images_straight_into_nwb_for_all_setups_of_the_lab(private_settings):
+    """Entered for a kind of images, it counts there and nowhere else; without an entry the lab's setups keep their files."""
+    assert not any(cfg_of(r)["storage"].get("record_nwb") for r in (RIG, "rig2-2p"))
+    write(private_settings, "lab.yaml", formats={"widefield": "nwb"})
+    assert cfg_of(RIG)["storage"]["record_nwb"] and "storage.record_nwb" in cfg_of(RIG)["_lab_formats"]
+    assert not cfg_of("rig2-2p")["storage"].get("record_nwb")
+    write(private_settings, "lab.yaml", formats={"two_photon": "nwb"})
+    assert cfg_of("rig2-2p")["storage"]["record_nwb"] and not cfg_of(RIG)["storage"].get("record_nwb")

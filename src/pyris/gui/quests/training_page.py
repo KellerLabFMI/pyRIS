@@ -186,9 +186,8 @@ class TrainingPage(QtWidgets.QWidget):
         self.enough.setKeyboardTracking(False)  # a number that is typed counts when it is complete
         self.enough.wheelEvent = lambda ev: ev.ignore()  # it counts for the whole lab: never changed in passing
         self.enough.setValue(self.work.enough)
-        self.enough.setToolTip("So many new images of a game have to be answered before a training begins by itself, the first one too. Later it is a quarter\n"
-                               "more, if that is more. It stands in the shared folder and counts for all games, on all computers of the lab.\n"
-                               "Train now does not wait for them")
+        self.enough.setToolTip("After so many new answered images a training begins by itself; later a quarter more, if that is more. For all "
+                               "games and computers of the lab. Train now does not wait for them")
         self.enough.valueChanged.connect(self.work.set_enough)
         self.enough_field = theme.form_field("New images before a training", self.enough)
         g.body.addLayout(theme.side_by_side((self.python_field, 2), (self.folder_field, 2), (self.enough_field, 1)))

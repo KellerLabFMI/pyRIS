@@ -59,7 +59,9 @@ class ModuleView(QtWidgets.QWidget):
         v = QtWidgets.QVBoxLayout(self.controls)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(SIZE["gap"])
-        v.addWidget(theme.label(m.about, wrap=True))
+        about = theme.label(m.about, wrap=True)
+        about.setMinimumHeight(2 * about.fontMetrics().lineSpacing())  # the page has to know its height, or the fields below are cut on a small screen
+        v.addWidget(about)
         self.fields = grid = QtWidgets.QGridLayout()
         grid.setSpacing(SIZE["gap"])
         self.boxes, self.form = {}, {}
@@ -68,6 +70,7 @@ class ModuleView(QtWidgets.QWidget):
             box = self._choice(f) if f.choices else self._text(f) if f.text else number_box(f)
             if not f.choices and not f.text:
                 box.valueChanged.connect(lambda value, k=f.key: self._changed(k, value))
+            box.setMinimumHeight(SIZE["control_height"])  # on a small screen the page scrolls, and the fields are not cut
             self.boxes[f.key], self.form[f.key] = box, theme.form_field(f.name, box)
         for c in range(4):
             grid.setColumnStretch(c, 1)
@@ -88,8 +91,8 @@ class ModuleView(QtWidgets.QWidget):
             self.place.setItemData(self.place.count() - 1, about, QtCore.Qt.ItemDataRole.ToolTipRole)
         self.place.setToolTip("The computer of this setup whose board has the lines. Only pyRIS on that computer controls this stimulation")
         self.place_field = theme.form_field("The lines are on", self.place)
-        self.place_field.setVisible(key != "opto")
         b.addWidget(self.place_field)
+        self.place_field.setVisible(key != "opto")
         self.edits = {}
         self.line_fields = QtWidgets.QWidget()
         fields = QtWidgets.QVBoxLayout(self.line_fields)
@@ -97,6 +100,7 @@ class ModuleView(QtWidgets.QWidget):
         fields.setSpacing(SIZE["gap"])
         for signal, words in m.signals.items():
             e = self.edits[signal] = QtWidgets.QLineEdit()
+            e.setToolTip("The output of the board to which this input of the device is connected")
             e.setPlaceholderText("not set, for example " + (m.example or ("port0/line8" if stim.here == "imaging" else "Dev4/ao14" if m.board == "sound_out" else "Dev1/port0/line8 or Dev1/ao3")))
             e.textEdited.connect(lambda _: self._edited())
             fields.addWidget(theme.form_field(words, e))
@@ -107,6 +111,8 @@ class ModuleView(QtWidgets.QWidget):
         b.addWidget(self.line_fields)
         self.wiring_note = theme.Status()
         self.cancel_btn, self.apply_btn = QtWidgets.QPushButton("Cancel"), QtWidgets.QPushButton("Apply")
+        self.cancel_btn.setToolTip(theme.CANCEL)
+        self.apply_btn.setToolTip(theme.APPLY)
         self.cancel_btn.clicked.connect(self.load)
         self.apply_btn.clicked.connect(self._apply)
         b.addLayout(theme.side_by_side((self.wiring_note, 1), (self.cancel_btn, 0), (self.apply_btn, 0)))
@@ -321,6 +327,7 @@ class StimPage(QtWidgets.QWidget):
         self._list_modules()
         self.list_panel.body.addLayout(grid)
         self.add_btn = QtWidgets.QPushButton("Add module")
+        self.add_btn.setToolTip("Puts a stimulation device on the list, or makes a module of your own")
         self.add_btn.setIcon(theme.own_icon("plus"))
         self.add_menu = QtWidgets.QMenu(self.add_btn)
         self.add_menu.setToolTipsVisible(True)
@@ -393,6 +400,8 @@ class StimPage(QtWidgets.QWidget):
         self.grid.setColumnStretch(0, 1)
         for r, key in enumerate(self.keys):
             button, use = QtWidgets.QPushButton(), QtWidgets.QPushButton()
+            button.setToolTip("Shows the settings of this module at the right")
+            use.setToolTip("Whether the module gives its pulses in recordings")
             button.clicked.connect(lambda _, k=key: self.select(k))
             use.clicked.connect(lambda _, k=key: self._use(k))
             self.buttons[key], self.use_btns[key], self.states[key] = button, use, theme.Status(short=True)
@@ -400,7 +409,8 @@ class StimPage(QtWidgets.QWidget):
             off = self.off_btns[key] = theme.icon_button("x", f"Take {self.stim.modules[key].name} off the list. Its settings and lines stay", lambda k=key: self._take_off(k), own=False)
             self.grid.addWidget(use, 3 * r, 1)
             self.grid.addWidget(off, 3 * r, 2)
-            off.setVisible(not self._fixed(key))
+            if self._fixed(key):
+                off.hide()
             self.grid.addWidget(self.states[key], 3 * r + 1, 0, 1, 3)
             self.grid.setRowMinimumHeight(3 * r + 2, SIZE["gap"])
 

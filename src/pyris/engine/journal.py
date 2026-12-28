@@ -98,16 +98,16 @@ class _File:
         self._open()
 
     def _open(self) -> None:
-        self.path = self.folder / (self.start + (f"_{self.part}" if self.part > 1 else "") + ".log")
-        self.file = open(self.path, "a", encoding="utf-8")
+        path = self.folder / (self.start + (f"_{self.part}" if self.part > 1 else "") + ".log")
+        self.path, self.file = path, open(path, "a", encoding="utf-8")
 
     def write(self, text: str) -> None:
         self.file.write(text)
         self.file.flush()  # it has to be there after a crash
         if self.file.tell() > FILE_MB * 1e6:
-            self.file.close()
-            self.part += 1
-            self._open()
+            full, self.part = self.file, self.part + 1
+            self._open()  # if that fails the lines go on in the full one
+            full.close()
 
     def close(self) -> None:
         self.file.close()
@@ -405,7 +405,7 @@ def told(engine, name: str, to, but: tuple = ()):
 class _Device:
     """A driver whose calls are written. Only for the moment of a command, see Link."""
 
-    ASKED = ("position", "read", "follow", "status", "arrived", "read_mw", "check", "read_power", "read_emission")
+    ASKED = ("position", "read", "follow", "status", "arrived", "read_mw", "check", "read_power", "read_emission", "wait_for_light")
 
     def __init__(self, name, driver):
         object.__setattr__(self, "_told", (name, driver))

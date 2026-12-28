@@ -16,6 +16,7 @@ from pathlib import Path
 
 PRODUCERS = "GENICAM_GENTL64_PATH"
 MAKERS = {"point grey": "spinnaker", "flir": "spinnaker", "teledyne": "spinnaker", "basler": "pylon", "allied": "vimba"}  # word in the maker's name: word in the path of its .cti
+LOOK_S = 0.02  # it is asked for an image so often, whatever the producer says about those that wait
 COUNTS_TO = 65535  # GigE Vision before 2.0 numbers the images from 1 to this, and then from 1 again
 
 
@@ -38,7 +39,7 @@ class GenicamCamera:
         try:
             from harvesters.core import Harvester, ParameterKey, ParameterSet
         except ImportError as error:
-            raise RuntimeError(f"The packages for GenICam cameras are not installed ({error}). In the folder of pyRIS: uv sync --extra cameras (imaging) or --extra behaviour") from None
+            raise RuntimeError(f"The packages for GenICam cameras are not installed ({error}). In the folder of pyRIS: uv sync --extra camera-basler or --extra camera-flir (imaging), or --extra behaviour-camera") from None
         self._harvesters, self._camera, self._running = [], None, False
         files = producers()
         if not files:
@@ -205,11 +206,15 @@ class GenicamCamera:
         """(image as the camera gave it, one row after the other, uint8 or uint16; its number from 0; time.perf_counter(); the camera's time stamp in ns, None: it has none), or None if none came.
         An image that arrived damaged is left out: then a number is missing."""
         end = time.perf_counter() + timeout_s
+        looked = 0.0
         while True:
-            try:
-                buffer = self._camera.try_fetch(timeout=1e-9)
-            except Exception as error:
-                raise RuntimeError(f"the camera gives no images any more: {_said(error)}") from None
+            buffer = None
+            if self._waits() or time.perf_counter() - looked > LOOK_S:
+                try:
+                    buffer = self._camera.try_fetch(timeout=1e-9)
+                except Exception as error:
+                    raise RuntimeError(f"the camera gives no images any more: {_said(error)}") from None
+                looked = time.perf_counter()
             now = time.perf_counter()
             if buffer is not None:
                 break
@@ -222,6 +227,13 @@ class GenicamCamera:
             return image, self._number(int(buffer.module.frame_id)), now, _stamp(buffer.module)
         finally:
             buffer.queue()
+
+    def _waits(self) -> bool:
+        """Has the producer an image? Without one, try_fetch keeps a core busy until the clock of Windows goes on, up to 16 ms (Python before 3.13)."""
+        try:
+            return any(stream.num_awaiting_delivery for stream in self._camera.data_streams)
+        except Exception:  # a producer that does not tell
+            return True
 
     def _number(self, given: int) -> int:
         """The images count from 0. The cameras count from 0 (USB3 Vision) or from 1 (GigE Vision). CHECK with each maker"""

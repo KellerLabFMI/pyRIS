@@ -185,7 +185,7 @@ class Motor:
     """As in the maker's command set: a command to a motor that turns is refused with error 15."""
 
     def __init__(self, at=123456):
-        self.at, self.busy, self.speed, self.moves, self.had_a = at, 0, None, [], False
+        self.at, self.busy, self.speed, self.moves, self.had_a, self.microsteps = at, 0, None, [], False, 16
 
     def __call__(self, message):
         assert message.startswith("/2") and message.endswith("\r")
@@ -210,6 +210,9 @@ class Motor:
                 self.at = value
             elif name == "V":
                 self.speed = value
+            elif name == "j":
+                assert not self.moves
+                self.microsteps = value
             else:
                 error = 2
         ready = not self.busy
@@ -229,7 +232,7 @@ def ez(monkeypatch, motor, **settings):
 def test_the_stepper_motor(monkeypatch):
     motor = Motor()
     d, port = ez(monkeypatch, motor)
-    assert motor.moves == [] and d.zero == MIDDLE + 123456 % 1024 and motor.speed == round(0.5 * 2.5 * STEPS)  # it did not turn when it was opened
+    assert motor.moves == [] and d.zero == MIDDLE + 123456 % 1024 and motor.speed == round(0.5 * 2.5 * STEPS) and motor.microsteps == 256  # it did not turn when it was opened
     assert d.go(1.0) and motor.moves == [2.5 * STEPS]
     assert not d.go(1.5)  # it still turns: asked again later
     until(lambda: d.go(1.5))

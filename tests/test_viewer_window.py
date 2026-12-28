@@ -447,3 +447,43 @@ def test_sizes_of_a_pixel_are_known_on_a_setup(open_window, app):
     cfg.pop("stack3d")
     viewing.take(cfg)
     assert cfg["stack3d"]["um_per_px"] == [0.24, 0.57]
+
+
+@pytest.mark.parametrize("spacing", (None, "slices"))
+def test_images_of_a_tiff_are_a_z_series_if_the_user_says_so(open_window, tmp_path, spacing):
+    """A plain one says nothing of its images. One of ImageJ calls them slices, but not how far apart."""
+    import numpy as np
+    import tifffile
+    path = tmp_path / "a.tif"
+    images = np.random.default_rng(0).poisson(100, (12, 64, 64)).astype(np.uint16)
+    tifffile.imwrite(path, images, **({"imagej": True, "metadata": {"axes": "ZYX"}} if spacing else {}))
+    before = path.read_bytes()
+    w = open_window()
+    page, d = w.playback, w.playback.deconvolve
+    w.show()
+    page.open(str(path))
+    w.until(lambda: page._rec is not None and 0 in page._frames)
+    if spacing:  # Deconvolve asks
+        assert page.depths_btn.isHidden() and not page._layout.step_known
+        w.until(d.button.isEnabled)
+        d.button.click()
+        box = d.box
+    else:
+        assert page._layout is None and page.stack_row.isHidden() and page.depths_btn.isVisible() and page.depths_btn.text() == "Show as z series"
+        page.depths_btn.click()
+        box = page.depths_box
+    assert box.isVisible() and len(box.um) == 2 and not box.go.isEnabled() and "the step in z" in box.go.toolTip()
+    for field, value in zip((*box.um, box.step), (0.3, 0.3, 2.0)):
+        assert not box.go.isEnabled()
+        field.setValue(value)
+    box.go.click()
+    assert page._layout.step_known and page._layout.z_um[-1] == 22 and page.stack_row.isVisible() and w.cfg["stack3d"]["um_per_px"] == [0.3, 0.3]
+    w.until(lambda: page._checked)
+    if spacing:
+        w.until(lambda: "too few thin" in d.status.text())
+    else:
+        assert page.depths_btn.text() == "Show as time series" and page.deconvolve.button.isVisible()
+        page.depths_btn.click()
+        assert page._layout is None and page.stack_row.isHidden()
+        w.until(lambda: 0 in page._frames)
+    assert path.read_bytes() == before

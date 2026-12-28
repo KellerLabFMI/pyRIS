@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import threading
+import zipfile
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -39,6 +40,19 @@ def _whole_numbers(a: np.ndarray, dtype=np.int16) -> np.ndarray:
     """Counts, as the recording has them."""
     ends = np.iinfo(dtype)
     return np.clip(np.round(a), ends.min, ends.max).astype(dtype)
+
+
+def _images_of(file, dtype) -> np.ndarray:
+    """[depth, line, pixel] from the .npz of a job, one depth after the other: this is the program that may record, and a stack as decimal numbers can have gigabytes."""
+    with zipfile.ZipFile(file) as z, z.open("images.npy") as f:
+        np.lib.format.read_magic(f)
+        shape, by_columns, stored = np.lib.format.read_array_header_1_0(f)
+        if by_columns:
+            raise ValueError("its images are stored the other way round")
+        out, bytes_ = np.empty(shape, dtype), stored.itemsize * shape[1] * shape[2]
+        for a in out:
+            a[:] = _whole_numbers(np.frombuffer(f.read(bytes_), stored).reshape(shape[1:]), dtype)
+    return out
 
 
 class Deconvolution:
@@ -135,16 +149,18 @@ class Deconvolution:
                 self.state = "waits"
                 return
             self.state = "working"
-            self._loading = threading.Thread(target=self._load, args=(self.task, job.folder, self.task.rec.movies[self._todo[0]].dtype), name="averaged images", daemon=True)
+            self._loading = threading.Thread(target=self._load, args=(self.task, job.folder, self._todo[0], self.task.rec.movies[self._todo[0]].dtype), name="averaged images", daemon=True)
             self._loading.start()
 
-    def _load(self, task, folder, dtype) -> None:
+    def _load(self, task, folder, channel, dtype) -> None:
         try:
             with np.load(folder / "images.npz") as f:
-                z_um, means, sharp = f["z_um"], _whole_numbers(f["images"], dtype), None
+                z_um, means, sharp = f["z_um"], self.means.get(channel), None
+            if means is None:
+                means = _images_of(folder / "images.npz", dtype)
             if task.sharp:
                 with np.load(folder / "sharp.npz") as f:
-                    sharp = _whole_numbers(f["images"], dtype), int(f["rounds"]), tuple(float(v) for v in f["psf_um"]), str(f["why"])
+                    sharp = _images_of(folder / "sharp.npz", dtype), int(f["rounds"]), tuple(float(v) for v in f["psf_um"]), str(f["why"])
             loaded = z_um, means, sharp
         except Exception as error:  # said in the window, never more
             loaded = f"The averaged images could not be read: {error}"

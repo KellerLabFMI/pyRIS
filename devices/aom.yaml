@@ -5,3 +5,6 @@ kind: power
 driver: pockels_cell
 automatic: false
 settings: {}
+limits:
+  - "Its voltages with the least and the most light have to be measured and entered."
+  - "It needs a free analog output of an NI board."

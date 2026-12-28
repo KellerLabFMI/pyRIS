@@ -36,7 +36,7 @@ START = {"below": True, "over_images": False, "over_ephys": False, "channels": N
 DEVICES = {"patch": "Patch clamp", "tetrode": "Tetrodes", "Aux": "Auxiliary recorder", "Camera": "Behaviour camera"}  # others: as in their file names
 ROW = 14  # pixels that a name needs
 EXPANDING = QtWidgets.QSizePolicy.Policy.Expanding
-SETTING = "Folders with ePhys and auxiliary recordings"  # its name in Settings, General
+SETTING = "Folders with ephys and auxiliary recordings"  # its name in Settings, General
 
 
 def name_of(source) -> str:
@@ -83,7 +83,7 @@ class EphysTraces(QtCore.QObject):
     found = QtCore.Signal(object)  # recorded.Found: what there is of the recording on screen, once for each time that more of it is known
 
     def __init__(self, page, guests=()):
-        """page: the PlaybackPage. guests: windows whose programs record on this computer too (the page ePhys)."""
+        """page: the PlaybackPage. guests: windows whose programs record on this computer too (the page ephys)."""
         super().__init__(page)
         self.guests = guests
         self.linked = None  # engine/linked.py: where the other computers of the setup save. The window sets it
@@ -92,6 +92,7 @@ class EphysTraces(QtCore.QObject):
         for k, v in START.items():
             self.state.setdefault(k, copy.copy(v))
         self.sources, self.readers, self.problems, self.searched, self.look = [], [], [], [], None
+        self.together: list[dict] = []  # the files that are shown with the recording
         self.names, self.images = {}, {}
         self.scales: dict = {}  # (source, channel): (middle, height of its row), of the signals under each other
         self.data: dict = {}  # (source, channel): (seconds, values), as far as they are read
@@ -108,6 +109,7 @@ class EphysTraces(QtCore.QObject):
         self.channel, self.other = SignalChoice("Signals"), theme.ShortCombo(12)
         self.channel.changed.connect(lambda names: self._chosen(self._key, names))
         self.other.setAccessibleName("Over the signal")
+        self.other.help = "This is drawn over the chosen signal, with its axis at the right"
         self.other.setMaximumWidth(220)
         self.other.activated.connect(lambda _i: self._chosen("other", self.other.currentData()))
         self.filter = FilterChoice(self.state["filters"])
@@ -159,7 +161,7 @@ class EphysTraces(QtCore.QObject):
 
     def of_recording(self, rec) -> Found:
         """For a recording without images, called in the thread of the player: its length is that of its signals."""
-        return everything(rec.base, self._folders(rec), self.page.engine.stim.modules, self.cfg)
+        return everything(rec.base, self._folders(rec), self.page.engine.stim.modules, self.cfg, with_results=True).shown()
 
     def open(self, rec) -> None:
         self.close()
@@ -168,14 +170,17 @@ class EphysTraces(QtCore.QObject):
         self.images = {f"{channel_words(self.cfg, m.suffix)} of the ROIs": k for k, m in enumerate(rec.movies)}
         self.over_btn.setVisible(bool(rec.movies))
         if rec.found is None:
+            from ..engine.results import Images  # only now: the program starts without it
+            m = rec.movies[0]
+            images = Images(m.n, m.height, m.width, rec.fps, rec.layer, rec.layers, m.path)
             self.look = Look(rec.base, self.searched, self.page.engine.stim.modules, self.cfg, rec.n / rec.fps if rec.rate_known else None,
-                             zero=rec.movies[0].first_s, busy=self.waits)
+                             zero=m.first_s, with_results=True, images=images, busy=self.waits)
         self._use([])
         self._take(rec.found or Found())
 
     def _take(self, found: Found) -> None:
         """What is known now."""
-        self.problems = found.problems
+        self.problems, self.together = found.problems, found.together
         if found.sources != self.sources:
             self._use(found.sources)
         self.page.cameras.use(found.sources)
@@ -183,6 +188,9 @@ class EphysTraces(QtCore.QObject):
         self.found.emit(found)
 
     def _use(self, sources) -> None:
+        for r in self.readers:
+            r.close()
+        self.data, self.scales = {}, {}  # their keys are the places in the list of sources
         self.sources, self.readers = sources, [Reader(s, self.waits) for s in sources]
         self.names = {f"{s.kind} {name}": (k, c) for k, s in enumerate(sources) for c, (name, _) in enumerate(s.channels)}
         groups = [(name_of(s), [(f"{s.kind} {name}", name) for name, _ in s.channels]) for s in sources if s.channels]

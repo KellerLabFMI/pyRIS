@@ -4,6 +4,8 @@ chosen fibers are stimulated at chosen powers, trial by trial. The page only edi
 
 from __future__ import annotations
 
+import math
+
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ...engine.fiber import protocol as protocols
@@ -74,6 +76,7 @@ class ProtocolPage(QtWidgets.QWidget):
         self.table.itemSelectionChanged.connect(self._show_remove)
         p.body.addWidget(self.table, 1)
         add = QtWidgets.QPushButton("Add condition")
+        add.setToolTip("A new row in the table: a fiber with a power")
         add.setIcon(theme.own_icon("plus"))
         add.clicked.connect(lambda _=False: self._add_row())
         every = QtWidgets.QPushButton("Every fiber")
@@ -94,6 +97,7 @@ class ProtocolPage(QtWidgets.QWidget):
     def _build_settings(self):
         p = theme.Panel("Protocol")
         self.choice = theme.ShortCombo()
+        self.choice.help = "The protocol that the next recording gives"
         self.choice.setAccessibleName("Protocol")
         self.choice.activated.connect(self._chosen)
         p.body.addWidget(self.choice)
@@ -136,6 +140,7 @@ class ProtocolPage(QtWidgets.QWidget):
             fl.addLayout(theme.side_by_side(a, b))
         fl.addLayout(theme.side_by_side(theme.form_field("Blocks", self.blocks), QtWidgets.QWidget()))
         self.never_twice = QtWidgets.QCheckBox("Never the same fiber twice in a row")
+        self.never_twice.setToolTip("The random order is drawn so that no fiber is stimulated in two trials that follow each other")
         self.never_twice.toggled.connect(self._edited)
         fl.addWidget(self.never_twice)
         p.body.addWidget(self.fields)
@@ -221,9 +226,10 @@ class ProtocolPage(QtWidgets.QWidget):
         """As the fields show it. A power that is no number counts as 0, which the checks refuse."""
         def number(row):
             try:
-                return float(self.table.item(row, 1).text().replace(",", "."))
+                mw = float(self.table.item(row, 1).text().replace(",", "."))
             except (AttributeError, ValueError):
                 return 0.0
+            return mw if math.isfinite(mw) else 0.0
         conditions = [protocols.Condition(*self.table.cellWidget(r, 0).currentData(), number(r)) for r in range(self.table.rowCount())]
         return protocols.Protocol(name=self.name, blocks=self.blocks.value(), never_same_fiber_twice=self.never_twice.isChecked(),
                                   conditions=conditions, **{k: w.value() for k, (_, w) in self.times.items()})

@@ -13,6 +13,7 @@ from labstyle import SIZE, plot_pen
 from ...engine.playback import Region
 from ...engine.stim.rows import rows_of_run
 from ...engine.twophoton.rois import WINDOW_S
+from ...engine.twophoton.scan import layer_names
 from .. import theme
 from ..regions import RoiHands, delete_buttons, dragged, next_name, reshaped, shape_buttons
 from ..stim_trace import StimStrip, StimSwitch
@@ -39,6 +40,7 @@ class RoiBar(QtWidgets.QWidget):
         lay.addStretch(1)
         self.layer_label = theme.label("Layer")
         self.layer = QtWidgets.QComboBox()
+        self.layer.setToolTip("The piezo layer in which ROIs are drawn and shown")
         self.layer.currentIndexChanged.connect(self._layer_chosen)
         lay.addWidget(self.layer_label)
         lay.addWidget(self.layer)
@@ -123,25 +125,27 @@ class RoiBar(QtWidgets.QWidget):
 
     def _moved(self, k, x, y, size):
         # after the mouse handler of the moved item has returned, because its item is replaced
-        region = reshaped(self.engine.regions[self._here()[k]], x, y, size)
-        QtCore.QTimer.singleShot(0, lambda: self._change(k, region))
+        i = self._here()[k]
+        region = reshaped(self.engine.regions[i], x, y, size)
+        QtCore.QTimer.singleShot(0, self, lambda: self._change(i, region))
 
-    def _change(self, k, region):
+    def _change(self, i, region):
         if not region.mask(self.engine.sensor.height, self.engine.sensor.width, 0)[2].any():
             return self._draw_regions()  # it would be off the image
         regions = list(self.engine.regions)
-        regions[self._here()[k]] = region
+        regions[i] = region
         self.set_regions(regions, select=region.name)
 
     def _delete(self):
         self.set_regions([r for r in self.engine.regions if r.name != self.chosen])
 
     # ------------------------------------------------------------------ display
-    def set_layers(self, n):
-        if self.layer.count() != n:
+    def set_layers(self, n, names=None):
+        names = names or layer_names(n)
+        if [self.layer.itemText(k) for k in range(self.layer.count())] != names:
             self.layer.blockSignals(True)
             self.layer.clear()
-            self.layer.addItems([f"{k + 1} of {n}" for k in range(n)])
+            self.layer.addItems(names)
             self.engine.layer = min(self.engine.layer, n - 1)
             self.layer.setCurrentIndex(self.engine.layer)
             self.layer.blockSignals(False)

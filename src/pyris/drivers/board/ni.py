@@ -160,6 +160,19 @@ class NiBoard(Board):
         first()
         then()
 
+    def _hw_galvos(self):
+        """The board measures its own analog outputs (internal channels of X and M series). Asked only if a largest step is entered, when the
+        board opens and after a run that was stopped. CHECK on the rig."""
+        b = self.cfg["board"]
+        try:
+            with self.nidaqmx.Task() as ai:
+                for name in (b["galvo_x"], b["galvo_y"]):
+                    ai.ai_channels.add_ai_voltage_chan(f"{self.dev}/_{name}_vs_aognd", min_val=-10.0, max_val=10.0)
+                x, y = ai.read()
+                return float(x), float(y)
+        except Exception:  # a board without them, or its inputs are in use: the last known place holds
+            return None
+
     def _hw_play(self, gen: Generator) -> None:
         if not self.clocked:
             with self._by_software() as do:
@@ -235,7 +248,7 @@ class NiBoard(Board):
                 dw.write_many_sample_port_uint32(np.ascontiguousarray(d, dtype=np.uint32), timeout=10.0)
                 if aw is not None:
                     rows = len(ao_names) - bool(self.focus_line)
-                    a = a[:rows]  # the galvo test also gives a power, which not every rig has
+                    a = a[:rows]  # the function generator also gives a power, which not every rig has
                     if len(a) < rows:  # a run without the laser: its power command stays 0 V
                         a = np.vstack([a, np.zeros((rows - len(a), n))])
                     if self.focus_line:

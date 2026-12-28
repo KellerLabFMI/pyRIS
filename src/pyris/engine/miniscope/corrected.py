@@ -15,7 +15,6 @@ It gives way to everything: it stands still while anything is recorded on this c
 from __future__ import annotations
 
 import csv
-import os
 import threading
 import time
 from pathlib import Path
@@ -24,13 +23,13 @@ import numpy as np
 
 from ..files import check_disk
 from ..registration import FIRST, Reference, shifted
+from ..savefile import replace
 from ..widfile import WidWriter
 from .background import background
 
 ENDING = "-corrected"
 COUNTS = 16  # an 8-bit camera: 255 x 16 fits well into 16 bits
 MEAN_OF = 100  # frames for the mean of the background
-NEURON_PX = 12.0  # older files do not say it
 RESERVE_GB = 20.0  # that stay free on the disk: it is the one that recordings go to
 
 
@@ -89,7 +88,7 @@ class Copy:
             if self._write(new[self.path], new[table]):
                 self._write_wii(new[self.path.with_suffix(".wii")])
                 for final, file in new.items():
-                    os.replace(file, final)
+                    replace(file, final)
                 self.finished = True
         except Exception as error:
             self.error = str(error) or type(error).__name__
@@ -108,7 +107,10 @@ class Copy:
         return there[np.unique(np.linspace(0, len(there) - 1, min(n, len(there))).astype(int))]
 
     def _write(self, movie_file: Path, table: Path) -> bool:
-        m, neuron = self.movie, float(self.movie.info.get("Neuron_px") or NEURON_PX)
+        m = self.movie
+        if not m.info.get("Neuron_px"):
+            raise ValueError(f"{m.path.stem}.wii does not say how large a neuron is (Neuron_px).")
+        neuron = float(m.info["Neuron_px"])
         reference = Reference(wide=neuron)
         for i in self._good(FIRST):
             if not self._go_on():

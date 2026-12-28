@@ -9,3 +9,10 @@ settings:
     baud: 19200
     min_nm: 660  # CHECK against its data sheet: the first Discovery starts at 680
     max_nm: 1320  # the first Discovery ends at 1300
+details:
+  Connection: "RS-232 or USB, as a COM port"
+limits:
+  - "pyRIS never switches the laser on or off, it only tunes it and moves its shutter."
+  - "The second beam at 1040 nm is not used. pyRIS keeps its shutter closed when it ends, and says when it is open."
+  - "The first Discovery reaches 680 to 1300 nm only."
+  - "Its safety timer (HEARTBEAT) stays as another program has set it. If it is on, the laser switches itself off some time after pyRIS is closed."

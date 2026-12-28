@@ -7,7 +7,8 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE, icon
 
-from ...engine.twophoton.powerlog import is_today
+from ...engine.twophoton.devices import limit_mw
+from ...engine.twophoton.powerlog import SILICON_NM, is_today
 from .. import tables, theme
 from ..borders import SIDE, UP, Borders
 from ..detach import seen
@@ -63,6 +64,22 @@ class PowerPage(QtWidgets.QWidget):
         w.valueChanged.connect(lambda v: self.cfg.__setitem__(key, v or None if words else v))
         return w
 
+    def _nm_spin(self, i):
+        w = QtWidgets.QSpinBox()
+        w.setRange(0, 30000)
+        w.setSuffix(" nm")
+        w.setToolTip("The wavelengths on the data sheet of the sensor. Outside of them it shows too little light.")
+        w.setAccessibleName(f"Sensor measures {('from', 'to')[i]}")
+        w.setKeyboardTracking(False)
+        theme.word_at_lowest(w, "enter it")
+        w.setValue(round((self.cfg.get("sensor_nm") or (0, 0))[i]))
+        w.valueChanged.connect(self._covers)
+        return w
+
+    def _covers(self, *_):
+        ends = [float(w.value()) for w in self.covers]
+        self.cfg["sensor_nm"] = ends if all(ends) else None
+
     def _build_settings(self):
         p = theme.Panel("Measure the laser power")
         v = p.body
@@ -83,6 +100,7 @@ class PowerPage(QtWidgets.QWidget):
         self.settle = self._spin("settle_s", 0.1, 60, 1, 0.5, " s", "Wait after each step before the meter is read: a thermal sensor needs a few "
                                  "seconds")
         self.note = QtWidgets.QLineEdit()
+        self.note.setToolTip("Anything to remember about this measurement, for example the objective")
         self.note.setPlaceholderText("saved with it")
         grid = QtWidgets.QGridLayout()
         grid.setHorizontalSpacing(SIZE["gap"])
@@ -93,7 +111,10 @@ class PowerPage(QtWidgets.QWidget):
         grid.setColumnStretch(0, 1)
         grid.setColumnStretch(1, 1)
         v.addLayout(grid)
-        self.there = QtWidgets.QCheckBox("The sensor is under the objective, no animal")
+        self.covers = [self._nm_spin(i) for i in (0, 1)]
+        self.covers_row = theme.form_field("Sensor measures from, to", theme.side_by_side(*((w, 1) for w in self.covers)))
+        v.addWidget(self.covers_row)
+        self.there = QtWidgets.QCheckBox("The sensor is under the objective, no animal" + (", detectors switched off" if self.engine.pmts_by_hand else ""))
         self.there.setToolTip("Asked for each measurement, because the power goes above the limit for animals")
         v.addWidget(self.there)
         self.go = QtWidgets.QPushButton("Measure")
@@ -111,6 +132,7 @@ class PowerPage(QtWidgets.QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         self.ask = theme.label("Reading")
         self.reading = QtWidgets.QDoubleSpinBox()
+        self.reading.setToolTip("Type what the power meter shows for this step, then press Enter")
         self.reading.setRange(-1, 100000)
         self.reading.setDecimals(2)
         self.reading.setSuffix(" mW")
@@ -150,8 +172,9 @@ class PowerPage(QtWidgets.QWidget):
         self.curve = self.plot.plot(pen=pg.mkPen(t.accent, width=2), symbol="o", symbolSize=7, symbolPen=None, symbolBrush=pg.mkBrush(t.accent))
         self.limit = pg.InfiniteLine(angle=0, pen=pg.mkPen(t.text, width=1, style=QtCore.Qt.PenStyle.DashLine),
                                      label="Limit for animals: {value:g} mW", labelOpts={"position": 0.2, "color": t.text})
-        self.limit.setValue(float(self.engine.cfg["power"]["max_power_mw"]))
-        self.plot.addItem(self.limit)
+        self.limit.setValue(limit_mw(self.engine.cfg))
+        self.plot.addItem(self.limit, ignoreBounds=True)
+        self._range([])
         both = QtWidgets.QHBoxLayout()
         both.setSpacing(SIZE["gap"])
         both.addWidget(self.values)
@@ -199,6 +222,8 @@ class PowerPage(QtWidgets.QWidget):
             return
         self.table.clearSelection()
         self._try(self.power.start, self.note.text().strip())
+        if self.power.busy:
+            self.there.setChecked(False)  # holds for one measurement, also for one that is stopped: during it the limit for animals does not count
 
     def _enter(self):
         if self.power.waits_for is not None:
@@ -228,6 +253,10 @@ class PowerPage(QtWidgets.QWidget):
         self._set(self.meter_state, *shown)
         free = not e.busy_with and e.state in ("idle", "live")
         for w in (self.first, self.last, self.step, self.sensor, self.settle, self.note, self.there):
+            w.setEnabled(free)
+        told, nm = m.connected and m.meter.driver.nm_range, e.wavelength_nm or 0
+        self.covers_row.setVisible(not told and (nm > SILICON_NM or any(w.value() for w in self.covers)))
+        for w in self.covers:
             w.setEnabled(free)
         wrong = m.problems()
         self.go.setEnabled(free and not wrong and self.there.isChecked() and self._then is None)
@@ -272,6 +301,12 @@ class PowerPage(QtWidgets.QWidget):
                 self.values.setItem(r, c, item)
         self.values.scrollToBottom()
         self.curve.setData([p["percent"] for p in points], [p["mw"] for p in points])
+        self._range(points)
+
+    def _range(self, points) -> None:
+        """From 0, and always with the limit: how near the readings come to it is what counts."""
+        self.plot.setXRange(0, max([100.0, *(p["percent"] for p in points)]), padding=0.02)
+        self.plot.setYRange(0, 1.1 * max([self.limit.value(), *(p["mw"] for p in points)]), padding=0)
 
     def _entry(self) -> dict | None:
         rows = self.table.selectionModel().selectedRows()
@@ -333,5 +368,5 @@ class PowerPage(QtWidgets.QWidget):
 
     def refresh(self):
         d = self._entry()
-        self.limit.setValue(float(self.engine.cfg["power"]["max_power_mw"]))
+        self.limit.setValue(limit_mw(self.engine.cfg))
         self.fill_log(select=d["id"] if d else None)

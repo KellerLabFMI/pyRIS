@@ -2,7 +2,7 @@
 of that place, and then the next place follows.
 
 What is recorded at a place is kept with the location (`Location.record`): the kind of recording, its duration or its depths, laser
-power and gain. Imaging region, piezo layers and line offset are the same for all. Each place gets a recording of its own, with its own
+power and gain. Imaging region, piezo layers and phase offset are the same for all. Each place gets a recording of its own, with its own
 stack IDs and files; its .ini and `location` in its _acq.json say which place it is and to which series it belongs. Between two
 recordings the scanner stands and the shutter is closed, so the tissue gets no light on the way. Moves are those of a go-to: x, y and
 fine z only, up first and the last part from above.
@@ -114,7 +114,7 @@ class Tour(StageJob):
 
     # ------------------------------------------------------------------ before the start
     def complete(self) -> list:
-        """All saved locations of this setup; those from before this existed get the present settings, not ticked."""
+        """All saved locations of this setup; those without settings of their own, such as the origin and places from Iris, get the present ones, not ticked."""
         for p in self.e.map.locations:
             if "kind" not in p.record:
                 p.record = {"on": False, **present_settings(self.e, p.at)}
@@ -135,7 +135,7 @@ class Tour(StageJob):
             if r["power"]:
                 if not 0 <= min(r["power"]) <= max(r["power"]) <= float(e.cfg["power"]["max_percent"]):
                     raise ValueError(f"Laser power: 0 to {float(e.cfg['power']['max_percent']):g} % are allowed.")
-                e._check_light(max(r["power"]))
+                e._check_light(max(r["power"]), z_um=None if plan.depths else depth(place.at))
             top = float(e.cfg["detector"]["max_percent"])
             if any(g and not 0 <= min(g) <= max(g) <= top for g in r["gains"]):
                 raise ValueError(f"PMT gain: 0 to {top:g} % are allowed.")
@@ -160,6 +160,9 @@ class Tour(StageJob):
         if rounds < 1:
             raise ValueError("At least one round is needed.")
         e.check_channels()
+        first = getattr(e.links["stage"].driver, "first_use", None)
+        if first and first.most("um") is not None:
+            raise ValueError(f"No tour yet. {first.why('um')}")
         if follow:
             if rounds < 2:
                 raise ValueError("Drift is corrected from the second round on: enter at least two rounds, or untick it.")

@@ -35,6 +35,8 @@ class Needs(QtWidgets.QDialog):
         self.failed = theme.Status()
         lay.addWidget(self.failed)
         self.use_btn, self.close_btn = QtWidgets.QPushButton(use), QtWidgets.QPushButton("Cancel" if use else "Close")
+        self.use_btn.setToolTip("Works with this step from now on, although some points are not met or not checked")
+        self.close_btn.setToolTip("Leaves the step as it was" if use else theme.CLOSE)
         set_kind(self.use_btn, "primary")
         self.use_btn.setVisible(bool(use))
         self.use_btn.clicked.connect(self.accept)
@@ -83,6 +85,7 @@ class TimingBar(theme.Panel):
         super().__init__("Timing")
         self.stim, self.key, self._refused, self._shown = stim, "", "", None
         self.step = QtWidgets.QComboBox()
+        self.step.setToolTip("How exactly pulses are timed. Smaller steps need a board that is fast enough")
         self.step.activated.connect(lambda _: self._chosen(self.step.currentData()))
         self.only = theme.label("", "")  # in its place where there is no choice
         self.delay = theme.label("", wrap=True)

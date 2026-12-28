@@ -26,7 +26,7 @@ TWOPHOTON: dict = {
     "behaviour": {},  # and for the behaviour camera: {behaviour-camera: aux}
     "started_by": "",  # who starts a recording: empty the imaging, or the name of one of these setups. See gui/ephys/starter.py
     "follows": {},  # setup of a page: which imaging it records along with, if there are several kinds: either, or the name of one. See gui/mixed_window.py
-    "ephys_folders": "",  # for the data viewer: where ePhys, auxiliary recorder, photometry and behaviour camera of other computers save, with ; in between
+    "ephys_folders": "",  # for the data viewer: where ephys, auxiliary recorder, photometry and behaviour camera of other computers save, with ; in between
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost. Deleted at its end if none were
     # Origin, places, ROIs and reference images of every mouse: see mouse.py. A folder with one folder per user, and in it one per
     # mouse; the same for all setups. Empty: they stay on this computer. A relative path, below the folder of pyRIS: a dummy
@@ -54,6 +54,7 @@ TWOPHOTON: dict = {
         "opto": True,
         "opto_from": "imaging",  # board with the line of its pulses. aux: that of the auxiliary computer, which then controls the laser
         "pinhole": "none",  # for confocal imaging with one photon (engine/confocal/pinhole.py)
+        "slm": "none",  # a light modulator that splits the beam of the opto laser into one spot for each target (slm.py)
         "opto_scan_head": False,  # True: the opto laser has galvos of its own and is aimed at targets. Else it lights the whole field
     },
     "channels": [{"suffix": "ch525"}, {"suffix": "ch610"}],  # one per detector; the suffix ends the file name
@@ -62,6 +63,7 @@ TWOPHOTON: dict = {
         "mirror_types": ["resonant_galvo", "galvo_galvo", "mems"],  # what the scan head of this setup can be; others are refused
         "pixel_us": 2.0,  # two galvos: time for a pixel, until acquisition.pixel_us is chosen
         "turn_us": 200.0,  # two galvos: to turn round at the end of each line, where nothing is recorded
+        "turn_recorded_percent": 0,  # but for this share of it, at most 80: a line is shorter then, and its outer pixels get more light than those in the middle
         "mirror_lag_us": 100.0,  # two galvos: by so much they follow their voltage late; brings the two directions in line
         "resonance_hz": 12000,  # 12000 or 8000: lines are recorded in both directions, so twice as many per second
         "pixels": 750,  # of the full field
@@ -103,7 +105,7 @@ TWOPHOTON: dict = {
         "slow_first_v": None, "slow_last_v": None,  # of the slow axis at the first and the last line of the full field
         "enabled_by_lens": False,  # True: the driver of the lens switches the amplifier on (UCLA 2P Miniscope), and the scan ends if it is off
         "fast_limit_v": None, "slow_limit_v": None,  # + and -: what the data sheet of this mirror allows, at the input of its amplifier; refused above
-        "phase_us": 0.0,  # by so much the fast axis follows its voltage late; then Line offset in the window
+        "phase_us": 0.0,  # by so much the fast axis follows its voltage late; then Phase offset (Line) in the window
         "fill": 0.9,  # used share of the way of the fast axis; at its ends the mirror turns
         "grid_um": 50.0,  # between two lines of the slide with which the distortion is measured
         "grid_average": 30, "grid_channel": 0,  # frames, and the channel in which it is seen
@@ -160,28 +162,62 @@ TWOPHOTON: dict = {
         "inputs": ["", ""],  # one per detector, for example ai0
         "input_range_v": 10.0,  # + and -
         "input_rate_mhz": 1.0,  # samples of each input; those of a pixel are averaged
+        # Lasers with few pulses, as for three photons: one sample for each pulse, and the mirrors on the same clock (drivers/ni_laser_clock.py)
+        "clock": "board",  # board: the inputs run at input_rate_mhz | laser: at imaging_laser.pulse_mhz, given by the laser itself. Two galvos only
+        "clock_in": "",  # terminal with one TTL pulse for each pulse of light, for example /Dev1/PFI0
+        "clock_counters": ["", ""],  # two free counters of the board: the first one delays the pulses, the second one counts them
+        "clock_delay_us": 0.1,  # from the edge of that TTL pulse to the sample: where the signal of the detector is highest
         "polarity": None,  # 1: more light gives a higher voltage. -1: a lower one
         "buffer_s": 2.0,
     },
+    # An AlazarTech digitizer (docs/other-boards.md). Its inputs (letters), range, rate, samples of a pixel, start delay and polarity are in "digitizer"
+    "alazar": {
+        "system": 1, "board": 1,  # as AlazarDSO counts them
+        "clock": "internal",  # internal | external | external slow (TTL): for example the pulses of the laser. digitizer.sample_rate_mhz is then its frequency
+        "coupling": "DC",  # DC | AC
+        "impedance_ohm": 50,  # 50 | 1000000
+        "bandwidth_limit": False,
+        "trigger_range": "5 V",  # 5 V | 2.5 V | 1 V | TTL: what the trigger input of this card has
+        "trigger_level_v": 1.5,
+        "rearm_samples": None,  # after a record, until the card takes the next trigger: in its data sheet
+        "sync_in": "",  # terminal of the scanner's board with one pulse per period of the resonant scanner
+        "counter": "",  # of the same board: makes the line clock, which also triggers the card
+        "delay_us": 0.0,  # from the pulse to the first tick of the line clock; the pulse has to come when the mirror turns round
+        "delay_counter": "",  # needed for it
+        # Two galvos and a laser with few pulses: a record for each pulse (drivers/digitizer/alazar_pulses.py)
+        "card_rate_mhz": None,  # samples of the card. digitizer.sample_rate_mhz is then the rate of the pulses
+        "signal_from_ns": 100.0, "signal_ns": 100.0,  # the time with the light, after the trigger
+        "background_ns": 50.0,  # the mean of so long before it is taken away. 0: nothing
+    },
     "detectors": [  # one per channel
         {"name": "PMT 1", "gain_line": "", "on_line": "", "default_percent": 50.0,
-         "com_port": "", "lowest_v": None, "highest_v": None},  # of silicon detectors: their supply, and its voltages at a gain of 0 and 100 %
-        {"name": "PMT 2", "gain_line": "", "on_line": "", "default_percent": 50.0, "com_port": "", "lowest_v": None, "highest_v": None},
+         "by_hand": "",  # of a detector that pyRIS does not set: what somebody has set at its supply, for the files
+         "com_port": "", "lowest_v": None, "highest_v": None,  # of silicon detectors: their supply, and its voltages at a gain of 0 and 100 %
+         "gate_line": "", "gate_closed": ""},  # of a PMT with a gate (gate.py): digital line, and at which level it sees nothing: high | low
+        {"name": "PMT 2", "gain_line": "", "on_line": "", "default_percent": 50.0, "by_hand": "", "com_port": "", "lowest_v": None, "highest_v": None, "gate_line": "", "gate_closed": ""},
     ],
     "detector": {
         "volts_at_100": 1.0,  # as in Iris
         "max_percent": 90.0,  # Hamamatsu H7422: control voltage 0 to 0.9 V
+        # PMTs with a gate, closed by the board while the stimulation laser is on (gate.py). From the data sheet of the PMT
+        "gate_before_us": 10.0,  # closed so long before the light
+        "gate_after_us": 10.0,  # and so long after it
+        "gate_longest_ms": None,  # it must not be closed longer than this at a time; None: no limit
     },
     "imaging_laser": {
         "name": "Tuneable laser",
         "com_port": "",
         "baud": 9600,
-        "fixed_nm": None,  # wavelength of a laser that has only one
+        "address": "",  # of a laser that is reached over the network: the computer with its maker's program. Empty: this one
+        "serial": "",  # and its serial number, which that program shows
+        "channel": 1,  # and which of its outputs
+        "fixed_nm": None,  # wavelength of a laser that pyRIS does not talk to
+        "photons": 2,  # how many of them excite a molecule at a time: 2 | 3. For the Optics page and the size of the focus
+        "pulse_mhz": None,  # pulses of light per µs that reach the sample, behind a pulse picker. For the energy of a pulse, and digitizer.clock
+        "attenuation_um": None,  # depth over which the light that reaches the focus falls to 1/e, for its energy there. None: not estimated
         "min_nm": 690,
         "max_nm": 1040,
-        "shutter_line": "",  # of a laser of one wavelength
-        "nm": None,  # by_hand: the wavelength that the laser has
-        "own_shutter": True,  # False: pyRIS can neither move nor see the laser's own shutter
+        "shutter_line": "",  # a shutter in the beam of such a laser. Empty: pyRIS can neither move nor see its shutter
         "dispersion": False,  # True: its dispersion compensation is shown and set here. False: the laser is not even asked for it
     },
     "pinhole": PINHOLE,
@@ -191,14 +227,35 @@ TWOPHOTON: dict = {
         "max_percent": 100.0,  # of the light that the modulator lets through at most; refused above
         "max_power_mw": 75.0,  # at the sample; refused above, once it was measured (Laser power page) or mw_at_full is entered
         "mw_at_full": {},  # {wavelength in nm: mW at the sample at 100 %}, measured. Not needed with the Laser power page
+        "max_pulse_nj": None,  # energy of a pulse at the surface of the sample; refused above. None: only the limit in mW
+        "max_focus_nj": None,  # the same at the focus, estimated from its depth; refused above. None: no such limit
         "zero_deg": None,  # rotation stage: angle of the half-wave plate with the least light
         "counts_per_deg": None,
         "motor": 1,
         "analog_line": "",  # Pockels cell: control voltage
         "zero_v": None,
         "full_v": None,
-        "limit_v": [0.0, 2.0],
+        "limit_v": [0.0, 2.0],  # nothing outside is ever sent to it
+        "curve": "sine",  # sine | line: how the light follows the voltage
+        "timed": False,  # True: a board switches the modulator together with the mirrors (beam.py). With two galvos the board that moves them, else a second one
+        "clock_in": "",  # resonant mirror: terminal of that second board with the line pulse of the scanner
+        "dark_return": True,  # timed: no light while the mirrors turn round and nothing is recorded
+        "ahead_s": 0.5,  # timed: the voltages are given to the board so far ahead, so another power is there after this time
+        "ahead_recording_s": 2.0,  # the same during a time series
         "tolerance_percent": 0.5,
+    },
+    "second_laser": {  # takes turns with the imaging laser, frame by frame, on the same path: its modulator is on the same board (beam.py)
+        "present": False,
+        "name": "Second laser",
+        "nm": None,  # its wavelength, as set at the laser. pyRIS does not control the laser itself, only its modulator
+        "analog_line": "",
+        "zero_v": None,
+        "full_v": None,
+        "limit_v": [0.0, 2.0],
+        "curve": "sine",
+        "mw_at_full": None,  # at the sample with the most light, measured
+        "max_power_mw": 75.0,  # refused above
+        "pulse_mhz": None, "max_pulse_nj": None,  # as those of the imaging laser
     },
     "stage": {
         "name": "Stage",
@@ -210,6 +267,9 @@ TWOPHOTON: dict = {
         "shared_line": None,
         # counts of the encoder and steps of the motor per µm (rotation: per degree): the position is read in counts and moves are ordered in steps, which
         # are not alike (Iris: x 2 and 25.6). And the travel that is allowed. z is depth: larger is deeper.
+        # Fine z on a controller of its own: that controller (a name in devices/) and its port. Empty: one controller has all axes
+        "z_device": "",
+        "z_com_port": "",
         "axes": {a: {"motor": None, "counts": None, "steps": None, "invert": False, "min": None, "max": None}
                  for a in ("x", "y", "z_fine", "z_coarse", "rotation")},
         "tolerance": 1.0,  # µm: a go-to has arrived
@@ -235,6 +295,7 @@ TWOPHOTON: dict = {
         "name": "OBIS",
         "com_port": "",
         "max_power_mw": 50.0,
+        "beam": "own",  # own: a laser of its own | imaging: the imaging laser itself, with two galvos (beam.py)
         "power_control": "usb",  # usb: one power for a recording | analog: a Pockels cell or AOM sets that of each event (drivers/ni_aim.py)
         "analog_line": "",  # of the modulator, on the board galvo.device
         "zero_v": None,  # its voltages with the least and the most light
@@ -268,6 +329,31 @@ TWOPHOTON: dict = {
         "mark_average": 30,  # frames of the images between the spots
         "tolerance_um": 10.0,  # a calibration whose spots fit worse is refused
     },
+    "slm": {  # holographic stimulation, only with hardware.slm (slm.py)
+        "pixels": None,  # width, height
+        "pitch_um": None,  # size of a pixel
+        "focal_mm": None,  # of the objective, divided by the magnification with which the SLM is imaged onto its back aperture
+        "beam_mm": None,  # diameter (1/e²) of the beam on the SLM; None: lit evenly
+        "index": 1.33,  # of what is under the objective
+        "two_pi_level": 256,  # grey value for 2π at the wavelength of the laser; 256: 0 to 255 are 0 to 2π
+        "correction_file": "",  # .bmp of its maker that makes it flat
+        "library_folder": "",
+        "lut_file": "",  # Meadowlark
+        "monitor": None,  # number of the screen that it is
+        "write_ms": 100.0,  # a pattern is on the SLM so long after it was given to it, at most
+        "settle_ms": 150.0,  # until the liquid crystal has followed: 2 to 145 ms, by model and wavelength (see its data sheet)
+        "ahead_s": 0.5,  # the pulses are given to the board so far ahead, and with them it is decided whether they get light
+        "zero_order_um": 15.0,  # no target nearer than this to the middle, where the light goes that is not bent
+        "field_um": None,  # farthest from the middle; None: as far as the pixels allow
+        "max_z_um": 100.0,  # farthest above and below the imaging plane
+        "z_scale": None,  # measured: real depth / calculated depth, negative if they go in opposite directions. None: only targets in the imaging plane
+        "max_mw_per_target": 30.0,  # at the sample; refused above. laser.max_power_mw is the limit of all targets together
+        "efficiency": [],  # [[µm from the middle, relative power], ...] measured; empty: calculated from the size of the pixels
+        "spiral_v": 0.0,  # with a scan head too: all spots together move in a spiral of this radius. 0: they stand still
+        "spiral_turns": 5.0,  # in one pulse
+        "calibration_file": "hologram_calibration.yaml",  # beside the rig file: µm of the hologram <-> pixels of the full two-photon field
+        "half_range_um": 100.0,  # calibration: from the middle to the outer spots
+    },
     "acquisition": {
         "type": "time",  # time | z | time_z
         "duration_s": 300.0,
@@ -282,6 +368,7 @@ TWOPHOTON: dict = {
         "pixel_us": None,  # two galvos: dwell time of a pixel; None: scan.pixel_us
         "line_average": 1,  # resonant mirror: each line is scanned so many times, and the mean is shown and saved
         "frame_average": 1,  # each frame that is shown and saved is the mean of so many of its layer
+        "lasers": 1,  # 2: imaging laser and second_laser take turns, frame by frame
         "opto_turn_round": True,  # light of the opto laser only while the scanner turns round, where nothing is recorded
     },
     # Which of the two the Acquisition panel offers; off: nothing is averaged, whatever acquisition says (scan.averages)
@@ -310,6 +397,7 @@ TWOPHOTON: dict = {
         "to_percent": 100.0,
         "step_percent": 5.0,
         "sensor_max_mw": None,  # the most that the sensor takes: the measurement ends before it
+        "sensor_nm": None,  # [lowest, highest] wavelength that the sensor measures, for a meter that is not connected and does not tell it
         "settle_s": 2.0,  # after each step; a thermal sensor is slow
         "readings": 10,  # averaged at each step
     },
@@ -343,6 +431,26 @@ TWOPHOTON: dict = {
         "tau_ns": [1.0, 3.5],  # colours of the image
         "least_photons": 20,  # pixels with fewer have no colour
         "smooth": 3,  # lifetime of a pixel from so many pixels in each direction
+    },
+    "fret": {  # ratio of two channels (fret.py)
+        "offered": False,  # True: the button FRET is there. Not on the setups that existed before it
+        "donor": 0,  # number of the channel
+        "acceptor": 1,
+        "zero": None,  # what the PMTs give in the dark, for each channel; with the gains that it holds for
+        "leak": None,  # share of the donor's light that is seen in the acceptor channel; with gains and wavelength
+        "direct": None,  # with two lasers in turn: light of the acceptor with the imaging laser / with the second one; with the powers of both
+        "back": None,  # share of the acceptor's light that is seen in the donor channel
+        "colors": [0.0, 2.0],  # ratio at the two ends of the colours
+        "smooth": 3,  # ratio of a pixel from so many pixels in each direction
+        "least": 100,  # counts of both channels together: pixels with less have no ratio
+    },
+    "frap": {  # recovery after a bleach by the opto laser with its own scan head (engine/frap.py)
+        "offered": False,  # True: the buttons FRAP are there
+        "before_s": 5.0,
+        "after_s": 60.0,
+        "pulse_ms": 100.0,  # over each target
+        "passes": 1,  # so often
+        "power_mw": 20.0,
     },
     "drift": {  # correction between the rounds at several locations (drift.py)
         "offered": True,  # False: the table of the locations has no tick box for it
@@ -396,12 +504,19 @@ TWOPHOTON: dict = {
         "likely": 0.5, "misfit": 0.4, "picture": "", "over_time": True, "found_by": "first",  # see cells.Settings
         "follow": True,  # their traces are read where the animal has moved the cells to in each frame
     },
+    "saved_lifetimes": {  # data viewer, files with lifetimes (gui/twophoton/saved_lifetimes_window.py)
+        "tau_ns": [1.0, 3.5], "least_photons": 20, "smooth": 3,  # as those of the live images, see lifetime
+        "laser_mhz": 80.0,  # for files that do not say how often the laser pulses
+        "calibration": [],  # measured with a dye: see flim/saved.keep
+    },
     "storage": {
+        "record_nwb": False,  # the images go straight into one .nwb file per channel that has its settings in it, instead of .bin and .ini (../nwbmovie.py)
         "limit_file": True,  # off: a recording is one file, however long it is
         "max_file_min": 5.0,
         "disk_mb_per_s": 1000,
         "max_lost_percent": 1.0,
         "save_details": False,  # an _acq.json with all details beside each recording
+        "frame_details": False,  # stage, power, PMTs and so on for each frame: engine/framelog.py. New setups have it on (newrig.py)
     },
     "session_info": {"mouse_id": "", "experimenter": "", "experimenters": [], "project": "", "experiment": "",
                      "state": "awake", "notes": ""},
@@ -439,15 +554,41 @@ TWOPHOTON: dict = {
         "line_offset": 0,  # the offset at which the simulated lines are in line (tests)
         "tissue_at": [0.0, 0.0, 0.0, 0.0],  # x, y, z, turn: the mouse is mounted differently (tests, trying it out)
         "scan_head": [4.0, 1.06, 14.0, -9.0],  # how the simulated scan head is mounted: turned, scaled, shifted in x and y (pixels)
+        "slm": [-5.0, 1.04, 9.0, 6.0],  # how the simulated hologram lies in the field: turned, scaled, shifted in x and y (pixels)
+        "slm_late_s": 0.0,  # the simulated light modulator is slower than it says (tests)
         "mw_at_full": 180.0,  # under the objective at 930 nm
         "room_light_mw": 0.05,  # on the sensor of the simulated power meter
         "bead_um": 0.2,  # of the simulated slide, which is there while the scan is zoomed
         "psf_um": [0.55, 0.60, 3.5],  # width of the simulated PSF in x, y and z (FWHM), without the size of the beads
         "mirror_degrees": 5.0,  # tilt of the simulated MEMS mirror at the edge of the field: the more, the more the image is bent. 0: not at all
         "speed": 1.0,  # faster than real time (tests)
+        "zero": [0.0, 0.0],  # counts of the PMTs in the dark
+        "fret": None,  # efficiency at rest: the cells have a FRET sensor whose acceptor is seen by the second PMT
+        "leak": 0.0,  # of the simulated donor into the second PMT
+        "direct": 0.0,  # light of the acceptor that the imaging laser excites itself, compared with the second laser at the same power
+        "donor": 1.0,  # 0: a sample with the acceptor alone
+        "bleach_per_mj": 0.0,  # how fast the opto laser with a scan head bleaches the cells: with a FRET sensor their acceptor, else the green
+        "mobile": 0.7,  # share that is replaced after the bleach
+        "recovery_s": 3.0,  # time constant
+        "imaging_bleach_s": 0.0,  # time constant with which the imaging bleaches; 0: not
         "moves_px": 0,  # how far the animal moves (to try the registration of the live images)
     },
 }
+
+
+def photons(cfg: dict) -> int:
+    """How many photons of the imaging laser excite a molecule at a time."""
+    n = (cfg.get("imaging_laser") or {}).get("photons", 2)
+    if n not in (2, 3):
+        raise ValueError(f"imaging_laser.photons has to be 2 or 3, not {n!r}.")
+    return n
+
+
+def many_photons(cfg: dict) -> str:
+    """For what is on the screen."""
+    return "Three-photon" if photons(cfg) == 3 else "Two-photon"
+
+
 KINDS = ("scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "laser")
 
 

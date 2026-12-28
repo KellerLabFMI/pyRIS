@@ -24,13 +24,14 @@ import numpy as np
 
 from . import fiber_sets, protocol as protocols, stimulation
 from .. import journal
-from ..config import DEFAULTS, pixel_bits
+from ..config import pixel_bits
 from ..engine import Engine
 from ..files import recording_names
+from ..galvo_steps import Steps
 from ..journal import commands
 from ..opto import PulseTable
 from ..timing import build_schedule, full_roi, min_cycle_ticks
-from ..waveforms import OutputLines, calibration_generator
+from ..waveforms import OutputLines, calibration_generator, steps_time
 from ... import drivers
 from .fiberfile import add_to_config_h5, now_text
 from .scan import FiberScan, moved, result_for_config
@@ -46,10 +47,8 @@ class FiberEngine(Engine):
     EMISSION_S = 20.0  # an OBIS can take several seconds from the command to the light
 
     def __init__(self, cfg: dict):
-        cfg["storage"]["online_compression"] = False  # its formats are not those of .wid
+        cfg["storage"].update(online_compression=False, record_nwb=False)  # its formats are not those of .wid
         cfg["raw_ending"] = ""  # TIFF stays TIFF
-        if not cfg["storage"]["max_file_min"]:  # saved by a pyRIS that had no limit here
-            cfg["storage"]["max_file_min"] = DEFAULTS["storage"]["max_file_min"]
         self.fibers: list = []  # traces.Roi in sensor pixels
         self.fiber_set = ""  # the name that recordings get; it says if the set was changed
         self.rois_version = 0
@@ -164,7 +163,7 @@ class FiberEngine(Engine):
                     self._point_measured(numbers, means)
                     return
                 for number, row in zip(numbers, means):  # frame 1 is the background, before the first point
-                    self.scan.add(number - 2, [row])
+                    self.scan.add(number - 2, [row[self._scan_columns]])
                 return
             self._samples.append((numbers, means))
             while self._stim_left and self._stim_left[0][0] <= numbers[-1] and not self.stim_error:
@@ -351,6 +350,9 @@ class FiberEngine(Engine):
         return problems + ([self.stim_error] if self.stim_error else []), exposures
 
     # ------------------------------------------------------------------ files
+    def _details_spec(self, job, part, e) -> dict:
+        return {}  # the _aux.h5 has the times of every image
+
     def _file_names(self, cfg, stack, chans) -> dict:
         names = recording_names(cfg, stack, [e["suffix"] for e in chans], [e["camera"] for e in chans])
         while any((names["folder"] / f"{names['base']}{end}").exists() for end in ("_config.h5", "_aux.h5")):
@@ -474,11 +476,12 @@ class FiberEngine(Engine):
             rate, exp = params.sample_rate_hz, round(params.exposure_s * params.sample_rate_hz)
             settle = round((float(self.cfg["galvo"]["settle_us"]) * 1e-6 + 1e-3) * rate)
             need, _ = min_cycle_ticks(params, self.sensor, exp)
-            sched = build_schedule(params, self.sensor, exp, need + settle + 1)
+            steps = Steps.of(self.cfg["galvo"], self.cfg["laser"], rate)
+            sched = build_schedule(params, self.sensor, exp, need + settle + steps_time(steps, volts) + 1)
             if not sched.ok:
                 raise ValueError("\n".join(sched.errors))
             gen, n = calibration_generator(sched, OutputLines.from_config(self.cfg), volts, self.cfg["galvo"]["park_v"], settle,
-                                           power_mw=self.laser.power_mw, power_analog=self._power_analog())
+                                           power_mw=self.laser.power_mw, power_analog=self._power_analog(), steps=steps)
             self.cam_progress = [{} for _ in range(self.n_cams)]
             self.cam_cmd[0].put(("start", {**self._job_common(params, sched, gen), "calib": {"n_frames": n, "spots": False},
                                            "preview_names": [self.previews[0].name], "n_outputs": 1}))
@@ -526,7 +529,7 @@ class FiberEngine(Engine):
         s = self._steps
         if s is None or s["from"] is None or numbers[-1] < s["from"]:
             return
-        self.scan.add(s["k"], [means[np.searchsorted(numbers, s["from"])]])
+        self.scan.add(s["k"], [means[np.searchsorted(numbers, s["from"])][self._scan_columns]])
         s["k"], s["from"] = s["k"] + 1, None
         if s["k"] < len(s["volts"]):
             self._to_point()

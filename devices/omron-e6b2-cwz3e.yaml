@@ -5,3 +5,10 @@ kind: ball
 driver: quadrature_encoder
 automatic: false
 settings: {}
+details:
+  Pulses in one turn: "10 to 2000"
+  Highest rate: "100 kHz"
+  Supply: "5 to 12 V: use 5 V"
+limits:
+  - "It measures forwards and backwards only, not whether a ball turns."
+source: https://www.fa.omron.co.jp/data_pdf/cat/e6b2-c_ds_e_6_3_csm491.pdf

@@ -1,0 +1,18 @@
+# AA Opto-Electronic, driver MODA with a fixed frequency: 0 to 5 V below 180 MHz (0 to 1 V from 180 MHz on), 50 ohm; 500 ohm on request. Not run on a rig yet.
+name: AA Opto-Electronic AOM, driver MODA below 180 MHz
+what: "AOM with the driver MODA, 0 to 5 V. Not for one from 180 MHz on, which takes 1 V at most. Its input has 50 ohm: use an amplifier, or order it with 500 ohm"
+kind: power
+driver: pockels_cell
+automatic: false
+settings:
+  power:
+    limit_v: [0.0, 5.0]
+details:
+  Input: "0 to 5 V, 50 ohm (up to 110 MHz)"
+  Rise time: "shorter than 20 ns (40 MHz), 10 ns (80 MHz) or 8 ns (110 MHz)"
+limits:
+  - "Not for a driver of 180 MHz or more: its input takes 1 V at most."
+  - "Its input has 50 ohm, too little for an NI output: use an amplifier, or order it with 500 ohm."
+  - "Its voltages with the least and the most light have to be measured and entered."
+  - "It needs a free analog output of an NI board."
+source: https://velocimetry.net/downloads/MODAXX-1-2W.pdf

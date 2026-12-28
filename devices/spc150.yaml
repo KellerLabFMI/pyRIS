@@ -7,3 +7,12 @@ automatic: false
 settings:
   lifetime:
     line_marker: 2
+details:
+  Connection: "PCI card"
+  Inputs: "1"
+  Steps: "about 4 ps"
+limits:
+  - "Blind for 100 ns after each photon: above 1 million photons per second it misses more than 10 %."
+  - "One input: several detectors need a router, or a board each (up to four)."
+  - "Laser pulses and photons have to be negative pulses."
+  - "The maker's driver and library have to be installed; they are not part of pyRIS."

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import multiprocessing as mp
 import os
 import sys
 import time
@@ -29,9 +30,18 @@ from pathlib import Path
 
 import numpy as np
 
-from .endings import raw_beside
+from .endings import raw_beside, raw_ending
 from .savefile import replace
 from .widfile import HEADER, WidReader, WidWriter, read_wii
+
+
+SILENT_S = 300.0  # a movie that does not grow for so long was left by its recorder
+
+
+def _left_alone() -> bool:
+    """The program that started this process has ended."""
+    parent = mp.parent_process()
+    return parent is not None and not parent.is_alive()
 
 
 def _filter_kwargs(codec: str, level: int) -> dict:
@@ -71,11 +81,13 @@ def compress_wid(wid_path, out_path=None, codec: str = "zstd", level: int = 3, f
     wid_path = Path(wid_path)
     out_path = Path(out_path) if out_path else wid_path.with_suffix(".h5")
     tmp = out_path.with_suffix(".h5.partial")
-    # Wait for the first frame header.
+    began = time.time()  # wait for the first frame header
     while not wid_path.exists() or wid_path.stat().st_size < 4:
         if follow_done_file is None or Path(follow_done_file).exists():
             if not wid_path.exists() or wid_path.stat().st_size < 4:
                 raise ValueError(f"{wid_path} has no frames.")
+        elif _left_alone() and time.time() - began > SILENT_S:
+            raise ValueError(f"{wid_path} has no frames, and the program that records has ended.")
         time.sleep(poll_s)
     with open(wid_path, "rb") as f:
         line_length, n_lines = HEADER.unpack(f.read(4))
@@ -101,7 +113,7 @@ def compress_wid(wid_path, out_path=None, codec: str = "zstd", level: int = 3, f
             if available <= 0:
                 if finished and os.path.getsize(wid_path) // record == done:
                     break
-                if time.time() - last_growth > 300:  # the recorder died without marking the end
+                if time.time() - last_growth > SILENT_S:  # the recorder died without marking the end
                     break
                 time.sleep(poll_s)
                 continue
@@ -157,17 +169,24 @@ def verify(wid_path, h5_path, wait=lambda: None) -> bool:
 
 
 def h5_to_wid(h5_path, wid_path=None) -> Path:
+    """The .wid as it was. FileExistsError if there is one: raw data are never written over."""
     import h5py
     h5_path = Path(h5_path)
     wid_path = Path(wid_path) if wid_path else None
     with h5py.File(h5_path, "r") as f:
-        wid_path = wid_path or h5_path.with_suffix(f".{f.attrs.get('Raw_ending', 'wid')}")
-        w = WidWriter(wid_path)
-        ds = f["frames"]
-        for i in range(0, ds.shape[0], 32):
-            for fr in ds[i:i + 32]:
-                w.write(fr)
-    w.close()
+        wid_path = wid_path or h5_path.with_suffix(raw_ending({"raw_ending": f.attrs.get("Raw_ending")}, ".wid"))
+        if wid_path.exists():
+            raise FileExistsError(f"{wid_path} is there already, and stays as it is.")
+        part = wid_path.with_name(wid_path.name + ".partial")
+        w = WidWriter(part)
+        try:
+            ds = f["frames"]
+            for i in range(0, ds.shape[0], 32):
+                for fr in ds[i:i + 32]:
+                    w.write(fr)
+        finally:
+            w.close()
+    replace(part, wid_path)
     return wid_path
 
 
@@ -176,13 +195,16 @@ def online_worker(wid_path: str, done_file: str, codec: str, level: int, delete_
     """Compress and check one file of a recording that may still be running."""
     try:
         out = compress_wid(wid_path, codec=codec, level=level, follow_done_file=done_file, wait=wait)
+        ended = os.path.exists(done_file)  # asked before the check: from then on nothing is added that the check would not see
         ok = verify(wid_path, out, wait)
         try:
             os.remove(done_file)
         except OSError:
             pass
         msg = f"compressed {Path(wid_path).name} -> {out.name} ({'verified' if ok else 'VERIFY FAILED'})"
-        if ok and delete_raw:
+        if ok and delete_raw and not ended:
+            msg += ", raw kept: the recorder has not said that it is complete"
+        elif ok and delete_raw:
             for attempt in range(20):  # playback may have the file open for a moment
                 try:
                     os.remove(wid_path)
@@ -203,7 +225,6 @@ def online_queue(jobs, codec: str, level: int, delete_raw: bool, status_queue=No
     """One process per channel for a whole recording: compresses its files one after the other, so that a
     recording of many files never has more of them than channels. None in jobs ends it.
     hold: time until which the disk belongs to the cameras, because frames are waiting to be written."""
-    import multiprocessing as mp
     import queue
     _set_low_priority()
 
@@ -214,8 +235,7 @@ def online_queue(jobs, codec: str, level: int, delete_raw: bool, status_queue=No
         try:
             wid = jobs.get(timeout=5)
         except queue.Empty:
-            parent = mp.parent_process()
-            if parent is not None and not parent.is_alive():
+            if _left_alone():
                 return
             continue
         if wid is None:
@@ -244,8 +264,11 @@ def main(argv=None) -> int:
     for path in files:
         t0 = time.time()
         if a.to_wid:
-            out = h5_to_wid(path)
-            print(f"{path} -> {out} ({time.time() - t0:.0f} s)")
+            try:
+                print(f"{path} -> {h5_to_wid(path)} ({time.time() - t0:.0f} s)")
+            except FileExistsError as error:
+                print(f"{path}: {error}")
+                status = 1
             continue
         n = len(WidReader(path))
         out = compress_wid(path, codec=a.codec, level=a.level,

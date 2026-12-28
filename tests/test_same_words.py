@@ -6,7 +6,8 @@ from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1] / "src" / "pyris"
 OLD = {r"\b[Ll]eader\b|\b[Ff]ollower\b": "the program that starts the recordings is main, the others are listeners",
-       r"\bPlayback\b": "the page is called Data viewer"}
+       r"\bPlayback\b": "the page is called Data viewer",
+       r"\bePhys\b": "it is ephys, or Ephys at the start"}
 REPLAY = ("vrcontrol", "analog_out")  # the VR controller plays visual flow again: that is a playback
 
 
@@ -28,9 +29,9 @@ def test_old_words_are_in_no_window_and_no_message():
 
 def test_the_words_of_a_choice():
     from pyris.gui.ephys.starter import roles
-    assert roles("Imaging", ["EEG"]) == "Main: Imaging, listener: EEG"
-    assert roles("EEG", ["Imaging", "Patch clamp"]) == "Main: EEG, listeners: Imaging and Patch clamp"
-    assert roles("Imaging", ["EEG", "Patch clamp", "LFP"]) == "Main: Imaging, listeners: EEG, Patch clamp and LFP"
+    assert roles("Imaging", ["EEG"]) == "Main: Imaging, Listener: EEG"
+    assert roles("EEG", ["Imaging", "Patch clamp"]) == "Main: EEG, Listeners: Imaging and Patch clamp"
+    assert roles("Imaging", ["EEG", "Patch clamp", "LFP"]) == "Main: Imaging, Listeners: EEG, Patch clamp and LFP"
 
 
 def test_the_page_keeps_its_name_in_the_settings():

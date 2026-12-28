@@ -19,11 +19,13 @@ from pathlib import Path
 
 import numpy as np
 
+from .. import foreign
 from ..playback import Movie
 from ..twophoton.zlayout import Layout
 
 LARGEST = 1 << 26  # pixels of an image: a larger one, as of a whole slide, is shown smaller if the file has it so, or not at all
 _last: list = []  # in a helper process: the file of the last piece of work, for the next one
+MOST_CHANNELS = 1000  # of a file: more are a damaged one
 KEPT = (np.uint8, np.uint16, np.int16)
 ROOM = 30_000  # up to here values are multiplied, so that brighter images than those that were looked at have room up to 32,767
 RGB = ("red", "green", "blue", "alpha")
@@ -80,6 +82,7 @@ class File:
     def ready(self) -> "File":
         """After the parts were found."""
         for p in self.parts:
+            p.name, p.channels, p.notes = foreign.words(p.name), [foreign.words(c) for c in p.channels], [foreign.words(n) for n in p.notes]
             if p.height * p.width > LARGEST:
                 raise ValueError(f"{self.path.name}: its images are too large to be shown, {p.width:,} x {p.height:,} pixels.")
         self.layers = [(p, z) for p in self.parts for z in (range(p.depths) if self._by_depth(p) else (None,))]
@@ -115,6 +118,8 @@ def layers_of(sizes: dict, known: str) -> list[tuple[str, dict]]:
 
 def names_of(channels, count: int, samples: int = 1, nm=()) -> list[str]:
     """One name for each channel, none of them twice. nm: wavelength of the emission, or None: with it in the name, the image gets that colour."""
+    if count * samples > MOST_CHANNELS:
+        raise ValueError(f"it says that it has {count * samples:,} channels, more than can be shown.")
     out = []
     for k in range(count):
         name = str(channels[k] if k < len(channels) and channels[k] else "").strip()
@@ -193,7 +198,18 @@ class OtherMovie(Movie):
         step = p.step_um or 1.0
         frames, stacks = (p.times, 1) if p.first_all_times else (1, p.times)
         return Layout(frames, tuple(step * k for k in range(p.depths)), stacks, um_per_px=tuple(p.um) if min(p.um) > 0 else (0.0, 0.0),
-                      known=bool(p.step_um) and min(p.um) > 0)
+                      known=bool(p.step_um) and min(p.um) > 0, step_known=bool(p.step_um))
+
+    @property
+    def may_be_depths(self) -> bool:
+        """The file has one image after the other and does not say of what: they are shown as a time series."""
+        part, depth = self.file.layers[self.layer]
+        return depth is None and part.depths == 1 and not part.hz and self.n >= 3
+
+    def as_depths(self, on: bool) -> None:
+        """The user says that they are a z series, or that they are not. The step has to be entered (Layout.with_step)."""
+        part = self.file.layers[self.layer][0]
+        self.layout = Layout(1, tuple(map(float, range(self.n))), um_per_px=tuple(part.um) if min(part.um) > 0 else (0.0, 0.0), known=False, step_known=False) if on else None
 
     def _at(self, i: int, part: Part) -> tuple[int, int]:
         """(time, depth) of a frame."""

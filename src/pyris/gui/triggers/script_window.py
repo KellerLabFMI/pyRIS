@@ -13,7 +13,7 @@ from labstyle import SIZE, icon, set_kind
 
 from ...engine.stim.base import Field
 from ...engine.triggers.live import hub
-from ...engine.triggers.script import data_of, look_at, names_in_script, needed, tried
+from ...engine.triggers.script import data_of, look_at, needed, tried
 from ...engine.triggers.settings import LINK, SCRIPT, in_ms
 from ...engine.triggers.sources import absent
 from .. import tables, theme
@@ -116,6 +116,8 @@ class ScriptWindow(QtWidgets.QDialog):
         columns.setSizes([590, 690])
 
         self.cancel_btn, self.use_btn = QtWidgets.QPushButton("Cancel"), QtWidgets.QPushButton("Use this script")
+        self.cancel_btn.setToolTip("Closes the window. The script that was used before stays")
+        self.use_btn.setToolTip("Closes the window. From now on this script decides when it is given")
         set_kind(self.use_btn, "primary")
         self.cancel_btn.clicked.connect(self.close)
         self.use_btn.clicked.connect(self._use)
@@ -319,6 +321,8 @@ class ScriptWindow(QtWidgets.QDialog):
             rate, v = self._latest(names[:1], self.last.value())
             v = v[:, :0]
         v = v[np.isfinite(v[:, [n in self.recorded for n in uses]]).all(axis=1)]  # from the start of listening on
+        if not rate or not len(v):
+            return self.tried.set("idle", "No samples yet: try again in some seconds")
         self._trying = True
         self.try_btn.setEnabled(False)
         self.tried.set("busy", "The script runs with these samples")
@@ -328,7 +332,7 @@ class ScriptWindow(QtWidgets.QDialog):
             try:
                 at = tried(text, names, rate, v, max(1, round(BLOCK_S * rate)), said=said.append)
                 self._done.emit((rate, v, uses, at, said), None)
-            except Exception as error:
+            except (Exception, SystemExit) as error:
                 self._done.emit(None, str(error) or type(error).__name__)
         threading.Thread(target=work, name="try trigger script", daemon=True).start()
 

@@ -1,6 +1,7 @@
 name: "Reward valve"
 what: "Copy of the signal that opens the valve for a liquid reward"
 kind: signal
+module: Training
 entry:
   channels:
     name: "Reward"  # as in the lab's .ach files: the analysis looks for it

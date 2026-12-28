@@ -15,6 +15,7 @@ from .reset_view import ResetView
 pg.setConfigOptions(imageAxisOrder="row-major", antialias=True)
 
 TARGET_COLORS = theme.SET2
+HEX = r"\s*#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})\s*"  # an own colour as it is typed or pasted
 MANY = 40  # ROIs: from here on only the selected one has an item and a curve of its own
 
 
@@ -26,6 +27,25 @@ def view_flip(cfg) -> tuple[bool, bool]:
     """Left to right, top to bottom."""
     d = cfg["display"]
     return bool(d.get("flip_x")), bool(d.get("flip_y"))
+
+
+class _HexEdit(QtWidgets.QLineEdit):
+    """The hex code of an own colour, in a menu. Enter with a part of a code marks it as wrong; the menu, which would close, does not get the key."""
+
+    def __init__(self):
+        super().__init__()
+        self.setPlaceholderText("#rrggbb")
+        self.setAccessibleName("Hex code of an own colour")
+        self.setToolTip("Hex code of a colour of your own: # and two digits each for red, green and blue. Press Enter to use it")
+        self.setValidator(QtGui.QRegularExpressionValidator(HEX, self))
+        self.textChanged.connect(lambda: theme.set_error(self, False))
+
+    def keyPressEvent(self, ev):
+        super().keyPressEvent(ev)
+        if ev.key() in (QtCore.Qt.Key.Key_Return, QtCore.Qt.Key.Key_Enter):
+            if not self.hasAcceptableInput():
+                theme.set_error(self, True)
+            ev.accept()
 
 
 class _DrawBox(pg.ViewBox):
@@ -622,6 +642,17 @@ class ImagePanel(QtWidgets.QWidget):
         menu = QtWidgets.QMenu(self.color_btn)
         for name, (words, _rgb) in theme.PSEUDOCOLORS.items():
             menu.addAction(theme.swatch(name), words, lambda n=name: self.color_chosen.emit(self.channel, n))
+        self.hex_edit = _HexEdit()
+        self.hex_edit.returnPressed.connect(self._hex_entered)
+        line = QtWidgets.QWidget()
+        lay_hex = QtWidgets.QHBoxLayout(line)
+        lay_hex.setContentsMargins(theme.SIZE["gap"], 4, theme.SIZE["gap"], 4)
+        lay_hex.addWidget(QtWidgets.QLabel("Hex"))
+        lay_hex.addWidget(self.hex_edit, 1)
+        action = QtWidgets.QWidgetAction(menu)
+        action.setDefaultWidget(line)
+        menu.addAction(action)
+        menu.aboutToShow.connect(self._show_hex)
         menu.addSeparator()
         menu.addAction("Other colour…", self._other_color)
         self.color_btn.setMenu(menu)
@@ -890,6 +921,17 @@ class ImagePanel(QtWidgets.QWidget):
         self.hist.set_colormap(theme.colormap(name))
         self.color_btn.setIcon(theme.swatch(name))
         self.color_btn.setToolTip(f"Image colour: {theme.color_name(name)}. Display only, files keep the counts.")
+
+    def _show_hex(self):
+        """The code of the colour in use, if it is an own one."""
+        own = self.color and self.color not in theme.PSEUDOCOLORS
+        self.hex_edit.setText(QtGui.QColor(self.color).name() if own else "")
+        theme.set_error(self.hex_edit, False)
+
+    def _hex_entered(self):
+        """Only a whole code gets here (HEX)."""
+        self.color_btn.menu().close()
+        self.color_chosen.emit(self.channel, QtGui.QColor("#" + self.hex_edit.text().strip().lstrip("#")).name())
 
     def _other_color(self):
         c = QtWidgets.QColorDialog.getColor(parent=self, title=f"Colour of {self.channel}")

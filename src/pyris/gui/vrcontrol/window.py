@@ -13,7 +13,7 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
-from labstyle import SIZE, icon, plot_pen, set_kind
+from labstyle import SIZE, icon, plot_pen
 
 from ...engine.config import resolve_path
 from ...engine.vrcontrol.engine import FEEDBACK, SHOWN
@@ -23,7 +23,7 @@ from .. import pages_part, theme
 from ..base_window import BaseWindow
 from ..borders import SIDE, Borders
 from ..detach import mark
-from ..devices_page import _Card, where
+from ..devices_page import CardsPage
 from ..settings_page import SettingsPage
 from ..vr.page import problem_to_host, tell_host
 from ..triggers import share
@@ -113,51 +113,19 @@ class Signals(QtWidgets.QWidget):
             plot.setXRange(-seconds, 0, padding=0)
 
 
-class DevicesPage(QtWidgets.QWidget):
+class DevicesPage(CardsPage):
     def __init__(self, engine):
-        super().__init__()
-        self.engine, cfg = engine, engine.cfg
-        lay = QtWidgets.QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        columns = Borders(SIDE, "columns")
-        lay.addWidget(columns)
-        p = theme.Panel("Devices")
-        v = theme.body_layout(p)
-        o = cfg["outputs"]
+        ball, o = engine.cfg["ball"], engine.cfg["outputs"]
         lines = ", ".join(str(o[k]) for k in (*FEEDBACK, "running_playback", "light_playback") if o[k])
-        self.cards = {}
-        for name, kind, title, address in (("ball", "ball", "Sensor at the ball", cfg["ball"]["resource"] or cfg["ball"]["input"]),
-                                           ("outputs", "analog_out", "Board", lines)):
-            c = self.cards[name] = _Card(title, where(cfg, kind, address or "address not entered"))
-            v.addWidget(c)
-        self.connect_btn = QtWidgets.QPushButton("Connect all")
-        self.connect_btn.setIcon(icon("plug"))
-        self.connect_btn.setToolTip("Try again to connect what is not connected. Changed settings need a restart.")
-        self.connect_btn.clicked.connect(engine.connect)
-        v.addWidget(self.connect_btn, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
-        v.addStretch(1)
-        columns.add(p, 520)
-        p = theme.Panel("Log")
-        self.log = QtWidgets.QPlainTextEdit()
-        self.log.setReadOnly(True)
-        set_kind(self.log, "log")
-        theme.body_layout(p).addWidget(self.log)
-        columns.add(p, share=1)
-        self._n = 0
+        super().__init__(engine, (("ball", "ball", "Sensor at the ball", ball["resource"] or ball["input"] or "address not entered"),
+                                  ("outputs", "analog_out", "Board", lines or "address not entered")))
 
-    def update_status(self):
+    def state(self, key):
         e = self.engine
-        for name, c in self.cards.items():
-            if getattr(e, name) is not None:
-                c.set("ok", "Connected", getattr(e, f"{name}_label"))
-            elif e.starting:
-                c.set("busy", "Starting")
-            else:
-                c.set("error", "Not found")
-        self.connect_btn.setEnabled(bool(e.device_error) and not e.starting)
-        for when, level, text in e.log[self._n:]:
-            self.log.appendPlainText(f"{when}  {level:<5}  {text}")
-            self._n += 1
+        return ("ok", "Connected", getattr(e, f"{key}_label")) if getattr(e, key) is not None else ("busy", "Starting") if e.starting else ("error", "Not found")
+
+    def can_connect(self):
+        return bool(self.engine.device_error) and not self.engine.starting
 
 
 class VRControlWindow(BaseWindow):
@@ -252,6 +220,7 @@ class VRControlWindow(BaseWindow):
     def _build_perturbation(self):
         p, v = self.cfg["perturbation"], self._group("Perturbations").body
         self.pert_on = QtWidgets.QCheckBox("Give perturbations during feedback")
+        self.pert_on.setToolTip("Now and then the visual flow stops or changes for a short time, whatever the animal does")
         self.pert_on.setChecked(bool(p["on"]))
         self.pert_on.toggled.connect(lambda on: self._set("perturbation", on=on))
         v.addWidget(self.pert_on)
@@ -278,12 +247,12 @@ class VRControlWindow(BaseWindow):
         self.duration = _spin(0.001, LONGEST_S, float(p["duration_s"]), " s", 0.1, 3, "How long each perturbation lasts")
         self.duration.valueChanged.connect(lambda x: self._set("perturbation", duration_s=x))
         self.numbers = NumberList(p["numbers"], -LIMIT_V, LIMIT_V, " V",
-                                  "One of them is drawn each time and given out in volts. 1 stops the visual flow, others do "
-                                  "not: their meaning is up to the program of the virtual reality. The recorder marks only "
-                                  "perturbations above 0 V.", but_zero=True)
+                                  "One of them is drawn each time and given out in volts. 1 stops the visual flow; what others do "
+                                  "is up to the virtual reality. The recorder marks only those above 0 V", but_zero=True)
         self.numbers.given.connect(lambda x: self._set("perturbation", numbers=x))
         v.addLayout(theme.side_by_side(theme.form_field("Duration", self.duration), theme.form_field("Numbers (V)", self.numbers)))
         self.random = QtWidgets.QCheckBox("Draw each duration from this list (s)")
+        self.random.setToolTip("Each perturbation lasts as long as one value of the list, drawn by chance. Off: all last the same")
         self.random.setChecked(bool(p["random_duration"]))
         self.random.toggled.connect(lambda on: (self._set("perturbation", random_duration=on), self._enable()))
         self.durations = NumberList(p["durations_s"], 0.001, LONGEST_S, " s", "For example 0.5, 1, 2")
@@ -324,6 +293,7 @@ class VRControlWindow(BaseWindow):
     def _build_playback(self):
         v = self._group("Playback").body
         self.file = theme.PathEdit(str(self.cfg["playback"]["file"]))
+        self.file.explain("The recording whose visual flow is played back")
         self.file.setPlaceholderText("Recording of the auxiliary recorder (.lvd)")
         self.file.textChanged.connect(lambda x: self._set("playback", file=x.strip()))
         self.browse = theme.icon_button("folder-open", "Choose the recording to play", self._browse, own=False)
@@ -420,21 +390,15 @@ class VRControlWindow(BaseWindow):
 
     # ------------------------------------------------------------------ display
     def _build_footer(self):
-        f = QtWidgets.QFrame()
-        set_kind(f, "bar")
-        lay = QtWidgets.QHBoxLayout(f)
-        lay.setSpacing(2 * SIZE["gap"])
         self.f = {}
         for name, tip in (("Forward", "Mean over half a second"), ("Rotation", "Mean over half a second"),
                           ("Perturbations", "Since the start of feedback"),
                           ("Flow gain", "The present factor of the visual flow"),
                           ("Longest delay", "From a report of the sensor until the outputs are set, since the start. The time "
                                             "in the sensor, in Windows' USB driver and at the projector is not in it.")):
-            lay.addWidget(theme.label(name))
             self.f[name] = theme.label("–", "numbers")
             self.f[name].setToolTip(tip)
-            lay.addWidget(self.f[name])
-        lay.addStretch(1)
+        f, lay = self._numbers_bar(self.f)
         lay.addWidget(theme.label("Playback"))
         self.progress = QtWidgets.QProgressBar()
         self.progress.setTextVisible(False)

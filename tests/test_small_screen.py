@@ -3,6 +3,7 @@
 import time
 
 import pytest
+from PySide6 import QtCore, QtWidgets
 
 from pyris import rigs
 from pyris.engine.config import load_config
@@ -143,6 +144,20 @@ def test_a_window_in_the_memory_of_an_item_of_a_layout_can_be_shown(app):
     w.deleteLater()
 
 
+class Flashes(QtCore.QObject):
+    """Parts of a window that are shown before they are in it: for a moment each is a small window of its own on the screen."""
+
+    def __init__(self):
+        super().__init__()
+        self.seen = []
+
+    def eventFilter(self, shown, event):
+        if event.type() == QtCore.QEvent.Type.Show and isinstance(shown, QtWidgets.QWidget) and \
+                shown.windowType() == QtCore.Qt.WindowType.Window and shown.parentWidget() is None and not isinstance(shown, QtWidgets.QMainWindow):
+            self.seen.append(f"{type(shown).__name__} {getattr(shown, 'text', str)()}")
+        return False
+
+
 @pytest.fixture
 def setup(request, app, tmp_path, monkeypatch, copied_ephys_setups):
     """The window of a setup, with simulated devices."""
@@ -156,7 +171,10 @@ def setup(request, app, tmp_path, monkeypatch, copied_ephys_setups):
             cfg[key] = str(tmp_path / key)
     if isinstance(cfg.get("calibration"), dict):
         cfg["calibration"]["file"] = str(tmp_path / "calibration.yaml")
+    flashes = Flashes()
+    app.installEventFilter(flashes)
     w = rigs.load_class(rig.engine, window=True)(rigs.load_class(rig.engine)(cfg))
+    w.flashes = flashes.seen
     w.resize(*LARGE)
     w.show()
     end = time.monotonic() + 30
@@ -165,6 +183,7 @@ def setup(request, app, tmp_path, monkeypatch, copied_ephys_setups):
         settle(app, 1)
     settle(app)
     yield w
+    app.removeEventFilter(flashes)
     w._may_close = True
     w.close()
     settle(app)
@@ -177,7 +196,7 @@ def opened(w):
 
 
 def places(w):
-    """Opens every page that can be opened, each with its own pages (ePhys) or sections (Settings). Gives its name and the places that scroll."""
+    """Opens every page that can be opened, each with its own pages (ephys) or sections (Settings). Gives its name and the places that scroll."""
     for name in w.PAGES:
         if name in w.page_list.locked:
             continue
@@ -236,6 +255,7 @@ def test_the_window_of_a_setup_fits(app, setup):
             assert (w.width(), w.height()) == size, name
             seen.append(name)
     assert len(seen) > 16, seen
+    assert not w.flashes
     w.detach.find()
     panel = next(p for p in w.detach.keys.values() if p.isVisible())
     w.detach.take_out(panel)

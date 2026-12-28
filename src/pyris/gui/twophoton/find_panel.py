@@ -33,8 +33,8 @@ def signed(v: float) -> str:
 
 def calibrate_button(engine) -> QtWidgets.QPushButton:
     b = QtWidgets.QPushButton("Calibrate")
-    b.setToolTip(f"Measure how the image moves with the stage. It moves {engine.cfg['stage']['calibration_um']:g} µm in x and y and returns, "
-                 "and the laser scans meanwhile. Needed once, and after the stage was rotated or the optics were changed.")
+    b.setToolTip(f"Measures how the image moves with the stage. It moves {engine.cfg['stage']['calibration_um']:g} µm in x and y and returns, while "
+                 "the laser scans. Again after a turn of the stage or new optics")
     return b
 
 
@@ -112,9 +112,8 @@ class FindPanel(theme.Fold):
         self.range.setToolTip("How far above and below the present depth to look. The stage moves in fine z during this and "
                               "then returns.")
         self.measure = QtWidgets.QPushButton("Measure shift")
-        self.measure.setToolTip("Compare the live image with the reference, also at other depths, and suggest a move. "
-                                "The stage is in the end where it was. The saved locations of a mouse move with it only while "
-                                "they are not found yet; later this is a check that changes nothing.")
+        self.measure.setToolTip("Compares the live image with the reference, also at other depths, and suggests a move. The stage moves and ends "
+                                "where it was. It also corrects saved locations not found yet")
         self.measure.clicked.connect(self.check)
         self.status = theme.Status(short=True)
         v.addWidget(self.status)

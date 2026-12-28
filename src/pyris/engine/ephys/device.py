@@ -1,4 +1,4 @@
-"""What the drivers of the ePhys page have in common: boards for patch clamp (drivers/patch/), boards with headstages for electrodes
+"""What the drivers of the ephys page have in common: boards for patch clamp (drivers/patch/), boards with headstages for electrodes
 (drivers/electrodes/), and the digital lines of an NI board beside the latter (drivers/lines/)."""
 
 from __future__ import annotations
@@ -53,6 +53,10 @@ class EphysBoard(Driver):
         """Units of the channel for 1 in the file."""
         raise NotImplementedError
 
+    def sample_at(self, seconds: float) -> int | None:
+        """The sample that was taken at this time, by time.perf_counter(). None: this board does not know."""
+        return None
+
     def place(self, channel: dict) -> dict:
         """What else the description of the raw data says about this channel: where on the probe its electrode is, if the board knows it."""
         return {}
@@ -62,8 +66,12 @@ class EphysBoard(Driver):
         raise NotImplementedError
 
     def read(self) -> np.ndarray:
-        """The next samples, int16 [samples x channels]; waits for them."""
+        """The next samples [samples x channels], int16, or as settings.sample_type() says; waits for them."""
         raise NotImplementedError
+
+    def markers(self) -> list[tuple[int, str, str]]:
+        """What came with the samples since the last time: (sample, type, text). In a file as it came."""
+        return []
 
     def now(self) -> int:
         """How many samples the board has taken since start()."""
@@ -157,6 +165,7 @@ class ElectrodeBoard(EphysBoard):
 
     opens_s = 60  # it may take so long to open
     channels: tuple = ()  # that a new setup gets with this board; empty: those of the settings
+    analog = 8  # how many analog inputs it has
     can_measure = False  # impedances
     finds_shunts = True  # when it measures them
     can_stimulate = False
@@ -187,9 +196,11 @@ class ElectrodeBoard(EphysBoard):
 
     def only_usual(self) -> None:
         """For the boards that have electrodes and analog inputs only."""
-        for c, (kind, _, _) in zip(self.cfg["channels"], self.inputs):
+        for c, (kind, _, number) in zip(self.cfg["channels"], self.inputs):
             if kind not in ("amp", "dc", "lfp", "adc"):
                 raise RuntimeError(f"Channel {c['name']}: this board has no input {c['input']}. A SpikeGadgets unit has such ones.")
+            if kind == "adc" and number > self.analog:
+                raise RuntimeError(f"Channel {c['name']}: this board has the analog inputs ADC1 to ADC{self.analog}, not {c['input']}.")
 
     def impedances(self, hz: float) -> tuple[dict, list]:
         """{input: (ohm, degrees; None: the board does not tell)}, and the shunts: [(input, the other input or GROUND, how much of the voltage of one is also at the other, 0 to 1)].
@@ -214,6 +225,8 @@ class ElectrodeBoard(EphysBoard):
 def usual_channels(name: str) -> list[dict]:
     """The channels of a new setup with this board: a device, a driver, or none yet."""
     device = drivers.devices("electrodes").get(name)
+    if device and device.electrodes:
+        return [{"name": n, "input": f"EEG{k}", "units": "uV"} for k, n in enumerate(device.electrodes, 1)]
     driver = device.driver if device else name
     return copy.deepcopy(list(driver in drivers.drivers("electrodes") and drivers.load("electrodes", driver).channels or ELECTRODES["channels"]))
 

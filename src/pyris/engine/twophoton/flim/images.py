@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .decay import Clock, Response, corrected, tau_of
+from .decay import Clock, Response, Scale
 from .lens import ALL, PhaseFinder
 
 WHOLE = "Whole image"
@@ -40,8 +40,7 @@ class View:
             from scipy.ndimage import uniform_filter
             n, g, s = (uniform_filter(a.astype(np.float32), smooth, mode="constant") * smooth ** 2 for a in (n, g, s))
         with np.errstate(divide="ignore", invalid="ignore"):
-            g, s = corrected(g / n, s / n, response, self.clock.omega)
-        return tau_of(g, s, self.clock.omega), n
+            return Scale(self.clock, response).tau(g / n, s / n), n
 
     def crowded(self) -> float:
         """Photons per laser pulse in the brightest places, of about 5 x 5 pixels. There lifetimes get too short long before the mean of the image shows it."""

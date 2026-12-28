@@ -20,7 +20,7 @@ KNOWN = "The file says the size of a pixel: {:.3g} × {:.3g} µm. An estimate ca
 ENTERED = "In use: {:.3g} × {:.3g} µm, as entered. This file does not say it."
 UNKNOWN = "This file does not say the size of a pixel. Lengths, volumes, deconvolution and the search for spines depend on it."
 WAITS = "Something is being recorded. It goes on by itself afterwards."
-FILES = "Two-photon recordings (*.bin);;All files (*)"
+FILES = "Two-photon recordings (*.bin *.nwb);;All files (*)"
 
 
 def show(parent, before, *what) -> "ScaleWindow":
@@ -57,9 +57,11 @@ class ScaleWindow(QtWidgets.QDialog):
         lay.addWidget(self._build_advice(), 1)
         row = QtWidgets.QHBoxLayout()
         self.use = QtWidgets.QPushButton("Use this size")
+        self.use.setToolTip("Keeps this size for the recording. Lengths, volumes and 3D views follow it")
         self.use.setEnabled(False)
         self.use.clicked.connect(self._use)
         close = QtWidgets.QPushButton("Close")
+        close.setToolTip(theme.CLOSE)
         close.clicked.connect(self.close)
         row.addStretch(1)
         for w in (self.use, close):
@@ -77,23 +79,30 @@ class ScaleWindow(QtWidgets.QDialog):
         text = theme.label("An estimate, right within about 20 %. The step in z is the only length that it needs, so check it first.", wrap=True)
         p.body.addWidget(text)
         self.step = QtWidgets.QDoubleSpinBox()
+        self.step.setToolTip("How far the focus moved from one image to the next")
         self.step.setRange(0, 1000)
         self.step.setDecimals(3)
         self.step.setSuffix(" µm")
         theme.word_at_lowest(self.step, "enter it")
         self.step.setValue(self.layout_.step_um)
         self.nm = QtWidgets.QSpinBox()
-        self.nm.setRange(700, 1300)
+        self.nm.setRange(700, 1800)
         self.nm.setSingleStep(10)
         self.nm.setSuffix(" nm")
         self.nm.setValue(round(infer.NM))
         self.nm.setToolTip("Of the laser")
-        p.body.addLayout(theme.side_by_side(theme.form_field("Step in z", self.step), theme.form_field("Wavelength", self.nm)))
+        self.photons = QtWidgets.QComboBox()
+        for n, text in ((2, "Two photons"), (3, "Three photons")):
+            self.photons.addItem(text, n)
+        self.photons.setToolTip("How many excite a molecule at a time. With three the focus is smaller")
+        p.body.addLayout(theme.side_by_side(theme.form_field("Step in z", self.step), theme.form_field("Wavelength", self.nm),
+                                            theme.form_field("Excited by", self.photons)))
         self.square = QtWidgets.QCheckBox("The scanned field is a square")
         self.square.setChecked(True)
         self.square.setToolTip("Then it is known how high a pixel is beside its width. Without it, the dendrites have to tell, which is much less sure.")
         p.body.addWidget(self.square)
         self.estimate = QtWidgets.QPushButton("Estimate")
+        self.estimate.setToolTip("Calculates the size of a pixel from the blur in this z series")
         self.estimate.clicked.connect(self._series)
         p.body.addWidget(self.estimate)
         return p
@@ -105,9 +114,11 @@ class ScaleWindow(QtWidgets.QDialog):
         form = QtWidgets.QFormLayout()
         for key, words in (("before", "Before"), ("x", "Moved along x"), ("y", "Moved along y")):
             edit = QtWidgets.QLineEdit()
-            edit.setPlaceholderText("Recording (.bin)")
+            edit.setToolTip("A recording of this place, " + ("before the stage was moved" if key == "before" else f"after a move along {key}"))
+            edit.setPlaceholderText("Recording (.bin or .nwb)")
             edit.textChanged.connect(self._entered)
             choose = QtWidgets.QPushButton("Choose")
+            choose.setToolTip("Choose the file of this recording")
             choose.setAutoDefault(False)
             choose.clicked.connect(lambda _on=False, edit=edit: self._choose(edit))
             row = QtWidgets.QHBoxLayout()
@@ -125,6 +136,7 @@ class ScaleWindow(QtWidgets.QDialog):
             form.addRow(words, row)
         p.body.addLayout(form)
         self.compare = QtWidgets.QPushButton("Compare the images")
+        self.compare.setToolTip("Finds how many pixels the image moved, and from it the size of a pixel")
         self.compare.clicked.connect(self._moves)
         self.compare.setAutoDefault(False)
         self.estimate.setAutoDefault(False)
@@ -171,7 +183,7 @@ class ScaleWindow(QtWidgets.QDialog):
         if self.step.value() != round(lay.step_um, 3):
             lay = lay.changed(self.movie.n, lay.frames, self.step.value(), lay.um_per_px)
         self._start(Series(self.movie.source, str(self.movie.records or ""), lay, self.layer, self.stack, self.nm.value(),
-                           self.movie.aspect if self.square.isChecked() else 0.0))
+                           self.movie.aspect if self.square.isChecked() else 0.0, self.photons.currentData()))
 
     def _moves(self) -> None:
         x, y = ((self.files[k].text(), self.far[k].value()) if self.files[k].text() else None for k in "xy")

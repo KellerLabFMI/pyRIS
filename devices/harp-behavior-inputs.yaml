@@ -4,3 +4,11 @@ kind: behaviour_board
 driver: harp
 automatic: false
 settings: {}
+details:
+  Connection: "USB, as a COM port"
+  Inputs: "3 ports, a digital input, 2 analog inputs, an encoder at port 2"
+  Camera triggers: "2 at 2 to 600 Hz"
+limits:
+  - "The times beside the recording can be some ms off. The board's own times are exact, but by its own clock."
+  - "Each output has one use: DO0 is also a tone and the triggers of camera 0."
+source: https://harp-tech.org/device.behavior

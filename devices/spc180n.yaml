@@ -7,3 +7,11 @@ automatic: false
 settings:
   lifetime:
     line_marker: 2
+details:
+  Connection: "PCIe card"
+  Inputs: "1"
+  Steps: "about 4 ps"
+limits:
+  - "One input: several detectors need a router, or a board each (up to four)."
+  - "Laser pulses and photons have to be negative pulses."
+  - "The maker's driver and library have to be installed; they are not part of pyRIS."

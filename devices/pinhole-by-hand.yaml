@@ -4,3 +4,5 @@ kind: pinhole
 driver: by_hand
 automatic: false
 settings: {}
+limits:
+  - "pyRIS cannot see which pinhole is in: it saves what you say."

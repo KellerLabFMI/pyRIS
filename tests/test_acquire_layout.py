@@ -118,17 +118,17 @@ def test_the_usual_order_is_that_of_the_modules_and_locked_ones_are_at_the_botto
     w.elsewhere.clear()  # as if the devices of all pages were on this computer
     for page in w.PAGES:
         w.page_list.lock(page, "")
-    usual = ["Acquire", "ePhys", "Stim", "VR", "Behaviour", "Training", "Record", "Playback", "Recordings", "Calibration", "Optics", "Quests",
+    usual = ["Acquire", "Ephys", "Stim", "VR", "Behaviour", "Training", "Record", "Playback", "Recordings", "Calibration", "Optics", "Quests",
              "Channels", "Devices", "Settings"]
     assert w.page_list.order() == usual == in_order(w.PAGES)
     w.show_page("Playback")
     w.page_list.lock("Stim", "It is on Listener 1")
-    w.page_list.lock("ePhys", "Nobody has it")
-    assert w.page_list.order() == [*(p for p in usual[:-3] if p not in ("ePhys", "Stim")), "ePhys", "Stim", "Channels", "Devices", "Settings"]
+    w.page_list.lock("Ephys", "Nobody has it")
+    assert w.page_list.order() == [*(p for p in usual[:-3] if p not in ("Ephys", "Stim")), "Ephys", "Stim", "Channels", "Devices", "Settings"]
     assert w.pages.currentWidget() is w.playback and w.page_list.page_of(w.nav.currentItem()) == "Playback"  # it stays open
     w.page_list.item("Calibration").setHidden(True)
     w.page_list.lock("Stim", "")
-    w.page_list.lock("ePhys", "")
+    w.page_list.lock("Ephys", "")
     assert w.page_list.order() == usual and w.page_list.item("Calibration").isHidden()
     for page in usual:
         if page == "Calibration":
@@ -158,8 +158,8 @@ def test_pages_can_be_dragged_among_those_that_can_be_opened_and_the_profile_kee
     border = ["Channels", "Devices", "Settings"]
     free = [p for p in usual if p not in ("Stim", "VR", *border)]
     before = profiles.comparable(profiles.snapshot(w.cfg))
-    drag("Playback", "ePhys")
-    now = ["Acquire", "Playback", "ePhys", *(p for p in free if p not in ("Acquire", "Playback", "ePhys"))]
+    drag("Playback", "Ephys")
+    now = ["Acquire", "Playback", "Ephys", *(p for p in free if p not in ("Acquire", "Playback", "Ephys"))]
     assert w.page_list.order() == [*now, "Stim", "VR", *border]
     assert w.pages.currentWidget() is w.playback and w.nav.currentRow() == 1  # pressing the mouse opened it, and it stays open
     assert profiles.comparable(profiles.snapshot(w.cfg)) != before  # so the profile says that it can be updated
@@ -176,16 +176,16 @@ def test_pages_can_be_dragged_among_those_that_can_be_opened_and_the_profile_kee
     assert w.page_list.order() == kept and again.order() == [p for p in kept if p not in ("Stim", "VR", *border)] + ["VR", "Stim", *border]
     w.page_list.usual_order()
     assert w.page_list.order() == usual and w.cfg["display"]["page_order"] == []
-    w.page_list.item("ePhys").setHidden(True)
+    w.page_list.item("Ephys").setHidden(True)
     w.page_list.move("Stim", -1)  # over the hidden one as well
-    assert w.page_list.order()[:3] == ["Stim", "Acquire", "ePhys"]
+    assert w.page_list.order()[:3] == ["Stim", "Acquire", "Ephys"]
 
 
 def test_a_page_that_the_kept_order_does_not_know_stands_after_its_usual_neighbour():
     from pyris.gui.page_list import in_order
-    pages = ("Acquire", "ePhys", "Stim", "Playback", "Settings")
+    pages = ("Acquire", "Ephys", "Stim", "Playback", "Settings")
     assert in_order(pages) == list(pages)
-    assert in_order(pages, wanted=["Settings", "Playback", "Old", "Acquire", "Playback"]) == ["Playback", "Acquire", "ePhys", "Stim", "Settings"]
+    assert in_order(pages, wanted=["Settings", "Playback", "Old", "Acquire", "Playback"]) == ["Playback", "Acquire", "Ephys", "Stim", "Settings"]
 
 
 def test_contrast_strip_lies_under_the_image_and_its_handles_can_be_dragged(window):
@@ -358,6 +358,35 @@ def test_image_has_all_colours_and_the_bar_only_a_few_stops(window):
         p.show_frame(np.zeros((64, 64), np.uint16), (0, 0, 64, 64), 1)
         p.img.render()
         assert p.img.qimage.format() == p.img.qimage.Format.Format_Indexed8  # the quick way to draw it
+
+
+def test_an_own_colour_is_typed_as_a_hex_code_in_the_list_of_colours(window):
+    from PySide6 import QtCore
+    from PySide6.QtTest import QTest
+    w = window
+    p, other = w.panels
+    before, menu, edit = other.color, p.color_btn.menu(), p.hex_edit
+
+    def enter(code):
+        menu.popup(QtCore.QPoint(0, 0))
+        assert not edit.property("state")
+        w.pump(0.05)
+        shown = edit.text()
+        edit.clear()
+        QTest.keyClicks(edit, code)
+        QTest.keyClick(edit, QtCore.Qt.Key.Key_Return)
+        open_still = menu.isVisible()
+        assert (edit.property("state") == "error") == open_still
+        menu.close()
+        return shown, open_still
+    assert enter("#FF8800") == ("", False)  # nothing in it for a colour of the list; closed after Enter
+    assert p.color == "#ff8800" and other.color == before
+    assert w.cfg["display"]["channel_colors"][p.channel] == "#ff8800"  # kept
+    assert tuple(p.hist.gradient.colorMap().map(1.0)[:3]) == (255, 136, 0)
+    assert enter("0af") == ("#ff8800", False) and p.color == "#00aaff"  # short, and without #
+    assert enter("#12") == ("#00aaff", True) and p.color == "#00aaff"  # not a whole code: the list stays open
+    assert enter("")[1] and enter("")[1]  # the mark of the last time is gone when the list opens
+    assert enter("#12zz34") == ("#00aaff", True) and p.color == "#00aaff"  # letters that do not belong in it are not taken
 
 
 def test_dff_images_have_their_own_limits(window):

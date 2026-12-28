@@ -29,13 +29,13 @@ from pyris.engine.behaviour.face import Face
 from pyris.engine.behaviour.film import FilmReader
 from pyris.engine.behaviour.frames import MANY, PLACES, Frames, Line
 from pyris.engine.behaviour.model import PoseModel
-from pyris.engine.behaviour.settings import BEHAVIOUR, NETWORKS, check, offered, present
+from pyris.engine.behaviour.settings import BEHAVIOUR, NETWORKS, check, offered
 from pyris.engine.behaviour.small import in_the_image, part_of, small
 from pyris.engine.config import REPO_ROOT
 from pyris.engine.playback import find_recordings
 
 for library in ("av", "onnxruntime"):
-    pytest.importorskip(library, reason="uv sync --extra behaviour")
+    pytest.importorskip(library, reason="uv sync --extra behaviour-camera")
 SAVE = {**BEHAVIOUR["save"], "format": "eye"}  # without losses, so that images can be compared
 
 
@@ -195,7 +195,7 @@ def test_what_cannot_be_used_is_said(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="export_model"):
         trackers.load(settings()["tracking"] | {"model": str(tmp_path / "wrong.onnx")}, 300, 200)
     monkeypatch.setitem(__import__("sys").modules, "onnxruntime", None)
-    with pytest.raises(RuntimeError, match="uv sync --extra behaviour"):
+    with pytest.raises(RuntimeError, match="uv sync --extra behaviour-camera"):
         trackers.load(settings()["tracking"], 300, 200)
     assert trackers.load(settings(on=False)["tracking"], 300, 200) is None
 
@@ -207,13 +207,6 @@ def test_a_network_that_was_put_beside_them_is_offered_by_its_name(only_the_netw
     for name in ("lab-eye.onnx", "pupil.onnx", "notes.txt"):
         (only_the_networks_of_pyris / "behaviour" / name).touch()
     assert offered() == {**NETWORKS, "models/behaviour/lab-eye.onnx": "lab-eye.onnx"}
-
-
-def test_settings_that_name_the_old_folder_still_find_the_network(tmp_path):
-    for old in ("networks/pupil.onnx", str(REPO_ROOT / "networks" / "pupil.onnx")):
-        assert present(old) == "models/behaviour/pupil.onnx" and PoseModel(old, 1).name == "pupil.onnx"
-    for other in ("", "example", "models/behaviour/pupil.onnx", "networks/own.onnx", str(tmp_path / "pupil.onnx")):
-        assert present(other) == other
 
 
 def test_every_network_that_comes_with_pyris_is_offered_and_can_be_used():
@@ -549,7 +542,14 @@ def test_a_recording_is_stopped_while_images_wait(tmp_path, monkeypatch):
     assert len(rows) == len(kept) == ended[0]["images"] >= 20 and ended[0]["problems"] == ["ended before the signal went low: listening was stopped"] and told[-1][0] == "stopped"
 
 
-def test_values_are_still_taken_when_the_few_images_cannot_be_written(tmp_path, monkeypatch):
+@pytest.fixture
+def given_up(monkeypatch):
+    """A disk that fails is not waited for, as some seconds after Stop."""
+    monkeypatch.setattr(Recorder, "LAST_S", -1)
+    monkeypatch.setattr(Recorder, "_nobody_waits", lambda self: True)
+
+
+def test_values_are_still_taken_when_the_few_images_cannot_be_written(given_up, tmp_path, monkeypatch):
     write, followed = EyeWriter.write, []
 
     def full(self, image, *times):
@@ -570,7 +570,7 @@ def test_a_recording_as_a_video_holds_the_same_images(tmp_path):
     images.close()
 
 
-def test_a_disk_that_fails_is_told_and_the_rest_goes_on(tmp_path, monkeypatch):
+def test_a_disk_that_is_given_up_is_told_and_the_rest_goes_on(given_up, tmp_path, monkeypatch):
     write = EyeWriter.write
 
     def full(self, image, *times):
@@ -583,6 +583,15 @@ def test_a_disk_that_fails_is_told_and_the_rest_goes_on(tmp_path, monkeypatch):
     assert sum(m[0] == "error" for m in told if "images are being lost" in str(m[1])) == 1
     recorded, none = [(1, k) for k in range(15)] + [(1, -1)] * 20, (0, -1)  # -1: not saved
     assert [(file, saved) for _, _, file, _, saved in given] == [none] * 5 + recorded + [none] * 20
+
+
+def test_after_stop_a_disk_that_fails_is_not_waited_for_for_ever(tmp_path, monkeypatch):
+    def full(self, image, *times):
+        raise OSError("no space left")
+    monkeypatch.setattr(EyeWriter, "write", full)
+    monkeypatch.setattr(Recorder, "LAST_S", 0.3)
+    _, ended, _, told = record(tmp_path, [(5.5, 100)], stop_at=20.5)
+    assert ended[0]["unsaved"] == ended[0]["images"] >= 15 and told[-1][0] == "stopped" and any(m[0] == "note" and "wait in memory" in m[1] for m in told)
 
 
 def test_a_disk_that_is_too_slow_costs_images_and_not_the_recording(tmp_path, monkeypatch):
@@ -687,7 +696,7 @@ def test_the_files_of_a_recording_as_a_video(make, tmp_path):
 def test_without_the_library_for_videos_it_says_so_before_the_recording(make, monkeypatch):
     e = make(listen=False)
     monkeypatch.setitem(__import__("sys").modules, "av", None)
-    with pytest.raises(RuntimeError, match="uv sync --extra behaviour"):
+    with pytest.raises(RuntimeError, match="uv sync --extra behaviour-camera"):
         e.set_saving(format="avi")
     assert e.cfg["save"]["format"] == "eye"
     e.cfg["save"]["format"] = "avi"
@@ -770,6 +779,7 @@ def test_the_pupil_of_a_network_is_saved_and_its_points_can_be_chosen(make, tmp_
 
 def test_what_was_saved_is_kept_when_the_camera_process_dies(make, tmp_path):
     e = make(high_s=30, period_s=60)
+    e.WAITS_S = ()  # by hand here
     until(lambda: (e.current() or {"images": 0})["images"] > 10)
     tracking = e._tracking_process
     os.kill(e._camera_process.pid, signal.SIGTERM)
@@ -779,6 +789,33 @@ def test_what_was_saved_is_kept_when_the_camera_process_dies(make, tmp_path):
     e.connect()
     until(lambda: e.ready and e._tracking_process is not None)
     assert not tracking.is_alive() and e._tracking_process is not tracking  # not one more beside it
+
+
+@pytest.mark.parametrize("how", ["SIGKILL", "SIGSTOP"])
+def test_the_next_recording_is_there_after_the_camera_process_died_or_hung(make, monkeypatch, how):
+    if not hasattr(signal, how):
+        pytest.skip("not on this system")
+    monkeypatch.setattr("pyris.engine.hangs.EVERY_S", 0.1)
+    e = make(high_s=30, period_s=60)
+    e.WAITS_S = (0.1,) * 3
+    until(lambda: (e.current() or {"images": 0})["images"] > 10)
+    os.kill(e._camera_process.pid, getattr(signal, how))
+    until(lambda: e.recordings and e.listening and e.state == "recording")
+    assert "unexpectedly" in e.recordings[0]["problems"][0]
+    assert any("does not answer" in text for *_, text in e.log) == (how == "SIGSTOP")
+    e.stop()
+    until(lambda: len(e.recordings) == 2)
+    assert [p for p in e.recordings[1]["problems"] if "stopped" not in p] == []
+
+
+def test_stop_after_the_camera_process_died_ends_the_tries_to_listen_again(make):
+    e = make(high_s=30, period_s=60)
+    e.WAITS_S = (0.5,) * 3
+    e._camera_process.kill()
+    until(lambda: not e.listening)
+    e.stop()
+    time.sleep(1)
+    assert not e.listening and not e.starting
 
 
 PROGRAM = """
@@ -956,7 +993,7 @@ def test_recorded_files_are_followed_again_and_can_be_played(tmp_path, capsys):
     assert (camera.width, camera.height) == (300, 200) and (got[12][0] == got[0][0]).all() and [n for _, n, _ in got] == list(range(13))
 
 
-@pytest.mark.parametrize("kind, off", [("avi", 0.5), ("eye", 0.001)])
+@pytest.mark.parametrize("kind, off", [("avi", 0.5), ("eye", 0.0011)])  # .eye: the last of three decimals can be rounded the other way
 def test_the_values_beside_the_video_are_those_that_are_found_in_it_afterwards(make, tmp_path, kind, off):
     """Video and values in parallel, as it comes: both can be compared before the video is left out."""
     assert (BEHAVIOUR["save"]["images"], BEHAVIOUR["save"]["format"]) == ("all", "avi")
@@ -1131,7 +1168,8 @@ def test_a_few_images_are_saved_and_the_values_of_all(make, tmp_path, pictures):
 
 
 @pytest.mark.parametrize("which", ["some", "none"])
-def test_when_the_tracking_dies_the_images_are_saved_from_then_on(make, tmp_path, pictures, which):
+def test_when_the_tracking_dies_the_images_are_saved_from_then_on(make, tmp_path, pictures, monkeypatch, which):
+    monkeypatch.setattr(BehaviourEngine, "MANY_INSTEAD", 0)  # on a busy computer there are so many images before and after that these are few
     e = make(save={"images": which}, file=pictures, high_s=120, period_s=150)
     until(lambda: len(e._points) > 10 and e.current())
     e._tracking_process.kill()
@@ -1147,7 +1185,7 @@ def test_when_the_tracking_dies_the_images_are_saved_from_then_on(make, tmp_path
     about, rows, kept = of_the_pictures(tmp_path / "data")
     assert about["images_instead_of_values"] > 10 and int(rows[-1]["image"]) > since and e.recordings[0]["status"] == "Problem"  # only because it was stopped
     assert len(about["problems"]) == 1 and "listening was stopped" in about["problems"][0]
-    assert any(level == "WARN" and "were saved for want of their values" in text for _, level, text in e.log)
+    until(lambda: any(level == "WARN" and "were saved for want of their values" in text for _, level, text in e.log))  # it is said last
 
 
 def test_values_that_cannot_be_written_are_saved_as_images(make, tmp_path, pictures, monkeypatch):

@@ -10,14 +10,18 @@ that larger µm are deeper. A Thorlabs KPZ101 adds its external input to what is
 import math
 import time
 
-from ...engine.device import Wire
+from ...engine.device import Need, Wire
 from ...engine.twophoton import lens
 from ...engine.twophoton.devices import WORLD, Stage
+from ...engine.twophoton.scan import MEMS
+from ..needs import free_output, moved_by
 
 
 class FocusLens(Stage):
     driver, title = "focus_lens", "Focus lens of a miniscope"
     can_be_lens = True
+    needs = (Need("A MEMS mirror: the lens gets its voltage from the board that moves it.", moved_by(MEMS), "scanner"),
+             Need("A free analog output on the board that moves the mirror. Both outputs of the chosen board are used by the mirror.", free_output, "digitizer"))
     wiring = (
         Wire("lens.lowest_v", "Lowest voltage at the input of the lens driver (V)", "number", start=True),
         Wire("lens.highest_v", "Highest voltage at the input of the lens driver (V)", "number", start=True),

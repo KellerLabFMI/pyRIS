@@ -19,20 +19,19 @@ from ...drivers import choices
 from ...engine import labformats
 from ...engine.auxrec.settings import START_IN
 from ...engine.behaviour.engine import FREE
-from ...engine.behaviour.settings import ANIMALS, FOLDER, FORMATS, LOOKS, METHODS, NETWORKS, format_of, offered, present
+from ...engine.behaviour.settings import ANIMALS, FOLDER, FORMATS, LOOKS, METHODS, NETWORKS, format_of, offered
 from ...engine.behaviour.small import part_of
 from ...engine.behaviour.trackers import PUPIL, SHAPE
 from ...engine.behaviour.training import set_name
 from ...engine.config import LAB_REPO
-from ...engine.files import SPACE, FolderWatch
 from .. import pages_part, shared_part, tables, theme
 from ..auxrec.page import as_page
-from ..base_window import BaseWindow
 from ..detach import seen
 from ..image_panel import ImagePanel
+from ..listening import ListeningWindow
 from ..log_panel import LogPanel
+from ..plots import Axis, name_beside
 from ..quests.place import Finished
-from ..recording_list import RecordingsPanel
 from ..settings_page import LIVE, RESTART, SettingsPage, _Field as F, file_limit, nwb_file
 from ..stim_trace import StimStrip, StimSwitch
 from ..triggers import share
@@ -62,7 +61,7 @@ def sections(cfg: dict) -> list[tuple]:
             F(("camera", "exposure_attribute"), "Attribute of the exposure time", tip="NI MAX, Camera Attributes"),
             F(("camera", "exposure_unit_ms"), "One unit of it", "float", lo=1e-6, hi=1e6, decimals=6, suffix=" ms"),
             F(("camera", "buffers"), "Memory of the driver", "int", lo=2, hi=10000, suffix=" images")]),
-        ("GenICam camera (Basler, FLIR, Allied Vision)", ("genicam",), RESTART, [
+        ("GenICam camera", ("genicam",), RESTART, [
             F(("genicam", "fps"), "Images per second", "float", lo=0, hi=2000, decimals=2, tip="0: left as it is in the camera"),
             F(("genicam", "line"), "Output for the exposure pulses",
               tip="Name of the output in the software of the maker, such as Line2. It is then on while an image is exposed. Empty: no output is changed"),
@@ -76,8 +75,8 @@ def sections(cfg: dict) -> list[tuple]:
             F(("trigger", "line"), "Digital input", tip="Not used with the trigger channel of the auxiliary recorder")]),
         ("Exposure pulses", ("exposures",), RESTART, [
             F(("exposures", "channel"), "Channel of the auxiliary recorder",
-              tip="The name of the channel that has the exposure (strobe) output of this camera. The recorder has to be on this computer. "
-                  "Then the true time of each image is saved too, and lost images are found. Empty: not used"),
+              tip="The recorded channel with the exposure (strobe) output of this camera, on this computer. It gives the true time of each image "
+                  "and finds lost ones. Empty: not used"),
             F(("exposures", "low"), "The line is low during the exposure", "bool")]),
         (STIMULATION, ("hardware", "stimulation"), RESTART, [
             F(("hardware", "pulse_in"), "Read by", "choice", choices("pulse_in")),
@@ -107,6 +106,7 @@ class TickMenu(QtWidgets.QMenu):
             self.boxes = {}
             for name in names:
                 box = self.boxes[name] = QtWidgets.QCheckBox(words_of(name))
+                box.setToolTip("With the tick this body part lies on the edge of the pupil")
                 box.clicked.connect(lambda: self.ticked.emit([n for n, b in self.boxes.items() if b.isChecked()]))
                 line = QtWidgets.QWidget()
                 lay = QtWidgets.QHBoxLayout(line)
@@ -142,6 +142,7 @@ class PartsTable(QtWidgets.QTableWidget):
         self.boxes = []
         for k, name in enumerate(names):
             box = QtWidgets.QCheckBox(words_of(name))
+            box.setToolTip("Draws this body part on the image. It is followed and saved in any case")
             box.setIcon(mark_icon(k))
             box.setChecked(shown[k])
             box.toggled.connect(lambda on, name=name: self.ticked.emit(name, on))
@@ -163,7 +164,7 @@ class PartsTable(QtWidgets.QTableWidget):
                 self.item(k, c).setText(words.format(v) if np.isfinite(v) else "–")
 
 
-class LowAxis(pg.AxisItem):
+class LowAxis(Axis):
     """Of a low plot: only as many numbers as have room."""
     ROW = 14  # pixels for one
 
@@ -177,12 +178,11 @@ class LowAxis(pg.AxisItem):
         return [(step, first)]
 
 
-class BehaviourWindow(BaseWindow):
+class BehaviourWindow(ListeningWindow):
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
     DRAWN_S = 0.05  # what the inputs and the lines with a state show; the image as often as the recording leaves room for it (engine/behaviour/room.py)
     TRACES_S = 0.15  # the plots and the numbers beside them
 
-    host_state = None  # in the top bar of the window that this one is a page of
     tile, told = None, None  # with several cameras on this computer: its image beside those of the others, and what is called after each look (together.py)
     said = ("busy", "Connecting")  # what it does, as shown last
 
@@ -194,7 +194,6 @@ class BehaviourWindow(BaseWindow):
         self.resize(1600, 1000)
         self._auto = True  # listen as soon as the devices are connected
         self._drawn = self._imaged = self._traced = 0.0
-        self._listed = 0
         self.finished = Finished(engine, set_name(engine.cfg))
         self._count = -1  # of the image on the screen
         self._drawing = ""  # the region that is being drawn, a key of REGIONS
@@ -217,7 +216,8 @@ class BehaviourWindow(BaseWindow):
         self.regions: dict[str, tuple] = {}
         self._build_recording()
         self._build_tracking()
-        self._build_list()
+        self.left.addWidget(self._recordings_panel(), 1)
+        self.table.setMinimumHeight(100)
         row.addWidget(scroll)
         right = QtWidgets.QVBoxLayout()
         right.setSpacing(SIZE["gap"])
@@ -238,11 +238,6 @@ class BehaviourWindow(BaseWindow):
         self._show_regions()
         self._start()
 
-    @property
-    def connecting(self) -> bool:
-        """It will listen in a moment. A recording that starts now would begin without it."""
-        return self._auto or self.engine.starting
-
     def as_page(self) -> None:
         """Into the page Behaviour camera of another window."""
         as_page(self)
@@ -252,17 +247,13 @@ class BehaviourWindow(BaseWindow):
         """The name of this camera where there are several."""
         return str(self.cfg["rig"].get("called") or "").strip() or f"Camera {self.cfg['save']['ending']}"
 
+    @property
+    def words(self) -> tuple[str, str]:
+        return "Behaviour", f"Behaviour camera{f', {self.called}' if self.engine.others else ''}"
+
     def _show_state(self, kind: str, words: str) -> None:
         super()._show_state(kind, words)
         self.said = kind, words
-        if self.host_state is not None:
-            self.host_state.set_status(kind, f"Behaviour: {words[0].lower()}{words[1:]}")
-
-    def _problem(self, message):
-        """Also where the user is, if that is another page of the window around this one."""
-        super()._problem(message)
-        if self.host is not None and not seen(self.record_page):
-            self.host._problem(f"Behaviour camera{f', {self.called}' if self.engine.others else ''}: {message}")
 
     # ------------------------------------------------------------------ parts of the window
     def _build_toolbar(self):
@@ -276,6 +267,7 @@ class BehaviourWindow(BaseWindow):
         self.listen_btn.setToolTip(f"Start the camera, watch {START_IN} and record whenever it is high")
         self.listen_btn.clicked.connect(self._listen)
         self.stop_btn = QtWidgets.QPushButton("Stop listening")
+        self.stop_btn.setToolTip("Ends the waiting for the start trigger and stops the camera. A recording that runs is ended and saved")
         self.stop_btn.setIcon(icon("stop"))
         self.stop_btn.clicked.connect(self._stop)
         self.hand_btn = QtWidgets.QPushButton("Record by hand")
@@ -334,13 +326,12 @@ class BehaviourWindow(BaseWindow):
         self.what.addItem("All images", "all")
         self.what.addItem("A few images", "some")
         self.what.addItem("Only the values", "none")
-        self.what.setToolTip("The values of every image that is followed are saved in each case: body parts, pupil.\n"
-                             "A few images: one in so many seconds, uncompressed. Only the values: none.\n"
-                             "Then an image waits until its values are saved. If they do not come within 4 s, the image itself is saved.\n"
-                             "As long as nothing is followed, all images are saved.")
+        self.what.setToolTip("What is saved while body parts or the pupil are followed: all images, a few, or only the values. The values are "
+                             "always saved. While nothing is followed, all images are")
         self.what.setCurrentIndex(self.what.findData(save["images"]))
         self.what.activated.connect(lambda _i: self._saving(images=self.what.currentData()))
         self.every = QtWidgets.QDoubleSpinBox()
+        self.every.setToolTip("Only one image in so much time is saved, uncompressed. The values of all others are saved")
         self.every.setRange(0.1, 3600)
         self.every.setDecimals(1)
         self.every.setSuffix(" s")
@@ -348,6 +339,8 @@ class BehaviourWindow(BaseWindow):
         self.every.setValue(float(save["some_every_s"]))
         self.every.valueChanged.connect(lambda v: self._saving(some_every_s=v))
         self.exposure = QtWidgets.QDoubleSpinBox()
+        self.exposure.setToolTip("How long each image collects light. Longer is brighter, but fast movement blurs. As in the camera: pyRIS does "
+                                 "not change it")
         self.exposure.setRange(0, 10000)
         self.exposure.setSuffix(" ms")
         theme.word_at_lowest(self.exposure, "As in the camera")
@@ -356,9 +349,8 @@ class BehaviourWindow(BaseWindow):
         self.exposure.valueChanged.connect(self._exposure_changed)
         self.every_field = theme.form_field("One every", self.every)
         self.format = theme.ShortCombo()
-        self.format.help = ("Motion JPEG: each image is compressed by itself, with small losses. The time of every image is in a .csv file beside the video.\n"
-                            "Finest is for very faint whiskers. Coarse is enough for pupil, nose, ears and paws, but faint whiskers are lost in it.\n"
-                            "The live tracking always gets the images as they come from the camera.")
+        self.format.help = ("How much the video is compressed. Finest keeps very faint whiskers, Coarse is enough for the pupil and paws. "
+                            "The live tracking gets the uncompressed images")
         for key, words in FORMATS.items():
             self.format.addItem(words, key)
         if format_of(save) not in FORMATS:  # another quality, from the rig.yaml
@@ -372,18 +364,14 @@ class BehaviourWindow(BaseWindow):
         self.format_field = theme.form_field("File format", self.format)
         g.body.addWidget(self.format_field)
         g.body.addWidget(self._region_row("save"))
-        self.word_edit = QtWidgets.QLineEdit(str(save["ending"]))
+        self._word = str(save["ending"])  # as it is shown
+        self.word_edit = QtWidgets.QLineEdit(self._word)
         self.word_edit.setMaxLength(20)
-        self.word_edit.setToolTip("It says which camera it was: S1-T350000_eye.avi. As in LabVIEW, eye, and eyeR for the right eye. With several cameras each needs its own word.\n"
-                               "The images in which body parts were clicked, and the networks trained with them, belong to this word.")
+        self.word_edit.setToolTip("The end of the file names, S1-T350000_eye.avi, for example eye, or eyeR for the right eye. Each camera needs "
+                                  "its own; its clicked images and networks belong to it")
         self.word_edit.editingFinished.connect(self._ending_changed)
         g.body.addWidget(theme.form_field("Word in the names of the files", self.word_edit))
-        self.folder_edit = theme.PathEdit(str(self.cfg["save_folder"]))
-        self.folder_edit.editingFinished.connect(self._folder_changed)
-        g.body.addWidget(theme.form_field("Save folder", theme.folder_row(self.folder_edit, self._choose_folder)))
-        self.folder_watch = FolderWatch()
-        self.folder_free = theme.Status(short=True)
-        g.body.addWidget(self.folder_free)
+        self._add_folder(g.body, str(self.cfg["save_folder"]))
 
     def _build_tracking(self):
         g = self._group("Live tracking")
@@ -398,11 +386,14 @@ class BehaviourWindow(BaseWindow):
         self.training = TrainingState(self.engine, self._try)
         g.body.addWidget(self.training)
         self.method = QtWidgets.QComboBox()
+        self.method.setToolTip("How the animal is followed: by its pupil, by a trained network for body parts, or as a dark or bright shape on the "
+                               "floor")
         for key, words in METHODS.items():
             self.method.addItem(words, key)
         self.method.activated.connect(lambda _i: self._tracking(method=self.method.currentData()))
         g.body.addWidget(theme.form_field("Method", self.method))
         self.model = theme.ShortCombo()
+        self.model.help = "The trained network that finds the body parts in the images"
         self.model.addItem("None", "")
         for file, words in offered().items():
             self.model.addItem(words, file)
@@ -432,18 +423,16 @@ class BehaviourWindow(BaseWindow):
         self.numbers: dict[str, QtWidgets.QAbstractSpinBox] = {}
         binning = self._number("binning", 1, 16, 0, "", "So many pixels in each direction become one for the tracking. The images are saved at full size.\n"
                                                       "More: faster, and the body parts look smaller to the network. It has to be as in the training.")
-        rate = self._number("max_rate_hz", 0, 1000, 0, " per s", "Images that are followed at most. What is reached is said above.\n"
-                            "If a large network can hardly follow the camera, a lower rate makes its points known sooner.\n"
-                            "Of the others there are no values, and no image either if not all images are saved.")
+        rate = self._number("max_rate_hz", 0, 1000, 0, " per s", "How many images per second are followed at most. Lower helps if a large network can hardly "
+                            "follow the camera. The others have no values")
         theme.word_at_lowest(rate, "No limit")
-        cores = self._number("cores", 0, 128, 0, "", "Cores of the processor that the network may use at a time. All spare: all but two, as many as it needs for each image\n"
-                                                     "of the camera. Other programs always go first, and during a recording the tracking gives way as soon as an image waits.")
+        cores = self._number("cores", 0, 128, 0, "", "How many cores of the processor the network may use. All spare: all but two. A recording always goes first")
         theme.word_at_lowest(cores, "All spare")
         sure = self._number("min_likelihood", 0, 1, 2, "", "Points that are less likely are not drawn, and not used for the pupil.\n"
                                                            "They are saved all the same, with their likelihood.")
         sure.setSingleStep(0.05)
         small, large = (self._number(key, 4, 2000, 0, " px", tip) for key, tip in (
-            ("min_diameter", "Set it above the size of the reflections of lamps in the eye"), ("max_diameter", "")))
+            ("min_diameter", "Set it above the size of the reflections of lamps in the eye"), ("max_diameter", "What is wider is not taken for the pupil, for example the shadow of the eyelid")))
         contrast = self._number("min_contrast", 1, 255, 0, "", "Difference in brightness between the pupil and what is around it, in grey levels")
         self.cores_field, self.sure_field = theme.form_field("Cores", cores), theme.form_field("Likelihood", sure)
         g.body.addLayout(theme.side_by_side(theme.form_field("Binning", binning), theme.form_field("Highest rate", rate), self.cores_field, self.sure_field))
@@ -462,6 +451,7 @@ class BehaviourWindow(BaseWindow):
     def _build_arena(self) -> QtWidgets.QWidget:
         """What the method for an animal seen from above has to know."""
         self.animal = QtWidgets.QComboBox()
+        self.animal.setToolTip("Whether the animal is darker or brighter than the floor")
         for key, words in ANIMALS.items():
             self.animal.addItem(words, key)
         self.animal.activated.connect(lambda _i: self._tracking(arena={"looks": self.animal.currentData()}))
@@ -492,12 +482,6 @@ class BehaviourWindow(BaseWindow):
         box.valueChanged.connect(lambda v: self._tracking(**({of: {key: v}} if of else {key: v})))
         self.numbers[f"arena.{key}" if of == "arena" else key] = box
         return box
-
-    def _build_list(self):
-        g = RecordingsPanel(("name", "started", "duration", "status"), "Made since the program started, newest first", kind="Recordings since the start")
-        self.table = g.table
-        self.table.setMinimumHeight(100)
-        self.left.addWidget(g, 1)
 
     def _build_image(self):
         g = theme.Panel("Behaviour camera")
@@ -578,7 +562,7 @@ class BehaviourWindow(BaseWindow):
         names = max([48, *(min(100, self.fontMetrics().horizontalAdvance(name) + 10) for name in self.engine.pulses.names)])  # those of the strip below
         self._rows = rows
         for n, (what, title) in enumerate(rows):
-            self.graphs.addLabel(title, row=2 * n, col=0, justify="left")
+            name_beside(self.graphs, 2 * n, title)
             p = self.graphs.addPlot(row=2 * n + 1, col=0, axisItems={"left": LowAxis("left")})
             p.setMouseEnabled(x=False, y=False)
             p.setMenuEnabled(False)
@@ -617,18 +601,10 @@ class BehaviourWindow(BaseWindow):
         self._count = -1  # draw the points again
 
     def _build_footer(self):
-        f = QtWidgets.QFrame()
-        set_kind(f, "bar")
-        lay = QtWidgets.QHBoxLayout(f)
-        lay.setSpacing(2 * SIZE["gap"])
         self.f_camera, self.f_rate, self.f_queue, self.f_dropped, self.f_size, self.f_disk = (theme.label("–", "numbers") for _ in range(6))
         self.f_size.setToolTip("From the newest recording")
-        for words, value in (("Camera", self.f_camera), ("Images", self.f_rate), ("Write queue", self.f_queue), ("Lost", self.f_dropped),
-                             ("Files", self.f_size), ("Disk free", self.f_disk)):
-            lay.addWidget(theme.label(words))
-            lay.addWidget(value)
-        lay.addStretch(1)
-        return f
+        return self._numbers_bar({"Camera": self.f_camera, "Images": self.f_rate, "Write queue": self.f_queue, "Lost": self.f_dropped,
+                                  "Files": self.f_size, "Disk free": self.f_disk})[0]
 
     # ------------------------------------------------------------------ what the user does
     def _params(self):
@@ -655,6 +631,7 @@ class BehaviourWindow(BaseWindow):
 
     def _ending_changed(self):
         if (word := self.word_edit.text().strip()) != self.cfg["save"]["ending"]:
+            self._word = None  # shown again as it counts, also if it was refused
             self._saving(ending=word)
 
     def _enter_input(self):
@@ -670,7 +647,9 @@ class BehaviourWindow(BaseWindow):
         self.every_field.setVisible(images == "some")
         self.format_field.setVisible(images == "all" or nothing)
         self.few_note.setVisible(images != "all")
-        self.word_edit.setText(str(self.cfg["save"]["ending"]))
+        if (word := str(self.cfg["save"]["ending"])) != self._word:  # this comes with every image: what is being typed stays
+            self._word = word
+            self.word_edit.setText(word)
         self.finished.view = set_name(self.cfg)
         if nothing:
             self.few_note.setText("Nothing is followed now, so all images are saved.")
@@ -745,7 +724,6 @@ class BehaviourWindow(BaseWindow):
 
     def _show_network(self, path: str):
         """One's own networks have the names of their files, and stay in the list while the window is open."""
-        path = present(path)
         if self.model.findData(path) < 0:
             self.model.addItem(Path(path).name, path)
         self.model.setCurrentIndex(self.model.findData(path))
@@ -766,21 +744,6 @@ class BehaviourWindow(BaseWindow):
         if ms:
             self.engine.set_exposure(ms)
 
-    def _folder_changed(self):
-        folder = self.folder_edit.text().strip()
-        if folder == self.cfg["save_folder"]:
-            return
-        self.cfg["save_folder"] = folder
-        self._disk_t = 0.0
-        if self.engine.listening:
-            self._flash("The new save folder counts from the next Listen on.")
-
-    def _choose_folder(self):
-        path = QtWidgets.QFileDialog.getExistingDirectory(self, "Save folder", str(self.engine.folder()))
-        if path:
-            self.folder_edit.setText(path)
-            self._folder_changed()
-
     def _listen(self):
         if not self.engine.ready:
             self._auto = True
@@ -790,21 +753,6 @@ class BehaviourWindow(BaseWindow):
             self.engine.listen()
         except Exception as error:
             self._problem(error)
-
-    def _stop(self):
-        self._auto = False
-        if self.engine.state == "recording":
-            box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, "Stop listening", "A recording is running. End it now?", parent=self)
-            box.setInformativeText("What was recorded so far is kept. The rest of this recording will be missing.")
-            end = box.addButton("End recording", QtWidgets.QMessageBox.ButtonRole.DestructiveRole)
-            set_kind(end, "danger")
-            go_on = box.addButton("Go on recording", QtWidgets.QMessageBox.ButtonRole.RejectRole)
-            box.setDefaultButton(go_on)
-            box.setEscapeButton(go_on)
-            box.exec()
-            if box.clickedButton() is not end:
-                return
-        self.engine.stop()
 
     # ------------------------------------------------------------------ regions
     def _region(self, key):
@@ -1008,12 +956,6 @@ class BehaviourWindow(BaseWindow):
                 room = max(0.05 * (top - low), 0.5)
                 plot.setYRange(low - room, top + room, padding=0)
 
-    def _show_list(self):
-        done = self.engine.recordings
-        if len(done) != self._listed:
-            self._listed = len(done)
-            self.table.set_recordings([{**r, "duration_s": r["seconds"]} for r in reversed(done)])
-
     def _show_slow(self):
         e = self.engine
         self.stack_id_state.set(*e.stack_id_state())
@@ -1030,11 +972,6 @@ class BehaviourWindow(BaseWindow):
             self.exposure.setEnabled(e.camera["exposure_range"] is not None)
             self.exposure.blockSignals(False)
         self._show_size()
-        free = SPACE.of(e.folder())[1]
-        self.f_disk.setText("–" if free is None else f"{free / 1e9:,.0f} GB")
-        if self.cfg["save_folder"]:
-            self.folder_free.set(*self.folder_watch.state(e.folder(), float(self.cfg["min_free_disk_gb"])))
-        else:
-            self.folder_free.set("error", "Enter a save folder.")
+        self._show_room(bool(self.cfg["save_folder"]))
         self._show_profile()
 

@@ -2,7 +2,7 @@
 down at the sample below): LEDs and their excitation filters, the main dichroic, objective and
 sample, the opto laser, the camera splitter and emission filters.
 
-Every element can be dragged to match the real set-up; positions are kept per microscope in
+Every element can be dragged to match the real setup; positions are kept per microscope in
 optics.yaml (`layout`), and the beams follow. "Reset layout" goes back to the default.
 
 Beams are drawn in the colour of the light they carry. Each optical element shows a small curve of
@@ -57,7 +57,7 @@ class _Node(QtWidgets.QGraphicsRectItem):
             self.setFlag(QtWidgets.QGraphicsItem.GraphicsItemFlag.ItemIsMovable, True)
             self.setCursor(QtCore.Qt.CursorShape.OpenHandCursor)
             self.setAcceptHoverEvents(True)
-            tip = "Drag to match your set-up"
+            tip = "Drag to match your setup"
             tooltip = f"{tooltip}\n{tip}" if tooltip else tip
         if not outline:
             self.setBrush(QtGui.QBrush(QtCore.Qt.BrushStyle.NoBrush))
@@ -559,7 +559,7 @@ class LightPathView(QtWidgets.QGraphicsView):
              "the display, so both show while they run. Click a manual shutter to open or close it. "
              if live else "Plan: coloured beams are used by the chosen channels. ")
             + "Curves: transmission (T) of each element, 380-750 nm. Click an element to open it in the "
-              "spectrum explorer; drag it to match your set-up.", P("note", 0, Y_CAM - 20))
+              "spectrum explorer; drag it to match your setup.", P("note", 0, Y_CAM - 20))
 
     def _finish(self, words, where):
         """The note beside the drawing, then the whole of it in view."""

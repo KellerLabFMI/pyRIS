@@ -19,6 +19,7 @@ from ...engine.stim.base import Field
 from .. import tables, theme
 from ..borders import SIDE, Borders
 from ..detach import seen
+from ..pages import Views
 from ..stim_generator import number_box
 from .events_view import EventsView
 
@@ -26,7 +27,7 @@ OUTCOMES = {"a": "Lick A", "b": "Lick B", "none": "No lick"}
 VIEWS = ("Training with licks", "Behaviour events")
 KINDS = ("Name", "Begins with", *OUTCOMES.values())
 COUNTS = ("Kind", "Trials", *OUTCOMES.values(), "Other")
-CHANCE = Field("", "Probability", " %", hi=100, decimals=1)
+CHANCE = Field("", "Probability", " %", hi=100, decimals=1, tip="In how many of these cases it is given, drawn at random. 100 %: always")
 SECONDS = Field("", "", " s", hi=LONGEST_WINDOW_S)
 VOLTS = Field("", "", " V", lo=-10, hi=10)
 LATE = "Water comes up to about 0.1 s after the lick: the inputs are read in blocks. How long a valve is open, the board times itself."
@@ -77,12 +78,10 @@ class TrainingPage(QtWidgets.QWidget):
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])
-        self.views = QtWidgets.QTabBar()
-        for words in VIEWS:
-            self.views.addTab(words)
+        self.views = theme.Tabs(*VIEWS)
         self.views.currentChanged.connect(self._view_chosen)
-        lay.addWidget(self.views)
-        self.stack = QtWidgets.QStackedWidget()
+        lay.addWidget(self.views, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
+        self.stack = Views()
         lay.addWidget(self.stack, 1)
         self.events: EventsView | None = None  # made when it is opened for the first time
         columns = Borders(SIDE, "training")
@@ -154,6 +153,7 @@ class TrainingPage(QtWidgets.QWidget):
         g.body.addWidget(self.status)
         self.start_btn = QtWidgets.QPushButton("Start training")
         set_kind(self.start_btn, "primary")
+        self.start_btn.setToolTip("From now on the rules at the right open the valves. The recorder has to listen")
         self.start_btn.setIcon(icon("play", "on_accent"))
         self.start_btn.clicked.connect(lambda: self._do(self.training.start))
         self.stop_btn = QtWidgets.QPushButton("Stop training")
@@ -178,18 +178,19 @@ class TrainingPage(QtWidgets.QWidget):
 
     def _hand_panel(self):
         g = theme.Panel("By hand")
-        self.which = _choice(OUTPUTS)
+        self.which = _choice(OUTPUTS, "The valve that the buttons of this panel open")
         self.which.activated.connect(lambda _: self.refresh())
-        self.times = number_box(Field("", "", lo=1, hi=1000, decimals=0))
-        self.every = number_box(Field("", "", " s", lo=0.05, hi=60, decimals=2))
+        self.times = number_box(Field("", "", lo=1, hi=1000, decimals=0, tip="How many times Test opens the valve"))
+        self.every = number_box(Field("", "", " s", lo=0.05, hi=60, decimals=2, tip="Time from one opening of the test to the next"))
         self.every.setValue(1.0)
-        self.flush_s = number_box(Field("", "", " s", lo=1, hi=FLUSH_S, decimals=0))
+        self.flush_s = number_box(Field("", "", " s", lo=1, hi=FLUSH_S, decimals=0, tip="How long Open keeps the valve open"))
         self.flush_s.setValue(5)
         self.give_btn, self.test_btn, self.flush_btn, self.close_btn = (QtWidgets.QPushButton(t) for t in ("Give once", "Test", "Open", "Close"))
         self.give_btn.clicked.connect(lambda: self._do(self.training.give, self.which.currentData()))
         self.test_btn.clicked.connect(lambda: self._do(self.training.give, self.which.currentData(), self.times.value(), self.every.value()))
         self.flush_btn.clicked.connect(lambda: self._do(self.training.flush, self.which.currentData(), self.flush_s.value()))
         self.close_btn.clicked.connect(lambda: self._do(self.training.stop))
+        self.give_btn.setToolTip("Opens the valve once now, for the length that is set at Water and air puffs")
         self.test_btn.setToolTip("Many openings of the length that is set, to weigh the water of all of them")
         self.flush_btn.setToolTip("Stays open for so long, to fill or clean the tube")
         self.close_btn.setToolTip("Closes the valve at once")
@@ -207,8 +208,8 @@ class TrainingPage(QtWidgets.QWidget):
     def _trials(self):
         g = theme.Panel("Trials")
         self.fields = {
-            "starts": ("A trial begins with", self._bind(_choice(STARTS), "starts")),
-            "decides": ("What the mouse gets", self._bind(_choice(DECIDES), "decides")),
+            "starts": ("A trial begins with", self._bind(_choice(STARTS, "What tells pyRIS that a trial begins. The fields below show what counts then"), "starts")),
+            "decides": ("What the mouse gets", self._bind(_choice(DECIDES, "Whether the licks of the mouse decide what it gets, or every trial gives the same"), "decides")),
             "low": ("Shortest pause", self._number(SECONDS, "pause_s", 0, tip="After a trial. Signals that come sooner are left out")),
             "high": ("Longest pause", self._number(SECONDS, "pause_s", 1, tip="Each pause is drawn at random between the two")),
             "delay_s": ("Licks count after", self._number(SECONDS, "delay_s", tip="From the start of the trial")),
@@ -236,6 +237,8 @@ class TrainingPage(QtWidgets.QWidget):
         self.kinds.itemSelectionChanged.connect(self._chosen)
         g.body.addWidget(self.kinds)
         self.add_btn, self.delete_btn = QtWidgets.QPushButton("Add kind"), QtWidgets.QPushButton("Delete kind")
+        self.add_btn.setToolTip("Another kind of trial, for example a second grating with rules of its own")
+        self.delete_btn.setToolTip("Deletes the chosen kind of trial")
         self.add_btn.clicked.connect(self._add)
         self.delete_btn.clicked.connect(self._delete)
         row = theme.side_by_side((self.add_btn, 0), (self.delete_btn, 0))
@@ -243,13 +246,14 @@ class TrainingPage(QtWidgets.QWidget):
         g.body.addLayout(row)
         self.name = self._bind(QtWidgets.QLineEdit(), "kind", "name")
         self.name.setPlaceholderText("for example grating 90")
+        self.name.setToolTip("What this kind of trial is called, here and in the files")
         self.signal = self._bind(QtWidgets.QComboBox(), "kind", "channel")
         self.signal.setToolTip("The input that says which stimulus is shown. All inputs are on the Channels page")
         self.kind_cells = {
             "name": theme.form_field("Name", self.name),
             "channel": theme.form_field("Input of its signal", self.signal),
             "from_v": theme.form_field("From", self._number(VOLTS, "kind", "from_v", tip="The trial begins when the input comes between these two voltages and stays there for 5 ms")),
-            "to_v": theme.form_field("To", self._number(VOLTS, "kind", "to_v")),
+            "to_v": theme.form_field("To", self._number(VOLTS, "kind", "to_v", tip="Upper end of the voltages that mean this kind of trial")),
             "share": theme.form_field("Share of the trials", self._number(Field("", "", hi=1000), "kind", "share", tip="Compared with the other kinds: 1 and 1 is one half each"))}
         g.body.addLayout(theme.side_by_side((self.kind_cells["name"], 2), (self.kind_cells["channel"], 2), (self.kind_cells["from_v"], 1), (self.kind_cells["to_v"], 1),
                                             (self.kind_cells["share"], 1)))
@@ -262,7 +266,7 @@ class TrainingPage(QtWidgets.QWidget):
         w = QtWidgets.QWidget()
         w.title = theme.ElidedLabel(words)
         *before, key = path
-        row = theme.side_by_side((theme.form_field(w.title, self._bind(_choice(GIVES), *path)), 3),
+        row = theme.side_by_side((theme.form_field(w.title, self._bind(_choice(GIVES, "What the mouse gets then"), *path)), 3),
                                  (theme.form_field("Probability", self._number(CHANCE, *before, f"{key}_chance", factor=100)), 2))
         row.setContentsMargins(0, 0, 0, 0)
         w.setLayout(row)
@@ -273,9 +277,10 @@ class TrainingPage(QtWidgets.QWidget):
         self.channels, self.levels, self.spouts, self.outside = [self.signal], {}, {}, {}
         for p, words in SPOUTS.items():
             box = self._bind(QtWidgets.QComboBox(), "licks", p, "channel")
+            box.setToolTip("The recorded channel with the signal of this lick detector")
             self.channels.append(box)
-            counts = self._bind(_choice(LICKS), "licks", p, "counts")
-            level = self._number(VOLTS, "licks", p, "threshold_v")
+            counts = self._bind(_choice(LICKS, "Which change of the signal is a lick, or that there is no detector"), "licks", p, "counts")
+            level = self._number(VOLTS, "licks", p, "threshold_v", tip="A lick is counted when the signal crosses this voltage. Compare it with the last second")
             self.levels[p] = theme.label("", "numbers")
             self.levels[p].setToolTip("Lowest and highest voltage of the last second")
             self.spouts[p] = [theme.form_field("Input", box), theme.form_field("Threshold", level), theme.form_field("Last second", self.levels[p])]
@@ -295,7 +300,7 @@ class TrainingPage(QtWidgets.QWidget):
             e.editingFinished.connect(lambda o=o, e=e: e.text().strip() != self.engine.cfg["valves"][o]["line"] and self._do(self.training.set_line, o, e.text()))
             most = float(self.engine.cfg["valves"][o]["longest_ms"])
             cells += [theme.form_field(f"{words}: line", e),
-                      theme.form_field("Open for", self._number(Field("", "", " ms", hi=most, decimals=1, empty="Not entered"), "outputs", o, "ms")),
+                      theme.form_field("Open for", self._number(Field("", "", " ms", hi=most, decimals=1, empty="Not entered"), "outputs", o, "ms", tip="Longer gives more. Weigh the water of a Test to know how much one opening is")),
                       theme.form_field("At least between two", self._number(SECONDS, "outputs", o, "gap_s", tip="Whatever would come sooner is left out"))]
         g.body.addLayout(_grid(cells, 6))
         most = self._number(Field("", "", hi=100000, decimals=0, empty="No limit"), "most_water", tip="The training ends by itself after so many")

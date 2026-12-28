@@ -13,6 +13,7 @@ from ...engine.twophoton.settings import pmt_name
 from .. import theme
 from ..borders import SIDE, Borders
 from ..devices_page import _Card, where
+from ..firstuse_window import TryButton
 from ..log_panel import LogPanel
 
 
@@ -28,11 +29,12 @@ class DevicesPage(QtWidgets.QWidget):
         v = theme.body_layout(p)
         v.setSpacing(8)
         sim = [k for k in engine.kinds if is_simulated(cfg, k)]
-        address = {"scanner": cfg["scanner"]["device"], "digitizer": cfg["digitizer"]["resource"],
-                   "detector": ", ".join(d.get("com_port") or d["gain_line"] for d in cfg["detectors"]),
+        address = {"scanner": cfg["scanner"]["device"], "digitizer": f"system {cfg['alazar']['system']}, board {cfg['alazar']['board']}" if str(cfg["hardware"]["digitizer"]).startswith("alazar") else cfg["digitizer"]["resource"],
+                   "detector": "set by hand" if engine.pmts_by_hand else ", ".join(d.get("com_port") or d["gain_line"] for d in cfg["detectors"]),
                    **{k: cfg[k]["com_port"] for k in ("imaging_laser", "power", "stage", "laser")},
                    "lifetime": cfg["lifetime"]["serial"] or "found by itself",
-                   "pinhole": "wheel" if cfg["pinhole"]["library_folder"] else "set by hand"}
+                   "pinhole": "wheel" if cfg["pinhole"]["library_folder"] else "set by hand",
+                   "slm": f"screen {cfg['slm']['monitor']}" if cfg["slm"]["monitor"] else "found by itself"}
         self.cards = {}
         for k in engine.kinds:
             name = cfg[k]["name"] if k in ("imaging_laser", "laser") else NAMES[k]
@@ -44,9 +46,10 @@ class DevicesPage(QtWidgets.QWidget):
                                     "settings need a restart.")
         self.connect_btn.clicked.connect(self._connect_all)
         self.message = theme.Status()
-        v.addLayout(theme.side_by_side((self.connect_btn, 0), (self.message, 1)))
+        self.try_btn = TryButton(engine)
+        v.addLayout(theme.side_by_side((self.connect_btn, 0), (self.try_btn, 0), (self.message, 1)))
         if sim:
-            v.addWidget(theme.label("Simulated: " + ", ".join(NAMES[k].lower() for k in sim) + ". "
+            v.addWidget(theme.label("Simulated: " + ", ".join(NAMES[k] if k == "detector" else NAMES[k].lower() for k in sim) + ". "
                                     + ("Chosen at the start of the program." if cfg.get("_simulate")
                                        else "Change in Settings, General."), wrap=True))
         v.addStretch(1)
@@ -74,11 +77,15 @@ class DevicesPage(QtWidgets.QWidget):
                     f"{label}, {s.get('wavelength_nm') or 0:g} nm, shutter {shutter_words(s)}")
         if k == "power":
             return "ok", "Connected", f"{label}, {s.get('percent', 0):.1f} %"
+        if k == "detector" and e.pmts_by_hand:
+            return "ok", "By hand", "Switched and set by hand: pyRIS cannot see whether they are on"
         if k == "detector":
             return "ok", "Connected", ", ".join(f"{pmt_name(e.cfg, i)} {'on' if on else 'off'} at {g:g} %" for i, (on, g) in
                                               enumerate(zip(s.get("on", []), s.get("gain", []))))
         if k == "pinhole":
             return "ok", "Connected", f"{label}, " + (f"{s['um']:g} µm" if s.get("um") else "size not known")
+        if k == "slm":
+            return ("active", "Pattern shown", label) if s.get("shown") == "pattern" else ("ok", "Connected", f"{label}, nothing is bent")
         if k == "laser":
             return ("warning" if s.get("emission") else "ok", "Emission on" if s.get("emission") else "Connected",
                     f"{label}, {s.get('power_mw', 0):.1f} mW (max {s.get('max_mw', 0):.0f} mW)")

@@ -4,3 +4,11 @@ kind: manipulator
 driver: scientifica
 automatic: false
 settings: {}
+details:
+  Connection: "COM port"
+  Travel: "MicroStar: 20 mm in X and Z, 14 mm in Y"
+limits:
+  - "LinLab has to be closed."
+  - "Moves along the pipette or of z alone, not both."
+  - "The speed is the one that is set in LinLab or at the hand control."
+source: https://scientifica.uk.com/products/scientifica-microstar-micromanipulator/technical-data

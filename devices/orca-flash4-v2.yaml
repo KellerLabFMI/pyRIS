@@ -34,3 +34,11 @@ settings:
     timestamp: none  # the number comes with each frame
     readout_overlap: false  # edge trigger: exposure, then readout
     frame_overhead_us: 0  # as rows, above
+details:
+  Software: "Hamamatsu DCAM-API"
+  Connection: "Camera Link or USB 3"
+  Noise: "1.9 electrons (rms), 1.5 in slow scan"
+limits:
+  - "Over USB 3 only 30 images per second at full frame, over Camera Link 100."
+  - "Two of them on one computer: not known whether Hamamatsu's driver allows it, because pyRIS runs each camera in a process of its own."
+source: https://pdf.directindustry.com/pdf/hamamatsu/digital-camera-orca-flash40-v2-lifescience/13622-352437.html

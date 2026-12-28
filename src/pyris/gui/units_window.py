@@ -11,7 +11,7 @@ import math
 
 from PySide6 import QtCore, QtWidgets
 
-from ..engine import profiles, users
+from ..engine import journal, profiles, users
 from ..engine.config import load_config, top_count
 from ..engine.engine import Engine
 from ..engine.files import camera_folder, check_disks, recording_folders, records_folder, shared_drives
@@ -19,7 +19,7 @@ from ..engine.timing import move_roi
 from ..rigs import beside_problems, unit_problems
 from labstyle import SIZE, icon, set_kind
 
-from . import theme
+from . import backup_panel, theme
 from .detach import Detacher, FewPages, OwnPlace, mark, seen
 from .devices_page import StopDialog
 from .image_panel import ImagePanel
@@ -200,9 +200,7 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
         bar.setProperty("kind", "bar")
         row = QtWidgets.QHBoxLayout(bar)
         row.setContentsMargins(SIZE["padding"], 0, SIZE["padding"], 0)
-        self.tabs = QtWidgets.QTabBar()
-        self.tabs.setExpanding(False)
-        self.tabs.setDrawBase(False)
+        self.tabs = theme.Tabs()
         row.addWidget(self.tabs)
         row.addStretch(1)
         self.resources = ResourcesBar(lambda: list(dict.fromkeys(f for w in self.wins.values() if w.cfg.get("save_folder")
@@ -362,6 +360,9 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
     def _profile_of(self, user: str | None, path) -> str:
         if user is None:
             return profiles.last_used(path)
+        if user and not profiles.last_of(user, path) and (why := profiles.why_not(user, path)):
+            journal.write("INFO", f"{path.parent.name}: opened with the settings of the setup. {why}")
+            return ""
         try:
             return profiles.last_of(user, path) or (profiles.create(user, path) if user else "")
         except (OSError, ValueError) as error:
@@ -480,6 +481,7 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
             if StopDialog(done, self, words).exec() != QtWidgets.QDialog.DialogCode.Accepted:
                 return
         for w in wins.values():
+            w.nothing_waits()
             if w.engine.state != "idle":
                 w.engine.stop()
                 w.engine.make_safe()
@@ -635,9 +637,12 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
         if question and QtWidgets.QMessageBox.question(self, *question) != QtWidgets.QMessageBox.StandardButton.Yes:
             ev.ignore()
             return
+        if not backup_panel.may_close(self, self.wins.values()):
+            ev.ignore()
+            return
         self._regions_done(live_again=False)
         # everything is asked before the first one is closed
-        if not all(w.may_close(recording_asked=True) for w in self.wins.values()):
+        if not all(w.may_close(recording_asked=True, backup_asked=True) for w in self.wins.values()):
             for w in self.wins.values():
                 w._may_close = False
             ev.ignore()

@@ -7,26 +7,27 @@ from __future__ import annotations
 
 import copy
 import time
+from html import escape
 
 import pyqtgraph as pg
-from PySide6 import QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, icon, plot_pen, set_kind
 
-from ...engine.files import SPACE, FolderWatch
 from ...drivers import choices
 from ...engine.auxrec.outside import there
-from ...engine.auxrec.settings import LONGEST_S, START_IN, check, saves
+from ...engine.auxrec.settings import LONGEST_S, START_IN, saves
+from ...engine.licks import mcu
 from ...engine.licks.harpboard import COPIES, LIMITS, output_problems, problems
 from ...engine.sampling import SHORT_US, n_channels, what_to_know, whole
 from .. import computers, pages_part, shared_part, theme
-from ..base_window import BaseWindow
 from ..behaviour.page import BehaviourPage
 from ..borders import SIDE, Borders
 from ..detach import seen
 from ..limit_tip import LimitTip
+from ..listening import ListeningWindow
 from ..log_panel import LogPanel
-from ..recording_list import RecordingsPanel
+from ..plots import name_beside
 from ..sensory_page import SensoryPage
 from ..settings_page import RESTART, SettingsPage, _Field as F, nwb_file, own_ending
 from ..stim_page import StimPage
@@ -35,17 +36,18 @@ from .channels_page import ChannelsPage
 from .page import as_page
 from .training_page import TrainingPage
 
-PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Training", "Channels", "Log", "Settings")
+PAGES = ("Acquire", "Ephys", "Record", "Behaviour", "Stim", "VR", "Training", "Channels", "Log", "Settings")
 PAGE_ICONS = ("camera", "ephys", "channels", "mouse", "lightning", "virtual-reality", "drop", "bnc", "log", "gear")
-OF_PROGRAM = ("Acquire", "ePhys", "Behaviour", "VR", "Training", "Channels")  # not there when the window is itself a page of an imaging program, which shows
+OF_PROGRAM = ("Acquire", "Ephys", "Behaviour", "VR", "Training", "Channels")  # not there when the window is itself a page of an imaging program, which shows
 # Training and Channels as pages of its own (all_pages.py)
 
 
-BONSAI, HARP, HARP_OUT = "Bonsai", "Harp board", "Harp outputs"  # in the settings
+BONSAI, HARP, HARP_OUT, MICRO, OTHER = "Bonsai", "Harp board", "Harp outputs", "Microcontroller", "Other boards"  # in the settings
 ENCODER = [("off", "Not used"), ("position", "All counts together"), ("displacement", "Counts since the last value")]
 CAMERA = [("off", "None"), ("recording", "In each recording"), ("always", "All the time")]
 COPY = [("none", "Nowhere"), *((o, o) for o in ("DIO0", "DIO1", "DIO2", "DO0", "DO1", "DO2", "DO3"))]
 RATE = ("analog_in", "sample_rate_hz")
+NAMES_PX, TWO_LINES = 130, 12  # room for the names of the signals; with more of them each has one line
 FILES_FOLLOW = ("No limit of its own for the length of a file: a new one begins with each file of the main program. The limit is set there "
                 "(Settings, Storage, Limit the length of a file).")
 
@@ -66,6 +68,10 @@ class RateTip(LimitTip):
         self.set(what_to_know(n, hz, limits) if hz > 1e6 / SHORT_US or self.engine.rate_problem(n, hz) else ())
 
 
+def harp_inputs(cfg: dict) -> bool:
+    return there(cfg, "behaviour_board") and not mcu.chosen(cfg, "behaviour_board")
+
+
 def outside_sections(cfg: dict) -> list[tuple]:
     """What a setup can have beside the recorder (engine/auxrec/outside.py), only where it has it."""
     out, hardware = [], cfg["hardware"]
@@ -81,7 +87,7 @@ def outside_sections(cfg: dict) -> list[tuple]:
             F(("bonsai", "values"), "Values that Bonsai will send",
               tip="Names with ; between them, so that you can choose them as a trigger before Bonsai is open. Others are added as they come."),
             F(("bonsai", "events"), "Events that Bonsai will send", tip="Names with ; between them. An event is a pulse of 5 for 20 ms in its trace.")]))
-    if there(cfg, "behaviour_board") or str(hardware.get("valves")).startswith("harp"):
+    if harp_inputs(cfg) or str(hardware.get("valves")).startswith("harp"):
         out.append((HARP, ("hardware", "harp"), RESTART, [
             F(("hardware", "behaviour_board"), "Inputs of the board", "choice", choices("behaviour_board")),
             F(("harp", "port"), "Serial port", tip="As in the device manager, for example COM5. Its valves (Settings, Training) are at the same port."),
@@ -91,12 +97,52 @@ def outside_sections(cfg: dict) -> list[tuple]:
             F(("harp", "dio"), "Read the lines DIO0 to DIO2 of the ports", "bool"),
             *(f for k in range(2) for f in (
                 F(("harp", f"camera{k}"), f"Triggers for camera {k}, at DO{k}", "choice", CAMERA, tip="The board gives them and tells the time of each one. In a recording they begin some ms after its start."),
-                F(("harp", f"camera{k}_hz"), f"Rate of camera {k}", "int", lo=LIMITS["camera_hz"][0], hi=LIMITS["camera_hz"][1], suffix=" Hz"))),
+                F(("harp", f"camera{k}_hz"), f"Rate of camera {k}", "int", lo=LIMITS["camera_hz"][0], hi=LIMITS["camera_hz"][1], suffix=" Hz",
+                  tip="Triggers per second. The camera has to be able to follow"))),
             *(F(("harp", key), f"Copy of {words}", "choice", COPY, tip="The board gives the same signal at this output by itself, without the computer in between.") for key, words in COPIES.items()),
             F(("harp", "timestamp"), "Tell the time of its clock at port 2", "bool", tip="Serial pulses once a second, for a device that is not from Harp.")]))
     if str(hardware.get("valves")).startswith("harp"):
         out.append((HARP_OUT, ("harp",), RESTART, harp_outputs()))
+    if mcu.chosen(cfg, "behaviour_board") or mcu.chosen(cfg, "valves"):
+        out.append((MICRO, ("hardware", "microcontroller"), RESTART, micro_fields()))
+    if others := [F(path, words, kind, tip=tip) for name, path, words, tip, kind in (
+            ("labjack", ("labjack", "device"), "LabJack", "Serial number, IP address or name. Empty: the only one that is connected.", "text"),
+            ("mcc", ("mcc", "device"), "Measurement Computing board", "Serial number. Empty: the only one that is connected.", "text"),
+            ("ced", ("ced", "number"), "CED 1401", "Its number, if there are several. 0: the first one that is found.", "int"),
+            ("ced", ("ced", "input_range_v"), "CED 1401: range of its inputs (± V)", "As set in the 1401 with the program Try1401 of CED: 5 or 10. A wrong one gives wrong volts.", "number"),
+            ("ced", ("ced", "inputs"), "CED 1401: number of its inputs", "Only with an expansion. Empty: 16 of a Power1401, 4 of a Micro1401.", "number"),
+            ("ced", ("ced", "clock_mhz"), "CED 1401: its clock H (MHz)", "Only for a 1401 that pyRIS does not know.", "number"),
+            ("ced", ("ced", "library"), "CED 1401: library", "Path of use1401's library, if it is not where the software of CED puts it.", "text"),
+            ("bpod", ("bpod", "port"), "Serial port of the Bpod", "As in the device manager, for example COM6. Close the Bpod software first.", "text")
+    ) if any(str(hardware.get(kind)).startswith(name) for kind in ("valves", "analog_in"))]:
+        out.append((OTHER, tuple(dict.fromkeys(f.path[0] for f in others)), RESTART, others))
     return out
+
+
+def micro_fields() -> list:
+    """An Arduino, Teensy, Pico or ESP32 with the firmware of pyRIS."""
+    def field(key, words, kind, limits="", suffix="", tip="", **more):
+        lo, hi = mcu.LIMITS[limits or key]
+        return F(("microcontroller", key), words, kind, lo=lo, hi=hi, suffix=suffix, tip=tip, **more)
+
+    return [
+        F(("hardware", "behaviour_board"), "Inputs of the board", "choice", choices("behaviour_board")),
+        F(("microcontroller", "port"), "Serial port", tip="As in the device manager, for example COM5. Its outputs (Settings, Training) are at the same port."),
+        field("silence_s", "Without a word from pyRIS, all outputs off after", "float", suffix=" s", decimals=1, tip="The board does this by itself, for example if the computer stands still."),
+        field("pause_ms", "Pause after each opening of an output", "float", suffix=" ms", decimals=1, tip="The board refuses an opening that comes sooner."),
+        F(("microcontroller", "patterns"), "Outputs that go on and off while they are given",
+          tip="For a tone, a dimmed light or a train of pulses: pin, how often and for how long, with ; between them, for example 5: 1000 Hz 50 %; 6: 20 Hz 5 ms."),
+        F(("microcontroller", "inputs"), "Digital inputs", tip="Name and pin, with ; between them, for example Lick = 7; Beam = 8 pullup. pullup: with the resistor of the chip to its supply."),
+        field("quiet_ms", "Pause after a change of an input", "int", suffix=" ms", tip="A beam that flickers then gives one change, not many. 0: none."),
+        field("analog", "Number of analog inputs", "int", tip="From the first one on. Which pins these are is in docs/microcontrollers.md."),
+        field("analog_hz", "Values of each analog input", "int", suffix=" a second"),
+        F(("microcontroller", "encoder"), "Pins of an encoder", tip="Those of its signals A and B, for example 2, 3. Empty: none."),
+        field("encoder_hz", "Values of the encoder", "int", suffix=" a second"),
+        *(f for k in range(mcu.CAMERAS) for f in (
+            F(("microcontroller", f"camera{k}"), f"Triggers for camera {k}", "choice", CAMERA, tip="The board gives them and tells the time of each one. In a recording they begin some ms after its start."),
+            field(f"camera{k}_pin", f"Pin for camera {k}", "int", "pin"),
+            field(f"camera{k}_hz", f"Rate of camera {k}", "float", "camera_hz", " Hz"),
+            field(f"camera{k}_us", f"Length of a trigger of camera {k}", "int", "camera_us", " µs")))]
 
 
 def harp_outputs() -> list:
@@ -151,7 +197,7 @@ def sections(cfg: dict) -> list[tuple]:
         ("Board", ("hardware", "analog_in"), RESTART, [
             F(("hardware", "analog_in"), "Board", "choice", choices("analog_in")),
             F(("analog_in", "device"), "Name in NI MAX"),
-            F(RATE, "Sampling rate per channel", "float", lo=1, hi=1e6, suffix=" Hz"),
+            F(RATE, "Sampling rate per channel", "float", lo=1, hi=1e6, suffix=" Hz", tip="Values per second of each channel. The board divides its highest rate among the channels"),
             F(("analog_in", "range_v"), "Input range (plus and minus)", "float", lo=0.1, hi=10, suffix=" V"),
             F(("analog_in", "terminal"), "Wiring of the inputs", "choice",
               [("RSE", "Against ground (RSE)"), ("NRSE", "Against AI SENSE (NRSE)"), ("DIFF", "Differential"),
@@ -159,13 +205,12 @@ def sections(cfg: dict) -> list[tuple]:
             F(("analog_in", "buffer_s"), "Memory of the driver", "float", lo=1, hi=600, decimals=0, suffix=" s")])]
 
 
-class AuxRecWindow(BaseWindow):
+class AuxRecWindow(ListeningWindow):
     HERE = "aux"
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
     FIRST_PAGE = "Record"
     DRAWN_S = 0.1
 
-    host_state = None  # in the top bar of the window that this one is a page of
 
     def __init__(self, engine, host=None):
         """host: the window with the page Auxiliary recorder (page.py) that shows this one."""
@@ -175,14 +220,13 @@ class AuxRecWindow(BaseWindow):
         self.resize(1400, 900)
         self._auto = True  # listen as soon as the board is connected
         self._drawn = 0.0
-        self._listed = 0
         self.record_page = page = Borders(SIDE, "columns")
         side = QtWidgets.QWidget()
         self.left = QtWidgets.QVBoxLayout(side)
         self.left.setContentsMargins(0, 0, 0, 0)
         self.left.setSpacing(SIZE["gap"])
         self._build_recording()
-        self._build_list()
+        self.left.addWidget(self._recordings_panel(), 1)
         page.add(side, 440)
         page.add(self._build_signals(), share=1)
         self.log = LogPanel(engine)
@@ -194,7 +238,7 @@ class AuxRecWindow(BaseWindow):
         below = {"Board": self.rate_tip, "General": theme.Status("idle", FILES_FOLLOW), "Triggers": share.State(engine.link_state)}
         self.traces_tip = below["Triggers"]
         self.outside_tips = {}
-        for name, kind in ((BONSAI, "exchange"), (HARP, "behaviour_board")):
+        for name, kind in ((BONSAI, "exchange"), (MICRO if mcu.chosen(self.cfg, "behaviour_board") else HARP, "behaviour_board")):
             if there(self.cfg, kind):
                 below[name] = self.outside_tips[name] = share.State(lambda kind=kind: engine.outside.state(kind))
         if host is None:
@@ -209,18 +253,13 @@ class AuxRecWindow(BaseWindow):
         before = (QtWidgets.QWidget(), self.ephys) if host is None else ()  # images: never on this computer, so the page is empty and locked
         self.behaviour, self.sensory = (BehaviourPage(self), SensoryPage(self, self.stim)) if host is None else (None, None)
         self.vr = self.sensory and self.sensory.vr
-        self.channels = ChannelsPage(engine, self._channels_changed)
+        self.channels = ChannelsPage(engine, self._channels_changed, own_page=host is None)
         own = (self.behaviour, self.stim, self.sensory, self.training, self.channels) if host is None else (self.stim, self.log)
         for w in (*before, page, *own, self.settings):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
         self._start()
-
-    @property
-    def connecting(self) -> bool:
-        """It will listen in a moment. A recording that starts now would begin without it."""
-        return self._auto or self.engine.starting
 
     def done_share(self) -> None:
         """Nobody knows: a recording lasts as long as the start trigger."""
@@ -229,18 +268,11 @@ class AuxRecWindow(BaseWindow):
         """Into the page Auxiliary recorder of another window."""
         as_page(self)
 
-    def _show_state(self, kind: str, words: str) -> None:
-        super()._show_state(kind, words)
-        if self.host_state is not None:
-            self.host_state.set_status(kind, f"Aux: {words[0].lower()}{words[1:]}")
-
-    def _problem(self, message):
-        """Also where the user is, if that is another page of the window around this one."""
-        super()._problem(message)
-        if self.host is not None and not seen(self.record_page):
-            self.host._problem(f"Auxiliary recorder: {message}")
-
     # ------------------------------------------------------------------ parts of the window
+    @property
+    def words(self) -> tuple[str, str]:
+        return "Aux", "Auxiliary recorder"
+
     def _sections(self) -> list[tuple]:
         return sections(self.cfg)
 
@@ -256,6 +288,7 @@ class AuxRecWindow(BaseWindow):
         self.listen_btn.clicked.connect(self._listen)
         self.stop_btn = QtWidgets.QPushButton("Stop listening")
         self.stop_btn.setIcon(icon("stop"))
+        self.stop_btn.setToolTip(theme.STOP_LISTENING)
         self.stop_btn.clicked.connect(self._stop)
         lay.addWidget(self.listen_btn)
         lay.addWidget(self.stop_btn)
@@ -271,8 +304,10 @@ class AuxRecWindow(BaseWindow):
         g.body.addWidget(self.trigger_state)
         g.body.addWidget(self.leader_state)
         cells = []
-        for key, words in (("pre_s", "Before the signal"), ("post_s", "After the signal")):
+        for key, words, tip in (("pre_s", "Before the signal", "So much from before the start trigger is saved too"),
+                                ("post_s", "After the signal", "So long the recording goes on after the trigger has ended")):
             box = QtWidgets.QDoubleSpinBox()
+            box.setToolTip(tip)
             box.setRange(0, LONGEST_S)
             box.setSingleStep(0.5)
             box.setSuffix(" s")
@@ -281,18 +316,7 @@ class AuxRecWindow(BaseWindow):
             setattr(self, key, box)
             cells.append(theme.form_field(words, box))
         g.body.addLayout(theme.side_by_side(*cells))
-        self.folder_edit = theme.PathEdit(str(self.cfg["save_folder"]))
-        self.folder_edit.editingFinished.connect(self._folder_changed)
-        g.body.addWidget(theme.form_field("Save folder", theme.folder_row(self.folder_edit, self._choose_folder)))
-        self.folder_watch = FolderWatch()
-        self.folder_free = theme.Status(short=True)
-        g.body.addWidget(self.folder_free)
-
-    def _build_list(self):
-        g = RecordingsPanel(("name", "started", "duration", "status"), "Made since the program started, newest first",
-                            kind="Recordings since the start")
-        self.table = g.table
-        self.left.addWidget(g, 1)
+        self._add_folder(g.body, str(self.cfg["save_folder"]))
 
     def _build_signals(self):
         g = theme.Panel("Signals")
@@ -301,6 +325,7 @@ class AuxRecWindow(BaseWindow):
         top.addStretch(1)
         top.addWidget(theme.label("Show the last"))
         self.seconds = QtWidgets.QDoubleSpinBox()
+        self.seconds.setToolTip(theme.LIVE_SECONDS)
         self.seconds.setRange(1, 60)
         self.seconds.setDecimals(0)
         self.seconds.setSuffix(" s")
@@ -324,11 +349,11 @@ class AuxRecWindow(BaseWindow):
         self.graphs.setVisible(bool(self.shown))
         for row, k in enumerate(self.shown):
             c = self.cfg["channels"][k]
-            p = self.graphs.addPlot(row=2 * row + 1, col=0)
-            words = f"{START_IN} ({c['name']})" if c["name"] == self.cfg["trigger"]["channel"] else c["name"]
+            p = self.graphs.addPlot(row=row, col=1)
+            words = [START_IN, c["name"]] if c["name"] == self.cfg["trigger"]["channel"] else [c["name"]]
             if not saves(self.cfg, c):
-                words += ", not saved"
-            self.graphs.addLabel(words, row=2 * row, col=0, justify="left")
+                words.append("not saved")
+            self._name(self.graphs, row, words, len(self.shown) <= TWO_LINES)
             p.setMouseEnabled(x=False, y=False)
             p.setMenuEnabled(False)
             p.hideButtons()
@@ -341,6 +366,20 @@ class AuxRecWindow(BaseWindow):
             line = p.plot(pen=plot_pen(k), skipFiniteCheck=True)
             line.setDownsampling(auto=True, method="peak")
             self.lines.append((p, line))
+        self._room_for_names(self.graphs)
+
+    def _name(self, graphs, row: int, words: list, two_lines: bool = True) -> None:
+        """What is drawn, beside its plot: the height is for the signal. two_lines: the first of the words, and below it the others."""
+        lines = [words[0], ", ".join(words[1:])] if two_lines and len(words) > 1 else [", ".join(words)]
+        short = self.fontMetrics().elidedText
+        name_beside(graphs, row, "<br>".join(escape(short(w, QtCore.Qt.TextElideMode.ElideRight, NAMES_PX)) for w in lines), ", ".join(words))
+
+    @staticmethod
+    def _room_for_names(graphs) -> None:
+        lay = graphs.ci.layout
+        lay.setColumnFixedWidth(0, NAMES_PX)
+        lay.setHorizontalSpacing(4)
+        lay.setVerticalSpacing(4)
 
     def _check(self, cfg: dict) -> None:
         """Of the settings, before they are saved. What another board can do is only known once it is connected."""
@@ -348,7 +387,9 @@ class AuxRecWindow(BaseWindow):
         same = all(cfg[a].get(b) == self.cfg[a].get(b) for a, b in (("hardware", "analog_in"), ("analog_in", "device")))
         if same and (problem := self.engine.rate_problem(len(self.cfg["channels"]), float(cfg["analog_in"]["sample_rate_hz"]))):
             raise ValueError(problem)
-        wrong = problems(cfg["harp"]) if there(cfg, "behaviour_board") else []
+        wrong = problems(cfg["harp"]) if harp_inputs(cfg) else []
+        if mcu.chosen(cfg, "behaviour_board") or mcu.chosen(cfg, "valves"):
+            wrong += mcu.problems(cfg["microcontroller"])
         if str(cfg["hardware"].get("valves")).startswith("harp"):
             wrong += output_problems(cfg["harp"])
         if wrong:
@@ -363,35 +404,12 @@ class AuxRecWindow(BaseWindow):
         self._show_profile()
 
     def _build_footer(self):
-        f = QtWidgets.QFrame()
-        set_kind(f, "bar")
-        lay = QtWidgets.QHBoxLayout(f)
-        lay.setSpacing(2 * SIZE["gap"])
         self.f_board, self.f_rate, self.f_disk = (theme.label("–", "numbers") for _ in range(3))
-        for words, value in (("Board", self.f_board), ("Rate per channel", self.f_rate), ("Disk free", self.f_disk)):
-            lay.addWidget(theme.label(words))
-            lay.addWidget(value)
-        lay.addStretch(1)
-        return f
+        return self._numbers_bar({"Board": self.f_board, "Rate per channel": self.f_rate, "Disk free": self.f_disk})[0]
 
     # ------------------------------------------------------------------ what the user does
     def _params(self):
         """Every input writes its setting at once."""
-
-    def _folder_changed(self):
-        folder = self.folder_edit.text().strip()
-        if folder == self.cfg["save_folder"]:
-            return
-        self.cfg["save_folder"] = folder
-        self._disk_t = 0.0
-        if self.engine.listening:
-            self._flash("The new save folder counts from the next Listen on.")
-
-    def _choose_folder(self):
-        path = QtWidgets.QFileDialog.getExistingDirectory(self, "Save folder", str(self.engine.folder()))
-        if path:
-            self.folder_edit.setText(path)
-            self._folder_changed()
 
     def _listen(self):
         if self.engine.device is None:
@@ -402,22 +420,6 @@ class AuxRecWindow(BaseWindow):
             self.engine.listen()
         except Exception as error:
             self._problem(error)
-
-    def _stop(self):
-        self._auto = False
-        if self.engine.state == "recording":
-            box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, "Stop listening",
-                                        "A recording is running. End it now?", parent=self)
-            box.setInformativeText("What was recorded so far is kept. The rest of this recording will be missing.")
-            end = box.addButton("End recording", QtWidgets.QMessageBox.ButtonRole.DestructiveRole)
-            set_kind(end, "danger")
-            go_on = box.addButton("Go on recording", QtWidgets.QMessageBox.ButtonRole.RejectRole)
-            box.setDefaultButton(go_on)
-            box.setEscapeButton(go_on)
-            box.exec()
-            if box.clickedButton() is not end:
-                return
-        self.engine.stop()
 
     # ------------------------------------------------------------------ display
     def _tick(self):
@@ -483,21 +485,10 @@ class AuxRecWindow(BaseWindow):
         plot.setXRange(-self.seconds.value(), 0, padding=0)
         plot.setYRange(low - room, top + room, padding=0)
 
-    def _show_list(self):
-        done = self.engine.recordings
-        if len(done) != self._listed:
-            self._listed = len(done)
-            self.table.set_recordings([{**r, "duration_s": r["seconds"]} for r in reversed(done)])
-
     def _show_slow(self):
         e = self.engine
         self.leader_state.set(*e.leader_state())
         self.f_board.setText(e.label or "–")
         self.f_rate.setText(f"{e.rate:,.0f} Hz")
-        free = SPACE.of(e.folder())[1]
-        self.f_disk.setText("–" if free is None else f"{free / 1e9:,.0f} GB")
-        if self.cfg["save_folder"]:
-            self.folder_free.set(*self.folder_watch.state(e.folder(), float(self.cfg["min_free_disk_gb"])))
-        else:
-            self.folder_free.set("error", "Enter a save folder.")
+        self._show_room(bool(self.cfg["save_folder"]))
         self._show_profile()

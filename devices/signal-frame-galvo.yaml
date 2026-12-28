@@ -1,6 +1,7 @@
 name: "Frame galvo"
 what: "Control voltage of the y galvo, which gives the time of each two-photon frame"
 kind: signal
+module: Imaging
 entry:
   channels:
     name: "FrameGalvo"  # as in the lab's .ach files: the analysis looks for it

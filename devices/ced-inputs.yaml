@@ -1,0 +1,14 @@
+name: CED Power1401 or Micro1401, analog inputs
+what: "Analog inputs of a CED 1401 for the traces of the auxiliary recorder"
+kind: analog_in
+driver: ced
+automatic: false
+details:
+  Connection: "USB"
+  Power1401-3: "16 inputs, 16 bit, ±5 or ±10 V, 1 MS/s for several inputs together"
+limits:
+  - "It cannot be the clock of an imaging setup."
+  - "The inputs are read one after the other, not at the same moment."
+  - "Its outputs are not used, so it opens no valves."
+source: https://ced.co.uk/img/power3.pdf
+settings: {}

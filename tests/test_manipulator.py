@@ -492,6 +492,7 @@ def test_messages_as_they_were_exchanged_with_a_real_box():
     assert sm5.message(sm5.CONNECT).hex() == "160400000000"
 
 
+@pytest.mark.usefixtures("first_checks_done")
 def test_sm5_goes_to_a_depth_and_is_left_to_the_hand_control(box):
     m, b = box
     assert m.label == "Luigs & Neumann SM-5 (COM9)" and b.until == 0.0  # it was looked at and released
@@ -553,6 +554,7 @@ def test_sm5_after_the_cable_was_out_it_can_be_taken_again(box, monkeypatch):
     assert m.connected and m.taken and len(Box.made) == 3 and m.at["x"] == 100
 
 
+@pytest.mark.usefixtures("first_checks_done")
 def test_sm5_silence_ends_the_way(box):
     m, b = box
     m.take()

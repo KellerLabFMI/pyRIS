@@ -1,7 +1,7 @@
 """Another program, such as Bonsai, and a behaviour board beside the auxiliary recorder: triggers/outside.py says what they are.
 
     other program, board -> [threads of their drivers] -> Inlet -> traces for triggers
-                                                       -> SideFile -> <recording>_bonsai.csv, <recording>_harp.csv
+                                                       -> SideFile -> <recording>_bonsai.csv, <recording>_harp.csv or _inputs.csv
     recorder -> [thread of its own, here] -> other program
 
 The reader of the board only notes where it is (feed). It never waits for anything here, and whatever fails, the recording goes on.
@@ -15,6 +15,7 @@ import time
 from collections import deque
 
 from ... import drivers
+from ..licks import mcu
 from ..triggers import osc
 from ..triggers.live import hub
 from ..triggers.outside import Came, Inlet
@@ -66,8 +67,9 @@ class Outside:
                 self._open()
 
     def _open(self) -> None:
+        board = SideFile("_inputs.csv", ("board_s", "input", "value")) if mcu.chosen(self.cfg, "behaviour_board") else SideFile("_harp.csv", ("harp_s", "input", "value"))
         for kind, attribute, file, words in (("exchange", "exchange", SideFile("_bonsai.csv", ("way", "address", "values")), "The other program"),
-                                             ("behaviour_board", "board", SideFile("_harp.csv", ("harp_s", "input", "value")), "The behaviour board")):
+                                             ("behaviour_board", "board", board, "The behaviour board")):
             if not there(self.cfg, kind) or getattr(self, attribute) is not None:
                 continue
             try:

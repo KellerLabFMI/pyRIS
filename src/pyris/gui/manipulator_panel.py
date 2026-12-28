@@ -69,6 +69,7 @@ class ManipulatorPanel(theme.Panel):
         self.into.setToolTip("Which axis brings the tip into the brain: along the pipette, or straight down")
         self.into.activated.connect(lambda _: self._change_axis())
         self.step = QtWidgets.QComboBox()
+        self.step.setToolTip("How far one press of an arrow moves the electrode")
         for um in s["steps_um"]:
             self.step.addItem(f"{um:g} µm", float(um))
         self.step.setCurrentIndex(max(0, self.step.findData(float(s["step_um"]))))
@@ -101,6 +102,7 @@ class ManipulatorPanel(theme.Panel):
 
         # ---- a longer way
         self.to = QtWidgets.QDoubleSpinBox()
+        self.to.setToolTip("How far, or to which depth, the button beside it moves the electrode")
         self.to.setDecimals(0)
         self.to.setRange(0, max(float(s["deepest_um"]), float(s["longest_um"])))
         self.to.setValue(100)

@@ -9,3 +9,10 @@ settings:
     baud: 115200
     min_nm: 680  # CHECK against its data sheet; the laser's own limits hold if they are narrower
     max_nm: 1300
+details:
+  Connection: "USB, as a COM port"
+limits:
+  - "pyRIS never switches the laser on or off, it only tunes it and moves its shutter."
+  - "The second beam at 1040 nm is not used. pyRIS keeps its shutter closed when it ends, and says when it is open."
+  - "The dispersion compensation stays as it is set in the maker's program."
+  - "Its safety timer (TIMer:WATChdog) stays as another program has set it. If it is on, the laser switches itself off some time after pyRIS is closed."

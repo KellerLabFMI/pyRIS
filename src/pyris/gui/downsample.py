@@ -1,4 +1,4 @@
-"""How many points of a signal are drawn: the list "Downsample to" beside the live traces of the ePhys page and those of the data viewer."""
+"""How many points of a signal are drawn: the list "Downsample to" beside the live traces of the ephys page and those of the data viewer."""
 
 from __future__ import annotations
 
@@ -23,11 +23,10 @@ class Downsample(QtWidgets.QWidget):
         row.addWidget(theme.label("Downsample to"))
         self.box = theme.ShortCombo(8)
         self.box.setAccessibleName("Downsample the signals to")
-        self.box.help = ("Share of the samples that is drawn: the lowest and the highest value of each stretch, so that no spike is left out. "
-                         "The files and the closed loop have every sample. Slow signals are drawn with all of theirs: there is never less than "
-                         "one point for two pixels.")
+        self.box.help = ("Share of the samples that is drawn, with the lowest and highest of each stretch, so no spike is lost. "
+                         "The files keep every sample")
         for p in KEEP_PERCENT:
-            self.box.addItem(f"{p}%", p)
+            self.box.addItem(f"{p} %", p)
         self.box.setCurrentIndex(max(0, self.box.findData(shown.get(KEY, KEEP_PERCENT[-1]))))
         self.box.activated.connect(self._chosen)
         row.addWidget(self.box)
@@ -42,7 +41,7 @@ class Downsample(QtWidgets.QWidget):
             self._rate = rate
             for i, p in enumerate(KEEP_PERCENT):
                 hz = rate * p / 100
-                self.box.setItemText(i, f"{p}% ({hz:,.0f} Hz)" if hz >= 10 else f"{p}%")  # of a slow signal more is drawn than that
+                self.box.setItemText(i, f"{p} % ({hz:,.0f} Hz)" if hz >= 10 else f"{p} %")  # of a slow signal more is drawn than that
 
     def points(self, samples: float, width: int) -> int:
         """For so many samples in a plot of this width."""

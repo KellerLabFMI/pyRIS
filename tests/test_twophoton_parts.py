@@ -107,6 +107,18 @@ def test_galvo_voltage_comes_earlier_by_its_delay(cfg):
             waveforms(plan, cfg["scanner"], cfg["piezo"])
 
 
+@pytest.mark.parametrize("mirrors", ["resonant_galvo", "galvo_galvo"])
+def test_a_voltage_that_is_no_number_does_not_pass_a_limit(cfg, mirrors):
+    cfg["scan"]["mirrors"] = mirrors
+    plan = make_plan(cfg)
+    waveforms(plan, cfg["scanner"], cfg["piezo"])
+    with pytest.raises(ValueError, match="limit"):
+        waveforms(plan, {**cfg["scanner"], "galvo_v": [float("nan"), 3.0]}, cfg["piezo"])
+    cfg["acquisition"]["piezo_offset_v"] = float("nan")
+    with pytest.raises(ValueError, match="piezo.limit_v"):
+        make_plan(cfg)
+
+
 def test_piezo_outside_its_limits_is_refused(cfg):
     a = cfg["acquisition"]
     for wrong in ({"layers": 5}, {"layers": 0}, {"layers": 4, "piezo_amplitude_v": 9.0, "piezo_offset_v": 2.0},
@@ -219,6 +231,7 @@ def test_devices_refuse_what_is_outside_and_what_is_not_entered(cfg):
             drivers.connect(cfg, kind, world=world)
 
 
+@pytest.mark.usefixtures("first_checks_done")
 def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
     import time
 
@@ -556,3 +569,13 @@ def test_reference_has_the_colour_that_gives_white_with_the_channel():
     assert theme.over_colors("blue") == ("blue", "yellow") and theme.over_colors("#ff8800") == ("#ff8800", "#0077ff")
     for name in ("grey", "magma", "#ffffff", "#202020"):
         assert theme.over_colors(name) == ("green", "magenta")
+
+
+def test_hints_on_jagged_lines_fit_the_mirrors(cfg):
+    from pyris.gui.twophoton.phase_panel import jumping, uneven
+    def with_(mirrors, digitizer=None):
+        return {**cfg, "scan": {**cfg["scan"], "mirrors": mirrors}, "hardware": {**cfg["hardware"], "digitizer": digitizer or cfg["hardware"]["digitizer"]}}
+    assert "warm" in uneven(with_("resonant_galvo")) and "line trigger" in jumping(with_("resonant_galvo"))
+    assert "Level of the trigger" in jumping(with_("resonant_galvo", "alazar")) and "not set in pyRIS" in jumping(with_("resonant_galvo"))
+    for mirrors in ("galvo_galvo", "mems"):  # no resonance to warm up, no cable with a line trigger
+        assert "warm" not in uneven(with_(mirrors)) and "without a line trigger" in jumping(with_(mirrors))

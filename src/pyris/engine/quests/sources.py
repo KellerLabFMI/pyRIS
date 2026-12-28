@@ -21,6 +21,7 @@ from .. import helpers
 from ..behaviour.labels import part_name
 from ..config import REPO_ROOT, private_file, read_yaml
 from ..endings import format_of
+from ..formats import is_recorded
 from ..savefile import write_bytes
 from ..users import LAB_FILE
 
@@ -134,6 +135,9 @@ class Entries:
             except OSError:
                 tries += 1
                 self._waiting.rotate(-1)  # if only this recording is not there any more, it does not hold up the others
+            except Exception:  # one of its files is damaged, and stays so
+                self._waiting.popleft()
+                tries = 0
 
 
 def made_by(folder, base: str) -> list[Source]:
@@ -179,6 +183,9 @@ def in_folder(folder, game: str, rests=lambda: False) -> list[Source]:
 def _info(movie: Path) -> dict:
     from ..twophoton.binfile import read_ini
     ini = movie.with_suffix(".ini")
+    if movie.suffix == ".nwb":
+        from ..nwbmovie import settings_of
+        return settings_of(movie)[0]
     try:
         return read_ini(ini) if ini.exists() else {}
     except (OSError, ValueError):
@@ -190,6 +197,10 @@ def game_of(movie: Path) -> str:
     end = format_of(movie).lower()
     if end in VIDEOS:
         return "pose"
+    if is_recorded(movie):
+        from ..nwbmovie import settings_of
+        info, two = settings_of(movie)
+        return "" if not two else "spines" if is_z_series(info) else "cells"
     return "" if end != ".bin" else "spines" if is_z_series(_info(movie)) else "cells"
 
 

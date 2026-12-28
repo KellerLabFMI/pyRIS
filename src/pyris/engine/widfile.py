@@ -29,19 +29,24 @@ from pathlib import Path
 
 import numpy as np
 
+from .growing import GrowingFile
+
 MAX_COUNTS = 65535  # largest pixel value of the 16-bit camera (a pixel at this value is saturated)
 HEADER = struct.Struct("<HH")
 
 
 class WidWriter:
-    """Append frames to a .wid file. Each frame is written whole, so the file stays
-    readable if the recording stops early."""
+    """Append frames to a .wid file. Each frame is written whole, so the file stays readable if the recording stops early. A write that failed
+    (OSError) counts as not done: the same frame can be given again."""
 
-    # a small buffer: larger frames go to the system directly, without a copy (1.5 -> 2.2 GB/s for full frames)
-    def __init__(self, path, buffering: int = 64 * 1024):
+    can_go_on = True  # for growing.Insist
+    SMALL = 64 * 1024  # bytes: up to here head and image are put together, one call is faster than two
+
+    def __init__(self, path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._f = open(self.path, "wb", buffering=buffering)
+        self._f = GrowingFile(self.path, new=False)
+        self._open = True
         self.frames = 0
         self.shape = None
 
@@ -51,21 +56,19 @@ class WidWriter:
         n_lines, line_length = frame.shape
         if self.shape is None:
             self.shape = frame.shape
-        self._f.write(HEADER.pack(line_length, n_lines))
-        self._f.write(memoryview(np.ascontiguousarray(frame)).cast("B"))
+        head = HEADER.pack(line_length, n_lines)
+        if frame.nbytes <= self.SMALL:
+            self._f.append(head + frame.tobytes())
+        else:
+            self._f.append(head, np.ascontiguousarray(frame))
         self.frames += 1
-
-    def flush(self) -> None:
-        self._f.flush()
 
     def close(self, wait_for_disk: bool = True) -> None:
         """wait_for_disk=False: the system writes its cache out by itself (while a recording goes on, forcing
         many GB out at once would only delay the next file)."""
-        if self._f and not self._f.closed:
-            self._f.flush()
-            if wait_for_disk:
-                os.fsync(self._f.fileno())
-            self._f.close()
+        if self._open:
+            self._f.close(sync=wait_for_disk)
+            self._open = False
 
 
 class WidReader:
@@ -134,26 +137,29 @@ def encode_pco_timestamp(frame: np.ndarray, counter: int, when: _dt.datetime) ->
     flat[:14] = [b(v) for v in vals]
 
 
-def write_wii(path, fps: float, exposure_ms: float, roi, frame_shape, extra: dict | None = None) -> None:
-    """roi: [x0, y0, width, height] in sensor pixels; frame_shape: (n_lines, line_length)."""
-    lines = [
-        "[widefield config]",
-        f"FrameRate = {fps:g}",
-        f"ExpTime (90% duty cycle) = {exposure_ms:g}",
+def wii_values(fps: float, exposure_ms: float, roi, frame_shape, extra: dict | None = None) -> list[tuple]:
+    """What a .wii says, also for the files that have it inside (nwbmovie.py). Arguments as for write_wii."""
+    return [
+        ("FrameRate", f"{fps:g}"),
+        ("ExpTime (90% duty cycle)", f"{exposure_ms:g}"),
         # The three ROI_* keys are written as in the existing files (meaning not known);
         # the real frame size and region follow under new names.
-        "ROI_Constant = 0",
-        "ROI_height = 0",
-        "ROI_width = 0",
-        f"Frame_lines = {frame_shape[0]}",
-        f"Frame_line_length = {frame_shape[1]}",
-        f"ROI_x0 = {roi[0]}",
-        f"ROI_y0 = {roi[1]}",
-        f"ROI_sensor_width = {roi[2]}",
-        f"ROI_sensor_height = {roi[3]}",
+        ("ROI_Constant", 0),
+        ("ROI_height", 0),
+        ("ROI_width", 0),
+        ("Frame_lines", frame_shape[0]),
+        ("Frame_line_length", frame_shape[1]),
+        ("ROI_x0", roi[0]),
+        ("ROI_y0", roi[1]),
+        ("ROI_sensor_width", roi[2]),
+        ("ROI_sensor_height", roi[3]),
+        *(extra or {}).items(),
     ]
-    for k, v in (extra or {}).items():
-        lines.append(f"{k} = {v}")
+
+
+def write_wii(path, fps: float, exposure_ms: float, roi, frame_shape, extra: dict | None = None) -> None:
+    """roi: [x0, y0, width, height] in sensor pixels; frame_shape: (n_lines, line_length)."""
+    lines = ["[widefield config]", *(f"{k} = {v}" for k, v in wii_values(fps, exposure_ms, roi, frame_shape, extra))]
     with open(path, "w", encoding="ascii", errors="replace", newline="\r\n") as f:
         f.write("\n".join(lines) + "\n")
 

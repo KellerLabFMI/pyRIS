@@ -76,6 +76,8 @@ class TriggerFields(theme.Panel):
         for c in range(COLUMNS):
             self.grid.setColumnStretch(c, 1)
         self.starts, self.source, self.channel = QtWidgets.QComboBox(), QtWidgets.QComboBox(), theme.ShortCombo(14)  # the names of some sources are long
+        self.starts.setToolTip("When it is given: at a fixed time, or whenever a trace or your script says so")
+        self.source.setToolTip("The program whose traces can start it")
         for box, items in ((self.starts, starts), (self.source, SOURCES)):
             for value, words in items.items():
                 box.addItem(words + ("…" if value == SCRIPT else ""), value)

@@ -19,12 +19,13 @@
   drivers/exchange/, behaviour_board/
                     another program such as Bonsai, and a board with a clock of its own: classes of engine.triggers.outside
   drivers/patch/, electrodes/, lines/
-                    of the ePhys page: classes of engine.ephys.device
+                    of the ephys page: classes of engine.ephys.device
   drivers/amplifier/  amplifiers for patch clamp that tell their settings: classes of engine.ephys.amplifier.AmplifierDevice
   drivers/manipulator/  micromanipulators for pipettes and electrodes: classes of engine.manipulator.ManipulatorDevice
   drivers/disk/      spinning disk units in front of a camera: classes of engine.confocal.device.Disk
   drivers/pinhole/   pinholes of a scan head: classes of engine.confocal.pinhole.Pinhole
   drivers/vr_screen/, vr_position/, vr_marker/  of the virtual reality: classes of engine.vr.device
+  drivers/person_screen/, person_sound/  of the stimuli for a person: classes of engine.person.device
 
 A new driver is a new file here, called like the `driver` name of the one class in it. Nothing else has to be changed. Its `wiring` lists
 what has to be entered for it at a setup (engine.device.Wire); catalogue.py and the window for a new setup go by that.
@@ -58,13 +59,14 @@ from pathlib import Path
 
 import yaml
 
+from ..engine import firstuse
 from ..engine.config import DEFAULTS, REPO_ROOT, YAML_LOADER
 
 WIDEFIELD = ("camera", "board", "laser")
 KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "power_meter", "lifetime",
          "analog_in", "ball", "analog_out", "modulation", "pulse_out", "sound_out", "valves", "patch", "amplifier", "electrodes", "lines", "manipulator",
          "vr_screen", "vr_position", "vr_marker", "behaviour_camera", "trigger_in", "pulse_in", "led_switch", "exchange", "behaviour_board", "commutator",
-         "disk", "pinhole")
+         "disk", "pinhole", "slm", "person_screen", "person_sound")
 ENTRY_KINDS = ("led", "signal")  # not under `hardware`: they are an entry in a list of the rig file, led with or without a driver
 KIND_NAMES = {"camera": "Camera", "board": "Board for triggers and lights", "laser": "Opto laser", "scanner": "Scanner",
               "digitizer": "Digitizer", "detector": "Detectors", "imaging_laser": "Imaging laser", "power": "Laser power control", "stage": "Stage",
@@ -76,9 +78,9 @@ KIND_NAMES = {"camera": "Camera", "board": "Board for triggers and lights", "las
               "vr_position": "Input for the position", "vr_marker": "Marker outputs",
               "behaviour_camera": "Behaviour camera", "trigger_in": "Input for the start signal",
               "pulse_in": "Inputs for copies of the stimulation", "led_switch": "Board that switches the LEDs of the Main",
-              "exchange": "Exchange with another program", "behaviour_board": "Behaviour board with inputs", "commutator": "Commutator that turns with the head", "disk": "Spinning disk", "pinhole": "Pinhole of the scan head",
+              "exchange": "Exchange with another program", "behaviour_board": "Behaviour board with inputs", "commutator": "Commutator that turns with the head", "disk": "Spinning disk", "pinhole": "Pinhole of the scan head", "person_screen": "Screen or headset for a person", "person_sound": "Sound for a person", "slm": "Light modulator for holograms",
               "led": "Light source", "signal": "Signal"}
-OPTIONAL = ("lifetime", "pulse_out", "sound_out", "valves", "amplifier", "lines", "manipulator", "pulse_in", "led_switch", "exchange", "behaviour_board", "commutator", "disk", "pinhole")  # a setup is complete without them
+OPTIONAL = ("lifetime", "pulse_out", "sound_out", "valves", "amplifier", "lines", "manipulator", "pulse_in", "led_switch", "exchange", "behaviour_board", "commutator", "disk", "pinhole", "slm", "person_screen", "person_sound")  # a setup is complete without them
 OF_ONE_CAMERA = ("speed", "shutter", "start_delay_rows", "min_exposure_rows", "max_exposure_ms", "raw_columns", "frame_overhead_rows", "modes")  # not in every camera's file
 DEVICE_FOLDER = REPO_ROOT / "devices"
 SIMULATED = "simulated"
@@ -97,8 +99,14 @@ class Device:
     automatic: bool = True  # False: cannot be recognised, only used when a rig file names it
     settings: dict = field(default_factory=dict)  # section -> values; 'camera' is the entry of this camera
     what: str = ""  # what it is for, in one sentence
+    module: str = ""  # of a signal: the part of the setup that it comes from, for the filter of the page Channels
     tried: bool = False  # has pyRIS been used with a real one?
+    electrodes: list = field(default_factory=list)  # of an amplifier for people: their places in the 10-20 system, in the order of its inputs
     entry: dict = field(default_factory=dict)  # of ENTRY_KINDS: {list of the rig file: the entry for it}
+    details: dict = field(default_factory=dict)  # name -> value, from the maker's data sheet. Not what `settings` say already (drivers/details.py)
+    limits: list = field(default_factory=list)  # in sentences: what it cannot do, or not with pyRIS
+    source: str = ""  # address of the data sheet
+    needs: list = field(default_factory=list)  # {words, kind, any: [devices or drivers]}: what only this model needs of the setup (drivers/needs.py)
     engines: list = field(default_factory=list)  # only for setups with one of these engines; empty: for all that have this kind
 
     @property
@@ -211,6 +219,28 @@ def _candidates(cfg: dict, kind: str) -> list[tuple]:
     raise ValueError(f"hardware.{kind}: there is no device or driver called {choice!r}.")
 
 
+def possible(cfg: dict, kind: str) -> set[str]:
+    """Names of the drivers that this setup may use for it. Empty: it has no such device, or the rig file is wrong."""
+    try:
+        return {driver for _, driver in _candidates(cfg, kind)}
+    except ValueError:
+        return set()
+
+
+def each_stage(cfg: dict) -> list[dict]:
+    """The settings of each controller that moves the stage, as if it were the only one: one, or with one for fine z alone (stage.z_device) two."""
+    z = (cfg.get("stage") or {}).get("z_device")
+    if not z or is_simulated(cfg, "stage"):
+        return [cfg]
+    first, second = copy.deepcopy(cfg), copy.deepcopy(cfg)
+    for c, own in ((first, lambda a: a != "z_fine"), (second, lambda a: a == "z_fine")):
+        c["stage"].update(z_device="", z_com_port="", axes={a: x if own(a) else {**x, "motor": None} for a, x in c["stage"]["axes"].items()})
+    second["stage"]["com_port"] = cfg["stage"]["z_com_port"]
+    second["hardware"]["stage"] = z
+    second["_devices"] = {k: v for k, v in (cfg.get("_devices") or {}).items() if k != "stage"}
+    return [first, second]
+
+
 def untested(cfg: dict) -> dict:
     """Kind -> name of the devices that this setup uses and pyRIS has never run (no `tried: true` in their file). Not the simulated ones."""
     out = {}
@@ -225,6 +255,13 @@ def untested(cfg: dict) -> dict:
             d, driver = here[0] if here else (None, "")
             chosen = cfg["hardware"][kind] != AUTO or expected(cfg, kind) not in ("", AUTO)
             out[kind] = KIND_NAMES[kind].lower() if not (chosen and here) else d.name if d is not None else title(kind, driver)
+    if cfg.get("lights") and not is_simulated(cfg, "modulation"):  # of the photometry, some with a laser that pyRIS sets
+        lasers = [devices()[i] for light in cfg["lights"] if (i := light.get("device")) in devices()]
+        if new := list(dict.fromkeys(d.name for d in lasers if not d.tried)):
+            out["laser"] = ", ".join(new)
+    for z in each_stage(cfg)[1:] if "stage" in kinds(cfg) else ():
+        if name := untested(z).get("stage"):
+            out["stage"] = ", ".join(dict.fromkeys((*filter(None, [out.get("stage")]), name)))
     used = {led["driver"] for led in cfg.get("leds") or [] if led.get("driver") and "board" in kinds(cfg) and not is_simulated(cfg, "board")}
     used -= {d.driver for d in devices("led").values() if d.tried}
     if used:
@@ -248,6 +285,15 @@ def apply(cfg: dict, device_id: str, index: int = 0) -> None:
             values["max_power_mw"] = min(float(values["max_power_mw"]), float(cfg["laser"]["max_power_mw"]))
         cfg[section].update(values)
     cfg.setdefault("_devices", {})[f"{d.kind} {index}" if d.kind == "camera" else d.kind] = d.id
+
+
+def as_chosen(cfg: dict) -> dict:
+    """A copy with the settings of all devices that are chosen, as the setup will have them. In the window for a new setup they are not in cfg yet."""
+    cfg = copy.deepcopy(cfg)
+    for kind, name in list(cfg["hardware"].items()):
+        if isinstance(name, str) and name in devices() and devices()[name].kind == kind:
+            apply(cfg, name)
+    return cfg
 
 
 def led_source(cfg: dict, j: int):
@@ -274,18 +320,34 @@ def fixed_settings(cfg: dict) -> dict:
     return out
 
 
+def _copy(value):
+    """A copy of settings that other threads may change now: the devices of a setup are opened at the same time, while the engine still enters what
+    it works out. deepcopy() fails when a key is added meanwhile; dict() and list() of these copy in one piece."""
+    if type(value) is dict:
+        return {key: _copy(v) for key, v in dict(value).items()}
+    if type(value) is list:
+        return [_copy(v) for v in list(value)]
+    return copy.deepcopy(value)
+
+
 def connect(cfg: dict, kind: str, index: int = 0, **links):
     """Open the device that the rig file asks for. Returns (driver object, what its open() gave, device id or "").
     With 'auto' the defined devices are tried one after the other. RuntimeError with the reasons if none opens."""
+    if kind == "stage" and len(each_stage(cfg)) > 1:
+        from .two_stages import TwoStages
+        dev = TwoStages(cfg, **links)
+        return dev, dev.open(), dev.first
     problems = []
     for d, driver in _candidates(cfg, kind):
         cls = load(kind, driver)
-        own = copy.deepcopy(cfg)
+        own = _copy(cfg)
         if d is not None:
             apply(own, d.id, index)
         dev = cls(own, index, **links) if kind == "camera" else cls(own, **links)
         if d is not None and not cls.simulated:
             dev.match = d.match
+        if not cls.simulated:
+            dev.first_use = firstuse.limit(own, kind, driver, d)
         try:
             return dev, dev.open(), d.id if d is not None else ""
         except Exception as error:

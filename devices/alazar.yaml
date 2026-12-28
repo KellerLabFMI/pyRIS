@@ -1,0 +1,17 @@
+name: AlazarTech digitizer
+what: "Reads the detectors of a two-photon microscope with a resonant mirror. The NI board of the scanner still moves the galvo"
+kind: digitizer
+driver: alazar
+automatic: false  # used only where a rig file names it
+details:
+  Connection: "PCI Express"
+  ATS9440: "4 inputs, 14 bit, 125 MS/s, ±100 mV to ±4 V"
+  ATS9352: "2 inputs, 12 bit, 500 MS/s, ±100 mV to ±4 V"
+limits:
+  - "Only with a resonant mirror. With two galvos and a laser for three photons, take the entry for each pulse of the laser."
+  - "It needs an NI board, one counter of which makes the line clock from the pulse of the resonant scanner."
+  - "If a trigger gets lost, the card does not say so."
+source: https://www.alazartech.com/en/product/ats9440/16/
+settings:
+  digitizer:
+    dark_ms: 100  # the shutter waits for the first frame: before the card is armed there is no line clock, and the galvo stands still

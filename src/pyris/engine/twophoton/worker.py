@@ -20,17 +20,25 @@ import queue
 import threading
 import time
 from collections import deque
+from functools import partial
 from pathlib import Path
 
 import numpy as np
 
 from ... import drivers
 from .. import savefile
+from ..framelog import saturated
+from ..growing import Insist
 from ..lostframes import LostFrames
 from ..alone import Alone
 from ..workers import Preview, _high_priority, _keep_awake, _queue_bytes
-from .binfile import BinWriter, ini_time, write_frames_csv, write_ini
+from ..nwbmovie import TWO_PHOTON, Ahead, NwbWriter
+from .binfile import BinWriter, ini_texts, ini_time, write_frames_csv, write_ini
 from .scan import GALVOS, MEMS
+
+
+OF_THE_RUN = ("start", "stop", "segment", "part")  # commands without which a run cannot go on. If another one fails it does
+DETAILS_S = 0.5  # so often the details of the frames go to the program
 
 
 class BinPreview(Preview):
@@ -42,6 +50,7 @@ class Writer(threading.Thread):
     channels; part["channels"] are the numbers of those that have a file."""
 
     WAIT_S = 10  # for the engine to say how it goes on
+    clock_mhz = None  # pulses of the laser as they were counted before the scan, if they are its clock: for the files
 
     def __init__(self, plan, tell, sizes=()):
         """sizes: frames of each file as planned. At each of these changes the engine sends the next file, or, if there is no stack ID, that the present one
@@ -51,23 +60,34 @@ class Writer(threading.Thread):
         self.unit, self._said = 0, None  # which of the sizes is being written; what the engine said about the next one
         self.q, self.parts, self.ending = queue.Queue(), queue.Queue(), threading.Event()
         self.error, self.written, self.max_waiting = "", 0, 0
+        self._insist = Insist(lambda text: tell("note", text), self.ending.is_set)
         self.limit = max(20, int(_queue_bytes() / (plan.frame_bytes * plan.channels)))
         self.start()
 
-    def put(self, frame) -> None:
-        """frame None: a lost one."""
+    def put(self, frame, note=None) -> None:
+        """frame None: a lost one. note: see framedetails.py."""
         self.max_waiting = max(self.max_waiting, self.q.qsize())
         if self.q.qsize() > self.limit:
-            raise RuntimeError("the disk is too slow: the memory for waiting frames is full")
-        self.q.put(("frame", frame))
+            raise RuntimeError(f"writing failed, and the memory for waiting frames is full: {why}" if (why := self._insist.trouble) else
+                               "the disk is too slow: the memory for waiting frames is full")
+        self.q.put(("frame", frame, note))
 
     def finish(self, waiting=lambda: None) -> None:
         """Returns when the files are closed. waiting() is called meanwhile."""
         self.ending.set()
-        self.q.put(("end", None))
+        self.q.put(("end", None, None))
         while self.is_alive():
             self.join(0.5)
             waiting()
+
+    def add(self, part: dict) -> None:
+        """The next file, or that the present one goes on. Files that take a moment to be made are made now, before they are needed."""
+        if "bin" in part and not part.get("goes_on") and part["bin"] and part["bin"][0].endswith(".nwb"):
+            part["ahead"] = Ahead(*(partial(self._nwb, path, ini["values"], part["frames"]) for path, ini in zip(part["bin"], part["ini"])))
+        self.parts.put(part)
+
+    def _nwb(self, path: str, values: dict, frames: int) -> NwbWriter:
+        return NwbWriter(path, Path(path).stem.rpartition("_")[2], self.plan.shape, frames, self.plan.frame_rate_hz, ini_texts(values), TWO_PHOTON)
 
     def _first_part(self) -> dict | None:
         while True:
@@ -113,27 +133,58 @@ class Writer(threading.Thread):
                 values.update({"pyris.frames_planned": (part["frames"] + more) // self.plan.layers, "pyris.file_of_recording": f"{file} of {int(of) - 1}"})
         return {"mean_of": (a, b + more if (a, b) == (0, part["frames"]) else b), "ini": ini}
 
+    def _list_lost(self, movies, lost, frames: int, folder) -> None:
+        """In a thread of its own: the folder can be on a server that does not answer, and the next images are to be written."""
+        insist = Insist(lambda text: self.tell("note", text), self.ending.is_set, "The list of lost frames", "It is tried again")
+        try:
+            write_frames_csv(movies, lost.numbers, frames, folder, insist)
+        except Exception as error:  # the temporary file stays
+            self.tell("note", f"The list of lost frames could not be written: {error}. The numbers are in {lost.path}.")
+        else:
+            lost.delete()
+
     def run(self):
         part, files, n, lost, total, count = self._first_part(), [], 0, None, None, None  # count: frames in the mean of each layer
         is_open = False
+        details, told = [], 0.0  # of the frames since they were last sent
+        beside = []  # threads that write what is not raw data
+
+        def send_details():
+            nonlocal details, told
+            if details:
+                self.tell("frame_details", {"index": part["index"], "notes": details})
+            details, told = [], time.perf_counter()
 
         def change(new):
             """More of this file than planned. new: what its details have to say now."""
             a, b = new["mean_of"]
-            if a >= n:  # its reference image comes from what follows
+            if a >= n and total is not None:  # its reference image comes from what follows
                 total[:], count[:] = 0, 0
             for old, ini in zip(part["ini"], new["ini"]):
                 if old["time_now"]:
                     ini["values"]["time"] = old["values"]["time"]
+                counted(ini)
             part.update(mean_of=(a, b), ini=new["ini"], changed=True)
+
+        def counted(ini):
+            if self.clock_mhz:
+                ini["values"]["pyris.laser_clock_mhz"] = round(self.clock_mhz, 6)
 
         def close():
             for f in files:
-                f.close()
+                self._insist(f.close) if getattr(f, "can_go_on", False) else f.close()
             if not is_open:
                 return
+            send_details()
             problem = self.error
-            if part.get("changed"):
+            if "ahead" in part:
+                blank = np.isin(np.arange(n), lost.numbers).astype(np.uint8)
+                for f, ini in zip(files, part["ini"]):
+                    try:
+                        f.finish({**ini_texts(ini["values"]), "Frames_saved": f.frames}, {"blank": blank} if blank.any() else None)
+                    except (OSError, RuntimeError, KeyError) as error:
+                        problem = problem or f"{f.path.name} was not closed as it should be: {error}"
+            elif part.get("changed"):
                 for ini in part["ini"]:
                     try:
                         Path(ini["path"] + ".new").unlink(missing_ok=True)
@@ -141,14 +192,20 @@ class Writer(threading.Thread):
                         savefile.replace(ini["path"] + ".new", ini["path"])
                     except OSError as error:
                         problem = problem or f"{Path(ini['path']).name} has the number of frames that was planned first: {error}"
-            write_frames_csv([f.path for f in files], lost.numbers, n, part["records"])
-            lost.delete()
-            mean = None if total is None else np.clip(total / np.maximum(count, 1)[:, None, None, None], -32768, 32767).astype(np.int16)
+            if "ahead" not in part and lost.numbers:
+                beside.append(threading.Thread(target=self._list_lost, args=([f.path for f in files], lost, n, part["records"]), name="list lost frames", daemon=True))
+                beside[-1].start()
+            else:
+                lost.delete()
+            try:
+                mean = None if total is None else np.clip(total / np.maximum(count, 1)[:, None, None, None], -32768, 32767).astype(np.int16)
+            except MemoryError:
+                mean = None
             self.tell("part_done", {"index": part["index"], "written": n, "lost": len(lost.numbers), "mean": mean,
                                     "error": problem})
         try:
             while True:
-                kind, frame = self.q.get()
+                kind, frame, note = self.q.get()
                 if kind == "end":
                     break
                 if self.error:
@@ -167,23 +224,38 @@ class Writer(threading.Thread):
                         change(said)
                 if not is_open:
                     n, lost, files = 0, LostFrames(part["lost_file"]), []
-                    total = np.zeros((self.plan.layers, self.plan.channels, *self.plan.shape), np.int64)
+                    try:
+                        total = np.zeros((self.plan.layers, self.plan.channels, *self.plan.shape), np.int64)
+                    except MemoryError:  # there is no mean image then; the frames are saved
+                        total = None
                     count = np.zeros(self.plan.layers, int)
+                    if "ahead" in part:
+                        files = part["ahead"].take()
                     for path, ini in zip(part["bin"], part["ini"]):
-                        files.append(BinWriter(path, self.plan.shape))
                         if ini["time_now"]:  # of a z series: when its frames come is not known before
                             ini["values"]["time"] = ini_time(time.time())
-                        write_ini(ini["path"], ini["values"])
+                        counted(ini)
+                        if "ahead" not in part:
+                            files.append(self._insist(partial(BinWriter, path, self.plan.shape), Path(path).parent))
+                            write_ini(ini["path"], ini["values"], self._insist)
                     is_open = True
                     self.tell("part_started", {"index": part["index"]})
-                if frame is None:
+                blank = frame is None
+                if blank:
                     lost.add(n)
                     frame = np.zeros((self.plan.channels, *self.plan.shape), np.int16)
-                elif part["mean_of"][0] <= n < part["mean_of"][1]:
+                elif total is not None and part["mean_of"][0] <= n < part["mean_of"][1]:
                     total[n % self.plan.layers] += frame
                     count[n % self.plan.layers] += 1
                 for f, k in zip(files, part["channels"]):
-                    f.write(frame[k])
+                    if getattr(f, "can_go_on", False):
+                        self._insist(partial(f.write, frame[k]), f.path.parent)
+                    else:
+                        f.write(frame[k])
+                if note is not None:  # after the frame is written
+                    details.append((n, *note, blank, [0 if blank else saturated(frame[k], BinPreview.saturated) for k in part["channels"]]))
+                    if time.perf_counter() - told > DETAILS_S:
+                        send_details()
                 n += 1
                 self.written += 1
                 if n == part["frames"] and self.unit + 1 < len(self.sizes) and not (self._heard(self.unit + 1) or {"goes_on": 1}).get("goes_on"):
@@ -196,8 +268,16 @@ class Writer(threading.Thread):
                 pass
         try:
             close()
-        except OSError as error:
+        except Exception as error:
             self.tell("error", f"The end of the recording could not be written: {error}")
+        for thread in beside:
+            thread.join()
+        left = [self._said] if self._said else []
+        while not self.parts.empty():
+            left.append(self.parts.get_nowait())
+        for made in (part if not is_open else None, *left):  # files that were made for nothing
+            if made and "ahead" in made:
+                made["ahead"].discard()
 
 
 class Display:
@@ -342,6 +422,7 @@ class Averager:
         self.plan = plan
         self.on = plan.line_average > 1 or plan.frame_average > 1
         self.incomplete = 0  # frames that have fewer scans in them than wanted
+        self.scans: dict = {}  # number of a frame that has such -> how many
         self._open: dict = {}  # number of the frame -> [sum, scans in it]
 
     def _lines(self, frame) -> np.ndarray:
@@ -369,7 +450,7 @@ class Averager:
         p, ready = self.plan, []
         turn, layer = divmod(i, p.layers)
         number = turn // p.frame_average * p.layers + layer
-        for old in sorted(k for k in self._open if k < number and self._last(k) < i):  # their last scan was lost
+        for old in sorted(k for k in self._open if k < number and self.ends(k) < i):  # their last scan was lost
             ready.append(self._close(old))
         total = self._lines(frame)
         if number in self._open:
@@ -377,18 +458,20 @@ class Averager:
             self._open[number][1] += 1
         else:
             self._open[number] = [total, 1]
-        if i == self._last(number):
+        if i == self.ends(number):
             ready.append(self._close(number))
         return ready
 
-    def _last(self, number: int) -> int:
+    def ends(self, number: int) -> int:
         """The last scan of a frame."""
         turn, layer = divmod(number, self.plan.layers)
         return ((turn + 1) * self.plan.frame_average - 1) * self.plan.layers + layer
 
     def _close(self, number: int) -> tuple:
         total, n = self._open.pop(number)
-        self.incomplete += n < self.plan.frame_average
+        if n < self.plan.frame_average:
+            self.incomplete += 1
+            self.scans[number] = n
         return number, self._mean(total, n * self.plan.line_average)
 
 
@@ -409,6 +492,7 @@ class Run:
         self.total = job.get("rounds")  # to be saved; None: live view
         self.writer = Writer(self.plan, tell, job.get("sizes") or [self.total]) if self.total else None
         self.averager, self.scanned = Averager(self.plan), 0  # scanned: number of the next frame as the scanner makes it; next: as it is saved
+        self.details = bool(job.get("details"))  # of each frame: framedetails.py
         self.segment, self.next, self.lost, self.saved, self.ended = None, 0, 0, 0, False
         self._t = 0.0
         # the first frames of the card, which do not count
@@ -425,6 +509,7 @@ class Run:
             self.no_frames_s += 2 / self.plan.scan_rate_hz
         self.windows = list(job.get("means") or [])  # [first, end) of frames whose mean images are wanted (head.py)
         self._mean = [0, None, 0]  # which window, sum, frames
+        self.keeper, self._dark_told = None, 0  # of the holograms: pulses that got no light
         self.grab = None  # {"number", "layer", "from", "left", "halves"}
         first = job.get("segment")
         if first:  # from the very first frame
@@ -445,6 +530,12 @@ class Run:
         if not self.dark:
             self.scanner.set_shutter(True)
         self.digitizer.start(self.plan)
+        self.scanner.go()
+        if self.scanner.clock_mhz:
+            self.tell("laser_clock", self.scanner.clock_mhz)
+            if self.writer is not None:
+                self.writer.clock_mhz = self.scanner.clock_mhz
+        self.keeper = self.scanner.keeper or self.digitizer.keeper if pulses is not None and pulses.patterns else None
         if self.rests:
             self._light_when_moving()
         elif self.dark:
@@ -463,7 +554,7 @@ class Run:
         self.scanner.set_shutter(True)
         begun = math.ceil((time.monotonic() - begin) * self.plan.scan_rate_hz)
         if begun > self.dark:
-            self.tell("error", f"The first {begun - self.dark} frames are dark: the shutter opened late (scanner.shutter_open_ms).")
+            self.tell("problem", f"The first {begun - self.dark} frames are dark: the shutter opened late (scanner.shutter_open_ms).")
 
     def _light(self) -> None:
         """Opens the shutter once frames come: before, the card gives no line pulse, and the beam would stand on one line of the sample. The frames
@@ -479,7 +570,7 @@ class Run:
                 self.scanner.set_shutter(True)
                 begun = got[0] + 2 + self.digitizer.waiting()  # frames that began before it was open
                 if begun > self.dark:
-                    self.tell("error", f"The first {begun - self.dark} frames are dark: the shutter opened late (digitizer.dark_ms).")
+                    self.tell("problem", f"The first {begun - self.dark} frames are dark: the shutter opened late (digitizer.dark_ms).")
             i, end = got[0], time.monotonic() + self.no_frames_s
         self.early = got if i >= self.dark else None  # after a loss: the first one that counts
 
@@ -542,11 +633,12 @@ class Run:
             got, self._last = None, time.monotonic()
         if got is not None:
             scan, scanned = got[0] - self.dark, got[1]
+            begin = time.perf_counter() - (waiting + scan + 1) / self.plan.scan_rate_hz if self.details else 0.0  # of the first scan, by this one
             self._last, self.scanned = time.monotonic(), scan + 1
             for i, frame in self.averager.add(scan, scanned):
                 for k in range(self.next, i):
-                    self._save(k, None)
-                self._save(i, frame)
+                    self._save(k, None, begin)
+                self._save(i, frame, begin)
                 self.next = i + 1
                 self.display.offer(i, frame, waiting + (self.writer.q.qsize() if self.writer else 0))
                 if self.windows:
@@ -566,16 +658,24 @@ class Run:
 
     def progress(self, waiting=0):
         w = self.writer
+        dark = self.keeper.dark[self._dark_told:] if self.keeper is not None else ()
+        if dark:
+            self._dark_told += len(dark)
+            self.tell("no_light", {"run": self.job["run"], "pulses": list(dark)})
         self.tell("progress", {"frames": self.next, "saved": w.written if w else 0, "lost": self.lost,
                                "queue": (w.q.qsize() if w else 0) + waiting, "behind": self.display.paused,
                                "saving": self.segment is not None and self.next > self.segment[1]})
         for key, rows in self.display.take_traces().items():
             self.tell("traces", {"key": key, "rows": rows})
 
-    def _save(self, i, frame):
+    def _save(self, i, frame, begin=0.0):
         if self.segment is None or not self.segment[1] <= i < self.segment[2]:
             return
-        self.writer.put(frame)
+        if self.details:
+            scans = 0 if frame is None else self.averager.scans.pop(i, self.plan.frame_average)
+            self.writer.put(frame, (i, begin + (self.averager.ends(i) + 1) / self.plan.scan_rate_hz, scans))
+        else:
+            self.writer.put(frame)
         self.saved += 1
         self.lost += frame is None
         if i + 1 == self.segment[2]:
@@ -593,7 +693,7 @@ class Run:
                 problems.append(str(error))
         self.display.close()
         if self.averager.incomplete and self.writer is not None:
-            self.tell("error", f"{self.averager.incomplete} averaged frames are the mean of fewer scans than chosen, because the digitizer lost some.")
+            self.tell("problem", f"{self.averager.incomplete} averaged frames are the mean of fewer scans than chosen, because the digitizer lost some.")
         if self.writer is not None:
             self.writer.finish(self.progress)
         self.progress()
@@ -641,6 +741,8 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world, quic
             tell("run_done", {"run": r.job["run"], "lost": r.lost, "saved": r.saved, "error": r.writer.error if r.writer else "",
                               "max_waiting": r.writer.max_waiting if r.writer else 0})
     open_devices()
+    if cfg["storage"].get("record_nwb"):
+        import pynwb  # noqa: F401  takes seconds: now, not when a recording starts
     try:
         while True:
             if time.monotonic() - looked > 1:
@@ -683,11 +785,21 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world, quic
                         finally:  # the engine took it for done
                             swings = device["scanner"].swings
                             tell("resonance", swings)
+                    elif kind == "test":
+                        if run is None:
+                            try:
+                                device["scanner"].test(*data)
+                            except Exception:
+                                tell("tested", data[0])
+                                raise
+                    elif kind == "tests_off":
+                        device["scanner"].tests_off()
                     elif kind == "stop" and run is not None:
                         end()
                     elif kind == "start":
                         end()
                         starting = data["run"]
+                        device["scanner"].tests_off()
                         run = Run(data, device["scanner"], device["digitizer"], previews, tell, quick)
                         starting = None
                         if run.writer is not None:
@@ -695,7 +807,9 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world, quic
                             gc.collect()
                             gc.freeze()
                             gc.disable()  # else it stops all threads now and then while a recording runs
-                            run.writer.parts.put(data["part"])
+                            run.writer.add(data["part"])
+                            if "ahead" in data["part"]:
+                                data["part"]["ahead"].take()  # before the scan begins; a folder that cannot be written is found now
                         run.start()
                         tell("running", {"run": data["run"], "dark": run.dark})
                     elif run is not None and kind == "segment":
@@ -705,17 +819,25 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world, quic
                     elif run is not None and kind == "grab":
                         run.take(data)
                     elif run is not None and kind == "part":
-                        run.writer.parts.put(data)
+                        run.writer.add(data)
                     elif run is not None and kind == "display":
                         run.display.tell(data)
                     continue
                 if run is None and "scanner" in device:
+                    tested, why = device["scanner"].testing, device["scanner"].test_problem
+                    if device["scanner"].test_over():
+                        tell("tested", tested)
+                        if why:
+                            tell("error", f"The test of an output has ended: {why}")
                     device["scanner"].rest()
                 if run is not None:
                     run.step()
                     if run.ended:
                         end()
             except Exception as error:
+                if run is not None and cmd is not None and cmd[0] not in OF_THE_RUN:  # such as a line offset that the card refuses
+                    tell("note", f"{str(error) or type(error).__name__} The scan goes on.")
+                    continue
                 tell("error", str(error) or type(error).__name__)
                 if starting is not None:  # there is no run that could end
                     tell("run_done", {"run": starting, "lost": 0, "saved": 0, "error": str(error), "max_waiting": 0})

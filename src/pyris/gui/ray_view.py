@@ -32,11 +32,11 @@ UNDO = 50
 
 
 class RayDiagram(QtWidgets.QWidget):
-    changed = QtCore.Signal(object)  # the elements to keep, None: the light path of the set-up again
+    changed = QtCore.Signal(object)  # the elements to keep, None: the light path of the setup again
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.elements, self._start, self._notes = [], [], []  # _start: made from the light path of this set-up, _notes: what is missing there
+        self.elements, self._start, self._notes = [], [], []  # _start: made from the light path of this setup, _notes: what is missing there
         self.selected = 0
         self._undo = []
         self._busy = False
@@ -57,8 +57,8 @@ class RayDiagram(QtWidgets.QWidget):
         self.view_box = QtWidgets.QComboBox()
         self.view_box.addItems(list(VIEWS))
         self.view_box.setAccessibleName("View")
-        self.view_box.setToolTip("The same microscope from the side (x and height), from above, as it stands on the table (x and y), or laid out "
-                                 "flat: from the side, with light that goes away from you drawn to the right, so that its turns by 90° stay 90°")
+        self.view_box.setToolTip("The same microscope from the side, from above as it stands on the table, or laid out flat: there light that goes "
+                                 "away from you is drawn to the right")
         self.view_box.currentIndexChanged.connect(self._view_changed)
         row.addWidget(self.view_box)
         self.show_planes = {}
@@ -111,13 +111,15 @@ class RayDiagram(QtWidgets.QWidget):
         self.delete_button.setToolTip("Delete the chosen element, of a scan head or beam expander both parts")
         self.delete_button.clicked.connect(self._delete)
         self.undo_button = QtWidgets.QPushButton("Undo")
+        self.undo_button.setToolTip("Takes back the last change")
         self.undo_button.clicked.connect(self.undo)
         self.again_button = QtWidgets.QPushButton("Start again")
-        self.again_button.setToolTip("Start again from the light path of this set-up. Undo brings yours back")
+        self.again_button.setToolTip("Start again from the light path of this setup. Undo brings yours back")
         self.again_button.clicked.connect(self._start_again)
         col.addLayout(theme.side_by_side(self.add_button, self.delete_button))
         col.addLayout(theme.side_by_side(self.undo_button, self.again_button))
         self.which = QtWidgets.QComboBox()
+        self.which.setToolTip("The element whose settings are shown below. A click in the picture chooses it too")
         self.which.setAccessibleName("Element")
         self.which.currentIndexChanged.connect(self._which_changed)
         col.addWidget(self.which)
@@ -343,6 +345,8 @@ class RayDiagram(QtWidgets.QWidget):
             return
         e = self.elements[self.selected]
         name = QtWidgets.QLineEdit(e["name"])
+        name.setCursorPosition(0)  # a long name shows its beginning
+        name.setToolTip("What this element is called in the picture and in the list")
         name.setAccessibleName("Name")
         name.editingFinished.connect(lambda: self._edited("name", name.text().strip()))
         cells = [theme.form_field("Name", name)]
@@ -402,6 +406,7 @@ class RayDiagram(QtWidgets.QWidget):
             box.setSuffix(unit if unit in "×°" else f" {unit}")
         box.setValue(value)
         box.setAccessibleName(label)
+        box.setToolTip("Drawn at once. (assumed): not known, so pyRIS has taken a usual value. Enter the real one")
         box.valueChanged.connect(lambda v: self._edited(key, v))
         self.fields[key] = box
         return theme.form_field(label, box)

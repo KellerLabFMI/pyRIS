@@ -1,0 +1,12 @@
+namespaces:
+- name: ndx-pyris
+  version: 0.1.0
+  doc: What recordings of pyRIS have and NWB has no type for - photons with their arrival times (FLIM), the decays of the pixels made of them, and the EEG of people.
+  full_name: Fluorescence lifetimes and scalp EEG
+  author:
+  - pyRIS
+  contact:
+  - https://github.com/KellerLabFMI/pyRIS
+  schema:
+  - namespace: core
+  - source: ndx-pyris.extensions.yaml

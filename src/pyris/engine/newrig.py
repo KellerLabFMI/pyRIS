@@ -25,6 +25,7 @@ from ..drivers import NONE, SIMULATED, catalogue
 from . import lab_shared, labformats, lightpath, profiles, users
 from .config import DEFAULT_CONFIG_PATH, LAB_KEYS, LAB_REPO, _merge, camera_timed, complete, defaults, installed_cameras, kind_of, lab_wide, load_config, private_file, read_rig, read_yaml, setup_id, shared_lab
 from .ephys.device import usual_channels
+from .ephys.settings import of_person
 from .savefile import read_bytes, write_text
 
 IMAGING = ("widefield", "twophoton", "fiber", "miniscope")
@@ -100,6 +101,10 @@ def empty(engine: str) -> dict:
     cfg["rig"] = {"title": "", "engine": engine, "computers": [], "ready": False, "made_in_pyris": True}
     if "nwb" in cfg:
         cfg["nwb"] = True  # the standard. The setups of the lab, whose files are written by hand, keep their present files
+    if "record_nwb" in cfg.get("storage", {}) and engine != "fiber":
+        cfg["storage"]["record_nwb"] = True
+    if "frame_details" in cfg.get("storage", {}):
+        cfg["storage"]["frame_details"] = True
     for kind in catalogue.engine_kinds(engine):
         cfg["hardware"][kind] = not_chosen(engine, kind)
     if "opto" in cfg["hardware"]:
@@ -115,7 +120,11 @@ def read(path: Path) -> dict:
     """The settings of a setup that was made here, to change them: from its public file, and its lines also from the Settings page. Nothing
     of the lab's private settings, because what is changed here is written into the public file."""
     data = read_yaml(path)
-    cfg = _merge(empty(data["rig"]["engine"]), {"nwb": False, **data})  # one from before there was this setting keeps its files
+    base = empty(data["rig"]["engine"])
+    for new in ("record_nwb", "frame_details"):  # one from before there were these settings keeps its files
+        if new in base.get("storage", {}):
+            base["storage"][new] = False
+    cfg = _merge(base, data)
     own = _merge(cfg, read_yaml(path.with_name("settings.yaml")))
     for p in catalogue.places(cfg):
         value = p.value(own)
@@ -145,7 +154,13 @@ def choose(cfg: dict, kind: str, device_id: str) -> None:
     """A device for this kind; empty: not chosen yet."""
     before, cfg["hardware"][kind] = cfg["hardware"][kind], device_id or not_chosen(cfg["rig"]["engine"], kind)
     if kind == "electrodes" and cfg["channels"] == usual_channels(before):  # not changed by hand
-        cfg["channels"] = usual_channels(cfg["hardware"][kind])
+        cfg["channels"], were = usual_channels(cfg["hardware"][kind]), of_person(cfg)
+        if of_person(cfg) and not were:  # nothing comes in at such an amplifier by itself, so the recordings are started here until somebody enters it
+            cfg.update(file_ending="EEG", started_by="here")
+            cfg["trigger"]["channel"] = ""
+        elif were and not of_person(cfg):
+            cfg.update({k: defaults("electrodes")[k] for k in ("file_ending", "started_by")})
+            cfg["trigger"]["channel"] = defaults("electrodes")["trigger"]["channel"]
     if kind == "camera" and "usual_camera" in cfg["hardware"]:
         cfg["hardware"]["usual_camera"] = device_id
     if kind in ("scanner", "digitizer"):
@@ -398,7 +413,7 @@ def private_place(path: Path) -> tuple[Path | None, str]:
             lab_shared.within(5, lambda: os.listdir(lab_shared.original()))
         except OSError:
             return file, "The common lab-config cannot be reached now, so nothing can be entered there. Save the setup, and add this computer later."
-    elif not file.parents[3].is_dir():
+    elif not lab_shared.original_file(file).parents[3].is_dir():
         return file, ("The lab's private settings are not on this computer: choose or make a lab-config in the start window. "
                       "Until then the setup runs with simulated devices only.")
     return file, ""

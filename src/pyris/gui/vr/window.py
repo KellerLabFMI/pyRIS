@@ -8,12 +8,13 @@ Nothing is saved here, and the top bar says so.
 from __future__ import annotations
 
 import copy
+import math
 import time
 
 import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
-from labstyle import SIZE, icon, set_kind
+from labstyle import SIZE, icon
 
 from ...drivers import is_simulated
 from ...engine.vr import tunnels
@@ -22,7 +23,7 @@ from ...engine.vr.settings import FLAT, FOLLOWS, LEAST, LONGEST_S, MOST, ON_DISP
 from .. import pages_part, tables, theme
 from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
-from ..devices_page import _Card, where
+from ..devices_page import CardsPage
 from ..settings_page import SettingsPage
 from ..triggers import share
 from .page import problem_to_host, tell_host
@@ -86,7 +87,7 @@ class Conditions(QtWidgets.QTableWidget):
         c = self.settings["conditions"][r]
         try:
             values = [float(x) for x in text.split(",")] if text else []
-            if len(values) > 1 and name != "volts" or not values and name in ("direction_deg", "volts"):
+            if len(values) > 1 and name != "volts" or not values and name in ("direction_deg", "volts") or not all(map(math.isfinite, values)):
                 raise ValueError
         except ValueError:
             self.fill()  # not a number: the old value comes back
@@ -150,6 +151,7 @@ class GratingSettings(QtWidgets.QWidget):
         v.addLayout(theme.side_by_side(theme.form_field("Duration", Range(g, "stimulus_s", 0.05, "Duration")),
                                        theme.form_field("Between two", Range(g, "gap_s", 0.0, "Time between two"))))
         order = QtWidgets.QComboBox()
+        order.setToolTip("Random: any condition at any time. Each once, then again: all are shown before one comes back")
         order.addItem("Random", "random")
         order.addItem("Each once, then again", "blocks")
         order.setCurrentIndex(order.findData(g["order"]))
@@ -181,6 +183,7 @@ class GratingSettings(QtWidgets.QWidget):
         v.addWidget(self.table)
         add, remove = QtWidgets.QPushButton("Add"), QtWidgets.QPushButton("Remove")
         add.setToolTip("A copy of the chosen condition")
+        remove.setToolTip("Takes the chosen condition out of the list")
         add.clicked.connect(self.table.add)
         remove.clicked.connect(self.table.remove)
         row = QtWidgets.QHBoxLayout()
@@ -313,55 +316,23 @@ class ScreenPanel(theme.TextPanel):
             self.flash(str(error))
 
 
-class DevicesPage(QtWidgets.QWidget):
+class DevicesPage(CardsPage):
     def __init__(self, engine):
-        super().__init__()
-        self.engine, cfg = engine, engine.cfg
-        lay = QtWidgets.QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        columns = Borders(SIDE, "columns")
-        lay.addWidget(columns)
-        p = theme.Panel("Devices")
-        v = theme.body_layout(p)
+        cfg = engine.cfg
         s, flat = cfg["screen"], cfg["screen"]["shape"] == "flat"
         number = " and ".join(str(n) for n in ((s["left_monitor"], s["right_monitor"]) if flat else (s["monitor"],)) if n)
-        self.cards = {}
-        for kind, title, address in (("vr_screen", "Displays" if flat else "Projector", f"screen {number}" if number else ""),
-                                     ("vr_position", "Input for the position", ", ".join(x for x in inputs(cfg).values() if x)),
-                                     ("vr_marker", "Marker outputs", ", ".join((*analog_lines(cfg), *digital_lines(cfg))))):
-            c = self.cards[kind] = _Card(title, where(cfg, kind, address or "not entered"))
-            v.addWidget(c)
-        self.connect_btn = QtWidgets.QPushButton("Connect all")
-        self.connect_btn.setIcon(icon("plug"))
-        self.connect_btn.setToolTip("Try again to connect what is not connected. Changed settings need a restart.")
-        self.connect_btn.clicked.connect(engine.connect)
-        v.addWidget(self.connect_btn, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
-        v.addStretch(1)
-        columns.add(p, 520)
-        p = theme.Panel("Log")
-        self.log = QtWidgets.QPlainTextEdit()
-        self.log.setReadOnly(True)
-        self.log.setMaximumBlockCount(5000)
-        set_kind(self.log, "log")
-        theme.body_layout(p).addWidget(self.log)
-        columns.add(p, share=1)
-        self._n = 0
+        cards = (("vr_screen", "Displays" if flat else "Projector", f"screen {number}" if number else ""),
+                 ("vr_position", "Input for the position", ", ".join(x for x in inputs(cfg).values() if x)),
+                 ("vr_marker", "Marker outputs", ", ".join((*analog_lines(cfg), *digital_lines(cfg)))))
+        super().__init__(engine, [(kind, kind, title, address or "not entered") for kind, title, address in cards])
 
-    def update_status(self):
+    def state(self, key):
         e = self.engine
-        for kind, c in self.cards.items():
-            if e.ended:
-                c.set("error", "Ended")
-            elif kind in e.labels:
-                c.set("ok", "Connected", e.labels[kind])
-            elif e.starting:
-                c.set("busy", "Starting")
-            else:
-                c.set("error", "Not found", e.errors.get(kind, ""))
-        self.connect_btn.setEnabled(bool(e.errors) and not e.starting and not e.ended)
-        for when, level, text in e.log[self._n:]:
-            self.log.appendPlainText(f"{when}  {level:<5}  {text}")
-            self._n += 1
+        return ("error", "Ended") if e.ended else ("ok", "Connected", e.labels[key]) if key in e.labels else \
+            ("busy", "Starting") if e.starting else ("error", "Not found", e.errors.get(key, ""))
+
+    def can_connect(self):
+        return bool(self.engine.errors) and not self.engine.starting and not self.engine.ended
 
 
 class VRWindow(BaseWindow):
@@ -406,6 +377,7 @@ class VRWindow(BaseWindow):
     def _build_stimulus(self):
         v = self._group("Stimulus").body
         self.kind = QtWidgets.QComboBox()
+        self.kind.setToolTip("What the animal sees. The settings below belong to it")
         self.kind.setAccessibleName("Stimulus")
         kinds = [k for k in KINDS if k not in (ON_RING if self.cfg["screen"]["shape"] == "flat" else ON_DISPLAYS)]
         for key in kinds:
@@ -432,22 +404,22 @@ class VRWindow(BaseWindow):
         self.forms.addWidget(self.gratings)
         self.forms.addWidget(self.patches)
         if "lfm" in kinds:
-            self.forms.addWidget(GratingSettings(self.cfg, "wall_patches"))
+            self.wall_patches = GratingSettings(self.cfg, "wall_patches")
+            self.forms.addWidget(self.wall_patches)
             self.forms.addWidget(self._noise_form())
         if "stripes" in kinds:
             self.forms.addWidget(self._stripes_form())
             self.screen_gratings = GratingSettings(self.cfg, "screen_gratings")
             self.forms.addWidget(self.screen_gratings)
         self.slow = QtWidgets.QCheckBox("Slow running moves the picture too")
-        self.slow.setToolTip("On: small changes of the voltage are kept until they have added up to the noise of the input (Settings, Tunnel).\n"
-                             "Off: a change from picture to picture that is smaller than the noise is dropped, so the picture stands still\n"
-                             "while the animal runs very slowly. The programs VR_HAS and VR_core do that.")
+        self.slow.setToolTip("On: small changes of the voltage are kept until they add up to the noise of the input. Off: they are dropped, so the "
+                             "picture stands still while the animal runs very slowly")
         self.slow.setChecked(bool(p["keep_small_changes"]))
         self.slow.toggled.connect(lambda on: p.update(keep_small_changes=on))
-        self.kind.currentIndexChanged.connect(self._choose)
         self.kind.setCurrentIndex(self.kind.findData(self.cfg["stimulus"]))
-        self._choose(self.kind.currentIndex())
+        self.kind.currentIndexChanged.connect(self._choose)
         v.addWidget(self.slow)
+        self._choose(self.kind.currentIndex())
         self.note = theme.Status()
         v.addWidget(self.note)
 
@@ -473,8 +445,8 @@ class VRWindow(BaseWindow):
             w = _spin(a[0], a[1], settings[key], *a[2:])
             w.valueChanged.connect(lambda x: settings.update({key: x}))
             return w
-        self.length = _spin(3, 1000, c["length"], " units", 1, 0, "From the start to the target. The tunnel is 8 units wide.\nAnother value counts from the next run on, "
-                            "and the tunnel does not become shorter than it by itself.\nEnter it for each mouse: the last length stays here")
+        self.length = _spin(3, 1000, c["length"], " units", 1, 0, "From the start to the target, from the next run on. The tunnel is 8 units wide. "
+                            "Enter it for each mouse: the last length stays here")
         self.length.valueChanged.connect(self.engine.set_length)
         t.addLayout(theme.side_by_side(theme.form_field("Length", self.length),
                                        theme.form_field("Pause after a reward", value(c, "pause_s", 0, LONGEST_S, " s", 0.5, 1, "Grey screen, then the next run begins"))))
@@ -483,8 +455,8 @@ class VRWindow(BaseWindow):
             theme.form_field("Turning per volt", value(c, "right_deg_per_volt", -1000, 1000, "°", 0.05, 3, "To the right for each volt of the turning. Negative: to the left"))))
         r = c["training"]
         self.training = QtWidgets.QCheckBox("Longer when rewards come too fast")
-        self.training.setToolTip("The mean time between the last rewards is compared with the wanted one. The tunnel becomes longer by the same factor,\n"
-                                 "by half at most, and up to the next multiple of 4. It never becomes shorter by itself.")
+        self.training.setToolTip("Makes the tunnel longer when rewards come faster than wanted: by the same factor, by half at most, up to the "
+                                 "next multiple of 4. It never becomes shorter by itself")
         self.training.setChecked(bool(r["on"]))
         self.training.toggled.connect(lambda on: r.update(on=on))
         t.addWidget(self.training)
@@ -509,6 +481,7 @@ class VRWindow(BaseWindow):
             ("By", "From", "To", "Runs"), (value(p, "degrees", 0, 180, "°", 5, 1, "At once, not slowly"), *percent))))
         t.addLayout(cells)
         self.reward_btn, self.again_btn = QtWidgets.QPushButton("Give a reward"), QtWidgets.QPushButton("Back to the start")
+        self.reward_btn.setToolTip("Gives one reward now, wherever the mouse is")
         self.again_btn.setToolTip("Straight ahead, without a reward")
         self.reward_btn.clicked.connect(lambda: self._to_engine(self.engine.reward))
         self.again_btn.clicked.connect(lambda: self._to_engine(self.engine.begin_again))
@@ -702,10 +675,6 @@ class VRWindow(BaseWindow):
 
     # ------------------------------------------------------------------ display
     def _build_footer(self):
-        f = QtWidgets.QFrame()
-        set_kind(f, "bar")
-        lay = QtWidgets.QHBoxLayout(f)
-        lay.setSpacing(2 * SIZE["gap"])
         self.f = {}
         for name, tip in (("Pictures", "Rate at which the screen takes them"),
                           ("Late", "Since the stimulus was started: the picture before stayed on the screen instead"),
@@ -714,12 +683,9 @@ class VRWindow(BaseWindow):
                           ("Position", "Of the animal in the tunnel, or of the stripes on the displays, since the start"), ("Input", "Voltage of the visual flow, and how much it varied in the last 5 s. While the ball stands still that is "
                                     "the noise: compare it with the noise on the Settings page, Tunnel."),
                           ("Shown", "Since the start: gratings, patches, pictures of the sparse noise, or completed runs of the 2D tunnel")):
-            lay.addWidget(theme.label(name))
             self.f[name] = theme.label("–", "numbers")
             self.f[name].setToolTip(tip)
-            lay.addWidget(self.f[name])
-        lay.addStretch(1)
-        return f
+        return self._numbers_bar(self.f)[0]
 
     def _needs_the_cores(self) -> bool:
         return bool(self.engine.showing)  # the picture follows the animal

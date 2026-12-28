@@ -32,8 +32,8 @@ class Follows(theme.ShortCombo):
         self.window_, self.guest, self.name = window, guest, name
         self.setAccessibleName("Records along with")
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed)
-        self.help = ("Which imaging starts the recordings of this page and gives them its stack ID. If both record at the same time, the page stays with the "
-                     f"one that began first.\nThe start trigger of each imaging that is followed has to reach {START_IN} of this board.")
+        self.help = ("Which imaging starts the recordings of this page and gives their stack ID; if both record, the one that began first. Its "
+                     f"start trigger has to reach {START_IN} of this board")
         self.addItem(f"Follows {'any' if len(window.imaging()) > 2 else 'either'} imaging", host.EITHER)
         for n in window.imaging():
             self.addItem(f"Follows {window.words(n)} only", n)
@@ -113,6 +113,9 @@ class MixedWindow(TogetherWindow):
         boards = ("ephys", "electrodes")
         if name != self.main and self.engines[name] in boards and self.engines[self.main] in boards:  # without imaging the first board leads
             engine = rigs.load_class(self.engines[name])(cfg, main=lambda: self.wins[self.main].engine)
+        elif cfg.get("_simulate") and self.engines[name] in ("auxrec", "behaviour") and self.engines[self.main] in boards \
+                and self.wins[self.main].engine.cfg["started_by"] == "here":
+            engine = rigs.load_class(self.engines[name])(cfg, host.Led(lambda: self.wins[self.main].engine))
         else:
             engine = rigs.load_class(self.engines[name])(cfg)
         engine.meanwhile = lambda: self._look_after(name)
@@ -167,7 +170,7 @@ class MixedWindow(TogetherWindow):
         self._followers()[name].engine.host.among({n: w.engine for n, w in self.imaging().items()}, choice)
 
     def _along(self, name: str) -> list[tuple]:
-        """What the boards of the page ePhys will write while this one records. The window of the setup itself asks them by itself."""
+        """What the boards of the page ephys will write while this one records. The window of the setup itself asks them by itself."""
         return self.wins[self.main].ephys.needs_of(self.wins[name]) if name != self.main and name in self.imaging() else []
 
     def _begins(self, win, before) -> None:

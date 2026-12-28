@@ -1,0 +1,24 @@
+# Data sheet 1920 x 1200 (E and S series), 10/24: 15.36 x 9.60 mm, 60 Hz over HDMI, 8 bits (E) or 10 bits (S; pyRIS gives 8). At 1064 nm the liquid crystal follows
+# within 33 ms; its electronics come on top of that: slm.settle_ms. Not run on a rig yet.
+name: Meadowlark SLM 1920 x 1200 on HDMI
+what: "Splits the beam of the stimulation laser into one spot for each target; connected as a screen"
+kind: slm
+driver: monitor
+automatic: false
+settings:
+  slm:
+    pixels: [1920, 1200]
+    pitch_um: 8.0
+details:
+  Image: "1920 x 1200 pixels of 8 µm"
+  Response at 1064 nm: "33 or 40 ms, by coating"
+  Connection: "HDMI, 60 Hz"
+limits:
+  - "Ask the maker how much light it stands before you let a pulsed laser in."
+  - "Windows has to show it as a screen of its own, at its own resolution and 100 % scaling, and never as the main screen."
+  - "It cannot confirm that a pattern is on it: enter how long it takes, best measured with a photodiode."
+  - "pyRIS gives it 256 grey levels, also in the S series, which could take 1024."
+  - "The light that it does not bend stays in the middle: block it in the light path. Targets near it are refused."
+  - "The pattern changes only in the dark. A pulse whose pattern is not there in time stays dark."
+  - "Without a modulator for the laser, all patterns of a recording have to need the same power."
+source: https://photonics.laser2000.co.uk/wp-content/uploads/2021/08/SLM-19x12-Data-Sheet-10.24.pdf

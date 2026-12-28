@@ -10,11 +10,12 @@
 from __future__ import annotations
 
 import datetime
-import os
 from pathlib import Path
 
 import numpy as np
 
+from ..endings import said
+from ..growing import GrowingFile
 from ..savefile import write_text
 
 BIG = np.dtype(">f8")
@@ -22,28 +23,47 @@ HEAD = 32  # bytes before the samples
 
 
 class LvdWriter:
+    """A write that failed (OSError) counts as not done: the same samples can be given again."""
+
     def __init__(self, path, rate: float, channels: int, started: datetime.datetime, range_v: float):
         self.path, self.channels, self.samples = Path(path), channels, 0
-        self._file = open(self.path, "xb")  # never over an older file
-        self._put(np.array([rate, channels, float(started.strftime("%Y%m%d%H%M%S")), range_v]))
+        self._file, self._open = GrowingFile(self.path), True  # never over an older file
+        self._head = _bytes([rate, channels, float(started.strftime("%Y%m%d%H%M%S")), range_v])
+        try:
+            self._append()
+        except OSError:  # it goes in front of the first samples
+            pass
 
-    def _put(self, values) -> None:
-        self._file.write(np.ascontiguousarray(values, dtype=BIG).tobytes())
-        self._file.flush()  # to Windows: safe if this program ends unexpectedly
+    def _append(self, *pieces) -> None:
+        self._file.append(self._head, *pieces)
+        self._head = b""
 
     def write(self, block: np.ndarray) -> None:
         if block.ndim != 2 or block.shape[1] != self.channels:
             raise ValueError(f"{block.shape} are not samples of {self.channels} channels")
-        self._put(block)
+        self._append(_bytes(block))
         self.samples += len(block)
 
     def close(self) -> None:
-        if not self._file.closed:
-            try:
-                self._file.flush()
-                os.fsync(self._file.fileno())
-            finally:
-                self._file.close()
+        if self._open:
+            if self._head:
+                self._append()
+            self._file.close()
+            self._open = False
+
+
+def _bytes(values) -> bytes:
+    return np.ascontiguousarray(values, dtype=BIG).tobytes()
+
+
+def about(f, samples: int, recorded_as: str) -> dict:
+    """The lines about a recording that every .ach file has. f: core._File or engine._File."""
+    p, trigger = f.part, f.cfg["trigger"]
+    return {"trigger_channel": trigger["channel"], "trigger_threshold": trigger["threshold_v"],
+            "samples": samples, "samples_before_trigger": p.rise - p.first, "samples_trigger_high": "" if p.fall is None else p.fall - p.rise,
+            "started": f.started.isoformat(timespec="milliseconds"), "recorded_as": recorded_as, "problems": "; ".join(f.problems),
+            **({"raw_ending": own} if (own := said(f.raw, ".lvd")) else {}),
+            **({"channels_not_saved": ", ".join(f.left_out)} if f.left_out else {})}
 
 
 def write_ach(path, cfg: dict, rate: float, stack_id: int | None, computer: str, extra: dict,

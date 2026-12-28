@@ -12,6 +12,8 @@ from ...engine.twophoton.devices import shutter_words
 from ...engine.twophoton.settings import pmt_name
 from .. import theme
 
+DISPERSION_TIP = "Makes the pulses short again at the sample. Set it for the brightest image at the same laser power"
+
 
 def show_value(slider: SliderWithBox, value: float) -> None:
     """Without telling the device."""
@@ -25,6 +27,8 @@ def in_use(slider: SliderWithBox) -> bool:
 
 
 class LaserPanel(theme.Panel):
+    changed = QtCore.Signal()  # the plan of the scan is another one
+
     def __init__(self, engine):
         super().__init__("Laser and detectors")
         self.engine = engine
@@ -35,11 +39,13 @@ class LaserPanel(theme.Panel):
         # ---- power
         self.power_words = theme.ElidedLabel("Power at the sample")
         self.power = SliderWithBox(0, float(cfg["power"]["max_percent"]), 0, 0.5, "%")
+        self.power.setToolTip("Power of the imaging laser, at once also during a recording. More than the limit in Settings is refused")
         self.power.value_changed.connect(self._power)
 
         # ---- imaging laser
         self.nm = QtWidgets.QSpinBox()
         self.nm.setSuffix(" nm")
+        self.nm.setToolTip("Wavelength of the imaging laser. A new one takes the laser some seconds")
         self.nm.setKeyboardTracking(False)
         self.nm.setRange(100, 3000)
         self.nm.setAccessibleName("Wavelength")
@@ -53,11 +59,39 @@ class LaserPanel(theme.Panel):
         v.addLayout(theme.side_by_side((wavelength, 0), (theme.form_field(self.power_words, self.power), 1)))
         v.addLayout(theme.side_by_side((self.shutter, 0), (self.laser_state, 1)))
 
+        # ---- the depth of the focus, for the energy of a pulse there
+        self.surface = None
+        if cfg["imaging_laser"].get("pulse_mhz") and cfg["imaging_laser"].get("attenuation_um"):
+            self.surface = QtWidgets.QPushButton("Surface is here")
+            self.surface.setToolTip("Click while the surface of the brain is in focus. pyRIS then knows how deep the focus is, and estimates the energy of a pulse there")
+            self.surface.clicked.connect(lambda: self._try(self.engine.set_surface))
+            self.surface.setFixedWidth(150)
+            self.deep = theme.ElidedLabel()
+            v.addLayout(theme.side_by_side((self.surface, 0), (self.deep, 1)))
+
+        # ---- a second laser that takes turns with it
+        self.second = None
+        if cfg["second_laser"]["present"]:
+            d = cfg["second_laser"]
+            self.turns = QtWidgets.QCheckBox("Two lasers in turn")
+            self.turns.setChecked(int(cfg["acquisition"]["lasers"]) == 2)
+            self.turns.setToolTip(f"One frame with the {cfg['imaging_laser']['name']}, the next one with {d['name']}, and so on: each has half of the frames. "
+                                  "Off: the second laser stays dark")
+            self.turns.clicked.connect(self._turns)
+            self.second_words = theme.ElidedLabel(d["name"])
+            self.second = SliderWithBox(0, 100, 0, 0.5, "%")
+            self.second.setToolTip("Power of the second laser. More than its limit in Settings is refused")
+            self.second.value_changed.connect(self._second)
+            field = theme.form_field(self.second_words, self.second)
+            self.turns.setFixedWidth(150)
+            v.addLayout(theme.side_by_side((self.turns, 0), (field, 1)))
+
         # ---- its dispersion compensation
         self.dispersion = None
         if cfg["imaging_laser"]["dispersion"]:
             self.dispersion = QtWidgets.QDoubleSpinBox()
             self.dispersion.setKeyboardTracking(False)
+            self.dispersion.setToolTip(DISPERSION_TIP)
             self.dispersion.setAccessibleName("Dispersion compensation")
             self.dispersion.editingFinished.connect(self._dispersion)
             self.by_curve = QtWidgets.QCheckBox("By the laser's own curve")
@@ -69,7 +103,11 @@ class LaserPanel(theme.Panel):
 
         # ---- PMTs
         self.pmts = []
-        for k in range(len(cfg["detectors"])):
+        if engine.pmts_by_hand:
+            words = theme.ElidedLabel()
+            words.setText("Detectors: switched and set by hand", detail="pyRIS cannot see whether they are on. Switch them off by hand before the room light goes on")
+            v.addWidget(words)
+        for k in range(len(cfg["detectors"])) if not engine.pmts_by_hand else ():
             on = self._toggle(pmt_name(cfg, k), f"Switch {pmt_name(cfg, k)} on or off", lambda x, k=k: self.engine.set_pmt(k, x),
                               theme.LitButton())
             gain = SliderWithBox(0, float(cfg["detector"]["max_percent"]), 0, 1.0, "%")
@@ -81,16 +119,16 @@ class LaserPanel(theme.Panel):
 
         # ---- opto laser
         self.opto = None
-        if engine.has_opto:
+        if engine.has_opto and not engine.same_beam:  # the imaging laser itself needs no switch of its own
             nm = float(cfg["laser"].get("wavelength_nm") or 0)
-            self.opto = self._toggle("Opto laser", "Emission of the optogenetic laser. Its light comes only with the pulses that are planned on the "
-                                     "Stimulation page; a recording with pulses switches it on by itself. Off after Stop and "
-                                     "when the program is closed.", lambda on: self.engine.set_opto(on, self.opto_mw.value()),
+            self.opto = self._toggle("Opto laser", "Emission of the optogenetic laser. Light comes only with the pulses of the Stimulation page; a recording "
+                                     "with pulses switches it on by itself. Off after Stop and when pyRIS closes", lambda on: self.engine.set_opto(on, self.opto_mw.value()),
                                      theme.LitButton())
             self.opto.setFixedWidth(150)
             self.opto_mw = QtWidgets.QDoubleSpinBox()
             self.opto_mw.setRange(0, float(cfg["laser"]["max_power_mw"]))
             self.opto_mw.setSuffix(" mW")
+            self.opto_mw.setToolTip("Power of the optogenetic laser during a pulse")
             self.opto_mw.setKeyboardTracking(False)
             self.opto_mw.valueChanged.connect(self._opto_power)
             self.opto_state = theme.ElidedLabel()
@@ -136,7 +174,7 @@ class LaserPanel(theme.Panel):
         self.by_curve.setVisible(d is not None and d["can_follow"])
         self.by_curve.setEnabled(free)
         if d is None:
-            self.dispersion.setToolTip("This laser has none that pyRIS can set" if laser.connected else "")
+            self.dispersion.setToolTip("This laser has none that pyRIS can set" if laser.connected else DISPERSION_TIP)
             return
         self.by_curve.setChecked(d["curve"] is not None)
         if not self.dispersion.hasFocus():
@@ -154,6 +192,16 @@ class LaserPanel(theme.Panel):
         self._try(lambda: self.engine.set_power(percent))
         if not self.status.isHidden():
             show_value(self.power, self.engine.links["power"].state.get("percent", 0.0))
+
+    def _second(self, percent):
+        self._try(lambda: self.engine.set_second_power(percent))
+        if not self.status.isHidden():
+            show_value(self.second, self.engine.links["power"].state.get("second", 0.0))
+
+    def _turns(self, on):
+        self._try(lambda: self.engine.set_lasers(2 if on else 1))
+        self.turns.setChecked(int(self.engine.cfg["acquisition"]["lasers"]) == 2)
+        self.changed.emit()
 
     def _opto_power(self, mw):
         if self.opto.isChecked():
@@ -190,9 +238,21 @@ class LaserPanel(theme.Panel):
         self.power.setEnabled(power.connected)
         if not in_use(self.power):
             show_value(self.power, percent)
-        mw = self.engine.power_mw(percent)
-        self.power_words.setText("Laser power" + (f", {mw:.1f} mW at the sample" if mw is not None else
-                                                  ", mW at the sample not measured"))
+        mw, nj = self.engine.power_mw(percent), self.engine.pulse_nj(percent)
+        self.power_words.setText("Laser power" + (", mW at the sample not measured" if mw is None else f", {mw:.1f} mW at the sample" if nj is None else
+                                                  f", {mw:.1f} mW, {nj:.3g} nJ per pulse"), detail="" if nj is None else "At the surface of the sample")
+        if self.surface is not None:
+            deep, there = self.engine.depth_um, self.engine.focus_nj(percent)
+            self.deep.setText("Depth not known" if deep is None else f"{deep:.0f} µm deep" + (f", about {there:.2g} nJ at the focus" if there is not None else ""))
+        if self.second is not None:
+            d, now = self.engine.cfg["second_laser"], float(power.state.get("second", 0.0))
+            self.turns.setEnabled(self.engine.state != "recording")
+            self.second.setEnabled(power.connected)
+            if not in_use(self.second):
+                show_value(self.second, now)
+            mw = self.engine.second_mw(now)
+            self.second_words.setText(d["name"] + (f", {float(d['nm']):g} nm" if d["nm"] else "")
+                                      + (f", {mw:.1f} mW at the sample" if mw is not None else ", mW at the sample not measured"))
         for k, (on, gain) in enumerate(self.pmts):
             for w in (on, gain):
                 w.setEnabled(pmt.connected)

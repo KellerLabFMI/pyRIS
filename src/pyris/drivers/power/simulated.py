@@ -7,6 +7,7 @@ from ...engine.twophoton.devices import Power
 
 class SimulatedPower(Power):
     driver, title, simulated = "simulated", "Simulated power control", True
+    with_mirrors = True
     _there = 0.0
 
     def open(self):

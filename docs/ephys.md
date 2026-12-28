@@ -1,4 +1,6 @@
-# ePhys
+# Ephys
+
+The EEG of people has a page of its own: [EEG of people](human-eeg.md).
 
 Electrophysiology in pyRIS: patch clamp, and electrodes (EEG, LFP, spikes), with stimulation through some of them. All of it has only run with
 simulated devices, never with a real board (issue #116).
@@ -10,11 +12,11 @@ simulated devices, never with a real board (issue #116).
 It is also a page of the imaging programs and of the auxiliary recorder, see [below](#as-a-page-of-the-imaging-program).
 
 **On this page:** [As a page](#as-a-page-of-the-imaging-program) · [Devices](#devices-and-wiring) · [Patch clamp](#patch-clamp) · [Electrodes](#electrodes) · [Micromanipulator](#micromanipulator) · [Recording](#recording) ·
-[Events](#events) · [Spike sorting](#spike-sorting) · [Movable tetrodes](#movable-tetrodes) · [Neuropixels probes](#neuropixels-probes) · [SpikeGadgets](#spikegadgets) · [Closed loop](#closed-loop) · [Around an event](#around-an-event) · [Files](#files) · [What comes from Open Ephys](#what-comes-from-open-ephys)
+[Events](#events) · [Spike sorting](#spike-sorting) · [Movable tetrodes](#movable-tetrodes) · [Neuropixels probes](#neuropixels-probes) · [SpikeGadgets](#spikegadgets) · [Intan](#intan-through-rhx) · [Blackrock](#blackrock) · [ONIX](#onix) · [Closed loop](#closed-loop) · [Around an event](#around-an-event) · [Files](#files) · [What comes from Open Ephys](#what-comes-from-open-ephys)
 
 ## As a page of the imaging program
 
-The page *Electrophysiology* of the widefield program, the two-photon program and the auxiliary recorder has everything that the program of an ePhys setup of its own has,
+The page *Electrophysiology* of the widefield program, the two-photon program and the auxiliary recorder has everything that the program of an ephys setup of its own has,
 with the same settings and files.
 
 - **What is recorded:** a button for each board of the setup, *EEG*, *Patch clamp*, *LFP* or *Tetrodes*. **All of them listen and record at the same time**; a button only
@@ -22,30 +24,32 @@ with the same settings and files.
 - **EEG, LFP or tetrodes?** A board for electrodes can record each of them: *What is recorded*, at the left below the tabs, between two recordings. It is for the names of
   the files (`_EEG`, `_LFP`, `_tetrode`) and their save folder. The samples are the same for all three, the whole band of the headstage, so a recording of tetrodes has
   the LFP too. Two boards of one page cannot have the same kind, because their files would have the same names. Patch clamp needs an NI board of its own.
-- **On either computer.** *Boards* on that page lists the ePhys setups. Choose for each if its board is on the imaging or on the auxiliary computer, or not used with
+- **On either computer.** *Boards* on that page lists the ephys setups. Choose for each if its board is on the imaging or on the auxiliary computer, or not used with
   this setup. The program of that computer controls it; the other one says where that is. In `rig.yaml`: `ephys: {rig4-ephys: aux}`. A change needs a new start of pyRIS.
 - **One Record.** The board waits for the start trigger of the imaging, on a wire also when both are on one computer, and takes the stack ID of that
   recording. The top bar shows on every page what it does. If the images record and the board does not, a message says so within about 2 s.
 - **Main and listener:** one program is *main* and starts every recording, the others are *listeners*, which wait for it and record along. The choice is beside *Record*, also
   at the left of this page, below the tabs. [How it works](#main-and-listener)
-- **ePhys without images:** untick all channels on the page of the imaging and press *Record without images*. Start trigger and stack ID are given as
+- **Ephys without images:** untick all channels on the page of the imaging and press *Record without images*. Start trigger and stack ID are given as
   usual, so the board, the auxiliary recorder and the stimulation follow; no image is saved. [More](window.md#which-channels-are-saved)
 - **Save folder:** at the left below the tabs, for this source alone (EEG, LFP, tetrodes or patch clamp). It is that of the program until you enter another one; empty it to
-  go back. A change counts from the next recording on. The space on the disk is checked for images and ePhys together before a recording starts.
+  go back. A change counts from the next recording on. The space on the disk is checked for images and ephys together before a recording starts.
 - **Raw data come first.** The board is read by a process of its own, with a higher priority than the window. A slow window cannot stop it.
 - **Stimulation** with the board (patch clamp, DBS, transcranial) is on the page [Stimulation](stimulation.md) of the program, together with the other modules.
 
 ## Devices and wiring
 
-The page *Devices* (a tab, if the ePhys is a page of another program) has every device of the setup: the board, the NI board for the lines, the amplifier, the
+The page *Devices* (a tab, if the ephys is a page of another program) has every device of the setup: the board, the NI board for the lines, the amplifier, the
 micromanipulator.
 
 - **State** of each: running, connected, or why it does not answer. *Connect all* looks again for what is missing.
 - **Wires:** below each device, which line or input of it is used for what, as entered in `rig.yaml`. *not entered* has to be entered before the real device can be
   used. The inputs of the channels are on the page *Channels*.
 - **Test outputs**, to check the wires with a scope or by eye: start trigger, sync pulse and pulse outputs. Press *Stop* first, because this is only possible while the
-  board is not read. A line stays high until you switch it off, a pulse output gives one pulse of 0.1 s. All go off when you leave the page, and before the
-  program listens again. A start trigger given by hand starts the other programs as a real one does. They are also on the page *Channels*, below *Test inputs*:
+  board is not read. A line stays high until you switch it off, a pulse output gives one pulse of 0.1 s. With the
+  [function generator](window.md#devices-and-test-outputs) a pulse output gives a train of 1 minute, up to 1000 Hz and timed by the board; the sync pulse goes up to
+  5 Hz and the start trigger to 1 Hz, both timed by the computer. All go off when you leave the page, and before the
+  program listens again. A start trigger given by hand starts the other programs as a real one does. They are also on the page *Channels*, tab *Outputs*. The tab *Inputs* has *Test inputs*:
   what each input reads now, its lowest and highest value in the last 2 s, and the signal of the one you choose. The inputs are only read while the program listens.
 - The command to a cell and the current of electrodes are not among them. For the first use a [seal test](#patch-clamp), for the second a train on the page Stimulation.
 - **Log:** what happened, with the time.
@@ -94,10 +98,13 @@ wired to. In the Commander, membrane potential and membrane current have to be a
 | Board | Also needed on the PC |
 |---|---|
 | Open Ephys acquisition board with Open Ephys's own FPGA | the libraries that the Open Ephys program has installed. That program must be closed |
-| XDAQ of KonteX | `uv sync --extra xdaq`, and the maker's driver |
+| XDAQ of KonteX | `uv sync --extra electrodes-xdaq`, and the maker's driver |
 | Neuropixels probe at a PXIe basestation or a OneBox | see [Neuropixels probes](#neuropixels-probes) |
 | Neuropixels 2.0 probe at an XDAQ | the same |
 | SpikeGadgets Main Control Unit | see [SpikeGadgets](#spikegadgets) |
+| Intan recording or stimulation/recording controller | see [Intan](#intan-through-rhx) |
+| Blackrock Cerebus, NeuroPort, Gemini | `uv sync --extra electrodes-blackrock`, see [Blackrock](#blackrock) |
+| Open Ephys ONIX with a headstage-64 | see [ONIX](#onix) |
 | for the lines below: any NI board | NI-DAQmx |
 
 - **Display:** all electrodes under each other, the other inputs below. Beside them the spectrum of one electrode, or the sorted spikes. What is chosen for
@@ -142,6 +149,8 @@ Inputs, as they are entered on the page *Channels*:
 | `H1-7` | electrode 7 of the headstage at a [SpikeGadgets](#spikegadgets) unit |
 | `ADC1` | analog input 1 of the board |
 
+Intan, Blackrock and ONIX have their own lists of inputs [below](#intan-through-rhx).
+
 ## Neuropixels probes
 
 > **Not tried with a probe yet.** The drivers were written from the makers' and Open Ephys's published code, and tried with imitations of their libraries. What to
@@ -151,7 +160,7 @@ Inputs, as they are entered on the page *Channels*:
 |---|---|---|
 | PXIe basestation of imec | 1.0; 2.0 with one or four shanks; Opto at its own basestation | Windows, the driver of the PXIe chassis, Open Ephys with its plugin *Neuropixels PXI* (it brings imec's library) |
 | OneBox of imec | 1.0; 2.0 with one or four shanks | Windows, Open Ephys with the same plugin, the driver for the OneBox's USB chip (FTDI D3XX) |
-| XDAQ of KonteX with ports for Neuropixels | 2.0 with one or four shanks | `uv sync --extra xdaq`, and the maker's driver |
+| XDAQ of KonteX with ports for Neuropixels | 2.0 with one or four shanks | `uv sync --extra electrodes-xdaq`, and the maker's driver |
 
 1. Install what is in the table. Open Ephys shows whether the probe answers, and can bring its firmware up to date. Close it before pyRIS listens.
 2. Put the calibration of the probe, which imec sends with it (`<serial number>_gainCalValues.csv`, for 1.0 and Opto also `_ADCCalibration.csv`, for Opto also
@@ -186,7 +195,8 @@ The Main Control Unit (MCU) with a headstage at its cable, for example for tetro
 > at the top of `src/pyris/drivers/electrodes/spikegadgets.py`; first of all, record the same signal with Trodes and with pyRIS.
 
 1. Connect the unit to a network card of its own, not through the building's network. Give the card the address `192.168.0.2` with the subnet mask `255.255.255.0`, and set jumbo
-   packets and its buffers as the [maker describes](https://docs.spikegadgets.com/en/latest/basic/Install.html). The firewall has to let pyRIS receive at UDP port 8200.
+   packets and its buffers as the [maker describes](https://docs.spikegadgets.com/en/latest/basic/Install.html). The firewall has to let pyRIS receive at UDP port 8200, the port to which
+   the unit always sends. pyRIS opens it only at the network card of the unit. If another program has it, for example Trodes, a message names that program.
 2. Set the headstage in Trodes: 30 or 20 kHz, and automatic settling off if you want the signal as it is. pyRIS changes nothing on it. Close Trodes.
 3. Choose *SpikeGadgets Main Control Unit* when you make a [new setup](setups-and-devices.md), or in *Settings*, *Board*, and enter the same sampling rate. It begins with 32 electrodes.
    Once the unit is connected, *Usual channels* on the page *Channels* enters all that the headstage has.
@@ -252,6 +262,74 @@ current and charge. What is different from the XDAQ:
 - While an electrode gives current, the unit puts the steps of the current into its samples instead of the voltage.
 
 What is not possible: a signal from loggers without a cable while they record.
+
+## Intan through RHX
+
+The recording controllers (RHD) and stimulation/recording controllers (RHS) of Intan. Intan's program RHX runs on the same computer and hands the signals to pyRIS.
+
+> **Not tried with a real controller yet.** The driver was written from the published source of RHX 3.5.2 and tried with an imitation. RHX can make signals itself (its
+> demonstration mode), so the connection can be tried without a controller. What to check is at the top of `src/pyris/drivers/electrodes/intan_rhx.py`.
+
+1. Start RHX and choose the sampling rate. Open *Network*, *Remote TCP Control*, and press *Connect* under *Commands*. RHX must not run or record.
+2. Choose *Intan recording or stimulation/recording controller, through RHX* as the board, and enter the same sampling rate.
+3. *Listen* in pyRIS starts RHX, *Stop* stops it. Do not press Run or Stop in RHX meanwhile.
+
+| Input | What |
+|---|---|
+| `A1-1` to `H1-128` | the electrodes at the ports A to H. `A1-1` is `A-000` in RHX, so each number is one higher than there |
+| `A1-1dc` | the same, unfiltered, only from a controller for stimulation |
+| `ADC1` to `ADC8` | `ANALOG-IN-1` to `8`, -10.24 to 10.24 V |
+| `TTL1` to `TTL16` | `DIGITAL-IN-01` to `16` |
+
+- pyRIS sets the band and the offset filter in RHX, and switches its notch filter off. A reference that is chosen in RHX is refused, because the file has to have what the headstage gives.
+- Current and impedances stay with RHX: pyRIS does neither through it.
+- The signals take a way more than from a board that pyRIS reads itself. For a closed loop of 1 ms, take one of those.
+
+## Blackrock
+
+Cerebus and NeuroPort (NSP), Gemini NSP and Gemini Hubs, over the network. Central, the maker's program, may run beside pyRIS or not.
+
+> **Not tried with a real instrument yet.** The driver uses [CereLink](https://github.com/CerebusOSS/CereLink) and was tried with an imitation of it. What to check is at the top of
+> `src/pyris/drivers/electrodes/blackrock.py`; a file played by nPlay goes the same way.
+
+1. Give the network card the address that Blackrock names for the computer that records.
+2. Choose *Blackrock Cerebus, NeuroPort or Gemini* as the board, and in *Settings*, *Blackrock*, which instrument it is.
+
+| Input | What |
+|---|---|
+| `H1-1` to `H1-256` | its electrodes |
+| `ADC1` to `ADC16` | its analog inputs. A Gemini Hub has none |
+| `TTL1` to `TTL16` | the digital input port. All are taken as low until the first of them changes |
+
+- **Sampling rate:** 30 kHz raw, or filtered by the instrument if you choose it; 500, 1,000, 2,000 and 10,000 Hz are always filtered. The band is that of the instrument, so those in *Settings* have
+  no effect.
+- **What pyRIS changes:** channels that the instrument does not send at this rate yet, and the digital port if it is off. Both are put back when pyRIS closes. An electrode is sent raw or
+  filtered at 30 kHz, not both, so look at what Central records if both run.
+- One instrument in a setup. No current and no impedances through pyRIS.
+
+## ONIX
+
+The ONIX system of Open Ephys (PCI Express card and breakout board) with one headstage-64.
+
+> **Not tried with a real one yet.** The driver follows the published source of Open Ephys's package for Bonsai, and was tried with an imitation. What to check is at the top of
+> `src/pyris/drivers/electrodes/onix.py`. **First measure the voltage at the port with no headstage connected.**
+
+> **The wrong voltage breaks a headstage.** pyRIS gives a port no voltage until you have entered in *Settings*, *ONIX*, which headstage is there. It then looks for the voltage that your cable
+> needs, as the maker's software does, asks the headstage who it is, and switches the port off if it is another one, after an error and when it closes. Never enter headstage-64 for another headstage:
+> the voltage is on before pyRIS can ask.
+
+1. Install the driver of the card, and Bonsai with *OpenEphys.Onix1*. Enter the folder with `liboni` in *Settings*, *Folder with the maker's libraries*. Close Bonsai.
+2. Choose *Open Ephys ONIX with a headstage-64* as the board, and enter the port and the headstage.
+
+| Input | What |
+|---|---|
+| `A1-1` to `A1-64` | the electrodes of the headstage at port A; `B1-1` to `B1-64` at port B |
+| `ADC1` to `ADC12` | analog inputs of the breakout board. All are set as inputs, with the range from *Settings* |
+| `TTL1` to `TTL8` | its digital inputs 0 to 7 |
+
+- It always takes 30,000 samples per second.
+- The stimulators for current and light on the headstage are switched off and not used.
+- If pyRIS is ended by force, the port keeps its voltage until pyRIS or Bonsai is started again.
 
 ## Stimulation through electrodes
 
@@ -320,7 +398,7 @@ maker's program LNconfig first. The speed is the slow positioning speed that is 
 ### Sensapex uMp
 
 The uMp-3 and the uMp-4 are in a network with their control unit; the computer is connected to the control unit or to the same switch. Install pyRIS with
-`uv sync --extra manipulators`, which brings the maker's library, and allow pyRIS in the firewall. One manipulator can be used at a time.
+`uv sync --extra manipulator-sensapex`, which brings the maker's library, and allow pyRIS in the firewall. One manipulator can be used at a time.
 
 - **To enter** (Settings, *Micromanipulator*): the number that the manipulator has at its control unit, and which of its axes X, Y, Z and D is which. *Approach* is D in a
   uMp-4. In a uMp-3 it is X, tilted by hand; leave *x* at *Not used* then.
@@ -351,26 +429,26 @@ The PatchStar, the MicroStar and the IVM are at a COM port with their Motion Car
 - **Main** starts every recording: it takes the stack ID and gives the start trigger.
 - A **listener** waits for it and records along, with the same stack ID. There can be several. The auxiliary recorder is always one.
 
-The choice is beside *Record* in the imaging programs and at the left of the ePhys page, below the tabs. It is kept in the profile.
+The choice is beside *Record* in the imaging programs and at the left of the ephys page, below the tabs. It is kept in the profile.
 
 | Choice, with the board on | What *Record* does |
 |---|---|
 | **Main: Imaging, listener: EEG** | The board records while "pyRIS start trigger in" is high, with some time before and after, and uses the stack ID of the imaging, as the [auxiliary recorder](auxiliary-and-vr.md#auxiliary-recorder) does |
-| **Main: EEG, listener: Imaging**, on the imaging computer | One press starts both: first the board, some tenths of a second later the images. Both have the same stack ID. The start trigger of the imaging still marks the first image in the ePhys file, and stimulation and times count from it, as above |
+| **Main: EEG, listener: Imaging**, on the imaging computer | One press starts both: first the board, some tenths of a second later the images. Both have the same stack ID. The start trigger of the imaging still marks the first image in the ephys file, and stimulation and times count from it, as above |
 | the same, and no channel is ticked | The button says *Record EEG only*. Only the board records, with a stack ID of its own, until you press *End EEG recording*. *Live* can go on, for example while you patch |
 | **Main: EEG, listener: Imaging**, on the auxiliary computer | Set it on both computers. *Record* is then pressed on the auxiliary computer. The button of the imaging says *Listen*: it waits, also with *Live* on, and records with the same stack ID as soon as a new one is written. *Stop* ends the waiting |
 
-- **Record alone**, on the ePhys page: only this board, at any time and whichever is main, for example to try something on the auxiliary computer.
+- **Record alone**, on the ephys page: only this board, at any time and whichever is main, for example to try something on the auxiliary computer.
   If a recording of the imaging starts meanwhile, that one gets files of its own, and no sample between the two is lost.
 - *Record* of an imaging program waits while a board on the same computer is still connecting, so that no recording begins without it, but not longer than 20 s.
   The programs on the auxiliary computer have to listen before *Record* is pressed: they save a recording that runs already from then on, without its stack ID, and
   say so.
 - If the two computers do not say the same, the page of the auxiliary computer tells within 2 s that the images record without the board.
 - If the imaging is still busy when the next recording is started at the other computer, it says so: there are no images of that one.
-- For the start from the auxiliary computer, both use the [shared folder of the Main](setups-and-devices.md#main-and-listeners-on-several-computers), and the ePhys setup the `stack_id_folder`. The imaging begins some
-  tenths of a second after the board, more if *Live* has to stop first. **Keep "pyRIS start trigger in" connected in this case, too:** the ePhys files then say
+- For the start from the auxiliary computer, both use the [shared folder of the Main](setups-and-devices.md#main-and-listeners-on-several-computers), and the ephys setup the `stack_id_folder`. The imaging begins some
+  tenths of a second after the board, more if *Live* has to stop first. **Keep "pyRIS start trigger in" connected in this case, too:** the ephys files then say
   at which samples the images begin and end. Without it, images and signals can be lined up only roughly, and the *Data viewer* says so.
-- A program of an ePhys setup of its own has the same choice. When it is main, it also gives "pyRIS start trigger out" on `patch.start_line` or `lines.start_line`.
+- A program of an ephys setup of its own has the same choice. When it is main, it also gives "pyRIS start trigger out" on `patch.start_line` or `lines.start_line`.
 
 With electrodes, "pyRIS start trigger in" can come to a digital input of the board (`TTL1`), to a channel, or to a line of an NI board
 (`lines.start_in`). The first two are exact to one sample, the last one to about 5 ms, which the sync pulse makes good.
@@ -384,8 +462,8 @@ all files.
 | Main | When the next file begins |
 |---|---|
 | **Imaging**, or both with one press | with each file of the imaging |
-| **ePhys, without images** | after the *Longest file* in Settings, *Storage*. An imaging program has one limit for all that it records |
-| **ePhys on the auxiliary computer**, the imaging is a listener | after the *Longest file* that is set there. The images get files of the same length with the same stack IDs. Only a stack of depths stays in one file. With "pyRIS start trigger in" connected, each next file begins with that of the images, however long the recording is |
+| **Ephys, without images** | after the *Longest file* in Settings, *Storage*. An imaging program has one limit for all that it records |
+| **Ephys on the auxiliary computer**, the imaging is a listener | after the *Longest file* that is set there. The images get files of the same length with the same stack IDs. Only a stack of depths stays in one file. With "pyRIS start trigger in" connected, each next file begins with that of the images, however long the recording is |
 
 - *Limit the length of a file* can be switched off. Then a recording is one file, however long it is.
 - The next stack ID is taken a minute before it is needed. If there is none, because the file server is away, the recording goes on in the file that it has
@@ -529,19 +607,19 @@ error as a band, and how often a detector finds something, for example action po
 
 ## In line with the images
 
-**In the ePhys window**, while it listens:
+**In the ephys window**, while it listens:
 
 - **Lightning:** the pulses that this program gives are drawn below the signals: protocols of the patch clamp, closed loop, current through electrodes.
 - **Two circles** (patch clamp): another signal over the potential of the cell, for example the injected current. In voltage clamp it is drawn over
   the current of the cell.
 
 **On the page Data viewer** of the imaging program, once a recording has ended. What was recorded on this computer and on the
-[linked computers](files.md#recordings-on-the-linked-computers), Main and Listeners, is found by itself. For any other folder with ePhys, auxiliary
-recordings, photometry or images of the behaviour camera enter *Folders with ePhys and auxiliary recordings* in Settings, *General*, with `;` between them.
+[linked computers](files.md#recordings-on-the-linked-computers), Main and Listeners, is found by itself. For any other folder with ephys, auxiliary
+recordings, photometry or images of the behaviour camera enter *Folders with ephys and auxiliary recordings* in Settings, *General*, with `;` between them.
 
 | Signals | From |
 |---|---|
-| EEG, LFP, patch clamp | the ePhys program, or Open Ephys. The injected current is the channel `Im` |
+| EEG, LFP, patch clamp | the ephys program, or Open Ephys. The injected current is the channel `Im` |
 | Fibers | the traces that were saved with a fiber recording |
 | Auxiliary recorder | the `.lvd` file, with the names in the `.ach` file. Also of the LabVIEW program AuxRec |
 | Fibre photometry with a detector | `_photometry.csv`: the ΔF/F of each light, corrected with the control light over the whole recording, and each light in volts |
@@ -575,11 +653,11 @@ behaviour camera with the diameter of the pupil and the places of the body parts
 
 What lies over a plot has its axis at the right. Drag and turn the wheel to zoom: from the whole recording down to single samples.
 
-**How the times are lined up:** 0 s is the start trigger of the images, which the ePhys board records, also if the ePhys has started the recording and the
+**How the times are lined up:** 0 s is the start trigger of the images, which the ephys board records, also if the ephys has started the recording and the
 images came later. The clocks of two boards differ a little, by about 0.1 s after an hour, so the end of the trigger is used too: the signals are stretched
 until both ends fit. Without images the first board is the clock for the others. Photometry has the clock of the `.lvd` file with the same name, from which it was
 made. The behaviour camera has that of its computer. The line beside the signals says so. If the trigger was high for another time
-than the images last, only its start is used, and the line says that. There is a red note if the ePhys has started a recording and the trigger of the images did
+than the images last, only its start is used, and the line says that. There is a red note if the ephys has started a recording and the trigger of the images did
 not come to its board: they then began some tenths of a second after 0 s. Files that Open Ephys wrote do not say when the start trigger came: they are shown from
 their first sample on, with a red note, too. In a file of AuxRec the trigger is the channel `shutter`.
 
@@ -588,7 +666,7 @@ their first sample on, with a red note, too. In a file of AuxRec the trigger is 
 > On the two-photon setups the shutter line is the start signal. It goes high up to 0.1 s before the first image that is saved. This is not
 > corrected yet.
 
-**During the recording** images and ePhys cannot be drawn over each other: they come from two processes, often on two computers.
+**During the recording** images and ephys cannot be drawn over each other: they come from two processes, often on two computers.
 
 ## Files
 
@@ -599,7 +677,7 @@ electrodes are recorded:
 |---|---|
 | `S1-T350012_patch.dat` | all channels as int16, side by side, little-endian. Times `bit_volts`: the unit of the channel |
 | `S1-T350012_patch.npy` | the time of each sample in s |
-| `S1-T350012_patch.oebin` | sample rate, and name, `bit_volts` and unit of each channel (JSON). Under `start_trigger` the samples at which the start trigger went high and low. If the ePhys has started the recording, that is its own start, and `start_trigger_of_images` is that of the imaging: `null` if it did not come |
+| `S1-T350012_patch.oebin` | sample rate, and name, `bit_volts` and unit of each channel (JSON). Under `start_trigger` the samples at which the start trigger went high and low. If the ephys has started the recording, that is its own start, and `start_trigger_of_images` is that of the imaging: `null` if it did not come |
 | `S1-T350012_DIs.npy`, `S1-T350012_DIt.npy` | only with electrodes: which digital input changed (1 on, -1 off) and when, in s. Without `EEG` in the name, as before; for others `S1-T350012_LFP_DIs.npy` |
 | `S1-T350012_patch_events.csv` | every event, spike, pulse and protocol: sample in the file, time, what it was. For a `rule`, `value` is the sample of the event that it answers |
 | `S1-T350012_patch_estim.csv` | every pulse that was given: by which electrode, protocol or rule, its first and last sample from the start trigger on, and its size: `current_ua` in µA, `volts` in voltage clamp, neither for light. Of an electrode it is the first phase. Without the holding value |

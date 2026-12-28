@@ -11,11 +11,15 @@ Not yet run with a unit. CHECK there: the answers. Do not use the touch screen o
 import time
 
 from ...engine.confocal.device import SerialDisk
+from ...engine.device import Need
 from ..disk_wires import COM_PORT, FIXED, IMAGES
+from ..needs import one_photon, value
 
 
 class CrestOptics(SerialDisk):
     driver, title = "crestoptics", "CrestOptics X-Light or CARV II"
+    needs = (Need("A laser of 400 to 750 nm: the light path of an X-Light is not made for two photons.", one_photon, "imaging_laser",
+                  applies=lambda cfg: "X-Light" in str(value(cfg, "disk", "disk", "name"))),)
     wiring = (COM_PORT, FIXED, IMAGES)
     can = ("spin", "in_beam")
     LETTERS = {"emission": "B", "excitation": "A", "dichroic": "C", "camera_mirror": "P"}

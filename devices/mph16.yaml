@@ -5,3 +5,8 @@ kind: pinhole
 driver: thorlabs_mph16
 automatic: false
 settings: {}
+details:
+  Pinholes: "16, from 25 µm to 2 mm"
+  Software: "library that comes with the program of the wheel"
+limits:
+  - "The sizes have to be entered in the order of the wheel."

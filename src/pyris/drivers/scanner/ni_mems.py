@@ -16,19 +16,20 @@ Not tried on hardware. CHECK on the first setup, before the mirror is connected,
 - amplitudes, offsets and frequency are those of the data sheet of this very mirror (section mems of the rig file)
 - the ramps at the start, at Stop, and when the program is closed; what happens when the program is ended in the task manager
 - the clocks of the filters, and that the amplifier is off without the program
-Then with the mirror, the laser blocked: how late it follows (mems.phase_us, then Line offset in the window).
+Then with the mirror, the laser blocked: how late it follows (mems.phase_us, then Phase offset (Line) in the window).
 """
 
+import math
 import threading
 from collections import deque
 
 import numpy as np
 
-from ...engine.device import Wire
+from ...engine.device import Need, Wire
 from ...engine.twophoton import lens, mems
 from ...engine.twophoton.devices import WORLD, do_all
 from ...engine.twophoton.scan import MEMS, make_plan, waveforms_of
-from .. import devices
+from .. import devices, needs as of_setup
 from .ni_galvos import NiGalvos, same_rate
 
 
@@ -44,11 +45,30 @@ def _any_mirror(cfg):
     return device is None or "min_hz" not in device.settings.get("mems", {})
 
 
+PIXELS = 256  # in a line, as the published miniscopes have them
+
+
+def _fits(cfg) -> tuple[float, float]:
+    """(pixels that fit into a line with the chosen inputs, MS/s that are needed for PIXELS)."""
+    lo, hi = (float(of_setup.value(cfg, "scanner", "mems", k)) for k in ("min_hz", "max_hz"))
+    line_s, a_pixel = 1 / (lo + hi), float(cfg["mems"]["fill"]) * 2 / math.pi  # half a period; the mirror is fastest in the middle
+    rate = float(of_setup.value(cfg, "digitizer", "digitizer", "input_rate_mhz")) * 1e6
+    return a_pixel * line_s * rate, PIXELS / (a_pixel * line_s) / 1e6
+
+
+def _rate_words(cfg) -> str:
+    pixels, rate = _fits(cfg)
+    return (f"Inputs with {rate:.2g} MS/s or more for each detector, to get {PIXELS} pixels into a line of this mirror, such as those of an NI PXIe-6386. "
+            f"With the present rate of the inputs only {pixels:.0f} fit. The rate is entered with the lines.")
+
+
 class NiMems(NiGalvos):
     """Shutter and monitor are those of NiResonant."""
 
     driver, title = "ni_mems", "MEMS mirror on an NI board"
     mirrors = (MEMS,)
+    needs = (Need(_rate_words, lambda cfg, beside: _fits(cfg)[0] >= PIXELS, "digitizer",
+                  applies=lambda cfg: not _any_mirror(cfg) and of_setup.is_there(cfg, "digitizer") and MEMS in of_setup.driver_of(cfg, "digitizer").mirrors),)
     wiring = (
         Wire("scanner.device", "Name in NI MAX", "board"),
         Wire("scanner.galvo_x", "Fast axis of the mirror", "ao"),
@@ -63,9 +83,9 @@ class NiMems(NiGalvos):
         Wire("mems.fast_limit_v", "Most that the fast axis may get (± V)", "number", hint="Refused above: more can break the mirror"),
         Wire("mems.slow_limit_v", "Most that the slow axis may get (± V)", "number"),
         Wire("mems.enable_line", "Switches the mirror's amplifier on", "do", needed=False),
-        Wire("mems.fast_filter", "Clock of the amplifier's filter, fast axis", "counter", needed=False, hint="Without a clock a PicoAmp lets nothing through"),
+        Wire("mems.fast_filter", "Clock of the amplifier's filter, fast axis", "counter", needed=False, gives=True, hint="Without a clock a PicoAmp lets nothing through"),
         Wire("mems.fast_filter_hz", "Its frequency (Hz)", "number", needed=False, hint="60 times the limit of the filter with a PicoAmp"),
-        Wire("mems.slow_filter", "Clock of the amplifier's filter, slow axis", "counter", needed=False),
+        Wire("mems.slow_filter", "Clock of the amplifier's filter, slow axis", "counter", needed=False, gives=True),
         Wire("mems.slow_filter_hz", "Its frequency (Hz), slow axis", "number", needed=False),
         Wire("scanner.piezo", "Focus lens", "ao", needed=_has_lens, hint="Input of the lens driver"),
         Wire("flicker.line", "Monitor on or dark", "do_timed", needed=False),
@@ -108,9 +128,14 @@ class NiMems(NiGalvos):
         try:
             if self.connected:
                 self._tell(focus_live=0)
-                do_all(self.stop, lambda: self._enable(False), self._filters_off, self.monitor.close)
+                do_all(self.tests_off, self.stop, lambda: self._enable(False), self._filters_off, self.monitor.close)
         finally:
             self.connected = False
+
+    def _range(self, name):
+        if name == "piezo":
+            return max(abs(float(self.cfg["lens"][e])) for e in ("lowest_v", "highest_v")) if self.has_lens else super()._range(name)
+        return max(1.0, float(self.m["fast_limit_v" if name == "galvo_x" else "slow_limit_v"]))
 
     def _mirror_at_zero(self):
         self._volts(["galvo_x", "galvo_y"], [0.0, 0.0])
@@ -176,9 +201,8 @@ class NiMems(NiGalvos):
         self.chunk = max(1, int(self.STEP_S * rate))
         room = max(2 * self.chunk, int(float(self.m["ahead_recording_s" if self.calm else "ahead_s"]) * rate))
         t = self.task = nidaqmx.Task()
-        for k, row in zip(("galvo_x", "galvo_y", "piezo"), (*self.wave, *([] if self.lens_v is None else [self.lens_v]))):
-            top = max(1.0, float(np.abs(row).max())) if k != "piezo" or not self.has_lens else max(abs(float(self.cfg["lens"][e])) for e in ("lowest_v", "highest_v"))
-            t.ao_channels.add_ao_voltage_chan(self._ao(k), min_val=-top, max_val=top)
+        for k in ("galvo_x", "galvo_y", *([] if self.lens_v is None else ["piezo"])):
+            t.ao_channels.add_ao_voltage_chan(self._ao(k), min_val=-self._range(k), max_val=self._range(k))
         t.timing.cfg_samp_clk_timing(rate, sample_mode=AcquisitionType.CONTINUOUS, samps_per_chan=room)
         same_rate(t, rate, "digitizer.input_rate_mhz")
         t.triggers.start_trigger.cfg_dig_edge_start_trig(f"/{self.s['device']}/ai/StartTrigger")

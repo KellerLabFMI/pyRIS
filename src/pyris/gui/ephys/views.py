@@ -18,6 +18,7 @@ from ...engine.ephys.spectrum import spectrum
 from .. import theme
 from ..downsample import Downsample
 from ..overlay import Overlay, reserve
+from ..plots import name_beside
 from ..stim_trace import ROW_PX, StimSwitch, draw
 from .pause import Pause
 from .units_view import UnitsView
@@ -88,6 +89,7 @@ class Signals(theme.Panel):
         top.addWidget(theme.ElidedLabel("Newest at the right. Dashed: threshold of a detector"), 1)
         top.addWidget(theme.label("Show the last"))
         self.seconds = QtWidgets.QDoubleSpinBox()
+        self.seconds.setToolTip(theme.LIVE_SECONDS)
         self.seconds.setRange(0.1, 55)
         self.seconds.setDecimals(1)
         self.seconds.setSuffix(" s")
@@ -98,6 +100,7 @@ class Signals(theme.Panel):
         top.addWidget(self.keep)
         top.addWidget(theme.label("Over the cell"))
         self.over = theme.ShortCombo(8)
+        self.over.help = "The signal that the button beside it draws over that of the cell"
         self.over.setMaximumWidth(150)
         self.over.setAccessibleName("Over the cell")
         self.over.addItems([c["name"] for c in self.cfg["channels"]])
@@ -116,11 +119,10 @@ class Signals(theme.Panel):
         channels = self.cfg["channels"]
         main = {self.cfg["patch"]["vm"], self.cfg["patch"]["im"]}
         for k, c in enumerate(channels):
-            words = self.graphs.addLabel(words_of(c, self.cfg), row=k, col=0, justify="left")
-            words.setToolTip(c["name"])
+            name_beside(self.graphs, k, words_of(c, self.cfg), c["name"])
             p = self.graphs.addPlot(row=k, col=1)
             fixed(p)
-            p.setMinimumHeight(24)
+            p.setMinimumHeight(20)
             p.getAxis("left").setWidth(56)
             share = 4 if c["name"] in main else 1
             p.setPreferredHeight(40 * share)
@@ -129,7 +131,7 @@ class Signals(theme.Panel):
             else:
                 p.setLabel("bottom", "Time (s)")
                 p.getAxis("bottom").setHeight(42)
-                p.setMinimumHeight(24 + 42)
+                p.setMinimumHeight(20 + 42)
                 p.setPreferredHeight(40 * share + 42)
             self.graphs.ci.layout.setRowStretchFactor(k, share)
             line = p.plot(pen=theme.signal_pen(k), skipFiniteCheck=True)
@@ -241,6 +243,7 @@ class AroundRow(QtWidgets.QWidget):
             row.addWidget(box)
         for key, words in (("before_s", "s before"), ("after_s", "s after")):
             box = self.boxes[key] = QtWidgets.QDoubleSpinBox()
+            box.setToolTip("How much of the signal around each event the mean shows")
             box.setRange(0.01, 10)
             box.setDecimals(2)
             box.setSingleStep(0.1)
@@ -287,9 +290,7 @@ class _Below(theme.Panel):
         self.engine, self.cfg, self.tell = engine, engine.cfg, tell
         top = QtWidgets.QHBoxLayout()
         top.setSpacing(SIZE["gap"])
-        self.tabs = QtWidgets.QTabBar()
-        self.tabs.setDrawBase(False)
-        self.tabs.setExpanding(False)
+        self.tabs = theme.Tabs()
         for v in self.VIEWS:
             self.tabs.addTab(v)
         self.tabs.currentChanged.connect(self._changed)
@@ -472,6 +473,7 @@ class ElectrodeAnswers(_Below):
         self.channel.setToolTip("The electrode whose spectrum is shown")
         self.channel.currentIndexChanged.connect(self._again)
         self.highest = QtWidgets.QDoubleSpinBox()
+        self.highest.setToolTip("The highest frequency that is drawn")
         self.highest.setRange(5, 10000)
         self.highest.setDecimals(0)
         self.highest.setPrefix("to ")

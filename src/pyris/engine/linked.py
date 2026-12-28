@@ -132,6 +132,10 @@ class Linked:
         self._wanted = time.monotonic()
         return [Path(p) for p in dict.fromkeys(p.path for p in self._places if self._answers.get(p.path, (False,))[0])]
 
+    def places(self) -> tuple:
+        """All that the others have said last, also what cannot be reached from here."""
+        return tuple(self._places)
+
     def known(self) -> bool:
         """There are other computers."""
         return any(p.computer != self.computer for p in self._places)

@@ -31,7 +31,7 @@ def test_a_module_is_locked_on_all_machines_but_one():
     setups = machines.combine({"a": rig(machines={"main": ["imaging"], 1: {"opens": "a-aux", "modules": ["vr", "stim"]}, 2: {"opens": "a-ephys", "modules": "ephys"}})})
     why = machines.lock_reasons(setups, "a", lambda opens: ("bench",) if opens == "a-aux" else ())
     assert why["VR"] == "It is on Listener 1 (BENCH) of Widefield. You are on Main." and "Acquire" not in why
-    assert why["ePhys"] == "It is on Listener 2 of Widefield. You are on Main."
+    assert why["Ephys"] == "It is on Listener 2 of Widefield. You are on Main."
     assert why["Training"] == "No machine of Widefield has Training. You are on Main."
     assert machines.lock_reasons(setups, "a-ephys")["Acquire"] == "It is on Main of Widefield. You are on Listener 2."
     assert machines.lock_reasons(setups, "somebody") == {} and setups["a"].free == ["behaviour", "training", "auxrec"]

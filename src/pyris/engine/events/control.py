@@ -26,7 +26,7 @@ from ..journal import commands
 from ..licks.harpboard import bare
 from ..licks.settings import OUTPUTS
 from ..licks.settings import given as given_by
-from ..licks.valves import split_line
+from ..licks.valves import shares_clock, split_line
 from ..triggers.settings import LINK, SCRIPT, SPEED, TRACE, check_values, complete, how_late, with_unit
 from ..triggers.watch import Watch
 from . import settings as rules
@@ -403,7 +403,8 @@ class BehaviourEvents:
         """All inputs, in turn. since: the sample at which the recording began, None: none runs. Never raises."""
         try:
             with self._lock:
-                self._rate, self._seen, self._seen_at = rate, self._pos + len(block), time.perf_counter()
+                first, self._pos = self._pos, self._pos + len(block)  # at once: whatever fails here, the samples are counted
+                self._rate, self._seen, self._seen_at = rate, self._pos, time.perf_counter()
                 if since is not None and since != self._since:
                     self.counts = dict.fromkeys(self.armed, 0)
                 self._since = since
@@ -411,8 +412,7 @@ class BehaviourEvents:
                     if not self._far(key):
                         if w is None:
                             w = self._watches[key] = self._waiting(key, rate)
-                        w.feed(block, self._pos, since)
-                self._pos += len(block)
+                        w.feed(block, first, since)
         except Exception as error:
             threading.Thread(target=self._failed, args=(error,), name="behaviour events failed", daemon=True).start()
 
@@ -518,6 +518,8 @@ class BehaviourEvents:
 
 
 def _same_clock(a: str, b: str) -> bool:
-    """Both on port0 of the same board."""
+    """Both on port0 of the same board, or on another board that opens one line at a time."""
+    if shares_clock(a, b):
+        return True
     a, b = bare(a), bare(b)
     return "/port0/" in a and "/port0/" in b and a.split("/")[0] == b.split("/")[0]
