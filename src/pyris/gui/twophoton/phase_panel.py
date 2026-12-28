@@ -6,8 +6,43 @@ from PySide6 import QtWidgets
 
 from labstyle import SIZE
 
+from ...drivers import devices
+from ...engine.twophoton.scan import GALVOS, RESONANT, by_laser
 from .. import theme
 from .piezo_panel import spin
+
+
+def uneven(cfg: dict) -> str:
+    """What to do if the zigzag is not the same everywhere, with the mirrors of this setup. The first sentence is seen, the rest on hover."""
+    mirrors = cfg["scan"]["mirrors"]
+    if mirrors == RESONANT:
+        do = ("- Let the resonant scanner run until it is warm, about half an hour. Then press Measure phase again.\n"
+              "- Measure again after each change of the resonant amplitude (zoom).")
+    elif mirrors == GALVOS:
+        do = ("- The galvos may not follow near the ends of the lines. Give them more time: Settings, Scanner, Turn at the end of each line, or a longer time "
+              "for each pixel.\n- Then press Measure phase again.")
+    else:
+        do = ("- Check in Settings, Scanner, after how long the fast axis follows its voltage, and the used share of each line.\n"
+              "- Press Measure phase again after each change of the frequency or the amplitude.")
+    return ("Uneven zigzag?\nThe zigzag is stronger in some parts of the image than in others. One phase offset cannot remove it everywhere.\n" + do +
+            "\n- Measure on something with edges, such as cells, beads or a grid. An evenly bright slide shows no zigzag.\n"
+            "If it changes from image to image, the animal moves: that is not the phase.")
+
+
+def jumping(cfg: dict) -> str:
+    """The same for single lines that are off."""
+    known = devices("digitizer").get(cfg["hardware"]["digitizer"])
+    driver = known.driver if known else cfg["hardware"]["digitizer"]
+    if cfg["scan"]["mirrors"] == RESONANT:
+        do = ("- Check the cable and the plugs of the line trigger, from the scanner to the digitizer, and its grounding.\n"
+              "- Look at the trigger with an oscilloscope. Its level has to lie well above the noise, about half as high as the pulse"
+              + (": Settings, Digitizer, Level of the trigger." if driver == "alazar" else ". It is not set in pyRIS."))
+    else:
+        do = "- The board makes the lines itself, without a line trigger. Check the cables of the mirrors, their amplifier and its grounding."
+        if by_laser(cfg):
+            do += "\n- Check the cable that brings the pulses of the laser, too."
+    return ("Single lines jump?\nSingle lines or pairs of lines stand beside their neighbours, at other places in each image. The phase offset does not change that.\n"
+            + do + "\nIf many lines in a row bend together, the animal moves.")
 
 
 class PhasePanel(theme.Panel):
@@ -28,6 +63,10 @@ class PhasePanel(theme.Panel):
         v.addLayout(theme.side_by_side((theme.form_field("Phase offset (Line)", self.line), 2),
                                        (theme.form_field("From the live image", self.auto), 1)))
         self.line.valueChanged.connect(self._line)
+        self.hints = [theme.ShortText(words(engine.cfg)) for words in (uneven, jumping)]
+        for w in self.hints:
+            w.LINES = 1  # the question, then the symbol "i"
+        v.addLayout(theme.side_by_side(*((w, 1) for w in self.hints)))
 
     def _line(self, samples):
         try:

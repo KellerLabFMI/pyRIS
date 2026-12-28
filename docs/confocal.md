@@ -18,7 +18,7 @@ Choose the devices when you [make a setup](new-setup.md). It is complete without
 
 | Unit | What pyRIS does |
 |---|---|
-| Yokogawa CSU-X1, CSU-W1 | speed, motor, shutter, disk in and out of the light path, filters, dichroic, camera port, on a COM port |
+| Yokogawa CSU-X1, CSU-W1 | speed, motor, shutter, disk in and out of the light path, filters, dichroic, camera port, on a COM port. The shutter opens at most 3 times a second, because more may break it: pyRIS waits |
 | CrestOptics X-Light V3, X-Light V2, CARV II | motor, disk in and out, filters, dichroic, camera slider; CARV II also the shutter. The speed is fixed |
 | Andor Diskovery | motor, choice of the disk, iris, filters. The speed is fixed |
 | Yokogawa CSU-22 | speed, shutter, neutral filter, on a COM port. No command stops its motor; the filter cubes are changed by hand |

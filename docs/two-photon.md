@@ -81,6 +81,16 @@ Set the number of layers, the amplitude and the offset. The amplitude is how far
 
 If the edges of cells look like a comb, the two scan directions do not fit. Press *Measure phase*, or correct the *Phase offset (Line)* by hand. Both are in the block *Phase offset* of the Imaging page, above *Piezo*. They work during *Live*.
 
+**Measure at the start of each session:** the offset can change between recordings, although no setting was changed.
+
+Some faults look similar, but one phase offset does not remove them. Rest the mouse on the *i* in the block to see what to do with the mirrors of your setup.
+
+| What you see | What to try |
+|---|---|
+| **Uneven zigzag,** stronger in some parts of the image | The cause is not always known. Let a resonant scanner run for about half an hour and measure again, also after each change of its amplitude (zoom). Two galvos may need more time to turn, a MEMS mirror the right delay (*Settings, Scanner*). Measure on something with edges: an evenly bright slide shows no zigzag |
+| **Single lines jump** (rare) | Resonant scanner: check cable, plugs and grounding of the line trigger, and its level at the digitizer. Two galvos and MEMS mirrors have no line trigger: check the cables of the mirrors and their amplifier |
+| **Many lines in a row bend together,** or the zigzag changes from image to image | The animal moves. See [Hold the images still](#hold-the-images-still) |
+
 ### Imaging region
 
 If the setup allows it (`scan.regions: true` in `rig.yaml`), draw a smaller region on the image. Fewer lines are faster.
