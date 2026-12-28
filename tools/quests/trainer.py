@@ -2,6 +2,7 @@
 
     python trainer.py [FOLDER] [--once] [--games spines cells pose choice-...] [--work FOLDER]
     python trainer.py [FOLDER] --begin GAME NETWORK
+    python trainer.py ANSWERS.zip [--games ...] [--allow-code]
 
 The page Training in pyRIS (start window, Train models) starts this program with --once --now --with-window, so nothing has to be typed.
 
@@ -14,6 +15,9 @@ however few are new.
 
 Quests that the lab has described itself (engine/quests/own.py) are trained as well: outlines as cells, points as body parts, answers for a whole image with
 train_choice.py, or all of it with the lab's own code, if somebody has allowed it on this computer.
+
+ANSWERS.zip: what "Export answers" on the page Training has written (engine/quests/parcel.py), on a computer that cannot reach the shared folder, for example a rented one.
+Each quest in it is trained once. The new networks are in ANSWERS_networks.zip beside it, for "Import zip" on the same page. Code of the lab in it is run only with --allow-code.
 
 Spines and cells are trained further from a network that is there already. --begin puts the first one into the folder: for spines a network of DeepD3 (.h5),
 for cells one of Cellpose 3 as tools/cellpose/export_model.py makes it (.onnx, with its .pth beside it). Body parts need none.
@@ -45,7 +49,7 @@ sys.path.append(str(ROOT / "tools" / "deeplabcut"))
 from training_computer import AGAIN_S, CARD, Program, tell
 
 from pyris.engine import helpers
-from pyris.engine.quests import files, networks, own
+from pyris.engine.quests import files, networks, own, parcel
 
 LOOK_S = 60.0  # between two looks into the shared folder
 SAY_S = 5.0  # between two reports of how far it is
@@ -363,6 +367,71 @@ def until_the_window_closes():
     return rests
 
 
+def train_zip(file: Path, work: Path, games=None, allow_code: bool = False) -> int:
+    """Trains each quest in a zip with answers once, and writes the networks that became better into a zip beside it."""
+    out = file.with_name(f"{file.stem}_networks.zip")
+    work.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="zip_", dir=work, ignore_cleanup_errors=True) as place:
+        folder = Path(place)
+        try:
+            about = parcel.look(file)
+            if about["what"] != parcel.ANSWERS:
+                raise ValueError(f"{file.name} has networks. Open it in pyRIS, on the page Training, with Import zip")
+            tell(f"{file.name}: {parcel.in_words(about)}")
+            parcel.unpack(file, folder, say=tell)
+        except (OSError, ValueError) as error:
+            tell(str(error))
+            return 1
+        wanted, failed = [], False
+        for game in games or about["games"]:
+            if game not in about["games"]:
+                tell(f"{file.name} has no {game}")
+                failed = True
+                continue
+            quest = own.read(folder, game) if game not in files.GAMES else None
+            by_code = quest is not None and "train" in quest.does
+            if by_code and allow_code:
+                own.allow(quest)
+            elif by_code and not own.is_allowed(quest):
+                tell(f"{quest.title} is trained by the lab's own code ({own.CODE} in the zip). Read it, then start this once more with --allow-code")
+                failed = True
+                continue
+            if gaps := [] if by_code else missing(game):
+                tell(f"{what(game, quest)} cannot be trained here. Not installed: {', '.join(gaps)}")
+                failed = True
+                continue
+            wanted.append(game)
+        if wanted:
+            name, why = card()
+            tell(f"Graphics card: {name}" if name else f"No graphics card can be used: {why}. The training runs on the processor, which takes many times longer.")
+        trainer = Trainer(folder, work, wanted, now=True)
+        try:
+            for game in wanted:
+                while trainer.rests():
+                    time.sleep(STOP_S)
+                while (answered := trainer.due(game)):
+                    failed |= not trainer.train(game, answered)
+                    if networks.state(folder, game).get("state") != "waiting":  # else a recording has ended it
+                        break
+                    while trainer.rests():
+                        time.sleep(STOP_S)
+                    trainer._now.add(game)
+                else:
+                    failed = True  # it has said why
+        except KeyboardInterrupt:
+            tell("Ended.")
+            failed = True
+        try:
+            tell(f"{parcel.in_words(parcel.pack_networks(folder, out), out)}: {out}. Import it in pyRIS, on the page Training")
+        except parcel.Nothing:
+            if not failed:
+                tell("No network has become better, so there is nothing to take back. More answers help")
+        except OSError as error:
+            tell(f"The networks could not be written: {error}")
+            failed = True
+    return int(failed)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("folder", type=Path, nargs="?")
@@ -371,6 +440,7 @@ def main():
     p.add_argument("--work", type=Path, default=Path.home() / "pyris_training" / "quests", help="here a training has its files; those of a failed one stay")
     p.add_argument("--begin", nargs=2, metavar=("GAME", "NETWORK"))
     p.add_argument("--now", action="store_true", help="train once with the answers that there are, however few are new")
+    p.add_argument("--allow-code", action="store_true", help="for a zip: the lab's own code in it may run on this computer. Read it first: it has your rights")
     p.add_argument("--with-window", action="store_true", help=argparse.SUPPRESS)  # started by pyRIS: ends when its input is closed
     p.add_argument("--check", action="store_true", help="only say what is installed here, as JSON")
     p.add_argument("--train", nargs=2, metavar=("GAME", "PLACE"), help=argparse.SUPPRESS)  # the process that Trainer starts
@@ -384,6 +454,8 @@ def main():
     if a.folder is None:
         from pyris.engine.quests import sources
         a.folder = sources.shared_folder()[0]
+    if a.folder is not None and a.folder.is_file():
+        raise SystemExit(train_zip(a.folder, a.work.resolve(), a.games, a.allow_code))
     if a.folder is None or not a.folder.is_dir():
         raise SystemExit(f"The folder {a.folder or 'for Quests'} cannot be reached.")
     if a.begin:

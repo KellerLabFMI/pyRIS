@@ -9,7 +9,7 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE
 
-from ...engine.quests import training
+from ...engine.quests import parcel, training
 from ...engine.quests.files import GAMES, like
 from .. import tables, theme
 from .page import about_of, title_of
@@ -174,6 +174,7 @@ class TrainingPage(QtWidgets.QWidget):
         lay.setContentsMargins(gap, gap, gap, gap)
         lay.setSpacing(gap)
         lay.addWidget(self._build_programs())
+        lay.addWidget(self._build_zip())
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(gap)
         self.games = {game: GamePanel(game, work) for game in GAMES}
@@ -229,6 +230,27 @@ class TrainingPage(QtWidgets.QWidget):
         g.body.addLayout(theme.side_by_side((self.python_field, 2), (self.folder_field, 2), (self.enough_field, 1)))
         return g
 
+    def _build_zip(self):
+        g = theme.TextPanel("Train on another computer")
+        g.setToolTip("For a lab without a graphics card. The answers go there as one zip, for example to a rented computer, and the networks come back as another one: docs/quests.md")
+        self.zip = theme.Status()
+        self.export_btn = QtWidgets.QPushButton("Export answers")
+        self.export_btn.clicked.connect(lambda: self._export(parcel.ANSWERS))
+        self.networks_btn = QtWidgets.QPushButton("Export networks")
+        self.networks_btn.clicked.connect(lambda: self._export(parcel.NETWORKS))
+        self.import_btn = QtWidgets.QPushButton("Import zip")
+        self.import_btn.clicked.connect(self._import)
+        self._zip_tips = {self.export_btn: "All answered images with their answers, and the networks in use. Names of people, setups, recordings and folders are left out",
+                          self.networks_btn: "The newest network of each quest",
+                          self.import_btn: "Networks that were trained on another computer. They are checked first. Or, on that computer, the answers of a lab"}
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(SIZE["gap"])
+        row.addWidget(self.zip, 1)
+        for w in self._zip_tips:
+            row.addWidget(w)
+        g.body.addLayout(row)
+        return g
+
     def _build_log(self):
         g = theme.Panel("What the training says")
         self.log = QtWidgets.QPlainTextEdit()
@@ -250,6 +272,53 @@ class TrainingPage(QtWidgets.QWidget):
         if self.python.text().strip() != self.work.kept.get("python", ""):
             self.work.choose(self.python.text())
             self.python.setText(self.work.kept.get("python", ""))
+
+    def _export(self, what: str) -> None:
+        by_code = [q.title for g, q in self.work.quests.items() if "train" in q.does and self.work.known[g].answered] if what == parcel.ANSWERS else []
+        if by_code and not self._sure("Export answers", "The code of your lab goes into the zip as it is", "It is needed for the training of "
+                                      f"{', '.join(by_code)}. Look for names and folders in quest.py first, if they are not to leave the lab.", "Export"):
+            return
+        name = "quests_answers.zip" if what == parcel.ANSWERS else "quests_networks.zip"
+        file, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export", name, "Zip (*.zip)")
+        if file:
+            self.work.export(what, file if file.lower().endswith(".zip") else f"{file}.zip")
+
+    def _import(self) -> None:
+        file, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Import zip", "", "Zip (*.zip)")
+        if file:
+            self.work.peek(file)
+
+    def _opened(self) -> None:
+        """A zip was chosen, and it is known what is in it."""
+        (file, about, doubts), self.work.opened = self.work.opened, None
+        if about["what"] == parcel.ANSWERS:
+            if self._sure("Import zip", f"Take over {parcel.in_words(about)}?", "They go into the folder for Quests of this computer, to train networks here. "
+                          f"At the lab itself they are not needed.\n{self.work.folder}", "Import"):
+                self.work.bring(file)
+            return
+        lines = []
+        for game, g in about["games"].items():
+            new, old = (self._found(g.get("about", {}).get(which)) for which in ("new", "old"))
+            lines.append(f"{title_of(game, self.work.quests)}: found {new}, the one before {old}.{f' {doubts[game]}.' if doubts.get(game) else ''}")
+        if self._sure("Import zip", "Use these networks on all setups?", "\n".join(lines), "Use them", warn=any(doubts.values())):
+            self.work.bring(file, replace=any(doubts.values()))
+
+    @staticmethod
+    def _found(n) -> str:
+        try:
+            return f"{n['right']:g} of {n['right'] + n['missed']:g}"
+        except (TypeError, KeyError, ValueError):
+            return "unknown"
+
+    def _sure(self, title: str, words: str, more: str, yes: str, warn: bool = False) -> bool:
+        kind = QtWidgets.QMessageBox.Icon.Warning if warn else QtWidgets.QMessageBox.Icon.Question
+        box = QtWidgets.QMessageBox(kind, title, words, parent=self)
+        box.setTextFormat(QtCore.Qt.TextFormat.PlainText)
+        box.setInformativeText(more)
+        go = box.addButton(yes, QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(box.addButton("Cancel", QtWidgets.QMessageBox.ButtonRole.RejectRole))
+        box.exec()
+        return box.clickedButton() is go
 
     def _install(self) -> None:
         box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, "Install", "Install the programs for the training?", parent=self)
@@ -300,6 +369,22 @@ class TrainingPage(QtWidgets.QWidget):
         self.python.browse.setEnabled(not work.busy)
         for p in (*self.games.values(), self.own):
             p.look()
+        self._look_zip()
         if new := min(work.said - self._said, len(work.lines)):
             self._said = work.said
             self.log.appendPlainText("\n".join(list(work.lines)[-new:]))
+
+    def _look_zip(self) -> None:
+        work = self.work
+        self.zip.set(*(("busy", training.ZIPS[work.busy]) if work.busy in training.ZIPS else work.zip if work.zip[1] else
+                       ("", "For a lab without a graphics card: the answers go to another computer as a zip, and the networks come back as one.")))
+        why = work.why_no_zip()
+        none = {self.export_btn: "" if any(k.answered for k in work.known.values()) else "No image is answered yet: play Quests first",
+                self.networks_btn: "" if any(k.networks for k in work.known.values()) else "There is no network yet"}
+        for b, tip in self._zip_tips.items():
+            b.setEnabled(not (why or none.get(b)))
+            b.setToolTip(why or none.get(b) or tip)
+        if work.opened is not None and self.isVisible():
+            self.timer.stop()  # one question at a time
+            self._opened()
+            self.timer.start()

@@ -2184,6 +2184,12 @@ to use it: `quests.md`.
 - **The first network for a choice is compared in turns** (`train_choice.py`): with 100 answered images only 20 would be kept apart, too few to say anything (`networks.FEWEST`). So
   each recording is kept apart once, in up to five trainings. As soon as there is a network, only recordings that it never saw can be used, as in the other games.
 
+- **Training on another computer** (`parcel.py`; a wish of the lab, 2026-12-28): a zip with the answers goes there, one with the networks comes back. Inside, it is laid out as the shared folder,
+  so the trainer reads it like any other. It leaves the lab: only fields in a list go into it, so that a new field does not leave by mistake. Names become numbers. Which recordings are kept apart was
+  decided by a hash of their names; so the new name says how the old one was sorted and whether it is kept apart (`networks.number`), else a network would be tested with what it learned from.
+  What comes back is not trusted: names of files are compared with those that we give, the weights (Python's pickle) may name nothing but tables of numbers, and each network is tried before it is used.
+  Packing and opening is a process of its own, started and ended by the thread of the page *Training*, as a training is.
+
 ## Fibre photometry with a point detector (engine/photometry/, gui/photometry/, drivers/modulation/)
 
 Lights in turn through one fibre, one detector: the 405 and 561 nm lasers of rig1-wf-optostim. Fibre photometry with a camera (rig8-fiber) is another engine.

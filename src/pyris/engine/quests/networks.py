@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import time
 from pathlib import Path
 
@@ -187,12 +188,26 @@ def clearly_better(old: dict, new: dict) -> bool:
     return not against(old, new)
 
 
+ONE_OF = 5
+_RENAMED = re.compile(r"(?:.*/)?r\d{5}-(\d{5})([ab])", re.DOTALL)
+
+
+def renamed(by_name: int, by_chance: int, apart: bool) -> str:
+    """The name of a place in a zip for another computer (parcel.py): how the real one is sorted by its name and by its number(), and whether it is kept apart."""
+    return f"r{by_name:05d}-{by_chance:05d}{'a' if apart else 'b'}"
+
+
+def number(name: str) -> int:
+    """Of a place: by chance, but always the same, on each computer."""
+    if m := _RENAMED.fullmatch(name):
+        return ONE_OF * int(m[1]) + (m[2] == "b")
+    return int(hashlib.md5(name.encode()).hexdigest(), 16)
+
+
 def kept_apart(places) -> set:
     """One of five places in the brain (or recordings) is never trained with, and serves to compare the networks: always the same ones, also when others
     are added."""
-    def number(name):
-        return hashlib.md5(name.encode()).hexdigest()
     names = sorted(set(places), key=number)
     if len(names) < 2:
         raise ValueError("Answers for at least two recordings are needed: one of them is kept apart for the comparison.")
-    return {n for n in names if int(number(n), 16) % 5 == 0 and n != names[-1]} or {names[0]}
+    return {n for n in names if number(n) % ONE_OF == 0 and n != names[-1]} or {names[0]}

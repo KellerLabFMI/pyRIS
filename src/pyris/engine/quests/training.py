@@ -28,7 +28,7 @@ from pathlib import Path
 from .. import helpers
 from ..config import REPO_ROOT
 from ..savefile import write_bytes
-from . import files, networks, own, sources, turns
+from . import files, networks, own, parcel, sources, turns
 
 TRAINER = REPO_ROOT / "tools" / "quests" / "trainer.py"
 KEPT = REPO_ROOT / "data" / "quest_training.json"  # on this computer: which Python, and whether it trains by itself
@@ -42,6 +42,7 @@ OTHERS_SILENT_S = 1800.0
 END_S = 15.0  # a training that was told to end gets so long; then it is ended from outside
 LINES = 400  # of what the program says
 CHECKING, NOT_FOUND = "Looking what is installed for the training", "The programs for the training are not installed on this computer"
+ZIPS = {"export": "The zip is being written", "peek": "Looking into the zip", "import": "The zip is being checked and opened"}
 RESTS = "This computer records: the training waits until it has ended."
 
 
@@ -173,6 +174,8 @@ class Training:
         self.looked = False
         self.error = ""  # why the shared folder cannot be used
         self.busy = ""  # game that is trained from here, "install", or a game whose first network is put in place ("begin")
+        self.zip = ("", "")  # (status kind, what became of the last zip)
+        self.opened: tuple | None = None  # (zip that was chosen, what is in it: parcel.look, {network's game: doubts}), until the page takes it
         self.game = ""  # that `busy` is about
         self.ending = self.resting = False
         self.lines: deque[str] = deque(maxlen=LINES)
@@ -211,6 +214,26 @@ class Training:
     def begin(self, game: str, file) -> None:
         """The first network of a game."""
         self._tasks.put(("begin", game, str(file)))
+
+    def export(self, what: str, file) -> None:
+        """what: parcel.ANSWERS or parcel.NETWORKS, of all quests, into this zip for another computer."""
+        self._tasks.put(("export", "", what, str(file)))
+
+    def peek(self, file) -> None:
+        """What is in a zip from another computer: then `opened` has it, or `zip` says why not."""
+        self._tasks.put(("peek", "", str(file)))
+
+    def bring(self, file, replace: bool = False) -> None:
+        """Takes over a zip from another computer. replace: networks also if there are doubts, which somebody has read."""
+        self._tasks.put(("import", "", str(file), *(["--replace"] if replace else [])))
+
+    def why_no_zip(self) -> str:
+        """Why none can be written or opened now. Empty: it can."""
+        if self.resting:
+            return RESTS
+        if self.error or self.folder is None:
+            return self.error or "No folder for Quests is entered"
+        return "Something else is done on this computer now" if self.busy else "" if self.looked else "Looking into the shared folder"
 
     def install(self) -> None:
         self._tasks.put(("install",))
@@ -319,7 +342,7 @@ class Training:
                         return
                     continue
                 if self.resting:
-                    if task and task[0] in ("check", "begin", "install", "enough"):  # afterwards
+                    if task and task[0] in ("check", "begin", "install", "enough", "export", "peek", "import"):  # afterwards
                         self._again.append(task)
                     continue
                 self._look()
@@ -350,13 +373,31 @@ class Training:
             if installer is None:
                 raise FileNotFoundError("Neither micromamba nor conda was found. Install one of them first")
             self._start("install", "", install_command(installer), os.environ.copy())
+        elif what == "peek":
+            self._peek(*more)
+        elif what == "export":
+            kind, file = more
+            self._start(what, "", [sys.executable, "-m", parcel.__name__, kind, str(self.folder), file], os.environ.copy())
+        elif what == "import":
+            file, *how = more
+            self._start(what, "", [sys.executable, "-m", parcel.__name__, "open", file, str(self.folder), *how], os.environ.copy())
         elif what == "begin":
             self._start("begin", game, [self.python, self.trainer, str(self.folder), "--begin", game, *more])
         elif what == "train" and not self.why_not(game):
             self._start("train", game, [self.python, self.trainer, str(self.folder), "--once", "--now", "--games", game, "--with-window"])
 
+    def _peek(self, file: str) -> None:
+        try:
+            about = parcel.look(file)
+            doubts = {game: parcel.doubts(self.folder, game, g.get("about", {})) for game, g in about["games"].items()} if about["what"] == parcel.NETWORKS else {}
+            self.opened = file, about, doubts
+        except (OSError, ValueError) as error:
+            self.zip = "error", str(error)
+
     def _start(self, what: str, game: str, command, env=None) -> None:
         self._line("")
+        if what in ZIPS:
+            self.zip = "", ""
         self._program = Program(command, self._line, env or _surroundings(self.python))
         self.busy, self.game, self.ending, self._recorded = what, game, False, False
         self._before = networks.state(self.folder, game) if what == "train" else {}
@@ -391,6 +432,10 @@ class Training:
             self._again.append(self._task)
         elif code and not stopped:
             self.say(f"Training: {what} {self.game} ended with {code}: {last}", "WARN")
+        if what in ZIPS:
+            self.zip = ("idle", "") if self._recorded and self._again else ("idle", "Ended. Nothing of it was taken over") if stopped else ("error" if code else "ok", last)
+            if what == "export" and (stopped or self._recorded):  # it had no time to take its beginning away
+                Path(self._task[3] + ".part").unlink(missing_ok=True)
         self._program, self.busy, self.game, self.ending = None, "", "", False
         self._looked = -1e9
         if what == "install":

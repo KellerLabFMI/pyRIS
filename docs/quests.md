@@ -15,7 +15,7 @@ Your lab can also describe [quests of its own](#quests-of-your-own), with its ow
 **Train models** in the start window opens it without a setup, together with a page to [train the networks](#train-from-pyris).
 
 **On this page:** [Play](#play) · [A spine from three sides](#a-spine-from-three-sides) · [The shape of a spine](#the-shape-of-a-spine) · [Feeling adventurous?](#feeling-adventurous) · [Whose images](#whose-images) · [While something is recorded](#while-something-is-recorded) · [The shared folder](#the-shared-folder) ·
-[Train from pyRIS](#train-from-pyris) · [The networks learn](#the-networks-learn) · [Who uses the networks](#who-uses-the-networks) · [Quests of your own](#quests-of-your-own)
+[Train from pyRIS](#train-from-pyris) · [Train on another computer](#train-on-another-computer) · [The networks learn](#the-networks-learn) · [Who uses the networks](#who-uses-the-networks) · [Quests of your own](#quests-of-your-own)
 
 ## Play
 
@@ -251,6 +251,35 @@ While this computer records, nothing is trained on it. A training that was ended
 **The programs for the training** are not part of pyRIS (see [their environment](#the-networks-learn)): about 3 GB to download, 9 GB on the disk, and more for the cache of the installer. The page says if they are missing. *Install* fetches them from
 conda-forge into `pyris_training/programs` in the folder of the user; it needs micromamba, or a conda that is there already. The button beside it copies the command. An
 environment that was made by hand with the name `quests` is found by itself; any other one can be chosen.
+
+## Train on another computer
+
+For a lab without a graphics card. The answers go to another computer as one zip, for example to a rented one, and the networks come back as another. No particular cloud service is needed,
+only Linux or Windows with an NVIDIA graphics card, about 20 GB on the disk, and the internet. A computer that reaches the shared folder needs no zip: start [the program](#the-networks-learn) there.
+
+1. **At the lab:** *Training*, **Export answers**. The zip has all answered images with their answers, and the networks in use, from which the training goes on.
+2. **Upload** the zip to the other computer.
+3. **Train there.** In its terminal, with [micromamba](https://mamba.readthedocs.io/en/latest/installation/micromamba-installation.html) installed:
+
+   ```
+   git clone https://github.com/KellerLabFMI/pyRIS
+   micromamba create -n quests -c conda-forge --override-channels python=3.11 "deeplabcut>=3.0" cellpose=3.1 "pytorch=2.5.*=cuda126*" onnx onnxruntime h5py timm
+   micromamba run -n quests python pyRIS/tools/quests/trainer.py quests_answers.zip
+   ```
+
+   It trains each quest once, and writes the networks that became clearly better into `quests_answers_networks.zip`. `--games spines` trains only this one. No screen, no setup and no installed pyRIS is needed.
+4. **Download** that zip.
+5. **At the lab:** **Import zip**. pyRIS shows how good the networks are, and asks. Then all setups use them.
+
+With a pyRIS and a screen on the other computer, the page *Training* does it too: *Import zip*, *Train now*, *Export networks*. Use the same version of pyRIS at both places.
+
+- **What leaves the lab:** images, answers, and the names and questions of [your own quests](#quests-of-your-own). Names of people, setups, recordings, folders and computers are replaced by numbers or left out. The views
+  from the side and the traces are left out as well, because no network learns from them. What is seen in an image itself stays. If a quest has its own `train()`, `quest.py` goes along as it is.
+- **What comes back is checked:** the zip may only have files with the names that pyRIS gives. Nothing in it is run as code. Each network is tried with an empty image, and pyRIS says if it was not compared
+  with the network that is in use now, or is not clearly better. The networks before stay in the shared folder.
+- **Code of your lab** is trained there only with `--allow-code`. A network of such code is known to nobody but that code, so pyRIS cannot try it.
+- The recordings that are kept apart are the same at both places. So a network is never tested with what it has learned from.
+- While this computer records, no zip is written or opened. It begins anew afterwards.
 
 ## The networks learn
 
