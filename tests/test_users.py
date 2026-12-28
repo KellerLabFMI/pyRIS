@@ -247,6 +247,144 @@ def test_start_window_user_first_then_setup(app, own_users, monkeypatch):
     d.deleteLater()
 
 
+def test_own_themes_are_kept_with_the_user_and_nothing_else_in_the_file_is_lost(own_users):
+    from pyris.gui import theme
+    own = {"Night": {"from": "carbon", "colors": {"accent": "#40c0a0"}}}
+    users.save("Anna", "Night", own_users, "sha256", own)
+    file = own_users / "Anna" / "user.yaml"
+    file.write_text(file.read_text(encoding="utf-8") + "of_a_newer_pyris: 1\n", encoding="utf-8")
+    users.save("Anna", "chalk", own_users)
+    assert users.themes("Anna", own_users) == own and users.checksum("Anna", own_users) == "sha256"
+    assert yaml.safe_load(file.read_text(encoding="utf-8"))["of_a_newer_pyris"] == 1
+    assert theme.of_user("Anna", own_users)[0] == "chalk" and list(theme.of_user("", own_users)[1]) == list(theme.THEMES)
+    users.save("Anna", "Night", own_users)
+    name, among = theme.of_user("Anna", own_users)
+    c, carbon = theme.colors(name, among), theme.colors("carbon")
+    assert name == "Night" and c["accent"] == c["active"] == "#40c0a0" and c["window"] == carbon["window"]
+    assert c["accent_hover"] != carbon["accent_hover"] and c["on_accent"] != carbon["on_accent"]  # they follow
+    users.save("Anna", None, own_users, themes={})
+    assert theme.of_user("Anna", own_users)[0] == theme.DEFAULT and not users.themes("Anna", own_users)  # it is gone
+
+
+def test_a_damaged_own_theme_does_no_harm(own_users):
+    from pyris.gui import theme
+    users.save("Anna", "A", own_users, themes={"A": {"from": "gone", "colors": {"text": "red", "window": 5, "nothing": "#111111", "border": "#334455"}},
+                                               "B": "x", "C": {"colors": []}, "carbon": {"from": "chalk"}})
+    name, among = theme.of_user("Anna", own_users)
+    assert name == "A" and set(among) == {*theme.THEMES, "A", "C"}
+    assert among["carbon"] is theme.THEMES["carbon"]  # those of pyRIS stay as they are
+    assert theme.colors("A", among) == {**theme.colors(theme.DEFAULT), "border": "#334455"} and theme.colors("C", among) == theme.colors(theme.DEFAULT)
+
+
+def test_a_theme_from_elsewhere_is_checked():
+    from pyris.gui.own_theme import wrong
+    good = {"from": "carbon", "colors": {"accent": "#40c0a0"}}
+    assert wrong("Night", good) == ""
+    assert wrong("Graphite", good) and wrong("../x", good)
+    for bad in (None, [], {}, {**good, "from": "gone"}, {**good, "from": []}, {**good, "more": 1}, {"from": "carbon", "colors": {"on_accent": "#000000"}},
+                {"from": "carbon", "colors": {"accent": "red"}}, {"from": "carbon", "colors": {"accent": 5}}, {"from": "carbon", "colors": {"text": "#101010"}},
+                {"from": "carbon", "colors": {"error": "#40c040"}}):
+        assert wrong("Night", bad), bad
+
+
+def test_the_editor_keeps_text_readable_and_the_meaning_of_colours(app):
+    from pyris.gui import own_theme, theme
+    for name in theme.THEMES:
+        assert own_theme.problem(theme.colors(name)) == ("", ""), name
+    d = own_theme.ThemeEditor(None, {}, begin="carbon")
+    assert d.edit.text() == "My Carbon" and d.ok.isEnabled() and d.chosen() == {}
+    carbon = theme.colors("carbon")
+
+    def refused(role, code):
+        d.rows[role].edit.setText(code)
+        no = not d.ok.isEnabled() and bool(d.said.text()) and d.rows[role].edit.property("state") == "error"
+        d.rows[role].back.click()
+        assert d.ok.isEnabled() and not d.said.text() and not d.chosen()
+        return no
+    assert refused("error", "#40c040") and refused("ok", "#ff4040") and refused("warning", "#4040ff") and refused("accent", "#ff3030")
+    assert refused("text", "#202020") and refused("text", "#12") and refused("error", "#300000") and refused("text_secondary", "#111111")
+    d.rows["window"].edit.setText("ffffff")
+    assert not d.ok.isEnabled()
+    d.rows["window"].back.click()
+    d.rows["accent"].edit.setText("40C0A0")  # as it is pasted
+    assert d.ok.isEnabled() and d.preview.colors["accent"] == "#40c0a0" and d.preview.colors["panel"] == carbon["panel"]
+    d.base.setCurrentIndex(d.base.findData("chalk"))  # what was changed stays, the rest is of the other theme
+    assert d.chosen() == {"accent": "#40c0a0"} and d.preview.colors["panel"].lower() == theme.colors("chalk")["panel"].lower()
+    for name, fine in (("", False), ("Carbon", False), ("a/b", False), ("Night", True)):
+        d.edit.setText(name)
+        assert d.ok.isEnabled() == fine, name
+    name, own = d.made()
+    assert (name, own) == ("Night", {"Night": {"from": "chalk", "colors": {"accent": "#40c0a0"}}})
+    again = own_theme.ThemeEditor(None, {**own, "Day": {"from": "carbon", "colors": {}}}, "Night")
+    assert again.ok.isEnabled() and again.made()[1]["Night"] == own["Night"]
+    again.edit.setText("day")
+    assert not again.ok.isEnabled()
+    again.edit.setText("Late")
+    assert set(again.made()[1]) == {"Late", "Day"}  # another name, not a second theme
+    copy = own_theme.ThemeEditor(None, own, begin="Night")
+    assert copy.edit.text() == "My Night" and copy.chosen() == {"accent": "#40c0a0"}
+    for x in (d, again, copy):
+        x.deleteLater()
+
+
+def test_a_new_user_with_an_own_theme(app, own_users, monkeypatch):
+    from labstyle import COLOR
+    from pyris import rigs
+    from pyris.gui import own_theme, theme
+    from pyris.gui import profile_dialog as pd
+    path = rigs.rigs()["rig1-wf-2c"].path
+    yes = pd.QtWidgets.QDialog.DialogCode.Accepted
+
+    def colors(d):
+        d.edit.setText("Night")
+        d.rows["accent"].edit.setText("#40c0a0")
+        return yes
+
+    def person(d):
+        d.edit.setText("Anna")
+        d.make_btn.click()
+        assert d.choices["Night"].isChecked() and COLOR["accent"] == "#40c0a0"  # seen at once
+        return yes
+    monkeypatch.setattr(own_theme.ThemeEditor, "exec", colors)
+    monkeypatch.setattr(pd.NewUser, "exec", person)
+    d = pd.NewUser(None, path)
+    assert d.ask() == "Anna" and theme.of_user("Anna", own_users)[0] == "Night"
+    d.deleteLater()
+    monkeypatch.setattr(pd.NewUser, "exec", lambda new: (new.choices["chalk"].setChecked(True), pd.QtWidgets.QDialog.DialogCode.Rejected)[1])
+    d = pd.NewUser(None, path)
+    d.ask()
+    assert theme.worn() == "Night" and COLOR["accent"] == "#40c0a0"  # as before
+    d.deleteLater()
+
+
+def _own_theme_in_the_menu(w, root, monkeypatch):
+    from PySide6 import QtWidgets
+
+    from pyris.gui import own_theme, theme
+
+    def code(value):
+        def answer(d):
+            d.rows["accent"].edit.setText(value)
+            return QtWidgets.QDialog.DialogCode.Accepted
+        monkeypatch.setattr(own_theme.ThemeEditor, "exec", answer)
+
+    def act(words, menu=None):
+        w.theme_menu.aboutToShow.emit()
+        found = [a for m in [w.theme_menu, *w.theme_menu.findChildren(QtWidgets.QMenu)] if menu in (None, m.title()) for a in m.actions() if a.text() == words]
+        found[-1].trigger()
+    code("#40c0a0")
+    act("Make your own theme…")
+    assert theme.of_user("Anna", root)[0] == "My Chalk" and theme.worn() == "graphite" and w.next_profile is None
+    code("#50d0b0")
+    act("My Chalk…", "Change own theme")
+    assert users.themes("Anna", root) == {"My Chalk": {"from": "chalk", "colors": {"accent": "#50d0b0"}}} and users.checksum("Anna", root) == "sha256"
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a: QtWidgets.QMessageBox.StandardButton.Yes)
+    act("My Chalk", "Delete own theme")
+    assert users.themes("Anna", root) == {} and users.theme("Anna", root) == "chalk"
+    w.theme_menu.aboutToShow.emit()
+    assert "Delete own theme" not in [a.text() for a in w.theme_menu.actions()]
+
+
 @pytest.mark.parametrize("answer", ["Open again now", "At the next start"])
 def test_another_theme_while_the_program_runs(app, tmp_path, monkeypatch, answer):
     from PySide6 import QtWidgets
@@ -277,6 +415,7 @@ def test_another_theme_while_the_program_runs(app, tmp_path, monkeypatch, answer
             next(a for a in w.checksum_menu.actions() if a.text() == "SHA-256").trigger()
             assert users.checksum("Anna", root) == "sha256" and users.theme("Anna", root) == "chalk" and not w._profile_changed()
             assert [a.text() for a in w.checksum_menu.actions() if a.isChecked()] == ["SHA-256"]
+            _own_theme_in_the_menu(w, root, monkeypatch)
     finally:
         w._may_close = True
         w.close()

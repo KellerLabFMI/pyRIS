@@ -93,15 +93,21 @@ Choose the user first, then the setup. That opens the profile this user has on t
 
 | Belongs to | What |
 |---|---|
-| the user, on every setup | the theme |
+| the user, on every setup | the theme, own themes |
 | the user on one setup (the profile) | everything else: imaging, channels, folders, colours, devices, optics, order of the pages, place of the window, detached windows |
 | the animal or experiment, in no profile | mouse ID, notes, stimulation plan |
 
 - **New user:** enter a name and choose a theme: Graphite (default, the look of the lab), Carbon or Chalk.
-- **A user who is new to a setup** starts there with the settings of the setup. Only the theme comes along.
+- **A theme of your own:** profile button in the top bar, *Theme*, *Make your own theme…* (also in the window for a new user). It begins with one of
+  the three themes; change any colour with its button or its hex code, look at the preview, and save it under a name. *Change own theme* and
+  *Delete own theme* are in the same menu. The three themes of pyRIS stay as they are.
+  - What a colour means stays: OK is green, warnings are yellow to orange, errors and the stop of a stage are red, and the accent is not red.
+  - Text must be readable, also on black, because images and graphs are black in every theme. A light theme is therefore not possible.
+  - Colours of wavelengths, traces and images do not belong to a theme.
+- **A user who is new to a setup** starts there with the settings of the setup. Only the theme and the own themes come along.
 - **Several profiles on one setup,** for different uses: *New profile* in the start window, or *Save as new profile* with the profile
   button in the top bar. The first one is called Standard.
-- **The profile button** also updates the profile, changes to another profile or user, and changes the theme. The window is then opened
+- **The profile button** also updates the profile, changes to another profile or user, and changes the theme. After another theme the window is then opened
   again, with the devices.
 - **Closing** asks when settings were changed, except in a profile that is protected.
 - `uv run pyris --rig SETUP --profile USER` (or `USER/PROFILE`) skips the questions.

@@ -103,8 +103,8 @@ class NewUser(QtWidgets.QDialog):
 
     def __init__(self, parent, cfg_path, preview: bool = True):
         super().__init__(parent)
-        self.root, self.preview, self.before = users.folder(cfg_path), preview, theme.worn()
-        self.theme = theme.DEFAULT
+        self.root, self.preview, self.before = users.folder(cfg_path), preview, theme.wearing()
+        self.theme, self.own = theme.DEFAULT, {}  # own: the themes made here, as users.save takes them
         self.setWindowTitle("New user")
         lay = QtWidgets.QVBoxLayout(self)
         lay.setSpacing(SIZE["gap"])
@@ -117,16 +117,15 @@ class NewUser(QtWidgets.QDialog):
         lay.addWidget(problem)
         lay.addWidget(theme.label("Theme, the same on every setup. It can be changed later with the profile button.", wrap=True))
         self.choices, self.sums = {}, {}
-        themes, sums = QtWidgets.QButtonGroup(self), QtWidgets.QButtonGroup(self)
-        for name, t in theme.THEMES.items():
-            b = QtWidgets.QRadioButton(f"{t['title']}: {t['about']}")
-            b.setIcon(theme.theme_icon(name))
-            b.setToolTip("Shows these colours at once, to try them")
-            b.setIconSize(QtCore.QSize(64, 40))
-            b.toggled.connect(lambda on, n=name: on and self._choose(n))
-            self.choices[name] = b
-            themes.addButton(b)
-            lay.addWidget(b)
+        self.theme_group, sums = QtWidgets.QButtonGroup(self), QtWidgets.QButtonGroup(self)
+        self.theme_rows = QtWidgets.QVBoxLayout()
+        lay.addLayout(self.theme_rows)
+        for name in theme.THEMES:
+            self._offer(name)
+        self.make_btn = QtWidgets.QPushButton("Make your own theme…")
+        self.make_btn.setToolTip("Change the colours of the chosen theme and keep them under a name of your own")
+        self.make_btn.clicked.connect(self._make_theme)
+        lay.addLayout(theme.side_by_side((self.make_btn, 0), (QtWidgets.QWidget(), 1)))
         lay.addWidget(theme.label("Checksums show whether a recorded file is still what it was.", wrap=True))
         for kind, words in SUMS.items():
             b = self.sums[kind] = QtWidgets.QRadioButton(f"{checksums.CHOICES[kind]}: {words}")
@@ -147,10 +146,32 @@ class NewUser(QtWidgets.QDialog):
         self.choices[self.theme].setChecked(True)
         self.edit.setFocus()
 
+    def _among(self) -> dict:
+        return {**theme.THEMES, **theme.own(self.own)}
+
+    def _offer(self, name: str) -> None:
+        among = self._among()
+        b = QtWidgets.QRadioButton(f"{theme.title(name, among)}: {among[name]['about']}")
+        b.setIcon(theme.theme_icon(name, among))
+        b.setToolTip("Shows these colours at once, to try them")
+        b.setIconSize(QtCore.QSize(64, 40))
+        b.toggled.connect(lambda on: on and self._choose(name))
+        self.choices[name] = b
+        self.theme_group.addButton(b)
+        self.theme_rows.addWidget(b)
+
+    def _make_theme(self) -> None:
+        from .own_theme import edit_theme
+        made = edit_theme(self, self.own, begin=self.theme)
+        if made:
+            name, self.own = made
+            self._offer(name)
+            self.choices[name].setChecked(True)
+
     def _choose(self, name: str) -> None:
         self.theme = name
         if self.preview:
-            theme.wear(QtWidgets.QApplication.instance(), name)
+            theme.wear(QtWidgets.QApplication.instance(), name, self._among())
 
     def accept(self) -> None:
         if not self.pin.text() or not rights.wrong(self.pin.text()):  # else the reason stands below the field
@@ -160,10 +181,10 @@ class NewUser(QtWidgets.QDialog):
         """The name of the user, who exists then, or an empty text."""
         if self.exec() == QtWidgets.QDialog.DialogCode.Accepted:
             kind = next(k for k, b in self.sums.items() if b.isChecked())
-            users.save(self.edit.text().strip(), self.theme, self.root, kind, pin=self.pin.text() or None)
+            users.save(self.edit.text().strip(), self.theme, self.root, kind, pin=self.pin.text() or None, themes=self.own)
             return self.edit.text().strip()
         if self.preview:
-            theme.wear(QtWidgets.QApplication.instance(), self.before)
+            theme.wear(QtWidgets.QApplication.instance(), *self.before)
         return ""
 
 
@@ -309,7 +330,7 @@ class ProfileDialog(QtWidgets.QDialog):
         here = sorted({p.parent.name for p in users.files_of(self.root / name)} - {"viewer"}, key=str.lower)
         why = rights.why_not(name, self.root)
         self.delete_user_btn.setEnabled(self.delete_user_btn.isEnabled() and not rights.refused(name, self.root))
-        self.user_info.set("idle", f"Theme {theme.THEMES[theme.known(users.theme(name, self.root))]['title']}. "
+        self.user_info.set("idle", f"Theme {theme.title(*theme.of_user(name, self.root))}. "
                            + (f"Profiles on {', '.join(here)}." if here else "No profile on any setup yet.") + (f" {why}" if why else ""))
 
     def _show_nas(self) -> None:
@@ -344,7 +365,7 @@ class ProfileDialog(QtWidgets.QDialog):
             return
         self.user = self._value(self.user_list)
         if self.starting:
-            theme.wear(QtWidgets.QApplication.instance(), users.theme(self.user, self.root))
+            theme.wear(QtWidgets.QApplication.instance(), *theme.of_user(self.user, self.root))
         self._fill(self._usual())
         self._go(1)
 
