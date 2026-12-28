@@ -76,7 +76,7 @@ class MachinePanel(QtWidgets.QWidget):
             box.toggled.connect(self.changed)
             grid.addWidget(box, k // 2, k % 2)
         lay.addLayout(grid)
-        lay.addWidget(theme.label("Data viewer, Recordings, Backup, Channels, Devices and Settings are on every machine.", wrap=True))
+        lay.addWidget(theme.label("Data viewer, Recordings, Channels, Devices and Settings are on every machine.", wrap=True))
         for module in own.get("modules") or self._of_main(about):
             self.boxes[module].setChecked(True)
         self._others(self._here())
