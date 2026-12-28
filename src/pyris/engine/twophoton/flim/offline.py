@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import os
-from dataclasses import fields
+from dataclasses import fields, replace
 from pathlib import Path
+
+import numpy as np
 
 from ..scan import ScanPlan
 from .decay import Clock, arrivals, responses
 from .images import BOARD, Collector, View, joined, masks, pulses_per_pixel
 from .lens import ALL, Lens
 from .ptu import details_of, read_header, read_records
-from .records import Decoder, Placer, raster_of
+from .records import Decoder, Placed, Placer, raster_of
+from .saved import DEPTH, GROUPS, TIME, Course
 
 
 def plan_of(details: dict) -> ScanPlan:
@@ -33,8 +36,9 @@ def boards(path, details: dict) -> list:
 
 
 def load(path, regions=(), layer: int = 0, sine: bool = False, shift_us: float | None = None, progress=lambda share: True, plane: int = ALL,
-         lens: Lens | None = None) -> tuple[View, list]:
-    """(images and decays, calibration of each detector on that day). shift_us, lens: None as it was when it was recorded. plane: with a TAG lens. progress(share) returns False to stop: InterruptedError.
+         lens: Lens | None = None, piece: int | None = None, most: int = 0, only_saved: bool = False) -> tuple[View, list]:
+    """(images and decays, calibration of each detector on that day). shift_us, lens: None as it was when it was recorded. plane: with a TAG lens. piece: only the photons of this depth of a z series, counted
+    through all its stacks. only_saved: only those of images that were saved, not of the time before, between and after them. most: not more than about so many records of each board. info["course"]: the ROIs over time, or over depth (saved.Course). progress(share) returns False to stop: InterruptedError.
     ValueError if the file has no photons that can be placed."""
     files = boards(path, details_of(path))
     details = files[0][1]
@@ -48,23 +52,100 @@ def load(path, regions=(), layer: int = 0, sine: bool = False, shift_us: float |
     inputs = joined([d["inputs"] for _, d in files])
     collector = Collector(plan, Clock(unit["resolution_ps"], 1e9 / unit["sync_hz"], unit["divider"]), inputs,
                           masks(regions, plan) if plan.zoom == 1 else (), None, min(layer, plan.layers - 1), lens, plane)
+    pieces, dark = _pieces(details), int(details.get("dark_frames", 0))
+    if piece is not None and not 0 <= piece < len(pieces):
+        raise ValueError("The file with the photons does not say where this depth is in it.")
+    span = _lines(plan, dark, pieces[piece]) if piece is not None else None
+    course = _Groups(plan, collector, dark, pieces) if piece is None else None
+    edges = np.array([_lines(plan, dark, p) for p in pieces]).ravel() if only_saved and piece is None and pieces else None
     whole, done, placers = max(1, sum(os.path.getsize(p) - read_header(p)[1] for p, _ in files)), 0, []
     for board, (p, d) in enumerate(files):
         placer = Placer(plan, raster, d["unit"], d["unit"]["sync_hz"], arrivals(known, d["inputs"]))
         placers.append(placer)
-        decoder = Decoder()
+        decoder, begin = Decoder(), done
         for records in read_records(p):
             placed = placer.feed(decoder.feed(records))
             if placed is not None:
                 placed.input = placed.input + BOARD * board
+                if span is not None:
+                    placed = _between(placed, *span)
+                elif edges is not None:
+                    placed = _only(placed, np.searchsorted(edges, placed.line, side="right") % 2 == 1)
                 collector.add(placed)
+                if course is not None:
+                    course.add(placed)
             done += records.nbytes
             if not progress(done / whole):
                 raise InterruptedError
+            if span is not None and placed is not None and placed.lines >= span[1] - span[0] or most and done - begin >= most * records.itemsize:
+                break
     view = collector.view()
     if view is None:
         raise ValueError(next((x.problem for x in placers if x.problem), "") or "There are no photons in this file that belong to a line of the scan.")
+    if edges is not None:
+        view.scans = sum(p[1] for p in pieces)
+        view.seconds = view.scans * plan.swept_lines / plan.line_rate_hz
     view.info = {"path": str(path), "layer": collector.layer, "roi": plan.roi, "flyback": plan.flyback_lines, "aspect": plan.aspect,
                  "missed_lines": sum(x.missed for x in placers), "lost": sum(x.lost for x in placers), "plane": plane, "lens": lens,
-                 "pulses_per_pixel": pulses_per_pixel(plan, raster, unit["sync_hz"], view.scans) * (lens.share(plane) if lens else 1.0), "channels": details["channels"]}
+                 "pulses_per_pixel": pulses_per_pixel(plan, raster, unit["sync_hz"], view.scans) * (lens.share(plane) if lens else 1.0), "channels": details["channels"], "course": course and course.made(view)}
     return view, known
+
+
+def _pieces(details: dict) -> list:
+    """[first frame, frames, depth in µm or None] of what was recorded without a break. Empty: the program ended before it could say it."""
+    return [p for p in details.get("segments") or [] if p[1] > 0]
+
+
+def _lines(plan, dark: int, piece) -> tuple[int, int]:
+    """(first line of the scan, the one after the last) of a piece."""
+    return (dark + piece[0]) * plan.swept_lines, (dark + piece[0] + piece[1]) * plan.swept_lines
+
+
+def _between(placed, first: int, last: int):
+    """Only the photons of these lines, which are counted from the first of them on."""
+    out = _only(placed, (placed.line >= first) & (placed.line < last))
+    out.line, out.lines = out.line - first, min(max(placed.lines - first, 0), last - first)
+    return out
+
+
+def _only(placed, use) -> Placed:
+    return replace(placed, **{k: getattr(placed, k)[use] for k in ("pixel", "dtime", "input", "line", "phase") if getattr(placed, k) is not None})
+
+
+class _Groups:
+    """Photons of the ROIs in groups of frames: those of a depth, or as many as give a time course of GROUPS points."""
+
+    def __init__(self, plan, collector, dark: int, pieces: list):
+        self.c, self.plan = collector, plan
+        self.depths = len(pieces) > 1 and pieces[0][2] is not None
+        if not pieces:
+            self.edges = np.zeros(0)
+            return
+        first, end = pieces[0][0], pieces[-1][0] + pieces[-1][1]
+        step = -(-(end - first) // (GROUPS * plan.layers)) * plan.layers
+        starts = [p[0] for p in pieces] if self.depths else list(range(first, end, step))
+        self.edges = (dark + np.array([*starts, end])) * plan.swept_lines  # lines at which a group begins
+        self.x = np.array([p[2] for p in pieces]) if self.depths else (np.array(starts) - first) * plan.swept_lines / plan.line_rate_hz
+        self.sums = np.zeros((3, len(starts), len(collector.detectors), len(collector.regions)))
+
+    def add(self, placed) -> None:
+        if not len(self.edges) or not len(placed.line):
+            return
+        c, n = self.c, len(self.edges) - 1
+        group, row = np.searchsorted(self.edges, placed.line, side="right") - 1, c.row_of[placed.input]
+        use = (group >= 0) & (group < n) & (row >= 0)
+        if c.lens is not None and c.plane != ALL:
+            use &= c.lens.plane_of(placed.phase) == c.plane
+        layer = placed.line // self.plan.swept_lines % self.plan.layers
+        at, d = group * len(c.detectors) + row, placed.dtime
+        for r, (_, of_layer, mask) in enumerate(c.regions):
+            here = use & mask[placed.pixel] & (layer == (c.layer if of_layer is None else of_layer))
+            for k, weights in enumerate((None, c.clock.cos, c.clock.sin)):
+                self.sums[k, :, :, r] += np.bincount(at[here], None if weights is None else weights[d[here]], n * len(c.detectors)).reshape(n, -1)
+
+    def made(self, view) -> Course | None:
+        if len(self.edges) < 3:
+            return None
+        out = Course(self.x, DEPTH if self.depths else TIME, view.names, view.detectors)
+        out.photons, out.sums = self.sums[0], self.sums[1] + 1j * self.sums[2]
+        return out

@@ -93,6 +93,30 @@ Keep the photon rate of each detector below 5 % of the laser pulses (4 million p
 brightest places have more than 10 %. More light makes lifetimes too short. A TimeHarp 260 PICO is blind for 25 ns after each photon.
 How exact a lifetime is depends on the number of photons: about 0.03 ns for 2.6 ns with 18,000 photons.
 
+## Lifetimes in the data viewer
+
+The button **Lifetimes** below the images of the data viewer opens the same window for a recording that is open there. No setup is needed: *Data viewer* in the start window has it too. It is there for
+
+- recordings of pyRIS with their `_photons.ptu` beside the images;
+- files of other programs: `.ptu` (PicoQuant, Leica), `.sdt` (Becker & Hickl) and `.flim` (FLIMage). Their images in the data viewer are the photons of each pixel.
+
+What is different from the live images:
+
+- **Images:** all photons of the recording together, or only those of the image on screen. In a z series that is the depth on screen. For a time series of pyRIS there is only the first choice.
+- **ROIs** are those of the page Data viewer. Change them there; the file is read again. The curve shows the ROI that is chosen in the table over time, or over depth, in at most 400 points.
+- **Calibration:** recordings of pyRIS have theirs in the file. In files of other programs, when the light of a pulse arrives, and how much it is spread, is found by a fit of the
+  whole image. It is less exact than a dye, above all if the decay begins with a very short lifetime, but the same for all ROIs of a file. For exact values open a file of a dye that you
+  know, measured with the same settings, enter its lifetime and press **This is a dye**: it then counts for all files with the same unit, laser, steps of time and channel, until you press **Forget**.
+- **Laser:** some files of Becker & Hickl do not say how often the laser pulses. The window then says which number it takes; correct it if it is wrong.
+- **A part of the period:** some units see only a part of the time between two pulses. Fits and lifetimes count with that, and the curve on which single decays lie is then no half circle.
+- **Save values** writes the photons, the lifetimes and, of the detector that is shown, the fits of all ROIs as .csv.
+- While anything is recorded on this computer, nothing is read or calculated.
+
+Not yet: the depths of a TAG lens (all of them together are shown), ROIs that follow the movement of the animal, and files with only a single decay.
+
+Compared with other programs, with their own examples: the photons of a `.ptu` were the same as with PTU_Reader but for 34 of 722,402. For 110 values of ROIs in a `.flim` recording with two channels the mean arrival times
+follow those of FLIMage; the fitted lifetimes were 0.3 to 0.6 ns shorter, probably because the decays there are not single exponentials and the two programs find the arrival of the light differently.
+
 ## First steps with a real unit
 
 1. Compare the rates of laser pulses and photons in pyRIS with those in the program of PicoQuant.

@@ -382,7 +382,7 @@ def test_without_an_output_there_are_no_rules(make):
 def test_channels_page_of_electrodes(make):
     w = make(ELECTRODES, started_by="here")
     page = w.pages.widget(w.PAGES.index("Channels"))
-    assert page.table.columnCount() == 3 and page.boxes["trigger"].currentText() == "TTL1"
+    assert page.table.columnCount() == 4 and page.table.horizontalHeaderItem(3).text() == "Device" and page.boxes["trigger"].currentText() == "TTL1"
     page.table.item(0, 1).setText("ai0")
     page.apply()
     assert "'ai0' is no input" in page.msg.text()

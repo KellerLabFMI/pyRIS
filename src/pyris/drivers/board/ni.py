@@ -248,7 +248,7 @@ class NiBoard(Board):
                 dw.write_many_sample_port_uint32(np.ascontiguousarray(d, dtype=np.uint32), timeout=10.0)
                 if aw is not None:
                     rows = len(ao_names) - bool(self.focus_line)
-                    a = a[:rows]  # the galvo test also gives a power, which not every rig has
+                    a = a[:rows]  # the function generator also gives a power, which not every rig has
                     if len(a) < rows:  # a run without the laser: its power command stays 0 V
                         a = np.vstack([a, np.zeros((rows - len(a), n))])
                     if self.focus_line:

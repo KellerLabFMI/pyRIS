@@ -13,7 +13,7 @@ from labstyle import SIZE, set_kind
 from . import theme
 
 # The modules of a setup in their usual order. A window has some of them, and its other pages after them
-MODULES = ("Acquire", "Ephys", "Stim", "VR", "Behaviour", "Training", "Record", "Playback", "Recordings", "Backup", "Channels", "Devices", "Settings")
+MODULES = ("Acquire", "Ephys", "Stim", "VR", "Behaviour", "Training", "Record", "Playback", "Recordings", "Channels", "Devices", "Settings")
 LAST = "Quests"  # below all others that can be opened
 AT_THE_BORDER = ("Channels", "Devices", "Settings")  # apart from the others, at the lower border of the window
 TITLES = {"Acquire": "Imaging", "Ephys": "Electrophysiology", "Record": "Auxiliary recorder", "Stim": "Stimulation",

@@ -317,7 +317,7 @@ class Deconvolve:
         elif job.state == "working":
             until = "the plain averages are shown" if len(job.means) == len(job.task.rec.movies) else "the images are as recorded"
             why = f"{self._refused} " if self._refused and not sharp else ""
-            self._say("active", why + f"{'Deconvolving' if sharp else 'Averaging the frames of each depth'}: {100 * job.part:.0f}%. Until then {until}.")
+            self._say("active", why + f"{'Deconvolving' if sharp else 'Averaging the frames of each depth'}: {100 * job.part:.0f} %. Until then {until}.")
         elif self.page.show_images.currentData():
             self._say("idle", f"ΔF/F is shown of the recorded images. Choose Counts to see the {done} ones.")
         elif not sharp:

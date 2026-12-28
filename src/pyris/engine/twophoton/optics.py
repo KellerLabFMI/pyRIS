@@ -7,7 +7,7 @@ Spectra, filters and the file are those of engine/optics.py. Here the light goes
                  x [splitter between the PMTs (transmit or reflect)] x emission filter of PMT k
   opto laser     = a line at laser.wavelength_nm, exciting with one photon
 
-A set-up uses the names of the widefield ones where the part is the same: `main_dichroic` (the primary dichroic) and
+A setup uses the names of the widefield ones where the part is the same: `main_dichroic` (the primary dichroic) and
 `camera_paths` (one per PMT). `main_use` says what the primary dichroic does with the emission, `blocker` is the infrared
 blocking filter, `imaging_nm` a wavelength to plan with (None: the one the laser is set to).
 """
@@ -20,14 +20,14 @@ from dataclasses import dataclass
 import numpy as np
 
 from ..config import has_opto
-from ..optics import WL, Component, _collection, _od, all_dyes, laser_nm, microscope
+from ..optics import WL, Component, _collection, _od, all_dyes, laser_nm, microscope, of_signal
 from .settings import pmt_name
 
 NOT_ENTERED = "Example, filters not entered"
 
 EXAMPLE = {
     "name": NOT_ENTERED,
-    "notes": "Not the filters of this microscope: enter those on the Optics page, then rename the set-up.",
+    "notes": "Not the filters of this microscope: enter those on the Optics page, then rename the setup.",
     "components": [
         {"name": "Primary dichroic 700 LP", "type": "dichroic", "edge": 700, "t_max": 0.95, "od": 2.0, "edge_nm": 10.0},
         {"name": "Infrared blocker 680 SP", "type": "shortpass", "edge": 680, "t_max": 0.95, "od": 6.0, "edge_nm": 8.0},
@@ -100,7 +100,7 @@ def _grade(value: float, good: float, fair: float) -> str:
 
 
 def evaluate(cfg: dict, optics: dict, nm: float) -> dict:
-    """Score the set-up with the imaging laser at nm (0: not known). Same form as the one of the widefield setups."""
+    """Score the setup with the imaging laser at nm (0: not known). Same form as the one of the widefield setups."""
     scope, dyes = microscope(optics), all_dyes(cfg, optics)
     paths = light_paths(cfg, scope)
     sample = optics.get("sample", {})
@@ -115,13 +115,13 @@ def evaluate(cfg: dict, optics: dict, nm: float) -> dict:
     rows, notes, first = [], [], []
     if scope["name"].startswith(NOT_ENTERED):
         first.append(("warning", "These filters are an example, not those of this microscope: enter them on the left, then "
-                                 "rename the set-up."))
+                                 "rename the setup."))
     if not nm:
         notes.append(("warning", "The wavelength of the imaging laser is not known: it is not connected. Enter one to plan with."))
     else:
         t = at(paths.laser, nm)
         if t is not None and scope.get("main_dichroic"):
-            notes.append((_grade(t, 0.85, 0.5), f"Primary dichroic: {100 * t:.0f}% of the {nm:.0f} nm light goes on to the "
+            notes.append((_grade(t, 0.85, 0.5), f"Primary dichroic: {100 * t:.0f} % of the {nm:.0f} nm light goes on to the "
                                                 "sample"))
     for ch in chans:
         det, dye = paths.detection[ch["camera"]], dyes.get(chosen.get(ch["suffix"]) or "")
@@ -136,9 +136,9 @@ def evaluate(cfg: dict, optics: dict, nm: float) -> dict:
                 row["items"].append(("idle", f"Two-photon excitation: no spectrum of {dye.name} here. FPbase has some, or import "
                                              "a CSV with a column 2p."))
             elif exc is not None:
-                row["items"].append((_grade(exc, 0.5, 0.2), f"Two-photon excitation {100 * exc:.0f}% of peak ({nm:.0f} nm, "
+                row["items"].append((_grade(exc, 0.5, 0.2), f"Two-photon excitation {100 * exc:.0f} % of peak ({nm:.0f} nm, "
                                                             f"peak {dye.ex2p_peak:.0f} nm)"))
-            row["items"].append((_grade(col, 0.4, 0.15), f"Collection {100 * col:.0f}% of the emission that the objective "
+            row["items"].append((_grade(col, 0.4, 0.15), f"Collection {100 * col:.0f} % of the emission that the objective "
                                                          f"collects (peak {dye.em_peak:.0f} nm)"))
             for other in present.values():
                 if other.name == dye.name or other.em is None:
@@ -150,7 +150,7 @@ def evaluate(cfg: dict, optics: dict, nm: float) -> dict:
                     x, how = theirs * _collection(other.em, det) / max(exc * col, 1e-12), ""
                 row["crosstalk"][other.name] = x
                 row["items"].append(("ok" if x < 0.05 else "warning" if x < 0.2 else "error",
-                                     f"Crosstalk from {other.name}: {100 * x:.1f}% of this channel's signal{how}"))
+                                     f"Crosstalk from {other.name}: {of_signal(x)}{how}"))
         leak = at(det, nm) if nm else None
         if leak is not None:
             row["laser_leak_od"] = _od(leak)
@@ -167,13 +167,13 @@ def evaluate(cfg: dict, optics: dict, nm: float) -> dict:
         x = excited(opsin)
         if x is not None:
             notes.append(("ok" if x < 0.05 else "warning" if x < 0.2 else "error",
-                          f"{opsin.name} two-photon activation by the imaging laser: {100 * x:.0f}% of peak"))
+                          f"{opsin.name} two-photon activation by the imaging laser: {100 * x:.0f} % of peak"))
         elif opsin.ex2p is None:
             notes.append(("idle", f"Whether the imaging laser drives {opsin.name} cannot be said: there is no two-photon "
                                   "spectrum of it here."))
         if opto_nm:
             a = at(opsin.ex, opto_nm) or 0.0
-            notes.append((_grade(a, 0.5, 0.2), f"{opsin.name} activation by the {opto_nm:.0f} nm laser: {100 * a:.0f}% of peak "
+            notes.append((_grade(a, 0.5, 0.2), f"{opsin.name} activation by the {opto_nm:.0f} nm laser: {100 * a:.0f} % of peak "
                                                f"(peak {opsin.ex_peak:.0f} nm)"))
     if any(d.source.startswith("built-in") for d in (*present.values(), *([opsin] if opsin else []))):
         notes.append(("idle", "Built-in spectra are approximate: published peaks, and for two-photon excitation a rough width. "

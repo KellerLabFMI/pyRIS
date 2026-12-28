@@ -11,10 +11,10 @@ from test_rig_options import config, fake_ni, settle, start  # noqa: F401
 
 from pyris.drivers.board.ni import NiBoard
 from pyris.drivers.board.simulated import SimulatedBoard
-from pyris.engine.board import sine_problem
 from pyris.engine.config import load_config
 from pyris.engine.fiber import protocol as p
 from pyris.engine.fiber.stimulation import pulse_table
+from pyris.engine.function_generator import limits, problem
 from pyris.engine.galvo_steps import Steps, divide
 from pyris.engine.opto import OptoPlan, OptoTarget, StimEvent, expand
 from pyris.engine.timing import AcqParams, Roi, SensorModel, solve
@@ -201,9 +201,11 @@ def test_the_board_from_opening_to_closing():
     b.run(pulse_generator(c, b.lines, 0.01, (-6.0, 0.0), 1.0))  # from where it was aimed by hand
     b._thread.join(20)
     assert b.error is None and b.at == b.park
-    b.set_static(sweep={"axes": {"x": True}, "amplitude_v": 5.0, "hz": 20.0})
+    b.set_static(waves={"galvo:x": {"shape": "sine", "amplitude_v": 5.0, "hz": 20.0}})
     time.sleep(0.05)
-    b.set_static(sweep={"axes": {"x": False}, "amplitude_v": 5.0, "hz": 20.0})
+    b.set_static(waves={"galvo:x": {"shape": "square", "amplitude_v": 1.0, "hz": 20.0}})  # its jumps are as long as the largest step
+    time.sleep(0.05)
+    b.set_static(waves={"galvo:x": None})
     gen = Generator(schedule(), b.lines, None, park_v=b.park)  # live view, stopped at a place far from the park position
     gen.by_hand = (-7.0, -7.0, True)
     b.run(gen)
@@ -233,9 +235,11 @@ def test_a_board_without_a_limit_moves_as_before():
     assert b.steps is None and b.seen == [(False, 8.0, 8.0), (True, -5.0, 1.0), (False, 8.0, 8.0)]
 
 
-def test_sine():
-    c = cfg_with(0.01)
-    assert not sine_problem(c, 1.0, 10.0) and "largest step" in sine_problem(c, 5.0, 100.0)
+def test_waves_of_the_function_generator():
+    def refused(step_v, shape, amplitude_v, hz):
+        return problem({"shape": shape, "amplitude_v": amplitude_v, "hz": hz}, limits(cfg_with(step_v), "galvo:x", {}))
+    assert not refused(0.01, "sine", 1.0, 10.0) and "largest step" in refused(0.01, "sine", 5.0, 100.0)
+    assert not refused(2.0, "square", 1.0, 10.0) and "largest step" in refused(2.0, "square", 1.1, 10.0)
 
 
 def test_ni_board_measures_where_the_mirrors_are(fake_ni, monkeypatch):  # noqa: F811

@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import copy
 import time
+from html import escape
 
 import pyqtgraph as pg
-from PySide6 import QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, icon, plot_pen, set_kind
 
@@ -27,6 +28,7 @@ from ..borders import SIDE, Borders
 from ..detach import seen
 from ..limit_tip import LimitTip
 from ..log_panel import LogPanel
+from ..plots import name_beside
 from ..recording_list import RecordingsPanel
 from ..sensory_page import SensoryPage
 from ..settings_page import RESTART, SettingsPage, _Field as F, nwb_file, own_ending
@@ -47,6 +49,7 @@ ENCODER = [("off", "Not used"), ("position", "All counts together"), ("displacem
 CAMERA = [("off", "None"), ("recording", "In each recording"), ("always", "All the time")]
 COPY = [("none", "Nowhere"), *((o, o) for o in ("DIO0", "DIO1", "DIO2", "DO0", "DO1", "DO2", "DO3"))]
 RATE = ("analog_in", "sample_rate_hz")
+NAMES_PX, TWO_LINES = 130, 12  # room for the names of the signals; with more of them each has one line
 FILES_FOLLOW = ("No limit of its own for the length of a file: a new one begins with each file of the main program. The limit is set there "
                 "(Settings, Storage, Limit the length of a file).")
 
@@ -254,7 +257,7 @@ class AuxRecWindow(BaseWindow):
         before = (QtWidgets.QWidget(), self.ephys) if host is None else ()  # images: never on this computer, so the page is empty and locked
         self.behaviour, self.sensory = (BehaviourPage(self), SensoryPage(self, self.stim)) if host is None else (None, None)
         self.vr = self.sensory and self.sensory.vr
-        self.channels = ChannelsPage(engine, self._channels_changed)
+        self.channels = ChannelsPage(engine, self._channels_changed, own_page=host is None)
         own = (self.behaviour, self.stim, self.sensory, self.training, self.channels) if host is None else (self.stim, self.log)
         for w in (*before, page, *own, self.settings):
             self.pages.addWidget(w)
@@ -373,11 +376,11 @@ class AuxRecWindow(BaseWindow):
         self.graphs.setVisible(bool(self.shown))
         for row, k in enumerate(self.shown):
             c = self.cfg["channels"][k]
-            p = self.graphs.addPlot(row=2 * row + 1, col=0)
-            words = f"{START_IN} ({c['name']})" if c["name"] == self.cfg["trigger"]["channel"] else c["name"]
+            p = self.graphs.addPlot(row=row, col=1)
+            words = [START_IN, c["name"]] if c["name"] == self.cfg["trigger"]["channel"] else [c["name"]]
             if not saves(self.cfg, c):
-                words += ", not saved"
-            self.graphs.addLabel(words, row=2 * row, col=0, justify="left")
+                words.append("not saved")
+            self._name(self.graphs, row, words, len(self.shown) <= TWO_LINES)
             p.setMouseEnabled(x=False, y=False)
             p.setMenuEnabled(False)
             p.hideButtons()
@@ -390,6 +393,20 @@ class AuxRecWindow(BaseWindow):
             line = p.plot(pen=plot_pen(k), skipFiniteCheck=True)
             line.setDownsampling(auto=True, method="peak")
             self.lines.append((p, line))
+        self._room_for_names(self.graphs)
+
+    def _name(self, graphs, row: int, words: list, two_lines: bool = True) -> None:
+        """What is drawn, beside its plot: the height is for the signal. two_lines: the first of the words, and below it the others."""
+        lines = [words[0], ", ".join(words[1:])] if two_lines and len(words) > 1 else [", ".join(words)]
+        short = self.fontMetrics().elidedText
+        name_beside(graphs, row, "<br>".join(escape(short(w, QtCore.Qt.TextElideMode.ElideRight, NAMES_PX)) for w in lines), ", ".join(words))
+
+    @staticmethod
+    def _room_for_names(graphs) -> None:
+        lay = graphs.ci.layout
+        lay.setColumnFixedWidth(0, NAMES_PX)
+        lay.setHorizontalSpacing(4)
+        lay.setVerticalSpacing(4)
 
     def _check(self, cfg: dict) -> None:
         """Of the settings, before they are saved. What another board can do is only known once it is connected."""

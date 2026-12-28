@@ -16,7 +16,7 @@ from itertools import zip_longest
 import numpy as np
 
 from . import focus as focus_mod
-from .config import START_OUT, board_simulated, camera_timed, leds_apart, plays_opto, stands_in
+from .config import START_OUT, board_simulated, camera_timed, leds_apart, own_outputs, plays_opto, stands_in
 from .galvo_steps import HandMoves, Steps, divide
 from .opto import PulseTable
 from .timing import Schedule, rest_ticks
@@ -55,6 +55,7 @@ class OutputLines:
     recording: int | None = None  # start trigger for the auxiliary recorder
     # shutters: name -> {"bit", "mode" (auto | manual), "covers" [led:j | laser], "open_ms"}
     shutters: dict = field(default_factory=dict)
+    own: dict = field(default_factory=dict)  # key of Engine.outputs() -> (name, bit), those that the user has added: low, but for a test by hand
 
     def shutter_word(self, names) -> int:
         w = 0
@@ -84,6 +85,7 @@ class OutputLines:
         named += [("laser", self.laser), ("frame marker", self.marker), ("acquisition active", self.active),
                   (START_OUT, self.recording)]
         named += [(f"shutter {n}", sh["bit"]) for n, sh in self.shutters.items()]
+        named += self.own.values()
         for name, bit in named:
             if bit is None:
                 continue
@@ -104,7 +106,7 @@ class OutputLines:
 
     def _stand_in(self, cfg: dict) -> None:
         """Camera, LED or laser whose line nobody has entered take a free one, or nothing would be seen (config.stands_in)."""
-        used = {self.laser, self.marker, self.active, self.recording, *self.camera_trigger, *self.led, *(s["bit"] for s in self.shutters.values())}
+        used = {self.laser, self.marker, self.active, self.recording, *self.camera_trigger, *self.led, *(s["bit"] for s in self.shutters.values()), *(bit for _, bit in self.own.values())}
         free = (b for b in range(32) if b not in used)
         if not camera_timed(cfg):
             self.camera_trigger = [next(free) if b is None and c.get("installed", True) else b
@@ -127,6 +129,7 @@ class OutputLines:
             active=line_bit(b.get("acquisition_active_line", "")),
             recording=line_bit(b.get("recording_trigger_line", "")),
             shutters=shutters_from_config(cfg),
+            own={f"extra_outputs.{k}.line": (o["name"], line_bit(o["line"])) for k, o in own_outputs(cfg).items()},
         )
 
 
@@ -425,30 +428,6 @@ def pulse_generator(cfg: dict, lines: OutputLines, seconds: float, galvo_v=None,
                        before if power_analog else np.zeros(0, dtype=np.int64),
                        np.array([power_mw]) if power_analog else np.zeros(0), [], [])
     return Generator(s, lines, 1, table, park_v=park, power_analog=power_analog)
-
-
-class SineGenerator:
-    """Test of the galvos: a sine on one or both axes, forever, while the digital outputs stay as they are.
-    An axis that is not tested waits at the centre."""
-
-    total_ticks = None
-    follows, camera_waits, focus = None, False, None
-    preroll = 0
-    manual_shutter_word = 0  # part of word
-
-    def __init__(self, rate: float, word: int, center_v, axes: dict, amplitude_v: float, hz: float,
-                 power_v: float | None = None):
-        self.s = Schedule("test", rate, 1, 1, 0, 1)
-        self.rate, self.word, self.center, self.axes = rate, int(word), center_v, axes
-        self.amplitude, self.hz, self.power_v = float(amplitude_v), float(hz), power_v
-
-    def chunk(self, start: int, n: int) -> tuple[np.ndarray, np.ndarray]:
-        t = np.arange(start, start + n, dtype=np.int64) / self.rate
-        wave = self.amplitude * np.sin(2 * np.pi * np.mod(t * self.hz, 1.0))
-        ao = [c + (wave if self.axes.get(a) else np.zeros(n)) for a, c in zip("xy", self.center)]
-        if self.power_v is not None:
-            ao.append(np.full(n, float(self.power_v)))
-        return np.full(n, self.word, dtype=np.uint32), np.array(ao, dtype=np.float64)
 
 
 def steps_time(steps: Steps | None, volts) -> int:

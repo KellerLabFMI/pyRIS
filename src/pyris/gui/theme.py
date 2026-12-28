@@ -382,6 +382,40 @@ class ShortCombo(QtWidgets.QComboBox):
         p.drawControl(QtWidgets.QStyle.ControlElement.CE_ComboBoxLabel, opt)
 
 
+class Tabs(QtWidgets.QTabBar):
+    """The views of a page. The chosen one is written in bold (labstyle), for which Qt leaves no room: here every tab is as wide as it is in bold,
+    so that none is cut and none moves with a click. One that cannot be opened is fainter."""
+
+    FAINT = 0.55  # how much of the background is over a tab that cannot be opened
+
+    def __init__(self, *words: str):
+        super().__init__()
+        self.setDrawBase(False)
+        self.setExpanding(False)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed)
+        for w in words:
+            self.addTab(w)
+
+    def tabSizeHint(self, k: int) -> QtCore.QSize:
+        size, bold = super().tabSizeHint(k), self.font()
+        bold.setWeight(QtGui.QFont.Weight.DemiBold)
+        words = max(m.horizontalAdvance(self.tabText(k)) for m in (self.fontMetrics(), QtGui.QFontMetrics(bold)))
+        picture = 0 if self.tabIcon(k).isNull() else self.iconSize().width() + 4
+        return QtCore.QSize(words + 2 * SIZE["padding"] + 4 + picture, size.height())  # the padding is that of the style sheet
+
+    def minimumTabSizeHint(self, k: int) -> QtCore.QSize:
+        return self.tabSizeHint(k)
+
+    def paintEvent(self, ev):
+        super().paintEvent(ev)
+        locked = [k for k in range(self.count()) if not self.isTabEnabled(k)]
+        if locked:
+            p, over = QtGui.QPainter(self), QtGui.QColor(COLOR["window"])
+            over.setAlphaF(self.FAINT)
+            for k in locked:
+                p.fillRect(self.tabRect(k), over)
+
+
 class PathEdit(QtWidgets.QLineEdit):
     """A line edit for long paths: while it is not edited a path that does not fit ends in an ellipsis,
     and the whole path is the tooltip."""
