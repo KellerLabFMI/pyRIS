@@ -218,11 +218,8 @@ class LocationsPanel(theme.Panel):
             self.edited.emit()
 
     def _may_delete(self, place) -> bool:
-        words = (f"pyRIS recommends: delete {place.name} only if nobody needs it any more.\n\nWhy: its position is then gone from the list, "
-                 "and this cannot be undone.")
-        if self.engine.mouse.mouse:
-            words += " Files of earlier sessions stay as they are."
-        return go_on(self, "Delete saved location?", f"{words}\n\nCancel: {place.name} stays.", "Delete")
+        kept = " Files of earlier sessions stay." if self.engine.mouse.mouse else ""
+        return go_on(self, "Delete saved location?", f"Recommended only if nobody needs {place.name} any more.\n\nThis cannot be undone.{kept}", "Delete")
 
     @staticmethod
     def _has_image(place) -> bool:
@@ -231,14 +228,12 @@ class LocationsPanel(theme.Panel):
     def _may_replace(self, place) -> bool:
         name = place.name
         if self._has_image(place):
-            words = (f"pyRIS recommends: keep the original reference image of {name}.\n\nWhy: every search compares with it. If the live image is not exactly {name}, "
-                     f"the wrong place is found from then on.\n\nReplace reference: the live image becomes the reference of {name}, and the present position of the "
-                     "stage its saved position. The old image file stays on the disk.")
+            words, yes = (f"Recommended: keep the original reference image of {name}.\n\nEvery search compares with it. Replace it only if the live image is exactly "
+                          f"{name}. Its position changes too."), "Replace reference"
         else:
-            words = (f"pyRIS recommends: do this only if the live image clearly shows {name}.\n\nWhy: {name} has no reference image yet, and every search compares with "
-                     "it.\n\nAdd reference: the live image becomes the reference, and the present position of the stage the saved position.")
-        return go_on(self, "Reference image of the saved location", f"{words}\n\nCancel: {name} stays as it is.",
-                     "Replace reference" if self._has_image(place) else "Add reference")
+            words, yes = (f"Recommended only if the live image clearly shows {name}.\n\nEvery search will compare with this image. "
+                          "The position changes too."), "Add reference"
+        return go_on(self, "Reference image of the saved location", words, yes)
 
     # ------------------------------------------------------------------ the reference
     def _refer_to(self, place, again: bool = False):

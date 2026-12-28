@@ -202,7 +202,7 @@ def test_locations_without_a_mouse_have_images_too(twophoton_window, monkeypatch
     asks, answers = [], [False, True]
     monkeypatch.setattr(find_panel, "go_on", lambda parent, title, words, yes: asks.append(words) or answers.pop(0))
     w.find.here.click()
-    assert [x.at for x in e.map.locations] == before and "x +7.0 µm" in asks[0] and asks[0].startswith("pyRIS recommends: Cancel, and press Measure shift") and "are replaced" in asks[0]
+    assert [x.at for x in e.map.locations] == before and "x +7.0 µm" in asks[0] and asks[0].startswith("Recommended: Cancel, and press Measure shift") and "are kept" in asks[0]
     assert [x.at for x in type(e.map).load(e.map.path).locations] == before
     w.find.here.click()
     assert len(asks) == 2

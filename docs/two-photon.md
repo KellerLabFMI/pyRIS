@@ -370,8 +370,8 @@ To compare by eye:
 not move the stage, the values and arrows say how far to move it by hand.
 
 **Unless they are outdated.** A saved location is an image and the numbers of the stage. The image shows the place in the tissue; the numbers
-fit only as long as nothing has shifted. pyRIS therefore asks whether to update them. The question begins with what pyRIS recommends, then says why,
-with the numbers, and what each button does. *Cancel* leaves all as it was.
+fit only as long as nothing has shifted. pyRIS therefore asks whether to update them. The question says what pyRIS recommends, why, and
+what is kept. *Cancel* leaves all as it was.
 
 - *Measure shift* found the location clearly, but not where it was saved: the tissue has drifted, or the mouse has slipped or was mounted again.
   It asks from 2 µm in x and y, 3 µm in z or 0.5° on; less may be the error of the measurement. After the mouse was mounted again it always asks.

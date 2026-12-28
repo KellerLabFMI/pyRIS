@@ -587,7 +587,7 @@ def test_window(start, app, monkeypatch, tmp_path):
         monkeypatch.setattr(locations_panel, "go_on", lambda parent, title, words, yes: said_first.append(words) or len(said_first) > 1)
         w.locations.save.click()
         assert e.map.locations[0].kept["reference"] == before and w.locations._then is None  # the answer was no
-        assert said_first[0].startswith("pyRIS recommends: keep the original reference image of Origin")
+        assert said_first[0].startswith("Recommended: keep the original reference image of Origin")
         w.locations.save.click()
         saved()
         assert e.map.locations[0].kept["reference"] != before and len(e.map.locations) == 2 and "rois" not in e.map.locations[0].kept
@@ -627,8 +627,8 @@ def test_window(start, app, monkeypatch, tmp_path):
             w.find.update_state()
             wait(lambda: e.finder.proposed is None and not w.find._asking)
         measured()
-        assert len(asks) == 1 and "x +30.0 µm" in asks[0] and "original reference images are kept" in asks[0] and "earlier sessions" in asks[0]
-        assert asks[0].startswith("pyRIS recommends: update all 3 saved locations.") and "mounted again" in asks[0] and "similarity 86 %" in asks[0]
+        assert len(asks) == 1 and "x +30.0 µm" in asks[0] and "original reference images are kept" in asks[0]
+        assert asks[0].startswith("Recommended: update all 3 saved locations.") and "mounted again" in asks[0] and "86 %" in asks[0]
         assert e.mouse.hold and [x.at for x in e.map.locations] == kept
         measured()
         assert len(asks) == 2 and not e.mouse.hold and [x.at["x"] - k["x"] for x, k in zip(e.map.locations, kept)] == pytest.approx([30] * 3)

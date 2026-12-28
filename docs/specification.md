@@ -1644,7 +1644,7 @@ not hit the button that comes in its place. Its image is what *Find reference*, 
   records, whose path is in `stage.yaml` (`kept`). Without Live a location of the setup is saved without an image. While the stage is at the chosen location
   (within 5 µm) the button is *Replace reference* (without an image yet: *Add reference*) and
   replaces only its image and its position. It asks first, as deleting a
-  location does. Each of these questions begins with what pyRIS recommends, then why, then what the buttons do.
+  location does. Each of these questions says in a few lines what pyRIS recommends and why.
 - *Load* shows everything that was saved with a recording; its cross goes back to the own list. In it only recordings have an image of their own: for the other
   places that of the file stays the reference.
 - *Here it is* moves all locations of the list, also those of the setup without a mouse. A warning says before by how much (`Finder.here`), and Cancel is

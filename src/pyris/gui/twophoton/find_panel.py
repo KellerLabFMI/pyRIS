@@ -184,24 +184,18 @@ class FindPanel(theme.Fold):
             self._asking = False
 
     def _may_change(self, shift) -> bool:
-        """First what pyRIS recommends, then why, then what each button does."""
-        m, name, n = self.engine.mouse, shift.place.name, len(self.engine.map.locations)
-        which = f"all {n} saved locations" if n > 1 else "the saved location"
-        yes = "Update all" if n > 1 else "Update"
+        """What pyRIS recommends, why, and what is kept. Short: it is read while an animal waits."""
+        name, n = shift.place.name, len(self.engine.map.locations)
         off = ", ".join(f"{a} {signed(v)} µm" for a, v in shift.by.items()) + (f", turned {signed(shift.turn)}°" if abs(shift.turn) >= SMALL_UM else "")
         if shift.score is None:
-            words = (f"pyRIS recommends: Cancel, and press Measure shift first.\n\nWhy: the stage is {shift.far:.0f} µm from where {name} was saved ({off}), "
-                     f"and pyRIS has not compared the images here. It cannot tell whether this is {name}.")
+            words = ("Recommended: Cancel, and press Measure shift first.\n\n"
+                     f"The images were not compared here, {shift.far:.0f} µm from where {name} was saved ({off}).")
         else:
-            since = "The mouse was mounted again" if m.hold else "The tissue, the mouse or the stage has shifted"
-            words = (f"pyRIS recommends: update {which}.\n\nWhy: the image of {name} matches clearly (similarity {100 * shift.score:.0f} %), but {shift.far:.0f} µm from "
-                     f"where it was saved ({off}). {since}, so the saved positions are outdated.")
-        words += f"\n\n{yes}: only the positions change, so that Go to fits again. The original reference images are kept. " + (
-            "So are the files of earlier sessions." if m.mouse else "The old positions are replaced.")
-        words += "\n\nCancel: nothing saved changes. " + (
-            "Go to stays off until a location is found." if m.hold else f"Go to still leads to the old position of {name}.")
-        words += f"\n\nTo replace the reference image too: update, go to {name}, then press Replace reference."
-        return go_on(self, "Update saved locations?", words, yes)
+            why = "the mouse was mounted again" if self.engine.mouse.hold else "the tissue, mouse or stage has shifted"
+            words = (f"Recommended: update {f'all {n} saved locations' if n > 1 else 'the saved location'}.\n\n"
+                     f"{name} matches clearly ({100 * shift.score:.0f} %), but {shift.far:.0f} µm from where it was saved ({off}): {why}.")
+        return go_on(self, "Update saved locations?", f"{words}\n\nOnly positions change. The original reference images are kept.",
+                     "Update all" if n > 1 else "Update")
 
     def update_state(self):
         f, ref = self.finder, self.engine.reference
