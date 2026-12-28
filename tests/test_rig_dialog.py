@@ -263,7 +263,10 @@ def test_a_listener_is_offered_only_the_modules_that_are_free(folder, app, tmp_p
     assert again.listener and again.number.value() == 2 and again.modules() == ["auxrec"] and again.wrong() == ""
 
 
-def test_a_main_machine_in_a_room(folder, app):
+def test_a_main_machine_in_a_room(folder, app, private_settings):
+    file = private_settings / "pyris" / "rigs" / "lab.yaml"
+    file.parent.mkdir(parents=True)
+    file.write_text("rooms: {surgery: Surgery}\n", encoding="utf-8")
     d = RigDialog()
     d.engine_box.setCurrentIndex(d.engine_box.findData("widefield"))
     d.name_edit.setText("surgery-wf")
