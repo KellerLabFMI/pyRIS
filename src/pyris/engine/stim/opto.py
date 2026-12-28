@@ -19,7 +19,7 @@ from .pattern import MOST_PULSES, Timing
 from .sound import numbers
 
 if TYPE_CHECKING:  # see pattern.py
-    import numpy as np
+    pass
 
 TRAINS, TRIALS = "trains", "trials"
 KINDS = ("alone", "with", "before", "mismatch")  # light alone, with a mismatch, before a mismatch; a mismatch without light
@@ -203,7 +203,7 @@ class Opto(Module):
         all_of = {"trigger": light[True], "control": light[False], "mismatch": mismatch}
         return {signal: tuple(np.concatenate(x) for x in zip(*pairs)) for signal, pairs in all_of.items() if pairs}
 
-    def forms(self, s):
+    def forms(self, s, rate=None):
         if not self._graded(s):
             return {}
         return {"trigger": tuple((_light(0, t.seconds, t.hz, float(s["pulse_ms"])).bursts_per_train, "square", float(s["full_v"]) * t.power / 100)

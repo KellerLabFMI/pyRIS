@@ -252,6 +252,7 @@ class Shelf:
         self.error = ""  # why the last quest could not be written
         self.saved: Quest | None = None  # the last one that was written
         self.times = 0  # that something was found or written
+        self._again = False
         self._thread: threading.Thread | None = None
 
     @property
@@ -266,7 +267,8 @@ class Shelf:
         return True
 
     def look(self) -> None:
-        """Returns at once."""
+        """Returns at once. While it looks already, it does so once more afterwards: what is new may be where it has been."""
+        self._again = self.busy
         self._start(self._look)
 
     def save(self, q: Quest, new: bool, code=()) -> bool:
@@ -275,13 +277,17 @@ class Shelf:
         return self._start(lambda: self._save(q, new, code))
 
     def _look(self) -> None:
-        try:
-            found = all_of(self.folder)
-        except OSError:  # those that were found before stay; the page says it as soon as one is chosen
-            return
-        if found != (self.quests, self.wrong):
-            self.quests, self.wrong = found
-            self.times += 1
+        while True:
+            self._again = False
+            try:
+                found = all_of(self.folder)
+            except OSError:  # those that were found before stay; the page says it as soon as one is chosen
+                return
+            if found != (self.quests, self.wrong):
+                self.quests, self.wrong = found
+                self.times += 1
+            if not self._again or self.rests():
+                return
 
     def _save(self, q: Quest, new: bool, code) -> None:
         try:

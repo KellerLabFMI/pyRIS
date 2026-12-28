@@ -71,9 +71,8 @@ class Program:
 
 
 @pytest.fixture
-def program(tmp_path, monkeypatch):
-    monkeypatch.setattr(alone, "FOLDER", tmp_path / "pyris_alone")
-    env = {**os.environ, "TMPDIR": str(tmp_path), "TEMP": str(tmp_path), "TMP": str(tmp_path)}
+def program(tmp_path, own_marks):
+    env = own_marks
     env.pop(alone.WINDOW, None)
     made = []
 

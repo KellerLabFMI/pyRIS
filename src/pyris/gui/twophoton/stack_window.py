@@ -116,6 +116,7 @@ class _Painter:
                     if picture is not None:
                         with self._lock:
                             self._got = (picture, *want, self.scene)
+                self.error = ""
             except Exception as error:  # a file that another start has just replaced
                 self.error = str(error)
             self.since = None
@@ -764,7 +765,7 @@ class StackWindow(QtWidgets.QWidget):
                 self._start(False)
 
     def _forget(self):
-        self.whole.close()
+        self.whole.close(self._saving)
         self._forget_one()
         self.everything.setChecked(True)
         self._shown, self._seen, self._chosen, self._note, self._again = None, None, 0, ("", ""), False
@@ -783,7 +784,7 @@ class StackWindow(QtWidgets.QWidget):
         return self.only.isChecked() and not self._alone
 
     def _forget_one(self):
-        self.one.close()
+        self.one.close(self._saving)
         self._alone, self._picked, self._way, self._before, self._follows, self._begun = False, [], {}, [], False, {}
         self._mark()
 
@@ -1222,6 +1223,8 @@ class StackWindow(QtWidgets.QWidget):
             self.status.set("busy", reconstruct.WORDS[job.step])
         elif job.error:
             self.status.set("error", job.error)
+        elif self.painter.error:
+            self.status.set("error", self.painter.error)
         elif self._note[1]:
             self.status.set(*self._note)
         elif self.solid and (since := self.painter.since) is not None and time.monotonic() - since > SOON_S:
@@ -1389,6 +1392,7 @@ class StackWindow(QtWidgets.QWidget):
                 self._note = "ok", f"Saved in {reconstruct.save(folder, to, plan, result, lambda: self.waits() and not self._ends)}"
             except Exception as error:
                 self._note = "error", f"Not saved: {error}"
+                self.engine._msg(f"3D view of {rec.base} not saved: {error}", "ERROR")  # the window may be closed, or show another recording
         self._note = "busy", "Saving"
         self._saving = threading.Thread(target=run, name="save 3D", daemon=True)
         self._saving.start()

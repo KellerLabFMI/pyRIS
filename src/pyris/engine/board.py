@@ -261,8 +261,18 @@ class Board(Driver):
         A galvo ("galvo:x", "galvo:y") moves as soon as it has one, and aiming the galvos (galvo) ends that."""
         if self.running and not self.sweeping:
             raise RuntimeError("Stop the acquisition first.")
+        # all is checked before anything changes: what was refused must not come with the next command
+        if galvo is not None:
+            galvo = float(galvo[0]), float(galvo[1])
+            if not all(abs(v) <= self.limit for v in galvo):  # nor what is not a number
+                raise ValueError(f"Galvo position {galvo[0]:.3f}, {galvo[1]:.3f} V is outside ±{self.limit} V.")
+        for key in tests or {}:
+            if key not in hand_outputs(self.lines):
+                raise ValueError(f"No output called {key}.")
+        self._check_shutters(shutters or {})
+        power_v = float(power_v or 0.0)
         now = {}
-        for key, wave in (waves or {}).items():  # all are looked at before one is taken
+        for key, wave in (waves or {}).items():
             if not key.startswith("galvo:") and self._bit(key) is None:
                 raise ValueError(f"No output called {key}.")
             if wave is not None:
@@ -280,20 +290,13 @@ class Board(Driver):
         if laser is not None:
             self.static["laser"] = bool(laser)
         if galvo is not None:
-            x, y = float(galvo[0]), float(galvo[1])
-            if not (abs(x) <= self.limit and abs(y) <= self.limit):  # nor what is not a number
-                raise ValueError(f"Galvo position {x:.3f}, {y:.3f} V is outside ±{self.limit} V.")
-            self.static["galvo"] = (x, y)
+            self.static["galvo"] = galvo
             self.static["waves"] = {k: w for k, w in self.static["waves"].items() if not k.startswith("galvo:")}
-        for key, on in (tests or {}).items():
-            if key not in hand_outputs(self.lines):
-                raise ValueError(f"No output called {key}.")
-            self.static["tests"][key] = bool(on)
-        for name, on in (shutters or {}).items():
-            self._set_shutter(name, on)
+        self.static["tests"].update({key: bool(on) for key, on in (tests or {}).items()})
+        self.static["shutters"].update({name: bool(on) for name, on in (shutters or {}).items()})
         self._end_waves()
         if laser is not None or not self.static["laser"]:
-            self.static["power_v"] = float(power_v or 0.0) if self.static["laser"] else 0.0
+            self.static["power_v"] = power_v if self.static["laser"] else 0.0
         self._apply_static()
 
     def _apply_static(self) -> None:
@@ -344,8 +347,8 @@ class Board(Driver):
     def set_shutters(self, states: dict) -> None:
         """Open (True) or close manual shutters. While a run plays, the change reaches the outputs
         with the next chunk of samples written to the board (within board.buffer_s)."""
-        for name, on in states.items():
-            self._set_shutter(name, on)
+        self._check_shutters(states)
+        self.static["shutters"].update({name: bool(on) for name, on in states.items()})
         self._end_waves()
         if self.running and not self.sweeping and self._gen is not None:
             self._gen.manual_shutter_word = self.lines.shutter_word(
@@ -353,13 +356,13 @@ class Board(Driver):
         else:
             self._apply_static()
 
-    def _set_shutter(self, name: str, on) -> None:
-        sh = self.lines.shutters.get(name)
-        if sh is None:
-            raise ValueError(f"No shutter called {name}.")
-        if sh["mode"] != "manual":
-            raise ValueError(f"Shutter {name} opens automatically during acquisition.")
-        self.static["shutters"][name] = bool(on)
+    def _check_shutters(self, names) -> None:
+        for name in names:
+            sh = self.lines.shutters.get(name)
+            if sh is None:
+                raise ValueError(f"No shutter called {name}.")
+            if sh["mode"] != "manual":
+                raise ValueError(f"Shutter {name} opens automatically during acquisition.")
 
     def _end_waves(self) -> None:
         """What was switched off is steady when it is switched on again, also from another page."""

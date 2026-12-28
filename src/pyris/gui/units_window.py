@@ -11,7 +11,7 @@ import math
 
 from PySide6 import QtCore, QtWidgets
 
-from ..engine import profiles, users
+from ..engine import journal, profiles, users
 from ..engine.config import load_config, top_count
 from ..engine.engine import Engine
 from ..engine.files import camera_folder, check_disks, recording_folders, records_folder, shared_drives
@@ -360,6 +360,9 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
     def _profile_of(self, user: str | None, path) -> str:
         if user is None:
             return profiles.last_used(path)
+        if user and not profiles.last_of(user, path) and (why := profiles.why_not(user, path)):
+            journal.write("INFO", f"{path.parent.name}: opened with the settings of the setup. {why}")
+            return ""
         try:
             return profiles.last_of(user, path) or (profiles.create(user, path) if user else "")
         except (OSError, ValueError) as error:
@@ -478,6 +481,7 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
             if StopDialog(done, self, words).exec() != QtWidgets.QDialog.DialogCode.Accepted:
                 return
         for w in wins.values():
+            w.nothing_waits()
             if w.engine.state != "idle":
                 w.engine.stop()
                 w.engine.make_safe()

@@ -1,6 +1,7 @@
 """The page Sensory stimuli: the VR controller, sound and the air puff, apart from what acts directly on the brain (gui/sensory_page.py)."""
 
 import pytest
+from PySide6 import QtWidgets
 from test_all_pages import opened  # noqa: F401
 
 from pyris.engine.stim.modules import MODULES
@@ -54,6 +55,7 @@ def test_each_module_is_on_one_page(opened, monkeypatch, tmp_path):  # noqa: F81
     assert menu(sensory) == ["Make my own\u2026"]
     sensory.new_module()
     light = sensory.shown
+    QtWidgets.QApplication.processEvents()  # a new button is shown by its layout
     assert not sensory._list_refused and light != "sound"
     QtWidgets.QApplication.processEvents()  # the list shows its new buttons once they have their places
     assert sensory.keys == ["sound", light] and sensory.off_btns[light].isVisible() and sensory.off_btns["sound"].isHidden() and light not in brain._listed()

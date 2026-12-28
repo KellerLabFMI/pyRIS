@@ -462,9 +462,15 @@ def run(source: Source, folder: str, networks: tuple, news, scratch: str | None 
 
         def step(words):
             news.put(("step", words))
+        told = set()
+
+        def warn(words):
+            if words not in told:
+                told.add(words)
+                news.put(("warn", words))
         if quest is not None:
             from . import own, own_making
-            made, most = own_making.questions(source, networks, _known(folder, source), step, quest, own.load(quest, allowed=True)), own_making.EACH
+            made, most = own_making.questions(source, networks, _known(folder, source), step, quest, own.load(quest, allowed=True), warn), own_making.EACH
         else:
             made, most = MAKE[source.game](source, networks, _known(folder, source), step, **({"long": True} if long else {})), EACH
         for q in made:

@@ -199,6 +199,54 @@ def check_folders(folders, seconds: float | None = None, meanwhile=None) -> str 
     return None
 
 
+class SavedLater:
+    """The details of the finished files of a recording that goes on. They are saved by look(), which poll() calls, once their folders have answered: a
+    file server that hangs or is gone for a while must neither hold the program nor end the recording. What is left is saved after the recording."""
+    AGAIN_S = 10.0
+
+    def __init__(self, save, say):
+        """save(part); say(text): once for each time that it does not work."""
+        self.save, self.say = save, say
+        self._waiting: list[tuple] = []  # (part, folders)
+        self._answer: list = []  # of the thread that asks: what is wrong, or ""
+        self._asked = self._told = False
+        self._not_before = 0.0
+
+    def add(self, part: dict, folders) -> None:
+        self._waiting.append((part, tuple(folders)))
+
+    def look(self) -> None:
+        if self._asked and not self._answer or not self._waiting:
+            return
+        part, folders = self._waiting[0]
+        if not self._asked:
+            if time.monotonic() >= self._not_before:
+                self._asked = True
+                threading.Thread(target=self._ask, args=(folders,), name="folder of the details", daemon=True).start()
+            return
+        self._asked, problem = False, self._answer.pop()
+        if not problem:
+            try:
+                self.save(part)
+            except Exception as error:
+                problem = str(error) or type(error).__name__
+        self._waiting.pop(0)
+        if not problem:
+            self._told = False
+            return
+        self._waiting.append((part, folders))  # it must not keep the others from being saved
+        self._not_before = time.monotonic() + self.AGAIN_S
+        if not self._told:
+            self._told = True
+            self.say(f"The details of {part['names']['base']} cannot be saved now: {problem} The images are not affected, and the recording goes on. It is tried again.")
+
+    def _ask(self, folders) -> None:
+        try:
+            self._answer.append(check_folders(folders) or "")
+        except Exception as error:
+            self._answer.append(str(error) or type(error).__name__)
+
+
 class DriveSpace:
     """Free space for the windows, asked in threads. The thread of a window also looks after the recording (engine.poll), so a file server
     that hangs must not hold it: what was known last is given at once."""

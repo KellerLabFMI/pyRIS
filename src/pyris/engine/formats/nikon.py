@@ -24,7 +24,7 @@ class Nd2(File):
         self._nd2 = f = nd2.ND2File(path)
         sizes, loops = f.sizes, f.experiment
         about = [c.channel for c in f.metadata.channels or []]
-        self._colours, count, samples = f.is_rgb, sizes.get("C", 1), sizes.get("S", 1)
+        count, samples = sizes.get("C", 1), sizes.get("S", 1)
         channels = names_of([c.name for c in about], count, samples, [c.emissionLambdaNm for c in about])
         voxel, steps = f.voxel_size(), [loop.parameters.stepUm for loop in loops if loop.type == "ZStackLoop"]
         names = [p.name for loop in loops if loop.type == "XYPosLoop" for p in loop.parameters.points]

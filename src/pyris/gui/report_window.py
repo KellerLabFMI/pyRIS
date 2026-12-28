@@ -10,7 +10,7 @@ import threading
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from labstyle import SIZE, icon, set_kind
+from labstyle import SIZE, set_kind
 
 from ..engine import alone, helpers, journal, report, users
 from . import theme
@@ -147,6 +147,11 @@ class ReportWindow(QtWidgets.QDialog):
     def _recording() -> bool:
         """On this computer, also one that goes on after a crash of its program."""
         return helpers.recording() or bool(alone.running())
+
+    def done(self, result: int) -> None:
+        """Also with Esc, which gives no closeEvent."""
+        self.timer.stop()
+        super().done(result)
 
     def _buttons(self, on: bool) -> None:
         self.open_btn.setEnabled(on)

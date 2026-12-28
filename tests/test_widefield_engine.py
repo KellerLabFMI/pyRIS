@@ -130,13 +130,16 @@ def test_few_lost_images_do_not(make):
     assert 5 not in seen and seen == sorted(seen) and list(result["lost_in"]) == [result["files"][0]]  # told for the file that lost it
 
 
-def test_a_file_that_cannot_be_finished_ends_the_recording(make):
+def test_details_that_cannot_be_saved_do_not_end_the_recording(make):
     e = make(short_files)
-    e.start_recording(duration_s=20)
-    e.job["parts"][0]["names"]["json"].mkdir()  # its details cannot be written
+    e.start_recording(duration_s=3)
+    job = e.job
+    job["parts"][0]["names"]["json"].mkdir()  # its details cannot be written
     result = e.wait_idle(40)
-    assert any("details could not be saved" in p for p in result["problems"])
-    assert result["cameras"]["camera0"]["received"] < result["frames_planned"]
+    assert any("details could not be saved" in p for p in result["problems"]) and said(e, "the recording goes on", "WARN") and not said(e, "Recording stopped after")
+    assert result["cameras"]["camera0"]["received"] == result["frames_planned"]
+    first, *others = [bool(p["saved"]) for p in job["parts"]]
+    assert not first and len(others) >= 2 and all(others)
     assert e.state == "idle" and e.start_recording(duration_s=0.5) and e.wait_idle(40)["problems"] == []
 
 

@@ -17,7 +17,8 @@ from __future__ import annotations
 import csv
 import json
 import re
-from pathlib import Path
+import threading
+from pathlib import Path, PureWindowsPath
 
 import numpy as np
 from scipy import ndimage, signal
@@ -64,10 +65,52 @@ def _named(path: Path) -> None:
             foreign.beside(path, name)
 
 
+_parts = threading.local()  # .read: the parts of the .fif that this thread opens
+
+
+def _only_beside() -> None:
+    """MNE opens the files that a .set or .fif names, wherever they are. From here on it gets only names of files beside them.
+    These are inner functions of MNE: if a new version has others, no such file is opened, and tests/test_foreign.py says so."""
+    from mne.io.eeglab import eeglab
+    from mne.io.fiff import raw
+    values, following = eeglab._check_eeglab_fname, raw._get_next_fname
+    if getattr(values, "beside", False):
+        return
+
+    def values_beside(fname, dataname):
+        if str(dataname) == str(fname):  # they are in the .set itself
+            return values(fname, dataname)
+        name = PureWindowsPath(str(dataname)).name  # EEGLAB often keeps the folder where it was saved
+        foreign.beside(fname, name)
+        return values(fname, name)
+
+    def following_beside(fid, fname, tree):
+        to = following(fid, fname, tree)
+        if to is None:
+            return None
+        if to.parent != fname.parent or not foreign.is_name(to.name):
+            raise ValueError(f"{fname.name} goes on in a file that is not in its folder.")
+        read = _parts.__dict__.setdefault("read", set())
+        read.add(fname)
+        if to in read:
+            raise ValueError(f"The parts of {fname.name} go round in a circle.")
+        return to
+    values_beside.beside = True
+    eeglab._check_eeglab_fname, raw._get_next_fname = values_beside, following_beside
+
+
 def _raw(path: Path):
     mne = library("mne")
-    if path.suffix.lower() in (".vhdr", ".ahdr"):
+    ending = path.suffix.lower()
+    if ending in (".vhdr", ".ahdr"):
         _named(path)
+    if ending in (".set", ".fif"):
+        _only_beside()
+        _parts.read = set()
+    if ending == ".set":
+        import h5py
+        if h5py.is_hdf5(path):  # MATLAB 7.3
+            foreign.open_h5(path).close()
     kind = READERS.get(path.suffix.lower())
     if kind is None:
         raise ValueError(f"{path.name} is no EEG file that this can read.")

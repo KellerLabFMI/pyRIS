@@ -67,6 +67,7 @@ class Desk:
         self.made = 0  # questions, since the page is open
         self.making = ""  # what the process does, in words
         self._no_more: set = set()  # recordings that gave no new question
+        self._warned: set = set()  # what was said about files and code that cannot be used
         self._listed: tuple = (None, 0.0, [])  # (game and own folder, when, recordings)
         self._tasks: queue.Queue = queue.Queue()
         self._ready: list[tuple[int, Question]] = []  # (number of the choice of a game, question)
@@ -380,7 +381,7 @@ class Desk:
             count = Counter((e.setup, e.recording) for e in self.entries.values())
         if unanswered >= (FEW_LONG if self.long else FEW):
             return
-        if self.quest is not None and not own.is_allowed(self.quest):
+        if what[3] is not None and not own.is_allowed(what[3]):  # exactly the one that would run
             self.missing = "No new images: the code of this quest was not allowed on this computer"
             return
         of_setup = Counter()
@@ -425,6 +426,10 @@ class Desk:
                 self._looked = 0.0
             elif kind == "step":
                 self.making = f"{what} ({self._source.base})"
+            elif kind == "warn":
+                if what not in self._warned:  # once, not with each round of images
+                    self._warned.add(what)
+                    self.say(f"{self._source.base}: {what}", "WARN")
             else:  # done | failed
                 if kind == "failed" or not what:
                     self._no_more.add((self._source, *self._made_for[2:]))

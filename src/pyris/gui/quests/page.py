@@ -672,6 +672,11 @@ class QuestsPage(QtWidgets.QWidget):
         q = self.play.q
         return q.choices or (self.quests[q.game].choices if q.game in self.quests else ())
 
+    @property
+    def _proposed(self) -> str:
+        """choice: what the network says, if it is still one of the answers."""
+        return self.play.q.proposed if self.play.q.proposed in self._answers() else ""
+
     def _digit(self, k: int) -> None:
         if self.play is not None and self.play.choice:
             if k <= len(names := self._answers()):
@@ -683,9 +688,9 @@ class QuestsPage(QtWidgets.QWidget):
     def _pressed(self, answer: int, shape: int = UNSURE) -> None:
         """On the keyboard: the key on the screen shows that it was taken."""
         if self.play is not None and self.play.choice:
-            if answer == UNSURE or answer == YES and self.play.q.proposed:
-                self.choices.press(self.play.q.proposed if answer == YES else "")
-                self.pick(self.play.q.proposed if answer == YES else "")
+            if answer == UNSURE or answer == YES and self._proposed:
+                self.choices.press(self._proposed if answer == YES else "")
+                self.pick(self._proposed if answer == YES else "")
             return
         if self.asks_shape:
             self.shapes.press(answer, shape)
@@ -801,7 +806,7 @@ class QuestsPage(QtWidgets.QWidget):
         """What the keys do now, for the picture of the keyboard. The same keys do the same in each quest."""
         play, tools = self.play, self.tools.is_open
         if play.choice:
-            proposed = play.q.proposed
+            proposed = self._proposed
             names = {BACK: "Take back" if self._goes_back else "", SPACE: "skip image", "D": "Can't tell", "Q": proposed, **{str(k): name for k, name in enumerate(self._answers()[:5], 1)}}
             self.board.keyboard.set_names({key: name for key, name in names.items() if name})
             return
@@ -875,7 +880,7 @@ class QuestsPage(QtWidgets.QWidget):
         play, q = self.play, self.play.q
         title, *more = self._said_by_the_lab()
         if play.choice:
-            helps = f"The network proposes: {q.proposed}." if q.proposed else ""
+            helps = f"The network proposes: {self._proposed}." if self._proposed else ""
             return title or "What is it?", " ".join(filter(None, (*more, helps))), "", "Cannot tell", ""
         if not play.pose:
             one, cells, tools = self.one, q.like == "cells", self.tools.is_open
@@ -953,7 +958,7 @@ class QuestsPage(QtWidgets.QWidget):
             self._suit(play.q.game)
             self._name_keys()
             if play.choice:
-                self.choices.ask(self._answers(), play.q.proposed)
+                self.choices.ask(self._answers(), self._proposed)
                 self.choices.help.setText(helps)
             self.either.setCurrentIndex(2 if play.choice else int(self.asks_shape))
             self.back_btn.setToolTip(TAKE_BACK if play.choice else "What you did last in this image (Backspace)")

@@ -2,6 +2,8 @@
 
   images    every series of images in it is a layer (TwoPhotonSeries, OnePhotonSeries, ImageSeries), but not those that were shown to the animal
   signals   every other series with a time: ROI traces, running, lick port, electrodes, patch clamp (Series, a Source as those in ephys/trace.py)
+  units     the spikes of sorted units, each a row of events
+  ROIs      outlines of the masks (PlaneSegmentation), for the images of the same plane
   trials    tables with a beginning and an end (intervals): events, around which the mean response can be shown
 
 The standard has the images as [time, x, y], so they are turned. A file that was written as [time, line, pixel] is seen mirrored at its diagonal: it cannot
@@ -20,10 +22,12 @@ from .. import foreign
 from ..ephys.trace import Source
 from ..stim.rows import Row
 from .other import UM, File, Part, names_of
+from .pieces import counts_of
 from .signals import AT_FIRST, Table
 
 SHOWN = "stimulus/"  # what the animal has seen is no recording
 WORDS = "The times are those in the NWB file"
+QUALITY = ("quality", "group", "cluster_group", "KSLabel", "ks_label", "unit_quality")  # columns that say how good a unit is, by different programs
 MOST_ROWS = 20_000  # of a table of trials
 IN_MEMORY = 200e6  # bytes: series whose samples have no fixed rate are read as a whole, up to here
 
@@ -272,6 +276,78 @@ def signals_of(path, zero: float = 0.0) -> tuple[list[Source], list[str]]:
             left -= len(source.at_first)
             out.append(source)
         rows = _trials(f, zero)
+        units = _units(f, zero)
     if out and rows:
         out[0].events = lambda places: rows
+    if units:
+        counts = counts_of(path, units, WORDS, "Units, spikes per second")
+        if out:
+            counts.at_first = []
+        elif rows:
+            counts._rows = [*rows, *units]
+        out.append(counts)
     return out, problems
+
+
+def _units(f, zero: float) -> list[Row]:
+    """The spikes of each sorted unit."""
+    table = f.get("units")
+    if not isinstance(table, h5py.Group) or not all(isinstance(table.get(k), h5py.Dataset) for k in ("spike_times", "spike_times_index")):
+        return []
+    at, ends = np.asarray(table["spike_times"][()], float) - zero, np.asarray(table["spike_times_index"][()], np.int64)
+    if (np.diff(np.r_[0, ends]) < 0).any() or len(ends) and ends[-1] > len(at):
+        return []
+    said = next((table[k] for k in QUALITY if isinstance(table.get(k), h5py.Dataset) and len(table[k]) == len(ends)), None)
+    words = [_text(w) for w in said[()]] if said is not None else [""] * len(ends)
+    number = table["id"][()] if isinstance(table.get("id"), h5py.Dataset) and len(table["id"]) == len(ends) else np.arange(len(ends))
+    out = []
+    for k, (a, b) in enumerate(zip(np.r_[0, ends[:-1]] if len(ends) else (), ends)):
+        times = np.sort(at[a:b][np.isfinite(at[a:b])])
+        if len(times):
+            out.append(Row(f"unit {number[k]} {words[k]}".strip(), times, times))
+    return out
+
+
+def results_of(path, images) -> list:
+    """The ROIs in the file, for the images that are shown."""
+    from ..results import MOST_CELLS, Result
+    from . import open_file as opened
+    file, out = opened(path), []
+    part = file.layers[min(images.layer, len(file.layers) - 1)][0]
+    with foreign.open_h5(path) as f:
+        plane = f[part.where.name].get("imaging_plane")
+        found = []
+
+        def look(_, x):
+            if isinstance(x, h5py.Group) and _type(x) == "PlaneSegmentation" and ("image_mask" in x or "pixel_mask" in x and "pixel_mask_index" in x):
+                found.append(x)
+        f.visititems(look)
+        by_line = _by_line(part.where["data"])
+        for group in found:
+            own = group.get("imaging_plane")
+            if plane is not None and own is not None and own != plane:
+                continue
+            cells = _masks(group, by_line, images, MOST_CELLS)
+            if cells:
+                out.append(Result(Path(path), "NWB" if len(found) == 1 else f"NWB {group.name.rpartition('/')[2]}", cells=lambda cells=cells: cells, layer=images.layer))
+    return out
+
+
+def _masks(group, by_line: bool, images, most: int) -> list[tuple]:
+    """[(name, lines, pixels)]"""
+    out, size = [], (images.height, images.width)
+    if "image_mask" in group:
+        masks = group["image_mask"]
+        if masks.ndim != 3 or tuple(masks.shape[1:]) != (size if by_line else size[::-1]):
+            return []
+        for k in range(min(len(masks), most)):
+            y, x = np.nonzero(masks[k]) if by_line else np.nonzero(masks[k])[::-1]
+            out.append((f"ROI {k + 1}", y, x))
+        return out
+    values, ends = group["pixel_mask"], group["pixel_mask_index"][()].astype(np.int64)
+    for k, (a, b) in enumerate(zip(np.r_[0, ends[:-1]], ends[:most])):
+        some = values[a:b]
+        y, x = some["y"].astype(np.int64), some["x"].astype(np.int64)
+        there = (y < size[0]) & (x < size[1]) & (y >= 0) & (x >= 0)
+        out.append((f"ROI {k + 1}", y[there], x[there]))
+    return out
