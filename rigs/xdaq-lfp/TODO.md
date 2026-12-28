@@ -30,6 +30,7 @@ two limits are entered, nothing is given.
 - [ ] The same between the two electrodes of a pair, and nothing at an electrode that is not used
 - [ ] The edge of the trigger (`ON_EDGE` in `drivers/stim_sequencer.py`), before anything else: one train of 10 pulses gives 10 pulses, at the start trigger, and none when
       it ends. The register is as in Intan's published source; the maker's examples never use it. If more or none come, pyRIS ends the current and says so
+- [ ] Bursts, 5 per second, on the oscilloscope: how regular are they? pyRIS starts each one (with simulated devices within 0.1 ms)
 - [ ] A rule of the closed loop that starts an electrode: put its first pulse and the event on an oscilloscope, or the electrode's signal beside the event in the
       recording. How long is the delay? With simulated devices it was 0.5 ms
 - [ ] Eight electrodes with different frequencies at the same time: no message, `_estim.csv` as on the oscilloscope

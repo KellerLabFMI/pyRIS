@@ -2501,16 +2501,19 @@ Shreyas, 2026-12-24: DBS or transcranial, uni- or bipolar, while the remaining e
 between, pulses), train on and off, number of trains, start.
 
 - **Program** (`engine/ephys/electrical.py`): a site becomes whole samples: runs of up to 256 pulses with a fixed period, which the stimulator in the FPGA
-  plays by itself. While its trigger is on, one run follows the other without a gap, so the program only has to take the trigger off some time during the
-  last run. At least 0.1 s are kept for that; what does not leave it is refused.
+  plays by itself, but cannot count. Where possible each run is started by the program and ends by itself: a train of up to 256 equal pulses, and each burst if at least
+  0.1 s are left after it (`Program.bursts`; issue #803: a computer that stood still gave a burst too many). Its start is then as exact as that of a train, not to the sample.
+  Otherwise (longer trains, quicker bursts) one run follows the other without a gap while the trigger is on, and the program has to take it off during the last run, for which
+  at least 0.1 s are kept; what does not leave it is refused. If the computer stands still for longer just then, a run too many is given; the runner notices it and ends all current.
 - **Registers** (`drivers/stim_sequencer.py`) are written in samples. The helper of pyxdaq is not used: it cuts times off to whole samples, limits
   currents without a word, and sets the currents of the other electrodes to 0. The file has also an imitation of the stimulator, compared in the tests
   with a transcription of Intan's published logic, sample by sample.
 - **Currents** are written into the headstage while nothing is received, and read back. A difference is an error.
 - **Runner** (`electrical.Runner`, in the process of `core.py`): gets for each sample whether the current was on, as the stimulator reports it, compares that with
   the plan, and switches the triggers. Anything else than planned: all triggers off, sequencers reset, nothing armed, the recording goes on.
-- **A train of one run starts at the edge** of its trigger (`ON_EDGE`), so no second run follows if the program is late or hangs. A train of several runs needs
+- **A single run starts at the edge** of its trigger (`ON_EDGE`), so no second run follows if the program is late or hangs. A train of several runs needs
   the trigger as long as it lasts.
+- **After a pause of the computer** the runs that were missed are not given in a hurry: no pause is shorter than planned by more than 5 ms (`PAUSE_S`, `_Way.behind`).
 - **At events** (issue #209; `start: event` of a site): the site is an output of the rules by its name, "DBS 1-7" (`electrical.at_events`). `Core.fire` gives the sample
   of the event to `Runner.answer`; the times of the site count from there, and the delay of the rule is added. After its last train the site waits for the next
   event, once the trigger was off for 1 ms (`LOW_S`). Its last run ends as soon as its pulses and the time for the charge have passed; one that starts with
