@@ -444,6 +444,48 @@ def locked(cfg: dict) -> bool:
     return cfg["stage"]["shared_line"] is not False
 
 
+def _way_words(axis: str, by: float) -> str:
+    return {"z_fine": "deeper" if by > 0 else "up"}.get(axis, "to larger numbers" if by > 0 else "to smaller numbers")
+
+
+class _Still:
+    """What was ordered of one axis, against what its readings did: for an axis that is sent somewhere and does not move."""
+
+    def __init__(self, at: float, now: float):
+        self.start, self.first = at, now  # the readings have to leave this place
+        self.anchor, self.moved_at, self.idle_until = at, now, now  # where it was seen to move last; since when it is under way
+        self.asked, self.orders = 0.0, []  # all of it, and as (time, all until then)
+        self.looks = 0  # readings since it was seen to move
+
+    def order(self, by: float, now: float, rested: bool) -> None:
+        self.asked += by
+        self.orders = [*self.orders[-49:], (now, self.asked)]
+        if rested:
+            self.idle_until, self.looks = now, 0
+
+    def look(self, at: float, seen: float, now: float) -> None:
+        self.looks += 1
+        if abs(at - self.anchor) > seen:
+            self.anchor, self.moved_at, self.looks = at, now, 0
+
+    def pause(self, now: float) -> None:
+        """Nobody can say now where it is."""
+        self.moved_at = self.idle_until = now
+        self.looks = 0
+
+    def follows(self, at: float) -> bool:
+        """Its readings go where it is sent, not exactly."""
+        return abs(at - self.start) >= SHARE * abs(self.asked)
+
+    def due(self, before: float) -> float:
+        """So far it was sent in all by orders that are older than this."""
+        return next((asked for t, asked in reversed(self.orders) if t <= before), 0.0)
+
+
+SHARE = 0.2  # of what was ordered: readings that change by less do not follow
+LOOKS = 3  # so many readings at least, before it is said that an axis does not move
+
+
 class Stage(Device):
     """Positions in µm (rotation: degrees) as the controller counts them. z is depth: larger is deeper.
 
@@ -454,6 +496,9 @@ class Stage(Device):
     The controller can get a new zero at its own panel, and nothing in it tells. Then `min` and `max` of an axis are wrong, and so are saved places. So
     it is never moved from here without take(), which is pressed by somebody who looks at the microscope: it gives a room around the
     present place, whatever the controller counts there. A new zero after that is a jump of the count, which no order explains.
+
+    And the readings have to follow the orders: an axis that is sent somewhere, and whose position does not change for `unmoved_s`, is blocked, or its position
+    is not read any more. Both are dangerous, so it is stopped at once and `critical` is set (_check_moves). The same if it gives no position at all on its way.
 
     While something else may send on the same serial line (stage.shared_line is not false), the stage is locked: `released` from the start,
     and take() is refused. A driver of a real stage then does not open it at all.
@@ -480,6 +525,10 @@ class Stage(Device):
         self._ways = {}  # axis: (low, high, target), where it may be now
         self._settling = None  # since when it is coming to rest: where that is, is not known yet
         self._last = None  # reading before this one, while settling
+        self._still: dict[str, _Still] = {}  # axis: what was ordered since its readings last followed
+        self._silent = None  # since when it gives no position on its way
+        self.critical = False  # `released` says that it may have hit something
+        self.stuck_since = None  # then: when the first order was sent that it did not follow (time.monotonic())
 
     def _margin(self, a) -> float:
         return float(self.d["unexpected_deg" if a == "rotation" else "unexpected_um"])
@@ -511,9 +560,49 @@ class Stage(Device):
 
     def read(self) -> dict:
         """The position, compared with what was ordered."""
-        at = self._read()
-        self._before = at
+        try:
+            at = self._read()
+        except Exception as error:
+            if not self.released and not self.arrived:
+                now = time.monotonic()
+                self._silent = self._silent or now
+                if now - self._silent >= float(self.d["unmoved_s"]):
+                    self._alarm(f"It was on its way and gives no position any more ({error}).", self._silent)
+            raise
+        self._silent, self._before = None, at
         return at
+
+    def _unread(self, a) -> bool:
+        """Is what position() gives for this axis not a new reading, because the controller does not answer during a move?"""
+        return False
+
+    def _alarm(self, why: str, since: float) -> None:
+        self.critical, self.stuck_since = True, since
+        self.release(why)
+
+    def _check_moves(self, at) -> None:
+        """Stops all of it if an axis was sent somewhere and its position does not change. Not for a lens, which cannot touch anything."""
+        if self.can_be_lens and self.alone:
+            return
+        now, wait = time.monotonic(), float(self.d["unmoved_s"])
+        for a, w in self._still.items():
+            turn = a == "rotation"
+            low, high, target = self._ways[a]
+            if self._unread(a):
+                w.pause(now)
+                continue
+            w.look(at[a], float(self.d["tolerance_deg" if turn else "tolerance"]), now)
+            if w.looks < LOOKS or now - w.moved_at < wait:
+                continue
+            least, left, due = float(self.d["unmoved_deg" if turn else "unmoved_um"]), abs(target - at[a]), w.due(now - wait)
+            name, unit = a.replace("_", " "), "°" if turn else " µm"
+            digits = ".1f" if turn else ",.0f"
+            if abs(due) > least and not abs(at[a] - w.start) >= SHARE * abs(due):
+                self._alarm(f"{name} was sent {abs(due):{digits}}{unit} {_way_words(a, due)}, but its position does not change.", w.first)
+                return
+            if low != high and left > least and now - w.idle_until >= wait:
+                self._alarm(f"{name} stopped {left:{digits}}{unit} before the place that it was sent to, on its way {_way_words(a, target - at[a])}.", w.moved_at)
+                return
 
     def _read(self) -> dict:
         at = self.position()
@@ -550,6 +639,7 @@ class Stage(Device):
                 self._ways[a] = (before, high, v)
             elif high > before > at[a] > v:
                 self._ways[a] = (low, before, v)
+        self._check_moves(at)
         return at
 
     def follow(self) -> dict:
@@ -564,7 +654,7 @@ class Stage(Device):
         return self._settling is None and all(low == high for low, high, _ in self._ways.values())
 
     def _rest(self, at) -> None:
-        self._ways, self._settling, self._last = {a: (v, v, v) for a, v in at.items()}, None, None
+        self._ways, self._settling, self._last, self._still = {a: (v, v, v) for a, v in at.items()}, None, None, {}
 
     def _mine(self) -> None:
         if self.released == LOCKED:
@@ -575,7 +665,7 @@ class Stage(Device):
     def release(self, why: str) -> None:
         """Stops, and leaves the stage to the control box. Does not fail: that Stop was not confirmed is part of `released`."""
         self.released = why
-        self.room, self._ways, self._settling, self._last = {}, {}, None, None
+        self.room, self._ways, self._settling, self._last, self._still, self._silent = {}, {}, None, None, {}, None
         try:
             self._stop()
         except Exception as error:
@@ -597,7 +687,7 @@ class Stage(Device):
         self.room = {} if self.alone else {a: (at[a] - by[a][0], at[a] + by[a][1]) for a in at if a in by}
         self._taken_at = at
         self._rest(at)
-        self.released = ""
+        self.released, self.critical, self.stuck_since = "", False, None
 
     def check(self, target: dict) -> None:
         for a, v in target.items():
@@ -626,9 +716,15 @@ class Stage(Device):
         at = self.follow()  # nothing is ordered to a stage that somebody else has just moved
         for a, v in target.items() if self.first_use else ():  # from where it is now, not from where it was sent: clicks add up
             self.first_use.check(f"Stage {a.replace('_', ' ')}", v - at[a], "deg" if a == "rotation" else "um")
+        now = time.monotonic()
         for a, v in target.items():
-            low, high, _ = self._ways.get(a, (at[a],) * 3)
-            if low == high:
+            low, high, sent = self._ways.get(a, (at[a],) * 3)
+            rested = low == high
+            w = self._still.get(a)
+            if w is None or rested and w.follows(at[a]):
+                w = self._still[a] = _Still(at[a], now)
+            w.order(v - (at[a] if rested else sent), now, rested)
+            if rested:
                 low = high = at[a]
             past = self._beyond(a)
             self._ways[a] = (min(low, at[a], v - past), max(high, at[a], v + past), v)
@@ -662,7 +758,7 @@ class Stage(Device):
         raise NotImplementedError("This stage does not tell what its motors count.")
 
     def stop(self) -> None:
-        self._ways, self._settling, self._last = {}, time.monotonic(), None
+        self._ways, self._settling, self._last, self._still = {}, time.monotonic(), None, {}
         self._stop()
 
     def _stop(self) -> None:

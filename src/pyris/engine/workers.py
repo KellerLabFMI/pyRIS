@@ -125,6 +125,18 @@ class Preview:
             mean, at = float(body[::8, ::8].mean()), int(self.head[6]) / 1e9
             return (seq, mean, at) if int(self.head[0]) == seq else None
 
+    def small(self, n: int, last_seq: int = -1):
+        """(seq, image in which n x n pixels are one, when it came) or None, as mean()."""
+        with self._closing:
+            seq = int(self.head[0]) if self._open else last_seq
+            if seq == last_seq or seq % 2 == 1 or seq == 0:
+                return None
+            h, w = int(self.head[1]), int(self.head[2])
+            body = np.ndarray((h, w), dtype=self.dtype, buffer=self.shm.buf, offset=PREVIEW_HEADER * 8)
+            out = body[:h // n * n, :w // n * n].reshape(h // n, n, w // n, n).mean(axis=(1, 3), dtype=np.float32)
+            at = int(self.head[6]) / 1e9
+            return (seq, out, at) if int(self.head[0]) == seq else None
+
     def close(self, unlink: bool = False):
         try:
             with self._closing:

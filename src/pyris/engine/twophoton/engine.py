@@ -18,6 +18,7 @@ import multiprocessing as mp
 import queue
 import threading
 import time
+from collections import deque
 from dataclasses import replace
 from pathlib import Path, PureWindowsPath
 from types import SimpleNamespace
@@ -54,6 +55,7 @@ from .hand_tests import HandTests
 from .link import Link
 from .mouse import MousePlaces
 from .head import HeadCalibration, geometry
+from .imagewatch import ImageWatch
 from .opto import Pulses, make_pulses, write_stim
 from .pixelsize import PixelSize
 from .placeimage import PlaceImage, check_place
@@ -68,6 +70,8 @@ from .tour import Tour, present_settings
 from .worker import BinPreview, scan_worker
 
 HANDED_OVER = "Left to it in pyRIS."  # why the control box has the stage
+LOOK_AT_IT = ("Look at the microscope now, before anything else is moved. Is the objective or the stage touching something? Has the controller power, and are its "
+              "cables in? pyRIS moves nothing until you press Take control.")
 INTERRUPTED = "The connection was interrupted, so pyRIS did not see where it went."
 NAMES = {"scanner": "Scanner", "digitizer": "Digitizer", "detector": "PMTs", "imaging_laser": "Imaging laser",
          "power": "Laser power", "stage": "Stage", "laser": "Opto laser", "power_meter": "Power meter", "lifetime": "Photon timing unit",
@@ -94,6 +98,7 @@ class TwoPhotonEngine(StartsUp):
         self.before_start = lambda: None  # what has to run before the first image, with the stack ID that read_leader gives
         self.state = "starting"  # starting | idle | live | recording
         self.log: list[tuple] = []
+        self.alarms: deque = deque()  # critical warnings that the window has not shown yet (gui/alarm_box.py)
         self.session: dict = {}
         self.recordings: list[dict] = []
         self.notes = Notes("imaging", self._msg)
@@ -195,6 +200,9 @@ class TwoPhotonEngine(StartsUp):
         self.guard.follow(self.process)
         self.nm_range = (float(cfg["imaging_laser"]["min_nm"]), float(cfg["imaging_laser"]["max_nm"]))
         self.links = {k: self._link(k) for k in self.kinds if k not in ("scanner", "digitizer", "lifetime")}
+        self.image_watch = ImageWatch(self)  # does the image agree with the stage?
+        if "stage" in self.links:
+            self.image_watch.start()
         self.flim = None  # fluorescence lifetimes, only with a photon timing unit
         if "lifetime" in self.kinds:
             from .flim.control import Flim
@@ -249,11 +257,29 @@ class TwoPhotonEngine(StartsUp):
         finally:
             if d.released and d.released not in (self._released, LOCKED, NOT_TAKEN):
                 self._way = self._target = None
+                if d.critical:
+                    self.image_watch.stuck(d.stuck_since)
+                    self.critical(f"Stage: {d.released} {LOOK_AT_IT}", log=False)
                 self._msg(f"Stage: {d.released} The control box has it now: pyRIS moves nothing until you press Take control.",
                           "INFO" if d.released == HANDED_OVER else "ERROR")
                 self._note(f"stage left to the control box: {d.released}")
             self._released = d.released
         return {**at, "axes": d.axes, "released": d.released, "room": d.room}
+
+    def critical(self, text: str, log: bool = True) -> None:
+        """Something may be damaged: the window shows it in front of everything until somebody has seen it."""
+        self.alarms.append(text)
+        if log:
+            self._msg(text, "ERROR")
+
+    def image_does_not_follow(self, why: str) -> None:
+        """From image_watch, in its thread. Stops the stage, but ends nothing that is recorded or goes on at several locations: an image alone is less certain
+        than the readings."""
+        if self.state == "recording" or self.tour.busy or self.stage_released:
+            self.critical(f"Stage: {why} Look at the microscope now. pyRIS has not stopped anything" + ("." if self.stage_released else ": press Stop if something is wrong."))
+            return
+        self.links["stage"].do(lambda d: d.release(why), quiet=True, first=True)
+        self.critical(f"Stage: {why} It was stopped. {LOOK_AT_IT}", log=False)
 
     def _msg(self, text: str, level: str = "INFO") -> None:
         self.log.append((time.strftime("%H:%M:%S"), level, str(text)))
@@ -2185,6 +2211,7 @@ class TwoPhotonEngine(StartsUp):
         if self._closing.is_set():
             return c
         self._closing.set()
+        self.image_watch.close()
         self._end_startup()
         self._was_recording = self.state == "recording"
 

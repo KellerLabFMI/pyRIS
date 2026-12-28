@@ -287,6 +287,10 @@ TWOPHOTON: dict = {
         "room_deg": 10.0,
         "unexpected_um": 10.0,  # farther than this from its place or its way: moved by something else, the stage is stopped
         "unexpected_deg": 0.5,
+        # Sent somewhere by more than this, and its position does not change for so long: it is blocked, or its position is not read. The stage is stopped
+        "unmoved_um": 3.0,
+        "unmoved_deg": 0.3,
+        "unmoved_s": 1.5,
         "calibration_um": 30.0,  # moved in x and y to measure how the image moves with the stage
         "steps_um": [1, 5, 10, 50, 100, 500],
         "step_um": 10,  # chosen at the start: of the arrows for x, y and z
