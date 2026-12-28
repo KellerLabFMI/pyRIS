@@ -947,7 +947,7 @@ class TwoPhotonEngine(StartsUp):
             raise RuntimeError("The stage gives no position.")
         self.mouse.check()
         check_place(images, at)
-        place = self.map.add(at, name, self.session.get("mouse_id", ""), chosen_roi(self.cfg),
+        place = self.map.add(at, name, self.session.get("subject_id", ""), chosen_roi(self.cfg),
                              {"on": True, **present_settings(self, at)})
         if self.mouse.mouse:
             self.mouse.store(place, images)
@@ -1190,7 +1190,7 @@ class TwoPhotonEngine(StartsUp):
 
     def _stage_info(self) -> dict:
         m = self.finder.px_per_um
-        return {"position": self.position(), "origin": dict(self.map.origin), "mouse": self.session.get("mouse_id", ""),
+        return {"position": self.position(), "origin": dict(self.map.origin), "mouse": self.session.get("subject_id", ""),
                 "px_per_um": None if m is None else m.tolist(), "locations": self.map.to_dict()["locations"]}
 
     def save_snapshot(self, frames: dict) -> list[str]:
@@ -1514,7 +1514,7 @@ class TwoPhotonEngine(StartsUp):
     def _new_files(self, cfg, channels, given: int | None = None) -> dict:
         """The next stack ID and its file names, "bin" and "ini" for each of these channels. One whose files exist is passed over: nothing is written over.
         given: the one that another program has taken."""
-        info = {"setup": rig_name(cfg), "experimenter": self.session.get("experimenter", ""), "mouse": self.session.get("mouse_id", "")}
+        info = {"setup": rig_name(cfg), "experimenter": self.session.get("experimenter", ""), "mouse": self.session.get("subject_id", "")}
         while True:
             stack = given if given is not None else stackid.take_next(cfg, self.test_numbers, info)
             folder, base = resolve_path(cfg, cfg["save_folder"]), f"{cfg['file_prefix']}{stack}"
@@ -1840,7 +1840,7 @@ class TwoPhotonEngine(StartsUp):
         self.recordings.append({
             "base": names["base"], "folder": str(names["folder"]), "started": meta["started"],
             "duration_s": meta["duration_s"], "channels": list(job["channels"]), "frames": written,
-            "frames_planned": part["rounds"], "mouse": job["session"].get("mouse_id", ""),
+            "frames_planned": part["rounds"], "mouse": job["session"].get("subject_id", ""),
             "status": "Problem" if problems else "Saved" if job["channels"] else "No images", "problems": problems})
         self.notes.sign_out(cfg, names["stack"], names["base"], [names["folder"], names["records"]], problems, self.test_numbers, started=meta["started"],
                             seconds=meta["duration_s"])
@@ -2121,7 +2121,7 @@ class TwoPhotonEngine(StartsUp):
             try:
                 self.mouse.recorded(job["at_start"]["stage"]["position"], saved[0]["names"]["stack"])
             except OSError as error:
-                self._msg(f"The stack ID could not be saved with the place of the mouse: {error}", "WARN")
+                self._msg(f"The stack ID could not be saved with the place of the subject: {error}", "WARN")
 
     # ------------------------------------------------------------------ waiting (scripts), end
     def wait_ready(self, timeout_s: float = 60) -> None:
@@ -2247,7 +2247,7 @@ class TwoPhotonEngine(StartsUp):
         if self.sample_power.meter is not None:
             steps.append((NAMES["power_meter"], lambda item: self._end_link(self.sample_power.meter, "Connection closed", "")))
         steps += [("Recording", self._end_files), link("stage", "Standing, connection closed", "Check that it stands still."),
-                  *([("Mouse folder", lambda item: self.mouse.close())] if self.mouse.mouse or self.mouse.folders.waiting() else []),
+                  *([("Subject folder", lambda item: self.mouse.close())] if self.mouse.mouse or self.mouse.folders.waiting() else []),
                   ("Scanner and digitizer", self._end_scanner), *([(NAMES["lifetime"], self.flim.shutdown)] if self.flim else []), ("Data viewer", lambda item: self.player.shutdown() or "Files closed"),
                   ("Processes and memory", self._end_processes)]
         c.work(*steps)

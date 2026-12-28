@@ -26,7 +26,7 @@ class LabJackValves(Valves):
     wiring = (Wire("labjack.device", "Serial number of the LabJack", "text", needed=False, hint="Empty: the only one"),
               *(Wire(f"valves.{key}.line", f"Line of {words}", "text", needed=False, hint="LabJack/DIO2")
                 for key, words in (("water_a", "the water valve A"), ("water_b", "the water valve B"), ("puff", "the air puff"), ("cue", "the cue"))))
-    note = "A line gives 3.3 V and little current: a valve needs a driver, with a resistor to ground at its input. Measure each line with an oscilloscope before a mouse is there."
+    note = "A line gives 3.3 V and little current: a valve needs a driver, with a resistor to ground at its input. Measure each line with an oscilloscope before an animal is there."
 
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)

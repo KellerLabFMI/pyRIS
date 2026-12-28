@@ -432,7 +432,7 @@ def test_line_on_the_auxiliary_board(tmp_path):
         assert e.plan()[1].pulses is None
         assert "auxiliary computer" in e.opto_pulses(e.plan()[0], e.opto_plan)[1][0]
         light(e)
-        e.session = {"mouse_id": "M1"}
+        e.session = {"subject_id": "M1"}
         e.start_recording()
         end = time.time() + 20
         while (e.last_result is None or e.state != "idle") and time.time() < end:
@@ -481,7 +481,7 @@ def test_the_page(tmp_path, head):
         assert done(), w.problem_text()
     try:
         w.show()
-        e.session = {"mouse_id": "M1"}
+        e.session = {"subject_id": "M1"}
         until(lambda: e.state == "idle")
         light(e)
         o = w.opto

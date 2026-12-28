@@ -302,7 +302,7 @@ class BrainMap:
     @property
     def applies(self) -> bool:
         """It is of the mouse that is there now, as far as is known."""
-        return self.placement is not None and (not self.mouse or self.mouse.lower() == self.e.session.get("mouse_id", "").lower())
+        return self.placement is not None and (not self.mouse or self.mouse.lower() == self.e.session.get("subject_id", "").lower())
 
     def place(self, placement: Placement, mouse: str = "", channel: str = "") -> None:
         """Marked by hand."""
@@ -340,7 +340,7 @@ class BrainMap:
         """What the recording that starts now gets. None: there is no map, or it is that of another mouse."""
         if self._record is None:
             return None
-        mouse = self.e.session.get("mouse_id", "")
+        mouse = self.e.session.get("subject_id", "")
         if self.applies:
             self.mouse = mouse
         else:

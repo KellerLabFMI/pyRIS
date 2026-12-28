@@ -84,7 +84,7 @@ def test_the_regions_go_with_the_recording_and_into_the_data_viewer(window):
     assert e.cfg["brain"]["mirrored"] is True  # for the next time
 
     w.mouse.id.setText("AB_261224_002")
-    w.until(lambda: "not the mouse" in b.used.text())
+    w.until(lambda: "not the subject" in b.used.text())
     assert not _on(w, 0)
     w.mouse.id.setText("AB_261224_001")
     assert _on(w, 0)

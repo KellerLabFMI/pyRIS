@@ -34,6 +34,7 @@ from pathlib import Path
 from . import checksums, endings, helpers, journal, streams, users
 from .config import REPO_ROOT, private_file, read_yaml, resolve_path
 from .data_paths import own_folders
+from .files import subject_of
 from .savefile import replace, write_bytes
 from .stackid import PER_FOLDER, in_time
 
@@ -155,7 +156,7 @@ def _who(r: Found, id_folders) -> None:
     for path in r.files:
         if path.endswith("_acq.json"):
             s = _json(path).get("session") or {}
-            said.append({"experimenter": s.get("experimenter"), "mouse": s.get("mouse_id")})
+            said.append({"experimenter": s.get("experimenter"), "mouse": subject_of(s)})
         elif path.endswith("_rois.json"):
             said.append({"mouse": _json(path).get("mouse")})
     r.user = next((str(s["experimenter"]) for s in said if s.get("experimenter")), "")
@@ -177,7 +178,7 @@ def _mice(roots) -> dict[str, dict[str, Path]]:
 
 def _reachable(folder: Path) -> Path:
     if not folder.is_dir():
-        raise RuntimeError(f"The folder with the stack IDs cannot be reached, which says of which user and mouse a recording is: {folder}")
+        raise RuntimeError(f"The folder with the stack IDs cannot be reached, which says of which user and subject a recording is: {folder}")
     return folder
 
 
@@ -365,7 +366,7 @@ class Job:
             self._say(f"{_count(left, 'combined .h5 file')} left out: that format is not in use yet", "WARN")
         self._owners(roots, found)
         for r in found:
-            missing = [w for w, there in (("user", r.user or r.at), ("mouse ID", r.mouse)) if not there]
+            missing = [w for w, there in (("user", r.user or r.at), ("subject ID", r.mouse)) if not there]
             if missing:
                 self._say(f"{r.base}: no {' and no '.join(missing)} was saved with it. Its folder is {r.place}", "WARN")
         return roots, found
@@ -385,7 +386,7 @@ class Job:
                 (r.at,) = has.values()
                 if (own, r.at) not in told:
                     told.add((own, r.at))
-                    self._say(f"{r.mouse} is a mouse of {r.at.parent.name} in the backup: files recorded by {r.user or 'an unknown user'} go to {r.at.as_posix()}")
+                    self._say(f"{r.mouse} is a subject of {r.at.parent.name} in the backup: files recorded by {r.user or 'an unknown user'} go to {r.at.as_posix()}")
             elif own not in told:
                 told.add(own)
                 self._say(f"{r.mouse} is in the backup under {', '.join(p.parent.name for p in has.values())}, but not under {r.user or 'a known user'}. "
@@ -638,7 +639,7 @@ class Job:
                     for base, ratio in ratios.items():
                         if ratio <= BIN_PER_LVD and base in mine and base not in told:
                             told.add(base)
-                            self._problem(f"{base}   its .bin is only {ratio:.1f} times as large as its .lvd, in other recordings of this mouse and day up to "
+                            self._problem(f"{base}   its .bin is only {ratio:.1f} times as large as its .lvd, in other recordings of this subject and day up to "
                                           f"{max(ratios.values()):,.0f} times. Were the images recorded to the end?")
         return len(told)
 

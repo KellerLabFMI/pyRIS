@@ -43,7 +43,7 @@ def widefield(folder, base=BASE):
             w.write(frame)
         w.close()
         write_wii(folder / f"{base}_{channel}.wii", FPS, 10, [0, 0, 50, 40], (40, 50))
-    (folder / f"{base}_acq.json").write_text(json.dumps({"started": "2026-12-25 12:00:00", "session": {"mouse_id": "M7", "experimenter": "somebody"}}))
+    (folder / f"{base}_acq.json").write_text(json.dumps({"started": "2026-12-25 12:00:00", "session": {"subject_id": "M7", "experimenter": "somebody"}}))
     (folder / f"{base}_stim.csv").write_text("module,signal,on_s,off_s,shape\nopto,trigger,1.0,1.5,ttl\nopto,trigger,4.0,4.5,ttl\n")
     return movies
 

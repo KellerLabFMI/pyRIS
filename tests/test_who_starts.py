@@ -138,7 +138,7 @@ def listened(w):
 
 def quick(w, seconds):
     (w.duration if hasattr(w, "duration") else w.acq.duration).setValue(seconds)
-    w.engine.session["mouse_id"] = "M1"
+    w.engine.session["subject_id"] = "M1"
 
 
 @pytest.mark.parametrize("kind", ["widefield", "twophoton"])

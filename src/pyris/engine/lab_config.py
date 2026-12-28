@@ -109,7 +109,7 @@ COMPUTERS = """  computers: []  # Windows name of the computer, once for all tha
 # (setting, explanation, example): written into the file of a setup that has this setting
 EXAMPLES = (
     ("stack_id_folder", "The lab's folder with the stack IDs, the same for all setups. Until it is entered, pyRIS gives test numbers", "//server/share/StackIDs"),
-    ("mouse_folder", "Places, ROIs and reference images of each mouse", "//server/share/mice"),
+    ("mouse_folder", "Places, ROIs and reference images of each subject", "//server/share/mice"),
     ("save_folder", "Where the recordings go", "D:/RawData"),
     ("digitizer.bitfile", "The FPGA program (.lvbitx) on this computer", "C:/path/to/program.lvbitx"),
     ("ball.resource", "The sensor at the ball: its VISA name in NI MAX, which has its serial number in it", "USB0::0x0000::0x0000::SERIAL::RAW"),

@@ -366,9 +366,9 @@ def sections(cfg: dict) -> list[tuple]:
               tip="On the Listener: pyRIS leaves the laser alone here, and only the Stimulation page says so."),
             F(("hardware", "opto_scan_head"), "The optogenetic laser has a scan head of its own", "bool",
               tip="Then the Opto stimulation page has targets. Without one the laser lights the whole field.")]),
-        ("Mouse folder", ("mouse_folder", "mouse_folder_local", "mouse_folder_keep_days", "iris"), RESTART, [
-            F(("mouse_folder",), "Folder of the mice on the server",
-              tip="With a folder for each user and mouse, the same for all setups. Empty: places, ROIs and reference images stay on this computer, "
+        ("Subject folder", ("mouse_folder", "mouse_folder_local", "mouse_folder_keep_days", "iris"), RESTART, [
+            F(("mouse_folder",), "Folder of the subjects on the server",
+              tip="With a folder for each user and subject, the same for all setups. Empty: places, ROIs and reference images stay on this computer, "
                   "as with a path without drive or server"),
             F(("mouse_folder_local",), "Folder on this computer",
               tip="Everything is written here first and then copied to the server"),

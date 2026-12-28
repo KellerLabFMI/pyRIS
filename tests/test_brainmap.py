@@ -158,7 +158,7 @@ def test_more_sets_of_regions(private_settings):
 def _engine(tmp_path, mouse="AB_261224_001"):
     cfg = {"hardware": {"camera": "simulated"}, "test_mouse_folder": str(tmp_path / "mice"), "mouse_folder": "", "mouse_folder_local": "",
            "mouse_folder_keep_days": 30, "_path": ""}
-    e = SimpleNamespace(cfg=cfg, session={"mouse_id": mouse}, said=[])
+    e = SimpleNamespace(cfg=cfg, session={"subject_id": mouse}, said=[])
     e._msg = lambda text, level="INFO": e.said.append((level, text))
     return e
 
@@ -192,10 +192,10 @@ def test_a_recording_never_gets_the_brain_of_another_mouse(tmp_path):
     b = BrainMap(e)
     assert b.record() is None and not e.said
     b.place(Placement(500 + 800j, 500 + 380j))  # before the ID was entered
-    e.session["mouse_id"] = "AB_261224_001"
+    e.session["subject_id"] = "AB_261224_001"
     r = b.record()
     assert r["mouse"] == "AB_261224_001" and len(r["regions"]) == 14 and r["first_day"] is None
-    e.session["mouse_id"] = "AB_261224_002"
+    e.session["subject_id"] = "AB_261224_002"
     assert b.record() is None and e.said[-1][0] == "WARN"
     b.write(tmp_path / "file" / "x_brain.json", r)  # its folder is made
     _wait(lambda: (tmp_path / "file" / "x_brain.json").exists())
