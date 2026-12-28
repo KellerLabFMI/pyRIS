@@ -432,6 +432,16 @@ TWOPHOTON: dict = {
         "least_photons": 20,  # pixels with fewer have no colour
         "smooth": 3,  # lifetime of a pixel from so many pixels in each direction
     },
+    "focus_finder": {  # looks for the best depth around the present one (focusfinder.py), experimental
+        "offered": False,  # True: its panel is on the Imaging page. Not on the setups that existed before it
+        "moves": "piezo",  # piezo | stage: what goes through the depths. stage: its motorized fine z
+        "range_um": 20.0,  # up to so far from the present depth on both sides, as last chosen
+        "range_v": 0.5,  # the same for a piezo without piezo.um_per_v
+        "most_um": 50.0,  # farther is refused
+        "most_v": 1.0,
+        "step_um": 3.0,  # between two depths of the first look, about
+        "frames": 16,  # at each depth
+    },
     "fret": {  # ratio of two channels (fret.py)
         "offered": False,  # True: the button FRET is there. Not on the setups that existed before it
         "donor": 0,  # number of the channel

@@ -448,6 +448,14 @@ def sections(cfg: dict) -> list[tuple]:
         *([("FRAP", ("frap",), RESTART, [
             F(("frap", "offered"), "FRAP with the optogenetic laser", "bool", tip="Shows the button FRAP on the Opto stimulation page. It needs a scan head for this laser")])]
           if made or cfg["frap"]["offered"] else []),
+        *([("Find focus (experimental)", ("focus_finder",), RESTART, [
+            F(("focus_finder", "offered"), "Find focus on the Imaging page", "bool", tip="Shows the panel that looks for the best depth around the present one"),
+            F(("focus_finder", "moves"), "What moves the focus", "choice", [("piezo", "the piezo"), ("stage", "the fine z motor of the stage")]),
+            F(("focus_finder", "most_um"), "Farthest from the present depth, up and down", "float", lo=1, hi=200, suffix=" µm", tip="A larger range is refused. The objective comes nearer to the sample by as much"),
+            F(("focus_finder", "most_v"), "The same for a piezo whose µm per volt are not entered", "float", lo=0.1, hi=5, decimals=2, suffix=" V"),
+            F(("focus_finder", "step_um"), "Distance of the depths in the first look", "float", lo=0.5, hi=20, suffix=" µm", tip="Not more than the thickness of an optical section"),
+            F(("focus_finder", "frames"), "Images at each depth", "int", lo=4, hi=200)])]
+          if made or cfg["focus_finder"]["offered"] else []),
         ("Averaging", ("averaging",), LIVE, [
             *([F(("averaging", "lines"), "Line averaging", "bool",
                  tip="Shows a field on the Imaging page: how many times each line is scanned, for the mean of them, in live view and recordings")]

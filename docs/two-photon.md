@@ -356,6 +356,49 @@ None of this changes the saved locations.
 
 ![A reference found again, with the suggested move](screenshots/twophoton_find_reference.png)
 
+### Find focus (experimental)
+
+> **Tested with simulated tissue only.** The panel is not shown on the setups of the lab. A setup made with **New setup** switches it on in Settings,
+> *Find focus (experimental)*; another one with `focus_finder: {offered: true}` in its `rig.yaml`.
+
+*Find focus* goes through the depths around the present one while the laser scans, and stays at the best one. *Back* returns to the depth from before.
+It needs no extra hardware: either the piezo or the motorized fine z of the stage moves the focus (Settings, *What moves the focus*).
+
+An image with an optical section is sharp at every depth, so choose what the best depth is:
+
+| Look for | Goes to | Use it |
+|---|---|---|
+| Sharpest detail | the depth with the most fine structure | at a new place; also with one photon and no pinhole |
+| Strongest signal | the brightest depth | with two photons, or with a pinhole. Without one the brightness hardly changes with the depth |
+| Like the saved image | the depth that is most like the image of the chosen saved location | to come back to the same cells |
+
+1. Start live view and set the laser power. The search does not change it.
+2. Choose what to look for, and how far to look above and below (*Range*).
+3. Press *Find focus*. The panel then says by how much the focus has moved, or why it went back.
+
+**It goes back to where it was** if no depth is clearly better than the others, if the best one lies at the end of the range, if the image there is not as good as
+in the search, or if the stage was moved meanwhile. Active cells change the image within seconds: more *Images at each depth* (Settings) make the result
+steadier.
+
+- **The piezo at 0 V can look to one side only**, because it cannot go below 0 V. The panel says which voltages it will look at. For both sides, set the
+  offset of the piezo to the middle of its way first and focus by the stage.
+- **Without `piezo.um_per_v`** the range is in volts.
+- **Saved locations hold the place of the stage, not the offset of the piezo.** After a search with the piezo, *Go to* returns to the saved place only
+  with the same offset. Each recording has its offset in the `.ini` (`pyris.piezo_offset_v`).
+
+<details>
+<summary>Limits, and what is refused</summary>
+
+- At most ± 50 µm, or ± 1 V if the µm per volt are not known (`most_um`, `most_v`). The piezo stays within `piezo.limit_v`; the stage refuses a range that
+  leaves its allowed travel, that is locked, or that is longer than its first checks allow.
+- *Stop search* ends it at once: the piezo goes back to where it was, the stage stands still. *Stop* of the window also closes the shutter.
+- It is not possible during a recording, with several piezo layers, or with the piezo on a setup that counts photons.
+- If there is a limit for the energy at the focus (`power.max_focus_nj`), it has to hold at the highest depth of the range too.
+- The piezo goes through all depths again and again in one scan, so bleaching and drift are the same at each of them. The lines during which it moves are
+  not looked at.
+
+</details>
+
 ## Recording at several locations
 
 The table under the images has one line for each saved location.
