@@ -60,7 +60,7 @@ def test_a_listener_has_all_modules(opened, name):
 def test_the_lines_of_an_imaging_setup_and_the_test_of_its_outputs_are_on_channels(opened):
     w = opened("rig1-wf-2c")
     w.show_page("Channels")
-    page = w.pages.currentWidget()
+    page = w.pages.currentWidget().page
     outputs = page.parts.outputs.table
     assert [page.tabs.tabText(k) for k in range(2)] == ["Inputs", "Outputs"] and page.tabs.currentIndex() == 1  # its recorder is on another computer
     assert outputs.rowCount() > 3 and page.tests is w.devices.tests and page.tests.isVisible()
@@ -71,7 +71,7 @@ def test_the_lines_of_an_imaging_setup_and_the_test_of_its_outputs_are_on_channe
 def test_inputs_and_outputs_of_the_imaging_and_the_recorder_in_one_window(opened):
     w = opened("rig1-wf-optostim")
     w.show_page("Channels")
-    page = w.pages.currentWidget()
+    page = w.pages.currentWidget().page
     assert page.tabs.currentIndex() == 0 and page.recorded.isVisible() and not page.tests.isVisible()
     others, outputs = ([[t.item(r, c).text() for c in (0, 1, 2, 4)] for r in range(t.rowCount())] for t in (page.parts.inputs.table, page.parts.outputs.table))
     assert others == [["Camera 0", "PFI1", "Dev6 (simulated)", "Exposure output of the camera"]]

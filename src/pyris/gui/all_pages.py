@@ -81,7 +81,9 @@ def make(window, page: str) -> QtWidgets.QWidget:
     if page == "Quests":
         from .quests.place import QuestsPlace
         return QuestsPlace(window)
-    return {"Recordings": Recordings, "Channels": Channels}[page](window)
+    if page == "Channels":
+        return Later(lambda: Channels(window))
+    return Recordings(window)
 
 
 class _Planned:
