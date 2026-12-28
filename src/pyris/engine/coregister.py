@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -38,6 +38,9 @@ CLEAR, SURE = 0.2, 0.35  # correlation of the vessels: at least; and so good tha
 LEAST = 0.25  # of the smaller one has to be on the other
 AHEAD = 0.1  # better than the next best way to look at the brain
 NEAR = 0.15  # `improve`: at most so far, in halves of the image
+FINE = 1400  # px, the longer side of the images for the last step, `finer`
+PARTS, REACH = 8, 8  # so many parts across the image, in each of which the vessels are laid on each other once more; at most so many px from where they are
+AGREE, ENOUGH = 0.4, 8  # correlation of the vessels in a part that counts, and how many parts have to
 STEP, PLACES = 6.0, 3  # px between the places that it tries first; so many of them are looked at closely
 SAME = np.array([1.0, 0.0, 0.0, 0.0, 0.0])
 
@@ -179,7 +182,71 @@ def find(first: np.ndarray, other: np.ndarray, stop=lambda: False, step=lambda s
         tried.append((likeness((dark, there), (both[bright], too), placed), fit.good, placed))
         if len(tried) % 4 == 0 and _best(tried, n).good and max(t[0] for t in tried) >= SURE:
             break
-    return _best(tried, n)
+    found = _best(tried, n)
+    return replace(found, placed=finer(first, other, found.placed, stop)) if found.good else found
+
+
+def finer(first: np.ndarray, other: np.ndarray, placed, stop=lambda: False) -> np.ndarray:
+    """The last step, in larger images than `find` compares: how far off the vessels still are in each part of the image, and the one move that fits all of these. A part with few vessels does not
+    count, nor one that disagrees with the others. As it was, if too few parts are left or the vessels do not agree better than before."""
+    n = max(1, int(np.ceil(max(*first.shape, *other.shape) / FINE)))
+    a, b = (np.asarray(v[:v.shape[0] // n * n, :v.shape[1] // n * n], np.float32).reshape(v.shape[0] // n, n, v.shape[1] // n, n).mean((1, 3)) for v in (first, other))
+    (dark, _, there), (*both, too) = lines(a), lines(b)
+    now = np.asarray(placed, float) / (1, 1, n, n, 1)
+    if stop():
+        raise Stopped("a recording has started")
+    began, theirs = max(((likeness((dark, there), (v, too), now), k) for k, v in enumerate(both)))
+    dark, theirs = _blur(dark, 1.5), _blur(both[theirs], 1.5)
+    like, best = likeness((dark, there), (theirs, too), now), now
+    for _ in range(2):  # the second time from nearer, so also parts that were too far off
+        if stop():
+            raise Stopped("a recording has started")
+        at, shift = _left(dark, there, theirs, too, best)
+        for _ in range(4):
+            if len(at) < ENOUGH:
+                return best * (1, 1, n, n, 1)
+            turn, to = np.linalg.lstsq(np.stack([at, np.ones_like(at)], 1), at + shift, rcond=None)[0]
+            away = np.abs(turn * at + to - at - shift)
+            keep = away <= max(3 * np.median(away), 0.5)
+            if keep.all():
+                break
+            at, shift = at[keep], shift[keep]
+        after_it = after(np.array([turn.real, turn.imag, to.real, to.imag, 0.0]), best)
+        if (better := likeness((dark, there), (theirs, too), after_it)) <= like:
+            break
+        like, best = better, after_it
+    return best * (1, 1, n, n, 1)
+
+
+def _left(dark, there, theirs, too, placed) -> tuple[np.ndarray, np.ndarray]:
+    """(middles of the parts of the first image, how far from there, in its pixels, the vessels are on the other one laid over it)."""
+    from scipy.signal import fftconvolve
+    h, w = dark.shape
+    y, x = np.mgrid[:h, :w]
+    z = moved(x + 0.5 + 1j * (y + 0.5), placed) - (0.5 + 0.5j)
+    ok = _inside(theirs, z.real, z.imag)
+    over = np.zeros_like(dark)
+    over[ok] = _at(theirs, z.real[ok], z.imag[ok])
+    ok[ok] = too[z.imag[ok].round().astype(int), z.real[ok].round().astype(int)]
+    size, at, shift = max(h, w) // PARTS, [], []
+    for top in range(REACH, h - size - REACH, size // 2):
+        for left in range(REACH, w - size - REACH, size // 2):
+            here, wide = np.s_[top:top + size, left:left + size], np.s_[top - REACH:top + size + REACH, left - REACH:left + size + REACH]
+            if min(there[here].mean(), ok[here].mean()) < 0.9:
+                continue
+            one, two = dark[here] - dark[here].mean(), over[wide].astype(float)
+            total, squares = (fftconvolve(v, np.ones(one.shape), "valid") for v in (two, two ** 2))
+            spread = np.sqrt(np.maximum(squares - total ** 2 / one.size, 0) * (one ** 2).sum())
+            fit = fftconvolve(two, one[::-1, ::-1], "valid") / (spread + 1e-9)
+            j, i = np.unravel_index(fit.argmax(), fit.shape)
+            if fit[j, i] < AGREE or not (0 < j < 2 * REACH and 0 < i < 2 * REACH):
+                continue
+            # between the pixels: the top of a parabola
+            (up, down), (before, behind), top_ = (fit[j - 1, i], fit[j + 1, i]), (fit[j, i - 1], fit[j, i + 1]), fit[j, i]
+            across, along = (before - behind) / 2 / (before + behind - 2 * top_ - 1e-12), (up - down) / 2 / (up + down - 2 * top_ - 1e-12)
+            at.append(left + size / 2 + 1j * (top + size / 2))
+            shift.append(i - REACH + across + 1j * (j - REACH + along))
+    return np.array(at, complex), np.array(shift, complex)
 
 
 def _best(tried: list, n: int) -> Found:
@@ -297,5 +364,5 @@ def remember(setup: str, first: str, channels: dict) -> None:
     write_text(LAST, json.dumps({**(known if isinstance(known, dict) else {}), setup: _as_data(first, channels, "")}, indent=1))
 
 
-__all__ = ["ENDING", "SAME", "Found", "Stopped", "after", "back", "file_of", "find", "improve", "last_of", "likeness", "lines", "moved", "of_pixels", "on_images", "read", "remember", "seen_from",
+__all__ = ["ENDING", "SAME", "Found", "Stopped", "after", "back", "file_of", "find", "finer", "improve", "last_of", "likeness", "lines", "moved", "of_pixels", "on_images", "read", "remember", "seen_from",
            "write"]

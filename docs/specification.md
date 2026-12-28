@@ -1048,6 +1048,9 @@ A wish of the lab, 2026-12-28: channels with different light paths have to be al
 - Only blood vessels are compared, dark or bright, as wavelengths and filters change all else. `find` tries every quarter turn, each also mirrored, and says whether it is sure: the vessels have to agree, and clearly
   better than in any other position. It never moves anything if it is not. `improve` stays near where the user has put it. It looks
   roughly at all places there first and closely at the best ones: from the start alone it ended at places where a few vessels happened to agree. It says that it found one only if that is clearly better than the others.
+- `finer` is its last step, only if it is sure: in larger images it looks how far off the vessels still are in each part, and takes the one move that fits all. On 53 recordings of the lab with two cameras `find` was sure in 51,
+  all right, and 1 pixel off without this step (0.01 mm; 95 % of the parts within 2 pixels). Stretch and shear were 0.1 %, so shift, turn, size and mirror are enough. Between days cameras moved by 0.05 mm, at most 0.2 mm:
+  align each day again. The head plate lies at another height than the brain, so its edges may stay apart.
 - Five numbers, as for a template, in pixels of the sensor. So they hold for another region or binning. They are kept beside the recording and, as a beginning for the next one, per setup on this computer.
 - `Movie.placed` moves the ROIs, not the data: raw pixels are averaged, nothing is interpolated. Only on the screen the image of each channel is laid as the first one lies (`ImagePanel.lay`), so an ROI has the same outline in all.
 - *Before anybody has aligned them* all cameras open the same way round (`orientation.py`): only left to right and top to bottom, from the last alignment of the setup, else by `find` in a thread, once per setup. ROIs do not

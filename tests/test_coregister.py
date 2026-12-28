@@ -82,6 +82,16 @@ def test_it_is_found(true, more):
     assert found.good and off(found.placed, true) < 2
 
 
+def test_the_last_step_is_finer():
+    true = move(-3, 0.98, 6, 9, True)
+    first, other = brain(), brain(true)
+    beside = c.after(true, move(0.3, 1.004, 2, -1.5))
+    assert off(beside, true) > 2 and off(c.finer(first, other, beside), true) < 0.5
+    assert np.array_equal(c.finer(first, brain(seed=5), beside), beside)  # another brain: nothing fits, so it stays
+    with pytest.raises(c.Stopped):
+        c.finer(first, other, beside, stop=lambda: True)
+
+
 def test_another_brain_is_not_found():
     assert not c.find(brain(), brain(seed=5)).good
     with pytest.raises(ValueError):
