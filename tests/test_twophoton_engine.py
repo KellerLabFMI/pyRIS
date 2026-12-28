@@ -425,7 +425,7 @@ def test_reference_is_found_again_and_the_other_places_with_it(tmp_path):
     try:
         e.wait_ready()
         light(e)
-        e.session = {"mouse_id": "M1"}
+        e.session = {"subject_id": "M1"}
         e.go({"x": 100.0, "y": 50.0, "z_fine": 150.0})
         until(e, stands_at(e, x=100, y=50))
         e.map.add({**e.position(), "x": 400.0, "y": -150.0, "z_fine": 170.0}, "B")
@@ -526,7 +526,7 @@ def test_window(tmp_path, rig):
             time.sleep(0.005)
     try:
         until(lambda: e.state == "idle")
-        e.session = {"mouse_id": "M1", "state": "awake"}
+        e.session = {"subject_id": "M1", "state": "awake"}
         w.laser.shutter.click()
         w.laser.power._box.setValue(12)
         w.laser.pmts[0][0].click()
@@ -685,7 +685,7 @@ def test_a_channel_without_its_tick_is_shown_and_not_saved(tmp_path):
             time.sleep(0.005)
     try:
         until(lambda: e.state == "idle")
-        e.session = {"mouse_id": "M1", "state": "awake"}  # else it asks
+        e.session = {"subject_id": "M1", "state": "awake"}  # else it asks
         light(e)
         e.set_gain(0, 40)
         e.set_gain(1, 60)
@@ -756,7 +756,7 @@ def test_only_the_movies_and_their_settings_are_saved_by_default(engine, tmp_pat
     assert TWOPHOTON["storage"]["save_details"] is False
     e = engine
     e.cfg["storage"]["save_details"] = False
-    e.session = {**e.session, "mouse_id": "M7"}
+    e.session = {**e.session, "subject_id": "M7"}
     e.start_recording()
     until = time.time() + 30
     while e.state != "idle" and time.time() < until:

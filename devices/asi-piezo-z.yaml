@@ -1,0 +1,18 @@
+name: ASI piezo (PZ-2150, PZ-2300, PZ-2500)
+what: "Piezo of Applied Scientific Instrumentation under the sample or the objective, 150, 300 or 500 µm, at an MS-2000 or Tiger"
+kind: piezo
+driver: voltage
+automatic: false
+settings: {}
+details:
+  Connection: "analog output of the board that moves the mirrors, to the external input of the piezo card (0 to 10 V)"
+  Travel: "150, 300 or 500 µm, by model"
+  µm per volt: "15, 30 or 50: 1 V is a tenth of the travel"
+limits:
+  - "Its input is upside down: 0 V is the upper end of the travel, 10 V the lower one. So it goes to the upper end when the board has no power: under a sample on an upright microscope, that is towards the objective."
+  - "Whether deeper is up or down depends on what it carries, sample or objective: look at it with nothing under the objective."
+  - "It follows the voltage only after the external input was switched on (PZ Z=1)."
+  - "ASI recommends less than 10 Hz with long moves: check the images of layers in turn."
+  - "Not certain: whether each of ASI's controllers has the input upside down. This is from their piezo manual; check yours with nothing under the objective."
+  - "It does not tell pyRIS where it is: the depth is what its voltage should give."
+source: https://docs.asiimaging.com/piezo_manual

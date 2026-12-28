@@ -116,7 +116,8 @@ class PiezoPanel(theme.Panel):
         elif scan.depths == 1:
             self.words.setText(f"Piezo off, it stands at {scan.piezo_v[0]:g} V. {scan.rate_hz:.4g} Hz")
         else:
-            apart = f", {scan.layer_um:.1f} µm apart" if scan.layer_um else ", µm not measured"
+            guess = scan.piezo_amplitude_v / scan.depths * float(self.engine.cfg["piezo"]["um_per_v_estimate"] or 0)
+            apart = f", {scan.layer_um:.1f} µm apart" if scan.layer_um else f", about {guess:.0f} µm apart (estimate, not measured)" if guess else ", µm not measured"
             at = "Middle of the layers at " if scan.piezo_movement == STEADY else "Layers at "
             self.words.setText("Layers at " + ", ".join(f"{x:.2f}".rstrip("0").rstrip(".") for x in scan.piezo_v[::scan.lasers]) + f" V{apart}. {scan.rate_hz:.4g} Hz each", detail=at + ", ".join(f"{x:g}" for x in scan.piezo_v[::scan.lasers]) + f" V{apart}. "
                                f"{scan.frame_rate_hz:.4g} frames per second, {scan.rate_hz:.4g} of each layer")

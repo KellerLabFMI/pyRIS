@@ -243,7 +243,7 @@ DEFAULTS: dict = {
         "model": "poly2",  # affine | poly2
     },
     # Recordings page, if display.session_details is on: saved into every recording's _acq.json
-    "session_info": {"mouse_id": "", "experimenter": "", "experimenters": [], "project": "", "experiment": "",
+    "session_info": {"subject_id": "", "experimenter": "", "experimenters": [], "project": "", "experiment": "",
                      "state": "awake", "notes": ""},
     # The window Brain areas (brainmap.py). second: which point is marked beside lambda, bregma or icv. mirrored: whether the camera sees a mirror image of the
     # brain; None: nobody has said it yet

@@ -414,9 +414,9 @@ def default_sections(cfg):
                    [("imaging", "Main: the board of the imaging"), ("aux", "Listener: the board of the auxiliary recorder")],
                    tip="On the Listener: pyRIS leaves the laser alone here, and only the Stimulation page says so."),
         ]),
-        ("Mouse folder", ("mouse_folder", "mouse_folder_local", "mouse_folder_keep_days"), RESTART, [
-            _Field(("mouse_folder",), "Folder of the mice on the server",
-                   tip="It has a folder for each user, and in it one for each mouse. The same for all setups. Empty: the image of the first day with the brain "
+        ("Subject folder", ("mouse_folder", "mouse_folder_local", "mouse_folder_keep_days"), RESTART, [
+            _Field(("mouse_folder",), "Folder of the subjects on the server",
+                   tip="It has a folder for each user, and in it one for each subject. The same for all setups. Empty: the image of the first day with the brain "
                        "areas stays on this computer."),
             _Field(("mouse_folder_local",), "Folder on this computer", tip="Everything is written here first and then copied to the server"),
             _Field(("mouse_folder_keep_days",), "Delete on this computer when not used for", "int", lo=1, hi=3650, suffix=" days",

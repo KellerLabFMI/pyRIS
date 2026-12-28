@@ -157,7 +157,7 @@ def test_what_makes_no_sense_is_refused(drive, do, words):
 
 def test_nothing_begins_without_a_mouse_or_a_known_screw(drive):
     d = drive()
-    with pytest.raises(ValueError, match="No mouse"):
+    with pytest.raises(ValueError, match="No subject"):
         d.begin(4, 250)
     opened(d)
     for count, um in ((0, 250), (4, 0), (4, None), (129, 250)):
@@ -256,7 +256,7 @@ def test_each_recording_has_the_depths(make_engine, tmp_path):  # noqa: F811
     next(steps)
     about = next(steps)
     assert about["tetrodes"] == {"at_start": None, "at_end": None} and about["problems"] == []
-    assert any("no log of a mouse is open" in text for _, _, text in e.log)
+    assert any("no log of a subject is open" in text for _, _, text in e.log)
     opened(e.drive).begin(8, 320)
     e.drive.turn(["Tetrode 2"], 0.25)
     steps = recorded(e, tmp_path / "records", 2)
@@ -272,12 +272,12 @@ def test_the_log_of_another_mouse_is_not_saved_with_a_recording(drive):
         cfg = {"mouse_folder": ""}
 
         class engine:
-            session = {"mouse_id": MOUSE.lower()}
+            session = {"subject_id": MOUSE.lower()}
     d = opened(drive())
     d.begin(1, 250)
     d.host = Program
     assert d.record()["mouse"] == MOUSE
-    Program.engine.session = {"mouse_id": "AB_261224_002"}
+    Program.engine.session = {"subject_id": "AB_261224_002"}
     assert d.record() is None
     Program.engine.session = {}
     assert d.record() is not None

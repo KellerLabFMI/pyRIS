@@ -201,7 +201,7 @@ class Flim:
         run["ending"] = True
         details = None
         if run["path"] and job is not None:
-            details = {"dark_frames": run["dark"], "segments": self._segments(job), "notes": job["notes"], "mouse": job["session"].get("mouse_id", "")}
+            details = {"dark_frames": run["dark"], "segments": self._segments(job), "notes": job["notes"], "mouse": job["session"].get("subject_id", "")}
         self.commands.put(("stop", details))
 
     @staticmethod

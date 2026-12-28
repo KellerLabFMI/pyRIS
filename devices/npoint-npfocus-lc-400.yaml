@@ -1,0 +1,17 @@
+name: nPoint nPFocus with an LC.400
+what: "Objective scanner of nPoint (Novanta), 100, 250, 400 or 1000 µm, and its digital controller"
+kind: piezo
+driver: voltage
+automatic: false
+settings: {}
+details:
+  Connection: "analog output of the board that moves the mirrors, to the analog input of the controller (BNC)"
+  Travel: "100, 250, 400 or 1000 µm, by model"
+  Resonance: "450, 300, 220 and 135 Hz by model; the nPFocus400 120 Hz with 120 g"
+  µm per volt: "travel / 20 with the usual input of -10 to 10 V, travel / 10 if it was ordered with 0 to 10 V. Measure it"
+limits:
+  - "With the usual input, 0 V is the middle of the travel, not its end: the objective jumps there when the board has no power. pyRIS sends 0 to 10 V unless piezo.limit_v is changed: then it reaches only half of the travel."
+  - "Which way the focus goes with more volts is not in the maker's documents: look at it with nothing under the objective."
+  - "Not certain: the resonances of the 100, 250 and 1000 µm models are from a seller's page, without the load they were measured with."
+  - "It does not tell pyRIS where it is: the depth is what its voltage should give."
+source: https://novanta.com/precision-medicine/product/npfocus400-piezo-z-focus-stage/

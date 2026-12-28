@@ -126,7 +126,7 @@ class VREngine(StartsUp):
         if kind not in FOLLOWS and not self.cfg["marker"]["lines"]:
             self._msg("No marker output is entered: the recording will not say which stimulus was shown.", "WARN")
         if kind == "tunnel_2d" and not self.cfg["tunnel_2d"]["reward_line"]:
-            self._msg("No output for the reward is entered: the mouse gets none at the target.", "WARN")
+            self._msg("No output for the reward is entered: the animal gets none at the target.", "WARN")
 
     def reward(self) -> None:
         """One now, in the 2D tunnel."""

@@ -61,7 +61,7 @@ from pathlib import Path
 import yaml
 
 from ..engine import enforced, firstuse
-from ..engine.config import DEFAULTS, REPO_ROOT, YAML_LOADER
+from ..engine.config import DEFAULTS, REPO_ROOT, YAML_LOADER, private_folder
 
 WIDEFIELD = ("camera", "board", "laser")
 KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "piezo", "power_meter", "lifetime",
@@ -71,9 +71,9 @@ KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imagin
 ENTRY_KINDS = ("led", "signal")  # not under `hardware`: they are an entry in a list of the rig file, led with or without a driver
 KIND_NAMES = {"camera": "Camera", "board": "Board for triggers and lights", "laser": "Opto laser", "scanner": "Scanner",
               "digitizer": "Digitizer", "detector": "Detectors", "imaging_laser": "Imaging laser", "power": "Laser power control", "stage": "Stage", "piezo": "Piezo for the focus",
-              "power_meter": "Power meter", "lifetime": "Photon timing unit (lifetimes)", "analog_in": "Board for the inputs", "ball": "Sensor at the ball",
+              "power_meter": "Power meter", "lifetime": "Photon timing unit (lifetimes)", "analog_in": "Board for the inputs", "ball": "Running sensor (ball or wheel)",
               "analog_out": "Board for the outputs", "modulation": "Board for lights in turn", "pulse_out": "Board for the stimulation",
-              "sound_out": "Sound card for the stimulation", "valves": "Valves for water and air puffs", "patch": "Board for the patch clamp",
+              "sound_out": "Sound card for the stimulation", "valves": "Timed outputs", "patch": "Board for the patch clamp",
               "amplifier": "Patch clamp amplifier", "electrodes": "Board for the electrodes", "lines": "Board for the sync pulses",
               "manipulator": "Micromanipulator", "vr_screen": "Screen of the virtual reality",
               "vr_position": "Input for the position", "vr_marker": "Marker outputs",
@@ -149,30 +149,59 @@ def title(kind: str, name: str) -> str:
 
 
 def devices(kind: str | None = None, folder: Path | None = None) -> dict:
-    """Device id -> Device, sorted by id."""
-    return {i: d for i, d in _read(Path(folder or DEVICE_FOLDER)).items() if kind in (None, d.kind)}
+    """Device id -> Device, sorted by id. folder: only what is in this one; else those of pyRIS and of the lab (own_devices)."""
+    known = _read(Path(folder)) if folder else _with_own(DEVICE_FOLDER, *own_folder())
+    return {i: d for i, d in known.items() if kind in (None, d.kind)}
+
+
+def own_folder() -> tuple[Path, int]:
+    """Where a lab has devices and signals of its own, in files like those in devices/: pyris/devices in its lab-config. And when a file came or went there."""
+    folder = private_folder() / "devices"
+    try:
+        return folder, folder.stat().st_mtime_ns
+    except OSError:  # as in most labs
+        return folder, 0
+
+
+@lru_cache
+def own_devices(folder: Path, changed: int) -> tuple[dict, list]:
+    """(id -> Device, what is wrong in words) of own_folder(). A file that cannot be used is left out and told: it must not keep pyRIS from starting."""
+    out, wrong = {}, []
+    for p in sorted(folder.glob("*.yaml")) if changed else ():
+        try:
+            out[p.stem] = _device(p)
+        except (OSError, ValueError, TypeError, AttributeError, yaml.YAMLError) as error:
+            wrong.append(f"{p}: not used. {error}")
+    return out, wrong
+
+
+@lru_cache
+def _with_own(folder: Path, own: Path, changed: int) -> dict:
+    """The lab's file comes in place of the one of the same name in pyRIS."""
+    return dict(sorted({**_read(folder), **own_devices(own, changed)[0]}.items()))
 
 
 @lru_cache
 def _read(folder: Path) -> dict:
     """The files are read once: the program asks for the devices all the time."""
-    out = {}
-    for p in sorted(folder.glob("*.yaml")):
-        data = yaml.load(p.read_text(encoding="utf-8"), Loader=YAML_LOADER)
-        try:
-            d = Device(id=p.stem, **data)
-        except TypeError as error:
-            raise ValueError(f"devices/{p.name}: {error}") from None
-        if d.kind in ENTRY_KINDS:
-            if len(d.entry) != 1 or d.kind == "signal" and d.driver:
-                raise ValueError(f"devices/{p.name}: a {d.kind} has one entry for a list of the rig file"
-                                 f"{', and no driver' if d.kind == 'signal' else ''}.")
-        elif d.kind not in KINDS:
-            raise ValueError(f"devices/{p.name}: there is no kind of device called {d.kind!r}.")
-        if (d.driver or d.kind in KINDS) and d.driver not in drivers(d.kind):
-            raise ValueError(f"devices/{p.name}: there is no {d.kind} driver {d.driver!r}.")
-        out[d.id] = d
-    return out
+    return {p.stem: _device(p) for p in sorted(folder.glob("*.yaml"))}
+
+
+def _device(p: Path) -> Device:
+    data = yaml.load(p.read_text(encoding="utf-8"), Loader=YAML_LOADER)
+    try:
+        d = Device(id=p.stem, **data)
+    except TypeError as error:
+        raise ValueError(f"devices/{p.name}: {error}") from None
+    if d.kind in ENTRY_KINDS:
+        if len(d.entry) != 1 or d.kind == "signal" and d.driver:
+            raise ValueError(f"devices/{p.name}: a {d.kind} has one entry for a list of the rig file"
+                             f"{', and no driver' if d.kind == 'signal' else ''}.")
+    elif d.kind not in KINDS:
+        raise ValueError(f"devices/{p.name}: there is no kind of device called {d.kind!r}.")
+    if (d.driver or d.kind in KINDS) and d.driver not in drivers(d.kind):
+        raise ValueError(f"devices/{p.name}: there is no {d.kind} driver {d.driver!r}.")
+    return d
 
 
 def choices(kind: str, engine: str = "") -> list[tuple[str, str]]:

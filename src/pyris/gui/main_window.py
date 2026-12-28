@@ -638,7 +638,7 @@ class MainWindow(BaseWindow):
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
         for w in (theme.form_field("Duration", self.duration), self.mouse):
-            row.addWidget(w, 1, QtCore.Qt.AlignmentFlag.AlignTop)  # a message under the mouse ID leaves the inputs in line
+            row.addWidget(w, 1, QtCore.Qt.AlignmentFlag.AlignTop)  # a message under the subject ID leaves the inputs in line
         v.addLayout(row)
         self.note_field = theme.form_field("Note", self.notes)
         self.note_field.setVisible(details_on(self.cfg))
@@ -1123,7 +1123,7 @@ class MainWindow(BaseWindow):
         self._show_record()
 
     def _record(self, _checked=False, *, asked=False, stack=None):
-        """asked: the missing mouse ID was accepted elsewhere (several setups started together). stack: the ephys on the other computer has started
+        """asked: the missing subject ID was accepted elsewhere (several setups started together). stack: the ephys on the other computer has started
         with this stack ID."""
         try:
             if stack is None and self.starter.record(self._saves_images()):
@@ -1137,12 +1137,12 @@ class MainWindow(BaseWindow):
                 self.engine.stop()
                 self._record_pending = {"asked": asked, "stack": stack}
                 return
-            if not asked and not self.engine.session.get("mouse_id"):
-                box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No mouse",
-                                            "No mouse ID is entered, so this recording will have no animal ID. "
+            if not asked and not self.engine.session.get("subject_id"):
+                box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No subject",
+                                            "No subject ID is entered: nothing in this recording will say whose it is. "
                                             "Record anyway?", parent=self)
                 go = box.addButton("Record anyway", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
-                box.addButton("Enter the mouse ID", QtWidgets.QMessageBox.ButtonRole.RejectRole)
+                box.addButton("Enter the subject ID", QtWidgets.QMessageBox.ButtonRole.RejectRole)
                 box.exec()
                 if box.clickedButton() is not go:
                     self.show_page("Acquire")

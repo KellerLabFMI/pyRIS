@@ -22,8 +22,8 @@ FIELDS = (
           "volt). 0: taken from the VR controller, if its ball is calibrated"),
     Field("rise_cm_s", "Speed rises by", " cm/s", lo=0.01, start=1.4, tip="Within 500 ms"),
     Field("rest_cm_s", "After rest below", " cm/s", start=1.0, tip="Speed from 1500 to 500 ms before"),
-    Field("below_cm_s", "Only when slower than", " cm/s", start=0.5, tip="Speed of the mouse when the visual stimulus begins"),
-    Field("above_cm_s", "Only when faster than", " cm/s", start=2.0, tip="Speed of the mouse when the visual flow halts"))
+    Field("below_cm_s", "Only when slower than", " cm/s", start=0.5, tip="Speed of the animal when the visual stimulus begins"),
+    Field("above_cm_s", "Only when faster than", " cm/s", start=2.0, tip="Speed of the animal when the visual flow halts"))
 LIMITS = (
     Field("after_s", "Not before", " s", start=0.0, tip="Counted from the start of the recording. Triggers that come sooner are left out"),
     Field("gap_s", "At least between two", " s", start=1.0, tip="From one to the next. Triggers that come sooner are left out, also while the pulses of the last one still run"),

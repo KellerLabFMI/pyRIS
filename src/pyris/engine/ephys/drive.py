@@ -162,8 +162,8 @@ class Drive:
 
     @property
     def mouse_of_the_program(self) -> str:
-        """The mouse ID that is entered in the program around this page. Empty: none, or there is no such program."""
-        return str((getattr(self.host.engine, "session", None) or {}).get("mouse_id") or "") if self.host else ""
+        """The subject ID that is entered in the program around this page. Empty: none, or there is no such program."""
+        return str((getattr(self.host.engine, "session", None) or {}).get("subject_id") or "") if self.host else ""
 
     def look(self, text: str) -> Found:
         """May wait for the server, as open() does."""
@@ -243,7 +243,7 @@ class Drive:
     def _check(self, names: list[str]) -> None:
         known = [t.name for t in self.log.tetrodes(datetime.date.today())]
         if not known:
-            raise ValueError("No mouse is open." if not self.mouse else f"The log of {self.mouse} has not begun yet.")
+            raise ValueError("No subject is open." if not self.mouse else f"The log of {self.mouse} has not begun yet.")
         if not names:
             raise ValueError("Choose a tetrode.")
         if unknown := [n for n in names if n not in known]:
@@ -251,7 +251,7 @@ class Drive:
 
     def _add(self, entries: list[dict]) -> None:
         if not self.mouse:
-            raise ValueError("No mouse is open.")
+            raise ValueError("No subject is open.")
         with self._lock:
             now = datetime.datetime.now().astimezone()
             if self.log.entries:  # the order counts, also if the clock of the computer was put back

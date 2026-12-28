@@ -236,7 +236,7 @@ def test_both_record_at_once_on_separate_paths_beside_the_patch_clamp(window, ap
     w, wide, two = window("separate", ("ephys", "behaviour", "auxrec", "vrcontrol"))
     assert wide.ephys.names == ["rig9-mix ephys"] and wide.auxrec.name and wide.behaviour.name and not two.ephys.names
     for x in (wide, two):
-        x.engine.session["mouse_id"] = "M1"
+        x.engine.session["subject_id"] = "M1"
     until(app, lambda: len(w._ready_for("rec_btn")) == 2)  # the buttons follow a moment later
     w._press("rec_btn")
     until(app, lambda: wide.engine.state == two.engine.state == "recording")
@@ -253,7 +253,7 @@ def test_both_record_at_once_on_separate_paths_beside_the_patch_clamp(window, ap
 
 def record(app, win, until_known=()):  # noqa: F811
     """One recording of this imaging: its stack ID, and what the pages called theirs meanwhile."""
-    win.engine.session["mouse_id"] = "M1"
+    win.engine.session["subject_id"] = "M1"
     win._record(asked=True)
     until(app, lambda: win.engine.state == "recording")
     first = win.engine.job["parts"][0]

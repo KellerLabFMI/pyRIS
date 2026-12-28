@@ -875,12 +875,12 @@ class TwoPhotonWindow(BaseWindow):
                 self.engine.stop()  # nothing waits in the GUI thread: _tick starts the recording once Live has stopped
                 self._record_pending = {"asked": asked, "stack": stack}
                 return
-            if not asked and not self.engine.session.get("mouse_id"):
-                box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No mouse",
-                                            "No mouse is chosen, so this recording will have no animal ID. Record anyway?",
+            if not asked and not self.engine.session.get("subject_id"):
+                box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No subject",
+                                            "No subject is chosen: nothing in this recording will say whose it is. Record anyway?",
                                             parent=self)
                 go = box.addButton("Record anyway", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
-                box.addButton("Choose a mouse", QtWidgets.QMessageBox.ButtonRole.RejectRole)
+                box.addButton("Choose a subject", QtWidgets.QMessageBox.ButtonRole.RejectRole)
                 box.exec()
                 if box.clickedButton() is not go:
                     self.mouse.id.setFocus()

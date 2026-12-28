@@ -134,9 +134,9 @@ class LickTraining:
 
     def _board_problems(self) -> list[str]:
         if not self.there:
-            return ["This setup has no board for valves (Settings, Training)."]
+            return ["This setup has no board with timed outputs (Settings, Training)."]
         if drivers.is_simulated(self.cfg, "valves") and not self.e.simulated:
-            return ["The board of the valves is only simulated, the recorder's is not (Settings, Training)."]
+            return ["The board with the timed outputs is only simulated, the recorder's is not (Settings, Training)."]
         return []
 
     def _line_problems(self, o: str) -> list[str]:

@@ -531,8 +531,8 @@ class EphysEngine(StartsUp):
              "drive": self.drive and self.drive.record()}
         if self.drive and self.drive.on and f["drive"] is None:
             self._msg("The depths of the tetrodes are not in the details of this recording: " + (
-                f"the log of {self.drive.mouse} is open, but the mouse is {self.drive.mouse_of_the_program}." if self.drive.log.begin else
-                "no log of a mouse is open (tab Depth)."), "WARN")
+                f"the log of {self.drive.mouse} is open, but the subject is {self.drive.mouse_of_the_program}." if self.drive.log.begin else
+                "no log of a subject is open (tab Depth)."), "WARN")
         if about["alone"]:
             if (s := self._series) is not None:
                 f["number"], f["file"] = s.began(number)

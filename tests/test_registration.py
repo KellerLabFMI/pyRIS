@@ -286,7 +286,7 @@ def two_photon(tmp_path, app, **simulation):
     w = TwoPhotonWindow(e)
     w.show()
     until(app, lambda: e.state == "idle")
-    e.session = {"mouse_id": "M1", "state": "awake"}
+    e.session = {"subject_id": "M1", "state": "awake"}
     w.laser.shutter.click()
     w.laser.power._box.setValue(15)
     w.laser.pmts[0][0].click()  # the other one stays off
