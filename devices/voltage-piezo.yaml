@@ -1,0 +1,12 @@
+# Any piezo objective or sample scanner: Physik Instrumente PIFOC, Thorlabs PFM450E, Piezosystem Jena MIPOS, nPoint and others.
+name: Piezo for the focus
+what: "Any piezo whose controller follows an analog voltage; moves the focus quickly, frame by frame, in step with the scanner"
+kind: piezo
+driver: voltage
+automatic: false
+settings: {}
+details:
+  Connection: "analog output of the board that moves the mirrors"
+limits:
+  - "It does not tell pyRIS where it is: the depth is what its voltage should give."
+  - "Without it the focus is moved only by the motorized z of the stage, and there are no layers in turn."

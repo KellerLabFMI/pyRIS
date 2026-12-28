@@ -22,6 +22,7 @@
                     of the ephys page: classes of engine.ephys.device
   drivers/amplifier/  amplifiers for patch clamp that tell their settings: classes of engine.ephys.amplifier.AmplifierDevice
   drivers/manipulator/  micromanipulators for pipettes and electrodes: classes of engine.manipulator.ManipulatorDevice
+  drivers/piezo/     of a scan head: only what has to be entered, the scanner plays its voltage
   drivers/disk/      spinning disk units in front of a camera: classes of engine.confocal.device.Disk
   drivers/pinhole/   pinholes of a scan head: classes of engine.confocal.pinhole.Pinhole
   drivers/vr_screen/, vr_position/, vr_marker/  of the virtual reality: classes of engine.vr.device
@@ -63,13 +64,13 @@ from ..engine import firstuse
 from ..engine.config import DEFAULTS, REPO_ROOT, YAML_LOADER
 
 WIDEFIELD = ("camera", "board", "laser")
-KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "power_meter", "lifetime",
+KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "piezo", "power_meter", "lifetime",
          "analog_in", "ball", "analog_out", "modulation", "pulse_out", "sound_out", "valves", "patch", "amplifier", "electrodes", "lines", "manipulator",
          "vr_screen", "vr_position", "vr_marker", "behaviour_camera", "trigger_in", "pulse_in", "led_switch", "exchange", "behaviour_board", "commutator",
          "disk", "pinhole", "slm", "person_screen", "person_sound")
 ENTRY_KINDS = ("led", "signal")  # not under `hardware`: they are an entry in a list of the rig file, led with or without a driver
 KIND_NAMES = {"camera": "Camera", "board": "Board for triggers and lights", "laser": "Opto laser", "scanner": "Scanner",
-              "digitizer": "Digitizer", "detector": "Detectors", "imaging_laser": "Imaging laser", "power": "Laser power control", "stage": "Stage",
+              "digitizer": "Digitizer", "detector": "Detectors", "imaging_laser": "Imaging laser", "power": "Laser power control", "stage": "Stage", "piezo": "Piezo for the focus",
               "power_meter": "Power meter", "lifetime": "Photon timing unit (lifetimes)", "analog_in": "Board for the inputs", "ball": "Sensor at the ball",
               "analog_out": "Board for the outputs", "modulation": "Board for lights in turn", "pulse_out": "Board for the stimulation",
               "sound_out": "Sound card for the stimulation", "valves": "Valves for water and air puffs", "patch": "Board for the patch clamp",
@@ -80,7 +81,7 @@ KIND_NAMES = {"camera": "Camera", "board": "Board for triggers and lights", "las
               "pulse_in": "Inputs for copies of the stimulation", "led_switch": "Board that switches the LEDs of the Main",
               "exchange": "Exchange with another program", "behaviour_board": "Behaviour board with inputs", "commutator": "Commutator that turns with the head", "disk": "Spinning disk", "pinhole": "Pinhole of the scan head", "person_screen": "Screen or headset for a person", "person_sound": "Sound for a person", "slm": "Light modulator for holograms",
               "led": "Light source", "signal": "Signal"}
-OPTIONAL = ("lifetime", "pulse_out", "sound_out", "valves", "amplifier", "lines", "manipulator", "pulse_in", "led_switch", "exchange", "behaviour_board", "commutator", "disk", "pinhole", "slm", "person_screen", "person_sound")  # a setup is complete without them
+OPTIONAL = ("piezo", "lifetime", "pulse_out", "sound_out", "valves", "amplifier", "lines", "manipulator", "pulse_in", "led_switch", "exchange", "behaviour_board", "commutator", "disk", "pinhole", "slm", "person_screen", "person_sound")  # a setup is complete without them
 OF_ONE_CAMERA = ("speed", "shutter", "start_delay_rows", "min_exposure_rows", "max_exposure_ms", "raw_columns", "frame_overhead_rows", "modes")  # not in every camera's file
 DEVICE_FOLDER = REPO_ROOT / "devices"
 SIMULATED = "simulated"

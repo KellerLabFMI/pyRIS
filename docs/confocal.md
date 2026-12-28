@@ -108,8 +108,37 @@ diagram says how wide the focus is, and how deep it is with a pinhole of about 1
 
 **Files.** `excitation_photons` is saved with the recording, and an NWB file has a `OnePhotonSeries`.
 
-Not possible yet: several visible lasers that are on together or change with each line (two can take turns, frame by frame), and the power of a visible laser over
-its own cable, so it needs a modulator. The estimate of the size of a pixel from the blur of a z series is only for two and three photons.
+**Power over the cable of the laser.** These lasers need no modulator: pyRIS sets their power directly. Choose the device as **Laser power control**, beside
+**Laser of one wavelength, or run by hand** as the imaging laser, and enter the COM port.
+
+| Laser | Not possible |
+|---|---|
+| Coherent OBIS | less than the lowest power that the laser allows |
+| Cobolt 06 with 12 V | those with 5 V: they start with constant light of up to their full power |
+| Omicron LuxX, LuxX+, PhoxX | |
+
+- 100 % is the highest power that the laser says it has. At 0 % its emission is off, and the laser has to confirm it.
+- The laser gives constant light, and the shutter of the microscope opens and closes the beam. Without a shutter that pyRIS can close, the laser is not connected.
+- The power is set and read back before the emission goes on. After 0 % the light of an OBIS takes about 5 s to come back, a rule for laser safety.
+- If the laser measures clearly more light than was set, goes off by itself, or its interlock opens, pyRIS switches it off and says why. If pyRIS crashes, a small
+  process of its own switches it off.
+- Until its checks are done (page **Devices**, **Try untested devices**), at most 10 % is possible.
+- Switch the auto-start of the laser off in its maker's program: else it shines as soon as it has power, without pyRIS.
+- The beam is not dark while the mirrors turn round. For that, and for a Vortran Stradus, use a modulator: a Pockels cell, an AOM, or the input of the laser for a
+  voltage (devices **Pockels cell** and **AOM**).
+
+**Piezo.** It is a module of the setup: in **New setup** or **Change setup**, choose **Piezo for the focus**, or **None** to take it out.
+
+| | With a piezo | Without a piezo |
+|---|---|---|
+| Moves the focus | the piezo for layers in turn, the stage for a z series | the motorized z of the stage alone |
+| Imaging page | panel **Piezo**: layers, amplitude, offset | no such fields, only the frame rate |
+
+pyRIS asks for the output of the board, for how far the focus moves for 1 V, and whether more volts go deeper or higher. It suggests none of them, because the
+objective could touch the sample if one were wrong. Check the lowest and highest voltage too: nothing outside is ever sent. If you take the piezo out, all of this is
+emptied, and nothing is sent to its output any more. The same module is there for two and three photons.
+
+Not possible yet: several visible lasers that are on together or change with each line (two can take turns, frame by frame). The estimate of the size of a pixel from the blur of a z series is only for two and three photons.
 
 ## Pinhole of a scan head
 

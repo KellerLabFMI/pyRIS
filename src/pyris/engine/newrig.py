@@ -125,6 +125,9 @@ def read(path: Path) -> dict:
         if new in base.get("storage", {}):
             base["storage"][new] = False
     cfg = _merge(base, data)
+    if data["rig"]["engine"] == "twophoton":
+        from .twophoton.settings import add_piezo
+        add_piezo(cfg, data)
     own = _merge(cfg, read_yaml(path.with_name("settings.yaml")))
     for p in catalogue.places(cfg):
         value = p.value(own)
@@ -163,6 +166,10 @@ def choose(cfg: dict, kind: str, device_id: str) -> None:
             cfg["trigger"]["channel"] = defaults("electrodes")["trigger"]["channel"]
     if kind == "camera" and "usual_camera" in cfg["hardware"]:
         cfg["hardware"]["usual_camera"] = device_id
+    if kind == "piezo" and not device_id:
+        cfg["piezo"].update(um_per_v=None, more_volts=None)  # of the one that was taken out: another one has to be entered anew
+    if kind in ("piezo", "scanner"):
+        complete(cfg)
     if kind in ("scanner", "digitizer"):
         from .twophoton.mems import start_field
         start_field(cfg, before if kind == "scanner" else None)

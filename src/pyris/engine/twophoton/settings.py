@@ -53,6 +53,7 @@ TWOPHOTON: dict = {
         "lifetime": "none",  # a photon timing unit for fluorescence lifetimes (flim/). Only setups that name one have anything of it
         "opto": True,
         "opto_from": "imaging",  # board with the line of its pulses. aux: that of the auxiliary computer, which then controls the laser
+        "piezo": "none",  # for the focus, a module of setups made with New setup. Those of the lab have scanner.piezo alone (with_piezo)
         "pinhole": "none",  # for confocal imaging with one photon (engine/confocal/pinhole.py)
         "slm": "none",  # a light modulator that splits the beam of the opto laser into one spot for each target (slm.py)
         "opto_scan_head": False,  # True: the opto laser has galvos of its own and is aimed at targets. Else it lights the whole field
@@ -137,6 +138,7 @@ TWOPHOTON: dict = {
     "piezo": {
         "max_layers": 4,
         "um_per_v": None,  # only to show the distance of the layers in µm
+        "more_volts": None,  # deeper | higher: where the focus goes with more volts. None: nobody has said it
         "limit_v": [0.0, 10.0],  # refused outside
         "retrace_lines": 150,  # steady: it goes back within this many lines, the last of a round; steps: it reaches each layer within so many
         "settle_ms": 50,  # before the scan starts, after the piezo was somewhere else
@@ -597,6 +599,34 @@ def many_photons(cfg: dict) -> str:
 def with_pinhole(cfg: dict) -> bool:
     """The setup has a pinhole. It may be taken out at the moment."""
     return (cfg.get("hardware") or {}).get("pinhole", "none") not in (None, "", "none")
+
+
+def with_piezo(cfg: dict) -> bool:
+    """The scanner moves the focus with a piezo. Without one the motorized z of the stage does it. In setups made with New setup it is a module that can be
+    added and removed; in those written by hand it is there if its output is entered."""
+    if (cfg.get("rig") or {}).get("made_in_pyris"):
+        return cfg["hardware"].get("piezo", "none") not in (None, "", "none")
+    return bool(cfg["scanner"]["piezo"]) and not cfg["lens"]["present"]
+
+
+def add_piezo(cfg: dict, data: dict) -> None:
+    """A setup made before the piezo was a module, with its output entered: it has one. data: what its file says."""
+    if "piezo" not in (data.get("hardware") or {}) and (data.get("scanner") or {}).get("piezo") and not _plays_lens(cfg):
+        cfg["hardware"]["piezo"] = "voltage-piezo"
+
+
+def without_piezo(cfg: dict) -> None:
+    """If the module was taken out of a setup made with New setup: nothing is sent to its output any more, and no planes take turns."""
+    if (cfg.get("rig") or {}).get("made_in_pyris") and not with_piezo(cfg) and not _plays_lens(cfg):
+        cfg["scanner"]["piezo"] = ""
+        cfg["acquisition"].update(layers=1, piezo_offset_v=0.0)
+
+
+def _plays_lens(cfg: dict) -> bool:
+    """scanner.piezo is the output for a focus lens."""
+    from ...drivers import devices
+    scanner = cfg["hardware"].get("scanner")
+    return bool(cfg["lens"]["present"]) or cfg["scan"]["mirrors"] == "mems" or getattr(devices().get(scanner), "driver", scanner) == "ni_mems"
 
 
 KINDS = ("scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "laser")

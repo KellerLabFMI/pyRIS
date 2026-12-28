@@ -252,6 +252,8 @@ OF_KIND = {
                       Need("The light source \"Laser as the light of a camera\": pyRIS opens the shutter only for a run with this light.", _laser_light, "led", applies=_with_camera)),
     "power": (Need("An imaging laser, whose light it dims.", chosen("imaging_laser"), "imaging_laser"),),
     "stage": (),
+    "piezo": (Need("A resonant scanner or two galvos, whose board gives its voltage: a head with a MEMS mirror has a focus lens instead.", moved_by(RESONANT, GALVOS), "scanner"),
+              Need("A third analog output on the board that moves the mirrors, for its voltage: this model has only two.", free_output, "digitizer")),
     "lifetime": (Need("A resonant scanner: pyRIS measures lifetimes only with one.", moved_by(RESONANT), "scanner"),
                  Need("Detectors that count single photons.", chosen("detector"), "detector"),
                  Need("A pulsed laser, whose pulses start its clock.", chosen("imaging_laser"), "imaging_laser")),

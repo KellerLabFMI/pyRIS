@@ -71,7 +71,7 @@ HANDED_OVER = "Left to it in pyRIS."  # why the control box has the stage
 INTERRUPTED = "The connection was interrupted, so pyRIS did not see where it went."
 NAMES = {"scanner": "Scanner", "digitizer": "Digitizer", "detector": "PMTs", "imaging_laser": "Imaging laser",
          "power": "Laser power", "stage": "Stage", "laser": "Opto laser", "power_meter": "Power meter", "lifetime": "Photon timing unit",
-         "pinhole": "Pinhole", "slm": "Light modulator"}
+         "pinhole": "Pinhole", "slm": "Light modulator", "piezo": "Piezo for the focus"}
 
 
 @commands(but=("poll", "read_leader", "latest_frame", "device_state", "power_mw", "pulse_nj", "focus_nj", "opto_pulses", "light_state", "position",
@@ -109,7 +109,7 @@ class TwoPhotonEngine(StartsUp):
         self.resonance_since: float | None = None  # time.monotonic() when the resonant scanner went on; None: it is off
         self.opto_plan = OptoPlan()  # pulses of the opto laser in the next recording; never kept for the next start
         self.has_opto, self.opto_on_aux = plays_opto(cfg), on_aux(cfg)  # by pyRIS; by the auxiliary computer
-        self.kinds = tuple(k for k in drivers.kinds(cfg) if k != "power_meter" and (k not in ("laser", "slm") or self.has_opto))
+        self.kinds = tuple(k for k in drivers.kinds(cfg) if k not in ("power_meter", "piezo") and (k not in ("laser", "slm") or self.has_opto))
         for kind in (*self.kinds, *(["laser"] if self.opto_on_aux else [])):  # its wavelength counts on the Optics page
             drivers.apply(cfg, drivers.expected(cfg, kind))
         lens.set_reach(cfg)
@@ -261,7 +261,7 @@ class TwoPhotonEngine(StartsUp):
         if kind in self.links:
             link = self.links[kind]
             return {"connected": link.connected if link.answered else None, "label": link.label, "error": link.error}
-        s = self.flim.state if kind == "lifetime" else self.scan_state.get(kind)
+        s = self.flim.state if kind == "lifetime" else self.scan_state.get("scanner" if kind == "piezo" else kind)  # which plays its voltage
         return {"connected": None if s is None else "error" not in s, "label": (s or {}).get("label", ""),
                 "error": (s or {}).get("error", "")}
 

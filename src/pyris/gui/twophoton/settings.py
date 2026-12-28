@@ -5,6 +5,7 @@ from __future__ import annotations
 from ...drivers import catalogue, choices, devices, drivers, kinds, load, named
 from ...engine.twophoton.engine import NAMES
 from ...engine.twophoton.scan import BOARD, GALVOS, LASER, MEMS, MIRRORS, MOST_TURN_PERCENT, RESONANT, by_laser, why_not
+from ...engine.twophoton.settings import with_piezo
 from ..ephys_traces import SETTING as EPHYS_FOLDERS
 from ..image_panel import FLIP_NOTE
 from ..settings_page import LIVE, RESTART, _Field as F, file_limit, nwb_file, own_ending, record_nwb, where_the_laser_is
@@ -75,8 +76,9 @@ def _scanner(cfg: dict) -> list:
             F(("scanner", "opto_line"), "Opto laser: digital line of the pulses"),
             F(("scanner", "shutter_line"), "Shutter line"),
             F(("scanner", "shutter_open_ms"), "Shutter opens in", "float", lo=0, hi=1000, suffix=" ms"),
-            *(_lens(cfg) if cfg["lens"]["present"] else [
+            *(_lens(cfg) if cfg["lens"]["present"] else [] if (cfg.get("rig") or {}).get("made_in_pyris") and not with_piezo(cfg) else [
                 F(("scanner", "piezo"), "Piezo output"), F(("piezo", "um_per_v"), "Piezo µm per volt", "number"),
+                F(("piezo", "more_volts"), "Piezo: with more volts the focus goes", "choice", [(None, "not entered"), ("deeper", "deeper"), ("higher", "higher")]),
                 F(("piezo", "limit_v"), "Piezo lowest and highest voltage (refused outside)", "pair"),
                 F(("piezo", "retrace_lines"), "Piezo goes back, or to the next layer, within", "int", lo=1, hi=1000, suffix=" lines")]),
             *last]
