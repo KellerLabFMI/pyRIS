@@ -2268,7 +2268,7 @@ to use it: `quests.md`.
   *Areas:* `brainmap.named_areas` joins the outlines of the map with the names of the squares in `regions_grid.csv` by majority, on the computer of the lab. Areas without a square have no name and are left out, not
   guessed. `template.carried` keeps the place on the brain from one template to the next, by bregma if both have it.
   *The same animal again* (`placed_before.py`): `coregister.find` lays the earlier mean image on the new one, if there is no network or it is not sure: the network comes first, because it does not repeat an
-  error that somebody made before. A place that was only carried over is not kept as a new one, or errors would
+  error that somebody made before. The vessels have to agree better than for two channels of one recording, because it may be another animal (`ALIKE`, `AHEAD`). A place that was only carried over is not kept as a new one, or errors would
   add up from day to day.
   The quests of the lab are looked for in a thread of their own: until the shared folder answers, the templates of pyRIS are there.
 - **`roi_templates/`** has those that come with pyRIS. They were made from positions of the lab's calliope, without the names of the areas: outlines and names of the Allen atlas may not be in a GPL repository.

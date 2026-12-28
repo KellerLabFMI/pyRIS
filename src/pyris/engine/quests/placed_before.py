@@ -23,6 +23,8 @@ from . import template
 from .own_making import small_enough
 
 FOLDER = REPO_ROOT / "data" / "placed_templates"
+ALIKE, AHEAD = 0.55, 0.25  # one of them has to be reached, beside what coregister.find asks: 3 of 670 pairs of different mice passed that by chance, turned by more than 100 degrees, none passes this,
+# and all of 199 pairs of the same mouse do
 MOST_EACH, MOST = 3, 500  # files of an animal, and of all
 BRAIN = template.Template(("brain",), (((-1, 1), (1, 1), (0, -1)),), (("Lambda", (0.0, 0.0)),), 2.0)  # a unit is 1 mm, from lambda: any template with a place on the brain is carried by it
 
@@ -52,7 +54,7 @@ class Before:
             found = coregister.find(self.image, small, stop, step)
         except ValueError:  # there is nothing to be seen on one of them
             return None
-        return coregister.after(self._of(title, rois), found.placed) * (*[by] * 4, 1) if found.good else None
+        return coregister.after(self._of(title, rois), found.placed) * (*[by] * 4, 1) if found.good and (found.likeness >= ALIKE or found.ahead >= AHEAD) else None
 
 
 def _plain(name: str) -> str:

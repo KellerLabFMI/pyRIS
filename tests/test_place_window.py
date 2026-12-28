@@ -226,7 +226,7 @@ def test_shared_folder_away_and_recording(monkeypatch, opened):
 
 
 # ------------------------------------------------------------------ the same animal on another day
-def test_the_same_animal_again(tmp_path):
+def test_the_same_animal_again(monkeypatch):
     from test_coregister import SIZE, brain, move
     from pyris.engine import coregister
     from pyris.engine.quests import placed_before as before
@@ -239,6 +239,11 @@ def test_the_same_animal_again(tmp_path):
     now = found.on(brain(day), "Grid", grid)
     z = np.array([1 + 1j, -1 + 1j, -1 - 1j])
     assert np.abs(template.on_image(z, now) - coregister.moved(template.on_image(z, lies), day)).max() < 2.5
+    real = coregister.find
+    for like, ahead, good, there in ((0.5, 0.15, True, False), (0.6, 0.15, True, True), (0.5, 0.3, True, True), (0.6, 0.3, False, False)):  # two animals can look alike by chance
+        monkeypatch.setattr(coregister, "find", lambda *a: coregister.Found(day, like, ahead, good))
+        assert (found.on(brain(day), "Grid", grid) is not None) == there
+    monkeypatch.setattr(coregister, "find", real)
     # another template at the same place of the brain, and none that has no place there
     there = before.of("rig", "M1", "Other", other)[0].on(brain(day), "Other", other)
     assert np.allclose(there, template.carried(now, grid, other), atol=1e-3)
