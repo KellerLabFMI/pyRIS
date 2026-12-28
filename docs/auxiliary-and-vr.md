@@ -36,7 +36,7 @@ imaging, an EEG or an ephys recorder, on the same computer or on another one.
   - Ticking *Save* also ticks *Show*; you can take *Show* off again.
   - *Show*: the channel is drawn on the Record page. *Save*: it is in the `.lvd` and `.ach` files. A channel that is shown but not saved
     says so above its trace, and the `.ach` file names the channels that were left out (`pyris.channels_not_saved`).
-  - *Name*: choose one of the lab's known signals (`devices/signal-*.yaml`), which also fills in values, key and description, or type a
+  - *Name*: choose one of the lab's known signals (`keller-lab-setups/devices/signal-*.yaml`), which also fills in values, key and description, or type a
     new name. A new name stays in your list.
   - The trigger channel is always saved and keeps its name in the file (`shutter`), because the analysis programs look for it.
   - *Test inputs*, beside the table, shows what each input reads now, its lowest and highest value in the last 2 s, and the signal of the one you choose, to check

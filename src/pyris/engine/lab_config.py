@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from .config import REPO_ROOT, on_computer_of, place_in, private_folder, read_rig, shared_lab
+from .config import REPO_ROOT, on_computer_of, place_in, private_folder, read_rig, rig_files, shared_lab
 
 README = """# lab-config
 
@@ -160,7 +160,7 @@ def template(folder: Path | None = None) -> dict:
     folder = Path(folder or private_folder().parent)
     out = {folder / "README.md": README, folder / "pyris" / "rigs" / "lab.yaml": LAB}
     setups = REPO_ROOT / "rigs"
-    files = sorted([*setups.glob("*/rig.yaml"), *setups.glob("*/*/rig.yaml")])
+    files = rig_files(setups, "*/rig.yaml", "*/*/rig.yaml")
     for path in files:
         if on_computer_of(path) == path:
             out[folder / "pyris" / path.relative_to(REPO_ROOT)] = _setup(path, [p for p in files if p != path and on_computer_of(p) == path])

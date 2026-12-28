@@ -61,7 +61,7 @@ from pathlib import Path
 import yaml
 
 from ..engine import firstuse
-from ..engine.config import DEFAULTS, REPO_ROOT, YAML_LOADER, private_folder
+from ..engine.config import DEFAULTS, OWN_SETUPS, REPO_ROOT, YAML_LOADER, private_folder
 
 WIDEFIELD = ("camera", "board", "laser")
 KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "piezo", "power_meter", "lifetime",
@@ -149,8 +149,8 @@ def title(kind: str, name: str) -> str:
 
 
 def devices(kind: str | None = None, folder: Path | None = None) -> dict:
-    """Device id -> Device, sorted by id. folder: only what is in this one; else those of pyRIS and of the lab (own_devices)."""
-    known = _read(Path(folder)) if folder else _with_own(DEVICE_FOLDER, *own_folder())
+    """Device id -> Device, sorted by id. folder: only what is in this one; else those of pyRIS, the signals of the Keller lab and those of the lab (own_devices)."""
+    known = _read(Path(folder)) if folder else _with_own(DEVICE_FOLDER, DEVICE_FOLDER.parent / OWN_SETUPS / "devices", *own_folder())
     return {i: d for i, d in known.items() if kind in (None, d.kind)}
 
 
@@ -176,9 +176,9 @@ def own_devices(folder: Path, changed: int) -> tuple[dict, list]:
 
 
 @lru_cache
-def _with_own(folder: Path, own: Path, changed: int) -> dict:
+def _with_own(folder: Path, keller: Path, own: Path, changed: int) -> dict:
     """The lab's file comes in place of the one of the same name in pyRIS."""
-    return dict(sorted({**_read(folder), **own_devices(own, changed)[0]}.items()))
+    return dict(sorted({**_read(folder), **_read(keller), **own_devices(own, changed)[0]}.items()))
 
 
 @lru_cache

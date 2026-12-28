@@ -7,7 +7,7 @@ import time
 import pytest
 
 from pyris import rigs
-from pyris.engine import helpers, newrig
+from pyris.engine import config, helpers, newrig
 from pyris.engine.config import load_config
 
 MADE = "rig9-miniscope"  # no setup of the lab: made here as in the start window
@@ -24,7 +24,7 @@ def app(tmp_path, monkeypatch):
     from labstyle import apply_plot_style, apply_style
     # copies of the setups, so that the last settings beside the real ones stay as they are
     folder = tmp_path / "rigs"
-    shutil.copytree(rigs.RIG_FOLDER, folder, ignore=shutil.ignore_patterns("session.yaml", "profiles", "this_computer.yaml"))
+    shutil.copytree(config.REPO_ROOT / config.OWN_SETUPS / "rigs", folder, ignore=shutil.ignore_patterns("session.yaml", "profiles", "this_computer.yaml"))
     monkeypatch.setattr(rigs, "RIG_FOLDER", folder)
     cfg = newrig.empty("miniscope")
     for kind, device in (("camera", "miniscope-v4-bno"), ("board", "no-board"), ("commutator", "open-ephys-commutator")):

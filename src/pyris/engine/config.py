@@ -473,15 +473,53 @@ def kind_of(name: str) -> str:
     return found[1] if found else ""
 
 
+# The setups of the Keller lab come with pyRIS in a folder of their own, divided like the folder pyris of a lab-config: rigs, devices, brain-map. For the program they are in rigs/ all
+# the same: rigs/<setup>/rig.yaml is their place in lab-config, profiles and messages, and what a computer saves of a setup is really there. A file in rigs/ comes in place of the one here.
+OWN_SETUPS = "keller-lab-setups"
+
+
+def _under(path: Path, folder: Path) -> Path | None:
+    try:
+        return path.relative_to(folder)
+    except ValueError:
+        return None
+
+
+def shipped(path: Path) -> Path:
+    """The file that is read for this place in rigs/: the one there, else the one in OWN_SETUPS."""
+    if path.exists() or (place := _under(path if path.is_absolute() else Path.cwd() / path, REPO_ROOT / "rigs")) is None:
+        return path
+    own = REPO_ROOT / OWN_SETUPS / "rigs" / place
+    return own if own.exists() else path
+
+
+def in_rigs(path: Path) -> Path:
+    """The place in rigs/ of a file that somebody has chosen in OWN_SETUPS."""
+    place = _under(path if path.is_absolute() else Path.cwd() / path, REPO_ROOT / OWN_SETUPS / "rigs")
+    return path if place is None else REPO_ROOT / "rigs" / place
+
+
+def rig_files(folder: Path, *patterns: str) -> list[Path]:
+    """The rig files in this folder and those that belong there from OWN_SETUPS, with their places in rigs/, sorted. Read them with read_yaml."""
+    found, patterns = set(), patterns or ("*/rig.yaml",)
+    place = _under(folder, REPO_ROOT / "rigs")
+    for pattern in patterns:
+        found.update(folder.glob(pattern))
+        if place is not None:
+            own = REPO_ROOT / OWN_SETUPS / "rigs"
+            found.update(REPO_ROOT / "rigs" / p.relative_to(own) for p in (own / place).glob(pattern))
+    return sorted(found)
+
+
 def part_files(folder: Path) -> list[Path]:
     """The rig files of the parts in the folder of a setup, in the order of PARTS."""
-    files = [p for p in folder.glob("*/rig.yaml") if kind_of(p.parent.name)]
+    files = [p for p in rig_files(folder) if kind_of(p.parent.name)]
     return sorted(files, key=lambda p: (PARTS.index(kind_of(p.parent.name)), p.parent.name))
 
 
 def _above(path: Path) -> Path | None:
     above = path.parent.parent / "rig.yaml"
-    return above if path.name == "rig.yaml" and above.exists() else None
+    return above if path.name == "rig.yaml" and shipped(above).exists() else None
 
 
 def whole_setup(path: Path) -> Path | None:
@@ -577,7 +615,7 @@ def on_computer_of(path: Path) -> Path:
     while (above := _above(top)) is not None:
         top = above
     host = top.parent.parent / str(named) / "rig.yaml"
-    return host if host.exists() else path
+    return host if shipped(host).exists() else path
 
 
 def place_in(path: Path, host: Path) -> str:
@@ -618,7 +656,7 @@ def unknown_parts(path: Path) -> list[str]:
     def known(name: str) -> bool:
         for folder in (path.parent, path.parent.parent):
             file = folder / name / "rig.yaml"
-            if file.exists() and file != path and on_computer_of(file) == path and place_in(file, path) == name:
+            if shipped(file).exists() and file != path and on_computer_of(file) == path and place_in(file, path) == name:
                 return True
         return False
     return [str(name) for name in private_parts(path) if not known(str(name))]
@@ -705,7 +743,7 @@ SURE_S = 3  # a file that is younger is read again: the next change could have t
 def read_yaml(path: Path | None) -> dict:
     """Empty if there is no such file. The files of all setups are asked for some hundred times when a window opens: one that has not changed is not
     read again. Everybody gets a copy of their own."""
-    if path is None or not path.exists():
+    if path is None or not (path := shipped(path)).exists():
         return {}
     s = path.stat()
     now = s.st_mtime_ns, s.st_ctime_ns, s.st_size, s.st_ino, s.st_dev
@@ -775,7 +813,12 @@ def rig_name(cfg: dict) -> str:
 
 def load_config(path: str | Path | None = None, session: bool = True) -> dict:
     """The settings of a setup. session: with those that were used last without a profile."""
-    path = Path(path) if path else DEFAULT_CONFIG_PATH
+    path = in_rigs(Path(path)) if path else DEFAULT_CONFIG_PATH
+    if shipped(path) != path:  # what is saved of this setup has its place in rigs/
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+        except OSError:  # said when something is saved
+            pass
     cfg = _merge(read_rig(path), read_yaml(path.with_name("settings.yaml")))  # written by the Settings page; limits are in it, so it is never left out
     if session:
         cfg = _merge(cfg, _last_used(path.with_name("session.yaml"), cfg))

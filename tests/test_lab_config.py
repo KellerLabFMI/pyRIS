@@ -30,7 +30,7 @@ def lab(private_settings, monkeypatch):
 
 def test_the_template_changes_no_setting_and_allows_no_hardware(lab):
     assert lab_config.missing()
-    files = sorted([*(REPO_ROOT / "rigs").glob("*/rig.yaml"), *(REPO_ROOT / "rigs").glob("*/*/rig.yaml")])
+    files = config.rig_files(REPO_ROOT / "rigs", "*/rig.yaml", "*/*/rig.yaml")
     before = {p: read_rig(p) for p in files}
     lab_config.make()
     assert not lab_config.missing() and (lab / "README.md").is_file() and (lab / "pyris/rigs/lab.yaml").is_file()

@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 from pyris import rigs
-from pyris.engine.config import REPO_ROOT, load_config
+from pyris.engine.config import REPO_ROOT, load_config, shipped
 
 V0, NEW = "B4053CBF3C262378FE342115DDA7761C", "0123456789ABCDEF0123456789ABCDEF"
 REGISTERS = [("samps-per-pix", "I16", "false"), ("StartupDelay", "I32", "false"), ("cnt", "I16", "true")]
@@ -32,7 +32,7 @@ def setup(tmp_path):
     (tmp_path / "ni5772-7975r-phase.yaml").write_text(tool.replace_line(device, "signature", '""'), encoding="utf-8")
     present, new = tmp_path / "bitfile-v0" / "rig.yaml", tmp_path / "bitfile-new" / "rig.yaml"
     present.parent.mkdir()
-    text = (rigs.RIG_FOLDER / "rig4-2p" / "no-stage.yaml").read_text(encoding="utf-8")
+    text = shipped(rigs.RIG_FOLDER / "rig4-2p" / "no-stage.yaml").read_text(encoding="utf-8")
     present.write_text(tool.replace_line(text, "bitfile", str(bitfile(tmp_path / "v0.lvbitx", V0))), encoding="utf-8")
 
     def run(path):

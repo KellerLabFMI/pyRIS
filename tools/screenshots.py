@@ -112,7 +112,7 @@ class Program:
         self.work, self.shots = work, shots
         work.mkdir(parents=True)
         self.folder = work.relative_to(ROOT).as_posix()  # seen in the pictures, so without the path to it
-        rig = yaml.safe_load((ROOT / "rigs" / work.name / "rig.yaml").read_text(encoding="utf-8"))
+        rig = yaml.safe_load((ROOT / "keller-lab-setups" / "rigs" / work.name / "rig.yaml").read_text(encoding="utf-8"))
         rig.update(save_folder=self.folder, test_stack_id_folder=f"{self.folder}/ids", records_folder=f"{self.folder}/records",
                    optics_file=f"{self.folder}/optics.yaml", min_free_disk_gb=1)
         rig.setdefault("calibration", {})["file"] = f"{self.folder}/calibration.yaml"
@@ -618,7 +618,7 @@ class TwoPhoton:
         self.shots, work = shots, WORK / name
         folder = work.relative_to(ROOT).as_posix()
         work.mkdir(exist_ok=True)
-        rig = yaml.safe_load((ROOT / "rigs" / "rig2-2p" / "rig.yaml").read_text(encoding="utf-8"))
+        rig = yaml.safe_load((ROOT / "keller-lab-setups" / "rigs" / "rig2-2p" / "rig.yaml").read_text(encoding="utf-8"))
         rig.update(save_folder=f"{folder}/data", test_stack_id_folder=f"{folder}/ids", records_folder=f"{folder}/records", min_free_disk_gb=1,
                    current_stack_id_file=f"{folder}/current.json", optics_file=f"{folder}/optics.yaml",
                    test_mouse_folder=f"{folder}/mice")

@@ -31,7 +31,7 @@ def cfg_of(name):
 
 def all_setups() -> dict:
     return {p: {k: v for k, v in load_config(p, session=False).items() if k not in ("_lab", "_lab_formats")}
-            for p in [*(REPO_ROOT / "rigs").glob("*/rig.yaml"), *(REPO_ROOT / "rigs").glob("*/*/rig.yaml")]}
+            for p in config.rig_files(REPO_ROOT / "rigs", "*/rig.yaml", "*/*/rig.yaml")}
 
 
 def test_the_present_formats_entered_change_no_setup(private_settings):
