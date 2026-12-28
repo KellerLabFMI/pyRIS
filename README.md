@@ -16,8 +16,14 @@ and ephys from patch clamp, tetrodes, optrodes and Neuropixels to mouse EEG and 
 [![license: GPL-3.0](docs/badges/license.svg)](LICENSE)
 [![python: 3.12](docs/badges/python.svg)](#try-it)
 [![platform: Windows | Linux (simulated devices)](docs/badges/platform.svg)](docs/installing.md)
-[![NWB: reads and writes](docs/badges/nwb.svg)](docs/nwb.md)
 [![documentation: read](docs/badges/documentation.svg)](#read-more)
+
+[![NWB: reads and writes](docs/badges/nwb.svg)](docs/nwb.md)
+[![ephys: Open Ephys format](docs/badges/ephys.svg)](docs/ephys.md#files)
+[![Bonsai: live exchange](docs/badges/bonsai.svg)](docs/bonsai.md)
+[![opens images: Bruker | CZI | ND2 | OIF | TIFF](docs/badges/images.svg)](docs/data-viewer.md#files-that-it-opens)
+[![opens FLIM: PTU | SDT | FLIM](docs/badges/flim.svg)](docs/flim.md#lifetimes-in-the-data-viewer)
+[![opens recordings of people: NIfTI | EDF | BrainVision](docs/badges/people.svg)](docs/human-recordings.md#files)
 
 </div>
 
