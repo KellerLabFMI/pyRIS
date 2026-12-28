@@ -332,6 +332,7 @@ def test_a_settings_file_outside_rigs(lab, tmp_path):
 
 def test_the_program_refuses_it_and_opens_it_simulated(app, lab, tmp_path, monkeypatch, capsys):  # noqa: F811
     from pyris import main, rigs
+    import pyqtgraph  # noqa: F401  (before the next line: it keeps the QApplication that it finds when it is loaded)
     monkeypatch.setattr(QtWidgets, "QApplication", lambda *a: app)
     monkeypatch.setattr("labstyle.apply_style", lambda app: None)
     monkeypatch.setattr("pyris.gui.base_window.tell_unexpected_errors", lambda: None)
