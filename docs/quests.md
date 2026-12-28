@@ -280,6 +280,8 @@ With a pyRIS and a screen on the other computer, the page *Training* does it too
 - **Code of your lab** is trained there only with `--allow-code`. A network of such code is known to nobody but that code, so pyRIS cannot try it.
 - The recordings that are kept apart are the same at both places. So a network is never tested with what it has learned from.
 - While this computer records, no zip is written or opened. It begins anew afterwards.
+- Spines, cells and outlines need [a first network](#the-networks-learn) at the lab before the answers are exported: the training goes on from it.
+- 1 GB stays free on the disk: before that, writing the zip is ended with an error.
 
 ## The networks learn
 

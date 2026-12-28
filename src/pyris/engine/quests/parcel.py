@@ -33,7 +33,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import helpers
+from .. import helpers, savefile
 from . import files, networks, own
 
 ANSWERS, NETWORKS = "answers", "networks"
@@ -94,15 +94,19 @@ def _place(e: files.Entry) -> str:
 class _Waits:
     """Whoever packs or opens asks it between two files."""
 
-    def __init__(self, rests, say):
-        self.rests, self.say, self._said = rests, say, time.monotonic()
+    def __init__(self, rests, say, disk: Path | None = None):
+        """disk: a folder on that which is written to. Some space stays free there: recordings may need it."""
+        self.rests, self.say, self.disk, self._said = rests, say, disk, -SAY_S
 
     def __call__(self, words: str = "") -> None:
         if self.rests():
             raise InterruptedError("This computer records")
-        if words and time.monotonic() - self._said > SAY_S:
+        if time.monotonic() - self._said > SAY_S:
             self._said = time.monotonic()
-            self.say(words)
+            if self.disk is not None and shutil.disk_usage(self.disk).free < SPARE:
+                raise ValueError(f"Not enough space on the disk: {SPARE / 1e9:.0f} GB have to stay free in {self.disk}")
+            if words:
+                self.say(words)
 
 
 def _put(z: zipfile.ZipFile, name: str, data: bytes, at: float) -> None:
@@ -118,7 +122,7 @@ def _new_zip(out: Path, fill) -> dict:
         with zipfile.ZipFile(part, "w", zipfile.ZIP_STORED) as z:
             about = {"format": FORMAT, "version": VERSION, **fill(z)}
             _put(z, ABOUT, json.dumps(about, indent=1).encode(), time.time())
-        os.replace(part, out)
+        savefile.replace(part, out)
     finally:
         part.unlink(missing_ok=True)
     return about
@@ -180,7 +184,7 @@ def _put_network(z, folder, game: str) -> tuple[str, dict]:
 
 def pack_answers(folder, out, games=None, rests=helpers.recording, say=lambda words: None) -> dict:
     """All images that somebody has answered, with the answers and the networks in use. Gives what stands in ABOUT. ValueError: there is nothing."""
-    folder, waits = Path(folder), _Waits(rests, say)
+    folder, waits = Path(folder), _Waits(rests, say, Path(out).parent)
 
     def fill(z):
         told = {}
@@ -242,7 +246,7 @@ def pack_answers(folder, out, games=None, rests=helpers.recording, say=lambda wo
 
 def pack_networks(folder, out, games=None, rests=helpers.recording, say=lambda words: None) -> dict:
     """The newest network of each quest, but none that came here in a zip with answers. ValueError: there is none."""
-    folder, waits = Path(folder), _Waits(rests, say)
+    folder, waits = Path(folder), _Waits(rests, say, Path(out).parent)
 
     def fill(z):
         told = {}
@@ -379,6 +383,18 @@ def doubts(folder, game: str, about: dict) -> str:
     return "By its comparison it is not clearly better than the one before" if against else ""
 
 
+def in_use(folder, file, games) -> set[str]:
+    """Of which games the network in this zip is the one that the folder uses already."""
+    out = set()
+    with zipfile.ZipFile(file) as z:
+        inside = {m[1]: i for i in z.infolist() if (m := _NETWORK.fullmatch(i.filename)) and i.filename.endswith(".onnx")}
+    for game in inside.keys() & set(games):
+        now = networks.newest(folder, game)
+        if now and now[0].stat().st_size == inside[game].file_size and zlib.crc32(now[0].read_bytes()) == inside[game].CRC:
+            out.add(game)
+    return out
+
+
 def _open_answers(folder: Path, place: Path, games) -> None:
     for game in games:
         if files.look(folder, game):
@@ -387,6 +403,9 @@ def _open_answers(folder: Path, place: Path, games) -> None:
             raise ValueError(f"There is a quest {game} in this folder already")
         if game not in files.GAMES:
             own.read(place, game)  # ValueError: it cannot be used
+    for network in place.glob(f"*/{networks.FOLDER}/*.onnx"):
+        if networks.newest(folder, network.parent.parent.name):
+            raise ValueError("This folder has a network of the same quest already, which would be replaced. Open the zip in a folder for Quests that has none")
     for file in sorted(place.glob(f"*/{networks.FOLDER}/*"), key=lambda f: f.suffix == ".json"):  # the .json last: from then on it counts
         if file.suffix in networks.WEIGHTS:
             _check_weights(file)
@@ -395,14 +414,14 @@ def _open_answers(folder: Path, place: Path, games) -> None:
     for file in sorted(place.glob(f"*/{networks.FOLDER}/*"), key=lambda f: f.suffix == ".json"):
         to = folder / file.relative_to(place)
         to.parent.mkdir(parents=True, exist_ok=True)
-        os.replace(file, to)
+        savefile.replace(file, to)
     for game in games:
         for setup in (place / game).glob("setup*"):
             (folder / game).mkdir(parents=True, exist_ok=True)
-            os.replace(setup, folder / game / setup.name)
+            savefile.replace(setup, folder / game / setup.name)
         if game not in files.GAMES:
             own.folder_of(folder, game).parent.mkdir(parents=True, exist_ok=True)
-            os.replace(own.folder_of(place, game), own.folder_of(folder, game))
+            savefile.replace(own.folder_of(place, game), own.folder_of(folder, game))
 
 
 def _open_networks(folder: Path, place: Path, games, replace_: bool) -> None:
@@ -421,8 +440,8 @@ def _open_networks(folder: Path, place: Path, games, replace_: bool) -> None:
         if networks.state(folder, game).get("state") == "training":
             raise ValueError("A network of the same quest is being trained now. Wait until it is done")
         now = networks.newest(folder, game)
-        if now and now[0].read_bytes() == file.read_bytes():
-            raise ValueError("This network is in use already")
+        if now and now[0].read_bytes() == file.read_bytes():  # the others may be new
+            continue
         if not replace_ and (why := doubts(folder, game, about)):
             raise ValueError(f"{why}. With --replace it is used nevertheless")
         for end in networks.WEIGHTS:
@@ -430,6 +449,8 @@ def _open_networks(folder: Path, place: Path, games, replace_: bool) -> None:
                 _check_weights(file.with_suffix(end))
         check_network(game, file, quest)
         ready.append((game, file, about_network(about)))
+    if not ready:
+        raise ValueError("These networks are in use already")
     for game, file, about in ready:  # all of them can be used
         networks.put(folder, game, file, {**about, "better": True})
         answers = about.get("answers")
@@ -438,15 +459,16 @@ def _open_networks(folder: Path, place: Path, games, replace_: bool) -> None:
                      answers=answers if isinstance(answers, int) and answers >= 0 else networks.learned_from(told))
 
 
-def unpack(file, folder, replace_: bool = False, rests=helpers.recording, say=lambda words: None) -> dict:
-    """Answers or networks into this folder: all of the zip, or nothing. replace_: networks also if there are doubts(). Gives what stands in ABOUT. ValueError: why not."""
+def unpack(file, folder, replace_: bool = False, rests=helpers.recording, say=lambda words: None, mark: str = "") -> dict:
+    """Answers or networks into this folder: all of the zip, or nothing. replace_: networks also if there are doubts(). mark: stands in the name of the folder
+    .zip_<mark>_... in which it is opened, so that whoever ends this in the middle can take that away. Gives what stands in ABOUT. ValueError: why not."""
     folder, waits = Path(folder), _Waits(rests, say)
     folder.mkdir(parents=True, exist_ok=True)
     for left in folder.glob(".zip_*"):  # by one that was cut off; not by one that another computer opens now
         if time.time() - left.stat().st_mtime > OLD_S:
             shutil.rmtree(left, ignore_errors=True)
     try:
-        with zipfile.ZipFile(file) as z, tempfile.TemporaryDirectory(prefix=".zip_", dir=folder, ignore_cleanup_errors=True) as place:
+        with zipfile.ZipFile(file) as z, tempfile.TemporaryDirectory(prefix=f".zip_{mark}_", dir=folder, ignore_cleanup_errors=True) as place:
             about = _looked(z)
             _take_out(z, Path(place), waits)
             if about["what"] == ANSWERS:
@@ -475,6 +497,7 @@ def main(arguments=None) -> int:
     p.add_argument("target", type=Path)
     p.add_argument("--games", nargs="+", metavar="GAME")
     p.add_argument("--replace", action="store_true")
+    p.add_argument("--mark", default="", help=argparse.SUPPRESS)
     a = p.parse_args(arguments)
     from ..compression import _set_low_priority
     _set_low_priority()
@@ -483,7 +506,7 @@ def main(arguments=None) -> int:
         print(words, flush=True)
     try:
         if a.do == "open":
-            say(f"{in_words(unpack(a.source, a.target, a.replace, say=say))}: taken over from {a.source.name}")
+            say(f"{in_words(unpack(a.source, a.target, a.replace, say=say, mark=a.mark))}: taken over from {a.source.name}")
         else:
             about = (pack_answers if a.do == ANSWERS else pack_networks)(a.source, a.target, a.games, say=say)
             say(f"{in_words(about, a.target)}: {a.target}")

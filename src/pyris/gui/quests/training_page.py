@@ -5,6 +5,8 @@ What happens is in engine/quests/training.py; this page shows it three times a s
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE
@@ -274,14 +276,18 @@ class TrainingPage(QtWidgets.QWidget):
             self.python.setText(self.work.kept.get("python", ""))
 
     def _export(self, what: str) -> None:
-        by_code = [q.title for g, q in self.work.quests.items() if "train" in q.does and self.work.known[g].answered] if what == parcel.ANSWERS else []
+        by_code = [q.title for g, q in self.work.quests.items() if "train" in q.does and (known := self.work.known.get(g)) and known.answered] if what == parcel.ANSWERS else []
         if by_code and not self._sure("Export answers", "The code of your lab goes into the zip as it is", "It is needed for the training of "
                                       f"{', '.join(by_code)}. Look for names and folders in quest.py first, if they are not to leave the lab.", "Export"):
             return
         name = "quests_answers.zip" if what == parcel.ANSWERS else "quests_networks.zip"
         file, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export", name, "Zip (*.zip)")
+        if file and not file.lower().endswith(".zip"):
+            file += ".zip"
+            if Path(file).exists() and not self._sure("Export", f"Replace {Path(file).name}?", "There is a file of this name already.", "Replace", warn=True):
+                return
         if file:
-            self.work.export(what, file if file.lower().endswith(".zip") else f"{file}.zip")
+            self.work.export(what, file)
 
     def _import(self) -> None:
         file, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Import zip", "", "Zip (*.zip)")

@@ -10,12 +10,14 @@ import sys
 import time
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from pyris.engine.behaviour.model import PoseModel
 from pyris.engine.quests import files, networks, own, parcel, training
 from pyris.engine.quests.files import Question
 from pyris.engine.quests.play import Play
@@ -215,6 +217,38 @@ def test_a_network_comes_back(lab, tmp_path, back):
         parcel.unpack(tmp_path / "n.zip", lab, **NEVER)
 
 
+def test_networks_in_use_do_not_stop_the_new_ones(lab, tmp_path, back):
+    """Of two quests, one was taken over before."""
+    parcel.unpack(back(), lab, **NEVER)
+    there, first = tmp_path / "there", networks.newest(lab, "pose")[0]
+    quest = own.Quest("pose-tail", "Tail", points=tuple(PoseModel(str(POINTS)).parts), images="x")
+    for folder in (lab, there):
+        own.write(folder, quest, new=True)
+    networks.put(there, quest.game, POINTS, {"answers": 3, "from": "", "old": BAD, "new": GOOD})
+    about = parcel.pack_networks(there, tmp_path / "two.zip", **NEVER)
+    assert parcel.in_use(lab, tmp_path / "two.zip", about["games"]) == {"pose"}
+    parcel.unpack(tmp_path / "two.zip", lab, **NEVER)
+    assert networks.newest(lab, "pose")[0] == first and networks.newest(lab, quest.game)[0].read_bytes() == parcel.without_origin(POINTS.read_bytes())
+    with pytest.raises(ValueError, match="in use already"):
+        parcel.unpack(tmp_path / "two.zip", lab, **NEVER)
+
+
+def test_answers_replace_no_network(lab, tmp_path):
+    parcel.pack_answers(lab, tmp_path / "a.zip", **NEVER)
+    there = tmp_path / "there"
+    used = networks.put(there, "pose", POINTS, {})
+    with pytest.raises(ValueError, match="a network of the same quest already"):
+        parcel.unpack(tmp_path / "a.zip", there, **NEVER)
+    assert networks.newest(there, "pose")[0] == used and not (there / "own").exists()
+
+
+def test_some_space_stays_free_for_recordings(lab, tmp_path, monkeypatch):
+    monkeypatch.setattr(parcel.shutil, "disk_usage", lambda _: SimpleNamespace(free=parcel.SPARE - 1))
+    with pytest.raises(ValueError, match="Not enough space"):
+        parcel.pack_answers(lab, tmp_path / "a.zip", **NEVER)
+    assert not list(tmp_path.glob("a.zip*"))
+
+
 @pytest.mark.parametrize("about, words", [({"from": "2020-01-01_000000.onnx"}, "not compared with"), ({"new": BAD}, "not clearly better"), ({"new": None}, "not known how good")])
 def test_somebody_has_to_agree_if_there_are_doubts(lab, back, about, words):
     file, before = back(**about), networks.newest(lab, "pose")[0]
@@ -290,6 +324,42 @@ def test_there_and_back(lab, tmp_path, trainer, monkeypatch):
     parcel.unpack(tmp_path / "a_networks.zip", lab, **NEVER)
     _, about = networks.newest(lab, code.game)
     assert about["new"]["missed"] == 0 and about["answers"] == 200 and not about["from"]
+
+
+def test_without_a_first_network_it_says_what_to_do(lab, tmp_path, trainer, monkeypatch):
+    own.write(lab, own.Quest("cells-nuclei", "Nuclei", images="x"), new=True)
+    answer(lab, "cells-nuclei", "northlab-1", "S1", "Anna")
+    parcel.pack_answers(lab, tmp_path / "a.zip", ["cells-nuclei"], **NEVER)
+    said = []
+    monkeypatch.setattr(trainer, "tell", said.append)
+    monkeypatch.setattr(trainer, "missing", lambda game: [])
+    assert trainer.train_zip(tmp_path / "a.zip", tmp_path / "work") == 1
+    assert any("no network to begin with" in words and "--begin" not in words for words in said), said
+
+
+@pytest.mark.parametrize("why", ("stopped", "recorded"))
+def test_what_was_ended_in_the_middle_leaves_nothing(lab, tmp_path, monkeypatch, why):
+    records = []
+    real = training.Program
+    monkeypatch.setattr(training, "Program", lambda command, say, env=None: real([sys.executable, "-c",
+                        "import sys, time, pathlib; pathlib.Path(sys.argv[3], f'.zip_{sys.argv[5]}_x').mkdir(); print('begun', flush=True); time.sleep(60)", *command[3:]], say, env))
+    work = training.Training(lab, rests=lambda: bool(records), kept=tmp_path / "kept.json", python=lambda: None)
+    try:
+        until(lambda: work.looked)
+        work.bring(tmp_path / "n.zip")
+        until(lambda: list(lab.glob(".zip_*")))
+        if why == "stopped":
+            work.stop()
+        else:
+            records.append(1)
+            until(lambda: not work.busy)
+            monkeypatch.setattr(training, "Program", lambda command, say, env=None: real([sys.executable, "-c", "print('done')"], say, env))
+            records.clear()
+        until(lambda: not list(lab.glob(".zip_*")))
+        if why == "recorded":
+            until(lambda: work.zip == ("ok", "done"))  # begun anew
+    finally:
+        work.close()
 
 
 def test_the_page(lab, tmp_path, back, monkeypatch):

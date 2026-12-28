@@ -21,6 +21,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 from collections import Counter, deque
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -185,6 +186,7 @@ class Training:
         self._ends_at = 0.0
         self._again: list[tuple] = []  # what a recording has ended: (what, game)
         self._recorded = False  # since the program was started
+        self._mark = ""  # of the folder in which the last zip is opened
         self._task: tuple = ()  # that was begun last
         self._before: dict = {}  # what the shared folder said about the game when its training was started
         self._tried: dict[str, int] = {}  # {game: images with which it was started by itself}
@@ -377,10 +379,13 @@ class Training:
             self._peek(*more)
         elif what == "export":
             kind, file = more
-            self._start(what, "", [sys.executable, "-m", parcel.__name__, kind, str(self.folder), file], os.environ.copy())
+            self._start(what, "", [sys.executable, "-m", parcel.__name__, kind, str(self.folder), file], {**os.environ, "PYTHONUTF8": "1"})
         elif what == "import":
-            file, *how = more
-            self._start(what, "", [sys.executable, "-m", parcel.__name__, "open", file, str(self.folder), *how], os.environ.copy())
+            (file, *how), self._mark = more, uuid.uuid4().hex[:12]
+            self._start(what, "", [sys.executable, "-m", parcel.__name__, "open", file, str(self.folder), "--mark", self._mark, *how], {**os.environ, "PYTHONUTF8": "1"})
+        elif what == "tidy":
+            for left in self.folder.glob(f".zip_{more[0]}_*"):
+                shutil.rmtree(left, ignore_errors=True)
         elif what == "begin":
             self._start("begin", game, [self.python, self.trainer, str(self.folder), "--begin", game, *more])
         elif what == "train" and not self.why_not(game):
@@ -389,7 +394,13 @@ class Training:
     def _peek(self, file: str) -> None:
         try:
             about = parcel.look(file)
-            doubts = {game: parcel.doubts(self.folder, game, g.get("about", {})) for game, g in about["games"].items()} if about["what"] == parcel.NETWORKS else {}
+            doubts = {}
+            if about["what"] == parcel.NETWORKS:
+                known = parcel.in_use(self.folder, file, about["games"])
+                if known == about["games"].keys():
+                    raise ValueError("These networks are in use already")
+                about["games"] = {game: g for game, g in about["games"].items() if game not in known}
+                doubts = {game: parcel.doubts(self.folder, game, g.get("about", {})) for game, g in about["games"].items()}
             self.opened = file, about, doubts
         except (OSError, ValueError) as error:
             self.zip = "error", str(error)
@@ -433,9 +444,11 @@ class Training:
         elif code and not stopped:
             self.say(f"Training: {what} {self.game} ended with {code}: {last}", "WARN")
         if what in ZIPS:
-            self.zip = ("idle", "") if self._recorded and self._again else ("idle", "Ended. Nothing of it was taken over") if stopped else ("error" if code else "ok", last)
+            self.zip = ("idle", "") if self._recorded and self._again else ("idle", "Ended before it was done") if stopped else ("error" if code else "ok", last)
             if what == "export" and (stopped or self._recorded):  # it had no time to take its beginning away
                 Path(self._task[3] + ".part").unlink(missing_ok=True)
+            if what == "import" and (stopped or self._recorded):
+                self._again.insert(0, ("tidy", "", self._mark))
         self._program, self.busy, self.game, self.ending = None, "", "", False
         self._looked = -1e9
         if what == "install":

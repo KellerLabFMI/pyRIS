@@ -400,6 +400,11 @@ def train_zip(file: Path, work: Path, games=None, allow_code: bool = False) -> i
                 tell(f"{what(game, quest)} cannot be trained here. Not installed: {', '.join(gaps)}")
                 failed = True
                 continue
+            if files.like(game) in ("spines", "cells") and not by_code and not any(networks.newest(folder, g) for g in {game, files.like(game)}):
+                tell(f"{what(game, quest)} cannot be trained: the zip has no network to begin with. Choose the first network in pyRIS at the lab, on the page Training, "
+                     "then export the answers once more")
+                failed = True
+                continue
             wanted.append(game)
         if wanted:
             name, why = card()
