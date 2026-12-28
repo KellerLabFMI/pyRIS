@@ -116,6 +116,36 @@ The file has all photons and the pulses of the lens, so depths, their number and
 
 </details>
 
+## Lifetimes in the data viewer
+
+The button **Lifetimes** below the images of the [Data viewer](data-viewer.md) opens the same window for a finished recording. It needs no setup, so it works at your desk too. It opens
+
+- recordings of pyRIS with their `_photons.ptu` beside the images;
+- files of other programs: `.ptu` (PicoQuant, Leica), `.sdt` (Becker & Hickl) and `.flim` (FLIMage). Their images are the photons of each pixel.
+
+| | What is different from the live images |
+|---|---|
+| **Images** | all photons together, or only those of the image on screen (in a z series, of that depth). For a time series of pyRIS only all together |
+| **ROIs** | those of the Data viewer. Change them there, and the file is read again. The curve shows the chosen ROI over time or depth |
+| **Calibration** | recordings of pyRIS have theirs in the file. For other files a fit of the whole image finds it: less exact, but the same for all ROIs of a file |
+| **Laser** | some files of Becker & Hickl do not say how often it pulses. The window says which number it takes. Correct it if it is wrong |
+
+**For exact values from other programs,** open a file of a dye that you know, measured with the same settings. Enter its lifetime and press **This is a dye**. It then counts for all files with the same unit, laser, steps of time and channel, until you press **Forget**.
+
+***Save values*** writes the photons, the lifetimes and, for the detector that is shown, the fits of all ROIs as `.csv`.
+
+While anything is recorded on this computer, nothing is read or calculated.
+
+<details>
+<summary>What to know, and what is not there yet</summary>
+
+- **Not yet:** the depths of a TAG lens (all of them together are shown), ROIs that follow the movement of the animal, and files with only a single decay.
+- **A part of the period:** some units see only a part of the time between two pulses. Fits and lifetimes count with that, and the curve on which single decays lie is then no half circle.
+- The curve has at most 400 points.
+- **Compared with other programs,** with their own examples: the photons of a `.ptu` were the same as with PTU_Reader but for 34 of 722,402. For 110 values of ROIs in a `.flim` recording with two channels the mean arrival times follow those of FLIMage; the fitted lifetimes were 0.3 to 0.6 ns shorter, probably because the decays there are not single exponentials and the two programs find the arrival of the light differently.
+
+</details>
+
 ## Compared with FLIMage
 
 [FLIMage](https://github.com/ryoheiyasuda/FLIMage) of the Yasuda laboratory was read for comparison. No code of it is in pyRIS, because its licence allows academic use only.

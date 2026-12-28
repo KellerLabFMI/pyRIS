@@ -70,7 +70,7 @@ Most devices are [untested](devices.md#untested-devices): the driver was written
 A good order:
 
 1. Laser blocked, objective raised, no animal.
-2. *Channels*, *Test outputs*: switch each light, shutter and trigger line by itself, and look whether the right thing happens.
+2. *Channels*, [*Test outputs*](channels.md#test-outputs): switch each light, shutter and trigger line by itself, and look whether the right thing happens.
 3. The checklists for untested devices.
 4. Live, on a fluorescent slide.
 5. A short recording. Look at it in the [Data viewer](data-viewer.md), and check that no frame was lost.

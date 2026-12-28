@@ -2,6 +2,7 @@
 
   eeg.py        an EEG file, its markers and electrodes, and what is done with it: artefacts, spectrum, bands
   fmri.py       volumes of the scanner: drift, smoothing, the map of what follows a task or a signal
+  movement.py   how the head has moved in the scanner
   pose.py       results of DeepLabCut with their video, and the ready-made network for people
   together.py   which files belong to a recording, how each is lined up, and what is shown of it
   surface.py    a solid brain, drawn without a graphics card

@@ -1,6 +1,7 @@
 name: "Fibre photometry detector"
 what: "Light on the Newport 2151 detector"
 kind: signal
+module: Fiber photometry
 entry:
   channels:
     name: "FiberPhotometry"  # as in the lab's .ach files: the analysis looks for it

@@ -151,6 +151,9 @@ def saves(cfg: dict, channel: dict) -> bool:
     return bool(channel.get("save", True)) or channel["name"] in always_saved(cfg)
 
 
+OTHER_MODULE = "Other"
+
+
 def known_signals(cfg: dict) -> dict:
     """Name -> what is known about it (ABOUT, and "what" for the lab's), sorted: signals of the lab and names entered by the user."""
     from ...drivers import devices
@@ -161,6 +164,13 @@ def known_signals(cfg: dict) -> dict:
     for own in cfg["own_signals"]:
         out.setdefault(own["name"], {k: own.get(k) or "" for k in ABOUT})
     return dict(sorted(out.items(), key=lambda s: s[0].lower()))
+
+
+def module_of(cfg: dict, name: str) -> str:
+    """The part of the setup that a signal comes from. Of a name that is not one of the lab's nothing is known."""
+    from ...drivers import devices
+    known = {str(e["name"]).lower(): d.module for d in devices("signal").values() for e in d.entry.values()}
+    return known.get(name.strip().lower(), "") or OTHER_MODULE
 
 
 def with_new_names(cfg: dict, channels: list) -> list:

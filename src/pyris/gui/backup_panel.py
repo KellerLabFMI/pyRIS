@@ -1,10 +1,11 @@
-"""The page Backup: who makes the backup (Calliopy with or without the ExpLog, or pyRIS alone), as Lab-Config allows, the buttons Primary backup and Check backup with the log of what
-they do, and the list of all folders with recorded data. And the question before closing."""
+"""The backup, below the list on the page Recordings: who makes it (Calliopy with or without the ExpLog, or pyRIS alone), as Lab-Config allows, the buttons
+Primary backup and Check backup with the log of what they do, and a window with all folders that have recorded data. And the question before closing."""
 
 from __future__ import annotations
 
 import datetime
 import threading
+import time
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -12,13 +13,13 @@ from labstyle import COLOR, SIZE, icon, set_kind
 
 from ..engine import backup, backup_links, calliopy_backup, data_paths, helpers, lab_config
 from . import tables, theme
-from .borders import UP, Borders
 from .lab_config_dialog import LabConfigDialog
 
 TODAY, WEEK, ALL, IDS = "Made today", "Last 7 days", "All in the save folders", "By stack ID"
 
 
 DOTS = {"OK": "ok", "WARN": "warning", "ERROR": "error"}  # level of a line: role of its colour. Other lines only say what is done
+LOOK_AGAIN_S = 60  # looking for Calliopy starts a process: not each time that the page is opened
 ASKED_MS = 5000  # how often it is looked whether another computer of the setup asks for a backup
 
 
@@ -90,6 +91,11 @@ class BackupPanel(theme.Panel):
         self.lab_btn.setProperty("kind", "secondary")
         self.lab_btn.setToolTip("No private settings of your lab were found. They say where the backup and the ExpLog are.\nChoose their folder, or make it from a template")
         self.lab_btn.clicked.connect(self._choose_lab_config)
+        self.paths_btn = QtWidgets.QPushButton("Recorded data…")
+        self.paths_btn.setProperty("kind", "secondary")
+        self.paths_btn.setToolTip("All folders with recorded data, of Main and Listeners. This is where Calliopy looks")
+        self.paths_btn.clicked.connect(self._show_paths)
+        self.paths: PathsWindow | None = None
         self.which = QtWidgets.QComboBox()
         self.which.addItems([TODAY, WEEK, ALL, IDS])
         self.which.setAccessibleName("Recordings")
@@ -129,6 +135,7 @@ class BackupPanel(theme.Panel):
             row.addWidget(w)
         row.addStretch(1)
         row.addWidget(self.lab_btn)
+        row.addWidget(self.paths_btn)
         self.body.addLayout(row)
         self.body.addWidget(self.way)
         self.status = theme.Status()
@@ -150,6 +157,7 @@ class BackupPanel(theme.Panel):
         self._listen.timeout.connect(self._look_for_a_request)
         self._listen.start()
         self._chosen()
+        self._found_at = 0.0  # time.monotonic() of the last look
         self._found: dict[str, str] = {}  # way: why it cannot be used, for those that were looked at
         self._looking = ""
         self._look_at_it = QtCore.QTimer(self, interval=200)
@@ -192,14 +200,14 @@ class BackupPanel(theme.Panel):
 
     def showEvent(self, ev):
         super().showEvent(ev)
-        if not self.running():
+        if not self.running() and time.monotonic() - self._found_at > LOOK_AGAIN_S:
             self._found.clear()  # it may have been installed meanwhile
         self._look_for_the_way()
 
     def _look_for_the_way(self) -> None:
         by = self.by.currentData()
         if by != "pyris" and by not in self._found and not self._looking and not helpers.recording():
-            self._looking = by
+            self._looking, self._found_at = by, time.monotonic()
             threading.Thread(target=self._find, args=(by,), name="look for Calliopy", daemon=True).start()
             self._look_at_it.start()
         self._show_way()
@@ -249,23 +257,45 @@ class BackupPanel(theme.Panel):
             return False
         return True
 
+    def _ask_to_check(self, why: str) -> bool:
+        """Only Calliopy may do it, and it cannot. True: the user has looked after it, so it is looked for again."""
+        Box = QtWidgets.QMessageBox
+        box = Box(Box.Icon.Warning, "Backup", f"{why}.", parent=self)
+        say = "Enter explog in lab.yaml of Lab-Config, or choose Calliopy without ExpLog." if why == calliopy_backup.NO_EXPLOG else \
+            "To go on with the backup, check that Calliopy is configured correctly: it has to be installed, with primary_backup and check_backup, in the Python " \
+            f"that calliopy_python in lab.yaml of Lab-Config names. Now it is looked for in {calliopy_backup.python()}."
+        box.setInformativeText(say + (f"\n\n{calliopy_backup.ONLY_CALLIOPY}." if calliopy_backup.enforced() else ""))
+        again = box.addButton("Check again", Box.ButtonRole.AcceptRole)
+        no = box.addButton("Cancel", Box.ButtonRole.RejectRole)
+        box.setDefaultButton(again)
+        box.setEscapeButton(no)
+        box.exec()
+        return box.clickedButton() is again
+
+    def _show_paths(self) -> None:
+        if self.paths is None:
+            self.paths = PathsWindow(self)
+        self.paths.show()
+        self.paths.raise_()
+
     def _show_way(self) -> None:
         by = self.by.currentData()
         why = self._found.get(by, "") if by != "pyris" else ""
         instead = bool(why) and self.way_now() == "pyris"
-        self.why = "" if instead else why  # why the buttons cannot be used
-        only = calliopy_backup.ONLY_CALLIOPY
+        self.why = ""  # why the buttons cannot be used
         if self._enforced and self._cfgs()[0].get("_simulate"):
-            self.why = f"{only}, and recordings of simulated devices are not given to it"
+            self.why = f"{calliopy_backup.ONLY_CALLIOPY}, and recordings of simulated devices are not given to it"
         if self._looking == by:
             self.way.set("busy", "Looking for Calliopy")
         elif instead:
             self.way.set("idle", f"{why}. pyRIS makes the backup itself")
-        elif self.why == calliopy_backup.NO_EXPLOG:
-            self.way.set("warning", f"{self.why}. Without it, choose Calliopy without ExpLog")
         elif self.why:
-            self.way.set("warning", self.why if self.why.startswith(only) else f"{self.why}. {only}, so nothing can be copied")
-        self.way.setVisible(self._looking == by or instead or bool(self.why))
+            self.way.set("warning", self.why)
+        elif why == calliopy_backup.NO_EXPLOG:
+            self.way.set("warning", f"{why}. Without it, choose Calliopy without ExpLog")
+        elif why:
+            self.way.set("warning", f"{why}. Check that Calliopy is configured correctly: the backup is made only by it (enforce_calliopy in Lab-Config)")
+        self.way.setVisible(self._looking == by or bool(why or self.why))
         self.lab_btn.setVisible(lab_config.missing())
         self._enable()
 
@@ -330,6 +360,16 @@ class BackupPanel(theme.Panel):
             self._enable()
             return
         way, why = self.way_now(), self._found.get(by, "")
+        if way != "pyris" and why:
+            if self._ask_to_check(why):
+                self._found.pop(by, None)
+                self._wanted = what, choice
+                self._look_for_the_way()
+                return
+            self._then = None
+            self.status.set("idle", f"Nothing was {'copied' if what == 'backup' else 'checked'}")
+            self._enable()
+            return
         try:
             ready = way != "pyris" or bool(backup.folders()) or self._ask_for_storage()
             if not ready:
@@ -450,17 +490,12 @@ class PathsPanel(theme.Panel):
         self.table.resizeColumnsToContents()
 
 
-class BackupPage(QtWidgets.QWidget):
-    def __init__(self, all_settings):
-        """all_settings: BaseWindow.all_settings"""
-        super().__init__()
-        lay = QtWidgets.QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        rows = Borders(UP, "backup")
-        lay.addWidget(rows)
-        self.panel, self.paths = BackupPanel(all_settings), PathsPanel()
-        rows.add(self.panel, share=3)
-        rows.add(self.paths, share=1)
+class PathsWindow(QtWidgets.QDialog):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle("Recorded data")
+        self.resize(900, 360)
+        QtWidgets.QVBoxLayout(self).addWidget(PathsPanel())
 
 
 # ------------------------------------------------------------------ before closing
@@ -471,13 +506,13 @@ def may_close(parent: QtWidgets.QWidget, windows) -> bool:
     """Asks if recordings of these windows are not backed up. False: stay open. After "Back up, then close" parent is closed when all went well."""
     windows = [w for w in windows if getattr(w, "backup", None) is not None]
     Box = QtWidgets.QMessageBox
-    if any(w.backup.panel.running() for w in windows):
+    if any(w.backup.running() for w in windows):
         return Box.question(parent, "Backup", "A backup is running. Stop it and quit?") == Box.StandardButton.Yes
     left = {}
     for w in windows:
         try:
             stacks = backup.in_time(lambda w=w: backup.not_done(w.all_settings()), LOOK_S, "The save folder")
-            if stacks and w.backup.panel.can_back_up():
+            if stacks and w.backup.can_back_up():
                 left[w] = stacks
         except (OSError, RuntimeError, ValueError):
             pass  # the folder is away: nothing can be backed up now
@@ -501,6 +536,6 @@ def may_close(parent: QtWidgets.QWidget, windows) -> bool:
             if not open_ones:
                 parent.close()
         for w, some in left.items():
-            w.show_page("Backup")
-            w.backup.panel.back_up(some, lambda w=w: one_done(w))
+            w.show_page("Recordings")
+            w.backup.back_up(some, lambda w=w: one_done(w))
     return box.clickedButton() is leave

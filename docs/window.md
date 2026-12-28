@@ -136,13 +136,13 @@ The formats have no largest size. But the lab's MATLAB reader for `.wid` refuses
 - The **copy button** beside a stack ID copies the number for your notes. For a recording in several files the top bar copies all of them: `350012, 350013`.
 - The page *Recordings* lists the recordings of today with their state.
 - The *Data viewer* can play finished files while the next ones are recorded. It waits whenever the recording needs the time.
-- The page *Backup* [copies recordings](backup.md) to the file server.
+- *Primary backup* and *Check backup*, on the same page, [copy them](backup.md) to the file server.
 
 ## Try the wiring
 
 **Devices** has a card for each device, with its address and its state, and the log. *Connect all* looks for them again. *Try untested devices…* leads you through the [first use of a device](devices.md#untested-devices).
 
-**Channels** lists what is connected where. *Test outputs* there switches lights, shutters and trigger lines by hand. All of them go off when you leave the page or start *Live* or a recording.
+**Channels** lists all lines with their boards, in the tabs *Inputs* and *Outputs*. *Test outputs* there switches lights, shutters and trigger lines by hand, or gives them a wave. All of them go off when you leave the page or start *Live* or a recording. How, and the limits: [Channels and test outputs](channels.md).
 
 ![Devices](screenshots/devices.png)
 

@@ -126,12 +126,11 @@ class PhotometryWindow(auxrec.AuxRecWindow):
         self.traces = []  # (plot, line, light, is it ΔF/F)
         shown = [(k, False) for k in range(len(lights))] + [(k, True) for k in range(len(lights)) if k != self.control]
         for row, (k, dff) in enumerate(shown):
-            words = f"{lights[k]['name']}, volts without the dark value" + (" (control)" if k == self.control else "")
+            words = [lights[k]["name"] + (" (control)" if k == self.control else ""), "Volts above dark"]
             if dff:
-                words = f"{lights[k]['name']}, ΔF/F (baseline 1)" + (
-                    "" if self.control is None else f", corrected with {lights[self.control]['name']}")
-            self.trace_graphs.addLabel(words, row=2 * row, col=0, justify="left")
-            plot = self.trace_graphs.addPlot(row=2 * row + 1, col=0)
+                words = [lights[k]["name"], "ΔF/F", "baseline 1"] + ([] if self.control is None else [f"corrected with {lights[self.control]['name']}"])
+            self._name(self.trace_graphs, row, words)
+            plot = self.trace_graphs.addPlot(row=row, col=1)
             plot.setMouseEnabled(x=False, y=False)
             plot.setMenuEnabled(False)
             plot.hideButtons()
@@ -142,9 +141,10 @@ class PhotometryWindow(auxrec.AuxRecWindow):
             else:
                 plot.setLabel("bottom", "Time (s)")
             self.traces.append((plot, plot.plot(pen=pens[k]), k, dff))
+        self._room_for_names(self.trace_graphs)
         g.body.addWidget(self.trace_graphs, 1)
-        both.add(g, share=2)
-        both.add(signals, share=3)
+        both.add(g, share=1)
+        both.add(signals, share=1)
         return both
 
     # ------------------------------------------------------------------ what the user does

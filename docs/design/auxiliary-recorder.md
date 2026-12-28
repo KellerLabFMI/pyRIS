@@ -25,7 +25,7 @@ The board samples on its own clock into the memory of its driver (`buffer_s`, 60
 
 ## Channels
 
-`show` and `save` of each channel (Shreyas, 2026-12-24). All are sampled; the writer picks the columns to save, as they were when the recording began, and the `.ach` file numbers only those. The trigger channel is always saved. `use_channels` changes them without a restart: listening stops and starts again, and if the board refuses, the old channels are used again. Names come from `devices/signal-*.yaml`; others are kept in `own_signals`. Playback in the VR controller needs its channels in the file.
+`show` and `save` of each channel (Shreyas, 2026-12-24). In the window, ticking Save also ticks Show (Shreyas, 2026-12-27). All are sampled; the writer picks the columns to save, as they were when the recording began, and the `.ach` file numbers only those. The trigger channel is always saved. `use_channels` changes them without a restart: listening stops and starts again, and if the board refuses, the old channels are used again. Names come from `devices/signal-*.yaml`; others are kept in `own_signals`. Playback in the VR controller needs its channels in the file.
 
 ## Names
 

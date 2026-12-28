@@ -38,7 +38,7 @@ A setup has *modules*: Imaging, Electrophysiology, Stimulation, VR controller, B
 | Pages | Where they open |
 |---|---|
 | a module's page | on the computer that has its device. On the others it is locked and stands at the bottom; rest the mouse on it to see where it is |
-| *Data viewer*, *Recordings*, *Backup*, *Channels*, *Devices*, *Settings* | everywhere |
+| *Data viewer*, *Recordings*, *Channels*, *Devices*, *Settings* | everywhere |
 | *Quests*, *Optics* | wherever you switch them on, in *Settings, Pages* |
 
 - **Take a module out,** or put it back, in *Settings, Computers*. This is kept in your profile.

@@ -1,6 +1,7 @@
 name: "Visual flow"
 what: "How far the virtual reality has moved, from the VR controller"
 kind: signal
+module: VR controller
 entry:
   channels:
     name: "VisualFlow"  # as in the lab's .ach files: the analysis looks for it

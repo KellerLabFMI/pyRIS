@@ -132,6 +132,9 @@ Beside recordings of pyRIS and the lab's earlier programs:
 | Olympus | `.oib`, `.oif` with its folder | `.oif`: real files |
 | Femtonics | `.mesc`, and `.mes` up to version 7 | `.mesc`: short real time series; the rest: made-up files |
 | Imaris | `.ims` from version 5.5 on | files made by the tests |
+| PicoQuant (SymPhoTime, Leica and others) | `.ptu` with images, with [lifetimes](flim.md#lifetimes-in-the-data-viewer) | time series and single images: real files; z series: made by the tests |
+| Becker & Hickl (SPCM) | `.sdt` with images, with lifetimes | one and two boards: real files; several images of a board: made by the tests |
+| FLIMage | `.flim`, with lifetimes. At least 10 numbered files with one image each are one time series | two channels, `Linear`: real files; the rest: made by the tests |
 | TIFF | `.tif`, `.tiff`, `.btf`, `.stk`: OME, ImageJ, ScanImage, MetaMorph, plain ones, numbered files | ImageJ: a real file; the rest: files made by the tests |
 | Trodes (SpikeGadgets) | `.rec` | files made by the tests |
 | NWB | `.nwb`: image series, signals with a time, trials | real files with signals; images: files made by the tests |

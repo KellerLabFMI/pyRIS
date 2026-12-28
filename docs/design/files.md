@@ -94,7 +94,7 @@ The `.wid` is always written, unless images go straight into NWB ([Notes, and on
 
 *Code:* `engine/calliopy_backup.py`, `engine/backup.py`, `engine/backup_links.py`, `engine/data_paths.py`, `engine/lab_config.py`, `gui/backup_panel.py`
 
-- Calliopy makes the backup, with the ExpLog as the usual way. pyRIS only calls it: `engine/calliopy_call.py`, standard library only, is run by the Python that has Calliopy, and its log comes back line by line. If Calliopy or its functions are missing, pyRIS makes the backup itself (`calliopy_backup.really`) and says so on the page and in the log. With `enforce_calliopy` in Lab-Config it never does: nothing is copied then.
+- Calliopy makes the backup, with the ExpLog as the usual way. pyRIS only calls it: `engine/calliopy_call.py`, standard library only, is run by the Python that has Calliopy, and its log comes back line by line. If Calliopy or its functions are missing, pyRIS makes the backup itself (`calliopy_backup.really`) and says so on the page and in the log. With `enforce_calliopy` in Lab-Config it never does: the buttons then ask to check the configuration of Calliopy, and nothing is copied before it is found.
 - While `helpers.recording()`, the whole process of Calliopy is suspended (Windows: `NtSuspendProcess`, else `SIGSTOP`), so Calliopy needs to know nothing about recordings. It ends when pyRIS ends.
 - `data/recorded_data.json` is written in a thread, never while recording, by each window for its programs; what other computers save comes from `linked.py`.
 - Before closing: a recording of the last 7 days counts as not backed up if no backup of this computer has finished it (`data/backed_up.json`) or a file of it is newer than that backup.

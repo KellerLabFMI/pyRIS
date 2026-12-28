@@ -1,6 +1,7 @@
 name: "Tones for tonotopic mapping"
 what: "Loudness and frequency of a tone in one signal"
 kind: signal
+module: Sensory stimuli
 entry:
   channels:
     name: "TonotopyID"  # as in the lab's .ach files: the analysis looks for it

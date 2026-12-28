@@ -65,8 +65,8 @@ class PiezoPanel(theme.Panel):
         lines = int(piezo["retrace_lines"])
         self.steps.setToolTip(f"On: each layer is flat, because the piezo moves only in the first {lines} lines of an image. Off: it moves all the "
                               "time, so the images are slightly tilted in z")
-        self.steps.setVisible(not self.lens)
         v.addWidget(self.steps)
+        self.steps.setVisible(not self.lens)
         self.words = theme.ElidedLabel()
         v.addWidget(self.words)
         self.line = _spin(-1000, 1000, int(a["line_offset"]), " samples", 1, 0,

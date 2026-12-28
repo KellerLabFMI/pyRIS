@@ -24,7 +24,7 @@ Four panels on the left:
 | Panel | What you set |
 |---|---|
 | **Imaging timing** | exposure, frame rate, binning (1x1, 2x2, 4x4) and the [mode](#which-mode). The diagram shows the timing to scale. Fix either the exposure or the frame rate; pyRIS sets the other one to its highest value |
-| **Channels** | one camera for each channel, a single channel, or one camera whose LEDs alternate from frame to frame |
+| **Channels** | one camera for each channel, a single channel, or one camera whose LEDs alternate from frame to frame (*LEDs multiplexed*) |
 | **Recording region** | drag it on the live image. A smaller region is faster and saves space. *Brain areas* opens [its window](brain-areas.md) |
 | **Recording** | duration, save folder, and whether the live view goes on while recording |
 
@@ -181,7 +181,7 @@ All of this needs a restart.
 | **one camera less** | *Settings, Cameras, Camera 1 is on this rig* |
 | **the opto line is on the auxiliary board** | *Settings, General, The opto stimulation line is on*. pyRIS then leaves the laser alone here, and the Stimulation page says where it is controlled |
 
-[*Test outputs*](window.md#try-the-wiring) on the page *Channels* switches each light and line by itself. It also moves the galvos on a sine.
+[*Test outputs*](channels.md#test-outputs) on the page *Channels* switches each light and line by itself. Its [function generator](channels.md#function-generator) gives lights and triggers a square wave or pulses, and moves the galvos on a sine, triangle, square wave or ramp.
 
 ### Signals for other devices
 

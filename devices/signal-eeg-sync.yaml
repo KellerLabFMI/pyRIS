@@ -1,6 +1,7 @@
 name: "Pulse for the EEG recorder"
 what: "Lines up the EEG with the imaging"
 kind: signal
+module: Electrophysiology
 entry:
   channels:
     name: "EEGsync"  # as in the lab's .ach files: the analysis looks for it

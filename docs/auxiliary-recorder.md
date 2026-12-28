@@ -33,18 +33,19 @@ sequenceDiagram
 
 ## Choose the channels
 
-On the page **Channels**, one row for each input. Press *Apply*: it counts at once, without a restart.
+On the page [**Channels**](channels.md), tab *Inputs*, one row for each input. Rest the mouse on a cell and click its pencil to type. Press *Apply*: it counts at once, without a restart.
 
 | Column | |
 |---|---|
 | **Input** | an input of the board, such as `ai3`. One that the board does not have is refused |
 | **Name** | one of the known signals, which also fills in values and description, or a new name |
+| **Values** | limits and steps of the signal, for example `[0 5]` or `[-10:0.1:10]` |
 | ***Show*** | drawn on the Record page. Can be changed during a recording |
-| ***Save*** | in the files. A channel that is shown but not saved says so above its trace |
+| ***Save*** | in the files. Ticking it also ticks *Show*, which you can take off again. A channel that is shown but not saved says so above its trace |
 
-The **trigger channel** is always saved and keeps its name (`shutter`), because analysis programs look for it.
+The recorder reads the inputs of one board, which is chosen in *Settings, Board*. The **trigger channel** is always saved and keeps its name (`shutter`), because analysis programs look for it.
 
-**Is the cable right?** *Test inputs* shows what each input reads now, its lowest and highest value in the last 2 s, and one signal. Knock on the ball, or cover the sensor, and see which channel moves.
+**Is the cable right?** *Test inputs* shows what each input reads now, its lowest and highest value in the last 2 s, and one signal. Knock on the ball, or cover the sensor, and see which channel moves. Valves and lines for stimulation have [their tests](channels.md#outputs-that-can-do-damage) on the tab *Outputs*.
 
 ## Sampling rate
 

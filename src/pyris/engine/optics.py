@@ -584,17 +584,17 @@ def evaluate(cfg: dict, optics: dict, channels: list[dict], simultaneous: bool =
             row["items"].append(("idle", f"{row['led_name']} excites {dye.name} with two photons: excitation, crosstalk and the light that reaches the camera are not "
                                          "calculated. The filters must block the laser."))
             row["items"].append(("ok" if col >= 0.4 else "warning" if col >= 0.15 else "error",
-                                 f"Collection {100 * col:.0f}% of the emission (peak {dye.em_peak:.0f} nm)"))
+                                 f"Collection {100 * col:.0f} % of the emission (peak {dye.em_peak:.0f} nm)"))
             out.append(row)
             continue
         exc = _excitation(light, dye.ex)
         sig = exc * col
         row.update(excitation=exc, collection=col, signal=sig)
         row["items"].append(("ok" if exc >= 0.5 else "warning" if exc >= 0.2 else "error",
-                             f"Excitation {100 * exc:.0f}% of peak ({row['led_name']} on {dye.name}, "
+                             f"Excitation {100 * exc:.0f} % of peak ({row['led_name']} on {dye.name}, "
                              f"peak {dye.ex_peak:.0f} nm)"))
         row["items"].append(("ok" if col >= 0.4 else "warning" if col >= 0.15 else "error",
-                             f"Collection {100 * col:.0f}% of the emission (peak {dye.em_peak:.0f} nm)"))
+                             f"Collection {100 * col:.0f} % of the emission (peak {dye.em_peak:.0f} nm)"))
         cross = {}
         for other in present.values():
             if other.name == dye.name or other.em is None:
@@ -604,7 +604,7 @@ def evaluate(cfg: dict, optics: dict, channels: list[dict], simultaneous: bool =
         row["crosstalk"] = cross
         for name, x in cross.items():
             kind = "ok" if x < 0.05 else "warning" if x < 0.2 else "error"
-            row["items"].append((kind, f"Crosstalk from {name}: {100 * x:.1f}% of this channel's signal"))
+            row["items"].append((kind, f"Crosstalk from {name}: {of_signal(x)}"))
         leak = float((light * det).sum() / max(light.sum(), 1e-12))
         row["excitation_leak_od"] = _od(leak)
         row["items"].append(("ok" if leak < 1e-5 else "warning" if leak < 1e-3 else "error",
@@ -630,24 +630,29 @@ def evaluate(cfg: dict, optics: dict, channels: list[dict], simultaneous: bool =
             a = _excitation(paths.excitation[j], opsin.ex)
             kind = "ok" if a < 0.05 else "warning" if a < 0.2 else "error"
             notes.append((kind, f"{opsin.name} activation by imaging {cfg['leds'][j]['name']}: "
-                                f"{100 * a:.0f}% of peak"
+                                f"{100 * a:.0f} % of peak"
                                 + ("" if a < 0.05 else " (imaging light may drive the opsin)")))
         if lnm:
             k = int(round(lnm - WL[0]))
             a = float(opsin.ex[k]) if 0 <= k < len(WL) else 0.0
             notes.append(("ok" if a >= 0.5 else "warning" if a >= 0.2 else "error",
-                          f"{opsin.name} activation by the {lnm:.0f} nm laser: {100 * a:.0f}% of peak "
+                          f"{opsin.name} activation by the {lnm:.0f} nm laser: {100 * a:.0f} % of peak "
                           f"(peak {opsin.ex_peak:.0f} nm)"))
         for d in present.values():
             k = int(round((lnm or 0) - WL[0]))
             if lnm and 0 <= k < len(WL) and d.ex[k] > 0.2:
-                notes.append(("warning", f"The {lnm:.0f} nm laser also excites {d.name} ({100 * d.ex[k]:.0f}% of "
+                notes.append(("warning", f"The {lnm:.0f} nm laser also excites {d.name} ({100 * d.ex[k]:.0f} % of "
                                          f"peak): stimulation will show as fluorescence."))
     if any(d.source.startswith("built-in") for d in present.values()) or (opsin and opsin.source.startswith("built-in")):
         notes.append(("idle", "Built-in spectra are approximate (from published peaks). Import measured "
                               "spectra (CSV, for example from the FPbase spectra viewer) for exact numbers."))
     return {"channels": out, "notes": notes, "paths": paths, "dyes": dyes, "opsin": opsin, "laser_nm": lnm,
             "present": present}
+
+
+def of_signal(x: float) -> str:
+    """Crosstalk x times as large as the signal of the channel, in words."""
+    return f"{100 * x:.1f} % of this channel's signal" if x < 1 else f"{x:.3g} times this channel's signal" if x < 1000 else "far more than this channel's signal"
 
 
 def emission_at_cameras(cfg: dict, scope: dict, dyes: list, lit_leds: list, laser_lit: bool) -> dict:

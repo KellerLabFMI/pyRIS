@@ -242,11 +242,22 @@ class LickTraining:
             raise ValueError(f"At most {FLUSH_S:g} s.")
         self._by_hand(output, 1000 * seconds, 1, seconds)
 
-    def _by_hand(self, output, ms, times, every_s):
+    def test(self, output: str, ms: float, times: int, every_s: float) -> None:
+        """From the panel Test outputs: openings of this length, whatever is entered for the training."""
+        if self.running:
+            raise RuntimeError("Not while the training runs.")
+        if not every_s * 1000 >= ms:
+            raise ValueError("The time between two openings has to be longer than an opening.")
+        self._by_hand(output, ms, times, every_s, ms)
+
+    def _by_hand(self, output, ms, times, every_s, checked=None):
+        """checked: the length that has to be allowed, if it is not the one of the training."""
         with self._commands:
             if self.by_hand:
                 raise RuntimeError("A valve is being tested already.")
             o = joined(self.cfg)["outputs"][output]
+            if checked is not None:
+                o["ms"] = checked
             if why := output_problem(output, o) or " ".join(self._board_problems() + self._line_problems(output)):
                 raise ValueError(why)
             line = o["line"].strip()

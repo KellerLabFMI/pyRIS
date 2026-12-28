@@ -14,8 +14,8 @@ ROIs, traces, ΔF/F and the mean response around events work as with any other r
 
 | | Files | Tried with |
 |---|---|---|
-| fMRI and anatomical images | NIfTI (`.nii`, `.nii.gz`), Analyze (`.hdr`), FreeSurfer (`.mgz`, `.mgh`), MINC (`.mnc`), AFNI (`.HEAD`), Philips (`.par`) | NIfTI: real files; others: not |
-| EEG | BrainVision (`.vhdr`), EDF, BDF, GDF, EEGLAB (`.set`), Neuroscan (`.cnt`), FIF, eXimia (`.nxe`), Persyst (`.lay`), Nihon Kohden (`.eeg`) | BrainVision: real files; others: not |
+| fMRI and anatomical images | NIfTI (`.nii`, `.nii.gz`), Analyze (`.hdr`), FreeSurfer (`.mgz`, `.mgh`), MINC (`.mnc`), AFNI (`.HEAD`), Philips (`.par`) | NIfTI: real files; AFNI, MINC, MGZ, Philips: the small example files of nibabel; Analyze: made-up files |
+| EEG | BrainVision (`.vhdr`), EDF, BDF, GDF, EEGLAB (`.set`), Neuroscan (`.cnt`), FIF, eXimia (`.nxe`), Persyst (`.lay`), Nihon Kohden (`.eeg`) | BrainVision, EDF, BDF, EEGLAB: real files; FIF: a made-up file; others: not |
 | Body parts | DeepLabCut `.h5` and `.csv`, of one or several people or animals | real files |
 | Videos | `.mp4`, `.mov`, `.mkv`, `.m4v`, `.avi` | real files |
 
@@ -52,6 +52,8 @@ The button *Brain in 3D*. Drag to turn it, use the wheel to zoom.
 |---|---|
 | **the folds of the brain** | *Load the template head* once, about 450 MB. They are those of a standard head (fsaverage). Without it there is only the outline that the scanner has seen, and the EEG cannot be shown |
 | **an fMRI map** | choose what each place should follow: events, a signal such as the power of an EEG band, or one of your areas. Colours begin where not even one voxel is expected by chance (5 %, corrected for the number of voxels). *Lasts* is the length of the task, if the file does not say it |
+| **if the head held still** | *fMRI signal quality* under *Show*: the mean of each voxel over how much it changes from volume to volume (temporal signal to noise). Below the brain is how the head has moved: shift, turn, and the step to each next volume. The dashed line is at 0.5 mm |
+| **the map without head movement** | *Leave out head movement*. If the head moves in time with the task, part of the real response goes too, so compare both maps |
 | **the voltage of the EEG** | the mean around an event, spread over the brain below the electrodes. This is not where it comes from |
 | **where the EEG comes from** | *EEG sources*, calculated with [MNE-Python](https://mne.tools) (dSPM, sLORETA, eLORETA or minimum norm). The first time takes up to a minute. Move *Moment* to go through time |
 | **both together** | *Outline of the fMRI map* draws its border over the EEG |
@@ -62,7 +64,7 @@ The button *Brain in 3D*. Drag to turn it, use the wheel to zoom.
 
 A result of DeepLabCut is shown with its video, if that is beside it: the body parts on the image, and their place, speed and likelihood as traces. Points below a likelihood of 0.4 have no place. Add several cameras one after the other to see their videos beside each other.
 
-*Follow body parts*, in *Show with it*, finds 17 body parts of one person in a video by itself. One person should fill most of the image.
+*Follow body parts*, in *Show with it*, finds 17 body parts of one person in the open video, or in the chosen one of the list, by itself. One person should fill most of the image.
 
 <details>
 <summary>The network for it</summary>
@@ -79,9 +81,9 @@ It takes about a sixth of a second for each image on a processor with 4 cores. T
 
 ## What to keep in mind
 
-- **For looking at data, not in place of an analysis.** The head's movement is not corrected, slices are not shifted in time, and the time course of the response is a standard one.
+- **For looking at data, not in place of an analysis.** The images are not moved to correct for head movement (only its share in the signal can be left out of the map), slices are not shifted in time, and the time course of the response is a standard one.
 - **Places on the template are right to 1 to 2 cm.** The outline of the brain is fitted, not its folds. In a trial with a public recording of hand movements the strongest place lay 1 to 2 cm in front of the known hand area.
 - **Sources of the EEG are rough.** In a trial with 300 simulated sources and 59 electrodes, the template head put half of them within 23 mm, the person's own MRI within 19 mm.
 - **EEG from the scanner** keeps traces of heartbeat and movement. A change of power during a movement can be the movement.
-- **Not possible:** an own MRI as the head model, correction of head movement, DICOM.
+- **Not possible:** an own MRI as the head model, DICOM.
 - Nothing is calculated while a program on this computer records.

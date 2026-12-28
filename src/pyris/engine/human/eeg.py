@@ -31,6 +31,7 @@ READERS = {".vhdr": "brainvision", ".ahdr": "brainvision", ".edf": "edf", ".bdf"
            ".lay": "persyst", ".eeg": "nihon", ".mff": "egi"}
 BANDS = {"Delta": (1.0, 4.0), "Theta": (4.0, 8.0), "Alpha": (8.0, 13.0), "Beta": (13.0, 30.0), "Gamma": (30.0, 45.0)}
 KEPT = ("eeg", "eog", "ecg", "emg", "misc", "stim", "bio", "resp", "gsr", "temperature", "seeg", "ecog", "dbs", "ref_meg")
+NO_EEG_UV = 1e5  # no electrode on a head changes by a tenth of a volt
 AT_FIRST = 12
 AROUND_VOLUMES, AROUND_BEATS = 25, 21  # so many are averaged for the artefact of one
 RATE_CLEAN = 250.0  # Hz, after the artefact of the scanner is out
@@ -38,7 +39,7 @@ CLEAN_BELOW = 70.0  # Hz: above it, what is left of that artefact is larger than
 BEAT_S = 0.21  # the artefact in the EEG comes so much later than the beat in the ECG
 STEP_S = 0.1  # of the power of a band
 HEART = re.compile(r"^(ecg|ekg|heart|cardio)", re.I)
-OTHERS = re.compile(r"^(v?eog|heog|emg|resp|gsr|aux|trig|status|photo)", re.I)
+OTHERS = re.compile(r"^(v?eog|heog|emg|resp|gsr|erg|plet|temp$|aux|trig|status|photo)", re.I)
 
 
 def check(path) -> None:
@@ -118,6 +119,10 @@ class Eeg(Source):
         for a in range(0, self.samples, step):
             b = min(self.samples, a + step)
             self._values[a:b] = (raw.get_data(picks=keep, start=a, stop=b) * np.where(volts, 1e6, 1.0)[:, None]).T
+        eeg = self.electrodes()
+        no_unit = bool(eeg) and float(np.median(self._values[:200_000, eeg].std(0))) > NO_EEG_UV
+        if no_unit:  # EDF without a unit, as OpenViBE writes it: MNE takes such numbers as volts
+            self._values[:, volts] /= 1e6
         notes = raw.annotations
         first = raw.first_time if notes.orig_time is not None else 0.0
         self.markers: dict[str, np.ndarray] = {}
@@ -131,11 +136,10 @@ class Eeg(Source):
         self.bads = set(raw.info["bads"])
         self.per_bit = np.ones(self.count)
         self.start, self.stop = 0, None
-        self.done: list[str] = []  # what was done with the values, in words
+        self.done: list[str] = ["taken as µV, the file names no unit"] * no_unit  # what was done with the values, in words
         self._ready()
-        eeg = self.electrodes()
         self.at_first = (eeg or list(range(self.count)))[:AT_FIRST]
-        self.put(0.0, 1.0, "Its first sample is at 0 s", True)
+        self.put(0.0, 1.0, "; ".join(["Its first sample is at 0 s", *self.done]), True)
 
     @classmethod
     def of(cls, source, folders=()) -> "Eeg":

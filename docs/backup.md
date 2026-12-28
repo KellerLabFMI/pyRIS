@@ -1,6 +1,6 @@
 # Backup
 
-The page **Backup** copies recordings to your server and checks the copies. It takes the details of a recording too, such as `_stim.csv`, which are in another folder and easily forgotten.
+Copy recordings to your server and check the copies, on the page **Recordings**, below the list. The backup takes the details of a recording too, such as `_stim.csv`, which are in another folder and easily forgotten.
 
 | Button | |
 |---|---|
@@ -22,7 +22,7 @@ Each file goes to `<user>/<mouse>/S1-T350012_ch525.wid`. **Enter the mouse ID wh
 
 ## Who makes the backup
 
-*Backup by* on the page:
+*Backup by*, beside the buttons:
 
 | Choice | Copies | Sorted by |
 |---|---|---|
@@ -64,7 +64,7 @@ In [`lab.yaml`](lab-config.md#what-goes-into-labyaml) of your private settings. 
 |---|---|
 | `storage_path` | where pyRIS copies to: a folder on a server, or a list of them. They must exist |
 | `backup_by` | `explog` (usual), `calliopy` or `pyris`. A user can choose another one on the page |
-| `enforce_calliopy` | `true`: only Calliopy makes the backup. If it is missing, nothing is copied and the page says why |
+| `enforce_calliopy` | `true`: only Calliopy makes the backup. If it is missing, nothing is copied. The buttons then ask you to check `calliopy_python` and `explog`; *Check again* looks once more, and goes on if Calliopy is there |
 | `explog` | the ExpLog as an SQLite file. Empty: the Python package `calliopy_config` of lab-config connects to it |
 | `calliopy_python` | the Python that has Calliopy. Empty: `.venv` in lab-config, else that of pyRIS. Needed with a common lab-config on a server, because an `.venv` there is not looked for |
 
@@ -75,7 +75,7 @@ Without `storage_path`, the folder that you choose on the page holds for this co
 <details>
 <summary>For programmers: how the computers and Calliopy work together</summary>
 
-- `data/recorded_data.json` in the pyRIS folder lists every program of the setup with all folders that it saves into and what is in them. Calliopy looks only there. `"here": false` is a program on another computer.
+- `data/recorded_data.json` in the pyRIS folder, which the button *Recorded data…* shows, lists every program of the setup with all folders that it saves into and what is in them. Calliopy looks only there. `"here": false` is a program on another computer.
 - pyRIS calls `calliopy.backup.primary_backup` and `calliopy.backup.check_backup`. What they get is described in [calliopy_backup.py](../src/pyris/engine/calliopy_backup.py).
 - The computers reach each other by small files in `.pyris_backup` in the first folder of `storage_path`, or without one in the [shared folder of the Main](several-computers.md). Without either, and for simulated setups, only the computer with the button does something.
 

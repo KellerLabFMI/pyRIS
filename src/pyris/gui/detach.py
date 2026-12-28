@@ -25,8 +25,10 @@ from .borders import SIDE, Borders
 from .image_panel import ImagePanel
 from .page_list import page_title
 from .pages import Wheel
+from .plots import use_axis
 from .snapping import SnapDrag
 
+use_axis()
 Qt = QtCore.Qt
 MAX = 16777215  # QWIDGETSIZE_MAX: no limit
 SLACK = 3  # px by which a window may stand beside where it was put without having been moved

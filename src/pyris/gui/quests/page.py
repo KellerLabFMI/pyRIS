@@ -200,7 +200,8 @@ class Tools(QtWidgets.QStackedWidget):
 
     def suit(self, game: str) -> None:
         """What this game needs. Body parts: nothing, a click puts them right anyway."""
-        self.setVisible(game != "pose")
+        if game == "pose" or self.parentWidget() is not None:  # without a parent it would be on the screen as a window
+            self.setVisible(game != "pose")
         cells = game == "cells"
         more = ", or the wheel" if cells else ""  # there it shows the other depths
         self.shrink_btn.setToolTip(f"Shrink the outline by a pixel (C, minus{more})")

@@ -39,10 +39,10 @@ One program is the **Main** and starts every recording. The others are **Listene
 
 | Choice, with the board on | What *Record* does |
 |---|---|
-| **Main: Imaging, listener: EEG** (usual) | the images start, and the board records from the start signal on, with some time before and after |
-| **Main: EEG, listener: Imaging**, on the imaging computer | one press starts both: first the board, some tenths of a second later the images |
+| **Main: Imaging, Listener: EEG** (usual) | the images start, and the board records from the start signal on, with some time before and after |
+| **Main: EEG, Listener: Imaging**, on the imaging computer | one press starts both: first the board, some tenths of a second later the images |
 | the same, and no channel is ticked | only the board records, until you press *End EEG recording*. *Live* can go on, for example while you patch |
-| **Main: EEG, listener: Imaging**, on the auxiliary computer | set it on both computers. You press *Record* there. The button of the imaging says *Listen*, and the images follow |
+| **Main: EEG, Listener: Imaging**, on the auxiliary computer | set it on both computers. You press *Record* there. The button of the imaging says *Listen*, and the images follow |
 
 ***Record alone*** on the ephys page records only this board, at any time.
 
@@ -88,7 +88,7 @@ The page **Devices** has a card for the board, the NI board for the lines, the a
 
 - **State:** running, connected, or why it does not answer. *Connect all* looks again.
 - **Wires:** which line or input is used for what. A real device cannot be used while something says *not entered*. The inputs of the channels are on the page *Channels*.
-- ***Test outputs*** switches start trigger, sync pulse and pulse outputs by hand. Press *Stop* first. All go off when you leave the page. A start trigger given by hand starts the other programs as a real one does.
+- ***Test outputs*** switches start trigger, sync pulse and pulse outputs by hand. Press *Stop* first. A pulse output can also give a [train](channels.md#function-generator). All go off when you leave the page. A start trigger given by hand starts the other programs as a real one does.
 - ***Test inputs*** shows what each input reads now, its lowest and highest value in the last 2 s, and one signal.
 
 The command to a cell and the current of electrodes are not among the tests. Use a [seal test](patch-clamp.md#seal-test) and a train on the page *Stimulation*.
