@@ -22,7 +22,7 @@ from pyris.engine.quests.play import Play
 
 ROOT = Path(__file__).parents[1]
 POINTS = ROOT / "models" / "behaviour" / "mouse_from_the_side.onnx"
-PRIVATE = ("Anna", "Berta", "northlab", "mouse-Fritz", "secretserver", "firstnetwork")
+PRIVATE = ("Anna", "Berta", "northlab", "mouse-Fritz", "hiddenfolder", "firstnetwork")
 GOOD, BAD = {"right": 90, "missed": 10, "wrong": 0, "f1": 0.95}, {"right": 40, "missed": 60, "wrong": 5, "f1": 0.55}
 NEVER = dict(rests=lambda: False)
 
@@ -50,7 +50,7 @@ def answer(folder, game, setup, recording, who, chosen="", place=""):
 def lab(tmp_path):
     """A shared folder with answers to body parts and to a quest of the lab itself."""
     folder = tmp_path / "lab"
-    own.write(folder, own.Quest("choice-side", "Which side?", choices=("left", "right"), images="//secretserver/mouse-Fritz", files="mouse-Fritz*"), new=True)
+    own.write(folder, own.Quest("choice-side", "Which side?", choices=("left", "right"), images="//server/hiddenfolder", files="mouse-Fritz*"), new=True)
     for setup in ("northlab-1", "northlab-2"):
         for k in range(12):
             answer(folder, "choice-side", setup, f"mouse-Fritz_{k:02d}", "Anna", ("left", "right")[k % 2])
@@ -92,7 +92,7 @@ def test_the_same_recordings_are_kept_apart_under_other_names():
 
 
 def test_nothing_in_the_zip_names_people_setups_recordings_or_folders(lab, tmp_path):
-    assert all(word.encode() in b"".join(str(f).encode() + f.read_bytes() for f in lab.rglob("*") if f.is_file()) for word in ("Anna", "northlab", "mouse-Fritz", "secretserver"))
+    assert all(word.encode() in b"".join(str(f).encode() + f.read_bytes() for f in lab.rglob("*") if f.is_file()) for word in ("Anna", "northlab", "mouse-Fritz", "hiddenfolder"))
     about = parcel.pack_answers(lab, tmp_path / "a.zip", **NEVER)
     found = everything(tmp_path / "a.zip")
     for word in PRIVATE:
