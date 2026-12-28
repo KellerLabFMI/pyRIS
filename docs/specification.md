@@ -1062,6 +1062,8 @@ Issue #665; for users: `docs/human-recordings.md`. Only the data viewer reads su
 - *Artefacts.* The mean of the 25 volumes around each one is taken off it, without itself, scaled to fit; then the same with 21 heartbeats. Beats are found relative to the seconds around them, because the ECG in the scanner changes its size.
 - *The map* is a linear model for each voxel with the expected response, its slow drifts (cosines below 1/128 Hz) and noise that follows the volume before (AR(1), one number for the brain). The limit is Bonferroni's for the
   voxels of the brain: strict, and right without assumptions about smoothness.
+- *Movement of the head* (`movement.py`): six numbers for each volume, by least squares against the mean of all volumes, both smoothed by 5 mm, with 15,000 voxels in and around the brain. For the map they are further
+  columns of the linear model; the images are never resampled. The step from volume to volume counts turns on a ball of 50 mm.
 - *The surface* is drawn in NumPy (`surface.draw`), as the 3D view of spines, because the computers of the setups have no graphics card: about 0.15 s for the 327,000 corners of the template. While it is turned, at half size. A corner shows
   the strongest voxel within 10 mm below it.
 - *The template* is fitted to the outline of the brain by turning, moving and stretching along three axes (9 numbers), only where the images have the brain. `template.fit` returns how far both are apart, and the window shows it.

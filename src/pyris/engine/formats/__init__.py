@@ -136,7 +136,10 @@ def open_file(path):
             module = import_module(f".{kind[1]}", __package__)
             try:
                 file = module.open_file(path)
-            except (OSError, ValueError):
+            except (OSError, ValueError) as error:
+                other = Path(str(error.filename)).name if isinstance(error, FileNotFoundError) and error.filename else path.name
+                if other != path.name:  # formats of two files, such as .hdr with .img
+                    raise ValueError(f"{path.name} needs {other} beside it") from error
                 raise
             except Exception as error:  # the packages raise what comes up: a damaged file must not end the thread that opens it
                 raise ValueError(f"{path.name} cannot be read: {type(error).__name__} {error}") from error
