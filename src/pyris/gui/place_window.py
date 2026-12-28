@@ -49,6 +49,8 @@ class Outlines(QtWidgets.QGraphicsPathItem):
     def hoverMoveEvent(self, ev) -> None:
         self.setToolTip(self.name_at(ev.pos()))
 
+BY_PROBE = "Only a proposal, by the electrodes of the EEG probe: right only if its zero was put on bregma. Left and right cannot be told from them. Check both"
+
 
 class PlaceWindow(LayWindow):
     placed = QtCore.Signal(object)  # [Region] on the image of the first channel; empty: they are taken away
@@ -59,6 +61,7 @@ class PlaceWindow(LayWindow):
         self.lies: np.ndarray | None = None  # from the units of the template to the pixels of the image
         self.rois: template.Template | None = None
         self._bare = False  # no electrodes were seen in this image
+        self._instead = None  # what was chosen before the electrodes were seen and their template took its place
         self.named: template.Template | None = None  # the same with the names of the areas
         self.choice: auto_rois.Choice | None = None
         self._laid = False  # by the user or a network: another template goes to the same place of the brain
@@ -169,6 +172,9 @@ class PlaceWindow(LayWindow):
         self._folder, self._lab = got["folder"], got["lab"]
         self._list()
         if not self._touched and self._lab and self._lab[0].trained:
+            if self._instead is not None:
+                self._instead = self._lab[0]
+                return
             self._choose(self._lab[0])
             self._find()
 
@@ -189,7 +195,7 @@ class PlaceWindow(LayWindow):
         self._enable()
 
     def _chosen_by_hand(self) -> None:
-        self._touched = True
+        self._touched, self._instead = True, None
         choice = self._choices()[self.which.currentIndex()]
         if self._choose(choice) and self._can_find() and (not self._laid or choice.trained and self._carried is not None):  # a network comes before what was only carried over
             self._find(asked=False)
@@ -202,6 +208,7 @@ class PlaceWindow(LayWindow):
             self._list()  # what was chosen before
             return False
         there = template.carried(self.lies - auto_rois.CORNER, self.rois, rois) if self._laid and self.lies is not None else None
+        from_probe = self.choice is not None and self.choice.file == electrodes.PROBE
         self.choice, self.rois, self._before = choice, rois, []
         self._laid = there is not None or bool(self._images) and self._key() in self._last
         self.which.setCurrentIndex(self._choices().index(choice))
@@ -218,7 +225,7 @@ class PlaceWindow(LayWindow):
         self._place()
         self._enable()
         if there is not None:
-            self.said("ok", "At the same place of the brain as the template before")
+            self.said(*(("warning", BY_PROBE) if from_probe else ("ok", "At the same place of the brain as the template before")))
         elif self._images:
             self._by_hand()
         return True
@@ -242,7 +249,7 @@ class PlaceWindow(LayWindow):
     def _open_file(self) -> None:
         name = QtWidgets.QFileDialog.getOpenFileName(self, "Template of ROIs", "", "Templates (" + " ".join(f"*{e}" for e in template.ENDINGS) + ")")[0]
         if name:
-            self._touched = True
+            self._touched, self._instead = True, None
             choice = auto_rois.Choice(Path(name).name, Path(name))
             self._files = [choice, *(c for c in self._files if c.file != choice.file)]
             self._list()
@@ -281,12 +288,12 @@ class PlaceWindow(LayWindow):
         self.pin = complex(w / 2, h / 2)
         self._draw()
         self.vb.autoRange(padding=0.02)
-        self._choose(self.choice if self.choice in self._choices() else self._choices()[0])
+        before, self._instead = self._instead or self.choice, None
+        self._choose(before if before in self._choices() else self._choices()[0])
         self._bare = False
         if not self._lab:
             self._look()
-        if self._can_find():
-            self._find(asked=False)
+        self._find(asked=False)
 
     def _key(self) -> tuple:
         return self._setup(), self.choice.title
@@ -300,7 +307,7 @@ class PlaceWindow(LayWindow):
         return self.choice.start(shape) if last is None else last * (*[max(shape)] * 4, 1)
 
     def _find(self, asked: bool = True) -> None:
-        """asked: by the button, so it also says that nothing was found."""
+        """asked: by the button, so it also says that nothing was found. If not, and no template was chosen by hand, electrodes that are seen get the ROIs made for them."""
         if not self._images:
             self._read()
             return
@@ -308,11 +315,13 @@ class PlaceWindow(LayWindow):
         if self._bare and not asked and not earlier and not choice.trained:
             return
         mirrored = self.lies is not None and bool(self.lies[4])
+        probe = next((c for c in self._ready if c.file == electrodes.PROBE), None) if not asked and not self._touched else None
+        on = electrodes.probe() if probe else rois
 
         def do(work, stop):
             """Electrodes are measured, so they come first. The network is next: it does not repeat an error that somebody made when placing it before."""
-            if electrodes.fits(rois) and not self._bare:
-                lies = electrodes.on(image, rois, mirrored, stop, lambda share: work.__setitem__("share", share))
+            if electrodes.fits(on) and not self._bare:
+                lies = electrodes.on(image, on, mirrored, stop, lambda share: work.__setitem__("share", share))
                 if lies is not None:
                     return electrodes, lies
                 self._bare = True
@@ -334,8 +343,15 @@ class PlaceWindow(LayWindow):
         def then(got):
             before, found = got
             if before is electrodes:
+                if probe:
+                    if not self._choose(probe):
+                        return
+                    self._instead = choice
                 self._put(found)
-                self.said("warning", "Only a proposal, by the electrodes of the EEG probe: right only if its zero was put on bregma. Left and right cannot be told from them. Check both")
+                if self.choice.file == electrodes.PROBE:
+                    self.said("ok", "The ROIs are on the electrodes that are seen. Left and right cannot be told from them: check it, and mirror it if needed")
+                else:
+                    self.said("warning", BY_PROBE)
             elif before is not None:
                 self._put(found)
                 self._carried = self.lies

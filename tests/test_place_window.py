@@ -188,12 +188,32 @@ def test_electrodes_come_first(monkeypatch, lab, opened, trained):
         monkeypatch.setattr(sources, "shared_folder", lambda: (None, False))
     monkeypatch.setattr(electrodes, "find", lambda image, at, stop, step: electrodes.Place(20 + 1j, 120 + 90j, 30, 0.01))
     w = ready(opened)
-    assert "proposal, by the electrodes" in w.status._label.text() and "Left and right" in w.status._label.text()
+    assert w.choice.file == electrodes.PROBE and "on the electrodes" in w.status._label.text() and "Left and right" in w.status._label.text()  # the ROIs made for them, also if the lab has a network
+    assert np.allclose(w.lies, electrodes.on(np.zeros((9, 9)), w.rois))
+    first = 0 if trained else [c.title for c in w._choices()].index(next(c.title for c in auto_rois.ready() if "818" in c.title))
+    w.which.setCurrentIndex(first)
+    w._chosen_by_hand()
+    until(lambda: w._work is None)
+    assert w.choice is w._choices()[first] and "proposal, by the electrodes" in w.status._label.text()  # it stays what was chosen
     assert np.allclose(w.lies, electrodes.on(np.zeros((9, 9)), w.rois))
     monkeypatch.setattr(electrodes, "find", lambda *a: None)  # as if they were not seen
     w.find_btn.click()
     until(lambda: w._work is None)
     assert ("Placed by the network" if trained else "No electrodes are seen") in w.status._label.text()
+
+
+def test_the_next_recording_has_no_electrodes(monkeypatch, lab, opened):
+    from pyris.engine.quests import electrodes
+    monkeypatch.setattr(electrodes, "find", lambda image, at, stop, step: electrodes.Place(20 + 1j, 120 + 90j, 30, 0.01))
+    w = ready(opened)
+    assert w.choice.file == electrodes.PROBE
+    monkeypatch.setattr(electrodes, "find", lambda *a: None)
+    w.close()
+    opened.open(opened._rec.entry)
+    until(lambda: opened._rec is not None and opened.place_btn.isEnabled())
+    w = ready(opened)
+    assert "Placed by the network" in w.status._label.text()
+    assert w.choice.trained
 
 
 def test_by_hand(monkeypatch, opened, tmp_path):
