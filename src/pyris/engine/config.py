@@ -18,7 +18,7 @@ from pathlib import Path
 
 import yaml
 
-from . import labformats, lightpath
+from . import enforced, labformats, lightpath
 from .confocal.settings import DISK, LASER, POWER
 from .focus import FOCUS
 from .savefile import replace, write_text
@@ -636,6 +636,11 @@ def read_private(path: Path) -> dict:
         rig: {computers: [PC-NAME]}
         parts:
           vrcontrol: {ball: {resource: ...}}"""
+    return {k: v for k, v in _said(path).items() if k != enforced.KEY}
+
+
+def _said(path: Path) -> dict:
+    """The same with what is enforced there, see enforced.py."""
     file, host = private_file(path), on_computer_of(path)
     if file is None:
         return {}
@@ -733,9 +738,31 @@ def apply_lab(cfg: dict, path: Path) -> dict:
         files.append(lab_wide(path))
     cfg["_lab"] = [k for k in LAB_KEYS if any(k in f for f in files)]
     cfg.update({k: rig[k] for k in cfg["_lab"]})
+    _enforce(cfg, path)
     if "current_stack_id_file" in rig and (file := shared.stack_id_file(path)) is not None:
         cfg["current_stack_id_file"] = file
     return cfg
+
+
+def said_enforced(path: Path) -> list[tuple[Path, dict]]:
+    """(file, what it says) for each file of the lab-config that enforces something for this rig file, the one that counts most last."""
+    setup, whole = beside(path), whole_setup(path)
+    out = [(lab_file(path), read_yaml(lab_file(path)))]
+    if setup is not None and isinstance(own := _said(setup).get(enforced.KEY), dict):  # the files of a part go where those of its setup go
+        out.append((private_file(setup), {enforced.KEY: {k: v for k, v in own.items() if k in ("save_folder", "records_folder", "stack_id_first")}}))
+    out += [(private_file(on_computer_of(p)), _said(p)) for p in (whole, path) if p is not None]
+    return [(file, said) for file, said in out if file is not None and said.get(enforced.KEY)]
+
+
+def _enforce(cfg: dict, path: Path) -> None:
+    files = said_enforced(path)
+    if not files:
+        return
+    complete(cfg)
+    try:
+        enforced.apply(cfg, [said for _, said in files])
+    except ValueError as error:
+        raise ValueError(f"{' or '.join(str(file) for file, _ in files)} cannot be used: {error}") from None
 
 
 # safe_load, written in C: ten times faster
@@ -854,7 +881,8 @@ SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "stor
 def save_overrides(cfg: dict, sections: dict) -> Path:
     """Settings page: keep edited sections in settings.yaml beside the rig file, merged over it at start.
     The rig file (with its comments) is not touched. sections: top-level key -> new value.
-    With a user profile open they go to the profile instead."""
+    With a user profile open they go to the profile instead. ValueError if the lab-config enforces one of them: nothing is saved then."""
+    enforced.allow(cfg, sections)
     if cfg.get("_profile"):
         from .profiles import update
         return update(cfg, sections)

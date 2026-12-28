@@ -12,7 +12,7 @@ import queue
 import time
 from dataclasses import asdict
 
-from ... import journal
+from ... import enforced, journal
 from ...config import save_overrides
 from ...savefile import write_text
 from ...shutdown import NotUsed, end_process
@@ -84,6 +84,7 @@ class Flim:
     def set(self, **values) -> None:
         """seconds, sine, tau_ns, least_photons, smooth, and those of a TAG lens."""
         changed = {k: v for k, v in values.items() if self.d[k] != v}
+        enforced.allow(self.e.cfg, {"lifetime": changed})
         self.d.update(changed)
         if changed:
             self._save()

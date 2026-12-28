@@ -24,7 +24,7 @@ from pathlib import Path
 
 import yaml
 
-from .engine import aliases, config, labformats, shared
+from .engine import aliases, config, enforced, labformats, shared
 from .engine.config import (
     REPO_ROOT, _merge, around_part, kind_of, on_computer_of, part_files, private_file, private_missing, read_private, read_rig, read_yaml, setup_id,
     unknown_parts)
@@ -211,7 +211,22 @@ def not_used(rig: Rig) -> str:
     if new := labformats.unknown(config.read_yaml(file := config.lab_file(rig.path)), config.read_rig(rig.path)):
         said.append(f"{file}: not used, because this version of pyRIS does not know it: {', '.join(new)} (under formats).")
     from .drivers import own_devices, own_folder
-    return " ".join(said + own_devices(*own_folder())[1])
+    return " ".join(said + _not_enforced(rig) + own_devices(*own_folder())[1])
+
+
+def _not_enforced(rig: Rig) -> list[str]:
+    """The same for what is under enforce: a limit of the lab that no program follows. For lab.yaml in all programs, because it holds for all setups."""
+    out = []
+    for path in [rig.path, *(p for p in part_files(rig.path.parent) if p != rig.path)]:
+        for file, said in config.said_enforced(path):
+            cfgs = [config.defaults(e) for e in ENGINES] if file == config.lab_file(path) else [config.complete(config.read_rig(path))]
+            where = "" if path == rig.path or len(cfgs) > 1 else f" for {path.parent.name}"
+            missing, chosen = enforced.unknown(said, cfgs)
+            if missing:
+                out.append(f"{file}: not enforced{where}, because this version of pyRIS does not know it: {', '.join(missing)}.")
+            if chosen:
+                out.append(f"{file}: not enforced{where}, because it is chosen in the window or locked anyway: {', '.join(chosen)}.")
+    return list(dict.fromkeys(out))
 
 
 def last_choice(folder: Path | None = None) -> dict:

@@ -15,6 +15,10 @@ ONE_ADMIN = "There is only one admin. If that key or its password is lost, every
 LIMIT = ("This protects lab-config. Whoever can change the files of pyRIS itself, or is an administrator of this computer, can still get around it.")
 
 
+ENFORCE = ("What no user may change goes under enforce in lab.yaml, or in the file of a setup. Good for: the first stack ID, the save folder, limits of lasers, mirrors, piezo "
+           "and stage. Not for: calibrations.")
+
+
 def _password(tip: str) -> QtWidgets.QLineEdit:
     edit = QtWidgets.QLineEdit()
     edit.setEchoMode(QtWidgets.QLineEdit.EchoMode.Password)
@@ -92,6 +96,8 @@ class LabAdminDialog(QtWidgets.QDialog):
         self.text.setAccessibleName("What has changed in the file")
         self.names.currentItemChanged.connect(lambda item, _: self.text.setPlainText(self.seen.changes.get(item.text(), "") if item and self.seen else ""))
         lay.addWidget(theme.label("Changed since the last signature. Look at every file: with your signature it counts on all computers.", wrap=True))
+        hint = theme.info_sign(f"{ENFORCE}\nMore in docs/setups-and-devices.md, What to enforce")
+        lay.addLayout(theme.side_by_side((theme.label("Users can change most values of lab-config in Settings. Lock the important ones with enforce."), 1), (hint, 0)))
         both = QtWidgets.QHBoxLayout()
         both.addWidget(self.names, 1)
         both.addWidget(self.text, 2)
