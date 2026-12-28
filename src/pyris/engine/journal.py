@@ -181,6 +181,15 @@ _running = None  # that file
 AFTER = "switched_off.txt"  # what guard.py did after the end of such a program
 
 
+def note_after(lines: list[str]) -> None:
+    """By another process, when the program is gone: for the log of the next start."""
+    try:
+        with open(FOLDER / AFTER, "a", encoding="utf-8") as f:
+            f.writelines(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {line}\n" for line in lines)
+    except OSError:
+        pass
+
+
 def _trace_crashes(path: Path) -> None:
     global _running
     _running = open(path, "w", encoding="utf-8")

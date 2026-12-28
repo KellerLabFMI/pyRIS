@@ -370,6 +370,7 @@ class AuxStim(StimControl):
         if board is None:
             board, label, _ = drivers.connect(self.cfg, self._KINDS[name])
             setattr(self, name, board)
+            board.tell = self.e._msg
             self.e._msg(f"Stimulation: {label} is connected.")
         return board
 

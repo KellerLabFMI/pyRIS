@@ -22,6 +22,13 @@ WINDOWS = ("pyqtgraph", "pyris.gui.actions", "pyris.gui.base_window", "pyris.gui
 
 
 def main(argv=None) -> int:
+    from .engine import own_process
+    given = sys.argv[1:] if argv is None else list(argv)
+    if own_process.packed() and sys.stderr is not None:  # reads no PYTHONFAULTHANDLER, and this is where all its processes begin
+        import faulthandler
+        faulthandler.enable()
+    if own_process.is_meant(given):
+        return own_process.run(given)
     try:
         return _main(argv)
     except Exception:
