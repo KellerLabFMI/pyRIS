@@ -211,7 +211,7 @@ def test_light_only_once_frames_come(tmp_path, layers, lost, late):
     digitizer = types.SimpleNamespace(read=read, waiting=lambda: dark if late and len(order) <= 5 else 0,
                                       set_line_offset=lambda n: None, start=lambda p: order.append("card"), stop=lambda: None)
     run = worker.Run({"run": 1, "plan": plan, "pulses": pulses}, scanner, digitizer, [], lambda kind, data: told.append(kind))
-    run.display.offer = lambda i, frame, waiting: taken.append((i, int(frame[0, 0, 0])))
+    run.display.offer = lambda i, frame, *waiting: taken.append((i, int(frame[0, 0, 0])))
     run.start()
     assert order[:5] == ["card", None, None, 0, "light"] and not taken
     while run.next < 5:
@@ -240,13 +240,13 @@ def test_slow_disk_loses_nothing_and_the_screen_waits(tmp_path, monkeypatch):
 
     def slow(self, frame):
         gc_on.append(gc.isenabled())
-        time.sleep(0.006)
+        time.sleep(0.01)
         write(self, frame)
     monkeypatch.setattr(worker.BinWriter, "write", slow)
     monkeypatch.setattr(worker, "_high_priority", lambda: None)
     cfg, w = make(tmp_path), [0.0] * len(WORLD)
     cfg["simulation"]["noise"] = 1  # the frames are made once more below
-    plan, n = make_plan(cfg), 150  # they come in 0.75 s, writing takes 1.8 s
+    plan, n = make_plan(cfg), 150  # they come in 0.75 s, writing takes 3 s
     commands, status, steps = queue.Queue(), queue.Queue(), queue.Queue()
     part = {"index": 0, "frames": n, "lost_file": str(tmp_path / "lost.txt"), "records": str(tmp_path), "mean_of": (0, n), "bin": [str(tmp_path / f"{c}.bin") for c in "ab"],
             "ini": [{"path": str(tmp_path / f"{c}.ini"), "values": {}, "time_now": False} for c in "ab"], "channels": [0, 1]}
@@ -313,9 +313,34 @@ def test_the_loop_does_not_wait_for_the_screen(tmp_path):
     for i in range(300):
         d.offer(i, frame, 0)
     assert time.perf_counter() - start < 0.1 and len(d._todo) <= d.ROOM + 1
-    d.offer(300, frame, 20)  # frames wait: pause, then half the rate
+    d.offer(300, frame, 0, round(0.6 * plan.frame_rate_hz))  # frames wait: pause, then half the rate
     assert d.paused and d.share == 0.5
     d.close()
+
+
+def test_the_screen_pauses_only_while_frames_really_wait(tmp_path, monkeypatch):
+    plan, now, told = make_plan(make(tmp_path)), [100.0], []
+    monkeypatch.setattr(worker.time, "perf_counter", lambda: now[0])
+    d = worker.Display(plan, [], was_paused=told.append)
+    late = round(0.6 * plan.frame_rate_hz)
+
+    def offer(unwritten, after=0.0):
+        now[0] += after
+        d._todo.clear()
+        d.offer(0, None, 0, unwritten)
+        return len(d._todo) == 1
+    assert offer(round(0.2 * plan.frame_rate_hz)) and not d.paused  # a hiccup of the disk
+    assert not offer(late) and d.paused and not offer(0, 0.4) and offer(0, 0.2) and not d.paused
+    assert told[0]["unwritten"] == late and told[0]["seconds"] == pytest.approx(0.6)
+    assert not offer(late, 1) and not offer(0, 0.9) and offer(0, 0.2)  # again so soon: twice as long
+    for _ in range(5):
+        offer(late, 1)
+        offer(0, 6)
+    assert d._hold_s == d.LONGEST_HOLD_S and d.slowed == len(told) == 7
+    assert not offer(late, 60) and offer(0, 0.6)  # a long time later: short again
+    offer(late, 1)
+    d.close()
+    assert len(told) == 9  # also the one that lasts until the end
 
 
 # ---------------------------------------------------------------------- devices
