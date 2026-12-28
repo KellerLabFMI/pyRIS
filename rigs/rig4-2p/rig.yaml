@@ -56,7 +56,8 @@ flicker:  # of the monitor in front of the animal, as in the present program
   counter: ctr2
 
 piezo:
-  um_per_v: 7.1  # estimate, NOT measured: 75 µm from layer 1 to 4 at -2 to 12 V (Iris r253), controller E-665. Until more_volts is entered too it only shows the distance of the layers
+  um_per_v: null  # to be measured
+  um_per_v_estimate: 7.1  # from a note in Iris (r253, 2015): about 75 µm from layer 1 to 4 with 14 V in place of 10. Shown as an estimate, used for nothing else
   retrace_lines: 150
 
 acquisition:
