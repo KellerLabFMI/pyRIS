@@ -541,6 +541,7 @@ def measure_windows():
 
 def _placing(app, template) -> float:
     """s, until a step with the mouse is seen."""
+    import numpy as np
     from PySide6 import QtWidgets
 
     from pyris.engine.quests.files import Question
@@ -548,7 +549,9 @@ def _placing(app, template) -> float:
     from pyris.gui.quests.board import Board
     rois = template.made([(f"{i} {j}", [(i, j), (i + 0.8, j), (i + 0.8, j + 0.8), (i, j + 0.8)]) for i in range(30) for j in range(30)])
     image = np.random.default_rng(0).integers(0, 255, (1, 1024, 1024), np.uint8)
-    board, question = Board(QtWidgets.QWidget(), QtWidgets.QWidget()), Question("place-a", "rig", "a", image, name="a_0000")
+    ask = QtWidgets.QWidget()
+    QtWidgets.QVBoxLayout(ask)
+    board, question = Board(ask, QtWidgets.QWidget()), Question("place-a", "rig", "a", image, name="a_0000")
     play = Play(question, first=rois.start(1024, 1024))
     board.resize(1200, 800)
     board.show()
