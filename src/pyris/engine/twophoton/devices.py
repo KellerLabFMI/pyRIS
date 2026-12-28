@@ -12,10 +12,11 @@ import time
 import numpy as np
 
 from ..device import Driver
-from ..follows import Watch
+from ..follows import NOTHING_MOVES, Watch
 from ..function_generator import TRAIN_S
 from . import lens
 from .scan import MIRRORS, RESONANT
+from .settings import VISIBLE_NM, photons
 
 WORLD = ("x", "y", "z_fine", "z_coarse", "rotation", "power", "gain0", "gain1", "on0", "on1", "shutter", "beam", "nm",
          "focus", "focus_at", "focus_live",  # of a focus lens: where it shall be, where it is, does the scanner move it?
@@ -362,6 +363,7 @@ class Power(Device):
     ARRIVE_S = 15.0  # after this it is stuck: the slowest plate needs about 5 s
     ASTRAY = 1.0  # degrees of the plate, or % of an attenuator: farther from where it rested, something has moved it. It has arrived within 0.2
     light_while_opening = False
+    least_percent = 0.0  # it cannot give less light than this, except none
     with_mirrors = False  # a voltage of a board says how much light there is, so it can be played together with the mirrors (power.timed)
 
     def __init__(self, cfg, world=None):
@@ -380,6 +382,8 @@ class Power(Device):
         self.check(percent)
         self._write(float(percent) / 100)
         self.percent = float(percent)
+        if self.position_is == NOTHING_MOVES:  # a cell, or a laser that takes its power by itself and says what is wrong with it
+            return
         self.watch.order("power", True, self.ARRIVE_S, f"The power was set to {percent:g} %, but its motor did not get there. How much light there is now is not "
                          "known. Close the shutter if it could be too much, and look whether the motor is blocked.")
 
@@ -418,6 +422,9 @@ class Power(Device):
         mw = percent / 100 * float(d["mw_at_full"] or 0)
         if mw > float(d["max_power_mw"]):
             raise ValueError(f"{percent:g} % are {mw:.3g} mW at the sample; {float(d['max_power_mw']):g} mW are allowed (second_laser.max_power_mw).")
+        if percent and by_one_photon(self.cfg, d["nm"]) and mw > most_one_photon(self.cfg):
+            raise ValueError(f"{percent:g} % are {mw:.3g} mW at the sample; {most_one_photon(self.cfg):g} mW are allowed for one-photon excitation "
+                             "(power.max_one_photon_mw).")
         if percent and d["max_pulse_nj"] is not None:
             if not d["pulse_mhz"]:
                 raise ValueError("Enter how many pulses per second the second laser gives (second_laser.pulse_mhz).")
@@ -445,6 +452,10 @@ class Power(Device):
     def off(self) -> float:
         """How far it is from where it was sent, as ASTRAY counts. Asked only if it stands and has not arrived."""
         return 0.0
+
+    def still_dark(self) -> str:
+        """Why there is no light yet although a power is set, or an empty text."""
+        return ""
 
     def status(self) -> dict:
         return {"percent": self.percent, "arrived": self.arrived(), "second": self.second}
@@ -947,13 +958,49 @@ def check_pulse(cfg: dict, percent: float, nm: float, z_um: float | None = None)
                             f"The focus is {deep:.0f} µm deep."))
 
 
+def by_one_photon(cfg: dict, nm: float | None) -> bool:
+    """Light of this wavelength (0: not known) excites with one photon on this setup."""
+    return photons(cfg) == 1 or 0 < (nm or 0) < VISIBLE_NM
+
+
+def most_one_photon(cfg: dict) -> float:
+    """The limit for such light. Nobody can choose it but the user: the one for two photons is far too high for it."""
+    most = cfg["power"].get("max_one_photon_mw")
+    if most is None:
+        raise ValueError("Enter the highest power at the sample for one-photon excitation first (Settings, Imaging laser): the usual limit is meant for two photons, "
+                         "and far too much here (power.max_one_photon_mw).")
+    return float(most)
+
+
+def check_one_photon(cfg: dict, percent: float, nm: float) -> None:
+    """The limit in mW for excitation with one photon. Without a measured power nobody knows how much it is: then no light."""
+    if percent <= 0 or not by_one_photon(cfg, nm):
+        return
+    most, power, curves = most_one_photon(cfg), cfg["power"], cfg.get("_power_curves")
+    mw, known = mw_at(power, percent, nm, curves), measured_nm(power, curves)
+    alone = cfg["imaging_laser"].get("fixed_nm") == nm  # what lies between the measurements of two other lasers says nothing about this one
+    if nm and known and (mw is None or alone and min(abs(v - nm) for v in known) > NEAR_NM):
+        raise ValueError(f"The power at the sample was never measured at {nm:g} nm: do that first (Laser power page). What was measured at another wavelength "
+                         "says nothing about it.")
+    if mw is None:  # the wavelength is not known: the highest value counts
+        mw = max((_mw(power, curves, v, percent) for v in known), default=None)
+    if mw is None:
+        raise ValueError("The power at the sample was never measured: do that first (Laser power page). With one photon a little light is already a lot.")
+    if not mw <= most + 1e-9:
+        raise ValueError(f"Laser power {percent:g} % is {mw:.3g} mW at {nm:g} nm, more than the {most:g} mW that are allowed for one-photon excitation "
+                         "(power.max_one_photon_mw).")
+
+
 def check_light(cfg: dict, percent: float, nm: float, z_um: float | None = None) -> None:
     """All limits of the imaging laser, in mW and in nJ. z_um: with the focus there, not where it is now."""
     check_power(cfg["power"], percent, nm, cfg.get("_power_curves"))
+    check_one_photon(cfg, percent, nm)
     check_pulse(cfg, percent, nm, z_um)
 
 
 def limit_mw(cfg: dict) -> float:
-    """The mean power at which the first of the two limits at the surface is reached."""
+    """The mean power at which the first of the limits at the surface is reached."""
     most, one = float(cfg["power"]["max_power_mw"]), pulse_nj(cfg, 1.0)
+    if photons(cfg) == 1:
+        most = min(most, float(cfg["power"].get("max_one_photon_mw") or 0.0))
     return most if cfg["power"].get("max_pulse_nj") is None or not one else min(most, float(cfg["power"]["max_pulse_nj"]) / one)

@@ -25,6 +25,7 @@ from types import SimpleNamespace
 
 from .. import journal, lightpath, stackid
 from ... import drivers
+from ..confocal.pinhole import OUT
 from ..config import check_save_folder, on_aux, plays_opto, resolve_path, rig_name, save_overrides, save_session
 from ..calibration import GalvoCalibration
 from ..journal import commands
@@ -64,7 +65,7 @@ from .powerlog import PowerMeasurement
 from .psf import PsfMeasurement
 from .rois import LiveTraces, moved, save_rois
 from .scan import GALVOS, MEMS, RESONANT, ScanPlan, chosen_roi, line_shift, make_plan, set_timing, snap_roi, waveforms_of
-from .settings import pmt_name
+from .settings import photons, pmt_name
 from .stage import StageMap, depth, moves
 from .stagevalues import StageValues
 from .tour import Tour, present_settings
@@ -76,7 +77,7 @@ LOOK_AT_IT = ("Look at the microscope now, before anything else is moved. Is the
 INTERRUPTED = "The connection was interrupted, so pyRIS did not see where it went."
 NAMES = {"scanner": "Scanner", "digitizer": "Digitizer", "detector": "PMTs", "imaging_laser": "Imaging laser",
          "power": "Laser power", "stage": "Stage", "laser": "Opto laser", "power_meter": "Power meter", "lifetime": "Photon timing unit",
-         "pinhole": "Pinhole", "slm": "Light modulator"}
+         "pinhole": "Pinhole", "slm": "Light modulator", "piezo": "Piezo for the focus"}
 
 
 @commands(but=("poll", "read_leader", "latest_frame", "device_state", "power_mw", "pulse_nj", "focus_nj", "opto_pulses", "light_state", "position",
@@ -115,7 +116,7 @@ class TwoPhotonEngine(StartsUp):
         self.resonance_since: float | None = None  # time.monotonic() when the resonant scanner went on; None: it is off
         self.opto_plan = OptoPlan()  # pulses of the opto laser in the next recording; never kept for the next start
         self.has_opto, self.opto_on_aux = plays_opto(cfg), on_aux(cfg)  # by pyRIS; by the auxiliary computer
-        self.kinds = tuple(k for k in drivers.kinds(cfg) if k != "power_meter" and (k not in ("laser", "slm") or self.has_opto))
+        self.kinds = tuple(k for k in drivers.kinds(cfg) if k not in ("power_meter", "piezo") and (k not in ("laser", "slm") or self.has_opto))
         for kind in (*self.kinds, *(["laser"] if self.opto_on_aux else [])):  # its wavelength counts on the Optics page
             drivers.apply(cfg, drivers.expected(cfg, kind))
         lens.set_reach(cfg)
@@ -298,7 +299,7 @@ class TwoPhotonEngine(StartsUp):
         if kind in self.links:
             link = self.links[kind]
             return {"connected": link.connected if link.answered else None, "label": link.label, "error": link.error}
-        s = self.flim.state if kind == "lifetime" else self.scan_state.get(kind)
+        s = self.flim.state if kind == "lifetime" else self.scan_state.get("scanner" if kind == "piezo" else kind)  # which plays its voltage
         return {"connected": None if s is None else "error" not in s, "label": (s or {}).get("label", ""),
                 "error": (s or {}).get("error", "")}
 
@@ -1291,10 +1292,8 @@ class TwoPhotonEngine(StartsUp):
         first = getattr(self.links["stage"].driver, "first_use", None) if plan.uses_z else None
         if first and first.most("um") is not None:  # not in the middle of a recording
             raise ValueError(f"No z series yet. {first.why('um')}")
-        powers = [s.power for s in plan.segments if s.power is not None]
-        first = getattr(self.links["power"].driver, "first_use", None) if powers else None
-        if first:
-            first.check("Laser power in the depth", max(powers), "percent")
+        for percent in sorted({s.power for s in plan.segments if s.power is not None}):
+            self.links["power"].driver.check(percent)
 
     @property
     def file_bytes_per_s(self) -> float:
@@ -1354,6 +1353,10 @@ class TwoPhotonEngine(StartsUp):
         if plan.errors:
             raise ValueError("\n".join(plan.errors))
         self._check_light(float(self.links["power"].state.get("percent") or 0.0))  # the limit may be known only since it was set
+        if dark := self.links["power"].driver.still_dark() if self.links["power"].connected else "":
+            if stack is None:
+                raise RuntimeError(f"{dark}: wait until it is there, otherwise the first images are dark.")
+            self._msg(f"{dark}: the first images are dark.", "WARN")  # the other programs record already
         z = settings["zseries"]
         if plan.uses_z:
             if z["gain_on"] and self.pmts_by_hand:
@@ -1576,6 +1579,7 @@ class TwoPhotonEngine(StartsUp):
                  "file_of_recording": f"{part['index'] + 1} of {len(job['plan'].files)}",
                  "first_stack_id": job["parts"][0]["names"]["stack"], "first_frame_in_recording": part["first"],
                  "wavelength_nm": now["imaging_laser"].get("wavelength_nm", "not known"),
+                 **({} if photons(cfg) == 2 else {"excitation_photons": photons(cfg)}),
                  "laser_power_percent": now["power"].get("percent", "not known"),
                  "laser_power_mw": now["power_mw"] if now["power_mw"] is not None else "not measured",
                  **({} if now.get("pulse_nj") is None else {"laser_pulse_nj": round(now["pulse_nj"], 4), "laser_pulse_mhz": cfg["imaging_laser"]["pulse_mhz"]}),
@@ -1584,7 +1588,7 @@ class TwoPhotonEngine(StartsUp):
                  "laser_power_measured": (self.sample_power.log.last(now["imaging_laser"].get("wavelength_nm") or 0) or {}).get("measured", "never")}
         if now.get("pinhole"):
             um, airy = now["pinhole"].get("um"), now["pinhole"].get("airy")
-            extra.update(pinhole_um="not known" if um is None else um, pinhole_airy_units="not known" if airy is None else round(airy, 3))
+            extra.update(pinhole_um="not known" if um is None else "none" if um == OUT else um, pinhole_airy_units="not known" if airy is None else round(airy, 3))
         if not cfg["storage"].get("record_nwb") and (own := said(raw_ending(cfg, ".bin"), ".bin")):
             extra["raw_ending"] = own
         extra.update({f"fpga_{k}": v for k, v in self._fpga(cfg).items()})

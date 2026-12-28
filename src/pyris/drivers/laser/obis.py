@@ -36,7 +36,9 @@ class ObisLaser(Laser):
         "power": "SOUR:POW:LEV?",
         "mode": "SOUR:AM:SOUR?",
         "digital": "SOUR:AM:EXT DIG",
+        "constant": "SOUR:AM:INT CWP",
         "max_power": "SOUR:POW:LIM:HIGH?",
+        "least_power": "SOUR:POW:LIM:LOW?",
         "setpoint": "SOUR:POW:LEV:IMM:AMPL?",
         "interlock": "SYST:LOCK?",
         "fault": "SYST:FAUL?",
@@ -44,7 +46,7 @@ class ObisLaser(Laser):
         "status": "SYST:STAT?",
     }
     # light comes out only while the TTL line is high (OBIS manual 9.5.1): current or power controlled
-    DIGITAL_MODES = ("DIGITAL", "DIGSO")
+    MODE, MODES, MODE_NAME = "digital", ("DIGITAL", "DIGSO"), "Digital"
 
     def __init__(self, cfg: dict):
         super().__init__(cfg)
@@ -79,7 +81,7 @@ class ObisLaser(Laser):
         except ValueError:
             pass
         self._command(self.COMMANDS["emission_off"])
-        self._command(self.COMMANDS["digital"])
+        self._command(self.COMMANDS[self.MODE])
         try:  # a power set by another program must not stay above the limit
             if self.read_power() > self.max_mw + 1e-3:
                 self._command(self.COMMANDS["set_power"].format(watts=self.max_mw / 1000.0))
@@ -137,8 +139,8 @@ class ObisLaser(Laser):
         mode, interlock, fault = (self._query(self.COMMANDS[k]) for k in ("mode", "interlock", "fault"))
         if not mode:
             raise RuntimeError("the laser does not answer")
-        if mode.upper() not in self.DIGITAL_MODES:
-            return f"The laser is in {mode} mode, not Digital."
+        if mode.upper() not in self.MODES:
+            return f"The laser is in {mode} mode, not {self.MODE_NAME}."
         if interlock.upper() != "ON":
             return "The interlock of the laser is open."
         try:

@@ -215,12 +215,16 @@ class PowerMeasurement(StageJob):
         return "yesterday" if days == 1 else f"{days} days ago"
 
     def plan(self) -> list[float]:
-        s, top = self.e.cfg["power_meter"], float(self.e.cfg["power"]["max_percent"])
+        """The percentages. Only those that the device takes: up to 10 %, for example, until its checks are done, and nothing below its least light."""
+        s, top, power = self.e.cfg["power_meter"], float(self.e.cfg["power"]["max_percent"]), self.e.links["power"].driver
+        if (first := getattr(power, "first_use", None)) and (most := first.most("percent")) is not None:
+            top = min(top, most)
         a, b, step = float(s["from_percent"]), min(float(s["to_percent"]), top), float(s["step_percent"])
         if step <= 0 or b < a:
             return []
         out = [round(a + i * step, 3) for i in range(int((b - a) / step + 1e-6) + 1)]
-        return out if b - out[-1] < 1e-6 else [*out, b]
+        least = getattr(power, "least_percent", 0.0)
+        return [p for p in (out if b - out[-1] < 1e-6 else [*out, b]) if not 0 < p < least]
 
     def problems(self) -> list[str]:
         e, s = self.e, self.e.cfg["power_meter"]

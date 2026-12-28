@@ -23,10 +23,17 @@ def airy_units(pinhole_um: float, settings: dict) -> float | None:
     return pinhole_um / airy_um(*map(float, values)) if all(values) else None
 
 
-SIZES = (Wire("pinhole.sizes_um", "Sizes of the pinholes (µm), in the order of their positions, with commas", "text"),
+OUT = 0.0  # in the list of sizes: a place without a pinhole. One photon then gives images without optical sections
+
+
+SIZES = (Wire("pinhole.sizes_um", "Sizes of the pinholes (µm), in the order of their positions, with commas. 0: a place without one", "text"),
          Wire("pinhole.emission_nm", "Emission wavelength (nm), for the size in Airy units", "number", needed=False),
          Wire("pinhole.magnification", "Magnification between the sample and the pinhole", "number", needed=False),
          Wire("pinhole.na", "NA of the objective", "number", needed=False))
+
+
+def _place(um: float) -> str:
+    return f"the pinhole of {um:g} µm" if um != OUT else "the place without a pinhole"
 
 
 class Pinhole(Device):
@@ -38,14 +45,14 @@ class Pinhole(Device):
 
     @property
     def sizes(self) -> list[float]:
-        """Diameters in µm, in the order of the positions of the wheel."""
+        """Diameters in µm, in the order of the positions of the wheel. OUT: no pinhole there."""
         given = self.d["sizes_um"]
         return [float(v) for v in (given.replace(";", ",").split(",") if isinstance(given, str) else given) if str(v).strip()]
 
     def choose(self, um: float) -> None:
         if float(um) not in self.sizes:
-            raise ValueError(f"There is no pinhole of {um:g} µm, only {', '.join(f'{v:g}' for v in self.sizes)}.")
-        k, words = self.sizes.index(float(um)), f"The wheel was sent to the pinhole of {um:g} µm"
+            raise ValueError(f"There is no pinhole of {um:g} µm, only {', '.join(f'{v:g}' for v in self.sizes if v != OUT)}.")
+        k, words = self.sizes.index(float(um)), f"The wheel was sent to {_place(um)}"
         try:
             self._choose(k)
         except (RuntimeError, OSError) as error:
@@ -55,7 +62,7 @@ class Pinhole(Device):
 
     def follow_up(self, status):
         self.watch.look("pinhole", self.sizes[k] if (k := status.get("position")) is not None and 0 <= k < len(self.sizes) else k,
-                        lambda was, now: f"The wheel went from the pinhole of {was:g} µm to {f'the one of {now:g} µm' if now in self.sizes else 'a place without one'}")
+                        lambda was, now: f"The wheel went from {_place(was)} to {_place(now) if now in self.sizes else 'a place that is not entered'}")
         return [*self.watch.late(), *self.watch.moved()]
 
     def _choose(self, k: int) -> None:

@@ -139,6 +139,12 @@ def opened(cls, cfg):
     return d
 
 
+def with_wheel(tmp_path):
+    cfg = settings(tmp_path)
+    cfg["hardware"]["pinhole"] = "simulated"
+    return cfg
+
+
 def alarm(one):
     heard = []
     until(lambda: heard.extend(one.take_alarms()) or heard)
@@ -178,7 +184,7 @@ def test_a_plate_that_turns_by_itself(link, tmp_path):
 
 
 def test_a_shutter_and_a_wheel_that_move_by_themselves(link, tmp_path):
-    cfg = settings(tmp_path)
+    cfg = with_wheel(tmp_path)
     laser, wheel = link(opened(SimulatedImagingLaser, cfg)), link(opened(SimulatedPinhole, cfg))
     time.sleep(0.1)
     laser.driver.shutter = True
@@ -187,7 +193,7 @@ def test_a_shutter_and_a_wheel_that_move_by_themselves(link, tmp_path):
     until(lambda: wheel.state["um"] == 100)
     time.sleep(0.1)
     wheel.do(lambda d: d._choose(d.sizes.index(25))).result(5)
-    assert "from the pinhole of 100 µm to the one of 25 µm without a command" in alarm(wheel)[0]
+    assert "from the pinhole of 100 µm to the pinhole of 25 µm without a command" in alarm(wheel)[0]
 
 
 def test_a_laser_shutter_that_stays_open(link, tmp_path, monkeypatch):
@@ -203,7 +209,7 @@ def test_a_laser_shutter_that_stays_open(link, tmp_path, monkeypatch):
 
 def test_a_pinhole_wheel_that_is_at_another_pinhole(link, tmp_path, monkeypatch):
     monkeypatch.setattr(SimulatedPinhole, "ARRIVE_S", 0.2)
-    one = link(opened(SimulatedPinhole, settings(tmp_path)))
+    one = link(opened(SimulatedPinhole, with_wheel(tmp_path)))
     one.do(lambda d: d.choose(100)).result(5)
     until(lambda: one.state["um"] == 100)
     time.sleep(0.3)
@@ -216,7 +222,7 @@ def test_a_pinhole_wheel_that_is_at_another_pinhole(link, tmp_path, monkeypatch)
 def test_a_wheel_that_reports_that_it_did_not_arrive(link, tmp_path, monkeypatch):
     def stuck(self, k):
         raise RuntimeError("the pinhole wheel did not arrive")
-    one = link(opened(SimulatedPinhole, settings(tmp_path)))
+    one = link(opened(SimulatedPinhole, with_wheel(tmp_path)))
     monkeypatch.setattr(SimulatedPinhole, "_choose", stuck)
     with pytest.raises(Blocked):
         one.do(lambda d: d.choose(25)).result(5)
