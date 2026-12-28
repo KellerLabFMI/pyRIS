@@ -42,7 +42,8 @@ Nothing is guessed: a line that nobody has entered stays empty, and pyRIS does n
 <details>
 <summary>Where it is saved, and how to share it</summary>
 
-- As `rigs/<short name>/rig.yaml`, with a to-do list in `TODO.md`, on this computer only. To give it to others, commit the folder and open a pull request.
+- As `rigs/<short name>/rig.yaml`, with a to-do list in `TODO.md`, on this computer only.
+- To give it to another lab, [share it as a zip file](sharing-setups.md): private details stay with you.
 - The name of the computer goes into your [private settings](lab-config.md), never into the setup.
 - User profiles that were made before a line was entered take it over, unless the user has set something else.
 

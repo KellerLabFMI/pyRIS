@@ -16,7 +16,7 @@ import pytest
 
 from pyris.engine.vr.device import Painter
 from pyris.engine.vr.engine import VREngine
-from pyris.engine.vr.settings import VR, check, volts_of
+from pyris.engine.vr.settings import CALIBRATION, VR, check, volts_of
 from pyris.engine.vr.stimuli import GREY, Position, Sequence, ring_picture, tunnel_picture
 
 P = VR["position"]
@@ -168,6 +168,23 @@ def test_the_ring_can_be_moved(painter):
     assert (x.min() + x.max() + 1) / 2 == pytest.approx(512 + 96, abs=1) and (y.min() + y.max() + 1) / 2 > 384
 
 
+def test_the_calibration_image_shows_the_directions(painter):
+    """Its lines are where the ring has these directions: ahead at the bottom, to the right at the right, and the height of the eye in the middle of the ring."""
+    image = draw(painter, scene=10)
+    middle, half = 0.5 * (0.245 + 0.98) * 384, 384
+
+    def around(deg, radius):  # ahead is at the bottom, right at the right
+        a = math.radians(deg - 90) - (math.radians(15) - math.asin(0.25))  # the middle of a tile is half a degree off, as on the model of the ring
+        return image[int(half - radius * math.sin(a)), int(512 + radius * math.cos(a))]
+    assert all(around(d, middle) > 200 for d in (*range(0, 360, 30), 175, 178, 182, 185))  # the eye's height, all around, also where the ends of the picture meet
+    assert all(around(d, middle + 20) > 200 for d in (0, 90, 180, 270))
+    assert all(around(d + 7, middle + 20) < 100 for d in (0, 90, 180, 270))
+    assert all(around(d, 0.245 * 384 + 2) > 200 and around(d, 0.98 * 384 - 2) > 200 for d in range(3, 360, 15))  # both edges
+    assert image[384, 512] == image[5, 5] == 0
+    moved = draw(painter, scene=10, screen={"mirrored": True})
+    assert np.abs(moved[:, ::-1] - image).mean() < 1
+
+
 # ------------------------------------------------------------------ engine and window
 def until(condition, seconds=20, meanwhile=lambda: None):
     t = time.monotonic()
@@ -204,6 +221,26 @@ def test_engine_shows_and_stops(engine):
     items = e.shutdown().items
     assert [i.state for i in items] == ["done"] and not e.process.is_alive()
     assert not any(level == "ERROR" for _, level, _ in e.log)
+
+
+def test_the_calibration_image_leaves_the_stimulus_chosen(engine):
+    e = engine
+    e.cfg["stimulus"] = "gratings"
+    e.calibrate()
+    until(lambda: e.numbers()["showing"])
+    e.turn("across")  # at once, also while it is shown
+    assert e.state == "live" and e.showing == CALIBRATION and e.cfg["stimulus"] == "gratings"
+    time.sleep(0.3)
+    assert e.numbers()["shown"] == 0 and not any(level in ("SHOWN", "WARN", "ERROR") for _, level, _ in e.log)
+    e.start()
+    until(lambda: e.numbers()["shown"] >= 1)
+    e.calibrate()
+    e.stop()
+    until(lambda: not e.numbers()["showing"])
+    e.cfg["stimulus"] = CALIBRATION
+    with pytest.raises(ValueError):
+        check(e.cfg)
+    e.cfg["stimulus"] = "gratings"
 
 
 def test_unusable_settings_are_not_shown(engine):
@@ -297,9 +334,17 @@ def test_window(engine, monkeypatch, tmp_path):
         until(lambda: engine.numbers()["shown"] >= 2, meanwhile=app.processEvents)
         w._tick()
         assert w.state_shown() == ("active", "Gratings, not saving") and w.problem_text() == ""
+        assert not w.screen_panel.calibrate.isEnabled()  # not in place of a stimulus, by mistake
         w.stop_btn.click()
         w._tick()
         assert not w.stop_btn.isEnabled()
+        w.screen_panel.calibrate.click()
+        w._tick()
+        assert engine.showing == CALIBRATION and w.state_shown() == ("active", "Calibration image, not saving")
+        assert w.rec_btn.text() == "Show" and w.screen_panel.calibrate.isChecked()
+        w.screen_panel.calibrate.click()
+        w._tick()
+        assert engine.showing == "" and not w.screen_panel.calibrate.isChecked()
     finally:
         w.timer.stop()
         w.ended = w._may_close = True

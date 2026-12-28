@@ -80,6 +80,19 @@ A few black and white dots on grey, others every 0.25 s, for 590 s. The places o
 
 *Ring on the projector* sets place and size of the ring, changed at once. A spherical mirror throws it onto the screen.
 
+**Check it with the calibration image.** It shows lines for the directions, every 30° around and every 15° up and down.
+
+1. While no stimulus is shown, press *Calibration image*.
+2. Look at the screen from the place of the mouse. It is right if
+   - the words can be read and are not mirrored,
+   - *AHEAD* is ahead of the mouse,
+   - the thick horizontal line is at the height of its eyes,
+   - the two white edges of the ring are at the edges of the toroidal screen.
+3. If not, flip or rotate the picture and change *Ring on the projector*. The image follows at once.
+4. Save the settings, and press the button again for the grey screen.
+
+No marker is given meanwhile, and the ball does not move the image.
+
 ## Two flat displays
 
 Two displays that meet in a V in front of the mouse act like two windows to the tunnel: each pixel shows what the mouse would see in its direction. For that, measure and enter on the page *Stimulus*:

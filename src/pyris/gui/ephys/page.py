@@ -91,7 +91,7 @@ class Boards(QtWidgets.QWidget):
         self.cfg["ephys"] = {**{k: None for k in old if k not in new}, **new}  # None: also if the settings of the setup have it
         try:
             save_overrides(self.cfg, {"ephys": dict(self.cfg["ephys"])})
-        except OSError as error:
+        except (OSError, ValueError) as error:
             self.cfg["ephys"] = old
             self.note.set("error", f"It could not be saved: {error}")
             return

@@ -4,7 +4,7 @@ Films the eye, the face or the body of the mouse, and [follows body parts live](
 
 ![Behaviour camera while recording](screenshots/behaviour_camera.png)
 
-> **It has not run with a real camera yet.** At a setup of the lab, eye_monitor stays in use until the [list](../rigs/behaviour-camera/TODO.md) is done.
+> **It has not run with a real camera yet.** At a setup of the lab, eye_monitor stays in use until the [list](../keller-lab-setups/rigs/behaviour-camera/TODO.md) is done.
 
 Try it:
 

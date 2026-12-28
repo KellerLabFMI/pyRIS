@@ -10,6 +10,7 @@
 | look at recordings | [Data viewer](data-viewer.md) |
 | use pyRIS with my own hardware | [Installing](installing.md), [Your own setup](new-setup.md) |
 | know whether a device works | [Devices](devices.md) |
+| use a setup of another lab, or give away mine | [Share setups](sharing-setups.md) |
 | find out what a file contains | [Files](files.md) |
 | keep, protect or take along my settings | [Users, profiles and themes](users.md) |
 | cite what I used in a paper | [Built on](built-on.md) |

@@ -37,7 +37,7 @@ The [Data viewer](data-viewer.md) shows each light and its ΔF/F, with the contr
 
 ## For another setup
 
-Copy `rigs/rig1-wf-optostim/photometry/rig.yaml`. Each light is one entry in `lights`: name, wavelength, output, channel of its copy, and whether it is the control. There can be one light or as many as the board has outputs, with or without a control. All settings are explained in `src/pyris/engine/photometry/settings.py`.
+Copy `keller-lab-setups/rigs/rig1-wf-optostim/photometry/rig.yaml`. Each light is one entry in `lights`: name, wavelength, output, channel of its copy, and whether it is the control. There can be one light or as many as the board has outputs, with or without a control. All settings are explained in `src/pyris/engine/photometry/settings.py`.
 
 <details>
 <summary>Separate the lights of any recording in Python, also one of the LabVIEW programs</summary>

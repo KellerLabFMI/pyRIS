@@ -17,20 +17,20 @@ Serial numbers and names of computers do not belong here: this repository is pub
 
 ## Rig 1
 
-**rig1-wf-2c, imaging computer** ([list](../rigs/rig1-wf-2c/TODO.md))
+**rig1-wf-2c, imaging computer** ([list](../keller-lab-setups/rigs/rig1-wf-2c/TODO.md))
 
 - [x] **Dev1: PCIe-6363**, seen in NI MAX on 26 December 2026. Start signal, LEDs and camera triggers. It can do all that pyRIS needs here
 - [x] **Dev2: PCIe-6363**, with a red mark in NI MAX: usually a card that is entered but not found. pyRIS does not use it; the LabVIEW settings name its PFI1 as the source of a
       trigger. Is the card still in the computer?
 
-**rig1-wf-2c, auxiliary computer** ([VR controller](../rigs/rig1-wf-2c-aux/vrcontrol/TODO.md))
+**rig1-wf-2c, auxiliary computer** ([VR controller](../keller-lab-setups/rigs/rig1-wf-2c-aux/vrcontrol/TODO.md))
 
 Seen in NI MAX on 26 December 2026.
 
 - [x] **Dev1: PCIe-6363**. Auxiliary recorder, outputs of the VR controller, ECT trigger. All of them fit: 32 analog inputs, 4 analog outputs, 32 lines on port0
 - [x] **Dev2: USB-6001**. Not in the LabVIEW settings: what is it for?
 
-**rig1-wf-1c-4x**, two cards on USB for each setup ([cameras](../rigs/rig1-wf-1c-4x/TODO.md), [VR controllers](../rigs/rig1-wf-1c-4x/vrcontrol/TODO.md)).
+**rig1-wf-1c-4x**, two cards on USB for each setup ([cameras](../keller-lab-setups/rigs/rig1-wf-1c-4x/TODO.md), [VR controllers](../keller-lab-setups/rigs/rig1-wf-1c-4x/vrcontrol/TODO.md)).
 Dev1, 3, 5, 7: LED, start signal, rotary encoder, perturbation and visual flow. Dev2, 4, 6, 8: running, and the inputs of the recorder. All eight are in one computer,
 seen in NI MAX on 26 December 2026. They have no clock for digital lines, so one LED that stays on is possible, but not two in turn (pull request 453). There is also a simulated card,
 SimDev1, which stands for no hardware.
@@ -44,7 +44,7 @@ SimDev1, which stands for no hardware.
 - [x] **Dev7: USB-6001** (D)
 - [x] **Dev8: USB-6001** (D)
 
-**rig1-wf-optostim** ([imaging](../rigs/rig1-wf-optostim/TODO.md), [photometry](../rigs/rig1-wf-optostim/photometry/TODO.md), [VR controller](../rigs/rig1-wf-optostim/vrcontrol/TODO.md))
+**rig1-wf-optostim** ([imaging](../keller-lab-setups/rigs/rig1-wf-optostim/TODO.md), [photometry](../keller-lab-setups/rigs/rig1-wf-optostim/photometry/TODO.md), [VR controller](../keller-lab-setups/rigs/rig1-wf-optostim/vrcontrol/TODO.md))
 
 All in one computer, seen in NI MAX on 26 December 2026. There is no Dev5.
 
@@ -57,7 +57,7 @@ All in one computer, seen in NI MAX on 26 December 2026. There is no Dev5.
 
 ## Rig 2
 
-**rig2-2p, imaging computer** ([list](../rigs/rig2-2p/TODO.md))
+**rig2-2p, imaging computer** ([list](../keller-lab-setups/rigs/rig2-2p/TODO.md))
 
 Seen in NI MAX on 26 December 2026: the names do not fit to those of the settings file of 2020, which `rig.yaml` has. See the list.
 
@@ -67,7 +67,7 @@ Seen in NI MAX on 26 December 2026: the names do not fit to those of the setting
 - [x] **Dev3: USB-6001**, with a red mark: usually a card that is entered but not found. The settings have gain and power of the PMTs on Dev3
 - [ ] Chassis PXIe-1073: which modules are in it, and what are their names? In NI MAX unfold `PXIChassis1`
 
-**rig2-2p, auxiliary computer** ([VR controller](../rigs/rig2-2p-aux/TODO.md))
+**rig2-2p, auxiliary computer** ([VR controller](../keller-lab-setups/rigs/rig2-2p-aux/TODO.md))
 
 Seen in NI MAX on 26 December 2026.
 
@@ -75,14 +75,14 @@ Seen in NI MAX on 26 December 2026.
 - [x] **Dev2: PCIe-6321**. Opto lasers on ao0 and ao1. The settings also have the rotation on its ao3, which this model does not have
 - Dev4 (opto trigger) and Dev5 (reset of the virtual reality) are in the settings, but not in the computer
 
-**rig2-wf-1c, imaging computer** ([list](../rigs/rig2-wf-1c/TODO.md))
+**rig2-wf-1c, imaging computer** ([list](../keller-lab-setups/rigs/rig2-wf-1c/TODO.md))
 
 Seen in NI MAX on 26 December 2026.
 
 - [x] **Dev3: USB-6009**. Start signal, and one LED that stays on (pull request 453). Its digital lines have no clock, so it cannot switch LEDs with the frames: the card of the auxiliary computer does that
 - [x] **Dev1: USB-6002** and **Dev2: USB-6001**, both with a red mark: usually cards that are entered but not found. Not in the settings
 
-**rig2-wf-1c, auxiliary computer** ([VR controller](../rigs/rig2-wf-1c-aux/TODO.md))
+**rig2-wf-1c, auxiliary computer** ([VR controller](../keller-lab-setups/rigs/rig2-wf-1c-aux/TODO.md))
 
 Seen in NI MAX on 26 December 2026. There is also a simulated card, SimDev1, which stands for no hardware.
 
@@ -92,12 +92,12 @@ Seen in NI MAX on 26 December 2026. There is also a simulated card, SimDev1, whi
 
 ## Rig 4
 
-**rig4-2p, imaging computer** ([list](../rigs/rig4-2p/TODO.md))
+**rig4-2p, imaging computer** ([list](../keller-lab-setups/rigs/rig4-2p/TODO.md))
 
 - [x] **Dev2: PXIe-6363**, read on the computer on 23 December 2026. y galvo, resonant scanner, piezo, shutter, monitor flicker
 - [x] **PMTCrtl: USB-6001**, read on the computer on 23 December 2026. Gain and power of the PMTs
 
-**Auxiliary computer** ([recorder](../rigs/rig4-2p-aux/TODO.md), [VR controller](../rigs/rig4-2p-aux/vrcontrol/TODO.md))
+**Auxiliary computer** ([recorder](../keller-lab-setups/rigs/rig4-2p-aux/TODO.md), [VR controller](../keller-lab-setups/rigs/rig4-2p-aux/vrcontrol/TODO.md))
 
 - [ ] **Dev1**, model not known. Outputs for place and direction in the virtual reality, gate of the perturbations. At least 4 analog outputs and 4 lines on port0
 - [ ] **Dev2**, model not known. Auxiliary recorder, outputs of the VR controller, opto laser. At least 4 analog outputs, 10 lines on port0 and 2 counters
@@ -105,8 +105,8 @@ Seen in NI MAX on 26 December 2026. There is also a simulated card, SimDev1, whi
 
 ## Rig 8
 
-- [ ] **rig8-fiber: PCIe-6321** with a BNC-2090A. The model is entered in its `rig.yaml`; the name (Dev1?) was not read on the computer ([list](../rigs/rig8-fiber/TODO.md))
-- [ ] **rig8-wf-2c** (planned), model and name not known ([list](../rigs/rig8-wf-2c/TODO.md))
+- [ ] **rig8-fiber: PCIe-6321** with a BNC-2090A. The model is entered in its `rig.yaml`; the name (Dev1?) was not read on the computer ([list](../keller-lab-setups/rigs/rig8-fiber/TODO.md))
+- [ ] **rig8-wf-2c** (planned), model and name not known ([list](../keller-lab-setups/rigs/rig8-wf-2c/TODO.md))
 
 ## Cards whose computer is not known
 
@@ -118,12 +118,12 @@ Seen in NI MAX on 26 December 2026. There is also a simulated card, SimDev1, whi
 
 They have settings files in the LabVIEW programs. First decide which of them belong into the catalogue; those that are no longer in use are left out.
 
-- [ ] GK_RIG01_BEH, GK_RIG01_BE2 (behaviour, rig 1): Dev1, Dev2
-- [ ] GK_RIG02_BE1, GK_RIG02_BE2 (behaviour, rig 2): Dev1, Dev2
-- [ ] GK_RIG02_BEH_discont (behaviour, rig 2; its name says discontinued): Dev1 to Dev4
-- [ ] GK_RIG02_MAZ (maze): Dev1 to Dev3
-- [ ] GK_RIG2_PYS (patch clamp, rig 2): Dev1, Dev2, Dev4
-- [ ] GK_RIG03 (rig 3), imaging and auxiliary computer: Dev1 and Dev2, and Dev2
+- [ ] Two computers for behaviour, rig 1: Dev1, Dev2
+- [ ] Two computers for behaviour, rig 2: Dev1, Dev2
+- [ ] A third one for behaviour, rig 2 (its file says discontinued): Dev1 to Dev4
+- [ ] Maze: Dev1 to Dev3
+- [ ] Patch clamp, rig 2: Dev1, Dev2, Dev4
+- [ ] Rig 3, imaging and auxiliary computer: Dev1 and Dev2, and Dev2
 
 ## Limits
 

@@ -14,7 +14,7 @@ from test_saved_channels import _cfg
 from test_twophoton_engine import light, make
 
 from pyris import rigs
-from pyris.engine import combine, framelog, newrig, notes, recorded
+from pyris.engine import combine, config, framelog, newrig, notes, recorded
 from pyris.engine.calibration import GalvoCalibration, fit_map
 from pyris.engine.config import defaults, load_config
 from pyris.engine.engine import Engine
@@ -75,7 +75,7 @@ def test_on_for_new_setups(folder):  # noqa: F811
 
 
 def test_the_setups_of_the_lab_have_it_off():
-    real = [p for p in rigs.RIG_FOLDER.glob("*/rig.yaml")]
+    real = config.rig_files(rigs.RIG_FOLDER)
     assert len(real) > 10 and not any(load_config(p).get("storage", {}).get("frame_details") for p in real)
 
 

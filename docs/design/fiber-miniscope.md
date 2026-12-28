@@ -32,7 +32,7 @@ Lights in turn through one fibre, one detector: the 405 and 561 nm lasers of rig
 - **ΔF/F in the window**: the trace divided by the straight-line fit of the control light to it over the time shown, baseline 1. Only for looking, not saved. The data viewer (`trace.Lights`) does the same over the whole recording.
 - **Lights** go on only by the button and stay on between recordings, so that the seconds before a trigger have light too. They go off with Lights off, Stop listening, any error of the board, closing, and if the copy of a light shows no pulse for 2 s. If switching off is not confirmed, it says so.
 - **Power** of a laser with a `device` is set over its own port, refused above the lower limit of setup and device. Its emission is off while the lights are off.
-- Not run on a real board: `rigs/rig1-wf-optostim/photometry/TODO.md`.
+- Not run on a real board: `keller-lab-setups/rigs/rig1-wf-optostim/photometry/TODO.md`.
 
 ## Miniscope
 

@@ -496,6 +496,7 @@ def test_a_settings_file_of_a_two_photon_setup_opens_its_engine(tmp_path, monkey
         raise KeyboardInterrupt  # far enough
     monkeypatch.setattr(rigs, "load_class", load_class)
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    import pyqtgraph  # noqa: F401  (before the next line: it keeps the QApplication that it finds when it is loaded)
     monkeypatch.setattr(QtWidgets, "QApplication", lambda *a: app)
     monkeypatch.setattr("labstyle.apply_style", lambda app: None)
     monkeypatch.setattr("pyris.gui.base_window.tell_unexpected_errors", lambda: None)

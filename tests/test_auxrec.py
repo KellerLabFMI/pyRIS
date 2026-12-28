@@ -339,7 +339,7 @@ def test_without_a_number_the_data_are_kept_under_a_temporary_name(run, tmp_path
     assert r["base"].startswith("aux_") and r["stack_id"] is None and "no stack ID" in r["problems"][0]
     assert read_lvd(tmp_path / "data" / f"{r['base']}.lvd")[1].shape == (5000, 2)
     assert "no stack ID" in ach(tmp_path / "data" / f"{r['base']}.ach")["pyris.problems"]
-    assert any(level == "ERROR" and r["base"] in text for _, level, text in e.log)
+    until(lambda: any(level == "ERROR" and r["base"] in text for _, level, text in e.log))  # it is told after it is in the list
 
 
 def test_files_that_are_there_are_never_written_over(run, tmp_path):

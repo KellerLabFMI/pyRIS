@@ -41,7 +41,7 @@ flowchart TB
 
 | Where | What it says | Example |
 |---|---|---|
-| `rigs/<setup>/rig.yaml` | which kinds of devices the setup has, how they are wired, start values | LED 470 is on port0/line2 |
+| `rig.yaml` of the setup, in `rigs/<setup>/` or `keller-lab-setups/rigs/<setup>/` | which kinds of devices the setup has, how they are wired, start values | LED 470 is on port0/line2 |
 | `devices/<device>.yaml` | one device: its driver, how to recognise it, the settings that belong to it | pco.edge 4.2: 2048 x 2048, 9.76 µs per line |
 | `src/pyris/drivers/<kind>/` | how to talk to a kind of hardware, one file each | `pco.py`, `photometrics.py`, `ni.py`, `obis.py` |
 | `src/pyris/rigs.py` | which engine and window a kind of setup uses | widefield, two-photon, fiber, miniscope |
@@ -139,10 +139,10 @@ After *Look on this computer*, the page *Lines and ports* does the same with the
 
 Most setups are made in the [start window](new-setup.md). By hand:
 
-1. Make a folder in `rigs/` with `rig.yaml` and `TODO.md`. The setups in `rigs/` are examples.
+1. Make a folder in `rigs/` with `rig.yaml` and `TODO.md`. Those in `keller-lab-setups/rigs/` are examples.
 2. Leave `ready: false` until the wiring was checked at the setup. pyRIS then uses simulated devices only.
 
-**Several setups on one computer,** as in `rigs/rig1-wf-1c-4x`: a folder for each inside that of the setup (`A/rig.yaml` and so on), which says only what is different, such as the serial number of the camera, the board and the save folder. See [Several setups in one window](widefield.md#several-setups-in-one-window).
+**Several setups on one computer,** as in `keller-lab-setups/rigs/rig1-wf-1c-4x`: a folder for each inside that of the setup (`A/rig.yaml` and so on), which says only what is different, such as the serial number of the camera, the board and the save folder. See [Several setups in one window](widefield.md#several-setups-in-one-window).
 
 *Change setup* works only for setups that were made in the window, because pyRIS writes their `rig.yaml` anew and comments are lost.
 

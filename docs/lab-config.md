@@ -34,6 +34,8 @@ The lab that wrote pyRIS does this with its private repository [lab-config](http
 
 **Who may change it?** Everybody who can write in the folder changes the settings of all setups. So let only a few people write there ([rights on a file server](file-server.md#the-folders)). If you want more, pyRIS can accept only what [an admin has signed](signed-lab-config.md). That is off by default.
 
+**Start values or fixed?** Most entries are start values that a user can still change. What nobody may change goes under `enforce`: [Settings that nobody can change](enforced-settings.md).
+
 ## What goes into the file of a computer
 
 One file for each computer: `pyris/rigs/<setup>/rig.yaml`, named after the setup that this computer opens. It is merged over the public file of the same setup and may contain any of its settings.
@@ -57,7 +59,7 @@ If the file is missing, or still a template, the hardware of the setup is not us
 - A program that is in the folder of another setup gets its whole place. For example, the EEG of rig2-wf-1c runs on Listener 1, so its section `rig2-wf-1c/eeg` is in the file of rig2-wf-1c-aux.
 - A section whose name fits nothing on that computer is not used. The start window says so.
 - A file for one part alone (`pyris/rigs/rig1-wf-2c-aux/behaviour/rig.yaml`) is not read.
-- `--simulate` works without private settings, and so does `--config`, which reads only the file that it names.
+- `--simulate` works without private settings, and so does `--config`, which reads only the file that it names. Where [only a signed lab-config counts](signed-lab-config.md), `--config` needs `--simulate`.
 
 </details>
 
@@ -74,6 +76,7 @@ If the file is missing, or still a template, the hardware of the setup is not us
 | `rooms` | the names of the rooms, see [below](#devices-rooms-and-brain-regions-of-your-own) | |
 | `quest_folder` | a common folder for the answers of the [Quests](quests.md) | |
 | `notes_folder` | where notes are kept | |
+| `enforce` | settings that nobody can change, such as limits and the first stack ID | [Enforced settings](enforced-settings.md) |
 | `storage_path`, `enforce_calliopy`, `backup_by`, `explog`, `calliopy_python` | where recordings are copied to, and which program does it | [Backup](backup.md) |
 
 Folders that are entered here cannot be changed on the *Settings* page, and no profile keeps them. A new address in `lab.yaml` therefore reaches every user.

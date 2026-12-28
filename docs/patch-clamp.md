@@ -2,7 +2,7 @@
 
 An NI board and any amplifier with analog outputs and an input for an external command. Part of [Ephys](ephys.md); recording, files and start signal are described there.
 
-> **Not tried with a real amplifier yet.** [What to check](../rigs/rig4-ephys/TODO.md)
+> **Not tried with a real amplifier yet.** [What to check](../keller-lab-setups/rigs/rig4-ephys/TODO.md)
 
 ## Before the first cell
 

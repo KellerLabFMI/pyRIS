@@ -4,7 +4,7 @@ What pyRIS means by the words that it uses again and again.
 
 | Word | Meaning |
 |---|---|
-| **Setup** | A microscope or recording station with everything that belongs to it. In the files it is a folder in `rigs/`, such as `rigs/rig2-2p` |
+| **Setup** | A microscope or recording station with everything that belongs to it. In the files it is a folder in `rigs/`; those of the Keller lab are in `keller-lab-setups/rigs/` |
 | **Room** | Where setups stand. The start window sorts them by room |
 | **Main** | The computer that starts the recordings of a setup |
 | **Listener** | Another computer of the same setup. It waits for the start signal of the Main and records along. Listeners have numbers: Listener 1, Listener 2 |

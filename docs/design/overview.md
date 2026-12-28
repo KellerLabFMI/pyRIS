@@ -39,11 +39,23 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
 
 *Code:* `rigs.py`, `drivers/`
 
-- Merged in this order, later wins: `DEFAULTS` → `rigs/<setup>/rig.yaml` → the lab's private settings, one file per computer with sections for its parts (`read_private`; see `setups-and-devices.md`) → `settings.yaml` and `session.yaml` (or the profile) → the settings of the device in use from `devices/`. Exception: `laser.max_power_mw` is the lower one.
+- Merged in this order, later wins: `DEFAULTS` → `rigs/<setup>/rig.yaml` → the lab's private settings, one file per computer with sections for its parts (`read_private`; see [Private settings](../lab-config.md)) → `settings.yaml` and `session.yaml` (or the profile) → the settings of the device in use from `devices/`. Exception: `laser.max_power_mw` is the lower one.
+- **The setups of the Keller lab** are in `keller-lab-setups/`, divided like the folder `pyris` of a lab-config. Their place for the program stays `rigs/<setup>/`: `config.shipped` gives the file that is read, `config.rig_files` lists both folders. A file in `rigs/` wins, and everything that is saved goes to `rigs/<setup>/`.
+- **Enforced settings** (`enforced.py`, section `enforce` of the lab-config, [for users](../enforced-settings.md)):
+  - Entered last, in `config.apply_lab`, and listed in `cfg["_enforced"]` and `cfg["_lab_formats"]`. By these lists `labformats.fixed` locks inputs, and profiles leave them out.
+  - `enforced.allow` refuses every change in `save_overrides`, and before that wherever a change counts at once. A device file still says what its device is.
+  - Limits (`AT_MOST`, `AT_LEAST`, `RANGES`) are not locked: the stricter of two counts (`within`). A new limit is entered there.
+  - What windows change by themselves is in `enforced.CHOSEN` and cannot be enforced. A new section of that kind is added there.
+- **Setups as a zip for another laboratory** (`engine/setupzip.py`, `gui/share_dialog.py`, [for users](../sharing-setups.md)):
+  - Two lists, `SHARED` and `STAYS`, name every section of the settings. `tests/test_setupzip.py` fails until a new section is in one of them.
+  - Within a shared section, ports, serial numbers, folders and measured values are taken out by name, and every text by what an address looks like. The same is done again with a file that comes in.
+  - It becomes a setup made in the start window that nobody has confirmed, so with simulated devices.
 - **Signed lab-config** (optional, [for users](../signed-lab-config.md)):
   - `lab_signing.py`: Ed25519, lists of admins that sign each other. `lab_admin.py`: what an admin does.
   - `lab_trust.py`: the list that only an administrator of the computer can change. If it exists, signatures are checked.
   - `lab_shared.py` takes over only what is signed and not older. `config.private_folder()` is then the last signed version, told to all processes by an environment variable.
+  - The administrator's file also fixes the folder of lab-config (`config.FIXED`). Then `shared.json` and `LAB_CONFIG`, which every user can change, do not count, and a settings file outside `rigs/` opens only with simulated devices.
+  - The version in use is checked again before a setup opens (`lab_shared.look_again`).
   - A missing or wrong signature never keeps a setup from recording: the administrator's file holds a whole signed version.
 - `drivers.connect` opens a device where it lives (camera and board in their processes, the laser in the engine) and reports which one it is; the engine then applies the same settings, so both sides plan with the same numbers.
 - `Driver.check_identity` compares the device's own name with `match` before anything is set on it.

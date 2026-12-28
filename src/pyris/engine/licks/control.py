@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 
 from ... import drivers
+from .. import enforced
 from ..config import save_overrides
 from .harpboard import bare
 from .settings import OUTPUTS, SPOUTS, given, joined, output_problem, problems, words
@@ -174,6 +175,7 @@ class LickTraining:
         for own in self.cfg["own_events"].values():
             if line and own and bare(own["line"]) == bare(line):
                 raise ValueError(f"{line} is the line of {own['name']}.")
+        enforced.allow(self.cfg, {"valves": {output: {"line": line}}})
         self.cfg["valves"][output]["line"] = line
         save_overrides(self.cfg, {"valves": copy.deepcopy(self.cfg["valves"])})
         self.e._msg(f"{OUTPUTS[output]}: {f'its line is {line}' if line else 'no line'}.")

@@ -46,7 +46,7 @@ from pathlib import Path
 import numpy as np
 
 from ... import drivers
-from .. import journal, savefile, stackid
+from .. import enforced, journal, savefile, stackid
 from ..auxrec.follower import Follower
 from ..config import START_OUT, resolve_path, rig_name, save_session
 from ..endings import raw_ending
@@ -1256,6 +1256,7 @@ class EphysEngine(StartsUp):
         if self.amplifier and channel in (self.cfg["patch"]["vm"], self.cfg["patch"]["im"]):
             raise ValueError("The amplifier tells its gains itself.")
         channels = [{**c, "gain": float(gain)} if c["name"] == channel else c for c in self.cfg["channels"]]
+        enforced.allow(self.cfg, {"channels": channels})
         check({**self.cfg, "channels": channels})
         if self.state == "recording":
             raise ValueError("Not during a recording: one file has one gain.")
@@ -1284,6 +1285,7 @@ class EphysEngine(StartsUp):
             self._apply(sections)
 
     def _apply(self, sections: dict) -> None:
+        enforced.allow(self.cfg, sections)
         if self.amplifier and self.amplifier.told and {"channels", "command"} & set(sections):  # what it tells stays
             channels, command, _ = amplifier.fit({**self.cfg, **sections}, self.amplifier.told)
             sections = {**sections, **{k: v for k, v in (("channels", channels), ("command", command)) if k in sections}}

@@ -16,7 +16,7 @@ from pyris.drivers.exchange import bonsai as driver
 from pyris.engine.auxrec import sidefile
 from pyris.engine.auxrec.engine import AuxRecEngine
 from pyris.engine.auxrec.outside import address
-from pyris.engine.config import REPO_ROOT, load_config
+from pyris.engine.config import REPO_ROOT, load_config, shipped
 from pyris.engine.triggers import osc
 from pyris.engine.triggers.live import Hub, hub
 from pyris.engine.triggers.outside import EVENT_HIGH, MOST_NAMES, Inlet
@@ -339,7 +339,7 @@ def test_no_setup_of_the_lab_has_them(name):
     for path in rig.units.values() or [rig.path]:
         cfg = load_config(path)
         assert {cfg["hardware"].get(k, "none") for k in ("exchange", "behaviour_board")} == {"none"}
-        assert not str(cfg["hardware"].get("valves", "")).startswith("harp") and "harp" not in path.read_text(encoding="utf-8").lower()
+        assert not str(cfg["hardware"].get("valves", "")).startswith("harp") and "harp" not in shipped(path).read_text(encoding="utf-8").lower()
         assert not {str(cfg["hardware"].get(k, "")).split("-")[0] for k in ("valves", "analog_in")} & {"microcontroller", "labjack", "mcc", "ced", "bpod"}
 
 

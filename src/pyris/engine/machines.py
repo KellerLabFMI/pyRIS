@@ -26,9 +26,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import config
 from .config import private_folder, read_yaml
 
-ROOMS = {"rig1": "Rig 1", "rig2": "Rig 2", "rig4": "Rig 4", "rig8": "Rig 8", "surgery": "Surgery", "wetlab": "Wet lab"}
 # module: (its page in the windows, its name on the screen)
 DEVICES = {"imaging": ("Acquire", "Imaging"), "ephys": ("Ephys", "Electrophysiology"), "stim": ("Stim", "Stimulation"), "vr": ("VR", "VR controller"),
            "behaviour": ("Behaviour", "Behaviour"), "training": ("Training", "Training"), "auxrec": ("Record", "Auxiliary recorder")}
@@ -79,12 +79,17 @@ class Setup:
 
 
 def rooms() -> dict:
-    """Room, as rig.room names it -> its name on the screen: those of pyRIS, then `rooms` in pyris/rigs/lab.yaml of the lab-config, which can also rename one."""
-    try:
-        own = read_yaml(private_folder() / "rigs" / "lab.yaml").get("rooms") or {}
-    except (OSError, ValueError):  # said where the setups are read
-        own = {}
-    return {**ROOMS, **({str(room): str(words) for room, words in own.items()} if isinstance(own, dict) else {})}
+    """Room, as rig.room names it -> its name on the screen: `rooms` in keller-lab-setups/rigs/lab.yaml, then in pyris/rigs/lab.yaml of the lab-config, which can also
+    rename one."""
+    out = {}
+    for folder in (config.REPO_ROOT / config.OWN_SETUPS, private_folder()):
+        try:
+            own = read_yaml(folder / "rigs" / "lab.yaml").get("rooms") or {}
+        except (OSError, ValueError):  # said where the setups are read
+            continue
+        if isinstance(own, dict):
+            out.update({str(room): str(words) for room, words in own.items()})
+    return out
 
 
 def room_title(room: str) -> str:
@@ -120,7 +125,9 @@ def _machines(name: str, main: str, entries: dict) -> tuple:
 def read(folder: Path) -> dict[str, Setup]:
     """id -> Setup, from the rig files in this folder: that of this pyRIS, or that of the pyRIS on another machine. ValueError if two machines have the
     same module or the same number."""
-    files = {p.parent.name: read_yaml(p).get("rig") or {} for p in sorted(Path(folder).glob("*/rig.yaml"))}
+    both = Path(folder).parent / config.OWN_SETUPS / "rigs", Path(folder)  # a file in rigs/ comes in place of the other
+    files = {p.parent.name: read_yaml(p).get("rig") or {} for place in both for p in sorted(place.glob("*/rig.yaml"))}
+    files = dict(sorted(files.items()))
     return combine(files)
 
 

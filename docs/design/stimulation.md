@@ -81,7 +81,7 @@ For users: [Triggers](../triggers.md).
 - **Small blocks:** while something waits for a trigger (or another computer takes the traces) the inputs are read every `analog_in.trigger_block_ms` (5 ms). They are put together to the usual blocks for the file and the display, so the files are the same.
 - **The board** has the pulses of each waiting module loaded under its name (`on_call`), and plays them on its own clock once it is told. One part of a board (port0, or its analog outputs) has one clock: modules that wait for triggers take turns on it, and one that starts with the recording cannot share it (`_clash`, refused when arming).
 - **CED 1401** (`drivers/analog_in/ced.py`): ADCMEM round a ring in the memory of the 1401, asked for its place with text commands. Inputs only: timed pulses (DIGTIM) differ between the models and were not checked, so it is not in `OTHERS`.
-- **Not run on a board.** What to check: `rigs/rig4-2p-aux/TODO.md`.
+- **Not run on a board.** What to check: `keller-lab-setups/rigs/rig4-2p-aux/TODO.md`.
 
 ### Way of a trigger
 

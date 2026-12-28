@@ -57,7 +57,7 @@ A shunt makes the impedance look *good*, so look for red first.
 
 With an XDAQ and a headstage for stimulation, any electrode can give current while the others go on recording. On the page [Stimulation](stimulation.md) it is the module *DBS* or *Transcranial*. Both work in the same way; the name goes into the files.
 
-> **Before an animal is connected, measure the current into a resistor.** [What to check](../rigs/xdaq-lfp/TODO.md)
+> **Before an animal is connected, measure the current into a resistor.** [What to check](../keller-lab-setups/rigs/xdaq-lfp/TODO.md)
 >
 > **If the whole computer hangs or the cable is pulled out, switch the XDAQ off.** It may go on alone.
 

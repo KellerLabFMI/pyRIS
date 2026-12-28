@@ -43,7 +43,8 @@ def test_names_of_headings():
 
 
 def test_links_of_all_pages():
-    pages = [ROOT / "README.md", *sorted(DOCS.glob("**/*.md")), *sorted((ROOT / "rigs").glob("**/*.md"))]
+    pages = [ROOT / "README.md", *sorted(DOCS.glob("**/*.md")), *sorted((ROOT / "rigs").glob("**/*.md")),
+             *sorted((ROOT / "keller-lab-setups").glob("**/*.md"))]
     wrong = [w for page in pages for w in problems(page)]
     assert not wrong, "\n".join(wrong)
 
@@ -62,7 +63,7 @@ def test_every_page_can_be_reached_from_the_first():
 
 
 def test_pages_that_the_code_names():
-    files = subprocess.run(["git", "ls-files", "src", "tools", "devices", "rigs", "firmware", "tests"], cwd=ROOT, capture_output=True, text=True)
+    files = subprocess.run(["git", "ls-files", "src", "tools", "devices", "rigs", "keller-lab-setups", "firmware", "tests"], cwd=ROOT, capture_output=True, text=True)
     if files.returncode:
         pytest.skip("not a git checkout")
     wrong = []

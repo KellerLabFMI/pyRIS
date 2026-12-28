@@ -79,6 +79,6 @@ The computer of the auxiliary recorder often does more than record:
 - The table, the trigger and your own names are in the open user profile, or in `settings.yaml` of the setup if there is none.
 - The `.ach` file names the channels that were left out (`pyris.channels_not_saved`).
 - Outputs are not switched on the page Channels here. Valves have their test on the Training page.
-- The known signals are files in `devices/signal-*.yaml`.
+- The known signals are files in `keller-lab-setups/devices/signal-*.yaml`.
 
 </details>

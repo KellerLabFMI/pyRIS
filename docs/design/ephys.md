@@ -23,7 +23,7 @@ Issue #116. Shreyas, 2026-12-24: all of ephys in pyRIS, no Open Ephys beside it,
 - **Outputs:** 0 V before anything else when the board opens, at Stop and at the end. Holding values and the closed loop are never restored at the start of the program. Everything is checked against the limits before the board sees it, and refused, not cut off.
 - **Numbers in the file:** 32000 for the input range, so that the little more that a board measures still fits. A gain cannot be changed during a recording: a file has one `bit_volts` for each channel.
 - **Not known:** an empty sensitivity (`per_volt`, `pa_per_v`, `mv_per_v`) is refused with a real board. With the simulated one a usual value is taken.
-- Not run with a real board: `rigs/rig4-ephys/TODO.md`.
+- Not run with a real board: `keller-lab-setups/rigs/rig4-ephys/TODO.md`.
 
 ## Process
 
@@ -145,7 +145,7 @@ Shreyas, 2026-12-24: the EEG recorded so far with Open Ephys and HACER-MAN has t
 - **Reference** only in the window and for the detectors, never in the file: a mean that was taken off cannot be put back.
 - **Sync pulse** (`sync.py`): high and low for a random time between 0.5 and 1 s, as measured in a recording made with HACER-MAN. It comes from the program, so its lengths go in steps of 5 ms. That does not matter, because both recorders see the same line.
 - **No electrode:** an impedance above that of 30 pF (5.3 MΩ at 1000 Hz, `device.is_open`) is told as "as high as with nothing connected". Then only wires are left at the input, beside the chip's own 12 pF, which are 13 MΩ at 1 kHz (data sheet of the RHD2000).
-- Not run with real boards: `rigs/rig2-wf-1c/eeg/TODO.md`, `rigs/xdaq-lfp/TODO.md`.
+- Not run with real boards: `keller-lab-setups/rigs/rig2-wf-1c/eeg/TODO.md`, `keller-lab-setups/rigs/xdaq-lfp/TODO.md`.
 
 ### Driver of the Open Ephys board
 
@@ -219,7 +219,7 @@ Shreyas, 2026-12-24: DBS or transcranial, uni- or bipolar, while the remaining e
 - **The end:** triggers off and sequencers reset while the headstage still gets the commands of the stimulator, then sampling stops. In the other order the headstage could keep its last state.
 - **Triggers left on:** the maker's package clears the stimulator when it opens a device, but not its eight manual triggers. After a program that was killed they would start a current with the next start. So they are switched off when the device is opened, before each start and at each end.
 - **The program dies:** `core.py` ends by itself when the window's process is gone, and with it the current. If `core.py` dies while something is armed, the engine opens the board again, which loads its FPGA anew.
-- **That the FPGA of KonteX does what Intan's does** is not known, only that the registers are the same. To check: `rigs/xdaq-lfp/TODO.md`.
+- **That the FPGA of KonteX does what Intan's does** is not known, only that the registers are the same. To check: `keller-lab-setups/rigs/xdaq-lfp/TODO.md`.
 
 ### Program
 

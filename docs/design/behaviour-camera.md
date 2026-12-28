@@ -17,7 +17,7 @@ Takes the place of eye_monitor (LabVIEW) and follows body parts live. The lab's 
 - **In the data viewer** (`film.py`) are the points that the window showed: those below the setting *Likelihood* of that recording are left out. The marks are the same (`gui/behaviour/marks.py: Marks`). Any word can be in the names of its files, so a camera is known by its `.json`, `.avi` or `_points.csv`.
 - **Values and video in parallel** (`save.images: all`, the default): the values of the images that were followed are beside the video, so that both can be compared before the video is left out.
 - **Brightness of the eye and movement of the face** (`face.py`) are what `find_saccades` takes from all images beside the pupil. They are measured in the second half of the work on an image, because the movement needs the image before, and give the same numbers.
-- Not run with a real camera: `rigs/behaviour-camera/TODO.md`.
+- Not run with a real camera: `keller-lab-setups/rigs/behaviour-camera/TODO.md`.
 
 ## Three processes
 

@@ -190,7 +190,7 @@ For a lab, pyRIS takes the numbers from one folder on a file server, `stack_id_f
 
 - **No number is given twice.** To take a number is to create its file, which a server allows only once. The file says which setup, computer and user took it, and when.
 - **The server does not answer** within 15 s: no recording starts. There are no spare numbers on the computer.
-- **The first number** in an empty folder is 350000 (`stack_id_first`, the same for all setups).
+- **The first number** in an empty folder is 350000 (`stack_id_first`, the same for all setups). A lab can [enter another one](enforced-settings.md#the-first-stack-id).
 - A number that was taken but not used stays unused.
 - **Test numbers.** Without a folder, and always with simulated devices, pyRIS counts from 1 for this computer only. The Imaging page then says *Test stack IDs*.
 

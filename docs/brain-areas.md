@@ -30,7 +30,7 @@ If the vessels are not those of the first day, pyRIS says so and changes nothing
 
 | | |
 |---|---|
-| **Regions** | 14 regions come with pyRIS, each with a diameter in mm. More sets are files in your [private settings](lab-config.md): `pyris/brain-map/regions_<name>.csv`. If `size_mm` is empty there, you choose the diameter in the window |
+| **Regions** | 14 regions of the Keller lab come with pyRIS, each with a diameter in mm. More sets are files in your [private settings](lab-config.md): `pyris/brain-map/regions_<name>.csv`. If `size_mm` is empty there, you choose the diameter in the window |
 | **Outlines of the areas** | not part of pyRIS, because the terms of the Allen Institute do not allow it. Put them into the same folder. Without them everything else works |
 
 With two cameras the map is drawn at the same pixels of both. The points hold for the camera on whose image they were marked.

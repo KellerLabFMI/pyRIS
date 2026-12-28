@@ -10,11 +10,13 @@ import pytest
 ROOT = Path(__file__).parents[1]
 # Whoever adds a file that is no text says here where it comes from and why it may be in pyRIS (GPL-3.0-only)
 ORIGIN = {
+    "keller-lab-setups/brain-map/regions_*.csv": "the usual imaging places of the lab",
     "labstyle/fonts/JetBrainsMono-*.ttf": "The JetBrains Mono Project Authors, OFL 1.1: NOTICE-JetBrainsMono.txt",
     "labstyle/fonts/SourceSans3-*.ttf": "Adobe, OFL 1.1: LICENSE-SourceSans3.md",
     "models/behaviour/*.onnx": "trained by the lab from nothing, with its own images (docs/body-tracking.md)",
     "quests/*/first-images/*.npz": "recordings of the lab",
     "src/pyris/engine/behaviour/example.onnx": "written by tools/deeplabcut/example_model.py, not trained",
+    "src/pyris/engine/vr/calibration.npz": "drawn by tools/calibration_image.py",
     "src/pyris/engine/vr/patterns.npz": "pictures of the lab's older stimulus programs",
     "src/pyris/gui/logo/pyris.ico": "the logo of pyRIS",
     "tests/data/vr_present_*.npz": "drawn by the lab's older stimulus programs",

@@ -17,7 +17,7 @@ Port of VR_controller (LabVIEW, `VR_controller.vi`, ball version, revision 687),
 - **Starting** works through the checklist (`engine/startup.py`): the sensor is there, the board is there and its outputs are at 0 V.
 - **Closing** works through the checklist (`engine/shutdown.py`): outputs, settings for the recorder, sensor, board. It says so if the outputs could not be set to 0 V.
 - **One board, two programs**: each has its own tasks and closes only those. The device is never reset.
-- Not run with a real sensor or board: `rigs/rig4-2p-aux/vrcontrol/TODO.md`.
+- Not run with a real sensor or board: `keller-lab-setups/rigs/rig4-2p-aux/vrcontrol/TODO.md`.
 
 ### Signals
 
@@ -51,7 +51,9 @@ At high priority on Windows: one thread there reads the sensor and sets the outp
 
 ### Delay
 
-, from the moment a report of the sensor is due until the outputs are set. Measured on a cloud computer (Linux, simulated sensor at 1 kHz, window open, partly moved and used, 4 times 25 s each): later than 5 ms were 0.21 % of the reports with the engine in the program of the window and 0.02 % in its own process; 99.9 % were faster than 4.2 to 9.5 ms before and 2.5 to 3.6 ms now. A bare loop has 2.5 ms on that computer. Single delays of up to 33 ms remain there (97 ms before). Not measured on Windows or with a real sensor.
+, from the moment a report of the sensor is due until the outputs are set. Measured on a cloud computer (Linux, simulated sensor at 1 kHz, window open, partly moved and used, 4 times 25 s each): later than 5 ms were 0.21 % of the reports with the engine in the program of the window and 0.02 % in its own process; 99.9 % were faster than 4.2 to 9.5 ms before and 2.5 to 3.6 ms now. A bare loop has 2.5 ms on that computer. Single delays of up to 33 ms remain there (97 ms before). These delays were not measured on Windows or with a real sensor.
+
+**Timer of Windows:** the process of the controller sets it to 1 ms (`_short_sleeps`). Without it NI-VISA wakes only every 10 ms. Measured with a G502 HERO at 1000 reports per second, Windows Server 2016, 5 s each, ball turning: 10 reports at a time every 10 ms without it, about 2 every 2 ms with it, longest 2.5 ms. No report was lost in either.
 
 ## Virtual reality
 
@@ -68,7 +70,7 @@ In place of the Panda3D programs of the lab (revision 627), 2026-12-24: tunnel, 
 - **Turned and flipped** (`screen.rotate_deg`, `screen.mirrored`): the shader turns the place of each pixel, about the middle of the ring or of each flat display. The page changes the screen of the computer only while nothing is shown, and refuses the one on which its own window is.
 - **Markers**: voltage of the condition while it is shown, 0 V otherwise. Set by software just after the first picture was taken.
 - **Closing** ends the process, which sets the marker outputs to 0 V; it says so if that failed.
-- Not run with a real projector or board: `rigs/rig4-2p-aux/vr/TODO.md`. Not there yet: patches that the VR controller asks for (`lfmSensoryMap.py`).
+- Not run with a real projector or board: `keller-lab-setups/rigs/rig4-2p-aux/vr/TODO.md`. Not there yet: patches that the VR controller asks for (`lfmSensoryMap.py`).
 
 ### The shader is written in Python
 
@@ -77,6 +79,12 @@ And translated once, when the picture begins, into GLSL, the language that graph
 ### Mapping as before
 
 , so that stimuli look the same. There is no model of the mirror in the old programs either: the ring has 12 tiles of 30°, each a flat view of 30° x 70°, bottom at the inner edge. Inner and outer radius are 0.245 and 0.98 of half the picture's height. The edges of the tiles show as slight waves in horizontal lines. `tests/data/vr_present_programs.npz` has pictures of the old programs, and a test compares the shader with them.
+
+### Calibration image
+
+(scene 10, `VREngine.calibrate`, 2026-12-28)
+
+The directions as lines and words, from one picture of all directions (`calibration.npz`, made by `tools/calibration_image.py`). It goes through the same mapping as the stimuli, so it shows what is wrong with it. The shader draws the edges of the ring. It is no stimulus of the settings (`CALIBRATION` is not in `STIMULI`): the chosen one stays, and nothing can begin with it.
 
 ### Different on purpose
 

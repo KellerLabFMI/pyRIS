@@ -7,6 +7,7 @@ import pytest
 import yaml
 
 from pyris import main, rigs
+from pyris.engine import config
 from pyris.engine.config import load_config
 from pyris.engine.engine import Engine
 from pyris.engine.files import recordings_today
@@ -20,7 +21,7 @@ DAMAGES = [b"\0" * 300, b"acquisition: {exposure_ms: [1, 2", b"- 1\n- 2\n", byte
 @pytest.fixture
 def rig(tmp_path):
     folder = tmp_path / "rig1-wf-2c"
-    shutil.copytree(rigs.RIG_FOLDER / "rig1-wf-2c", folder, ignore=shutil.ignore_patterns("s*.yaml", "profiles"))
+    shutil.copytree(config.shipped(rigs.RIG_FOLDER / "rig1-wf-2c" / "rig.yaml").parent, folder, ignore=shutil.ignore_patterns("s*.yaml", "profiles"))
     return folder / "rig.yaml"
 
 

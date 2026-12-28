@@ -15,7 +15,7 @@ from test_newrig import ENGINES, first_of_each, folder, record, simulated  # noq
 from test_notes import until
 
 from pyris import rigs
-from pyris.engine import combine, helpers, newrig, nwb
+from pyris.engine import combine, config, helpers, newrig, nwb
 from pyris.engine.config import defaults, load_config
 from pyris.engine.formats import found_in
 from pyris.engine.notes import Notes
@@ -65,7 +65,7 @@ def test_the_standard_of_new_setups_and_not_of_the_lab(folder, tmp_path):  # noq
         path.write_text(old, encoding="utf-8")  # without these lines, when somebody changes the setup
         newrig.write(path, newrig.read(path))
         assert load_config(path)["nwb"] is True and not (load_config(path).get("storage") or {}).get("record_nwb")
-    real = sorted(Path(rigs.__file__).parents[2].glob("rigs/**/rig.yaml"))
+    real = sorted((Path(rigs.__file__).parents[2] / config.OWN_SETUPS / "rigs").glob("**/rig.yaml"))
     assert len(real) > 10 and not any(load_config(p).get("nwb") for p in real)
     assert not any((load_config(p).get("storage") or {}).get("record_nwb") for p in real)
 

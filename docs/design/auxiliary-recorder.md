@@ -11,7 +11,7 @@ Port of AuxRec (LabVIEW, `recorder2.vi`, revision 687). Georg's constraints, 202
 - **Trigger channel**: the window calls it "pyRIS start trigger in". Its name in the `.ach` file stays (`shutter`): the analysis programs of the lab look for the channel by that name.
 - **Cutting** (`splitter.py`) counts samples only, no clock of the computer. First sample: `rise - pre`, last one: `fall + post - 1`. If the signal rises again within `post`, both recordings get all their samples and overlap.
 - **Two-photon**: the shutter also opens in Live, and then a recording without a stack ID is made. A recording in several files keeps the shutter open, so it has one auxiliary file, under the number of its first file.
-- Not run on a real board: `rigs/rig4-2p-aux/TODO.md`.
+- Not run on a real board: `keller-lab-setups/rigs/rig4-2p-aux/TODO.md`.
 
 ## Way of the data
 
@@ -27,7 +27,7 @@ The board samples on its own clock into the memory of its driver (`buffer_s`, 60
 
 ## Channels
 
-`show` and `save` of each channel (Shreyas, 2026-12-24). In the window, ticking Save also ticks Show (Shreyas, 2026-12-27). All are sampled; the writer picks the columns to save, as they were when the recording began, and the `.ach` file numbers only those. The trigger channel is always saved. `use_channels` changes them without a restart: listening stops and starts again, and if the board refuses, the old channels are used again. Names come from `devices/signal-*.yaml`; others are kept in `own_signals`. Playback in the VR controller needs its channels in the file.
+`show` and `save` of each channel (Shreyas, 2026-12-24). In the window, ticking Save also ticks Show (Shreyas, 2026-12-27). All are sampled; the writer picks the columns to save, as they were when the recording began, and the `.ach` file numbers only those. The trigger channel is always saved. `use_channels` changes them without a restart: listening stops and starts again, and if the board refuses, the old channels are used again. Names come from `keller-lab-setups/devices/signal-*.yaml`; others are kept in `own_signals`. Playback in the VR controller needs its channels in the file.
 
 ## Names
 
@@ -49,7 +49,7 @@ One general module in place of the many LabVIEW programs for licks, water and ai
 - **Delay**: a lick is seen at the end of its block (`analog_in.block_ms`, 50 ms), so water comes up to about 0.1 s after it. A lower value is possible.
 - **Files**: `training_<date>_<time>.csv` for the whole training, `<recording>_training.csv` for the part in a recording, with times from its start trigger, and the rule in the `.ach` file (`pyris.training`). The first lines of the whole file have all settings.
 - **Left out**: the tones and beeps of the LabVIEW programs, which their computers played, and the switch that counts rewards while the valve stays closed.
-- **Not run on a board**: what to check is in `rigs/rig4-2p-aux/TODO.md`.
+- **Not run on a board**: what to check is in `keller-lab-setups/rigs/rig4-2p-aux/TODO.md`.
 
 ### Rules
 

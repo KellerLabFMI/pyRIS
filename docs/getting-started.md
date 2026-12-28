@@ -28,7 +28,7 @@ uv run pyris
 The logo opens, then a window asks **Who are you?**
 
 1. Press *New user*. Enter a name, choose how pyRIS should look, and leave the checksum at *BLAKE3*. All of it can be changed later. *Create user* leads on to the setups.
-2. Choose a room, a setup and a machine. For a first try take **Rig 2**, the two-photon setup there, and **Main**.
+2. Choose a room, a setup and a machine. For a first try take **Rig 2**, the two-photon setup there, and **Main**. The setups in the list are those of the lab that wrote pyRIS, and serve as examples.
 3. *Simulated devices* is ticked and cannot be unticked: these setups have not been checked with real hardware yet, so pyRIS does not touch any.
    A yellow line says that private settings are missing. That is all right here; they are only needed for [real hardware](lab-config.md).
 4. Press *Open*.
