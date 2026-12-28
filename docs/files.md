@@ -360,10 +360,33 @@ Such a setup also gets one file of each recording in the format of [Neurodata Wi
 - **When:** after the recording. Signals, videos and images are recorded into files of their own first.
   Until it is complete it is called `.nwb.partial`.
 - **What is in it:** images, signals and pulses with their times, and every original file, losslessly compressed. A video (`.avi`) stays beside it.
+- **Photons, fibre photometry and the EEG of people** have [types of their own](#photons-fibre-photometry-and-the-eeg-of-people) in it, with a description of every field.
 - **Checked before it gets its name:** pyRIS reads it back and compares every original by its [checksum](#checksums). If one differs, there is no file, and pyRIS says so.
 - **The raw files stay,** so a recording may need up to twice the space.
 - **Recording comes first:** nothing is made while something is recorded on this computer. It goes on afterwards, also after a restart.
 - **Listeners:** it waits up to 10 min for their files. What comes later, up to a day, is added: the file is made again.
+
+### Photons, fibre photometry and the EEG of people
+
+NWB itself has no type for photons with their arrival times. pyRIS uses its own types there, and a published one for photometry. Their definitions are written into each file, so
+any program that reads NWB can read and explain them without pyRIS. The same is in the `.h5` of `pyris-combine`.
+
+| Recording | In the file | Type |
+|---|---|---|
+| Lifetimes (FLIM) | `acquisition/photons`: for each photon the number of its laser pulse, its arrival time after the pulse and its detector; also the marker pulses of the scanner | `PhotonArrivals` (pyRIS) |
+| | `processing/ophys/decays_<channel>`: photons of each pixel in each step of the arrival time [image, x, y, step]; in a z series for each depth | `LifetimeDecays` (pyRIS) |
+| Fibre photometry | the trace of each light or fibre, linked to a table with fibre, light, wavelength and detector | `FiberPhotometryResponseSeries` ([ndx-fiber-photometry](https://pypi.org/project/ndx-fiber-photometry/)) |
+| EEG of a person | the EEG, linked to the table of electrodes with their labels (Fp1, Cz), and the reference and ground. Other inputs of the amplifier are beside it | `ScalpElectricalSeries` (pyRIS), a kind of `ElectricalSeries` |
+
+What pyRIS was not told, such as the emission filter of a photometry, is "not entered" or NaN. In Python, with nothing but `pynwb`:
+
+```python
+from pynwb import NWBHDF5IO
+nwb = NWBHDF5IO("S1-T350012.nwb", "r", load_namespaces=True).read()
+photons = nwb.acquisition["photons"]
+arrival_s = photons.arrival_step[:] * photons.arrival_step__resolution   # rows with source 64 or more are markers, not photons
+decays = nwb.processing["ophys"]["decays_ch525"].data[:]                 # [image, x, y, step]
+```
 
 ### Check it again, and delete the separate files
 

@@ -1126,6 +1126,32 @@ def measure_one_file():
         lambda: combine.combine("S1-T350001", [folder], folder.parent, images=True, again=True, say=lambda *_: None), 3) * 1000}
 
 
+def measure_photons_in_one_file():
+    """2 million photons of an image with lifetimes, into the NWB file and back."""
+    import numpy as np
+    from pyris import rigs
+    from pyris.engine import combine, config
+    from pyris.engine.twophoton.flim import ptu
+    from pyris.engine.twophoton.flim.records import encode
+    from pyris.engine.twophoton.scan import make_plan
+    name = _made("two-photon", "twophoton")
+    cfg, rng, n = config.load_config(rigs.RIG_FOLDER / name / "rig.yaml"), np.random.default_rng(0), 2_000_000
+    plan = make_plan(cfg)
+    lines = (np.arange(0, 2, 1 / plan.line_rate_hz) * 80e6).astype(np.int64)
+    pulse = np.concatenate([rng.integers(0, 160_000_000, n), lines])
+    marker, order = np.arange(len(pulse)) >= n, np.argsort(pulse, kind="stable")
+    step = np.where(marker, 0, np.minimum(rng.exponential(100, len(pulse)) + 60, 499).astype(int))
+    unit = {"model": "TimeHarp 260 P", "serial": "1", "record_type": 0x00010306, "resolution_ps": 25.0, "divider": 1, "sync_hz": 80_000_000, "line_marker": 1, "frame_marker": 0}
+    details = {"pixels": plan.shape[1], "lines": plan.shape[0], "segments": [], "unit": unit, "inputs": [0], "channels": ["ch525"], "line_offset": 0, "shift_us": 0.0,
+               "digitizer": cfg["digitizer"], "scan": plan.to_dict()}
+    folder = Path(tempfile.mkdtemp())
+    writer = ptu.PtuWriter(folder / "S1-T350001_photons.ptu", unit, details)
+    writer.write(encode(pulse[order], step[order], np.where(marker, 1, 0)[order], marker[order]))
+    writer.close()
+    return {"one file with 2 million photons, ms": _shortest(
+        lambda: combine.combine("S1-T350001", [folder], folder, images=True, again=True, say=lambda *_: None, ending=".nwb"), 3) * 1000}
+
+
 MEASURE = {n.removeprefix("measure_"): f for n, f in list(globals().items()) if n.startswith("measure_")}
 
 

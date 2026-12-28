@@ -171,7 +171,8 @@ class Series(Source):
         self.path, self.kind, self.label, self._name = Path(path), name, name, data.name
         self.samples, self.count = len(data), int(np.prod(data.shape[1:]))
         self.channels, scale, self._offset = _described(group, self.count)
-        self.per_bit = np.full(self.count, scale)
+        own = group.get("channel_conversion")
+        self.per_bit = np.full(self.count, scale) if own is None else scale * np.asarray(own[()], float)
         self.dtype = np.dtype(np.int16) if data.dtype == np.int16 and not self._offset else np.dtype(float)
         self._first = first - zero
         self.start, self.stop = 0, None
@@ -201,13 +202,25 @@ def _table(path, group, name: str, zero: float) -> Table:
     return Table(path, name, channels, np.asarray(group["timestamps"][:n], float) - zero, np.asarray(data[:n], float).reshape(n, -1) * scale + offset * scale, WORDS)
 
 
+def _labels(group) -> list[str]:
+    """Names of the electrodes, if the table of electrodes has them."""
+    region = group.get("electrodes")
+    if not isinstance(region, h5py.Dataset) or "table" not in region.attrs:
+        return []
+    label = group.file[region.attrs["table"]].get("label")
+    return [_text(label[int(k)]) for k in region[()]] if isinstance(label, h5py.Dataset) else []
+
+
 def _described(group, count: int) -> tuple[list, float, float]:
     """(name and unit of each channel, what one step of the numbers is, what is to be added to them before)"""
     about = group["data"].attrs
     unit, scale = _text(about.get("unit", "")), float(about.get("conversion", 1.0)) or 1.0
     unit = {"volts": "V", "volt": "V", "amperes": "A", "amps": "A", "arbitrary": "", "n.a.": "", "n/a": "", "na": "", "unknown": ""}.get(unit.lower(), unit)
     name = group.name.rpartition("/")[2]
-    if count == 1:
+    labels = _labels(group)
+    if len(labels) == count:
+        names = labels
+    elif count == 1:
         names = [name]
     elif _type(group) == "RoiResponseSeries":
         names = [f"{name} ROI {k + 1}" for k in range(count)]

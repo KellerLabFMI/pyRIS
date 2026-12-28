@@ -16,7 +16,7 @@ import numpy as np
 from PySide6 import QtWidgets
 
 from ...engine import viewing
-from ...engine.twophoton.flim import decay, offline, saved
+from ...engine.twophoton.flim import decay, offline, ptu, saved
 from ...engine.twophoton.flim.lens import ALL
 from ...engine.twophoton.rois import moved
 from ...engine.twophoton.settings import channel_words
@@ -133,12 +133,20 @@ class SavedLifetimes(FlimWindow):
         y, x = shift[min(max(0, self.page._index), len(shift) - 1)]
         return [moved(r, -int(x), -int(y)) for r in self.page.regions]
 
+    def _corner(self) -> tuple:
+        """Where the images begin in the full field."""
+        if not self.own:
+            return 0, 0
+        if self.rec.other:  # in an NWB file, whose images have the lines of the flyback too
+            return tuple(offline.plan_of(ptu.details_of(self.rec.photons)).roi[:2])
+        return tuple((self.movie.sensor_region() or (0, 0))[:2])
+
     def _read_now(self, i, _regions, laser):
         self._stop_reading()
         job = self._job = {"stop": False}
         self._part_done(0.0)
         regions, movie, d = self._regions(i), self.movie, dict(self.d)
-        x, y = (self.movie.sensor_region() or (0, 0))[:2] if self.own else (0, 0)
+        x, y = self._corner()
         if laser != self._found_with:  # the fits were made for another time between two pulses
             self._found, self._found_with = {}, laser
         known = dict(self._found)
@@ -150,7 +158,7 @@ class SavedLifetimes(FlimWindow):
         def work():
             try:
                 if self.own:
-                    view, measured = offline.load(self.rec.photons, [moved(r, x, y) for r in regions], self.rec.layer, progress=progress, piece=i, only_saved=True)
+                    view, measured = offline.load(self.rec.photons, [moved(r, x, y) for r in regions], 0 if self.rec.other else self.rec.layer, progress=progress, piece=i, only_saved=True)
                     view.info["crowded"] = view.crowded()
                 else:
                     view, measured = saved.load(movie, regions, None if i is None else range(i, i + 1), d["laser_mhz"], progress), []

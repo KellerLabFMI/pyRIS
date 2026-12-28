@@ -19,6 +19,7 @@ it. In addition it switches the lights and shows one trace for each.
 - **Afterwards** the page [Data viewer](ephys.md#in-line-with-the-images) of an imaging program shows each light, and its ΔF/F with the control fitted over the whole
   recording, in line with the images of the same stack ID. A recording without images is in its list too. The files alone do not say when the start trigger
   came: keep the `.csv` beside its `.lvd` and `.ach`.
+- **In the [NWB file](files.md#photons-fibre-photometry-and-the-eeg-of-people)** each light has its trace, linked to its wavelength, power and detector.
 - **The copies are needed:** by them the program knows which light was on. If one shows no pulses for 2 s, the lights go off with a message.
   The detector and the copies are always saved. If other channels are chosen on the page Channels, the lights go off and have to be switched on again.
 - **Laser power** is set by hand, or by pyRIS if the light names a laser from `devices/`. A power above the limit is refused.

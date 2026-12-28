@@ -739,6 +739,33 @@ wheels = [
 ]
 
 [[package]]
+name = "ndx-fiber-photometry"
+version = "0.2.4"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "hdmf" },
+    { name = "ndx-ophys-devices" },
+    { name = "pynwb" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/0e/4c/9de41e540ee638e5d36ef4b7b116fe9c946b66ec8724549771a333efae24/ndx_fiber_photometry-0.2.4.tar.gz", hash = "sha256:71ec72977f791911c7c2154638ea2f535498a129c065f55a279f28c951615d66", size = 34182, upload-time = "2026-10-14T15:16:26.917Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ac/94/9285c65e1417939444d6aeb9eb0f89a5edafbe22dd33c6f2e6a7b74ea762/ndx_fiber_photometry-0.2.4-py2.py3-none-any.whl", hash = "sha256:609d212453aebc7c14edf9ed714c3bfa2247e3ad723295ae357bfad1fe2621f5", size = 11947, upload-time = "2026-10-14T15:16:25.556Z" },
+]
+
+[[package]]
+name = "ndx-ophys-devices"
+version = "0.3.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "hdmf" },
+    { name = "pynwb" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/72/7c/32a962a126ac82d13736d9c990aee92464434e111788bae3505c3e499305/ndx_ophys_devices-0.3.1.tar.gz", hash = "sha256:4d76f3f78b50d7f79fe76c2f281ceb057eb708ca84f86b0576adca23716992b7", size = 27674, upload-time = "2025-09-19T15:16:52.803Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/58/21/974d8249b771198066a895288e70a820f374ea0ec75dc85e9c1462f351e8/ndx_ophys_devices-0.3.1-py2.py3-none-any.whl", hash = "sha256:1bf2756ae13f8bd8ad58d62c25f7edf1336aa37f0aeaf5312253178f3f944af0", size = 17891, upload-time = "2025-09-19T15:16:48.489Z" },
+]
+
+[[package]]
 name = "nibabel"
 version = "5.5.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1242,6 +1269,7 @@ dependencies = [
     { name = "imagecodecs" },
     { name = "liffile" },
     { name = "nd2" },
+    { name = "ndx-fiber-photometry" },
     { name = "nidaqmx" },
     { name = "numpy" },
     { name = "oiffile" },
@@ -1371,6 +1399,7 @@ requires-dist = [
     { name = "moderngl", marker = "extra == 'person-stimuli'" },
     { name = "moderngl", marker = "extra == 'vr-screen'" },
     { name = "nd2", specifier = ">=0.12.1" },
+    { name = "ndx-fiber-photometry", specifier = ">=0.2.4" },
     { name = "nibabel", marker = "extra == 'human-fmri-eeg'", specifier = ">=5.4,<6" },
     { name = "nidaqmx" },
     { name = "nifpga", marker = "extra == 'digitizer-ni-flexrio'" },

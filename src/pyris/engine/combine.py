@@ -16,14 +16,19 @@ The recording is still made in the formats of each program, and the originals st
 What is in the file
   acquisition/    images, signals, videos (a link: the .avi stays beside the .h5, because it is compressed already), digital inputs
   stimulus/       the pulses that were given
-  general/        mouse and experimenter, if the files say them
+  processing/     of FLIM: the decay of every pixel, made from the photons
+  general/        mouse and experimenter, if the files say them; the electrodes of an EEG; fibres, lights and detectors of a photometry
   general/pyris/  what NWB has no place for:
     originals/<name>  every file. Small ones as they are. Of a large one only what is not in `acquisition`: `rest` holds the bytes between
                       its numbers (headers, the end of a frame that was cut off), the attributes say where the numbers go. bytes, blake3 or sha256: of the original
+                      Photons: see nwbtypes/photons.py
     clocks/<name>     how the times of a signal were found: its own rate, by how much it was stretched, and in words
     channels/<name>   names, units and factors of the channels of a signal
     notes             what the programs said about it, see notes.py
     about             JSON: when it was combined, what is missing, problems
+
+What NWB has no type for (photons with their arrival times, the EEG of people) has one of ours, and fibre photometry that of a published extension: nwbtypes/. Their
+definitions, with a description of every field, are in the file as well.
 
 Time 0 is the start trigger, by the clock of the images. What was recorded before it has times below 0. Nothing is resampled: each signal keeps its
 samples, and its rate says what the clock of the images found. See ephys/trace.py. Files of older programs say less: see lineup.py. Images whose times
@@ -54,30 +59,34 @@ from pathlib import Path
 
 import numpy as np
 
-from . import checksums, framelog, helpers, lineup, notes
+from . import checksums, framelog, helpers, lineup, notes, nwbtypes
 from .auxrec.lvdfile import HEAD, read_head
 from .behaviour.eyefile import META, open_eye
 from .behaviour.film import Camera, Video
 from .compression import _filter_kwargs, _set_low_priority, h5_to_wid
 from .endings import format_of, raw_beside
 from .ephys.trace import Board, Fibers, Lights, Recorder
+from .fiber.fiberfile import read_h5, rois_from_config
 from .files import stack_id_of
 from .formats import is_recorded
+from .nwbtypes import photons, photometry, scalp
 from .nwbmovie import TWO_PHOTON, Images, settings_of
 from .playback import FIBER_H5, open_movie
 from .recorded import base_of, everything, files_of
 from .savefile import replace
 from .twophoton.binfile import HEADER as BIN_HEADER
 from .twophoton.binfile import read_ini
+from .twophoton.flim import offline, ptu
 from .widfile import HEADER as WID_HEADER
 
 MISSING = "The library for NWB files is not installed. In the folder of pyRIS: uv sync"
 LOG = "_check.log"  # beside the combined file: every check of it
 AT_ONCE = 32 * 1024 * 1024  # bytes that are read and compressed at once
-RAW = re.compile(r"\.(wid|bin|tif|lvd|dat|eye\w*|avi|nwb)$|_aux\.h5$", re.IGNORECASE)  # data that nobody changes after the recording
+RAW = re.compile(r"\.(wid|bin|tif|lvd|dat|ptu|eye\w*|avi|nwb)$|_aux\.h5$", re.IGNORECASE)  # data that nobody changes after the recording
 OURS = "general/pyris"
 SI = {"V": (1.0, "volts"), "mV": (1e-3, "volts"), "uV": (1e-6, "volts"), "µV": (1e-6, "volts"), "pA": (1e-12, "amperes"), "nA": (1e-9, "amperes")}
 MORE = 5  # images that the two-photon scanner makes at the end without saving them, at most
+PHOTONS = photons.KEPT
 TEMP = "pyris-combine-"  # how the folder for what is unpacked begins, beside the file that is made
 WHOLE, ARRAY, BESIDE, LEFT = "whole", "array", "beside", "left where it is"  # how an original is kept
 ENDINGS = (".h5", ".nwb")  # of what is made here
@@ -265,6 +274,7 @@ class Original:
     source: str = ""  # who has recorded it, from the notes
     layout: Layout | None = None
     series: str = ""  # where its numbers are
+    more: dict = field(default_factory=dict)  # if they are in several series: {where: its columns}
     keep: str = WHOLE
     at: str = ""  # the way to it from the .h5, if it stays outside
 
@@ -341,8 +351,10 @@ def _missing(files: Files, told) -> list[str]:
 class _Build:
     """Everything that is known about the recording, put into an NWBFile. The numbers of the large files are filled in later."""
 
-    def __init__(self, files: Files, codec: str, level: int, images: bool):
+    def __init__(self, files: Files, codec: str, level: int, images: bool, room: Path):
+        """room: a folder for what is too large for the memory, as long as the file is written."""
         import pynwb
+        self.room = room
         self.with_images = images
         self.nwb, self.files, self.base = pynwb, files, files.base
         self.images = _filter_kwargs(codec, level)
@@ -365,6 +377,8 @@ class _Build:
         self._movies: dict[str, tuple] = {}  # images per second, layers, first lines that are no image, numbers of the images
         self._kinds: dict[str, str] = {}  # see images_in
         self._shown: set[str] = set()  # videos that are in the file
+        self.photometry = photometry.Photometry(self.file)
+        self.first_image: float | None = None  # when the first two-photon image began, s
 
     # ---------------- what the files say
     def _json(self, ending: str) -> dict:
@@ -405,14 +419,16 @@ class _Build:
         return self._devices[name]
 
     # ---------------- data
-    def _empty(self, name: str, original: Original, images: bool):
-        """A place for the numbers of a file."""
+    def _empty(self, name: str, original: Original, images: bool, columns: list[int] | None = None):
+        """A place for the numbers of a file. columns: only these channels of a signal, the others are in another series."""
         from hdmf.backends.hdf5.h5_utils import H5DataIO
         lay = original.layout
         chunk = min(lay.rows, max(1, (512 if images else 1024) * 1024 // lay.size))
         self.steps[name] = chunk if lay.offsets is not None else chunk * max(1, AT_ONCE // (chunk * lay.size))
-        original.series, original.keep = f"acquisition/{name}/data", ARRAY
-        return H5DataIO(shape=(lay.rows, *lay.shape[::-1]), dtype=lay.kept, chunks=(chunk, *lay.shape[::-1]), **({**self.images, "allow_plugin_filters": True} if images else self.signals))
+        original.series, original.keep, shape = f"acquisition/{name}/data", ARRAY, lay.shape[::-1]
+        if columns is not None:
+            original.more[original.series], shape = columns, (len(columns),)
+        return H5DataIO(shape=(lay.rows, *shape), dtype=lay.kept, chunks=(chunk, *shape), **({**self.images, "allow_plugin_filters": True} if images else self.signals))
 
     def _small(self, values):
         from hdmf.backends.hdf5.h5_utils import H5DataIO
@@ -482,6 +498,8 @@ class _Build:
             make = ophys.TwoPhotonSeries if kind == TWOPHOTON else ophys.OnePhotonSeries
             self.file.add_acquisition(make(name=called, description=words, imaging_plane=plane, unit="counts", **where, **times))
             self.clocks[called] = clock
+            if kind == TWOPHOTON and self.first_image is None and clock["lined_up"]:
+                self.first_image = float(times["starting_time"] if "rate" in times else np.asarray(times["timestamps"].data)[0])
 
     def _times(self, o: Original, rate: float | None, numbers, sources, first: int = 0) -> tuple[dict, dict]:
         """When the images were taken, for NWB, and how that is known. rate: images per second, None: the files do not say it. first: images before this file."""
@@ -525,21 +543,99 @@ class _Build:
             data=self._empty(name, data, False) if isinstance(data, Original) else self._small(data), starting_time=float(s.time(0)), rate=float(s.rate / s.stretch)))
         self._clock(name, s)
 
+    # ---------------- photons with their times
+    def photons(self) -> None:
+        """Of FLIM. Each board of the unit has a file of its own."""
+        there = {}
+        for name, o in self.files.originals.items():
+            if o.end == ".ptu" and photons.is_ours(o.path):
+                called = self._name(Path(name).stem[len(self.base):].strip("_") or "photons")
+                there[name] = self.file.add_acquisition(photons.container(called, o.path)) or self.file.acquisition[called]
+                o.series, o.keep = f"acquisition/{called}", PHOTONS
+                self.clocks[called] = {"words": "The clock of the laser pulses. Lined up by the pulse of the first line of the first image" if self.first_image is not None else
+                                       "Not lined up: nobody knows when the images began", "own_rate_hz": 1 / there[name].laser_pulse__resolution, "stretch": 1.0,
+                                       "lined_up": self.first_image is not None}
+        if there:
+            self._decays(there)
+
+    def _decays(self, there: dict) -> None:
+        """Of every pixel, so that nobody needs the pulses of the lines to see lifetimes."""
+        first = self.files.originals[min(there, key=lambda name: (len(name), name))].path
+        try:
+            all_of_them = offline.by_pixel(first, self.room, wait)
+            boards = [p.name for p, _ in offline.boards(first, ptu.details_of(first))]
+        except (ValueError, OSError) as error:
+            self.files.problems.append(f"No decays of the pixels were made: {error}")
+            return
+        if all_of_them is None:
+            self.files.problems.append("No decays of the pixels were made: there would be too many. All photons are in the file")
+            return
+        from hdmf.backends.hdf5.h5_utils import H5DataIO
+        place = self.file.create_processing_module(name="ophys", description="Made from the recorded photons by pyRIS")
+        channels = ptu.details_of(first)["channels"]
+        for d in all_of_them:
+            what = "All images of a place together" if d.depths is None else "All images of a depth together"
+            if d.layers > 1:
+                what += f". The images of {d.layers} layers follow each other: layer 1, 2, ... {d.layers}"
+            clock, counts = d.clock, d.counts.transpose(0, 2, 1, 3)  # [image, x, y] as all images in NWB
+            small = np.uint16 if counts.size and counts.max() < 1 << 16 else np.uint32
+            place.add(nwbtypes.types()["LifetimeDecays"](
+                name=self._name(f"decays_{channels[d.detector]}"), description=f"{what}. Lines and pixels are those of the images", laser_period=clock.period * 1e-9,
+                detector=str(channels[d.detector]), photons=there[boards[d.board]], bin_time=clock.centers * 1e-9, bin_steps=clock.width.astype(np.uint16),
+                data=H5DataIO(counts.astype(small), chunks=(1, *(min(32, n) for n in counts.shape[1:3]), clock.bins), compression="gzip", compression_opts=1, shuffle=True),
+                **{f"response_{k}": getattr(d.response, a) * 1e-9 if d.response else float("nan") for k, a in (("time", "t0_ns"), ("width", "sigma_ns"))},
+                **({"depth": np.array(d.depths, float)} if d.depths else {})))
+
+    def _person(self, s, o: Original) -> bool:
+        """The EEG of a person. False: these are other signals."""
+        if (split := scalp.columns_of(s.path.with_suffix(".oebin"))) is None:
+            return False
+        electrodes, others, about = split
+        name, times = self._name(s.kind), {"start": float(s.time(0)), "rate": float(s.rate / s.stretch)}
+        self.file.add_acquisition(scalp.series(self.file, name, about, electrodes, self._empty(name, o, False, electrodes if others else None), **times))
+        self._clock(name, s)
+        self.channels[name] = [(*s.channels[k], float(s.per_bit[k])) for k in electrodes]
+        if others:
+            name = self._name(f"{s.kind}_inputs")
+            self.channels[name] = [(*s.channels[k], float(s.per_bit[k])) for k in others]
+            self.file.add_acquisition(self.nwb.TimeSeries(
+                name=name, unit="see channels", description=f"What the amplifier recorded beside the EEG [sample, channel]. Channels: {', '.join(s.channels[k][0] for k in others)}",
+                data=self._empty(name, o, False, others), starting_time=times["start"], rate=times["rate"]))
+            self._clock(name, s)
+        return True
+
+    def _fibers(self, s) -> None:
+        """Fibre photometry with a camera: the mean of each fibre in each image."""
+        config = next((p for name, p in self.at.items() if name == f"{self.base}_config.h5"), None)
+        camera, light, nm = photometry.camera_and_light(config) if config else (photometry.UNKNOWN, photometry.UNKNOWN, np.nan)
+        try:
+            grounds = [r.name for r in rois_from_config(read_h5(config)) if r.is_background] if config else []
+        except (OSError, ValueError, KeyError):
+            grounds = []
+        name = self._name("fiber_traces")
+        rows = [self.photometry.add(f"Mean of {n} in each image", light, nm, n, camera, notes="Background, no fibre" if n in grounds else "") for n, _ in s.channels]
+        self.channels[name] = [(n, u, float(b)) for (n, u), b in zip(s.channels, s.per_bit)]
+        self.photometry.series(name, rows, f"Mean of each fiber in each image, without any correction [image, fiber]. Fibers: {', '.join(n for n, _ in s.channels)}",
+                               s.channels[0][1] or "n.a.", self._small(s.data()), starting_time=float(s.time(0)), rate=float(s.rate / s.stretch))
+        self._clock(name, s)
+
     def sources(self, found) -> None:
         for s in found.sources:
             o = self.files.originals.get(s.path.name)
+            if isinstance(s, Board) and o is not None and o.layout is not None and self._person(s, o):
+                continue
             if isinstance(s, (Board, Recorder)) and o is not None and o.layout is not None:
                 recorder = isinstance(s, Recorder)
                 self._signal("auxiliary" if recorder else s.kind, s, o, "Auxiliary recorder" if recorder else f"Raw data of the {s.kind}")
             elif isinstance(s, Fibers):
-                self._signal("fiber_traces", s, s.data(), "Mean of each fiber in each image")
+                self._fibers(s)
             elif isinstance(s, Lights):
                 self._lights(s)
             elif isinstance(s, Camera):
                 self._camera(s)
 
     def _lights(self, s) -> None:
-        """Fibre photometry: every pulse of light, as in its table."""
+        """Fibre photometry with a point detector: every pulse of light, as in its table."""
         with open(s.path, encoding="utf-8", newline="") as f:
             rows = [(r["light"], float(r["time_s"]), float(r["volts"])) for r in csv.DictReader(f)]
         r = s._recorder
@@ -547,8 +643,10 @@ class _Build:
         for light in dict.fromkeys(r[0] for r in rows):
             t, v = np.array([row[1:] for row in rows if row[0] == light]).T
             name = self._name(f"photometry_{light}")
-            self.file.add_acquisition(self.nwb.TimeSeries(name=name, description=f"Detector during each pulse of {light}, without the dark value", unit="volts",
-                                                          data=self._small(v), timestamps=self._small((t - begin) * s.stretch)))
+            words, about = f"Detector during each pulse of {light}, without the dark value", s.of_light(light)
+            detector = about.get("detector") or "detector"
+            row = self.photometry.add(words, light, about.get("nm"), "1", detector, "Point detector", about.get("watt"), "Control light: does not follow the activity" if about.get("control") else "")
+            self.photometry.series(name, [row], words, "volts", self._small(v), timestamps=self._small((t - begin) * s.stretch))
             self._clock(name, s)
 
     def _video(self, name: str, o: Original, at, description: str) -> float:
@@ -641,12 +739,13 @@ def combine(base: str, folders, out=None, noted=(), codec: str = "gzip", level: 
                 files.problems.append(f"{name} is kept only as it is: {error}")
             if not images and is_apart(o):
                 o.keep, o.at = LEFT, _way(folder, o.path, Path(temp))
-        b = _Build(files, codec, level, images)
+        b = _Build(files, codec, level, images, Path(temp))
         seconds = b.look()
         found = everything(base, list(dict.fromkeys(o.path.parent for o in files.originals.values())), seconds=seconds, line_up=b.line_up)
         files.problems += found.problems
         b.movies(found.sources)
         framelog.tables(b)
+        b.photons()
         b.sources(found)
         b.videos()
         b.moments(found.stim, b.file.add_stimulus, "")
@@ -742,14 +841,24 @@ def _fill(f, files: Files, b: _Build, say) -> None:
     for name, o in files.originals.items():
         if o.keep == ARRAY:
             say(f"{name}, {o.bytes / 1e6:.1f} MB")
-            lay, g, data = o.layout, kept.create_group(name), f[o.series]
-
+            lay, g = o.layout, kept.create_group(name)
+            parts = [(f[at], columns) for at, columns in (o.more or {o.series: None}).items()]
             with ThreadPoolExecutor(max(1, helpers.cores() // 2)) as pool:
-                rest = take_apart(o.path, lay, lambda a, rows, data=data: _put(data, a, _turn(rows), pool), b.steps[data.name.split("/")[-2]], wait)
+                def put(a, rows, parts=parts, pool=pool):
+                    for data, columns in parts:
+                        _put(data, a, _turn(rows) if columns is None else rows[:, columns], pool)
+                rest = take_apart(o.path, lay, put, b.steps[o.series.split("/")[-2]], wait)
             _bytes(g, "rest", rest)
-            g.attrs.update(numbers=f"/{o.series}", dtype=lay.dtype.str, head=lay.head, lead=lay.lead)
+            g.attrs.update(numbers=f"/{next(iter(o.more), o.series)}", dtype=lay.dtype.str, head=lay.head, lead=lay.lead)
             if lay.offsets is not None:
                 g.create_dataset("offsets", data=lay.offsets, compression="gzip", shuffle=True)
+            for k, (at, columns) in enumerate(o.more.items()):  # the channels are in several series
+                g.create_dataset(f"columns_{k}", data=np.array(columns)).attrs["numbers"] = f"/{at}"
+        elif o.keep == PHOTONS:
+            say(f"{name}, {o.bytes / 1e6:.1f} MB")
+            g = kept.create_group(name)
+            photons.fill(o.path, f[o.series], g, b.first_image, wait)
+            g.attrs["numbers"] = f"/{o.series}"
         elif o.keep in (BESIDE, LEFT):
             g = kept.create_group(name)
             g.attrs["at"] = o.at or f"./{name}"
@@ -798,12 +907,34 @@ def _originals(f):
         raise CombineError(f"{Path(f.filename).name} was not made by pyRIS.") from None
 
 
+class _Columns:
+    """The channels of a file that are in several series, together again."""
+
+    def __init__(self, f, g):
+        self._parts = [(f[c.attrs["numbers"]], c[()]) for name, c in g.items() if name.startswith("columns_")]
+        first = self._parts[0][0]
+        self.shape, self.chunks, self._dtype = (len(first), sum(len(c) for _, c in self._parts)), first.chunks, first.dtype
+
+    def __len__(self) -> int:
+        return self.shape[0]
+
+    def __getitem__(self, some):
+        rows = [(data[some], columns) for data, columns in self._parts]
+        out = np.empty((len(rows[0][0]), self.shape[1]), self._dtype)
+        for values, columns in rows:
+            out[:, columns] = values
+        return out
+
+
 def _pieces(f, g):
     """The bytes of an original."""
     if g.attrs["kept"] == WHOLE:
         yield g[()].tobytes()
         return
-    data = f[g.attrs["numbers"]]
+    if g.attrs["kept"] == PHOTONS:
+        yield from photons.pieces(f, g, wait)
+        return
+    data = _Columns(f, g) if "columns_0" in g else f[g.attrs["numbers"]]
     lay = Layout(np.dtype(g.attrs["dtype"]), data.shape[:0:-1], len(data), int(g.attrs["head"]), int(g.attrs["lead"]), g["offsets"][()] if "offsets" in g else None)
     chunk = data.chunks[0]
     yield from put_together(data, g["rest"][()], lay, chunk * max(1, AT_ONCE // (chunk * lay.size)), wait)

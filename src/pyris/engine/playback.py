@@ -562,6 +562,14 @@ def open_movies(path, layer: int = 0, records=None) -> list[Movie]:
     return [open_movie(f"{path}|{k}", layer, records) for k in range(movie.parts)] or [movie]
 
 
+def photons_in(nwb) -> Path | None:
+    """The photons in the NWB file of a recording, if lifetimes can be seen from it alone: its images do not say which layer is on screen."""
+    from .nwbtypes.photons import first_in
+    from .twophoton.flim.ptu import details_of
+    path = first_in(nwb)
+    return path if path is not None and int(details_of(path)["scan"].get("layers", 1)) == 1 else None
+
+
 class Recording:
     """All channels of one recording with what is known about it. A recording without movies has n positions, RATE_HZ of them per second; time() and
     index() say when each is, in s from the start trigger."""
@@ -622,7 +630,9 @@ class Recording:
 
     def _photons(self) -> Path | None:
         if self.other:
-            return self.other if formats.with_lifetimes(self.other) else None
+            if formats.with_lifetimes(self.other):
+                return self.other
+            return photons_in(self.other) if self.other.suffix.lower() == ".nwb" else None
         path = self.movies[0].path.with_name(f"{self.base}_photons.ptu")  # of a setup with a photon timing unit (twophoton/flim/)
         return path if path.exists() else None
 

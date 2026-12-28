@@ -97,7 +97,8 @@ How exact a lifetime is depends on the number of photons: about 0.03 ns for 2.6 
 
 The button **Lifetimes** below the images of the data viewer opens the same window for a recording that is open there. No setup is needed: *Data viewer* in the start window has it too. It is there for
 
-- recordings of pyRIS with their `_photons.ptu` beside the images;
+- recordings of pyRIS with their `_photons.ptu` beside the images, or in the [NWB file](files.md#photons-fibre-photometry-and-the-eeg-of-people) of the recording, also when the
+  separate files are gone;
 - files of other programs: `.ptu` (PicoQuant, Leica), `.sdt` (Becker & Hickl) and `.flim` (FLIMage). Their images in the data viewer are the photons of each pixel.
 
 What is different from the live images:

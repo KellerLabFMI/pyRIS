@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-import os
-from dataclasses import fields, replace
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 
 import numpy as np
 
 from ..scan import ScanPlan
-from .decay import Clock, arrivals, responses
+from .decay import Clock, Response, arrivals, responses
 from .images import BOARD, Collector, View, joined, masks, pulses_per_pixel
 from .lens import ALL, Lens
-from .ptu import details_of, read_header, read_records
+from .ptu import count_records, details_of, exists, read_records
 from .records import Decoder, Placed, Placer, raster_of
 from .saved import DEPTH, GROUPS, TIME, Course
 
@@ -29,7 +28,7 @@ def boards(path, details: dict) -> list:
         return [(path, details)]
     first = path.stem.rsplit("_photons", 1)[0] + "_photons"
     out = [path.with_name(first + (f"_{k + 1}" if k else "") + path.suffix) for k in range(n)]
-    missing = [p.name for p in out if not p.exists()]
+    missing = [p.name for p in out if not exists(p)]
     if missing:
         raise ValueError(f"The photons were counted by {n} boards, but {', '.join(missing)} is not in this folder.")
     return [(p, details_of(p)) for p in out]
@@ -58,7 +57,7 @@ def load(path, regions=(), layer: int = 0, sine: bool = False, shift_us: float |
     span = _lines(plan, dark, pieces[piece]) if piece is not None else None
     course = _Groups(plan, collector, dark, pieces) if piece is None else None
     edges = np.array([_lines(plan, dark, p) for p in pieces]).ravel() if only_saved and piece is None and pieces else None
-    whole, done, placers = max(1, sum(os.path.getsize(p) - read_header(p)[1] for p, _ in files)), 0, []
+    whole, done, placers = max(1, 4 * sum(count_records(p) for p, _ in files)), 0, []
     for board, (p, d) in enumerate(files):
         placer = Placer(plan, raster, d["unit"], d["unit"]["sync_hz"], arrivals(known, d["inputs"]))
         placers.append(placer)
@@ -89,6 +88,66 @@ def load(path, regions=(), layer: int = 0, sine: bool = False, shift_us: float |
                  "missed_lines": sum(x.missed for x in placers), "lost": sum(x.lost for x in placers), "plane": plane, "lens": lens,
                  "pulses_per_pixel": pulses_per_pixel(plan, raster, unit["sync_hz"], view.scans) * (lens.share(plane) if lens else 1.0), "channels": details["channels"], "course": course and course.made(view)}
     return view, known
+
+
+MOST = 1 << 28  # photon counts of all detectors together, with 4 bytes each
+BINS = 128, 64, 32
+
+
+@dataclass
+class Decays:
+    """The decay of every pixel, of one detector."""
+    board: int
+    detector: int
+    counts: np.ndarray  # [image, line, pixel, bin]
+    clock: Clock
+    depths: list | None  # µm of each image, None: all are of one place, or are layers
+    layers: int
+    response: Response | None
+
+
+def by_pixel(path, room, wait=lambda: None) -> list[Decays] | None:
+    """Of the images that were saved: all of one place together, but each layer and each depth of a z series by itself. The depths of a TAG lens are together. None: there would be more numbers than
+    MOST, also with the fewest bins. room: an existing folder for them, as long as they are used. ValueError as load()."""
+    files = boards(path, details_of(path))
+    details = files[0][1]
+    plan, unit = plan_of(details), details["unit"]
+    raster = raster_of(plan, details["digitizer"], details["line_offset"], {"shift_us": details["shift_us"]})
+    known = responses(details.get("calibration"), len(details["channels"]))
+    pieces, dark = _pieces(details), int(details.get("dark_frames", 0))
+    depths = list(dict.fromkeys(p[2] for p in pieces)) or [None]
+    edges = np.array([_lines(plan, dark, p) for p in pieces]).ravel()
+    depth_of = np.array([depths.index(p[2]) for p in pieces], np.int64)
+    detectors = [(b, k, int(n)) for b, (_, d) in enumerate(files) for k, n in enumerate(d["inputs"]) if n is not None]
+    images, (h, w) = len(depths) * plan.layers, plan.shape
+    for bins in BINS:
+        clock = Clock(unit["resolution_ps"], 1e9 / unit["sync_hz"], unit["divider"], bins=bins)
+        if len(detectors) * images * h * w * clock.bins <= MOST:
+            break
+    else:
+        return None
+    counts = [np.memmap(Path(room) / f"decays_{b}_{k}", np.uint32, "w+", shape=(images, h, w, clock.bins)) for b, k, _ in detectors]
+    for board, (p, d) in enumerate(files):
+        placer, decoder = Placer(plan, raster, d["unit"], d["unit"]["sync_hz"], arrivals(known, d["inputs"])), Decoder()
+        for records in read_records(p):
+            wait()
+            placed = placer.feed(decoder.feed(records))
+            if placed is None:
+                continue
+            image = placed.line // plan.swept_lines % plan.layers
+            use = np.ones(len(image), bool)
+            if pieces:
+                at = np.searchsorted(edges, placed.line, side="right")
+                use = at % 2 == 1
+                image = image + depth_of[np.minimum(at // 2, len(pieces) - 1)] * plan.layers
+            for (b, _, n), of in zip(detectors, counts):
+                if b == board:
+                    mine = use & (placed.input == n)
+                    np.add.at(of.reshape(-1), (image[mine] * (h * w) + placed.pixel[mine]) * clock.bins + clock.bin_of[placed.dtime[mine]], 1)
+        if placer.pulse_us is None:
+            raise ValueError(placer.problem or "There are no photons in this file that belong to a line of the scan.")
+    return [Decays(b, k, of, clock, [z for z in depths for _ in range(plan.layers)] if depths[0] is not None else None, plan.layers, known[k] if k < len(known) else None)
+            for (b, k, _), of in zip(detectors, counts)]
 
 
 def _pieces(details: dict) -> list:

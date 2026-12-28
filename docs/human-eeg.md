@@ -148,7 +148,8 @@ For the stack ID 350012, beside the other parts of the recording:
 | `S1-T350012_EEG_walk.csv` | after a virtual reality, a line for each picture: time in the recording; place of the head in m from the start (right, ahead), height of the eyes, turned to the left in degrees; place and direction in the world; way of the visual flow in m; number of the mismatch (0: none); gain. The mismatches are markers in the EEG too |
 
 In MNE: `mne.io.read_raw_brainvision("S1-T350012_EEG.vhdr")`. The three files of BrainVision name each other, so rename them only together. The Data viewer, the
-combined file and NWB take these recordings as they take those of other electrodes.
+combined file take these recordings as they take those of other electrodes; in [NWB](files.md#photons-fibre-photometry-and-the-eeg-of-people) they keep the labels of the
+electrodes, the reference and the ground.
 
 **Lost samples:** where the amplifier numbers its samples (most in BrainFlow, blocks of Recorder) or gives their times (Lab Streaming Layer), missing ones are filled with the last value, so that
 all later ones keep their time, and counted. A rate that is wrong in the settings ends listening after 20 s with the measured one.

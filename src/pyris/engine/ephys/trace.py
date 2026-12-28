@@ -27,6 +27,7 @@ piece by piece, first those on the screen, then the others. No file is changed.
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import glob
 import json
@@ -396,6 +397,19 @@ class Lights(Timed):
 
     def light(self, channel: int) -> bool:
         return self.channels[channel][1] == "V"  # the others are ΔF/F already
+
+    def of_light(self, name: str) -> dict:
+        """What the files say about one light: its wavelength in nm, whether it is the control, its power, and the channel of the detector."""
+        about = self._recorder.about if self._recorder else {}
+        k = 0
+        while (told := about.get(f"pyris.photometry.light{k}")) not in (name, None):
+            k += 1
+        here = f"pyris.photometry.light{k}"
+        out = {"nm": next((self.nm.get(c) for c, (n, _) in enumerate(self.channels) if n == name), None), "control": told is not None and about.get(f"{here}.control") == "1",
+               "detector": about.get("pyris.photometry.detector")}
+        with contextlib.suppress(ValueError):  # "set by hand"
+            out["watt"] = float(about.get(f"{here}.power_mw") or 0) / 1000
+        return out
 
     @staticmethod
     def _corrected(at, volts, k, control) -> np.ndarray:
