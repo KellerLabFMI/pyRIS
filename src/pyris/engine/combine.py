@@ -462,6 +462,14 @@ class _Build:
             self._kinds[name] = kind
         return max(lasted, default=None)
 
+    def _by_one_photon(self, o: Original) -> bool:
+        """Images of a scanner whose laser excites with one photon."""
+        if is_recorded(o.path):
+            said = [settings_of(o.path)[0]]
+        else:
+            said = [read_ini(path) for name, path in self.at.items() if name.endswith(".ini")]
+        return any(values.get("pyris.excitation_photons") == "1" for values in said)
+
     def line_up(self, sources) -> None:
         """The clock of the auxiliary recorder first: the boards get theirs from it."""
         fps = next((fps for name, (fps, *_) in self._movies.items() if fps and self._kinds[name] == WIDEFIELD), None)
@@ -497,7 +505,8 @@ class _Build:
                 words += f". They are in {o.path.name}, not in this file"
                 where = {"format": "external", "external_file": [o.at], "starting_frame": [0], "dimension": list(o.layout.shape[::-1]),  # width, height
                          **({"num_samples": o.layout.rows} if "rate" in times else {})}
-            make = ophys.TwoPhotonSeries if kind == TWOPHOTON else ophys.OnePhotonSeries
+            one = kind != TWOPHOTON or self._by_one_photon(o)
+            make = ophys.OnePhotonSeries if one else ophys.TwoPhotonSeries
             self.file.add_acquisition(make(name=called, description=words, imaging_plane=plane, unit="counts", **where, **times))
             self.clocks[called] = clock
             if kind == TWOPHOTON and self.first_image is None and clock["lined_up"]:

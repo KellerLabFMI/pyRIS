@@ -196,8 +196,10 @@ def _lifetime(cfg: dict) -> list:
 
 def _pulses() -> list:
     """Of the imaging laser. For lasers with few pulses, where the mean power does not say how strong each one is."""
-    return [F(("imaging_laser", "photons"), "A molecule is excited by", "choice", [(2, "Two photons"), (3, "Three photons")],
-              tip="For the Optics page and the size of the focus"),
+    return [F(("imaging_laser", "photons"), "A molecule is excited by", "choice", [(1, "One photon"), (2, "Two photons"), (3, "Three photons")],
+              tip="For the Optics page, the size of the focus and the limit below. One photon: with a pinhole, or without one"),
+            F(("power", "max_one_photon_mw"), "Highest power at the sample with one photon (mW)", "number",
+              tip="Refused above. Far less than with two photons. Needed for one photon and for visible light: without it there is no light"),
             F(("imaging_laser", "pulse_mhz"), "Pulses of light at the sample (MHz)", "number", tip="Behind the pulse picker. 1 MHz is one pulse per µs"),
             F(("power", "max_pulse_nj"), "Highest energy of a pulse at the surface (nJ)", "number", tip="Refused above. mW divided by MHz. Empty: only the limit in mW"),
             F(("power", "max_focus_nj"), "Highest energy of a pulse at the focus (nJ)", "number",
@@ -402,7 +404,7 @@ def sections(cfg: dict) -> list[tuple]:
             F(("power", "full_v"), "Pockels cell: volts with the most light", "number"),
             *(_timed(cfg) if made else [])]),
         *([("Pinhole", ("pinhole",), RESTART, [
-            F(("pinhole", "sizes_um"), "Sizes (µm), in the order of the positions", "list"),
+            F(("pinhole", "sizes_um"), "Sizes (µm), in the order of the positions. 0: none there", "list"),
             F(("pinhole", "library_folder"), "Folder of the Thorlabs library"),
             F(("pinhole", "emission_nm"), "Emission wavelength (nm)", "number", tip="For the size in Airy units, with the two below"),
             F(("pinhole", "magnification"), "Magnification between sample and pinhole", "number"),

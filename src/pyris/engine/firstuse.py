@@ -329,7 +329,8 @@ def limits(cfg: dict, kind: str) -> tuple[str, str]:
                 f"{number(cfg['laser']['max_power_mw'])} mW"), ""
     if kind == "power":
         pulse = cfg["power"].get("max_pulse_nj")
-        return (f"Highest power at the sample: {number(cfg['power']['max_power_mw'])} mW" + (f" and {number(pulse)} nJ in a pulse" if pulse else "")
+        one = cfg["power"].get("max_one_photon_mw")
+        return (f"Highest power at the sample: {number(cfg['power']['max_power_mw'])} mW" + (f", with one photon {number(one)} mW" if one is not None else "") + (f" and {number(pulse)} nJ in a pulse" if pulse else "")
                 + f", at most {number(cfg['power']['max_percent'])} %"), ""
     if kind == "scanner" and cfg["scan"]["mirrors"] == "mems":
         m = cfg["mems"]

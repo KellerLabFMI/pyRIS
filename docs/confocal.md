@@ -9,7 +9,7 @@ There are three ways, and each uses a window that is there already:
 |---|---|---|
 | Spinning disk with two photons | pulsed laser with high power, a disk with microlenses, a camera | Widefield |
 | Spinning disk with one photon | laser diodes, a disk, a camera | Widefield |
-| Scan head with a pinhole | laser, scan mirrors, a pinhole in front of a PMT (descanned) | Two-photon |
+| Scan head with one photon, with a pinhole or without one | laser, scan mirrors, PMTs, and if you want a pinhole in front of them (descanned) | Two-photon |
 
 In the start window, press **New setup** and choose the devices. A setup is complete without a disk, a pulsed laser, a power control or a pinhole.
 
@@ -88,16 +88,41 @@ no such part is refused. Align the two images at the splitter: pyRIS does not sh
 The Settings show **Focus steps** and **Image splitter** for setups made with **New setup**. For another setup, enter `focus.analog_line` or `splitter.layout` in
 its `rig.yaml` once; the Settings then have the section.
 
+## One photon with a scan head
+
+Choose **Two-photon** as the kind of setup: its window is for every scan head with PMTs. As the laser take **Laser of one wavelength, or run by hand**, enter its
+wavelength, and choose that a molecule is excited by **one photon**. For another laser this is in Settings, **Imaging laser**.
+
+| | With a pinhole | Without a pinhole |
+|---|---|---|
+| Images | optical sections (confocal) | no optical sections: light from all depths that the laser passes is collected |
+| Light | less, the smaller the pinhole is | more |
+| PMTs | behind the scan mirrors (descanned) | on either side of the scan mirrors |
+
+**Power.** The limit of 75 mW is meant for two photons. For one photon you have to enter a limit of your own (`power.max_one_photon_mw`), and measure the power
+at the sample on the page **Laser power**. Until then pyRIS gives no light. The same holds for any light below 650 nm, also if the setup says two photons, and for a
+second imaging laser. Stimulation with the imaging beam has the limit of the opto laser (`laser.max_power_mw`): choose it as carefully, because that beam stands still.
+
+**Optics page.** It uses the usual excitation spectra and shows 350 to 800 nm. In the example filters the laser is reflected to the sample; enter your own. The ray
+diagram says how wide the focus is, and how deep it is with a pinhole of about 1 Airy unit.
+
+**Files.** `excitation_photons` is saved with the recording, and an NWB file has a `OnePhotonSeries`.
+
+Not possible yet: several visible lasers that are on together or change with each line (two can take turns, frame by frame), and the power of a visible laser over
+its own cable, so it needs a modulator. The estimate of the size of a pixel from the blur of a z series is only for two and three photons.
+
 ## Pinhole of a scan head
 
 A pinhole works only for light that came back over the scan mirrors. Two-photon imaging does not need one: leave it wide open.
 
 - **Thorlabs MPH16**: a wheel with 16 pinholes. pyRIS uses the library that comes with its program. Enter its folder, and the sizes in the order of the wheel.
-- **Pinhole changed by hand**: you say which one is in.
+- **Pinhole changed by hand**: you say which one is in, or **No pinhole**.
+
+A wheel with a place without a pinhole: enter 0 for its size.
 
 With the emission wavelength, the magnification between sample and pinhole, and the NA, the panel shows the size in Airy units: pinhole / (1.22 λ M / NA).
 
 ## What is saved
 
 In the `.wii` file of a camera setup: planes and voltages of the focus, layout of the image splitter, disk unit, speed, scans per exposure, filters, wavelength, laser power in % and in mW. In `_acq.json`, if it is switched
-on, also each change during the recording. In the `.ini` file of a two-photon setup: `pinhole_um` and `pinhole_airy_units`.
+on, also each change during the recording. In the `.ini` file of a two-photon setup: `pinhole_um` (`none` without one) and `pinhole_airy_units`.

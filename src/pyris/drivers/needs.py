@@ -17,7 +17,7 @@ from ..engine.ephys.settings import of_person
 from ..engine.laser import shortest_pulse_us
 from ..engine.twophoton import beam
 from ..engine.twophoton.opto import turn_round
-from ..engine.twophoton.settings import photons
+from ..engine.twophoton.settings import VISIBLE_NM, photons
 from ..engine.twophoton.scan import GALVOS, LASER, MEMS, RESONANT, by_laser, make_plan
 from . import NONE, SIMULATED, as_chosen, catalogue, devices, load, ni_models
 
@@ -162,6 +162,15 @@ def _three_photons(cfg) -> bool:
     return _is("twophoton")(cfg) and is_there(cfg, "scanner") and is_there(cfg, "digitizer") and photons(as_chosen(cfg)) == 3
 
 
+def _visible(cfg) -> bool:
+    """A laser of one wavelength whose light excites with one photon."""
+    return _is("twophoton")(cfg) and is_there(cfg, "imaging_laser") and 0 < float(as_chosen(cfg)["imaging_laser"].get("fixed_nm") or 0) < VISIBLE_NM
+
+
+def _visible_words(cfg) -> str:
+    return f"Excitation with one photon: light of {float(as_chosen(cfg)['imaging_laser']['fixed_nm']):g} nm does that. A pinhole is possible, but not necessary."
+
+
 def _reads_pulses(cfg, beside=()) -> bool:
     """The detectors are read once for each pulse of the laser."""
     return _clock_could(cfg) and by_laser(as_chosen(cfg))
@@ -235,6 +244,8 @@ OF_KIND = {
     "detector": (Need("A digitizer that takes its signals.", chosen("digitizer"), "digitizer"),),
     "imaging_laser": (Need("A power control: pyRIS keeps the power at the sample below its limit with it.", chosen("power"), "power", applies=_is("twophoton")),
                       Need("A scanner: its shutter line keeps the light away from the sample.", chosen("scanner"), "scanner", applies=_is("twophoton")),
+                      Need(_visible_words, lambda cfg, beside: photons(as_chosen(cfg)) == 1, "imaging_laser", applies=_visible,
+                           fix=(("imaging_laser", "photons"), 1, "Set one photon")),
                       Need(_pulse_words, _reads_pulses, "digitizer", applies=lambda cfg: _three_photons(cfg) and not _clock_could(cfg)),
                       Need(_pulse_words, _reads_pulses, "digitizer", applies=lambda cfg: _three_photons(cfg) and _clock_could(cfg),
                            fix=(("digitizer", "clock"), LASER, "Read them with the pulses")),

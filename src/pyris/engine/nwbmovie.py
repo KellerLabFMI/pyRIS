@@ -57,9 +57,10 @@ def make(path: Path, channel: str, frame_shape, images: int, fps: float, setting
                                    location="not known", imaging_rate=float(fps),
                                    optical_channel=ophys.OpticalChannel(name=channel, description="As in the name of the file", emission_lambda=light))
     empty = H5DataIO(shape=(1, n_lines, line_length), dtype=np.dtype(dtype), chunks=(1, n_lines, line_length))
-    two = dtype == TWO_PHOTON
+    scanned = dtype == TWO_PHOTON
+    two = scanned and str(settings.get("pyris.excitation_photons")) != "1"
     f.add_acquisition((ophys.TwoPhotonSeries if two else ophys.OnePhotonSeries)(name=channel, data=empty, imaging_plane=plane, unit="counts", rate=float(fps), starting_time=0.0,
-                                            description=f"Raw images of the {'scanner' if two else 'camera'}, stored as [image, line, pixel]"))
+                                            description=f"Raw images of the {'scanner' if scanned else 'camera'}, stored as [image, line, pixel]"))
     with NWBHDF5IO(str(path), "x") as io:
         io.write(f)
     # the list of the places gets one block in front of the images: parts of it between them would keep the room that is not used

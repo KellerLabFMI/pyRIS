@@ -212,7 +212,7 @@ TWOPHOTON: dict = {
         "serial": "",  # and its serial number, which that program shows
         "channel": 1,  # and which of its outputs
         "fixed_nm": None,  # wavelength of a laser that pyRIS does not talk to
-        "photons": 2,  # how many of them excite a molecule at a time: 2 | 3. For the Optics page and the size of the focus
+        "photons": 2,  # how many of them excite a molecule at a time: 1 (with a pinhole or without) | 2 | 3. For the Optics page, the size of the focus and the limit in mW
         "pulse_mhz": None,  # pulses of light per µs that reach the sample, behind a pulse picker. For the energy of a pulse, and digitizer.clock
         "attenuation_um": None,  # depth over which the light that reaches the focus falls to 1/e, for its energy there. None: not estimated
         "min_nm": 690,
@@ -227,6 +227,7 @@ TWOPHOTON: dict = {
         "max_percent": 100.0,  # of the light that the modulator lets through at most; refused above
         "max_power_mw": 75.0,  # at the sample; refused above, once it was measured (Laser power page) or mw_at_full is entered
         "mw_at_full": {},  # {wavelength in nm: mW at the sample at 100 %}, measured. Not needed with the Laser power page
+        "max_one_photon_mw": None,  # at the sample, for light that excites with one photon: far less is needed than with two. Refused above, and no light without it
         "max_pulse_nj": None,  # energy of a pulse at the surface of the sample; refused above. None: only the limit in mW
         "max_focus_nj": None,  # the same at the focus, estimated from its depth; refused above. None: no such limit
         "zero_deg": None,  # rotation stage: angle of the half-wave plate with the least light
@@ -576,17 +577,26 @@ TWOPHOTON: dict = {
 }
 
 
+MANY = {1: "One-photon", 2: "Two-photon", 3: "Three-photon"}
+VISIBLE_NM = 650  # light below this excites with one photon, whatever was entered
+
+
 def photons(cfg: dict) -> int:
     """How many photons of the imaging laser excite a molecule at a time."""
     n = (cfg.get("imaging_laser") or {}).get("photons", 2)
-    if n not in (2, 3):
-        raise ValueError(f"imaging_laser.photons has to be 2 or 3, not {n!r}.")
+    if n not in MANY:
+        raise ValueError(f"imaging_laser.photons has to be 1, 2 or 3, not {n!r}.")
     return n
 
 
 def many_photons(cfg: dict) -> str:
     """For what is on the screen."""
-    return "Three-photon" if photons(cfg) == 3 else "Two-photon"
+    return MANY[photons(cfg)]
+
+
+def with_pinhole(cfg: dict) -> bool:
+    """The setup has a pinhole. It may be taken out at the moment."""
+    return (cfg.get("hardware") or {}).get("pinhole", "none") not in (None, "", "none")
 
 
 KINDS = ("scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "laser")

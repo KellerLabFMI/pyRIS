@@ -24,6 +24,7 @@ from types import SimpleNamespace
 
 from .. import journal, lightpath, stackid
 from ... import drivers
+from ..confocal.pinhole import OUT
 from ..config import check_save_folder, on_aux, plays_opto, resolve_path, rig_name, save_overrides, save_session
 from ..calibration import GalvoCalibration
 from ..journal import commands
@@ -60,7 +61,7 @@ from .powerlog import PowerMeasurement
 from .psf import PsfMeasurement
 from .rois import LiveTraces, moved, save_rois
 from .scan import GALVOS, MEMS, RESONANT, ScanPlan, chosen_roi, line_shift, make_plan, set_timing, snap_roi, waveforms_of
-from .settings import pmt_name
+from .settings import photons, pmt_name
 from .stage import StageMap, depth, moves
 from .stagevalues import StageValues
 from .tour import Tour, present_settings
@@ -1507,6 +1508,7 @@ class TwoPhotonEngine(StartsUp):
                  "file_of_recording": f"{part['index'] + 1} of {len(job['plan'].files)}",
                  "first_stack_id": job["parts"][0]["names"]["stack"], "first_frame_in_recording": part["first"],
                  "wavelength_nm": now["imaging_laser"].get("wavelength_nm", "not known"),
+                 **({} if photons(cfg) == 2 else {"excitation_photons": photons(cfg)}),
                  "laser_power_percent": now["power"].get("percent", "not known"),
                  "laser_power_mw": now["power_mw"] if now["power_mw"] is not None else "not measured",
                  **({} if now.get("pulse_nj") is None else {"laser_pulse_nj": round(now["pulse_nj"], 4), "laser_pulse_mhz": cfg["imaging_laser"]["pulse_mhz"]}),
@@ -1515,7 +1517,7 @@ class TwoPhotonEngine(StartsUp):
                  "laser_power_measured": (self.sample_power.log.last(now["imaging_laser"].get("wavelength_nm") or 0) or {}).get("measured", "never")}
         if now.get("pinhole"):
             um, airy = now["pinhole"].get("um"), now["pinhole"].get("airy")
-            extra.update(pinhole_um="not known" if um is None else um, pinhole_airy_units="not known" if airy is None else round(airy, 3))
+            extra.update(pinhole_um="not known" if um is None else "none" if um == OUT else um, pinhole_airy_units="not known" if airy is None else round(airy, 3))
         if not cfg["storage"].get("record_nwb") and (own := said(raw_ending(cfg, ".bin"), ".bin")):
             extra["raw_ending"] = own
         extra.update({f"fpga_{k}": v for k, v in self._fpga(cfg).items()})
