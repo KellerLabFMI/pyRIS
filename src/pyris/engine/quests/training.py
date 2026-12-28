@@ -37,7 +37,8 @@ COLAB = f"https://colab.research.google.com/github/KellerLabFMI/pyRIS/blob/maste
 KEPT = REPO_ROOT / "data" / "quest_training.json"  # on this computer: which Python, and whether it trains by itself
 PLACE = Path.home() / "pyris_training" / "programs"  # where Install puts them
 # With exact versions they are found in half a minute; with "at least 3.0" it took seven (2026-12-28), which Google Colab would do each time
-PACKAGES = ("python=3.11", "deeplabcut=3.0.3", "cellpose=3.1.1.3", "pytorch=2.5.1=cuda126*", "onnx=1.18", "onnxruntime", "h5py", "timm", "opencv=4.12.0")
+# jasper: opencv 4.12.0 cannot be loaded with a newer one, though it says so nowhere
+PACKAGES = ("python=3.11", "deeplabcut=3.0.3", "cellpose=3.1.1.3", "pytorch=2.5.1=cuda126*", "onnx=1.18", "onnxruntime", "h5py", "timm", "opencv=4.12.0", "jasper=4.2.8")
 INSTALLERS = ("micromamba", "mamba", "conda")
 LOOK_S = 30.0  # until the answers in the shared folder are counted again
 STATE_S = 2.0  # the same while something is trained, only for how far it is

@@ -408,8 +408,8 @@ def test_the_notebook_trains_what_is_in_the_zip(lab, tmp_path, monkeypatch, wher
     one, two, three, four = steps()
     known = {}
     exec(one.replace('"/content"', repr(str(here))).replace('FROM = "This computer"', f"FROM = {where!r}"), known)
-    exec(two[two.index("def run("):two.index("PYTHON =")], known)
-    known["PYTHON"] = Path(sys.executable)
+    begin, rest = two.index("import os"), two.index("WANTED =")
+    exec(two[begin:rest].replace('HERE / "training" / "bin" / "python"', repr(Path(sys.executable)).replace("WindowsPath", "Path").replace("PosixPath", "Path")), known)
     exec(three, known)
     assert known["FAILED"]  # nobody has allowed the code
     with pytest.raises(SystemExit, match="no new network"):

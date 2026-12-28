@@ -263,7 +263,7 @@ For a lab without a graphics card. The answers go to another computer as one zip
 
 1. **In pyRIS:** *Training*, **Export answers**. The zip has all answered images with their answers, and the networks in use, from which the training goes on.
 2. **Open Colab** on the same page opens the notebook. Press *Runtime*, *Run all*, and choose the zip when it asks for it.
-3. It installs the programs (about 10 minutes), trains each quest once, and downloads `quests_answers_networks.zip`. Keep the page open until then.
+3. It installs the programs (some minutes, about 4 GB), trains each quest once, and downloads `quests_answers_networks.zip`. Keep the page open until then.
 4. **In pyRIS:** **Import zip**. pyRIS shows how good the networks are, and asks. Then all setups use them.
 
 - **The images then lie with Google.** Ask your lab first if that is allowed. What the zip leaves out: see below. At the end, *Runtime*, *Disconnect and delete runtime* takes them away there.
@@ -285,7 +285,7 @@ It needs Linux or Windows with an NVIDIA graphics card, about 20 GB on the disk,
 
    ```
    unzip quests_answers.zip "programs/*"
-   micromamba create -n quests -c conda-forge --override-channels python=3.11 deeplabcut=3.0.3 cellpose=3.1.1.3 "pytorch=2.5.1=cuda126*" onnx=1.18 onnxruntime h5py timm opencv=4.12.0
+   micromamba create -n quests -c conda-forge --override-channels python=3.11 deeplabcut=3.0.3 cellpose=3.1.1.3 "pytorch=2.5.1=cuda126*" onnx=1.18 onnxruntime h5py timm opencv=4.12.0 jasper=4.2.8
    micromamba run -n quests python programs/pyRIS/tools/quests/trainer.py quests_answers.zip
    ```
 
@@ -346,7 +346,7 @@ are trained further from them are in this repository.
 no license. With [micromamba](https://mamba.readthedocs.io/en/latest/installation/micromamba-installation.html), about 3 GB on Windows:
 
 ```
-micromamba create -n quests -c conda-forge --override-channels python=3.11 deeplabcut=3.0.3 cellpose=3.1.1.3 "pytorch=2.5.1=cuda126*" onnx=1.18 onnxruntime h5py timm opencv=4.12.0
+micromamba create -n quests -c conda-forge --override-channels python=3.11 deeplabcut=3.0.3 cellpose=3.1.1.3 "pytorch=2.5.1=cuda126*" onnx=1.18 onnxruntime h5py timm opencv=4.12.0 jasper=4.2.8
 micromamba run -n quests python tools/quests/trainer.py <shared folder>
 ```
 
