@@ -44,7 +44,7 @@ class MachinePanel(QtWidgets.QWidget):
         self.number_field = theme.form_field("Number of the Listener", self.number)
         self.room = QtWidgets.QComboBox()
         self.room.setToolTip("The room of the setup. It sorts the list in the start window")
-        for room, words in machines.ROOMS.items():
+        for room, words in machines.rooms().items():
             self.room.addItem(words, room)
         self.room.addItem("Other", "")
         self.room.setCurrentIndex(max(0, self.room.findData(about.get("room") or "")))

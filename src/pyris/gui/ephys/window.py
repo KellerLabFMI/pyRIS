@@ -192,11 +192,11 @@ def _electrode_sections(cfg: dict) -> list[tuple]:
         ("Movable tetrodes", ("tetrode_drive",), "For tetrodes that are moved by turning screws by hand. pyRIS then has a tab Depth, where each turn is "
          "entered, and saves their depths with every recording.", [
             F(("tetrode_drive", "on"), "Log how far each tetrode is turned", "bool"),
-            F(("tetrode_drive", "tetrodes"), "Tetrodes that can be moved", "number", tip="Offered when the log of a mouse begins"),
-            F(("tetrode_drive", "um_per_turn"), "One turn moves a tetrode by, µm", "number", tip="The pitch of the screws. Offered when the log of a mouse "
+            F(("tetrode_drive", "tetrodes"), "Tetrodes that can be moved", "number", tip="Offered when the log of a subject begins"),
+            F(("tetrode_drive", "um_per_turn"), "One turn moves a tetrode by, µm", "number", tip="The pitch of the screws. Offered when the log of a subject "
               "begins; a log that has begun keeps its own")]),
-        ("Mouse folder", ("mouse_folder", "mouse_folder_local", "mouse_folder_keep_days"), RESTART, [
-            F(("mouse_folder",), "Folder of the mice on the server", tip="With the logs of the tetrodes. Empty: that of the imaging program around this page, "
+        ("Subject folder", ("mouse_folder", "mouse_folder_local", "mouse_folder_keep_days"), RESTART, [
+            F(("mouse_folder",), "Folder of the subjects on the server", tip="With the logs of the tetrodes. Empty: that of the imaging program around this page, "
               "or none"),
             F(("mouse_folder_local",), "Folder on this computer", tip="Everything is written here first and then copied to the server"),
             F(("mouse_folder_keep_days",), "Delete on this computer when not used for", "int", lo=1, hi=3650, suffix=" days")]),

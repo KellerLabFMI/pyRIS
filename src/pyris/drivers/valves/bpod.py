@@ -138,7 +138,7 @@ class BpodValves(Valves):
     wiring = (Wire("bpod.port", "Serial port of the Bpod", "com", hint="As in the device manager, for example COM6"),
               *(Wire(f"valves.{key}.line", f"Output of {words}", "text", needed=False, hint="Bpod/Valve1")
                 for key, words in (("water_a", "the water valve A"), ("water_b", "the water valve B"), ("puff", "the air puff"), ("cue", "the cue"))))
-    note = "Close the Bpod software first: only one program can use the port. Measure each output before a mouse is there."
+    note = "Close the Bpod software first: only one program can use the port. Measure each output before an animal is there."
 
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)

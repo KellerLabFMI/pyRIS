@@ -191,7 +191,7 @@ class FindPanel(theme.Fold):
             words = ("Recommended: Cancel, and press Measure shift first.\n\n"
                      f"The images were not compared here, {shift.far:.0f} µm from where {name} was saved ({off}).")
         else:
-            why = "the mouse was mounted again" if self.engine.mouse.hold else "the tissue, mouse or stage has shifted"
+            why = "the subject was mounted again" if self.engine.mouse.hold else "the tissue, subject or stage has shifted"
             words = (f"Recommended: update {f'all {n} saved locations' if n > 1 else 'the saved location'}.\n\n"
                      f"{name} matches clearly ({100 * shift.score:.0f} %), but {shift.far:.0f} µm from where it was saved ({off}): {why}.")
         return go_on(self, "Update saved locations?", f"{words}\n\nOnly positions change. The original reference images are kept.",

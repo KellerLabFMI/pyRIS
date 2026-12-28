@@ -449,6 +449,12 @@ What is compared, among others:
 
 - and what needs no further hardware: signals, and the other tasks of an NI board as soon as the lab has one.
 
+**Devices and signals of your own:** put a file like those in `devices/` into `pyris/devices/` of the lab-config. It appears in all lists as if it were part of
+pyRIS, for example a signal with the channel name that your analysis looks for. A file with the same name as one of pyRIS comes in its place. It can only use
+drivers that pyRIS has. A file with a mistake is left out, and the start window says why.
+
+**Rooms** of the setups are named in `pyris/rigs/lab.yaml`: `rooms: {rig5: Rig 5}`. **Brain regions** are files, too: see [widefield](widefield.md).
+
 It is only a filter: a device that is chosen already stays. Without a lab-config, or if nothing is known, everything is shown. The list never goes into pyRIS
 itself, which is public.
 
