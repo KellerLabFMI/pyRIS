@@ -14,7 +14,7 @@ from __future__ import annotations
 import threading
 from concurrent.futures import Future
 from dataclasses import dataclass
-from functools import cached_property
+from functools import cached_property, partial
 
 import numpy as np
 
@@ -342,7 +342,7 @@ class Comparer:
             p.add_done_callback(one_done)
         return out
 
-    def refine(self, now, start): return self.job.submit(_compare, refine, now, (start,))
+    def refine(self, now, start, turn: bool = True): return self.job.submit(_compare, partial(refine, turn=turn), now, (start,))
     def likeness(self, halves, at): return self.job.submit(_compare, likeness, halves[0], (halves[1], at))
 
     def close(self) -> None:
