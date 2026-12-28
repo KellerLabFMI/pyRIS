@@ -15,7 +15,7 @@ import pytest
 from pyris import rigs
 from pyris.engine.config import load_config
 from pyris.engine.savefile import read_bytes
-from pyris.engine.vrcontrol import status
+from pyris.engine.vrcontrol import process, status
 from pyris.engine.vrcontrol.calibration import FORWARD, measure
 from pyris.engine.vrcontrol.process import CRASHED, VRControlProcess
 from pyris.engine.vrcontrol.settings import VRCONTROL
@@ -251,3 +251,22 @@ def test_together_or_one_by_one(four):
     w.until(w.buttons["stop_btn"].isEnabled)
     w.buttons["stop_btn"].click()
     assert modes(w) == ["", "", "feedback", ""]  # C is not ticked
+
+
+def test_the_timer_of_windows_is_short_while_the_process_runs(monkeypatch):
+    seen = []
+
+    class Server:
+        def __init__(self, *_):
+            seen.append("made")
+
+        def serve(self):
+            seen.append("serves")
+            raise RuntimeError("it ends with an error")
+
+    monkeypatch.setattr(process, "_Server", Server)
+    monkeypatch.setattr(process, "_high_priority", lambda: None)
+    monkeypatch.setattr(process, "_short_sleeps", seen.append)
+    with pytest.raises(RuntimeError):
+        process._run({}, None)
+    assert seen == [True, "made", "serves", False]

@@ -2291,7 +2291,9 @@ ported; its sensor is (`drivers/ball/rotary_encoder.py`).
 - **Delay**, from the moment a report of the sensor is due until the outputs are set. Measured on a cloud computer (Linux, simulated sensor at 1 kHz,
   window open, partly moved and used, 4 times 25 s each): later than 5 ms were 0.21 % of the reports with the engine in the program of the window and
   0.02 % in its own process; 99.9 % were faster than 4.2 to 9.5 ms before and 2.5 to 3.6 ms now. A bare loop has 2.5 ms on that computer. Single
-  delays of up to 33 ms remain there (97 ms before). Not measured on Windows or with a real sensor.
+  delays of up to 33 ms remain there (97 ms before).
+- **Timer of Windows**: the process of the controller sets it to 1 ms (`_short_sleeps`). Without it NI-VISA wakes only every 10 ms. Measured with a G502 HERO at 1000 reports
+  per second, Windows Server 2016, 5 s each, ball turning: 10 reports at a time every 10 ms without it, about 2 every 2 ms with it, longest 2.5 ms; no report was lost in either.
 - Not run with a real sensor or board: `rigs/rig4-2p-aux/vrcontrol/TODO.md`.
 
 ## Ephys (engine/ephys/, gui/ephys/, drivers/patch/, drivers/electrodes/, drivers/lines/)
