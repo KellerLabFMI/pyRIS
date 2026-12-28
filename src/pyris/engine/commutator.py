@@ -19,6 +19,7 @@ import math
 import threading
 import time
 from collections import deque
+from time import monotonic
 
 from .. import drivers
 from .device import Driver
@@ -213,8 +214,8 @@ class Commutator:
             return
         to = self._at + (-turns if s["reversed"] else turns)
         if not self.device.go(to):
-            self._busy_since = self._busy_since or time.monotonic()
-            if time.monotonic() - self._busy_since > self.BUSY_S:
+            self._busy_since = self._busy_since or monotonic()
+            if monotonic() - self._busy_since > self.BUSY_S:
                 raise RuntimeError(f"it has taken no turn for {self.BUSY_S:g} s")
         else:
             self._busy_since = None
