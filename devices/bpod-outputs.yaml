@@ -1,0 +1,16 @@
+name: Bpod State Machine, outputs
+what: "Valves, lights, BNC and wire outputs of a Bpod State Machine (Sanworks) r0.7 to 2+. What is connected is entered at the setup. The board times each opening"
+kind: valves
+driver: bpod
+automatic: false
+details:
+  Steps of time: "0.1 ms"
+  Firmware: "22 or 23"
+  Connection: "USB"
+limits:
+  - "It opens one output at a time."
+  - "The Bpod software cannot run at the same time, and pyRIS does not run its protocols."
+  - "Its inputs are not read."
+  - "It cannot be the clock of an imaging setup."
+source: https://github.com/sanworks/Bpod_StateMachine_Firmware
+settings: {}

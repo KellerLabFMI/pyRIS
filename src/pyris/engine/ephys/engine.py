@@ -46,7 +46,7 @@ from pathlib import Path
 import numpy as np
 
 from ... import drivers
-from .. import journal, savefile, stackid
+from .. import enforced, journal, savefile, stackid
 from ..auxrec.follower import Follower
 from ..config import START_OUT, resolve_path, rig_name, save_session
 from ..endings import raw_ending
@@ -531,8 +531,8 @@ class EphysEngine(StartsUp):
              "drive": self.drive and self.drive.record()}
         if self.drive and self.drive.on and f["drive"] is None:
             self._msg("The depths of the tetrodes are not in the details of this recording: " + (
-                f"the log of {self.drive.mouse} is open, but the mouse is {self.drive.mouse_of_the_program}." if self.drive.log.begin else
-                "no log of a mouse is open (tab Depth)."), "WARN")
+                f"the log of {self.drive.mouse} is open, but the subject is {self.drive.mouse_of_the_program}." if self.drive.log.begin else
+                "no log of a subject is open (tab Depth)."), "WARN")
         if about["alone"]:
             if (s := self._series) is not None:
                 f["number"], f["file"] = s.began(number)
@@ -957,7 +957,7 @@ class EphysEngine(StartsUp):
             self._looked_for_old = True
             self._complete_old(folder)
         if not self.simulated and self.cfg["started_by"] == "trigger" and self.leader_file is None and not self.host:
-            self._msg("The shared folder of the Main is not known (Settings, Main and Listeners): recordings will only get temporary names.", "WARN")
+            self._msg("The shared folder of the Main is not known (Settings, Main and Aux): recordings will only get temporary names.", "WARN")
         self._ask("settings", {**{k: self.cfg[k] for k in LIVE if k in self.cfg}, "_folder": str(folder), "_records": str(records_folder(self.cfg))})
         self.follower.restart()
         self._protocols, self._leader, self.given, self._longest = [], None, [], 0
@@ -1256,6 +1256,7 @@ class EphysEngine(StartsUp):
         if self.amplifier and channel in (self.cfg["patch"]["vm"], self.cfg["patch"]["im"]):
             raise ValueError("The amplifier tells its gains itself.")
         channels = [{**c, "gain": float(gain)} if c["name"] == channel else c for c in self.cfg["channels"]]
+        enforced.allow(self.cfg, {"channels": channels})
         check({**self.cfg, "channels": channels})
         if self.state == "recording":
             raise ValueError("Not during a recording: one file has one gain.")
@@ -1284,6 +1285,7 @@ class EphysEngine(StartsUp):
             self._apply(sections)
 
     def _apply(self, sections: dict) -> None:
+        enforced.allow(self.cfg, sections)
         if self.amplifier and self.amplifier.told and {"channels", "command"} & set(sections):  # what it tells stays
             channels, command, _ = amplifier.fit({**self.cfg, **sections}, self.amplifier.told)
             sections = {**sections, **{k: v for k, v in (("channels", channels), ("command", command)) if k in sections}}

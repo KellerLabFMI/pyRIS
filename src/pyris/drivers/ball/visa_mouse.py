@@ -1,7 +1,7 @@
 """A USB mouse at the ball, read through NI-VISA (pyvisa) as VR_controller.vi does. It needs the driver for the mouse that
 was made with NI's Driver Wizard: see "Installing mouse sensor driver" in the lab wiki.
 
-Not yet run with a sensor.
+Run with a Logitech G502 HERO. NI-VISA wakes only as often as the timer of Windows: engine/vrcontrol/process.py sets it to 1 ms.
 """
 
 from __future__ import annotations

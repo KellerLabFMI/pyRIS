@@ -1,0 +1,17 @@
+name: Microcontroller, outputs
+what: "Outputs of an Arduino Uno or Mega, Teensy 4, Raspberry Pi Pico or ESP32 with the firmware of pyRIS, for valves, lights or anything else that takes a pulse. What is connected is entered at the setup. The board times each opening"
+kind: valves
+driver: microcontroller
+automatic: false
+details:
+  Outputs: "8, at pins that you choose"
+  Steps of time: "1 µs, 4 µs on an Arduino Uno or Mega"
+  Shortest opening: "10 µs on a Teensy or Pico, 20 µs on an ESP32, 200 µs on an Arduino Uno or Mega"
+  Level: "3.3 V, 5 V on an Arduino Uno or Mega"
+  Connection: "USB"
+limits:
+  - "It cannot be the clock of an imaging setup."
+  - "A pin cannot drive a valve: it needs a transistor or a valve driver."
+  - "An ESP32 is used through USB only, not through Wi-Fi or Bluetooth."
+source: https://github.com/KellerLabFMI/pyRIS/blob/HEAD/docs/microcontrollers.md
+settings: {}

@@ -391,6 +391,7 @@ def _signals(rig: str, start, has_data, pause: float = 0.01, what: str = "signal
     long that something new has come each time."""
     took, app, engines, window = _window(rig)
     engine, window.DRAWN_S = engines[0], 0
+    window.DRAWING = 1.0  # each time, however long it takes
     window.timer.stop()
     end = time.monotonic() + 60
 
@@ -481,6 +482,20 @@ def _records(engine, window) -> bool:
 
 def measure_recorder():
     _signals(_made("recorder", "auxrec"), _listens, _records)
+
+
+def measure_noisy_recorder():
+    """With noise, as every real input has it: a line that is not smooth can take many times as long to draw."""
+    import numpy as np
+    def start(window):
+        latest, noise = window.engine.latest, np.random.default_rng(0).normal(0, 0.05, (200000, 1))
+
+        def noisy(seconds):
+            t, v = latest(seconds)
+            return t, v + noise[:len(v)]
+        window.engine.latest = noisy
+        _listens(window)
+    _signals(_made("noisy-recorder", "auxrec"), start, _records, what="noisy signals")
 
 
 def measure_photometry():

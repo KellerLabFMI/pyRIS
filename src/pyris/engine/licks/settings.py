@@ -16,7 +16,7 @@ WATER = ("water_a", "water_b")
 GIVES = {"": "Nothing", "water_a": "Water A", "water_b": "Water B", "puff": "Air puff"}
 LICKS = {"off": "Not used", "above": "Above the threshold", "below": "Below the threshold", "change": "Away from its mean by more than the threshold"}
 STARTS = {"signal": "A signal at an input", "time": "After a random pause", "none": "No trials, only free licks"}
-DECIDES = {"first": "The first lick decides", "end": "At the end of the window", "always": "Given at once, whatever the mouse does"}
+DECIDES = {"first": "The first lick decides", "end": "At the end of the window", "always": "Given at once, whatever the animal does"}
 
 KIND = {"name": "", "channel": "", "from_v": 0.0, "to_v": 0.0,  # its signal begins when the input enters from_v to to_v
         "share": 1.0,  # with a random pause: how often this kind comes, compared with the others

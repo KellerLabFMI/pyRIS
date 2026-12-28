@@ -11,7 +11,6 @@ checked (`rig.ready`). Computer names are private: they go into the lab's privat
 from __future__ import annotations
 
 import copy
-import functools
 import os
 import re
 import socket
@@ -23,7 +22,7 @@ import yaml
 from . import computer
 from ..drivers import NONE, SIMULATED, catalogue
 from . import lab_shared, labformats, lightpath, profiles, users
-from .config import DEFAULT_CONFIG_PATH, LAB_KEYS, LAB_REPO, _merge, camera_timed, complete, defaults, installed_cameras, kind_of, lab_wide, load_config, private_file, read_rig, read_yaml, setup_id, shared_lab
+from .config import DEFAULT_CONFIG_PATH, LAB_KEYS, LAB_REPO, _merge, camera_timed, complete, defaults, installed_cameras, kind_of, lab_wide, load_config, private_file, read_rig, read_yaml, setup_id, shared_lab, shipped
 from .ephys.device import usual_channels
 from .ephys.settings import of_person
 from .savefile import read_bytes, write_text
@@ -50,7 +49,7 @@ def check_name(name: str, folder: Path) -> str:
         return "Use small letters, digits and single hyphens (at most 40), for example rig5-wf-1c."
     if users.check_name(name):  # it is a folder in users/ too, and Windows does not allow every name
         return users.check_name(name)
-    if (Path(folder) / name).exists():
+    if (Path(folder) / name).exists() or shipped(Path(folder) / name).exists():
         return f"There is already a setup {name}."
     return check_public(name)
 
@@ -172,7 +171,7 @@ def choose(cfg: dict, kind: str, device_id: str) -> None:
         cfg[kind].update(fixed_nm=None, photons=defaults("twophoton")[kind]["photons"])
         cfg["power"]["max_one_photon_mw"] = None
     if kind == "piezo" and not device_id:
-        cfg["piezo"].update(um_per_v=None, more_volts=None)  # of the one that was taken out: another one has to be entered anew
+        cfg["piezo"].update(um_per_v=None, um_per_v_estimate=None, more_volts=None)  # of the one that was taken out: another one has to be entered anew
     if kind in ("piezo", "scanner"):
         complete(cfg)
     if kind in ("scanner", "digitizer"):
@@ -311,7 +310,8 @@ def rig_file(cfg: dict) -> dict:
     of_lab = set(LAB_KEYS) - ({"file_prefix"} if not lab_wide(DEFAULT_CONFIG_PATH) else set())  # a prefix of this setup alone stays in its file
     own = copy.deepcopy({k: v for k, v in cfg.items() if k in base and k != "optics_file" and k not in of_lab})
     for setting in cfg.get("_lab_formats", ()):  # stays in lab-config
-        labformats.put(own, setting, functools.reduce(dict.get, setting.split("."), base))
+        if labformats.has(base, setting):
+            labformats.put(own, setting, labformats.get(base, setting.split(".")))
     out = {"rig": {**cfg["rig"], "computers": []},
            "hardware": {k: v for k, v in cfg["hardware"].items() if k in catalogue.engine_kinds(engine) or v != base["hardware"].get(k)}}
     if "opto" in cfg["hardware"]:
@@ -331,7 +331,7 @@ def rig_file(cfg: dict) -> dict:
 def write(path: Path, cfg: dict, whole: computer.Wanted | None = None) -> None:
     """rig.yaml and TODO.md of this setup. whole: the computer for everything on it, if that is more than this. What is different in the user's settings and profiles stays; what was the same follows."""
     new = rig_file(cfg)
-    before = load_config(path) if path.exists() else None
+    before = load_config(path) if shipped(path).exists() else None
     path.parent.mkdir(parents=True, exist_ok=True)
     name = setup_id(path)
     head = (f"# Setup {name}, made in the start window of pyRIS, which writes this file anew at every change there: no comments here.\n"

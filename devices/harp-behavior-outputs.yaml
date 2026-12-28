@@ -1,0 +1,14 @@
+name: Harp Behavior board, outputs
+what: "The 12 V, digital, LED and PWM outputs of a Harp Behavior board, and servo motors, for valves, lights or anything else that takes a pulse. What is connected is entered at the setup. The board times each opening, but not the motors"
+kind: valves
+driver: harp
+automatic: false
+settings: {}
+details:
+  Connection: "USB, as a COM port"
+  Outputs for valves: "3 with 12 V, at the ports"
+  Length of an opening: "whole ms, at most 65,535"
+limits:
+  - "A servo motor stays where it is if the program is ended by force: the board cannot time its way back."
+  - "Each output has one use: DO0 is also a tone and the triggers of camera 0."
+source: https://harp-tech.org/device.behavior

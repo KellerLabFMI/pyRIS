@@ -93,6 +93,9 @@ TWOPHOTON: dict = {
         "galvo_limit_v": 5.0,
         "shutter_open_ms": 20,  # waited after opening it, and after closing it before the beam stops moving
         "resonant_start_ms": 500,  # until the resonant scanner swings fully, when it is turned on; it then stays on until the program closes
+        # A time series in several files: the scan stops after each file and starts again, so there are no images for about 2 s, and the auxiliary recorder,
+        # which starts with the shutter, makes a file for each. false: no gap, and one auxiliary file for all of them
+        "restart_for_each_file": False,
         "no_frames_s": 3.0,  # without a frame for so long the scan is ended and the shutter closed
         "pixel_clock_out": "",  # two galvos: terminal that gives a pulse for each pixel to the board of the opto laser's scan head
         "opto_line": "",  # digital line to the TTL input of the opto laser; hardware timed, for example port0/line1
@@ -138,6 +141,7 @@ TWOPHOTON: dict = {
     "piezo": {
         "max_layers": 4,
         "um_per_v": None,  # measured at the sample: shows the distance of the layers in µm, and counts against the travel of fine z (piezo.py)
+        "um_per_v_estimate": None,  # nobody has measured it: shown in the Piezo panel as an estimate until um_per_v is entered. Never counted, never written into a recording
         "more_volts": None,  # deeper | higher: where the objective goes with more volts. None: nobody has looked. Then nothing is counted, and the focus finder does not move
         "limit_v": [0.0, 10.0],  # refused outside
         "retrace_lines": 150,  # steady: it goes back within this many lines, the last of a round; steps: it reaches each layer within so many
@@ -151,8 +155,8 @@ TWOPHOTON: dict = {
         "start_delay": 2512,  # samples from the line trigger to the first pixel; brings the two directions in line
         "samples_per_pixel": 4,
         "sample_rate_mhz": 200.0,
-        # The shutter opens when the first frame has come, because without line pulses the y galvo stands still. Frames of so many ms from
-        # the start of the first one are left out meanwhile. 0: the shutter opens before the card starts
+        # The shutter opens when the first frame has come, because without line pulses the y galvo stands still. A live view leaves out the
+        # frames of so many ms from the start of the first one; a recording keeps them, dark as they are. 0: the shutter opens before the card starts
         "dark_ms": 0,
         "startup_delay": None,  # register StartupDelay; None: left as the bitfile has it
         "data_scaling": None,  # the numbers of the FIFO are divided by this before they become 16 bit pixels
@@ -532,10 +536,10 @@ TWOPHOTON: dict = {
         "save_details": False,  # an _acq.json with all details beside each recording
         "frame_details": False,  # stage, power, PMTs and so on for each frame: engine/framelog.py. New setups have it on (newrig.py)
     },
-    "session_info": {"mouse_id": "", "experimenter": "", "experimenters": [], "project": "", "experiment": "",
+    "session_info": {"subject_id": "", "experimenter": "", "experimenters": [], "project": "", "experiment": "",
                      "state": "awake", "notes": ""},
     "display": {
-        "channel_colors": {"ch525": "green", "ch610": "red"},
+        "channel_colors": {"ch525": "grey", "ch610": "grey"},
         "live_during_recording": True,
         "flip_x": False, "flip_y": False,  # left to right, top to bottom: the view only, never the files
         "overlay": False,  # Acquire: the channels on top of each other in one image, each in its own colour

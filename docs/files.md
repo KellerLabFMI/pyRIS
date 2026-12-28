@@ -61,7 +61,7 @@ file_prefix: 'Mouse-'     # Mouse-350012_ch525.wid
 
 - It counts from the next start of pyRIS on, on every computer that reads this lab-config. It then comes before Settings and profiles, where it can no longer
   be changed. A setup with a `file_prefix` in its own private `rig.yaml` keeps that one.
-- Without a lab-config: Settings, *General*, *File name prefix*. Enter the same on the Main and on all Listeners, in each program, otherwise the *Data viewer*
+- Without a lab-config: Settings, *General*, *File name prefix*. Enter the same on the Main and on all Aux computers, in each program, otherwise the *Data viewer*
   does not put their files together.
 - Letters, digits and `-`, at most 30. Not a digit at the end, because the stack ID follows, and no `_` or `.`, because they begin what stands behind the stack ID.
 - Recordings keep their names. The *Data viewer* opens those with any prefix. The stack IDs go on as before.
@@ -96,7 +96,7 @@ its own setting.
 
 ### Recordings on the linked computers
 
-The data viewer also shows what Main and Listeners have saved on their own computers: images, ephys, auxiliary recordings with their trigger channels,
+The data viewer also shows what Main and Aux computers have saved on their own computers: images, ephys, auxiliary recordings with their trigger channels,
 stimulation, behaviour camera. Files with the same stack ID are shown together, whichever computer has them; a channel that both have is taken
 from this one. The programs find each other through the *File with the running stack ID*, which they share already.
 
@@ -222,7 +222,7 @@ Every setup takes its numbers from one folder on the NAS, `stack_id_folder` in t
 
 - **No number twice:** taking a number is creating its file, which the NAS allows only once per name. No lock can be left behind. The file
   says which setup, computer and user took the number, and when.
-- **First number:** 350000 in an empty folder (`stack_id_first`, the same for all setups).
+- **First number:** 350000 in an empty folder (`stack_id_first`, the same for all setups). A lab can enter another one [under `enforce`](setups-and-devices.md#what-to-enforce).
 - **NAS not reachable:** if the folder cannot be reached or does not answer within 15 s, no recording starts. pyRIS does not make the
   folder itself, and there are no spare numbers on the computer yet.
 - **Not used:** a number that was taken but not used stays unused.
@@ -232,7 +232,7 @@ Every setup takes its numbers from one folder on the NAS, `stack_id_folder` in t
 ### For an auxiliary program
 
 A program that records along, a [listener](ephys.md#main-and-listener), finds the stack IDs of the running recording in `current_stackid.json` in the
-[shared folder of the Main](setups-and-devices.md#main-and-listeners-on-several-computers) (`data/shared/<setup>/`), one for each file so far:
+[shared folder of the Main](setups-and-devices.md#main-and-aux-on-several-computers) (`data/shared/<setup>/`), one for each file so far:
 
 ```
 {"stack_ids": [350000, 350001], "recording": "S1-T350000", "setup": "rig1-wf-2c", "file_min": 5.0, "written": "2026-12-22T22:31:04.512+01:00"}
@@ -247,7 +247,7 @@ A program that records along, a [listener](ephys.md#main-and-listener), finds th
 
 ## Backup
 
-On the page *Recordings*, below the list, in the windows of Main and Listeners. It includes the details from the other folder, such as
+On the page *Recordings*, below the list, in the windows of Main and Aux computers. It includes the details from the other folder, such as
 `_stim.csv` and `_estim.csv` with the pulses that were given, in every way of backing up. Choose who makes the backup and which recordings: made today, the last 7 days, all in the save folders, or
 by stack ID (`350012, 350020-350031`).
 
@@ -285,7 +285,7 @@ With a common Lab-Config on a server enter `calliopy_python`: an `.venv` there i
 
 ### Where the recorded data are
 
-`data/recorded_data.json` in the folder of pyRIS lists every program of the setup, Main and Listeners, with all folders it saves into and what is in them. pyRIS keeps it up to date;
+`data/recorded_data.json` in the folder of pyRIS lists every program of the setup, Main and Aux computers, with all folders it saves into and what is in them. pyRIS keeps it up to date;
 *Recorded data…* shows it. This is the one place where Calliopy looks. All files of a recording begin with `file_prefix` and the stack ID, whatever their format. `"here": false` is a
 program on another computer: each computer backs up its own files, because the other one may be recording.
 
@@ -307,13 +307,13 @@ After `primary_backup` and `check_backup` of the lab's MATLAB code.
   Without them the folder is `no_user` or `no_mouse_ID`, and the log warns. If the ePhys is main, the file of the stack ID does not have them.
 - **A mouse of somebody else:** if the backup has the folder of the mouse under another user, the files go there, and the log says so. If several other users have
   a mouse of that name, they go to the user who recorded, with a warning.
-- **All computers of a setup, from any of them:** the button also asks the other computers that belong to the setup (Main and Listeners, see
+- **All computers of a setup, from any of them:** the button also asks the other computers that belong to the setup (Main and Aux computers, see
   [Pages and computers](setups-and-devices.md#pages-and-computers)) to do the same with their files, in the same way (also with Calliopy), and its log shows what they do. Everything with the same stack
   ID comes to the same folder.
   - Each computer copies its own files, when it does not record. pyRIS has to be open there. If it is not, the log says so, and that
     part is done when it is opened within 7 days.
   - They reach each other by small files in `.pyris_backup` in the first folder of `storage_path`, or if Lab-Config has none, in the
-    [shared folder of the Main](setups-and-devices.md#main-and-listeners-on-several-computers). Without either, and for simulated setups, only the computer with the button does something.
+    [shared folder of the Main](setups-and-devices.md#main-and-aux-on-several-computers). Without either, and for simulated setups, only the computer with the button does something.
 - **Images that ended too early:** Check backup compares the size of `.bin` and `.lvd` of each recording in the backup. If the `.bin` is at most 5 times as large,
   but not in all recordings of the same mouse and day, it is an error. The MATLAB code compared the recordings of one experiment, which pyRIS does not know yet
   ([issue 354](https://github.com/KellerLabFMI/pyRIS/issues/354)).
@@ -369,7 +369,7 @@ Such a setup also gets one file of each recording in the format of [Neurodata Wi
 - **Checked before it gets its name:** pyRIS reads it back and compares every original by its [checksum](#checksums). If one differs, there is no file, and pyRIS says so.
 - **The raw files stay,** so a recording may need up to twice the space.
 - **Recording comes first:** nothing is made while something is recorded on this computer. It goes on afterwards, also after a restart.
-- **Listeners:** it waits up to 10 min for their files. What comes later, up to a day, is added: the file is made again.
+- **Aux computers:** it waits up to 10 min for their files. What comes later, up to a day, is added: the file is made again.
 
 ### Photons, fibre photometry and the EEG of people
 

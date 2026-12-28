@@ -68,9 +68,9 @@ class DotLog(QtWidgets.QPlainTextEdit):
             block = block.next()
 
 
-WAYS_HELP = {"explog": "Only recordings that are in the ExpLog, to the user and mouse that it says",
+WAYS_HELP = {"explog": "Only recordings that are in the ExpLog, to the user and subject that it says",
              "calliopy": "All chosen recordings, by Calliopy without the ExpLog",
-             "pyris": "Without Calliopy, by what pyRIS knows of user and mouse. It also takes the place of a Calliopy\nthat has no primary_backup yet, if Lab-Config does not enforce Calliopy"}
+             "pyris": "Without Calliopy, by what pyRIS knows of user and subject. It also takes the place of a Calliopy\nthat has no primary_backup yet, if Lab-Config does not enforce Calliopy"}
 
 
 class BackupPanel(theme.Panel):
@@ -93,7 +93,7 @@ class BackupPanel(theme.Panel):
         self.lab_btn.clicked.connect(self._choose_lab_config)
         self.paths_btn = QtWidgets.QPushButton("Recorded data…")
         self.paths_btn.setProperty("kind", "secondary")
-        self.paths_btn.setToolTip("All folders with recorded data, of Main and Listeners. This is where Calliopy looks")
+        self.paths_btn.setToolTip("All folders with recorded data, of Main and Aux computers. This is where Calliopy looks")
         self.paths_btn.clicked.connect(self._show_paths)
         self.paths: PathsWindow | None = None
         self.which = QtWidgets.QComboBox()
@@ -454,7 +454,7 @@ class PathsPanel(theme.Panel):
 
     def __init__(self):
         super().__init__("Recorded data")
-        words = theme.label("Where Calliopy looks for recordings, of Main and Listeners. Each computer backs up its own.")
+        words = theme.label("Where Calliopy looks for recordings, of Main and Aux computers. Each computer backs up its own.")
         words.setToolTip(f"{data_paths.FILE}\nWritten by pyRIS. Change a folder where it is used: on the page of that recording, or in Settings.")
         self.body.addWidget(words)
         self.table = QtWidgets.QTableWidget()

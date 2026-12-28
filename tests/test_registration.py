@@ -286,10 +286,10 @@ def two_photon(tmp_path, app, **simulation):
     w = TwoPhotonWindow(e)
     w.show()
     until(app, lambda: e.state == "idle")
-    e.session = {"mouse_id": "M1", "state": "awake"}
+    e.session = {"subject_id": "M1", "state": "awake"}
     w.laser.shutter.click()
     w.laser.power._box.setValue(15)
-    w.laser.pmts[0][0].click()  # the other one stays off
+    e.set_pmt(0, True)  # the other one stays off
     e.go({"z_fine": 150.0})
     until(app, lambda: e.links["detector"].state["on"] == [True, False] and e.links["power"].state.get("percent") == 15
           and abs(e.position()["z_fine"] - 150) < 0.1)

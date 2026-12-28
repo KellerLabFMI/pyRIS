@@ -31,7 +31,7 @@ import numpy as np
 
 from .. import drivers
 from .brainalign import Fit, Shot, Stopped, align
-from .config import private_folder, resolve_path, rig_name
+from .config import OWN_SETUPS, REPO_ROOT, private_folder, resolve_path, rig_name
 from .files import write_png16
 from .helpers import recording
 from .journal import commands
@@ -46,12 +46,7 @@ MIN_APART_PX = 20
 ENDING = "_brain.json"
 REGION_MM = 0.2
 
-# The lab's 14 regions: ml, ap in mm
-FOURTEEN = "14 regions"
-REGIONS = {"leftV1": (-3.44, 0.02), "rightV1": (2.91, 0.04), "leftV2am": (-2.17, 0.82), "rightV2am": (1.97, 0.78),
-           "leftRSC": (-0.49, 0.43), "rightRSC": (0.54, 0.43), "leftS1": (-2.19, 2.97), "rightS1": (1.95, 2.97),
-           "leftM1": (-2.11, 4.57), "rightM1": (1.99, 4.49), "leftACC": (-0.61, 4.65), "rightACC": (0.41, 4.63),
-           "leftM2": (-0.51, 6.37), "rightM2": (0.45, 6.37)}
+FOURTEEN = "14 regions"  # the usual set: regions_14 regions.csv in keller-lab-setups/brain-map
 
 
 @dataclass(frozen=True)
@@ -113,6 +108,9 @@ class Placement:
 
 
 # ---------------------------------------------------------------------- the map
+KELLER = REPO_ROOT / OWN_SETUPS / "brain-map"
+
+
 def map_folder() -> Path:
     return private_folder() / "brain-map"
 
@@ -188,25 +186,31 @@ def _smoothed(line: np.ndarray, n: int) -> np.ndarray:
 
 def region_sets() -> list[str]:
     """The names of the sets of regions that this computer has."""
-    return [FOURTEEN, *sorted(p.stem.removeprefix("regions_") for p in map_folder().glob("regions_*.csv"))]
+    names = {p.stem.removeprefix("regions_") for folder in (KELLER, map_folder()) for p in folder.glob("regions_*.csv")}
+    return sorted(names, key=lambda name: (name != FOURTEEN, name))
 
 
 def places_of(name: str, size: float = REGION_MM) -> list[Place]:
-    """The regions of a set. size: of the 14 regions, which have none of their own."""
-    if name == FOURTEEN:
-        return [Place(n, ml, ap, size) for n, (ml, ap) in REGIONS.items()]
+    """The regions of a set. size: of those that have none of their own, as the 14 regions. A file in the lab-config comes in place of one that is here."""
     if name not in region_sets():
+        if name in ("", FOURTEEN):  # there is none on this computer, and nobody has chosen it
+            return []
         raise ValueError(f"There is no set of regions with the name {name}.")
-    out = []
-    with open(map_folder() / f"regions_{name}.csv", encoding="utf-8", newline="") as f:
+    out, file = [], map_folder() / f"regions_{name}.csv"
+    with open(file if file.is_file() else KELLER / file.name, encoding="utf-8", newline="") as f:
         for row in csv.DictReader(f):
             try:
-                out.append(Place(row["name"], float(row["ml_mm"]), float(row["ap_mm"]), float(row["size_mm"]), row["shape"]))
-            except (KeyError, TypeError, ValueError):
+                out.append(Place(row["name"], float(row["ml_mm"]), float(row["ap_mm"]), float(row["size_mm"].strip() or size), row["shape"]))
+            except (KeyError, TypeError, AttributeError, ValueError):
                 raise ValueError(f"regions_{name}.csv: not a region: {dict(row)}") from None
             if out[-1].shape not in ("circle", "square"):
                 raise ValueError(f"regions_{name}.csv: {out[-1].name} is neither a circle nor a square")
     return out
+
+
+def has_sizes(name: str) -> bool:
+    """Does each region of the set have its size? If not, it is chosen in the window."""
+    return places_of(name, 1) == places_of(name, 2)
 
 
 def on_sensor(places, at: Placement) -> list[dict]:
@@ -302,7 +306,7 @@ class BrainMap:
     @property
     def applies(self) -> bool:
         """It is of the mouse that is there now, as far as is known."""
-        return self.placement is not None and (not self.mouse or self.mouse.lower() == self.e.session.get("mouse_id", "").lower())
+        return self.placement is not None and (not self.mouse or self.mouse.lower() == self.e.session.get("subject_id", "").lower())
 
     def place(self, placement: Placement, mouse: str = "", channel: str = "") -> None:
         """Marked by hand."""
@@ -340,7 +344,7 @@ class BrainMap:
         """What the recording that starts now gets. None: there is no map, or it is that of another mouse."""
         if self._record is None:
             return None
-        mouse = self.e.session.get("mouse_id", "")
+        mouse = self.e.session.get("subject_id", "")
         if self.applies:
             self.mouse = mouse
         else:

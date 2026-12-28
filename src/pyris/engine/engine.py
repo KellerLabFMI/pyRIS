@@ -695,7 +695,7 @@ class Engine(StartsUp):
                                 0.0 if on else delay / rate, 0.0 if on else width / rate)
         try:
             self.led_link.ask(light)
-            self._wait_for(lambda job: self.led_link.armed(), "The Listener did not get the LEDs ready.")
+            self._wait_for(lambda job: self.led_link.armed(), "The Aux computer did not get the LEDs ready.")
         except Exception as error:
             if self.job is not None and not self.job.get("stop_requested"):
                 self.job["error"] = str(error)
@@ -965,7 +965,7 @@ class Engine(StartsUp):
     def _new_files(self, cfg, chans, given: int | None = None) -> tuple[int, dict]:
         """The next stack ID and the file names for it. A number whose files already exist (test numbers in a
         folder that has some) is passed over: recorded data is never written over. given: the one that another program has taken."""
-        info = {"setup": rig_name(cfg), "experimenter": self.session.get("experimenter", ""), "mouse": self.session.get("mouse_id", "")}
+        info = {"setup": rig_name(cfg), "experimenter": self.session.get("experimenter", ""), "mouse": self.session.get("subject_id", "")}
         raw_ending(cfg, ".wid")  # one that cannot be used is refused before a number is taken
         while True:
             stack = given if given is not None else stackid.take_next(cfg, self.test_numbers, info)
@@ -1632,7 +1632,7 @@ class Engine(StartsUp):
             "base": names["base"], "folder": str(names["folder"]), "started": meta["started"],
             "duration_s": meta["duration_s"], "channels": [e["suffix"] for e in job["channels"]],
             "frames": min((c["written"] for c in summary["channels"].values()), default=0),
-            "frames_planned": part["frames"], "mouse": meta["session"].get("mouse_id", ""),
+            "frames_planned": part["frames"], "mouse": meta["session"].get("subject_id", ""),
             "status": "Problem" if problems else "Saved" if job["channels"] else "No images", "problems": problems})
         self.notes.sign_out(cfg, part["stack"], names["base"], [names["folder"], names["records"], *(camera_folder(cfg, e["camera"]) for e in job["channels"])],
                             problems, self.test_numbers, started=meta["started"], seconds=meta["duration_s"])
@@ -1754,7 +1754,7 @@ class Engine(StartsUp):
             self._require_light()
         self._require_devices(())
         if self.leds_apart and leds is not None and any(leds.values() if isinstance(leds, dict) else leds):
-            raise RuntimeError("The LEDs are switched by the Listener: they cannot be tested by hand from here. Use Live with one channel.")
+            raise RuntimeError("The LEDs are switched by the Aux computer: they cannot be tested by hand from here. Use Live with one channel.")
         if self.confocal is not None and leds is not None and (on := [j for j, v in (leds.items() if isinstance(leds, dict) else enumerate(leds)) if v]):
             self.confocal.require(on)
         d = {}
@@ -2177,7 +2177,7 @@ class Engine(StartsUp):
         if self.confocal is not None:
             steps += self.confocal.shutdown_steps()
         if self.led_link is not None:
-            steps.append(("LEDs on the Listener", lambda item: self.led_link.close() or "The Listener was told that they are not needed any more"))
+            steps.append(("LEDs on the Aux computer", lambda item: self.led_link.close() or "The Aux computer was told that they are not needed any more"))
         if self.has_opto:
             steps.append(("Opto laser", self._end_laser))
         if self.led_sources:
@@ -2186,7 +2186,7 @@ class Engine(StartsUp):
                   for i in self.installed]
         steps.append(("Data viewer", lambda item: self.player.shutdown() or "Files closed"))
         if self.brain.has_folders:
-            steps.append(("Mouse folder", lambda item: self.brain.close()))
+            steps.append(("Subject folder", lambda item: self.brain.close()))
         if self.compressors:
             steps.append(("Compression", lambda item: self._end_compression(item, c.restart)))
         c.work(*steps, ("Processes and memory", self._end_processes))

@@ -424,7 +424,7 @@ def test_line_on_the_auxiliary_board(tmp_path):
         w.stim.select("opto")
         app.processEvents()
         view = w.stim.views["opto"]
-        assert w.opto is None and "on Listener 1: control it there" in view.elsewhere.text() and not view.controls.isVisible()
+        assert w.opto is None and "on Aux: control it there" in view.elsewhere.text() and not view.controls.isVisible()
         w.show_page("Acquire")
         app.processEvents()
         assert w.laser.opto is None  # nor does the laser panel have controls
@@ -432,7 +432,7 @@ def test_line_on_the_auxiliary_board(tmp_path):
         assert e.plan()[1].pulses is None
         assert "auxiliary computer" in e.opto_pulses(e.plan()[0], e.opto_plan)[1][0]
         light(e)
-        e.session = {"mouse_id": "M1"}
+        e.session = {"subject_id": "M1"}
         e.start_recording()
         end = time.time() + 20
         while (e.last_result is None or e.state != "idle") and time.time() < end:
@@ -481,7 +481,7 @@ def test_the_page(tmp_path, head):
         assert done(), w.problem_text()
     try:
         w.show()
-        e.session = {"mouse_id": "M1"}
+        e.session = {"subject_id": "M1"}
         until(lambda: e.state == "idle")
         light(e)
         o = w.opto
@@ -512,7 +512,7 @@ def test_the_page(tmp_path, head):
         o._redraw()
         assert all(np.array_equal(p._frame, np.maximum.reduce([f for _, f in s])) for p, s in zip(o.images, o._stacks))
         o.channel.setCurrentIndex(1)
-        assert a.img.isVisible() and not b.img.isVisible()
+        assert a.img.isVisible() and not b.img.isVisible() and a.color == "grey"
         until(lambda: w.rec_btn.isEnabled())
         w.rec_btn.click()
         until(lambda: e.last_result is not None and e.state == "idle")

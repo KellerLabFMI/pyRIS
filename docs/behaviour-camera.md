@@ -6,7 +6,7 @@ Their values are saved beside the images. Once they have proved good enough, [th
 It needs no graphics card, and is meant for the computer that has the camera, most likely that of the auxiliary recorder.
 
 It takes the place of the LabVIEW program eye_monitor. **It has not run with a real camera yet**: eye_monitor stays in use until the
-[list](../rigs/behaviour-camera/TODO.md) is done.
+[list](../keller-lab-setups/rigs/behaviour-camera/TODO.md) is done.
 
 ![Behaviour camera while recording](screenshots/behaviour_camera.png)
 

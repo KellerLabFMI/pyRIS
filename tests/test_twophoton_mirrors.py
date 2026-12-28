@@ -16,7 +16,7 @@ from test_twophoton_engine import details, light, make  # noqa: E402
 from pyris import drivers, rigs  # noqa: E402
 from pyris.drivers import catalogue  # noqa: E402
 from pyris.engine import newrig  # noqa: E402
-from pyris.engine.config import load_config  # noqa: E402
+from pyris.engine.config import load_config, shipped  # noqa: E402
 from pyris.engine.opto import StimEvent  # noqa: E402
 from pyris.engine.twophoton import flicker  # noqa: E402
 from pyris.engine.twophoton.binfile import BinReader, read_ini  # noqa: E402
@@ -465,5 +465,5 @@ def test_settings_show_what_the_setup_can_have(tmp_path):
 
 def test_rig_files_name_what_they_have():
     for name in ("rig2-2p", "rig4-2p"):
-        data = yaml.safe_load((rigs.RIG_FOLDER / name / "rig.yaml").read_text(encoding="utf-8"))
+        data = yaml.safe_load(shipped(rigs.RIG_FOLDER / name / "rig.yaml").read_text(encoding="utf-8"))
         assert data["scan"]["mirror_types"] == [RESONANT]

@@ -35,7 +35,7 @@ AUXREC: dict = {
         "analog_in": "simulated",  # ni | labjack | mcc | ced | simulated
         "pulse_out": "simulated",  # ni | simulated: the lines of the stimulation. Opened only when a module of the Stim page is armed
         "sound_out": "simulated",  # ni-pci-6738 | ni | simulated: the sound card. Opened only when sound is armed
-        "valves": "simulated",  # ni | harp-behavior-valves | microcontroller | labjack | mcc | bpod | simulated: water and air puffs of the training. Opened only when the training starts or a valve is tested
+        "valves": "simulated",  # ni | harp-behavior-outputs | microcontroller | labjack | mcc | bpod | simulated: water and air puffs of the training. Opened only when the training starts or a valve is tested
         "exchange": "none",  # bonsai | simulated | none: another program that gets and gives values and events, see bonsai
         "behaviour_board": "none",  # harp | microcontroller | simulated | none: a board with a clock of its own, whose inputs become traces, see harp and microcontroller
         "led_switch": "none",  # ni | simulated | none: see led_switch
@@ -116,7 +116,7 @@ AUXREC: dict = {
         "visual": {"channel": "", "from_v": 0.25, "to_v": 10.0},
         "mismatch": {"channel": "", "from_v": 0.5, "to_v": 1.5},  # 1 V: the perturbation that halts the visual flow
     },
-    # Names that are not in devices/signal-*.yaml and were entered in the window: they stay in its list of names.
+    # Names that are not in keller-lab-setups/devices/signal-*.yaml and were entered in the window: they stay in its list of names.
     "own_signals": [],  # {name, values, key, description}
     "trigger": {
         "channel": "shutter",  # name in the file of the channel whose signal starts and ends a recording

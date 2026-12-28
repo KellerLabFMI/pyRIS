@@ -64,9 +64,9 @@ def sign(seen: Look, password: str, admins: tuple[Admin, ...] | None = None, ane
 
 
 def to_trust(folder: Path) -> Look:
-    """The lab-config that this computer is to trust from now on. Whoever switches it on compares the fingerprint of its admins with that of another computer."""
+    """The lab-config that this computer is to trust from now on, and to take from this folder only. Whoever switches it on compares the fingerprint of its admins with that of another computer."""
     try:
-        return look(folder, alone=True)
+        return look(lab_trust.real(folder), alone=True)
     except NotSigned as error:
         raise ValueError(f"An admin has to sign lab-config first. {error}") from None
 

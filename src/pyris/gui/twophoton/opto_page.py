@@ -184,11 +184,16 @@ class OptoPage(OptoTab):
         e, out = self.engine, []
         for k, suffix in enumerate(e.channels):
             p = ImagePanel(pmt_name(e.cfg, k), (e.sensor.width, e.sensor.height), corner_thumbnail=not out, kind="int16")
-            p.set_channel(suffix, theme.channel_color(e.cfg, suffix))
+            p.set_channel(suffix, theme.together_color(e.cfg, suffix))
             if out:
                 p.lay_over(out[0])
             out.append(p)
         return out
+
+    def show_colors(self):
+        of = theme.together_color if self.channel.currentData() is None else theme.channel_color
+        for p in self.images:
+            p.set_color(of(self.engine.cfg, p.channel))
 
     # ------------------------------------------------------------ plan
     def _whole(self):
@@ -243,6 +248,7 @@ class OptoPage(OptoTab):
         only = self.channel.currentData()
         for k, p in enumerate(self.images):
             p.img.setVisible(only in (None, k))
+        self.show_colors()
 
     def _place(self, shape):
         self._placing = shape

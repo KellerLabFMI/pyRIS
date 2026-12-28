@@ -139,9 +139,9 @@ Only one LED, on during the whole recording: Channels, *Single channel*, choose 
 no exposure output, and it also works with small boards such as USB-6001 and USB-6009, which cannot switch LEDs with the frames. With one camera
 for several LEDs the file has the suffix of the LED, for example `ch405`.
 
-**The LEDs are at the Listener.** If the board of the Main cannot switch LEDs with the frames, the board of a Listener can: Settings, *LEDs are switched by*
-(`board.leds_by`). The exposure output of the camera and the LEDs are then connected to the Listener's board. pyRIS must be open on the Listener; if it is not,
-imaging does not start and says why. While it images, the Listener compares the light of every exposure with its channel, and the Main tells what did not fit.
+**The LEDs are at the Aux computer.** If the board of the Main cannot switch LEDs with the frames, the board of an Aux computer can: Settings, *LEDs are switched by*
+(`board.leds_by`). The exposure output of the camera and the LEDs are then connected to the Aux computer's board. pyRIS must be open on the Aux computer; if it is not,
+imaging does not start and says why. While it images, the Aux computer compares the light of every exposure with its channel, and the Main tells what did not fit.
 
 ## Brain areas
 
@@ -164,7 +164,7 @@ vessels, and moves the points with them. It takes about a second. Look whether t
 changes nothing; then mark the points by hand. The first day counts only for the setup on which it was saved.
 
 - **Regions:** 14 regions of the lab, with a diameter in mm. More sets are files in the lab's private settings,
-  `pyris/brain-map/regions_<name>.csv`.
+  `pyris/brain-map/regions_<name>.csv`. If `size_mm` is empty there, the diameter is chosen in the window.
 - **Outlines of the areas** are not part of pyRIS, because their terms (Allen Institute) do not allow it. They are in the private settings, too. Without
   them everything else works.
 - **Two cameras:** the map is drawn at the same pixels of both. The points hold for the camera on whose image they were marked.

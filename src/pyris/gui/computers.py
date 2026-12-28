@@ -62,7 +62,7 @@ class ComputersPart(QtWidgets.QWidget):
         self.cfg[stream] = {**{k: None for k in old if k not in new}, **new}  # None: also if the settings of the setup have it
         try:
             save_overrides(self.cfg, {stream: dict(self.cfg[stream])})
-        except OSError as error:
+        except (OSError, ValueError) as error:
             self.cfg[stream] = old
             self.load()
             self.note.set("error", f"It could not be saved: {error}")

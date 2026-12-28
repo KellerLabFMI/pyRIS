@@ -16,7 +16,7 @@ from pyris.drivers.exchange import bonsai as driver
 from pyris.engine.auxrec import sidefile
 from pyris.engine.auxrec.engine import AuxRecEngine
 from pyris.engine.auxrec.outside import address
-from pyris.engine.config import REPO_ROOT, load_config
+from pyris.engine.config import REPO_ROOT, load_config, shipped
 from pyris.engine.triggers import osc
 from pyris.engine.triggers.live import Hub, hub
 from pyris.engine.triggers.outside import EVENT_HIGH, MOST_NAMES, Inlet
@@ -339,7 +339,7 @@ def test_no_setup_of_the_lab_has_them(name):
     for path in rig.units.values() or [rig.path]:
         cfg = load_config(path)
         assert {cfg["hardware"].get(k, "none") for k in ("exchange", "behaviour_board")} == {"none"}
-        assert not str(cfg["hardware"].get("valves", "")).startswith("harp") and "harp" not in path.read_text(encoding="utf-8").lower()
+        assert not str(cfg["hardware"].get("valves", "")).startswith("harp") and "harp" not in shipped(path).read_text(encoding="utf-8").lower()
         assert not {str(cfg["hardware"].get(k, "")).split("-")[0] for k in ("valves", "analog_in")} & {"microcontroller", "labjack", "mcc", "ced", "bpod"}
 
 
@@ -353,12 +353,12 @@ def test_the_settings_of_both_only_where_they_are(tmp_path):
     cfg.update(save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0, _path=str(tmp_path / "rig.yaml"))
     assert not {BONSAI, HARP, HARP_OUT, MICRO, OTHER} & {s[0] for s in sections(cfg)}  # a setup without them does not even show their settings
     cfg["hardware"].update(exchange="simulated", behaviour_board="simulated")
-    assert HARP_OUT not in {s[0] for s in sections(cfg)} and HARP_OUT in {s[0] for s in sections({**cfg, "hardware": {**cfg["hardware"], "valves": "harp-behavior-valves"}})}
+    assert HARP_OUT not in {s[0] for s in sections(cfg)} and HARP_OUT in {s[0] for s in sections({**cfg, "hardware": {**cfg["hardware"], "valves": "harp-behavior-outputs"}})}
 
     def names(**hardware):
         return {s[0] for s in sections({**cfg, "hardware": {**cfg["hardware"], "behaviour_board": "none", **hardware}})} & {HARP, HARP_OUT, MICRO, OTHER}
-    assert names(behaviour_board="microcontroller-inputs") == names(valves="microcontroller-valves") == {MICRO}
-    assert names(valves="bpod-valves") == names(analog_in="labjack-inputs") == names(analog_in="ced-inputs") == names(valves="mcc") == {OTHER} and names(valves="ni") == set()
+    assert names(behaviour_board="microcontroller-inputs") == names(valves="microcontroller-outputs") == {MICRO}
+    assert names(valves="bpod-outputs") == names(analog_in="labjack-inputs") == names(analog_in="ced-inputs") == names(valves="mcc") == {OTHER} and names(valves="ni") == set()
     w = AuxRecWindow(AuxRecEngine(cfg))
     try:
         w.show()
@@ -371,9 +371,9 @@ def test_the_settings_of_both_only_where_they_are(tmp_path):
         with pytest.raises(ValueError, match="DO0 has two uses"):
             w._check({**cfg, "harp": two})
         with pytest.raises(ValueError, match="more than the 30 mA"):
-            w._check({**cfg, "hardware": {**cfg["hardware"], "valves": "harp-behavior-valves"}, "harp": {**cfg["harp"], "led0_ma": 50}})
+            w._check({**cfg, "hardware": {**cfg["hardware"], "valves": "harp-behavior-outputs"}, "harp": {**cfg["harp"], "led0_ma": 50}})
         with pytest.raises(ValueError, match="enter the pin"):
-            w._check({**cfg, "hardware": {**cfg["hardware"], "valves": "microcontroller-valves"}, "microcontroller": {**cfg["microcontroller"], "patterns": "5: fast"}})
+            w._check({**cfg, "hardware": {**cfg["hardware"], "valves": "microcontroller-outputs"}, "microcontroller": {**cfg["microcontroller"], "patterns": "5: fast"}})
     finally:
         w._may_close = True
         w.close()

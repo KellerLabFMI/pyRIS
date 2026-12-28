@@ -22,7 +22,7 @@ from ...engine.optics import load_optics
 from ...engine.twophoton.devices import locked
 from ...engine.twophoton.scan import layer_names
 from ...engine.twophoton.settings import check_channels, pmt_name
-from .. import computers, pages_part, shared_part, theme
+from .. import computers, lab_lock, pages_part, shared_part, theme
 from ..auxrec.page import AuxRecPage
 from ..behaviour.page import BehaviourPage
 from ..base_window import BaseWindow
@@ -441,6 +441,7 @@ class TwoPhotonWindow(BaseWindow):
         self.folder.editingFinished.connect(self._folder_changed)
         v.addWidget(theme.label("Save folder"))
         v.addLayout(theme.folder_row(self.folder, self._browse))
+        lab_lock.folder(self.cfg, self.folder)
         self.folder_watch = FolderWatch()
         self.folder_free = theme.Status(short=True)
         v.addWidget(self.folder_free)
@@ -477,7 +478,7 @@ class TwoPhotonWindow(BaseWindow):
     def _params(self):
         self.scan_box.store()
         self.acq.store()
-        self.cfg["save_folder"] = self.folder.text()
+        self._store_folder()
 
     def _settings_changed(self):
         """Anything on the Acquire page: what it gives, and what is wrong with it."""
@@ -585,8 +586,12 @@ class TwoPhotonWindow(BaseWindow):
             self.folder.setText(d)
             self._folder_changed()
 
+    def _store_folder(self):
+        if not self.folder.isReadOnly():
+            self.cfg["save_folder"] = self.folder.text()
+
     def _folder_changed(self):
-        self.cfg["save_folder"] = self.folder.text()
+        self._store_folder()
         self._disk_t = 0.0
 
     def _display_settings_changed(self):
@@ -715,13 +720,23 @@ class TwoPhotonWindow(BaseWindow):
         for k, p in enumerate(self.panels):
             p.set_mark(f"Not saving: {pmt_name(self.cfg, k)}" if off[k] else "" if any(off) else None)
 
+    def _over_each_other(self) -> bool:
+        return self.overlay_btn.isChecked() and self.overlay_btn.isEnabled()
+
+    def _show_colors(self) -> None:
+        """Of the live images. Grey only while nothing else lies on them: neither another channel nor the reference."""
+        of = theme.together_color if self._over_each_other() or self.find.over.isChecked() else theme.channel_color
+        for p in self.panels:
+            p.show_color(of(self.cfg, p.channel))
+
     def _apply_show(self, *_):
         """The channels side by side or in one image; side by side while fewer than two of them are recorded."""
         self.cfg["display"]["overlay"] = self.overlay_btn.isChecked()  # comes back with the second channel
         self.overlay_btn.setEnabled(len(self.engine.saved_channels) > 1 and not self.find.over.isChecked())
-        over = self.overlay_btn.isChecked() and self.overlay_btn.isEnabled()
+        over = self._over_each_other()
         for p in self.panels[1:]:
             p.lay_over(self.panels[0]) if over else p.take_back()
+        self._show_colors()
         wide = over and not self.detach.is_out(self.panels[0])  # in its own window it has the space there
         self.panels[0].put_image(self.over_box if wide else None)  # below it colour and contrast of every channel
         self.middle.setStretchFactor(self.over_box, int(wide))
@@ -731,9 +746,10 @@ class TwoPhotonWindow(BaseWindow):
             self.thumb.feed_from(next((p for p in self.panels if self.save_boxes[p.channel].isChecked()), self.panels[0]), self.panels)
 
     def _update_colors(self):
-        for p in self.panels:
-            p.show_color(theme.channel_color(self.cfg, p.channel))
-        for p in (self.opto.images if self.opto else []) + self._psf_images():
+        self._show_colors()
+        if self.opto:
+            self.opto.show_colors()
+        for p in self._psf_images():
             p.set_color(theme.channel_color(self.cfg, p.channel))
         self.playback.update_colors()
 
@@ -870,12 +886,12 @@ class TwoPhotonWindow(BaseWindow):
                 self.engine.stop()  # nothing waits in the GUI thread: _tick starts the recording once Live has stopped
                 self._record_pending = {"asked": asked, "stack": stack}
                 return
-            if not asked and not self.engine.session.get("mouse_id"):
-                box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No mouse",
-                                            "No mouse is chosen, so this recording will have no animal ID. Record anyway?",
+            if not asked and not self.engine.session.get("subject_id"):
+                box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No subject",
+                                            "No subject is chosen: nothing in this recording will say whose it is. Record anyway?",
                                             parent=self)
                 go = box.addButton("Record anyway", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
-                box.addButton("Choose a mouse", QtWidgets.QMessageBox.ButtonRole.RejectRole)
+                box.addButton("Choose a subject", QtWidgets.QMessageBox.ButtonRole.RejectRole)
                 box.exec()
                 if box.clickedButton() is not go:
                     self.mouse.id.setFocus()
@@ -1026,7 +1042,7 @@ class TwoPhotonWindow(BaseWindow):
         n, saved = self._rec_frames, self.frames_saved()
         self.progress.setValue(saved)
         self.f_frames.setText(f"{saved:,} / {n:,}")
-        self.f_queue.setText(f"{self.engine.progress.get('queue', 0)} frames")
+        self.f_queue.setText(f"{self.engine.progress.get('queue', 0)} frames" + (", live view paused" if self.engine.progress.get("behind") else ""))
         self.f_dropped.setText(f"{self.engine.progress.get('lost', 0):,} frames")
         job = self.engine.job
         part = f" (file {sum(bool(p['started']) for p in job['parts'])} of {self._rec_files})" if self._rec_files > 1 else ""

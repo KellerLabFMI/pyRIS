@@ -155,7 +155,7 @@ class Finder(StageJob):
     def _other_files(self) -> list:
         """Other recordings of the same mouse and day, in records_folder. `kept` says which file: it has a reference image."""
         if self.file.get("place") is not None or not self._key(self.file)[0]:
-            return []  # without a mouse ID they could be of any mouse
+            return []  # without a subject ID they could be of any mouse
         path, out = self.file["path"], []
         found = records_of_day(records_folder(self.e.cfg), datetime.date.fromisoformat(self.file["saved"][:10]), "*_rois.json")
         for p in sorted(found, key=lambda p: p.name):
