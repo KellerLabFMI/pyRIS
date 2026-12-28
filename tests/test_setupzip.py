@@ -266,7 +266,7 @@ def test_a_stricter_limit_is_taken_over(folder, tmp_path):
     assert load_config(folder / "other-wf/rig.yaml")["laser"][name] == value / 2
 
 
-@pytest.mark.parametrize("name", ["../evil/rig.yaml", "/abs/rig.yaml", "a/../../rig.yaml", "a/run.py", "a\\b/rig.yaml", "a/b/c/d/rig.yaml", "A B/rig.yaml", "x/settings.yaml", "x/TODO.md"])
+@pytest.mark.parametrize("name", ["../evil/rig.yaml", "/abs/rig.yaml", "a/../../rig.yaml", "a/run.py", "a\\b/rig.yaml", "a/b/rig.yaml", "a/b/c/d/rig.yaml", "A B/rig.yaml", "x/settings.yaml", "x/TODO.md"])
 def test_other_files_are_never_written(folder, tmp_path, name):
     bundle = setupzip.read(zipped(tmp_path, {"other-wf/rig.yaml": rig_of(folder), name: "rig: {}\n"}))
     assert list(bundle.files) == ["other-wf/rig.yaml"] and bundle.left
@@ -309,9 +309,9 @@ def test_the_list_of_what_is_missing_has_only_names_of_settings(folder, tmp_path
 def test_a_user_with_the_name_of_a_setting(folder, monkeypatch):
     a_setup(folder)
     monkeypatch.setattr(newrig, "host", lambda: "simultaneous")
-    (users.LOCAL / "aux").mkdir(parents=True)
-    hide = setupzip._hide({"simultaneous", "aux"})
-    assert hide("simultaneous") == "simultaneous" and hide("aux") == "aux" and hide("LED of aux") == "LED of (private)"
+    (users.LOCAL / "main").mkdir(parents=True)
+    hide = setupzip._hide({"simultaneous", "main"})
+    assert hide("simultaneous") == "simultaneous" and hide("main") == "main" and hide("LED of main") == "LED of (private)"
 
 
 def test_settings_of_a_network_camera():
