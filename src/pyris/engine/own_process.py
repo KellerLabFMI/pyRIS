@@ -13,7 +13,7 @@ import os
 import sys
 from pathlib import Path
 
-MODULES = ("pyris.engine.auxrec.last_resort", "pyris.engine.human.sources")  # each has main(*arguments), all of them text
+MODULES = ("pyris.engine.auxrec.last_resort", "pyris.engine.human.sources", "pyris.engine.quests.parcel")  # each has main(*arguments), all of them text
 ROOT = Path(__file__).resolve().parents[3]  # the folder of pyRIS, as REPO_ROOT in config.py, which would load much more
 SAID, SAID_MB = "without_command_line.txt", 5  # in logs/
 WINDOW = "PYRIS_ALONE_WINDOW"  # environment: one more, the window for a recording that goes on alone (alone.py), set by main.py

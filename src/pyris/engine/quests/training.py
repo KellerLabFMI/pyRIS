@@ -26,7 +26,7 @@ from collections import Counter, deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .. import helpers
+from .. import helpers, own_process
 from ..config import REPO_ROOT
 from ..savefile import write_bytes
 from . import files, networks, own, parcel, sources, turns
@@ -379,10 +379,10 @@ class Training:
             self._peek(*more)
         elif what == "export":
             kind, file = more
-            self._start(what, "", [sys.executable, "-m", parcel.__name__, kind, str(self.folder), file], {**os.environ, "PYTHONUTF8": "1"})
+            self._start(what, "", own_process.command(parcel.__name__, kind, self.folder, file), {**os.environ, "PYTHONUTF8": "1"})
         elif what == "import":
             (file, *how), self._mark = more, uuid.uuid4().hex[:12]
-            self._start(what, "", [sys.executable, "-m", parcel.__name__, "open", file, str(self.folder), "--mark", self._mark, *how], {**os.environ, "PYTHONUTF8": "1"})
+            self._start(what, "", own_process.command(parcel.__name__, "open", file, self.folder, "--mark", self._mark, *how), {**os.environ, "PYTHONUTF8": "1"})
         elif what == "tidy":
             for left in self.folder.glob(f".zip_{more[0]}_*"):
                 shutil.rmtree(left, ignore_errors=True)

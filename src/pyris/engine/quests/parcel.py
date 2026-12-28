@@ -24,6 +24,7 @@ import os
 import pickletools
 import re
 import shutil
+import sys
 import tempfile
 import time
 import zipfile
@@ -490,7 +491,7 @@ def in_words(about: dict, file=None) -> str:
     return f"{images} answered image{'s' * (images != 1)} of {n}{size}"
 
 
-def main(arguments=None) -> int:
+def main(*arguments) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("do", choices=(ANSWERS, NETWORKS, "open"))
     p.add_argument("source", type=Path)
@@ -498,7 +499,9 @@ def main(arguments=None) -> int:
     p.add_argument("--games", nargs="+", metavar="GAME")
     p.add_argument("--replace", action="store_true")
     p.add_argument("--mark", default="", help=argparse.SUPPRESS)
-    a = p.parse_args(arguments)
+    a = p.parse_args(arguments or None)
+    if hasattr(sys.stdout, "reconfigure"):  # a packed pyRIS on Windows writes in the alphabet of the computer, and a quest may have any name
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     from ..compression import _set_low_priority
     _set_low_priority()
 
