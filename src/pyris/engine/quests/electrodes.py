@@ -30,7 +30,7 @@ class Place:
     a: complex  # position in the image, from the corner of the first pixel = a * z + b, z in mm: x to the side, y to the back
     b: complex
     seen: int
-    off: float  # mm, median
+    off: float  # mm, median, of the search: what the limit is for, not how well each ROI lies
 
 
 @lru_cache(maxsize=1)
@@ -168,4 +168,12 @@ def _best(v: np.ndarray, at: np.ndarray, stop, step) -> tuple[int, float, comple
             now = int(ok.sum()), float(np.median(off[ok]) / abs(a)), a, b - a * middle
             if (now[0], -now[1]) > (found[0], -found[1]):
                 found = now
+    if found[0]:  # the smallest median may leave a few of them beside their ROI: last of all, all count alike
+        _, _, a, b = found
+        b = b + a * middle
+        c = _discs(smooth, a * z + b, abs(a), zero)
+        ok = np.isfinite(c) & (np.abs(a * z + b - c) < 0.2 * abs(a))
+        if ok.sum() >= found[0]:
+            a, b = _fitted(z[ok], c[ok])
+            found = *found[:2], a, b - a * middle  # whether it is a probe is told by the numbers before
     return found
