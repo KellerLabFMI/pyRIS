@@ -5610,3 +5610,148 @@ date,pull request,commit,fixed version,measurement,unit,before,now,fixed
 2026-12-28,797,654493d,b33e8dc9,lines of a two-photon recording compared,ms,3051,3044,
 2026-12-28,797,654493d,b33e8dc9,lines of 20 images put in line,ms,59.98,60.64,
 2026-12-28,797,654493d,b33e8dc9,one file with 2 million photons,ms,1657,1629,
+2026-12-28,802,0108530,b33e8dc9,open rig1-wf-2c,s,1.921,1.891,1.638
+2026-12-28,802,0108530,b33e8dc9,memory rig1-wf-2c,MB,208.3,208.3,191.6
+2026-12-28,802,0108530,b33e8dc9,all pages rig1-wf-2c,s,1.505,1.447,1.37
+2026-12-28,802,0108530,b33e8dc9,open rig1-wf-2c-aux,s,2.531,2.557,2.32
+2026-12-28,802,0108530,b33e8dc9,memory rig1-wf-2c-aux,MB,251.5,251.7,238.1
+2026-12-28,802,0108530,b33e8dc9,all pages rig1-wf-2c-aux,s,4.846,4.835,4.082
+2026-12-28,802,0108530,b33e8dc9,open three-cameras,s,1.786,1.774,1.455
+2026-12-28,802,0108530,b33e8dc9,live images three-cameras,ms,11.38,11.59,11.22
+2026-12-28,802,0108530,b33e8dc9,memory three-cameras,MB,276.9,276.9,251.8
+2026-12-28,802,0108530,b33e8dc9,all pages three-cameras,s,1.824,1.887,1.83
+2026-12-28,802,0108530,b33e8dc9,open behaviour,s,0.935,0.8944,0.8502
+2026-12-28,802,0108530,b33e8dc9,live images behaviour,ms,5.176,5.163,5.033
+2026-12-28,802,0108530,b33e8dc9,points of an image behaviour,ms,2.916,2.928,2.589
+2026-12-28,802,0108530,b33e8dc9,memory behaviour,MB,187.5,187.4,177
+2026-12-28,802,0108530,b33e8dc9,all pages behaviour,s,0.9656,0.9699,0.9659
+2026-12-28,802,0108530,b33e8dc9,open fiber,s,1.457,1.438,1.335
+2026-12-28,802,0108530,b33e8dc9,live signals fiber,ms,6.415,6.738,6.251
+2026-12-28,802,0108530,b33e8dc9,memory fiber,MB,244.1,243.5,224.4
+2026-12-28,802,0108530,b33e8dc9,all pages fiber,s,1.49,1.533,1.463
+2026-12-28,802,0108530,b33e8dc9,open human-eeg,s,1.321,1.358,
+2026-12-28,802,0108530,b33e8dc9,live signals human-eeg,ms,2.545,2.64,
+2026-12-28,802,0108530,b33e8dc9,memory human-eeg,MB,190.4,190.6,
+2026-12-28,802,0108530,b33e8dc9,all pages human-eeg,s,0.9436,0.957,
+2026-12-28,802,0108530,b33e8dc9,open patch-clamp,s,1.626,1.69,1.484
+2026-12-28,802,0108530,b33e8dc9,live signals patch-clamp,ms,9.562,9.381,9.403
+2026-12-28,802,0108530,b33e8dc9,memory patch-clamp,MB,205.7,205.7,194
+2026-12-28,802,0108530,b33e8dc9,all pages patch-clamp,s,1.105,1.088,1.122
+2026-12-28,802,0108530,b33e8dc9,open photometry,s,1.149,1.145,1.047
+2026-12-28,802,0108530,b33e8dc9,live signals photometry,ms,2.922,2.798,2.901
+2026-12-28,802,0108530,b33e8dc9,memory photometry,MB,189.6,189.6,178.8
+2026-12-28,802,0108530,b33e8dc9,all pages photometry,s,1.348,1.344,1.36
+2026-12-28,802,0108530,b33e8dc9,open data viewer,s,0.764,0.7762,0.7043
+2026-12-28,802,0108530,b33e8dc9,open Train models,s,0.7201,0.7135,0.7564
+2026-12-28,802,0108530,b33e8dc9,"lifetimes of a file, 20 images",ms,515.4,517.1,
+2026-12-28,802,0108530,b33e8dc9,lifetime of each pixel,ms,2.437,2.426,
+2026-12-28,802,0108530,b33e8dc9,"closed loop, 2 s, spikes of a tetrode",ms,254.1,252.2,256.3
+2026-12-28,802,0108530,b33e8dc9,"closed loop, 2 s, strength of a band",ms,98.43,97.37,98.16
+2026-12-28,802,0108530,b33e8dc9,"closed loop, 2 s, phase",ms,362.5,360,362.8
+2026-12-28,802,0108530,b33e8dc9,"miniscope, background of 20 images",ms,150.8,149.8,152.5
+2026-12-28,802,0108530,b33e8dc9,"photometry, two lights apart for 30 s",ms,30.45,30.74,30.73
+2026-12-28,802,0108530,b33e8dc9,"read 1 s of 256 electrodes, SpikeGadgets",ms,24.18,23.93,23.84
+2026-12-28,802,0108530,b33e8dc9,"read 1 s of 64 electrodes, ONIX",ms,239.4,241.3,
+2026-12-28,802,0108530,b33e8dc9,"MEMS mirror, 20 images from analog inputs",ms,34.22,32.07,31.94
+2026-12-28,802,0108530,b33e8dc9,"Estimate spikes, 60000 frames",ms,31.97,32.05,31.91
+2026-12-28,802,0108530,b33e8dc9,"mean response to 300 stimuli, 10 ROIs",ms,11.48,11.44,11.69
+2026-12-28,802,0108530,b33e8dc9,"miniscope, corrected copy of 80 images",ms,199.3,202.2,159.5
+2026-12-28,802,0108530,b33e8dc9,compress 100 frames,ms,308.5,312.2,312.4
+2026-12-28,802,0108530,b33e8dc9,open rig2-2p,s,1.69,1.691,1.412
+2026-12-28,802,0108530,b33e8dc9,memory rig2-2p,MB,251,251.2,230.2
+2026-12-28,802,0108530,b33e8dc9,all pages rig2-2p,s,1.638,1.635,1.561
+2026-12-28,802,0108530,b33e8dc9,start to logo,s,0.4043,0.3975,0.3799
+2026-12-28,802,0108530,b33e8dc9,start to choice of user,s,1.351,1.339,1.332
+2026-12-28,802,0108530,b33e8dc9,start to window,s,2.674,2.686,2.457
+2026-12-28,802,0108530,b33e8dc9,open two-photon,s,1.377,1.361,1.227
+2026-12-28,802,0108530,b33e8dc9,live images two-photon,ms,6.701,6.67,6.843
+2026-12-28,802,0108530,b33e8dc9,memory two-photon,MB,267.3,267.8,244.3
+2026-12-28,802,0108530,b33e8dc9,all pages two-photon,s,1.699,1.695,1.654
+2026-12-28,802,0108530,b33e8dc9,live view: image on the screen after,ms,28.34,29.25,28.55
+2026-12-28,802,0108530,b33e8dc9,live view: 95 % of the images after,ms,48.22,50.32,45.97
+2026-12-28,802,0108530,b33e8dc9,live view while recording .wid: image on the screen after,ms,34.88,35.69,32.36
+2026-12-28,802,0108530,b33e8dc9,live view while recording .wid: 95 % of the images after,ms,59.06,58.7,59.46
+2026-12-28,802,0108530,b33e8dc9,live view while recording .nwb: image on the screen after,ms,35.12,35.94,
+2026-12-28,802,0108530,b33e8dc9,live view while recording .nwb: 95 % of the images after,ms,58.82,58.08,
+2026-12-28,802,0108530,b33e8dc9,open miniscope,s,1.253,1.194,1.162
+2026-12-28,802,0108530,b33e8dc9,live images miniscope,ms,6.775,6.722,6.18
+2026-12-28,802,0108530,b33e8dc9,memory miniscope,MB,243,242.7,224.9
+2026-12-28,802,0108530,b33e8dc9,all pages miniscope,s,0.9548,0.9606,0.918
+2026-12-28,802,0108530,b33e8dc9,"virtual reality for a person, 12000 pictures",ms,50.74,50.47,
+2026-12-28,802,0108530,b33e8dc9,its plan,ms,0.7151,0.716,
+2026-12-28,802,0108530,b33e8dc9,open recorder,s,0.7992,0.8015,0.724
+2026-12-28,802,0108530,b33e8dc9,live signals recorder,ms,1.041,1.039,1.285
+2026-12-28,802,0108530,b33e8dc9,memory recorder,MB,176.6,176.7,164.1
+2026-12-28,802,0108530,b33e8dc9,all pages recorder,s,1.12,1.129,1.122
+2026-12-28,802,0108530,b33e8dc9,open vr,s,0.603,0.6071,0.5544
+2026-12-28,802,0108530,b33e8dc9,memory vr,MB,154.5,154.6,144.7
+2026-12-28,802,0108530,b33e8dc9,all pages vr,s,0.8095,0.815,0.8146
+2026-12-28,802,0108530,b33e8dc9,"Find reference, one image",ms,635.8,630.2,636.4
+2026-12-28,802,0108530,b33e8dc9,write 10 s .lvd,ms,84.87,86.18,80.44
+2026-12-28,802,0108530,b33e8dc9,write 10 s of 64 electrodes,ms,417.2,408.4,392.3
+2026-12-28,802,0108530,b33e8dc9,24 fibres in 100 frames,ms,43.05,43.18,43.32
+2026-12-28,802,0108530,b33e8dc9,"distortion of a MEMS mirror, 20 images",ms,154.3,152.3,154.2
+2026-12-28,802,0108530,b33e8dc9,"arena, 60 images",ms,515.5,516.9,517
+2026-12-28,802,0108530,b33e8dc9,"read 1 s of 256 electrodes, Intan through RHX",ms,25.82,25.96,
+2026-12-28,802,0108530,b33e8dc9,read 20 images of an AlazarTech card,ms,347.5,359.4,
+2026-12-28,802,0108530,b33e8dc9,"AlazarTech card, 0.1 s of laser pulses",ms,29.85,29.89,
+2026-12-28,802,0108530,b33e8dc9,cells by their activity,ms,296.8,302.4,300.2
+2026-12-28,802,0108530,b33e8dc9,"find the grid of the slide, MEMS mirror",ms,147.7,145.3,149
+2026-12-28,802,0108530,b33e8dc9,one file for a recording,ms,912.7,911.3,917.5
+2026-12-28,802,0108530,b33e8dc9,open rig1-wf-1c-4x,s,4.429,4.421,3.633
+2026-12-28,802,0108530,b33e8dc9,memory rig1-wf-1c-4x,MB,335.8,336.1,302.1
+2026-12-28,802,0108530,b33e8dc9,open widefield,s,1.467,1.526,1.249
+2026-12-28,802,0108530,b33e8dc9,live images widefield,ms,10.8,11.22,10.78
+2026-12-28,802,0108530,b33e8dc9,memory widefield,MB,273,272.6,249.3
+2026-12-28,802,0108530,b33e8dc9,all pages widefield,s,1.734,1.726,1.681
+2026-12-28,802,0108530,b33e8dc9,open two-photon-miniscope,s,1.671,1.639,1.509
+2026-12-28,802,0108530,b33e8dc9,live images two-photon-miniscope,ms,8.424,8.549,8.061
+2026-12-28,802,0108530,b33e8dc9,memory two-photon-miniscope,MB,261.9,262.3,240.3
+2026-12-28,802,0108530,b33e8dc9,all pages two-photon-miniscope,s,2.345,2.277,2.194
+2026-12-28,802,0108530,b33e8dc9,tracking: points after,ms,21.12,20.78,19.22
+2026-12-28,802,0108530,b33e8dc9,tracking: 95 % of the points after,ms,27.51,28.05,27.49
+2026-12-28,802,0108530,b33e8dc9,tracking: from one followed image to the next,ms,33.33,33.47,33.47
+2026-12-28,802,0108530,b33e8dc9,tracking while recording .wid: points after,ms,34.4,34.21,32.19
+2026-12-28,802,0108530,b33e8dc9,tracking while recording .wid: 95 % of the points after,ms,46.87,45.42,44.38
+2026-12-28,802,0108530,b33e8dc9,tracking while recording .wid: from one followed image to the next,ms,33.06,33.06,33.06
+2026-12-28,802,0108530,b33e8dc9,tracking while recording .nwb: points after,ms,34.45,37.1,
+2026-12-28,802,0108530,b33e8dc9,tracking while recording .nwb: 95 % of the points after,ms,44.22,53.86,
+2026-12-28,802,0108530,b33e8dc9,tracking while recording .nwb: from one followed image to the next,ms,33.06,33.2,
+2026-12-28,802,0108530,b33e8dc9,open electrodes,s,1.566,1.577,1.423
+2026-12-28,802,0108530,b33e8dc9,live signals electrodes,ms,22.23,22.27,21.05
+2026-12-28,802,0108530,b33e8dc9,memory electrodes,MB,215.8,215.6,203.1
+2026-12-28,802,0108530,b33e8dc9,all pages electrodes,s,1.104,1.102,1.191
+2026-12-28,802,0108530,b33e8dc9,open neuropixels,s,2.108,2.045,1.767
+2026-12-28,802,0108530,b33e8dc9,live signals neuropixels,ms,52.27,52.18,51.83
+2026-12-28,802,0108530,b33e8dc9,memory neuropixels,MB,434.2,434.2,420.9
+2026-12-28,802,0108530,b33e8dc9,all pages neuropixels,s,0.9987,0.9801,0.9684
+2026-12-28,802,0108530,b33e8dc9,open noisy-recorder,s,0.9756,0.9564,0.854
+2026-12-28,802,0108530,b33e8dc9,live noisy signals noisy-recorder,ms,1.759,1.692,30.7
+2026-12-28,802,0108530,b33e8dc9,memory noisy-recorder,MB,180.6,180.4,170.3
+2026-12-28,802,0108530,b33e8dc9,all pages noisy-recorder,s,1.297,1.288,1.292
+2026-12-28,802,0108530,b33e8dc9,open vr-controller,s,0.7169,0.7126,0.6401
+2026-12-28,802,0108530,b33e8dc9,memory vr-controller,MB,157.8,157.7,147
+2026-12-28,802,0108530,b33e8dc9,all pages vr-controller,s,0.9518,0.9496,0.9389
+2026-12-28,802,0108530,b33e8dc9,write 100 frames .wid,ms,53.24,55.83,51.82
+2026-12-28,802,0108530,b33e8dc9,write 200 frames .bin,ms,33,35.06,32.56
+2026-12-28,802,0108530,b33e8dc9,"Playback, open",ms,2.695,2.648,2.433
+2026-12-28,802,0108530,b33e8dc9,"Playback, 20 frames",ms,17.07,18.66,18.84
+2026-12-28,802,0108530,b33e8dc9,"Playback, 20 frames from anywhere",ms,17.89,18.74,18.12
+2026-12-28,802,0108530,b33e8dc9,"Playback, trace of a ROI",ms,2.306,2.34,2.312
+2026-12-28,802,0108530,b33e8dc9,write 100 frames .nwb,ms,49.42,48.19,
+2026-12-28,802,0108530,b33e8dc9,"Playback of .nwb, open",ms,3.243,2.736,
+2026-12-28,802,0108530,b33e8dc9,"Playback of .nwb, 20 frames",ms,16.4,17.07,
+2026-12-28,802,0108530,b33e8dc9,"Playback of .nwb, 20 frames from anywhere",ms,15.47,18.16,
+2026-12-28,802,0108530,b33e8dc9,"Playback of .nwb, trace of a ROI",ms,2.85,2.827,
+2026-12-28,802,0108530,b33e8dc9,output of the board for 10 s,ms,24.72,24.5,24.66
+2026-12-28,802,0108530,b33e8dc9,"Register, 20 images",ms,153,156.7,140.1
+2026-12-28,802,0108530,b33e8dc9,"average lines and frames, 40 frames",ms,72.86,72.16,72.15
+2026-12-28,802,0108530,b33e8dc9,read 1 s of a Neuropixels probe,ms,31.43,31.18,31.25
+2026-12-28,802,0108530,b33e8dc9,"read 1 s of 256 electrodes, Blackrock",ms,47.03,46.47,
+2026-12-28,802,0108530,b33e8dc9,"two galvos, 20 images from analog inputs",ms,171,171,170.3
+2026-12-28,802,0108530,b33e8dc9,"FLIR camera, 10 images",ms,29.67,29.7,
+2026-12-28,802,0108530,b33e8dc9,"Hologram, one view",ms,51.49,51.18,50.68
+2026-12-28,802,0108530,b33e8dc9,"Deconvolve, 5 rounds",ms,563.4,571.7,585.4
+2026-12-28,802,0108530,b33e8dc9,lines of a two-photon recording compared,ms,2892,2894,
+2026-12-28,802,0108530,b33e8dc9,lines of 20 images put in line,ms,56.36,56.64,
+2026-12-28,802,0108530,b33e8dc9,one file with 2 million photons,ms,1442,1412,
