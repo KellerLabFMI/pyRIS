@@ -219,6 +219,20 @@ def _candidates(cfg: dict, kind: str) -> list[tuple]:
     raise ValueError(f"hardware.{kind}: there is no device or driver called {choice!r}.")
 
 
+def each_stage(cfg: dict) -> list[dict]:
+    """The settings of each controller that moves the stage, as if it were the only one: one, or with one for fine z alone (stage.z_device) two."""
+    z = (cfg.get("stage") or {}).get("z_device")
+    if not z or is_simulated(cfg, "stage"):
+        return [cfg]
+    first, second = copy.deepcopy(cfg), copy.deepcopy(cfg)
+    for c, own in ((first, lambda a: a != "z_fine"), (second, lambda a: a == "z_fine")):
+        c["stage"].update(z_device="", z_com_port="", axes={a: x if own(a) else {**x, "motor": None} for a, x in c["stage"]["axes"].items()})
+    second["stage"]["com_port"] = cfg["stage"]["z_com_port"]
+    second["hardware"]["stage"] = z
+    second["_devices"] = {k: v for k, v in (cfg.get("_devices") or {}).items() if k != "stage"}
+    return [first, second]
+
+
 def untested(cfg: dict) -> dict:
     """Kind -> name of the devices that this setup uses and pyRIS has never run (no `tried: true` in their file). Not the simulated ones."""
     out = {}
@@ -237,6 +251,9 @@ def untested(cfg: dict) -> dict:
         lasers = [devices()[i] for light in cfg["lights"] if (i := light.get("device")) in devices()]
         if new := list(dict.fromkeys(d.name for d in lasers if not d.tried)):
             out["laser"] = ", ".join(new)
+    for z in each_stage(cfg)[1:] if "stage" in kinds(cfg) else ():
+        if name := untested(z).get("stage"):
+            out["stage"] = ", ".join(dict.fromkeys((*filter(None, [out.get("stage")]), name)))
     used = {led["driver"] for led in cfg.get("leds") or [] if led.get("driver") and "board" in kinds(cfg) and not is_simulated(cfg, "board")}
     used -= {d.driver for d in devices("led").values() if d.tried}
     if used:
@@ -298,6 +315,10 @@ def fixed_settings(cfg: dict) -> dict:
 def connect(cfg: dict, kind: str, index: int = 0, **links):
     """Open the device that the rig file asks for. Returns (driver object, what its open() gave, device id or "").
     With 'auto' the defined devices are tried one after the other. RuntimeError with the reasons if none opens."""
+    if kind == "stage" and len(each_stage(cfg)) > 1:
+        from .two_stages import TwoStages
+        dev = TwoStages(cfg, **links)
+        return dev, dev.open(), dev.first
     problems = []
     for d, driver in _candidates(cfg, kind):
         cls = load(kind, driver)

@@ -237,14 +237,19 @@ def _lights(bench, scope, comps, leds):
 def two_photon(cfg: dict, optics: dict, nm: float) -> tuple[list[dict], list[str]]:
     """nm: of the imaging laser, 0 if not known."""
     from .twophoton import optics as tp
+    from .twophoton.settings import photons
     scope, dyes = om.microscope(optics), om.all_dyes(cfg, optics)
     paths = tp.light_paths(cfg, scope)
     comps, channels = paths.components, tp.channels(cfg)
     bench = _Bench(scope)
     reflects = scope.get("main_use", "reflect") == "reflect"  # what the primary dichroic does with the emission
     d = np.zeros(3) if reflects else np.array((-65.0, 0, -65.0))  # the way from tube lens to pupil keeps its length without the mirror
-    bench.add("laser", (-289, -80, 118) + d, AWAY, str((cfg.get("imaging_laser") or {}).get("name") or "Imaging laser"), ("nm",) if nm else (),
-              nm=nm or 930, size=4)
+    light = cfg.get("imaging_laser") or {}
+    three = photons(cfg) == 3
+    source = bench.add("laser", (-289, -80, 118) + d, AWAY, str(light.get("name") or "Imaging laser"), ("nm",) if nm else (),
+                       nm=nm or (1300 if three else 930), size=4)
+    if three:
+        source["photons"] = 3
     head = rays.scan_head(bench.elements, (-289, 0, 118) + d, AWAY)
     if (cfg.get("scan") or {}).get("mirrors", "resonant_galvo") == "resonant_galvo":
         head[0]["name"], head[1]["name"] = "Resonant scanner", "Galvo"

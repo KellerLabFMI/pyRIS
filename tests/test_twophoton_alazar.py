@@ -9,6 +9,7 @@ import pytest
 
 from nidaqmx_checked import Task
 from pyris import drivers
+from pyris.drivers import alazar_card
 from pyris.drivers.digitizer import alazar
 from pyris.engine.twophoton import flicker
 from pyris.engine.twophoton.scan import make_plan
@@ -125,7 +126,7 @@ def scene(lines=40, pixels=100):
 
 
 def opened(monkeypatch, cfg, card):
-    monkeypatch.setattr(alazar, "_library", lambda: card)
+    monkeypatch.setattr(alazar_card, "_library", lambda: card)
     d = alazar.Alazar(cfg)
     d.open()
     return d

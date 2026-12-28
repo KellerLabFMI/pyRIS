@@ -9,7 +9,7 @@ import re
 
 from PySide6 import QtCore, QtWidgets
 
-from ..drivers import catalogue, choices, devices, drivers, fixed_settings
+from ..drivers import catalogue, choices, devices, drivers, fixed_settings, named
 from ..engine import labformats, newrig, nwb
 from ..engine.config import (LAB_REPO, START_OUT, camera_modes, complete, defaults, has_opto, installed_cameras, line_time_us, prefix_problem, save_overrides,
                              top_count, usual_mode)
@@ -290,6 +290,14 @@ def volumes(cfg: dict) -> list[tuple]:
             _Field(("splitter", "names"), "Names of the left or upper, and of the right or lower image", "list")])]
 
 
+def where_the_laser_is(cfg) -> list:
+    """The imaging laser: at a serial port, or behind a program of its maker in the network."""
+    return [_Field(("imaging_laser", "serial"), "Serial number"),
+            _Field(("imaging_laser", "address"), "Computer with its program", tip="Its address in the network. Empty: this computer"),
+            _Field(("imaging_laser", "channel"), "Number of its output", "int", lo=1, hi=8)] if named(cfg, "imaging_laser").network else [
+            _Field(("imaging_laser", "com_port"), "Serial port"), _Field(("imaging_laser", "baud"), "Baud rate", "int")]
+
+
 def confocal(cfg) -> list:
     """Sections of a setup with a spinning disk or with a pulsed laser as the light."""
     has = {k for k in ("disk", "imaging_laser", "power") if cfg["hardware"].get(k, "none") != "none"}
@@ -310,7 +318,7 @@ def confocal(cfg) -> list:
     if has & {"imaging_laser", "power"}:
         fields = [_Field(("hardware", k), words, "choice", kind[k]) for k, words in (("imaging_laser", "Laser"), ("power", "Power control")) if k in has]
         if "imaging_laser" in has:
-            fields += [_Field(("imaging_laser", "name"), "Name"), _Field(("imaging_laser", "com_port"), "Serial port"),
+            fields += [_Field(("imaging_laser", "name"), "Name"), *where_the_laser_is(cfg),
                        _Field(("imaging_laser", "min_nm"), "Shortest wavelength (nm)", "number"),
                        _Field(("imaging_laser", "max_nm"), "Longest wavelength (nm)", "number"),
                        _Field(("imaging_laser", "fixed_nm"), "Wavelength of a laser that has only one (nm)", "number"),

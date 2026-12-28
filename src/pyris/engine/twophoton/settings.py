@@ -63,6 +63,7 @@ TWOPHOTON: dict = {
         "mirror_types": ["resonant_galvo", "galvo_galvo", "mems"],  # what the scan head of this setup can be; others are refused
         "pixel_us": 2.0,  # two galvos: time for a pixel, until acquisition.pixel_us is chosen
         "turn_us": 200.0,  # two galvos: to turn round at the end of each line, where nothing is recorded
+        "turn_recorded_percent": 0,  # but for this share of it, at most 80: a line is shorter then, and its outer pixels get more light than those in the middle
         "mirror_lag_us": 100.0,  # two galvos: by so much they follow their voltage late; brings the two directions in line
         "resonance_hz": 12000,  # 12000 or 8000: lines are recorded in both directions, so twice as many per second
         "pixels": 750,  # of the full field
@@ -161,6 +162,11 @@ TWOPHOTON: dict = {
         "inputs": ["", ""],  # one per detector, for example ai0
         "input_range_v": 10.0,  # + and -
         "input_rate_mhz": 1.0,  # samples of each input; those of a pixel are averaged
+        # Lasers with few pulses, as for three photons: one sample for each pulse, and the mirrors on the same clock (drivers/ni_laser_clock.py)
+        "clock": "board",  # board: the inputs run at input_rate_mhz | laser: at imaging_laser.pulse_mhz, given by the laser itself. Two galvos only
+        "clock_in": "",  # terminal with one TTL pulse for each pulse of light, for example /Dev1/PFI0
+        "clock_counters": ["", ""],  # two free counters of the board: the first one delays the pulses, the second one counts them
+        "clock_delay_us": 0.1,  # from the edge of that TTL pulse to the sample: where the signal of the detector is highest
         "polarity": None,  # 1: more light gives a higher voltage. -1: a lower one
         "buffer_s": 2.0,
     },
@@ -178,12 +184,17 @@ TWOPHOTON: dict = {
         "counter": "",  # of the same board: makes the line clock, which also triggers the card
         "delay_us": 0.0,  # from the pulse to the first tick of the line clock; the pulse has to come when the mirror turns round
         "delay_counter": "",  # needed for it
+        # Two galvos and a laser with few pulses: a record for each pulse (drivers/digitizer/alazar_pulses.py)
+        "card_rate_mhz": None,  # samples of the card. digitizer.sample_rate_mhz is then the rate of the pulses
+        "signal_from_ns": 100.0, "signal_ns": 100.0,  # the time with the light, after the trigger
+        "background_ns": 50.0,  # the mean of so long before it is taken away. 0: nothing
     },
     "detectors": [  # one per channel
         {"name": "PMT 1", "gain_line": "", "on_line": "", "default_percent": 50.0,
+         "by_hand": "",  # of a detector that pyRIS does not set: what somebody has set at its supply, for the files
          "com_port": "", "lowest_v": None, "highest_v": None,  # of silicon detectors: their supply, and its voltages at a gain of 0 and 100 %
          "gate_line": "", "gate_closed": ""},  # of a PMT with a gate (gate.py): digital line, and at which level it sees nothing: high | low
-        {"name": "PMT 2", "gain_line": "", "on_line": "", "default_percent": 50.0, "com_port": "", "lowest_v": None, "highest_v": None, "gate_line": "", "gate_closed": ""},
+        {"name": "PMT 2", "gain_line": "", "on_line": "", "default_percent": 50.0, "by_hand": "", "com_port": "", "lowest_v": None, "highest_v": None, "gate_line": "", "gate_closed": ""},
     ],
     "detector": {
         "volts_at_100": 1.0,  # as in Iris
@@ -197,7 +208,13 @@ TWOPHOTON: dict = {
         "name": "Tuneable laser",
         "com_port": "",
         "baud": 9600,
+        "address": "",  # of a laser that is reached over the network: the computer with its maker's program. Empty: this one
+        "serial": "",  # and its serial number, which that program shows
+        "channel": 1,  # and which of its outputs
         "fixed_nm": None,  # wavelength of a laser that pyRIS does not talk to
+        "photons": 2,  # how many of them excite a molecule at a time: 2 | 3. For the Optics page and the size of the focus
+        "pulse_mhz": None,  # pulses of light per µs that reach the sample, behind a pulse picker. For the energy of a pulse, and digitizer.clock
+        "attenuation_um": None,  # depth over which the light that reaches the focus falls to 1/e, for its energy there. None: not estimated
         "min_nm": 690,
         "max_nm": 1040,
         "shutter_line": "",  # a shutter in the beam of such a laser. Empty: pyRIS can neither move nor see its shutter
@@ -210,6 +227,8 @@ TWOPHOTON: dict = {
         "max_percent": 100.0,  # of the light that the modulator lets through at most; refused above
         "max_power_mw": 75.0,  # at the sample; refused above, once it was measured (Laser power page) or mw_at_full is entered
         "mw_at_full": {},  # {wavelength in nm: mW at the sample at 100 %}, measured. Not needed with the Laser power page
+        "max_pulse_nj": None,  # energy of a pulse at the surface of the sample; refused above. None: only the limit in mW
+        "max_focus_nj": None,  # the same at the focus, estimated from its depth; refused above. None: no such limit
         "zero_deg": None,  # rotation stage: angle of the half-wave plate with the least light
         "counts_per_deg": None,
         "motor": 1,
@@ -236,6 +255,7 @@ TWOPHOTON: dict = {
         "curve": "sine",
         "mw_at_full": None,  # at the sample with the most light, measured
         "max_power_mw": 75.0,  # refused above
+        "pulse_mhz": None, "max_pulse_nj": None,  # as those of the imaging laser
     },
     "stage": {
         "name": "Stage",
@@ -247,6 +267,9 @@ TWOPHOTON: dict = {
         "shared_line": None,
         # counts of the encoder and steps of the motor per µm (rotation: per degree): the position is read in counts and moves are ordered in steps, which
         # are not alike (Iris: x 2 and 25.6). And the travel that is allowed. z is depth: larger is deeper.
+        # Fine z on a controller of its own: that controller (a name in devices/) and its port. Empty: one controller has all axes
+        "z_device": "",
+        "z_com_port": "",
         "axes": {a: {"motor": None, "counts": None, "steps": None, "invert": False, "min": None, "max": None}
                  for a in ("x", "y", "z_fine", "z_coarse", "rotation")},
         "tolerance": 1.0,  # µm: a go-to has arrived
@@ -374,6 +397,7 @@ TWOPHOTON: dict = {
         "to_percent": 100.0,
         "step_percent": 5.0,
         "sensor_max_mw": None,  # the most that the sensor takes: the measurement ends before it
+        "sensor_nm": None,  # [lowest, highest] wavelength that the sensor measures, for a meter that is not connected and does not tell it
         "settle_s": 2.0,  # after each step; a thermal sensor is slow
         "readings": 10,  # averaged at each step
     },
@@ -550,6 +574,21 @@ TWOPHOTON: dict = {
         "moves_px": 0,  # how far the animal moves (to try the registration of the live images)
     },
 }
+
+
+def photons(cfg: dict) -> int:
+    """How many photons of the imaging laser excite a molecule at a time."""
+    n = (cfg.get("imaging_laser") or {}).get("photons", 2)
+    if n not in (2, 3):
+        raise ValueError(f"imaging_laser.photons has to be 2 or 3, not {n!r}.")
+    return n
+
+
+def many_photons(cfg: dict) -> str:
+    """For what is on the screen."""
+    return "Three-photon" if photons(cfg) == 3 else "Two-photon"
+
+
 KINDS = ("scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "laser")
 
 

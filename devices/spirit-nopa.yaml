@@ -1,0 +1,17 @@
+# Data sheet of Spectra-Physics: Spirit-NOPA-VISIR, idler 1200 to 2500 nm, pumped by a Spirit at up to 1 MHz. No public commands were found.
+name: Spectra-Physics Spirit-NOPA
+what: "Tuneable amplifier for three-photon imaging, 1200 to 2500 nm, set in the maker's program: enter the wavelength that it is set to"
+kind: imaging_laser
+driver: fixed
+automatic: false
+settings:
+  imaging_laser:
+    name: Spirit-NOPA
+    photons: 3
+details:
+  Wavelength: "1200 to 2500 nm (idler)"
+  Pulses: "up to 1 MHz"
+limits:
+  - "Few pulses, so each one is strong: enter the highest energy of a pulse at the sample, and read the detectors with its pulses."
+  - "Run by hand: pyRIS cannot see its wavelength or whether it is on. It moves a shutter in its beam only if you enter a line for one."
+source: https://sp.p1.mks.com/medias/sys_master/resources/hea/h8b/9954704818206/Spirit_NOPA-Datasheet/Spirit-NOPA-Datasheet.pdf

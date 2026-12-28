@@ -1,0 +1,16 @@
+# Class 5 Photonics, with a pump laser of Coherent: 960, 1300 or 1700 nm, 0.5 to 2 MHz.
+name: Class 5 Photonics White Dwarf
+what: "Amplifier for three-photon imaging at 1300 or 1700 nm, run in the maker's program: enter the wavelength that it is set to"
+kind: imaging_laser
+driver: fixed
+automatic: false
+settings:
+  imaging_laser:
+    name: White Dwarf
+    photons: 3
+details:
+  Wavelength: "960, 1300 or 1700 nm, by version"
+  Pulses: "0.5 to 2 MHz"
+limits:
+  - "Few pulses, so each one is strong: enter the highest energy of a pulse at the sample, and read the detectors with its pulses."
+  - "Run by hand: pyRIS cannot see its wavelength or whether it is on. It moves a shutter in its beam only if you enter a line for one."

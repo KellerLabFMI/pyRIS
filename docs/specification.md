@@ -82,7 +82,7 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
   its code, its wiring and its scales. The window sends nothing to a device but Stop. See [Untested devices](setups-and-devices.md#untested-devices).
 - **Stages on a COM port** (`drivers/serial_stage.py`): motor numbers, travel and counts per µm have to be entered, else the port is not opened. If a move is refused or an answer is missing, all axes
   are stopped. None is ever sent home from here. `ZERO_BY_HAND`: can somebody give the controller a new zero at its panel? Then the zero has to lie away from the travel, as with the MCM5000
-  (`zero_too_near`). It is false only where the maker's manual rules it out (MPC-200, MCM3000, Zaber).
+  (`zero_too_near`). It is false only where the maker's manual rules it out (MPC-200, MCM3000, KDC101, Zaber).
 - **Hamamatsu and Andor cameras** (`drivers/pylablib_camera.py`): each value is read back after it was set. A region, exposure or frame rate that the camera cannot do is refused instead of
   taking the nearest one, and so is a camera that reads more slowly than the settings say, because then the light of one channel would fall into the images of the other. The counter starts
   at 1 in each recording; with Hamamatsu it has the gaps that the stamp of the camera shows. Andor's driver does not say which images are gone when its memory is full: the recording ends with an error then.
@@ -1319,6 +1319,22 @@ in both directions, so files, display, ROIs and data viewer are the same. Never 
   `dark_ms`, and the opto pulses are moved by as many lines.
 - *Opto pulses* have one sample per pixel on the clock of the outputs (`PixelPulseOutput`), without counters.
 - *Numbers in the file* are the mean of the samples of a pixel in steps of the board (16 bit), with the sign of `digitizer.polarity`.
+- *Recorded turns* (`scan.turn_recorded_percent`, 80 at most). `edge_px` of the plan is the part of a turn on each side that is recorded. The outer pixels then lie on the parabola of the turn (`pixel_at`): the samples are
+  put where the mirror was, each pixel is the mean of its own. The mirror and `pixel_at` use the same curve, so no image is straightened afterwards.
+
+**Lasers for three photons** (`docs/three-photon.md`; for new setups, never run on hardware).
+
+- *The laser as clock* (`digitizer.clock: laser`, `ni_laser_clock.py`). The first counter makes one tick after each pulse (`clock_delay_us`, retriggerable, steps of 10 ns). It is the sample clock of the outputs, one sample for
+  each pulse, and of the inputs (`ni_analog`) or the trigger of the card (`alazar_pulses`). It is started last (`Scanner.go`), so its first tick finds everything armed, and sample n belongs to place n of the mirrors. The second counter counts the pulses:
+  0.2 s before the scan (1 % off: refused), then every 5 ms in a thread. After 30 ms without a pulse it calls `lost`, which closes the shutter at once.
+- *AlazarTech* (`alazar_pulses.py`). A record for each tick. A pulse is the mean of the samples with the light minus the mean of those before it, and full scale if one of them is at the end of the range. A record that does not fit
+  between two pulses is refused. `samples.py` makes images of the numbers, for the NI inputs as well.
+- *Energy of a pulse* (`devices.pulse_nj`, `check_pulse`). mW / MHz, divided by the share of the time with light while the power was measured (`lit_share`: a modulator that is dark in the turns makes the mean smaller than what a pixel gets). The limits
+  `power.max_pulse_nj` and `max_focus_nj` hold wherever `max_power_mw` does (`check_light`), and for stimulation with the imaging beam. Without a measured power there is no light. With the laser as clock, `max_pulse_nj` has to be entered.
+- *At the focus*: times exp(-depth / `imaging_laser.attenuation_um`), with the surface as somebody set it (`engine.set_surface`; not saved). Unknown surface: depth 0. If the stage goes up and the limit is passed by a tenth, the scan stops.
+
+**Two stage controllers** (`drivers/two_stages.py`, `stage.z_device`). `TwoStages` is one `Stage` made of two: fine z goes to the second. Stop goes to both, z first. If one of them moves without an order, both are stopped. Each part keeps its own checks for *Take control*,
+and of the limits for the first use the stricter one holds for both.
 
 **AlazarTech digitizer** (`drivers/digitizer/alazar.py`; for new setups, never run on hardware). The card has no program of its own, so the line clock comes from the scanner's board: `ticks`
 of `ni_resonant.py`, two per pulse of the resonant scanner, 0.495 of its measured period apart, because the counter has to be ready again before the next pulse. It starts after the card is armed, so record 0 and the first
@@ -1504,7 +1520,8 @@ read from the two-photon spectrum at the wavelength of the laser, or at `imaging
 assumes equal brightness and expression. Built in are only two-photon peaks that were found published (EGFP, tdTomato, mCherry:
 [Drobizhev 2011](https://doi.org/10.1038/nmeth.1596); YFP: [Ricard 2018](https://pmc.ncbi.nlm.nih.gov/articles/PMC6119111); red calcium
 indicators, about 1040 nm: [Dana 2016](https://elifesciences.org/articles/12727); GCaMP6: the 940 nm it is imaged at) with a rough width;
-others say that there is no spectrum until one comes from FPbase or a CSV with a column `2p`. More than OD 8 is not promised for filters
+others say that there is no spectrum until one comes from FPbase or a CSV with a column `2p`. With `imaging_laser.photons: 3` the page takes the column `3p`, else it says at which wavelengths papers
+have used the dye (`_THREEPHOTON` in `engine/optics.py`): a guessed width would be wrong there. More than OD 8 is not promised for filters
 in a row. The filters of the example set-up are not those of the microscopes.
 
 **Names of the PMTs.** `detectors[k].name` and in brackets `channels[k].suffix`, which ends the file names: letters, digits and `-`, and
@@ -1695,6 +1712,7 @@ turned by more than 0.5 degrees, a warning says that this may be a different ROI
    (`settle_s`), mean of `readings`; without a meter the program waits for the typed value. *Back* repeats the step before.
 4. Before each step the reading is predicted from the last two (after one step in proportion to it, before that from the last measurement). The
    measurement ends before a step above what the sensor takes. While nothing is known at this wavelength the first step above 0 can be 20 % at most.
+   A wavelength outside of what the sensor measures (`nm_range` of the meter, else `power_meter.sensor_nm`) is refused, and above 1,100 nm one of the two has to be known.
 5. Power 0, shutter closed, then the PMTs on again and the power back, if the limit allows it. The same after Stop and after an error; then nothing is stored.
 
 The newest usable measurement of a wavelength counts within 5 nm, whatever its age; between two measured wavelengths a straight line, outside none.

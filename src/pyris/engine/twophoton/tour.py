@@ -135,7 +135,7 @@ class Tour(StageJob):
             if r["power"]:
                 if not 0 <= min(r["power"]) <= max(r["power"]) <= float(e.cfg["power"]["max_percent"]):
                     raise ValueError(f"Laser power: 0 to {float(e.cfg['power']['max_percent']):g} % are allowed.")
-                e._check_light(max(r["power"]))
+                e._check_light(max(r["power"]), z_um=None if plan.depths else depth(place.at))
             top = float(e.cfg["detector"]["max_percent"])
             if any(g and not 0 <= min(g) <= max(g) <= top for g in r["gains"]):
                 raise ValueError(f"PMT gain: 0 to {top:g} % are allowed.")

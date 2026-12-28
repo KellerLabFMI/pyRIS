@@ -101,7 +101,8 @@ With the switch on, the `.ini` always has `pyris.scan.line_average`, `frame_aver
 | Resonant x, galvo y | 750 x 400 pixels at 60 Hz | rig2-2p and rig4-2p |
 | Two galvos | 750 x 400 pixels at about 1.5 Hz with 2 µs for a pixel; smaller fields are faster, in x too | for new setups. Simulated and tested against a stand-in for the NI board, never run on hardware |
 
-A resonant mirror can also be read by an [AlazarTech digitizer](other-boards.md#alazartech) in place of the FPGA card; untested.
+A resonant mirror can also be read by an [AlazarTech digitizer](other-boards.md#alazartech) in place of the FPGA card; untested. With two galvos, the detectors can be read in step
+with the pulses of a laser for three photons: see [Three-photon imaging](three-photon.md).
 
 rig2-2p and rig4-2p have no other mirrors, so two galvos are grey there (Settings, *Scanner*). `scan.mirror_types` in their `rig.yaml` says it.
 
@@ -115,7 +116,7 @@ for each PMT. The FPGA card of the present setups cannot read such a scan, and p
   If the board fails, the scan ends, but for some tenths of a second the beam can stand on one place.
 - **Piezo layers:** *Piezo moves within* (Settings, *Scanner*) counts lines, and these are much slower here: 150 lines are 0.3 s. Lower it.
 - **Monitor flicker** is not possible: its clock is the resonant mirror, and a galvo turns too rarely. The monitor can still be dark.
-- **Files** are the same `.bin` and `.ini`. The `.ini` has in addition `pyris.scan.mirrors`, `pixel_us`, `turn_us` and `mirror_lag_us`; a file without
+- **Files** are the same `.bin` and `.ini`. The `.ini` has in addition `pyris.scan.mirrors`, `pixel_us`, `turn_us`, `mirror_lag_us`, and `turn_recorded_us` if a part of the turns is recorded; a file without
   `pyris.scan.mirrors` is from a resonant and a galvo mirror.
 
 ## Miniscope with a MEMS mirror
@@ -843,8 +844,10 @@ Usually measured once on a day of recordings:
 3. A Thorlabs meter (the lab has a PM100D) is read directly. With another one, type each reading.
 
 From then on the program shows mW, saves them with every recording, and refuses more than the limit for animals (`power.max_power_mw`,
-now 75 mW). The Imaging page says when the power was not measured today. The log keeps every measurement with date, time, wavelength and
-meter.
+now 75 mW). With a laser of few and strong pulses there is a limit in [nJ for each pulse](three-photon.md#energy-of-a-pulse) as well. The Imaging page says when the power
+was not measured today. The log keeps every measurement with date, time, wavelength and meter.
+
+Outside of the wavelengths that a sensor is made for it shows too little, so pyRIS refuses to measure there. Above 1,100 nm the page asks for these wavelengths, if the meter does not tell them.
 
 ## PSF
 

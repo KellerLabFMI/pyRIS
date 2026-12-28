@@ -49,6 +49,7 @@ class Writer(threading.Thread):
     channels; part["channels"] are the numbers of those that have a file."""
 
     WAIT_S = 10  # for the engine to say how it goes on
+    clock_mhz = None  # pulses of the laser as they were counted before the scan, if they are its clock: for the files
 
     def __init__(self, plan, tell, sizes=()):
         """sizes: frames of each file as planned. At each of these changes the engine sends the next file, or, if there is no stack ID, that the present one
@@ -150,7 +151,12 @@ class Writer(threading.Thread):
             for old, ini in zip(part["ini"], new["ini"]):
                 if old["time_now"]:
                     ini["values"]["time"] = old["values"]["time"]
+                counted(ini)
             part.update(mean_of=(a, b), ini=new["ini"], changed=True)
+
+        def counted(ini):
+            if self.clock_mhz:
+                ini["values"]["pyris.laser_clock_mhz"] = round(self.clock_mhz, 6)
 
         def close():
             for f in files:
@@ -214,6 +220,7 @@ class Writer(threading.Thread):
                     for path, ini in zip(part["bin"], part["ini"]):
                         if ini["time_now"]:  # of a z series: when its frames come is not known before
                             ini["values"]["time"] = ini_time(time.time())
+                        counted(ini)
                         if "ahead" not in part:
                             files.append(self._insist(partial(BinWriter, path, self.plan.shape), Path(path).parent))
                             write_ini(ini["path"], ini["values"], self._insist)
@@ -507,6 +514,11 @@ class Run:
         if not self.dark:
             self.scanner.set_shutter(True)
         self.digitizer.start(self.plan)
+        self.scanner.go()
+        if self.scanner.clock_mhz:
+            self.tell("laser_clock", self.scanner.clock_mhz)
+            if self.writer is not None:
+                self.writer.clock_mhz = self.scanner.clock_mhz
         self.keeper = self.scanner.keeper or self.digitizer.keeper if pulses is not None and pulses.patterns else None
         if self.rests:
             self._light_when_moving()
