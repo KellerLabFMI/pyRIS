@@ -36,6 +36,7 @@ class ChannelsPage(QtWidgets.QWidget):
         self.cfg, self.engine = engine.cfg, engine
         self.kind = kind(self.cfg)
         self.cell = self.kind == "patch"
+        self._person = of_person(self.cfg)  # looks at every channel, so not for each row
         self.columns = COLUMNS + AMPLIFIER * self.cell
         self.new = {"units": "V", "per_volt": 1.0, "gain": 1.0} if self.cell else {"units": "uV"}
         lay = QtWidgets.QVBoxLayout(self)
@@ -49,7 +50,7 @@ class ChannelsPage(QtWidgets.QWidget):
         if self.tests.rows:
             right.add(self.tests)
         panel.body.addWidget(theme.label(
-            "In the order in which they are in the file. " + (PERSON if of_person(self.cfg) else WORDS[self.kind]), wrap=True))
+            "In the order in which they are in the file. " + (PERSON if self._person else WORDS[self.kind]), wrap=True))
         self.table = QtWidgets.QTableWidget()
         tables.set_up(self.table, [words for _, words in self.columns], numbers=("Units per volt", "Gain"))
         self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
@@ -150,9 +151,10 @@ class ChannelsPage(QtWidgets.QWidget):
     def _names(self, renamed: bool = False) -> None:
         """A chosen channel is followed when it gets another name. When it is taken out, nothing is chosen, which cannot be applied."""
         names = [n for r in range(self.table.rowCount()) if (n := self._text(r, 0))]
+        pulses = [] if self._person else [f"TTL{k}" for k in range(1, 17)]
         for key, box in self.boxes.items():
             now, at = box.currentText(), box.currentIndex()
-            words = names if self.cell or key != "trigger" else [*(f"TTL{k}" for k in range(1, 17) if not of_person(self.cfg)), NO_CHANNEL, *names]
+            words = names if self.cell or key != "trigger" else [*pulses, NO_CHANNEL, *names]
             same = renamed and len(words) == box.count()
             box.clear()
             box.addItems(words)

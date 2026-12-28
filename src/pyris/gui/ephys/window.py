@@ -39,7 +39,6 @@ from .drive_panel import DrivePanel
 from .electrode_panel import ElectrodePanel
 from .fields import Fields, Item
 from .lists import ACCEPTABLE, DetectorList, RuleList
-from .person_page import PersonPage
 from .protocol_view import ProtocolView
 from .sites_view import SitesView
 from .starter import MAIN, ask_to_end, roles
@@ -385,7 +384,10 @@ class EphysWindow(BaseWindow):
         if "Stim" in self.PAGES and "Stim" not in self.added:  # else a locked page: this board cannot stimulate
             self.stim = StimPage(engine, self.stim_views, [(self.tip, tuple(self.stim_views))])
             self.stim.parts_made.connect(self.detach.restore)
-        self.person = PersonPage(engine, self._change, self._problem) if engine.person else None
+        self.person = None
+        if engine.person:
+            from .person_page import PersonPage  # with much that only this page needs
+            self.person = PersonPage(engine, self._change, self._problem)
         for w in (page, *([self.person] if self.person else []), *([self.stim] if self.stim else []), self.channels, self.devices,
                   SettingsPage(engine, sections=[*sections(self.cfg, host is not None and engine.host.here == "imaging"),
                                                  *([shared_part.SECTION, share.section(), pages_part.SECTION] if host is None else [])],
