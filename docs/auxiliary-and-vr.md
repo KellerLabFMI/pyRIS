@@ -181,6 +181,10 @@ It draws the picture for the projector, which a spherical mirror throws onto the
 - **Projector:** choose the screen of the computer that the picture fills. *Rotate left*, *Rotate right*, *Flip horizontal* and *Flip vertical* change the
   picture on the projector as it is at that moment, also while a stimulus is shown. What the mouse should see stays the same, so the replica of it
   does not turn. With flat displays each display is turned by itself: left stays left.
+- **Calibration image**, a button below these: lines for the directions, every 30° around and every 15° up and down. It can be shown while no stimulus is. Look at the screen from the
+  place of the mouse. The words can be read and are not mirrored, *AHEAD* is ahead of the mouse, the thick horizontal line is at the height of its eyes, and the two white edges of the
+  ring are at the edges of the toroidal screen. If not, flip and rotate the picture and change *Ring on the projector*: the image follows at once. Save the
+  settings afterwards. Press the button again for the grey screen. No marker is given, and the ball does not move the image.
 
 ### 2D tunnel
 

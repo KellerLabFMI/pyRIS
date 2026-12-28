@@ -2649,6 +2649,9 @@ sparse noise.
   picture, without a lock; it never reads a picture back. The replica starts at the first look and rests while no page shows it.
 - **Turned and flipped** (`screen.rotate_deg`, `screen.mirrored`): the shader turns the place of each pixel, about the middle of the ring or of each flat
   display. The page changes the screen of the computer only while nothing is shown, and refuses the one on which its own window is.
+- **Calibration image** (scene 10, `VREngine.calibrate`, 2026-12-28): the directions as lines and words, from one picture of all directions (`calibration.npz`, made by
+  `tools/calibration_image.py`), so it goes through the same mapping as the stimuli and shows what is wrong with it. The edges of the ring are drawn by the shader. It is
+  no stimulus of the settings (`CALIBRATION` is not in `STIMULI`): the chosen one stays, and nothing can begin with it.
 - **Markers**: voltage of the condition while it is shown, 0 V otherwise. Set by software just after the first picture was taken.
 - **Closing** ends the process, which sets the marker outputs to 0 V; it says so if that failed.
 - Not run with a real projector or board: `rigs/rig4-2p-aux/vr/TODO.md`. Not there yet: patches that the VR controller asks for (`lfmSensoryMap.py`).
