@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE
 
@@ -272,13 +272,16 @@ class TrainingPage(QtWidgets.QWidget):
         self.networks_btn.clicked.connect(lambda: self._export(parcel.NETWORKS))
         self.import_btn = QtWidgets.QPushButton("Import zip")
         self.import_btn.clicked.connect(self._import)
+        self.colab_btn = QtWidgets.QPushButton("Open Colab")
+        self.colab_btn.clicked.connect(self._colab)
+        self.colab_btn.setToolTip("Google Colab lends a computer with a graphics card. Its page asks for the zip of Export answers, trains, and gives back the zip for Import zip")
         self._zip_tips = {self.export_btn: "All answered images with their answers, and the networks in use. Names of people, setups, recordings and folders are left out",
                           self.networks_btn: "The newest network of each quest",
                           self.import_btn: "Networks that were trained on another computer. They are checked first. Or, on that computer, the answers of a lab"}
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
         row.addWidget(self.zip, 1)
-        for w in self._zip_tips:
+        for w in (self.export_btn, self.colab_btn, self.networks_btn, self.import_btn):
             row.addWidget(w)
         g.body.addLayout(row)
         return g
@@ -318,6 +321,13 @@ class TrainingPage(QtWidgets.QWidget):
                 return
         if file:
             self.work.export(what, file)
+
+    def _colab(self) -> None:
+        """Nothing is sent from here: the user chooses the zip on that page."""
+        if self._sure("Open Colab", "Train on a computer of Google?", "The page opens in your browser and asks for the zip that Export answers has written. The images in it "
+                      "then lie with Google. Ask your lab first if that is allowed.", "Open"):
+            if not QtGui.QDesktopServices.openUrl(QtCore.QUrl(training.COLAB)):
+                self.work.zip = "warning", f"No browser could be opened. The address is {training.COLAB}"
 
     def _import(self) -> None:
         file, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Import zip", "", "Zip (*.zip)")
@@ -413,7 +423,7 @@ class TrainingPage(QtWidgets.QWidget):
     def _look_zip(self) -> None:
         work = self.work
         self.zip.set(*(("busy", training.ZIPS[work.busy]) if work.busy in training.ZIPS else work.zip if work.zip[1] else
-                       ("", "For a lab without a graphics card: the answers go to another computer as a zip, and the networks come back as one.")))
+                       ("", "For a lab without a graphics card: the answers go to another computer or to Google Colab as a zip, and the networks come back as one.")))
         why = work.why_no_zip()
         none = {self.export_btn: "" if any(k.answered for k in work.known.values()) else "No image is answered yet: play Quests first",
                 self.networks_btn: "" if any(k.networks for k in work.known.values()) else "There is no network yet"}

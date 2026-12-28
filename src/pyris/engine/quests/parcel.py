@@ -4,7 +4,9 @@
     python -m pyris.engine.quests.parcel networks FOLDER FILE.zip [--games GAME ...]     the newest network of each quest
     python -m pyris.engine.quests.parcel open FILE.zip FOLDER [--replace]                 either of them into another folder for Quests
 
-Inside, the files lie as in the folder that all setups share (files.py), so tools/quests/trainer.py reads an opened one like any other.
+Inside, the files lie as in the folder that all setups share (files.py), so tools/quests/trainer.py reads an opened one like any other. A zip with answers also
+has the programs for the training (PROGRAMS), so the other computer needs no copy of pyRIS: tools/quests/train_on_colab.ipynb takes them from there. pyRIS itself
+never unpacks or runs what lies there.
 
 The zip leaves the lab. So it names no person, setup, recording, folder or computer: only the fields that a training needs are copied, and names are replaced by
 numbers. The template of a quest stays in the lab as well: where it lies is enough to learn from. Which recordings a training keeps apart must not depend on that: a network would be tested with what it has learned from. Therefore the new name
@@ -35,12 +37,15 @@ from pathlib import Path
 import numpy as np
 
 from .. import helpers, savefile
+from ..config import REPO_ROOT
 from . import files, networks, own
 
 ANSWERS, NETWORKS = "answers", "networks"
 ABOUT, FORMAT, VERSION = "pyris_quests.json", "pyRIS quests", 1
 LEFT_OUT = "left out of the zip"  # in place of the folder with the images of a quest
 LARGEST = 2 * 2 ** 30  # bytes of a network
+PROGRAMS = "programs/pyRIS"  # in a zip with answers
+TRAINING = ("LICENSE", "src/pyris/__init__.py", "src/pyris/engine/**/*.py", "tools/quests/*.py", "tools/cellpose/*.py", "tools/deepd3/*.py", "tools/deeplabcut/*.py")  # these
 SPARE = 2 ** 30  # bytes that stay free on the disk
 SAY_S = 1.0
 OLD_S = 24 * 3600.0
@@ -54,6 +59,7 @@ _GAME = rf"(?:{'|'.join(files.GAMES)}|(?:{'|'.join(files.OWN)})-[A-Za-z0-9][\w-]
 _QUESTION = re.compile(rf"({_GAME})/setup\d+/rec\d+__\d+(?:\.person\d+(?:-vr)?|\.{files.PROGRAM})?\.npz", re.ASCII)
 _NETWORK = re.compile(rf"({_GAME})/{networks.FOLDER}/([\w-]+)\.(?:onnx|json|pt|pth)", re.ASCII)
 _OWN = re.compile(rf"{own.FOLDER}/({_GAME})/(?:{re.escape(own.ABOUT)}|{re.escape(own.CODE)})", re.ASCII)
+_PROGRAM = re.compile(rf"{PROGRAMS}/(?:LICENSE|(?:src|tools)/(?:\w+/)+\w+\.py)", re.ASCII)
 # What the weights of a network may be made of. Python runs whatever else such a file names
 _IN_WEIGHTS = re.compile(r"collections OrderedDict|torch\._utils _rebuild_(?:tensor_v2|parameter)|torch (?:Float|Half|Double|Long|Int|Bool|Byte|BFloat16)Storage")
 
@@ -111,9 +117,9 @@ class _Waits:
                 self.say(words)
 
 
-def _put(z: zipfile.ZipFile, name: str, data: bytes, at: float) -> None:
+def _put(z: zipfile.ZipFile, name: str, data: bytes, at: float, how: int = zipfile.ZIP_STORED) -> None:
     when = max(time.localtime(at)[:6], (1980, 1, 1, 0, 0, 0))
-    z.writestr(zipfile.ZipInfo(name, when), data)  # not compressed once more: what is large is so already
+    z.writestr(zipfile.ZipInfo(name, when), data, how)  # not compressed once more: what is large is so already
 
 
 def _new_zip(out: Path, fill) -> dict:
@@ -184,6 +190,14 @@ def _put_network(z, folder, game: str) -> tuple[str, dict]:
     return file.name, about
 
 
+def programs(root: Path = REPO_ROOT) -> list[Path]:
+    """The files with which a training runs, without the rest of pyRIS. ValueError: they are not here."""
+    found = [file for pattern in TRAINING for file in sorted(root.glob(pattern))]
+    if not (root / "tools" / "quests" / "trainer.py").is_file() or not (root / "src" / "pyris" / "engine").is_dir():
+        raise ValueError(f"The programs for the training are missing in {root}")
+    return found
+
+
 def pack_answers(folder, out, games=None, rests=helpers.recording, say=lambda words: None) -> dict:
     """All images that somebody has answered, with the answers and the networks in use. Gives what stands in ABOUT. ValueError: there is nothing."""
     folder, waits = Path(folder), _Waits(rests, say, Path(out).parent)
@@ -242,6 +256,9 @@ def pack_answers(folder, out, games=None, rests=helpers.recording, say=lambda wo
                 name = _put_network(z, folder, game)[0]
                 if game in told:
                     told[game]["network"] = name
+        waits("The programs for the training")
+        for file in programs():
+            _put(z, f"{PROGRAMS}/{file.relative_to(REPO_ROOT).as_posix()}", file.read_bytes(), file.stat().st_mtime, zipfile.ZIP_DEFLATED)
         return {"what": ANSWERS, "games": told}
     return _new_zip(out, fill)
 
@@ -299,7 +316,7 @@ def _looked(z: zipfile.ZipFile) -> dict:
         raise ValueError("The zip is damaged: it has a file twice")
     for i in z.infolist():
         name, network = i.filename, _NETWORK.fullmatch(i.filename)
-        if not (name == ABOUT or network or what == ANSWERS and (_QUESTION.fullmatch(name) or _OWN.fullmatch(name))):
+        if not (name == ABOUT or network or what == ANSWERS and (_QUESTION.fullmatch(name) or _OWN.fullmatch(name) or _PROGRAM.fullmatch(name))):
             raise ValueError(f"The zip has a file that does not belong there: {name[:80]!r}")
         if network and i.file_size > LARGEST:
             raise ValueError(f"{name} is too large for a network")
@@ -307,7 +324,7 @@ def _looked(z: zipfile.ZipFile) -> dict:
 
 
 def _take_out(z: zipfile.ZipFile, to: Path, waits) -> None:
-    all_ = z.infolist()
+    all_ = [i for i in z.infolist() if not i.filename.startswith(PROGRAMS)]  # we have our own, and run none from a zip
     needed = sum(i.file_size for i in all_)
     if needed + SPARE > shutil.disk_usage(to).free:
         raise ValueError(f"Not enough space on the disk: {needed / 1e9:.1f} GB are needed in {to}")
