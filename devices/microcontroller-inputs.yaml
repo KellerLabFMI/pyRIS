@@ -13,5 +13,5 @@ limits:
   - "It cannot be the clock of an imaging setup."
   - "Its analog inputs are too slow and too coarse for electrophysiology."
   - "An input takes at most 3.3 V, except on an Arduino Uno or Mega (5 V)."
-source: https://github.com/KellerLabFMI/pyRIS/blob/master/docs/microcontrollers.md
+source: https://github.com/KellerLabFMI/pyRIS/blob/HEAD/docs/microcontrollers.md
 settings: {}

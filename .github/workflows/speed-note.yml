@@ -1,10 +1,10 @@
-# After each merge: writes what "Speed against master" (tests.yml) measured for it as a comment on the pull request and into the branch
+# After each merge: writes what the job Speed (tests.yml) measured for it as a comment on the pull request and into the branch
 # speed-history. On its own, because it may write to the repository; the code of a pull request is never run with that right.
 name: Speed note
 
 on:
   push:
-    branches: [master]
+    branches: [master, main]  # master will be renamed to main
 
 permissions:
   actions: read
