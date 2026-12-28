@@ -57,11 +57,12 @@ flicker:  # of the monitor in front of the animal, as in the present program
   timing_us: [9, 18, 23, 20]  # lit, dark, lit, dark; as in the present program
 
 piezo:
-  um_per_v: null  # only to show the distance of the layers in µm
+  um_per_v: null  # to be measured
+  um_per_v_estimate: 7.1  # not certain, 6.5 to 7.1, or 10 if servo is on and it is a P-726. From a note in Iris (r253, 2015): about 75 µm from layer 1 to 4, probably with 14 V in place of 10. Shown as an estimate, used for nothing else
   retrace_lines: 150
 
 acquisition:
-  piezo_amplitude_v: 9.0  # as in the present program
+  piezo_amplitude_v: 9.0  # Iris r288: 9 V with 4 layers, 2.25 V apart
   piezo_offset_v: 0.0
 
 digitizer:

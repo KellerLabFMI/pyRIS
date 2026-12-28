@@ -138,6 +138,7 @@ TWOPHOTON: dict = {
     "piezo": {
         "max_layers": 4,
         "um_per_v": None,  # measured at the sample: shows the distance of the layers in µm, and counts against the travel of fine z (piezo.py)
+        "um_per_v_estimate": None,  # nobody has measured it: shown in the Piezo panel as an estimate until um_per_v is entered. Never counted, never written into a recording
         "more_volts": None,  # deeper | higher: where the objective goes with more volts. None: nobody has looked. Then nothing is counted, and the focus finder does not move
         "limit_v": [0.0, 10.0],  # refused outside
         "retrace_lines": 150,  # steady: it goes back within this many lines, the last of a round; steps: it reaches each layer within so many

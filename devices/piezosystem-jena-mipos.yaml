@@ -1,0 +1,16 @@
+name: piezosystem jena MIPOS with an NV200
+what: "Objective scanner of piezosystem jena, up to 600 µm, and its digital controller"
+kind: piezo
+driver: voltage
+automatic: false
+settings: {}
+details:
+  Connection: "analog output of the board that moves the mirrors, to the modulation input of the controller (MOD, 0 to 10 V)"
+  Travel: "with a sensor: MIPOS 100: 100 µm; 250: 200 µm; 400: 320 µm; 600: 500 µm"
+  Resonance: "MIPOS 250: 320 Hz without a load, 155 Hz with 300 g"
+limits:
+  - "The NV200 follows its analog input only after modsrc was set to 1 in the maker's program."
+  - "With and without closed loop a volt is not the same way: measure again after it was changed."
+  - "Which way the focus goes with more volts is not in the maker's documents: look at it with nothing under the objective."
+  - "It does not tell pyRIS where it is: the depth is what its voltage should give."
+source: https://www.piezosystem.com/wp-content/uploads/2023/02/NV200-D-NET_man_2023Feb10_Rev5.pdf

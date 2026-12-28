@@ -172,7 +172,7 @@ def choose(cfg: dict, kind: str, device_id: str) -> None:
         cfg[kind].update(fixed_nm=None, photons=defaults("twophoton")[kind]["photons"])
         cfg["power"]["max_one_photon_mw"] = None
     if kind == "piezo" and not device_id:
-        cfg["piezo"].update(um_per_v=None, more_volts=None)  # of the one that was taken out: another one has to be entered anew
+        cfg["piezo"].update(um_per_v=None, um_per_v_estimate=None, more_volts=None)  # of the one that was taken out: another one has to be entered anew
     if kind in ("piezo", "scanner"):
         complete(cfg)
     if kind in ("scanner", "digitizer"):

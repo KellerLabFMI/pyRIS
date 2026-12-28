@@ -1,0 +1,17 @@
+name: PI P-725 PIFOC with an E-709
+what: "Objective scanner of Physik Instrumente with a long travel, 100, 400 or 800 µm, and its digital controller"
+kind: piezo
+driver: voltage
+automatic: false
+settings: {}
+details:
+  Connection: "analog output of the board that moves the mirrors, to the analog input of the controller"
+  Travel: "P-725.1: 100 µm; .4: 400 µm; .8: 800 µm"
+  Resonance: "680, 400 and 230 Hz without a load; 290, 175 and 110 Hz with 150 g"
+  µm per volt: "a setting in the controller. 10, 40 or 80 if 0 to 10 V are set to the whole travel"
+limits:
+  - "The E-709 follows its analog input only after this was switched on in PIMikroMove, where its scale is set too. Not certain: whether another controller, the E-754 for example, does the same. Look it up in its manual."
+  - "If -10 to 10 V are set there, 0 V is the middle of the travel, not its end: the objective jumps there when the board has no power. pyRIS sends 0 to 10 V unless piezo.limit_v is changed: then it reaches only half of the travel."
+  - "Which way the focus goes with more volts is not in the maker's documents: look at it with nothing under the objective."
+  - "It does not tell pyRIS where it is: the depth is what its voltage should give."
+source: https://a.storyblok.com/f/290156928914344/b3280d3270/p-725-xcde2-datasheet-en.pdf

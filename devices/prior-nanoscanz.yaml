@@ -1,0 +1,16 @@
+name: Prior NanoScanZ
+what: "Piezo insert of Prior Scientific that moves the sample, 100, 200 or 400 µm, with its controller"
+kind: piezo
+driver: voltage
+automatic: false
+settings: {}
+details:
+  Connection: "analog output of the board that moves the mirrors, to the analog input of the controller (0 to 10 V)"
+  Travel: "NZ100: 100 µm; NZ200: 200 µm; NZ400: 400 µm"
+  µm per volt: "10, 20 or 40 if 0 to 10 V are the whole travel. Measure it"
+limits:
+  - "It moves the sample, not the objective. Deeper is the sample coming up on an upright microscope, and going down on an inverted one."
+  - "Which way the focus goes with more volts is not in the maker's documents: look at it with nothing under the objective."
+  - "Not certain: the maker's documents were read for the NZ200 only. The NZ400 is from a seller's page, the NZ100 from its name."
+  - "It does not tell pyRIS where it is: the depth is what its voltage should give."
+source: https://meyerinst.com/library/Prior_NZ200FCE_Brochure.pdf
