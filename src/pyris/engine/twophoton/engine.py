@@ -920,11 +920,11 @@ class TwoPhotonEngine(StartsUp):
         """The offset at which the two directions would fit in these images: of the running live view, without the flyback."""
         if self.job and self.job["scan"].line_average > 1:
             raise RuntimeError("Each line on the screen is now the mean of both scan directions, so their offset cannot be seen. Set Line averaging to "
-                               "Off, measure, and set it again.")
+                               "Off, press Measure phase, and set it again.")
         first = int(self.cfg["scan"]["flyback_lines"])
         shift, sure = max((line_shift(a, first) for a in images), key=lambda x: x[1], default=(0.0, 0.0))
         if sure < 0.25:
-            raise RuntimeError("The images show too little to measure the line offset. Go to bright cells or average more frames.")
+            raise RuntimeError("The images show too little to measure the line offset (phase). Go to bright cells or average more frames.")
         # one sample more moves the lines of one direction to the left and those of the other to the right
         return int(self.cfg["acquisition"]["line_offset"]) + round(shift * float(self.cfg["digitizer"]["samples_per_pixel"]) / 2)
 

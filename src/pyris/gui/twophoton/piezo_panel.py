@@ -73,10 +73,10 @@ class PiezoPanel(theme.Panel):
                           "Brings the lines of the two scan directions in line: change it until edges are smooth. "
                           f"{int(engine.cfg['digitizer']['samples_per_pixel'])} samples are one pixel. It is added to the start "
                           "delay of the setup. Not during a recording.")
-        self.auto = QtWidgets.QPushButton("Measure")
-        self.auto.setToolTip("Measure the line offset in the live images and use it. Needs cells in view.")
+        self.auto = QtWidgets.QPushButton("Measure phase")
+        self.auto.setToolTip("Measure the line offset (phase) between the two scan directions in the live images and use it. Needs cells in view.")
         self.auto.clicked.connect(self._measure)
-        v.addLayout(theme.side_by_side((theme.form_field("Line offset", self.line), 2),
+        v.addLayout(theme.side_by_side((theme.form_field("Line offset (phase)", self.line), 2),
                                        (theme.form_field("From the live image", self.auto), 1)))
         for w in (self.layers, self.amplitude, self.offset, self.apart):
             w.valueChanged.connect(self._changed)

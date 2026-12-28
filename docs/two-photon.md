@@ -51,7 +51,7 @@ The first scan turns the resonant scanner on, and it stays on until the program 
 - *Stand still at each layer* makes it stop at each layer instead, at the depth that the middle of the image has with the steady movement. It then
   moves in the first 150 lines of every image.
 - With one layer the piezo is off and stands at the offset. Volts outside the limits of the setup are refused.
-- *Line offset* brings the two scan directions in line, by hand or with *Measure*. It also works during live view.
+- *Line offset (phase)* brings the two scan directions in line, by hand or with *Measure phase*. It also works during live view.
 
 ### Imaging region
 
@@ -147,7 +147,7 @@ For 256 pixels with the fast mirror take an **NI PXIe-6386** (14 MS/s for each i
   resonance a mirror that is driven too hard breaks. For the two MINI2P mirrors the range of the paper is there already.
 - **Start and stop** are ramps (*Slow start and stop*), so that the mirror does not ring. The shutter opens after the first and closes before the second.
 - **Pixels:** the mirror moves like a pendulum, so the samples are sorted into pixels of the same width. The ends of each line are left out
-  (*Used share of each line*). *Line offset*, or *Measure* beside it, brings both directions in line.
+  (*Used share of each line*). *Line offset (phase)*, or *Measure phase* beside it, brings both directions in line.
 - **Focus lens:** it is *Fine z*, and *Planes* images several depths in turn. Enter a few measured points of its curve, volt and µm: *Settings, Stage z*.
 - **Lens of the UCLA 2P Miniscope:** an NI USB-8451 or 8452 sets it, not the board of the scanner. It does not move in step with the images, so there are no
   *Planes*: record a z series. Its curve is in volts: a step of the authors' control program (0 to 1000) is 0.0446 V, and 0 is 24.4 V. pyRIS refuses more than
