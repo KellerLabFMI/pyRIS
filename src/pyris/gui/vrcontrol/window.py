@@ -117,7 +117,7 @@ class DevicesPage(CardsPage):
     def __init__(self, engine):
         ball, o = engine.cfg["ball"], engine.cfg["outputs"]
         lines = ", ".join(str(o[k]) for k in (*FEEDBACK, "running_playback", "light_playback") if o[k])
-        super().__init__(engine, (("ball", "ball", "Sensor at the ball", ball["resource"] or ball["input"] or "address not entered"),
+        super().__init__(engine, (("ball", "ball", "Running sensor", ball["resource"] or ball["input"] or "address not entered"),
                                   ("outputs", "analog_out", "Board", lines or "address not entered")))
 
     def state(self, key):
