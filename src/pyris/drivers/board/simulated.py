@@ -148,7 +148,7 @@ class SimulatedBoard(Board):
         (SimulatedCamera.start). simulation.missed_triggers: exposures whose edge does not arrive here."""
         if not self.clocked:
             raise RuntimeError("this board has no clock for its digital lines: it cannot switch an LED with the frames.")
-        cam, n, s = gen.follows, gen.burst_ticks, gen.s
+        cam, s = gen.follows, gen.s
         self._hw_static(gen.waiting_word(), self.park)
         self._stop.wait(gen.lines.shutter_preroll_s())
         at = 5 + 2 * cam

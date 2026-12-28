@@ -18,8 +18,6 @@ Not tried on hardware. CHECK on the first one, in the dark:
 
 from __future__ import annotations
 
-import time
-
 from ...engine.device import Wire
 from ...engine.twophoton.devices import Detector, do_all
 
