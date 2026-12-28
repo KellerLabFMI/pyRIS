@@ -536,7 +536,7 @@ TWOPHOTON: dict = {
     "session_info": {"subject_id": "", "experimenter": "", "experimenters": [], "project": "", "experiment": "",
                      "state": "awake", "notes": ""},
     "display": {
-        "channel_colors": {"ch525": "green", "ch610": "red"},
+        "channel_colors": {"ch525": "grey", "ch610": "grey"},
         "live_during_recording": True,
         "flip_x": False, "flip_y": False,  # left to right, top to bottom: the view only, never the files
         "overlay": False,  # Acquire: the channels on top of each other in one image, each in its own colour

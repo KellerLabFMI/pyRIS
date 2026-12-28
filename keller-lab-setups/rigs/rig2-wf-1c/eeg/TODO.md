@@ -1,6 +1,6 @@
 # rig2-wf-1c, part eeg: to do
 
-EEG on Listener 1 of rig2-wf-1c (rig2-wf-1c-aux), not on the computer with the images (told on 26 December 2026; it replaces what was told the day
+EEG on the Aux computer of rig2-wf-1c (rig2-wf-1c-aux), not on the computer with the images (told on 26 December 2026; it replaces what was told the day
 before). Earlier it was a setup of its own here, rig2-eeg.
 
 EEG with the present Open Ephys acquisition board, without Open Ephys (`engine: electrodes`). It has only run with simulated devices. The driver
@@ -18,11 +18,11 @@ Known, from pictures of Open Ephys 0.6.7 and HACER-MAN and from the LabVIEW sett
 **To find out**
 
 - [ ] **The NI lines of the EEG.** `lines` in `rig.yaml` has Dev2/port0/line0 and line1 from the LabVIEW settings of the auxiliary computer, and Dev2 is there in NI MAX of
-      Listener 1 (USB-6001, picture of 26 December 2026). To check: are the two cables still on these lines?
+      Aux (USB-6001, picture of 26 December 2026). To check: are the two cables still on these lines?
 - [ ] The cable for the start trigger: best to the first digital input of the board (then `trigger.channel: TTL1`), because it is read there on the clock of
       the samples. Entered now is the line `eeg.trigger_line` of the LabVIEW settings (Dev2/port0/line1); they also have `eeg.trigger` (Dev1/port0/line10)
 - [ ] Nothing else uses Dev2/port0/line0 and line1 while pyRIS runs (HACER-MAN is closed)
-- [ ] Share the folder of the Main (rig2-wf-1c) once in Windows and look at *Settings, Main and Listeners* on this computer: [how](../../../../docs/setups-and-devices.md#main-and-listeners-on-several-computers)
+- [ ] Share the folder of the Main (rig2-wf-1c) once in Windows and look at *Settings, Main and Aux* on this computer: [how](../../../../docs/setups-and-devices.md#main-and-aux-on-several-computers)
 
 **Stimulation (Stim page)**
 

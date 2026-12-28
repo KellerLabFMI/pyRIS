@@ -32,7 +32,7 @@ from .settings import sections
 
 PAGES, PAGE_ICONS = ("Control", "Devices", "Settings"), ("virtual-reality", "plug", "gear")
 NAMES = {"running": "Running", "visual_flow": "Visual flow", "rotation": "Rotation", "perturbation": "Perturbation"}
-STATES = {"": ("idle", "Idle, outputs at 0 V"), "feedback": ("active", "Feedback, not saving"),
+STATES = {"": ("idle", "Idle, outputs at 0 V"), "feedback": ("active", "Feedback, perturbations {}, not saving"),
           "armed": ("active", "Playback waits for the trigger, not saving"),
           "playback": ("active", "Playback, not saving"),
           "calibration": ("active", "Calibration of the ball, outputs at 0 V")}
@@ -219,10 +219,13 @@ class VRControlWindow(BaseWindow):
 
     def _build_perturbation(self):
         p, v = self.cfg["perturbation"], self._group("Perturbations").body
-        self.pert_on = QtWidgets.QCheckBox("Give perturbations during feedback")
-        self.pert_on.setToolTip("Now and then the visual flow stops or changes for a short time, whatever the animal does")
+        self.pert_on = theme.LitButton()
+        self.pert_on.setCheckable(True)
+        self.pert_on.setIcon(theme.own_icon("power"))
+        self.pert_on.setToolTip("During feedback: now and then the visual flow stops or changes for a short time, whatever the animal does")
         self.pert_on.setChecked(bool(p["on"]))
-        self.pert_on.toggled.connect(lambda on: self._set("perturbation", on=on))
+        self.pert_on.toggled.connect(lambda on: (self._set("perturbation", on=on), self._show_perturbations()))
+        self._show_perturbations()
         v.addWidget(self.pert_on)
         self.started_by = QtWidgets.QComboBox()
         for value, words in STARTS.items():
@@ -267,6 +270,11 @@ class VRControlWindow(BaseWindow):
                               else "This setup has no gate input: see Settings, Board.")
         self.gated.setEnabled(bool(gate))
         v.addWidget(self.gated)
+
+    def _show_perturbations(self):
+        on = self.pert_on.isChecked()
+        self.pert_on.set_lit(on)
+        self.pert_on.setText("Perturbations on" if on else "Perturbations off")
 
     def _build_flow_gain(self):
         g, v = self.cfg["flow_gain"], self._group("Gain of the visual flow").body
@@ -418,8 +426,10 @@ class VRControlWindow(BaseWindow):
         e, mode = self.engine, self.engine.mode
         reading = self._loaded is not None
         ready = e.state != "starting" and not e.device_error
+        kind, words = STATES[mode]
+        words = words.format("on" if self.cfg["perturbation"]["on"] else "off")
         self._show_state(*(("busy", "Starting") if e.state == "starting" else
-                           ("error", "Devices missing") if not ready else STATES[mode]))
+                           ("error", "Devices missing") if not ready else (kind, words)))
         self.rec_btn.setEnabled(ready and mode != "feedback")
         self.live_btn.setEnabled(ready and mode in ("", "feedback") and not reading)
         self.stop_btn.setEnabled(bool(mode) or reading)

@@ -47,8 +47,8 @@ def test_the_page_is_locked_where_the_devices_are_not():
     def why(rig, here):
         return streams.lock_reasons(settings(rig), here)["VR"]
     assert why("rig4-2p-aux", "aux") == "" and why("rig1-wf-1c-4x", "imaging") == ""
-    assert "on Listener 1 of 2p_optostim" in why("rig4-2p", "imaging")
-    assert "on Listener 1" in why("rig8-wf-2c", "imaging")
+    assert "on Aux of 2p_optostim" in why("rig4-2p", "imaging")
+    assert "on Aux" in why("rig8-wf-2c", "imaging")
 
 
 def test_the_rig_files_name_only_setups_that_exist():

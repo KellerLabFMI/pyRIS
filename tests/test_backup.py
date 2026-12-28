@@ -645,7 +645,7 @@ def test_the_list_of_all_folders(two):
     own, other = data_paths.read()
     assert (own["setup"], own["role"], own["here"], own["records"]) == ("rig9-2p", "Main", True, "two-photon images")
     assert [f["holds"] for f in own["folders"]] == ["recordings", "eeg", "details"] and own["stack_id_folders"] == [main["stack_id_folder"]]
-    assert (other["setup"], other["role"], other["here"], other["records"]) == ("rig9-2p-aux", "Listener", False, "auxiliary channels")
+    assert (other["setup"], other["role"], other["here"], other["records"]) == ("rig9-2p-aux", "Aux", False, "auxiliary channels")
     assert other["folders"] == [{"path": "", "holds": "recordings", "path_there": "D:/data"}]
     data_paths.write(data_paths.entries([aux]))  # another program of this computer: the others stay
     assert len(data_paths.read()) == 3

@@ -374,7 +374,7 @@ def test_a_two_photon_pulse_is_counted_in_lines_of_the_scanner():
     from pyris.engine.stim.control import NoBoardStim
     s = NoBoardStim(types.SimpleNamespace(cfg=load_config(str(REPO_ROOT / "rigs" / "rig2-2p" / "rig.yaml"))))
     p = s.precision("opto")
-    assert in_words(p.step_us) == "41.7 µs" and "on Listener 1" in p.limit
+    assert in_words(p.step_us) == "41.7 µs" and "on Aux" in p.limit
     assert s.precision("tms").refused()
 
 

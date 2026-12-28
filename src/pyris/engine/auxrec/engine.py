@@ -299,7 +299,7 @@ class AuxRecEngine(StartsUp):
         self._saves_to = folder
         self._check_disk()
         if not self.simulated and self.leader_file is None and self.host is None:
-            self._msg("The shared folder of the Main is not known (Settings, Main and Listeners): recordings will only get temporary names.", "WARN")
+            self._msg("The shared folder of the Main is not known (Settings, Main and Aux): recordings will only get temporary names.", "WARN")
         self.board.start(folder)
         try:
             self._begin_to_listen()

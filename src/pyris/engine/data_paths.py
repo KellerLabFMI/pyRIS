@@ -67,7 +67,7 @@ def entries(cfgs, places=()) -> list[dict]:
             continue
         ids = [resolve_path(cfg, cfg["stack_id_folder"])] if str(cfg.get("stack_id_folder") or "").strip() else \
             [f for f, real in streams.id_folders(cfg) if real]
-        out.append({"setup": name, "computer": here, "here": True, "role": "Main" if main in (name, streams.setup_of(cfg)) else "Listener",
+        out.append({"setup": name, "computer": here, "here": True, "role": "Main" if main in (name, streams.setup_of(cfg)) else "Aux",
                     "records": RECORDS.get(engine, engine), "file_prefix": cfg.get("file_prefix", "S1-T"),
                     "folders": [{"path": str(f), "holds": holds} for f, holds in folders], "stack_id_folders": [str(f) for f in ids]})
     others: dict[tuple, dict] = {}
@@ -75,7 +75,7 @@ def entries(cfgs, places=()) -> list[dict]:
         if p.computer == here and any(e["setup"] == p.setup for e in out):
             continue
         e = others.setdefault((p.computer, p.setup), {
-            "setup": p.setup, "computer": p.computer, "here": p.computer == here, "role": "Main" if p.setup == main else "Listener", "records": "",
+            "setup": p.setup, "computer": p.computer, "here": p.computer == here, "role": "Main" if p.setup == main else "Aux", "records": "",
             "file_prefix": out[0]["file_prefix"] if out else "S1-T", "folders": []})
         e["folders"].append({"path": p.path, "holds": "details" if p.records else "recordings", "path_there": p.local})
     known = rigs.rigs()

@@ -957,7 +957,7 @@ class EphysEngine(StartsUp):
             self._looked_for_old = True
             self._complete_old(folder)
         if not self.simulated and self.cfg["started_by"] == "trigger" and self.leader_file is None and not self.host:
-            self._msg("The shared folder of the Main is not known (Settings, Main and Listeners): recordings will only get temporary names.", "WARN")
+            self._msg("The shared folder of the Main is not known (Settings, Main and Aux): recordings will only get temporary names.", "WARN")
         self._ask("settings", {**{k: self.cfg[k] for k in LIVE if k in self.cfg}, "_folder": str(folder), "_records": str(records_folder(self.cfg))})
         self.follower.restart()
         self._protocols, self._leader, self.given, self._longest = [], None, [], 0

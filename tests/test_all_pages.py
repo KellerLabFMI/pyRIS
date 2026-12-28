@@ -65,7 +65,7 @@ def test_the_lines_of_an_imaging_setup_and_the_test_of_its_outputs_are_on_channe
     assert [page.tabs.tabText(k) for k in range(2)] == ["Inputs", "Outputs"] and page.tabs.currentIndex() == 1  # its recorder is on another computer
     assert outputs.rowCount() > 3 and page.tests is w.devices.tests and page.tests.isVisible()
     assert all(outputs.item(r, 2).text() == "Dev1 (simulated)" for r in range(outputs.rowCount()))
-    assert "Training" in w.page_list.locked  # on Listener 1
+    assert "Training" in w.page_list.locked  # on Aux
 
 
 def test_inputs_and_outputs_of_the_imaging_and_the_recorder_in_one_window(opened):
@@ -221,12 +221,12 @@ def test_a_machine_has_the_name_that_the_users_give_it(private):
     s = rigs.setups()["rig1-wf-2c"]
     aliases.give(s, s.machines[1], "Dome")
     s = rigs.setups()["rig1-wf-2c"]
-    assert [m.words for m in s.machines] == ["Main", "Dome"] and s.machines[1].role == "Listener 1"
+    assert [m.words for m in s.machines] == ["Main", "Dome"] and s.machines[1].role == "Aux"
     why = machines.lock_reasons(rigs.setups(), "rig1-wf-2c", lambda opens: ["pc-9"])["VR"]
-    assert why.startswith("It is on Dome (Listener 1, PC-9) of ") and why.endswith("You are on Main.")
-    assert aliases.wrong(s, s.machines[0], "dome") and aliases.wrong(s, s.machines[0], "Listener 2") and aliases.wrong(s, s.machines[0], "x" * 25)
+    assert why.startswith("It is on Dome (Aux, PC-9) of ") and why.endswith("You are on Main.")
+    assert aliases.wrong(s, s.machines[0], "dome") and aliases.wrong(s, s.machines[0], "Aux 2") and aliases.wrong(s, s.machines[0], "Listener 2") and not aliases.wrong(s, s.machines[1], "Aux") and aliases.wrong(s, s.machines[0], "x" * 25)
     aliases.give(s, s.machines[1], "")
-    assert rigs.setups()["rig1-wf-2c"].machines[1].words == "Listener 1"
+    assert rigs.setups()["rig1-wf-2c"].machines[1].words == "Aux"
 
 
 def test_names_of_machines_in_the_private_settings(private):
@@ -248,7 +248,7 @@ def test_the_name_is_given_in_the_start_window(private, opened, monkeypatch):
     d.name_btn.click()
     box = d.machine_box
     assert box.currentText() == "Dome" and box.currentData() == "rig1-wf-2c-aux"
-    assert box.itemData(box.currentIndex(), QtCore.Qt.ItemDataRole.ToolTipRole).startswith("Listener 1: ") and box.toolTip().startswith("Listener 1: ")
+    assert box.itemData(box.currentIndex(), QtCore.Qt.ItemDataRole.ToolTipRole).startswith("Aux: ") and box.toolTip().startswith("Aux: ")
     d.deleteLater()
     assert s.machines[1].alias == ""  # the old answer is not changed
 
