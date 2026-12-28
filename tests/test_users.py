@@ -276,6 +276,17 @@ def test_a_damaged_own_theme_does_no_harm(own_users):
     assert theme.colors("A", among) == {**theme.colors(theme.DEFAULT), "border": "#334455"} and theme.colors("C", among) == theme.colors(theme.DEFAULT)
 
 
+def test_a_theme_from_elsewhere_is_checked():
+    from pyris.gui.own_theme import wrong
+    good = {"from": "carbon", "colors": {"accent": "#40c0a0"}}
+    assert wrong("Night", good) == ""
+    assert wrong("Graphite", good) and wrong("../x", good)
+    for bad in (None, [], {}, {**good, "from": "gone"}, {**good, "from": []}, {**good, "more": 1}, {"from": "carbon", "colors": {"on_accent": "#000000"}},
+                {"from": "carbon", "colors": {"accent": "red"}}, {"from": "carbon", "colors": {"accent": 5}}, {"from": "carbon", "colors": {"text": "#101010"}},
+                {"from": "carbon", "colors": {"error": "#40c040"}}):
+        assert wrong("Night", bad), bad
+
+
 def test_the_editor_keeps_text_readable_and_the_meaning_of_colours(app):
     from pyris.gui import own_theme, theme
     for name in theme.THEMES:

@@ -57,6 +57,22 @@ def problem(c: dict) -> tuple[str, str]:
     return "", ""
 
 
+def wrong(name: str, t) -> str:
+    """Why this theme from elsewhere, one entry of users.themes, cannot be taken over; empty: it can. Whether the user has one of this name is not asked."""
+    if name.lower() in {n.lower() for n in [*theme.THEMES, *(theme.title(n) for n in theme.THEMES)]}:
+        return f"{name} is a theme of pyRIS."
+    if users.check_name(name):
+        return users.check_name(name)
+    if not isinstance(t, dict) or set(t) - {"from", "colors"} or not isinstance(t.get("colors"), dict):
+        return "It is not a theme."
+    if t.get("from") not in list(theme.THEMES):
+        return f"The theme it begins with is not known: {t.get('from')}."
+    for role, code in t["colors"].items():
+        if role not in theme.EDITABLE or not theme.is_code(code):
+            return f"This is not a colour of a theme: {role} {code}."
+    return problem(theme.colors(name, theme.own({name: t})))[1]
+
+
 class Preview(QtWidgets.QWidget):
     """A small window with one of everything, in colours that the program itself does not have yet."""
 

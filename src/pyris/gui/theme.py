@@ -50,6 +50,11 @@ LIVE_SECONDS = "How far back the signals on the screen go. The files have everyt
 
 
 
+def is_code(code) -> bool:
+    """Is it "#rrggbb"?"""
+    return isinstance(code, str) and re.fullmatch("#[0-9a-fA-F]{6}", code) is not None
+
+
 def own(themes: dict) -> dict[str, dict]:
     """Themes that a user has made (users.themes) in the form of THEMES. What cannot be used in one, such as a damaged code, is as in the theme it began with."""
     out = {}
@@ -58,7 +63,7 @@ def own(themes: dict) -> dict[str, dict]:
             continue
         begun = known(str(t.get("from")))
         chosen = t.get("colors") if isinstance(t.get("colors"), dict) else {}
-        chosen = {r: c for r, c in chosen.items() if r in EDITABLE and re.fullmatch("#[0-9a-fA-F]{6}", str(c))}
+        chosen = {r: c for r, c in chosen.items() if r in EDITABLE and is_code(c)}
         out[name] = {"title": name, "about": f"Your own, made from {title(begun)}", "from": begun, "chosen": chosen,
                      "colors": {**THEMES[begun]["colors"], **chosen, **_following(colors(begun), chosen)}}
     return dict(sorted(out.items(), key=lambda item: item[0].lower()))
