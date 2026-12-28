@@ -1,5 +1,7 @@
 """What the stages on a COM port have in common: which axis is which motor, counts and µm, the checks before the port is opened.
 
+Fine z can have a controller of its own beside the one for x and y (stage.z_device, two_stages.py): then there are two of these.
+
 The motor numbers 1, 2 and 3 are the axes that the maker calls X, Y and Z. Which of them moves the image where, and which way z goes, only the person at
 the setup can say (motor, invert). The travel has to be entered: a stage without limits is not moved.
 """
@@ -11,10 +13,16 @@ import copy
 from ..engine.device import Wire
 from ..engine.twophoton.devices import Stage, zero_too_near
 
+Z_ALONE = ("asi", "kinesis", "mcm3000", "mpc200", "pi", "scientifica", "zaber")  # the drivers of this kind: each can have fine z alone
+
 
 def wiring(counts_hint: str = "", counts_needed: bool = False) -> tuple:
+    from . import devices
     return (
         Wire("stage.com_port", "COM port of the stage", "com"),
+        Wire("stage.z_device", "Controller of fine z", "choice", needed=False, start=True,
+             options=(("", "the same"), *((d.id, f"another one: {d.name}") for d in devices("stage").values() if d.driver in Z_ALONE))),
+        Wire("stage.z_com_port", "COM port of the controller of fine z", "com", applies=lambda cfg: bool(cfg["stage"].get("z_device"))),
         Wire("stage.shared_line", "Does the control box send on the same serial line?", "choice",
              options=((True, "yes: pyRIS leaves the stage alone"), (False, "no: only one can send at a time"))),
         Wire("stage.axes.*.motor", "Axis of the controller: 1, 2 or 3 for its X, Y or Z", "number", needed=False, hint="An axis without it is not used"),
@@ -31,6 +39,7 @@ class SerialStage(Stage):
     MOTORS = (1, 2, 3)
     ZERO_BY_HAND = True  # somebody can give the controller a new zero at its panel. False only where the maker's manual rules it out
     TIMEOUT_S = 0.5
+    FLOW = False  # does its port need flow control by RTS and CTS?
     port = None
 
     def open(self):
@@ -52,7 +61,7 @@ class SerialStage(Stage):
         if self.MOTORS and not set(motors) <= set(self.MOTORS):
             raise RuntimeError(f"the motor number of an axis is one of {', '.join(map(str, self.MOTORS))} (stage.axes)")
         self.axes = tuple(a for a in self.axes if a in entered)
-        self.port = serial.Serial(self.d["com_port"], int(self.d["baud"]), timeout=self.TIMEOUT_S, write_timeout=1)
+        self.port = serial.Serial(self.d["com_port"], int(self.d["baud"]), timeout=self.TIMEOUT_S, write_timeout=1, rtscts=self.FLOW)
         self.label = f"{self.title} ({self.d['com_port']})"
         try:
             self._hello()
@@ -82,7 +91,7 @@ class SerialStage(Stage):
             raise RuntimeError("The serial port of the stage is not entered (Settings, Stage).")
         dev = cls(cfg)
         dev.axes = ()  # none is needed for this
-        dev.port = serial.Serial(dev.d["com_port"], int(dev.d["baud"]), timeout=cls.TIMEOUT_S, write_timeout=1)
+        dev.port = serial.Serial(dev.d["com_port"], int(dev.d["baud"]), timeout=cls.TIMEOUT_S, write_timeout=1, rtscts=cls.FLOW)
         try:
             dev._hello()
             return dev.counts()

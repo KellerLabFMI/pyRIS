@@ -116,6 +116,25 @@ def test_it_ends_before_the_sensor_gets_too_much(engine, entered, reported):
     assert m.points[-1]["percent"] == 50 and highest == 50 and "sensor takes" in m.result["ended"]
 
 
+def test_a_sensor_that_does_not_measure_at_the_wavelength(engine):
+    """It would show too little, and the animal would get more light than the measurement says."""
+    e, m = engine, engine.sample_power
+    ready(e)
+    laser = e.links["imaging_laser"].state
+    assert m.sensor_nm() is None and m.problems() == []  # below 1100 nm nothing more is asked
+    laser["wavelength_nm"] = 1300.0
+    assert m.problems() == ["Enter which wavelengths the sensor measures: many end at 1100 nm, and the laser is at 1300 nm."]
+    e.cfg["power_meter"]["sensor_nm"] = [400.0, 1100.0]
+    with pytest.raises(ValueError, match="measures 400 to 1100 nm, not the 1300 nm of the laser"):
+        m.start()
+    m.connect()  # the meter knows better
+    until(e, lambda: m.connected)
+    laser["wavelength_nm"] = 1300.0
+    assert m.sensor_nm() == (190, 20000) and m.problems() == []
+    m.meter.driver.nm_range = (400.0, 1100.0)
+    assert "not the 1300 nm" in m.problems()[0]
+
+
 def test_stop_and_what_is_refused(engine):
     e, m = engine, engine.sample_power
     with pytest.raises(ValueError, match="shutter"):
@@ -249,6 +268,7 @@ def test_the_thorlabs_driver_with_a_library_that_answers(tmp_path, monkeypatch):
 
     class Library:
         def __init__(self):
+            self.wavelengths = 0
             self.told, self.names, self.watts = [], [b"USB0::0x1313::0x8078::P0012345::INSTR"], 0.0123
 
         def __getattr__(self, name):
@@ -264,6 +284,9 @@ def test_the_thorlabs_driver_with_a_library_that_answers(tmp_path, monkeypatch):
                     a[1].value, a[2].value = b"S175C", b"42"
                 elif name == "TLPM_getPowerRange":
                     a[2]._obj.value = 2.0
+                elif name == "TLPM_getWavelength":
+                    a[2]._obj.value = {1: 300.0, 2: 10600.0}[a[1].value]
+                    return self.wavelengths
                 elif name == "TLPM_measPower":
                     a[1]._obj.value = self.watts
                 elif name == "TLPM_setWavelength":
@@ -283,7 +306,7 @@ def test_the_thorlabs_driver_with_a_library_that_answers(tmp_path, monkeypatch):
     monkeypatch.setattr(thorlabs.ctypes, "CDLL", lambda file: lib)
     d = thorlabs.ThorlabsMeter(cfg)
     d.open()
-    assert d.label == "P0012345, sensor S175C 42" and d.status() == {"mw": pytest.approx(12.3), "max_mw": 2000}
+    assert d.label == "P0012345, sensor S175C 42" and d.status() == {"mw": pytest.approx(12.3), "max_mw": 2000, "nm_range": (300, 10600)}
     d.set_wavelength(930)
     with pytest.raises(RuntimeError, match="out of range"):
         d.set_wavelength(5000)
@@ -292,6 +315,10 @@ def test_the_thorlabs_driver_with_a_library_that_answers(tmp_path, monkeypatch):
         d.read_mw()
     d.close()
     assert lib.told[-1] == "TLPM_close"
+    lib.wavelengths, d = -1, thorlabs.ThorlabsMeter(cfg)
+    d.open()  # one that does not tell the range of its sensor can be used all the same
+    assert d.nm_range is None
+    d.close()
     lib.names = [*lib.names, b"USB0::0x1313::0x8078::P0099::INSTR"]
     with pytest.raises(RuntimeError, match="serial"):
         thorlabs.ThorlabsMeter(cfg).open()

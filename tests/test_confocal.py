@@ -2,6 +2,7 @@
 
 import copy
 import json
+import os
 import re
 import time
 
@@ -560,8 +561,24 @@ def test_power_and_laser_have_the_settings_that_their_drivers_know():
     """Those of the two-photon setups: a key that a new driver there needs must not be missing here."""
     ours, theirs = defaults("widefield"), defaults("twophoton")
     with_mirrors = {"curve", "timed", "clock_in", "dark_return", "ahead_s", "ahead_recording_s"}  # a camera setup has no mirrors to switch it with (beam.py)
+    of_a_pulse = {"max_pulse_nj", "max_focus_nj", "photons", "pulse_mhz", "attenuation_um"}  # for one focus with few and strong pulses, not for the many of a disk
     for kind in ("power", "imaging_laser"):
-        assert set(theirs[kind]) - with_mirrors == set(ours[kind])
+        assert set(theirs[kind]) - with_mirrors - of_a_pulse == set(ours[kind])
+
+
+def test_a_laser_in_the_network_can_be_the_light_of_a_disk(tmp_path):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6 import QtWidgets
+
+    from pyris.gui.settings_page import confocal as confocal_sections
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    assert app
+    cfg = load_config(str(tmp_path / "none.yaml"))
+    cfg["hardware"].update(disk="xlight-v3", imaging_laser="cronus-3p", power="rotation-mount")
+    paths = [f.path for section in confocal_sections(cfg) for f in section[3]]
+    assert {("imaging_laser", "serial"), ("imaging_laser", "address"), ("imaging_laser", "channel")} <= set(paths) and ("imaging_laser", "com_port") not in paths
+    cfg["hardware"]["imaging_laser"] = "discovery"
+    assert ("imaging_laser", "com_port") in [f.path for section in confocal_sections(cfg) for f in section[3]]
 
 
 def test_a_setup_without_it_has_no_part_of_it(tmp_path):

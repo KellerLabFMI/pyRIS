@@ -17,6 +17,8 @@ class SimulatedImagingLaser(ImagingLaser):
         by_hand = not real.has_shutter(self.d)
         self.label = f"simulated {'tuneable laser' if real.talks else 'laser that is run by hand' if by_hand else 'laser with a shutter line'}"
         self.nm, self.shutter, self.ready_at = 930.0, None if by_hand else False, 0.0
+        if not float(self.d["min_nm"]) <= self.nm <= float(self.d["max_nm"]):  # one for three photons
+            self.nm = min(max(1300.0, float(self.d["min_nm"])), float(self.d["max_nm"]))
         if not real.talks:
             self.nm = float(self.d["fixed_nm"] or self.nm)
             self.d = {**self.d, "min_nm": self.nm, "max_nm": self.nm}
@@ -53,4 +55,4 @@ class SimulatedImagingLaser(ImagingLaser):
     def status(self):
         ready = time.monotonic() >= self.ready_at
         return {**({"dispersion": self.dispersion()} if self.d["dispersion"] else {}), "wavelength_nm": self.nm, "shutter": self.shutter, "ready": ready,
-                "output_w": round(2.9 - ((self.nm - 800) / 170) ** 2, 2), "text": "Ready" if ready else "Tuning"}
+                "output_w": round(max(0.5, 2.9 - ((self.nm - 800) / 170) ** 2), 2), "text": "Ready" if ready else "Tuning"}

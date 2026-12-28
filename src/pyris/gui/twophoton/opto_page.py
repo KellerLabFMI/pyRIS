@@ -15,7 +15,7 @@ from ...engine.frap import LABEL
 from ...engine.laser import shutter_ms
 from ...engine.opto import OptoPlan, OptoTarget
 from ...engine.twophoton import slm
-from ...engine.twophoton.settings import pmt_name
+from ...engine.twophoton.settings import many_photons, pmt_name
 from .. import theme
 from ..image_panel import ImagePanel
 from ..opto_tab import E_COLS, T_COLS, OptoTab
@@ -101,13 +101,13 @@ class CalibrationDialog(QtWidgets.QDialog):
 
 
 class OptoPage(OptoTab):
-    IMAGE = "Two-photon image"
     settings_changed = QtCore.Signal()  # the plan of the recording has to be looked at again
     frap_planned = QtCore.Signal(float)  # s: the length of the recording that it needs
 
     def __init__(self, engine, problem):
         self.problem = problem
         self._placing, self._seconds = None, 0.0
+        self.IMAGE = f"{many_photons(engine.cfg)} image"
         super().__init__(engine, targets=engine.has_scan_head)
         self.channel = QtWidgets.QComboBox()
         self.channel.addItem("Both channels", None)

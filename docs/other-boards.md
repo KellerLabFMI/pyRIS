@@ -54,7 +54,7 @@ Analog inputs only. Written for the Power1401 (all three) and the Micro1401 (the
 
 ## AlazarTech
 
-A digitizer (ATS9440, ATS9350, ATS9352, ATS9360 and others with PCI Express) that reads the detectors of a [two-photon microscope](two-photon.md#scan-mirrors) with a resonant mirror, in place of an FPGA card. The NI board of the
+**With a resonant mirror.** A digitizer (ATS9440, ATS9350, ATS9352, ATS9360 and others with PCI Express) that reads the detectors of a [two-photon microscope](two-photon.md#scan-mirrors) with a resonant mirror, in place of an FPGA card. The NI board of the
 scanner stays: it moves the galvo, and one of its counters makes the line clock.
 
 **Cables**
@@ -75,4 +75,18 @@ itself, `/Dev1/Ctr0InternalOutput`; pyRIS refuses anything else, because the gal
 - **If the computer is too slow**, the scan ends with an error. In a test without a card, two channels at 125 MS/s took less than half of the time that there is.
 - **A lost trigger is not noticed.** The image would stand two lines lower from then on. pyRIS makes sure before the scan that there is enough time between the triggers; check a long recording of a slide that does not move.
 
-Not with two galvos: there the NI board reads the detectors.
+**With two galvos and a laser for three photons** (*AlazarTech digitizer, for each pulse of the laser*). The card records a short time after each pulse of the laser, about 1 per µs, adds up the samples with the light and
+takes away what the detector gives just before them. The NI board of the galvos needs no analog inputs then, only two outputs and two counters.
+
+| From | To |
+|---|---|
+| Detectors, behind fast amplifiers | inputs A, B, ... of the card |
+| Clock output of the laser, one pulse for each pulse of light | a PFI input of the NI board |
+| Output of the first counter (PFI12 for ctr0 on most X Series boards) | trigger input of the card |
+
+- **Rate:** a record takes at least 256 samples, and the card needs some time after it. For 1 MHz that is about 1 GS/s (ATS9371, for example), and 500 MS/s are enough for 0.9 MHz. pyRIS refuses what does not fit.
+- **When the light comes:** enter from when to when, in ns after the trigger, as an oscilloscope shows it. Take 20 ns more than the signal lasts, because the trigger comes in steps of 10 ns.
+- **Range:** if a sample of a pulse is at the end of the range, the pulse counts as the brightest, so that too much light is seen.
+- **A lost trigger is not noticed** here either. The image would stand one pulse to the side from then on.
+
+All other things for such a laser are in [Three-photon imaging](three-photon.md). With two galvos and another laser, the NI board reads the detectors.

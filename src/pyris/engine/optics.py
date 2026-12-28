@@ -1,6 +1,6 @@
 """Spectra and filters: does a microscope set-up suit the fluorophores and opsin being used?
 
-Model (all curves on a 1 nm grid, 300-1300 nm: the lasers of the two-photon setups are beyond 900 nm):
+Model (all curves on a 1 nm grid, 300-1800 nm: lasers for two photons are beyond 900 nm, those for three at 1300 and 1700 nm):
   LED            Gaussian (centre, FWHM) from config `leds`
   filter         band-pass, long-pass, short-pass or multi-band: transmission `t_max` in the
                  bands with soft edges (`edge_nm` wide), `od` blocking outside; or measured
@@ -48,7 +48,7 @@ import yaml
 from .config import has_opto, read_yaml
 from .savefile import write_text
 
-WL = np.arange(300.0, 1301.0, 1.0)
+WL = np.arange(300.0, 1801.0, 1.0)
 
 # ---------------------------------------------------------------------------- built-in spectra
 # name: (kind, excitation peak, (ex sigma blue side, red side), emission peak, (em sigma blue, red),
@@ -96,6 +96,15 @@ _TWOPHOTON = {
     "mCherry": (1080, "Drobizhev 2011"),
 }
 TWOPHOTON_SIGMA = (45, 40)
+# Three-photon excitation: at which wavelengths it was measured or used for images (nm), and by whom. No curves: the spectra do not follow those for one
+# photon (red proteins are excited at 1300 nm into a higher state, Hontani 2021), so a peak with a guessed width would be wrong. Measured ones: a CSV.
+_THREEPHOTON = {
+    "EGFP": (((1300, 1340),), "Hontani 2021"),
+    "GCaMP6s / 6f (Ca-bound)": (((1300, 1340),), "GCaMP6s: Ouzounov 2017, Hontani 2021"),
+    "tdTomato": (((1300, 1360), (1650, 1700)), "Hontani 2021"),
+    "mCherry": (((1650, 1700),), "Hontani 2021; about 7 times weaker at 1340 nm"),
+    "mScarlet": (((1325, 1360),), "Thornton 2022"),
+}
 
 
 def _skew_gauss(peak, sig):
@@ -113,10 +122,16 @@ class Dye:
     source: str = "built-in (approximate)"
     note: str = ""
     ex2p: np.ndarray | None = None  # two-photon excitation over the wavelength of the laser, 1 at its peak; None: not known
+    ex3p: np.ndarray | None = None  # the same with three photons
+    seen3p: tuple = ()  # without such a curve: ((lowest, highest nm) at which it was excited with three photons, ...)
+    source3p: str = ""
 
     @property
     def ex2p_peak(self) -> float | None:
         return None if self.ex2p is None else float(WL[int(np.argmax(self.ex2p))])
+
+    def excited_by(self, photons: int) -> np.ndarray | None:
+        return {1: self.ex, 2: self.ex2p, 3: self.ex3p}[photons]
 
     @property
     def ex_peak(self) -> float:
@@ -139,6 +154,8 @@ def builtin_dyes() -> dict[str, Dye]:
             peak, source = _TWOPHOTON[name]
             out[name].ex2p = _skew_gauss(peak, TWOPHOTON_SIGMA)
             out[name].note = f"{note}; two-photon peak {peak} nm ({source}), width approximate".lstrip("; ")
+        if name in _THREEPHOTON:
+            out[name].seen3p, out[name].source3p = _THREEPHOTON[name]
     return out
 
 
@@ -184,13 +201,14 @@ def read_spectrum_csv(path) -> dict[str, np.ndarray]:
 
 def dye_from_csv(path, name: str | None = None, kind: str = "fluorophore") -> Dye:
     cols = read_spectrum_csv(path)
-    two = next((c for c in cols if re.search(r"(?<![0-9a-z])2p(?![0-9a-z])|two.?photon", c.lower())), None)
-    ex2p = cols.pop(two) if two else None
-    if ex2p is not None and ex2p.max() <= 0:
-        ex2p = None
-    if not cols:  # two-photon data alone
-        return Dye(name or Path(path).stem, kind, np.zeros_like(WL), None, f"imported from {Path(path).name}",
-                   ex2p=None if ex2p is None else ex2p / ex2p.max())
+    more = {}
+    for field_, words in (("ex2p", r"(?<![0-9a-z])2p(?![0-9a-z])|two.?photon"), ("ex3p", r"(?<![0-9a-z])3p(?![0-9a-z])|three.?photon")):
+        found = next((c for c in cols if re.search(words, c.lower())), None)
+        curve = cols.pop(found) if found else None
+        if curve is not None and curve.max() > 0:
+            more[field_] = curve / curve.max()
+    if not cols:  # data for several photons alone
+        return Dye(name or Path(path).stem, kind, np.zeros_like(WL), None, f"imported from {Path(path).name}", **more)
     ex = em = None
     for col, v in cols.items():
         low = col.lower()
@@ -206,8 +224,7 @@ def dye_from_csv(path, name: str | None = None, kind: str = "fluorophore") -> Dy
     ex = ex / max(ex.max(), 1e-12)
     if em is not None:
         em = em / max(em.max(), 1e-12)
-    return Dye(name or Path(path).stem, kind, ex, em, source=f"imported from {Path(path).name}",
-               ex2p=None if ex2p is None else ex2p / ex2p.max())
+    return Dye(name or Path(path).stem, kind, ex, em, source=f"imported from {Path(path).name}", **more)
 
 
 # ---------------------------------------------------------------------------- filters
@@ -241,6 +258,10 @@ class Component:
             for lo, hi in self.bands:
                 t = np.maximum(t, rise(float(lo)) * (1.0 - rise(float(hi))))
         return np.clip(self.t_max * t, floor, 1.0)
+
+    def known_at(self, nm: float) -> bool:
+        """Measured data end somewhere, often before 1300 nm: beyond, nothing is known. An edge or a band goes on."""
+        return not self.measured or min(m[0] for m in self.measured) <= nm <= max(m[0] for m in self.measured)
 
     def reflection(self) -> np.ndarray:
         """Dichroics: what is not transmitted is reflected (losses ignored)."""

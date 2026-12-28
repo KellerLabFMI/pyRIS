@@ -173,7 +173,7 @@ class TwoPhotonLightPath(LightPathView):
                 self._beam(_corner((F[0] + 70, F[1]), (P[0] - 75, P[1]), "h"), color, width, dash=not glow, arrow=False)
             box(f"emfilter:{k}", *F, *part(own.get("emission"), "no emission filter"), w=140, tooltip="Emission filter")
             on = live and state["pmts"][k]
-            node = _Node(self, *P, c["name"], ("on" if on else "off") if live else "", paths.detection[k], "", key=f"camera:{k}",
+            node = _Node(self, *P, c["name"], ("by hand" if state["pmts"][k] is None else "on" if on else "off") if live else "", paths.detection[k], "", key=f"camera:{k}",
                          w=150, drag=f"camera:{k}", tooltip="The curve is everything that this PMT can see")
             if on:
                 node.setPen(QtGui.QPen(QtGui.QColor(t.accent), 2))

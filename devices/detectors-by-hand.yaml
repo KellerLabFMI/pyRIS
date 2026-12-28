@@ -1,0 +1,9 @@
+name: Detectors with a supply that is set by hand
+what: "Hybrid detectors, PMT modules or silicon detectors that pyRIS has no driver for: somebody switches and sets them, pyRIS records their signals"
+kind: detector
+driver: by_hand
+automatic: false
+settings: {}
+limits:
+  - "pyRIS cannot see whether they are on, so it cannot switch them off before the room light goes on or when something fails: do that by hand."
+  - "Their gain cannot follow the depth in a z series, and is not in the files unless you enter it."
