@@ -326,7 +326,7 @@ class OpenEphys(CountedBoard):
         self._reset()
 
     def close(self) -> None:
-        board, problem = self.board, None
+        board = self.board
         if board is None:
             return
         try:

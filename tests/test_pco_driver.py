@@ -31,15 +31,16 @@ class Sdk:
     def get_cmos_line_timing(self):
         return {"parameter": "off", "line time": self.camera.line_time}
 
-    def get_camera_setup(self):
-        return {"type": 1, "setup": [self.camera.shutter, 0, 0, 0], "length": 4}
+    def get_camera_setup(self, setup_type):
+        assert setup_type == "shutter mode"
+        return {"type": setup_type, "setup": {1: "rolling shutter", 2: "global shutter", 4: "global reset"}[self.camera.shutter], "supported pixel formats": []}
 
     def set_timeouts(self, command_timeout, image_timeout, transfer_timeout):
         self.waits = command_timeout, image_timeout, transfer_timeout
 
-    def set_camera_setup(self, setup):
-        assert self.waits == (2000, 3000, 250) and not self.camera.recording
-        Camera.next = {"rolling shutter": 1, "global shutter": 2, "global reset": 4}[setup]
+    def set_camera_setup(self, setup_type, setup_mode):
+        assert setup_type == "shutter mode" and self.waits == (2000, 3000, 250) and not self.camera.recording
+        Camera.next = {"rolling shutter": 1, "global shutter": 2, "global reset": 4}[setup_mode]
 
     def reboot_camera(self):  # only now it takes the new mode
         Camera.shutter, Camera.away = Camera.next, 2
@@ -236,6 +237,11 @@ def test_images_that_the_driver_lost_are_an_error(cfg):
     cam.status["bFIFOOverflow"] = True
     with pytest.raises(RuntimeError, match="overflow"):
         d.read(0.01)
+    cam.status.update(bFIFOOverflow=False, dwProcImgCount=0, dwLastError=0xC0000001)  # a warning
+    assert d.read(0.01) is None
+    cam.status["dwLastError"] = 0x80002010
+    with pytest.raises(RuntimeError, match="0x80002010"):
+        d.read(0.01)
 
 
 def test_cooling_offers_only_what_the_camera_has(cfg):
@@ -305,7 +311,7 @@ def test_a_camera_that_keeps_its_shutter_is_told(cfg55, monkeypatch):
     monkeypatch.setattr(Sdk, "reboot_camera", lambda self: None)
     with pytest.raises(RuntimeError, match="did not change to global shutter"):
         opened(cfg55(Shutter="Global"))
-    monkeypatch.setattr(Sdk, "get_camera_setup", lambda self: {}["setup"])  # as the pco.panda, which has one shutter only
+    monkeypatch.setattr(Sdk, "get_camera_setup", lambda self, setup_type: {}["setup"])  # as the pco.panda, which has one shutter only
     opened(cfg55())
     with pytest.raises(RuntimeError, match="does not say its shutter mode"):
         opened(cfg55(Shutter="Global"))

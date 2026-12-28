@@ -1,7 +1,11 @@
 """Commands that the Yokogawa units CSU-X1 and CSU-W1 share (drivers/disk/yokogawa_x1.py, yokogawa_w1.py).
 
 115200 baud, 8 data bits, no parity, 1 stop bit, null modem cable. A command ends with CR. The answer ends with ":A" when it was done and with ":N" when it
-was refused; before that stands the value of a query. The facts are those that Micro-Manager's adapters for these units use; its code is not used here.
+was refused; before that stands the value of a query. The facts are those that Micro-Manager's adapters for these units use (its code is not used here), and the
+CSU-X1 user's manual, IM 85A7C25-02E, section 8.
+
+The shutter may break if it opens and closes more than 3 times a second (manual, 7.1.2 and 7.4). So it opens later if it was opened just before; it always
+closes at once.
 
 Not yet run with a unit. CHECK there: the exact form of the answers, and how long the motor needs for another speed.
 """
@@ -20,6 +24,8 @@ class Yokogawa(SerialDisk):
     simulated = False
     SET: dict = {}  # part -> the command without its position
     wiring = WIRING
+    SHUTTER_S = 0.35  # from one opening to the next
+    _opened = float("-inf")
     wanted, AGAIN = None, 15  # while the motor changes its speed the unit refuses a new one: asked again for so many seconds
 
     def open(self):
@@ -76,6 +82,9 @@ class Yokogawa(SerialDisk):
         self.tell("MS_RUN" if on else "MS_STOP")
 
     def _shutter(self, is_open):
+        if is_open:
+            time.sleep(max(0.0, self._opened + self.SHUTTER_S - time.monotonic()))
+            self._opened = time.monotonic()
         self.tell("SHO" if is_open else "SHC")
 
     def _in_beam(self, on):

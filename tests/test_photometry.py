@@ -133,6 +133,21 @@ def test_an_output_that_is_not_entered_is_refused_for_real_lights_only():
 
 
 # ------------------------------------------------------------------ engine
+def test_it_says_that_a_laser_gives_its_light_late(run):
+    from pyris.drivers.laser.simulated import SimulatedLaser
+    e = run()
+    name = e.cfg["lights"][0]["name"]
+    laser = e.lights.lasers[name] = SimulatedLaser({"laser": {"max_power_mw": 10.0}})
+    laser.open()
+    e.cfg["photometry"]["power_mw"] = {name: 1.0}
+    for seconds, late in ((0.0, False), (10.0, True)):  # 10 s: as a Coherent OBIS
+        laser.START_S = seconds
+        e.lights_on()
+        assert laser.emission and any(text.startswith(f"{name}: ") and "late" in text for _, _, text in e.log) == late
+        e.lights_off()
+        assert not laser.emission
+
+
 def test_a_recording_has_the_raw_signals_and_one_trace_for_each_light(run, tmp_path):
     e = run()
     assert not e.lights.is_on  # never by itself

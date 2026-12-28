@@ -722,12 +722,15 @@ class Engine(StartsUp):
             self._msg(f"The laser did not confirm that its emission is off: {error}. Its TTL line is low; "
                       "check the laser.", "ERROR")
 
-    def _laser_on(self, power_mw: float | None) -> None:
-        """Power (refused above the maximum) and emission; the light waits for the TTL line."""
+    def _laser_on(self, power_mw: float | None, first_s: float | None = None) -> None:
+        """Power (refused above the maximum) and emission; the light waits for the TTL line. With first_s, when the first pulse comes: waits for a laser
+        that would not be ready for it."""
         try:
             if power_mw is not None:
                 self.laser.set_power(power_mw)
             self.laser.set_emission(True)
+            if first_s is not None:
+                self.laser.wait_for_light(first_s)
         except Exception:
             self._laser_off()
             raise
@@ -849,7 +852,8 @@ class Engine(StartsUp):
         self.before_start()  # nothing is left that could be refused
         self.tests_off()
         if len(table.laser_on):  # every check has passed: only now the laser may emit
-            self._laser_on(table.powers_used[0] if table.powers_used and self._power_analog() is None else None)
+            self._laser_on(table.powers_used[0] if table.powers_used and self._power_analog() is None else None,
+                           float(table.laser_on[0]) / sched.sample_rate_hz)
         self.channels = chans
         self.job = {"kind": "record", "cams": cams, "armed": set(), "names": names, "stack": stack, "gen": gen,
                     "channels": saved, "all_channels": chans, "shown": [c for c in all_by_cam if c not in by_cam],
@@ -1742,7 +1746,7 @@ class Engine(StartsUp):
             raise ValueError("This target is outside the galvo limits.")
         gen = pulse_generator(self.cfg, OutputLines.from_config(self.cfg), seconds, v, power_mw, self._power_analog())
         self.tests_off()
-        self._laser_on(power_mw)
+        self._laser_on(power_mw, 0.0)
         self.job = {"kind": "pulse", "cams": [], "armed": set(), "waiting_board": True}
         self.state = "testing"
         self._run_board(gen)
@@ -1945,7 +1949,7 @@ class Engine(StartsUp):
                                               power_analog=self._power_analog(), steps=steps)
         common = self._job_common(params, sched, gen)
         self.tests_off()
-        self._laser_on(power)  # every check has passed
+        self._laser_on(power, 0.0)  # every check has passed
         self.cam_progress = [{} for _ in range(self.n_cams)]
         for c in cams:
             job = dict(common)

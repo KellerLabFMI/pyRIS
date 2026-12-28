@@ -85,6 +85,10 @@ class Laser(Driver):
     def set_emission(self, on: bool) -> None:
         self.emission = bool(on)
 
+    def wait_for_light(self, lead_s: float = 0.0) -> None:
+        """Returns once its TTL line can give light, or will within lead_s. Only for a laser whose set_emission returns before that; up to START_S.
+        RuntimeError if the light does not come. Never while something is recorded: it holds the thread that calls it."""
+
     # what the laser itself says, for those that can be asked. Slow (USB)
     def check(self) -> str:
         """Why no light may be used now (mode, interlock, fault), or an empty text."""
