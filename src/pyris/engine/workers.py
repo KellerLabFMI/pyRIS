@@ -447,18 +447,25 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
                 may_start = True
             elif cmd[0] == "part" and recorder is not None:
                 recorder.add_part(cmd[1])
-            elif cmd[0] == "target_mode" and hasattr(cam, "target_mode"):
-                cam.target_mode = bool(cmd[1])
-            elif cmd[0] == "adjust":
-                adjust(cam, cmd[1], send)
-            elif cmd[0] == "rois" and tap is not None:
-                tap.set(*cmd[1:])
-            elif cmd[0] == "preview":
-                feeder.enabled = bool(cmd[1])
-            elif cmd[0] == "preview_limit":
-                feeder.limit(cmd[1])
-            elif cmd[0] == "plane":
-                feeder.planes = cmd[1]
+            else:
+                try:
+                    for_the_screen(*cmd)
+                except Exception as error:  # nothing of this may end a recording
+                    send("note", f"Camera {index}: {error} The images are not affected.")
+
+    def for_the_screen(what, *data):
+        if what == "target_mode" and hasattr(cam, "target_mode"):
+            cam.target_mode = bool(data[0])
+        elif what == "adjust":
+            adjust(cam, data[0], send)
+        elif what == "rois" and tap is not None:
+            tap.set(*data)
+        elif what == "preview":
+            feeder.enabled = bool(data[0])
+        elif what == "preview_limit":
+            feeder.limit(data[0])
+        elif what == "plane":
+            feeder.planes = data[0]
 
     def emit(k, fr, row):
         if k in output_of:

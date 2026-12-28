@@ -1249,8 +1249,11 @@ Issue #665; for users: `docs/human-recordings.md`. Only the data viewer reads su
   stimulation log with times from its own first trigger. `_acq.json` "recording" and the .wii say which file of which
   recording it is and its first frame. `arrival_s` and the camera counter run on over all files, so a loss between two
   files is seen. The acquisition-active output stays high from the first to the last file.
-- When a file is finished the frames are checked. More than `storage.max_lost_percent` (1 %) lost, or any error,
+- When a file is finished the frames are checked. More than `storage.max_lost_percent` (1 %) lost
   ends the recording; the few frames already in the next file are kept. Camera, board and write errors end it at once.
+- What is not raw data never ends or holds it. The details of a finished file (`_acq.json`, stimulation log, reference images) are saved once their
+  folders have answered (`files.SavedLater`): with a full system disk or a file server that hangs they are tried again every 10 s and at the end.
+  Tables beside the images (`growing.LinesBeside`, list of lost frames) are written by threads of their own.
 - Online compression: one process per channel takes the files one after the other.
 - The data viewer offers during a recording only its finished files and never opens one by itself. It reads at most 80 MB/s,
   and pauses for 10 s when more than 4 frames wait in a camera or for the disk (`Engine._playback_waits`).

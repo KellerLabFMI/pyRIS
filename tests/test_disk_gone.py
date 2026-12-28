@@ -1,16 +1,19 @@
 """A disk that is full, a file server that is gone or too little memory, for a moment: no recording ends and nothing is lost."""
 
 import errno
+import threading
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest
 
-from pyris.engine import framelog, growing, recorder
+from pyris.engine import files, framelog, growing, recorder
 from pyris.engine.behaviour import video
 from pyris.engine.behaviour.eyefile import read_eye
 from pyris.engine.fiber.fiberfile import read_tif
 from pyris.engine.fiber.traces import Roi
+from pyris.engine.framevalues import ValuesFile
 from pyris.engine.nwbmovie import NwbWriter
 from pyris.engine.recorder import InfoWriter, Recorder
 from pyris.engine.twophoton import worker
@@ -234,6 +237,82 @@ def _half_first(write):
         self.text = text
         raise OSError(errno.ENOSPC, "No space left on device")
     return tried
+
+
+# ------------------------------------------------------------------ the folder for the details is on a server that does not answer
+def test_the_list_of_lost_frames_does_not_hold_the_next_file(tmp_path, monkeypatch):
+    server = threading.Event()
+    write = worker.write_frames_csv
+    monkeypatch.setattr(worker, "write_frames_csv", lambda *a: server.wait(20) and write(*a))
+    plan, told, n = make_plan(make(tmp_path)), [], 6
+    w = worker.Writer(plan, lambda kind, data: told.append((kind, data)), sizes=(n, n))
+    for k in (0, 1):
+        w.add({"index": k, "unit": k, "frames": n, "lost_file": str(tmp_path / f"lost{k}.txt"), "records": str(tmp_path), "mean_of": (0, n), "bin": [str(tmp_path / f"{k}.bin")],
+               "channels": [0], "ini": [{"path": str(tmp_path / f"{k}.ini"), "values": {"x": 1}, "time_now": False}]})
+    for i in range(2 * n):
+        w.put(None if i == 2 else np.full((2, *plan.shape), i, np.int16))
+    try:
+        until(lambda: w.written == 2 * n, 10)
+    finally:
+        server.set()
+        w.finish()
+    assert not w.error and [d["error"] for kind, d in told if kind == "part_done"] == ["", ""]
+    assert (tmp_path / "0_frames.csv").read_text().count("blank") == 1 and not (tmp_path / "lost0.txt").exists()
+    assert [int(BinReader(tmp_path / "1.bin").frame(i)[0, 0]) for i in range(n)] == list(range(n, 2 * n))
+
+
+def test_what_a_camera_says_about_its_images_waits_for_the_server(tmp_path, monkeypatch):
+    server, mkdir = threading.Event(), Path.mkdir
+    monkeypatch.setattr(Path, "mkdir", lambda *a, **how: server.wait(20) and mkdir(*a, **how))
+    f, began = ValuesFile(tmp_path / "new" / "a.csv"), time.monotonic()
+    said = [f.add(k, {"counter": k + 1, "values": {"x": k}}) for k in range(50)]
+    assert time.monotonic() - began < 5 and not any(said)
+    server.set()
+    assert f.close() == "" and (tmp_path / "new" / "a.csv").read_text().splitlines() == ["frame,camera_counter,x", *(f"{k},{k + 1},{k}" for k in range(50))]
+
+
+def test_lines_beside_a_recording_go_on_after_a_fault(tmp_path, monkeypatch):
+    disk = Disk(monkeypatch, growing.GrowingFile)
+    f = growing.LinesBeside(tmp_path / "a.csv", "head\n")
+    for k in range(40):
+        f.write(f"{k}\n")
+        time.sleep(0.002)
+    until(lambda: disk.failed == 3, 10)
+    assert f.close() == "" and (tmp_path / "a.csv").read_text() == "head\n" + "".join(f"{k}\n" for k in range(40))
+
+
+def test_details_wait_until_their_folder_answers(monkeypatch):
+    server, asked = threading.Event(), []
+    monkeypatch.setattr(files, "check_folders", lambda folders: asked.append(folders) or (None if server.wait(20) else "no answer"))
+    saved, said = [], []
+    later = files.SavedLater(saved.append, said.append)
+    parts = [{"names": {"base": f"S1-T{k}"}} for k in (1, 2)]
+    for part in parts:
+        later.add(part, ("records",))
+    began = time.monotonic()
+    for _ in range(100):
+        later.look()
+    assert time.monotonic() - began < 5 and saved == said == [] and len(asked) == 1  # it does not wait, and asks once
+    server.set()
+    until(lambda: later.look() or len(saved) == 2, 10)
+    assert saved == parts and not said
+
+
+def test_details_that_failed_are_tried_again_after_the_others(monkeypatch):
+    monkeypatch.setattr(files, "check_folders", lambda folders: None)
+    monkeypatch.setattr(files.SavedLater, "AGAIN_S", 0.05)
+    bad, saved, said = [3], [], []
+
+    def save(part):
+        if part["names"]["base"] == "S1-T1" and bad[0]:
+            bad[0] -= 1
+            raise OSError("the network path was not found")
+        saved.append(part["names"]["base"])
+    later = files.SavedLater(save, said.append)
+    for k in (1, 2):
+        later.add({"names": {"base": f"S1-T{k}"}}, ())
+    until(lambda: later.look() or len(saved) == 2, 10)
+    assert saved == ["S1-T2", "S1-T1"] and "S1-T1" in said[0] and "the recording goes on" in said[0]
 
 
 def test_an_older_file_is_never_written_over(tmp_path):

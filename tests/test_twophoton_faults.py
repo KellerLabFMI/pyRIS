@@ -217,7 +217,7 @@ def test_light_only_once_frames_come(tmp_path, layers, lost, late):
     while run.next < 5:
         run.step()
     run.stop()
-    assert taken == [(i, i + dark) for i in range(5) if i not in lost] and ("error" in told) == late
+    assert taken == [(i, i + dark) for i in range(5) if i not in lost] and ("problem" in told) == late and "error" not in told  # which would end the recording
     assert (armed["p"].on - pulses.on).tolist() == [dark * plan.roi[3]] and armed["p"].lines == pulses.lines + dark * plan.roi[3]
 
 
@@ -273,6 +273,35 @@ def test_slow_disk_loses_nothing_and_the_screen_waits(tmp_path, monkeypatch):
     w[WORLD.index("shutter")] = 1
     assert all(np.array_equal(a.frame(i), again._frame(i)[0]) for i in range(0, n, 10))
     assert not any(gc_on) and gc.isenabled()
+
+
+def test_a_value_that_the_card_refuses_does_not_end_a_recording(tmp_path, monkeypatch):
+    def refuse(self, samples):
+        if self.n_read:
+            raise ValueError("The line offset has to leave the first pixel in its line.")
+    monkeypatch.setattr(worker, "_high_priority", lambda: None)
+    monkeypatch.setattr(SimulatedDigitizer, "n_read", 0, raising=False)
+    monkeypatch.setattr(SimulatedDigitizer, "set_line_offset", refuse)
+    cfg, w = make(tmp_path), [0.0] * len(WORLD)
+    plan, n = make_plan(cfg), 60
+    commands, status, steps = queue.Queue(), queue.Queue(), queue.Queue()
+    commands.put(("start", {"run": 1, "plan": plan, "rounds": n, "segment": {"number": 0, "rounds": n, "skip": 0, "not_before": 0},
+                            "part": {"index": 0, "frames": n, "lost_file": str(tmp_path / "lost.txt"), "records": str(tmp_path), "mean_of": (0, n), "bin": [str(tmp_path / "a.bin")],
+                                     "ini": [{"path": str(tmp_path / "a.ini"), "values": {}, "time_now": False}], "channels": [0]}}))
+    read = SimulatedDigitizer.read
+
+    def read_then_change(self, *a):
+        got = read(self, *a)
+        if got is not None:
+            self.n_read = 1
+            if got[0] in (10, n - 1):
+                commands.put(("line_offset", 1000) if got[0] == 10 else ("quit",))
+        return got
+    monkeypatch.setattr(SimulatedDigitizer, "read", read_then_change)
+    worker.scan_worker(cfg, commands, status, steps, [], 0, w)
+    told = [(kind, data) for _, kind, data in status.queue]
+    assert dict(told)["run_done"]["saved"] == n == BinReader(tmp_path / "a.bin").total
+    assert not [d for kind, d in told if kind == "error"] and any("line offset" in d and "goes on" in d for kind, d in told if kind == "note")
 
 
 def test_the_loop_does_not_wait_for_the_screen(tmp_path):

@@ -104,6 +104,18 @@ def frames_per_depth(e) -> list:
     return [int(ini[f"FPGA.{k}"]) for k in ("framesperzstep", "framesperlayer")]
 
 
+def test_a_warning_does_not_end_a_z_series(engine):
+    """Such as frames that are dark, because the shutter opened late on a busy computer."""
+    e = engine
+    light(e)
+    e.cfg["acquisition"]["type"] = "z"
+    e.cfg["zseries"].update(start_um=150.0, stop_um=210.0, step_um=30.0, frames=6, power_on=False, gain_on=False)
+    e.start_recording()
+    e.status_q.put(("scan", "problem", "The first 2 frames are dark: the shutter opened late."))
+    r = e.wait_idle(30)
+    assert r["frames"] == 18 and any("2 frames are dark" in p for p in r["problems"])
+
+
 def test_z_series_moves_compensates_and_returns(engine):
     e = engine
     light(e)

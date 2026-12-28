@@ -29,7 +29,7 @@ from ..calibration import GalvoCalibration
 from ..journal import commands
 from ..endings import raw_ending, said
 from ..framelog import ENDING
-from ..files import check_disks, record_folder, recording_folders, records_folder, write_png16
+from ..files import SavedLater, check_disks, record_folder, recording_folders, records_folder, write_png16
 from ..guard import SWITCHED, Guard
 from ..lostframes import LostFrames, remove
 from ..notes import Notes
@@ -1264,6 +1264,7 @@ class TwoPhotonEngine(StartsUp):
             job = self._begin(scan, "record", plan=plan, cfg=cfg, channels=saved, notes=notes, parts=[], started=time.time(), changes=[], pulses=plan.pulses,
                               opto_plan=copy.deepcopy(self.opto_plan if opto is None else opto), place=place, led=led, given=stack is not None, reserve=None, units=0, wanted=None,
                               session=dict(self.session), at_start=self._settings_now(), segments_done=0, rounds_at=[], writing=threading.Lock())
+            job["saved_later"] = SavedLater(lambda part: self._save_part(job, part, ended=False), lambda text: self._msg(text, "WARN"))
             part = self._add_part(job, names)
             start = {"run": job["run"], "plan": scan, "pulses": plan.pulses, "rounds": plan.rounds, "sizes": [n * scan.layers for n in plan.files],
                      "timing": self._timing(), "details": self._wants_details(job),
@@ -1740,6 +1741,7 @@ class TwoPhotonEngine(StartsUp):
             self.flim.poll()
         if self.job is not None and self.job["kind"] == "record" and "ended" not in self.job:
             self._next_file(self.job)
+            self.job["saved_later"].look()
         if self.job is not None and "ended" in self.job:
             leader = self.job.get("leader")
             if leader is None or not leader.is_alive():  # it puts stage, power and gain back first
@@ -1872,6 +1874,10 @@ class TwoPhotonEngine(StartsUp):
                 job["errors"].append(data)
                 job["stop"].set()
                 self.make_safe()
+        elif kind == "problem":  # to be told with the results. The recording goes on
+            self._msg(data, "ERROR")
+            if job is not None:
+                job["errors"].append(data)
         elif kind == "note":
             self._msg(data, "WARN")
         elif kind == "resonance":
@@ -1929,11 +1935,7 @@ class TwoPhotonEngine(StartsUp):
             last = data["index"] == len(job["plan"].files) - 1
             if last or data["written"] < part["rounds"] * job["scan"].layers:
                 return  # saved when the run has ended, with what went wrong
-            try:
-                self._save_part(job, part, ended=False)
-            except Exception as error:
-                self._end_after(job, part, f"its details could not be saved: {error}")
-                return
+            job["saved_later"].add(part, (part["names"]["records"], part["names"]["folder"]))
             lost, limit = 100 * data["lost"] / max(1, data["written"]), float(job["cfg"]["storage"]["max_lost_percent"])
             if lost > limit:
                 self._end_after(job, part, f"{data['lost']} frames were lost ({lost:.2g} %, limit {limit:g} %)")

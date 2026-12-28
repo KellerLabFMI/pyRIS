@@ -37,6 +37,7 @@ from .binfile import BinWriter, ini_texts, ini_time, write_frames_csv, write_ini
 from .scan import GALVOS, MEMS
 
 
+OF_THE_RUN = ("start", "stop", "segment", "part")  # commands without which a run cannot go on. If another one fails it does
 DETAILS_S = 0.5  # so often the details of the frames go to the program
 
 
@@ -131,10 +132,21 @@ class Writer(threading.Thread):
                 values.update({"pyris.frames_planned": (part["frames"] + more) // self.plan.layers, "pyris.file_of_recording": f"{file} of {int(of) - 1}"})
         return {"mean_of": (a, b + more if (a, b) == (0, part["frames"]) else b), "ini": ini}
 
+    def _list_lost(self, movies, lost, frames: int, folder) -> None:
+        """In a thread of its own: the folder can be on a server that does not answer, and the next images are to be written."""
+        insist = Insist(lambda text: self.tell("note", text), self.ending.is_set, "The list of lost frames", "It is tried again")
+        try:
+            write_frames_csv(movies, lost.numbers, frames, folder, insist)
+        except Exception as error:  # the temporary file stays
+            self.tell("note", f"The list of lost frames could not be written: {error}. The numbers are in {lost.path}.")
+        else:
+            lost.delete()
+
     def run(self):
         part, files, n, lost, total, count = self._first_part(), [], 0, None, None, None  # count: frames in the mean of each layer
         is_open = False
         details, told = [], 0.0  # of the frames since they were last sent
+        beside = []  # threads that write what is not raw data
 
         def send_details():
             nonlocal details, told
@@ -174,9 +186,11 @@ class Writer(threading.Thread):
                         savefile.replace(ini["path"] + ".new", ini["path"])
                     except OSError as error:
                         problem = problem or f"{Path(ini['path']).name} has the number of frames that was planned first: {error}"
-            if "ahead" not in part:
-                write_frames_csv([f.path for f in files], lost.numbers, n, part["records"], self._insist)
-            lost.delete()
+            if "ahead" not in part and lost.numbers:
+                beside.append(threading.Thread(target=self._list_lost, args=([f.path for f in files], lost, n, part["records"]), name="list lost frames", daemon=True))
+                beside[-1].start()
+            else:
+                lost.delete()
             try:
                 mean = None if total is None else np.clip(total / np.maximum(count, 1)[:, None, None, None], -32768, 32767).astype(np.int16)
             except MemoryError:
@@ -249,6 +263,8 @@ class Writer(threading.Thread):
             close()
         except Exception as error:
             self.tell("error", f"The end of the recording could not be written: {error}")
+        for thread in beside:
+            thread.join()
         left = [self._said] if self._said else []
         while not self.parts.empty():
             left.append(self.parts.get_nowait())
@@ -526,7 +542,7 @@ class Run:
         self.scanner.set_shutter(True)
         begun = math.ceil((time.monotonic() - begin) * self.plan.scan_rate_hz)
         if begun > self.dark:
-            self.tell("error", f"The first {begun - self.dark} frames are dark: the shutter opened late (scanner.shutter_open_ms).")
+            self.tell("problem", f"The first {begun - self.dark} frames are dark: the shutter opened late (scanner.shutter_open_ms).")
 
     def _light(self) -> None:
         """Opens the shutter once frames come: before, the card gives no line pulse, and the beam would stand on one line of the sample. The frames
@@ -542,7 +558,7 @@ class Run:
                 self.scanner.set_shutter(True)
                 begun = got[0] + 2 + self.digitizer.waiting()  # frames that began before it was open
                 if begun > self.dark:
-                    self.tell("error", f"The first {begun - self.dark} frames are dark: the shutter opened late (digitizer.dark_ms).")
+                    self.tell("problem", f"The first {begun - self.dark} frames are dark: the shutter opened late (digitizer.dark_ms).")
             i, end = got[0], time.monotonic() + self.no_frames_s
         self.early = got if i >= self.dark else None  # after a loss: the first one that counts
 
@@ -665,7 +681,7 @@ class Run:
                 problems.append(str(error))
         self.display.close()
         if self.averager.incomplete and self.writer is not None:
-            self.tell("error", f"{self.averager.incomplete} averaged frames are the mean of fewer scans than chosen, because the digitizer lost some.")
+            self.tell("problem", f"{self.averager.incomplete} averaged frames are the mean of fewer scans than chosen, because the digitizer lost some.")
         if self.writer is not None:
             self.writer.finish(self.progress)
         self.progress()
@@ -807,6 +823,9 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world, quic
                     if run.ended:
                         end()
             except Exception as error:
+                if run is not None and cmd is not None and cmd[0] not in OF_THE_RUN:  # such as a line offset that the card refuses
+                    tell("note", f"{str(error) or type(error).__name__} The scan goes on.")
+                    continue
                 tell("error", str(error) or type(error).__name__)
                 if starting is not None:  # there is no run that could end
                     tell("run_done", {"run": starting, "lost": 0, "saved": 0, "error": str(error), "max_waiting": 0})

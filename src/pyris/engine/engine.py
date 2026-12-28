@@ -34,7 +34,7 @@ from .config import (START_OUT, board_simulated, camera_modes, camera_timed, che
                      save_session, save_overrides, top_count, unusual_modes)
 from .journal import commands
 from .endings import raw_ending, said
-from .files import camera_folder, check_disks, file_minutes, recording_folders, recording_names, records_folder
+from .files import SavedLater, camera_folder, check_disks, file_minutes, recording_folders, recording_names, records_folder
 from .function_generator import OWN_RISK, TRAIN_S, Limits, check_sure, limits, problem, words
 from .galvo_steps import Steps
 from .guard import Guard
@@ -329,6 +329,8 @@ class Engine(StartsUp):
         if self.board_ok and self.job is None and not self._ending and not self.board_proc.is_alive():
             self._board_ended()
         self._check_job()
+        if self.job is not None and self.job["kind"] == "record":
+            self.job["saved_later"].look()
         self._end_own()
         if self.confocal is not None:
             self.confocal.poll()
@@ -889,6 +891,7 @@ class Engine(StartsUp):
                "led_sources": {self.cfg["leds"][j]["name"]: s.status() for j, s in self.led_sources.items()},
                "confocal": self.confocal.at_start(sched) if self.confocal is not None else None,
                "per_file": per_file, "file_min": minutes, "led": led, "given": given, "n_files": -(-n_cycles // per_file), "parts": [], "reserve": None,
+               "saved_later": SavedLater(lambda part: self._save_part(run, part), lambda text: self._msg(text, "WARN")),
                "writing": threading.Lock(), "failed": set(),  # cameras that gave up while the others went on
                # n_files gets smaller if a file goes on because there is no stack ID. numbers: the stack ID for each time that the start signal rises
                "units": 0, "numbers": [], "wanted": None, "telling": threading.Lock()}
@@ -1214,10 +1217,7 @@ class Engine(StartsUp):
         gone = job["failed"] & set(job.get("results", ()))  # they have said all that they will say
         if part["index"] < job["n_files"] - 1 and set(part["results"]) | gone >= set(job["cams"]) and all(
                 r["written_per_channel"] == [part["frames"]] * len(by_cam[c]) for c, r in part["results"].items() if c not in gone):
-            try:
-                self._save_part(job, part)
-            except Exception as error:
-                self._end_after(job, part, f"its details could not be saved: {error}")
+            job["saved_later"].add(part, (part["names"]["records"], part["names"]["folder"]))
 
     def _end_after(self, job, part, why: str) -> None:
         if job.get("stop_requested") or part["index"] >= job["n_files"] - 1:
