@@ -248,7 +248,7 @@ def test_reference(maker, tmp_path):
     from PySide6 import QtGui
     m = maker
     picture = QtGui.QImage(200, 100, QtGui.QImage.Format.Format_RGB32)
-    picture.fill(QtGui.QColor("white"))
+    picture.fill(QtGui.QColor(60, 90, 120))
     picture.save(str(tmp_path / "map.png"))
     from pyris.gui.quests import template_maker as tm
     m.show_image(np.random.default_rng(1).random((300, 300), np.float32))
@@ -266,6 +266,17 @@ def test_reference(maker, tmp_path):
     assert abs(complex(*p.placed[:2])) == pytest.approx(before * 1.02 ** 10)
     wheel(QtCore.Qt.KeyboardModifier.ShiftModifier)
     assert np.degrees(np.angle(complex(*p.placed[:2]))) == pytest.approx(10)
+    # each picture has its own contrast; a picture with colours keeps them
+    light = m.reference_light
+    assert light.isVisible() and p.reference.pixelColor(2, 2).getRgb() == (60, 90, 120, 255)
+    at, before = p.placed.copy(), m.light.levels()
+    light.auto.setChecked(False)
+    light._set_levels(30, 150)
+    assert p.reference.pixelColor(2, 2).getRgb() == (64, 128, 191, 255)
+    assert (p.placed == at).all() and m.light.levels() == before
+    m.ways.setCurrentIndex(0)
+    assert not light.isVisible()
+    m.ways.setCurrentIndex(2)
     m.see_reference.setValue(30)
     assert p.reference_seen == 0.3
     (tmp_path / "no.png").write_text("x")
