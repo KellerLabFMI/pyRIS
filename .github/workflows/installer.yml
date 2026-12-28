@@ -1,0 +1,52 @@
+# Makes the installer of pyRIS for Windows and tries it: Actions, Installer, Run workflow, and for a pull request that changes how it is made. It publishes nothing: the installer is kept with the run for some
+# days, for people of the repository. A person puts it into a release. It is not signed, so Windows warns when it is opened (docs/installer.md).
+name: Installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version, such as 0.1.0 or 0.1.0rc1
+        required: true
+  pull_request:
+    paths: [packaging/**, .github/workflows/installer.yml, src/pyris/installed.py, src/pyris/engine/added.py, src/pyris/engine/own_process.py]
+
+concurrency:
+  group: installer-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Installer for Windows
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      PYTHONUTF8: 1
+      PYTHONDONTWRITEBYTECODE: 1
+      NUMBER: ${{ inputs.version || '0.0.0' }}  # only as a variable: its text must not become a part of a command
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - run: pipx install uv
+      # exactly the packages of uv.lock, without those that bring libraries of makers which may not be handed on (engine/added.py)
+      - run: uv sync --locked --no-dev --all-extras $(python packaging/prepare.py --leave-out)
+      - run: uv pip install pyinstaller==6.22.3
+      - run: uv run --no-sync pyinstaller --noconfirm --clean --log-level WARN packaging/pyris.spec
+      - run: uv run --no-sync python packaging/prepare.py "$NUMBER"
+      - name: Installer
+        run: |
+          MSYS2_ARG_CONV_EXCL='*' "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" /Qp "/DNumber=$NUMBER" 'packaging\pyris.iss'
+          cd dist && sha256sum "pyRIS-$NUMBER-setup.exe" | tee "pyRIS-$NUMBER-setup.exe.sha256" && ls -l && du -sh pyRIS
+      - name: Try it
+        run: python packaging/try_installer.py "dist/pyRIS-$NUMBER-setup.exe"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pyRIS-installer
+          path: dist/pyRIS-*-setup.exe*
+          compression-level: 0
+          retention-days: 14

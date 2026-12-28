@@ -64,7 +64,7 @@ def test_one_that_does_not_answer_is_tried_again_alone(devices, tmp_path):
 
 
 class Watcher:
-    def __init__(self, module):
+    def __init__(self, module, what=""):
         self.seen, self.closed = [], 0
 
     def watch(self, lines):

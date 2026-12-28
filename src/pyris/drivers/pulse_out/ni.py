@@ -55,6 +55,11 @@ class OnCall:
     fired: bool = False
 
 
+def look(_lines) -> None:
+    """What set_low() needs, see last_resort.py."""
+    import nidaqmx  # noqa: F401
+
+
 def set_low(lines) -> None:
     """(digital, analog) lines, by another process than the program: see last_resort.py."""
     import nidaqmx
@@ -77,7 +82,7 @@ class NiPulseOut(PulseOut):
         self._lines: tuple = ([], [])  # digital, analog: those that were used
         self._thread, self._halt = None, threading.Event()
         self._problem, self._given = "", 0
-        self._last_resort = LastResort(__name__)
+        self._last_resort = LastResort(__name__, tell=lambda text, level: self.tell and self.tell(text, level))
 
     def open(self) -> str:
         import nidaqmx

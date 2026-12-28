@@ -315,6 +315,7 @@ class BehaviourEvents:
     def _connect(self, lines) -> None:
         if self.valves is None:
             self.valves, label, _ = drivers.connect(self.cfg, "valves")
+            self.valves.tell = self.e._msg
             self.e._msg(f"Behaviour events: {label} is connected.")
         self.valves.use(lines)
         if self._thread is None:

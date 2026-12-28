@@ -81,7 +81,7 @@ def wait_for_recordings() -> None:
         AlonePanel(waits=True).exec()
 
 
-def main(program: int) -> int:
+def main(program) -> int:
     from labstyle import apply_style
 
     from ..engine.compression import _set_low_priority
@@ -89,10 +89,10 @@ def main(program: int) -> int:
     app = QtWidgets.QApplication(sys.argv[:1])
     theme.set_program_icon(app)
     apply_style(app)
-    panel = AlonePanel(program)
+    panel = AlonePanel(int(program))
     panel.show()
     return app.exec()
 
 
 if __name__ == "__main__":
-    sys.exit(main(int(sys.argv[1])))
+    sys.exit(main(sys.argv[1]))
