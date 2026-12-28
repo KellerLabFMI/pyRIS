@@ -23,6 +23,7 @@ import numpy as np
 from .. import foreign
 from ..behaviour.video import library as videos
 from ..ephys.trace import Timed
+from ..savefile import replace
 
 MOVIES = (".mp4", ".avi", ".mov", ".mkv", ".m4v", ".webm", ".mpg", ".wmv")
 LEAST = 0.4  # likelihood: below it a body part has no place
@@ -324,7 +325,7 @@ def follow(video, out, network, tell=lambda share: None, wait=lambda: None) -> P
                 wait()
                 w.writerow([k, *(f"{v:.3f}" for v in places_in(session, film._as(frame, False)).ravel())])
                 tell(min(1.0, (k + 1) / max(film.count, 1)))
-        part.replace(out)
+        replace(part, out)
     finally:
         film.close()
         part.unlink(missing_ok=True)

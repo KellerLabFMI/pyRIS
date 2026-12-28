@@ -19,6 +19,7 @@ import numpy as np
 
 from ..config import has_opto, save_overrides
 from ..journal import commands
+from ..savefile import replace
 from ..triggers.settings import check_values, complete, waits, with_unit
 from .modules import MODULES
 from .own import PREFIX, check_module, own_modules
@@ -537,5 +538,5 @@ def write_given(path: Path, plays, rate: float, first: int = 0, before: int | No
             w = csv.writer(f)
             w.writerow([*HEAD, *(f"frame_{n}" for n in frame_names), *(["event_s"] if called else [])])
             w.writerows(rows)
-        part.replace(path)
+        replace(part, path)
     return len(rows)

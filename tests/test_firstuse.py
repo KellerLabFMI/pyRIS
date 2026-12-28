@@ -144,6 +144,24 @@ def test_answers_stay_and_end_with_a_change(cfg, trial):
     assert t.done == 0 and t.outdated() and t.most()["um"] == 10
 
 
+def test_an_answer_is_saved_also_when_another_program_has_the_file_open(trial, monkeypatch):
+    """Windows refuses then to put the new file in its place, for a moment."""
+    refused, put = [1] * 3, os.replace
+
+    def once_free(new, file):
+        if refused and str(file) == str(trial.path):
+            refused.pop()
+            raise PermissionError(13, "Access is denied")
+        put(new, file)
+    monkeypatch.setattr(os, "replace", once_free)
+    trial.set(trial.checks[0], WORKS)
+    end = time.time() + 10
+    while not trial.path.exists():
+        assert time.time() < end
+        time.sleep(0.01)
+    assert not refused and trial.checks[0].id in json.loads(trial.path.read_text(encoding="utf-8"))
+
+
 def test_a_broken_file_opens_everything(trial):
     trial.path.parent.mkdir(parents=True)
     trial.path.write_text("[1", encoding="utf-8")

@@ -32,6 +32,7 @@ import yaml
 
 from . import journal
 from .config import REPO_ROOT, YAML_LOADER, rig_name
+from .savefile import read_bytes, write_text
 
 FOLDER = REPO_ROOT / "data" / "first_use"
 WORKS, FAILS, SKIPPED = "works", "fails", "skipped"
@@ -75,7 +76,7 @@ def _known(path: Path) -> dict:
     with _lock:
         if path not in _answers:
             try:
-                kept = json.loads(path.read_text(encoding="utf-8"))
+                kept = json.loads(read_bytes(path))
             except (OSError, ValueError):  # nobody has begun, or the file is broken: everything is open
                 kept = {}
             _answers[path] = kept if isinstance(kept, dict) else {}
@@ -90,9 +91,7 @@ def _write(path: Path) -> None:
                 text = json.dumps(_answers[path], ensure_ascii=False, indent=1)
             try:
                 path.parent.mkdir(parents=True, exist_ok=True)
-                new = path.with_suffix(".new")
-                new.write_text(text, encoding="utf-8")
-                new.replace(path)
+                write_text(path, text)
             except OSError as error:
                 journal.write("ERROR", f"The answers of the checklist could not be saved: {error}")
     threading.Thread(target=work, name="first use", daemon=False).start()
