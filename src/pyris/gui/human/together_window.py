@@ -8,16 +8,22 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, icon
 
-from ...engine import formats
+from ...engine import formats, results
 from ...engine.human import pose, together
 from .. import tables, theme
 from .work import Worker
 
 EEG = {"pulses": "Scanner pulses", "event": "First marker", "hand": "By hand"}
+RESULT = {"result": "Images, or raw data"}
 VIDEO = {"hand": "By hand", "images": "Pulse of each image"}
 TIPS = {"pulses": "The scanner has given a pulse for each volume, and the EEG has recorded it as a marker, often R128", "event": "The first marker of this name is at the time that you enter",
-        "hand": "You say which moment of the file is at which time of the recording", "images": "A pulse of the camera for each image, recorded as a marker of the EEG or at another input"}
-FILES = "EEG, DeepLabCut and videos (*.vhdr *.edf *.bdf *.gdf *.set *.cnt *.fif *.nxe *.lay *.eeg *.h5 *.csv *.mp4 *.mov *.mkv *.m4v *.avi)"
+        "hand": "You say which moment of the file is at which time of the recording", "images": "A pulse of the camera for each image, recorded as a marker of the EEG or at another input",
+        "result": "It has a value for each image, or the number of the sample of the raw data for each spike"}
+FILES = "EEG, DeepLabCut, videos, results of Suite2p, CaImAn, Kilosort and Phy (*.vhdr *.edf *.bdf *.gdf *.set *.cnt *.fif *.nxe *.lay *.eeg *.h5 *.csv *.mp4 *.mov *.mkv *.m4v *.avi *.npy *.hdf5 params.py)"
+
+
+def is_result(file: dict) -> bool:
+    return file.get("how") == "result"
 
 
 def is_eeg(path) -> bool:
@@ -62,7 +68,7 @@ class TogetherWindow(QtWidgets.QWidget):
         self.table.setAccessibleName("Files with this recording")
         self.table.itemSelectionChanged.connect(self._fill)
         body.addWidget(self.table, 1)
-        self.add_btn = self._button("Add file", "An EEG file, a result of DeepLabCut or a video. Several cameras: add one after the other. No file is changed", self._add, "folder-open")
+        self.add_btn = self._button("Add file", "An EEG file, a video, or a result of DeepLabCut, Suite2p (stat.npy), CaImAn (.hdf5), Kilosort or Phy (params.py). No file is changed", self._add, "folder-open")
         self.remove_btn = self._button("Take out", "It is not shown with this recording any more. The file itself stays", self._remove)
         self.follow_btn = self._button("Follow body parts", "Finds 17 body parts of one person in the chosen video, or in the recording if that is a video, with the ready-made network of DeepLabCut", self._follow)
         row = theme.side_by_side((self.add_btn, 0), (self.remove_btn, 0), (self.follow_btn, 0))
@@ -127,7 +133,7 @@ class TogetherWindow(QtWidgets.QWidget):
     def open(self, rec) -> None:
         self.rec, folders = rec, self.page.ephys.searched or [rec.folder]
         self.key = together.key_of(rec.base, folders)
-        self.files = [dict(f) for f in together.items(self.cfg, self.key)]
+        self.files = [dict(f) for f in (self.page.ephys.together or together.items(self.cfg, self.key))]
         self._list(0)
         self.show()
         self.raise_()
@@ -142,9 +148,9 @@ class TogetherWindow(QtWidgets.QWidget):
         self.table.setRowCount(len(self.files))
         for r, f in enumerate(self.files):
             path = Path(f["path"])
-            what = formats.KINDS[path.suffix.lower()][0] if is_eeg(path) else "Video" if path.suffix.lower() in pose.MOVIES else "DeepLabCut"
-            source = there.get(str(path))
-            for c, text in enumerate((path.name, what, source.words if source else (VIDEO if not is_eeg(path) else EEG)[f.get("how", "hand")])):
+            what = results.words_of(path) if is_result(f) else formats.KINDS[path.suffix.lower()][0] if is_eeg(path) else "Video" if path.suffix.lower() in pose.MOVIES else "DeepLabCut"
+            source = next((s for p, s in there.items() if Path(p) == path or path in Path(p).parents), None) if is_result(f) else there.get(str(path))
+            for c, text in enumerate((path.name, what, source.words if source else "Not shown" if is_result(f) else (VIDEO if not is_eeg(path) else EEG)[f.get("how", "hand")])):
                 item = QtWidgets.QTableWidgetItem(text)
                 item.setToolTip(f"{text}\n{path.parent}" if not c else text)
                 self.table.setItem(r, c, item)
@@ -179,12 +185,12 @@ class TogetherWindow(QtWidgets.QWidget):
         self.remove_btn.setEnabled(f is not None)
         self.follow_btn.setVisible(self.movie is not None)
         if f is None:
-            self.status.set("idle", "Add the EEG or the videos that were recorded at the same time.")
+            self.status.set("idle", "Add the EEG or the videos that were recorded at the same time, or what another program has found in this recording.")
             return
         self._filling = True
         eeg = is_eeg(f["path"])
         self.how.clear()
-        for key, words in (EEG if eeg else VIDEO).items():
+        for key, words in (RESULT if is_result(f) else EEG if eeg else VIDEO).items():
             self.how.addItem(words, key)
             self.how.setItemData(self.how.count() - 1, TIPS[key], QtCore.Qt.ItemDataRole.ToolTipRole)
         self.how.setCurrentIndex(max(0, self.how.findData(f.get("how", "hand"))))
@@ -199,7 +205,7 @@ class TogetherWindow(QtWidgets.QWidget):
         self.fps.setValue(float(f.get("fps") or 0))
         self.scanner.setChecked(bool(f.get("scanner")))
         self.heart.setChecked(bool(f.get("heart")))
-        self.form.setRowVisible(self.fps, not eeg)
+        self.form.setRowVisible(self.fps, not eeg and not is_result(f))
         for box in (self.scanner, self.heart):
             self.form.setRowVisible(box, eeg)
         self._filling = False
@@ -208,7 +214,7 @@ class TogetherWindow(QtWidgets.QWidget):
     def _rows(self) -> None:
         how = self.how.currentData()
         self.how.setToolTip(TIPS.get(how, "How the times of this file are found"))
-        self.form.setRowVisible(self.marker, how != "hand")
+        self.form.setRowVisible(self.marker, how not in ("hand", "result"))
         self.form.setRowVisible(self.moment, how in ("hand", "event"))
         self.own.parentWidget().setVisible(how == "hand")
 
@@ -219,7 +225,7 @@ class TogetherWindow(QtWidgets.QWidget):
 
     def _changed(self, *_) -> None:
         f = self.chosen
-        if self._filling or f is None:
+        if self._filling or f is None or is_result(f):
             return
         f["how"], f["marker"] = self.how.currentData(), self.marker.currentData() or ""
         f["own_s"] = self.own.value() if f["how"] == "hand" else 0.0
@@ -243,13 +249,17 @@ class TogetherWindow(QtWidgets.QWidget):
             if is_eeg(path):
                 scan = self.rec.other and formats.kind_of(self.rec.other)[1] in formats.SCANS
                 self.files.append({"path": str(path), "how": "pulses" if scan else "hand", "at_s": 0.0})
+            elif results.is_result(path):  # for those of several files their folder stands for all
+                path = path if path.suffix.lower() in (".hdf5", ".h5") or path.is_dir() else path.parent
+                if not any(Path(f["path"]) == path for f in self.files):
+                    self.files.append({"path": str(path), "how": "result"})
             elif path.suffix.lower() in pose.MOVIES or pose.is_result(path):
                 self.files.append({"path": str(path), "how": "hand", "at_s": 0.0})
             else:
                 wrong.append(path.name)
         self._list(len(self.files) - 1)
         if wrong:
-            self.status.set("error", f"{', '.join(wrong)}: no EEG, no video and no result of DeepLabCut.")
+            self.status.set("error", f"{', '.join(wrong)}: no EEG, no video and no result of DeepLabCut, Suite2p, CaImAn, Kilosort or Phy.")
         elif paths:
             self.apply()
 

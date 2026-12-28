@@ -766,6 +766,20 @@ wheels = [
 ]
 
 [[package]]
+name = "neo"
+version = "0.14.6"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+    { name = "packaging" },
+    { name = "quantities" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/22/72/f27c73f20b77890d8121899e802031dc7961b7420cc4724aa4ea73e0411e/neo-0.14.6.tar.gz", hash = "sha256:450ee8704c61929ca85ce0e62c338c3c461c2325318703627d8a573f23779ab6", size = 5119508, upload-time = "2026-10-15T14:16:03.841Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0e/38/6fc6390e5f3a6478ab0ccb21e00aaa3a12ac22a41a988a1e0fcea9adad3c/neo-0.14.6-py3-none-any.whl", hash = "sha256:96b79fb4a58885c21047cb1d7f31cccf388b6c1f293d8b146ade9bc5b371c4b8", size = 729833, upload-time = "2026-10-15T14:16:01.968Z" },
+]
+
+[[package]]
 name = "nibabel"
 version = "5.5.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1351,6 +1365,10 @@ human-fmri-eeg = [
 manipulator-sensapex = [
     { name = "sensapex" },
 ]
+other-file-formats = [
+    { name = "neo" },
+    { name = "sonpy" },
+]
 person-stimuli = [
     { name = "glfw" },
     { name = "moderngl" },
@@ -1400,6 +1418,7 @@ requires-dist = [
     { name = "moderngl", marker = "extra == 'vr-screen'" },
     { name = "nd2", specifier = ">=0.12.1" },
     { name = "ndx-fiber-photometry", specifier = ">=0.2.4" },
+    { name = "neo", marker = "extra == 'other-file-formats'", specifier = ">=0.14.6,<0.15" },
     { name = "nibabel", marker = "extra == 'human-fmri-eeg'", specifier = ">=5.4,<6" },
     { name = "nidaqmx" },
     { name = "nifpga", marker = "extra == 'digitizer-ni-flexrio'" },
@@ -1426,11 +1445,12 @@ requires-dist = [
     { name = "scipy" },
     { name = "sdtfile", specifier = ">=2026.12.4" },
     { name = "sensapex", marker = "extra == 'manipulator-sensapex'", specifier = ">=1.504.7,<1.505" },
+    { name = "sonpy", marker = "extra == 'other-file-formats'", specifier = ">=1.9.13,<2" },
     { name = "sounddevice", marker = "extra == 'person-stimuli'", specifier = ">=0.5,<0.6" },
     { name = "tifffile", specifier = ">=2026.12.12" },
     { name = "uldaq", marker = "sys_platform != 'win32' and extra == 'analog-in-mcc'", specifier = ">=1.2.3,<2" },
 ]
-provides-extras = ["camera-pco", "camera-photometrics", "camera-hamamatsu", "camera-andor", "camera-basler", "camera-flir", "camera-miniscope", "digitizer-ni-flexrio", "electrodes-xdaq", "manipulator-sensapex", "behaviour-board-harp", "analog-in-labjack", "analog-in-mcc", "electrodes-blackrock", "human-eeg", "ball-mouse", "behaviour-camera", "vr-screen", "person-stimuli", "find-cells-spines", "human-fmri-eeg"]
+provides-extras = ["camera-pco", "camera-photometrics", "camera-hamamatsu", "camera-andor", "camera-basler", "camera-flir", "camera-miniscope", "digitizer-ni-flexrio", "electrodes-xdaq", "manipulator-sensapex", "behaviour-board-harp", "analog-in-labjack", "analog-in-mcc", "electrodes-blackrock", "human-eeg", "ball-mouse", "behaviour-camera", "vr-screen", "person-stimuli", "find-cells-spines", "human-fmri-eeg", "other-file-formats"]
 
 [package.metadata.requires-dev]
 coverage = [{ name = "coverage", specifier = ">=7.10" }]
@@ -1559,6 +1579,18 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/ec/ef/c46463fc0c9f89e5e68d7de1f9e374cf6ee727026cf6dc45f64b2dec69e8/pyyaml-6.0.5-cp312-cp312-win32.whl", hash = "sha256:bc89cfde795ecb6a2dc2486697f0efe0a96a8aef48af2787edf1aec31ad399cf", size = 141211, upload-time = "2026-12-15T00:31:47.342Z" },
     { url = "https://files.pythonhosted.org/packages/53/e8/1f393fa258c0f26d284e8d511b928106754871d2b62a1bb3365aaf220540/pyyaml-6.0.5-cp312-cp312-win_amd64.whl", hash = "sha256:f570b8a68c24563f835c398a63114daabc93edac6d96500018bf944ebe6b3e17", size = 154977, upload-time = "2026-12-15T00:31:48.311Z" },
     { url = "https://files.pythonhosted.org/packages/e5/85/e71f0f51dd4fb3583203932ce0c31a203a5f48cfd7056b329073eddf208e/pyyaml-6.0.5-cp312-cp312-win_arm64.whl", hash = "sha256:56b07bdc81243a3e010d92823d95058b5a87f8cb145b226b7c0485bce44fae35", size = 147741, upload-time = "2026-12-15T00:31:49.302Z" },
+]
+
+[[package]]
+name = "quantities"
+version = "0.17.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/c6/65/69619c6434d16cdc6384fae7110b5b2fdede3dabd32bb481084c019aad22/quantities-0.17.0.tar.gz", hash = "sha256:69fd1c5236b416cc524c2d512847bed509d1e78f1fcca59304bfe60f1f1d759e", size = 118299, upload-time = "2026-11-19T10:49:27.94Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0d/34/8e82a038fc6461e48a0ac5f47f0921491e2af40322c8b7cd19532c6a5814/quantities-0.17.0-py3-none-any.whl", hash = "sha256:6894d0dcdcd7d83d2a894f1775579d699ffb11bf2815bd2b47373c397ca17223", size = 110369, upload-time = "2026-11-19T10:49:26.756Z" },
 ]
 
 [[package]]
@@ -1706,6 +1738,17 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/b2/e9/5c0c67de510da7818703d01123f7998cc495e99c0e6979a6ed6eb2ee09d0/shiboken6-6.7.3-cp39-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:f0852e5781de78be5b13c140ec4c7fb9734e2aaf2986eb2d6a224363e03efccc", size = 189890, upload-time = "2024-09-27T07:51:08.983Z" },
     { url = "https://files.pythonhosted.org/packages/ef/3c/bb524437df11ae79845b230d682b162935c7226b1fb7be2544dceca01e0f/shiboken6-6.7.3-cp39-abi3-manylinux_2_31_aarch64.whl", hash = "sha256:f0dd635178e64a45be2f84c9f33dd79ac30328da87f834f21a0baf69ae210e6e", size = 178147, upload-time = "2024-09-27T07:51:10.836Z" },
     { url = "https://files.pythonhosted.org/packages/3e/cc/e2b95aedb5e5f900c20325ef347e51c7750d18369d157f9b7da99943dae1/shiboken6-6.7.3-cp39-abi3-win_amd64.whl", hash = "sha256:5f29325dfa86fde0274240f1f38e421303749d3174ce3ada178715b5f4719db9", size = 1136685, upload-time = "2024-09-27T07:51:12.899Z" },
+]
+
+[[package]]
+name = "sonpy"
+version = "1.9.13"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/08/3f/f27eda8b09827c248345a9e6f113bd568f6ceab1395f7ead5d3cd05bef03/sonpy-1.9.13-cp312-cp312-macosx_10_13_x86_64.whl", hash = "sha256:f9b3bdc27fb5e7daabc0d2889a957b438cb294598769a2a2c85d6b4b3e7ad7d4", size = 340569, upload-time = "2026-12-04T17:04:26.953Z" },
+    { url = "https://files.pythonhosted.org/packages/2c/4f/9670748bf106d5eaab80a6265f0fb29b5e30ecfe36c6976136f0b0574ceb/sonpy-1.9.13-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:6644a7be639b5709e6c4132ab8ce65d89b61ad943098099068fd634d3a08da6e", size = 304864, upload-time = "2026-12-04T17:04:28.064Z" },
+    { url = "https://files.pythonhosted.org/packages/2c/15/9c13ef096453ce593c9a3de13b091104d44e81f32fcc11a1bd15a45c9269/sonpy-1.9.13-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:cce957cdbe76a7fefd0013186e44be6309554c6a385504f4c1b4f2d78f041b5f", size = 440877, upload-time = "2026-12-04T17:04:29.34Z" },
+    { url = "https://files.pythonhosted.org/packages/18/3b/8cb02ab212a650debcadb748719d479bf95aae806ad77d3514b917484f08/sonpy-1.9.13-cp312-cp312-win_amd64.whl", hash = "sha256:5e009d88065fad4fa7b7c6f9fe2a51ce07ef7901c42db2d4746b2ddbc41a896d", size = 531941, upload-time = "2026-12-04T17:04:30.23Z" },
 ]
 
 [[package]]
