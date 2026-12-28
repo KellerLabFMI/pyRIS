@@ -55,12 +55,12 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
 
 - Merged in this order, later wins: `DEFAULTS` → `rigs/<setup>/rig.yaml` → the lab's private settings, one file per computer with sections for its parts (`read_private`; see `setups-and-devices.md`) → `settings.yaml` and `session.yaml` (or the
   profile) → the settings of the device in use from `devices/`. Exception: `laser.max_power_mw` is the lower one.
-- **Signed lab-config** (optional, `signed-lab-config.md`): `lab_signing.py` (Ed25519, lists of admins that sign each other), `lab_trust.py` (the list that only an administrator of the computer
-  can change; if it exists, signatures are checked), `lab_shared.py` (takes over only what is signed and not older) and `lab_admin.py` (what an admin does). `config.private_folder()` is then the last signed version,
-  told to all processes by an environment variable. A missing or wrong signature never keeps a setup from recording: the administrator's file holds a whole signed version.
 - **Enforced settings** (`enforced.py`, section `enforce` of the lab-config): entered last, in `config.apply_lab`, listed in `cfg["_enforced"]` and in `cfg["_lab_formats"]`, by which
   `labformats.fixed` locks inputs and profiles leave them out. `enforced.allow` refuses every change in `save_overrides`, and before that wherever a change counts at once. A device file still says
   what its device is. Limits (`AT_MOST`, `AT_LEAST`, `RANGES`) are not locked: the stricter of two counts (`within`), so a new limit is entered there. What windows change by themselves is in `enforced.CHOSEN` and cannot be enforced: a new section of that kind is added there.
+- **Signed lab-config** (optional, `signed-lab-config.md`): `lab_signing.py` (Ed25519, lists of admins that sign each other), `lab_trust.py` (the list that only an administrator of the computer
+  can change; if it exists, signatures are checked), `lab_shared.py` (takes over only what is signed and not older) and `lab_admin.py` (what an admin does). `config.private_folder()` is then the last signed version,
+  told to all processes by an environment variable. A missing or wrong signature never keeps a setup from recording: the administrator's file holds a whole signed version.
 - `drivers.connect` opens a device where it lives (camera and board in their processes, the laser in the engine) and
   reports which one it is; the engine then applies the same settings, so both sides plan with the same numbers.
 - `Driver.check_identity` compares the device's own name with `match` before anything is set on it.
