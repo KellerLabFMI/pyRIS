@@ -169,12 +169,18 @@ class Notes:
             write_text(self._waiting(job), json.dumps(job, indent=1))
             if job["nwb"]:
                 nwb.ask(job["number"], job["base"], job["files"]["folders"], self._top(job), job["test"], self.say, job["checksum"])
-        folder = self.local / "waiting"
+        folder, no_number = self.local / "waiting", len(pauses)
         for path in sorted(folder.glob("*.json"), key=lambda p: p.name) if folder.is_dir() else ():
-            if self._new:  # a recording has just begun
+            if len(self._new) > no_number:  # a recording has just begun
                 return 0
             try:
-                job = json.loads(path.read_text(encoding="utf-8"))
+                text = path.read_text(encoding="utf-8")
+            except FileNotFoundError:  # another window of this kind on this computer has just sent it
+                continue
+            except ValueError:
+                text = ""
+            try:
+                job = json.loads(text)
                 top = self._top(job)
             except (ValueError, KeyError):
                 path.replace(path.with_suffix(".damaged"))
@@ -182,7 +188,7 @@ class Notes:
             if job["note"].get("kind") != self.kind:  # another program on this computer sends it
                 continue
             if top is None:
-                path.unlink()
+                path.unlink(missing_ok=True)
                 continue
             if job["files"] is not None:
                 try:
@@ -202,7 +208,7 @@ class Notes:
                     self.say(f"The folder for the notes about recordings cannot be reached. They wait on this computer: {error}", "WARN")
                 return self.AGAIN_S
             self._told = False
-            path.unlink()
+            path.unlink(missing_ok=True)
         return min(pauses, default=None)
 
     def _waiting(self, job) -> Path:

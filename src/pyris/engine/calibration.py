@@ -170,6 +170,8 @@ def calibrate(volts: np.ndarray, spots: list[list[dict | None]], camera: int = 0
                          "check the target, focus, laser power and the grid range.")
     v = volts[keep]
     p = np.array([[spots[camera][i]["sx"], spots[camera][i]["sy"]] for i in keep])
+    if any(np.linalg.matrix_rank(a - a.mean(0), tol=1e-3 * max(1e-12, float(np.abs(a - a.mean(0)).max()))) < 2 for a in (v, p)):
+        raise ValueError("The spots that were found clearly are all on one line.")
     v2p = fit_map(v, p, model)
     p2v_raw = fit_map(p, v, model)
     # Report the inverse map error in pixels too: volts -> px -> volts -> px.
@@ -178,7 +180,7 @@ def calibrate(volts: np.ndarray, spots: list[list[dict | None]], camera: int = 0
                            points=[[float(volts[i, 0]), float(volts[i, 1]), float(spots[camera][i]["sx"]),
                                     float(spots[camera][i]["sy"]), float(spots[camera][i]["snr"])] for i in keep])
     other = 1 - camera
-    if len(spots) > 1:
+    if len(spots) > 1 and camera in (0, 1):
         both = [i for i in keep if i < len(spots[other]) and spots[other][i] and spots[other][i]["snr"] >= min_snr]
         if len(both) >= 3:
             b = np.array([[spots[other][i]["sx"], spots[other][i]["sy"]] for i in both])

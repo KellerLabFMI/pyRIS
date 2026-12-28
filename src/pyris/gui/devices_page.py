@@ -56,6 +56,56 @@ class _Card(QtWidgets.QWidget):
         self.detail.setVisible(bool(detail))
 
 
+class CardsPage(QtWidgets.QWidget):
+    """The page Devices of a program without test buttons for its outputs (virtual reality, VR controller): a card for each device, and the log."""
+
+    def __init__(self, engine, cards):
+        """cards: (key, kind of device, title, address) of each."""
+        super().__init__()
+        self.engine = engine
+        lay = QtWidgets.QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        columns = Borders(SIDE, "columns")
+        lay.addWidget(columns)
+        p = theme.Panel("Devices")
+        v = theme.body_layout(p)
+        self.cards = {}
+        for key, kind, title, address in cards:
+            c = self.cards[key] = _Card(title, where(engine.cfg, kind, address))
+            v.addWidget(c)
+        self.connect_btn = QtWidgets.QPushButton("Connect all")
+        self.connect_btn.setIcon(icon("plug"))
+        self.connect_btn.setToolTip("Try again to connect what is not connected. Changed settings need a restart.")
+        self.connect_btn.clicked.connect(engine.connect)
+        self.try_btn = TryButton(engine)
+        v.addLayout(theme.side_by_side((self.connect_btn, 0), (self.try_btn, 0), (QtWidgets.QWidget(), 1)))
+        v.addStretch(1)
+        columns.add(p, 520)
+        p = theme.Panel("Log")
+        self.log = QtWidgets.QPlainTextEdit()
+        self.log.setReadOnly(True)
+        self.log.setMaximumBlockCount(5000)
+        set_kind(self.log, "log")
+        theme.body_layout(p).addWidget(self.log)
+        columns.add(p, share=1)
+        self._n = 0
+
+    def state(self, key: str) -> tuple:
+        """(kind, word, detail) of this device now."""
+        raise NotImplementedError
+
+    def can_connect(self) -> bool:
+        raise NotImplementedError
+
+    def update_status(self):
+        for key, c in self.cards.items():
+            c.set(*self.state(key))
+        self.connect_btn.setEnabled(self.can_connect())
+        for when, level, text in self.engine.log[self._n:]:
+            self.log.appendPlainText(f"{when}  {level:<5}  {text}")
+            self._n += 1
+
+
 class _TestRow:
     """One output: name, line, what it gives, and a button that switches it and shows what the board has set. Below them the numbers of the function
     generator, while one is chosen."""

@@ -489,7 +489,8 @@ def test_a_process_that_hangs_is_ended_and_the_next_recording_is_there(make, mon
     hung = e._core
     os.kill(hung.pid, signal.SIGSTOP)
     until(lambda: not hung.is_alive() and e.listening and e._core is not hung)
-    assert any("does not answer" in text for *_, text in e.log) and any("Listening again" in text for *_, text in e.log)
+    until(lambda: any("Listening again" in text for *_, text in e.log))  # it is said just after that
+    assert any("does not answer" in text for *_, text in e.log)
 
 
 def test_gains_change_the_units_and_nothing_is_on_at_the_start(make):

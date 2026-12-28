@@ -208,7 +208,7 @@ class SignalResponses:
             if want:
                 try:
                     self._read(*want)
-                except (OSError, ValueError) as error:
+                except Exception as error:  # else this thread would end, and no other one would begin
                     with self._lock:
                         if self._want is None:
                             self.error, self.share = f"the responses cannot be read: {error}", 1.0

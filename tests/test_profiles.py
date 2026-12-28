@@ -93,3 +93,80 @@ def test_names_damaged_files_and_delete(path):
     assert profiles.last_used(path) == "A"
     kept = profiles.delete("A", path)
     assert kept.exists() and "A" not in profiles.names(path) and profiles.last_used(path) == ""
+
+
+SCRIPT = "def trigger(Running):\n    return Running[-1] > 2\n"
+
+
+def _from_elsewhere(name, path, **changes):
+    """As it comes from the folder of all users: changed on another computer."""
+    file = profiles.folder(name, path) / "Standard.yaml"
+    data = yaml.safe_load(file.read_text(encoding="utf-8"))
+    data["config"].update(changes)
+    file.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+
+def test_what_a_profile_would_run_is_asked_once(path, monkeypatch):
+    asked = []
+    monkeypatch.setattr(profiles, "ask", None)
+    cfg = _cfg(path)
+    cfg["rules"] = [{"trigger": {"script": SCRIPT}}]
+    profiles.save("A", cfg, None)
+    assert profiles.load("A", path)["rules"] == cfg["rules"]  # entered here
+    other = [{"trigger": {"script": SCRIPT + "# other\n"}}]
+    _from_elsewhere("A", path, rules=other, power_meter={"library": "D:/x.dll"})
+    before = (profiles.folder("A", path) / "Standard.yaml").read_bytes()
+    with pytest.raises(profiles.Unseen, match="Trigger script, Library|Library, Trigger script"):
+        profiles.load("A", path)
+    monkeypatch.setattr(profiles, "ask", lambda name, items: asked.append((name, items)) or len(asked) > 1)
+    with pytest.raises(profiles.Unseen):
+        profiles.load("A", path)
+    assert (profiles.folder("A", path) / "Standard.yaml").read_bytes() == before  # nothing is taken out of it
+    assert profiles.load("A", path)["rules"] == other and profiles.load("A", path)
+    assert len(asked) == 2 and asked[1][0] == "A" and dict(asked[1][1]) == {"Trigger script": other[0]["trigger"]["script"], "Library": "D:/x.dll"}
+
+
+def test_a_change_here_agrees_to_nothing_from_elsewhere(path, monkeypatch):
+    monkeypatch.setattr(profiles, "ask", None)
+    profiles.save("A", _cfg(path), None)
+    cfg = profiles.load("A", path)
+    _from_elsewhere("A", path, rules=[{"script": SCRIPT}])  # it comes while the profile is open
+    profiles.update(cfg, {"file_prefix": "NEW"})
+    with pytest.raises(profiles.Unseen):
+        profiles.load("A", path)
+    profiles.update(cfg, {"rules": [{"script": SCRIPT}]})
+    assert profiles.load("A", path)["file_prefix"] == "NEW"
+
+
+def test_what_the_setup_has_itself_is_not_asked(path, monkeypatch):
+    monkeypatch.setattr(profiles, "ask", None)
+    profiles.save("A", _cfg(path), None)
+    _from_elsewhere("A", path, power_meter={"library": "D:/own.dll"})
+    path.write_text(yaml.safe_dump({"file_prefix": "RIG", "power_meter": {"library": "D:/own.dll"}}), encoding="utf-8")
+    assert profiles.load("A", path)["power_meter"]["library"] == "D:/own.dll"
+
+
+def test_the_start_window_stays_if_somebody_does_not_agree(path, monkeypatch):
+    from PySide6 import QtWidgets
+
+    from pyris.gui import profile_dialog
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    shown = []
+
+    def press(box):
+        shown.append((box.text(), box.informativeText(), box.detailedText()))
+        use = next(b for b in box.buttons() if box.buttonRole(b) == box.ButtonRole.AcceptRole)
+        (use if len(shown) > 1 else box.defaultButton()).click()
+    monkeypatch.setattr(QtWidgets.QMessageBox, "exec", press)
+    monkeypatch.setattr(profiles, "ask", profile_dialog.may_run)
+    profiles.save("A", _cfg(path), None)
+    profiles.remember("A", path)
+    _from_elsewhere("A", path, rules=[{"script": SCRIPT}])
+    d = profile_dialog.ProfileDialog(path, "A")
+    d._open()
+    assert len(shown) == 1 and d.result() == 0 and "nobody on this computer has agreed" in d.info.text()
+    assert "2 lines" in shown[0][1] and SCRIPT in shown[0][2]
+    d._open()
+    assert len(shown) == 2 and d.result() == 1 and d.chosen == "A"
+    d.deleteLater()
+    app.processEvents()

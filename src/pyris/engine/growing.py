@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import io
 import os
+import threading
 import time
+from collections import deque
 from pathlib import Path
 
 AGAIN_S = 0.5  # a write that failed is tried again after this
@@ -73,6 +75,63 @@ class GrowingFile:
                 os.fsync(self._file.fileno())
         finally:
             self._drop()
+
+
+class LinesBeside:
+    """A text file beside a recording, in a folder that can be on another server than the raw data. write() never waits: a thread of its own writes, and
+    what cannot be written now waits for it. What is still not written at the end goes into the file `spare`, if there is one."""
+
+    WAIT_S = 5.0  # at the end, for a folder that does not answer
+
+    def __init__(self, path, head: str = "", spare=None):
+        self.path, self.head, self.spare = Path(path), head, spare and Path(spare)
+        self._waits: deque = deque([head] if head else [])  # taken out only by the thread, once it is in the file
+        self._wake, self._ended, self._over, self.error = threading.Event(), False, threading.Event(), ""
+        self._wake.set()
+        threading.Thread(target=self._run, name=f"write {self.path.name}", daemon=True).start()
+
+    def write(self, text: str) -> None:
+        self._waits.append(text)
+        self._wake.set()
+
+    def _run(self) -> None:
+        file = None
+        while True:
+            self._wake.wait()
+            self._wake.clear()
+            ended = self._ended
+            try:
+                if file is None:
+                    self.path.parent.mkdir(parents=True, exist_ok=True)
+                    file = GrowingFile(self.path)
+                if n := len(self._waits):
+                    file.append("".join(self._waits[k] for k in range(n)).encode())
+                    for _ in range(n):
+                        self._waits.popleft()
+                self.error = ""
+                if ended:
+                    file.close()
+            except OSError as error:
+                self.error = str(error) or type(error).__name__
+                if not ended:
+                    time.sleep(AGAIN_S)
+                    self._wake.set()
+            if ended:
+                self._over.set()
+                return
+
+    def close(self) -> str:
+        """What is wrong with it, or an empty text."""
+        self._ended = True
+        self._wake.set()
+        error = self.error if self._over.wait(self.WAIT_S) else "the folder does not answer"
+        if not error:
+            return ""
+        if self.spare is None:
+            return f"{self.path.name} is not complete: {error}"
+        rest = "".join(list(self._waits))
+        self.spare.write_text(rest if rest.startswith(self.head) else self.head + rest, encoding="utf-8", newline="\n")
+        return f"{self.path.name} could not be written ({error}), the rest of it is beside the raw data"
 
 
 class Pieces(io.RawIOBase):

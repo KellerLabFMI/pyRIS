@@ -125,14 +125,15 @@ class RoiBar(QtWidgets.QWidget):
 
     def _moved(self, k, x, y, size):
         # after the mouse handler of the moved item has returned, because its item is replaced
-        region = reshaped(self.engine.regions[self._here()[k]], x, y, size)
-        QtCore.QTimer.singleShot(0, lambda: self._change(k, region))
+        i = self._here()[k]
+        region = reshaped(self.engine.regions[i], x, y, size)
+        QtCore.QTimer.singleShot(0, self, lambda: self._change(i, region))
 
-    def _change(self, k, region):
+    def _change(self, i, region):
         if not region.mask(self.engine.sensor.height, self.engine.sensor.width, 0)[2].any():
             return self._draw_regions()  # it would be off the image
         regions = list(self.engine.regions)
-        regions[self._here()[k]] = region
+        regions[i] = region
         self.set_regions(regions, select=region.name)
 
     def _delete(self):

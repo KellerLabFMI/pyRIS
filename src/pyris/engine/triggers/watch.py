@@ -68,7 +68,7 @@ class Watch:
                 self._start, self._last = start, -math.inf
                 self.times = self.left_out = 0
             if self._regular:
-                while self._going and (at := self._next()) < first + len(block):
+                while self._going and not self._over and (at := self._next()) < first + len(block):
                     self._come(at)
                 return
             if self._script is not None:
@@ -92,7 +92,9 @@ class Watch:
             seconds = (sample - self._start) / self.rate if inside else math.nan
             if inside and seconds < float(self.t["after_s"]) - 0.5 / self.rate:
                 return
-            if sample - self._last < float(self.t["gap_s"]) * self.rate - 0.5 or self._found(sample, seconds) is False:
+            # at fixed times the gap is kept already: from one to the next it is a sample less now and then, if it is no whole number of samples
+            soon = not self._regular and sample - self._last < float(self.t["gap_s"]) * self.rate - 0.5
+            if soon or self._found(sample, seconds) is False:
                 self.left_out += 1
                 return
             self.times += 1

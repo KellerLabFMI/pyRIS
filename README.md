@@ -154,6 +154,7 @@ The setups that come with pyRIS, those of the Keller lab, are listed with their 
 | [Quests](docs/quests.md) | labelling spines, cells and body parts as short games, and the networks that learn from the answers |
 | [Files](docs/files.md) | every output file, compression, stack IDs |
 | [Setups and devices](docs/setups-and-devices.md) | hardware and state of each setup, several computers, private settings, how to add a device or a setup |
+| [Signed lab-config](docs/signed-lab-config.md) | optional: only admins can change the private settings of the lab |
 | [Hardware of the lab](docs/lab-hardware.md) | what the lab has, on which setup, and what pyRIS can use of it |
 | [NI DAQ cards](docs/ni-cards.md) | to-do list: every NI card of the setups, its model and its limits |
 | [Specification](docs/specification.md) | design and the reasons for it |

@@ -11,7 +11,9 @@ from __future__ import annotations
 import copy
 import json
 import os
+import pickle
 import re
+import time
 from pathlib import Path
 
 import yaml
@@ -531,10 +533,20 @@ def shared_lab(again: bool = False) -> str:
     return _shared
 
 
+SIGNED = "PYRIS_LAB_SIGNED"  # environment variable, set by lab_shared.start for this program and all that it starts: the folder pyris of the signed version in use
+
+
 def private_folder() -> Path:
-    """Where the private settings are read. Of a common lab-config it is the copy on this computer."""
+    """Where the private settings are read. Of a common lab-config it is the copy on this computer; where signatures are checked, the last signed version."""
+    if signed := os.environ.get(SIGNED):
+        return Path(signed)
+    return LAB_COPY / "pyris" if shared_lab() else private_source()
+
+
+def private_source() -> Path:
+    """The folder pyris in which somebody enters something: that on the server if one was chosen."""
     if shared_lab():
-        return LAB_COPY / "pyris"
+        return Path(shared_lab()) / "pyris"
     return Path(os.environ.get("LAB_CONFIG") or REPO_ROOT.parent / LAB_REPO) / "pyris"
 
 
@@ -620,8 +632,7 @@ def private_missing(path: Path) -> str:
         return ""
     if (host := on_computer_of(whole)) != whole:  # what is said about the computer holds for all that runs on it
         return private_missing(host)
-    if shared_lab():  # name the one in which something can be entered
-        file = Path(shared_lab()) / "pyris" / file.relative_to(folder)
+    file = private_source() / file.relative_to(folder)  # name the one in which something can be entered
     if empty:
         return (f"The private settings of this setup are still a template: {file}\nEnter what is private about it and delete the line "
                 "template: true. Until then no hardware is used.")
@@ -682,20 +693,30 @@ def apply_lab(cfg: dict, path: Path) -> dict:
     return cfg
 
 
-# safe_load, written in C: ten times faster. The files of all setups are read several times when a window opens.
+# safe_load, written in C: ten times faster
 YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+_known: dict[str, tuple] = {}  # of each file that was read: how the disk described it then, and what is in it
+SURE_S = 3  # a file that is younger is read again: the next change could have the same time and size
 
 
 def read_yaml(path: Path | None) -> dict:
-    """Empty if there is no such file."""
+    """Empty if there is no such file. The files of all setups are asked for some hundred times when a window opens: one that has not changed is not
+    read again. Everybody gets a copy of their own."""
     if path is None or not path.exists():
         return {}
+    s = path.stat()
+    now = s.st_mtime_ns, s.st_ctime_ns, s.st_size, s.st_ino, s.st_dev
+    then, kept = _known.get(str(path), (None, b""))
+    if then == now:
+        return pickle.loads(kept)
     try:
         data = yaml.load(path.read_text(encoding="utf-8"), Loader=YAML_LOADER) or {}
     except (UnicodeDecodeError, yaml.YAMLError) as error:
         raise ValueError(f"{path} cannot be read: {error}") from error
     if not isinstance(data, dict):
         raise ValueError(f"{path} cannot be read: it has no settings in it.")
+    if time.time() - max(s.st_mtime, s.st_ctime) > SURE_S:
+        _known[str(path)] = now, pickle.dumps(data)
     return data
 
 
@@ -749,8 +770,7 @@ def rig_name(cfg: dict) -> str:
 def load_config(path: str | Path | None = None, session: bool = True) -> dict:
     """The settings of a setup. session: with those that were used last without a profile."""
     path = Path(path) if path else DEFAULT_CONFIG_PATH
-    cfg = read_rig(path)
-    cfg = _merge(cfg, read_yaml(path.with_name("settings.yaml")))  # written by the Settings page; limits are in it, so it is never left out
+    cfg = _merge(read_rig(path), read_yaml(path.with_name("settings.yaml")))  # written by the Settings page; limits are in it, so it is never left out
     if session:
         cfg = _merge(cfg, _last_used(path.with_name("session.yaml"), cfg))
     cfg["_path"] = str(path)
@@ -777,12 +797,10 @@ def _last_used(file: Path, cfg: dict) -> dict:
 
 SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "storage", "display", "session_info", "psf", "recorder",
                 "feedback", "perturbation", "playback", "stim", "seal", "protocol", "command", "event_detectors", "closed_loop",
-                "fiber", "miniscope", "photometry", "tracking", "training", "save", "exposure_ms")
-
-
-SESSION_KEYS += ("brain", "save_folders",  # of the sources with a folder of their own, see files.raw_folder
-                 "lick_training", "behaviour_events",
-                 "file_ending")  # what a board for electrodes records
+                "fiber", "miniscope", "photometry", "tracking", "training", "save", "exposure_ms",
+                "brain", "save_folders",  # of the sources with a folder of their own, see files.raw_folder
+                "lick_training", "behaviour_events",
+                "file_ending")  # what a board for electrodes records
 
 
 def save_overrides(cfg: dict, sections: dict) -> Path:

@@ -9,7 +9,7 @@ A headset cannot show more than there is in the recording. The focus is long in 
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 import numpy as np
 from scipy import ndimage

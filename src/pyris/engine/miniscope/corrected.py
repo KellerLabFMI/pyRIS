@@ -15,7 +15,6 @@ It gives way to everything: it stands still while anything is recorded on this c
 from __future__ import annotations
 
 import csv
-import os
 import threading
 import time
 from pathlib import Path
@@ -24,6 +23,7 @@ import numpy as np
 
 from ..files import check_disk
 from ..registration import FIRST, Reference, shifted
+from ..savefile import replace
 from ..widfile import WidWriter
 from .background import background
 
@@ -88,7 +88,7 @@ class Copy:
             if self._write(new[self.path], new[table]):
                 self._write_wii(new[self.path.with_suffix(".wii")])
                 for final, file in new.items():
-                    os.replace(file, final)
+                    replace(file, final)
                 self.finished = True
         except Exception as error:
             self.error = str(error) or type(error).__name__

@@ -127,7 +127,8 @@ class Photoconversion(Module):
         inside = np.rint(np.arange(1, int(np.ceil(length / half - 1e-9))) * half).astype(np.int64)
         return np.concatenate([[-round(LEAD_S * rate)], inside, [length]]).astype(np.int64)
 
-    def forms(self, s, rate=10000.0):
+    def forms(self, s, rate=None):
+        rate = rate or 10000.0
         places = len(self._steps(s, rate, round(float(s["pulse_ms"]) / 1000 * rate))) - 1
         times = 1 if self.on_events(s) else int(s["number"])
         return {g: tuple((1, "square", float(s[f"{g[-1]}{1 + k % 2}_v"])) for k in range(places)) * times for g in GALVOS}

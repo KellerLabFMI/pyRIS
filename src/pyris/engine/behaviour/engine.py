@@ -95,7 +95,6 @@ class _File:
         self.newest_t = 0.0  # of the images with points, also those after this recording
         self.delays: list[float] = []
         self.follow = False  # body parts should have been followed from the beginning
-        self.rate_limited = False  # fewer images are followed because that was chosen
         self.problems: list[str] = []
 
     @property
@@ -196,7 +195,7 @@ class BehaviourEngine(StartsUp):
 
     @property
     def ready(self) -> bool:
-        return bool(self.camera)
+        return bool(self.camera) and self._images is not None
 
     @property
     def not_found(self) -> str:
@@ -254,10 +253,10 @@ class BehaviourEngine(StartsUp):
                                                              name="behaviour camera", daemon=True)
                 p.start()
                 threading.Thread(target=self._hear, args=(p, messages, self._from_camera, self._camera_gone, HangWatch(p, self._camera_hangs)), name="hear camera", daemon=True).start()
-            else:
+            elif not self.camera:
                 self._opened.clear()
                 self._commands.put(("open",))
-            if not self._opened.wait(self.OPEN_S):
+            if not self._opened.wait(self.OPEN_S) and not self.camera:
                 self.device_error = "The camera does not answer."
                 self._msg(self.device_error, "ERROR")
             elif self.camera:
@@ -431,6 +430,8 @@ class BehaviourEngine(StartsUp):
             self.camera, self.device_error = value, ""
             self._msg(f"{value['camera']} and {value['trigger']} are connected.")
             self._opened.set()
+            if not self.starting:  # later than it was waited for
+                self.connect()
         elif what == "not_opened":
             self.device_error = " ".join(value)
             for problem in value:
@@ -479,7 +480,6 @@ class BehaviourEngine(StartsUp):
     def _began(self, told: dict) -> None:
         f = _File({**told, "zero": self._zero})
         f.follow = self.tracking_status == "ready"
-        f.rate_limited = float(self.cfg["tracking"]["max_rate_hz"]) > 0
         if not f.by_hand:
             f.look = self.follower.rise(told["follows"], told["seen"])
             self.notes.sign_in(self.cfg, f.look, "", are_tests(self), role="listener")

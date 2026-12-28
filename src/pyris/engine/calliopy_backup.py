@@ -39,7 +39,7 @@ from pathlib import Path
 
 from . import data_paths, helpers
 from .backup import Job, Stopped, _count, find, folders, lab_settings
-from .config import private_folder
+from .config import private_folder, private_source, shared_lab
 from .stackid import in_time
 
 WAYS = {"explog": "Calliopy with ExpLog", "calliopy": "Calliopy without ExpLog", "pyris": "pyRIS alone"}
@@ -72,7 +72,7 @@ def python() -> str:
     """The Python that has Calliopy: as Lab-Config says, else that of the environment in the folder of Lab-Config, else the one of pyRIS."""
     if own := str(lab_settings().get("calliopy_python") or "").strip():
         return own
-    env = private_folder().parent / ".venv"
+    env = (private_folder() if shared_lab() else private_source()).parent / ".venv"
     return next((str(p) for p in (env / "Scripts" / "python.exe", env / "bin" / "python") if p.is_file()), sys.executable)
 
 
