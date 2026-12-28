@@ -16,7 +16,7 @@ Not tried on hardware. CHECK on the first setup, before the mirror is connected,
 - amplitudes, offsets and frequency are those of the data sheet of this very mirror (section mems of the rig file)
 - the ramps at the start, at Stop, and when the program is closed; what happens when the program is ended in the task manager
 - the clocks of the filters, and that the amplifier is off without the program
-Then with the mirror, the laser blocked: how late it follows (mems.phase_us, then Line offset in the window).
+Then with the mirror, the laser blocked: how late it follows (mems.phase_us, then Phase offset (Line) in the window).
 """
 
 import math

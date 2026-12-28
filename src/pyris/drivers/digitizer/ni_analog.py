@@ -94,7 +94,7 @@ class NiAnalog(Digitizer):
         """Also while it runs: from the next frame on."""
         late = int(self.d["start_delay"]) + int(samples)
         if late < 0 or (self.per_line is not None and late > self.latest):
-            raise ValueError("The line offset has to leave the first pixel between the start of its line and that of the next one.")
+            raise ValueError("The phase offset has to leave the first pixel between the start of its line and that of the next one.")
         super().set_line_offset(samples)
 
     def read(self, timeout_s):

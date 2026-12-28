@@ -1,4 +1,4 @@
-"""Piezo layers, or the planes of a focus lens, and line offset: what the scan does within one round of frames."""
+"""Piezo layers, or the planes of a focus lens, and phase offset: what the scan does within one round of frames."""
 
 from __future__ import annotations
 
@@ -74,9 +74,9 @@ class PiezoPanel(theme.Panel):
                           f"{int(engine.cfg['digitizer']['samples_per_pixel'])} samples are one pixel. It is added to the start "
                           "delay of the setup. Not during a recording.")
         self.auto = QtWidgets.QPushButton("Measure phase")
-        self.auto.setToolTip("Measure the line offset (phase) between the two scan directions in the live images and use it. Needs cells in view.")
+        self.auto.setToolTip("Measure the phase offset between the two scan directions in the live images and use it. Needs cells in view.")
         self.auto.clicked.connect(self._measure)
-        v.addLayout(theme.side_by_side((theme.form_field("Line offset (phase)", self.line), 2),
+        v.addLayout(theme.side_by_side((theme.form_field("Phase offset (Line)", self.line), 2),
                                        (theme.form_field("From the live image", self.auto), 1)))
         for w in (self.layers, self.amplitude, self.offset, self.apart):
             w.valueChanged.connect(self._changed)

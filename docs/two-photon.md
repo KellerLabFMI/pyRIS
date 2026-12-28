@@ -43,7 +43,7 @@ described in [Files](files.md#two-photon).
 The first scan turns the resonant scanner on, and it stays on until the program closes. It needs minutes to warm up, so turn it on early: Settings, Scanner,
 *Resonant scanner*, below its amplitude. There it can also be turned off, but not while images are taken or the monitor flickers.
 
-### Piezo and line offset
+### Piezo and phase offset
 
 - Set the number of piezo layers, the amplitude and the offset. The piezo begins at the offset and moves at one speed through all layers, as in the
   LabVIEW program. The amplitude is how far it would get in one whole round, so the layers are amplitude / layers apart. In the last 150 lines of
@@ -51,7 +51,7 @@ The first scan turns the resonant scanner on, and it stays on until the program 
 - *Stand still at each layer* makes it stop at each layer instead, at the depth that the middle of the image has with the steady movement. It then
   moves in the first 150 lines of every image.
 - With one layer the piezo is off and stands at the offset. Volts outside the limits of the setup are refused.
-- *Line offset (phase)* brings the two scan directions in line, by hand or with *Measure phase*. It also works during live view.
+- *Phase offset (Line)* brings the two scan directions in line, by hand or with *Measure phase*. It also works during live view.
 
 ### Imaging region
 
@@ -71,7 +71,7 @@ These fields are on the Imaging page, under *Acquisition*. They hold for the liv
 - The frame rate falls by as much: 60 Hz with 2 times for each line and 3 frames is 10 Hz. The rate on the page and in the `.ini` is that of the averaged frames.
 - **The files hold the averaged frames. The single scans are not kept.** The `.ini` then has `pyris.scan.line_average` and `pyris.scan.frame_average`.
 - *Frames per depth* counts averaged frames. *Frames left out after each move* counts them as the scanner makes them.
-- With line averaging the image is the mean of both scan directions, so the line offset cannot be measured meanwhile; pyRIS says so.
+- With line averaging the image is the mean of both scan directions, so the phase offset cannot be measured meanwhile; pyRIS says so.
 - *Average* above the images is something else: only the images on the screen, the files keep every frame.
 - **Settings, *Averaging*,** has a tick box for line and one for frame averaging. Without it the field is not shown and nothing is averaged. On
   rig2-2p and rig4-2p both are off at first.
@@ -147,7 +147,7 @@ For 256 pixels with the fast mirror take an **NI PXIe-6386** (14 MS/s for each i
   resonance a mirror that is driven too hard breaks. For the two MINI2P mirrors the range of the paper is there already.
 - **Start and stop** are ramps (*Slow start and stop*), so that the mirror does not ring. The shutter opens after the first and closes before the second.
 - **Pixels:** the mirror moves like a pendulum, so the samples are sorted into pixels of the same width. The ends of each line are left out
-  (*Used share of each line*). *Line offset (phase)*, or *Measure phase* beside it, brings both directions in line.
+  (*Used share of each line*). *Phase offset (Line)*, or *Measure phase* beside it, brings both directions in line.
 - **Focus lens:** it is *Fine z*, and *Planes* images several depths in turn. Enter a few measured points of its curve, volt and µm: *Settings, Stage z*.
 - **Lens of the UCLA 2P Miniscope:** an NI USB-8451 or 8452 sets it, not the board of the scanner. It does not move in step with the images, so there are no
   *Planes*: record a z series. Its curve is in volts: a step of the authors' control program (0 to 1000) is 0.0446 V, and 0 is 24.4 V. pyRIS refuses more than

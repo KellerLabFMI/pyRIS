@@ -104,7 +104,7 @@ TWOPHOTON: dict = {
         "slow_first_v": None, "slow_last_v": None,  # of the slow axis at the first and the last line of the full field
         "enabled_by_lens": False,  # True: the driver of the lens switches the amplifier on (UCLA 2P Miniscope), and the scan ends if it is off
         "fast_limit_v": None, "slow_limit_v": None,  # + and -: what the data sheet of this mirror allows, at the input of its amplifier; refused above
-        "phase_us": 0.0,  # by so much the fast axis follows its voltage late; then Line offset in the window
+        "phase_us": 0.0,  # by so much the fast axis follows its voltage late; then Phase offset (Line) in the window
         "fill": 0.9,  # used share of the way of the fast axis; at its ends the mirror turns
         "grid_um": 50.0,  # between two lines of the slide with which the distortion is measured
         "grid_average": 30, "grid_channel": 0,  # frames, and the channel in which it is seen

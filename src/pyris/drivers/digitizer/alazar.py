@@ -265,7 +265,7 @@ class Alazar(Digitizer):
         """Also while it runs: from the next frame on."""
         late = int(self.d["start_delay"]) + int(samples)
         if late < 0 or (self.plan is not None and late + self.half + self.plan.full[0] * self.per_pixel > self.length):
-            raise ValueError("The line offset has to leave both lines inside the time that the card records.")
+            raise ValueError("The phase offset has to leave both lines inside the time that the card records.")
         super().set_line_offset(samples)
 
     def read(self, timeout_s):

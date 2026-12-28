@@ -467,7 +467,7 @@ drivers:
       - {id: small, do: "Close pyRIS, connect the mirror, start again. Beam blocked: page PSF, show the image with the highest zoom.", see: "It runs without a fault at the amplifier.", risk: true}
       - {id: full, do: "Beam blocked: go to the lowest zoom there in steps, then start Live.", see: "It runs without a fault at the amplifier.", risk: true}
       - {id: shutter, do: "Start and stop Live.", see: "The shutter opens after the mirror swings, and closes before it stops.", risk: true}
-      - {id: late, do: "With little light on a grid or beads: set Line offset (phase).", see: "Even and odd lines fit.", ask: "Line offset (phase)", risk: true}
+      - {id: late, do: "With little light on a grid or beads: set Phase offset (Line).", see: "Even and odd lines fit.", ask: "Phase offset (Line)", risk: true}
   stage/focus_lens:
     instead: true
     before:
