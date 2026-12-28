@@ -2134,7 +2134,7 @@ def quests(shots: Path) -> None:
         page.choose("choice-behaviour")
         shot("own")
         form = OwnDialog(page, page.desk.shelf, page.desk.shelf.quests["choice-behaviour"])
-        form.folder.setText("N:/lab/images of mice")
+        form.folder.setText("//nas/lab/images of mice")
         form.show()
         pump(0.5)
         p.shot("quests_new", form)

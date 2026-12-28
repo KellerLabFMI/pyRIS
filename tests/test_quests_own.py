@@ -64,7 +64,7 @@ def test_games():
 
 
 @pytest.mark.parametrize("q", [
-    Quest("choice-a", "Yes: or no?", 'Is "it" asleep? # really', "Look at\nthe eyes", choices=("yes", "no", "1"), images="C:\\new\\images"),
+    Quest("choice-a", "Yes: or no?", 'Is "it" asleep? # really', "Look at\nthe eyes", choices=("yes", "no", "1"), images="C:\\path\\new"),
     Quest("pose-paw", "Paws", points=("left_paw", "right_paw"), images=own.CAMERAS),
     Quest("cells-nuclei", "Kerne für alle", object="nucleus", size_px=22.5, images="/x", files="*.npy")])
 def test_what_is_written_is_read(tmp_path, q):
