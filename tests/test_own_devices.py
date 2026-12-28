@@ -15,11 +15,15 @@ SIGNAL = {"name": "Our signal", "what": "Something", "kind": "signal", "module":
 
 @pytest.fixture
 def write(private_settings):
+    last = 0
+
     def file(name, data):
+        nonlocal last
         path = private_settings / "pyris" / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(data if isinstance(data, str) else yaml.safe_dump(data), encoding="utf-8")
-        t = path.parent.stat().st_mtime_ns + 10_000_000  # the clock of Windows moves in steps
+        # The clock of Windows moves in steps of 16 ms: later than after every file before, or a thread that reads between two of them keeps a list that lacks the second
+        t = last = max(last, path.parent.stat().st_mtime_ns) + 20_000_000
         os.utime(path.parent, ns=(t, t))
         return path
     return file
