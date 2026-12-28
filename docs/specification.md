@@ -1432,7 +1432,8 @@ than that of the cortical surface): it moves from the offset at a speed of ampli
 lines of the last layer, as Iris does on rig4 (`AO_LineFrame.vi`). It gets to offset + amplitude x (1 - retrace_lines / lines of the round), which has
 to be inside `piezo.limit_v`. `steps`: it stands still at each layer and moves there in the first `retrace_lines` lines of each frame. Both have layer k (from 0) at
 offset + amplitude x (k + 0.5) / n, for the steady movement in the middle of the frame, so they can be compared at the same depths. With one
-layer it is off and stands at the offset; it also goes back there after a stop. `piezo.um_per_v` is only for showing µm. The movement is saved
+layer it is off and stands at the offset; it also goes back there after a stop. `piezo.um_per_v`, measured, gives the distance of the
+layers in µm and, with `piezo.more_volts`, counts against the travel of fine z. `piezo.um_per_v_estimate` is only shown in the Piezo panel, as an estimate; the files then say "not measured". The movement is saved
 (`pyris.piezo_movement` in the `.ini`, `_acq.json`). That the piezo follows its voltage a little late is not corrected.
 
 **FPGA card.** The values that belong to a bitfile are in `devices/ni5772-*.yaml` with its signature; another bitfile is refused. They

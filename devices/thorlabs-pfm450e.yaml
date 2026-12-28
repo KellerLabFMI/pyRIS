@@ -1,0 +1,15 @@
+name: Thorlabs PFM450E
+what: "Objective scanner of Thorlabs, 450 µm, sold with its controller"
+kind: piezo
+driver: voltage
+automatic: false
+settings: {}
+details:
+  Connection: "analog output of the board that moves the mirrors, to the external input of the controller"
+  Travel: "450 µm"
+limits:
+  - "Look up in the manual of its controller which voltages the external input takes, how it is switched on, and how many µm they are."
+  - "Which way the focus goes with more volts is not in the maker's documents: look at it with nothing under the objective."
+  - "Not certain: the manual of its controller could not be read for this entry, so its voltages, its resonance and what it does without power are not given here."
+  - "It does not tell pyRIS where it is: the depth is what its voltage should give."
+source: https://www.thorlabs.com/piezo-objective-scanner

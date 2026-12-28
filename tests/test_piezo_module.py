@@ -6,9 +6,11 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from pyris import drivers  # noqa: E402
 from pyris.drivers import catalogue, needs  # noqa: E402
 from pyris.engine import newrig  # noqa: E402
 from pyris.engine.config import REPO_ROOT, load_config, read_yaml  # noqa: E402
+from pyris.engine.twophoton import piezo  # noqa: E402
 from pyris.engine.twophoton.scan import make_plan  # noqa: E402
 from pyris.engine.twophoton.settings import with_piezo  # noqa: E402
 
@@ -47,6 +49,17 @@ def test_a_new_setup_has_none_until_it_is_added(cfg):
     assert asked()
     add(cfg)
     assert not asked()
+
+
+@pytest.mark.parametrize("device", [d.id for d in drivers.devices().values() if d.kind == "piezo"])
+def test_every_piezo_can_be_added_and_none_suggests_how_far_it_goes(cfg, device):
+    newrig.choose(cfg, "piezo", device)
+    here = places(cfg)
+    assert with_piezo(cfg) and all(here[p].value(cfg) is None for p in (OUTPUT, SCALE, WAY))
+    low, high = cfg["piezo"]["limit_v"]
+    assert 0 <= low < high <= 10
+    newrig.enter(cfg, here[OUTPUT], "ao2")
+    assert cfg["scanner"]["piezo"] == "ao2"
 
 
 def test_what_is_taken_out_leaves_nothing_behind(cfg):
@@ -124,6 +137,25 @@ def test_the_setups_of_the_lab_are_as_before():
         cfg = load_config(REPO_ROOT / "rigs" / name / "rig.yaml", session=False)
         assert with_piezo(cfg) == bool(cfg["scanner"]["piezo"]) and "piezo" not in catalogue.present(cfg)
         assert OUTPUT in places(cfg) and not places(cfg)[OUTPUT].needed
+        cfg["acquisition"].update(layers=4, roi=None)
+        assert cfg["piezo"]["um_per_v_estimate"] and make_plan(cfg).layer_um == 0  # "not measured" in the files: an estimate stays on the screen
+        cfg["piezo"]["more_volts"] = "deeper"
+        assert piezo.um_per_v(cfg) is None and piezo.below_highest(cfg, (5.0,)) == 0  # nor does it count against the travel
+
+
+def test_the_panel_says_what_is_only_an_estimate(cfg):
+    import types
+    from PySide6 import QtWidgets
+    from pyris.gui.twophoton.piezo_panel import PiezoPanel
+    _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    add(cfg)
+    cfg["acquisition"].update(layers=4, piezo_amplitude_v=8.0, piezo_movement="steps")
+    panel = PiezoPanel(types.SimpleNamespace(cfg=cfg, state="idle", busy_with="", piezo_not_counted=lambda: ""))
+    for measured, estimate, words in ((None, None, "µm not measured"), (None, 7.0, "about 14 µm apart (estimate, not measured)"), (40.0, 7.0, "80.0 µm apart")):
+        cfg["piezo"].update(um_per_v=measured, um_per_v_estimate=estimate)
+        panel.show_plan(make_plan(cfg))
+        assert words in panel.words.text()
+    panel.deleteLater()
 
 
 @pytest.mark.parametrize("there", [True, False])
