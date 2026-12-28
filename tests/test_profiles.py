@@ -26,13 +26,13 @@ def test_all_settings_come_back(path):
     cfg["acquisition"].update(roi=[424, 470, 1200, 1108], exposure_ms=7.5)
     cfg["camera_folders"] = ["D:/a", "E:/b"]
     cfg["display"]["channel_colors"] = {"ch525": "cyan", "ch610": "#ff8000"}
-    cfg["session_info"].update(mouse_id="M-1", notes="n", experimenter="Zoë")
+    cfg["session_info"].update(subject_id="M-1", notes="n", experimenter="Zoë")
     optics = om.load_optics(cfg)
     optics["microscopes"][0]["name"] = "Mine"
     profiles.save("Zoë 1", cfg, optics)
     got = profiles.load("Zoë 1", path)
     want = {k: v for k, v in cfg.items() if not k.startswith("_")}
-    want["session_info"] = {**want["session_info"], "mouse_id": "", "notes": ""}  # belong to the animal
+    want["session_info"] = {**want["session_info"], "subject_id": "", "notes": ""}  # belong to the animal
     assert {k: v for k, v in got.items() if not k.startswith("_")} == want
     assert om.load_optics(got)["microscopes"][0]["name"] == "Mine"
     assert om.load_optics(_cfg(path))["microscopes"][0]["name"] != "Mine"
@@ -45,7 +45,7 @@ def test_an_open_profile_leaves_the_rig_and_other_profiles_alone(path):
         profiles.save(name, cfg, om.load_optics(cfg))
     b = (profiles.folder("B", path) / "Standard.yaml").read_bytes()
     a = profiles.load("A", path)
-    a["session_info"]["mouse_id"] = "M-2"
+    a["session_info"]["subject_id"] = "M-2"
     a["session_info"]["experimenter"] = "me"
     a["acquisition"]["exposure_ms"] = 3.0  # not saved: only Update does that
     save_overrides(a, {"laser": {**a["laser"], "max_power_mw": 5}})
@@ -53,7 +53,7 @@ def test_an_open_profile_leaves_the_rig_and_other_profiles_alone(path):
     om.save_optics(a, {**om.load_optics(a), "current": "other"})
     again = profiles.load("A", path)
     assert again["laser"]["max_power_mw"] == 5 and again["acquisition"]["exposure_ms"] != 3.0
-    assert again["session_info"]["experimenter"] == "me" and again["session_info"]["mouse_id"] == ""
+    assert again["session_info"]["experimenter"] == "me" and again["session_info"]["subject_id"] == ""
     assert om.load_optics(again)["current"] == "other"
     assert (profiles.folder("B", path) / "Standard.yaml").read_bytes() == b
     assert sorted(p.name for p in path.parent.iterdir()) == ["users", "widefield.yaml"]

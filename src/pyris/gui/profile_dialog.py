@@ -462,7 +462,7 @@ class ProfileDialog(QtWidgets.QDialog):
             self.machine_box.currentIndexChanged.connect(self._rig_chosen)
             self.sim_box.clicked.connect(self._rig_chosen)
         lay.addWidget(theme.label("A profile holds all settings on this setup: imaging, channels, folders, colours, devices and optics. "
-                                  "Mouse ID, notes and stimulation plan are not part of it.", wrap=True))
+                                  "Subject ID, notes and stimulation plan are not part of it.", wrap=True))
         self.list = QtWidgets.QListWidget()
         set_kind(self.list, "sidelist")
         self.list.currentItemChanged.connect(self._show)

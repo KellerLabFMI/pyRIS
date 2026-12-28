@@ -115,7 +115,7 @@ class BrainWindow(QtWidgets.QDialog):
         col.addWidget(self.status)
         col.addStretch(1)
         self.use = QtWidgets.QPushButton("Use")
-        self.use.setToolTip("Save these regions with every recording of this mouse that starts from now on, and show them on the Imaging page")
+        self.use.setToolTip("Save these regions with every recording of this subject that starts from now on, and show them on the Imaging page")
         theme.set_kind(self.use, "primary")
         self.use.clicked.connect(self._use)
         self.remove = QtWidgets.QPushButton("Remove")
@@ -336,7 +336,7 @@ class BrainWindow(QtWidgets.QDialog):
         self.update_state()
 
     def update_state(self):
-        mouse, busy = self.engine.session.get("mouse_id", ""), self._work is not None
+        mouse, busy = self.engine.session.get("subject_id", ""), self._work is not None
         free = self.engine.state in ("idle", "live") and not busy
         at = self.placement()
         self.mark_btn.setEnabled(free and self.shot is not None)
@@ -349,14 +349,14 @@ class BrainWindow(QtWidgets.QDialog):
         used = at is not None and at == self.brain.placement and self.brain.applies
         self.use.setEnabled(free and at is not None and not used)
         self.remove.setEnabled(free and self.brain.placement is not None)
-        self.mouse_words.setText(f"Mouse {mouse}. The first day is kept {'in its folder' if self.brain.on_server else 'on this computer only'}." if mouse else
-                                 "Enter the mouse ID on the Imaging page to save a first day, or to align with it.")
+        self.mouse_words.setText(f"Subject {mouse}. The first day is kept {'in its folder' if self.brain.on_server else 'on this computer only'}." if mouse else
+                                 "Enter the subject ID on the Imaging page to save a first day, or to align with it.")
         if self.shot is None:
             state = "idle", NO_FRAME
         elif used:
             state = "ok", "In use: saved with every recording" + (f" of {self.brain.mouse}" if self.brain.mouse else "")
         elif self.brain.placement is not None and not self.brain.applies:
-            state = "warning", f"In use for {self.brain.mouse}, which is not the mouse now: not saved with recordings"
+            state = "warning", f"In use for {self.brain.mouse}, which is not the subject now: not saved with recordings"
         elif self.brain.placement is not None and at is not None:
             state = "warning", "The points were moved: recordings get the regions as they were. Press Use for the new ones"
         elif at is not None:
@@ -370,7 +370,7 @@ class BrainWindow(QtWidgets.QDialog):
 
     # ------------------------------------------------------------------ in use
     def _use(self):
-        self.brain.place(self.placement(), self.engine.session.get("mouse_id", ""), self.channel.currentText())
+        self.brain.place(self.placement(), self.engine.session.get("subject_id", ""), self.channel.currentText())
         self.status.set("", "")
         self.changed.emit()
         self.update_state()
@@ -427,7 +427,7 @@ class BrainWindow(QtWidgets.QDialog):
         return dialog.chosen() if dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted else None
 
     def _align(self):
-        mouse = self.engine.session["mouse_id"]
+        mouse = self.engine.session["subject_id"]
 
         def looked(found):
             if not found.owners:
@@ -449,19 +449,19 @@ class BrainWindow(QtWidgets.QDialog):
         def compared(result):
             day, fit = result
             if not fit.good:
-                self.status.set("warning", f"The image of the first day ({day.saved}) was not found in this one: {fit.words()}. Check the mouse, the focus "
+                self.status.set("warning", f"The image of the first day ({day.saved}) was not found in this one: {fit.words()}. Check the subject, the focus "
                                            "and the light, or mark the points by hand. Nothing was changed.")
                 return
-            if self.engine.session.get("mouse_id", "") != mouse:
-                self.status.set("warning", "The mouse ID was changed meanwhile. Nothing was changed.")
+            if self.engine.session.get("subject_id", "") != mouse:
+                self.status.set("warning", "The subject ID was changed meanwhile. Nothing was changed.")
                 return
             self.brain.found(day, fit, self.channel.currentText())
             self.take_over()
             self.status.set("ok", f"Found, and in use: {fit.words()}. First day {day.saved}. Look whether the vessels fit.")
-        self._do("Looking for the folder of the mouse", lambda: self.brain.look(mouse), looked)
+        self._do("Looking for the folder of the subject", lambda: self.brain.look(mouse), looked)
 
     def _save(self):
-        mouse, at, shot, channel = self.engine.session["mouse_id"], self.placement(), self._copy(), self.channel.currentText()
+        mouse, at, shot, channel = self.engine.session["subject_id"], self.placement(), self._copy(), self.channel.currentText()
 
         def looked(found):
             if (user := self._whose(found)) is None:
@@ -485,7 +485,7 @@ class BrainWindow(QtWidgets.QDialog):
             self.brain.place(at, mouse, channel)
             self.changed.emit()
             self.status.set("ok", f"Saved as the first day of {day.mouse}, and in use.")
-        self._do("Looking for the folder of the mouse", lambda: self.brain.look(mouse), looked)
+        self._do("Looking for the folder of the subject", lambda: self.brain.look(mouse), looked)
 
     def hideEvent(self, ev):
         """Also with Esc, which gives no closeEvent."""

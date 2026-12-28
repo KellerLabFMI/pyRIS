@@ -67,7 +67,7 @@ class NiValves(Valves):
     driver, title = "ni", "NI board"
     wiring = tuple(Wire(f"valves.{key}.line", f"Line of {words}", "text", needed=False, hint="Dev1/ctr0 or Dev1/port0/line8")
                    for key, words in (("water_a", "the water valve A"), ("water_b", "the water valve B"), ("puff", "the air puff"), ("cue", "the cue")))
-    note = "Only lines that are timed by the board: a counter output, or port0 of an X Series board. Measure each with an oscilloscope before a mouse is there."
+    note = "Only lines that are timed by the board: a counter output, or port0 of an X Series board. Measure each with an oscilloscope before an animal is there."
 
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)

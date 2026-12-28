@@ -28,7 +28,7 @@ class HarpValves(Valves):
     wiring = (Wire("harp.port", "Serial port of the Harp board", "com"),
               *(Wire(f"valves.{key}.line", f"Output of {words}", "text", needed=False, hint="Harp/SupplyPort0")
                 for key, words in (("water_a", "the water valve A"), ("water_b", "the water valve B"), ("puff", "the air puff"), ("cue", "the cue"))))
-    note = "Valves belong to the 12 V outputs of the ports (Harp/SupplyPort0 to 2). Measure each output with an oscilloscope before a mouse is there."
+    note = "Valves belong to the 12 V outputs of the ports (Harp/SupplyPort0 to 2). Measure each output with an oscilloscope before an animal is there."
 
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)

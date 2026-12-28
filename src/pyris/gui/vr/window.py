@@ -446,7 +446,7 @@ class VRWindow(BaseWindow):
             w.valueChanged.connect(lambda x: settings.update({key: x}))
             return w
         self.length = _spin(3, 1000, c["length"], " units", 1, 0, "From the start to the target, from the next run on. The tunnel is 8 units wide. "
-                            "Enter it for each mouse: the last length stays here")
+                            "Enter it for each animal: the last length stays here")
         self.length.valueChanged.connect(self.engine.set_length)
         t.addLayout(theme.side_by_side(theme.form_field("Length", self.length),
                                        theme.form_field("Pause after a reward", value(c, "pause_s", 0, LONGEST_S, " s", 0.5, 1, "Grey screen, then the next run begins"))))
@@ -481,7 +481,7 @@ class VRWindow(BaseWindow):
             ("By", "From", "To", "Runs"), (value(p, "degrees", 0, 180, "°", 5, 1, "At once, not slowly"), *percent))))
         t.addLayout(cells)
         self.reward_btn, self.again_btn = QtWidgets.QPushButton("Give a reward"), QtWidgets.QPushButton("Back to the start")
-        self.reward_btn.setToolTip("Gives one reward now, wherever the mouse is")
+        self.reward_btn.setToolTip("Gives one reward now, wherever the animal is")
         self.again_btn.setToolTip("Straight ahead, without a reward")
         self.reward_btn.clicked.connect(lambda: self._to_engine(self.engine.reward))
         self.again_btn.clicked.connect(lambda: self._to_engine(self.engine.begin_again))
@@ -519,13 +519,13 @@ class VRWindow(BaseWindow):
         c, form = self.cfg["lfm"], QtWidgets.QWidget()
         t = QtWidgets.QVBoxLayout(form)
         t.setContentsMargins(0, 0, 0, 0)
-        gain = _spin(-1000, 1000, c["units_per_volt"], " units", 0.05, 3, "How far the mouse moves for each volt of the visual flow. Negative: backwards")
+        gain = _spin(-1000, 1000, c["units_per_volt"], " units", 0.05, 3, "How far the animal moves for each volt of the visual flow. Negative: backwards")
         gain.valueChanged.connect(lambda x: c.update(units_per_volt=x))
-        after = _spin(0, 10000, c["next_after"], " units", 1, 0, "From the beginning of one patch. By then the mouse has passed it")
+        after = _spin(0, 10000, c["next_after"], " units", 1, 0, "From the beginning of one patch. By then the animal has passed it")
         after.valueChanged.connect(lambda x: c.update(next_after=x))
         t.addLayout(theme.side_by_side(theme.form_field("Distance per volt", gain), theme.form_field("Next patch after", after)))
         lines = "\n".join(f"{x['volts']:g} V: {tunnels.words(x)}" for x in c["conditions"])
-        t.addWidget(theme.label("A patch of the wall stands still for the mouse as long as\nthe VR controller asks for it. Voltage of its input:\n" + lines))
+        t.addWidget(theme.label("A patch of the wall stands still for the animal as long as\nthe VR controller asks for it. Voltage of its input:\n" + lines))
         t.addStretch(1)
         return form
 
@@ -605,7 +605,7 @@ class VRWindow(BaseWindow):
 
     def _build_picture(self):
         rows = Borders(UP, "rows")
-        p = theme.Panel("What the mouse sees")
+        p = theme.Panel("What the animal sees")
         self.seen = Picture(self.engine, "animal")
         body = theme.body_layout(p)
         body.addWidget(self.seen, 1)
@@ -616,8 +616,8 @@ class VRWindow(BaseWindow):
         self.picture = Picture(self.engine)
         body = theme.body_layout(p)
         body.addWidget(self.picture, 1)
-        body.addWidget(theme.label("Left half: left display, right half: right display. They meet in the middle, ahead of the mouse." if self.flat else
-                                   "Ahead of the mouse is at the bottom of the ring, up is outside, unless the picture is turned.", wrap=True))
+        body.addWidget(theme.label("Left half: left display, right half: right display. They meet in the middle, ahead of the animal." if self.flat else
+                                   "Ahead of the animal is at the bottom of the ring, up is outside, unless the picture is turned.", wrap=True))
         self.screen_panel = ScreenPanel(self.engine, self._flash)
         below = rows.add(Borders(SIDE, "picture and screen"), share=2)
         below.add(p, share=1)
@@ -631,7 +631,7 @@ class VRWindow(BaseWindow):
         self.seen.setVisible(seen and not problem)
         self.picture.setVisible(not problem)
         missing = ", ".join(FLAT[k][0] for k, x in self.cfg["screen"]["flat"].items() if x is None) if self.flat else ""
-        words = f"Left to right: {side}° to the left to {side}° to the right of the mouse. Bottom to top: {-low}° down to {high}° up."
+        words = f"Left to right: {side}° to the left to {side}° to the right of the animal. Bottom to top: {-low}° down to {high}° up."
         if not seen:
             words = f"Can be worked out once the place of the displays is entered: {missing}."
         elif missing:
