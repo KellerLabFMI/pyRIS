@@ -644,9 +644,10 @@ class AuxRecEngine(StartsUp):
         except Exception as error:  # not expected
             why = f"{type(error).__name__}: {error}"
             self._msg(f"The files cannot be completed: {why}", "ERROR")
-        finally:
             self._halt.set()
-            self._reader.join(20)  # what it has to say comes first
+        finally:
+            self._reader.join(20)  # no more samples come, it ends by itself. What it has to say comes first
+            self._halt.set()
             self.listening = False
             why = why or self._reason
             if why and not why.startswith("The disk") and not self._over.is_set():
