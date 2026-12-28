@@ -92,7 +92,7 @@ Chosen by name in *Network*. The folder button beside it takes a file of your ow
 | Network | Finds | Learned from |
 |---|---|---|
 | *Pupil, dark or bright* | 12 points on the edge of the pupil, and by them its place and diameter | 1180 images of 18 recordings of eyes, labelled by programs. Pupils of 24 to 116 pixels |
-| *Mouse from the side* | snout, left ear, eye, root of the tail, left front paw | 26 images of 3 recordings of a mouse on a wheel (565 x 393 pixels), clicked in pyRIS |
+| *Mouse from the side* | snout, left ear, eye, root of the tail, left front paw | 26 images of 3 recordings of one mouse on a wheel (565 x 393 pixels). Snout, ear and eye were set by an earlier network, the root of the tail and the paw by eye |
 
 - **Take binning 2,** as in their training, or what makes the eye or the mouse as large in pixels as there.
 - **They know the light and the view of these recordings.** Look at their points in a recording of your own before you rely on them. If they are off, [train one](train-networks.md) with your own images: that helps far more than any network of other mice.
@@ -100,7 +100,7 @@ Chosen by name in *Network*. The folder button beside it takes a file of your ow
 <details>
 <summary>How exact, where the files are</summary>
 
-- *Mouse from the side*: in 331 other images of the same recordings snout, ear and eye were 0.2 to 0.5 pixels (median) from where a network with far more images saw them, and in 4 images kept back the root of the tail was 3 pixels from the click. The paw is mostly not found.
+- *Mouse from the side*: in 331 other images of the same recordings snout, ear and eye were 0.2 to 0.5 pixels (median) from where that earlier network saw them, and in 4 images kept back the root of the tail was 3 pixels from the place set by eye. The paw is mostly not found.
 - Both are a `cspnext_s` that began with nothing, not with weights of others, and have the licence of pyRIS.
 - The files are in `models/behaviour/`. An `.onnx` file that you put there is in the list too, the next time the window opens. In a `rig.yaml`: `tracking.model: models/behaviour/pupil.onnx`.
 - `tracking.model: example` was not trained. It finds the brightest spot, and is there to try the program.
