@@ -195,3 +195,7 @@ pyRIS gives a port no voltage until this is entered. It then looks for the volta
 | `TTL1` to `TTL8` | its digital inputs 0 to 7 |
 
 It always takes 30,000 samples per second. The stimulators for current and light on the headstage are switched off and not used.
+
+## Please cite
+
+**Open Ephys**: [Siegle et al. 2017](https://doi.org/10.1088/1741-2552/aa5eea). **ONIX**: [Newman et al. 2024](https://doi.org/10.1038/s41592-024-02521-1). **Neuropixels**: [Jun et al. 2017](https://doi.org/10.1038/nature24636) and [Steinmetz et al. 2021](https://doi.org/10.1126/science.abf4588). More: [Built on](built-on.md).

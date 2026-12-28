@@ -74,3 +74,7 @@ pyRIS brings no network for cells, because those that come with Cellpose were tr
 3. On the computer with pyRIS: `uv sync --extra find-cells-spines`, with the other extras of the setup. Then choose the file in the window.
 
 **Better for your own tissue:** mark cells in [Quests](quests.md), and let the network learn from them. `tools/cellpose/training.py` does it by hand; with `--turns 4` each place is once kept apart, to compare the new network with the old one.
+
+## Please cite
+
+The networks are those of **Cellpose**: [Stringer et al. 2021](https://doi.org/10.1038/s41592-020-01018-x), and [Pachitariu & Stringer 2022](https://doi.org/10.1038/s41592-022-01663-4) if you trained one further. The search for active cells follows **Suite2p**: [Stringer et al. 2026](https://doi.org/10.64898/2026.02.04.703741). More: [Built on](built-on.md).

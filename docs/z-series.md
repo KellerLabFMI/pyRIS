@@ -224,3 +224,7 @@ Some files do not say how large a pixel is. *Size of a pixel* beside the check o
 - For files of Iris, the size is kept for each zoom by itself. For a zoom without a size of its own it follows from the last one, because the field is as large as the voltages of the mirrors: check it with a move of the stage.
 
 </details>
+
+## Please cite
+
+Networks of **DeepD3** in Spine3D: [Fernholz et al. 2024](https://doi.org/10.1371/journal.pcbi.1011774). *Deconvolve* is the method of [Richardson 1972](https://doi.org/10.1364/JOSA.62.000055) and [Lucy 1974](https://doi.org/10.1086/111605). More: [Built on](built-on.md).

@@ -294,3 +294,7 @@ On a setup with several computers, the viewer also shows what the others have sa
 - **A recording comes first:** while one of the linked computers records, nothing is read from any of them. The line beside the box says so, and an opened recording waits.
 
 </details>
+
+## Please cite
+
+Estimated spikes use **OASIS**: [Friedrich et al. 2017](https://doi.org/10.1371/journal.pcbi.1005423). Results of **Suite2p**: [Stringer et al. 2026](https://doi.org/10.64898/2026.02.04.703741), of **CaImAn**: [Giovannucci et al. 2019](https://doi.org/10.7554/eLife.38173), of **Kilosort**: [Pachitariu et al. 2024](https://doi.org/10.1038/s41592-024-02232-7). More: [Built on](built-on.md).

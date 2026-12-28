@@ -53,3 +53,7 @@ There and back between a workflow and a program on the same Linux computer took 
 ## File
 
 `<recording>_bonsai.csv`: time from the start signal in seconds, `from` or `to` Bonsai, address, and values. The times are those at which a message came or went, by the clock of the program. Values that Bonsai *gets* are not in it, because the recording has them.
+
+## Please cite
+
+**Bonsai**: [Lopes et al. 2015](https://doi.org/10.3389/fninf.2015.00007). More: [Built on](built-on.md).

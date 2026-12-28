@@ -16,7 +16,7 @@
     found = find(mean, activity, (um_y, um_x), Network(path), highest=highest)        found.labels: 0 is no cell, 1 to n are the cells
 
 The method, its tiles and its limits are those of Cellpose (https://github.com/MouseLand/cellpose, Copyright 2020 Howard Hughes Medical Institute, BSD 3-clause
-licence); the code was written anew, without PyTorch. The networks that come with Cellpose were trained with images under CC-BY-NC.
+licence: LICENSE-Cellpose.txt beside this file); the code was written anew, without PyTorch. The networks that come with Cellpose were trained with images under CC-BY-NC.
 """
 
 from __future__ import annotations

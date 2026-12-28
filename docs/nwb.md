@@ -100,3 +100,7 @@ The originals stay as they are. The Data viewer opens the `.nwb`, not yet the `.
 - **Checksums:** `--checksum sha256` or `both`. Each check is added to `S1-T350012_check.log`.
 
 </details>
+
+## Please cite
+
+**Neurodata Without Borders**: [Rübel et al. 2022](https://doi.org/10.7554/eLife.78362). More: [Built on](built-on.md).

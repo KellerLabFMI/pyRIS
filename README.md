@@ -142,6 +142,12 @@ Something is missing? [Request it](docs/troubleshooting.md#ask-for-a-feature-or-
 | [When something goes wrong](docs/troubleshooting.md) | and how to report it. A security problem is better reported [privately](SECURITY.md) |
 | [Screenshot library](https://claude.ai/artifact/5m3kWZwCQPbDZN8vHnHeM8) | pictures of every page and feature |
 
+## Built on the work of a worldwide community
+
+pyRIS stands on tools, formats and methods that neuroscientists around the world share openly. Among them are Bonsai, DeepLabCut, Cellpose, Suite2p, DeepD3, Kilosort, MNE-Python, Open Ephys and Neurodata Without Borders.
+
+If one of them helped your experiment, please cite it too: [whom to cite, and for what](docs/built-on.md).
+
 ## Contributing
 
 Read [CLAUDE.md](CLAUDE.md) and [For developers](docs/developing.md) first: the rules there hold for people and for Claude. The open issues and draft pull requests are the work plan. `uv run pytest` runs the tests; [how much of the code they run](https://github.com/KellerLabFMI/pyRIS/tree/coverage) is measured every night.

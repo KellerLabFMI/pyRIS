@@ -87,3 +87,7 @@ It takes about a sixth of a second for each image on a processor with 4 cores. T
 - **EEG from the scanner** keeps traces of heartbeat and movement. A change of power during a movement can be the movement.
 - **Not possible:** an own MRI as the head model, DICOM.
 - Nothing is calculated while a program on this computer records.
+
+## Please cite
+
+EEG is read, and its sources are found, with **MNE-Python**: [Gramfort et al. 2013](https://doi.org/10.3389/fnins.2013.00267) and [Gramfort et al. 2014](https://doi.org/10.1016/j.neuroimage.2013.10.027). Body parts from **DeepLabCut**: [Mathis et al. 2018](https://doi.org/10.1038/s41593-018-0209-y). The template head is **fsaverage** of FreeSurfer: [Fischl 2012](https://doi.org/10.1016/j.neuroimage.2012.01.021). More: [Built on](built-on.md).

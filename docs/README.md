@@ -12,6 +12,7 @@
 | know whether a device works | [Devices](devices.md) |
 | find out what a file contains | [Files](files.md) |
 | keep, protect or take along my settings | [Users, profiles and themes](users.md) |
+| cite what I used in a paper | [Built on](built-on.md) |
 | get help | [When something goes wrong](troubleshooting.md) |
 
 ## Record

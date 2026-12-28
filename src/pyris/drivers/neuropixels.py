@@ -11,7 +11,7 @@ ones are noticed.
 
 The maps and the order of the steps follow the plugin neuropixels-pxi of Open Ephys (github.com/open-ephys-plugins; Geometry.cpp, Neuropixels1.cpp, Neuropixels2.cpp,
 NeuropixelsOpto.cpp, PxiBasestation.cpp, OneBox.cpp; GPL-3.0, Copyright (C) Allen Institute for Brain Science and Open Ephys), written new in Python. The volts for
-1 are those of SpikeGLX (github.com/billkarsh/SpikeGLX; IMROTbl_T*.h).
+1 are those of SpikeGLX (github.com/billkarsh/SpikeGLX; IMROTbl_T*.h): numbers only, no code.
 """
 
 from __future__ import annotations

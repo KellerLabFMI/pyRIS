@@ -189,3 +189,7 @@ In the Data viewer, *Corrected copy* writes a second movie beside the recording:
 - an image for each of two LEDs in turn
 - start images by a trigger: the miniscope runs at its own rate
 - a part of the sensor, or binning
+
+## Please cite
+
+The **UCLA Miniscope**: [Cai et al. 2016](https://doi.org/10.1038/nature17955) and [Aharoni et al. 2019](https://doi.org/10.1038/s41592-018-0266-x), for the MiniLFOV [Guo et al. 2023](https://doi.org/10.1126/sciadv.adg3918). More: [Built on](built-on.md).

@@ -6,7 +6,9 @@
 
 Needs: torch, numpy, h5py (for .h5), onnx, onnxruntime.
 
-The network is that of DeepD3 (github.com/ankilab/DeepD3, deepd3/model/builder.py), Fernholz et al., PLoS Comput. Biol. 2024.
+The network is that of DeepD3 (github.com/ankilab/DeepD3, deepd3/model/builder.py), Fernholz et al., PLoS Comput. Biol. 2024
+(https://doi.org/10.1371/journal.pcbi.1011774), written again and changed: PyTorch in place of Keras. Copyright of the original: the authors of DeepD3
+(Andreas M Kist and others). Licence: Apache 2.0, LICENSE-DeepD3.txt beside this file; its setup.py says GPLv3. Both fit the licence of pyRIS.
 """
 
 from pathlib import Path

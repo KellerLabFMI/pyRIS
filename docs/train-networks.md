@@ -108,3 +108,7 @@ It only has to be exported (step 5 above).
 - **`--pupil`** names the body parts on the edge of the pupil, if they do not have *pupil* in their names.
 - **Too slow?** Such networks are often a `resnet_50`. `--int8` makes a second file that calculates with 8 bit numbers: two to three times as fast on a processor of the last years, hardly faster on one from 2014. Its points move by 0.2 pixels in the median, 1.8 at most.
 - **Not possible:** networks for several animals, and those that look for the animal first (top-down).
+
+## Please cite
+
+If you trained with **DeepLabCut**: [Mathis et al. 2018](https://doi.org/10.1038/s41593-018-0209-y) and [Nath et al. 2019](https://doi.org/10.1038/s41596-019-0176-0), for several animals also [Lauer et al. 2022](https://doi.org/10.1038/s41592-022-01443-0). More: [Built on](built-on.md).

@@ -57,3 +57,7 @@ A small optics simulator. It starts from the light path of your setup. Distances
 - It follows the light path until you change something. From then on your layout is kept for this microscope.
 
 </details>
+
+## Please cite
+
+Spectra from **FPbase**: [Lambert 2019](https://doi.org/10.1038/s41592-019-0352-8). The papers behind the built-in spectra are listed on the page Built on. More: [Built on](built-on.md).

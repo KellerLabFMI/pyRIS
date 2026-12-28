@@ -153,3 +153,7 @@ In MNE: `mne.io.read_raw_brainvision("S1-T350012_EEG.vhdr")`. The three files of
 - **Lost samples:** where the amplifier numbers its samples (most in BrainFlow, blocks of Recorder) or gives their times (Lab Streaming Layer), missing ones are filled with the last value, so that all later ones keep their time, and counted. A rate that is wrong in the settings ends listening after 20 s with the measured one.
 
 </details>
+
+## Please cite
+
+If your amplifier came through the **Lab Streaming Layer**: [Kothe et al. 2025](https://doi.org/10.1162/IMAG.a.136). More: [Built on](built-on.md).

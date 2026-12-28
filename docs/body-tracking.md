@@ -180,3 +180,7 @@ Recordings in place of the camera, binning 2. All images were saved.
 **The tracking gives way to everything else.** With 16 other programs that kept all 16 cores busy, every image was saved, also at 200 per second, and 69 of 76 images per second were followed, half of them within 53 ms.
 
 </details>
+
+## Please cite
+
+If you used a network of **DeepLabCut**: [Mathis et al. 2018](https://doi.org/10.1038/s41593-018-0209-y). More: [Built on](built-on.md).

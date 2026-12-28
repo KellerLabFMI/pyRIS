@@ -1,5 +1,6 @@
 # UCLA MiniLFOV, on a Miniscope DAQ. The numbers are those of the makers' settings (videoDevices.json of
 # github.com/Aharoni-Lab/Miniscope-LFOV, MiniLFOV_Bin2x_Sum).
+# The settings are under the GPL-3.0, as pyRIS. Copyright: the authors of the UCLA Miniscope (Aharoni Lab).
 # Left out: rates and gains whose names there do not agree with what the sensor (MT9P031) does by its data sheet. Nobody has tried it with pyRIS yet.
 name: UCLA MiniLFOV
 what: "One-photon miniscope with a large field of view, 1296 x 972 (2 x 2 pixels added), 8 bits, up to 22 Hz, with a sensor for the orientation of the head"

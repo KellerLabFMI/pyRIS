@@ -166,3 +166,7 @@ While anything is recorded on this computer, nothing is read or calculated.
 | Fast z with a TAG lens | yes | yes; every photon keeps its depth in the file, and the depths can be aligned from the photons |
 
 </details>
+
+## Please cite
+
+Phasors: [Digman et al. 2008](https://doi.org/10.1529/biophysj.107.120154). Fits: [Maus et al. 2001](https://doi.org/10.1021/ac000877g). Files of [FLIMage](https://github.com/ryoheiyasuda/FLIMage) come from the program of the Yasuda laboratory. More: [Built on](built-on.md).

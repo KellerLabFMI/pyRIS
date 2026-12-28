@@ -94,3 +94,7 @@ Then draw targets or take them from the ROIs, and put several into one event.
 - **Depth:** targets above and below the imaging plane are possible once *Real depth / calculated depth* has been measured.
 - **To another group of targets** it takes about 1 s in the dark with the first settings; the SLM itself needs 2 to 150 ms. Pulses with the same targets can follow each other as fast as without an SLM.
 - **If the SLM is late,** the pulse stays dark, pyRIS says so, and `_stim.csv` has `light` 0 for it. The file has one row for each target of a pulse.
+
+## Please cite
+
+Holograms for many targets are calculated as in [Di Leonardo et al. 2007](https://doi.org/10.1364/OE.15.001913) and [Pozzi et al.](https://doi.org/10.3390/mps2010002). More: [Built on](built-on.md).

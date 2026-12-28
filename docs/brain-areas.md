@@ -34,3 +34,7 @@ If the vessels are not those of the first day, pyRIS says so and changes nothing
 | **Outlines of the areas** | not part of pyRIS, because the terms of the Allen Institute do not allow it. Put them into the same folder. Without them everything else works |
 
 With two cameras the map is drawn at the same pixels of both. The points hold for the camera on whose image they were marked.
+
+## Please cite
+
+If you used the outlines of the **Allen Institute**: [Wang et al. 2020](https://doi.org/10.1016/j.cell.2020.04.007) and the [Allen Reference Atlas](https://atlas.brain-map.org). More: [Built on](built-on.md).
