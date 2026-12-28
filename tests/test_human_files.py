@@ -1,7 +1,6 @@
 """Recordings of people: what is read from files of EEG and of DeepLabCut, the heartbeat in the EEG, and how files are lined up. With made-up files whose content is known."""
 
 import csv
-import inspect
 import json
 import pickle
 import sys
@@ -401,9 +400,8 @@ def saved(path, markers, rate=250.0, seconds=60):
 
 
 def read(cfg, *more):
-    """The sources of what was chosen. together.sources() takes the files themselves since pull request 718, before it the key of the recording."""
-    by_files = "files" in inspect.signature(together.sources).parameters
-    return together.sources(together.items(cfg, "key"), *more) if by_files else together.sources("key", cfg, *more)
+    """The sources of what was chosen."""
+    return together.sources(together.items(cfg, "key"), *more)
 
 
 def test_a_video_is_put_to_the_pulses_of_its_camera(tmp_path, cfg):
