@@ -3,7 +3,7 @@
 **On this page:** [The setups](#the-setups) · [Installing and starting](#installing-and-starting) · [Private settings](#private-settings) ·
 [Where the settings are](#where-the-settings-are) · [Cooling](#cooling-of-the-cameras) · [Swapping a device](#swapping-a-device) ·
 [Devices of other laboratories](#devices-of-other-laboratories) · [Untested devices](#untested-devices) · [Adding a device](#adding-a-device) ·
-[Adding a setup](#adding-a-setup) · [The computer](#the-computer)
+[Adding a setup](#adding-a-setup) · [Sharing setups](#sharing-setups-with-another-lab) · [The computer](#the-computer)
 
 ## The setups
 
@@ -486,6 +486,35 @@ itself, which is public.
 - **Several setups on one computer** (rig1-wf-1c-4x): make a folder for each in the setup's folder, `A/rig.yaml` and so on, that says only
   what is different: camera serial number, board, save folder. See
   [Several setups in one window](widefield.md#several-setups-in-one-window).
+
+## Sharing setups with another lab
+
+A lab that has, or wants, the same hardware can use your setups directly. In the start window, beside the list of setups, press *Share setups*, then
+*Share setups with another lab*. The same window opens with *Share with another lab* in *Choose lab-config*.
+
+1. Tick all setups, a room, or a single setup. A setup goes with all its machines. Those that your lab has entered are ticked.
+2. Read *In the file*, which shows the whole text, and *Stays here*. If the name of your lab or another word should not be in it, enter it below the list.
+3. *Save as zip* writes the file. pyRIS sends nothing.
+
+| In the file | Stays here |
+|---|---|
+| devices, how they are wired, NI boards and lines | names of computers, users and servers, addresses, folders |
+| which machine has which module | COM ports, serial numbers, device files such as bitfiles |
+| cameras, lights, channels, start values, limits | what was measured at your devices: laser power, ball, piezo, stage limits |
+| filters and dyes of the Optics page | notes, comments, `TODO.md`, stimulation scripts, imported spectra |
+| with all setups: your device list and file formats in `lab.yaml` | everything else in lab-config, its admins and keys, user profiles |
+
+A setting that pyRIS has not been told about stays here too. What a user changed only in a profile is not in the file. Free texts, such as the name of an LED, are
+shared, so look through them.
+
+**In the other lab:** *Share setups*, *Import setups from another lab*. Give each setup a name and a room, or untick it.
+
+- Each becomes a new setup. None that is there is changed, and nothing goes into lab-config unless the box for the device list is ticked.
+- They run with simulated devices until the lab has entered its own ports in *Change setup* and confirmed the wiring there. `TODO.md` in the folder of the setup lists what is missing.
+  A setup with several units (A to D) is changed by hand in its `rig.yaml`.
+- A limit in the file counts only if it is stricter than that of a new setup.
+- Computer names, folders and serial numbers go into the [private settings](#private-settings) of that lab, as for every setup.
+- Both labs need a pyRIS that has this function. Settings or devices that the pyRIS there does not know are left out, and the window says which.
 
 ## Several kinds in one setup
 

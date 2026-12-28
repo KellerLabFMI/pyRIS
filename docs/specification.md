@@ -1195,6 +1195,9 @@ Issue #665; for users: `docs/human-recordings.md`. Only the data viewer reads su
   made anew: it begins as that of a new user on the setup here and takes over what `FREE` names, and what `WIRED` names if all device settings other than limits are the same.
   A setting that is in neither list, such as one of a later version, stays as it is here. `tests/test_userzip.py` changes every value of a profile of every setup and looks at
   what comes through.
+- *Setups as a zip for another laboratory* (`engine/setupzip.py`, `gui/share_dialog.py`). Two lists, `SHARED` and `STAYS`, name every section of the settings; a new one stays here until it
+  is in the first (`tests/test_setupzip.py` fails until it is in one of them). Within a shared section, ports, serial numbers, folders and measured values are taken out by name, and
+  every text by what an address looks like. The same is done again with a file that comes in. It becomes a setup made in the start window that nobody has confirmed, so with simulated devices.
 - *Several Windows accounts on one computer* (`engine/accounts.py`): the temporary folder belongs to one account, so the marks "records now", "goes on alone" and "has this
   setup open" are in `%ProgramData%\pyRIS`. Each account writes its own files there. Calibrations stay in the folder of each installation.
 - *Themes.* `gui/themes.yaml` gives other values to the colour roles of labstyle, which stays an unchanged copy. `theme.wear` puts them
