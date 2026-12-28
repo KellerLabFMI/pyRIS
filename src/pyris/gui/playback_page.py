@@ -917,8 +917,8 @@ class PlaybackPage(QtWidgets.QWidget):
         w, h = (rec.movies[0].width, rec.movies[0].height) if n else (0, 0)
         while len(self.panels) < n:
             panel = ImagePanel("", (w, h), vertical_lut=True)
-            panel.roi_drawn.connect(partial(self._region_drawn, panel))
-            panel.polygon_drawn.connect(partial(self._polygon_drawn, panel))
+            panel.roi_drawn.connect(partial(self._region_drawn, panel=panel))
+            panel.polygon_drawn.connect(partial(self._polygon_drawn, panel=panel))
             panel.color_chosen.connect(self.color_chosen)
             panel.flyback_wanted.connect(self._show_flyback)
             self.hands.add(panel)
@@ -1614,7 +1614,7 @@ class PlaybackPage(QtWidgets.QWidget):
                 text = f"There are other signals and stimulation of this recording: Show traces. {text}"
         self.hint.setText(text)
 
-    def _region_drawn(self, panel, shape, x0, y0, x1, y1):
+    def _region_drawn(self, shape, x0, y0, x1, y1, panel=None):
         region = dragged(self._next_name(), shape, x0, y0, x1, y1, self._rec.layer, self.panels[0].aspect)
         self._add_region(self._as_shown(self._from(panel, region), back=True))
 
@@ -1706,7 +1706,7 @@ class PlaybackPage(QtWidgets.QWidget):
     def _next_name(self):
         return next_name([r for rs in (self.regions, *self._other_layers.values()) for r in rs if not _was_found(r)])
 
-    def _polygon_drawn(self, panel, corners):
+    def _polygon_drawn(self, corners, panel=None):
         if len(corners) < 3:
             self.hint.setText("A polygon needs at least 3 corners. Click them on the image, double click the last.")
             return

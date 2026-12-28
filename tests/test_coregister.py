@@ -198,7 +198,7 @@ def drag(window, start, now, ended=True):
 
 def test_aligned_by_itself_checked_and_used(opened, recorded):
     page = opened
-    page._region_drawn(page.panels[0], "circle", 120, 200, 129, 200)
+    page._region_drawn("circle", 120, 200, 129, 200, page.panels[0])
     page.align_btn.click()
     w = page.align_window
     until(lambda: w._images and w._work is None)
@@ -211,7 +211,7 @@ def test_aligned_by_itself_checked_and_used(opened, recorded):
     z = complex(c.moved(complex(region.x, region.y), page._rec.movies[1].placed))
     item = page.panels[1].overlays[0]
     assert item.pos().x() + region.radius == pytest.approx(z.real, abs=1)
-    page._region_drawn(page.panels[1], "circle", z.real, z.imag, z.real + 9, z.imag)  # drawn on the other image: the same place
+    page._region_drawn("circle", z.real, z.imag, z.real + 9, z.imag, page.panels[1])  # drawn on the other image: the same place
     assert (page.regions[1].x, page.regions[1].y) == pytest.approx((region.x, region.y), abs=0.1)
     page._select(None)
     page.hands._clicked(page.panels[1], z.real, z.imag)
