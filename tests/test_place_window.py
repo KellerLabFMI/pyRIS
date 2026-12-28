@@ -194,8 +194,11 @@ def test_electrodes_come_first(monkeypatch, lab, opened, trained):
     w.which.setCurrentIndex(first)
     w._chosen_by_hand()
     until(lambda: w._work is None)
-    assert w.choice is w._choices()[first] and "proposal, by the electrodes" in w.status._label.text()  # it stays what was chosen
-    assert np.allclose(w.lies, electrodes.on(np.zeros((9, 9)), w.rois))
+    assert w.choice is w._choices()[first]  # it stays what was chosen
+    if trained:  # the probe often lies beside the midline
+        assert "less exact under electrodes" in w.status._label.text() and np.allclose(w.lies, TRUE + auto_rois.CORNER)
+    else:
+        assert "proposal, by the electrodes" in w.status._label.text() and np.allclose(w.lies, electrodes.on(np.zeros((9, 9)), w.rois))
     monkeypatch.setattr(electrodes, "find", lambda *a: None)  # as if they were not seen
     w.find_btn.click()
     until(lambda: w._work is None)

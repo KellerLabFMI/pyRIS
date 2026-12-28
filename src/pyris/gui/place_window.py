@@ -49,7 +49,7 @@ class Outlines(QtWidgets.QGraphicsPathItem):
     def hoverMoveEvent(self, ev) -> None:
         self.setToolTip(self.name_at(ev.pos()))
 
-BY_PROBE = "Only a proposal, by the electrodes of the EEG probe: right only if its zero was put on bregma. Left and right cannot be told from them. Check both"
+BY_PROBE = "Only a proposal, by the electrodes: the probe often lies beside the midline. Drag it onto the vessel along the midline. Left and right cannot be told either"
 
 
 class PlaceWindow(LayWindow):
@@ -61,6 +61,7 @@ class PlaceWindow(LayWindow):
         self.lies: np.ndarray | None = None  # from the units of the template to the pixels of the image
         self.rois: template.Template | None = None
         self._bare = False  # no electrodes were seen in this image
+        self._probe = False  # some were
         self._instead = None  # what was chosen before the electrodes were seen and their template took its place
         self.named: template.Template | None = None  # the same with the names of the areas
         self.choice: auto_rois.Choice | None = None
@@ -197,7 +198,7 @@ class PlaceWindow(LayWindow):
     def _chosen_by_hand(self) -> None:
         self._touched, self._instead = True, None
         choice = self._choices()[self.which.currentIndex()]
-        if self._choose(choice) and self._can_find() and (not self._laid or choice.trained and self._carried is not None):  # a network comes before what was only carried over
+        if self._choose(choice) and self._can_find() and (not self._laid or choice.trained and (self._carried is not None or self._probe)):  # a network comes before what was only carried over
             self._find(asked=False)
 
     def _choose(self, choice) -> bool:
@@ -290,7 +291,7 @@ class PlaceWindow(LayWindow):
         self.vb.autoRange(padding=0.02)
         before, self._instead = self._instead or self.choice, None
         self._choose(before if before in self._choices() else self._choices()[0])
-        self._bare = False
+        self._bare = self._probe = False
         if not self._lab:
             self._look()
         self._find(asked=False)
@@ -317,14 +318,20 @@ class PlaceWindow(LayWindow):
         mirrored = self.lies is not None and bool(self.lies[4])
         probe = next((c for c in self._ready if c.file == electrodes.PROBE), None) if not asked and not self._touched else None
         on = electrodes.probe() if probe else rois
+        first = probe is not None or choice.file == electrodes.PROBE
+
+        def by_electrodes(work, stop):
+            if not electrodes.fits(on) or self._bare:
+                return None
+            lies = electrodes.on(image, on, mirrored, stop, lambda share: work.__setitem__("share", share))
+            self._bare = lies is None
+            return lies
 
         def do(work, stop):
-            """Electrodes are measured, so they come first. The network is next: it does not repeat an error that somebody made when placing it before."""
-            if electrodes.fits(on) and not self._bare:
-                lies = electrodes.on(image, on, mirrored, stop, lambda share: work.__setitem__("share", share))
-                if lies is not None:
-                    return electrodes, lies
-                self._bare = True
+            """ROIs of the electrodes go on them. For all others the network comes first: it does not repeat an error that somebody made when placing it before, and a probe lies beside the midline in
+            most animals, so what is placed from it is the last resort."""
+            if first and (lies := by_electrodes(work, stop)) is not None:
+                return electrodes, lies
             found = None
             if choice.trained:
                 try:
@@ -338,11 +345,14 @@ class PlaceWindow(LayWindow):
                 lies = before.on(image, choice.title, rois, stop, lambda share, k=k: work.__setitem__("share", (k + share) / len(earlier)))
                 if lies is not None:
                     return before, lies
+            if not first and (lies := by_electrodes(work, stop)) is not None:
+                return electrodes, lies
             return None, found
 
         def then(got):
             before, found = got
             if before is electrodes:
+                self._probe = True
                 if probe:
                     if not self._choose(probe):
                         return
@@ -367,7 +377,10 @@ class PlaceWindow(LayWindow):
                 self.said("warning", "The blood vessels do not say clearly where it was in the earlier recordings, so nothing was moved. Place it by hand")
             elif found.good:
                 self._put(found.placed)
-                self.said("ok", "Placed by the network. Check it, and put it right by hand if needed")
+                if self._probe:
+                    self.said("warning", "Placed by the network, which is less exact under electrodes. Check it on the vessel along the midline, and drag it there if needed")
+                else:
+                    self.said("ok", "Placed by the network. Check it, and put it right by hand if needed")
             else:
                 self.said("warning", "The network is not sure where it lies, so nothing was moved. Place it by hand")
         self._do("Placing the template", do, then)
@@ -442,7 +455,7 @@ class PlaceWindow(LayWindow):
         ready = self._work is None and bool(self._images)
         named = self._rec is not None and bool(self._rec.mouse)
         self.find_btn.setEnabled(ready and self._can_find())
-        ways = "By the electrodes of an EEG probe if they are seen, else by the network of your lab, else by the blood vessels to its place in an earlier recording of this subject. Check it afterwards" if self._can_find() else ""
+        ways = "By the network of your lab, else by the blood vessels to its place in an earlier recording of this subject, else by the electrodes of an EEG probe if they are seen. Check it afterwards" if self._can_find() else ""
         if not (self._earlier or self.choice is not None and self.choice.trained):
             ways = (ways and "By the electrodes of an EEG probe, if they are seen. ") + "There is no network for this template" + ("" if ways else ". Place it by hand") + (
                 ": the next recording of this subject begins from where you place it" if named else ". The next recording can begin from where you place it only if the subject ID was entered when recording")
