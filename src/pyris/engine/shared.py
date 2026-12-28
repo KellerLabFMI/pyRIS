@@ -309,7 +309,7 @@ def tell_in_thread(cfg_path: Path) -> threading.Thread:
     def run():
         try:
             tell(cfg_path, place(cfg_path))
-        except (OSError, ValueError):  # the Main is off, or may not be written to: Settings, Main and Listeners says it
+        except (OSError, ValueError):  # the Main is off, or may not be written to: Settings, Main and Aux says it
             pass
     thread = threading.Thread(target=run, name="shared folder", daemon=True)
     thread.start()

@@ -1,4 +1,4 @@
-"""Settings, Main and Listeners: the folder of the Main that the Listeners share (engine/shared.py). The Main shows what to share in Windows, a Listener
+"""Settings, Main and Aux: the folder of the Main that the Listeners share (engine/shared.py). The Main shows what to share in Windows, a Listener
 where it looks for it and whether that works."""
 
 from __future__ import annotations
