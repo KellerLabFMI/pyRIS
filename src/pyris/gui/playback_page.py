@@ -575,7 +575,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.place_window = None
         self.place_btn = QtWidgets.QPushButton("Auto ROIs")
         self.place_btn.setToolTip(PLACE_TIP)
-        self.place_btn.clicked.connect(self._show_place)
+        self.place_btn.clicked.connect(self._show_auto_rois)
         self.place_btn.hide()
         row.addWidget(self.place_btn)
         self._placed_names: set[str] = set()
@@ -1686,7 +1686,7 @@ class PlaybackPage(QtWidgets.QWidget):
             return
         self.align_window.said("ok", "In use, and saved beside the recording" if channels else "Removed. ROIs lie at the same pixels in each channel")
 
-    def _show_place(self):
+    def _show_auto_rois(self):
         if self.place_window is None:
             with stackcheck.LOADING:
                 from .place_window import PlaceWindow
@@ -1700,7 +1700,7 @@ class PlaybackPage(QtWidgets.QWidget):
         return bool(self._placed_names)
 
     def _take_placed(self, found: list) -> None:
-        """The ROIs of a template, in place of those that were placed before. None: only these are taken away. Drawn ones stay."""
+        """The ROIs of a template, in place of those that were placed before. []: only these are taken away. Drawn ones stay."""
         kept = [r for r in self.regions if r.name not in self._placed_names]
         taken = {r.name for r in kept}
         inside = [r if r.name not in taken else replace(r, name=f"{r.name} (template)") for r in found if self._n_pixels(r)]

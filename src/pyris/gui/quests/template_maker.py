@@ -14,8 +14,7 @@ from labstyle import SIZE, icon, set_kind
 
 from ...engine import helpers
 from ...engine.quests import look, own_making, recipe, template
-from .. import theme
-from ..lut_strip import LutStrip
+from .. import lay_window, theme
 from ..pages import Views
 
 WAIT_MS = 150  # after the last key
@@ -65,21 +64,7 @@ def _of_reference(path: Path) -> QtGui.QImage:
     return image.scaled(LARGE, LARGE, QtCore.Qt.AspectRatioMode.KeepAspectRatio, QtCore.Qt.TransformationMode.SmoothTransformation) if max(image.width(), image.height()) > LARGE else image
 
 
-class Light(LutStrip):
-    """Contrast, gamma and colours of one of the two pictures."""
-
-    def __init__(self, words: str, kind: str = "int16", white: float = look.WHITE):
-        self.white = float(white)
-        super().__init__(kind)
-        self.glw.hide()
-        self.title.setText(words)
-        self.auto.setToolTip("Limits that suit most images. Off: they stay where you put them")
-        self.color_chosen.connect(lambda _channel, name: self.set_color(name))
-        self.auto.setChecked(True)
-
-    def best(self):
-        return 0.0, self.white
-
+class Light(lay_window.Light):
     def painted(self, image: np.ndarray) -> QtGui.QImage:
         table, (low, high) = self.hist.getLookupTable(n=256), self.levels()
         k = np.clip((np.asarray(image, np.float32) - low) * (255 / max(high - low, 1e-6)), 0, 255).astype(np.uint8)
@@ -96,15 +81,13 @@ class ReferenceLight(Light):
         self.values = np.zeros((1, 1, 4), np.uint8)
         self.auto.setToolTip("The picture as it is in its file. Off: the limits stay where you put them")
 
-    def take(self, picture: QtGui.QImage) -> None:
+    def take_picture(self, picture: QtGui.QImage) -> None:
         q = picture.convertToFormat(QtGui.QImage.Format.Format_RGBA8888)
         self.values = np.frombuffer(q.constBits(), np.uint8).reshape(q.height(), q.bytesPerLine())[:, :4 * q.width()].reshape(q.height(), q.width(), 4).copy()
         rgb = self.values[..., :3]
         self.colorful = bool((rgb.max(-1) != rgb.min(-1)).any())
         self.color_btn.setVisible(not self.colorful)
-        h, w = rgb.shape[:2]
-        self.sensor_size = w, h
-        self.show_frame(rgb.max(-1), (0, 0, w, h), 1)
+        self.take(rgb.max(-1))
 
     def painted(self) -> QtGui.QImage:
         low, high = self.levels()
@@ -440,7 +423,6 @@ class TemplateMaker(QtWidgets.QDialog):
         lights = QtWidgets.QHBoxLayout()
         lights.setSpacing(2 * SIZE["gap"])
         for light in (self.light, self.reference_light):
-            light.title.show()
             light.setAccessibleName(f"Contrast of the {light.title.text().lower()}")
             lights.addWidget(light, 1)
             light.hide()
@@ -778,7 +760,7 @@ class TemplateMaker(QtWidgets.QDialog):
         self.of_reference.show()
         self._see()
         self.picture.show_reference(image)
-        self.reference_light.take(image)
+        self.reference_light.take_picture(image)
         self.reference_light.show()
         self._draw_reference()
         self.move_btn.setChecked(True)
@@ -810,9 +792,7 @@ class TemplateMaker(QtWidgets.QDialog):
         one = self._scaled[as_vessels]
         if self._shown is not one:
             self._shown = one
-            h, w = one.shape
-            self.light.sensor_size = w, h
-            self.light.show_frame(one, (0, 0, w, h), 1)
+            self.light.take(one)
         self.picture.show_image(self.light.painted(one), *self._size())
 
     def _size(self) -> tuple[float, float]:
