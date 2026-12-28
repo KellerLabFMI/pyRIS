@@ -19,6 +19,7 @@ import numpy as np
 
 from ..config import has_opto, save_overrides
 from ..journal import commands
+from ..savefile import replace
 from ..triggers.settings import check_values, complete, waits, with_unit
 from .modules import MODULES
 from .own import PREFIX, check_module, own_modules
@@ -365,13 +366,13 @@ class StimControl:
         """(edges, forms) for the plot: in the recording, or after one trigger."""
         module, s = self.modules[key], self.settings(key)
         if not self.waits(key):
-            return self.edges(key), module.forms(s)
+            return self.edges(key), module.forms(s, self.rate())
         return ({}, {}) if module.problems(s, self.lines(key), self.rate()) else module.one(s, self.rate())
 
     def plays(self, keys) -> list[Play]:
         out = []
         for key in keys:
-            lines, forms = self.lines(key), self.modules[key].forms(self.settings(key))
+            lines, forms = self.lines(key), self.modules[key].forms(self.settings(key), self.rate())
             out += [Play(key, s, lines[s], on, off, forms.get(s, ())) for s, (on, off) in self.edges(key).items() if s in lines]
         return out
 
@@ -537,5 +538,5 @@ def write_given(path: Path, plays, rate: float, first: int = 0, before: int | No
             w = csv.writer(f)
             w.writerow([*HEAD, *(f"frame_{n}" for n in frame_names), *(["event_s"] if called else [])])
             w.writerows(rows)
-        part.replace(path)
+        replace(part, path)
     return len(rows)

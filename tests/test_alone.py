@@ -56,10 +56,9 @@ if __name__ == "__main__":
 
 
 @pytest.fixture
-def run(tmp_path, monkeypatch):
-    monkeypatch.setattr(alone, "FOLDER", tmp_path / "pyris_alone")
+def run(tmp_path, own_marks):
     (tmp_path / "program.py").write_text(PROGRAM, encoding="utf-8")
-    env = {**os.environ, "TMPDIR": str(tmp_path), "TEMP": str(tmp_path), "TMP": str(tmp_path), "QT_QPA_PLATFORM": "offscreen"}
+    env = {**own_marks, "QT_QPA_PLATFORM": "offscreen"}
     programs = []
 
     def start(kind, seconds):

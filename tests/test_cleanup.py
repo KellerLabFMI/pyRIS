@@ -15,7 +15,7 @@ MINE = {
     "data/records/350/S1-T350012_ref_ch525.png": 700, "data/records/snapshots/20260101_100000_ch525.png": 500, "data/psf/2026-01-01_1/stack_ch525.tif": 900,
     "data/laser_power/20260101_100000.json": 21, "data/laser_power/laser_power_log.csv": 22, "data/mice/anna/an_1/pyRIS/places.json": 30, "data/quest_answers/a.json": 20, "data/behaviour_labels/side/1.png": 40, "data/lab-config/pyris/rigs/lab.yaml": 10,
     "data/shared/rig1/current_stackid.json": 10, "data/lost_frames/x.txt": 5, "data/stackid_test/0/1": 0, "data/S1-T1_ch525.wid": 3000, "data/new_kind/x": 7,
-    "users/Anna/user.yaml": 11, "users/Anna/rig1-wf-2c/Anna.yaml": 12, "users/.deleted/Anna/rig1/old.yaml": 13, "models/spines/mine.onnx": 100,
+    "users/Anna/user.yaml": 11, "users/Anna/rig1-wf-2c/Anna.yaml": 12, "users/Anna/.deleted/rig1/old.yaml": 13, "models/spines/mine.onnx": 100,
     "rigs/rig1-wf-2c/galvo_calibration.yaml": 9, "logs/notes.txt": 8, "own/pyris_20200101_120000_1.log": 6, ".venv/lib/x.py": 50, "README.md": 4,
 }
 

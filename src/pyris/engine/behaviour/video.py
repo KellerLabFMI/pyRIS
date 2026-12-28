@@ -84,7 +84,10 @@ class AviWriter:
         if image.dtype != np.uint8 or image.ndim != 2:
             raise ValueError(f"{image.dtype} {image.shape} is not an image of the behaviour camera")
         if self._video is None:
-            self._open(*image.shape)
+            try:
+                self._open(*image.shape)
+            except self._av.FFmpegError as error:
+                raise OSError(str(error)) from error
         if image.shape != self._shape:
             raise ValueError("The size of the images has changed")
         h, w = image.shape

@@ -15,7 +15,6 @@ import copy
 import itertools
 import multiprocessing as mp
 import threading
-import time
 from types import SimpleNamespace
 
 from .. import journal
@@ -127,6 +126,7 @@ class VRControlProcess(VRControlEngine):
         self._sending = threading.Lock()
         self._closing = False
         self._last: list | None = None  # what came out when the process closed its devices
+        self._no_answer = ""  # why nothing came out
         self._start_process()
 
     def _start_process(self) -> None:
@@ -264,8 +264,14 @@ class VRControlProcess(VRControlEngine):
         return c
 
     def _came_out(self, name: str) -> str:
+        if self._no_answer:  # one that hangs is waited for once, not for each line of the checklist
+            raise RuntimeError(self._no_answer)
         if self._last is None:
-            self._last = self._ask("shutdown")
+            try:
+                self._last = self._ask("shutdown")
+            except RuntimeError as error:
+                self._no_answer = str(error)
+                raise
         text, state = next((text, state) for n, text, state in self._last if n == name)
         if state == UNUSED:
             raise NotUsed(text)

@@ -32,7 +32,11 @@ class LabConfigDialog(QtWidgets.QDialog):
         self.msg = theme.Status()
         lay.addWidget(self.msg)
         row = QtWidgets.QHBoxLayout()
-        cancel, self.make_btn, self.use_btn = (QtWidgets.QPushButton(t) for t in ("Cancel", "Make a template here", "Use this folder"))
+        cancel, self.admin_btn, self.make_btn, self.use_btn = (QtWidgets.QPushButton(t) for t in ("Cancel", "Admins", "Make a template here", "Use this folder"))
+        self.admin_btn.setToolTip("Optional: only admins of the lab can change lab-config. They sign it here, and each computer uses only what they signed")
+        self.admin_btn.setAutoDefault(False)
+        self.admin_btn.clicked.connect(self._admins)
+        row.addWidget(self.admin_btn)
         self.make_btn.setToolTip("Makes the folder with a README and a file for each setup, to be filled in. Existing files are not changed")
         cancel.setToolTip("Leaves everything as it was")
         self.use_btn.setToolTip("From now on pyRIS reads the private settings of the lab from this folder")
@@ -54,6 +58,18 @@ class LabConfigDialog(QtWidgets.QDialog):
             self.make_btn.setVisible(lab_config.missing())
         elif lab_config.missing():
             self._other()
+
+    def _admins(self) -> None:
+        folder = self.edit.text().strip() or str(config.private_source().parent)
+        if not Path(folder).is_absolute():
+            return self.msg.set("error", "Enter the whole path, from the drive or the server on.")
+        from .lab_admin_dialog import LabAdminDialog
+        before = lab_shared.checked(), lab_shared.signed()
+        d = LabAdminDialog(self, Path(folder))
+        d.exec()
+        d.deleteLater()
+        if (lab_shared.checked(), lab_shared.signed()) != before:  # other settings are in use now
+            self.accept()
 
     def _browse(self) -> None:
         folder = QtWidgets.QFileDialog.getExistingDirectory(self, "Folder of lab-config", self.edit.text())

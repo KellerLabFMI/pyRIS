@@ -162,7 +162,7 @@ class FrapWindow(QtWidgets.QWidget):
         v.addWidget(panel, 1)
         self.csv_btn = button("Save values", "The results and the curves of all ROIs, as a .csv file", self._save_values)
         v.addWidget(self.csv_btn)
-        self._names = None
+        self._names, self.zero_known = None, False
         self._zero_of()
         return w
 
@@ -170,9 +170,12 @@ class FrapWindow(QtWidgets.QWidget):
         """The zero of the PMT, if it was measured for this recording."""
         got, k = fret.of_recording(self.rec), self.channel.currentData()
         name = self.rec.movies[k].suffix if k is not None else ""
+        before = self.zero.value() if self.zero_known else None  # of the channel that was chosen until now
         self.zero_known = bool(got and got[2] and name in got[:2])
         if self.zero_known:
             self.zero.setValue(got[2].zero[got[:2].index(name)])
+        elif before is not None:
+            self.zero.setValue(0)
         self._again()
 
     # ------------------------------------------------------------------ data
