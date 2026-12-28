@@ -31,6 +31,7 @@ dependencies = [
     "oiffile>=2026.10.15",  # Olympus
     "ptufile>=2026.11.18",  # photons with their times (lifetimes): PicoQuant
     "sdtfile>=2026.12.4",  # Becker & Hickl
+    "ndx-fiber-photometry>=0.2.4",  # fibre photometry in NWB files (engine/nwbtypes/)
 ]
 
 [project.optional-dependencies]
@@ -42,7 +43,7 @@ dependencies = [
 # ---- devices
 # pco.edge and pco.panda. Also needs the pco.sdk / Camera Link (Silicon Software ME4) runtime on the computer.
 camera-pco = [
-    "pco",
+    "pco>=2.6,<3",
 ]
 # Prime 95B, Prime BSI and Kinetix. Also needs the PVCAM runtime of Photometrics on the computer.
 camera-photometrics = [

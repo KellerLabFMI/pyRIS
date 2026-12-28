@@ -46,6 +46,7 @@ from .laser_panel import LaserPanel
 from .locations_panel import LocationsPanel
 from .optics_page import OpticsPage
 from .opto_page import OptoPage
+from .phase_panel import PhasePanel
 from .piezo_panel import PiezoPanel
 from .power_page import PowerPage
 from .psf_page import PsfPage
@@ -185,7 +186,9 @@ class TwoPhotonWindow(BaseWindow):
         self.acq = AcquisitionPanel(engine, self._problem)
         self.acq.changed.connect(self._settings_changed)
         self.left.addWidget(self.acq)
-        self.scan_box = PiezoPanel(engine, self._live_images, self._problem)
+        self.phase = PhasePanel(engine, self._live_images, self._problem)
+        self.left.addWidget(self.phase)
+        self.scan_box = PiezoPanel(engine)
         self.scan_box.changed.connect(self._settings_changed)
         self.left.addWidget(self.scan_box)
         self.flicker = FlickerPanel(engine, self._problem)
@@ -957,7 +960,7 @@ class TwoPhotonWindow(BaseWindow):
             if state != "recording" or self.live_view.due("traces"):
                 self.traces.draw(self.rois.kind.currentData(), [p.live is not None for p in self.panels])
             self.live_view.instead(state == "recording", self.done_share(), self.counter.text())
-            for w in (self.laser, self.scan_box, self.flicker, self.acq, self.stage, self.locations, self.tour):
+            for w in (self.laser, self.scan_box, self.phase, self.flicker, self.acq, self.stage, self.locations, self.tour):
                 w.update_state()
             if self.pinhole is not None:
                 self.pinhole.update_state()

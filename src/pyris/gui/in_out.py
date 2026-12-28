@@ -262,16 +262,34 @@ class InOut(QtWidgets.QWidget):
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])
+        # Every widget gets its place before it is filled: Qt goes through all that is in a widget again each time it is put into another one,
+        # and this page is built with every window.
+        self.tabs, stack = theme.Tabs("Inputs", "Outputs"), QtWidgets.QStackedWidget()
+        lay.addWidget(self.tabs)
+        lay.addWidget(stack, 1)
+        self.filters = _Filter("inputs", engines[0].cfg), _Filter("outputs", engines[0].cfg)
+        columns = []
+        for f in self.filters:
+            page = QtWidgets.QWidget()
+            stack.addWidget(page)
+            column = QtWidgets.QVBoxLayout(page)
+            column.setContentsMargins(0, 0, 0, 0)
+            column.setSpacing(SIZE["gap"])
+            column.addWidget(f)
+            columns.append(column)
         if recorded is None:
-            inputs = self.inputs = LinesPanel("Inputs", "Input", f"Signals that the devices of this program read. {CHANGED} {ELSEWHERE}",
-                                              f"This program reads no inputs. {ELSEWHERE}")
+            self.inputs = LinesPanel("Inputs", "Input", f"Signals that the devices of this program read. {CHANGED} {ELSEWHERE}",
+                                     f"This program reads no inputs. {ELSEWHERE}")
+            columns[INPUTS].addWidget(self.inputs, 1)
         else:
             inputs = Borders(UP, "inputs")
+            columns[INPUTS].addWidget(inputs, 1)
             inputs.add(recorded, share=1)
             self.inputs = inputs.add(LinesPanel("Other inputs", "Input", f"Read by the devices and not recorded. {CHANGED}"), self.OTHERS)
             self.inputs.hide()
         self.outputs = LinesPanel("Outputs", "Output", f"Signals that the boards give. {CHANGED}", "No output is entered for this setup yet.")
         outputs = Borders(SIDE, "outputs")
+        columns[OUTPUTS].addWidget(outputs, 1)
         outputs.add(self.outputs, share=1)
         if tests is not None:
             room = QtWidgets.QScrollArea()  # a long list scrolls by itself, and the buttons below the table stay in sight
@@ -279,13 +297,12 @@ class InOut(QtWidgets.QWidget):
             room.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
             room.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             room.setMinimumWidth(tests.minimumSizeHint().width())
+            outputs.add(room, width)
             holder = QtWidgets.QWidget()  # keeps the place of a panel that is taken into a window of its own
             column = QtWidgets.QVBoxLayout(holder)
             column.setContentsMargins(0, 0, 0, 0)
-            column.addWidget(tests)
             room.setWidget(holder)
-            outputs.add(room, width)
-        self.filters = _Filter("inputs", engines[0].cfg), _Filter("outputs", engines[0].cfg)
+            column.addWidget(tests)
         if recorder is not None:
             self.filters[INPUTS].add(recorder.table, recorder.rows)
             recorder.filled.connect(self.filters[INPUTS].refill)
@@ -297,21 +314,9 @@ class InOut(QtWidgets.QWidget):
             f.refill()
         self.outputs.change_with(engines)
         self.inputs.change_with(())
-        self.tabs, stack = theme.Tabs(), QtWidgets.QStackedWidget()
-        for words, w, f in (("Inputs", inputs, self.filters[INPUTS]), ("Outputs", outputs, self.filters[OUTPUTS])):
-            self.tabs.addTab(words)
-            page = QtWidgets.QWidget()
-            column = QtWidgets.QVBoxLayout(page)
-            column.setContentsMargins(0, 0, 0, 0)
-            column.setSpacing(SIZE["gap"])
-            column.addWidget(f)
-            column.addWidget(w, 1)
-            stack.addWidget(page)
         self.tabs.currentChanged.connect(stack.setCurrentIndex)
         self.tabs.setCurrentIndex(OUTPUTS if recorded is None else INPUTS)
         self._recorded = recorded is not None
-        lay.addWidget(self.tabs)
-        lay.addWidget(stack, 1)
 
     def showEvent(self, ev) -> None:
         """What a device has for lines is in its driver, which is not loaded only to open the window."""

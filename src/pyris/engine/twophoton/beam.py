@@ -93,12 +93,13 @@ def modulator_volts(d: dict, share, where: str = "power") -> np.ndarray:
     return zero + (full - zero) * (share if d.get("curve") == "line" else 2 / np.pi * np.arcsin(np.sqrt(share)))
 
 
-def percent_for(power: dict, mw, nm: float, curves: dict | None = None) -> np.ndarray:
-    """Percent of the modulator for these powers at the sample, from what was measured. ValueError where that is not known or not enough."""
+def percent_for(power: dict, mw, nm: float, curves: dict | None = None, share: float = 1.0) -> np.ndarray:
+    """Percent of the modulator for these powers at the sample, from what was measured. ValueError where that is not known or not enough.
+    share: of the time with light while it was measured (devices.lit_share). A beam that stays at a target is lit all the time, so there it is more."""
     p = np.linspace(0, float(power["max_percent"]), 1001)
     if mw_at(power, 100, nm, curves) is None:
         raise ValueError(f"the power at the sample was not measured at {nm:g} nm: do that first (Laser power page).")
-    there = np.maximum.accumulate([mw_at(power, v, nm, curves) for v in p])
+    there = np.maximum.accumulate([mw_at(power, v, nm, curves) for v in p]) / share
     mw = np.asarray(mw, float)
     if not np.all((mw >= 0) & (mw <= there[-1])):
         raise ValueError(f"the imaging laser gives at most {there[-1]:.4g} mW at the sample at {nm:g} nm.")
@@ -193,7 +194,7 @@ def lit(plan: ScanPlan, cfg: dict) -> np.ndarray:
     if plan.mirrors != GALVOS:  # a line begins somewhat after its pulse, so one line on both sides stays lit
         on = ~((in_frame >= 1) & (in_frame < flyback - 1)) if dark else np.ones(lines, bool)
         return np.stack([on & (turn == k) for k in range(plan.lasers)])
-    w, a_line = plan.roi[2], plan.roi[2] + plan.turn_px
+    w, a_line = plan.sweep_px, plan.line_px
     late, margin = round(float(cfg["scan"]["mirror_lag_us"]) / plan.pixel_us), max(1, plan.turn_px // 4)
     at = (np.arange(lines * a_line) - late + margin) % (lines * a_line)  # when the mirrors are where their voltage was
     line, pixel = np.divmod(at, a_line)

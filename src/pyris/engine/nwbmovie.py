@@ -30,6 +30,8 @@ from pathlib import Path
 
 import numpy as np
 
+from . import foreign
+
 OURS, SETTINGS, WRITTEN, FRAMES = "general/pyris", "general/pyris/settings", "general/pyris/images_written", "general/pyris/frames"
 WIDEFIELD, TWO_PHOTON = "<u2", "<i2"  # the numbers of their images
 PLACES = ".places"  # added to the name of the file while it is open
@@ -148,11 +150,29 @@ class NwbWriter:
         now[1] += 1
         self.frames += 1
 
+    @property
+    def can_go_on(self) -> bool:
+        """For growing.Insist: an image that could not be written can be given again. Not if another file has to be made for it."""
+        return self.files[-1][1] < len(self._places)
+
     def _put(self, at: int, data) -> None:
-        self._f.seek(at)
-        done, data = 0, memoryview(data)
-        while done < len(data):
-            done += self._f.write(data[done:])
+        try:
+            if self._f is None:
+                self._f = open(self.files[-1][0], "r+b", buffering=0)
+            self._f.seek(at)
+            done, data = 0, memoryview(data)
+            while done < len(data):
+                if not (n := self._f.write(data[done:])):
+                    raise OSError(f"{self.path.name}: the disk takes no more")
+                done += n
+        except OSError:
+            f, self._f = self._f, None  # after a server was gone the handle is of no use any more
+            try:
+                if f is not None:
+                    f.close()
+            except OSError:
+                pass
+            raise
 
     def flush(self) -> None:
         pass  # nothing is held back
@@ -236,11 +256,10 @@ def is_ours(path) -> bool:
 
 def settings_of(path) -> tuple[dict, bool]:
     """(the settings in this file, whether it is of a two-photon setup). Empty if it cannot be read."""
-    import h5py
     try:
-        with h5py.File(path, "r") as f:
+        with foreign.open_h5(path) as f:
             return {k: str(v) for k, v in f[SETTINGS].attrs.items()}, _data(f).dtype == TWO_PHOTON
-    except (OSError, KeyError, StopIteration):
+    except (OSError, ValueError, KeyError, StopIteration):
         return {}, False
 
 
@@ -311,12 +330,11 @@ class Images:
 
     def __init__(self, path, alone: bool = False):
         """alone: only this file, not those with which it went on."""
-        import h5py
         path, self.info, self.cut_off, blank = Path(path), {}, False, []
         self.files: list[Path] = []
         places = []
         while path.exists():
-            with h5py.File(path, "r") as f:
+            with foreign.open_h5(path) as f:
                 if WRITTEN not in f:
                     raise ValueError(f"{path.name} was not recorded by pyRIS.")
                 data = _data(f)

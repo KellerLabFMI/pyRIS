@@ -92,6 +92,20 @@ def test_an_m_series_board_has_no_clock_for_triggers():
     assert not ni_models.against(ni_models.known("PCIe-6363"), "board", "ni", cfg).cannot
 
 
+def test_boards_that_are_read_with_the_pulses_of_a_laser():
+    cfg = chosen("twophoton", scanner="ni-galvos", digitizer="ni-analog-pmts", detector="pmt-h7422", imaging_laser="cronus-3p")
+    cfg["digitizer"]["clock"], cfg["imaging_laser"]["pulse_mhz"] = "laser", 1.0
+
+    def cannot(model):
+        return " ".join(ni_models.against(ni_models.known(model), "scanner", "ni_galvos", cfg).cannot)
+    assert len(cfg["channels"]) == 2
+    assert not cannot("PCIe-6374") and not cannot("PXIe-6386")
+    assert "one after the other" in cannot("PCIe-6363")
+    assert "0.9" not in cannot("PCIe-6363") and "too slow for 1 million pulses" in cannot("PCIe-6343")
+    cfg["imaging_laser"]["pulse_mhz"] = 4.0  # a value of the mirrors for each pulse
+    assert "2 analog outputs get 3.3 MS/s" in cannot("PXIe-6386") and "detectors" not in cannot("PXIe-6386")
+
+
 def test_a_model_that_is_not_known_is_never_refused():
     for kind, driver in ni_models.TASKS:
         cfg = next(c for c in (chosen(e) for e in ("twophoton", "widefield", "auxrec", "photometry", "vrcontrol", "ephys")) if kind in c["hardware"])

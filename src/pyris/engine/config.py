@@ -19,7 +19,7 @@ import yaml
 from . import labformats, lightpath
 from .confocal.settings import DISK, LASER, POWER
 from .focus import FOCUS
-from .savefile import write_text
+from .savefile import replace, write_text
 from .splitter import SPLITTER
 from .stim.settings import stim_defaults
 from .triggers.share import SHARE
@@ -750,16 +750,29 @@ def load_config(path: str | Path | None = None, session: bool = True) -> dict:
     """The settings of a setup. session: with those that were used last without a profile."""
     path = Path(path) if path else DEFAULT_CONFIG_PATH
     cfg = read_rig(path)
-    overrides = path.with_name("settings.yaml")  # written by the Settings page
-    if overrides.exists():
-        with open(overrides, "r", encoding="utf-8") as f:
-            cfg = _merge(cfg, yaml.safe_load(f) or {})
-    last = path.with_name("session.yaml")  # last values used in the app (written on close)
-    if session and last.exists():
-        with open(last, "r", encoding="utf-8") as f:
-            cfg = _merge(cfg, yaml.safe_load(f) or {})
+    cfg = _merge(cfg, read_yaml(path.with_name("settings.yaml")))  # written by the Settings page; limits are in it, so it is never left out
+    if session:
+        cfg = _merge(cfg, _last_used(path.with_name("session.yaml"), cfg))
     cfg["_path"] = str(path)
     return complete(apply_lab(cfg, path))
+
+
+def _last_used(file: Path, cfg: dict) -> dict:
+    """The last values used in the app, written on close. A damaged file is put aside: only what was last entered is missing then."""
+    try:
+        data = read_yaml(file)
+        if wrong := [k for k, v in data.items() if isinstance(cfg.get(k), (dict, list)) and not isinstance(v, type(cfg[k]))]:
+            raise ValueError(f"{file} cannot be read: '{wrong[0]}' has the wrong form.")
+        return data
+    except ValueError as error:
+        from . import journal
+        aside = file.with_name(f"{file.stem}_damaged{file.suffix}")
+        journal.write("WARN", f"{error} The values that were used last are not known; the file is kept as {aside.name}.")
+        try:
+            replace(file, aside)
+        except OSError:
+            pass
+        return {}
 
 
 SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "storage", "display", "session_info", "psf", "recorder",
@@ -780,10 +793,7 @@ def save_overrides(cfg: dict, sections: dict) -> Path:
         from .profiles import update
         return update(cfg, sections)
     path = Path(cfg.get("_path") or DEFAULT_CONFIG_PATH).with_name("settings.yaml")
-    data = {}
-    if path.exists():
-        with open(path, "r", encoding="utf-8") as f:
-            data = yaml.safe_load(f) or {}
+    data = read_yaml(path)
     data.update(copy.deepcopy(sections))
     return write_text(path, yaml.safe_dump(data, sort_keys=False))
 

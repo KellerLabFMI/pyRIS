@@ -4,7 +4,9 @@ import gc
 import json
 import math
 import multiprocessing as mp
+import os
 import queue
+import signal
 import sys
 import threading
 import time
@@ -89,6 +91,20 @@ def test_no_images_any_more(start):
     assert details(e)["result"]["channels"]["ch525"]["written"] == 40
 
 
+def test_closing_does_not_wait_for_images_that_nobody_reads(start):
+    """Those that a job of the stage has asked for, which was then cancelled."""
+    e = start()
+    e.start_live()
+    until(lambda: e.state == "live" and e.progress.get("rate_hz", 1), e)
+    for number in range(3):
+        e.commands.put(("grab", {"number": number, "frames": 2, "layer": 0, "skip": 0}))
+        time.sleep(0.5)  # one after the other
+    assert not e._steps.empty()
+    began = time.monotonic()
+    c = e.shutdown()
+    assert not c.failed and time.monotonic() - began < 9
+
+
 def test_acquisition_process_dies(start):
     e = start()
     e.set_laser_shutter(True)
@@ -104,6 +120,22 @@ def test_acquisition_process_dies(start):
     until(lambda: not world(e, "shutter") and not world(e, "beam"), e)
     with pytest.raises(RuntimeError, match="not connected"):
         e.start_live()
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGSTOP"), reason="a process cannot be made to hang here")
+@pytest.mark.parametrize("stop", [False, True])
+def test_acquisition_process_hangs_with_the_shutter_open(start, monkeypatch, stop):
+    e = start()
+    monkeypatch.setattr(e, "HANGS_S", (30, 1) if stop else (2, 30))
+    e.set_laser_shutter(True)
+    e.start_recording()
+    until(lambda: e.progress.get("saved", 0) > 60, e)
+    os.kill(e.process.pid, signal.SIGSTOP)
+    if stop:
+        e.stop()
+    r = e.wait_idle(15)
+    assert r["frames"] > 30 and any("process ended" in p for p in r["problems"])
+    until(lambda: not world(e, "shutter") and not world(e, "beam"), e)
 
 
 def test_lost_frames_are_known_after_the_process_died(start, tmp_path):
@@ -137,7 +169,7 @@ def test_program_dies(tmp_path, monkeypatch):
 def test_the_screen_fails_but_not_the_recording(tmp_path):
     cfg = make(tmp_path)
     told = []
-    scanner = types.SimpleNamespace(cfg=cfg, problem="", start=lambda *a: None, set_shutter=lambda on: None, stop=lambda: None)
+    scanner = types.SimpleNamespace(cfg=cfg, problem="", start=lambda *a: None, set_shutter=lambda on: None, stop=lambda: None, go=lambda: None, clock_mhz=None)
     plan = make_plan(cfg)
     frames = iter(range(5))
     digitizer = types.SimpleNamespace(read=lambda t: (next(frames), np.zeros((2, *plan.shape), np.int16)), waiting=lambda: 0,
@@ -175,7 +207,7 @@ def test_light_only_once_frames_come(tmp_path, layers, lost, late):
         return None if i is None else (i, np.full((2, *plan.shape), i, np.int16))
     armed = {}
     scanner = types.SimpleNamespace(cfg=cfg, problem="", start=lambda p, pulses: armed.update(p=pulses), stop=lambda: None,
-                                    set_shutter=lambda on: order.append("light"))
+                                    set_shutter=lambda on: order.append("light"), go=lambda: None, clock_mhz=None)
     digitizer = types.SimpleNamespace(read=read, waiting=lambda: dark if late and len(order) <= 5 else 0,
                                       set_line_offset=lambda n: None, start=lambda p: order.append("card"), stop=lambda: None)
     run = worker.Run({"run": 1, "plan": plan, "pulses": pulses}, scanner, digitizer, [], lambda kind, data: told.append(kind))

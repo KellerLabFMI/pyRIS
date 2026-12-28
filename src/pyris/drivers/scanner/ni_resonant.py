@@ -448,13 +448,21 @@ class NiResonant(Scanner):
     def flicker_problem(self):
         return self.monitor.problem
 
+    def _range(self, name) -> float:
+        """± V of an output, the same in every task: an output that holds a voltage makes a step when its range is changed."""
+        if name == "piezo":
+            most = (abs(float(v)) for v in self.cfg["piezo"]["limit_v"])
+        elif name == "resonant_amplitude":
+            most = (float(self.s["resonant_limit_v"]),)
+        else:
+            most = (float(self.s["galvo_limit_v"]), abs(float(self.s["galvo_park_v"])))
+        return max(1.0, *most)
+
     def _volts(self, names, values):
         import nidaqmx
-        limit = max(float(self.s["galvo_limit_v"]), float(self.s["resonant_limit_v"]),
-                    *(abs(float(v)) for v in self.cfg["piezo"]["limit_v"]))
         with nidaqmx.Task() as t:
             for n in names:
-                t.ao_channels.add_ao_voltage_chan(self._ao(n), min_val=-limit, max_val=limit)
+                t.ao_channels.add_ao_voltage_chan(self._ao(n), min_val=-self._range(n), max_val=self._range(n))
             t.write([float(v) for v in values], auto_start=True)
 
     def start(self, plan, pulses=None):
@@ -482,9 +490,8 @@ class NiResonant(Scanner):
         if "piezo" in wave:
             self.piezo_rest_v, self.layered, self.piezo_at = plan.piezo_offset_v, True, None
         t = self.task = nidaqmx.Task()
-        for k, row in zip(names, data):
-            top = max(1.0, float(np.abs(row).max()))
-            t.ao_channels.add_ao_voltage_chan(self._ao(k), min_val=-top, max_val=top)
+        for k in names:
+            t.ao_channels.add_ao_voltage_chan(self._ao(k), min_val=-self._range(k), max_val=self._range(k))
         t.timing.cfg_samp_clk_timing(plan.line_rate_hz * 1.05, source=str(self.s["line_clock_in"]),
                                      sample_mode=AcquisitionType.CONTINUOUS, samps_per_chan=n)
         t.out_stream.regen_mode = RegenerationMode.ALLOW_REGENERATION
@@ -618,11 +625,11 @@ class NiResonant(Scanner):
             self.piezo_at = volts
             time.sleep(float(self.cfg["piezo"]["settle_ms"]) / 1000)  # before the scan; no frame is timed by this
 
+    def _blade(self, is_open):
+        write_lines([f"{self.s['device']}/{self.s['shutter_line']}"], [is_open])
+
     def set_shutter(self, is_open):
-        import nidaqmx
-        with nidaqmx.Task() as t:
-            t.do_channels.add_do_chan(f"{self.s['device']}/{self.s['shutter_line']}")
-            t.write(bool(is_open), auto_start=True)
+        self._blade(is_open)
         if is_open != self.is_open:  # the way of the blade; no frame is timed by this
             time.sleep(float(self.s["shutter_open_ms"]) / 1000)
         self.is_open = bool(is_open)

@@ -1,0 +1,190 @@
+groups:
+- neurodata_type_def: PhotonArrivals
+  neurodata_type_inc: NWBDataInterface
+  doc: >-
+    Every photon of a measurement with time-correlated single photon counting (TCSPC), as in fluorescence lifetime imaging (FLIM), and the marker pulses
+    (lines, frames) that say where the scanner was. One row for each event, in the order in which the unit gave them. laser_pulse, arrival_step and source
+    are what Photon-HDF5 calls timestamps, nanotimes and detectors.
+    Time of an event in s, from the start of the session: starting_time + laser_pulse * laser_pulse.resolution. Time from the laser pulse to the photon in
+    s: arrival_step * arrival_step.resolution.
+  attributes:
+  - name: description
+    dtype: text
+    doc: What was measured.
+  - name: starting_time
+    dtype: float64
+    doc: When laser pulse 0 was, in s from the start of the session. NaN if it is not known.
+  - name: laser_rate_hz
+    dtype: float64
+    doc: Pulses of the laser per second.
+  - name: laser_divider
+    dtype: int32
+    doc: >-
+      The unit times only every n-th laser pulse. With more than 1, an arrival time can be longer than the time between two laser pulses. Its remainder
+      after division by that time is the one after the last pulse.
+  - name: unit_model
+    dtype: text
+    doc: The photon timing unit.
+    required: false
+  - name: unit_serial
+    dtype: text
+    doc: Its serial number.
+    required: false
+  - name: scan
+    dtype: text
+    doc: >-
+      JSON. How the scanner moved, so that each photon can be given its pixel. pixels, lines - of an image. line_rate_hz. first_pixel_us - from the marker
+      of a line to its first pixel. pixel_us - how long a pixel lasts. full_width, first_column - pixels of a whole line, and the first one that is in the image.
+      both_directions - every second line runs from right to left. lines_per_scan - lines from one scan to the next, with those that are averaged or not shown.
+      line_average - lines that follow each other and are one line of the image. layers - scans that follow each other at different depths. dark_scans - scans before the first image that was saved.
+      pieces - [first image, number of images, depth in um or null] of what was saved without a break.
+    required: false
+  datasets:
+  - name: laser_pulse
+    dtype: int64
+    dims:
+    - event
+    shape:
+    - null
+    doc: Number of the counted laser pulse before the event, from the start of the measurement.
+    attributes:
+    - name: unit
+      dtype: text
+      value: seconds
+      doc: Unit of resolution.
+    - name: resolution
+      dtype: float64
+      doc: Time from one counted pulse to the next, in s.
+  - name: arrival_step
+    dtype: uint16
+    dims:
+    - event
+    shape:
+    - null
+    doc: Time from that laser pulse to the photon, in steps of the unit. Of a marker it means nothing.
+    attributes:
+    - name: unit
+      dtype: text
+      value: seconds
+      doc: Unit of resolution.
+    - name: resolution
+      dtype: float64
+      doc: One step, in s.
+  - name: source
+    dtype: uint8
+    dims:
+    - event
+    shape:
+    - null
+    doc: >-
+      Where the event came from. Below 64 - a photon, and the number of the input of the unit, from 0 (its detector is in detector_names). 64 and more - a marker; 64 plus the sum
+      of its bits (1 - marker input 1, 2 - input 2, 4 - input 3, 8 - input 4), see marker_names.
+  - name: detector_inputs
+    dtype: uint8
+    dims:
+    - detector
+    shape:
+    - null
+    doc: The value in source of each detector.
+  - name: detector_names
+    dtype: text
+    dims:
+    - detector
+    shape:
+    - null
+    doc: Name of each detector, as that of the images.
+  - name: marker_bits
+    dtype: uint8
+    dims:
+    - marker
+    shape:
+    - null
+    doc: The bit of each marker input that is used.
+  - name: marker_names
+    dtype: text
+    dims:
+    - marker
+    shape:
+    - null
+    doc: What a pulse there means - line, frame, or lens (the sync pulse of a TAG lens).
+- neurodata_type_def: LifetimeDecays
+  neurodata_type_inc: NWBDataInterface
+  doc: >-
+    Fluorescence decay of each pixel, of one detector - how many photons came in each part of the time between two laser pulses. Made from PhotonArrivals. No lifetime is fitted and nothing is
+    corrected, so that every method can be used on it.
+  attributes:
+  - name: description
+    dtype: text
+    doc: What the images are.
+  - name: laser_period
+    dtype: float64
+    doc: Time from one laser pulse to the next, in s. All bins together are this long.
+  - name: detector
+    dtype: text
+    doc: Name of the detector.
+  - name: response_time
+    dtype: float64
+    doc: When the light of a laser pulse arrives, in s, from the calibration of that day. NaN if there was none.
+    required: false
+  - name: response_width
+    dtype: float64
+    doc: Standard deviation of the response of the instrument in s, from the calibration of that day. NaN if there was none.
+    required: false
+  datasets:
+  - name: data
+    dtype: uint
+    dims:
+    - image
+    - x
+    - y
+    - bin
+    shape:
+    - null
+    - null
+    - null
+    - null
+    doc: Photons.
+    attributes:
+    - name: unit
+      dtype: text
+      value: photons
+      doc: Unit of the values.
+  - name: bin_time
+    dtype: float64
+    dims:
+    - bin
+    shape:
+    - null
+    doc: Middle of each bin, in s after the laser pulse.
+  - name: bin_steps
+    dtype: uint16
+    dims:
+    - bin
+    shape:
+    - null
+    doc: >-
+      Steps of the unit that are in each bin. They are not always the same number, so divide by them before bins are compared.
+  - name: depth
+    dtype: float64
+    dims:
+    - image
+    shape:
+    - null
+    doc: Depth of each image in um, as pyRIS has set it. Not there if all are of one place, or are layers of a volume.
+    quantity: '?'
+  links:
+  - name: photons
+    target_type: PhotonArrivals
+    doc: The photons it was made from. With several boards, those of the board of this detector.
+- neurodata_type_def: ScalpElectricalSeries
+  neurodata_type_inc: ElectricalSeries
+  doc: >-
+    EEG from electrodes on the head of a person. An ElectricalSeries, so programs that know nothing of this type read it as one. The names of the electrodes (10-20 system and its extensions) are in
+    the column label of the electrodes table.
+  attributes:
+  - name: reference
+    dtype: text
+    doc: Electrode against which the others were measured. "not entered" if nobody has said it.
+  - name: ground
+    dtype: text
+    doc: Ground electrode. "not entered" if nobody has said it.

@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from ..files import file_minutes
-from .devices import check_power
+from .devices import check_light
 from .opto import Pulses
 from .scan import ScanPlan
 
@@ -107,12 +107,12 @@ def plan_acquisition(cfg: dict, scan: ScanPlan, wavelength_nm: float = 0.0) -> A
     try:
         at = depths(float(z["start_um"]), float(z["stop_um"]), float(z["step_um"]))
         power, gains = compensation(z, at)
-        for p in power:
+        for p, z_um in zip(power, at):
             if p is not None:
                 if p > float(cfg["power"]["max_percent"]):
                     raise ValueError(f"The laser compensation needs {p:.0f} %, more than the allowed "
                                      f"{float(cfg['power']['max_percent']):g} %.")
-                check_power(cfg["power"], p, wavelength_nm, cfg.get("_power_curves"))
+                check_light(cfg, p, wavelength_nm, float(z_um))
         top = float(cfg["detector"]["max_percent"])
         if any(g is not None and not 0 <= min(g) <= max(g) <= top for g in gains):
             raise ValueError(f"The gain compensation leaves 0 to {top:g} %.")

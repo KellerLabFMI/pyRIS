@@ -23,7 +23,7 @@ class MicrocontrollerValves(Valves):
     wiring = (Wire("microcontroller.port", "Serial port of the microcontroller", "com", hint="As in the device manager, for example COM5"),
               *(Wire(f"valves.{key}.line", f"Output of {words}", "text", needed=False, hint="MCU/pin5")
                 for key, words in (("water_a", "the water valve A"), ("water_b", "the water valve B"), ("puff", "the air puff"), ("cue", "the cue"))))
-    note = "It needs the firmware of pyRIS: docs/microcontrollers.md. A pin cannot drive a valve: it needs a transistor or a valve driver, and a resistor of 10 kΩ from the pin to ground. Measure each output with an oscilloscope before a mouse is there."
+    note = "It needs the firmware of pyRIS: docs/microcontrollers.md. A pin cannot drive a valve: it needs a transistor or a valve driver, and a resistor of 4.7 kΩ from the pin to ground. Measure each output with an oscilloscope before a mouse is there."
 
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)

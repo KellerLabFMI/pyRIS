@@ -264,17 +264,18 @@ class Headset(RunsItself):
 
             def do_POST(self):
                 length = self.headers.get("Content-Length", "")
-                if self.path != "/tell" or not length.isdecimal() or int(length) > MOST:
+                short = length.isdecimal() and int(length) <= MOST
+                data = self.rfile.read(int(length)) if short else b""  # also for a wrong address: Windows throws the answer away if something was not read
+                if self.path != "/tell" or not short:
                     self.close_connection = True  # what it still sends is not read
                     self._answer(404, "text/plain", b"")
                     return
-                data = self.rfile.read(int(length))
-                if screen.wrong >= link.WRONG:
-                    self._answer(403, "application/json", b'{"error": "blocked"}')
-                elif not secrets.compare_digest(self.headers.get("X-Code", "").encode(), screen.code.encode()):
-                    with screen._lock:
-                        screen.wrong += 1
-                    self._answer(403, "application/json", b'{"error": "code"}')
+                with screen._lock:  # one after the other, so that each is counted before the next one is looked at
+                    blocked = screen.wrong >= link.WRONG
+                    right = not blocked and secrets.compare_digest(self.headers.get("X-Code", "").encode(), screen.code.encode())
+                    screen.wrong += not right and not blocked
+                if not right:
+                    self._answer(403, "application/json", b'{"error": "blocked"}' if blocked else b'{"error": "code"}')
                 else:
                     try:
                         answer = screen._hear(data)

@@ -208,10 +208,15 @@ class StageValues:
             self.busy = ""
 
     def _counts(self) -> dict:
-        link = self.e.links["stage"]
+        link, axis = self.e.links["stage"], self.course.axis
         if link.connected:
-            return link.do(lambda d: d.counts(), quiet=True).result(timeout=20)
-        return drivers.named(self.e.cfg, "stage").counts_once(self.e.cfg)
+            return link.do(lambda d: d.of_axis(axis).counts(), quiet=True).result(timeout=20)
+        cfg = self._cfg_of(axis)
+        return drivers.named(cfg, "stage").counts_once(cfg)
+
+    def _cfg_of(self, axis: str) -> dict:
+        """The settings of the controller of this axis alone."""
+        return drivers.each_stage(self.e.cfg)[-1 if axis == "z_fine" else 0]
 
     def _still(self) -> tuple[dict, dict]:
         """(encoders, steps). Two readings in a row that agree: the stage stands, and no answer was garbled or meant for the display of the box."""
@@ -237,7 +242,8 @@ class StageValues:
 
     def _by_the_maker(self, f: Found) -> Found:
         """A controller that always counts the same is more exact than a distance measured by hand, and the driver goes by it."""
-        known = (self.e.links["stage"].driver or drivers.named(self.e.cfg, "stage")).COUNTS  # a simulated one has its own
+        axis, open_one = self.course.axis, self.e.links["stage"].driver
+        known = (open_one.of_axis(axis) if open_one else drivers.named(self._cfg_of(axis), "stage")).COUNTS  # a simulated one has its own
         if not known:
             return f
         if abs(f.counts / known - 1) > NEAR:

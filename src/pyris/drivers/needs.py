@@ -17,7 +17,8 @@ from ..engine.ephys.settings import of_person
 from ..engine.laser import shortest_pulse_us
 from ..engine.twophoton import beam
 from ..engine.twophoton.opto import turn_round
-from ..engine.twophoton.scan import GALVOS, MEMS, RESONANT, make_plan
+from ..engine.twophoton.settings import photons
+from ..engine.twophoton.scan import GALVOS, LASER, MEMS, RESONANT, by_laser, make_plan
 from . import NONE, SIMULATED, as_chosen, catalogue, devices, load, ni_models
 
 
@@ -157,6 +158,25 @@ def _between_lines(cfg) -> tuple[float, float]:
         return 0.0, shortest_pulse_us(cfg["laser"])
 
 
+def _three_photons(cfg) -> bool:
+    return _is("twophoton")(cfg) and is_there(cfg, "scanner") and is_there(cfg, "digitizer") and photons(as_chosen(cfg)) == 3
+
+
+def _reads_pulses(cfg, beside=()) -> bool:
+    """The detectors are read once for each pulse of the laser."""
+    return _clock_could(cfg) and by_laser(as_chosen(cfg))
+
+
+def _clock_could(cfg) -> bool:
+    cfg, digitizer = as_chosen(cfg), driver_of(cfg, "digitizer")
+    return cfg["scan"]["mirrors"] == GALVOS and digitizer is not None and digitizer.reads_pulses
+
+
+def _pulse_words(cfg) -> str:
+    return ("Detectors that are read once for each pulse of this laser: with only a few pulses in a pixel, inputs that run on their own miss most of the light."
+            + ("" if _clock_could(cfg) else " That takes two galvos, and the detectors on the NI board that moves them or on a card of AlazarTech that reads each pulse."))
+
+
 def _light_fits(cfg, beside=()) -> bool:
     light, least = _between_lines(cfg)
     return light >= least
@@ -182,8 +202,8 @@ def _laser_light(cfg, beside=()) -> bool:
     return any(led.get("laser") for led in cfg.get("leds") or [])
 
 
-DIGITIZER = {RESONANT: "an FPGA digitizer or a card of AlazarTech", GALVOS: "detectors on the analog inputs of the NI board that moves the mirrors"}
-DIGITIZER[MEMS] = DIGITIZER[GALVOS]
+DIGITIZER = {RESONANT: "an FPGA digitizer or a card of AlazarTech", MEMS: "detectors on the analog inputs of the NI board that moves the mirrors"}
+DIGITIZER[GALVOS] = f"{DIGITIZER[MEMS]}, or for a laser with few pulses a card of AlazarTech that reads each pulse"
 SCANNER = {RESONANT: "a resonant scanner", GALVOS: "two galvos", MEMS: "a MEMS mirror"}
 
 
@@ -215,6 +235,9 @@ OF_KIND = {
     "detector": (Need("A digitizer that takes its signals.", chosen("digitizer"), "digitizer"),),
     "imaging_laser": (Need("A power control: pyRIS keeps the power at the sample below its limit with it.", chosen("power"), "power", applies=_is("twophoton")),
                       Need("A scanner: its shutter line keeps the light away from the sample.", chosen("scanner"), "scanner", applies=_is("twophoton")),
+                      Need(_pulse_words, _reads_pulses, "digitizer", applies=lambda cfg: _three_photons(cfg) and not _clock_could(cfg)),
+                      Need(_pulse_words, _reads_pulses, "digitizer", applies=lambda cfg: _three_photons(cfg) and _clock_could(cfg),
+                           fix=(("digitizer", "clock"), LASER, "Read them with the pulses")),
                       Need("The light source \"Laser as the light of a camera\": pyRIS opens the shutter only for a run with this light.", _laser_light, "led", applies=_with_camera)),
     "power": (Need("An imaging laser, whose light it dims.", chosen("imaging_laser"), "imaging_laser"),),
     "stage": (),

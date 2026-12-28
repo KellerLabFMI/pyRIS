@@ -50,9 +50,9 @@ def alive(pid: int) -> bool:
 class Alone:
     """Of one process that takes part in recordings."""
 
-    def __init__(self, name: str, light: bool = False):
-        """light: it drives light, shutter or scanner, so lasers stay on as long as it records alone."""
-        self.name, self.light, self.gone = name, light, False
+    def __init__(self, name: str, light: bool = False, shows: bool | None = None):
+        """light: it drives light, shutter or scanner, so lasers stay on as long as it records alone. shows: it opens the small window; None: if it has the light."""
+        self.name, self.light, self.shows, self.gone = name, light, light if shows is None else shows, False
         self._parent, self._looked, self._file = mp.parent_process(), time.monotonic(), None
 
     def look(self) -> bool:
@@ -77,7 +77,7 @@ class Alone:
             FOLDER.mkdir(exist_ok=True)
             self._file.write_text(json.dumps({"name": self.name, "light": self.light,
                                               "ends": None if seconds_left is None else time.time() + seconds_left}), encoding="utf-8")
-            if self.light and os.environ.get(WINDOW):
+            if self.shows and os.environ.get(WINDOW):
                 subprocess.Popen([sys.executable, "-m", os.environ[WINDOW], str(self._parent.pid)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL, start_new_session=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except OSError:

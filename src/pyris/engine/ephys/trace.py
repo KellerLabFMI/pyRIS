@@ -27,6 +27,7 @@ piece by piece, first those on the screen, then the others. No file is changed.
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import glob
 import json
@@ -36,7 +37,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import formats
+from .. import foreign, formats
 from ..auxrec.lvdfile import HEAD, read_ach, read_head
 from ..endings import raw_beside
 from ..files import record_folder
@@ -276,10 +277,9 @@ class Fibers(Source):
 
     def __init__(self, h5):
         """OSError or ValueError if it cannot be read."""
-        import h5py
         self.path = Path(h5)
         try:
-            with h5py.File(self.path, "r") as f:
+            with foreign.open_h5(self.path) as f:
                 if "roi_traces" not in f:
                     raise Nothing(f"{self.path.name}: no fibers were marked")
                 traces = f["roi_traces/values"]
@@ -396,6 +396,19 @@ class Lights(Timed):
 
     def light(self, channel: int) -> bool:
         return self.channels[channel][1] == "V"  # the others are ΔF/F already
+
+    def of_light(self, name: str) -> dict:
+        """What the files say about one light: its wavelength in nm, whether it is the control, its power, and the channel of the detector."""
+        about = self._recorder.about if self._recorder else {}
+        k = 0
+        while (told := about.get(f"pyris.photometry.light{k}")) not in (name, None):
+            k += 1
+        here = f"pyris.photometry.light{k}"
+        out = {"nm": next((self.nm.get(c) for c, (n, _) in enumerate(self.channels) if n == name), None), "control": told is not None and about.get(f"{here}.control") == "1",
+               "detector": about.get("pyris.photometry.detector")}
+        with contextlib.suppress(ValueError):  # "set by hand"
+            out["watt"] = float(about.get(f"{here}.power_mw") or 0) / 1000
+        return out
 
     @staticmethod
     def _corrected(at, volts, k, control) -> np.ndarray:

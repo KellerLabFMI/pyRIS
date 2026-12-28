@@ -126,6 +126,17 @@ def _error_of_mean(v) -> float:
     return float(v.std(ddof=1) / math.sqrt(len(v)) * _spread(v)) if len(v) > 1 else math.nan
 
 
+def _darker(f, k: int, before: float) -> bool:
+    """Whether the first images after the bleach are darker than the noise of the images explains. k: how many at least. In noisy recordings one
+    image does not show it, but the mean of more does. before: uncertainty of the light before the bleach."""
+    noise = float(np.std(np.diff(f)) / math.sqrt(2)) if len(f) > 2 else 0.0  # of one image, whatever comes back meanwhile
+    while k <= len(f):
+        if float(np.mean(f[:k])) <= 1 - 3 * max(math.hypot(before, noise / math.sqrt(k)), 1e-9):
+            return True
+        k *= 2
+    return False
+
+
 @dataclass
 class Fit:
     first: float  # light at the end of the bleach, 1: as before
@@ -152,7 +163,7 @@ def fit(r: Recovery) -> Fit:
     step = float(np.median(np.diff(t)))
     k = max(1, len(t) // 50)
     low, high = float(np.mean(f[:k])), float(np.mean(f[-max(k, len(f) // 10):]))
-    if low > 1 - 3 * max(r.before, 1e-9):
+    if not _darker(f, k, r.before):
         raise ValueError("The ROI is not darker after the bleach than before.")
 
     def off(p):

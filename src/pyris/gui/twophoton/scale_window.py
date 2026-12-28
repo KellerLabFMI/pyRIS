@@ -86,12 +86,17 @@ class ScaleWindow(QtWidgets.QDialog):
         theme.word_at_lowest(self.step, "enter it")
         self.step.setValue(self.layout_.step_um)
         self.nm = QtWidgets.QSpinBox()
-        self.nm.setRange(700, 1300)
+        self.nm.setRange(700, 1800)
         self.nm.setSingleStep(10)
         self.nm.setSuffix(" nm")
         self.nm.setValue(round(infer.NM))
         self.nm.setToolTip("Of the laser")
-        p.body.addLayout(theme.side_by_side(theme.form_field("Step in z", self.step), theme.form_field("Wavelength", self.nm)))
+        self.photons = QtWidgets.QComboBox()
+        for n, text in ((2, "Two photons"), (3, "Three photons")):
+            self.photons.addItem(text, n)
+        self.photons.setToolTip("How many excite a molecule at a time. With three the focus is smaller")
+        p.body.addLayout(theme.side_by_side(theme.form_field("Step in z", self.step), theme.form_field("Wavelength", self.nm),
+                                            theme.form_field("Excited by", self.photons)))
         self.square = QtWidgets.QCheckBox("The scanned field is a square")
         self.square.setChecked(True)
         self.square.setToolTip("Then it is known how high a pixel is beside its width. Without it, the dendrites have to tell, which is much less sure.")
@@ -178,7 +183,7 @@ class ScaleWindow(QtWidgets.QDialog):
         if self.step.value() != round(lay.step_um, 3):
             lay = lay.changed(self.movie.n, lay.frames, self.step.value(), lay.um_per_px)
         self._start(Series(self.movie.source, str(self.movie.records or ""), lay, self.layer, self.stack, self.nm.value(),
-                           self.movie.aspect if self.square.isChecked() else 0.0))
+                           self.movie.aspect if self.square.isChecked() else 0.0, self.photons.currentData()))
 
     def _moves(self) -> None:
         x, y = ((self.files[k].text(), self.far[k].value()) if self.files[k].text() else None for k in "xy")

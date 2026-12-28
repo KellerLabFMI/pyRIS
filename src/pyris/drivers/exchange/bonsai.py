@@ -172,7 +172,11 @@ class Bonsai(Exchange):
                     self.said("A computer that is not named in Settings, Bonsai, tried to connect. It was refused." if len(self._clients) < MOST_CLIENTS else
                               f"More than {MOST_CLIENTS} connections for Bonsai. The last one was refused.", "WARN")
                 continue
-            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)  # a small message goes at once
+            try:
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)  # a small message goes at once
+            except OSError:  # it has gone again
+                sock.close()
+                continue
             client = _Client(sock, self)
             with self._lock:
                 self._clients = [*self._clients, client]

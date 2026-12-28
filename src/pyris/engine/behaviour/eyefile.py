@@ -24,7 +24,6 @@ tools/deeplabcut/ uses this file on the computer with DeepLabCut, where only num
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import numpy as np
@@ -55,34 +54,44 @@ def about_of(path) -> Path:
 
 
 class _File:
-    """Never over an older one. Every write goes to Windows at once: safe if this program ends unexpectedly."""
+    """Never over an older one. Every write goes to Windows at once: safe if this program ends unexpectedly. One that failed can be given again."""
 
-    def __init__(self, path):
-        self.path = Path(path)
-        self._file = open(self.path, "xb")
+    def __init__(self, path, head: bytes = b""):
+        from ..growing import GrowingFile  # only what writes needs it, see above
+        self.path, self._closed = Path(path), False
+        self._file = GrowingFile(self.path)
+        if head:
+            try:
+                self._put(head)
+            except OSError:
+                self.discard()
+                raise
+
+    @property
+    def bytes(self) -> int:
+        return self._file.size
 
     def _put(self, *data) -> None:
-        for d in data:
-            self._file.write(d)
-        self._file.flush()
+        self._file.append(*data)
 
     def close(self) -> None:
-        if not self._file.closed:
-            try:
-                self._file.flush()
-                os.fsync(self._file.fileno())
-            finally:
-                self._file.close()
+        if not self._closed:
+            self._file.close()
+            self._closed = True
+
+    def discard(self) -> None:
+        """Nothing is in it."""
+        try:
+            self.close()
+            self.path.unlink()
+        except OSError:
+            pass  # it stays, empty
 
 
 class EyeWriter(_File):
     def __init__(self, path):
         super().__init__(path)
         self.images = 0
-
-    @property
-    def bytes(self) -> int:
-        return self._file.tell()
 
     def write(self, image: np.ndarray, ms: float, clock_ms: float, index: int = -1) -> None:
         """index: which image of the recording. There is no place for it in this file."""
@@ -98,12 +107,7 @@ class TimesWriter(_File):
     it is not there. Its values are in the line of the points with the same number in the column `image`."""
 
     def __init__(self, path):
-        super().__init__(path)
-        self._put(b"saved,image,ms,clock_ms\r\n")
-
-    @property
-    def bytes(self) -> int:
-        return self._file.tell()
+        super().__init__(path, b"saved,image,ms,clock_ms\r\n")
 
     def write(self, saved: int, index: int, ms: float, clock_ms: float) -> None:
         self._put(f"{saved if saved >= 0 else ''},{index},{ms:.3f},{clock_ms:.3f}\r\n".encode())

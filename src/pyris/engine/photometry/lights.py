@@ -55,6 +55,11 @@ class Lights:
                 raise RuntimeError(why) from None
             return self.label
 
+    @property
+    def late(self) -> list[str]:
+        """Those that can come some seconds after they are switched on."""
+        return [name for name, laser in self.lasers.items() if laser.START_S]
+
     def limit(self, name: str) -> float | None:
         """Highest power of a light, None if its power is set by hand."""
         light = next(e for e in self.entries() if e["name"] == name)

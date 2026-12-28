@@ -35,6 +35,7 @@ from .config import REPO_ROOT, YAML_LOADER, rig_name
 
 FOLDER = REPO_ROOT / "data" / "first_use"
 WORKS, FAILS, SKIPPED = "works", "fails", "skipped"
+Z_ALONE = "z"  # Trial.beside of a controller that has only fine z
 UNITS = {"um": "µm", "deg": "°", "percent": "% of the highest power"}
 
 
@@ -99,14 +100,14 @@ def _write(path: Path) -> None:
 class Trial:
     """One untested device of a setup."""
 
-    def __init__(self, cfg: dict, kind: str, driver: str, device=None):
-        """device: the entry in devices/, if the setup names one."""
+    def __init__(self, cfg: dict, kind: str, driver: str, device=None, beside: str = ""):
+        """device: the entry in devices/, if the setup names one. beside: the part that it has, where another device of this kind has the rest."""
         from .. import drivers
-        self.kind, self.driver, self.device = kind, driver, device
+        self.kind, self.driver, self.device, self.beside = kind, driver, device, beside
         self.cfg = copy.deepcopy({k: v for k, v in cfg.items() if not k.startswith("_") or k == "_path"})  # as the driver gets it
         if device is not None:
             drivers.apply(self.cfg, device.id)
-        self.name = device.name if device is not None else drivers.title(kind, driver)
+        self.name = (device.name if device is not None else drivers.title(kind, driver)) + (" for fine z" if beside == Z_ALONE else "")
         self.own = _file()["drivers"].get(f"{kind}/{driver}") or {}
         self.note = self.own.get("note", "")
         self.before, checks = _asked(kind, driver)
@@ -116,7 +117,7 @@ class Trial:
         except Exception as error:  # something is missing in the settings, which the driver says better. Until then no answer counts
             journal.write("DEBUG", f"Checklist of {kind}/{driver}: {type(error).__name__}: {error}")
             self.print = ""
-        self.path = FOLDER / (rig_name(cfg) or "own settings") / f"{kind} {re.sub(r'[^\w.-]', '_', device.id if device is not None else driver)}.json"
+        self.path = FOLDER / (rig_name(cfg) or "own settings") / f"{f'{kind} {beside}'.strip()} {re.sub(r'[^\w.-]', '_', device.id if device is not None else driver)}.json"
 
     # ---- what came out
     def answer(self, check: Check) -> str:
@@ -243,11 +244,12 @@ def trials(cfg: dict) -> list[Trial]:
             lasers = {light["device"]: light for light in cfg["lights"] if light.get("device") in known}
             out += [Trial(laser_cfg(cfg, light), "laser", known[i].driver, known[i]) for i, light in lasers.items() if not known[i].tried]
             continue
-        device = known.get(catalogue.in_use(cfg, kind))
-        if device is not None and device.tried:
-            continue
-        driver = device.driver if device is not None else drivers._candidates(cfg, kind)[0][1]
-        out.append(Trial(cfg, kind, driver, device))
+        for one, beside in zip(drivers.each_stage(cfg) if kind == "stage" else [cfg], ("", Z_ALONE)):
+            device = known.get(catalogue.in_use(one, kind))
+            if device is not None and device.tried:
+                continue
+            driver = device.driver if device is not None else drivers._candidates(one, kind)[0][1]
+            out.append(Trial(one, kind, driver, device, beside))
     return out
 
 
@@ -255,7 +257,7 @@ def changed(cfg: dict, trial: Trial) -> bool:
     """Another device has answered than the one of this checklist: with `auto` it is known only when it is connected."""
     from .. import drivers
     from ..drivers import catalogue
-    if trial.kind == "led" or cfg.get("lights"):
+    if trial.kind == "led" or cfg.get("lights") or trial.beside:
         return False
     here = drivers.devices().get(catalogue.in_use(cfg, trial.kind))
     return here is not None and here.id != (trial.device.id if trial.device is not None else "")
@@ -265,11 +267,16 @@ def changed(cfg: dict, trial: Trial) -> bool:
 class Limit:
     """For the base classes of the devices that can do damage. It is asked at each order, so it goes as soon as the checks have worked."""
 
-    def __init__(self, trial: Trial):
-        self.trial = trial
+    def __init__(self, *trials: Trial):
+        self.trials = trials  # mostly one: a stage can have two controllers
+        self.trial = trials[0]
+
+    def _strictest(self, unit: str) -> tuple:
+        """(what is allowed now, whose checklist says so)"""
+        return min(((most, i, t) for i, t in enumerate(self.trials) if (most := t.most().get(unit)) is not None), default=(None, 0, None))[::2]
 
     def most(self, unit: str) -> float | None:
-        return self.trial.most().get(unit)
+        return self._strictest(unit)[0]
 
     def check(self, what: str, value: float, unit: str) -> None:
         """ValueError if it is too much for now."""
@@ -278,9 +285,15 @@ class Limit:
             raise ValueError(f"{what}: {abs(value):g} {UNITS[unit]} is refused. {self.why(unit)}")
 
     def why(self, unit: str) -> str:
-        most = self.most(unit)
-        return "" if most is None else (f"pyRIS has never run a real {self.trial.name}, so at most {most:g} {UNITS[unit]} until its checklist has got further "
+        most, trial = self._strictest(unit)
+        return "" if most is None else (f"pyRIS has never run a real {trial.name}, so at most {most:g} {UNITS[unit]} until its checklist has got further "
                                         "(page Devices, Try untested devices).")
+
+
+def together(*limits) -> Limit | None:
+    """Of devices that act as one: the strictest holds for all."""
+    trials = [t for one in limits if one for t in one.trials]
+    return Limit(*trials) if trials else None
 
 
 def limit(cfg: dict, kind: str, driver: str, device) -> Limit | None:
@@ -315,7 +328,9 @@ def limits(cfg: dict, kind: str) -> tuple[str, str]:
         return (f"Highest power at each target: {number(cfg['slm']['max_mw_per_target'])} mW, of the laser for all together: "
                 f"{number(cfg['laser']['max_power_mw'])} mW"), ""
     if kind == "power":
-        return f"Highest power at the sample: {number(cfg['power']['max_power_mw'])} mW, at most {number(cfg['power']['max_percent'])} %", ""
+        pulse = cfg["power"].get("max_pulse_nj")
+        return (f"Highest power at the sample: {number(cfg['power']['max_power_mw'])} mW" + (f" and {number(pulse)} nJ in a pulse" if pulse else "")
+                + f", at most {number(cfg['power']['max_percent'])} %"), ""
     if kind == "scanner" and cfg["scan"]["mirrors"] == "mems":
         m = cfg["mems"]
         asked = {"min_hz": "lowest frequency", "max_hz": "highest frequency", "fast_limit_v": "limit of the fast axis", "slow_limit_v": "limit of the slow axis"}

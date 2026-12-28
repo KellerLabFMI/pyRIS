@@ -123,7 +123,7 @@ class IrisFpga(Digitizer):
         """The register is read at every line trigger. CHECK that it may be written during a scan."""
         wait = int(self.d["start_delay"]) + int(samples)
         if wait < 0:
-            raise ValueError(f"The line offset has to be at least {-int(self.d['start_delay'])} samples.")
+            raise ValueError(f"The phase offset has to be at least {-int(self.d['start_delay'])} samples.")
         super().set_line_offset(samples)
         if self.running:
             self._write("samples to wait after trigger", wait + self.plan.roi[0] * int(self.d["samples_per_pixel"]))

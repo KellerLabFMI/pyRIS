@@ -46,7 +46,7 @@ class Follower:
         self._lock = threading.Lock()
         self._seen: set[str] = set()  # recordings of the main program that are over, or under way
         self._now: _Recording | None = None
-        self._newest = None
+        self.newest = None
         self.known = False  # what the file said before the first rise
         self.error = ""  # why the file cannot be read, at the last try
 
@@ -84,9 +84,22 @@ class Follower:
             if self._now is None or not follows:
                 self._now = _Recording("" if whole else "listening started in the middle of this recording")
             self._now.rises += 1
-            self._newest = Lookup(self, self._now, self._now.rises - 1)
-        self._newest.start()
-        return self._newest
+            self.newest = Lookup(self, self._now, self._now.rises - 1)
+        self.newest.start()
+        return self.newest
+
+    def state(self) -> dict:
+        """What is known of the recording that runs, for another Follower that goes on with it: see resume."""
+        with self._lock:
+            r = self._now or _Recording()
+            return {"name": r.name, "rises": r.rises, "blind": r.blind, "unsure": r.unsure, "seen": sorted(self._seen), "known": self.known}
+
+    def resume(self, state: dict, next_file: bool) -> None:
+        """Go on with the recording of another Follower. next_file: the rise that comes now is one more than it knew, otherwise it is its last one."""
+        with self._lock:
+            self._now = r = _Recording(state["blind"])
+            r.name, r.unsure, r.rises = state["name"], state["unsure"], state["rises"] - (not next_file)
+            self._seen, self.known = set(state["seen"]), state["known"]
 
     def may_have_missed(self, why: str) -> None:
         """The signal may have fallen and risen again without being seen: the count of the rises is not certain any more."""
@@ -106,13 +119,13 @@ class Follower:
                 look.recording.name = look.recording.name or name
                 look.recording.blind = "the file with the stack ID could not be read before the recording started"
                 return None, look.recording.blind
-            r, late = look.recording, look is not self._newest or time.monotonic() - look.began > SOON_S
+            r, late = look.recording, look is not self.newest or time.monotonic() - look.began > SOON_S
             if name != r.name:
                 if name in self._seen:
                     if r.name is not None or not r.blind:
                         return None, r.blind or "the main program has not written a new stack ID"
                 elif r.name is not None or r.blind:
-                    if look is not self._newest:
+                    if look is not self.newest:
                         return None, r.blind or "the main program has gone on to another recording"
                     if not r.blind or r.rises > 1 and not (late and len(ids) > 1):
                         r = look.recording = self._now = _Recording()  # another recording, right after the last one
@@ -120,7 +133,7 @@ class Follower:
                     r.there = None  # otherwise it is the one that was joined late: the main program could not write it sooner
                 r.name = name
                 self._seen.add(name)
-            if look is self._newest and r.there is None:
+            if look is self.newest and r.there is None:
                 r.there = len(ids)
             if unknown := r.blind or look.index and r.unsure:
                 new = look.before is not None and len(ids) > look.before and float(told.get("file_min") or 0) >= SHORTEST_MIN

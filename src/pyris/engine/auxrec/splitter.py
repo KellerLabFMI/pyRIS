@@ -80,6 +80,11 @@ class Splitter:
             self._kept.popleft()
         return out
 
+    @property
+    def waits(self) -> bool:
+        """A recording is open, or its next file may still come."""
+        return bool(self.open) or self._fall is not None and self.pos - self._fall <= self.gap
+
     def cut(self) -> None:
         """What is open ends with the next sample, although the signal stays high: that is the rise of another recording."""
         for part in self.open:

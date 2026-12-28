@@ -82,7 +82,7 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
   its code, its wiring and its scales. The window sends nothing to a device but Stop. See [Untested devices](setups-and-devices.md#untested-devices).
 - **Stages on a COM port** (`drivers/serial_stage.py`): motor numbers, travel and counts per µm have to be entered, else the port is not opened. If a move is refused or an answer is missing, all axes
   are stopped. None is ever sent home from here. `ZERO_BY_HAND`: can somebody give the controller a new zero at its panel? Then the zero has to lie away from the travel, as with the MCM5000
-  (`zero_too_near`). It is false only where the maker's manual rules it out (MPC-200, MCM3000, Zaber).
+  (`zero_too_near`). It is false only where the maker's manual rules it out (MPC-200, MCM3000, KDC101, Zaber).
 - **Hamamatsu and Andor cameras** (`drivers/pylablib_camera.py`): each value is read back after it was set. A region, exposure or frame rate that the camera cannot do is refused instead of
   taking the nearest one, and so is a camera that reads more slowly than the settings say, because then the light of one channel would fall into the images of the other. The counter starts
   at 1 in each recording; with Hamamatsu it has the gaps that the stamp of the camera shows. Andor's driver does not say which images are gone when its memory is full: the recording ends with an error then.
@@ -379,6 +379,10 @@ against the `.wid` before the raw file may be deleted (off by default).
 - Files of the older programs say less, and `engine/lineup.py` finds it: the times of the images of Iris in the galvo signal of the auxiliary recorder (read as calliope's
   `get_frame_times` does it), the start of an EEG of Open Ephys by the pattern of the sync pulses (`ADC1` and `EEGsync`), and lost widefield images by the counter in the pco
   time stamp. What does not fit is not used, and `clocks/<name>` says so.
+- What NWB has no type for (`engine/nwbtypes/`, issue #705): photons and their decays (`PhotonArrivals`, `LifetimeDecays`) and the EEG of people (`ScalpElectricalSeries`) have types
+  of ours in `ndx-pyris.extensions.yaml`; fibre photometry has those of the published ndx-fiber-photometry. In December 2026 the catalogue of extensions had none for lifetimes. A type that
+  is out only gets optional fields; anything else needs a new version. A `.ptu` is not kept twice: photons and markers are rows, the head, the tail and the overflows of the
+  counter are beside them in `general/pyris/originals`, and the file comes out again byte for byte. `ptu.read_records` also takes a path inside an NWB file (`S1-T5.nwb/S1-T5_photons.ptu`).
 - NWB: the lab's part is in `general/pyris`. pynwb does not read a file with a group of its own in `/scratch`.
 - Every engine test that looks at its files with `found_of` also combines them, and compares what is restored (tests/test_recorded.py).
 
@@ -803,9 +807,9 @@ after a restart because devices are opened at start.
   button that stops it. Afterwards, and at once if nothing was recorded, the processes close the files, switch the outputs off and end. A pyRIS that is started meanwhile waits for it.
   Not without the window: a two-photon z series (the program moves the stage) and the stack ID of a next file, so the recording goes on in the present file. `_acq.json` and
   the reference image are then missing; the pulses of the stimulation are written as planned when each file begins. The ephys core ends with its window, because its currents
-  need somebody who looks. A camera that gives no image for 10 s ends by itself.
+  need somebody who looks. A camera that gives no image for 10 s ends by itself. The auxiliary recorder and the photometry with a detector go on until the start signal has ended.
 - PMTs, laser power, imaging
-  laser, opto laser and the lights of the fibre photometry belong to the process of the window. `engine/guard.py` starts a small process that waits for the end
+  laser and opto laser belong to the process of the window, the lights of the fibre photometry to the one that records. `engine/guard.py` starts a small process that waits for the end
   of the program, and of a recording that goes on. If the program did not say that all of them are off, it opens each with its driver and closes it again, which leaves it in its safe state, and
   tries again for 30 s if a device does not answer. It never touches a stage. What it did is told at the next start. Nothing is started for simulated devices.
 - **One device that fails does not end what the others record** (`tests/test_one_failure.py`). A camera that is lost, whose process dies or whose disk is full ends its own files;
@@ -1004,7 +1008,7 @@ after a restart because devices are opened at start.
   Free space is checked per drive. The data viewer puts the channels together again.
 - Channel colours: `display.channel_colors` (default ch525 green, ch610 red; other names from the wavelength in
   them, else grey), black to that colour, also in the bar under the histogram. One choice for every page. Files
-  and snapshot PNGs keep the grey counts.
+  and snapshot PNGs keep the grey counts. An own colour is kept as "#rrggbb"; its code is typed in the list of the colour button (`ImagePanel.hex_edit`).
 - The recording region fills the view. One thumbnail for all channels, in grey because the region is common, shows it
   on the whole sensor: at the bottom right of Imaging and Data viewer, beside the traces, with the first channel shown and
   the last full-frame image since the program was started dimmed around it, if there is one. While a region is drawn the whole
@@ -1319,6 +1323,22 @@ in both directions, so files, display, ROIs and data viewer are the same. Never 
   `dark_ms`, and the opto pulses are moved by as many lines.
 - *Opto pulses* have one sample per pixel on the clock of the outputs (`PixelPulseOutput`), without counters.
 - *Numbers in the file* are the mean of the samples of a pixel in steps of the board (16 bit), with the sign of `digitizer.polarity`.
+- *Recorded turns* (`scan.turn_recorded_percent`, 80 at most). `edge_px` of the plan is the part of a turn on each side that is recorded. The outer pixels then lie on the parabola of the turn (`pixel_at`): the samples are
+  put where the mirror was, each pixel is the mean of its own. The mirror and `pixel_at` use the same curve, so no image is straightened afterwards.
+
+**Lasers for three photons** (`docs/three-photon.md`; for new setups, never run on hardware).
+
+- *The laser as clock* (`digitizer.clock: laser`, `ni_laser_clock.py`). The first counter makes one tick after each pulse (`clock_delay_us`, retriggerable, steps of 10 ns). It is the sample clock of the outputs, one sample for
+  each pulse, and of the inputs (`ni_analog`) or the trigger of the card (`alazar_pulses`). It is started last (`Scanner.go`), so its first tick finds everything armed, and sample n belongs to place n of the mirrors. The second counter counts the pulses:
+  0.2 s before the scan (1 % off: refused), then every 5 ms in a thread. After 30 ms without a pulse it calls `lost`, which closes the shutter at once.
+- *AlazarTech* (`alazar_pulses.py`). A record for each tick. A pulse is the mean of the samples with the light minus the mean of those before it, and full scale if one of them is at the end of the range. A record that does not fit
+  between two pulses is refused. `samples.py` makes images of the numbers, for the NI inputs as well.
+- *Energy of a pulse* (`devices.pulse_nj`, `check_pulse`). mW / MHz, divided by the share of the time with light while the power was measured (`lit_share`: a modulator that is dark in the turns makes the mean smaller than what a pixel gets). The limits
+  `power.max_pulse_nj` and `max_focus_nj` hold wherever `max_power_mw` does (`check_light`), and for stimulation with the imaging beam. Without a measured power there is no light. With the laser as clock, `max_pulse_nj` has to be entered.
+- *At the focus*: times exp(-depth / `imaging_laser.attenuation_um`), with the surface as somebody set it (`engine.set_surface`; not saved). Unknown surface: depth 0. If the stage goes up and the limit is passed by a tenth, the scan stops.
+
+**Two stage controllers** (`drivers/two_stages.py`, `stage.z_device`). `TwoStages` is one `Stage` made of two: fine z goes to the second. Stop goes to both, z first. If one of them moves without an order, both are stopped. Each part keeps its own checks for *Take control*,
+and of the limits for the first use the stricter one holds for both.
 
 **AlazarTech digitizer** (`drivers/digitizer/alazar.py`; for new setups, never run on hardware). The card has no program of its own, so the line clock comes from the scanner's board: `ticks`
 of `ni_resonant.py`, two per pulse of the resonant scanner, 0.495 of its measured period apart, because the counter has to be ready again before the next pulse. It starts after the card is armed, so record 0 and the first
@@ -1504,7 +1524,8 @@ read from the two-photon spectrum at the wavelength of the laser, or at `imaging
 assumes equal brightness and expression. Built in are only two-photon peaks that were found published (EGFP, tdTomato, mCherry:
 [Drobizhev 2011](https://doi.org/10.1038/nmeth.1596); YFP: [Ricard 2018](https://pmc.ncbi.nlm.nih.gov/articles/PMC6119111); red calcium
 indicators, about 1040 nm: [Dana 2016](https://elifesciences.org/articles/12727); GCaMP6: the 940 nm it is imaged at) with a rough width;
-others say that there is no spectrum until one comes from FPbase or a CSV with a column `2p`. More than OD 8 is not promised for filters
+others say that there is no spectrum until one comes from FPbase or a CSV with a column `2p`. With `imaging_laser.photons: 3` the page takes the column `3p`, else it says at which wavelengths papers
+have used the dye (`_THREEPHOTON` in `engine/optics.py`): a guessed width would be wrong there. More than OD 8 is not promised for filters
 in a row. The filters of the example set-up are not those of the microscopes.
 
 **Names of the PMTs.** `detectors[k].name` and in brackets `channels[k].suffix`, which ends the file names: letters, digits and `-`, and
@@ -1695,6 +1716,7 @@ turned by more than 0.5 degrees, a warning says that this may be a different ROI
    (`settle_s`), mean of `readings`; without a meter the program waits for the typed value. *Back* repeats the step before.
 4. Before each step the reading is predicted from the last two (after one step in proportion to it, before that from the last measurement). The
    measurement ends before a step above what the sensor takes. While nothing is known at this wavelength the first step above 0 can be 20 % at most.
+   A wavelength outside of what the sensor measures (`nm_range` of the meter, else `power_meter.sensor_nm`) is refused, and above 1,100 nm one of the two has to be known.
 5. Power 0, shutter closed, then the PMTs on again and the power back, if the limit allows it. The same after Stop and after an error; then nothing is stored.
 
 The newest usable measurement of a wavelength counts within 5 nm, whatever its age; between two measured wavelengths a straight line, outside none.
@@ -1895,12 +1917,17 @@ signal is recorded; 1 s after it, both adjustable; no knowledge of what gives th
 main program; files as before (`.lvd`). Song detection, playback, error handling and automatic restart of AuxRec are left out on purpose.
 
 - **Way of the data**: the board samples on its own clock into the memory of its driver (`buffer_s`, 60 s) → reader thread → queue (30 s) →
-  writer thread, which cuts and writes → finisher thread, which closes, names and describes the file. Unread samples are never overwritten: the
+  writer thread, which cuts and writes: all this in a process of its own (`core.py`, `tests/test_recorder_alone.py`). The program with the window gets the samples through shared memory
+  (`board.py`, up to 30 s) for the stimulation, the training and the live traces, about 0.1 ms after they were read, and its finisher thread names and describes the file. Unread samples are never overwritten: the
   driver reports an error, listening ends, and what was read before is saved. The display has its own copy, above 2 kHz only the lowest and the highest value of each
   millisecond (`SHOWN_HZ`): at 100 kHz and 7 channels drawing all samples took half a second at a time and 450 MB.
 - **Highest rate** (`engine/sampling.py`): `limits` of the driver after `open()`, on an NI board `ai_max_single_chan_rate`, `ai_max_multi_chan_rate` (shared by all channels) and
   `ai_simultaneous_sampling_supported`. `fastest(n)` is shown on the Channels page, for the table as it is, and in the settings. `use_channels` and Apply refuse what is above it;
   at the start of listening the driver decides, so that a wrong number of a board never keeps a setup from recording.
+- **If the program with the window ends without a word**, a recording goes on in `core.py` until the start signal has ended, with its next files and their stack IDs (`Follower.resume`), and is
+  completed there; the `.ach` file says so. Stimulation and training end, their lines are set low. If the program only stands still for longer than the shared memory lasts, the
+  recording goes on, stimulation and training end, and listening begins anew after it. If the process ends, it is started again and what it had written is kept. A LabJack or a board of Measurement
+  Computing that has the valves as well can be opened by one program only: there `core.run` is a thread of the window's program (`board.apart`), as in tests with `PROCESS = False`.
 - **Trigger channel**: the window calls it "pyRIS start trigger in". Its name in the `.ach` file stays (`shutter`): the analysis programs of the
   lab look for the channel by that name.
 - **Channels**: `show` and `save` of each channel (Shreyas, 2026-12-24). In the window, ticking Save also ticks Show (Shreyas, 2026-12-27). All are sampled; the writer picks the columns to save, as they were

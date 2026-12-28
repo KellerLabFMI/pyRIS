@@ -7,6 +7,7 @@ import time
 
 import numpy as np
 import pytest
+from test_disk_gone import Disk
 from test_notes import noted
 from test_recorded import found_of
 
@@ -283,7 +284,9 @@ def until(done, seconds=20):
 
 
 @pytest.fixture
-def run(tmp_path):
+def run(tmp_path, monkeypatch):
+    """The board is read in a thread, so that a test can reach it. In a process of its own: test_recorder_alone.py."""
+    monkeypatch.setattr(AuxRecEngine, "PROCESS", False)
     made = []
 
     def make(cfg=None, listen=True):
@@ -369,16 +372,82 @@ def test_an_error_of_the_board_is_told_and_what_was_read_is_kept(run, tmp_path):
         if e.device.pos >= 3000:
             raise RuntimeError("samples were overwritten")
         return read()
-    e.device.read = broken
+    e.device.read, e.WAITS_S = broken, (0.0,) * 3
     e.listen()
-    until(lambda: e.recordings and not e.listening)
+    until(lambda: any("does not come back" in text for _, level, text in e.log if level == "ERROR"))
+    until(lambda: len(e.recordings) == 4)  # it was tried three times more
+    assert not e.listening
     assert len(read_lvd(tmp_path / "data" / "S1-T1.lvd")[1]) == 2000
     assert "samples were overwritten" in e.recordings[0]["problems"][0]
     assert any("Not listening any more" in text for _, level, text in e.log if level == "ERROR")
 
 
+def test_after_a_fault_of_the_board_the_next_recording_is_there(run):
+    """Its cable was loose for a moment."""
+    e, faults = run(listen=False), [3000]
+    read, opened, open_board, start = e.device.read, [], e.device.open, e.device.start
+
+    def broken():
+        if faults and e.device.pos >= faults[0]:
+            faults.pop()
+            raise RuntimeError("the device was removed")
+        return read()
+
+    def refuse():
+        if not faults and not opened:
+            raise OSError("no such device")
+        start()
+    e.device.read, e.device.start, e.WAITS_S = broken, refuse, (0.0,) * 3
+    e.device.open = lambda: (opened.append(1), open_board())
+    e.listen()
+    until(lambda: len(e.recordings) >= 2)
+    assert "the device was removed" in e.recordings[0]["problems"][0] and not e.recordings[1]["problems"] and opened == [1]
+    assert any("Listening again" in text for _, level, text in e.log if level == "WARN")
+
+
+def test_stop_ends_the_tries_to_listen_again(run):
+    e = run(listen=False)
+    e.device.read = lambda: 1 / 0
+    e.WAITS_S = (0.5,) * 3
+    e.listen()
+    until(lambda: not e.listening)
+    e.stop()
+    time.sleep(0.8)
+    assert not e.listening and sum("Listening." in text for *_, text in e.log) == 1
+
+
+def test_a_disk_that_fails_for_a_moment_costs_nothing(run, tmp_path, monkeypatch):
+    """At the head of the file, in the middle of samples, and when the file gets its name."""
+    from pyris.engine import growing
+    from pyris.engine.auxrec import core as module
+    disk = Disk(monkeypatch, growing.GrowingFile)
+    disk.at, disk.also = 1, 30
+    replace, names = module.savefile.replace, []
+
+    def gone(new, file):
+        names.append(file)
+        if len(names) < 3:
+            raise PermissionError("The network name is no longer available")
+        replace(new, file)
+    monkeypatch.setattr(module.savefile, "replace", gone)
+    e = run()
+    until(lambda: e.recordings)
+    assert disk.failed == 6 and len(names) >= 3 and not e.recordings[0]["problems"] and e.recordings[0]["base"] == "S1-T1"
+    head, data = read_lvd(tmp_path / "data" / "S1-T1.lvd")
+    assert head[0] == 1000 and np.array_equal(data, e.device.signal(1000, 5000))
+
+
+def test_what_is_beside_the_recording_does_not_end_it(run):
+    e = run(listen=False)
+    e._show = e.outside.feed = lambda *a: 1 / 0
+    e.listen()
+    until(lambda: e.recordings)
+    assert not e.recordings[0]["problems"] and e.listening
+    assert sum("ZeroDivisionError" in text for *_, text in e.log) == 2  # each is told once
+
+
 def test_a_full_disk_is_told_and_counted(run, monkeypatch):
-    from pyris.engine.auxrec import engine as module
+    from pyris.engine.auxrec import lvdfile as module
     write, left = module.LvdWriter.write, [20]
 
     def full(self, block):
@@ -387,6 +456,8 @@ def test_a_full_disk_is_told_and_counted(run, monkeypatch):
             raise OSError("No space left on device")
         write(self, block)
     monkeypatch.setattr(module.LvdWriter, "write", full)
+    monkeypatch.setattr(AuxRecEngine, "QUEUE_BYTES", 0)
+    monkeypatch.setattr(AuxRecEngine, "QUEUE_S", 0)
     e = run()
     until(lambda: e.recordings)
     problems = "; ".join(e.recordings[0]["problems"])
