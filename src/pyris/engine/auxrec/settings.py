@@ -116,7 +116,7 @@ AUXREC: dict = {
         "visual": {"channel": "", "from_v": 0.25, "to_v": 10.0},
         "mismatch": {"channel": "", "from_v": 0.5, "to_v": 1.5},  # 1 V: the perturbation that halts the visual flow
     },
-    # Names that are not in devices/signal-*.yaml and were entered in the window: they stay in its list of names.
+    # Names that are not in keller-lab-setups/devices/signal-*.yaml and were entered in the window: they stay in its list of names.
     "own_signals": [],  # {name, values, key, description}
     "trigger": {
         "channel": "shutter",  # name in the file of the channel whose signal starts and ends a recording

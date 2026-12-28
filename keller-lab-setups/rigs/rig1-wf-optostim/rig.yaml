@@ -1,0 +1,48 @@
+# Setup rig1-wf-optostim. Its devices are entered, the wiring only in part: work through TODO.md beside this file.
+# Board and lines marked LabVIEW are from the settings file of the LabVIEW program for this setup.
+# rigs/rig1-wf-2c/rig.yaml shows every setting with its explanation; what is not said here has the program's default.
+rig:
+  title: "Widefield, one camera, 470 and 530 nm, opto stimulation"
+  engine: widefield
+  room: rig1
+  setup: Widefield optostim
+  machines:  # which modules are on which: src/pyris/engine/machines.py
+    main: [imaging, stim, vr, behaviour, training, auxrec]  # one computer has all
+  computers: []  # Windows name of the setup's PC: in the lab's private settings
+  ready: false  # true once the wiring is entered; until then only simulated devices
+hardware:
+  camera: auto
+  usual_camera: pco-edge-42-clhs  # tried first, and simulated
+  board: ni-pcie-6363  # Dev6; any other model is refused
+  laser: auto
+  opto: true  # Coherent OBIS, aimed by a Thorlabs galvo scan head
+cameras:
+- {suffix: ch525, serial: 0, led: 0, installed: true}
+- {suffix: ch610, serial: 0, led: 1, installed: false}  # this setup has one camera
+board:
+  frames_started_by: camera  # it has no trigger input in use: it runs at its own rate, and its exposure output switches the LEDs
+  camera_exposure_in: [PFI1, '']  # planned, not wired yet: it comes in on port0/line9 now, and PFI0 is in use (TODO.md)
+  recording_trigger_line: port0/line0  # pyRIS start trigger out, to the auxiliary recorder; LabVIEW: loSt.trigger_line
+  device: Dev6  # LabVIEW: the digital lines are here. Galvos (Dev2) and laser power (Dev3) are on other boards: TODO.md
+leds:  # LabVIEW has one LED line, port0/line2, without a wavelength; line3 is the program's default and is in use (TODO.md)
+- {name: LED 470, do_line: port0/line2, suffix: ch525, center_nm: 470, fwhm_nm: 25}
+- {name: LED 530, do_line: port0/line3, suffix: ch610, center_nm: 530, fwhm_nm: 30}
+laser:
+  name: Coherent OBIS  # wavelength and highest power: TODO.md
+  power_control: analog  # LabVIEW: 0 to 5 V, 5 V is the power set in Coherent Connection
+  analog_line: ''  # LabVIEW: Dev3/ao0, a board pyRIS cannot use together with Dev6
+acquisition:
+  channel_mode: multiplexed  # one camera, the two LEDs alternate frame by frame, one file for each
+  mode: minimal_crosstalk
+# The Stim page. from: imaging (this computer) or aux; a line that is not here is a placeholder, never driven. To confirm: TODO.md
+# Modules that the Stimulation page shows from the start; the user adds others there
+stim: {added: [opto]}
+
+stim_lines:
+  photoconversion: {from: aux}  # its laser and mirrors are on two boards of this computer now (LabVIEW: ccls.*)
+
+# Its fibre photometry (part photometry) records the auxiliary inputs too. Page Auxiliary recorder; users can take it out in Settings, Computers
+auxrec: {rig1-wf-optostim: imaging}
+
+# The VR controller that belongs to this setup, and on which computer it is (imaging or aux). Page VR controller
+vr: {rig1-wf-optostim: imaging}  # its part vrcontrol

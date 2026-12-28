@@ -10,13 +10,13 @@ import re
 from PySide6 import QtCore, QtWidgets
 
 from ..drivers import catalogue, choices, devices, drivers, fixed_settings, named
-from ..engine import labformats, newrig, nwb
-from ..engine.config import (LAB_REPO, START_OUT, camera_modes, complete, defaults, has_opto, installed_cameras, line_time_us, prefix_problem, save_overrides,
+from ..engine import enforced, labformats, newrig, nwb
+from ..engine.config import (START_OUT, camera_modes, complete, defaults, has_opto, installed_cameras, line_time_us, prefix_problem, save_overrides,
                              top_count, usual_mode)
 from ..engine.endings import SETTINGS, raw_ending
 from ..engine.profiles import not_kept, not_saved
 from ..engine.splitter import LAYOUTS
-from . import clean_up, settings_tips, tables, theme
+from . import clean_up, lab_lock, settings_tips, tables, theme
 from .ephys_traces import SETTING as EPHYS_FOLDERS
 from .pages import Room
 
@@ -356,8 +356,8 @@ def default_sections(cfg):
                           tip="The camera: for a camera without a trigger cable. Its exposure output, wired to the board, then "
                               "switches the LEDs."))
     cams.insert(1, _Field(("board", "leds_by"), "LEDs are switched by", "choice",
-                          [("board", "The board of this computer"), ("listener", "The board of a Listener")],
-                          tip="The board of a Listener: if the board of this computer has no clock for its digital lines and two LEDs are to take turns. "
+                          [("board", "The board of this computer"), ("listener", "The board of an Aux computer")],
+                          tip="Of an Aux computer: if the board of this computer has no clock for its digital lines and two LEDs are to take turns. "
                               "The LEDs and the exposure output of the camera are then wired to that board."))
     cams += [CameraModes(),
              _Field(("sensor", "line_time_us"), "Line time (if not read from the camera)", "float", lo=1, hi=100,
@@ -411,8 +411,8 @@ def default_sections(cfg):
                    tip="Off: the program works without laser and galvos, hides their pages, and does not use the "
                        "board's analog outputs."),
             _Field(("hardware", "opto_from"), "The opto stimulation line is on", "choice",
-                   [("imaging", "Main: the board of the imaging"), ("aux", "Listener: the board of the auxiliary recorder")],
-                   tip="On the Listener: pyRIS leaves the laser alone here, and only the Stimulation page says so."),
+                   [("imaging", "Main: the board of the imaging"), ("aux", "Aux: the board of the auxiliary recorder")],
+                   tip="On the Aux computer: pyRIS leaves the laser alone here, and only the Stimulation page says so."),
         ]),
         ("Subject folder", ("mouse_folder", "mouse_folder_local", "mouse_folder_keep_days"), RESTART, [
             _Field(("mouse_folder",), "Folder of the subjects on the server",
@@ -614,7 +614,7 @@ class SettingsPage(QtWidgets.QWidget):
         if not self._limit or self._loading:
             return
         on, minutes = (f.widget for f in self._limit)
-        minutes.setEnabled(on.isEnabled() and on.isChecked())
+        minutes.setEnabled(on.isEnabled() and on.isChecked() and not labformats.fixed(self.cfg, *self._limit[1].path))
         if not on.isChecked():
             self._limit[0].status.set("warning", self._limit[0].without)
             return
@@ -692,6 +692,7 @@ class SettingsPage(QtWidgets.QWidget):
                                                   "open_ms": 20}))
         rem.clicked.connect(lambda: [self.sh_table.removeRow(r) for r in
                                      sorted({i.row() for i in self.sh_table.selectedIndexes()}, reverse=True)])
+        self.sh_inputs = self.sh_table, add, rem
         row.addWidget(add)
         row.addWidget(rem)
         row.addStretch(1)
@@ -767,6 +768,7 @@ class SettingsPage(QtWidgets.QWidget):
             self.sh_table.setRowCount(0)
             for sh in cfg.get("shutters") or []:
                 self._sh_row(sh)
+            theme.lock(self.sh_inputs, lab_lock.WORDS if labformats.fixed(self.cfg, "shutters") else "")
         else:
             fixed = fixed_settings(self.cfg)
             self._loading, self._as_loaded = True, {}
@@ -775,7 +777,7 @@ class SettingsPage(QtWidgets.QWidget):
                 lab = labformats.fixed(self.cfg, *f.path)
                 f.widget.setEnabled(device is None and not lab)
                 f.widget.setToolTip(f"Belongs to the device {device}: change it in its file in devices/" if device else
-                                    f"Set for the lab in {LAB_REPO}: change it there." if lab else f.tip)
+                                    lab_lock.WORDS if lab else lab_lock.limit(self.cfg, f.path, f.widget, f.tip) or f.tip)
                 try:
                     f.load(cfg)
                     self._as_loaded[f] = None, _get(cfg, f.path)
@@ -795,7 +797,8 @@ class SettingsPage(QtWidgets.QWidget):
                 d[key].append(copy.deepcopy(self.cfg[key][len(d[key])]))
         d.update({k: self.cfg[k] for k in self.cfg.get("_lab", ())})
         for setting in self.cfg.get("_lab_formats", ()):
-            labformats.put(d, setting, _get(self.cfg, setting.split(".")))
+            labformats.put(d, setting, copy.deepcopy(labformats.get(self.cfg, setting.split("."))))
+        enforced.hold(d, self.cfg.get("_enforced") or {})
         self.load(complete(d))
         self.msg.setText("Defaults shown. Apply to keep them.")
 
@@ -876,7 +879,7 @@ class SettingsPage(QtWidgets.QWidget):
             return
         try:
             path = save_overrides(self.cfg, changed)
-        except OSError as error:
+        except (OSError, ValueError) as error:
             self.msg.set("error", f"Could not save: {error}")
             return
         if note != RESTART:

@@ -11,6 +11,7 @@ STIMULI = ("tunnel", "tunnel_2d", "lfm", "gratings", "patches", "wall_patches", 
 FOLLOWS = ("tunnel", "tunnel_2d", "lfm", "stripes")  # they move with the visual flow; the others come one after the other, with a marker
 ON_RING = ("tunnel_2d", "lfm", "wall_patches", "sparse_noise")  # only for the toroidal screen
 ON_DISPLAYS = ("stripes", "screen_gratings")  # drawn on the glass of two flat displays, whatever the place of the eye
+CALIBRATION = "calibration"  # the calibration image: shown like a stimulus, but never chosen as one, so that no recording or profile begins with it
 LONGEST_S = 3600.0
 LEAST, MOST = 5, 60  # size of a dot of the sparse noise
 

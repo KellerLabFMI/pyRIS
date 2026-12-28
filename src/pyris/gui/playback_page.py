@@ -180,7 +180,7 @@ class PlaybackPage(QtWidgets.QWidget):
         body.addLayout(row)
         row = QtWidgets.QHBoxLayout()
         self.linked_box = QtWidgets.QCheckBox("Include linked computers")
-        self.linked_box.setToolTip("Also lists what Main and Listeners saved on their own computers with the same stack IDs, and shows it together. "
+        self.linked_box.setToolTip("Also lists what Main and Aux computers saved on their own computers with the same stack IDs, and shows it together. "
                                    "Nothing there is changed")
         self.linked_box.setChecked(bool(engine.cfg["display"].get("linked_computers", True)))
         self.linked_box.toggled.connect(self._include_linked)

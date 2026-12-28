@@ -424,7 +424,7 @@ def test_line_on_the_auxiliary_board(tmp_path):
         w.stim.select("opto")
         app.processEvents()
         view = w.stim.views["opto"]
-        assert w.opto is None and "on Listener 1: control it there" in view.elsewhere.text() and not view.controls.isVisible()
+        assert w.opto is None and "on Aux: control it there" in view.elsewhere.text() and not view.controls.isVisible()
         w.show_page("Acquire")
         app.processEvents()
         assert w.laser.opto is None  # nor does the laser panel have controls
@@ -512,7 +512,7 @@ def test_the_page(tmp_path, head):
         o._redraw()
         assert all(np.array_equal(p._frame, np.maximum.reduce([f for _, f in s])) for p, s in zip(o.images, o._stacks))
         o.channel.setCurrentIndex(1)
-        assert a.img.isVisible() and not b.img.isVisible()
+        assert a.img.isVisible() and not b.img.isVisible() and a.color == "grey"
         until(lambda: w.rec_btn.isEnabled())
         w.rec_btn.click()
         until(lambda: e.last_result is not None and e.state == "idle")

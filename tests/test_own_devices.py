@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 from pyris import drivers, rigs
-from pyris.engine import machines
+from pyris.engine import config, machines
 from pyris.engine.auxrec.settings import known_signals, module_of
 
 SIGNAL = {"name": "Our signal", "what": "Something", "kind": "signal", "module": "Behaviour",
@@ -15,11 +15,15 @@ SIGNAL = {"name": "Our signal", "what": "Something", "kind": "signal", "module":
 
 @pytest.fixture
 def write(private_settings):
+    last = 0
+
     def file(name, data):
+        nonlocal last
         path = private_settings / "pyris" / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(data if isinstance(data, str) else yaml.safe_dump(data), encoding="utf-8")
-        t = path.parent.stat().st_mtime_ns + 10_000_000  # the clock of Windows moves in steps
+        # The clock of Windows moves in steps of 16 ms: later than after every file before, or a thread that reads between two of them keeps a list that lacks the second
+        t = last = max(last, path.parent.stat().st_mtime_ns) + 20_000_000
         os.utime(path.parent, ns=(t, t))
         return path
     return file
@@ -58,4 +62,4 @@ def test_rooms_of_the_lab(write):
     write("rigs/lab.yaml", {"rooms": {"rig77": "Rig 77", "wetlab": "Kitchen"}})
     assert machines.room_title("rig77") == "Rig 77" and machines.room_title("wetlab") == "Kitchen" and machines.room_title("other") == "other"
     write("rigs/lab.yaml", {"rooms": ["rig77"]})
-    assert machines.rooms() == machines.ROOMS
+    assert machines.rooms() == config.read_yaml(config.REPO_ROOT / config.OWN_SETUPS / "rigs" / "lab.yaml")["rooms"]

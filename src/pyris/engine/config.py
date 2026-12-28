@@ -18,7 +18,7 @@ from pathlib import Path
 
 import yaml
 
-from . import labformats, lightpath
+from . import enforced, labformats, lightpath
 from .confocal.settings import DISK, LASER, POWER
 from .focus import FOCUS
 from .savefile import replace, write_text
@@ -474,15 +474,53 @@ def kind_of(name: str) -> str:
     return found[1] if found else ""
 
 
+# The setups of the Keller lab come with pyRIS in a folder of their own, divided like the folder pyris of a lab-config: rigs, devices, brain-map. For the program they are in rigs/ all
+# the same: rigs/<setup>/rig.yaml is their place in lab-config, profiles and messages, and what a computer saves of a setup is really there. A file in rigs/ comes in place of the one here.
+OWN_SETUPS = "keller-lab-setups"
+
+
+def _under(path: Path, folder: Path) -> Path | None:
+    try:
+        return path.relative_to(folder)
+    except ValueError:
+        return None
+
+
+def shipped(path: Path) -> Path:
+    """The file that is read for this place in rigs/: the one there, else the one in OWN_SETUPS."""
+    if path.exists() or (place := _under(path if path.is_absolute() else Path.cwd() / path, REPO_ROOT / "rigs")) is None:
+        return path
+    own = REPO_ROOT / OWN_SETUPS / "rigs" / place
+    return own if own.exists() else path
+
+
+def in_rigs(path: Path) -> Path:
+    """The place in rigs/ of a file that somebody has chosen in OWN_SETUPS."""
+    place = _under(path.resolve(), (REPO_ROOT / OWN_SETUPS / "rigs").resolve())
+    return path if place is None else REPO_ROOT / "rigs" / place
+
+
+def rig_files(folder: Path, *patterns: str) -> list[Path]:
+    """The rig files in this folder and those that belong there from OWN_SETUPS, with their places in rigs/, sorted. Read them with read_yaml."""
+    found, patterns = set(), patterns or ("*/rig.yaml",)
+    place = _under(folder, REPO_ROOT / "rigs")
+    for pattern in patterns:
+        found.update(folder.glob(pattern))
+        if place is not None:
+            own = REPO_ROOT / OWN_SETUPS / "rigs"
+            found.update(REPO_ROOT / "rigs" / p.relative_to(own) for p in (own / place).glob(pattern))
+    return sorted(found)
+
+
 def part_files(folder: Path) -> list[Path]:
     """The rig files of the parts in the folder of a setup, in the order of PARTS."""
-    files = [p for p in folder.glob("*/rig.yaml") if kind_of(p.parent.name)]
+    files = [p for p in rig_files(folder) if kind_of(p.parent.name)]
     return sorted(files, key=lambda p: (PARTS.index(kind_of(p.parent.name)), p.parent.name))
 
 
 def _above(path: Path) -> Path | None:
     above = path.parent.parent / "rig.yaml"
-    return above if path.name == "rig.yaml" and above.exists() else None
+    return above if path.name == "rig.yaml" and shipped(above).exists() else None
 
 
 def whole_setup(path: Path) -> Path | None:
@@ -525,8 +563,11 @@ _shared: str | None = None  # None: not read yet
 
 
 def shared_lab(again: bool = False) -> str:
-    """The folder of the lab-config that all computers of the lab share, if one was chosen in the start window and LAB_CONFIG names no other one."""
+    """The folder of the lab-config that all computers of the lab share, if one was chosen in the start window and LAB_CONFIG names no other one.
+    Where the administrator of the computer has fixed the folder (FIXED), it is that one, unless it is the one beside pyRIS."""
     global _shared
+    if fixed := os.environ.get(FIXED):
+        return "" if Path(fixed) == (REPO_ROOT.parent / LAB_REPO).resolve() else fixed
     if os.environ.get("LAB_CONFIG"):
         return ""
     if _shared is None or again:
@@ -538,6 +579,7 @@ def shared_lab(again: bool = False) -> str:
 
 
 SIGNED = "PYRIS_LAB_SIGNED"  # environment variable, set by lab_shared.start for this program and all that it starts: the folder pyris of the signed version in use
+FIXED = "PYRIS_LAB_FOLDER"  # the same for the only folder of lab-config that this computer uses, if its administrator has fixed one (lab_trust.py)
 
 
 def private_folder() -> Path:
@@ -549,8 +591,8 @@ def private_folder() -> Path:
 
 def private_source() -> Path:
     """The folder pyris in which somebody enters something: that on the server if one was chosen."""
-    if shared_lab():
-        return Path(shared_lab()) / "pyris"
+    if folder := os.environ.get(FIXED) or shared_lab():
+        return Path(folder) / "pyris"
     return Path(os.environ.get("LAB_CONFIG") or REPO_ROOT.parent / LAB_REPO) / "pyris"
 
 
@@ -578,7 +620,7 @@ def on_computer_of(path: Path) -> Path:
     while (above := _above(top)) is not None:
         top = above
     host = top.parent.parent / str(named) / "rig.yaml"
-    return host if host.exists() else path
+    return host if shipped(host).exists() else path
 
 
 def place_in(path: Path, host: Path) -> str:
@@ -595,6 +637,11 @@ def read_private(path: Path) -> dict:
         rig: {computers: [PC-NAME]}
         parts:
           vrcontrol: {ball: {resource: ...}}"""
+    return {k: v for k, v in _said(path).items() if k != enforced.KEY}
+
+
+def _said(path: Path) -> dict:
+    """The same with what is enforced there, see enforced.py."""
     file, host = private_file(path), on_computer_of(path)
     if file is None:
         return {}
@@ -619,7 +666,7 @@ def unknown_parts(path: Path) -> list[str]:
     def known(name: str) -> bool:
         for folder in (path.parent, path.parent.parent):
             file = folder / name / "rig.yaml"
-            if file.exists() and file != path and on_computer_of(file) == path and place_in(file, path) == name:
+            if shipped(file).exists() and file != path and on_computer_of(file) == path and place_in(file, path) == name:
                 return True
         return False
     return [str(name) for name in private_parts(path) if not known(str(name))]
@@ -692,9 +739,31 @@ def apply_lab(cfg: dict, path: Path) -> dict:
         files.append(lab_wide(path))
     cfg["_lab"] = [k for k in LAB_KEYS if any(k in f for f in files)]
     cfg.update({k: rig[k] for k in cfg["_lab"]})
+    _enforce(cfg, path)
     if "current_stack_id_file" in rig and (file := shared.stack_id_file(path)) is not None:
         cfg["current_stack_id_file"] = file
     return cfg
+
+
+def said_enforced(path: Path) -> list[tuple[Path, dict]]:
+    """(file, what it says) for each file of the lab-config that enforces something for this rig file, the one that counts most last."""
+    setup, whole = beside(path), whole_setup(path)
+    out = [(lab_file(path), read_yaml(lab_file(path)))]
+    if setup is not None and isinstance(own := _said(setup).get(enforced.KEY), dict):  # the files of a part go where those of its setup go
+        out.append((private_file(setup), {enforced.KEY: {k: v for k, v in own.items() if k in ("save_folder", "records_folder", "stack_id_first")}}))
+    out += [(private_file(on_computer_of(p)), _said(p)) for p in (whole, path) if p is not None]
+    return [(file, said) for file, said in out if file is not None and said.get(enforced.KEY)]
+
+
+def _enforce(cfg: dict, path: Path) -> None:
+    files = said_enforced(path)
+    if not files:
+        return
+    complete(cfg)
+    try:
+        enforced.apply(cfg, [said for _, said in files])
+    except ValueError as error:
+        raise ValueError(f"{' or '.join(str(file) for file, _ in files)} cannot be used: {error}") from None
 
 
 # safe_load, written in C: ten times faster
@@ -706,7 +775,7 @@ SURE_S = 3  # a file that is younger is read again: the next change could have t
 def read_yaml(path: Path | None) -> dict:
     """Empty if there is no such file. The files of all setups are asked for some hundred times when a window opens: one that has not changed is not
     read again. Everybody gets a copy of their own."""
-    if path is None or not path.exists():
+    if path is None or not (path := shipped(path)).exists():
         return {}
     s = path.stat()
     now = s.st_mtime_ns, s.st_ctime_ns, s.st_size, s.st_ino, s.st_dev
@@ -776,7 +845,7 @@ def rig_name(cfg: dict) -> str:
 
 def load_config(path: str | Path | None = None, session: bool = True) -> dict:
     """The settings of a setup. session: with those that were used last without a profile."""
-    path = Path(path) if path else DEFAULT_CONFIG_PATH
+    path = in_rigs(Path(path)) if path else DEFAULT_CONFIG_PATH
     cfg = _merge(read_rig(path), read_yaml(path.with_name("settings.yaml")))  # written by the Settings page; limits are in it, so it is never left out
     if session:
         cfg = _merge(cfg, _last_used(path.with_name("session.yaml"), cfg))
@@ -813,7 +882,8 @@ SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "stor
 def save_overrides(cfg: dict, sections: dict) -> Path:
     """Settings page: keep edited sections in settings.yaml beside the rig file, merged over it at start.
     The rig file (with its comments) is not touched. sections: top-level key -> new value.
-    With a user profile open they go to the profile instead."""
+    With a user profile open they go to the profile instead. ValueError if the lab-config enforces one of them: nothing is saved then."""
+    enforced.allow(cfg, sections)
     if cfg.get("_profile"):
         from .profiles import update
         return update(cfg, sections)

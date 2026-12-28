@@ -10,7 +10,7 @@ SIMULATED = "Simulated: made-up data, no hardware is used"
 
 TIPS = {
     # every program
-    "file_prefix": "Stands before the stack ID in all file names. Main and Listeners need the same one. "
+    "file_prefix": "Stands before the stack ID in all file names. Main and Aux computers need the same one. "
                    f"For all setups at once: file_prefix in pyris/rigs/lab.yaml of {LAB_REPO}",
     "min_free_disk_gb": "A warning appears when less than this is free where recordings are saved",
     "mouse_folder_keep_days": "Only what is on the server with the same content",
@@ -82,7 +82,7 @@ TIPS = {
     "board.trigger_pulse_us": "How long the line to the camera is high for each frame. It has to be long enough for the camera",
     "board.acquisition_active_line": "High from the start to the end of a recording, for other devices. For example port0/line5",
     "board.acquisition_active_in_live": "The line is then also high while images are only shown and not saved",
-    "board.recording_trigger_gap_ms": "The line drops for this long before each new file, so that the Listeners begin a new file too",
+    "board.recording_trigger_gap_ms": "The line drops for this long before each new file, so that the Aux computers begin a new file too",
     "board.frame_marker_line": "High while a camera exposes, so that another recorder can log the time of each frame",
     "board.exposure_counters": "Counters of the board that time the exposures, for example ctr0, ctr1. One for each exposure input",
     "board.buffer_s": "How far ahead the signals are written to the board. Longer is safer on a slow PC, but changes take effect later",

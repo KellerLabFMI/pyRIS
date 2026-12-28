@@ -11,7 +11,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from pyris import drivers
 from pyris.engine import firstuse, report
-from pyris.engine.config import REPO_ROOT, load_config
+from pyris.engine.config import REPO_ROOT, load_config, rig_files
 from pyris.engine.firstuse import FAILS, SKIPPED, WORKS
 from pyris.engine.savefile import read_bytes
 from pyris.engine.twophoton.devices import Power, Stage
@@ -331,7 +331,7 @@ def test_lasers_of_the_photometry_are_in_the_list_and_their_limit_goes_with_it()
     assert limit.most("percent") is None
 
 
-@pytest.mark.parametrize("rig", sorted(p.parent.relative_to(REPO_ROOT / "rigs").as_posix() for p in (REPO_ROOT / "rigs").rglob("rig.yaml")))
+@pytest.mark.parametrize("rig", sorted(p.parent.relative_to(REPO_ROOT / "rigs").as_posix() for p in rig_files(REPO_ROOT / "rigs", "**/rig.yaml")))
 def test_what_the_checklist_answers_is_what_the_driver_asks(rig, monkeypatch):
     """Otherwise a limit would never go."""
     cfg = load_config(REPO_ROOT / "rigs" / rig / "rig.yaml", session=False)

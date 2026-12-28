@@ -14,7 +14,7 @@ from pyris.engine import profiles
 from pyris.engine.auxrec.device import AnalogIn
 from pyris.engine.behaviour.device import BehaviourCamera, PulseIn, TriggerIn
 from pyris.engine.camera import Camera
-from pyris.engine.config import DEFAULTS, complete, defaults, installed_cameras, load_config
+from pyris.engine.config import DEFAULTS, complete, defaults, installed_cameras, load_config, shipped
 from pyris.engine.engine import Engine
 from pyris.engine.ephys.device import ElectrodeBoard, LineBoard, PatchBoard
 from pyris.engine.laser import shortest_pulse_us, shutter_ms
@@ -143,7 +143,7 @@ def test_engine_with_a_missing_laser_still_starts(lab, tmp_path):
 @pytest.mark.parametrize("name", sorted(rigs.rigs()))
 def test_every_setup(name):
     rig = rigs.rigs()[name]
-    assert rig.title and (rig.path.parent / "TODO.md").exists()
+    assert rig.title and shipped(rig.path.parent / "TODO.md").exists()
     cfg = load_config(rig.path)
     if rig.engine not in ("twophoton", "auxrec", "vrcontrol", "vr", "photometry", "ephys", "electrodes", "behaviour"):
         assert cfg["optics_file"] == f"rigs/{name}/optics.yaml"
