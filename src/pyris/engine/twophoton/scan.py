@@ -501,14 +501,23 @@ def _volts(pixel: np.ndarray, ends, size: int, zoom: float) -> np.ndarray:
     return (first + last) / 2 + (last - first) * (pixel / (size - 1) - 0.5) / zoom
 
 
+def _mean_along(lines: np.ndarray, n: int) -> np.ndarray:
+    """Each pixel as the mean of the n around it on its line; n is odd."""
+    sums = np.pad(lines, ((0, 0), (n // 2 + 1, n // 2)), mode="edge").cumsum(axis=1)
+    return (sums[:, n:] - sums[:, :-n]) / n
+
+
 def line_shift(image: np.ndarray, first_line: int = 0, most: int = 24) -> tuple[float, float]:
     """By how many pixels the lines of the second scan direction are off, and the correlation there: every second line is
     compared with the mean of its two neighbours. odd(x) looks like even(x + shift). first_line: which line of the frame the image begins with.
-    image: or several [image, line, pixel], for which one shift is found."""
+    image: or several [image, line, pixel], for which one shift is found. Only what has about the size of cells and their edges counts: brightness that
+    changes slowly along the lines looks alike at any shift, and if one direction is a little brighter there, the shift would come out wrong."""
     a = np.asarray(image, float)[..., first_line % 2:, :]
     a = a[..., :a.shape[-2] // 2 * 2, :]
     w = a.shape[-1]
     even, odd = ((a[..., :-2:2, :] + a[..., 2::2, :]) / 2).reshape(-1, w), a[..., 1:-1:2, :].reshape(-1, w)
+    broad = min(51, (w - 1) // 2 * 2 + 1)
+    even, odd = (_mean_along(a, 5) - _mean_along(a, broad) for a in (even, odd))
     most = min(most, w // 4)
     shifts, scores = np.arange(-most, most + 1), []
     middle = odd[:, most:w - most]

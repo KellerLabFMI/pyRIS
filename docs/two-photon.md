@@ -61,8 +61,8 @@ each session: the offset can change between recordings, although no setting was 
   *Measure phase*. Nothing is changed by itself, and nothing is compared during a recording, with line averaging, or if the images show too little.
 - **Files that are already recorded:** the Data viewer measures one shift for the whole recording, to a part of a pixel, and shows the lines of both
   directions in line. *Straight lines* above the images says by how many pixels they were apart; without its tick the images are shown as recorded. This is for the
-  screen only: the file, the traces and what is computed from the file (ROIs of cells, 3D views) stay as recorded. Nothing is moved if the lines fit, or if
-  the images show too little to tell. It also works for files of Iris.
+  screen only: the file, the traces and what is computed from the file (ROIs of cells, 3D views) stay as recorded. Nothing is moved if the lines fit, if
+  the images show too little to tell, or if the shift changed during the recording. It also works for files of Iris.
 
 Two faults look similar, but one phase offset does not remove them. Hover over the *i* in the block for what to do with the mirrors of the setup:
 

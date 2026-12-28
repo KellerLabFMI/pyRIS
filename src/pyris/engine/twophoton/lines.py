@@ -17,9 +17,9 @@ import numpy as np
 
 from .scan import line_shift
 
-MOMENTS, FRAMES = 10, 30  # so many moments of a recording, so many frames averaged at each: an animal that moves is blurred only within a moment
-SURE = 0.5  # the lines of both directions have to be as alike as this (correlation), otherwise the image shows too little
-AGREE_PX = 0.4  # and both halves of the moments have to give the same shift
+MOMENTS, FRAMES = 20, 30  # so many moments of a recording, so many frames averaged at each: an animal that moves is blurred only within a moment
+SURE = 0.1  # the lines of both directions have to be as alike as this (correlation); of noise alone they are alike by less than 0.03
+AGREE_PX = 0.4  # and the first and the second half of the recording have to give the same shift
 LEAST_PX = 0.1  # less is not worth it: moving an image by parts of a pixel blurs it a little
 APART_PX = 0.5  # live view: from here on it is said
 EVERY_S = 10.0  # live view: from one measurement to the next
@@ -49,7 +49,7 @@ def measure(movie, go_on=lambda n_bytes: True) -> Found | None:
                 return None
         mean[:] = total / np.float32(each)
     px, sure = line_shift(means, movie.skip)
-    halves = [line_shift(means[k::2], movie.skip)[0] for k in (0, 1)] if moments > 1 else [px]
+    halves = [line_shift(part, movie.skip)[0] for part in (means[:moments // 2], means[moments // 2:])] if moments > 1 else [px]
     clear = sure >= SURE and max(halves) - min(halves) <= AGREE_PX
     return Found(px if clear and abs(px) >= LEAST_PX else 0.0, clear, sure)
 

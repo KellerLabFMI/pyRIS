@@ -59,11 +59,26 @@ def test_nothing_is_moved_without_a_good_reason():
     dark = lines.measure(Images(1.8, light=0.0))
     assert (dark.px, dark.clear) == (0.0, False)
     changed = lines.measure(Images(0.0, later=2.0))  # one shift would be wrong for a part of it
-    assert (changed.px, changed.clear) == (0.0, True) or not changed.clear
+    assert (changed.px, changed.clear) == (0.0, False)
     m = Images(1.8)
     assert lines.measure(m, lambda n_bytes: m.read < 7) is None and m.read == 7
     m.blank[:] = True
     assert lines.measure(m).px == 0
+
+
+def test_slow_changes_of_brightness_do_not_count():
+    """Seen in recordings: one side of the image is brighter, and there every second line is brighter still."""
+    m = Images(-1.7)
+    glow = np.exp(-((np.arange(m.width) - 20) / 40) ** 2)
+    for image in m.halves:
+        image += 6000 * glow
+        image[1::2] *= 1 + 0.1 * glow
+    assert lines.measure(m).px == pytest.approx(-1.7, abs=0.1)
+
+
+def test_a_faint_recording_is_measured():
+    found = lines.measure(Images(1.8, n=900, light=60.0))
+    assert found.clear and found.px == pytest.approx(1.8, abs=0.3)
 
 
 def test_straight_lines_of_numbers_with_parts():

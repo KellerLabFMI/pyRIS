@@ -422,7 +422,7 @@ class PlaybackPage(QtWidgets.QWidget):
         elif found.clear:
             tip = "The lines of this recording fit: nothing is moved."
         else:
-            tip = "The images show too little to compare the lines: nothing is moved."
+            tip = "The images show too little to compare the lines, or the shift changed during the recording: nothing is moved."
         self.lines_box.setText(text)
         self.lines_box.setToolTip(f"Puts the lines of both scan directions in line, only on screen. {tip}\nThe file, the traces and what is computed "
                                   "from the file stay as recorded.")
