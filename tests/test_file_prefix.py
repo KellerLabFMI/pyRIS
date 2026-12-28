@@ -31,7 +31,7 @@ def write(folder, place, **values):
 
 def all_prefixes() -> dict:
     """Of every program of every setup that writes files."""
-    paths = [*(REPO_ROOT / "rigs").glob("*/rig.yaml"), *(REPO_ROOT / "rigs").glob("*/*/rig.yaml"), *(REPO_ROOT / "rigs").glob("*/*/*/rig.yaml")]
+    paths = config.rig_files(REPO_ROOT / "rigs", "**/rig.yaml")
     return {p.parent.relative_to(REPO_ROOT / "rigs").as_posix(): cfg["file_prefix"] for p in paths if "file_prefix" in (cfg := load_config(p, session=False))}
 
 

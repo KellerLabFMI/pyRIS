@@ -104,15 +104,15 @@ def main(setup: Path) -> None:
     time.sleep(5)
 
     step("updating")
-    changed, own, added = APP / "rigs" / SETUP / "rig.yaml", APP / "rigs" / "our-own" / "rig.yaml", APP / "users" / "somebody" / "notes.txt"
+    changed, own, added = APP / "devices" / "kinetix.yaml", APP / "rigs" / "our-own" / "rig.yaml", APP / "users" / "somebody" / "notes.txt"
     changed.write_text(changed.read_text(encoding="utf-8") + "\n# changed here\n", encoding="utf-8")
     for f in (own, added):
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text("ours", encoding="utf-8")
-    old, plain = APP / "_internal" / "old.txt", APP / "rigs" / "rig2-2p" / "rig.yaml"
+    old, plain = APP / "_internal" / "old.txt", APP / "devices" / "obis-473.yaml"
     old.write_text("of the version before")
     plain.write_text("old", encoding="utf-8")
-    (APP / "shipped" / "rigs" / "rig2-2p" / "rig.yaml").write_text("old", encoding="utf-8")  # as if the version before had brought it
+    (APP / "shipped" / "devices" / "obis-473.yaml").write_text("old", encoding="utf-8")  # as if the version before had brought it
     need(install(setup, "update.log") == 0, "it installs over the one that is there")
     need(changed.read_text(encoding="utf-8").endswith("# changed here\n"), "a settings file that was changed stays")
     need(plain.read_text(encoding="utf-8") != "old", "one that was not changed is replaced")

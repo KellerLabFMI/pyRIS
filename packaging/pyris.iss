@@ -57,6 +57,7 @@ Name: "{app}"; Permissions: users-modify
 Type: filesandordirs; Name: "{app}\_internal"
 Type: filesandordirs; Name: "{app}\licences"
 Type: filesandordirs; Name: "{app}\src"
+Type: filesandordirs; Name: "{app}\keller-lab-setups"
 Type: filesandordirs; Name: "{app}\tools"
 Type: filesandordirs; Name: "{app}\labstyle"
 

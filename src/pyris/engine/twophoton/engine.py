@@ -23,7 +23,7 @@ from dataclasses import replace
 from pathlib import Path, PureWindowsPath
 from types import SimpleNamespace
 
-from .. import journal, lightpath, stackid
+from .. import enforced, journal, lightpath, stackid
 from ... import drivers
 from ..confocal.pinhole import OUT
 from ..config import check_save_folder, on_aux, plays_opto, resolve_path, rig_name, save_overrides, save_session
@@ -576,6 +576,7 @@ class TwoPhotonEngine(StartsUp):
         wrong = flicker.problem(times, self.cfg)
         if wrong:
             raise ValueError(wrong)
+        enforced.allow(self.cfg, {"flicker": {"timing_us": times}})
         self.cfg["flicker"]["timing_us"] = times
         waiting = self.cfg.get("_pending") or {}
         if "flicker" in waiting:  # lines that were changed in Settings and wait for a restart

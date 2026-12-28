@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 
 from ..drivers import catalogue
+from . import enforced
 from .config import save_overrides
 from .waveforms import OutputLines
 
@@ -38,6 +39,7 @@ def save(engine, lines: list, entered: list[dict]) -> str:
     _check(new, wanted)
     notes = {k: v for k, v in notes.items() if v}
     labels = notes != (cfg.get("line_notes") or {})
+    enforced.allow(cfg, changed)  # before anything counts
     _at_once(engine, now)
     if changed or labels:
         save_overrides(cfg, {**changed, **({"line_notes": notes} if labels else {})})

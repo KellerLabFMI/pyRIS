@@ -334,7 +334,7 @@ def test_the_start_window_offers_it_without_a_setup(app, tmp_path, monkeypatch):
     from pyris.engine import users
     from pyris.gui.profile_dialog import ProfileDialog
     config = tmp_path / "rig.yaml"
-    config.write_text((ROOT / "rigs" / "rig1-wf-2c" / "rig.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+    config.write_text((ROOT / "keller-lab-setups" / "rigs" / "rig1-wf-2c" / "rig.yaml").read_text(encoding="utf-8"), encoding="utf-8")
     users.save("Anna", "", users.folder(config))
     d = ProfileDialog(config)
     d._fill_users("Anna")

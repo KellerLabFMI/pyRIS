@@ -19,7 +19,7 @@ import pytest
 from pyris import drivers, rigs
 from pyris.drivers.digitizer.simulated import SimulatedDigitizer
 from pyris.engine import alone
-from pyris.engine.config import load_config
+from pyris.engine.config import load_config, shipped
 from pyris.engine.twophoton import worker
 from pyris.engine.twophoton.binfile import BinReader
 from pyris.engine.twophoton.devices import WORLD
@@ -33,7 +33,7 @@ from pyris.engine.twophoton.scan import make_plan
 def make(tmp_path, **simulation):
     folder = tmp_path / "rig2-2p"
     folder.mkdir()
-    (folder / "rig.yaml").write_text((rigs.RIG_FOLDER / "rig2-2p" / "rig.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+    (folder / "rig.yaml").write_text(shipped(rigs.RIG_FOLDER / "rig2-2p" / "rig.yaml").read_text(encoding="utf-8"), encoding="utf-8")
     cfg = load_config(folder / "rig.yaml")
     cfg.update(_simulate=True, save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0,
                lost_frames_folder=str(tmp_path / "lost"), records_folder=str(tmp_path / "records"))
