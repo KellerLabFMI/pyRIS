@@ -64,7 +64,16 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Opto pulses: a hardware timed digital line of the scanner's board to the TTL input of the OBIS (`scanner.opto_line`), and two
       free counters (`scanner.opto_counters`) for light in the turn-round only. The present
       auxiliary program gives its opto signal on Dev2/ao3
-- [ ] Piezo: µm per volt (`piezo.um_per_v`) and its limits (`piezo.limit_v`, now 0 to 10 V). Iris moves
+- [ ] **Piezo: photos of the labels on the piezo and on its controller** (model and serial number), and of the controller's front with its switches. pyRIS cannot count the piezo against the travel of
+      fine z before its µm per volt and its direction are entered.
+      What is known: the lab's papers name a Physik Instrumente P-726, for example [Widmer 2022](https://doi.org/10.7554/eLife.71476), [Yogesh 2025](https://doi.org/10.7554/eLife.104914)
+      and [Vasilevskaya 2026](https://doi.org/10.7554/eLife.110827). None says which setup has it, which controller it has, or how many µm one volt is. Is it the one on this setup?
+      [Data sheet of the P-726.1CD](https://a.storyblok.com/f/290156928914344/x/043858e225/p-726-datasheet-en.pdf): travel 100 µm, measures its position itself, controllers E-505, E-621, E-625, E-709 or E-754
+- [ ] Piezo: µm per volt (`piezo.um_per_v`). The controller decides it: 10 µm per volt if 10 V are its whole travel of 100 µm, which is only an expectation. At an E-709 it is a setting.
+      Measure it: focus on a thin layer of beads, change the offset by 1 V, and turn fine z until it is sharp again. The layers were 15 µm, in one about 40 µm, apart in the papers
+- [ ] Piezo: with more volts, does the objective go deeper or higher (`piezo.more_volts`)? Look at it with nothing under the objective, while the offset is raised in small steps. The maker's data sheet does not say it
+- [ ] Piezo: its limits (`piezo.limit_v`, now 0 to 10 V), as the controller allows them. Does the controller have an output for the measured position? pyRIS could read it and notice an obstruction
+- [x] Movement of the piezo: Iris moves
       the piezo steadily through all layers and back within the last 150 lines (`AO_LineFrame.vi`). pyRIS does the same since 2026-12-26
 - [ ] Piezo: compare the steady movement with *Stand still at each layer* (`acquisition.piezo_movement: steps`) on the setup: vibration and distortion of
       the image, and the last 150 lines of the last layer. Then decide whether the steps stay in pyRIS
