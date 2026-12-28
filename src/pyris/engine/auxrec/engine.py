@@ -719,7 +719,8 @@ class AuxRecEngine(StartsUp):
             try:
                 self._complete(f)
             except Exception as error:
-                self._msg(f"{f.base} could not be completed: {error}", "ERROR")
+                self._save_pulses(f, self._saves_to if f.writer is None else f.writer.path.parent)  # they were given all the same
+                self._msg("; ".join([f"{f.base} could not be completed: {error}", *f.problems]), "ERROR")
 
     def _ask_vr(self) -> dict | str:
         """The settings of the VR controller for the .ach file, or why they are missing."""
@@ -765,6 +766,12 @@ class AuxRecEngine(StartsUp):
                 self._msg(f"{file.name}: what the virtual reality showed.")
         except Exception as error:
             f.problems.append(f"the .vrd file of the virtual reality could not be written: {error}")
+
+    def _save_pulses(self, f, folder: Path) -> None:
+        try:
+            self.stim.file_saved(f.part.rise, folder / f.base, f.rate)
+        except OSError as error:
+            f.problems.append(f"the times of the stimulation could not be written: {error}")
 
     def _complete(self, f):
         vr, vr_start = self._vr_lines(f)
@@ -827,10 +834,7 @@ class AuxRecEngine(StartsUp):
                     **{f"stim.{k}": words for k, words in (stim.settings if stim else {}).items()}}, vr)
             except OSError as error:
                 f.problems.append(f"the .ach file could not be written: {error}")
-        try:
-            self.stim.file_saved(f.part.rise, folder / f.base, f.rate)
-        except OSError as error:
-            f.problems.append(f"the times of the stimulation could not be written: {error}")
+        self._save_pulses(f, folder)
         self.recordings.append({"base": f.base, "started": f.started.strftime("%Y-%m-%d %H:%M:%S"), "seconds": samples / f.rate,
                                 "stack_id": number, "status": "Problem" if f.problems else "Saved",
                                 "problems": list(f.problems), "folder": str(folder)})

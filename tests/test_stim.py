@@ -227,6 +227,19 @@ def test_pulses_follow_the_start_trigger(aux, tmp_path):
     assert "pyris.stim.ect" in ach
 
 
+def test_the_pulses_of_a_recording_that_could_not_be_completed_are_written_all_the_same(aux, tmp_path):
+    e = aux(first_s=2.0, high_s=1.0)
+
+    def broken(*args):
+        raise RuntimeError("no such part")
+    e.outside.complete = broken
+    e.stim.use("opto", True)
+    e.stim.change("opto", start_delay_s=0.1, train_on_s=0.2)
+    e.stim.arm("opto")
+    until(lambda: "could not be completed: no such part" in words(e) and not e.stim.runs)
+    assert list((tmp_path / "data").rglob("*_estim.csv"))
+
+
 def test_chosen_but_not_armed_is_an_error(aux, tmp_path):
     e = aux()
     e.stim.use("opto", True)
