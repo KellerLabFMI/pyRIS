@@ -73,6 +73,15 @@ def values_of_other_tests_are_gone():
 
 
 @pytest.fixture(autouse=True)
+def log_file_is_closed():
+    """A test that starts the whole program (main.main) begins a log file. Lines of later tests would go into it."""
+    yield
+    journal = sys.modules.get("pyris.engine.journal")
+    if journal and journal.running():
+        journal.stop()
+
+
+@pytest.fixture(autouse=True)
 def private_settings(tmp_path_factory):
     """No test reads the lab's own private settings, which may be beside this folder. Gives the folder used instead."""
     folder = tmp_path_factory.mktemp("lab")
