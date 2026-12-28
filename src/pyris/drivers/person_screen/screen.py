@@ -24,5 +24,5 @@ class FlatScreen(Projector, PersonScreen):
     def open(self) -> str:
         number = int(self.cfg["person_stimuli"]["screen"]["monitor"] or 0)
         if number < 1:
-            raise RuntimeError("the number of the screen for the person is not entered (Settings, Stimuli for a person).")
+            raise RuntimeError("the number of the screen for the participant is not entered (Settings, Stimuli for a participant).")
         return self._whole(number)

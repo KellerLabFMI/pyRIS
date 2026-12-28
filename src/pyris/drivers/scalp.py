@@ -1,4 +1,4 @@
-"""What the amplifiers for the EEG of people have in common, however they are reached (electrodes/brain_flow.py, lsl.py, brainvision_rda.py).
+"""What the amplifiers for human EEG have in common, however they are reached (electrodes/brain_flow.py, lsl.py, brainvision_rda.py).
 
   EEG1, EEG2 ...   its electrodes on the scalp, in the order in which the amplifier sends them, in uV
   AUX1, AUX2 ...   whatever else it sends: analog inputs, movement, pulse, trigger lines
@@ -51,7 +51,7 @@ class ScalpAmplifier(CountedBoard):
         out = []
         for c, (kind, _, number) in zip(self.cfg["channels"], self.inputs):
             if kind not in ("eeg", "aux"):
-                raise RuntimeError(f"Channel {c['name']}: {c['input']} is no input of an amplifier for people. They are EEG1 and so on, and AUX1 and so on.")
+                raise RuntimeError(f"Channel {c['name']}: {c['input']} is no input of an amplifier for human EEG. They are EEG1 and so on, and AUX1 and so on.")
             there = len(self._eeg if kind == "eeg" else self._aux)
             if number > there:
                 raise RuntimeError(f"Channel {c['name']}: there is no {c['input']}. This amplifier sends {len(self._eeg)} electrodes and {len(self._aux)} other channels. "
@@ -157,7 +157,7 @@ class Markers:
 
 
 class Outlet:
-    """A marker stream that pyRIS gives: the stimuli for a person, for programs that record on this or another computer."""
+    """A marker stream that pyRIS gives: the stimuli for a participant, for programs that record on this or another computer."""
 
     def __init__(self, name: str):
         lsl = self._lsl = library()

@@ -1,4 +1,4 @@
-"""Settings of the stimuli for a person (section person_stimuli of a setup for electrodes), the usual protocols, and what makes settings unusable. No Qt in here.
+"""Settings of the stimuli for a participant (section person_stimuli of a setup for electrodes), the usual protocols, and what makes settings unusable. No Qt in here.
 
 Sizes and places are in degrees of the visual field, seen from the entered viewing distance. Contrast is that of Michelson around the grey: the brightest and the darkest place
 are grey x (1 + contrast) and grey x (1 - contrast). Levels of sounds are in dB SPL, and need a calibration of the headphones or the speaker."""
@@ -43,7 +43,7 @@ CONDITION: dict = {
     "share": 1.0}  # how often it comes, with the random order and among the rare ones of an oddball
 
 PERSON_STIMULI: dict = {
-    "show": TRIALS,  # or the virtual reality of the mice for a person: `world`, engine/person/world.py
+    "show": TRIALS,  # or the virtual reality of the mice for a participant: `world`, engine/person/world.py
     "world": copy.deepcopy(WORLD),
     "protocol": "Checkerboard",  # its name in the files
     "conditions": [{**CONDITION, "name": "reversal", "size_deg": 53.0, "check_deg": 3.0}],
@@ -237,5 +237,5 @@ def cautions(s: dict) -> list[str]:
         rates = [c["reversal_hz"], abs(c["drift_hz"]), 1 / longest if s["turn_over"] or s["gap_s"][1] else 0.0]
         return c["pattern"] != NOTHING and c["contrast"] >= 0.1 and any(low <= r <= high for r in rates)
     if any(flashes({**CONDITION, **c}) for c in s["conditions"]):
-        return [f"It flickers between {low:g} and {high:g} Hz. That can start a seizure in people with photosensitive epilepsy: ask before."]
+        return [f"It flickers between {low:g} and {high:g} Hz. That can start a seizure in anybody with photosensitive epilepsy: ask before."]
     return []

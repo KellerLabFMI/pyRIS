@@ -1,5 +1,5 @@
 name: Neurosity Crown
-what: "Records the EEG of a person with 8 electrodes, over Wi-Fi"
+what: "Records human EEG with 8 electrodes, over Wi-Fi"
 kind: electrodes
 driver: brain_flow
 automatic: false

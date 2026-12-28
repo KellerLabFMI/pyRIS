@@ -1078,7 +1078,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.hologram_window.open(self._rec)
 
     def _offer_human(self) -> None:
-        """What there is for recordings of people, as soon as it is known that this is one."""
+        """What there is for human recordings, as soon as it is known that this is one."""
         rec = self._rec
         eeg = any(s.kind == "EEG" for s in self.ephys.sources)
         scan = rec.other is not None and kind_of(rec.other)[1] in SCANS and bool(rec.movies) and rec.movies[0].file.data.shape[3] > 1

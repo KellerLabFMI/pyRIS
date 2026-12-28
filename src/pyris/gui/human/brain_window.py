@@ -114,7 +114,7 @@ class BrainWindow(QtWidgets.QWidget):
             col.addWidget(p, 1)
         self.anatomy_btn = QtWidgets.QPushButton("Anatomical image")
         self.anatomy_btn.setIcon(icon("folder-open"))
-        self.anatomy_btn.setToolTip("Shows an anatomical image of the same person and session (T1) below the map. It is placed by the numbers in both files")
+        self.anatomy_btn.setToolTip("Shows an anatomical image of the same participant and session (T1) below the map. It is placed by the numbers in both files")
         self.anatomy_btn.clicked.connect(self._choose_anatomy)
         col.addWidget(self.anatomy_btn)
         upper.add(self.planes_box, share=1)
