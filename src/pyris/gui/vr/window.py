@@ -264,9 +264,8 @@ class ScreenPanel(theme.TextPanel):
             v.addLayout(row)
         self.calibrate = QtWidgets.QPushButton("Calibration image")
         self.calibrate.setCheckable(True)
-        self.calibrate.setToolTip("Lines every 30° around and every 15° up and down, with their directions, while no stimulus is shown.\n"
-                                  "Seen from the place of the animal, the words can be read, AHEAD is ahead, and 0 is at the height of the eye.\n"
-                                  "What is changed here and in the place of the picture shows at once. Press again for the grey screen")
+        self.calibrate.setToolTip("Lines and words for the directions around the animal, to fit the picture to the screen.\n"
+                                  "What is changed in the place of the picture shows at once. Press again for the grey screen")
         self.calibrate.clicked.connect(self._calibrate)
         v.addWidget(self.calibrate)
         self.words = theme.label(wrap=True)
