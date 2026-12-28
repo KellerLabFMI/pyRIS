@@ -59,6 +59,20 @@ def test_a_recording_with_them(cfg):
     assert any("switch them off by hand" in i.text for i in c.items)
 
 
+def test_an_output_by_hand_warns_of_detectors_that_nobody_sees(cfg):
+    """The other rule, that nothing is tried while a PMT is on, cannot be kept here."""
+    cfg["scanner"]["shutter_line"] = "port0/line0"
+    cfg["detectors"][0].update(on_line="port0/line1", gain_line="ao3")  # from a setup with others
+    e = TwoPhotonEngine(cfg)
+    try:
+        e.wait_ready()
+        outputs = e.outputs()
+        assert outputs and all("switch them off at their supply first" in o["risk"] for o in outputs)
+        assert not [o for o in outputs if o["key"].startswith("detectors.")]
+    finally:
+        e.shutdown()
+
+
 def test_the_window_offers_nothing_that_it_cannot_do(cfg):
     from PySide6 import QtWidgets
 

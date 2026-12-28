@@ -50,7 +50,7 @@ def test_a_measured_spectrum_with_three_photons(cfg, tmp_path):
     optics["imported_spectra"] = [{"name": "Mine", "file": str(file), "kind": "fluorophore"}]
     optics["sample"]["fluorophores"]["ch525"] = "Mine"
     res = tp.evaluate(cfg, optics, 1320)
-    assert res["channels"][0]["excitation"] == 1 and any("Three-photon excitation 100% of peak (1320 nm, peak 1320 nm)" in t for t in words(res))
+    assert res["channels"][0]["excitation"] == 1 and any("Three-photon excitation 100 % of peak (1320 nm, peak 1320 nm)" in t for t in words(res))
     cfg["imaging_laser"]["photons"] = 2
     assert tp.evaluate(cfg, optics, 1320)["channels"][0]["excitation"] < 0.01
 
@@ -60,7 +60,7 @@ def test_a_measured_dichroic_that_ends_before_the_laser(cfg):
     scope = optics["microscopes"][0]
     scope["components"][0]["measured"] = [[400, 0.0], [690, 0.0], [710, 0.95], [1200, 0.95]]
     assert any("do not reach 1300 nm" in t for _, t in tp.evaluate(cfg, optics, 1300)["notes"])
-    assert any("95% of the 1100 nm light" in t for _, t in tp.evaluate(cfg, optics, 1100)["notes"])
+    assert any("95 % of the 1100 nm light" in t for _, t in tp.evaluate(cfg, optics, 1100)["notes"])
 
 
 def test_the_focus_of_three_photons_is_narrower(cfg):

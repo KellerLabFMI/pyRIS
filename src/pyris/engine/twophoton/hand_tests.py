@@ -28,6 +28,7 @@ RISKS = {SHUTTER: "The light of the imaging laser can reach the sample at one po
          **dict.fromkeys(MIRRORS, "The mirror moves the beam, and a wrong voltage at another device can damage it."),
          **dict.fromkeys(MONITOR, "The monitor, or a gate at this line, goes on and off in front of the animal.")}
 PMT = "Room light destroys a PMT that is on."
+NOT_SEEN = "pyRIS cannot see whether the detectors are on: switch them off at their supply first, because light destroys them."
 
 
 class HandTests:
@@ -51,14 +52,16 @@ class HandTests:
             rows.append((OPTO, "TTL input of the opto laser", s["opto_line"], "trigger"))
         rows += [(key, name, cfg["flicker"][key.split(".")[1]], "trigger") for key, name in MONITOR.items()]
         rows += [(f"extra_outputs.{k}.line", o["name"], o["line"], "own") for k, o in own_outputs(cfg).items()]
-        for k, d in enumerate(cfg["detectors"]):
+        for k, d in enumerate(cfg["detectors"]) if not self.e.pmts_by_hand else ():
             rows += [(f"detectors.{k}.on_line", f"{pmt_name(cfg, k)} on", d.get("on_line"), "detector"),
                      (f"detectors.{k}.gain_line", f"{pmt_name(cfg, k)} gain", d.get("gain_line"), "detector")]
         return [(key, name, str(line).strip(), kind) for key, name, line, kind in rows if str(line or "").strip()]
 
     def outputs(self) -> list[dict]:
         """As those of the imaging engine, with `risk`: what can happen, in a sentence."""
-        return [{"key": key, "name": name, "line": line, "kind": kind, "on": self._on(key), "risk": OWN_RISK if kind == "own" else RISKS.get(key, PMT)} for key, name, line, kind in self._entered()]
+        more = f" {NOT_SEEN}" if self.e.pmts_by_hand else ""
+        return [{"key": key, "name": name, "line": line, "kind": kind, "on": self._on(key), "risk": (OWN_RISK if kind == "own" else RISKS.get(key, PMT)) + more}
+                for key, name, line, kind in self._entered()]
 
     def _on(self, key: str) -> bool:
         if key == RESONANCE:
