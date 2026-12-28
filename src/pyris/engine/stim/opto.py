@@ -19,7 +19,7 @@ from .pattern import MOST_PULSES, Timing
 from .sound import numbers
 
 if TYPE_CHECKING:  # see pattern.py
-    import numpy as np
+    pass
 
 TRAINS, TRIALS = "trains", "trials"
 KINDS = ("alone", "with", "before", "mismatch")  # light alone, with a mismatch, before a mismatch; a mismatch without light

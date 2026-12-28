@@ -154,7 +154,6 @@ class TwoPhotonWindow(BaseWindow):
         self._rec_t0 = None
         self._rec_base = "Recording"
         self._files_done = 0
-        self._last_lost = None
         self._slow_t = self._trace_t = 0.0
 
         page = QtWidgets.QWidget()

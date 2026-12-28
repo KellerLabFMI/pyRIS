@@ -10,7 +10,7 @@ import threading
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from labstyle import SIZE, icon, set_kind
+from labstyle import SIZE, set_kind
 
 from ..engine import alone, helpers, journal, report, users
 from . import theme

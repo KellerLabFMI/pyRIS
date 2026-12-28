@@ -17,7 +17,7 @@ from labstyle import SIZE, icon, plot_pen, set_kind
 from ...engine.files import SPACE, FolderWatch
 from ...drivers import choices
 from ...engine.auxrec.outside import there
-from ...engine.auxrec.settings import LONGEST_S, START_IN, check, saves
+from ...engine.auxrec.settings import LONGEST_S, START_IN, saves
 from ...engine.licks import mcu
 from ...engine.licks.harpboard import COPIES, LIMITS, output_problems, problems
 from ...engine.sampling import SHORT_US, n_channels, what_to_know, whole

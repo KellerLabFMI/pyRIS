@@ -94,7 +94,6 @@ class _File:
         self.newest_t = 0.0  # of the images with points, also those after this recording
         self.delays: list[float] = []
         self.follow = False  # body parts should have been followed from the beginning
-        self.rate_limited = False  # fewer images are followed because that was chosen
         self.problems: list[str] = []
 
     @property
@@ -440,7 +439,6 @@ class BehaviourEngine(StartsUp):
     def _began(self, told: dict) -> None:
         f = _File({**told, "zero": self._zero})
         f.follow = self.tracking_status == "ready"
-        f.rate_limited = float(self.cfg["tracking"]["max_rate_hz"]) > 0
         if not f.by_hand:
             f.look = self.follower.rise(told["follows"], told["seen"])
             self.notes.sign_in(self.cfg, f.look, "", are_tests(self), role="listener")

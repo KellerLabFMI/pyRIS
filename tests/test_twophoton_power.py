@@ -191,7 +191,7 @@ def test_the_newest_of_each_wavelength(tmp_path):
 def test_page(tmp_path):
     from PySide6 import QtWidgets
 
-    from pyris.gui.twophoton.window import PAGES, TwoPhotonWindow
+    from pyris.gui.twophoton.window import TwoPhotonWindow
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     e = TwoPhotonEngine(make(tmp_path, speed=20))
     w = TwoPhotonWindow(e)

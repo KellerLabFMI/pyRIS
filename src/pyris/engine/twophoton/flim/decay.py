@@ -82,15 +82,6 @@ def tau_of(g, s, omega: float):
         return np.where((g > 0) & (s > -0.05 * g), np.maximum(s, 0) / g / omega, np.nan)
 
 
-def mean_time(counts, clock: Clock, response: Response) -> float:
-    """Mean time of the photons after t0, in ns: the quick measure of lifetime programs. Shorter than the lifetime if light is left when the next pulse comes."""
-    counts = np.asarray(counts, float)
-    if counts.sum() <= 0:
-        return np.nan
-    wait = (clock.centers - response.t0_ns + 3 * response.sigma_ns) % clock.period - 3 * response.sigma_ns
-    return float((counts * wait).sum() / counts.sum())
-
-
 def curve(clock: Clock, taus, amounts, t0: float, sigma: float, background: float = 0.0) -> np.ndarray:
     """Share of the photons in each bin. amounts: of the molecules with each lifetime, at the pulse. background: share of all photons that have nothing to do with it."""
     w = clock.omega * np.arange(GRID // 2 + 1)
@@ -119,12 +110,6 @@ class Fit:
     def tau_mean(self) -> float:
         """Mean over the molecules."""
         return float(np.dot(self.taus, self.amounts))
-
-    @property
-    def tau_photons(self) -> float:
-        """Mean over the photons: molecules with a long lifetime give more of them."""
-        a = np.array(self.taus) * self.amounts
-        return float((a * self.taus).sum() / a.sum())
 
 
 LEAST = 200  # photons for a fit

@@ -8,7 +8,7 @@ With only="puff" it is the view Air puff of the page Sensory stimuli (gui/sensor
 
 from __future__ import annotations
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtWidgets
 
 from labstyle import SIZE, set_kind
 

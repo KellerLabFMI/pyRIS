@@ -226,16 +226,6 @@ def beside(path: Path) -> Path:
     return path.with_name(path.name + PLACES)
 
 
-def is_ours(path) -> bool:
-    """It was recorded by this module."""
-    import h5py
-    try:
-        with h5py.File(path, "r") as f:
-            return WRITTEN in f
-    except OSError:
-        return False
-
-
 def settings_of(path) -> tuple[dict, bool]:
     """(the settings in this file, whether it is of a two-photon setup). Empty if it cannot be read."""
     import h5py

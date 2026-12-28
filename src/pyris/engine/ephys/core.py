@@ -57,11 +57,11 @@ from ..endings import raw_ending
 from ..function_generator import TRAIN_S, Blinker, high_ms
 from ..stim.control import HEAD
 from . import detectors
-from .electrical import Failed, Runner
+from .electrical import Runner
 from .images import Images
 from .loop import Loop, command_volts
 from .oefile import GrowingFile, StreamWriter
-from .protocol import command_hz, holding_volts, samples, seal_result
+from .protocol import command_hz, holding_volts, seal_result
 from .settings import COMMAND, TTL, block_of, electrodes, input_of, kind, late_ms, latency_ms, reference, sample_type, uses_lines
 from .sync import RandomPulses
 from .units import HEAD as UNITS_HEAD, Units

@@ -16,7 +16,7 @@ from PySide6 import QtWidgets
 from labstyle import apply_style
 from pyris.engine import helpers
 from pyris.engine.viewer import Viewer
-from pyris.gui import settings_tips, theme
+from pyris.gui import settings_tips
 from pyris.gui.quests.shapes import SpineShapes
 from pyris.gui.viewer_window import ViewerWindow
 from test_detach_everywhere import KINDS, app, start  # noqa: F401  (fixtures)
