@@ -12,7 +12,7 @@ Without a resonant mirror the beam stands still on the sample as soon as the tas
 
 Not tried on hardware. CHECK on the first setup, with the laser off or blocked:
 - with an oscilloscope at the position outputs of both galvos: do they follow, also in the turns (scan.pixel_us, scan.turn_us)?
-- how late they follow (scan.mirror_lag_us, then Line offset in the window)
+- how late they follow (scan.mirror_lag_us, then Phase offset (Line) in the window)
 - that the shutter is closed whenever they stand still
 """
 
