@@ -514,11 +514,12 @@ class Offer:
             def do_POST(self):
                 length = self.headers.get("Content-Length", "")
                 take = {"/wish": offer._wish, "/edits": offer._edit}.get(self.path)
-                if take is None or not length.isdecimal() or int(length) > WISH:
+                short = length.isdecimal() and int(length) <= WISH
+                data = self.rfile.read(int(length)) if short else b""  # also for a wrong address: Windows throws the answer away if something was not read
+                if take is None or not short:
                     self.close_connection = True  # what it still sends is not read
                     self._head(404, "text/plain", 0)
                     return
-                data = self.rfile.read(int(length))
                 if not self._allowed():
                     return
                 offer.seen = time.monotonic()
