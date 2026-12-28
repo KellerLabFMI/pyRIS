@@ -14,6 +14,8 @@ To try pyRIS with simulated devices, [Getting started](getting-started.md) is al
 
 ## Install pyRIS
 
+This is the way with git and uv, on a command line. Windows also has [an installer](installer.md), which needs neither. It is offered with the first release.
+
 ```
 git clone https://github.com/KellerLabFMI/pyRIS
 cd pyRIS

@@ -206,7 +206,7 @@ class LocationsPanel(theme.Panel):
 
     def _delete(self):
         i = self.selected()
-        if i is not None and self.own:
+        if i is not None and self.own and self._may_delete(self.map.locations[i]):
             try:
                 self.engine.map.remove(i)
             except OSError as error:
@@ -216,6 +216,24 @@ class LocationsPanel(theme.Panel):
             self.table.clearSelection()
             self.fill()
             self.edited.emit()
+
+    def _may_delete(self, place) -> bool:
+        kept = " Files of earlier sessions stay." if self.engine.mouse.mouse else ""
+        return go_on(self, "Delete saved location?", f"Recommended only if nobody needs {place.name} any more.\n\nThis cannot be undone.{kept}", "Delete")
+
+    @staticmethod
+    def _has_image(place) -> bool:
+        return bool(place.kept.get("reference") or place.kept.get("file"))
+
+    def _may_replace(self, place) -> bool:
+        name = place.name
+        if self._has_image(place):
+            words, yes = (f"Recommended: keep the original reference image of {name}.\n\nEvery search compares with it. Replace it only if the live image is exactly "
+                          f"{name}. Its position changes too."), "Replace reference"
+        else:
+            words, yes = (f"Recommended only if the live image clearly shows {name}.\n\nEvery search will compare with this image. "
+                          "The position changes too."), "Add reference"
+        return go_on(self, "Reference image of the saved location", words, yes)
 
     # ------------------------------------------------------------------ the reference
     def _refer_to(self, place, again: bool = False):
@@ -332,7 +350,7 @@ class LocationsPanel(theme.Panel):
             self.problem(f"Not saved: {error}")
 
     def _at_chosen(self) -> bool:
-        """The stage is at the chosen location: saving gives that one a new image."""
+        """The stage is at the chosen location: saving replaces its reference image."""
         place = self.place()
         return self.own and place is not None and self.engine.mouse.here() is place
 
@@ -347,7 +365,8 @@ class LocationsPanel(theme.Panel):
             elif self._at_chosen():
                 if not e.place_image.possible:
                     raise RuntimeError(f"Start Live first: {place.name} gets an image of what is there now.")
-                self.with_image(lambda images: self._new_image(place, images))
+                if self._may_replace(place):
+                    self.with_image(lambda images: self._new_image(place, images))
             else:
                 if e.mouse.mouse and not e.place_image.possible:
                     raise RuntimeError("Start Live first: a location of a mouse is saved with its image.")
@@ -417,7 +436,7 @@ class LocationsPanel(theme.Panel):
         for b in (self.load_btn, self.close_file):
             b.setEnabled(free)
         here = connected and known and self._at_chosen()
-        self.save.setText("New image" if here else "Save here" if self.own else "Keep" if i is not None else "Keep all")
+        self.save.setText(("Replace reference" if self._has_image(place) else "Add reference") if here else "Save here" if self.own else "Keep" if i is not None else "Keep all")
         self.save.setToolTip(f"The stage is at {place.name}: give it an image taken now as its new reference" if here else
                              SAVE_TIP if self.own else "Add the chosen place (or all of them) to the own saved locations, for example to "
                              "record at them again")

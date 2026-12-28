@@ -29,7 +29,7 @@
 | [FRET and FRAP](fret-frap.md) | the ratio of two channels, recovery after a bleach |
 | [Widefield](widefield.md) | cameras and lights, opto stimulation, several setups in one window |
 | [Brain areas](brain-areas.md) | areas of the cortex on the widefield image |
-| [Spinning disk and confocal](confocal.md) | disks, volumes with a tunable lens or piezo, image splitters, pinholes |
+| [Spinning disk and confocal](confocal.md) | disks, a scan head with one photon, volumes with a tunable lens or piezo, image splitters, pinholes |
 | [Optics](optics.md) | light path, spectra, crosstalk |
 | [Miniscope](miniscope.md) | a freely moving mouse, with head orientation and commutator |
 | [Fiber photometry](fiber.md) | many fibers, seen by a camera |
@@ -92,6 +92,7 @@
 | Page | |
 |---|---|
 | [Installing](installing.md) | drivers and packages for each device |
+| [The installer](installer.md) | pyRIS for Windows without git, uv or a command line |
 | [Your own setup](new-setup.md) | make it with a few clicks, and the first time with real devices |
 | [Devices](devices.md) | what is supported, what untested means, limits that protect your equipment |
 | [Channels and test outputs](channels.md) | names and lines, and each output by hand before the first experiment |

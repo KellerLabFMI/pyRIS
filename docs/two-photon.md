@@ -76,12 +76,24 @@ Set the number of layers, the amplitude and the offset. The amplitude is how far
 - **Usual movement:** the piezo moves at one speed through all layers, so the images are slightly tilted in z. In the last lines of the last layer it goes back; these are not at the depth of the layer. *Settings, Scanner* has their number (150 at first).
 - ***Stand still at each layer*** makes it stop at each one. It then moves in the first lines of every image.
 - With one layer the piezo is off and stands at the offset. Voltages outside the limits of the setup are refused.
+- **The piezo counts against the allowed travel of fine z,** once you have entered its µm per volt and its direction (*Settings, Scanner*) and the travel (*Settings, Stage*). What would bring the objective deeper is refused, and fine z stops that much earlier. While one of these is missing, or the stage gives no position, nothing is counted, and the panel *Piezo* says so.
+
+<details>
+<summary>How the piezo is counted</summary>
+
+pyRIS counts from the highest place of the piezo, because it does not know where the piezo stood when the travel was measured. If less voltage is deeper, 0 V counts too: there the piezo goes when the computer loses its power.
+
+</details>
 
 ### Phase offset
 
 If the edges of cells look like a comb, the two scan directions do not fit. Press *Measure phase*, or correct the *Phase offset (Line)* by hand. Both are in the block *Phase offset* of the Imaging page, above *Piezo*. They work during *Live*.
 
 **Measure at the start of each session:** the offset can change between recordings, although no setting was changed.
+
+**pyRIS looks too.** During *Live* it compares the lines about every 10 s. If they are more than half a pixel apart twice in a row, the block says so: press *Measure phase*. Nothing is changed by itself. It does not look during a recording, with line averaging, or if the images show too little.
+
+**Already recorded?** The [Data viewer](data-viewer.md#straight-lines) shows the lines of such a recording in line.
 
 Some faults look similar, but one phase offset does not remove them. Rest the mouse on the *i* in the block to see what to do with the mirrors of your setup.
 
@@ -104,11 +116,12 @@ If the setup allows it (`scan.regions: true` in `rig.yaml`), draw a smaller regi
 
 ### Hold the images still
 
-**Register**, above the images, takes the movement of the animal out of the images on screen. Each image is moved onto the mean of the first 20 after you pressed the button. The line above says how far the animal has moved since.
+**Register**, above the images, takes the movement of the animal out of the images on screen. Each image is moved onto the mean of the first 60 after you pressed the button. The line above says how far the animal has moved since.
 
 > **Only on the screen.** Files and snapshots have the images as they come. Your analysis still has to register them.
 
-- It helps when the animal moves by several pixels. *Average* then gets sharper too.
+- It helps when the animal moves by several pixels. *Average* then gets sharper too, but a steady image does not need it.
+- In dim images the place of a single one is uncertain, so the ones before it count too: noise does not make the image jump. Clear movement is followed at once.
 - ROIs lie on the registered image, and their traces follow slow movement. Fast movement stays in the traces.
 - It corrects shifts only: no turns, no stretching, no change of depth.
 - It begins anew when the stage has moved, with another layer, or when the images do not fit for about a second. With too little light it says "not registered: too little to see".

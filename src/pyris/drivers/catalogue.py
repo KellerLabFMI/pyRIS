@@ -107,6 +107,8 @@ def _entry_name(cfg: dict, path: tuple) -> str:
             return str(at.get("name") or f"{path[0]} {key}")
     if path[:2] == ("stage", "axes"):
         return str(path[2]).replace("_", " ")
+    if path[-2:] in (("limit_v", 0), ("limit_v", 1)):
+        return ("Lowest", "Highest")[path[-1]]
     return f"{path[-1]}" if isinstance(path[-1], int) else ""
 
 
@@ -395,6 +397,8 @@ def problems(cfg: dict) -> list[str]:
         except ValueError as error:
             out.append(f"{p.label}: {error}")
             continue
+        if p.path == ("piezo", "um_per_v") and not float(value) > 0:
+            out.append(f"{p.label}: enter how far, more than 0. The direction is asked below.")
         if p.wire.kind in ("do", "do_timed", "ao", "ai", "com", "visa", "counter", "serial"):
             line = str(value).lower().strip("/")
             if not p.wire.full and p.kind in board:
@@ -405,6 +409,8 @@ def problems(cfg: dict) -> list[str]:
             if line in used:
                 out.append(f"{used[line]} and {p.label} have the same {value}: give each its own.")
             used.setdefault(line, p.label)
+    if any(p.path == ("piezo", "limit_v", 0) for p in places(cfg)) and not float(cfg["piezo"]["limit_v"][0]) < float(cfg["piezo"]["limit_v"][1]):
+        out.append("Piezo: its lowest voltage has to be below the highest one.")
     return out
 
 

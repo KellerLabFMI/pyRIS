@@ -232,9 +232,12 @@ def test_an_axis_that_does_not_arrive(m, monkeypatch):
     monkeypatch.setattr(Manipulator, "LATE_S", 0.3)
     monkeypatch.setattr(SimulatedManipulator, "go", lambda self, axis, um: None)
     monkeypatch.setattr(SimulatedManipulator, "hindered", lambda self, axis: "The axis has no power.")
+    alarms = []
+    monkeypatch.setattr(m, "_alarm", alarms.append)
     m.go_to_depth(10, 30)
     until(lambda: not m.taken)
     assert m.ended == "Approach did not arrive. The axis has no power."
+    assert len(alarms) == 1 and "Look at the tip now" in alarms[0]
 
 
 def test_a_stop_that_is_not_confirmed_is_an_error(m, monkeypatch):

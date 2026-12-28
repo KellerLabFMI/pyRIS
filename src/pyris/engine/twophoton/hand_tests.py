@@ -108,6 +108,8 @@ class HandTests:
                 raise ValueError(f"{out['name']}: {why}")
             if out["kind"] == "galvo":
                 wave = {**wave, "offset_v": float(offset_of(wave, self.limits(key)))}
+        if key == PIEZO and wave:
+            self.e.check_piezo((float(wave["offset_v"]) - abs(float(wave["amplitude_v"])), float(wave["offset_v"]) + abs(float(wave["amplitude_v"]))))
         self.off()
         self._allowed(key)
         self._key, self._until = key, time.monotonic() + TRAIN_S

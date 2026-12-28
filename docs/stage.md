@@ -8,6 +8,7 @@ Move the microscope, keep places, find them again on another day, and record at 
 | [Move it](#move-it) | arrows, fine and coarse z, origin |
 | [Saved locations](#saved-locations) | keep a place with its picture |
 | [Find a place again](#find-a-place-again) | the next day, from the picture |
+| [Find focus](#find-focus) | the best depth, by itself (experimental) |
 | [Record at several locations](#record-at-several-locations) | a table, by itself |
 | [Size of a pixel](#size-of-a-pixel) | with moves of the stage |
 | [Measure the stage](#measure-the-stage) | motor, counts and travel, for a new setup |
@@ -28,7 +29,24 @@ While it is locked, nothing in pyRIS moves the stage. A real stage is not even c
 
 You can change these limits in *Settings*. To go farther, press *Leave to box*, look, and press *Take control* again.
 
-**If the stage moves without an order from pyRIS,** pyRIS stops it and waits for a new *Take control*.
+### When pyRIS stops the stage
+
+| What happened | What pyRIS does |
+|---|---|
+| **The stage moves without an order from pyRIS** | stops it |
+| **It is told to move, and its position does not change** for 1.5 s, or it stops too early | stops it, with a critical warning in front of all windows. Something may be in its way, or its position is not read |
+| **The position changed, but the image is the same** | the same warning, and stops it: the specimen may stick to the objective, or the position is wrong. During a recording or a series at several locations pyRIS only warns, and you decide |
+
+**Look at the microscope,** then press *Take control* again.
+
+<details>
+<summary>When these checks see something, and when not</summary>
+
+- The position is checked without an image, so also between two locations while the light is off. Small steps add up, so it is noticed while you hold an arrow button too. Time and distance are in *Settings, Stage*.
+- The images are the last ones before a move and the first ones after it, for moves of at least 12 pixels in x and y, or 20 µm in z. This needs enough to see, the full field on the screen, and *Register* off. If it is too dark or too empty, it says nothing.
+- The piezo and a focus lens give no position, so these checks cannot see them.
+
+</details>
 
 <details>
 <summary>If somebody sets a new zero at the controller</summary>
@@ -53,11 +71,13 @@ The panel of some controllers can set a new zero. The allowed travel and all sav
 2. ***Save here*** keeps the position together with an image of the place. You can press it right after a move: pyRIS waits until the stage rests, and then takes new frames.
 3. ***Go to*** takes you there. With *Then check* the picture is compared after every move.
 
+**To take a new picture,** go to the location and press the same button, which is then called *Replace reference* (*Add reference* if there is none yet). It asks first, and so does the button that deletes a location. Otherwise the first picture always stays.
+
 On the map, a small arrow beside a location says that it lies above or below the present plane. *Load* opens what was saved with a recording, and warns if it belongs to another mouse.
 
 ## Find a place again
 
-After the mouse was mounted anew, all positions are shifted. Find **one** location by its picture, and all others are known too. If the mouse was not moved, press *Not moved*.
+After the mouse was mounted anew, all positions are shifted. Find **one** location by its picture. pyRIS shows how far it is off, and asks whether to correct all locations by this. If the mouse was not moved, press *Not moved*.
 
 1. **Once for each setup:** *Calibrate* measures how the image moves with the stage. Later this button is in *Settings, Stage*.
 2. Press *Measure shift*. pyRIS compares the live image with the picture, at some depths around the present one. It says how far off x, y and z are, how much the tissue is turned, how similar the images are, and which arrows lead there. If no place is clearly the right one, it says so.
@@ -66,6 +86,62 @@ After the mouse was mounted anew, all positions are shifted. Find **one** locati
 ![A reference found again, with the suggested move](screenshots/twophoton_find_reference.png)
 
 **By eye:** *Show saved image* shows the picture in place of the live image. *Lay over live image* shows it on top in the opposite colour, so it is white where they agree.
+
+### When a saved location is out of date
+
+A saved location is a picture and the numbers of the stage. The numbers fit only as long as nothing has shifted. **pyRIS never changes them by itself. It asks,** and says what it recommends, why, and what is kept. *Cancel* leaves all as it was.
+
+| It asks when | |
+|---|---|
+| *Measure shift* found the place clearly, but not where it was saved | from 2 µm in x and y, 3 µm in z or 0.5° on; less may be the error of the measurement. After the mouse was mounted anew, always |
+| you press *Here it is* | you say by eye that the location is where the stage is now. If the images were not compared there, press *Measure shift* first |
+
+- With your yes, all locations of the list get the same shift and turn. The pictures stay, and so do the files of earlier sessions of this mouse.
+- What is still off after the next *Move there*, up to 5 µm, is corrected without a second question.
+- If the location is where it was saved, only the stage was somewhere else: *Move there* is enough. Where pyRIS does not move the stage, values and arrows say how far to move it by hand.
+
+## Find focus
+
+> **Experimental, tested with simulated tissue only.** The panel is not shown on the setups of the lab. A setup made with **New setup** switches it on in Settings, *Find focus (experimental)*; another one with `focus_finder: {offered: true}` in its `rig.yaml`.
+
+*Find focus* goes through the depths around the present one while the laser scans, and stays at the best one. *Back* returns to the depth from before. It needs no extra hardware. If the setup has a piezo (`scanner.piezo`), the piezo moves the focus; otherwise the motorized fine z of the stage does.
+
+> **pyRIS cannot see the objective or the sample.** Nothing moves before you have looked and entered how much free space there is below the objective. If this number is too large, or the µm per volt of the piezo are wrong, no program can prevent a collision. Try the search first with nothing under the objective.
+
+An image with an optical section is sharp at every depth, so choose what the best depth is:
+
+| Look for | Goes to | Use it |
+|---|---|---|
+| Sharpest detail | the depth with the most fine structure | at a new place; also with one photon and no pinhole |
+| Strongest signal | the brightest depth | with two photons, or with a pinhole. Without one the brightness hardly changes with the depth |
+| Like the saved image | the depth that is most like the image of the chosen saved location | to come back to the same cells |
+
+1. Start live view and set the laser power. The search does not change it.
+2. Look at the objective and enter the *Free space below the objective*: at least so much, down to the glass or the sample.
+3. Choose what to look for, and how far to look above and below (*Range*).
+4. Press *Find focus*. The panel then says how much deeper or higher the focus is, or why it went back.
+
+**It goes back to where it was** if no depth is clearly better than the others, if the best one lies at the end of the range, if the image there is not as good as in the search, or if the stage was moved meanwhile. Active cells change the image within seconds: more *Images at each depth* (Settings) make the result steadier.
+
+- **A piezo at the end of its way can look to one side only.** The panel says which voltages it will look at.
+- **Saved locations hold the place of the stage, not the offset of the piezo.** After a search with the piezo, *Go to* returns to the saved place only with the same offset. Each recording has its offset in the `.ini` (`pyris.piezo_offset_v`).
+
+**To enter once for a piezo** (Settings, *Scanner*), measured with nothing under the objective: how many µm the objective moves for one volt, and whether it goes deeper or higher with more volts. Without both the search refuses. It also refuses without the allowed travel of fine z (Settings, *Stage*).
+
+<details>
+<summary>What keeps the objective away from the sample</summary>
+
+- **Free space:** the search refuses a range that needs more. What was used up by going deeper is taken off, also over several searches and by hand. It has to be entered again after a move of more than 500 µm, for another mouse and at every start. It is never saved.
+- **Range:** at most ± 50 µm, whatever the settings say. A range that does not fit is refused.
+- **Piezo and stage together** stay in the allowed travel of fine z. A quarter of the range is added, because a piezo can swing too far after a step. If the piezo goes deeper with *less* voltage, its whole way down to 0 V is added too: there it goes when the computer loses its power.
+- **After a search with the piezo** the found offset is not kept in the profile: at the next start, with another mouse, it could be too deep.
+- **The stage moves during a search with the piezo:** the search ends, and the piezo goes back.
+- *Stop search*, *Stop* and errors: the piezo goes back to where it was, the stage stands still. If the way back fails, the scan ends, which brings it back too.
+- *Back* is refused once the stage or the piezo has moved.
+- The motorized fine z also keeps its own limits: allowed travel, room since *Take control*, first checks, and a stop if it moves without an order.
+- No search during a recording or with several piezo layers. If there is a limit for the energy at the focus (`power.max_focus_nj`), it has to hold at the highest depth too.
+
+</details>
 
 ## Record at several locations
 

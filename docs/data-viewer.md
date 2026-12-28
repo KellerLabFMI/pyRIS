@@ -61,6 +61,14 @@ Under *Images*, choose *ΔF/F*. Every pixel is then divided by its median over t
 
 ![Data viewer with ΔF/F images](screenshots/playback_dff.png)
 
+### Straight lines
+
+For two-photon recordings, also those of Iris. If the two scan directions did not fit, the edges of cells look like a comb. The viewer measures one shift for the whole recording, to a part of a pixel, and shows the lines in line. *Straight lines* above the images says by how many pixels they were apart. Without its tick you see the images as recorded.
+
+> **Only on the screen.** The file, the traces, and what is computed from the file (cells, 3D views) stay as recorded.
+
+Nothing is moved if the lines fit, if the images show too little to tell, or if the shift changed during the recording.
+
 ### Average
 
 *Average* shows the mean of 1 to 200 frames, up to the chosen one. It makes a dim recording easier to see. The traces keep every frame.
