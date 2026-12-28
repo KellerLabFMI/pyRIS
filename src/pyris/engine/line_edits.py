@@ -69,7 +69,7 @@ def addable(engine) -> list[tuple]:
         wanted = {**cfg, **(cfg.get("_pending") or {})}
         board = str((wanted.get(kind) or {}).get("device") or "")
         gone = [k for k, n in (cfg.get("line_notes") or {}).items() if n.get("removed")]
-        return [(NEW, "New output", board)] + [(".".join(map(str, p.path)), p.label, board) for p in catalogue.places(wanted)
+        return [(NEW, "New output", board)] + [(".".join(map(str, p.path)), p.label, board) for p in (catalogue.places(wanted) if gone else ())  # places() loads the drivers
                                                if ".".join(map(str, p.path)) in gone and not p.value(wanted)]
     from .licks.settings import OUTPUTS
     board, stim = str(cfg["pulse_out"].get("device") or ""), engine.stim
