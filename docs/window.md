@@ -176,7 +176,8 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 ## Recording
 
 - *Stop* during a recording asks first: Keep recording, or Stop recording.
-- **Long recordings** are split into files of 5 min, each with its own stack ID, without a gap between them. If a finished file has an
+- **Long recordings** are split into files of 5 min, each with its own stack ID. On rig2-2p and rig4-2p the scan stops and starts again between two files of a time series: about 2 s without images, and an
+  auxiliary file for each. What the auxiliary recorder starts with the shutter starts anew with each file. Other setups go on without a gap. If a finished file has an
   error or more than 1 % lost frames, the recording ends.
 - **No stack ID for the next file**, because the file server is away: the recording goes on in the same file, with a message in the log, and
   changes the file next time. No frame is lost.

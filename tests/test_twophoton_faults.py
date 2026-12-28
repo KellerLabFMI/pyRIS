@@ -187,10 +187,12 @@ def test_the_screen_fails_but_not_the_recording(tmp_path):
     assert run.next == 5 and told.count("display_failed") == 1
 
 
+@pytest.mark.parametrize("recording", [False, True])
 @pytest.mark.parametrize("layers, lost, late", [(1, (), False), (3, (), False), (1, (-1, 0, 1), False), (1, (), True)])
-def test_light_only_once_frames_come(tmp_path, layers, lost, late):
-    """Without line pulses the beam stands on one line. The dark frames do not count, and the opto pulses are moved with them."""
-    cfg, order, told, taken = make(tmp_path), [], [], []
+def test_light_only_once_frames_come(tmp_path, recording, layers, lost, late):
+    """Without line pulses the beam stands on one line. In a live view the dark frames do not count, and the opto pulses are moved with them. A recording has every
+    frame from the first movement of the galvo on, which is where the images begin for those who record the galvo."""
+    cfg, order, told, shown, saved = make(tmp_path), [], {}, [], []
     cfg["digitizer"]["dark_ms"] = 60
     cfg["acquisition"].update(layers=layers, roi=[200, 100, 128, 200])
     cfg["hardware"]["opto"] = True
@@ -199,7 +201,7 @@ def test_light_only_once_frames_come(tmp_path, layers, lost, late):
     assert not errors
     dark = math.ceil(0.06 * plan.rate_hz) * layers
     assert dark % layers == 0 and dark / plan.frame_rate_hz >= 0.06
-    numbers = iter([None, None, *(i for i in range(dark + 5) if i - dark not in lost)])
+    numbers = iter([None, None, *(i for i in range(dark + 7) if i - dark not in lost)])
 
     def read(timeout):
         i = next(numbers)
@@ -210,15 +212,25 @@ def test_light_only_once_frames_come(tmp_path, layers, lost, late):
                                     set_shutter=lambda on: order.append("light"), go=lambda: None, clock_mhz=None)
     digitizer = types.SimpleNamespace(read=read, waiting=lambda: dark if late and len(order) <= 5 else 0,
                                       set_line_offset=lambda n: None, start=lambda p: order.append("card"), stop=lambda: None)
-    run = worker.Run({"run": 1, "plan": plan, "pulses": pulses}, scanner, digitizer, [], lambda kind, data: told.append(kind))
-    run.display.offer = lambda i, frame, *waiting: taken.append((i, int(frame[0, 0, 0])))
+    wanted = 2 * layers if recording else 0
+    run = worker.Run({"run": 1, "plan": plan, "pulses": pulses, **({"rounds": 2, "sizes": [wanted], "segment": {"number": 0, "rounds": 2}} if recording else {})},
+                     scanner, digitizer, [], lambda kind, data: told.update({kind: data}))
+    if recording:
+        run.writer.put = lambda frame, note=None: saved.append(None if frame is None else int(frame[0, 0, 0]))
+    run.display.offer = lambda i, frame, *waiting: shown.append((i, int(frame[0, 0, 0])))
     run.start()
-    assert order[:5] == ["card", None, None, 0, "light"] and not taken
-    while run.next < 5:
+    assert order[:5] == ["card", None, None, 0, "light"] and not shown
+    while run.next < (dark + 5 if recording else 5):
         run.step()
     run.stop()
-    assert taken == [(i, i + dark) for i in range(5) if i not in lost] and ("problem" in told) == late and "error" not in told  # which would end the recording
-    assert (armed["p"].on - pulses.on).tolist() == [dark * plan.roi[3]] and armed["p"].lines == pulses.lines + dark * plan.roi[3]
+    assert "error" not in told  # which would end the recording
+    if recording:
+        begun = (2 + (dark if late else 0) + layers - 1) // layers
+        assert saved == list(range(wanted)) and armed["p"] is pulses and "problem" not in told
+        assert shown[0] == (begun * layers, begun * layers) and told["light"] == {"run": 1, "unit": 0, "dark": begun}
+    else:
+        assert shown == [(i, i + dark) for i in range(5) if i not in lost] and ("problem" in told) == late
+        assert (armed["p"].on - pulses.on).tolist() == [dark * plan.roi[3]] and armed["p"].lines == pulses.lines + dark * plan.roi[3]
 
 
 def test_reference_counts_the_lost_frames_of_its_layer(tmp_path):
