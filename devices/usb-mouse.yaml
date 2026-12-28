@@ -1,5 +1,5 @@
-name: Optical mouse at the ball
-what: Optical USB mouse with the NI-VISA driver, which measures how the animal turns the styrofoam ball
+name: Optical USB mouse as a running sensor
+what: Optical USB mouse with the NI-VISA driver, which measures how the animal turns a ball
 kind: ball
 driver: visa_mouse
 automatic: false

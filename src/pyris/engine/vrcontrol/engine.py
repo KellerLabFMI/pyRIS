@@ -104,7 +104,7 @@ class VRControlEngine(StartsUp):
 
     def _open(self):
         problems = []
-        for kind, words in (("ball", "The sensor at the ball"), ("analog_out", "The board")):
+        for kind, words in (("ball", "The running sensor"), ("analog_out", "The board")):
             name = "outputs" if kind == "analog_out" else kind
             if getattr(self, name) is not None:
                 continue
