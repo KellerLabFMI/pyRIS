@@ -15,6 +15,23 @@
 | A package is missing | Install the [part of pyRIS](installing.md) for this device, and name all parts of the setup in one command |
 | The drivers are there, but a device does not answer | Close the program of its maker. Most devices speak to one program at a time |
 
+## A recording goes on
+
+Two things that would have cost you a recording, and do not.
+
+**The disk is full, or the file server is gone for a moment.** The raw data wait in memory, pyRIS says so, and they are written as soon as it works again. Make space, or bring the server back. How long this can last depends on the memory. If nothing more comes in, a disk that takes nothing is given up after about a minute (behaviour camera: 10 s).
+
+**The window crashes, or is ended by force.** A small window says until when the recording goes on, and has a button that stops it. Then all files are closed and all outputs switched off. A pyRIS that you start meanwhile waits for it.
+
+| Program | Goes on until | Not without the window |
+|---|---|---|
+| Widefield, two-photon time series | the planned end | the stack ID of a next file (it goes on in the present one), `_acq.json`, reference images |
+| Two-photon z series | it ends at once, because the window moves the stage | |
+| Auxiliary recorder, photometry with a detector, behaviour camera | the start signal ends | stimulation, training and behaviour events |
+| Ephys | it ends at once, because its currents need somebody who looks | |
+
+If a single device fails, the others go on: when one camera is lost, the other records to the end.
+
 ## The log
 
 The page *Devices* shows the log. Each start of pyRIS also writes a file in `logs/`: what was pressed, each command with its result, what was sent to the devices, and all messages.

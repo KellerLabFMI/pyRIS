@@ -33,7 +33,7 @@ To play a recording of your own instead of the simulated mouse, enter an `.avi` 
 - ***Record by hand*** records without the signal, for example images to train a network on. Such a recording gets no stack ID. If the signal comes meanwhile, the recording by hand ends and that of the signal begins.
 - ***Saved part*:** draw a rectangle in the image, and only that is saved.
 - **Contrast, gamma and colour** change the picture only, neither the files nor what the tracking gets.
-- **Save to a disk of this computer.** If a file cannot be written any more, what was saved so far stays, and the window says in red that images are being lost.
+- **Save to a disk of this computer.** If the disk is full or gone for a moment, the images wait in memory and are written afterwards. If it lasts too long, what was saved so far stays, and the window says in red that images are being lost.
 
 **No image is lost because something is slow.** Images go from the camera to the file in a process of their own. Picture and tracking only get copies, and do less if images have to wait.
 

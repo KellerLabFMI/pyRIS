@@ -30,6 +30,7 @@ sequenceDiagram
 - **Each file of a long recording** gets its own auxiliary file. Nothing is missing between them.
 - **Stack ID** is that of the Main. If there is no new number, the recording is kept as `aux_<date>_<time>`, with a message that stays until you acknowledge it.
 - **Files:** `S1-T<stack ID>.lvd` with all samples and `.ach` with the settings, in the format of the LabVIEW program AuxRec.
+- **If the window crashes,** a recording goes on until the start signal ends, and its files are completed. The `.ach` says what happened. Stimulation, training and behaviour events end with the window. This does not hold for a LabJack or a Measurement Computing board that also drives the valves. [More](troubleshooting.md#a-recording-goes-on)
 
 ## Choose the channels
 

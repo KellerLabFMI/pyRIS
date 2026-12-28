@@ -10,6 +10,8 @@ One fibre, two or more lights that take turns, and one detector that sees the em
 2. Press **Lights on** before the recording. The lights stay on between recordings, until **Lights off** or **Stop listening**.
 3. Record on the Main. This program is a [Listener](words.md) like the [auxiliary recorder](auxiliary-recorder.md): it saves from 1 s before the start signal until 1 s after it.
 
+If the window crashes, a recording goes on until the start signal ends, with its lights, and its files are completed. Then the lights go off. [More](troubleshooting.md#a-recording-goes-on)
+
 The upper graphs show each light in volts, without the dark value, and ΔF/F corrected with the control light (baseline 1).
 
 In the [NWB file](nwb.md#photons-fibre-photometry-and-the-eeg-of-people) each light has its trace, linked to its wavelength, power and detector.
