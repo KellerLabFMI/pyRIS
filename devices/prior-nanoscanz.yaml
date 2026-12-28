@@ -11,5 +11,6 @@ details:
 limits:
   - "It moves the sample, not the objective. Deeper is the sample coming up on an upright microscope, and going down on an inverted one."
   - "Which way the focus goes with more volts is not in the maker's documents: look at it with nothing under the objective."
+  - "Not certain: the maker's documents were read for the NZ200 only. The NZ400 is from a seller's page, the NZ100 from its name."
   - "It does not tell pyRIS where it is: the depth is what its voltage should give."
 source: https://meyerinst.com/library/Prior_NZ200FCE_Brochure.pdf

@@ -12,5 +12,6 @@ details:
 limits:
   - "With the usual input, 0 V is the middle of the travel, not its end: the objective jumps there when the board has no power. pyRIS sends 0 to 10 V unless piezo.limit_v is changed: then it reaches only half of the travel."
   - "Which way the focus goes with more volts is not in the maker's documents: look at it with nothing under the objective."
+  - "Not certain: the resonances of the 100, 250 and 1000 µm models are from a seller's page, without the load they were measured with."
   - "It does not tell pyRIS where it is: the depth is what its voltage should give."
 source: https://novanta.com/precision-medicine/product/npfocus400-piezo-z-focus-stage/

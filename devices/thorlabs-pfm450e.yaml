@@ -10,5 +10,6 @@ details:
 limits:
   - "Look up in the manual of its controller which voltages the external input takes, how it is switched on, and how many µm they are."
   - "Which way the focus goes with more volts is not in the maker's documents: look at it with nothing under the objective."
+  - "Not certain: the manual of its controller could not be read for this entry, so its voltages, its resonance and what it does without power are not given here."
   - "It does not tell pyRIS where it is: the depth is what its voltage should give."
 source: https://www.thorlabs.com/piezo-objective-scanner

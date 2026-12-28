@@ -57,7 +57,7 @@ flicker:  # of the monitor in front of the animal, as in the present program
 
 piezo:
   um_per_v: null  # to be measured
-  um_per_v_estimate: 7.1  # from a note in Iris (r253, 2015): about 75 µm from layer 1 to 4 with 14 V in place of 10. Shown as an estimate, used for nothing else
+  um_per_v_estimate: 7.1  # not certain, 6.5 to 7.1, or 10 if servo is on and it is a P-726. From a note in Iris (r253, 2015): about 75 µm from layer 1 to 4, probably with 14 V in place of 10. Shown as an estimate, used for nothing else
   retrace_lines: 150
 
 acquisition:

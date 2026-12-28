@@ -13,5 +13,6 @@ limits:
   - "Whether deeper is up or down depends on what it carries, sample or objective: look at it with nothing under the objective."
   - "It follows the voltage only after the external input was switched on (PZ Z=1)."
   - "ASI recommends less than 10 Hz with long moves: check the images of layers in turn."
+  - "Not certain: whether each of ASI's controllers has the input upside down. This is from their piezo manual; check yours with nothing under the objective."
   - "It does not tell pyRIS where it is: the depth is what its voltage should give."
 source: https://docs.asiimaging.com/piezo_manual
