@@ -1049,7 +1049,7 @@ A wish of the lab, 2026-12-28: channels with different light paths have to be al
   better than in any other position. It never moves anything if it is not. `improve` stays near where the user has put it. It looks
   roughly at all places there first and closely at the best ones: from the start alone it ended at places where a few vessels happened to agree. It says that it found one only if that is clearly better than the others.
 - `finer` is its last step, only if it is sure: in larger images it looks how far off the vessels still are in each part, and takes the one move that fits all. On 53 recordings of the lab with two cameras `find` was sure in 51,
-  all right, and 1 pixel off without this step (0.01 mm; 95 % of the parts within 2 pixels). Stretch and shear were 0.1 %, so shift, turn, size and mirror are enough. Between days cameras moved by 0.05 mm, at most 0.2 mm:
+  all right, and 1 pixel off without this step (0.01 mm), about half a pixel with it: better in 30 recordings, the same or not to be told in the others, at most 0.6 px worse in two hazy ones. Stretch and shear were 0.1 %, so shift, turn, size and mirror are enough. Between days cameras moved by 0.05 mm, at most 0.2 mm:
   align each day again. The head plate lies at another height than the brain, so its edges may stay apart.
 - Five numbers, as for a template, in pixels of the sensor. So they hold for another region or binning. They are kept beside the recording and, as a beginning for the next one, per setup on this computer.
 - `Movie.placed` moves the ROIs, not the data: raw pixels are averaged, nothing is interpolated. Only on the screen the image of each channel is laid as the first one lies (`ImagePanel.lay`), so an ROI has the same outline in all.
