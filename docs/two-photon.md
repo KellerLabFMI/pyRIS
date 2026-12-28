@@ -43,7 +43,7 @@ described in [Files](files.md#two-photon).
 The first scan turns the resonant scanner on, and it stays on until the program closes. It needs minutes to warm up, so turn it on early: Settings, Scanner,
 *Resonant scanner*, below its amplitude. There it can also be turned off, but not while images are taken or the monitor flickers.
 
-### Piezo and phase offset
+### Piezo layers
 
 - Set the number of piezo layers, the amplitude and the offset. The piezo begins at the offset and moves at one speed through all layers, as in the
   LabVIEW program. The amplitude is how far it would get in one whole round, so the layers are amplitude / layers apart. In the last 150 lines of
@@ -51,7 +51,10 @@ The first scan turns the resonant scanner on, and it stays on until the program 
 - *Stand still at each layer* makes it stop at each layer instead, at the depth that the middle of the image has with the steady movement. It then
   moves in the first 150 lines of every image.
 - With one layer the piezo is off and stands at the offset. Volts outside the limits of the setup are refused.
-- *Phase offset (Line)* brings the two scan directions in line, by hand or with *Measure phase*. It also works during live view.
+
+### Phase offset
+
+*Phase offset (Line)* brings the two scan directions in line, by hand or with *Measure phase*. It also works during live view.
 
 ### Imaging region
 
