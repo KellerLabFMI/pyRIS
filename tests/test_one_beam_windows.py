@@ -109,7 +109,7 @@ def test_two_lasers_from_the_panel_to_the_ratio(start, monkeypatch):
     e.start_live()
     wait(lambda: e.state == "live" and e.traces is not None and all(p.live is not None for p in w.panels))
     e.fret.measure("zero")
-    wait(lambda: e.fret.said or e.fret.error)
+    wait(lambda: not e.fret.busy)  # `said` is there a moment before its end
     assert not e.fret.error, e.fret.error
     now = {**{"gains": e.fret.now()[0], "nm": e.fret.now()[1]}, "donor": 0, "acceptor": 1}
     e.cfg["fret"].update(leak={"value": 0.15, **now}, back={"value": 0.0, **now}, direct={"value": 0.25, "powers": e.fret.powers(), **now})
@@ -167,7 +167,7 @@ def test_the_acceptor_alone_with_both_lasers(start):
     e.fret.measure("zero")
     wait(lambda: not e.fret.busy)
     e.fret.measure("direct")
-    wait(lambda: (e.fret.said and "excites" in e.fret.said) or e.fret.error)
+    wait(lambda: not e.fret.busy)
     m = e.cfg["fret"]["direct"]
     assert not e.fret.error and m["value"] == pytest.approx(0.2, abs=0.03) and m["powers"] == [15, 15]
 

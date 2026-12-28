@@ -36,7 +36,7 @@ imaging, an EEG or an ephys recorder, on the same computer or on another one.
   - Ticking *Save* also ticks *Show*; you can take *Show* off again.
   - *Show*: the channel is drawn on the Record page. *Save*: it is in the `.lvd` and `.ach` files. A channel that is shown but not saved
     says so above its trace, and the `.ach` file names the channels that were left out (`pyris.channels_not_saved`).
-  - *Name*: choose one of the lab's known signals (`devices/signal-*.yaml`), which also fills in values, key and description, or type a
+  - *Name*: choose one of the lab's known signals (`keller-lab-setups/devices/signal-*.yaml`), which also fills in values, key and description, or type a
     new name. A new name stays in your list.
   - The trigger channel is always saved and keeps its name in the file (`shutter`), because the analysis programs look for it.
   - *Test inputs*, beside the table, shows what each input reads now, its lowest and highest value in the last 2 s, and the signal of the one you choose, to check
@@ -181,6 +181,10 @@ It draws the picture for the projector, which a spherical mirror throws onto the
 - **Projector:** choose the screen of the computer that the picture fills. *Rotate left*, *Rotate right*, *Flip horizontal* and *Flip vertical* change the
   picture on the projector as it is at that moment, also while a stimulus is shown. What the mouse should see stays the same, so the replica of it
   does not turn. With flat displays each display is turned by itself: left stays left.
+- **Calibration image**, a button below these: lines for the directions, every 30° around and every 15° up and down. It can be shown while no stimulus is. Look at the screen from the
+  place of the mouse. The words can be read and are not mirrored, *AHEAD* is ahead of the mouse, the thick horizontal line is at the height of its eyes, and the two white edges of the
+  ring are at the edges of the toroidal screen. If not, flip and rotate the picture and change *Ring on the projector*: the image follows at once. Save the
+  settings afterwards. Press the button again for the grey screen. No marker is given, and the ball does not move the image.
 
 ### 2D tunnel
 

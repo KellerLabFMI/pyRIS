@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 from pyris import drivers, rigs
-from pyris.engine import machines
+from pyris.engine import config, machines
 from pyris.engine.auxrec.settings import known_signals, module_of
 
 SIGNAL = {"name": "Our signal", "what": "Something", "kind": "signal", "module": "Behaviour",
@@ -62,4 +62,4 @@ def test_rooms_of_the_lab(write):
     write("rigs/lab.yaml", {"rooms": {"rig77": "Rig 77", "wetlab": "Kitchen"}})
     assert machines.room_title("rig77") == "Rig 77" and machines.room_title("wetlab") == "Kitchen" and machines.room_title("other") == "other"
     write("rigs/lab.yaml", {"rooms": ["rig77"]})
-    assert machines.rooms() == machines.ROOMS
+    assert machines.rooms() == config.read_yaml(config.REPO_ROOT / config.OWN_SETUPS / "rigs" / "lab.yaml")["rooms"]

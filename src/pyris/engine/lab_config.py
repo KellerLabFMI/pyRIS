@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from .config import REPO_ROOT, on_computer_of, place_in, private_folder, read_rig, shared_lab
+from .config import REPO_ROOT, on_computer_of, place_in, private_folder, read_rig, rig_files, shared_lab
 
 README = """# lab-config
 
@@ -30,7 +30,7 @@ Or have a clone of it beside the folder of pyRIS on every computer, or name its 
 
 | Where | What belongs there |
 |---|---|
-| `pyris/rigs/lab.yaml` | what holds for all setups: how the names of all recordings begin (`file_prefix`), the standard file formats (`formats`), the devices that the lab has (`devices`), the folders on the file server for users, Quests and backups |
+| `pyris/rigs/lab.yaml` | what holds for all setups: how the names of all recordings begin (`file_prefix`), the standard file formats (`formats`), settings that no user can change (`enforce`), the devices that the lab has (`devices`), the folders on the file server for users, Quests and backups |
 | `pyris/rigs/<setup>/rig.yaml` | one file for each computer, named after the setup that it opens: the name of the computer, network folders, serial numbers, files on it |
 | section `parts:` in it | what is private about the other programs on this computer: VR controller, behaviour camera, EEG, one of several cameras |
 | `pyris/brain-map/` | own outlines of cortical areas for the widefield setups, if the lab has any |
@@ -70,6 +70,20 @@ LAB = """# What holds for all setups of this lab. It comes over rigs/lab.yaml of
 #   compressed_copy: none  # a lossless .h5 beside the raw images of a widefield camera, made while recording. Or zstd (fast, MATLAB needs a plugin), gzip (plain h5read)
 #   details_file: false  # true makes a text file with all details beside the images (_acq.json)
 #   nwb_file: false  # true makes one .nwb file of each recording, after it, with all its files in it. The raw files stay
+
+# Settings that no user can change, in no window and no profile. Written like the settings themselves. The rig.yaml of a setup can have such a section too, for this setup
+# alone; it comes before this one. After a change look at the start window: it names what pyRIS does not know.
+# Good to enforce is what could damage something or mix up data. Of a limit (max_..., limit_v, min_on_us) a user can still enter a stricter one. Leave out calibrations, which
+# are measured again. The advice is in docs/setups-and-devices.md of pyRIS, "What to enforce".
+# enforce:
+#   stack_id_first: 500000  # where an empty folder of stack IDs starts (without it 350000). A number that is taken is never given again
+#   save_folder: 'D:/RawData'  # where all recordings go, if it is the same on every computer
+#   power: {max_power_mw: 75}  # highest power of the imaging laser at the sample
+#   laser: {max_power_mw: 50}  # and of the stimulation laser
+#   led_limits: {max_rate_hz: 1000}
+#   galvo: {max_step_v: 10}
+#   piezo: {limit_v: [0, 10]}
+#   storage: {limit_file: true, max_file_min: 5}
 
 # What the lab has, beside the devices that its setups name: names of files in devices/ of pyRIS, without .yaml. The window for a new setup then offers
 # these first (Only hardware of this lab), in versions of pyRIS that have it.
@@ -166,7 +180,7 @@ def template(folder: Path | None = None) -> dict:
     folder = Path(folder or private_folder().parent)
     out = {folder / "README.md": README, folder / "pyris" / "rigs" / "lab.yaml": LAB}
     setups = REPO_ROOT / "rigs"
-    files = sorted([*setups.glob("*/rig.yaml"), *setups.glob("*/*/rig.yaml")])
+    files = rig_files(setups, "*/rig.yaml", "*/*/rig.yaml")
     for path in files:
         if on_computer_of(path) == path:
             out[folder / "pyris" / path.relative_to(REPO_ROOT)] = _setup(path, [p for p in files if p != path and on_computer_of(p) == path])

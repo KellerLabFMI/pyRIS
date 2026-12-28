@@ -14,7 +14,7 @@ from test_recorded import found_of
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pyris import rigs
-from pyris.engine.config import load_config
+from pyris.engine.config import load_config, shipped
 from pyris.engine.playback import Recording, Region, find_recordings
 from pyris.engine.twophoton.binfile import BinReader, read_ini
 from pyris.engine.twophoton.devices import WORLD
@@ -27,7 +27,7 @@ from pyris.engine.twophoton.zlayout import layout_of
 def make(tmp_path, rig="rig2-2p", **simulation):
     folder = tmp_path / rig
     folder.mkdir()
-    (folder / "rig.yaml").write_text((rigs.RIG_FOLDER / rig / "rig.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+    (folder / "rig.yaml").write_text(shipped(rigs.RIG_FOLDER / rig / "rig.yaml").read_text(encoding="utf-8"), encoding="utf-8")
     cfg = load_config(folder / "rig.yaml")
     cfg.update(_simulate=True, save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"),
                lost_frames_folder=str(tmp_path / "lost"), records_folder=str(tmp_path / "records"), min_free_disk_gb=0)

@@ -1,8 +1,8 @@
 """Which admins this computer trusts with the lab-config, and the signed versions that it keeps (lab_signing.py). No Qt.
 
 It is switched on once per computer, by somebody with the administrator password of the computer: then a file is where only an administrator can write,
-and everybody can read (place()). It has the list of admins and a whole signed lab-config, so that there is always one to go on with. Without this file nothing
-is checked, and pyRIS is as it is without signatures.
+and everybody can read (place()). It has the list of admins, the folder of lab-config, which is the only one that this computer uses from then on, and a whole
+signed lab-config, so that there is always one to go on with. Without this file nothing is checked, and pyRIS is as it is without signatures.
 
 Newer signed versions are in data/lab-config/signed/<number>, where pyRIS writes as an ordinary user. They need no protection of their own: each is checked again
 at every start, and one that was changed is not used.
@@ -20,6 +20,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -44,6 +45,7 @@ class Declined(Exception):
 class Trust:
     admin_list: str  # the text of the list of admins
     files: dict  # a signed lab-config: name -> content
+    folder: str = ""  # of lab-config. Empty: not fixed, in a file that was written before there was this line
 
 
 # ------------------------------------------------------------------ the file that only an administrator can write
@@ -59,7 +61,7 @@ def read() -> Trust | None:
     """None: nothing is checked on this computer."""
     try:
         data = json.loads(place().read_bytes())
-        trust = Trust(data["admin_list"], {str(n): base64.b64decode(d) for n, d in data["files"].items()})
+        trust = Trust(data["admin_list"], {str(n): base64.b64decode(d) for n, d in data["files"].items()}, str(data.get("folder") or ""))
         lab_signing.list_of(trust.admin_list)
         return trust
     except (FileNotFoundError, NotADirectoryError):
@@ -68,9 +70,17 @@ def read() -> Trust | None:
         raise Damaged(str(error)) from error
 
 
-def content(signed: Signed, files: dict) -> bytes:
+def real(folder: Path) -> Path:
+    """The folder without the names that each user of the computer can give it: a link, or the letter of a drive of the server on Windows. May ask a server."""
+    try:
+        return Path(os.path.realpath(folder, strict=True))
+    except OSError:  # some drives cannot tell
+        return Path(os.path.abspath(folder))
+
+
+def content(signed: Signed, files: dict, folder: Path) -> bytes:
     return json.dumps({"what": "The admins of the lab-config that pyRIS trusts on this computer, and a version that they signed",
-                       "admin_list": signed.admin_list, "files": {n: base64.b64encode(d).decode() for n, d in files.items()}}).encode()
+                       "folder": str(folder), "admin_list": signed.admin_list, "files": {n: base64.b64encode(d).decode() for n, d in files.items()}}).encode()
 
 
 def commands(new: Path | None) -> str:
@@ -88,10 +98,10 @@ def by_hand(new: Path | None) -> str:
     return commands(new) if sys.platform == "win32" else f"sudo sh -c {shlex.quote(commands(new))}"
 
 
-def prepare(signed: Signed, files: dict) -> Path:
+def prepare(signed: Signed, files: dict, folder: Path) -> Path:
     """The new file, in a folder that every account of this computer can read."""
     new = accounts.common() / f"{os.getpid()}-{NAME}"
-    new.write_bytes(content(signed, files))
+    new.write_bytes(content(signed, files, folder))
     new.chmod(0o644)
     return new
 
@@ -158,6 +168,7 @@ USED, SIGNED_HERE = "signed", "signed-here"  # versions that this computer took 
 
 
 def _folder(which: str) -> Path:
+    """which: a name in data/lab-config, or a whole path."""
     return config.LAB_COPY / which
 
 
@@ -208,7 +219,11 @@ def keep(signed: Signed, files: dict, which: str = USED) -> Path:
 def last_signed(trust: Trust) -> tuple[Signed, Path]:
     """The newest version on this computer that is right, and its folder pyris. NotSigned or OSError if there is none, not even the one of the administrator."""
     base = lab_signing.check(trust.files, trust.admin_list)
-    for folder, files in versions(USED):
+    try:
+        here = versions(USED)
+    except OSError:
+        here = []
+    for folder, files in here:
         try:
             signed = lab_signing.check(files, trust.admin_list)
         except NotSigned:
@@ -219,4 +234,7 @@ def last_signed(trust: Trust) -> tuple[Signed, Path]:
             except OSError:
                 pass
             return signed, folder
-    return base, keep(base, trust.files)
+    try:
+        return base, keep(base, trust.files)
+    except OSError:  # nothing can be written in data/
+        return base, keep(base, trust.files, tempfile.mkdtemp(prefix="pyris-lab-config-"))
