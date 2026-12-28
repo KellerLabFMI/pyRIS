@@ -54,16 +54,20 @@ class Chip:
         self.lib.host_begin(ctypes.c_uint32(4_294_000_000))  # its 32 bits of time go round within a second
 
     def open(self):
+        self.last = time.perf_counter()
         threading.Thread(target=self._run, daemon=True).start()
 
     def _run(self):
-        last = time.perf_counter()
         while not self.over.wait(0.0005):
-            now = time.perf_counter()
             with self.lock:
-                self.lib.host_run(int((now - last) * 1e6), 50)
-                self._note()
-            last = now
+                self._until_now()
+
+    def _until_now(self):
+        """The thread above can be late by 16 ms on Windows. A chip that gets a word meanwhile would think that a pulse is not over yet."""
+        now = time.perf_counter()
+        self.lib.host_run(int((now - self.last) * 1e6), 50)
+        self._note()
+        self.last = now
 
     def _note(self):
         got = (Edge * 1000)()
@@ -84,6 +88,7 @@ class Chip:
         if self.gone:
             raise client.TransportError("unplugged")
         with self.lock:
+            self._until_now()
             self.lib.host_feed(bytes(raw), len(raw))
 
     def do(self, name, *values):

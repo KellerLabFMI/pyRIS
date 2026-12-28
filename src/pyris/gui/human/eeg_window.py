@@ -300,7 +300,7 @@ class EegWindow(QtWidgets.QWidget):
     def _item(self) -> tuple[list, dict]:
         """(all files with this recording, that of this EEG)."""
         key, path = together.key_of(self.page._rec.base, self.page.ephys.searched), str(self.which.currentData().path)
-        files = [dict(f) for f in together.items(self.cfg, key)]
+        files = [dict(f) for f in (self.page.ephys.together or together.items(self.cfg, key))]
         mine = next((f for f in files if f["path"] == path), None)
         if mine is None:  # the recording itself
             mine = {"path": path, "how": "hand", "at_s": 0.0}
