@@ -59,8 +59,8 @@ def until(what, seconds=60):
 
 # ------------------------------------------------------------------ the description
 def test_games():
-    assert [files.like(g) for g in (*files.GAMES, "choice-a", "pose-paw_2", "cells-nuclei")] == ["spines", "cells", "pose", "choice", "pose", "cells"]
-    for bad in ("choice", "spines-more", "pose-", "pose-../x", "own", ""):
+    assert [files.like(g) for g in (*files.GAMES, "choice-a", "pose-paw_2", "cells-nuclei", "place-grid")] == ["spines", "cells", "pose", "choice", "pose", "cells", "place"]
+    for bad in ("choice", "place", "spines-more", "pose-", "pose-../x", "own", ""):
         with pytest.raises(ValueError):
             files.like(bad)
 
@@ -121,7 +121,7 @@ def test_templates_run(kind, tmp_path):
     np.save(tmp_path / "a.npy", np.stack([picture(0), picture(1)]))
     assert len(list(code.images(tmp_path / "a.npy"))) == 2
     got = code.propose(picture(0), None)
-    assert {"choice": lambda: got is None, "pose": lambda: len(got["nose"]) == 3, "cells": lambda: got.max() == 1}[kind]()
+    assert {"choice": lambda: got is None, "pose": lambda: len(got["nose"]) == 3, "cells": lambda: got.max() == 1, "place": lambda: got is None}[kind]()
 
 
 @pytest.mark.parametrize("kind", own.KINDS)

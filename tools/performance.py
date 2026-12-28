@@ -529,9 +529,37 @@ def measure_windows():
         opened("Label a folder", lambda: LabelDialog(None, "A", ""))
     except ImportError:  # versions before #759
         pass
+    try:
+        from pyris.engine.quests import template
+        out["place a template of 900 ROIs, ms"] = 1000 * _placing(app, template)
+    except ImportError:  # versions before #763
+        pass
     print(RESULT + json.dumps(out), flush=True)
     sys.stdout.flush()
     os._exit(0)
+
+
+def _placing(app, template) -> float:
+    """s, until a step with the mouse is seen."""
+    from PySide6 import QtWidgets
+
+    from pyris.engine.quests.files import Question
+    from pyris.engine.quests.play import Play
+    from pyris.gui.quests.board import Board
+    rois = template.made([(f"{i} {j}", [(i, j), (i + 0.8, j), (i + 0.8, j + 0.8), (i, j + 0.8)]) for i in range(30) for j in range(30)])
+    image = np.random.default_rng(0).integers(0, 255, (1, 1024, 1024), np.uint8)
+    board, question = Board(QtWidgets.QWidget(), QtWidgets.QWidget()), Question("place-a", "rig", "a", image, name="a_0000")
+    play = Play(question, first=rois.start(1024, 1024))
+    board.resize(1200, 800)
+    board.show()
+    board.set_play(play, rois)
+    app.processEvents()
+
+    def step():
+        play.lay(template.moved(play.placed, 1, 1))
+        board.show_marks()
+        board.grab()
+    return _shortest(step, 10)
 
 
 def _shortest(f, times: int) -> float:

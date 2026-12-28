@@ -1,6 +1,6 @@
 """New questions for a quest that a lab has described itself (own.py), in the process of making.py.
 
-The images come from a folder: single images (all of one folder count as one recording), videos, or whatever the lab's own code reads (`images` in quest.py).
+The images come from a folder: single images (all of one folder count as one recording), videos, widefield recordings (.wid: the mean image of each), or whatever the lab's own code reads (`images` in quest.py).
 What is proposed comes from the network that was trained with the answers, or from the lab's own code (`propose`). They are only read.
 """
 
@@ -18,13 +18,14 @@ import numpy as np
 from ..behaviour.labels import part_name
 from . import files, sources
 from .files import Question
-from .own import CAMERAS, Quest, short
-from .sources import Source
+from .own import CAMERAS, WIDEFIELD, Quest, short
+from .sources import WIDE, Source
 
 STILLS, VIDEOS, FILMS = (".png", ".jpg", ".jpeg", ".tif", ".tiff"), sources.VIDEOS, (".mp4", ".mov", ".mkv")  # FILMS: only some of their images can be read without all
 EACH = 24  # questions at a time: nothing has to be searched in a whole recording first
 LARGEST = 1024  # pixels of the larger side: larger images are made smaller, by whole numbers
 BINNING = 2  # points in a video of the behaviour camera: as for the live tracking (making.BINNING)
+FRAMES = 100  # of a widefield recording for its mean image, at equal distances
 PAGES = 20  # of a file with several images, at equal distances
 LOOKS = 60  # images of a film that are compared, to take some that differ
 OF_A_FILM = 12  # that are taken of it
@@ -56,6 +57,8 @@ def recordings(folder, q: Quest, rests=lambda: False) -> list[Source]:
             if by_code:
                 if fnmatch.fnmatch(name.lower(), q.files.lower()):
                     out.append(Source(q.game, setup, base, path, at=at))
+            elif end == WIDE:  # those in a folder within the chosen one belong together, as single images do
+                out.append(Source(q.game, setup, base, path, str(f), at=at, place=inside))
             elif end in VIDEOS + FILMS:
                 out.append(Source(q.game, setup, base, path, str(f), at=at))
             stills |= end in STILLS
@@ -67,6 +70,8 @@ def recordings(folder, q: Quest, rests=lambda: False) -> list[Source]:
 def of_quest(shared, q: Quest, rests=lambda: False) -> list[Source]:
     if q.images.lower() == CAMERAS:
         return [replace(s, game=q.game) for s in sources.shared(shared, "pose", rests)]
+    if q.images.lower() == WIDEFIELD:
+        return [replace(s, game=q.game) for s in sources.shared(shared, sources.WIDEFIELD, rests)]
     return recordings(q.images, q, rests)
 
 
@@ -95,6 +100,27 @@ def pages(path, most: int = PAGES) -> Iterator[tuple[int, np.ndarray]]:
     else:
         import imagecodecs
         yield 0, imagecodecs.imread(str(path))
+
+
+def mean_of(path, step=lambda done, of: None) -> np.ndarray:
+    """The mean image of a widefield recording: vessels and expression are seen better than in one frame."""
+    from ..playback import open_movie
+    return mean_of_movie(open_movie(path), step)
+
+
+def mean_of_movie(movie, step=lambda done, of: None) -> np.ndarray:
+    there = np.flatnonzero(~movie.blank[:movie.n]) if len(movie.blank) else np.arange(movie.n)
+    if not len(there):
+        raise ValueError("It has no frames with an image")
+    some, total = np.unique(there[np.linspace(0, len(there) - 1, min(FRAMES, len(there))).round().astype(int)]), None
+    for k, i in enumerate(some.tolist()):
+        step(k, len(some))
+        a = np.asarray(movie.frame(i), np.float32)
+        total = a.copy() if total is None else total + a
+    mean = total / len(some)
+    if movie.stamp and mean.shape[0] > 1:  # there the camera has written the time
+        mean[0, :movie.stamp] = mean[1, :movie.stamp]
+    return mean
 
 
 def _number(words: str) -> int:
@@ -158,6 +184,13 @@ def _pictures(source: Source, known: set, code, step, warn) -> Iterator[tuple[in
         for k, one in enumerate(code.images(path)):
             if k not in known:
                 yield k, "", one
+    elif path.suffix.lower() == WIDE:
+        if 0 not in known:
+            step("Reading the recording")
+            yield 0, "", mean_of(path)
+    elif source.image:  # the pyRIS that recorded it has made it (sources.Entries)
+        if 0 not in known:
+            yield 0, "", np.load(path, allow_pickle=False)
     elif path.is_dir():
         # by itself each image is a place of its own; those in a folder within the chosen one belong together, and a network is never tested with what it has learned from
         alone = source.records == source.path
@@ -192,6 +225,12 @@ def in_bytes(a: np.ndarray) -> np.ndarray:
     return np.rint(255 * np.clip((np.asarray(a, np.float32) - low) / max(float(high - low), 1e-9), 0, 1)).astype(np.uint8)
 
 
+def small_enough(a: np.ndarray, least: int = 1) -> tuple[np.ndarray, int]:
+    """(not larger than LARGEST, how many pixels became one along each side)"""
+    by = max(least, int(np.ceil(max(a.shape) / LARGEST)))
+    return smaller(a, by), by
+
+
 def smaller(a: np.ndarray, by: int) -> np.ndarray:
     """by x by pixels made one."""
     if by < 2:
@@ -215,6 +254,9 @@ class _Proposals:
             if self.q.kind == "choice":
                 from .choice import Network
                 self._net = Network(self.network, 2)
+            elif self.q.kind == "place":
+                from .placing import Network
+                self._net = Network(self.network, 2)
             elif self.q.kind == "pose":
                 from ..behaviour.model import PoseModel
                 self._net = PoseModel(str(Path(self.network).resolve()), 1)
@@ -236,6 +278,20 @@ class _Proposals:
         if not got or str(got[0]) not in choices:
             return {}
         return {"proposed": str(got[0]), "sure": np.array([got[1]], np.float32)}
+
+    def place(self, image) -> dict:
+        """Not if the network is not sure: whoever answers begins with the place on the image before then, which is mostly nearer."""
+        from . import template
+        if self.code:
+            got, sure = self._by_code(image), np.nan
+            if got is not None and not template.is_place(got):
+                raise ValueError(f"propose() gave {got!r}, not the five numbers for a place of the template")
+        elif self.network:
+            found = self._loaded()(image)
+            got, sure = found.placed if found.good else None, found.off
+        else:
+            got = None
+        return {} if got is None else {"placed": np.asarray(got, float), "sure": np.array([sure], np.float32)}
 
     def pose(self, image) -> dict:
         found = {}
@@ -302,8 +358,7 @@ def questions(source: Source, networks: tuple, known: set, step, q: Quest, code=
         if more.get("image") is None:
             raise ValueError('images() gave a dict without "image"')
         image = grey(more["image"])
-        by = max(BINNING if from_camera and q.kind == "pose" else 1, int(np.ceil(max(image.shape) / LARGEST)))
-        image = smaller(image if q.kind == "cells" else in_bytes(image), by)
+        image, by = small_enough(image if q.kind == "cells" else in_bytes(image), BINNING if from_camera and q.kind == "pose" else 1)
         about = {"title": str(more.get("question") or "")}
         n += 1
         step(f"Image {n}")
@@ -313,10 +368,11 @@ def questions(source: Source, networks: tuple, known: set, step, q: Quest, code=
             about |= {"kinds": ("mean",), **proposals.cells(image, across)}
         else:
             image = np.rint(image).astype(np.uint8)
-            if q.kind == "pose":
-                about |= proposals.pose(image)
+            if q.kind in ("pose", "place"):
+                about |= getattr(proposals, q.kind)(image)
             else:
                 about["choices"] = tuple(map(str, more.get("choices") or ()))
                 about |= proposals.choice(image, about["choices"] or q.choices)
-        yield Question(q.game, source.setup, source.base, image[None], made=proposals.made, place=place and f"{source.base}/{place}",
+        place = source.place or place and f"{source.base}/{place}"
+        yield Question(q.game, source.setup, source.base, image[None], made=proposals.made, place=place,
                        name=files.name_for(source.base, number), **about)

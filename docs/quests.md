@@ -370,9 +370,10 @@ Git leaves out all but the two that come with pyRIS: networks of the lab do not 
 | **Choose an answer**: one of 2 to 9 for the whole image, with the keys 1 to 9 | sits, runs, grooms | a small network that already knows photos (ResNet-18) |
 | **Place points** | lever, right paw | DeepLabCut |
 | **Outline objects** | nuclei in slices | Cellpose, beginning from the network for cells |
+| **Place a template** | a grid of ROIs on widefield images | a small network that finds where the template lies (ResNet-18) |
 
 - **The images** come from a folder: `.png`, `.jpg` and `.tif` images, or videos (`.avi`, `.mp4`, `.mov`, `.mkv`, `.eye`), up to three folders deep. Or from the behaviour cameras of all
-  setups, as in *Say cheese*. They are only read. All computers have to reach the folder, so give it as a path on the server.
+  setups, as in *Say cheese*. Or from [the widefield recordings](#widefield-recordings). They are only read. All computers have to reach the folder, so give it as a path on the server.
 - **Give each animal, or each day, a folder of its own.** The images of a folder count as one recording. One of five recordings is never trained with, and shows how good the network is. If the
   images of one animal were on both sides, the network would look better than it is. Images that lie directly in the folder that you have chosen count one by one.
 - Backspace brings back the image before, to choose another answer.
@@ -401,6 +402,58 @@ uv run python -m pyris.engine.quests.choice <shared folder>/<quest>/networks/<ne
 ```
 
 Networks for points work in the [behaviour camera](behaviour-camera.md), and those for outlines in the search for cells of the data viewer: copy them into [the folder models](#the-folder-models).
+
+### Place a template
+
+A template is a set of ROIs, for example a grid. It is placed as a whole: nobody has to draw each ROI on each image.
+
+**The file with the ROIs** is chosen once, in the form. Its unit does not matter, because the template is made larger or smaller on the image anyway.
+
+| File | What is in it |
+|---|---|
+| `.csv` | the columns `name, x, y, size, shape`, one line for each ROI, y downwards. `shape` is `square`, `circle` or `point`. Or a table for the window [*Brain areas*](widefield.md), as it is |
+| `.mat` | a list of ROIs with `indices` (MATLAB's numbers of the pixels) and names |
+| `.roi`, `.zip` | ROIs of ImageJ |
+| `.tif`, `.png` | a label image: 0 is nothing, and each other number is one ROI |
+
+A `point`, for example bregma, is no ROI. It is shown with its name, and helps to put the template at the right place.
+
+| What you do | With the mouse | With the keys |
+|---|---|---|
+| Move | drag it | Shift and the arrows |
+| Turn | drag a corner, or Shift and the wheel | E, R |
+| Enlarge, shrink | drag a corner, or the wheel | V, C |
+| Mirror | the button | X |
+| Back to where it was | the button | Z |
+| Hide it for a moment | *Hide marks* | hold T |
+
+- **Hazy blood vessels:** *Vessels* under the image (W) compares each place with its surroundings, so that dim vessels are seen as well as clear ones. The contrast, the gamma and the colours of
+  both pictures are under the picture on the right, for the image as well as for the vessels.
+- The next image of the same setup begins where you left the template on the last one, because the head is mostly held at the same place.
+- **The network** learns where the whole template goes. It proposes a place only if it is sure enough. An image counts as right if the template lies within 3 % of its length of where a person has put it.
+  At least 10 images are needed, better from many animals.
+- The ROIs of a quest cannot be changed later, because the answers belong to them. Make a new quest for another template.
+- **The template stays in your shared folder.** It does not go into the zip for [a training on another computer](#train-on-another-computer).
+
+### Widefield recordings
+
+A quest can take its images from **the widefield recordings of all setups**. From each recording, one image is kept: the mean of some frames of its first channel. More would show the same, because
+little changes within a recording.
+
+- The image is made after the recording, slowly, by a thread that stops as soon as something is recorded. It is a small copy in the shared folder. So it is there for a training later, wherever the recording goes.
+- Recordings from before can be used too: choose the folder with the `.wid` files instead. Give each mouse a folder of its own.
+- All images of a mouse are either learned from or kept apart to test the network, never both.
+
+### Quests in the private settings
+
+A lab can keep a quest with its [private settings](setups-and-devices.md#private-settings), for example because its template must not be public:
+
+```
+pyris/quests/<quest>/quest.yaml     as above. The line `template:` names the file with the ROIs, seen from the folder pyris
+pyris/quests/<quest>/quest.py       only if it has code of its own
+```
+
+pyRIS copies it into the shared folder once, and then it is there for everybody who uses this folder. From then on the one in the shared folder counts, so changes are made there.
 
 ### With code of your own
 

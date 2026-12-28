@@ -2231,6 +2231,14 @@ to use it: `quests.md`.
   Packing and opening is a process of its own, started and ended by the thread of the page *Training*, as a training is.
 - **Label a folder** (`choice.label`; a wish of the lab, 2026-12-28): the same kind of process, with the newest network of a quest. The table is written beside its place and moved there when it is
   complete: half a table would look like a whole one. Only for *Choose an answer*; points and outlines have their own ways to be used.
+- **Place a template** (`template.py`, `placing.py`, `tools/quests/train_place.py`; a wish of the lab, 2026-12-28, for ROIs on widefield images). Where it lies are five numbers, `[a.re, a.im, b.re, b.im, mirrored]`:
+  a point z of the template, whose longer side goes from -1 to 1, is at a * z + b on the image. One answer is one placement, not hundreds of outlines, so people are quick and the network has little to
+  learn: it finds four points of the template, and if they do not fit together, it is not sure and nothing is proposed. The template is copied into the quest (`template.json`) and never replaced, as the answers would mean something else.
+- **One image of each widefield recording** (`sources.Entries`): the list of recordings in the shared folder gets a small mean image beside each. Making it reads the recording, so it waits while something
+  is recorded, sleeps after each frame, and gives up in the middle when a recording begins. One is enough: within a recording hardly anything changes, and many similar images would only seem to be many.
+- **Quests from the private settings** (`own.bring`): copied once into the shared folder, which is where all computers read quests and where they are changed. A template is only taken from inside the private folder.
+- **Vessels** (`look.vessels`; a wish of the lab: they are hazy in some channels and close up): the image without its slow background, each place compared with its surroundings, as in the registration
+  (`register.prepare`). It is only drawn; the network and the answers have the image as it is.
 
 ## Fibre photometry with a point detector (engine/photometry/, gui/photometry/, drivers/modulation/)
 

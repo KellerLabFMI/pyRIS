@@ -12,7 +12,7 @@ from .. import theme
 WIDE = 220  # pixels of a button
 DRAWN = 56  # pixels: height of its drawing
 ACROSS, SMALL, ROWS = 3, 22, 4  # quests of the lab itself: in a row; pixels of their drawings; rows that are seen at once
-OWN_ICONS = {"choice": "clipboard", "pose": "locations", "cells": "cells"}
+OWN_ICONS = {"choice": "clipboard", "pose": "locations", "cells": "cells", "place": "overlay"}
 ICONS = {"spines": "spine-mushroom", "cells": "cells", "pose": "mouse"}
 
 

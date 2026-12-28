@@ -3,7 +3,7 @@
   <folder>/<game>/<setup>/<question>.npz            an image with what is proposed in it. Made once, never changed
   <folder>/<game>/<setup>/<question>.<person>.npz   what this person has answered. Answered again, it is replaced
 
-game is spines, cells or pose, or a quest of the lab itself, choice-..., pose-... or cells-... (own.py). The name of a question is that of the recording, two underscores and a number: so a look at the names in a
+game is spines, cells or pose, or a quest of the lab itself, choice-..., pose-..., cells-... or place-... (own.py). The name of a question is that of the recording, two underscores and a number: so a look at the names in a
 folder is enough to know how many images of each recording were answered, and by whom. Answers by "program" are labels to start with, for example what
 several searches agree on: people are asked all the same, and what a person says counts more.
 
@@ -27,7 +27,7 @@ import numpy as np
 from ..savefile import write_bytes
 
 GAMES = ("spines", "cells", "pose")
-OWN = ("choice", "pose", "cells")  # what the quests of a lab itself can be like: the first part of their names, see own.py
+OWN = ("choice", "pose", "cells", "place")  # what the quests of a lab itself can be like: the first part of their names, see own.py
 _OWN = re.compile(rf"({'|'.join(OWN)})-[A-Za-z0-9][\w-]*")
 YES, NO, UNSURE, NOT_ASKED = 1, 0, -1, -2
 CLICKED, DRAWN, MOVED, RESIZED = 1, 2, 4, 8  # how an outline came about (Answer.how), added up. 0: as it was proposed
@@ -38,7 +38,7 @@ LONG = 1000  # spines: from this number on, a question shows a longer piece of a
 
 
 def like(game: str) -> str:
-    """spines, cells, pose or choice: how it is played, saved and learned. ValueError: there is no such game."""
+    """spines, cells, pose, choice or place: how it is played, saved and learned. ValueError: there is no such game."""
     if game in GAMES:
         return game
     if _OWN.fullmatch(game):
@@ -97,6 +97,7 @@ class Question:
     title: str = ""  # another question than the usual one of the quest
     choices: tuple = ()  # choice: other answers than those of the quest
     proposed: str = ""  # choice: what the network says; how sure it is, is in `sure`
+    placed: np.ndarray = _none(0)  # place: where the network puts the template (template.py), five numbers. Empty: nothing is proposed
     across_px: float = 0.0  # cells: how large one is about, 0: not known
     name: str = ""
 
@@ -104,7 +105,7 @@ class Question:
         if np.ndim(self.image) != 3 or not np.size(self.image):
             raise ValueError("This is not a question for the Quests.")
         n, kind = len(self.places), self.like
-        if len(self.sure) != n and kind != "choice":
+        if len(self.sure) != n and kind not in ("choice", "place"):
             self.sure = np.full(n, np.nan, np.float32)
         if len(self.upright) != n:
             self.upright = np.zeros(n, bool)
@@ -152,6 +153,7 @@ class Answer:
     places: np.ndarray = _none(0, 2)  # pose: line and pixel of each body part. NaN: it cannot be seen
     parts: tuple = ()
     chosen: str = ""  # choice: the answer. Empty: the person could not tell
+    placed: np.ndarray = _none(0, kind=np.float64)  # place: where the template lies (template.py), five numbers. Empty: the person could not tell
     # spines: which shape each number in `marks` has: place in shapes.SPINE_SHAPES, UNSURE or NOT_ASKED. Empty in answers from before it was asked
     spine_shapes: np.ndarray = _none(0, kind=np.int8)
     by: str = ""

@@ -57,7 +57,7 @@ STOP_S = 0.5  # within this time a training is ended when a recording begins
 BOTH_S = 1.0  # until it is clear which of two computers has a training that both want
 SILENT_S = 1800.0  # a computer that has said nothing for so long has given up
 NEEDED = {"spines": ("torch", "onnx", "onnxruntime"), "cells": ("torch", "onnx", "onnxruntime", "cellpose"), "pose": ("torch", "onnx", "onnxruntime", "deeplabcut"),
-          "choice": ("torch", "onnx", "onnxruntime", "timm")}
+          "choice": ("torch", "onnx", "onnxruntime", "timm"), "place": ("torch", "onnx", "onnxruntime", "timm")}
 WHAT = {"spines": "spines", "cells": "cells", "pose": "body parts"}
 
 
@@ -87,6 +87,8 @@ def train_here(game: str, place: Path) -> int:
         from train_spines import train
     elif kind == "choice":
         from train_choice import train
+    elif kind == "place":
+        from train_place import train
     else:
         from train_body_parts import train
     old = place / "old" / "network.onnx"
@@ -301,6 +303,10 @@ def in_words(game: str, result: dict) -> str:
         return f"{n['right']:g} of {seen:g}, and {n['wrong']:g} where there are none" if seen else "nothing"
     end = networks.against(result["old"], result["new"]) or "It is used from now on"
     called = result.get("called", "The new network")
+    if files.like(game) == "place":
+        old, new = ("{right:g} of {all:g}".format(**n, all=n["right"] + n["missed"]) for n in (result["old"], result["new"]))
+        return (f"{called} puts the template where people did in {new} images, in recordings that it never saw (within 3 % of its length). "
+                f"{result.get('before', 'The one before')}: {old}. {end}")
     if files.like(game) == "choice":
         old, new = ("{right:g} of {all:g}".format(**n, all=n["right"] + n["missed"]) for n in (result["old"], result["new"]))
         return f"{called} answers {new} images as the people did, in recordings that it never saw. {result.get('before', 'The one before')}: {old}. {end}"
@@ -310,8 +316,8 @@ def in_words(game: str, result: dict) -> str:
 def begin(folder: Path, game: str, file: Path) -> None:
     """The first network of a game."""
     kind = files.like(game)
-    if kind in ("pose", "choice"):
-        raise SystemExit("Points and answers need no network to begin with.")
+    if kind in ("pose", "choice", "place"):
+        raise SystemExit("Points, answers and templates need no network to begin with.")
     if not file.is_file():
         raise SystemExit(f"There is no file {file}.")
     with tempfile.TemporaryDirectory() as place:
@@ -454,7 +460,7 @@ def main():
         raise SystemExit(train_here(a.train[0], Path(a.train[1])))
     if a.check:
         name, why = card()
-        print(json.dumps({"missing": {game: missing(game) for game in (*files.GAMES, "choice")}, "card": name, "no_card": why}))
+        print(json.dumps({"missing": {game: missing(game) for game in (*files.GAMES, "choice", "place")}, "card": name, "no_card": why}))
         return None
     if a.folder is None:
         from pyris.engine.quests import sources

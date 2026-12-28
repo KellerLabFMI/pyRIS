@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from dataclasses import replace
 from pathlib import Path
 
@@ -9,7 +10,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE, icon, set_kind
 
-from ...engine.quests import own
+from ...engine.quests import own, template
 from .. import theme
 
 LOOK_MS = 50
@@ -18,7 +19,10 @@ PARTS = {"images": ("Reading the images", "Your code opens the files: any format
          "propose": ("Proposing answers", "Your code, or your network, says what is proposed before somebody answers"),
          "train": ("Training the network", "Your code learns from the answers, with any kind of network. Then it has to propose as well")}
 KIND_TIPS = "Choose an answer: one of 2 to 9 for the whole image, for example asleep, awake\nPlace points: where something is, for example the paws\n" \
-            "Outline objects: which of the outlines are right, and what is missing, for example nuclei"
+            "Outline objects: which of the outlines are right, and what is missing, for example nuclei\n" \
+            "Place a template: a set of ROIs, for example a grid, is moved, turned and made larger as a whole until it fits"
+TEMPLATE_TIP = "The ROIs that are placed. Tables (.csv: name, x, y, size, shape), ROIs of ImageJ (.roi, .zip), label images (.tif, .png)\n" \
+               "or MATLAB (.mat: ROIs with the field indices). Their unit does not matter: whoever answers makes them as large as needed"
 
 
 def _lines(edit: QtWidgets.QPlainTextEdit) -> tuple:
@@ -70,19 +74,38 @@ class OwnDialog(QtWidgets.QDialog):
         cells.setLayout(theme.side_by_side((theme.form_field("What one of them is called", self.object), 2), (theme.form_field("Its size, about", self.size), 1)))
         cells.layout().setContentsMargins(0, 0, 0, 0)
         cells.layout().setAlignment(QtCore.Qt.AlignmentFlag.AlignTop)
+        self.rois: template.Template | None = quest.rois if quest else None  # place
+        self._reads: list | None = None  # of the thread that reads its file: empty, or what came of it
+        self.template = theme.PathEdit()
+        self.template.setPlaceholderText("File with the ROIs")
+        self.template.setAccessibleName("File with the ROIs")
+        self.template.setToolTip(TEMPLATE_TIP)
+        self.template.editingFinished.connect(self._read_template)
+        self.template_state = theme.Status()
+        of_template = QtWidgets.QVBoxLayout()
+        of_template.setSpacing(SIZE["gap"])
+        if quest is None:
+            of_template.addLayout(theme.folder_row(self.template, self._choose_template))
+        elif quest.kind == "place":
+            self.template_state.set("ok" if self.rois else "warning", f"{len(self.rois.names):,} ROIs. They stay as they are: the answers so far belong to them" if self.rois else
+                                    f"{own.TEMPLATE} is missing in the folder of this quest")
+        of_template.addWidget(self.template_state)
         self.of_kind = QtWidgets.QStackedWidget()
         self.of_kind.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed)
-        for w in (theme.form_field("Answers, one in each line", self.answers), theme.form_field("Points, one in each line", self.points), cells):
+        for w in (theme.form_field("Answers, one in each line", self.answers), theme.form_field("Points, one in each line", self.points), cells,
+                  theme.form_field("Template", of_template)):
             self.of_kind.addWidget(w)
         self.kind.currentIndexChanged.connect(self.of_kind.setCurrentIndex)
         form.addWidget(self.of_kind)
         self.in_folder, self.of_cameras = QtWidgets.QRadioButton("A folder"), QtWidgets.QRadioButton("The behaviour cameras of all setups")
+        self.of_widefield = QtWidgets.QRadioButton("Widefield recordings of all setups")
+        self.of_widefield.setToolTip("One image of each recording, the mean of some of its frames. It is made when the recording has ended")
         self.in_folder.setChecked(True)
-        self.in_folder.setToolTip("Images (.png, .jpg, .tif) or videos, also in folders within it. The images of one folder count as one recording,\n"
+        self.in_folder.setToolTip("Images (.png, .jpg, .tif), videos or widefield recordings (.wid), also in folders within it. The images of one folder count as one recording,\n"
                                   "so give each animal or each day its own. The folder has to be reached from all computers")
         both = QtWidgets.QHBoxLayout()
         both.setSpacing(2 * SIZE["gap"])
-        for b in (self.in_folder, self.of_cameras):
+        for b in (self.in_folder, self.of_cameras, self.of_widefield):
             both.addWidget(b)
         both.addStretch(1)
         form.addWidget(theme.form_field("Images from", both))
@@ -138,8 +161,10 @@ class OwnDialog(QtWidgets.QDialog):
         self.object.setText(q.object)
         self.size.setValue(round(q.size_px))
         cameras = q.images.lower() == own.CAMERAS
+        wide = q.images.lower() == own.WIDEFIELD
         self.of_cameras.setChecked(cameras)
-        self.folder.setText("" if cameras else q.images)
+        self.of_widefield.setChecked(wide)
+        self.folder.setText("" if cameras or wide else q.images)
         self.files.setText(q.files)
         for part, b in self.parts.items():
             b.setChecked(part in q.does)
@@ -159,6 +184,43 @@ class OwnDialog(QtWidgets.QDialog):
         if path:
             self.folder.setText(path)
 
+    def _choose_template(self) -> None:
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "File with the ROIs", self.template.text(), f"ROIs ({' '.join('*' + e for e in template.ENDINGS)})")
+        if path:
+            self.template.setText(path)
+            self._read_template()
+
+    def _read_template(self) -> None:
+        """In a thread: the file may be on a server."""
+        path, got = self.template.text().strip().strip('"'), []
+        self.rois, self._reads = None, got if path else None
+        if not path:
+            self.template_state.set("", "")
+            return
+
+        def read():
+            try:
+                got.append(template.read(path))
+            except ValueError as error:
+                got.append(str(error))
+        threading.Thread(target=read, name="template of a quest", daemon=True).start()
+        self.template_state.set("busy", "Reading the ROIs")
+        self._look_at_template(got)
+
+    def _look_at_template(self, got: list) -> None:
+        if got is not self._reads:  # another file was chosen meanwhile
+            return
+        if not got:
+            QtCore.QTimer.singleShot(LOOK_MS, self, lambda: self._look_at_template(got))
+            return
+        self._reads, one = None, got[0]
+        if isinstance(one, str):
+            self.template_state.set("warning", one)
+            return
+        self.rois, n = one, len(one.names)
+        marks = f", and to lay it right: {', '.join(name for name, _ in one.marks)}" if one.marks else ""
+        self.template_state.set("ok", f"{n:,} ROI{'s' * (n != 1)}{marks}")
+
     def _open_folder(self) -> None:
         q = self.saved or self.quest
         QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(own.folder_of(self.shelf.folder, q.game))))
@@ -167,13 +229,18 @@ class OwnDialog(QtWidgets.QDialog):
     def entered(self) -> own.Quest:
         """ValueError: what is missing."""
         kind = self.kind.currentData()
-        images = own.CAMERAS if self.of_cameras.isChecked() else self.folder.text().strip().strip('"')
+        images = own.CAMERAS if self.of_cameras.isChecked() else own.WIDEFIELD if self.of_widefield.isChecked() else self.folder.text().strip().strip('"')
         if self.in_folder.isChecked() and images and not Path(images).is_absolute():
             raise ValueError("The folder with the images needs its whole path")
         q = own.Quest(self.quest.game if self.quest else own.new_game(kind, self.name.text(), {*self.shelf.quests, *self.shelf.wrong}), self.name.text(), self.question.text(),
-                      self.help.text(), images=images, files=self.files.text() if self.parts["images"].isChecked() else "*", code=self.quest.code if self.quest else b"")
+                      self.help.text(), images=images, files=self.files.text() if self.parts["images"].isChecked() else "*",
+                      code=self.quest.code if self.quest else b"", template=self.quest.template if self.quest else b"")
         q = replace(q, **{"choice": {"choices": _lines(self.answers)}, "pose": {"points": _lines(self.points)},
-                          "cells": {"object": self.object.text(), "size_px": float(self.size.value())}}[kind])
+                          "cells": {"object": self.object.text(), "size_px": float(self.size.value())}, "place": {}}[kind])
+        if kind == "place" and self.quest is None:
+            if self.rois is None:
+                raise ValueError("The ROIs are still being read" if self._reads is not None else "Which ROIs are placed? Choose a file with them")
+            q = replace(q, template=template.to_bytes(self.rois))
         return own.checked(q)
 
     def _save(self) -> None:

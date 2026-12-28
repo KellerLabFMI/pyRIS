@@ -68,4 +68,4 @@ class Finished:
             from ...engine.quests.sources import Entries
             self._entries = Entries()
         for r in new:
-            self._entries.add(self.view or rig_name(self.engine.cfg), r["folder"], r["base"])
+            self._entries.add(self.view or rig_name(self.engine.cfg), r["folder"], r["base"], str(r.get("mouse") or ""))

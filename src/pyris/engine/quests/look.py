@@ -23,7 +23,8 @@ BURNT, UNBURNT = 0.9, 99.0  # a camera image: what is nearly as bright as its br
 MIDDLE = 0.35  # half of its pixels are at least so bright, from black to white, with a gamma
 COUNTS = 20  # it has at least so many grey levels from black to white: or the noise of a dark one would look like snow
 SIDE_WHITE = 99.3  # percentile that is white in the views from the side: the dendrite and its spines are bright, what is around them is dark
-GAMMA = {"spines": 0.5, "cells": 0.5, "pose": 0.4, "choice": 0.4}  # not lower
+VESSELS = 1.0, 99.5  # percentiles: black and white in the picture of the blood vessels
+GAMMA = {"spines": 0.5, "cells": 0.5, "pose": 0.4, "choice": 0.4, "place": 0.4}  # not lower
 
 
 def _bright(play: Play, k: int) -> tuple[float, float]:
@@ -60,7 +61,7 @@ def limits(play: Play) -> tuple[np.ndarray, float]:
     else:
         ends = np.array([np.percentile(picture, (DARKEST, BRIGHTEST)) for picture in q.image])
     ends[:, 1] = np.maximum(ends[:, 1], ends[:, 0] + 1e-6)
-    if play.pose or play.choice:
+    if play.pose or play.one:
         black, white = ends[0]
         rest = q.image[0][q.image[0] < BURNT * float(q.image[0].max())]
         if len(rest):
@@ -73,6 +74,20 @@ def limits(play: Play) -> tuple[np.ndarray, float]:
     bright, own = np.array([_bright(play, k) for k in range(len(ends))]).T - black
     white = np.clip(TIMES[q.like] * bright, LEAST * span, np.maximum(span, own))
     return np.stack([black, black + white], 1), _gamma(float((bright / white).min()), SHOWN[q.like], q.like)
+
+
+def vessels(image: np.ndarray) -> np.ndarray:
+    """[line, pixel] what differs from its near surroundings, in units of how much that is there: so hazy blood vessels are as clear as sharp ones, and it does
+    not matter how the light falls on the brain."""
+    from ..twophoton.register import prepare
+    return prepare(np.asarray(image, np.float32)[None])[0]
+
+
+def of_vessels(image: np.ndarray) -> np.ndarray:
+    """[line, pixel] the same on the common scale."""
+    fine = vessels(image)
+    low, high = np.percentile(fine, VESSELS)
+    return on_scale(fine[None], np.array([[low, max(high, low + 1e-6)]]))[0]
 
 
 def side_limits(above: np.ndarray, flat: bool, near: np.ndarray, depths: int) -> tuple[np.ndarray, np.ndarray]:

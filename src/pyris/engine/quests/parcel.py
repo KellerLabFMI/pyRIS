@@ -7,7 +7,7 @@
 Inside, the files lie as in the folder that all setups share (files.py), so tools/quests/trainer.py reads an opened one like any other.
 
 The zip leaves the lab. So it names no person, setup, recording, folder or computer: only the fields that a training needs are copied, and names are replaced by
-numbers. Which recordings a training keeps apart must not depend on that: a network would be tested with what it has learned from. Therefore the new name
+numbers. The template of a quest stays in the lab as well: where it lies is enough to learn from. Which recordings a training keeps apart must not depend on that: a network would be tested with what it has learned from. Therefore the new name
 of a recording says how the old one is sorted, and whether it is kept apart (networks.number).
 
 What comes back is not trusted: only files with names that we give are taken out, nothing in them is run, and a network is tried before anybody uses it.
@@ -45,8 +45,9 @@ SPARE = 2 ** 30  # bytes that stay free on the disk
 SAY_S = 1.0
 OLD_S = 24 * 3600.0
 # What a training may need. A field that is not here stays in the lab
-OF_QUESTION = ("game", "image", "kinds", "um", "aspect", "z_um", "marks", "places", "sure", "upright", "parts", "way", "title", "choices", "proposed", "across_px")
-OF_ANSWER = ("said", "marks", "left_out", "whole", "added", "how", "clicks", "places", "parts", "chosen", "spine_shapes", "seen", "at", "seconds")
+OF_QUESTION = ("game", "image", "kinds", "um", "aspect", "z_um", "marks", "places", "sure", "upright", "parts", "way", "title", "choices", "proposed", "across_px",
+               "placed")
+OF_ANSWER = ("said", "marks", "left_out", "whole", "added", "how", "clicks", "places", "parts", "chosen", "placed", "spine_shapes", "seen", "at", "seconds")
 OF_NETWORK = ("at", "answers", "images", "images_apart", "spines", "none", "cells", "parts", "choices", "before", "called", "better", "from")
 FOUND = ("right", "missed", "wrong", "close", "f1")
 _GAME = rf"(?:{'|'.join(files.GAMES)}|(?:{'|'.join(files.OWN)})-[A-Za-z0-9][\w-]*)"
@@ -64,7 +65,7 @@ class Nothing(ValueError):
 # ------------------------------------------------------------------ new names
 def _key(game: str, by_code: bool, setup: str, place: str) -> str:
     """As the training of this game calls a recording when it decides which ones are kept apart."""
-    return f"{setup}/{place}" if files.like(game) in ("choice", "cells") and not by_code else place
+    return f"{setup}/{place}" if files.like(game) in ("choice", "cells", "place") and not by_code else place
 
 
 def new_places(keys) -> dict[str, str]:
@@ -356,6 +357,10 @@ def check_network(game: str, file: Path, quest: own.Quest | None = None) -> None
             good = net.find(np.zeros((256, 320), np.uint8)).shape == (len(net.parts), 3)
             if quest is not None and not set(net.parts) <= set(quest.points):
                 raise ValueError(f"It finds other points: {', '.join(net.parts)}")
+        elif kind == "place":
+            from .placing import Network
+            net = Network(file, 2)
+            good = np.isfinite(net(np.zeros((64, 64), np.float32)).placed).all()
         else:
             from .choice import Network
             net = Network(file, 2)

@@ -105,6 +105,16 @@ def propose(image, network):
 
 '''
 
+# place a template
+PLACE = '''
+def propose(image, network):
+    """Where the template lies: the five numbers of pyris.engine.quests.template, or None. network: the file that the training has made last; None: there is none yet."""
+    from pyris.engine.quests.placing import Network
+    found = Network(network)(image) if network else None  # as pyRIS does it by itself
+    return found.placed if found and found.good else None
+
+'''
+
 TRAIN = '''
 def train(labels, old, new, say):
     """labels: folder with the questions and answers; old: the network that is in use, or None; new: folder for the new one, network.onnx. It may have any
@@ -120,7 +130,8 @@ def train(labels, old, new, say):
     return {"network": "network.onnx", "old": {"right": 0, "missed": 0, "wrong": 0}, "new": {"right": 0, "missed": 0, "wrong": 0}}
 '''
 WHAT = {"pose": "parts, the names of the points; places, their (line, pixel); said, files.YES for those that can be seen",
-        "cells": "marks, the numbered outlines; whole, True if nothing is missing; left_out, where the person could not tell"}
+        "cells": "marks, the numbered outlines; whole, True if nothing is missing; left_out, where the person could not tell",
+        "place": "placed, the five numbers that say where the template lies (pyris.engine.quests.template); empty if the person could not tell"}
 PARTS = ("images", "propose", "train")
 
 
@@ -131,7 +142,7 @@ def code_template(kind: str, title: str, parts=PARTS, point: str = "point") -> s
     if "images" in parts:
         out += IMAGES.replace("CHOICES", ', "choices": ["yes", "no"]' if kind == "choice" else "")
     if "propose" in parts:
-        out += {"choice": SMALL + CHOICE if "train" in parts else CHOICE_ALONE, "pose": POSE.replace("POINT", point), "cells": CELLS}[kind]
+        out += {"choice": SMALL + CHOICE if "train" in parts else CHOICE_ALONE, "pose": POSE.replace("POINT", point), "cells": CELLS, "place": PLACE}[kind]
     if "train" in parts:
         out += TRAIN_CHOICE if kind == "choice" else TRAIN.replace("WHAT", WHAT[kind])
     return out.rstrip("\n") + "\n"

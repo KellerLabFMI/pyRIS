@@ -26,17 +26,22 @@ SAY_S = 3.0  # between two reports of how far it is
 SIZE = 224  # pixels of a side that the network gets
 
 
-def prepared(image: np.ndarray) -> np.ndarray:
-    """[line, pixel] as the network gets it, in the training as well: SIZE x SIZE, 0 to 1, the whole image in the middle and black beside it."""
+def shape_in(shape, size: int) -> list[int]:
+    """Lines and pixels of an image that was made as large as fits into so many pixels."""
+    return [max(1, min(size, round(n * size / max(shape)))) for n in shape]
+
+
+def prepared(image: np.ndarray, size: int = SIZE, around: int = 0) -> np.ndarray:
+    """[line, pixel] as the network gets it, in the training as well: size x size, 0 to 1, the whole image in the middle and black beside it, and `around` it."""
     a = np.asarray(image, np.float32)
     low, high = np.percentile(a, (0.5, 99.8))
     a = np.clip((a - low) / max(float(high - low), 1e-6), 0, 1)
-    by = SIZE / max(a.shape)
+    by = size / max(a.shape)
     if by < 1:  # else fine patterns would become coarse ones that are not there
         a = ndimage.gaussian_filter(a, 0.4 / by)
-    shape = [max(1, min(SIZE, round(n * by))) for n in a.shape]
+    shape, whole = shape_in(a.shape, size), size + 2 * around
     at = np.meshgrid(*((np.arange(m) + 0.5) * n / m - 0.5 for n, m in zip(a.shape, shape)), indexing="ij")
-    out, first = np.zeros((SIZE, SIZE), np.float32), [(SIZE - m) // 2 for m in shape]
+    out, first = np.zeros((whole, whole), np.float32), [(whole - m) // 2 for m in shape]
     out[tuple(slice(f, f + m) for f, m in zip(first, shape))] = ndimage.map_coordinates(a, at, order=1, mode="nearest")
     return out
 

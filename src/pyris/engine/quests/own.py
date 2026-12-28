@@ -1,10 +1,15 @@
 """Quests that a lab has described itself, each in a folder of its own in the folder that all setups share:
 
   <folder>/own/<game>/quest.yaml    what is asked, and where the images are. The form in pyRIS writes it; it can be changed by hand as well
+  <folder>/own/<game>/template.json only for "Place a template": the ROIs that are placed (template.py), written once by the form
   <folder>/own/<game>/quest.py      only if the lab wants code of its own: from which files the images come, what is proposed, how the network is trained
 
-The name of the game says which kind it is: choice-<name> (one of several answers for the whole image), pose-<name> (points, as in Say cheese) or cells-<name>
-(outlines, as in "Ring any cells?"). So its questions, answers and networks lie beside those of the other games, and whoever reads them needs no list.
+The name of the game says which kind it is: choice-<name> (one of several answers for the whole image), pose-<name> (points, as in Say cheese), cells-<name>
+(outlines, as in "Ring any cells?") or place-<name> (a set of ROIs that is moved, turned and made larger as a whole). So its questions, answers and networks lie beside those of the other games, and whoever reads them needs no list.
+
+A quest can also come with the private settings of the lab (lab-config, config.private_folder): there <private>/quests/<game>/quest.yaml says the same, and for "Place a
+template" `template` names a file with the ROIs, seen from the private folder. The first pyRIS that finds it copies it into the shared folder (`bring`). From then on
+that copy counts, because the answers belong to it.
 
 Code runs with the rights of the user. It is never loaded into the program that records, only into the process that makes questions (making.py) and into the
 one that trains (tools/quests/trainer.py), which both end as soon as something is recorded. And only if somebody has allowed exactly this code on this
@@ -28,16 +33,18 @@ import yaml
 
 from .. import helpers
 from ..behaviour.labels import part_name
-from ..config import REPO_ROOT
+from ..config import REPO_ROOT, private_folder
 from ..savefile import write_bytes
-from . import files
+from . import files, template
 from .own_template import PARTS, code_template
 
-FOLDER, ABOUT, CODE = "own", "quest.yaml", "quest.py"
+FOLDER, ABOUT, CODE, TEMPLATE = "own", "quest.yaml", "quest.py", "template.json"
 ALLOWED = REPO_ROOT / "data" / "quest_code.json"  # on this computer: {sha256 of the code: {game, at}}
-KINDS = {"choice": "Choose an answer", "pose": "Place points", "cells": "Outline objects"}
+KINDS = {"choice": "Choose an answer", "pose": "Place points", "cells": "Outline objects", "place": "Place a template"}
 MOST_CHOICES, MOST_POINTS = 9, 32  # the keys 1 to 9
 CAMERAS = "behaviour cameras"  # as `images`: the videos of all setups, as in Say cheese
+WIDEFIELD = "widefield recordings"  # the same: one image of each widefield recording of all setups
+BROUGHT = "quests"  # folder in the private settings of the lab
 MAY_DO = PARTS  # functions that pyRIS calls, if quest.py has them
 
 
@@ -51,9 +58,10 @@ class Quest:
     points: tuple = ()  # pose
     object: str = "object"  # cells: what one is called
     size_px: float = 0.0  # cells: how large one is about, in pixels of the image. 0: not known
-    images: str = ""  # a folder, or CAMERAS
+    images: str = ""  # a folder, CAMERAS or WIDEFIELD
     files: str = "*"  # which files in it, if the code has images()
     code: bytes = b""  # of quest.py
+    template: bytes = b""  # place: of template.json. Empty on a computer that only trains: it never gets there (parcel.py)
 
     @property
     def kind(self) -> str:
@@ -65,8 +73,13 @@ class Quest:
         return functions(self.code) if self.code else frozenset()
 
     @property
+    def rois(self) -> template.Template | None:
+        return template.from_bytes(self.template) if self.template else None
+
+    @property
     def about(self) -> str:
-        what = {"choice": ", ".join(self.choices), "pose": ", ".join(p.replace("_", " ") for p in self.points), "cells": f"The outline of each {self.object}"}[self.kind]
+        what = {"choice": ", ".join(self.choices), "pose": ", ".join(p.replace("_", " ") for p in self.points), "cells": f"The outline of each {self.object}",
+                "place": f"Where {len(self.rois.names):,} ROIs lie" if self.template else "Where a template lies"}[self.kind]
         return what if len(what) <= 70 else what[:67].rstrip(", ") + " ..."
 
 
@@ -110,7 +123,7 @@ def checked(q: Quest) -> Quest:
     return q
 
 
-def from_text(game: str, text: str, code: bytes = b"") -> Quest:
+def from_text(game: str, text: str, code: bytes = b"", rois: bytes = b"") -> Quest:
     """ValueError: what is wrong with it."""
     try:
         got = yaml.safe_load(text)
@@ -118,16 +131,18 @@ def from_text(game: str, text: str, code: bytes = b"") -> Quest:
         raise ValueError(f"{ABOUT} cannot be read: {' '.join(str(error).split())}") from None
     if not isinstance(got, dict):
         raise ValueError(f"{ABOUT} is empty")
-    if unknown := set(got) - set(Quest.__dataclass_fields__) | set(got) & {"game", "code"}:
+    if unknown := set(got) - set(Quest.__dataclass_fields__) | set(got) & {"game", "code", "template"}:
         raise ValueError(f"{ABOUT}: {', '.join(sorted(map(str, unknown)))} is not known")
     try:
         size = float(got.get("size_px") or 0)
     except (TypeError, ValueError):
         raise ValueError("size_px is a number of pixels") from None
     texts = {k: str(got[k]) for k in ("title", "question", "help", "object", "images", "files") if got.get(k) is not None}
-    q = checked(Quest(game, **{"title": "", **texts}, choices=_texts(got.get("choices")), points=_texts(got.get("points")), size_px=size, code=code))
+    q = checked(Quest(game, **{"title": "", **texts}, choices=_texts(got.get("choices")), points=_texts(got.get("points")), size_px=size, code=code, template=rois))
     if code:
         functions(code)
+    if rois:
+        template.from_bytes(rois)
     return q
 
 
@@ -144,20 +159,21 @@ def as_text(q: Quest) -> str:
         out += ["# The points that are asked for in each image", line("points", list(q.points)), ""]
     if q.kind == "cells":
         out += ["# What one of them is called, and how large it is about, in pixels of the image. 0: not known", line("object", q.object), line("size_px", q.size_px), ""]
-    out += [f"# A folder with images (.png, .jpg, .tif) or videos, three levels deep; or: {CAMERAS}", line("images", q.images), "",
+    out += [f"# A folder with images (.png, .jpg, .tif) or videos, or widefield recordings (.wid), three levels deep; or: {CAMERAS}; or: {WIDEFIELD}", line("images", q.images), "",
             f"# Only if {CODE} has the function images(): which files it gets, for example \"*.npy\"", line("files", q.files), ""]
     return "\n".join(out)
 
 
 def read(shared, game: str) -> Quest:
     """ValueError: what is wrong with it. OSError: it is not there."""
-    folder = folder_of(shared, game)
+    folder, more = folder_of(shared, game), []
     text = (folder / ABOUT).read_text(encoding="utf-8-sig")
-    try:
-        code = (folder / CODE).read_bytes()
-    except FileNotFoundError:
-        code = b""
-    return from_text(game, text, code)
+    for name in (CODE, TEMPLATE):
+        try:
+            more.append((folder / name).read_bytes())
+        except FileNotFoundError:
+            more.append(b"")
+    return from_text(game, text, *more)
 
 
 def all_of(shared) -> tuple[dict[str, Quest], dict[str, str]]:
@@ -177,6 +193,41 @@ def all_of(shared) -> tuple[dict[str, Quest], dict[str, str]]:
     return good, bad
 
 
+def bring(shared, private=None) -> dict[str, str]:
+    """Copies the quests that come with the private settings into the shared folder, if they are not there yet. {folder: what is wrong with it}"""
+    private, bad = Path(private or private_folder()), {}
+    try:
+        there = sorted(p for p in (private / BROUGHT).iterdir() if p.is_dir())
+    except OSError:  # there are none
+        return bad
+    for folder in there:
+        if folder_of(shared, folder.name).exists():
+            continue
+        try:
+            write(shared, _brought(private, folder), new=True)
+        except FileNotFoundError as error:
+            bad[folder.name] = f"{Path(error.filename or ABOUT).name} is missing in the private settings"
+        except ValueError as error:
+            bad[folder.name] = str(error)
+    return bad
+
+
+def _brought(private: Path, folder: Path) -> Quest:
+    text, code = (folder / ABOUT).read_text(encoding="utf-8-sig"), folder / CODE
+    try:
+        got = yaml.safe_load(text)
+    except yaml.YAMLError as error:
+        raise ValueError(f"{ABOUT} cannot be read: {' '.join(str(error).split())}") from None
+    rois = b""
+    if isinstance(got, dict) and "template" in got:
+        file = (private / str(got.pop("template"))).resolve()
+        if not file.is_relative_to(private.resolve()):
+            raise ValueError("template names a file outside of the private settings")
+        rois = template.to_bytes(template.read(file))
+        text = yaml.safe_dump(got, allow_unicode=True)
+    return from_text(folder.name, text, code.read_bytes() if code.exists() else b"", rois)
+
+
 def new_game(kind: str, title: str, taken=()) -> str:
     """The name of its folder."""
     name = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:30].strip("-") or "quest"
@@ -194,8 +245,10 @@ def write(shared, q: Quest, new: bool, code=()) -> Quest:
     folder = folder_of(shared, q.game)
     if new and folder.exists():
         raise ValueError(f"There is a quest {q.game} already")
-    if code and not (folder / CODE).exists():
-        write_bytes(folder / CODE, code_template(q.kind, q.title, code, *q.points[:1]).encode())
+    if q.template and not (folder / TEMPLATE).exists():  # it stays as it is: the answers so far belong to it
+        write_bytes(folder / TEMPLATE, q.template)
+    if (code or new and q.code) and not (folder / CODE).exists():
+        write_bytes(folder / CODE, q.code or code_template(q.kind, q.title, code, *q.points[:1]).encode())
     write_bytes(folder / ABOUT, as_text(q).encode())  # it comes last: from then on it is a quest
     return read(shared, q.game)
 
@@ -245,8 +298,9 @@ class Shelf:
     """The quests of the lab, as they were found the last time. A thread looks and writes: a server that does not answer holds no window. Never while something
     is recorded."""
 
-    def __init__(self, folder, rests=helpers.recording):
-        self.folder, self.rests = folder, rests
+    def __init__(self, folder, rests=helpers.recording, private=None):
+        """private: folder with the private settings, None: that of this computer."""
+        self.folder, self.rests, self.private = folder, rests, private
         self.quests: dict[str, Quest] = {}
         self.wrong: dict[str, str] = {}
         self.error = ""  # why the last quest could not be written
@@ -280,7 +334,10 @@ class Shelf:
         while True:
             self._again = False
             try:
-                found = all_of(self.folder)
+                Path(self.folder).stat()  # not made here: a server that is away for a moment would look like a new folder
+                bad = bring(self.folder, self.private)
+                good, wrong = all_of(self.folder)
+                found = good, {**bad, **wrong}
             except OSError:  # those that were found before stay; the page says it as soon as one is chosen
                 return
             if found != (self.quests, self.wrong):
