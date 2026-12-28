@@ -102,7 +102,8 @@ class PhasePanel(theme.Panel):
 
     def _measure(self):
         try:
-            self.line.setValue(self.engine.line_offset_from(self.images()))
+            apart = self.watch.apart  # while the notice is there: from 15 images, so it is more exact than from the one on the screen
+            self.line.setValue(self.engine.line_offset_from(self.images()) if apart is None else self.engine.line_offset_for(apart))
         except Exception as error:
             self.problem(str(error))
 

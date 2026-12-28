@@ -58,7 +58,7 @@ The first scan turns the resonant scanner on, and it stays on until the program 
 each session: the offset can change between recordings, although no setting was changed.
 
 - **During live view** pyRIS compares the lines about every 10 s. If they are more than half a pixel apart twice in a row, the block says so: press
-  *Measure phase*. Nothing is changed by itself, and nothing is compared during a recording, with line averaging, or if the images show too little.
+  *Measure phase*, which then uses what was found in these images. Nothing is changed by itself, and nothing is compared during a recording, with line averaging, or if the images show too little.
 - **Files that are already recorded:** the Data viewer measures one shift for the whole recording, to a part of a pixel, and shows the lines of both
   directions in line. *Straight lines* above the images says by how many pixels they were apart; without its tick the images are shown as recorded. This is for the
   screen only: the file, the traces and what is computed from the file (ROIs of cells, 3D views) stay as recorded. Nothing is moved if the lines fit, if

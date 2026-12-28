@@ -1002,8 +1002,12 @@ class TwoPhotonEngine(StartsUp):
                                "Off, press Measure phase, and set it again.")
         first = int(self.cfg["scan"]["flyback_lines"])
         shift, sure = max((line_shift(a, first) for a in images), key=lambda x: x[1], default=(0.0, 0.0))
-        if sure < 0.25:
+        if sure < 0.2:
             raise RuntimeError("The images show too little to measure the phase offset. Go to bright cells or average more frames.")
+        return self.line_offset_for(shift)
+
+    def line_offset_for(self, shift: float) -> int:
+        """The offset at which lines fit that are now so many pixels apart."""
         # one sample more moves the lines of one direction to the left and those of the other to the right
         return int(self.cfg["acquisition"]["line_offset"]) + round(shift * float(self.cfg["digitizer"]["samples_per_pixel"]) / 2)
 

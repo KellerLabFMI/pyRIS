@@ -254,7 +254,7 @@ def test_the_same_image_counts_once_and_there_is_a_pause():
     assert w._before == pytest.approx(1.8, abs=0.1) and w.apart is None  # the second one comes a minute later
 
 
-def test_notice_in_live_view(tmp_path):
+def test_notice_in_live_view(tmp_path, monkeypatch):
     from pyris.gui.twophoton.window import TwoPhotonWindow
     _, until = app_and_until()
     e = TwoPhotonEngine(setup(tmp_path))
@@ -270,7 +270,9 @@ def test_notice_in_live_view(tmp_path):
         until(lambda: not p.moved.isHidden())
         assert "pixels apart. Press Measure phase." in p.moved.text()
         assert threading.current_thread() is not p.watch._thread
-        p.auto.click()
+        with monkeypatch.context() as patch:
+            patch.setattr(p, "images", lambda: [])  # it takes what the notice says, also if one image alone is too faint
+            p.auto.click()
         assert abs(e.cfg["acquisition"]["line_offset"] - 6) <= 1
         until(lambda: p.moved.isHidden())
         until(lambda: p.watch._before is None and p.watch._thread is not None and not p.watch._thread.is_alive())
