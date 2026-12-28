@@ -407,16 +407,26 @@ Networks for points work in the [behaviour camera](behaviour-camera.md), and tho
 
 A template is a set of ROIs, for example a grid. It is placed as a whole: nobody has to draw each ROI on each image.
 
-**The file with the ROIs** is chosen once, in the form. Its unit does not matter, because the template is made larger or smaller on the image anyway.
+**The ROIs** are chosen once, in the form:
+
+- *Ready-made*: a grid over the whole cortex (818 squares), a round window, 14 regions, 30 EEG electrodes, and rings around these electrodes. Files in the folder `roi_templates` of your
+  [private settings](setups-and-devices.md#private-settings) are in the same list.
+- *Make one*: a grid, rings around places, or drawn on one of your recordings, [in a window](#make-a-template).
+- A file of your own:
 
 | File | What is in it |
 |---|---|
+| `.svg` | [a drawing](#a-drawing-from-another-program), for example from Inkscape or Illustrator |
+| `.yaml` | a template that was made with *Make one* |
 | `.csv` | the columns `name, x, y, size, shape`, one line for each ROI, y downwards. `shape` is `square`, `circle` or `point`. Or a table for the window [*Brain areas*](widefield.md), as it is |
 | `.mat` | a list of ROIs with `indices` (MATLAB's numbers of the pixels) and names |
 | `.roi`, `.zip` | ROIs of ImageJ |
 | `.tif`, `.png` | a label image: 0 is nothing, and each other number is one ROI |
 
 A `point`, for example bregma, is no ROI. It is shown with its name, and helps to put the template at the right place.
+
+**Its real size is optional.** Enter how long the longer side of the template is (mm), and how large a pixel of the images is on the brain (µm): then the template begins at its real size on
+each image. Without them it begins as large as fits. It can always be made larger or smaller by hand.
 
 | What you do | With the mouse | With the keys |
 |---|---|---|
@@ -434,6 +444,31 @@ A `point`, for example bregma, is no ROI. It is shown with its name, and helps t
   At least 10 images are needed, better from many animals.
 - The ROIs of a quest cannot be changed later, because the answers belong to them. Make a new quest for another template.
 - **The template stays in your shared folder.** It does not go into the zip for [a training on another computer](#train-on-another-computer).
+
+#### Make a template
+
+*Make one* opens a window with three ways on the left. A template may use several of them.
+
+- **Grid:** width, height, size of a ROI and gap. It fills a rectangle or a round area. Click a ROI to take it out, or drag over several: so a grid gets the form of whatever it lies on, and
+  keeps it when you change the size of the ROIs. `L3 row 2` is the third column to the left of the middle, second row from the top; `R3 row 2` is its partner on the right.
+- **Places:** one line for each place, `name, right, up`, also pasted from a table. A hole makes a ring, and *Parts* cuts each one into pieces.
+- **Draw:** freehand, polygon, rectangle or circle, and a list with the names.
+  - *Recording* puts the mean image of one of your recordings behind it, with its contrast and *Vessels*. With the size of a pixel, all that you draw has its real size.
+  - *Reference* puts a picture over it that you want to trace, for example a map. Move it with the mouse, make it larger with the wheel, turn it with Shift and the wheel.
+  - How much you see of each of them is set below. Neither is saved with the template, so it can be shared.
+- **Marks**, for example bregma, are entered in the same way as places, or clicked under *Draw*.
+
+It is saved as a small text file (`.yaml`), which can be opened and changed again, or given to another lab. A quest keeps the ROIs with which it was made.
+
+#### A drawing from another program
+
+pyRIS takes a drawing (`.svg`) if your areas are neither squares nor circles.
+
+- Each **closed shape** is one ROI. Its name is that of the object in the drawing (the label in Inkscape, the name of the layer entry in Illustrator).
+- A small shape called `lambda`, `bregma` or `point ...` is a **mark** at its middle.
+- Open lines, text, pictures and hidden objects are left out. So is a rectangle behind everything.
+- Copies that are only links to another shape (clones, symbols) have to be made shapes first; pyRIS says so.
+- The drawing has no real size for pyRIS. Enter it in the form, if you know it.
 
 ### Widefield recordings
 

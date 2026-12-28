@@ -43,7 +43,7 @@ KINDS = (
     ("Networks", ("models",), "For cells, spines and body parts"),
     ("Settings and calibrations", ("rigs", "devices", "data/lab-config", "data/shared", "data/viewer"), "Of the setups, and the copy of lab-config"),
     ("Template head", ("data/heads",), "For the brain in 3D of recordings of people. Can be loaded again"),
-    ("The program", (".venv", ".git", ".github", "src", "tests", "tools", "docs", "quests"), "With Python, its packages and its history in git"),
+    ("The program", (".venv", ".git", ".github", "src", "tests", "tools", "docs", "quests", "roi_templates"), "With Python, its packages and its history in git"),
     ("Recordings and other files", ("data", ""), "Movies whose save folder is in the pyRIS folder, and all that has no line here"),
 )
 PROGRAM, MOVIES_IN = KINDS[-2][0], KINDS[-1][0]

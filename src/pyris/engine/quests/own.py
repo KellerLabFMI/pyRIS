@@ -58,6 +58,7 @@ class Quest:
     points: tuple = ()  # pose
     object: str = "object"  # cells: what one is called
     size_px: float = 0.0  # cells: how large one is about, in pixels of the image. 0: not known
+    px_um: float = 0.0  # place: how large a pixel of the images is on the brain, so that the template begins at its real size. 0: not known
     images: str = ""  # a folder, CAMERAS or WIDEFIELD
     files: str = "*"  # which files in it, if the code has images()
     code: bytes = b""  # of quest.py
@@ -118,6 +119,8 @@ def checked(q: Quest) -> Quest:
             raise ValueError("Two points have the same name")
     if not 0 <= q.size_px <= 10_000:
         raise ValueError("The size of an object is a number of pixels")
+    if not 0 <= q.px_um <= 10_000:
+        raise ValueError("The size of a pixel is a number of µm")
     if not q.images:
         raise ValueError("Where are the images? Choose a folder")
     return q
@@ -134,11 +137,11 @@ def from_text(game: str, text: str, code: bytes = b"", rois: bytes = b"") -> Que
     if unknown := set(got) - set(Quest.__dataclass_fields__) | set(got) & {"game", "code", "template"}:
         raise ValueError(f"{ABOUT}: {', '.join(sorted(map(str, unknown)))} is not known")
     try:
-        size = float(got.get("size_px") or 0)
+        size, px = (float(got.get(k) or 0) for k in ("size_px", "px_um"))
     except (TypeError, ValueError):
-        raise ValueError("size_px is a number of pixels") from None
+        raise ValueError("size_px is a number of pixels, and px_um one of µm") from None
     texts = {k: str(got[k]) for k in ("title", "question", "help", "object", "images", "files") if got.get(k) is not None}
-    q = checked(Quest(game, **{"title": "", **texts}, choices=_texts(got.get("choices")), points=_texts(got.get("points")), size_px=size, code=code, template=rois))
+    q = checked(Quest(game, **{"title": "", **texts}, choices=_texts(got.get("choices")), points=_texts(got.get("points")), size_px=size, px_um=px, code=code, template=rois))
     if code:
         functions(code)
     if rois:
@@ -159,6 +162,8 @@ def as_text(q: Quest) -> str:
         out += ["# The points that are asked for in each image", line("points", list(q.points)), ""]
     if q.kind == "cells":
         out += ["# What one of them is called, and how large it is about, in pixels of the image. 0: not known", line("object", q.object), line("size_px", q.size_px), ""]
+    if q.kind == "place":
+        out += ["# How many µm a pixel of the images is, so that the template begins at its real size. 0: not known", line("px_um", q.px_um), ""]
     out += [f"# A folder with images (.png, .jpg, .tif) or videos, or widefield recordings (.wid), three levels deep; or: {CAMERAS}; or: {WIDEFIELD}", line("images", q.images), "",
             f"# Only if {CODE} has the function images(): which files it gets, for example \"*.npy\"", line("files", q.files), ""]
     return "\n".join(out)
