@@ -399,6 +399,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.lines_box = QtWidgets.QCheckBox("Straight lines")
         self.lines_box.setChecked(True)
         self.lines_box.toggled.connect(self._straight_lines)
+        self.lines_box.setToolTip("Puts the lines of both scan directions in line, only on screen")
         self.lines_box.hide()
         self.player.show_straight_lines(True)
         return [self.lines_box, self.straight_btn, theme.label("Average"), self.average, theme.label("Images"), self.show_images]
@@ -418,14 +419,13 @@ class PlaybackPage(QtWidgets.QWidget):
             tip = "Not measured yet."
         elif found.px:
             text += f" ({abs(found.px):.1f} px)"
-            tip = f"In this recording every second line lies {abs(found.px):.1f} pixels beside its neighbours, because the phase offset was not right."
+            tip = f"Every second line lies {abs(found.px):.1f} pixels beside its neighbours: the phase offset was not right."
         elif found.clear:
-            tip = "The lines of this recording fit: nothing is moved."
+            tip = "The lines fit: nothing is moved."
         else:
-            tip = "The images show too little to compare the lines, or the shift changed during the recording: nothing is moved."
+            tip = "Nothing is moved: the images show too little, or the shift changed meanwhile."
         self.lines_box.setText(text)
-        self.lines_box.setToolTip(f"Puts the lines of both scan directions in line, only on screen. {tip}\nThe file, the traces and what is computed "
-                                  "from the file stay as recorded.")
+        self.lines_box.setToolTip(f"Puts the lines of both scan directions in line, only on screen. {tip}\nFile and traces stay as recorded.")
 
     # ---- without the distortion of a MEMS mirror
     def _straighten(self, draw: bool = True) -> None:

@@ -212,6 +212,7 @@ def test_tick_box_of_the_data_viewer(tmp_path, off_by_three):
         assert page.lines_box.isVisible() and page.lines_box.isEnabled()
         px = abs(e.player.line_shift.px)
         assert page.lines_box.text() == f"Straight lines ({px:.1f} px)" and f"{px:.1f} pixels beside" in page.lines_box.toolTip()
+        assert len(page.lines_box.toolTip()) <= 200
         page.lines_box.click()
         assert not e.player._lines
     finally:

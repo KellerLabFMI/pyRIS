@@ -61,9 +61,8 @@ class PhasePanel(theme.Panel):
                          f"{int(engine.cfg['digitizer']['samples_per_pixel'])} samples are one pixel. It is added to the start "
                          "delay of the setup. Not during a recording.")
         self.auto = QtWidgets.QPushButton("Measure phase")
-        self.auto.setToolTip("Measure the phase offset between the two scan directions in the live images and use it. Needs cells in view. "
-                             "Do it at the start of each session: it can change between recordings. During live view pyRIS looks about every 10 s "
-                             "and says when it has.")
+        self.auto.setToolTip("Measures the phase offset in the live images and uses it. Needs cells in view. Do it at the start of each session: it can change. "
+                             "During live view pyRIS says when it has.")
         self.auto.clicked.connect(self._measure)
         v.addLayout(theme.side_by_side((theme.form_field("Phase offset (Line)", self.line), 2),
                                        (theme.form_field("From the live image", self.auto), 1)))
