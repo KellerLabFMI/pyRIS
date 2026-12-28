@@ -581,6 +581,7 @@ class ProfileDialog(QtWidgets.QDialog):
         d.deleteLater()
         if not saved:
             return
+        self.lab.set(*lab_shared.state())  # an admin may have to sign what was entered
         self.rigs[name] = rigs_mod.rigs()[name]
         self._fill_rooms(name)
 

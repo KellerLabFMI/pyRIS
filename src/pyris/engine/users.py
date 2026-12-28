@@ -292,20 +292,7 @@ class Sync:
                 hidden.add(user.name)
         return out
 
-    @staticmethod
-    def _may_write(file: Path) -> bool:
-        """Opened for writing and closed again: nothing is changed, and no other file is made."""
-        for wait in (0.3, 0):
-            try:
-                open(file, "r+b").close()
-                return True
-            except PermissionError as error:
-                if getattr(error, "winerror", 0) in (32, 33):  # another program has it open at this moment
-                    return True
-                time.sleep(wait)
-            except OSError:
-                return True  # it has just gone, or the NAS has: that is noticed elsewhere
-        return False
+    _may_write = staticmethod(rights.may_write)
 
     def _ask(self, there: dict) -> None:
         """Which users on the NAS may this Windows account only read? Asked once, and again as long as it is so."""

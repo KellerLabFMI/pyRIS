@@ -171,6 +171,8 @@ pyRIS holds nothing that could not be public. What belongs to the lab is in the 
 - Enter everything in the common folder, never in the copy. A change counts from the next start of pyRIS on, never during a recording.
 - `LAB_CONFIG` comes before the chosen folder, and that before a clone beside pyRIS.
 
+**Only for admins, if the lab wants it:** pyRIS can be told to use only a lab-config that an [admin has signed](signed-lab-config.md). This is off by default.
+
 **A lab without one:** choose a folder there and press *Make a template here*. It gets a README that says what belongs where, `lab.yaml`, and a file for each
 computer with examples behind a `#`. Existing files are never changed. A file counts as missing until its line `template: true` is deleted.
 
