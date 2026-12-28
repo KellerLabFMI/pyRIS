@@ -177,7 +177,7 @@ TIPS = {
     "mems.fast_filter": "The amplifier smooths the fast axis; this counter gives the clock for it, for example ctr0",
     "mems.slow_filter": "The amplifier smooths the slow axis; this counter gives the clock for it, for example ctr1",
     "piezo.um_per_v": "How far the piezo moves the objective for one volt. Measure it: the sheet has it for the whole range, and the controller may have another one",
-    "piezo.more_volts": "Look at the objective, with nothing under it, while you raise the offset of the piezo. Find focus does not move the piezo before this is entered",
+    "piezo.more_volts": "Look at the objective, with nothing under it, while you raise the offset. With this and the µm per volt the piezo counts against the travel of fine z; Find focus needs both",
     "piezo.limit_v": "Voltages outside these two are refused, so that the piezo is not damaged",
     "piezo.retrace_lines": "The lines that the piezo gets to reach the next depth. Fewer is faster, but the first lines may be at a wrong depth",
     "lens.resource": "The name of the USB interface in NI MAX by which the lens is set",

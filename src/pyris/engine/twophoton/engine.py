@@ -41,7 +41,7 @@ from ..shutdown import Checklist, NotUsed, end_process, files_told, wait_for
 from ..startup import StartsUp
 from ..savefile import replace as replace_file
 from ..triggers.quick import Quick
-from . import beam, flicker, fret, lens, slm
+from . import beam, flicker, fret, lens, piezo, slm
 from .acquisition import Acquisition, plan_acquisition
 from .binfile import ini_values, scan_block, write_frames_csv
 from .devices import AXES, LOCKED, NOT_TAKEN, WORLD, check_light, depth_um, locked, measured_nm, mw_at, pulse_nj, reaches_focus, shutter_words
@@ -76,7 +76,7 @@ NAMES = {"scanner": "Scanner", "digitizer": "Digitizer", "detector": "PMTs", "im
 
 @commands(but=("poll", "read_leader", "latest_frame", "device_state", "power_mw", "pulse_nj", "focus_nj", "opto_pulses", "light_state", "position",
                "shown_position", "way_to", "plan", "roi_from_drawing", "update_display", "set_registered", "set_corrected", "change_correction", "regions_now", "bytes_of",
-               "outputs", "wave_limits", "check_depths", "check_channels", "check_space", "still_needs", "need_stage_control", "finished_files", "wait_ready", "wait_idle"))
+               "outputs", "wave_limits", "check_depths", "check_piezo", "piezo_not_counted", "check_channels", "check_space", "still_needs", "need_stage_control", "finished_files", "wait_ready", "wait_idle"))
 class TwoPhotonEngine(StartsUp):
     FOCUS_ROOM = 1.1  # so much more than the limit at the focus is left on while the stage moves: its position is an estimate, too
     DRIFT_EVERY_S = 0.5  # at most so often the ROIs are told where the animal is
@@ -116,6 +116,7 @@ class TwoPhotonEngine(StartsUp):
         set_timing(cfg)
         self.resonant = cfg["scan"]["mirrors"] == RESONANT
         cfg.update(_surface_um=None, _z_um=None, _piezo_from_v=None)  # here from the start: the devices copy cfg in their threads, so no key may come later
+        self._piezo_volts = ()  # of the last scan
         folder = Path(cfg["_path"]).parent if cfg.get("_path") else None
         self.map = StageMap()
         self._no_map = ""
@@ -965,6 +966,7 @@ class TwoPhotonEngine(StartsUp):
         try:
             scan = make_plan(self.cfg)
             waveforms_of(self.cfg, scan)
+            self.check_piezo(piezo.volts_of(scan))
             if scan.planes_um and "z_fine" in self.position():
                 lens.check_planes(self.cfg, scan, self.position()["z_fine"])
         except ValueError as error:
@@ -980,6 +982,28 @@ class TwoPhotonEngine(StartsUp):
                 plan.errors += [f"Opto stimulation, {e}" for e in errors]
                 plan.warnings += warnings
         return scan, plan
+
+    def check_piezo(self, volts) -> None:
+        """ValueError if the piezo would bring the objective deeper than the stage may go."""
+        stage = self.links["stage"].driver if "stage" in self.links else None
+        piezo.check(self.cfg, self.position() if stage is not None else {}, stage.d["axes"].get("z_fine") if stage is not None else None, volts)
+
+    def piezo_not_counted(self) -> str:
+        """What is missing to compare the way of the piezo with the travel of the stage; empty: nothing, or there is no piezo."""
+        cfg, stage = self.cfg, self.links["stage"].driver if "stage" in self.links else None
+        if lens.present(cfg) or not cfg["scanner"].get("piezo"):
+            return ""
+        missing = [words for words, there in (
+            ("how many µm the piezo moves for 1 V, and in which direction (Settings, Scanner)", piezo.um_per_v(cfg) is not None),
+            ("the allowed travel of fine z (Settings, Stage)", stage is not None and (stage.d["axes"].get("z_fine") or {}).get("max") is not None),
+            ("the place of the stage, which gives none now", "z_fine" in self.position() if stage is not None else False)) if not there]
+        return "; ".join(missing)
+
+    def _count_piezo(self) -> None:
+        """For fine z: with the voltages that are chosen, and with those of the last scan, because the piezo stands there until the next one."""
+        stage = self.links["stage"].driver if "stage" in self.links else None
+        if stage is not None:
+            stage.below_um = piezo.below_highest(self.cfg, (*piezo.chosen_volts(self.cfg), *self._piezo_volts))
 
     def set_averaging(self, lines: int, frames: int, pixel_us: float | None = None) -> None:
         """For the next scan. pixel_us: dwell time, only with two galvos."""
@@ -1173,6 +1197,8 @@ class TwoPhotonEngine(StartsUp):
 
     def _begin(self, scan, kind, **job) -> dict:
         self._require_light()  # each scan comes through here, also those of the jobs that move the stage
+        self.check_piezo(piezo.volts_of(scan))
+        self._piezo_volts = piezo.volts_of(scan)
         self.by_hand.off()
         self._run += 1
         self.job = {"kind": kind, "run": self._run, "scan": scan, "stop": threading.Event(), "errors": [], **job}
@@ -1795,6 +1821,7 @@ class TwoPhotonEngine(StartsUp):
     def poll(self) -> None:
         """To be called regularly (the GUI does it 30 times a second)."""
         self._read_messages()
+        self._count_piezo()
         self._check_hangs()
         if self.flim:
             self.flim.poll()
