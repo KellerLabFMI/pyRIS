@@ -18,7 +18,7 @@ def test_every_page_of_the_fixed_order_is_a_module_or_on_every_machine():
 
 def test_the_setups_of_the_lab_have_a_room_and_no_module_twice():
     found = rigs.setups()
-    assert {s.room for s in found.values()} <= set(machines.ROOMS)
+    assert {s.room for s in found.values()} <= set(machines.rooms())
     known = rigs.rigs()
     for s in found.values():
         assert s.machines[0].words == "Main" and s.machines[0].opens == s.id and "imaging" in s.machines[0].modules, s

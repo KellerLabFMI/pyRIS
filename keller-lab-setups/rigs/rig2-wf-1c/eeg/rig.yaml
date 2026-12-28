@@ -1,0 +1,32 @@
+# Part of rig2-wf-1c: EEG in the mouse under the microscope, with the acquisition board of Open Ephys, on its the Aux computer. In place of
+# Open Ephys and the LabVIEW program HACER-MAN; the files are the same. Work through TODO.md beside this file; it
+# runs with simulated devices until then.
+# Every setting with its explanation: src/pyris/engine/ephys/settings.py; what is not said here has its value there.
+rig:
+  title: EEG of rig2-wf-1c
+  engine: electrodes
+  computers: []  # those of the setup in the next line
+  computers_of: rig2-wf-1c-aux  # the Aux computer (told on 26 December 2026)
+  ready: false  # true once everything is checked; until then only simulated devices
+
+hardware:
+  electrodes: openephys
+  lines: ni
+
+file_ending: EEG  # S1-T350012_EEG.dat, as the lab's readers expect
+
+electrodes:  # what Open Ephys is set to: with these the headstage gets the same settings
+  sample_rate_hz: 30000
+  low_hz: 0.0938
+  high_hz: 7603.8
+  dsp_hz: 0.583
+
+# channels: 32 electrodes of the headstage at port A (CH1 to CH32) and the 8 analog inputs (ADC1 to ADC8), as it is by itself.
+# ADC1 records the sync pulse.
+
+trigger:
+  channel: ""  # not at the board: lines.start_in
+
+lines:  # as in the LabVIEW settings. Dev2 is a USB-6001 of the Aux computer
+  sync: Dev2/port0/line0  # to ADC1 of the board, and to the channel EEGsync of the auxiliary recorder
+  start_in: Dev2/port0/line1  # eeg.trigger_line there. Not certain: TODO.md

@@ -1,0 +1,58 @@
+# Setup rig2-wf-1c. Its devices and the planned wiring are entered, it is not rewired yet: work through TODO.md beside this file.
+# rigs/rig1-wf-2c/rig.yaml shows every setting with its explanation; what is not said here has the program's default.
+rig:
+  title: "Widefield, one camera, 470 and 405 nm"
+  engine: widefield
+  room: rig2
+  setup: Widefield single camera
+  machines:  # which modules are on which: src/pyris/engine/machines.py
+    main: [imaging]
+    1: {opens: rig2-wf-1c-aux, modules: [ephys, stim, vr, behaviour, training, auxrec]}
+  computers: []  # Windows name of the setup's PC: in the lab's private settings
+  ready: false  # true once the wiring is entered; until then only simulated devices
+hardware:
+  camera: auto
+  usual_camera: pco-edge-42-cl  # tried first, and simulated
+  board: ni-usb-6009  # NI MAX, 26 December 2026. Lines by software only: so the board of the auxiliary computer switches the LEDs (board.leds_by)
+  laser: auto
+  opto: false
+cameras:
+- {suffix: ch525, serial: 0, led: 0, installed: true}
+- {suffix: ch610, serial: 0, led: 1, installed: false}  # this setup has one camera
+board:
+  device: Dev3  # board of the imaging computer in the LabVIEW settings
+  recording_trigger_line: port0/line0  # planned: pyRIS start trigger out, to the auxiliary recorder (LabVIEW: wid.trigger, an input; TODO.md)
+  frames_started_by: camera  # it has no trigger input in use: it runs at its own rate, and its exposure output switches the LEDs
+  # The PCIe-6363 of the auxiliary computer switches both LEDs with the exposures of the camera: led_switch in ../rig2-wf-1c-aux/rig.yaml. With `board`
+  # this computer's board can keep one LED on, without the auxiliary computer; the cable of that LED is then on its do_line below
+  leds_by: listener
+  camera_exposure_in: ['', '']  # the exposure output goes to the auxiliary computer
+leds:  # do_line: only used with leds_by: board
+- {name: LED 470, do_line: port0/line1, suffix: ch525, center_nm: 470, fwhm_nm: 25}
+- {name: LED 405, do_line: port0/line2, suffix: ch405, center_nm: 405, fwhm_nm: 15}
+acquisition:
+  channel_mode: multiplexed  # one camera, the two LEDs alternate frame by frame, one file for each
+  mode: minimal_crosstalk
+display:
+  channel_colors: {ch525: green, ch405: blue}
+
+# The Stim page. from: imaging (this computer) or aux; a line that is not here is a placeholder, never driven. To confirm: TODO.md
+# Modules that the Stimulation page shows from the start; the user adds others there
+stim: {added: [ect, tms]}
+
+stim_lines:  # lines of the auxiliary computer in the LabVIEW settings
+  photoconversion: {from: aux, trigger: Dev1/port0/line5}  # ccls.trigger_line
+  ect: {from: aux, trigger: Dev1/port0/line8, eeg_off: Dev1/port0/line12}  # ect.trigger_line, ect.disconnection_line
+  tms: {from: aux, trigger: Dev1/ao3}  # not in the settings file: from the lab book and TMS_screen.vi
+
+# Setups for electrophysiology that record together with this one: on which computer the board is (imaging or aux). Page ephys, Boards
+ephys: {rig2-wf-1c: aux}  # its part eeg, on the Aux computer (told on 26 December 2026)
+
+# The auxiliary recorder that records together with this one, and on which computer it is
+auxrec: {rig2-wf-1c-aux: aux}
+
+# The virtual reality and the VR controller that belong to this setup, and on which computer each is (imaging or aux). Page VR controller
+vr: {rig2-wf-1c-aux: aux}
+
+# Its behaviour camera, on the auxiliary computer. Page Behaviour
+behaviour: {rig2-wf-1c-aux: aux}

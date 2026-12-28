@@ -442,7 +442,14 @@ class ProfileDialog(QtWidgets.QDialog):
                                              (theme.form_field("This machine", self.machine_box), 1)))
             self.modules = theme.label("", wrap=True)
             lay.addWidget(self.modules)
-            lay.addLayout(theme.side_by_side((self.new_rig_btn, 0), (self.change_rig_btn, 0), (self.name_btn, 0), (QtWidgets.QWidget(), 1)))
+            self.share_btn = QtWidgets.QPushButton("Share setups")
+            self.share_btn.setToolTip("Setups as a zip file for a lab with the same hardware, without private details, setups from such a lab, or the chosen setup as one of your own")
+            menu = QtWidgets.QMenu(self.share_btn)
+            menu.addAction("Share setups with another lab…", self._share_setups)
+            menu.addAction("Import setups from another lab…", self._import_setups)
+            menu.addAction("Use this setup for your lab…", self._take_over)
+            self.share_btn.setMenu(menu)
+            lay.addLayout(theme.side_by_side((self.new_rig_btn, 0), (self.change_rig_btn, 0), (self.name_btn, 0), (self.share_btn, 0), (QtWidgets.QWidget(), 1)))
             lay.addWidget(self.sim_box)
             self.private = theme.Status()  # the private settings of the setup are missing
             lay.addWidget(self.private)
@@ -575,6 +582,34 @@ class ProfileDialog(QtWidgets.QDialog):
         self.lab.set(*lab_shared.state())  # an admin may have to sign what was entered
         self.rigs[name] = rigs_mod.rigs()[name]
         self._fill_rooms(name)
+
+    def _share_setups(self) -> None:
+        from .share_dialog import share
+        try:
+            if file := share(self, self.rig.id):
+                self.info.set("ok", f"Saved: {file}")
+        except (OSError, ValueError) as error:
+            self.info.set("error", f"Could not share it: {error}")
+
+    def _import_setups(self) -> None:
+        from .share_dialog import bring
+        self._bring_setups(lambda: bring(self))
+
+    def _take_over(self) -> None:
+        from .share_dialog import take_over
+        self._bring_setups(lambda: take_over(self, self.rig.id))
+
+    def _bring_setups(self, ask) -> None:
+        try:
+            names = ask()
+        except (OSError, ValueError) as error:
+            self.info.set("error", f"Could not read it: {error}")
+            return
+        if names:
+            self.lab.set(*lab_shared.state())  # an admin may have to sign a new lab.yaml
+            known = rigs_mod.rigs()
+            self.rigs.update({name: known[name] for name in names})
+            self._fill_rooms(names[0])
 
     def _choose_lab_config(self) -> None:
         from .lab_config_dialog import LabConfigDialog

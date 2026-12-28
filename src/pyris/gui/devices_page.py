@@ -354,7 +354,7 @@ class TestPanel(theme.Panel):
         try:
             save_overrides(cfg, {"test_signals": now})
             cfg["test_signals"] = now
-        except OSError as error:
+        except (OSError, ValueError) as error:
             self.status.set("warning", f"The signals were not saved: {error}")
 
     def _has_clock(self) -> bool:

@@ -22,7 +22,7 @@ from ...engine.optics import load_optics
 from ...engine.twophoton.devices import locked
 from ...engine.twophoton.scan import layer_names
 from ...engine.twophoton.settings import check_channels, pmt_name
-from .. import computers, pages_part, shared_part, theme
+from .. import computers, lab_lock, pages_part, shared_part, theme
 from ..auxrec.page import AuxRecPage
 from ..behaviour.page import BehaviourPage
 from ..base_window import BaseWindow
@@ -441,6 +441,7 @@ class TwoPhotonWindow(BaseWindow):
         self.folder.editingFinished.connect(self._folder_changed)
         v.addWidget(theme.label("Save folder"))
         v.addLayout(theme.folder_row(self.folder, self._browse))
+        lab_lock.folder(self.cfg, self.folder)
         self.folder_watch = FolderWatch()
         self.folder_free = theme.Status(short=True)
         v.addWidget(self.folder_free)
@@ -477,7 +478,7 @@ class TwoPhotonWindow(BaseWindow):
     def _params(self):
         self.scan_box.store()
         self.acq.store()
-        self.cfg["save_folder"] = self.folder.text()
+        self._store_folder()
 
     def _settings_changed(self):
         """Anything on the Acquire page: what it gives, and what is wrong with it."""
@@ -585,8 +586,12 @@ class TwoPhotonWindow(BaseWindow):
             self.folder.setText(d)
             self._folder_changed()
 
+    def _store_folder(self):
+        if not self.folder.isReadOnly():
+            self.cfg["save_folder"] = self.folder.text()
+
     def _folder_changed(self):
-        self.cfg["save_folder"] = self.folder.text()
+        self._store_folder()
         self._disk_t = 0.0
 
     def _display_settings_changed(self):
@@ -1037,7 +1042,7 @@ class TwoPhotonWindow(BaseWindow):
         n, saved = self._rec_frames, self.frames_saved()
         self.progress.setValue(saved)
         self.f_frames.setText(f"{saved:,} / {n:,}")
-        self.f_queue.setText(f"{self.engine.progress.get('queue', 0)} frames")
+        self.f_queue.setText(f"{self.engine.progress.get('queue', 0)} frames" + (", live view paused" if self.engine.progress.get("behind") else ""))
         self.f_dropped.setText(f"{self.engine.progress.get('lost', 0):,} frames")
         job = self.engine.job
         part = f" (file {sum(bool(p['started']) for p in job['parts'])} of {self._rec_files})" if self._rec_files > 1 else ""

@@ -1,0 +1,2 @@
+# The rooms of the setups (rig.room in their rig files) and their names in the start window. Only `rooms` is read here; what holds for all setups is in rigs/lab.yaml and in the lab-config.
+rooms: {rig1: Rig 1, rig2: Rig 2, rig4: Rig 4, rig8: Rig 8, surgery: Surgery, wetlab: Wet lab}

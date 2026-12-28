@@ -10,7 +10,7 @@ import pytest
 from pyris.engine.auxrec.engine import AuxRecEngine
 from pyris.engine.auxrec.outside import Outside
 from pyris.engine.auxrec.stim import AuxStim
-from pyris.engine.config import REPO_ROOT, load_config
+from pyris.engine.config import REPO_ROOT, load_config, rig_files, shipped
 from pyris.engine.events.control import BehaviourEvents
 from pyris.engine.licks.control import LickTraining
 from pyris.engine.stim.modules import MODULES
@@ -64,13 +64,13 @@ def test_ect_is_one_shock_with_the_eeg_cut_off_around_it(ms):
 
 
 # ------------------------------------------------------------------ every setup
-@pytest.mark.parametrize("rig", sorted(p.parent.relative_to(REPO_ROOT / "rigs").as_posix() for p in (REPO_ROOT / "rigs").glob("*/rig.yaml")))
+@pytest.mark.parametrize("rig", sorted(p.parent.relative_to(REPO_ROOT / "rigs").as_posix() for p in rig_files(REPO_ROOT / "rigs")))
 def test_the_lines_of_a_setup_can_be_used_and_its_to_do_list_speaks_of_them(rig):
     from pyris.engine.auxrec.pulse_out import split_line
     cfg = load_config(str(REPO_ROOT / "rigs" / rig / "rig.yaml"))
     if "stim_lines" not in cfg:
         pytest.skip("no stimulation")
-    todo = (REPO_ROOT / "rigs" / rig / "TODO.md").read_text(encoding="utf-8")
+    todo = shipped(REPO_ROOT / "rigs" / rig / "TODO.md").read_text(encoding="utf-8")
     assert "**Stimulation (Stim page)**" in todo
     for key, entry in cfg["stim_lines"].items():
         for signal, line in entry.items():

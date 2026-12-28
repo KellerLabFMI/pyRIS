@@ -47,7 +47,7 @@ from .stim_trace import StimStrip, StimSwitch
 from .triggers import share
 from labstyle import SIZE, plot_pen
 
-from . import pages_part, shared_part, theme
+from . import lab_lock, pages_part, shared_part, theme
 from .reset_view import ResetView
 
 CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "single": "Single channel",
@@ -597,6 +597,9 @@ class MainWindow(BaseWindow):
         self.folder.setToolTip(self._save_folder_tip(raw_ending(self.cfg, ".wid"), ".wii"))
         v.addLayout(theme.side_by_side((theme.label("Save folder"), 1), (self.split_folders, 0)))
         v.addLayout(folder_row(self.folder))
+        if lab_lock.folder(self.cfg, self.folder):
+            self.split_folders.setChecked(False)
+            self.split_folders.hide()
         self.folder_watch = FolderWatch()
         self.folder_free = theme.Status(short=True)  # when every camera uses this folder
         v.addWidget(self.folder_free)
@@ -1085,6 +1088,8 @@ class MainWindow(BaseWindow):
             self._folders_changed()
 
     def _folders_changed(self):
+        if self.folder.isReadOnly():
+            return
         self.cfg["save_folder"] = self.folder.text()
         split = self.split_folders.isChecked()
         self.cfg["camera_folders"] = [e.text().strip() if split else "" for e in self.cam_folders]

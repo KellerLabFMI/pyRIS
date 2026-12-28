@@ -14,7 +14,7 @@ from .settings import FLAT, flat_of, radians, volts_of
 
 RANGE_V = 20.0  # the voltage is a position that goes from +10 V on to -10 V
 EYE = 4.0  # height of the eye above the floor of the endless tunnel, as in scene.py
-GREY, TUNNEL, GRATINGS, PATCH, STRIPES, SCREEN_GRATINGS, TUNNEL_2D, LFM_TUNNEL, WALL_PATCHES, NOISE = range(10)  # scene of the shader
+GREY, TUNNEL, GRATINGS, PATCH, STRIPES, SCREEN_GRATINGS, TUNNEL_2D, LFM_TUNNEL, WALL_PATCHES, NOISE, CALIBRATED = range(11)  # scene of the shader
 
 
 class Position:

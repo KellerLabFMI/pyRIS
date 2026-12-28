@@ -73,6 +73,15 @@ def values_of_other_tests_are_gone():
 
 
 @pytest.fixture(autouse=True)
+def log_file_is_closed():
+    """A test that starts the whole program (main.main) begins a log file. Lines of later tests would go into it."""
+    yield
+    journal = sys.modules.get("pyris.engine.journal")
+    if journal and journal.running():
+        journal.stop()
+
+
+@pytest.fixture(autouse=True)
 def private_settings(tmp_path_factory):
     """No test reads the lab's own private settings, which may be beside this folder. Gives the folder used instead."""
     folder = tmp_path_factory.mktemp("lab")
@@ -137,12 +146,13 @@ def copied_ephys_setups(tmp_path, monkeypatch):
     import dataclasses
     import json
 
+    from pyris.engine.config import shipped
     from pyris.engine.ephys import host
     known = {}
     for name, rig in host.setups().items():
         path = tmp_path / "ephys_setups" / name / "rig.yaml"
         path.parent.mkdir(parents=True)
-        path.write_text(f"{rig.path.read_text(encoding='utf-8')}\nrecords_folder: {json.dumps(str(tmp_path / 'records'))}\n", encoding="utf-8")
+        path.write_text(f"{shipped(rig.path).read_text(encoding='utf-8')}\nrecords_folder: {json.dumps(str(tmp_path / 'records'))}\n", encoding="utf-8")
         known[name] = dataclasses.replace(rig, path=path)
     monkeypatch.setattr(host, "setups", lambda: known)
 
@@ -260,7 +270,8 @@ def own_trust(tmp_path_factory):
         patch.setattr(lab_shared, "_signed", None)
         patch.setattr(lab_shared, "_trouble", "")
         yield folder
-    os.environ.pop(config.SIGNED, None)
+    for name in (config.SIGNED, config.FIXED):
+        os.environ.pop(name, None)
 
 
 @pytest.fixture

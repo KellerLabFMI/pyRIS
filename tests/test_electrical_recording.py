@@ -52,7 +52,9 @@ def told_how_late(e, what, samples, within=1e-3) -> bool:
 
 @pytest.mark.parametrize("process", [False, True])
 def test_every_site_gets_its_pulses_and_the_others_go_on_recording(make, tmp_path, process):  # noqa: F811
-    e = armed(make(process, simulation={"high_s": 2.0}))
+    # Bursts 1 s apart: the program has to end the trigger before the next one would come, else the current is stopped. A busy computer can stand still for a while.
+    slow = {**PAIR, "inter_hz": 1.0, "train_on_s": 3.0}
+    e = armed(make(process, simulation={"high_s": 4.5}), transcranial=[slow])
     assert e.stim.state("dbs") == ("ok", "Armed") and not e.listening
     e.listen()
     until(lambda: e.state == "recording")
@@ -60,10 +62,10 @@ def test_every_site_gets_its_pulses_and_the_others_go_on_recording(make, tmp_pat
     until(lambda: any(running for _, _, running in e.stim.given()))
     until(lambda: e.recordings)
     e.settle()
-    assert e.recordings[0]["status"] == "Saved", e.recordings
-    assert e.stim.given() == [(130, 130, False), (15, 15, False)] and e.stim.armed == {"dbs", "transcranial"}  # ready for the next one
+    assert not e.recordings[0]["problems"] and e.recordings[0]["status"] == "Saved"
+    assert e.stim.given() == [(130, 130, False), (9, 9, False)] and e.stim.armed == {"dbs", "transcranial"}  # ready for the next one
     rows = listed(tmp_path)
-    assert len(rows) == 145 and list(rows[0])[:4] == ["module", "signal", "line", "pulse"]
+    assert len(rows) == 139 and list(rows[0])[:4] == ["module", "signal", "line", "pulse"]
     dbs, pair = ([r for r in rows if r["module"] == m] for m in ("dbs", "transcranial"))
     assert (dbs[0]["line"], dbs[0]["current_ua"], dbs[0]["shape"]) == ("A1-7 against ground", "-100.0", "biphasic")
     assert (pair[0]["line"], pair[0]["current_ua"], pair[0]["signal"]) == ("A1-20 against A1-22", "40.0", "A1-20")
@@ -71,7 +73,7 @@ def test_every_site_gets_its_pulses_and_the_others_go_on_recording(make, tmp_pat
     assert set(np.diff(on[:65])) == set(np.diff(on[65:])) == {231}
     on_pair = np.array([int(r["on_sample"]) for r in pair])
     assert told_how_late(e, "starts", [on[0] - 6000, on[65] - 30000, on_pair[0] - 15000])
-    assert (on_pair - on_pair[0]).tolist() == [6000 * b + 300 * k for b in range(5) for k in range(3)]
+    assert (on_pair - on_pair[0]).tolist() == [30000 * b + 300 * k for b in range(3) for k in range(3)]
     assert {int(r["off_sample"]) - int(r["on_sample"]) for r in pair} == {15}
     r = oefile.read(tmp_path / "raw" / "S1-T1_LFP")
     first = round(0.5 * 30000)  # the start trigger in the file
@@ -82,7 +84,7 @@ def test_every_site_gets_its_pulses_and_the_others_go_on_recording(make, tmp_pat
     assert np.abs(data[:, 30]).max() < 1000
     about = json.loads((tmp_path / "records/0/S1-T1_LFP_ephys.json").read_text(encoding="utf-8"))
     assert [(s["module"], s["electrode"], s["back"], s["pulses_given"], s["pulses_planned"], s["period"]) for s in about["stimulation"]] == [
-        ("dbs", "A1-7", "", 130, 130, 231), ("transcranial", "A1-20", "A1-22", 15, 15, 300)]
+        ("dbs", "A1-7", "", 130, 130, 231), ("transcranial", "A1-20", "A1-22", 9, 9, 300)]
     assert about["settings"]["stim"]["dbs"]["sites"] == [DBS] and about["problems"] == []
 
 
