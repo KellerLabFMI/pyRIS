@@ -379,6 +379,10 @@ against the `.wid` before the raw file may be deleted (off by default).
 - Files of the older programs say less, and `engine/lineup.py` finds it: the times of the images of Iris in the galvo signal of the auxiliary recorder (read as calliope's
   `get_frame_times` does it), the start of an EEG of Open Ephys by the pattern of the sync pulses (`ADC1` and `EEGsync`), and lost widefield images by the counter in the pco
   time stamp. What does not fit is not used, and `clocks/<name>` says so.
+- What NWB has no type for (`engine/nwbtypes/`, issue #705): photons and their decays (`PhotonArrivals`, `LifetimeDecays`) and the EEG of people (`ScalpElectricalSeries`) have types
+  of ours in `ndx-pyris.extensions.yaml`; fibre photometry has those of the published ndx-fiber-photometry. In December 2026 the catalogue of extensions had none for lifetimes. A type that
+  is out only gets optional fields; anything else needs a new version. A `.ptu` is not kept twice: photons and markers are rows, the head, the tail and the overflows of the
+  counter are beside them in `general/pyris/originals`, and the file comes out again byte for byte. `ptu.read_records` also takes a path inside an NWB file (`S1-T5.nwb/S1-T5_photons.ptu`).
 - NWB: the lab's part is in `general/pyris`. pynwb does not read a file with a group of its own in `/scratch`.
 - Every engine test that looks at its files with `found_of` also combines them, and compares what is restored (tests/test_recorded.py).
 
