@@ -30,10 +30,10 @@ from ..calibration import GalvoCalibration
 from ..journal import commands
 from ..endings import raw_ending, said
 from ..framelog import ENDING
-from ..follows import unseen
 from ..files import check_disks, record_folder, recording_folders, records_folder, write_png16
 from ..guard import SWITCHED, Guard
 from ..lostframes import LostFrames, remove
+from ..follows import unseen
 from ..notes import Notes
 from ..nwbmovie import recover, takes_all_room
 from ..opto import OptoPlan
