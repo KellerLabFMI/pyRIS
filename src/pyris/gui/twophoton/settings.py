@@ -487,7 +487,8 @@ def sections(cfg: dict) -> list[tuple]:
             F(("psf", "middle"), "Measure beads only in this middle part of the lines", "float", lo=0.1, hi=1, decimals=2,
               tip="A resonant scanner is slower near the ends of the lines, so the pixels are narrower there")]),
         ("Storage", ("storage",), LIVE, [
-            *file_limit(), record_nwb(".bin and .ini"),
+            *(file_limit(longer="A longer recording goes on in a new file with its own stack ID. Between two files of a time series the scan stops: about 2 s without images.")
+              if cfg["scanner"]["restart_for_each_file"] else file_limit()), record_nwb(".bin and .ini"),
             F(("storage", "max_lost_percent"), "Stop at the next file if more frames than this were lost", "float", lo=0,
               hi=100, suffix=" %"),
             F(("storage", "save_details"), "Save all details of each recording in a file beside the movies (_acq.json)", "bool",
