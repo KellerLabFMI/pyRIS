@@ -93,25 +93,66 @@ Choose the user first, then the setup. That opens the profile this user has on t
 
 | Belongs to | What |
 |---|---|
-| the user, on every setup | the theme |
+| the user, on every setup | the theme, own themes |
 | the user on one setup (the profile) | everything else: imaging, channels, folders, colours, devices, optics, order of the pages, place of the window, detached windows |
 | the animal or experiment, in no profile | mouse ID, notes, stimulation plan |
 
 - **New user:** enter a name and choose a theme: Graphite (default, the look of the lab), Carbon or Chalk.
-- **A user who is new to a setup** starts there with the settings of the setup. Only the theme comes along.
+- **A theme of your own:** profile button in the top bar, *Theme*, *Make your own theme…* (also in the window for a new user). It begins with one of
+  the three themes; change any colour with its button or its hex code, look at the preview, and save it under a name. *Change own theme* and
+  *Delete own theme* are in the same menu. The three themes of pyRIS stay as they are.
+  - What a colour means stays: OK is green, warnings are yellow to orange, errors and the stop of a stage are red, and the accent is not red.
+  - Text must be readable, also on black, because images and graphs are black in every theme. A light theme is therefore not possible.
+  - Colours of wavelengths, traces and images do not belong to a theme.
+- **A user who is new to a setup** starts there with the settings of the setup. Only the theme and the own themes come along.
 - **Several profiles on one setup,** for different uses: *New profile* in the start window, or *Save as new profile* with the profile
   button in the top bar. The first one is called Standard.
-- **The profile button** also updates the profile, changes to another profile or user, and changes the theme. The window is then opened
+- **The profile button** also updates the profile, changes to another profile or user, and changes the theme. After another theme the window is then opened
   again, with the devices.
-- **Closing** asks when settings were changed.
+- **Closing** asks when settings were changed, except in a profile that is protected.
 - `uv run pyris --rig SETUP --profile USER` (or `USER/PROFILE`) skips the questions.
 
 **From another computer:** a profile can hold something that pyRIS runs: a trigger script, the library of a maker, or a bitfile. If it was not entered on
 this computer and the setup does not have it either, pyRIS shows it and asks before it opens the profile. It asks once on each computer, and again after a change.
 
-**On the NAS:** profiles are saved on this computer and copied to the NAS, so a user finds them on every PC. pyRIS opens without the NAS too,
+### PIN
+
+A PIN keeps others from changing your profiles by mistake. It is optional.
+
+- **Make one** when you create your user, or with the profile button, *Set a PIN…*: 4 to 12 digits. It holds on every setup.
+- **It is asked once,** when you choose your user. It holds until another user is opened or pyRIS is closed.
+- **Without the PIN** others can press *Open without PIN*: open your profiles and record with them. They cannot save over them, delete them, or change your theme. What
+  they change holds until pyRIS is closed, and *Save a copy for another user…* keeps it for them. Closing asks nothing.
+- **Forgotten?** Whoever looks after the setup closes pyRIS and runs `uv run pyris --remove-pin USER`. Nothing else of the user changes.
+
+It is no password: profiles are plain files, and a few digits can be found out by trying. Do not use a PIN that you have elsewhere. Real protection comes from the rights on
+the [file server](file-server.md). All computers need a pyRIS that knows the PIN; an older one ignores it.
+
+### Export and import
+
+All data of a user go into one zip file: the theme, own themes, all profiles of all setups and the choices of the data viewer. Keep it, share it, mail it to yourself, or bring it to
+another computer or back after a reset.
+
+- **Export:** in the start window choose the user, then *Export or import*, *Export the chosen user…*. Or press the profile button, *Export all data of this user…*. The PIN is
+  never in it. The names of folders on this computer are, so mind whom you send it.
+- **Import:** *Export or import*, *Import a user…*. Choose the name of the user here and, for each profile, the setup that gets it. A profile of a setup with another name
+  fits every setup of the same kind.
+- **If there is already such a user,** pyRIS says what would be replaced, and asks for the PIN if there is one. What is replaced is kept in the folder `.replaced` of the user.
+- **Before anything is written,** the window lists everything that is left out.
+
+> **An import never changes the wiring, the devices or the limits of a setup,** such as those of lasers and stages. What the file says about them is left out, and the window
+> says so. If the file was made with another wiring, what depends on it (exposure and region, stimulation, optics) is left out too.
+
+A trigger script comes along. pyRIS shows it and asks before it opens the profile for the first time, as for every profile from another computer.
+
+Folders that are not on this computer are left out, and so are switches that would start something by themselves or delete raw data. Set these again by hand.
+
+### On the NAS
+
+Profiles are saved on this computer and copied to the NAS, so a user finds them on every PC. pyRIS opens without the NAS too,
 and copies them later. If a profile was changed on two PCs meanwhile, the one saved last is used; the other one is kept in
-`users/.replaced`, and the start window says so. The folder on the NAS is still a dummy
+the folder `.replaced` of the user, and the start window says so. If the server allows your Windows account only to read a user, that user's profiles can be opened but not
+changed. Which folders are needed and which rights: [a page for your IT team](file-server.md). The folder on the NAS is still a dummy
 ([how to enter the real one](setups-and-devices.md#private-settings)).
 
 ## Images and contrast

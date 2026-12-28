@@ -1,8 +1,8 @@
 """The users of pyRIS and where their files are: on this computer, and on the NAS for all setups.
 
-  users/<user>/user.yaml                what belongs to the user on every setup: the theme, the kind of checksum (checksums.py)
+  users/<user>/user.yaml                what belongs to the user on every setup: the theme, own themes, the kind of checksum (checksums.py), the PIN (rights.py)
   users/<user>/<setup>/<profile>.yaml   what belongs to the user on one setup (profiles.py)
-  users/.deleted, users/.replaced       what was deleted or replaced, to be put back by hand
+  users/<user>/.deleted, .replaced      what was deleted or replaced, to be put back by hand
 
 The folder on the NAS has the same files. Which one it is says rigs/lab.yaml, and over it the lab's private settings; it is not a
 setting of a setup, because the user is chosen before the setup. Everything is read and written on this computer. A thread keeps the
@@ -10,6 +10,9 @@ two folders the same, so nothing waits for the NAS and pyRIS opens without it.
 
 If a file is not the same in both places, the one that was changed since they were the same wins. If both were changed, the one saved
 last wins, and the other is kept in .replaced.
+
+Everything of a user is in the folder of that user, also on the NAS. So a file server can allow each person to write only there (docs/file-server.md).
+Which folders this Windows account may write is asked, and the files of the others are only taken from there.
 """
 
 from __future__ import annotations
@@ -23,13 +26,15 @@ from pathlib import Path
 
 import yaml
 
+from . import rights
 from .config import DEFAULT_CONFIG_PATH, REPO_ROOT, private_file, read_yaml, setup_id, whole_setup
+from .rights import USER_FILE
 from .savefile import replace, write_bytes, write_text
 
 LOCAL = REPO_ROOT / "users"
 LAB_FILE = REPO_ROOT / "rigs" / "lab.yaml"
-USER_FILE = "user.yaml"
 AGAIN_S = 30  # until a NAS that did not answer is tried again
+LATER_S = 600  # until a file that it did not accept is tried again
 _NAME = re.compile(r"^\w[\w .\-]{0,39}$")
 _RESERVED = {"con", "prn", "aux", "nul", *(f"{d}{i}" for d in ("com", "lpt") for i in range(1, 10))}
 
@@ -65,7 +70,12 @@ def names(root: Path) -> list[str]:
         found = [p.name for p in root.iterdir() if p.is_dir() and not check_name(p.name)]
     except FileNotFoundError:
         return []
-    return sorted((n for n in found if (root / n / USER_FILE).exists() or any((root / n).glob("*/*.yaml"))), key=str.lower)
+    return sorted((n for n in found if (root / n / USER_FILE).exists() or files_of(root / n)), key=str.lower)
+
+
+def files_of(folder: Path) -> list[Path]:
+    """The profiles and choices in the folder of a user, without user.yaml and without what was deleted or replaced."""
+    return [p for p in folder.glob("*/*.yaml") if not p.parent.name.startswith(".")]
 
 
 def exists(user: str, root: Path) -> bool:
@@ -91,13 +101,32 @@ def checksum(user: str, root: Path) -> str:
     return _of_user(user, root, "checksum")
 
 
-def save(user: str, theme: str | None, root: Path, checksum: str | None = None) -> None:
-    """A new user, or another choice of one. None: as it was."""
-    problem = check_name(user)
+def themes(user: str, root: Path) -> dict[str, dict]:
+    """The themes that a user has made: {name: {"from": theme that it began with, "colors": {role: "#rrggbb"}}}. gui/theme.py checks what is in them."""
+    try:
+        own = read_yaml(root / user / USER_FILE).get("themes") if user else None
+    except (OSError, ValueError):
+        return {}
+    return {str(name): t for name, t in own.items() if isinstance(t, dict)} if isinstance(own, dict) else {}
+
+
+def save(user: str, theme: str | None, root: Path, checksum: str | None = None, pin: str | None = None,
+         themes: dict | None = None) -> None:
+    """A new user, or another choice of one. None: as it was. pin, themes: empty for none any more."""
+    problem = check_name(user) or (rights.wrong(pin) if pin else "")
     if problem:
         raise ValueError(problem)
-    chosen = {"theme": _of_user(user, root, "theme") if theme is None else theme, "checksum": _of_user(user, root, "checksum") if checksum is None else checksum}
-    write(root / user / USER_FILE, {"name": user, "saved": now(), **{k: v for k, v in chosen.items() if v or k == "theme"}})
+    rights.check(user, root)
+    file = root / user / USER_FILE
+    try:
+        data = read_yaml(file)
+    except (OSError, ValueError):  # it is made anew
+        data = {}
+    given = {"theme": theme, "checksum": checksum, "pin": rights.hashed(pin) if pin else pin, "themes": themes}
+    data = {"theme": "", **data, **{k: v for k, v in given.items() if v is not None}, "name": user, "saved": now()}
+    write(file, {k: v for k, v in data.items() if v or k == "theme"})  # also what is not known here stays
+    if pin:
+        rights.known(user, root)  # whoever makes it has not to enter it
 
 
 def now() -> str:
@@ -117,6 +146,7 @@ def write_text_file(file: Path, text: str) -> Path:
 
 def delete(file: Path, root: Path) -> Path:
     """Move a file to .deleted, here and then on the NAS."""
+    rights.check(file.relative_to(root).parts[0], root)
     to = _aside(root, ".deleted", file.relative_to(root).as_posix())
     to.parent.mkdir(parents=True, exist_ok=True)
     replace(file, to)
@@ -124,14 +154,21 @@ def delete(file: Path, root: Path) -> Path:
     return to
 
 
+def put_aside(file: Path, root: Path) -> Path:
+    """A copy in .replaced, before something else is written there."""
+    to = _aside(root, ".replaced", file.relative_to(root).as_posix())
+    return write_bytes(to, file.read_bytes())
+
+
 def delete_user(user: str, root: Path) -> None:
-    for file in [*(root / user).glob("*/*.yaml"), root / user / USER_FILE]:
+    for file in [*files_of(root / user), root / user / USER_FILE]:
         if file.exists():
             delete(file, root)
 
 
 def _aside(root: Path, where: str, rel: str) -> Path:
-    file = root / where / rel
+    user, _, own = rel.partition("/")
+    file = root / user / where / own
     to = file.with_name(f"{file.stem} {time.strftime('%Y-%m-%d %H%M%S')}.yaml")
     n = 2
     while to.exists():
@@ -193,10 +230,15 @@ class Sync:
         self.error = ""  # why the NAS does not have what is here
         self.rounds = 0  # finished comparisons; more of them: the files here may have changed
         self.replaced: list[str] = []  # files that had been changed in both places
+        self.taken_back: list[str] = []  # files that were changed here, but may only be read there
+        self.refused: set[str] = set()  # users with files that the NAS does not accept
         self._index = self.local / "on_server.json"  # the server, and file -> its hash when both were the same
         self._lock = threading.Lock()
         self._wake, self._end, self._first, self._idle = (threading.Event() for _ in range(4))
         self._thread = None
+        self._asked: set[str] = set()  # users whose folder on the NAS is known to be writable or not
+        self.only_read: set[str] = set(self._kept("only_read", []))  # also while the NAS is away
+        rights.may_only_read(self.local, self.only_read)
 
     # -------------------------------------------------------------- thread
     def start(self) -> None:
@@ -221,7 +263,7 @@ class Sync:
 
     def _run(self) -> None:
         while True:
-            self._wake.wait(AGAIN_S if self.error else None)
+            self._wake.wait(AGAIN_S if self.error else LATER_S if self.refused else None)
             if self._end.is_set():
                 return
             self._wake.clear()
@@ -232,49 +274,83 @@ class Sync:
 
     # -------------------------------------------------------------- files
     @staticmethod
-    def _files(root: Path) -> dict[str, bytes]:
+    def _files(root: Path, hidden: set | None = None) -> dict[str, bytes]:
+        """hidden gets the users whose files may not even be read."""
         out = {}
         for user in root.iterdir() if root.is_dir() else ():
-            if user.is_dir() and not check_name(user.name):
-                for p in (user / USER_FILE, *user.glob("*/*.yaml")):
-                    try:
-                        out[p.relative_to(root).as_posix()] = p.read_bytes()
-                    except FileNotFoundError:
-                        pass
+            try:
+                if user.is_dir() and not check_name(user.name):
+                    list(user.iterdir())  # glob() finds nothing in a folder that may not be read, and says nothing
+                    for p in (user / USER_FILE, *files_of(user)):
+                        try:
+                            out[p.relative_to(root).as_posix()] = p.read_bytes()
+                        except FileNotFoundError:
+                            pass
+            except PermissionError:
+                if hidden is None:
+                    raise
+                hidden.add(user.name)
         return out
 
     @staticmethod
+    def _may_write(file: Path) -> bool:
+        """Opened for writing and closed again: nothing is changed, and no other file is made."""
+        for wait in (0.3, 0):
+            try:
+                open(file, "r+b").close()
+                return True
+            except PermissionError as error:
+                if getattr(error, "winerror", 0) in (32, 33):  # another program has it open at this moment
+                    return True
+                time.sleep(wait)
+            except OSError:
+                return True  # it has just gone, or the NAS has: that is noticed elsewhere
+        return False
+
+    def _ask(self, there: dict) -> None:
+        """Which users on the NAS may this Windows account only read? Asked once, and again as long as it is so."""
+        one = {rel.partition("/")[0]: rel for rel in there}
+        for user, rel in one.items():
+            if user not in self._asked or user in self.only_read:
+                self._asked.add(user)
+                (self.only_read.discard if self._may_write(self.server / rel) else self.only_read.add)(user)
+        self.only_read &= set(one)
+        rights.may_only_read(self.local, self.only_read)
+
+    @staticmethod
     def _was_deleted(root: Path, rel: str, hash_: str) -> bool:
-        gone = root / ".deleted" / rel
+        user, _, own = rel.partition("/")
+        gone = root / user / ".deleted" / own
         return any(_hash(p.read_bytes()) == hash_ for p in gone.parent.glob("*.yaml") if p.name.startswith(gone.stem + " "))
 
-    def _load(self) -> dict:
+    def _kept(self, what: str, usual):
         try:
             known = json.loads(self._index.read_text(encoding="utf-8"))
-            return dict(known["files"]) if known["server"] == str(self.server) else {}
+            return type(usual)(known[what]) if known["server"] == str(self.server) else usual
         except (OSError, ValueError, KeyError, TypeError):
-            return {}  # everything is compared anew
+            return usual  # everything is compared anew
 
     def sync(self) -> bool:
         """Compare all files once. True: both places have the same."""
         with self._lock:
-            before, index = self.error, self._load()
-            kept = dict(index)
+            before, index = self.error, self._kept("files", {})
+            kept, read_before = dict(index), set(self.only_read)
             try:
                 if self.dummy:
                     self.server.mkdir(parents=True, exist_ok=True)
                 elif not self.server.is_dir():  # never made: a wrong path would look like a lab without users
                     raise RuntimeError(f"The folder {self.server} cannot be reached")
-                here, there = self._files(self.local), self._files(self.server)
-                for rel in sorted({*here, *there}):
-                    self._one(rel, here.get(rel), there.get(rel), index)
+                hidden: set[str] = set()
+                here, there = self._files(self.local), self._files(self.server, hidden)
+                self._ask(there)
+                self._each(here, there, hidden, index)
                 self.error = ""
             except Exception as error:
                 self.error = str(error) or type(error).__name__
-            if index != kept or not self._index.exists():
+            if index != kept or self.only_read != read_before or not self._index.exists():
                 try:
                     self.local.mkdir(parents=True, exist_ok=True)
-                    write_text(self._index, json.dumps({"server": str(self.server), "files": index}, indent=0, ensure_ascii=False), safe=False)
+                    write_text(self._index, json.dumps({"server": str(self.server), "files": index, "only_read": sorted(self.only_read)}, indent=0, ensure_ascii=False), safe=False)
                 except OSError:
                     pass  # compared anew next time
             self.rounds += 1
@@ -283,6 +359,45 @@ class Sync:
             elif before and not self.error:
                 self.say("INFO", "User profiles: the NAS is there again, all are copied")
             return not self.error
+
+    def _each(self, here: dict, there: dict, hidden: set, index: dict) -> None:
+        """What the NAS refuses for one user does not hold up the files of the others."""
+        before, self.refused = self.refused, set()
+        for rel in sorted({*here, *there}):
+            user = rel.partition("/")[0]
+            if user in hidden:
+                continue
+            try:
+                (self._take if user in self.only_read else self._one)(rel, here.get(rel), there.get(rel), index)
+            except PermissionError as error:
+                if not str(error.filename or "").startswith(str(self.server)):
+                    raise
+                self.refused.add(user)
+                self._asked.discard(user)
+        if self.refused - before:
+            self.say("WARN", f"User profiles: the file server does not let this Windows account write the folder of {', '.join(sorted(self.refused))}. "
+                             "What is new there stays on this computer.")
+
+    def _take(self, rel: str, here: bytes | None, there: bytes | None, index: dict) -> None:
+        """Of a user whose folder on the NAS may only be read: what is there counts."""
+        h, t = _hash(here), _hash(there)
+        if h == t or there is None or _saved(there) is None:
+            if there is None and here is not None and index.get(rel) == h and self._was_deleted(self.server, rel, h):
+                self._move(self.local, rel, here)
+                index.pop(rel, None)
+            elif h == t:
+                index[rel] = h
+            return
+        if here is not None and index.get(rel) != h:
+            aside = _aside(self.local, ".replaced", rel)
+            aside.parent.mkdir(parents=True, exist_ok=True)
+            write_bytes(aside, here)
+            self.taken_back.append(rel)
+            self.say("WARN", f"User profiles: this Windows account may not change {rel} on the file server. What is there is used, the change is in {aside}")
+        if _hash(self._read(self.local / rel)) != h:
+            return self._wake.set()
+        write_bytes(self.local / rel, there)
+        index[rel] = t
 
     def _one(self, rel: str, here: bytes | None, there: bytes | None, index: dict) -> None:
         h, t, known = _hash(here), _hash(there), index.get(rel)
@@ -360,6 +475,7 @@ def finish() -> None:
     global _sync
     if _sync is not None:
         _sync.close()
+        rights.may_only_read(_sync.local, ())
         _sync = None
 
 
@@ -381,7 +497,13 @@ def state() -> tuple[str, str]:
         return "idle", "Asking the NAS for newer profiles. Those of this computer can be used meanwhile."
     if _sync.replaced:
         return "warning", (f"Changed on two computers: {', '.join(sorted(set(_sync.replaced)))}. The one saved last is used, the other one is in "
-                           "users/.replaced.")
+                           "the folder .replaced of the user.")
+    if _sync.refused:
+        return "warning", (f"Only on this computer: {', '.join(sorted(_sync.refused))}. The file server does not let this Windows account write there; "
+                           "whoever looks after it can change that.")
+    if _sync.taken_back:
+        return "warning", (f"May only be read on the file server: {', '.join(sorted(set(_sync.taken_back)))}. What is there is used, your change is in the folder "
+                           ".replaced of the user.")
     return "ok", "Profiles are the same as on the NAS."
 
 
