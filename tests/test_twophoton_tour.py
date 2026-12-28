@@ -170,7 +170,7 @@ def test_the_table(tmp_path):
     try:
         wait(lambda: e.state == "idle")
         light(e)
-        e.session = {"mouse_id": "M1"}
+        e.session = {"subject_id": "M1"}
         wait(lambda: e.links["power"].state.get("percent") == 15 and all(e.links["detector"].state["on"]))
         assert not w.tour.isVisible() and w.strip.isVisible()
         w.acq.across.click()

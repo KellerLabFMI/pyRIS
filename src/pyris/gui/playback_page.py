@@ -1277,7 +1277,7 @@ class PlaybackPage(QtWidgets.QWidget):
         else:
             text = f"{'Images of the behaviour camera only' if self.cameras.cameras else 'No images'}, {rec.n / rec.fps:.1f} s"
         if rec.mouse:
-            text += f", mouse {rec.mouse}"
+            text += f", subject {rec.mouse}"
         text += "".join(f". {note[:1].upper()}{note[1:]}" for note in rec.notes)
         if problems := [*rec.problems, *self.ephys.problems, *self.cameras.problems]:
             self._say("error", text + ". Problems in this recording: " + "; ".join(problems), rec.base)

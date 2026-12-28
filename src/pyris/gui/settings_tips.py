@@ -349,7 +349,7 @@ TIPS = {
     "scanner.line_clock_in": "The input with one pulse per line from the FPGA card, for example /Dev1/PFI0",
     "screen.flat.eye_height_cm": "Measured from the lower edge of the visible part of the displays up to the eye",
     "screen.flat.distance_cm": "Measured from the eye to the edge at which the two displays meet",
-    "screen.flat.angle_deg": "Between the two displays, in front of the mouse",
+    "screen.flat.angle_deg": "Between the two displays, in front of the animal",
     "stage.axes.*.counts": "What the encoder counts for one µm, or for one degree. Too few or too many: every distance is wrong",
     "stage.axes.*.steps": "The steps of the motor for one µm, or for one degree. Wrong numbers move the stage too far",
     "stage.shared_line": "pyRIS does not open the stage while the control box sends on the same line, because commands could be garbled",

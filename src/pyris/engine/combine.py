@@ -67,7 +67,7 @@ from .compression import _filter_kwargs, _set_low_priority, h5_to_wid
 from .endings import format_of, raw_beside
 from .ephys.trace import Board, Fibers, Lights, Recorder
 from .fiber.fiberfile import read_h5, rois_from_config
-from .files import stack_id_of
+from .files import stack_id_of, subject_of
 from .formats import is_recorded
 from .nwbtypes import photons, photometry, scalp
 from .nwbmovie import Images, settings_of
@@ -371,7 +371,7 @@ class _Build:
         started, said = self._started()
         if not said:
             files.problems.append("No file says when the recording was made: the time of the oldest file is used")
-        mouse, person, text = (str(v or "") for v in (session.get("mouse_id"), session.get("experimenter"), self.meta.get("notes")))
+        mouse, person, text = (str(v or "") for v in (subject_of(session), session.get("experimenter"), self.meta.get("notes")))
         self.file = pynwb.NWBFile(session_description=text or f"Recording {self.base}", identifier=f"{self.base} {uuid.uuid4()}", session_start_time=started,
                                   session_id=str(stack_id_of(self.base) or self.base), experimenter=[person] if person else None,
                                   subject=pynwb.file.Subject(subject_id=mouse) if mouse else None)

@@ -38,7 +38,7 @@ class FocusFinderPanel(theme.Panel):
         v.addLayout(theme.side_by_side((theme.form_field("Look for", self.kind), 3), (theme.form_field("Range", self.range), 2)))
         self.clear = spin(0, 5000, 0, " µm", 50, 0,
                           "Look at the objective in live view and enter how much free space there is below it at least, down to the glass or the sample. pyRIS cannot see "
-                          "that. The search never uses more, and counts what it has used. It has to be entered again at another place, for another mouse and after a start")
+                          "that. The search never uses more, and counts what it has used. It has to be entered again at another place, for another subject and after a start")
         theme.word_at_lowest(self.clear, "Look and enter")
         self.clear.valueChanged.connect(self._set_clear)
         if self.job.touches():

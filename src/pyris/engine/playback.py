@@ -44,7 +44,7 @@ import numpy.ma  # noqa: F401  otherwise the first np.median loads it: in the th
 
 from . import foreign, formats, helpers, splitter
 from .endings import format_of
-from .files import record_folder
+from .files import record_folder, subject_of
 from .journal import commands
 from .recorded import base_of
 from .runningmean import RunningMean
@@ -613,12 +613,12 @@ class Recording:
             except (OSError, ValueError) as error:
                 self.problems.append(f"{meta.name} cannot be read: {error}")
         if self.other and not self.meta:
-            self.meta = {"session": {"mouse_id": formats.open_file(self.other).mouse}}
+            self.meta = {"session": {"subject_id": formats.open_file(self.other).mouse}}
         rois = self.own_rois
         if not self.meta and rois is not None:  # of a two-photon recording: they also say the mouse and where the stage was
             try:
                 stage = json_dict(rois).get("stage") or {}
-                self.meta = {"session": {"mouse_id": stage.get("mouse", "")}, "at_start": {"stage": stage}}
+                self.meta = {"session": {"subject_id": stage.get("mouse", "")}, "at_start": {"stage": stage}}
             except (OSError, ValueError):
                 pass
         if not self.movies:
@@ -675,7 +675,7 @@ class Recording:
 
     @property
     def mouse(self) -> str:
-        return (self.meta.get("session") or {}).get("mouse_id") or ""
+        return subject_of(self.meta.get("session"))
 
     @classmethod
     def from_file(cls, path, folders=(), records=None, look=None) -> "Recording":
