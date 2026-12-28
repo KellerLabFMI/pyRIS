@@ -60,7 +60,7 @@ def _licence(about) -> str:
 def _source(about) -> str:
     urls = dict([part.strip() for part in u.split(",", 1)] for u in about.get_all("Project-URL", []))
     known = next((url for name, url in urls.items() if re.search("source|repo|code|github", name, re.IGNORECASE)), "")
-    return known or next((url for url in urls.values() if "github.com" in url), "") or about["Home-page"] or f"https://pypi.org/project/{about['Name']}/"
+    return known or next((url for url in urls.values() if re.match(r"https?://github\.com/", url)), "") or about["Home-page"] or f"https://pypi.org/project/{about['Name']}/"
 
 
 def licences(to: Path) -> None:
