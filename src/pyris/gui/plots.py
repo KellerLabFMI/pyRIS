@@ -7,6 +7,7 @@ those of the next one, or cut at the edge of the picture.
 from __future__ import annotations
 
 import importlib
+import time
 
 import pyqtgraph as pg
 
@@ -43,6 +44,17 @@ class Axis(pg.AxisItem):
         here = self.mapRectFromParent(self.geometry())
         moves = placed([(r.top(), r.bottom()) for r, *_ in texts], here.top(), here.bottom())
         return line, ticks, [(r.translated(0, move), *rest) for (r, *rest), move in zip(texts, moves) if move is not None]
+
+
+class TimedGraphs(pg.GraphicsLayoutWidget):
+    """Plots below each other that know how long they took to paint."""
+
+    took = 0.0
+
+    def paintEvent(self, ev):
+        start = time.perf_counter()
+        super().paintEvent(ev)
+        self.took = time.perf_counter() - start
 
 
 def name_beside(graphs: pg.GraphicsLayoutWidget, row: int, words: str, tip: str = "") -> None:

@@ -98,6 +98,20 @@ def test_the_trigger_channel_is_called_start_trigger_in_and_keeps_its_name_in_th
     assert w.cfg["trigger"]["channel"] == "shutter"  # the lab's analysis looks for it
 
 
+def test_drawing_the_signals_leaves_time_for_the_rest(window):
+    w = window
+    w.until(lambda: w.engine.state != "idle" and w.lines[0][1].xData is not None)
+    assert all(line.opts["pen"].widthF() == 1 for _, line in w.lines)  # wider lines take about 30 times as long with noise
+    w.timer.stop()
+    w.graphs.took, w._next_signals = 0.5, 0.0  # a slow computer
+    began = time.perf_counter()
+    w._draw(True)
+    assert w._next_signals - began >= 1.5
+    before = w.lines[0][1].yData
+    w._draw(True)
+    assert w.lines[0][1].yData is before and w.trigger_state.text().endswith((": high", ": low"))  # the state is always shown
+
+
 def test_signals_go_on_in_a_window_of_their_own(window):
     w = window
     w.until(lambda: w.engine.state != "idle" and w.lines[0][1].xData is not None)
