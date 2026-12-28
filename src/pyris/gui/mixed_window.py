@@ -113,6 +113,9 @@ class MixedWindow(TogetherWindow):
         boards = ("ephys", "electrodes")
         if name != self.main and self.engines[name] in boards and self.engines[self.main] in boards:  # without imaging the first board leads
             engine = rigs.load_class(self.engines[name])(cfg, main=lambda: self.wins[self.main].engine)
+        elif cfg.get("_simulate") and self.engines[name] in ("auxrec", "behaviour") and self.engines[self.main] in boards \
+                and self.wins[self.main].engine.cfg["started_by"] == "here":
+            engine = rigs.load_class(self.engines[name])(cfg, host.Led(lambda: self.wins[self.main].engine))
         else:
             engine = rigs.load_class(self.engines[name])(cfg)
         engine.meanwhile = lambda: self._look_after(name)

@@ -87,6 +87,8 @@ To look at recordings in any folder, no setup is needed: press [Data viewer](doc
    | Behaviour camera | `uv sync --extra behaviour-camera` | writing videos, live tracking of body parts and the pupil, cameras of Basler, FLIR and Allied Vision |
    | Virtual reality | `uv sync --extra vr-screen` | drawing the scene on a projector or on displays |
    | Recordings of people | `uv sync --extra human-fmri-eeg` | fMRI, EEG and DeepLabCut files in the [Data viewer](docs/human-recordings.md), with the brain in 3D |
+   | EEG of people | `uv sync --extra human-eeg` | amplifiers of OpenBCI, g.tec, Muse and others, and every one with a stream of the Lab Streaming Layer; events of programs for stimuli |
+   | Stimuli for a person | `uv sync --extra person-stimuli` | pictures on a flat screen or a projector, and sounds. A VR headset needs no package |
    | Finding cells and spines | `uv sync --extra find-cells-spines` | networks that find cells in time series and spines in z series, in the Data viewer and in Quests |
 
    Everything else, such as NI boards, Thorlabs cameras, stages, lasers and the Open Ephys board, needs only `uv sync`. What the computer needs besides:
@@ -115,7 +117,7 @@ pyRIS has drivers for these devices. None of them has been tried on a real setup
 | **Two-photon** | resonant and galvo scanners, PMTs, NI FlexRIO and NI analog inputs; lasers Coherent Chameleon and Discovery, Spectra-Physics Mai Tai and InSight, others run by hand |
 | **Stages** | Thorlabs MCM5000 and MCM3000, Sutter MPC-200, Scientifica, ASI, Zaber, PI |
 | **Light** | LEDs switched by TTL, Coherent OBIS and Cobolt lasers, Thorlabs power meter |
-| **Electrophysiology** | MultiClamp, Open Ephys acquisition board, XDAQ, Neuropixels (PXIe, OneBox, XDAQ), Intan controllers through RHX, Blackrock Cerebus, NeuroPort and Gemini, ONIX with headstage-64, micromanipulators Luigs & Neumann, Sensapex, Scientifica |
+| **Electrophysiology** | MultiClamp, Open Ephys acquisition board, XDAQ, Neuropixels (PXIe, OneBox, XDAQ), Intan controllers through RHX, Blackrock Cerebus, NeuroPort and Gemini, ONIX with headstage-64, for people OpenBCI, g.tec Unicorn, Muse, BrainVision Recorder and amplifiers with the Lab Streaming Layer, micromanipulators Luigs & Neumann, Sensapex, Scientifica |
 | **Signals** | NI boards for triggers, analog signals, valves and sound |
 
 Something is missing? [Add a device](docs/setups-and-devices.md#adding-a-device), or [request it](docs/window.md#requesting-a-feature) from inside pyRIS.

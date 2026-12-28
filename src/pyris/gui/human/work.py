@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import threading
-import time
 
 
 class Stopped(Exception):
@@ -17,6 +16,7 @@ class Worker:
         self._got: list[tuple] = []
         self._lock, self._wake, self._closed, self._now = threading.Lock(), threading.Event(), False, None
         self._mine, self._kind = None, None
+        self._end = threading.Event()  # the window has closed
         threading.Thread(target=self._run, name="human", daemon=True).start()
 
     def ask(self, kind: str, words: str, call) -> None:
@@ -43,6 +43,7 @@ class Worker:
     def close(self) -> None:
         self._closed = True
         self.stop()
+        self._end.set()
         self._wake.set()
 
     def stopped(self) -> bool:
@@ -51,7 +52,7 @@ class Worker:
 
     def _hold(self) -> None:
         while self.busy() and not self.stopped():
-            time.sleep(0.2)
+            self._end.wait(0.2)
         if self.stopped():
             raise Stopped
 

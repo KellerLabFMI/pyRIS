@@ -27,10 +27,11 @@ from .. import journal
 from ..config import pixel_bits
 from ..engine import Engine
 from ..files import recording_names
+from ..galvo_steps import Steps
 from ..journal import commands
 from ..opto import PulseTable
 from ..timing import build_schedule, full_roi, min_cycle_ticks
-from ..waveforms import OutputLines, calibration_generator
+from ..waveforms import OutputLines, calibration_generator, steps_time
 from ... import drivers
 from .fiberfile import add_to_config_h5, now_text
 from .scan import FiberScan, moved, result_for_config
@@ -475,11 +476,12 @@ class FiberEngine(Engine):
             rate, exp = params.sample_rate_hz, round(params.exposure_s * params.sample_rate_hz)
             settle = round((float(self.cfg["galvo"]["settle_us"]) * 1e-6 + 1e-3) * rate)
             need, _ = min_cycle_ticks(params, self.sensor, exp)
-            sched = build_schedule(params, self.sensor, exp, need + settle + 1)
+            steps = Steps.of(self.cfg["galvo"], self.cfg["laser"], rate)
+            sched = build_schedule(params, self.sensor, exp, need + settle + steps_time(steps, volts) + 1)
             if not sched.ok:
                 raise ValueError("\n".join(sched.errors))
             gen, n = calibration_generator(sched, OutputLines.from_config(self.cfg), volts, self.cfg["galvo"]["park_v"], settle,
-                                           power_mw=self.laser.power_mw, power_analog=self._power_analog())
+                                           power_mw=self.laser.power_mw, power_analog=self._power_analog(), steps=steps)
             self.cam_progress = [{} for _ in range(self.n_cams)]
             self.cam_cmd[0].put(("start", {**self._job_common(params, sched, gen), "calib": {"n_frames": n, "spots": False},
                                            "preview_names": [self.previews[0].name], "n_outputs": 1}))

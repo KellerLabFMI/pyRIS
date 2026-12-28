@@ -92,7 +92,7 @@ def by_sync(sources, wait=lambda: None) -> None:
         return
     pulses = None
     for s in sources:
-        if s.known or s.path.suffix != ".dat" or (own := _channel(s, SYNC_AT_BOARD)) is None:
+        if s.known or s.path.suffix != ".dat" or (own := next((c for name in (SYNC, SYNC_AT_BOARD) if (c := _channel(s, name)) is not None), None)) is None:
             continue
         if pulses is None:
             pulses = _edges(recorder, theirs, wait)

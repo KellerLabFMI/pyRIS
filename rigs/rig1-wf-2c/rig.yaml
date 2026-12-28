@@ -90,7 +90,7 @@ galvo:
   - 8.0
   - 8.0
   settle_us: 300
-  max_step_v: 20.0
+  max_step_v: 20.0  # a longer way is made in several steps with the laser off; twice limit_v: no limit
 # Shutters on board DO lines (high = open). Leave the list empty if the rig has none.
 #   mode auto: open during live view, recording and calibration, closed otherwise
 #   mode manual: opened and closed from the Light path view (also during a run)

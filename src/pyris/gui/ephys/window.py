@@ -19,7 +19,7 @@ from ...engine.auxrec.settings import LONGEST_S, START_IN
 from ...engine.config import START_OUT
 from ...engine.ephys.engine import ARMED
 from ...engine.ephys.host import called
-from ...engine.ephys.settings import BLACKROCK, LOWEST_MS, ONIX_HEADSTAGES, ONIX_RANGES, ONIX_VOLTS, RECORDED, check, kind
+from ...engine.ephys.settings import BLACKROCK, LOWEST_MS, ONIX_HEADSTAGES, ONIX_RANGES, ONIX_VOLTS, RECORDED, check, kind, of_person
 from ...engine.files import SOURCES, SPACE, FolderWatch
 from ...engine.manipulator import FLATTEST_DEG, INWARD, LONGEST_PIECE_S, NAMES
 from .. import pages_part, shared_part, theme
@@ -45,7 +45,7 @@ from .starter import MAIN, ask_to_end, roles
 from .traces import Traces
 from .views import CellAnswers, ElectrodeAnswers, Signals
 
-PAGES = {"Ephys": "ephys", "Stim": "lightning", "Channels": "bnc", "Devices": "plug", "Settings": "gear"}  # name: icon
+PAGES = {"Ephys": "ephys", "VR": "virtual-reality", "Stim": "lightning", "Channels": "bnc", "Devices": "plug", "Settings": "gear"}  # name: icon
 
 BY_HAND = "From the manual of the amplifier. Not used if the amplifier tells it"
 
@@ -159,6 +159,24 @@ def _sensapex_fields(defined: bool) -> list:
 
 def _electrode_sections(cfg: dict) -> list[tuple]:
     line = "With the name of the NI board, for example Dev2/port0/line0. Empty: not used"
+    if of_person(cfg):
+        return [
+            ("Amplifier", ("hardware", "electrodes"), RESTART, [
+                F(("hardware", "electrodes"), "Amplifier", "choice", choices("electrodes")),
+                F(("electrodes", "block_ms"), "Read at once", "float", lo=0.5, hi=1000, decimals=1, suffix=" ms",
+                  tip="While the closed loop is on, less is read at once: see its acceptable delay")]),
+            *_other_makers(cfg),
+            ("Person", ("person",), RESTART, [
+                F(("person", "reference"), "Reference electrode", tip="Its place, for example A1. pyRIS only writes it into the files"),
+                F(("person", "ground"), "Ground electrode", tip="Its place, for example Fpz. pyRIS only writes it into the files"),
+                F(("person", "markers"), "Marker stream", tip="Of the Lab Streaming Layer, from PsychoPy or another program for stimuli: its name, or * for all. Empty: none")]),
+            ("Stimuli for a person", ("hardware", "person_stimuli"), "What is shown, and when, is set on the page Sensory stimuli. " + RESTART, [
+                F(("hardware", "person_screen"), "Screen, projector or VR headset", "choice", choices("person_screen")),
+                F(("person_stimuli", "screen", "monitor"), "Number of the screen", "int", lo=0, hi=16, tip="Of the screens of this computer, 1 is the first. The stimuli fill it, "
+                  "so not that of pyRIS. 0: not entered. A VR headset needs none"),
+                F(("hardware", "person_sound"), "Sound card", "choice", choices("person_sound"), tip="A VR headset has its own sound"),
+                F(("person_stimuli", "sound", "device"), "Its name", tip="A part of it is enough, as Windows lists it. Empty: the usual one of the computer")]),
+            _lines_section(cfg, line)]
     return [
         ("Board", ("hardware", "electrodes"), RESTART, [
             F(("hardware", "electrodes"), "Board", "choice", choices("electrodes")),
@@ -190,15 +208,19 @@ def _electrode_sections(cfg: dict) -> list[tuple]:
               "10 nC. It follows from the area and the material of the electrode. More is refused"),
             F(("stimulator", "recovery_ms"), "After the pulses the electrode is grounded for", "float", lo=0, hi=100, decimals=1, suffix=" ms",
               tip="Through a small current source, for the charge that the two phases left. 0: not")]),
-        ("NI board beside it", ("hardware", "lines", "sync"), RESTART, [
+        _lines_section(cfg, line),
+    ]
+
+
+def _lines_section(cfg: dict, line: str) -> tuple:
+    return ("NI board beside it", ("hardware", "lines", "sync"), RESTART, [
             F(("hardware", "lines"), "Digital lines", "choice", choices("lines")),
             F(("lines", "sync"), "Sync pulse", tip="Goes to an input of this board and to the auxiliary recorder. " + line),
             F(("sync", "shortest_s"), "It stays high, and low, for at least", "float", lo=0.05, hi=60, decimals=2, suffix=" s"),
             F(("sync", "longest_s"), "and at most", "float", lo=0.05, hi=60, decimals=2, suffix=" s"),
             F(("lines", "start_in"), START_IN, tip="Only if it does not come in at the board for the electrodes. " + line),
             F(("lines", "start_line"), START_OUT, tip="High while a recording runs that was started here. " + line),
-            *([F(("lines", "device"), "Board of the pulse outputs", tip="Name in NI MAX")] if cfg["pulse_outputs"] else [])]),
-    ]
+            *([F(("lines", "device"), "Board of the pulse outputs", tip="Name in NI MAX")] if cfg["pulse_outputs"] else [])])
 
 
 def _driver_of(cfg: dict) -> str:
@@ -221,7 +243,26 @@ def _spikegadgets_section(cfg: dict) -> list[tuple]:
 
 def _other_makers(cfg: dict) -> list[tuple]:
     """Only for a setup with one of these."""
+    f = "brainflow"
     return {
+        "brain_flow": [("BrainFlow", (f,), RESTART, [
+            F((f, "board"), "Name in BrainFlow", tip="As in its list of boards, for example ANT_NEURO_EE_411_BOARD. That of a device in the list above is entered already"),
+            F((f, "serial_port"), "COM port", tip="Of the dongle or the cable, for example COM3. Empty: the amplifier has none"),
+            F((f, "mac_address"), "Bluetooth address", tip="Only if several are near. Empty: the first one that is found"),
+            F((f, "ip_address"), "Address in the network", tip="Only for an amplifier in a network"),
+            F((f, "ip_port"), "Port in the network", "int", lo=0, hi=65535, tip="0: none"),
+            F((f, "serial_number"), "Serial number", tip="Only if several are connected"),
+            F((f, "other_info"), "Further information", tip="What BrainFlow calls other_info, for some amplifiers"),
+            F((f, "rate_hz"), "Sampling rate, if a command changes it", "float", lo=0, hi=20000, decimals=0, suffix=" Hz", tip="0: the usual one of this amplifier. A wrong one is noticed after 20 s"),
+            F((f, "timeout_s"), "It is looked for", "int", lo=1, hi=600, suffix=" s", tip="So long pyRIS waits for the answer of the amplifier"),
+            F((f, "commands"), "Commands before the start", tip="As the maker describes them, with spaces between them. /2 lets a Cyton send its analog inputs instead of the acceleration")])],
+        "lsl": [("Lab Streaming Layer", ("lsl",), RESTART, [
+            F(("lsl", "stream"), "Name of the stream", tip="As the program of the amplifier calls it. Empty: the only one of type EEG"),
+            F(("lsl", "source_id"), "Its source", tip="Only if several streams have the same name"),
+            F(("lsl", "unit"), "Unit of the electrodes", "choice", [("", "As the stream says, otherwise µV"), ("uV", "µV"), ("mV", "mV"), ("V", "V")], tip="Only if the stream names a wrong unit or none")])],
+        "brainvision_rda": [("BrainVision Recorder", ("brainvision",), RESTART, [
+            F(("brainvision", "address"), "Computer with Recorder", tip="127.0.0.1 is this one"),
+            F(("brainvision", "port"), "Port", "int", lo=1, hi=65535, tip="51244: samples of 32 bits. pyRIS reads only these")])],
         "intan_rhx": [("Intan RHX", ("intan",), RESTART, [
             F(("intan", "address"), "Computer with RHX", tip="127.0.0.1 is this one. Another one only over a network of its own: the samples of all electrodes come through it"),
             F(("intan", "command_port"), "Port for commands", "int", lo=1, hi=65535, tip="As in RHX: Network, Remote TCP Control"),
@@ -276,7 +317,7 @@ class EphysWindow(BaseWindow):
 
     def __init__(self, engine, host=None):
         """host: the window with the page ephys (page.py) that shows this one. Its page Stim has the stimulation then."""
-        self.PAGES = tuple(p for p in PAGES if p != "Stim" or engine.stim.keys() and host is None)
+        self.PAGES = tuple(p for p in PAGES if (p != "Stim" or engine.stim.keys() and host is None) and (p != "VR" or engine.person))
         self.PAGE_ICONS = tuple(PAGES[p] for p in self.PAGES)
         super().__init__(engine, host)
         self.resize(1700, 1050)
@@ -343,7 +384,11 @@ class EphysWindow(BaseWindow):
         if "Stim" in self.PAGES and "Stim" not in self.added:  # else a locked page: this board cannot stimulate
             self.stim = StimPage(engine, self.stim_views, [(self.tip, tuple(self.stim_views))])
             self.stim.parts_made.connect(self.detach.restore)
-        for w in (page, *([self.stim] if self.stim else []), self.channels, self.devices,
+        self.person = None
+        if engine.person:
+            from .person_page import PersonPage  # with much that only this page needs
+            self.person = PersonPage(engine, self._change, self._problem)
+        for w in (page, *([self.person] if self.person else []), *([self.stim] if self.stim else []), self.channels, self.devices,
                   SettingsPage(engine, sections=[*sections(self.cfg, host is not None and engine.host.here == "imaging"),
                                                  *([shared_part.SECTION, share.section(), pages_part.SECTION] if host is None else [])],
                                check=check, parts={shared_part.NAME: shared_part.SharedPart(self.cfg), "Pages": pages_part.PagesPart(self),
@@ -632,6 +677,8 @@ class EphysWindow(BaseWindow):
         """What is not connected is looked for again."""
         if self.engine.device_error:
             self._listen()
+        if self.engine.person:
+            self.engine.person.connect()
         if (m := self.engine.manipulator) and not m.connected and not m.starting:
             self._do(m.connect)
 
@@ -709,6 +756,8 @@ class EphysWindow(BaseWindow):
         self.live_view.instead(state == "recording", min(1.0, total / longest) if longest else around, saved)
         if now - self._drawn > self.DRAWN_S:
             self._drawn = now
+            if self.person and seen(self.person):
+                self.person.update_state()
             if self.stim and seen(self.stim):
                 self.stim.update_state()
             if seen(self.devices):

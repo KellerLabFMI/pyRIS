@@ -160,6 +160,19 @@ class NiBoard(Board):
         first()
         then()
 
+    def _hw_galvos(self):
+        """The board measures its own analog outputs (internal channels of X and M series). Asked only if a largest step is entered, when the
+        board opens and after a run that was stopped. CHECK on the rig."""
+        b = self.cfg["board"]
+        try:
+            with self.nidaqmx.Task() as ai:
+                for name in (b["galvo_x"], b["galvo_y"]):
+                    ai.ai_channels.add_ai_voltage_chan(f"{self.dev}/_{name}_vs_aognd", min_val=-10.0, max_val=10.0)
+                x, y = ai.read()
+                return float(x), float(y)
+        except Exception:  # a board without them, or its inputs are in use: the last known place holds
+            return None
+
     def _hw_play(self, gen: Generator) -> None:
         if not self.clocked:
             with self._by_software() as do:

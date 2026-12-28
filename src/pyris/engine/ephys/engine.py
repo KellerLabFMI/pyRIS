@@ -28,6 +28,7 @@ Script use:
 from __future__ import annotations
 
 import copy
+import datetime
 import gc
 import json
 import math
@@ -56,7 +57,7 @@ from ..notes import Notes
 from ..shutdown import Checklist, NotUsed, end_process, wait_for
 from ..startup import StartsUp
 from ..stim.rows import Row, forms_of, name_of
-from . import amplifier
+from . import amplifier, brainvision
 from .around import KEPT, PULSES, Around, Came
 from .core import DISK, MAY_GO_ON, START_LINE, SYNC_LINE, TEST_S, Given, run
 from .drawing import Drawing
@@ -64,7 +65,7 @@ from .drive import Drive
 from .oefile import endings, repair
 from .protocol import command_hz, holding_volts, locate, protocol_volts, pulses, seal_volts, seen
 from .series import Series
-from .settings import COMMAND, board, check, electrodes, kind, uses_lines
+from .settings import COMMAND, board, check, electrodes, kind, of_person, sample_type, uses_lines
 from .host import called, needs, source_of
 from .stim import EphysStim
 from .units import Numbers, Units
@@ -76,19 +77,19 @@ AROUND_S = 0.02  # at most so long at once for the means around an event, which 
 SHOWN_PULSES = 100_000
 SHOWN_BYTES = 200e6
 REACH_S = 0.25  # the true start of a waveform is looked for so far around the one that the program knows
-LIVE = ("event_detectors", "closed_loop", "command", "recorder", "storage", "trigger", "seal", "protocol", "reference", "stimulator",
+LIVE = ("person_stimuli", "event_detectors", "closed_loop", "command", "recorder", "storage", "trigger", "seal", "protocol", "reference", "stimulator",
         "file_ending", "tetrode_drive")  # may be changed while listening
 ARMED = "Stimulation is armed. Disarm it first."
 
 
-def _process(cfg, pipe, name, shape) -> None:
+def _process(cfg, pipe, name, shape, dtype) -> None:
     from ..workers import _high_priority, _keep_awake, _program_gone
     _high_priority()
     first_of_all()
     _keep_awake(True)  # Windows must not put the computer to sleep while a cell is held
     memory = shared_memory.SharedMemory(name=name)
     try:
-        run(cfg, pipe, _views(memory, shape), _program_gone)
+        run(cfg, pipe, _views(memory, shape, dtype), _program_gone)
     finally:
         memory.close()
 
@@ -108,8 +109,8 @@ def first_of_all() -> None:
             pass
 
 
-def _views(memory, shape) -> tuple[np.ndarray, np.ndarray]:
-    return np.ndarray(shape, np.int16, memory.buf, 8), np.ndarray(1, np.int64, memory.buf)
+def _views(memory, shape, dtype) -> tuple[np.ndarray, np.ndarray]:
+    return np.ndarray(shape, dtype, memory.buf, 8), np.ndarray(1, np.int64, memory.buf)
 
 
 @commands(but=("wait_ready", "leader_state", "folder", "folder_text", "use_folder", "needs", "latest", "stim_rows", "last_protocol", "settle", "signal", "events_to_look_at", "look_around",
@@ -205,6 +206,10 @@ class EphysEngine(StartsUp):
         self._amplified: list[tuple] = []  # since the start of listening: (sample, what it told)
         self._changing = threading.RLock()  # it changes the settings, and so does the window
         self._start_core()
+        self.person = None
+        if of_person(cfg):
+            from ..person.engine import PersonStimuli, has_one as has_stimuli  # with the virtual reality: no other setup needs it
+            self.person = PersonStimuli(cfg, self._msg, self._mark, self) if has_stimuli(cfg) else None
         self._led = self.simulated and (main is not None or host is not None and cfg["started_by"] == "trigger")
         if self._led:
             threading.Thread(target=self._follow_host, name="start trigger", daemon=True).start()
@@ -249,16 +254,16 @@ class EphysEngine(StartsUp):
                 cfg["_rest"] = holding_volts(self.cfg)
             except ValueError:  # the input for the command is off at the amplifier
                 pass
-        channels = len(cfg["channels"])
-        n = int(min(SHOWN_S * float(board(cfg)["sample_rate_hz"]), SHOWN_BYTES / 2 / channels))
+        channels, dtype = len(cfg["channels"]), np.dtype(sample_type(cfg))
+        n = int(min(SHOWN_S * float(board(cfg)["sample_rate_hz"]), SHOWN_BYTES / dtype.itemsize / channels))
         self._drop_memory()
-        self._memory = shared_memory.SharedMemory(create=True, size=8 + 2 * n * channels)
-        self._ring, self._at = _views(self._memory, (n, channels))
+        self._memory = shared_memory.SharedMemory(create=True, size=8 + dtype.itemsize * n * channels)
+        self._ring, self._at = _views(self._memory, (n, channels), dtype)
         self._at[0] = 0
         self._pipe, other = mp.Pipe()
         if self.PROCESS:
             self._core = mp.get_context("spawn").Process(target=_process, name="pyris-ephys", daemon=True,
-                                                         args=(cfg, other, self._memory.name, self._ring.shape))
+                                                         args=(cfg, other, self._memory.name, self._ring.shape, dtype))
         else:
             self._core = threading.Thread(target=run, name="pyris-ephys", daemon=True, args=(cfg, other, (self._ring, self._at)))
         self._core.start()
@@ -570,6 +575,12 @@ class EphysEngine(StartsUp):
             self._msg("Stopped listening.")
 
     # ------------------------------------------------------------------ state
+    @property
+    def writes_to(self) -> tuple | None:
+        """(folder of the raw data, beginning of the names of the files) of the recording that runs."""
+        f = next(iter(reversed(list(self._files.values()))), None)
+        return None if f is None else (f["folder"], f"{f['base']}_{f['ending']}")
+
     @property
     def state(self) -> str:
         """starting | idle | live (listening) | recording"""
@@ -1165,6 +1176,17 @@ class EphysEngine(StartsUp):
         """Forget the units of the spike sorting and learn them anew."""
         self._ask("learn", detector)
 
+    def _mark(self, events: list) -> None:
+        """Of the stimuli for a person: [(time.perf_counter(), name)]. From their thread."""
+        s, streams = self.cfg["person_stimuli"], str(self.cfg["person"]["markers"]).strip()
+        if s["stream"] and streams in ("*", s["stream"]):
+            return  # they come as a marker stream already
+        if self.listening:
+            try:
+                self._ask("mark", [(at, "Stimulus", name) for at, name in events], wait=False)
+            except RuntimeError as error:
+                self._msg(f"Stimuli are missing among the events of the recording: {error}", "ERROR")
+
     def set_loop(self, on: bool) -> None:
         self.apply({"closed_loop": {**self.cfg["closed_loop"], "on": bool(on)}})
 
@@ -1263,6 +1285,8 @@ class EphysEngine(StartsUp):
             for give in given:
                 give()
         self.cfg.update(copy.deepcopy(sections))
+        if "person_stimuli" in sections and self.person:
+            self.person.update()
         if renamed:
             self.source = source_of(self.cfg)
             self._msg(f"{called(self.cfg)} from now on: the raw data are called {self.cfg['file_prefix']}…_{self.cfg['file_ending']}{raw_ending(self.cfg, '.dat')} and go to "
@@ -1364,11 +1388,17 @@ class EphysEngine(StartsUp):
                 self.manipulator.halt()  # at once. Whether it stands still is asked after the outputs, which must not wait for its control box
             c.work(("Outputs and recording", self._end_recording), *([("Micromanipulator", self._end_manipulator)] if self.manipulator else []),
                    ("Files", self._end_files), ("Board", self._end_board),
+                   *([("Stimuli for a person", self._end_person)] if self.person else []),
                    *([("Turns of the tetrodes", lambda item: self.drive.close())] if self.drive and self.drive.used else []))
             for item in c.failed:
                 self._msg(f"Closing, {item.name}: {item.text}", "ERROR")
             self._drop_memory()
         return c
+
+    def _end_person(self, item) -> str:
+        if problem := self.person.close():
+            raise RuntimeError(problem)
+        return "Screen and sound closed"
 
     def _end_manipulator(self, item) -> str:
         self._tip = self.manipulator.where()
@@ -1472,8 +1502,17 @@ class EphysEngine(StartsUp):
         if f["samples"] is None:  # the process has died
             f["samples"] = repair(raw / f"{temporary}{files[0]}") if (raw / f"{temporary}{files[0]}").exists() else 0
         protocols = self._protocols_of(f, raw / f"{temporary}{files[0]}") if self.cell else []
+        if self.person:
+            self.person.finish(f"{temporary}_{ending}")
         base = self._name(raw, records, temporary, f"{self.cfg['file_prefix']}{number}", files, ending, problems) if number is not None else temporary
         where = record_folder(records, base)
+        if of_person(s) and f["samples"]:
+            try:
+                brainvision.write(raw / f"{base}{files[0]}", self._events_file(where, raw, base, ending), f["samples"], f["started"] - datetime.timedelta(seconds=(f["rise"] - f["first"]) / f["rate"]))
+            except (OSError, ValueError, KeyError) as error:
+                problems.append(f"the files for other programs (.vhdr, .vmrk) could not be written, the raw data are complete: {error}")
+        if self.person and (walk := raw / f"{base}_{ending}_walk.csv").is_file() and (problem := self.person.give_time(walk, self._events_file(where, raw, base, ending))):
+            problems.append(problem)
         about = {"stack_id": number, "recording": {"file": f["file"], "first_stack_id": f["first_number"]},  # of a long one that goes on in the next file
                  "recorded_as": temporary, "setup": rig_name(self.cfg), "computer": socket.gethostname().lower(),
                  "started": f["started"].isoformat(timespec="milliseconds"), "sample_rate_hz": f["rate"], "samples": f["samples"],
@@ -1481,11 +1520,11 @@ class EphysEngine(StartsUp):
                  "start_trigger_at_sample": f["rise"] - f["first"],
                  "start_trigger_low_at_sample": None if f["fall"] is None else f["fall"] - f["first"],
                  **({"start_trigger_of_images": images} if s["started_by"] == "here" else {}),  # which followed. None: not known
-                 "problems": problems, "protocols": protocols, "stimulation": f["stimulation"], "board": {"name": self.label, **self.about}, "impedances": self.impedances,
+                 "problems": problems, "protocols": protocols, **({"stimuli_for_the_person": self.person.about()} if self.person else {}), "stimulation": f["stimulation"], "board": {"name": self.label, **self.about}, "impedances": self.impedances,
                  "shunts": self.shunts if self.about.get("finds_shunts", True) else None,
                  "manipulator": f["tip"], **({"tetrodes": f["drive"]} if f["drive"] else {}), "amplifier": self._amplifier_of(f),
                  "settings": {k: s[k] for k in ("started_by", "patch", "amplifier", "electrodes", "channels", "trigger", "lines", "sync", "recorder", "storage", "command",
-                                                "pulse_outputs", "reference", "event_detectors", "closed_loop", "seal", "stim", "stimulator",
+                                                "pulse_outputs", "reference", "person", "person_stimuli", "brainflow", "lsl", "brainvision", "event_detectors", "closed_loop", "seal", "stim", "stimulator",
                                                 "session_info") if k in s}}
         text = f"{base}_{ending}_ephys.json"
         try:
@@ -1503,10 +1542,16 @@ class EphysEngine(StartsUp):
         self._msg(f"{base}: {f['samples'] / f['rate']:.1f} s saved{later}" + "".join(f"; {p}" for p in problems) + ".",
                   "ERROR" if problems else "INFO")
 
+    @staticmethod
+    def _events_file(where: Path, raw: Path, base: str, ending: str) -> Path:
+        """The list of events, which is beside the raw data if the folder for the details could not be reached."""
+        name = f"{base}_{ending}_events.csv"
+        return next((p for f in (where, where.parent, raw) if (p := f / name).is_file()), where / name)
+
     def _name(self, raw: Path, records: Path, temporary: str, name: str, files: list[str], ending: str, problems: list[str]) -> str:
         """All files of a recording get its stack ID. Returns the name that the raw data have then. They come first, and what fails with the others does
         not keep them from it."""
-        to, details = record_folder(records, name), [f"_{ending}_{k}.csv" for k in ("events", "estim", "units")]
+        to, details = record_folder(records, name), [f"_{ending}_{k}.csv" for k in ("events", "estim", "units", "walk")]
         if any(p.exists() for p in [*(raw / f"{name}{e}" for e in files), *(f / f"{name}{e}" for f in (raw, to) for e in (*details, f"_{ending}_ephys.json"))]):
             problems.append(f"there are files of {name}_{ending} already, they were not touched")
             return temporary
