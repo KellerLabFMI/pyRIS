@@ -485,11 +485,11 @@ def places_of(base: str, folders) -> list[Path]:
 def find(base: str, folders, zero: float = 0.0) -> tuple[list[Source], list[str]]:
     """The signals of the recording `base` in these folders or in the subfolder of its stack ID, and what is wrong with others. A file that was not made by
     pyRIS has the signals that are in itself. zero: time of the first image by their clock."""
-    if (kind := next((k for f in folders if (path := Path(f) / base).suffix and path.is_file() and (k := formats.kind_of(path))), None)):
+    if (kind := next((k for f in folders if (path := Path(f) / base).suffix and path.exists() and (k := formats.kind_of(path))), None)):
         if kind[1] not in formats.WITH_SIGNALS:
             return [], []
         try:
-            return import_module(f"..formats.{kind[1]}", __package__).signals_of(next(path for f in folders if (path := Path(f) / base).is_file()), zero)
+            return import_module(f"..formats.{kind[1]}", __package__).signals_of(next(path for f in folders if (path := Path(f) / base).exists()), zero)
         except (OSError, ValueError, KeyError) as error:
             return [], [f"its signals cannot be read: {error}"]
     from ..behaviour import film  # it needs Timed

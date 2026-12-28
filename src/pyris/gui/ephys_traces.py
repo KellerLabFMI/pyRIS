@@ -92,6 +92,7 @@ class EphysTraces(QtCore.QObject):
         for k, v in START.items():
             self.state.setdefault(k, copy.copy(v))
         self.sources, self.readers, self.problems, self.searched, self.look = [], [], [], [], None
+        self.together: list[dict] = []  # the files that are shown with the recording
         self.names, self.images = {}, {}
         self.scales: dict = {}  # (source, channel): (middle, height of its row), of the signals under each other
         self.data: dict = {}  # (source, channel): (seconds, values), as far as they are read
@@ -160,7 +161,7 @@ class EphysTraces(QtCore.QObject):
 
     def of_recording(self, rec) -> Found:
         """For a recording without images, called in the thread of the player: its length is that of its signals."""
-        return everything(rec.base, self._folders(rec), self.page.engine.stim.modules, self.cfg).shown()
+        return everything(rec.base, self._folders(rec), self.page.engine.stim.modules, self.cfg, with_results=True).shown()
 
     def open(self, rec) -> None:
         self.close()
@@ -169,14 +170,17 @@ class EphysTraces(QtCore.QObject):
         self.images = {f"{channel_words(self.cfg, m.suffix)} of the ROIs": k for k, m in enumerate(rec.movies)}
         self.over_btn.setVisible(bool(rec.movies))
         if rec.found is None:
+            from ..engine.results import Images  # only now: the program starts without it
+            m = rec.movies[0]
+            images = Images(m.n, m.height, m.width, rec.fps, rec.layer, rec.layers, m.path)
             self.look = Look(rec.base, self.searched, self.page.engine.stim.modules, self.cfg, rec.n / rec.fps if rec.rate_known else None,
-                             zero=rec.movies[0].first_s, busy=self.waits)
+                             zero=m.first_s, with_results=True, images=images, busy=self.waits)
         self._use([])
         self._take(rec.found or Found())
 
     def _take(self, found: Found) -> None:
         """What is known now."""
-        self.problems = found.problems
+        self.problems, self.together = found.problems, found.together
         if found.sources != self.sources:
             self._use(found.sources)
         self.page.cameras.use(found.sources)

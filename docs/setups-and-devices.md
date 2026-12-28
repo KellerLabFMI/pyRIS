@@ -77,6 +77,7 @@
 | optical mouse at the ball (VR controller) | `uv sync --extra ball-mouse` (adds pyvisa) | NI-VISA, and the driver for this mouse |
 | virtual reality on a projector or on displays; a light modulator that is a screen of the PC | `uv sync --extra vr-screen` (adds GLFW and ModernGL) | |
 | [fMRI, EEG and videos of people](human-recordings.md) in the Data viewer | `uv sync --extra human-fmri-eeg` (adds nibabel, MNE-Python, PyAV and ONNX Runtime) | |
+| [files of other recording programs](window.md#files-of-other-microscopes-and-nwb) in the Data viewer: Intan, Axon, Blackrock, Neuralynx, Plexon, Spike2, TDT, OME-Zarr, Olympus `.oir`, DICOM, Lab Streaming Layer | `uv sync --extra other-file-formats` (adds Neo, sonpy, zarr, oirfile, pydicom and pyxdf) | |
 | finding cells and spines in the Data viewer and in Quests | `uv sync --extra find-cells-spines` (adds ONNX Runtime) | |
 | every setup | | NI-DAQmx driver, and the [private settings](#private-settings) |
 
