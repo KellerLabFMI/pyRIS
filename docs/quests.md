@@ -454,7 +454,7 @@ each image. Without them it begins as large as fits. It can always be made large
 - **Places:** one line for each place, `name, right, up`, also pasted from a table. A hole makes a ring, and *Parts* cuts each one into pieces.
 - **Draw:** freehand, polygon, rectangle or circle, and a list with the names.
   - *Recording* puts the mean image of one of your recordings behind it, with its contrast and *Vessels*. With the size of a pixel, all that you draw has its real size.
-  - *Reference* puts a picture over it that you want to trace, for example a map. Move it with the mouse, make it larger with the wheel, turn it with Shift and the wheel.
+  - *Reference* puts a picture over it that you want to trace, for example a map. Move it with the mouse, make it larger with the wheel, turn it with Shift and the wheel. Each of the two pictures has its own contrast and gamma below; a picture with colours keeps them.
   - How much you see of each of them is set below. Neither is saved with the template, so it can be shared.
 - **Marks**, for example bregma, are entered in the same way as places, or clicked under *Draw*.
 

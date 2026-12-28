@@ -66,17 +66,19 @@ def _of_reference(path: Path) -> QtGui.QImage:
 
 
 class Light(LutStrip):
-    """Contrast, gamma and colours of the image behind the ROIs."""
+    """Contrast, gamma and colours of one of the two pictures."""
 
-    def __init__(self):
-        super().__init__("int16")
+    def __init__(self, words: str, kind: str = "int16", white: float = look.WHITE):
+        self.white = float(white)
+        super().__init__(kind)
         self.glw.hide()
+        self.title.setText(words)
         self.auto.setToolTip("Limits that suit most images. Off: they stay where you put them")
         self.color_chosen.connect(lambda _channel, name: self.set_color(name))
         self.auto.setChecked(True)
 
     def best(self):
-        return 0.0, float(look.WHITE)
+        return 0.0, self.white
 
     def painted(self, image: np.ndarray) -> QtGui.QImage:
         table, (low, high) = self.hist.getLookupTable(n=256), self.levels()
@@ -84,6 +86,37 @@ class Light(LutStrip):
         rgb = np.ascontiguousarray(np.asarray(table)[:, :3].astype(np.uint8)[k])
         h, w = k.shape
         return QtGui.QImage(rgb.data, w, h, 3 * w, QtGui.QImage.Format.Format_RGB888).copy()
+
+
+class ReferenceLight(Light):
+    """A picture with colours of its own keeps them: contrast and gamma count for each of red, green and blue."""
+
+    def __init__(self):
+        super().__init__("Reference", "bytes", 255)
+        self.values = np.zeros((1, 1, 4), np.uint8)
+        self.auto.setToolTip("The picture as it is in its file. Off: the limits stay where you put them")
+
+    def take(self, picture: QtGui.QImage) -> None:
+        q = picture.convertToFormat(QtGui.QImage.Format.Format_RGBA8888)
+        self.values = np.frombuffer(q.constBits(), np.uint8).reshape(q.height(), q.bytesPerLine())[:, :4 * q.width()].reshape(q.height(), q.width(), 4).copy()
+        rgb = self.values[..., :3]
+        self.colorful = bool((rgb.max(-1) != rgb.min(-1)).any())
+        self.color_btn.setVisible(not self.colorful)
+        h, w = rgb.shape[:2]
+        self.sensor_size = w, h
+        self.show_frame(rgb.max(-1), (0, 0, w, h), 1)
+
+    def painted(self) -> QtGui.QImage:
+        low, high = self.levels()
+        at = np.clip((np.arange(256) - low) / max(high - low, 1e-6), 0, 1)
+        out = self.values.copy()
+        if self.colorful:
+            out[..., :3] = np.rint(255 * at ** self.curve.gamma).astype(np.uint8)[self.values[..., :3]]
+        else:
+            table = np.asarray(self.hist.getLookupTable(n=256))[:, :3].astype(np.uint8)
+            out[..., :3] = table[np.rint(255 * at).astype(int)][self.values[..., 0]]
+        h, w = out.shape[:2]
+        return QtGui.QImage(out.data, w, h, 4 * w, QtGui.QImage.Format.Format_RGBA8888).copy()
 
 
 class Picture(QtWidgets.QWidget):
@@ -401,10 +434,17 @@ class TemplateMaker(QtWidgets.QDialog):
         right.addWidget(self.picture, 1)
         self.hint = theme.label("")
         right.addWidget(self.hint)
-        self.light = Light()
+        self.light, self.reference_light = Light("Recording"), ReferenceLight()
         self.light.changed.connect(self._draw_image)
-        right.addWidget(self.light)
-        self.light.hide()
+        self.reference_light.changed.connect(self._draw_reference)
+        lights = QtWidgets.QHBoxLayout()
+        lights.setSpacing(2 * SIZE["gap"])
+        for light in (self.light, self.reference_light):
+            light.title.show()
+            light.setAccessibleName(f"Contrast of the {light.title.text().lower()}")
+            lights.addWidget(light, 1)
+            light.hide()
+        right.addLayout(lights)
         self.state = theme.Status()
         lay.addWidget(self.state)
         self.open_btn, self.cancel_btn, self.save_btn = (QtWidgets.QPushButton(t) for t in ("Open", "Cancel", "Save"))
@@ -541,6 +581,7 @@ class TemplateMaker(QtWidgets.QDialog):
         if not k and not self._touched and not self.places.toPlainText().strip() and not self._drawn:
             self.with_grid.setChecked(True)
         self.light.setVisible(k == DRAW and self._mean is not None)
+        self.reference_light.setVisible(k == DRAW and self.picture.reference is not None)
         if k != DRAW:
             self.tools["change"].setChecked(True)
         self.hint.setVisible(k != PLACES)
@@ -737,8 +778,16 @@ class TemplateMaker(QtWidgets.QDialog):
         self.of_reference.show()
         self._see()
         self.picture.show_reference(image)
+        self.reference_light.take(image)
+        self.reference_light.show()
+        self._draw_reference()
         self.move_btn.setChecked(True)
         self._make()
+
+    def _draw_reference(self, *_) -> None:
+        if self.picture.reference is not None:
+            self.picture.reference = self.reference_light.painted()  # as large as before, so it stays where it lies
+            self.picture.update()
 
     def show_image(self, mean: np.ndarray, um: float = 0.0) -> None:
         """um: of a pixel, if it is known."""
