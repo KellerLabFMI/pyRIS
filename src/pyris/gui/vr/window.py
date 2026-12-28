@@ -19,7 +19,7 @@ from labstyle import SIZE, icon
 from ...drivers import is_simulated
 from ...engine.vr import tunnels
 from ...engine.vr.replica import LOOKS
-from ...engine.vr.settings import FLAT, FOLLOWS, LEAST, LONGEST_S, MOST, ON_DISPLAYS, ON_RING, analog_lines, check, digital_lines, flat_of, inputs, sees
+from ...engine.vr.settings import CALIBRATION, FLAT, FOLLOWS, LEAST, LONGEST_S, MOST, ON_DISPLAYS, ON_RING, analog_lines, check, digital_lines, flat_of, inputs, sees
 from .. import pages_part, tables, theme
 from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
@@ -38,7 +38,8 @@ STATES = {"": ("idle", "Idle, grey screen"), "tunnel": ("active", "Tunnel, not s
           "tunnel_2d": ("active", "2D tunnel, not saving"), "lfm": ("active", "LFM tunnel, not saving"),
           "gratings": ("active", "Gratings, not saving"), "patches": ("active", "Patches, not saving"),
           "wall_patches": ("active", "Patches on the walls, not saving"), "sparse_noise": ("active", "Sparse noise, not saving"),
-          "stripes": ("active", "Stripes, not saving"), "screen_gratings": ("active", "Gratings, not saving")}
+          "stripes": ("active", "Stripes, not saving"), "screen_gratings": ("active", "Gratings, not saving"),
+          CALIBRATION: ("active", "Calibration image, not saving")}
 PER = {"gratings": "Stripes over the 270° of the wall, when they are upright", "patches": "Stripes per unit; the patch is 3 units away",
        "wall_patches": "Stripes over the length of a patch",
        "screen_gratings": "Stripes over the width of one display, when they are upright"}
@@ -261,9 +262,22 @@ class ScreenPanel(theme.TextPanel):
                 b.clicked.connect(lambda _=False, how=how: self._turn(how))
                 row.addWidget(b, 1)
             v.addLayout(row)
+        self.calibrate = QtWidgets.QPushButton("Calibration image")
+        self.calibrate.setCheckable(True)
+        self.calibrate.setToolTip("Lines and words for the directions around the animal, to fit the picture to the screen.\n"
+                                  "What is changed in the place of the picture shows at once. Press again for the grey screen")
+        self.calibrate.clicked.connect(self._calibrate)
+        v.addWidget(self.calibrate)
         self.words = theme.label(wrap=True)
         v.addWidget(self.words)
         v.addStretch(1)
+
+    def _calibrate(self, on: bool) -> None:
+        try:
+            self.engine.calibrate() if on else self.engine.stop()
+        except (ValueError, RuntimeError) as error:
+            self.flash(str(error))
+        self.calibrate.setChecked(self.engine.showing == CALIBRATION)
 
     def update_status(self, ready: bool) -> None:
         e, screens = self.engine, self.engine.screens()
@@ -282,6 +296,8 @@ class ScreenPanel(theme.TextPanel):
             w.setEnabled(not e.showing and not e.starting and not e.ended)
         for w in self.turns.values():
             w.setEnabled(ready)
+        self.calibrate.setEnabled(ready and e.showing in ("", CALIBRATION))  # not by mistake in place of the stimulus of an experiment
+        self.calibrate.setChecked(e.showing == CALIBRATION)
         s = e.cfg["screen"]
         turned = [f"rotated by {s['rotate_deg']}° clockwise"] if s["rotate_deg"] else []
         turned = (["flipped horizontally"] if s["mirrored"] else []) + turned
@@ -695,12 +711,12 @@ class VRWindow(BaseWindow):
         ready = not e.starting and not e.ended and "vr_screen" in e.labels
         self._show_state(*(("busy", "Starting") if e.starting else ("error", "Stopped working") if e.ended else
                            ("error", "Devices missing") if not ready else STATES[showing]))
-        self.rec_btn.setText("Show again" if showing else "Show")
+        self.rec_btn.setText("Show again" if showing not in ("", CALIBRATION) else "Show")
         self.rec_btn.setEnabled(ready)
         self.stop_btn.setEnabled(bool(showing))
         self._new_log_entries()
-        self._show_clock(time.monotonic() - self._t0 if showing and self._t0 else 0)
-        self.note.setText("Changes are shown after Show again" if showing else "")
+        self._show_clock(time.monotonic() - self._t0 if showing not in ("", CALIBRATION) and self._t0 else 0)
+        self.note.setText("Changes are shown after Show again" if showing not in ("", CALIBRATION) else "")
         self.devices.update_status()
         n = e.numbers()
         if self.pages.currentIndex() == 0:
@@ -712,7 +728,7 @@ class VRWindow(BaseWindow):
         turned = f", {abs(n['heading_deg']):.0f}° {'left' if n['heading_deg'] > 0 else 'right'}" if showing == "tunnel_2d" else ""
         self.f["Position"].setText(f"{n['units']:.1f} {'cm' if showing == 'stripes' else 'units'}{turned}" if showing in FOLLOWS else "–")
         self.f["Input"].setText(f"{n['volts']:.3f} V, varied by {n['spread_v']:.3f} V" if showing in FOLLOWS else "–")
-        self.f["Shown"].setText(f"{n['shown']:.0f}" if showing and (showing not in FOLLOWS or showing in ON_RING) else "–")
+        self.f["Shown"].setText(f"{n['shown']:.0f}" if showing not in ("", CALIBRATION) and (showing not in FOLLOWS or showing in ON_RING) else "–")
         if not self.flat:
             self.reward_btn.setEnabled(showing == "tunnel_2d")
             self.again_btn.setEnabled(showing == "tunnel_2d")
