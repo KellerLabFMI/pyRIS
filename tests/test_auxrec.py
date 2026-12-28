@@ -284,7 +284,9 @@ def until(done, seconds=20):
 
 
 @pytest.fixture
-def run(tmp_path):
+def run(tmp_path, monkeypatch):
+    """The board is read in a thread, so that a test can reach it. In a process of its own: test_recorder_alone.py."""
+    monkeypatch.setattr(AuxRecEngine, "PROCESS", False)
     made = []
 
     def make(cfg=None, listen=True):
@@ -417,7 +419,7 @@ def test_stop_ends_the_tries_to_listen_again(run):
 def test_a_disk_that_fails_for_a_moment_costs_nothing(run, tmp_path, monkeypatch):
     """At the head of the file, in the middle of samples, and when the file gets its name."""
     from pyris.engine import growing
-    from pyris.engine.auxrec import engine as module
+    from pyris.engine.auxrec import core as module
     disk = Disk(monkeypatch, growing.GrowingFile)
     disk.at, disk.also = 1, 30
     replace, names = module.savefile.replace, []
@@ -445,7 +447,7 @@ def test_what_is_beside_the_recording_does_not_end_it(run):
 
 
 def test_a_full_disk_is_told_and_counted(run, monkeypatch):
-    from pyris.engine.auxrec import engine as module
+    from pyris.engine.auxrec import lvdfile as module
     write, left = module.LvdWriter.write, [20]
 
     def full(self, block):
@@ -454,8 +456,8 @@ def test_a_full_disk_is_told_and_counted(run, monkeypatch):
             raise OSError("No space left on device")
         write(self, block)
     monkeypatch.setattr(module.LvdWriter, "write", full)
-    monkeypatch.setattr(module.AuxRecEngine, "QUEUE_BYTES", 0)
-    monkeypatch.setattr(module.AuxRecEngine, "QUEUE_S", 0)
+    monkeypatch.setattr(AuxRecEngine, "QUEUE_BYTES", 0)
+    monkeypatch.setattr(AuxRecEngine, "QUEUE_S", 0)
     e = run()
     until(lambda: e.recordings)
     problems = "; ".join(e.recordings[0]["problems"])

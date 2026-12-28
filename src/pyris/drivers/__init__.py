@@ -219,6 +219,14 @@ def _candidates(cfg: dict, kind: str) -> list[tuple]:
     raise ValueError(f"hardware.{kind}: there is no device or driver called {choice!r}.")
 
 
+def possible(cfg: dict, kind: str) -> set[str]:
+    """Names of the drivers that this setup may use for it. Empty: it has no such device, or the rig file is wrong."""
+    try:
+        return {driver for _, driver in _candidates(cfg, kind)}
+    except ValueError:
+        return set()
+
+
 def each_stage(cfg: dict) -> list[dict]:
     """The settings of each controller that moves the stage, as if it were the only one: one, or with one for fine z alone (stage.z_device) two."""
     z = (cfg.get("stage") or {}).get("z_device")
