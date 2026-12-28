@@ -3,10 +3,12 @@
 import time
 
 from ...engine.confocal.device import Disk
+from ...engine.follows import MEASURED
 
 
 class SimulatedDisk(Disk):
     driver, title, simulated = "simulated", "Simulated disk unit", True
+    position_is = MEASURED
     can = ("speed", "spin", "shutter", "in_beam")
     GAINS = 8000.0  # rpm per second
 

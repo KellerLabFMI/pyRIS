@@ -2,11 +2,13 @@
 somebody says that the disk turns. pyRIS cannot see whether that is true."""
 
 from ...engine.confocal.device import Disk
+from ...engine.follows import NOTHING_MOVES
 from ..disk_wires import HIGHEST, IMAGES, LOWEST
 
 
 class ByHand(Disk):
     driver, title = "by_hand", "Disk unit that is set by hand"
+    position_is = NOTHING_MOVES
     wiring = (LOWEST, HIGHEST, IMAGES)
     can = ("speed", "spin")
     rpm, turning = None, False

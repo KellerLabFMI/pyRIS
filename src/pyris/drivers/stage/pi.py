@@ -15,6 +15,7 @@ A new zero can only be given with POS, by a program, and only while the referenc
 Not yet run with a real one. CHECK there with small moves, first of all the direction of z, and Stop.
 """
 
+from ...engine.follows import MEASURED
 from ...engine.twophoton.devices import do_all
 from ..serial_stage import SerialStage, wiring
 
@@ -30,6 +31,7 @@ FASTEST_MM_S = 8.0  # as at the stages of ASI: pyRIS looks about every 0.3 s whe
 
 class Pi(SerialStage):
     driver, title = "pi", "PI stage"
+    position_is = MEASURED
     wiring = wiring()
     COUNTS = 1  # µm. The controllers count in a unit of length, not in steps
     MOTORS = ()  # also those of a daisy chain

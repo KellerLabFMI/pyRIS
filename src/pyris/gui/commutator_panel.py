@@ -6,6 +6,7 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE
 
+from ..engine.follows import SHORT
 from . import theme
 
 MANY = 2.0  # turns of the cable from which on it is a warning
@@ -20,6 +21,9 @@ class CommutatorPanel(theme.Panel):
         self.state, self.twist = theme.Status(short=True), theme.Status(short=True)
         self.body.addWidget(self.state)
         self.body.addWidget(self.twist)
+        self.unseen = theme.ElidedLabel()
+        self.unseen.setText(SHORT, detail=commutator.unseen)
+        self.body.addWidget(self.unseen)
         self.follow_btn = QtWidgets.QPushButton("Follow the head")
         self.follow_btn.setCheckable(True)
         self.follow_btn.setToolTip("Turns the commutator with the animal, in Live and while recording. Try it first by hand, without an animal: it "

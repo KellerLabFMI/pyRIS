@@ -22,7 +22,7 @@ CHOICES = {  # what is added together: (as the installer calls it, packages)
     "pco": ("Cameras of pco (pco.edge, pco.panda)", ("pco",)),
     "harvesters": ("GenICam cameras (Basler, FLIR, Allied Vision)", ("harvesters", "genicam")),
     "pyxdaq": ("XDAQ of KonteX", ("pyxdaq", "pylibxdaq")),
-    "brainflow": ("EEG amplifiers for people (BrainFlow)", ("brainflow",)),
+    "brainflow": ("Human EEG amplifiers (BrainFlow)", ("brainflow",)),
     "sensapex": ("Micromanipulators of Sensapex", ("sensapex",)),
     "sonpy": ("Spike2 files of CED (.smrx)", ("sonpy",)),
 }

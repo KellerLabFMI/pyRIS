@@ -377,6 +377,7 @@ def test_mcm3000(monkeypatch):
 class ZaberChain(Line):
     warnings = ()  # the most urgent one first
     speed = 81920  # 5 mm/s at 10 microsteps per µm
+    encoder = False
 
     def __init__(self, monkeypatch):
         super().__init__(monkeypatch)
@@ -396,9 +397,24 @@ class ZaberChain(Line):
             out = " ".join((f"{len(self.warnings):02d}", *self.warnings))
         elif command == "get maxspeed":
             out = self.speed
+        elif command == "get encoder.count" and not self.encoder:
+            return f"@{key[0]:02d} {key[1]} RJ IDLE -- BADCOMMAND\r\n".encode()
         else:
-            assert command == "stop"
+            assert command in ("stop", "get encoder.count")
         return f"!01 1 IDLE --\r\n@{key[0]:02d} {key[1]} OK IDLE {(*self.warnings, '--')[0]} {out}\r\n".encode()  # a message by itself comes first
+
+
+def test_zaber_without_an_encoder_cannot_tell_that_it_is_blocked(monkeypatch):
+    c = ZaberChain(monkeypatch)
+    assert stage("zaber", 10, x={"motor": 1}, y={"motor": 2.1}, z_fine={"motor": "2.2"}).position_is == "counted"
+    c.encoder = True
+    dev = stage("zaber", 10, x={"motor": 1}, y={"motor": 2.1}, z_fine={"motor": "2.2"})
+    assert dev.position_is == "measured"
+    dev.take()
+    dev.move_to({"z_fine": 310.0})
+    c.at[2, 2], c.warnings = 3050, ("FS",)
+    dev.read()
+    assert dev.critical and "is blocked" in dev.released
 
 
 def test_zaber(monkeypatch):
@@ -525,7 +541,7 @@ def test_elliptec(monkeypatch):
     power.set_percent(50)
     assert power.arrived() and c.at == round(32.5 * per_deg)
     c.at += round(5 * per_deg)
-    assert not power.arrived()
+    assert not power.arrived() and power.off() == pytest.approx(5, abs=0.01) and power.off() > power.ASTRAY
     c.time_out = False
     power.close()
     assert c.at == round(10 * per_deg) and c.closed

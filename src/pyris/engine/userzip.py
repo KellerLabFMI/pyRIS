@@ -52,7 +52,7 @@ _PATH = re.compile(r"[\\/]|[A-Za-z]:[\\/]|~|file:", re.IGNORECASE)
 WORDS = {"optics": "filters and dyes of the Optics page", "stim": "settings of the Stim page", "acquisition": "exposure, frame rate and region", "zseries": "z series",
          "fiber": "fibre imaging", "protocol": "protocol of the patch clamp", "own_signals": "own signals", "own_events": "own events", "event_detectors": "event detectors",
          "closed_loop": "closed loop", "lick_training": "licking training", "perturbation": "perturbations", "behaviour_events": "behaviour events",
-         "person_stimuli": "stimuli for people"}
+         "person_stimuli": "stimuli for human EEG"}
 
 
 @dataclass

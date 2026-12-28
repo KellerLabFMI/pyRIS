@@ -145,6 +145,7 @@ def test_details_that_cannot_be_saved_do_not_end_the_recording(make):
 
 def test_files_that_are_finished_can_be_looked_at_while_it_records(make):
     e = make(short_files)
+    e.READING_MAX_WAITING = float("inf")  # a slow disk would hold it as long as it is slow; that has a test of its own
     e.start_recording(duration_s=120)  # until it is stopped below, also on a slow computer
     assert e.finished_files() == [] and e._playback_waits()  # none is complete yet
     poll(e, lambda: len(e.finished_files()) >= 2)
@@ -152,7 +153,7 @@ def test_files_that_are_finished_can_be_looked_at_while_it_records(make):
     assert [first["base"], newest["base"]] == [p["names"]["base"] for p in e.job["parts"][:2]]
     assert set(first["channels"]) == {c["suffix"] for c in e.channels} and Path(first["meta"]).exists()
     assert all(Path(f).exists() for f in first["channels"].values())
-    poll(e, lambda: not e._playback_waits(), 4 * e.READING_HOLD_S)  # frames that waited for a slow disk hold it for that long
+    poll(e, lambda: not e._playback_waits())
     e.cam_progress[0]["time"] -= 5  # a camera that says nothing any more: nobody may use its disk
     assert e._playback_waits()
     e.stop()

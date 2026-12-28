@@ -24,7 +24,7 @@ HISTORY = "https://github.com/KellerLabFMI/pyRIS/tree/speed-history"
 def comment(result: dict) -> str:
     best, fixed = result["values"], result["fixed"]
     slower, crept = performance.more(best, "old"), performance.more(best, "fixed")
-    lines = [f"**Speed of this merge** against `master` before it ({result['before']}), with simulated devices. What is compared was measured on",
+    lines = [f"**Speed of this merge** against the version before it ({result['before']}), with simulated devices. What is compared was measured on",
              "the same computer of GitHub.", "",
              performance.table(best, bool(fixed)), "",
              f"Much slower than before: {performance.names(slower)}. A person has reviewed it." if slower else "Nothing is much slower than before."]
@@ -69,7 +69,7 @@ def readme(rows: list[dict]) -> str:
         text = performance.change(fixed, now)
         return f"**{text}**" if performance.much_more(fixed, now, r["unit"]) else text
     lines = ["# Speed of pyRIS, merge by merge", "",
-             "How much more time or memory each version of `master` needs than a fixed older version, measured in the same run on the same",
+             "How much more time or memory each merged version needs than a fixed older version, measured in the same run on the same",
              "computer of GitHub, with simulated devices. A minus is less. Bold: more by over a quarter. A few percent up or down are noise,",
              "for Playback more. The newest merge is at the top. Merges with different fixed versions cannot be compared.", "",
              "Written by `tools/speed_note.py` after each merge. All values, also against the version just before: [history.csv](history.csv). Times",

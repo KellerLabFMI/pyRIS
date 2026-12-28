@@ -17,7 +17,7 @@ from .config import REPO_ROOT, _merge, read_yaml
 from .twophoton.settings import TWOPHOTON
 
 SECTIONS = ("stack3d", "hologram", "cells", "saved_lifetimes", "human")
-HUMAN = {  # recordings of people (gui/human/)
+HUMAN = {  # human recordings (gui/human/)
     "network": "",  # .onnx file that follows the body parts of a person: tools/deeplabcut/export_human.py
     "smooth_mm": 5.0,  # of fMRI, before the map is calculated
     "method": "dSPM",  # of the sources of the EEG, see human/sources.py

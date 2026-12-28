@@ -237,6 +237,8 @@ class Confocal:
         for link in self.links.values():
             for error in link.take_errors():
                 self.engine._msg(error, "ERROR")
+            for text in link.take_alarms():
+                self.engine.critical(f"{text} Look at it now.")
         job, now = self.engine.job, time.time()
         if self._stands() and self._light_on() and not (job or {}).get("stop_requested"):
             if now - self._off_t < 2:  # the board was told and has not confirmed it yet

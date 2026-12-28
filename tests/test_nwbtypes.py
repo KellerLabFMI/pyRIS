@@ -1,4 +1,4 @@
-"""What NWB has no type for, in the file with everything of a recording: photons of FLIM, fibre photometry, the EEG of people (engine/nwbtypes/)."""
+"""What NWB has no type for, in the file with everything of a recording: photons of FLIM, fibre photometry, human EEG (engine/nwbtypes/)."""
 
 import json
 import subprocess
@@ -222,7 +222,7 @@ def test_fibers_before_a_camera(fiber_engine, tmp_path):  # noqa: F811
         assert [("no fibre" in n) for n in table["notes"][:]] == [False, False, False, True]
 
 
-# ------------------------------------------------------------------ the EEG of a person
+# ------------------------------------------------------------------ human EEG
 def test_the_eeg_of_a_person(person, tmp_path):  # noqa: F811
     e, raw, records = person
     (r,) = e.recordings

@@ -266,7 +266,8 @@ Once only one of the two can send, allow it in Settings, Stage, *Move the stage 
 - **The images are compared as well,** the last ones before a move with the first ones after it (moves of at least 12 pixels in x and y, or 20 µm in z). If the position changed but the
   image is the same, the specimen may stick to the objective, or the position is wrong: a critical warning, and the stage is stopped. During a recording, or a series at several locations, pyRIS
   only warns, and you decide. It needs enough to see in the image, the full field on the screen, and *Register* off. Too dark or too empty: it says nothing.
-- If the stage moves without an order from pyRIS (control box), pyRIS stops it and moves it again only after *Take control*. The panel of
+- **Not every stage can notice an obstruction.** Some controllers only count the steps that they send: [which ones](moving-parts.md). The *Stage* panel says so. The images are then the only sign.
+- If the stage moves without an order from pyRIS (control box, or a fault), pyRIS shows a [critical warning](moving-parts.md), stops it and moves it again only after *Take control*. The panel of
   the controller can do this too: another objective, or several axes at once.
 - **A new zero.** The panel of the controller can also set a new zero. Then the allowed travel and the saved places are wrong. pyRIS cannot ask the controller about it, but it notices that the
   count jumps, stops, says so, and refuses *Take control* while the stage seems to be outside of its travel. Measure the travel again (below), and do not use places

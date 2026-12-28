@@ -151,7 +151,7 @@ def test_says_why_an_axis_does_not_move(box, monkeypatch):
     m.take()
     m.step("x", 10)
     until(lambda: not m.taken)
-    assert m.ended == "x did not arrive. It is at its limit switch in negative direction."
+    assert m.ended == "x was sent 3.0 µm, but its position does not change. It is at its limit switch in negative direction."
 
 
 def test_an_axis_that_is_not_there(box):

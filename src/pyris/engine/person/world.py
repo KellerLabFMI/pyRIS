@@ -1,4 +1,4 @@
-"""The virtual reality of the mice for a person: which of its stimuli, how large, and what moves them. Settings and what makes them unusable. No Qt in here.
+"""The virtual reality of the mice for a participant: which of its stimuli, how large, and what moves them. Settings and what makes them unusable. No Qt in here.
 
 The scenes, their patterns and their options are those of engine/vr/, seen from the eyes of the person: straight through a flat screen at the viewing distance, or by each eye in a headset. So every wall,
 stripe and dot has the same angles in the visual field as for a mouse in the middle of its screen. Lengths are in the units of the old programs, as there. A unit is so long that the floor is at the
@@ -16,7 +16,7 @@ from ..vr.tunnels import LFMTunnel, Tunnel2D
 WORDS = {"tunnel": "Tunnel", "tunnel_2d": "2D tunnel", "lfm": "LFM tunnel", "gratings": "Gratings all around", "patches": "Grating patches", "wall_patches": "Patches on the walls",
          "sparse_noise": "Sparse noise", "stripes": "Stripes on a screen", "screen_gratings": "Gratings on a screen"}
 WALK, LEAN, STICK, STEADY, REPLAY = "walk", "lean", "stick", "steady", "replay"
-MOVED_BY = {WALK: "The person walks", LEAN: "The person leans", STICK: "The person moves the thumbstick", STEADY: "By itself, steadily", REPLAY: "As recorded before (open loop)"}
+MOVED_BY = {WALK: "The participant walks", LEAN: "The participant leans", STICK: "The participant moves the thumbstick", STEADY: "By itself, steadily", REPLAY: "As recorded before (open loop)"}
 NEEDS_HEADSET = (WALK, LEAN, STICK)
 EYE = {"tunnel": 4.0, "tunnel_2d": Tunnel2D.EYE, "lfm": LFMTunnel.EYE, "wall_patches": 2.0}  # units above the floor
 LONGEST_MIN = 180.0
@@ -114,7 +114,7 @@ def check(w: dict) -> None:
         for value in values:
             _number(value, words, low, high)
     _number(m["flow_left"], "What a mismatch leaves of the visual flow", 0, 10)
-    _number(m["moving_m_s"], "The speed from which the person moves", 0.01, 5)
+    _number(m["moving_m_s"], "The speed from which the participant moves", 0.01, 5)
     if r["tone_hz"]:
         _number(r["tone_hz"], "The tone at the target", 20, 20000)
         _number(r["tone_ms"], "The tone at the target, its length", 10, 5000)
@@ -131,7 +131,7 @@ def check(w: dict) -> None:
 def refused(w: dict, knows_where: bool) -> str:
     """Why this screen cannot show it. knows_where: a headset, or a simulated person."""
     if follows(w) and w["by"] in NEEDS_HEADSET and not knows_where:
-        return "A flat screen does not know where the person is. Use a headset, or let the world move by itself or as recorded before."
+        return "A flat screen does not know where the participant is. Use a headset, or let the world move by itself or as recorded before."
     return ""
 
 
@@ -139,15 +139,15 @@ def cautions(w: dict) -> list[str]:
     """What somebody has to know before a person sees it."""
     out, kind = [], w["stimulus"]
     if kind in IN_CONDITION and any(3 <= abs(float(c.get("temporal_frequency_hz", w[kind]["temporal_frequency_hz"]))) <= 60 for c in w[kind]["conditions"]) or kind == "sparse_noise" and w[kind]["frame_s"] <= 1 / 3:
-        out.append("It flickers between 3 and 60 Hz. That can start a seizure in people with photosensitive epilepsy: ask before.")
+        out.append("It flickers between 3 and 60 Hz. That can start a seizure in anybody with photosensitive epilepsy: ask before.")
     if w["by"] == WALK and kind in ("tunnel_2d", "lfm"):
         units = 2 * w["room_m"] * abs(w["gain"]) / unit_m(w)  # from one end of the free space to the other
         if kind == "tunnel_2d" and units < w[kind]["length"] - Tunnel2D.NEAR:
             out.append(f"The target is {(w[kind]['length'] - Tunnel2D.NEAR) * unit_m(w) / abs(w['gain'] or 1):.1f} m away, more than the free space allows: enter a shorter tunnel, a higher gain or shorter units.")
         elif kind == "lfm" and w["mismatch"]["on"] and units < max(w[kind]["next_after"], w[kind]["far"] + LFMTunnel.HALF_WIDTH) and any(c["wall"] != "none" for c in w[kind]["conditions"]):
-            out.append("In this free space the person cannot walk far enough for the wall to be whole again: after the first patch no other mismatch comes. Leaning or the thumbstick has no such limit.")
+            out.append("In this free space the participant cannot walk far enough for the wall to be whole again: after the first patch no other mismatch comes. Leaning or the thumbstick has no such limit.")
     if follows(w):
-        out.append("What moves around a person can make them dizzy or fall, above all when it stops or does not fit their own movement: stay beside them, or let them sit.")
+        out.append("What moves around a participant can make them dizzy or fall, above all when it stops or does not fit their own movement: stay beside them, or let them sit.")
     return out
 
 

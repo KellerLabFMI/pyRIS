@@ -1,5 +1,5 @@
 name: Amplifier with a stream of the Lab Streaming Layer
-what: "Records the EEG of a person with any amplifier whose program gives such a stream: Brain Products, BioSemi, ANT Neuro, g.tec, EGI, TMSi, Neuroelectrics and more"
+what: "Records human EEG with any amplifier whose program gives such a stream: Brain Products, BioSemi, ANT Neuro, g.tec, EGI, TMSi, Neuroelectrics and more"
 kind: electrodes
 driver: lsl
 automatic: false

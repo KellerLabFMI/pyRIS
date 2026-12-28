@@ -50,7 +50,7 @@ WHAT = [(re.compile(ending + "$", re.IGNORECASE), words) for ending, words in (
     (r"_estim\.csv", "Pulses of the stimulation"),
     (r"_([^_.]+)_events\.csv", "Events and spikes, {0}"),
     (r"_([^_.]+)_units\.csv", "Firing rate and other numbers of each unit, {0}"),
-    (r"_([^_.]+)_walk\.csv", "Where the person was, and how the virtual reality moved, {0}"),
+    (r"_([^_.]+)_walk\.csv", "Where the participant was, and how the virtual reality moved, {0}"),
     (r"_photometry\.csv", "Fibre photometry: every pulse of light"),
     (r"_miniscope\.csv", "Miniscope: time, head orientation, light, gain and focus of every image"),
     (r"_([^_.]+)-corrected\.csv", "How far each image of the corrected copy was moved, {0}"),

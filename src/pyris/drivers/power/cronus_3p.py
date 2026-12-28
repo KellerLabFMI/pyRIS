@@ -7,6 +7,7 @@ Not yet run with a laser. CHECK there: that 0 % is no light, and how long a chan
 """
 
 from ...engine.device import Wire
+from ...engine.follows import UNKNOWN
 from ...engine.twophoton.devices import Power
 from ..imaging_laser.cronus_3p import LightComposer
 
@@ -15,6 +16,7 @@ NEAR = 0.2  # %: the maker's package takes 0.1
 
 class CronusAttenuator(Power):
     driver, title = "cronus_3p", "Attenuator in the CRONUS-3P"
+    position_is = UNKNOWN
     wiring = (Wire("imaging_laser.serial", "Serial number of the laser", "serial", hint="As Light Composer shows it"),)
     service, target = None, 0.0
 
@@ -32,4 +34,7 @@ class CronusAttenuator(Power):
         self.service.ask("PUT", f"{self.beam}/TargetAttenuatorPercentage", {"AttenuatorPercentage": self.target})
 
     def arrived(self):
-        return abs(self.service.number(f"{self.beam}/ActualAttenuatorPercentage") - self.target) <= NEAR
+        return self.off() <= NEAR
+
+    def off(self):
+        return abs(self.service.number(f"{self.beam}/ActualAttenuatorPercentage") - self.target)

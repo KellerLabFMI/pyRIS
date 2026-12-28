@@ -1,5 +1,5 @@
 name: Muse 2
-what: "Records the EEG of a person with a headband of 4 electrodes, over Bluetooth"
+what: "Records human EEG with a headband of 4 electrodes, over Bluetooth"
 kind: electrodes
 driver: brain_flow
 automatic: false
