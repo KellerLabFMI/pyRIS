@@ -31,3 +31,6 @@ rigs/**/ball_calibration*.yaml
 .coverage.*
 coverage.json
 /htmlcov/
+# the packed program and its installer (packaging/)
+/build/
+/dist/

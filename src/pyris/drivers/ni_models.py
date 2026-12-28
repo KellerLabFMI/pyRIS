@@ -13,6 +13,7 @@ from ..engine.config import camera_timed, plays_opto
 from ..engine.twophoton import beam
 from ..engine.twophoton.mems import PER_OUTPUT
 from ..engine.twophoton.scan import GALVOS, MEMS, RESONANT, by_laser, input_mhz
+from ..engine.twophoton.settings import with_piezo
 from . import Device, as_chosen
 
 SPECS = "https://www.ni.com/docs/en-US/bundle/"
@@ -333,7 +334,7 @@ def _reads(cfg) -> bool:
 
 def _galvos(b, cfg, n) -> None:
     least = 2 + (len(beam.modulators(cfg)) if beam.timed(cfg) else 0)  # Pockels cells and AOMs that are switched with the mirrors are on this board too
-    outputs, pixel, detectors = least + bool(cfg["scanner"]["piezo"]) * (b.ao is None or b.ao > least), _pixel_us(cfg), len(cfg["channels"])
+    outputs, pixel, detectors = least + bool(cfg["scanner"]["piezo"] or with_piezo(cfg)) * (b.ao is None or b.ao > least), _pixel_us(cfg), len(cfg["channels"])
     n.need(b.ao, least, "Galvo x and y need two analog outputs." if least == 2 else
            f"Galvo x and y and the modulator{'s' * (least > 3)} of the imaging laser{'s' * (least > 3)} need {least} analog outputs of the same board.")
     if b.ao == least:

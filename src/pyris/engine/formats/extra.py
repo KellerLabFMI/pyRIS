@@ -2,7 +2,9 @@
 
 from importlib import import_module
 
-EXTRA = "In the folder of pyRIS: uv sync --extra other-file-formats (with the other extras of the setup)"
+from .. import added
+
+EXTRA = "In the folder of pyRIS: uv sync --extra other-file-formats (with the other extras of the setup)."
 
 
 def library(name: str):
@@ -10,4 +12,4 @@ def library(name: str):
     try:
         return import_module(name)
     except ImportError as error:
-        raise ValueError(f"The package for this file is not installed ({error}). {EXTRA}.") from None
+        raise ValueError(f"The package for this file is not installed ({error}). {added.how(name, EXTRA)}") from None

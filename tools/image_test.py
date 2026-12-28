@@ -129,7 +129,7 @@ def take(cfg, scanner, card, pmts, gain, frames, say, dark=False):
                 f"scatter over the frames {np.median(out[name + '_sd'][k, plan.flyback_lines:]):.1f}")
     for k, image in enumerate(out["image"]):
         shift, alike = line_shift(image[plan.flyback_lines:], plan.flyback_lines)
-        say(f"Channel {k + 1}: the two scan directions are {shift:.2f} pixels apart (likeness {alike:.2f}; below 0.5 this says nothing)")
+        say(f"Channel {k + 1}: the two scan directions are {shift:.2f} pixels apart (likeness {alike:.2f}; below 0.1 this says nothing)")
     say(f"{'OK' if not reader.lost else 'PROBLEM'}: {reader.lost} frames were lost.")
     return out, raw
 

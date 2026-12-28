@@ -18,10 +18,10 @@ import sys
 import time
 from pathlib import Path
 
-from . import accounts
+from . import accounts, own_process
 
 FOLDER = accounts.common() / "pyris_alone"
-WINDOW = "PYRIS_ALONE_WINDOW"  # environment: the module that shows it, set by main.py; without it no window opens
+WINDOW = own_process.WINDOW  # environment: the module that shows it, set by main.py; without it no window opens
 LOOK_S = 1.0
 STALE_S = 60.0  # a file that nobody has touched for so long is of a process that has gone, whatever has its number now
 QUIET_S = 10.0  # nobody else notices that no image comes any more
@@ -54,7 +54,7 @@ class Alone:
     def __init__(self, name: str, light: bool = False, shows: bool | None = None):
         """light: it drives light, shutter or scanner, so lasers stay on as long as it records alone. shows: it opens the small window; None: if it has the light."""
         self.name, self.light, self.shows, self.gone = name, light, light if shows is None else shows, False
-        self._parent, self._looked, self._file = mp.parent_process(), time.monotonic(), None
+        self._parent, self._looked, self._file, self._window = mp.parent_process(), time.monotonic(), None, None
         self._made = time.time() - 5  # the clock of the disk may be a little behind
 
     def look(self) -> bool:
@@ -68,7 +68,16 @@ class Alone:
                     os.utime(self._file)
                 except OSError:
                     pass
+            if self._window is not None and self._window.poll() is not None:
+                code, self._window = self._window.returncode, None
+                if code:
+                    self._no_window(f"it ended with the code {code}")
         return self.gone
+
+    @staticmethod
+    def _no_window(why) -> None:
+        from . import journal
+        journal.note_after([f"A recording went on without its window, and so without a button to stop it: {why}"])
 
     def goes_on(self, seconds_left: float | None = None) -> None:
         """This process records on. Called as often as one likes."""
@@ -80,10 +89,10 @@ class Alone:
             self._file.write_text(json.dumps({"name": self.name, "light": self.light,
                                               "ends": None if seconds_left is None else time.time() + seconds_left}), encoding="utf-8")
             if self.shows and os.environ.get(WINDOW):
-                subprocess.Popen([sys.executable, "-m", os.environ[WINDOW], str(self._parent.pid)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                self._window = subprocess.Popen(own_process.command(os.environ[WINDOW], self._parent.pid), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL, start_new_session=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        except OSError:
-            pass  # it records all the same
+        except OSError as error:  # it records all the same
+            self._no_window(error)
 
     @property
     def stop_asked(self) -> bool:

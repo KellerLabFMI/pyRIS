@@ -22,7 +22,10 @@ def airy_units(pinhole_um: float, settings: dict) -> float | None:
     return pinhole_um / airy_um(*map(float, values)) if all(values) else None
 
 
-SIZES = (Wire("pinhole.sizes_um", "Sizes of the pinholes (µm), in the order of their positions, with commas", "text"),
+OUT = 0.0  # in the list of sizes: a place without a pinhole. One photon then gives images without optical sections
+
+
+SIZES = (Wire("pinhole.sizes_um", "Sizes of the pinholes (µm), in the order of their positions, with commas. 0: a place without one", "text"),
          Wire("pinhole.emission_nm", "Emission wavelength (nm), for the size in Airy units", "number", needed=False),
          Wire("pinhole.magnification", "Magnification between the sample and the pinhole", "number", needed=False),
          Wire("pinhole.na", "NA of the objective", "number", needed=False))
@@ -35,13 +38,13 @@ class Pinhole(Device):
 
     @property
     def sizes(self) -> list[float]:
-        """Diameters in µm, in the order of the positions of the wheel."""
+        """Diameters in µm, in the order of the positions of the wheel. OUT: no pinhole there."""
         given = self.d["sizes_um"]
         return [float(v) for v in (given.replace(";", ",").split(",") if isinstance(given, str) else given) if str(v).strip()]
 
     def choose(self, um: float) -> None:
         if float(um) not in self.sizes:
-            raise ValueError(f"There is no pinhole of {um:g} µm, only {', '.join(f'{v:g}' for v in self.sizes)}.")
+            raise ValueError(f"There is no pinhole of {um:g} µm, only {', '.join(f'{v:g}' for v in self.sizes if v != OUT)}.")
         self._choose(self.sizes.index(float(um)))
 
     def _choose(self, k: int) -> None:

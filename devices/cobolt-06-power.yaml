@@ -1,0 +1,14 @@
+# The laser itself is the device "Laser of one wavelength, or run by hand" (fixed-laser), where its wavelength is entered.
+name: Power of a Cobolt 06
+what: "Laser power of a Cobolt 06-MLD or 06-DPL with 12 V, set over its own cable, for one-photon scanning without a modulator"
+kind: power
+driver: cobolt_06
+automatic: false
+engines: [twophoton]
+settings: {}
+details:
+  Connection: "USB or RS-232, as a COM port"
+limits:
+  - "Constant light: it cannot be dark while the mirrors turn round, or change with each line. A Pockels cell or AOM can."
+  - "The shutter of the microscope has to open and close the beam."
+  - "Only lasers with 12 V (model numbers that end with 1 and three digits). Those with 5 V start with up to their full power."
