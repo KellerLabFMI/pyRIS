@@ -16,6 +16,7 @@ from pyris.gui import lab_admin_dialog
 from pyris.gui.lab_admin_dialog import LabAdminDialog
 
 WORDS = "a few words in a row"
+PLACE = lab_trust.place  # the real one: the fixture own_trust gives every test another
 
 
 @pytest.fixture(autouse=True)
@@ -330,8 +331,10 @@ def test_the_real_strength_of_the_password(monkeypatch):
 
 def test_line_ends_of_git_change_nothing(lab):
     file = lab / "pyris/rigs" / RIG / "rig.yaml"
-    file.write_bytes(file.read_bytes().replace(b"\n", b"\r\n"))
-    assert not lab_admin.look(lab).problem
+    unix = file.read_bytes().replace(b"\r\n", b"\n")
+    for text in (unix, unix.replace(b"\n", b"\r\n")):
+        file.write_bytes(text)
+        assert not lab_admin.look(lab).problem
     assert lab_signing.digest("a.sys", b"1\r\n2") != lab_signing.digest("a.sys", b"1\n2")  # in a program they would
 
 
@@ -387,10 +390,11 @@ def test_everybody_can_write_there(lab):
 
 
 def test_the_file_of_the_administrator_is_in_a_place_of_the_system(monkeypatch):
-    monkeypatch.undo()
+    monkeypatch.setattr(lab_trust, "place", PLACE)
     monkeypatch.setenv("ProgramFiles", "elsewhere")
     place = lab_trust.place()
-    assert place.is_absolute() and "elsewhere" not in str(place) and str(lab_trust.place()) in lab_trust.commands(None)
+    assert place.parent.name == ("pyRIS lab-config" if sys.platform == "win32" else "pyris") and place.name == lab_trust.NAME
+    assert place.is_absolute() and "elsewhere" not in str(place) and str(place) in lab_trust.commands(None)
 
 
 # ------------------------------------------------------------------ the window
