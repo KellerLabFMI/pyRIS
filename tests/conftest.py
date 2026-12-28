@@ -137,12 +137,13 @@ def copied_ephys_setups(tmp_path, monkeypatch):
     import dataclasses
     import json
 
+    from pyris.engine.config import shipped
     from pyris.engine.ephys import host
     known = {}
     for name, rig in host.setups().items():
         path = tmp_path / "ephys_setups" / name / "rig.yaml"
         path.parent.mkdir(parents=True)
-        path.write_text(f"{rig.path.read_text(encoding='utf-8')}\nrecords_folder: {json.dumps(str(tmp_path / 'records'))}\n", encoding="utf-8")
+        path.write_text(f"{shipped(rig.path).read_text(encoding='utf-8')}\nrecords_folder: {json.dumps(str(tmp_path / 'records'))}\n", encoding="utf-8")
         known[name] = dataclasses.replace(rig, path=path)
     monkeypatch.setattr(host, "setups", lambda: known)
 

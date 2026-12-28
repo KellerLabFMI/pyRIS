@@ -6,7 +6,7 @@ import pytest
 from PySide6 import QtCore, QtWidgets
 
 from pyris import rigs
-from pyris.engine.config import load_config
+from pyris.engine.config import load_config, shipped
 from pyris.engine.ephys.engine import EphysEngine
 from pyris.gui.later import Later
 from pyris.gui.pages import Room, Wheel
@@ -164,7 +164,7 @@ def setup(request, app, tmp_path, monkeypatch, copied_ephys_setups):
     monkeypatch.setattr(EphysEngine, "PROCESS", False)
     rig = rigs.rigs()[request.param]
     cfg, path = load_config(rig.path), tmp_path / "rig.yaml"
-    path.write_text(rig.path.read_text(encoding="utf-8"), encoding="utf-8")
+    path.write_text(shipped(rig.path).read_text(encoding="utf-8"), encoding="utf-8")
     cfg.update(_simulate=True, _path=str(path), min_free_disk_gb=0)
     for key in ("save_folder", "records_folder", "lost_frames_folder", "test_stack_id_folder", "optics_file"):
         if key in cfg:

@@ -1,4 +1,5 @@
-"""The setups of the lab: one folder per setup in rigs/, with rig.yaml (what the setup is made of) and TODO.md.
+"""The setups of the lab: one folder per setup in rigs/, with rig.yaml (what the setup is made of) and TODO.md. Those of the Keller lab come with pyRIS in keller-lab-setups/rigs, and are
+used as if they were in rigs/ (config.shipped). They are also examples: on a computer that is not theirs they open with simulated devices.
 
 At the start the program looks which setups name this computer (`computers:` in their rig.yaml in the lab's private settings). If none does, it offers all
 of them, with simulated devices. The last choice is kept in rigs/this_computer.yaml, which git ignores, and so are the
@@ -72,7 +73,7 @@ class Rig:
     @property
     def units(self) -> dict:
         """Name -> rig file of the units, empty for a usual setup."""
-        return {p.parent.name: p for p in sorted(self.path.parent.glob("*/rig.yaml")) if not kind_of(p.parent.name)}
+        return {p.parent.name: p for p in config.rig_files(self.path.parent) if not kind_of(p.parent.name)}
 
     @property
     def beside(self) -> dict:
@@ -98,7 +99,8 @@ class Rig:
     @property
     def folder(self) -> str:
         """In the repository, for messages."""
-        return "rigs/" + self.id.replace(" ", "/")
+        whole = config.shipped(self.path).parent
+        return whole.relative_to(REPO_ROOT).as_posix() if whole.is_relative_to(REPO_ROOT) else "rigs/" + self.id.replace(" ", "/")
 
     @property
     def available(self) -> bool:
@@ -163,7 +165,8 @@ def rigs(folder: Path | None = None) -> dict:
     while it opens."""
     folder = Path(folder or RIG_FOLDER)
     private = config.private_folder()
-    state = config.REPO_ROOT, private, _files(folder), _files(private / "rigs")
+    own = config.REPO_ROOT / config.OWN_SETUPS / "rigs"
+    state = config.REPO_ROOT, private, _files(folder), _files(own) if folder == config.REPO_ROOT / "rigs" else (), _files(private / "rigs")
     if folder not in _known or _known[folder][0] != state:
         _known[folder] = state, _read_all(folder)
     return dict(_known[folder][1])
@@ -188,7 +191,7 @@ def computers_of(name: str) -> tuple:
 def _read_all(folder: Path) -> dict:
     out = {}
     config.lab_wide(config.DEFAULT_CONFIG_PATH)  # a wrong entry for the whole lab is told in the start window, not when a setup opens
-    for p in sorted(folder.glob("*/rig.yaml")):
+    for p in config.rig_files(folder):
         for file in (p, *part_files(p.parent)):
             rig = read(file)
             out[rig.id] = rig
