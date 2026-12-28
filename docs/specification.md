@@ -2007,7 +2007,8 @@ main program; files as before (`.lvd`). Song detection, playback, error handling
   V, channels side by side. **`.ach`**: the `auxrec.` lines as in a file of AuxRec from 2023; its `mfb.` and `VR_controller.` lines
   come from the VR controller (next section). `pyris.` lines are new: samples before the trigger, problems.
 - **Two-photon**: the shutter also opens in Live, and then a recording without a stack ID is made. A time series in several files closes
-  the shutter between them, so each has its auxiliary file (*A scan for each file*). Where the shutter stays open there is one auxiliary file, under the number of the first file.
+  the shutter between them, so each has its auxiliary file (*A scan for each file*). Any other recording in several files
+  keeps the shutter open, so it has one auxiliary file, under the number of its first file.
 - Not run on a real board: `rigs/rig4-2p-aux/TODO.md`.
 
 ### Training with licks (engine/licks/, gui/auxrec/training_page.py, drivers/valves/)
