@@ -4,7 +4,7 @@
                    \\-> display thread: a running average in shared memory, and the ROI traces of every frame
 
 The recording comes first. The loop never waits for the display: it only hands over a reference to the frame. As soon as frames
-wait to be read or written, the display pauses for some seconds and goes on at half the rate; Python's search for unused memory is
+wait for longer to be read or written, the display pauses until they do not, and goes on at half the rate; Python's search for unused memory is
 off while a recording runs. Only the display may skip frames. A frame that the digitizer lost is written as a blank one, so that all others stay at
 their time; blank frames are marked in <file>_frames.csv (../lostframes.py).
 
@@ -283,12 +283,17 @@ class Writer(threading.Thread):
 class Display:
     """Running average of the layer on screen, and the traces of the ROIs from every frame, in a thread of its own."""
 
-    MAX_WAITING = 6  # frames to be read or written: above it the display pauses
-    MIN_HZ, HOLD_S, RECOVER_S = 0.5, 5.0, 10.0
+    # With more frames than this to be read or written, and more time in them than this, the display pauses. A disk now and then takes 0.1 to 0.2 s for a
+    # write. That is no danger: there is memory for seconds.
+    MAX_WAITING, MAX_WAITING_S = 6, 0.5
+    MIN_HZ, RECOVER_S = 0.5, 10.0
+    HOLD_S, LONGEST_HOLD_S = 0.5, 5.0  # so long nothing may wait before it goes on. Twice as long each time that it pauses again within RECOVER_S
     ROOM = 30  # frames that may wait for this thread; more are left out here, never in the file
 
-    def __init__(self, plan, previews, failed=lambda text: None, quick=None):
-        """quick: gets the ROIs of each volume at once, for triggers (engine/triggers/quick.py)."""
+    def __init__(self, plan, previews, failed=lambda text: None, quick=None, was_paused=lambda pause: None):
+        """quick: gets the ROIs of each volume at once, for triggers (engine/triggers/quick.py). was_paused: told after each pause, for the log file."""
+        self.was_paused, self._pause, self._hold_s = was_paused, None, self.HOLD_S  # _pause: {"began", "unread", "unwritten"} while it lasts
+        self._went_on = -math.inf
         self.plan, self.previews, self.failed, self.quick = plan, previews, failed, quick
         self.on, self.hz, self.average, self.layer = True, 20.0, 1, 0
         self.key, self.jobs, self.trace, self._t, self._last = 0, [], deque(), 0.0, deque()
@@ -307,25 +312,39 @@ class Display:
         self._todo.append((None, d, 0.0))
         self._wake.set()
 
-    def offer(self, i: int, frame, waiting: int) -> None:
+    def offer(self, i: int, frame, unread: int, unwritten: int = 0) -> None:
+        """unread: scans that wait in the digitizer. unwritten: frames that wait for the disk."""
         now = time.perf_counter()
-        if waiting > self.MAX_WAITING:
-            if now >= self._hold_until:  # a new delay, not the one already acted on
+        if unread + unwritten > self.MAX_WAITING and unread / self.plan.scan_rate_hz + unwritten / self.plan.frame_rate_hz > self.MAX_WAITING_S:
+            if self._pause is None:
+                self._pause = {"began": now, "unread": 0, "unwritten": 0}
+                self._hold_s = min(self.LONGEST_HOLD_S, 2 * self._hold_s) if now - self._went_on < self.RECOVER_S else self.HOLD_S
                 self.share, self.slowed = max(self.MIN_HZ / max(self.hz, self.MIN_HZ), self.share / 2), self.slowed + 1
-            self._hold_until, self._changed = now + self.HOLD_S, now
+            self._pause.update(unread=max(unread, self._pause["unread"]), unwritten=max(unwritten, self._pause["unwritten"]))
+            self._hold_until, self._changed = now + self._hold_s, now
             return
-        if now < self._hold_until or len(self._todo) > self.ROOM:
+        if now < self._hold_until:
+            return
+        self._go_on(now)
+        if len(self._todo) > self.ROOM:
             return
         if self.share < 1 and now - self._changed > self.RECOVER_S:
             self.share, self._changed = min(1.0, self.share * 1.5), now
         self._todo.append((i, frame, now))
         self._wake.set()
 
+    def _go_on(self, now: float) -> None:
+        pause, self._pause = self._pause, None
+        if pause is not None:
+            self._went_on = now
+            self.was_paused({"seconds": now - pause["began"], "unread": pause["unread"], "unwritten": pause["unwritten"]})
+
     @property
     def paused(self) -> bool:
-        return time.perf_counter() < self._hold_until
+        return self._pause is not None
 
     def close(self) -> None:
+        self._go_on(time.perf_counter())
         thread, self._thread = self._thread, None
         if thread is not None:
             self._todo.clear()
@@ -493,7 +512,7 @@ class Run:
     def __init__(self, job, scanner, digitizer, previews, tell, quick=None):
         self.plan, self.job, self.tell = job["plan"], job, tell
         self.scanner, self.digitizer = scanner, digitizer
-        self.display = Display(self.plan, previews, lambda text: tell("display_failed", text), quick)
+        self.display = Display(self.plan, previews, lambda text: tell("display_failed", text), quick, lambda pause: tell("display_paused", pause))
         self.display.set(job.get("display", {}))
         self.total = job.get("rounds")  # to be saved; None: live view
         self.writer = Writer(self.plan, tell, job.get("sizes") or [self.total]) if self.total else None
@@ -501,6 +520,7 @@ class Run:
         self.details = bool(job.get("details"))  # of each frame: framedetails.py
         self.segment, self.next, self.lost, self.saved, self.ended = None, 0, 0, 0, False
         self._t = 0.0
+        self.max_unread = 0  # scans that waited in the digitizer
         # The first frames of the card, which do not count. A recording has them all: its first image is the first movement of the galvo that others record
         self.dark = math.ceil(float(scanner.cfg["digitizer"]["dark_ms"]) / 1000 * self.plan.look_rate_hz) * self.plan.layers
         self.waits = self.dark > 0  # the shutter does, for the first frame
@@ -725,6 +745,7 @@ class Run:
             return
         got, self.early = self.early or self.digitizer.read(0.2), None
         waiting = self.digitizer.waiting()
+        self.max_unread = max(self.max_unread, waiting)
         if got is not None and got[0] < self.dark:  # only with two galvos: the shutter was not open yet
             got, self._last = None, time.monotonic()
         if got is not None:
@@ -743,7 +764,7 @@ class Run:
                 self._save(i, frame, begin)
                 self.next = i + 1
                 if i >= self.lit_from:
-                    self.display.offer(i, frame, waiting + (self.writer.q.qsize() if self.writer else 0))
+                    self.display.offer(i, frame, waiting, self.writer.q.qsize() if self.writer else 0)
                 if self.windows:
                     self._mean_of(i, frame)
                 if end is not None:
@@ -851,7 +872,7 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world, quic
                 gc.enable()
                 gc.unfreeze()
             tell("run_done", {"run": r.job["run"], "lost": r.lost, "saved": r.saved, "error": r.writer.error if r.writer else "",
-                              "max_waiting": r.writer.max_waiting if r.writer else 0})
+                              "max_waiting": r.writer.max_waiting if r.writer else 0, "max_unread": r.max_unread})
     open_devices()
     if cfg["storage"].get("record_nwb"):
         import pynwb  # noqa: F401  takes seconds: now, not when a recording starts
@@ -952,7 +973,7 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world, quic
                     continue
                 tell("error", str(error) or type(error).__name__)
                 if starting is not None:  # there is no run that could end
-                    tell("run_done", {"run": starting, "lost": 0, "saved": 0, "error": str(error), "max_waiting": 0})
+                    tell("run_done", {"run": starting, "lost": 0, "saved": 0, "error": str(error), "max_waiting": 0, "max_unread": 0})
                     starting = None
                 try:
                     end()
