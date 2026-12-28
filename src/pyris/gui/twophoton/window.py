@@ -718,6 +718,12 @@ class TwoPhotonWindow(BaseWindow):
     def _over_each_other(self) -> bool:
         return self.overlay_btn.isChecked() and self.overlay_btn.isEnabled()
 
+    def _show_colors(self) -> None:
+        """Of the live images. Grey only while nothing else lies on them: neither another channel nor the reference."""
+        of = theme.together_color if self._over_each_other() or self.find.over.isChecked() else theme.channel_color
+        for p in self.panels:
+            p.show_color(of(self.cfg, p.channel))
+
     def _apply_show(self, *_):
         """The channels side by side or in one image; side by side while fewer than two of them are recorded."""
         self.cfg["display"]["overlay"] = self.overlay_btn.isChecked()  # comes back with the second channel
@@ -725,8 +731,7 @@ class TwoPhotonWindow(BaseWindow):
         over = self._over_each_other()
         for p in self.panels[1:]:
             p.lay_over(self.panels[0]) if over else p.take_back()
-        for p in self.panels:
-            p.show_color((theme.together_color if over else theme.channel_color)(self.cfg, p.channel))
+        self._show_colors()
         wide = over and not self.detach.is_out(self.panels[0])  # in its own window it has the space there
         self.panels[0].put_image(self.over_box if wide else None)  # below it colour and contrast of every channel
         self.middle.setStretchFactor(self.over_box, int(wide))
@@ -736,9 +741,7 @@ class TwoPhotonWindow(BaseWindow):
             self.thumb.feed_from(next((p for p in self.panels if self.save_boxes[p.channel].isChecked()), self.panels[0]), self.panels)
 
     def _update_colors(self):
-        of = theme.together_color if self._over_each_other() else theme.channel_color
-        for p in self.panels:
-            p.show_color(of(self.cfg, p.channel))
+        self._show_colors()
         if self.opto:
             self.opto.show_colors()
         for p in self._psf_images():
