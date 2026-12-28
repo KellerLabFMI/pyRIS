@@ -122,7 +122,7 @@ def test_the_usual_order_is_that_of_the_modules_and_locked_ones_are_at_the_botto
              "Channels", "Devices", "Settings"]
     assert w.page_list.order() == usual == in_order(w.PAGES)
     w.show_page("Playback")
-    w.page_list.lock("Stim", "It is on Listener 1")
+    w.page_list.lock("Stim", "It is on Aux")
     w.page_list.lock("Ephys", "Nobody has it")
     assert w.page_list.order() == [*(p for p in usual[:-3] if p not in ("Ephys", "Stim")), "Ephys", "Stim", "Channels", "Devices", "Settings"]
     assert w.pages.currentWidget() is w.playback and w.page_list.page_of(w.nav.currentItem()) == "Playback"  # it stays open
@@ -145,7 +145,7 @@ def test_pages_can_be_dragged_among_those_that_can_be_opened_and_the_profile_kee
     w, usual, left = window, in_order(window.PAGES), QtCore.Qt.MouseButton.LeftButton
     w.elsewhere.clear()  # as if the devices of all pages were on this computer
     for page in w.PAGES:
-        w.page_list.lock(page, "It is on Listener 1" if page in ("Stim", "VR") else "")
+        w.page_list.lock(page, "It is on Aux" if page in ("Stim", "VR") else "")
 
     def drag(page, to):
         port, (start, end) = w.nav.viewport(), (w.nav.visualItemRect(w.page_list.item(p)).center() for p in (page, to))
@@ -172,7 +172,7 @@ def test_pages_can_be_dragged_among_those_that_can_be_opened_and_the_profile_kee
     assert again.order() == kept and sorted(kept) == sorted(usual)
     for page in ("Stim", "VR"):
         w.page_list.lock(page, "")
-        again.lock(page, "It is on Listener 1")
+        again.lock(page, "It is on Aux")
     assert w.page_list.order() == kept and again.order() == [p for p in kept if p not in ("Stim", "VR", *border)] + ["VR", "Stim", *border]
     w.page_list.usual_order()
     assert w.page_list.order() == usual and w.cfg["display"]["page_order"] == []

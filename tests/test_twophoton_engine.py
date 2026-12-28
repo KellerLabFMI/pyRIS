@@ -530,18 +530,23 @@ def test_window(tmp_path, rig):
         w.laser.shutter.click()
         w.laser.power._box.setValue(12)
         w.laser.pmts[0][0].click()
-        until(lambda: e.links["power"].state.get("percent") == 12 and e.links["detector"].state["on"] == [True, False])
+        until(lambda: e.links["power"].state.get("percent") == 12 and e.links["detector"].state["on"] == [True, True])  # one press for both: both are recorded
+        w.save_boxes["ch610"].click()
+        until(lambda: w.laser.pmts[1][0].lit)
+        w.laser.pmts[1][0].click()  # it is not recorded, so it is switched alone
+        until(lambda: e.links["detector"].state["on"] == [True, False])
+        w.save_boxes["ch610"].click()
         w.live_btn.click()
         until(lambda: all(p.live is not None for p in w.panels))
         # both channels in one image, and back
         w.overlay_btn.click()
-        assert e.cfg["display"]["overlay"] and not w.panels[1].glw.isVisible()
+        assert e.cfg["display"]["overlay"] and not w.panels[1].glw.isVisible() and [p.color for p in w.panels] == ["green", "red"]  # grey ones could not be told apart
         w.save_boxes["ch610"].click()  # one channel is left: no overlay, until there are two again
         assert not w.overlay_btn.isEnabled() and w.panels[1]._shown_in is w.panels[1].vb and "PMT 2 (ch610)" in w.panels[1].mark.text
         w.save_boxes["ch610"].click()
         assert w.panels[1]._shown_in is w.panels[0].vb and w.panels[1].mark is None and e.saved_channels == ["ch525", "ch610"]
         w.overlay_btn.click()
-        assert w.panels[1].glw.isVisible() and not e.cfg["display"]["overlay"]
+        assert w.panels[1].glw.isVisible() and not e.cfg["display"]["overlay"] and [p.color for p in w.panels] == ["grey", "grey"]
         # every arrow of the stage moves its axis by one step
         start = e.position()
         assert len(w.stage.buttons) == 8  # none for coarse z

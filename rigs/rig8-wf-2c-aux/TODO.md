@@ -1,6 +1,6 @@
 # rig8-wf-2c-aux: to do
 
-**Planned, not installed yet**, and this can still change (told on 26 December 2026): Listener 1 beside [rig8-wf-2c](../rig8-wf-2c/TODO.md), with the
+**Planned, not installed yet**, and this can still change (told on 26 December 2026): Aux beside [rig8-wf-2c](../rig8-wf-2c/TODO.md), with the
 electrodes, stimulation (DBS, tDCS, tTIS), VR, behaviour, training and the auxiliary recorder; the Main has only the imaging. Only one device of it is known,
 the XDAQ for the electrodes: its setup is [xdaq-lfp](../xdaq-lfp/TODO.md). It has only run with simulated devices.
 

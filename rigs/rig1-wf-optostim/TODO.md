@@ -9,7 +9,7 @@ Known:
 - Laser: Coherent OBIS, aimed by a Thorlabs galvo scan head
 - The computer (NI MAX, 26 December 2026): NI USB-6001 Dev1, Dev2 and Dev3, USB-6211 Dev4, PCIe-6363 Dev6, no Dev5; behaviour cameras FLIR Blackfly S BFS-U3-16S2M and
   DMK 22BUC03
-- One computer has everything, there is no Listener (told on 26 December 2026). Where a line below speaks of an auxiliary computer, it is the
+- One computer has everything, there is no Aux computer (told on 26 December 2026). Where a line below speaks of an auxiliary computer, it is the
   same computer
 
 Present wiring, from the settings file of the LabVIEW program (GK_RIG01_STM.ini in the Iris repository, 7 December

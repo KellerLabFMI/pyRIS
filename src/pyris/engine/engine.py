@@ -695,7 +695,7 @@ class Engine(StartsUp):
                                 0.0 if on else delay / rate, 0.0 if on else width / rate)
         try:
             self.led_link.ask(light)
-            self._wait_for(lambda job: self.led_link.armed(), "The Listener did not get the LEDs ready.")
+            self._wait_for(lambda job: self.led_link.armed(), "The Aux computer did not get the LEDs ready.")
         except Exception as error:
             if self.job is not None and not self.job.get("stop_requested"):
                 self.job["error"] = str(error)
@@ -1754,7 +1754,7 @@ class Engine(StartsUp):
             self._require_light()
         self._require_devices(())
         if self.leds_apart and leds is not None and any(leds.values() if isinstance(leds, dict) else leds):
-            raise RuntimeError("The LEDs are switched by the Listener: they cannot be tested by hand from here. Use Live with one channel.")
+            raise RuntimeError("The LEDs are switched by the Aux computer: they cannot be tested by hand from here. Use Live with one channel.")
         if self.confocal is not None and leds is not None and (on := [j for j, v in (leds.items() if isinstance(leds, dict) else enumerate(leds)) if v]):
             self.confocal.require(on)
         d = {}
@@ -2177,7 +2177,7 @@ class Engine(StartsUp):
         if self.confocal is not None:
             steps += self.confocal.shutdown_steps()
         if self.led_link is not None:
-            steps.append(("LEDs on the Listener", lambda item: self.led_link.close() or "The Listener was told that they are not needed any more"))
+            steps.append(("LEDs on the Aux computer", lambda item: self.led_link.close() or "The Aux computer was told that they are not needed any more"))
         if self.has_opto:
             steps.append(("Opto laser", self._end_laser))
         if self.led_sources:

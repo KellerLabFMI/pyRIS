@@ -1013,7 +1013,7 @@ after a restart because devices are opened at start.
   handle sets 0.1 to 5, a double click goes back to 1. Display only: files, snapshots and traces keep the counts.
 - `camera_folders` gives each camera its own folder for movies and .wii ("" = the save folder); `_acq.json` lists every movie's path.
   Free space is checked per drive. The data viewer puts the channels together again.
-- Channel colours: `display.channel_colors` (default ch525 green, ch610 red; other names from the wavelength in
+- Channel colours: `display.channel_colors` (default ch525 green, ch610 red, both grey on two-photon setups; other names from the wavelength in
   them, else grey), black to that colour, also in the bar under the histogram. One choice for every page. Files
   and snapshot PNGs keep the grey counts. An own colour is kept as "#rrggbb"; its code is typed in the list of the colour button (`ImagePanel.hex_edit`).
 - The recording region fills the view. One thumbnail for all channels, in grey because the region is common, shows it
@@ -1183,11 +1183,11 @@ Issue #665; for users: `docs/human-recordings.md`. Only the data viewer reads su
   A deleted file goes to `users/<user>/.deleted` in both places; only if it is found there is it deleted on the next computer, so a NAS that was emptied deletes nothing.
   A damaged file never replaces a good one.
 - *Who may change what* (`engine/rights.py`, 2026-12-28). `rights.why_not(user, root)` is asked in one place each: `users.save`, `users.delete`, `profiles.save`,
-  `profiles.update`, `viewing.keep`. There are two reasons, and the same consequences. (1) The user has a PIN that was not entered: `user.yaml` has a salted hash
-  (PBKDF2), and which PINs were entered is only in memory, until another user is opened. (2) The file server refuses this Windows account: `Sync` opens one file of each
+  `profiles.update`, `viewing.keep`. The one reason: the file server refuses this Windows account: `Sync` opens one file of each
   user there for writing and closes it again, which changes nothing, and keeps the answer in `on_server.json` for a start without the server.
 - A profile that may not be changed opens as usual. `profiles.update` (Apply in Settings and the like) then keeps the sections in memory (`_only_here`), never raises, and
-  so never disturbs a recording. Closing asks nothing. `profiles.rewrite`, by which profiles follow a changed setup, passes a PIN, because it changes nobody's choice.
+  so never disturbs a recording. Closing asks nothing. `profiles.rewrite`, by which profiles follow a changed setup, changes nobody's choice. The PIN of a user was taken out on 2026-12-28; an old
+  one in `user.yaml` is not looked at.
 - What the server refuses for one user does not stop the files of the others. For a user who may only be read, the file on the server counts; a change made here goes to
   `.replaced`. Everything of a user is in one folder, so that the rights can be set there (`docs/file-server.md`).
 - *A user as a zip* (`engine/userzip.py`, `gui/zip_dialog.py`). The file is treated as coming from a stranger: fixed names, sizes, no aliases, nothing unpacked to the disk, no

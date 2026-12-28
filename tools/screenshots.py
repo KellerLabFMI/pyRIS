@@ -643,8 +643,7 @@ class TwoPhoton:
         until(lambda: w.mouse._work is None and self.engine.mouse.mouse, "the folder of the mouse")
         w.laser.shutter.click()
         w.laser.power._box.setValue(15)
-        for on, _gain in w.laser.pmts:
-            on.click()
+        w.laser.pmts[0][0].click()  # both: their channels are recorded
 
     def go(self, **place) -> None:
         self.engine.go(place)

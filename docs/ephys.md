@@ -445,7 +445,7 @@ The choice is beside *Record* in the imaging programs and at the left of the eph
   say so.
 - If the two computers do not say the same, the page of the auxiliary computer tells within 2 s that the images record without the board.
 - If the imaging is still busy when the next recording is started at the other computer, it says so: there are no images of that one.
-- For the start from the auxiliary computer, both use the [shared folder of the Main](setups-and-devices.md#main-and-listeners-on-several-computers), and the ephys setup the `stack_id_folder`. The imaging begins some
+- For the start from the auxiliary computer, both use the [shared folder of the Main](setups-and-devices.md#main-and-aux-on-several-computers), and the ephys setup the `stack_id_folder`. The imaging begins some
   tenths of a second after the board, more if *Live* has to stop first. **Keep "pyRIS start trigger in" connected in this case, too:** the ephys files then say
   at which samples the images begin and end. Without it, images and signals can be lined up only roughly, and the *Data viewer* says so.
 - A program of an ephys setup of its own has the same choice. When it is main, it also gives "pyRIS start trigger out" on `patch.start_line` or `lines.start_line`.
@@ -614,7 +614,7 @@ error as a band, and how often a detector finds something, for example action po
   the current of the cell.
 
 **On the page Data viewer** of the imaging program, once a recording has ended. What was recorded on this computer and on the
-[linked computers](files.md#recordings-on-the-linked-computers), Main and Listeners, is found by itself. For any other folder with ephys, auxiliary
+[linked computers](files.md#recordings-on-the-linked-computers), Main and Aux computers, is found by itself. For any other folder with ephys, auxiliary
 recordings, photometry or images of the behaviour camera enter *Folders with ephys and auxiliary recordings* in Settings, *General*, with `;` between them.
 
 | Signals | From |

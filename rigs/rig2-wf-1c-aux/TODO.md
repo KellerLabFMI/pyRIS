@@ -1,6 +1,6 @@
 # rig2-wf-1c-aux: to do
 
-Listener 1 of the widefield setup [rig2-wf-1c](../rig2-wf-1c/TODO.md): EEG, stimulation, VR controller, behaviour, training and the auxiliary recorder are on
+Aux of the widefield setup [rig2-wf-1c](../rig2-wf-1c/TODO.md): EEG, stimulation, VR controller, behaviour, training and the auxiliary recorder are on
 this computer, the main one has only the imaging (told on 26 December 2026). It has only run with simulated devices. The parts have lists of their own:
 [EEG](../rig2-wf-1c/eeg/TODO.md), [VR controller](vrcontrol/TODO.md).
 
@@ -13,7 +13,7 @@ Boards in NI MAX of this computer (picture of 26 December 2026): NI PCIe-6363 De
       the inputs. An `.ach` file of a recording has them. Each signal has a file `devices/signal-*.yaml`. Until then `rig.yaml` has the start signal and
       the running speed without an input, so that only simulated devices can be used
 - [ ] The channel EEGsync, which gets the sync pulse of the EEG, is missing in `rig.yaml`
-- [ ] Share the folder of the Main (rig2-wf-1c) once in Windows and look at *Settings, Main and Listeners* on this computer: [how](../../docs/setups-and-devices.md#main-and-listeners-on-several-computers)
+- [ ] Share the folder of the Main (rig2-wf-1c) once in Windows and look at *Settings, Main and Aux* on this computer: [how](../../docs/setups-and-devices.md#main-and-aux-on-several-computers)
 - [ ] Behaviour camera: [its own list](behaviour/TODO.md)
 
 **Stimulation (Stim page)**
@@ -43,8 +43,8 @@ The board Dev1 (PCIe-6363) switches the LEDs 470 and 405 nm with the exposures o
 - [ ] The LEDs are off when the computer starts, before pyRIS is open and after it is closed
 - [ ] LED drivers: input TTL, high = on? pyRIS gives 5 V logic for a few milliseconds per frame
 - [ ] The auxiliary recorder is ready (`ready: true`): until then this computer uses simulated devices only and switches no LED
-- [ ] The Main's shared folder can be reached and written to from here: *Settings, Main and Listeners*. The requests for the LEDs go through it
-- [ ] Imaging without pyRIS on this computer: it is refused, and the message says that the Listener does not answer
+- [ ] The Main's shared folder can be reached and written to from here: *Settings, Main and Aux*. The requests for the LEDs go through it
+- [ ] Imaging without pyRIS on this computer: it is refused, and the message says that the Aux computer does not answer
 - [ ] With an oscilloscope or the auxiliary recorder: exposure output, LED 470 and LED 405. The first exposure has 470, the light starts after the readout and ends before the next exposure
 - [ ] One recording of 10 minutes: no message about the light, and in `_acq.json` under `board.leds_seen_by_listener` nothing `unseen`, `extra` or `wrong`
 - [ ] Cover one LED: only the file of its channel becomes dark

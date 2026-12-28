@@ -494,7 +494,7 @@ class DevicesPage(QtWidgets.QWidget):
         for k in engine.confocal.kinds if engine.confocal is not None else ():
             card(k, self.cfg[k]["name"], where(self.cfg, k, self.cfg[k].get("com_port") or self.cfg[k].get("analog_line") or "no address"))
         for j, led in enumerate(self.cfg["leds"]):
-            card(f"led{j}", led["name"], "board of the Listener" if engine.leds_apart else led.get("do_line", ""))
+            card(f"led{j}", led["name"], "board of the Aux computer" if engine.leds_apart else led.get("do_line", ""))
         for sh in self.cfg.get("shutters") or []:
             card(f"sh:{sh['name']}", sh["name"], f"{sh.get('line', '')} · {sh.get('mode', 'auto')}")
         row = QtWidgets.QHBoxLayout()
@@ -600,7 +600,7 @@ class DevicesPage(QtWidgets.QWidget):
             if e.leds_apart:
                 problem, on = e.led_link.not_ready(), e.job is not None and any(x["led"] == j for x in e.channels)
                 c.set("error" if problem and not on else "ok" if on else "idle", "Not ready" if problem and not on else "In use" if on else "Off",
-                      problem or "Switched by the Listener")
+                      problem or "Switched by the Aux computer")
                 continue
             if source is None and not self.cfg["leds"][j].get("do_line"):
                 c.set("idle", "Not switched", "No line of the board: it is switched by hand")

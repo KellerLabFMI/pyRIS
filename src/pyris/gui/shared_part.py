@@ -14,9 +14,9 @@ from .. import rigs
 from ..engine import shared
 from . import theme
 
-NAME = "Main and Listeners"
+NAME = "Main and Aux"
 # as a section of the Settings page. It has no fields: what is entered is saved at once
-SECTION = (NAME, (), "The Main has one shared folder with all that its Listeners need: the running stack ID, where each machine saves, and which modules it has. "
+SECTION = (NAME, (), "The Main has one shared folder with all that its Aux computers need: the running stack ID, where each machine saves, and which modules it has. "
            "A change counts when pyRIS is started again.", [])
 
 
@@ -51,7 +51,7 @@ class SharedPart(QtWidgets.QWidget):
         self.folder_field = theme.form_field("Shared folder of the Main, as this computer reaches it", row)
         lay.addWidget(self.folder_field)
         self.own = QtWidgets.QLineEdit()
-        self.own.setToolTip("Enter this path at the Listeners, as they reach it over the network")
+        self.own.setToolTip("Enter this path at the Aux computers, as they reach it over the network")
         self.own.setReadOnly(True)
         self.own_field = theme.form_field("Shared folder on this computer", self.own)
         lay.addWidget(self.own_field)
@@ -96,7 +96,7 @@ class SharedPart(QtWidgets.QWidget):
             try:
                 answer = do()
                 if self.where.own:
-                    self.listed.emit([("", "Listeners of this Main:"), *rows] if (rows := shared.listeners(self.where.main)) else [])
+                    self.listed.emit([("", "Aux computers of this Main:"), *rows] if (rows := shared.listeners(self.where.main)) else [])
             except (OSError, ValueError) as error:
                 answer = "error", str(error)
             except RuntimeError:  # the window is closed

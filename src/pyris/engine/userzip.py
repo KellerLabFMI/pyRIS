@@ -1,7 +1,7 @@
 """All data of a user as one zip file: to keep, to mail, to share, and to bring into pyRIS on another computer or after a reset.
 
   pyris-user.yaml               that it is such a file, and whose
-  user.yaml                     theme, own themes, kind of checksum. Never the PIN
+  user.yaml                     theme, own themes, kind of checksum. Never the PIN that an older version has left there
   viewer/choices.yaml           choices for the data viewer
   <setup>/<profile>.yaml        the profiles, as in users/<user>/ (users.py)
 

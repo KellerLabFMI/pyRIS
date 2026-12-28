@@ -12,7 +12,7 @@ pyRIS runs without a file server. With one, everybody finds the same profiles on
 - **Each person can change only their own.** If a Windows account may not write the folder of a user, pyRIS says so when that user is chosen. The profiles can be opened, and what is changed holds until pyRIS is closed, or is saved as a copy.
 - **Nothing waits for the server.** pyRIS works with the copy on its own computer. A folder that is refused, or a server that is away, never stops a recording or the closing of the program.
 
-These rights are the real protection. The [PIN of a user](window.md#pin) works without them, but it only prevents mistakes.
+These rights are the only protection of a profile: without them everybody can change everybody's.
 
 ## For the IT team
 
@@ -110,8 +110,8 @@ The server knows only Windows accounts, not users of pyRIS.
 
 | At the setup | What the server can do | What to use |
 |---|---|---|
-| each person signs in to Windows | each writes only in their own folder | the rights above, and a PIN if you like |
-| all use one account of the setup | it cannot tell the people apart | that account needs Modify in all folders of the users. Protect the profiles with a [PIN](window.md#pin) |
+| each person signs in to Windows | each writes only in their own folder | the rights above |
+| all use one account of the setup | it cannot tell the people apart | that account needs Modify in all folders of the users. Everybody can then change all profiles |
 
 If only some people have accounts of their own, give Modify in the folders of the others to the account of the setup.
 

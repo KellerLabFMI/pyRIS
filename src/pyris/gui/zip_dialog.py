@@ -13,7 +13,6 @@ from ..engine.config import setup_id
 from labstyle import SIZE, set_kind
 
 from . import own_theme, theme
-from .pin_dialog import ask_pin
 
 LEAVE = "Leave out"
 KIND = "pyRIS user (*.zip)"
@@ -28,7 +27,7 @@ def save_zip(parent, user: str, root: Path) -> str:
         return ""
     file = file if file.lower().endswith(".zip") else f"{file}.zip"
     n = userzip.export(user, root, Path(file))
-    return f"Saved: the theme and {n} profile{'' if n == 1 else 's'} of {user}, without the PIN. The file names folders of this computer, so mind whom you send it."
+    return f"Saved: the theme and {n} profile{'' if n == 1 else 's'} of {user}. The file names folders of this computer, so mind whom you send it."
 
 
 def open_zip(parent, root: Path, rigs: dict, open_now: str = "") -> str:
@@ -146,12 +145,10 @@ class Bring(QtWidgets.QDialog):
             n = len(have & set(targets))
             return self.problem.set("warning", f"There is already a user {name}. " + (f"{n} profile{' is' if n == 1 else 's are'} replaced, and the old ones kept. " if n else "")
                                     + "Theme and choices are replaced too. Another name keeps both.")
-        self.problem.set("idle", f"A new user {name} is made. The PIN is never in such a file: set one afterwards with the profile button.")
+        self.problem.set("idle", f"A new user {name} is made.")
 
     def _bring(self) -> None:
         name = self._name()
-        if not ask_pin(self, name, self.root):
-            return
         plans = [(p, made) for i, p in enumerate(self.bundle.profiles) if isinstance(made := self._plan(i), userzip.Plan)]
         try:
             n = userzip.bring(self.bundle, name, self.root, self.own, plans)

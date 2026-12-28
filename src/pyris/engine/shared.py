@@ -170,7 +170,7 @@ def look(folder: str, main: str = "") -> str:
     for root in (given, given / "data" / "shared", given.parent):
         if any((root / main / "setups").glob("*.yaml")) if main else _mains(root):
             return str(root)
-    raise ValueError(f"{folder} has nothing from {main or 'a Main'}. Start pyRIS once with its setup on the Main; Settings, Main and Listeners shows there "
+    raise ValueError(f"{folder} has nothing from {main or 'a Main'}. Start pyRIS once with its setup on the Main; Settings, Main and Aux shows there "
                      "which folder has to be shared.")
 
 
@@ -322,9 +322,9 @@ def state(where: Place) -> tuple[str, str]:
     if where.own:
         os.makedirs(where.root, exist_ok=True)
         if path := from_outside(where.root):
-            return "ok", f"Shared. The Listeners reach it at {path}"
-        return "warning", (f"Not shared yet. Share this folder in Windows under the name {SHARE}, and let the users of the Listeners read and change it. Without "
-                           "Listeners on other computers nothing has to be done.")
+            return "ok", f"Shared. The Aux computers reach it at {path}"
+        return "warning", (f"Not shared yet. Share this folder in Windows under the name {SHARE}, and let the users of the Aux computers read and change it. Without "
+                           "an Aux computer nothing has to be done.")
     if not where.main:
         return "warning", "The Main is not chosen"
     if not where.root:

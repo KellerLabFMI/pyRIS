@@ -49,7 +49,7 @@ def test_a_button_for_each_board_and_where_the_others_are(start):  # noqa: F811
     page, (eeg, lfp) = w.ephys, w.guests
     assert [b.text() for b in page.rows[0].buttons.values()] == ["EEG", "Patch clamp", "LFP"]
     assert [b.isEnabled() for b in page.rows[0].buttons.values()] == [True, False, True]
-    assert "On the Listener: control it there" in page.rows[0].buttons["rig4-ephys"].toolTip()
+    assert "On the Aux computer: control it there" in page.rows[0].buttons["rig4-ephys"].toolTip()
     w.show_page("Ephys")
     page.rows[0].buttons["xdaq-lfp"].click()
     assert page.stack.currentWidget() is lfp and lfp.isVisible() and not eeg.isVisible() and eeg.engine.listening

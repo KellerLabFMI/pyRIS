@@ -1,6 +1,7 @@
 """Rooms, setups, machines and modules. No Qt in here.
 
-A room (rig1, surgery) holds setups. A setup runs on one Main machine and on any number of Listeners, numbered 1, 2, ..., which follow its start signal. A
+A room (rig1, surgery) holds setups. A setup runs on one Main machine and on any number of Listeners, numbered 1, 2, ..., which follow its start signal and are
+called Aux, Aux 2, ... on the screen. A
 module is a page of the program: the seven of DEVICES are each on one machine of a setup only, and locked on the others; those of EVERYWHERE are on all.
 
 The rig file of the Main says which machine has what, and which rig file each Listener opens:
@@ -45,7 +46,7 @@ class Machine:
 
     @property
     def role(self) -> str:
-        return f"Listener {self.number}" if self.number else "Main"
+        return "Main" if not self.number else "Aux" if self.number == 1 else f"Aux {self.number}"
 
     @property
     def words(self) -> str:
@@ -54,7 +55,7 @@ class Machine:
 
     def described(self, computers=()) -> str:
         """With what is behind its name. computers: the Windows names."""
-        more = [*([self.role] if self.alias else []), " or ".join(c.upper() for c in computers)]
+        more = [*([self.role] if self.alias not in ("", self.role) else []), " or ".join(c.upper() for c in computers)]
         more = ", ".join(filter(None, more))
         return f"{self.words} ({more})" if more else self.words
 
@@ -112,7 +113,7 @@ def _machines(name: str, main: str, entries: dict) -> tuple:
         entry = entry if isinstance(entry, dict) else {"modules": entry}
         number = MAIN if key == "main" else key
         if not isinstance(number, int) or number < MAIN or key == MAIN:
-            raise ValueError(f"{name}: a machine is main or the number of a Listener, not {key!r}.")
+            raise ValueError(f"{name}: a machine is main or the number of an Aux computer, not {key!r}.")
         found.append(Machine(number, main if number == MAIN else str(entry.get("opens") or ""), _modules(entry.get("modules"), name)))
     return tuple(sorted(found, key=lambda m: m.number))
 

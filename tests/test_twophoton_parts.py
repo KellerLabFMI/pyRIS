@@ -67,7 +67,7 @@ def test_waveforms_stay_in_their_limits_and_close(cfg):
 
 
 def test_piezo_moves_steadily_unless_steps_are_chosen(cfg):
-    """As Iris does it on rig 4: 11 V over 4 layers, back in the last 150 of 1600 lines."""
+    """As Iris did it on rig 4: 11 V over 4 layers, back in the last 150 of 1600 lines."""
     a = cfg["acquisition"]
     assert a["piezo_movement"] == "steady"
     a.update(layers=4, piezo_amplitude_v=11.0)

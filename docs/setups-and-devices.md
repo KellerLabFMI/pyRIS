@@ -19,8 +19,8 @@
 | rig1-wf-1c-4x, part vrcontrol | for each of the setups A to D a rotary encoder at the ball and analog outputs of its own two boards | VR controller, four times | simulated only, sensors and lines to be checked | [list](../rigs/rig1-wf-1c-4x/vrcontrol/TODO.md) |
 | rig1-wf-1c-4x, part vr | for each of the setups A to D two flat LCD displays that meet in a V in front of the mouse | virtual reality, four times | simulated only, displays to be measured | [list](../rigs/rig1-wf-1c-4x/vr/TODO.md) |
 | rig2-wf-1c | widefield, one pco.edge 4.2 CL, 470 and 405 nm | widefield | simulated only, planned wiring entered | [list](../rigs/rig2-wf-1c/TODO.md) |
-| rig2-wf-1c, part eeg | EEG on Listener 1 of rig2-wf-1c, Open Ephys acquisition board, sync pulse from an NI board | Ephys | simulated only, start trigger to be checked | [list](../rigs/rig2-wf-1c/eeg/TODO.md) |
-| rig2-wf-1c-aux | Listener 1 beside rig2-wf-1c: auxiliary inputs, NI board; the EEG is a page of it | auxiliary recorder | simulated only, inputs to be entered | [list](../rigs/rig2-wf-1c-aux/TODO.md) |
+| rig2-wf-1c, part eeg | EEG on the Aux computer of rig2-wf-1c, Open Ephys acquisition board, sync pulse from an NI board | Ephys | simulated only, start trigger to be checked | [list](../rigs/rig2-wf-1c/eeg/TODO.md) |
+| rig2-wf-1c-aux | Aux beside rig2-wf-1c: auxiliary inputs, NI board; the EEG is a page of it | auxiliary recorder | simulated only, inputs to be entered | [list](../rigs/rig2-wf-1c-aux/TODO.md) |
 | rig2-wf-1c-aux, part vrcontrol | rotary encoder at the ball and analog outputs beside rig2-wf-1c, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig2-wf-1c-aux/vrcontrol/TODO.md) |
 | rig2-2p | two-photon, resonant scanner, two PMTs, PXIe-7965R, MCM5000 stage | two-photon | simulated only, hardware to be checked | [list](../rigs/rig2-2p/TODO.md) |
 | rig2-2p-aux | optical mouse at the ball and analog outputs beside rig2-2p, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig2-2p-aux/TODO.md) |
@@ -101,17 +101,17 @@ settings. On any other PC it offers all setups, with simulated devices.
 
 ### Pages and computers
 
-Setups are grouped by room. A setup has one **Main** machine, which starts the recordings, and any number of **Listeners** with a number, which follow its start signal. The
+Setups are grouped by room. A setup has one **Main** machine, which starts the recordings, and any number of **Aux computers** with a number, which follow its start signal. The
 start window asks for the room, the setup and which of its machines this is.
 
 The modules of a setup are *Imaging*, *Electrophysiology*, *Stimulation*, *VR controller*, *Behaviour*, *Training* and *Auxiliary recorder*. *VR controller* is a view of the page *Sensory stimuli*, beside the sound, which goes with *Stimulation*, and the air puff, which goes with *Training*. Each is on one machine only. All
 machines show all modules: those of another machine are locked and stand below the others, and the mouse shows on which machine they are. *Data viewer*, *Recordings*,
 *Channels*, *Devices* and *Settings* can be opened on every machine. *Quests* and *Optics* need no device, so every machine of a setup can have them: they are switched on or
-off for each machine in *Settings, Pages*. On a Listener, *Optics* has the filters and dyes of the setup from the files on that computer (not those in a user profile of the Main),
+off for each machine in *Settings, Pages*. On an Aux computer, *Optics* has the filters and dyes of the setup from the files on that computer (not those in a user profile of the Main),
 and does not show what is lit at the moment. `rig.room`, `rig.setup` and `rig.machines` in the `rig.yaml` of the Main say which machine has which
 modules (`engine/machines.py`).
 
-**A name for a machine:** *Name machine* in the start window gives a machine a name of your own instead of *Main* or *Listener 1*. It is then used in the start window, in the top bar
+**A name for a machine:** *Name machine* in the start window gives a machine a name of your own instead of *Main* or *Aux*. It is then used in the start window, in the top bar
 and where a locked page says on which machine it is; resting the mouse on it shows the role and the name of the computer. The name is kept on that computer in `rigs/aliases.yaml`, which
 git ignores. For all computers it can be entered in the private settings of the Main: `rig: {aliases: {main: ..., 1: ...}}`.
 
@@ -140,22 +140,22 @@ to the devices, and all messages. Old files are deleted. When something went wro
 
 The command line shows in short what is done (`Stage: moving to a location`). With `--debug` it shows everything that goes into the log file.
 
-## Main and Listeners on several computers
+## Main and Aux on several computers
 
-The Main keeps one small folder, `data/shared` in its pyRIS folder, with all that its Listeners need: the running stack ID, where each machine saves, and which
-machine has which modules. A Listener is told only where this folder is, and adds its own details there.
+The Main keeps one small folder, `data/shared` in its pyRIS folder, with all that its Aux computers need: the running stack ID, where each machine saves, and which
+machine has which modules. An Aux computer is told only where this folder is, and adds its own details there.
 
-1. **On the Main:** start pyRIS once with its setup. *Settings, Main and Listeners* shows the folder. Share it in Windows (Properties, Sharing, Advanced Sharing)
-   under the name `pyRIS`. The Windows users of the Listeners need the permission Change in the sharing, and Modify on the page Security. pyRIS shares nothing by itself.
-2. **On each Listener:** nothing, if the private settings name the computer of the Main (`rig.computers`): it looks at `\\<computer>\pyRIS`. Otherwise enter the
-   folder when you make the setup, or in *Settings, Main and Listeners*. The same page says whether the folder can be reached and written to. Start pyRIS
+1. **On the Main:** start pyRIS once with its setup. *Settings, Main and Aux* shows the folder. Share it in Windows (Properties, Sharing, Advanced Sharing)
+   under the name `pyRIS`. The Windows users of the Aux computers need the permission Change in the sharing, and Modify on the page Security. pyRIS shares nothing by itself.
+2. **On each Aux computer:** nothing, if the private settings name the computer of the Main (`rig.computers`): it looks at `\\<computer>\pyRIS`. Otherwise enter the
+   folder when you make the setup, or in *Settings, Main and Aux*. The same page says whether the folder can be reached and written to. Start pyRIS
    again after a change.
 
-- The Main knows its Listeners from the same folder: the page lists each with its computer, its modules and where it saves. A Listener that was made on its own computer
+- The Main knows its Aux computers from the same folder: the page lists each with its computer, its modules and where it saves. An Aux computer that was made on its own computer
   counts for the locked pages of the Main from its next start on. Of two that have the same number or module, the one that told last counts. To take one out, delete its file in
   `data/shared/<setup>/setups/`.
-- Share only this folder, not all of pyRIS: the Listeners write into it, and nobody else should be able to change the program of the Main.
-- What is entered is kept on that computer, in `rigs/shared_folders.yaml`, which git ignores. For all Listeners of a Main it can be in the private settings of the Main,
+- Share only this folder, not all of pyRIS: the Aux computers write into it, and nobody else should be able to change the program of the Main.
+- What is entered is kept on that computer, in `rigs/shared_folders.yaml`, which git ignores. For all Aux computers of a Main it can be in the private settings of the Main,
   `rig: {shared_folder: ...}`.
 - The save folders are shared separately, to read only is enough: the *Data viewer* then shows the recordings of all machines.
 - The lab's stack IDs come from the NAS (`stack_id_folder`), and only the Main needs that folder.
@@ -178,7 +178,7 @@ pyRIS holds nothing that could not be public. What belongs to the lab is in the 
 **A lab without one:** choose a folder there and press *Make a template here*. It gets a README that says what belongs where, `lab.yaml`, and a file for each
 computer with examples behind a `#`. Existing files are never changed. A file counts as missing until its line `template: true` is deleted.
 
-**One file for each computer:** `pyris/rigs/<setup>/rig.yaml`, named after the setup that the computer opens (rig1-wf-2c on the Main, rig1-wf-2c-aux on its Listener). It is
+**One file for each computer:** `pyris/rigs/<setup>/rig.yaml`, named after the setup that the computer opens (rig1-wf-2c on the Main, rig1-wf-2c-aux on its Aux computer). It is
 merged over the file of the same name here and may have any of its settings. The name of the computer is entered once and counts for all that runs on it. What is private about the
 other programs there is in a section for each below `parts:`:
 
@@ -192,7 +192,7 @@ parts:
     camera: {name: cam0}
 ```
 
-- A unit of a part is `vrcontrol/A`. A program in the folder of another setup has its whole place: the EEG of rig2-wf-1c runs on Listener 1 (`rig.computers_of` in its
+- A unit of a part is `vrcontrol/A`. A program in the folder of another setup has its whole place: the EEG of rig2-wf-1c runs on the Aux computer (`rig.computers_of` in its
   `rig.yaml`), so its section `rig2-wf-1c/eeg` is in the file of rig2-wf-1c-aux.
 - A section whose name fits nothing on that computer is not used. The start window says so.
 - A file for one program alone (`pyris/rigs/rig1-wf-2c-aux/behaviour/rig.yaml`) is not read.
@@ -522,9 +522,9 @@ What to know:
 - **The cable for it:** the start trigger of each imaging that a page follows has to reach *pyRIS start trigger in* of its board. Two outputs must not simply be
   joined at one input: use an OR gate, or follow the one whose cable is there. If the signal is missing, the page of the ephys says that it is not recorded.
 - A program that listens on another computer follows both kinds of imaging on a shared path, and only the first one on separate paths.
-- **Without imaging,** for example EEG with deep electrodes and a patch clamp: the kind that the setup was made as is the Main, the others are Listeners. Its *Record* starts
+- **Without imaging,** for example EEG with deep electrodes and a patch clamp: the kind that the setup was made as is the Main, the others are Aux computers. Its *Record* starts
   all, and all files have the same stack ID. Each board has an ending of its own for its files (`_EEG`, `_LFP`, `_patch`; `_LFP2` for a second one of a kind). Real boards need
-  the cable from *pyRIS start trigger out* of the Main to *pyRIS start trigger in* of each Listener. In the window of a board you can also let it record by itself.
+  the cable from *pyRIS start trigger out* of the Main to *pyRIS start trigger in* of each Aux computer. In the window of a board you can also let it record by itself.
 - A kind whose lines are not checked stays closed while the others use their hardware.
 - **The same kind twice,** such as two widefield microscopes: *Add a second one* below the list, up to nine of a kind, each with a name, devices, lines and
   settings of its own. Two that use the same model of camera need the serial numbers, or pyRIS does not use their hardware: nothing else tells the cameras

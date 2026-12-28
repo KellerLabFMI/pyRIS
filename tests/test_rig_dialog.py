@@ -246,7 +246,7 @@ def test_a_listener_is_offered_only_the_modules_that_are_free(folder, app, tmp_p
     assert "cannot be reached" in m.found.text() and not d.next_btn.isEnabled()
     look(tmp_path / "other")
     assert m.of.currentData() == "rig9-wf" and m.number.value() == 2  # 1 is taken
-    assert [k for k, box in m.boxes.items() if not box.isEnabled()] == ["imaging", "stim", "vr"] and m.boxes["vr"].text() == "VR controller (on Listener 1)"
+    assert [k for k, box in m.boxes.items() if not box.isEnabled()] == ["imaging", "stim", "vr"] and m.boxes["vr"].text() == "VR controller (on Aux)"
     m.number.setValue(1)
     assert not d.next_btn.isEnabled() and "already" in d.msg.text()
     m.number.setValue(2)
@@ -255,9 +255,9 @@ def test_a_listener_is_offered_only_the_modules_that_are_free(folder, app, tmp_p
         assert d.next_btn.isEnabled(), d.msg.text()
         d.next_btn.click()
     setup, machine = machines.find(rigs.setups(), "rig9-second")
-    assert (setup.id, setup.room, setup.title, machine.words, machine.modules) == ("rig9-wf", "rig8", "Widefield", "Listener 2", ("auxrec",))
-    assert [x.words for x in setup.machines] == ["Main", "Listener 1", "Listener 2"]
-    assert "It is on Listener 1 of Widefield" in machines.lock_reasons(rigs.setups(), "rig9-second")["VR"]
+    assert (setup.id, setup.room, setup.title, machine.words, machine.modules) == ("rig9-wf", "rig8", "Widefield", "Aux 2", ("auxrec",))
+    assert [x.words for x in setup.machines] == ["Main", "Aux", "Aux 2"]
+    assert "It is on Aux of Widefield" in machines.lock_reasons(rigs.setups(), "rig9-second")["VR"]
     assert str(tmp_path / "other") not in (folder / "rig9-second" / "rig.yaml").read_text(encoding="utf-8")  # paths are private
     again = RigDialog(path=folder / "rig9-second" / "rig.yaml").machine
     assert again.listener and again.number.value() == 2 and again.modules() == ["auxrec"] and again.wrong() == ""
