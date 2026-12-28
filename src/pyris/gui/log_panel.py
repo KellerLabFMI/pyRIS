@@ -21,8 +21,10 @@ class LogPanel(theme.Panel):
         log = self.engine.log
         if len(log) == self._n:
             return
+        bar = self.view.verticalScrollBar()
+        follows = bar.value() >= bar.maximum()  # who reads further up stays there
         for when, level, text in log[self._n:]:
             self.view.appendPlainText(f"{when}  {level:<5}  {text}")
         self._n = len(log)
-        bar = self.view.verticalScrollBar()
-        bar.setValue(bar.maximum())
+        if follows:
+            bar.setValue(bar.maximum())

@@ -113,7 +113,7 @@ class FileSource:
             raise ValueError("This recording does not say which channels are donor and acceptor.")
         self.names = [m.suffix for m in self.rec.movies]
         self.settings = {**TWOPHOTON["fret"], **(page.engine.cfg.get("fret") or {}), "donor": self.names.index(got[0]), "acceptor": self.names.index(got[1])}
-        self._numbers, self._seen, self._asked = got[2], None, None
+        self._numbers, self._seen, self._seen_as, self._asked = got[2], None, None, None
         self.second = None  # reads the same recording at the frames of the second laser, for the light that the acceptor gives then
         if self.rec.movies[0].lasers > 1 and self.rec.layer % 2 == 0 and got[2] is not None and got[2].direct:
             self.second = Player(busy=page.player.busy, folders=page.player.folders, gentle=page.player.gentle, records=page.player.records)
@@ -152,12 +152,13 @@ class FileSource:
         if self.second is not None:
             if not self._follow():
                 return ()
-            if self._seen is None or self._seen[0] != self.page._index:
+            how = self.page.player._average, self.page.player._per_depth
+            if self._seen is None or self._seen[0] != self.page._index or self._seen_as != how:
                 self.second.request(self.page._index)
                 got = self.second.take_frames()
                 if got is None or got[0] != self.page._index:
                     return ()
-                self._seen = got
+                self._seen, self._seen_as = got, how
             excited = self._seen[1][acceptor]
         lines = [x if x is None else x[len(x) - self.rec.movies[k].height:] for x, k in ((a, donor), (b, acceptor), (excited, acceptor))]
         return (id(a), id(b), id(excited)), *lines

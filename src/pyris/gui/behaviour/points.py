@@ -165,7 +165,6 @@ class TrainingState(QtWidgets.QWidget):
 
 class PointsWindow(QtWidgets.QDialog):
     """camera: the ImagePanel with the live image, whose contrast is taken over."""
-    ON_CAMERA = "Still image of the camera"
 
     def __init__(self, engine, camera: ImagePanel, parent=None):
         super().__init__(parent)

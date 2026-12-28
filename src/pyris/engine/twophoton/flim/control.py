@@ -219,7 +219,7 @@ class Flim:
     # ------------------------------------------------------------------ messages
     def poll(self) -> None:
         self._read()
-        if not self.process.is_alive() and self.state is not None and "error" not in self.state:
+        if not self.process.is_alive() and "error" not in (self.state or {}):  # also while it opens the unit
             self.state = {"error": "its process has ended"}
             self._problem(self.run and self.run["job"], "the process of the photon timing unit has ended")
             self.run = None

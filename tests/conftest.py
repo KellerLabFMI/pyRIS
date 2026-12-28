@@ -9,6 +9,7 @@ import time
 import pytest
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # as in pyris/main.py: numpy is not loaded yet
+MANY_OBJECTS = 50_000  # new since Python has last looked for unused ones
 
 
 @pytest.fixture(autouse=True)
@@ -33,7 +34,8 @@ def windows_are_freed():
     the lambda holds the window, and Python's garbage collection cannot see that circle (with PyQt6 it could). apply_style() restyles
     every widget that is left, so each test would make the next one slower.
 
-    Python looks for unused objects only here, not while Qt makes graphics items (see free_memory_between_events).
+    Python looks for unused objects only here, in the thread of the windows, and not while Qt makes graphics items (see free_memory_between_events).
+    It stays switched off between two tests too: a thread that an earlier test has left would do it there, delete objects of Qt, and both wait for ever.
     """
     before = _windows()
     gc.disable()
@@ -44,8 +46,8 @@ def windows_are_freed():
         for w in new:
             w.deleteLater()
         QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+    if new or gc.get_count()[0] > MANY_OBJECTS:
         gc.collect()
-    gc.enable()
 
 
 def _windows():
@@ -148,12 +150,14 @@ def copied_ephys_setups(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def own_users(tmp_path_factory):
     """No test sees or changes the users of this computer, or copies them to a NAS. Gives the folder used instead."""
-    from pyris.engine import users
+    from pyris.engine import rights, users
     folder = tmp_path_factory.mktemp("lab_users")
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(users, "LOCAL", folder / "users")
         patch.setattr(users, "LAB_FILE", folder / "lab.yaml")
         yield folder / "users"
+    rights._entered.clear()
+    rights._only_read.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -205,10 +209,11 @@ def own_notes(tmp_path_factory):
 @pytest.fixture(autouse=True)
 def no_other_recording(tmp_path_factory):
     """Neither the recording of a test before, nor one of other tests or of pyRIS on the same computer, makes the data viewer wait here."""
-    from pyris.engine import helpers
-    folder = tmp_path_factory.mktemp("recording")
+    from pyris.engine import accounts, helpers
+    folder, opened = tmp_path_factory.mktemp("recording"), tmp_path_factory.mktemp("open")  # whatever is new in the first one counts as a recording
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(helpers, "_marks", lambda: folder)
+        patch.setattr(accounts, "_folder", lambda: opened)
         patch.setattr(helpers, "_here", {})
         patch.setattr(helpers, "_elsewhere", False)
         yield
@@ -232,3 +237,27 @@ def look_of_the_lab():
     theme = sys.modules.get("pyris.gui.theme")
     if theme is not None:
         theme.use(theme.DEFAULT)
+
+
+@pytest.fixture(autouse=True)
+def own_trust(tmp_path_factory):
+    """No test sees or changes which admins of a lab-config this computer trusts, or the key of the person at it. Gives the folder used instead."""
+    from pyris.engine import config, lab_shared, lab_signing, lab_trust
+    folder = tmp_path_factory.mktemp("trust")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(lab_trust, "place", lambda: folder / "admin only" / lab_trust.NAME)
+        patch.setattr(lab_signing, "key_file", lambda: folder / "admin-key.json")
+        patch.setattr(lab_shared, "_signed", None)
+        patch.setattr(lab_shared, "_trouble", "")
+        yield folder
+    os.environ.pop(config.SIGNED, None)
+
+
+@pytest.fixture
+def own_marks(tmp_path, monkeypatch):
+    """The environment for a program that a test starts: what it leaves for the others on the computer (accounts.py) is in tmp_path, and is looked for there."""
+    from pyris.engine import alone
+    common = tmp_path / "pyRIS" if sys.platform == "win32" else tmp_path
+    common.mkdir(exist_ok=True)
+    monkeypatch.setattr(alone, "FOLDER", common / "pyris_alone")
+    return {**os.environ, **dict.fromkeys(("TMPDIR", "TEMP", "TMP", "PROGRAMDATA"), str(tmp_path))}

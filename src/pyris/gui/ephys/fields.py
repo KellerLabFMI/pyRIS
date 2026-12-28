@@ -94,13 +94,3 @@ class Fields(QtWidgets.QWidget):
             else:
                 w.setValue(int(value) if kind == "whole" else float(value))
             w.blockSignals(False)
-
-    def set_choices(self, key: str, options) -> None:
-        w = self.inputs[key]
-        now = w.currentData()
-        w.blockSignals(True)
-        w.clear()
-        for value, words in options:
-            w.addItem(words, value)
-        w.setCurrentIndex(w.findData(now))
-        w.blockSignals(False)

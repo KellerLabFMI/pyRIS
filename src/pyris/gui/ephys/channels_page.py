@@ -13,6 +13,7 @@ from ...engine.auxrec.settings import START_IN
 from ...engine.config import save_overrides
 from ...engine.ephys.device import usual_channels
 from ...engine.ephys.settings import UNITS, check, kind, of_person
+from ...engine.profiles import not_saved
 from .. import tables, theme
 from ..borders import SIDE, Borders
 from ..in_out import DEVICE_TIP, InOut
@@ -96,7 +97,7 @@ class ChannelsPage(QtWidgets.QWidget):
             b.clicked.connect(lambda _=False, do=do: do())
             row.addWidget(b)
         panel.body.addLayout(row)
-        self.table.itemChanged.connect(lambda item: self._names() if item.column() == 0 else None)
+        self.table.itemChanged.connect(lambda item: self._names(True) if item.column() == 0 else None)
         self.table.currentCellChanged.connect(lambda r, *_: self.inputs.choose(self._text(r, 1)))
         self.load()
 
@@ -142,6 +143,7 @@ class ChannelsPage(QtWidgets.QWidget):
 
     def _usual(self) -> None:
         """All electrodes of the headstage if the board tells them, else those that a new setup with this board gets, in place of all that are in the table."""
+        filling = QtCore.QSignalBlocker(self.table)  # the chosen channels are looked for once, when all are there
         self.table.setRowCount(0)
         name = self._wanted()["hardware"]["electrodes"]
         found = self.engine.about.get("electrodes", {}) if name == self.cfg["hardware"]["electrodes"] else {}
@@ -149,20 +151,24 @@ class ChannelsPage(QtWidgets.QWidget):
         inputs = [f"{headstage}-{k}" for headstage, count in found.items() for k in range(1, count + 1)]
         for c in found_all or [{"name": f"CH{k}", "input": i, "units": UNITS["amp"]} for k, i in enumerate(inputs, 1)] or usual_channels(name):
             self._add(c)
+        filling.unblock()
         self._names()
 
     def _text(self, r: int, c: int) -> str:
         item = self.table.item(r, c)
         return item.text().strip() if item is not None else ""
 
-    def _names(self) -> None:
+    def _names(self, renamed: bool = False) -> None:
+        """A chosen channel is followed when it gets another name. When it is taken out, nothing is chosen, which cannot be applied."""
         names = [n for r in range(self.table.rowCount()) if (n := self._text(r, 0))]
         pulses = [] if self._person else [f"TTL{k}" for k in range(1, 17)]
         for key, box in self.boxes.items():
-            now = box.currentText()
+            now, at = box.currentText(), box.currentIndex()
+            words = names if self.cell or key != "trigger" else [*pulses, NO_CHANNEL, *names]
+            same = renamed and len(words) == box.count()
             box.clear()
-            box.addItems(names if self.cell or key != "trigger" else [*pulses, NO_CHANNEL, *names])
-            box.setCurrentIndex(max(0, box.findText(now, QtCore.Qt.MatchFlag.MatchExactly)))
+            box.addItems(words)
+            box.setCurrentIndex(at if same else words.index(now) if now in words else -1)
 
     def _channel(self, r: int) -> dict:
         out = {}
@@ -183,6 +189,8 @@ class ChannelsPage(QtWidgets.QWidget):
             return
         new = copy.deepcopy(self._wanted())
         try:
+            if any(box.currentIndex() < 0 for box in self.boxes.values()):
+                raise ValueError("A channel that was chosen below is not in the table any more: choose another one.")
             new["channels"] = [self._channel(r) for r in range(self.table.rowCount())]
             trigger = self.boxes["trigger"].currentText()
             new["trigger"] = {"channel": "" if trigger == NO_CHANNEL else trigger, "threshold": self.threshold.value()}
@@ -195,4 +203,4 @@ class ChannelsPage(QtWidgets.QWidget):
             self.msg.set("error", str(error))
             return
         self.cfg.setdefault("_pending", {}).update(changed)
-        self.msg.set("warning", f"Saved to {path.name}. Restart the program to use them.")
+        self.msg.set("warning", not_saved(self.cfg) or f"Saved to {path.name}. Restart the program to use them.")

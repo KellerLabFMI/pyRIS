@@ -78,11 +78,14 @@ class Listing:
                     records.setdefault(m[1], folder)
             if names or whole:
                 there = set(names)
-                for entry in find_recordings(folder, limit=len(names), signals=True):
-                    if is_recording(entry, there):
+                try:
+                    for entry in find_recordings(folder, limit=len(names), signals=True):
+                        if is_recording(entry, there):
+                            add(found, entry, folder)
+                    for entry in formats.found_in(folder, [*names, *whole], lambda: self.busy() or number != self._number):
                         add(found, entry, folder)
-                for entry in formats.found_in(folder, [*names, *whole], lambda: self.busy() or number != self._number):
-                    add(found, entry, folder)
+                except Exception as error:  # a damaged file there: the other folders are looked through all the same
+                    problems.append(f"{folder} could not be looked through: {error or type(error).__name__}")
             if number == self._number:
                 self.folders += 1
             if time.monotonic() > tell_at:  # less and less often: each time the whole list is made anew

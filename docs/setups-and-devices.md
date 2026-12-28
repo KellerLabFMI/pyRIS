@@ -171,6 +171,8 @@ pyRIS holds nothing that could not be public. What belongs to the lab is in the 
 - Enter everything in the common folder, never in the copy. A change counts from the next start of pyRIS on, never during a recording.
 - `LAB_CONFIG` comes before the chosen folder, and that before a clone beside pyRIS.
 
+**Only for admins, if the lab wants it:** pyRIS can be told to use only a lab-config that an [admin has signed](signed-lab-config.md). This is off by default.
+
 **A lab without one:** choose a folder there and press *Make a template here*. It gets a README that says what belongs where, `lab.yaml`, and a file for each
 computer with examples behind a `#`. Existing files are never changed. A file counts as missing until its line `template: true` is deleted.
 
@@ -202,6 +204,7 @@ parts:
 - **For all setups together** there is `pyris/rigs/lab.yaml`, also for the [prefix of the file names](files.md#where-they-are) (`file_prefix`). To do: enter `user_folder` there, the folder on the NAS for the users with their
   profiles. It must exist and be writable from the PCs of the setups. Until then `rigs/lab.yaml` here names a dummy on the same PC
   (`data/users_dummy_server`), and the start window warns of it. At the first start with the real folder everything is copied to it.
+  Which rights the folders need: [a page for your IT team](file-server.md).
   Also there: `enforce_calliopy` or `storage_path`, for the [backup](files.md#backup).
 - **If the file of a setup is missing,** its hardware is not used, and the start dialog says what to do. `--simulate` works without it, and
   so does `--config`, which reads only the file it names.

@@ -452,6 +452,7 @@ class RuleList(_List):
     def give(self, name):
         try:
             self.engine.give(name)
+            self.state.set("", "")
         except Exception as error:
             self.state.set("error", str(error))
 

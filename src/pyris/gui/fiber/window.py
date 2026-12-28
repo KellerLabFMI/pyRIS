@@ -43,7 +43,7 @@ class DurationField(QtWidgets.QWidget):
         self.box = QtWidgets.QDoubleSpinBox()
         self.box.setToolTip("The recording ends by itself after this time")
         self.unit = QtWidgets.QComboBox()
-        self.unit.setToolTip("The unit of the duration: seconds, minutes or hours")
+        self.unit.setToolTip("The unit of the duration: milliseconds, seconds or minutes")
         self.unit.setAccessibleName("Unit of the duration")
         for words, s in UNITS:
             self.unit.addItem(words, s)
@@ -405,7 +405,7 @@ class FiberWindow(MainWindow):
 
     def _scan_over(self):
         if self._live_after_scan:
-            self._live_after_scan = False
+            self._live_after_scan, self._live_pending = False, True
             QtCore.QTimer.singleShot(300, self, self._live_again)
 
     # ------------------------------------------------------------------ recording
@@ -416,6 +416,10 @@ class FiberWindow(MainWindow):
         super()._record(asked=asked, stack=stack)
         self._accepted = bool(self._record_pending)
         self._show_region()
+
+    def nothing_waits(self):
+        super().nothing_waits()
+        self._after_live, self._live_after_scan, self._accepted = None, False, False
 
     def _protocol_accepted(self, ask: bool = True) -> bool:
         """ask=False: the ephys on the other computer has started already, so no question may hold the images up."""

@@ -264,3 +264,52 @@ def test_what_another_computer_says_stays_small(monkeypatch):
     monkeypatch.setattr(link, "_receive", lambda sock: next(told))
     t._take(SimpleNamespace())
     assert t._ring.shape == (100, 100) and "<" not in t.channels[0]["name"] + t.channels[0]["description"]
+
+
+def _set(file, values: str, samples: int = 500):
+    from scipy.io import savemat
+    file.parent.mkdir(exist_ok=True)
+    places = np.array([(n, 0.0, 0.0, 0.0) for n in ("Cz", "Pz")], [("labels", object), ("X", float), ("Y", float), ("Z", float)])
+    savemat(file, {"EEG": {"nbchan": 2, "pnts": samples, "trials": 1, "srate": 250.0, "data": values, "chanlocs": places, "event": np.zeros((0, 0))}})
+
+
+@pytest.mark.parametrize("name", ["../{}", "{far}", "\\\\server\\share\\{}", "C:\\{}"])
+def test_eeglab_reads_only_what_is_beside_it(tmp_path, name):
+    from pyris.engine.human.eeg import Eeg
+    far = tmp_path / "a.fdt"
+    np.full((500, 2), 7, "<f4").tofile(far)
+    file = tmp_path / "in" / "x.set"
+    _set(file, name.format("a.fdt", far=far))
+    with pytest.raises(ValueError):
+        Eeg(file)
+    np.full((500, 2), 3, "<f4").tofile(file.with_name("a.fdt"))  # the folder in it is often the one where it was saved: the file beside it counts
+    assert np.allclose(Eeg(file)._values, 3)
+
+
+def test_the_parts_of_a_fif_are_beside_it_and_not_in_a_circle(tmp_path):
+    import mne
+
+    from pyris.engine.human.eeg import Eeg
+    raw = mne.io.RawArray(np.random.default_rng(1).normal(0, 1e-5, (2, 400_000)), mne.create_info(["Cz", "Pz"], 250.0, "eeg"), verbose="ERROR")
+    first, second = tmp_path / "in" / "abcde_raw.fif", tmp_path / "in" / "abcde_raw-1.fif"
+    first.parent.mkdir()
+    raw.save(first, split_size="2MB", verbose="ERROR")
+    assert second.exists() and Eeg(first).samples == 400_000
+    good = first.read_bytes()
+    assert good.count(second.name.encode()) == 1
+    (tmp_path / "cde_raw-.fif").write_bytes(second.read_bytes())
+    first.write_bytes(good.replace(second.name.encode(), b"../cde_raw-.fif"))
+    with pytest.raises(ValueError, match="not in its folder"):
+        Eeg(first)
+    itself = first.with_name("abcde_raw-0.fif")
+    itself.write_bytes(good.replace(second.name.encode(), itself.name.encode()))
+    with pytest.raises(ValueError, match="circle"):
+        Eeg(itself)
+
+
+def test_a_new_matlab_file_of_eeglab(tmp_path):
+    from pyris.engine.human.eeg import check
+    with h5py.File(tmp_path / "x.set", "w") as f:
+        f["EEG"] = h5py.ExternalLink("../far.h5", "/EEG")
+    with pytest.raises(ValueError, match="not in its folder"):
+        check(tmp_path / "x.set")
