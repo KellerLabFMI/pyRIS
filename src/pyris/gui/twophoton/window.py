@@ -1026,7 +1026,7 @@ class TwoPhotonWindow(BaseWindow):
         n, saved = self._rec_frames, self.frames_saved()
         self.progress.setValue(saved)
         self.f_frames.setText(f"{saved:,} / {n:,}")
-        self.f_queue.setText(f"{self.engine.progress.get('queue', 0)} frames")
+        self.f_queue.setText(f"{self.engine.progress.get('queue', 0)} frames" + (", live view paused" if self.engine.progress.get("behind") else ""))
         self.f_dropped.setText(f"{self.engine.progress.get('lost', 0):,} frames")
         job = self.engine.job
         part = f" (file {sum(bool(p['started']) for p in job['parts'])} of {self._rec_files})" if self._rec_files > 1 else ""

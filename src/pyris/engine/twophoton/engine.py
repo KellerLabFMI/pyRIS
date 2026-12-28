@@ -2041,6 +2041,9 @@ class TwoPhotonEngine(StartsUp):
             self._msg(text, "ERROR")
         elif kind == "display_failed":
             self._msg(f"The live images and traces stopped, the scan goes on: {data}", "ERROR")
+        elif kind == "display_paused":
+            journal.write("TIME", f"Live images and traces paused for {data['seconds']:.1f} s: up to {data['unread']} frames waited to be read and "
+                                  f"{data['unwritten']} to be written")
         elif kind == "part_started" and job is not None:
             part = job["parts"][data["index"]]
             part["started"] = time.time()
@@ -2080,6 +2083,8 @@ class TwoPhotonEngine(StartsUp):
                 self._end_after(job, part, f"{data['lost']} frames were lost ({lost:.2g} %, limit {limit:g} %)")
         elif kind == "run_done" and job is not None and data["run"] == job["run"]:
             job["ended"] = data
+            if job["kind"] == "record":
+                journal.write("TIME", f"Recording: at most {data['max_unread']} frames waited to be read and {data['max_waiting']} to be written")
             if job["kind"] != "record" or data["error"] or data["saved"] < job["plan"].rounds * job["scan"].layers:
                 job["stop"].set()  # else the thread of a z series still has to take note of its last depth
 
