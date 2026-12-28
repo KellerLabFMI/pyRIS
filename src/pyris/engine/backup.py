@@ -122,6 +122,10 @@ class Found:
     at: Path | None = None  # the folder of its mouse, if the backup has one already (_owners)
 
     @property
+    def newest(self) -> float:
+        return max(self.made, self.details)
+
+    @property
     def place(self) -> Path:
         return self.at or Path(_folder_name(self.user) or NO_USER, _folder_name(self.mouse) or NO_MOUSE)
 
@@ -245,15 +249,17 @@ def _count(n: int, word: str) -> str:
 
 
 # ------------------------------------------------------------------ what is backed up, for the question before closing
-DONE_FILE = REPO_ROOT / "data" / "backed_up.json"  # {recording: when its last backup began, seconds since 1970}
+DONE_FILE = REPO_ROOT / "data" / "backed_up.json"  # {recording: time of its newest file in its last backup, seconds since 1970}
 ASK_DAYS = 7
 _noting = threading.Lock()
 
 
-def note_done(bases, when: float) -> None:
+def note_done(newest: dict[str, float]) -> None:
+    """newest: {recording: time of its newest file, as it was found for the backup}. Not the time of the backup: the clock of Windows goes in steps of 16 ms,
+    and that of a file server may go ahead, so a file that was copied could look newer than its backup."""
     with _noting:
         old = {b: t for b, t in _json(DONE_FILE).items() if isinstance(t, (int, float)) and time.time() - t < 10 * ASK_DAYS * 86400}
-        write_bytes(DONE_FILE, json.dumps({**old, **{b: round(when, 3) for b in bases}}, indent=0).encode())
+        write_bytes(DONE_FILE, json.dumps({**old, **newest}, indent=0).encode())
 
 
 def not_done(cfgs) -> list[int]:
@@ -262,7 +268,7 @@ def not_done(cfgs) -> list[int]:
     if not cfgs:
         return []
     done = _json(DONE_FILE)
-    return sorted({r.stack for r in _collect(cfgs, Choice(since=time.time() - ASK_DAYS * 86400)).values() if max(r.made, r.details) > done.get(r.base, 0)})
+    return sorted({r.stack for r in _collect(cfgs, Choice(since=time.time() - ASK_DAYS * 86400)).values() if r.newest > done.get(r.base, 0)})
 
 
 # ------------------------------------------------------------------ the work
@@ -283,6 +289,7 @@ class Job:
         self.over = False
         self.result: tuple[str, str] = ("", "")  # status kind and words, once it is over
         self.done: list[str] = []  # recordings whose files are all in the backup
+        self._newest: dict[str, float] = {}  # of all that were found
         self._done = self._all = 0
         self._end = threading.Event()
 
@@ -298,7 +305,6 @@ class Job:
         return min(1.0, self._done / self._all) if self._all else 0.0
 
     def run(self) -> None:
-        began = time.time()
         try:
             self._wait()
             self.result = self._backup() if self.what == "backup" else self._check()
@@ -309,14 +315,14 @@ class Job:
             self._problem(str(error) or type(error).__name__)
             self.result = "error", str(error) or type(error).__name__
         try:
-            self._note(began)
+            self._note()
         except OSError as error:
             self._say(f"It could not be noted which recordings are backed up, so pyRIS may ask for them again: {error}", "WARN")
         self.now, self.over = "", True
 
-    def _note(self, began: float) -> None:
+    def _note(self) -> None:
         if self.what == "backup" and self.done:
-            note_done(self.done, began)
+            note_done({b: self._newest[b] for b in self.done})
 
     def _say(self, text: str, level: str = "INFO") -> None:
         self.lines.append((time.strftime("%H:%M:%S"), level, text))
@@ -352,6 +358,7 @@ class Job:
                 raise RuntimeError(f"The backup folder cannot be reached: {root}")
             self._say(f"Backup folder: {root}")
         found = find(self.cfgs, self.choice, self._wait)
+        self._newest = {r.base: r.newest for r in found}
         self._say(f"{_count(len(found), 'recording')} on this computer, {_count(sum(len(r.files) for r in found), 'file')}, "
                   f"{size_words(sum(s.st_size for r in found for s in r.files.values()))}")
         if left := sum(not self._takes(p) for r in found for p in r.combined):

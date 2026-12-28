@@ -669,7 +669,8 @@ def test_what_is_not_backed_up_yet(lab):
     assert backup.not_done([cfg]) == [350012, 350013] and backup.not_done([{**cfg, "_simulate": True}]) == []
     run("check", cfg)
     assert len(backup.not_done([cfg])) == 2
-    run("backup", cfg, Choice(stacks=[range(350012, 350013)]))
+    job = run("backup", cfg, Choice(stacks=[range(350012, 350013)]))
+    assert job.result[0] == "ok", text(job)
     assert backup.not_done([cfg]) == [350013]
     later = time.time() + 60
     os.utime(data / "S1-T350012_ch525.wid", (later, later))
@@ -678,6 +679,19 @@ def test_what_is_not_backed_up_yet(lab):
     for f in [*data.iterdir(), *(data.parent / "records" / "350").iterdir()]:
         os.utime(f, (old, old))
     assert backup.not_done([cfg]) == []
+
+
+def test_a_clock_behind_that_of_the_files_does_not_ask_again(lab, monkeypatch):
+    """The clock of Windows goes in steps of 16 ms, and that of a file server may go ahead."""
+    cfg, *_ = lab
+
+    class Late:
+        time = staticmethod(lambda: time.time() - 5)
+
+        def __getattr__(self, name):
+            return getattr(time, name)
+    monkeypatch.setattr(backup, "time", Late())
+    assert run("backup", cfg).result[0] == "ok" and backup.not_done([cfg]) == []
 
 
 NO_FUNCTIONS = "This Calliopy has no primary_backup"
