@@ -66,17 +66,20 @@ _ONLY = {"stim": ("added",)}  # of these sections only this
 # never leaves this computer, wherever it stands
 PRIVATE = re.compile(r"(^|_)(serial|serials|address|folder|folders|library|bitfile|signature|network|password|token|computers?|aliases|notes)(_|$)"
                      r"|(^|_)(file|path|com_port|serial_port|ip_port|usb_path)$|^(stream|source_id|other_info|markers)$")
-_PRIVATE_AT = ("harp.port", "microcontroller.port", "bpod.port", "ball.resource", "lens.resource", "camera.name", "brainflow.commands", "neuropixels.basestation")  # the last is the serial number of a OneBox
+_PRIVATE_AT = ("harp.port", "microcontroller.port", "bpod.port", "ball.resource", "lens.resource", "camera.name", "brainflow.commands",
+               "neuropixels.basestation", "neuropixels.calibration")  # the serial number of a OneBox, the folder of a probe
+_OF_CAMERA = re.compile(r"Address|Serial|IP|MAC|Mac|ID|Name|Password|Subnet|Gateway|User")  # in the names of genicam.settings, as in GevPersistentIPAddress=167772161
 # found out at the devices of this laboratory: wrong at any other one
 MEASURED = ("power.zero_deg", "power.zero_v", "power.full_v", "power.mw_at_full", "power.counts_per_deg", "second_laser.zero_v", "second_laser.full_v", "second_laser.mw_at_full",
-            "laser.zero_v", "laser.full_v", "laser.mw_at_full", "laser.analog_v_per_mw", "piezo.um_per_v", "piezo.more_volts", "focus.um_per_v", "focus.zero_v",
+            "laser.zero_v", "laser.full_v", "laser.mw_at_full", "laser.analog_v_per_mw", "piezo.um_per_v", "piezo.um_per_v_estimate", "piezo.more_volts", "focus.um_per_v", "focus.zero_v",
             "acquisition.piezo_amplitude_v", "acquisition.piezo_offset_v", "scanner.resonant_amplitude_v", "scanner.galvo_delay_lines", "lens.curve", "lens.lowest_v", "lens.highest_v",
             "stage.axes.*.min", "stage.axes.*.max", "slm.efficiency", "slm.z_scale", "slm.two_pi_level", "detectors.*.by_hand", "detectors.*.lowest_v", "detectors.*.highest_v",
             "digitizer.cosine", "digitizer.sine", "digitizer.data_scaling", "digitizer.startup_delay", "lifetime.calibration", "lifetime.shift_us", "manipulator.approach_deg",
-            "manipulator.approach_x", "mems.*")
+            "manipulator.approach_x", "mems.*", "stim_lines.tdcs.ma_per_v",
+            "stimulator.limit_ua", "stimulator.limit_nc", "power.max_one_photon_mw", "power_meter.sensor_max_mw", "disk.max_rpm")  # limits without which nothing goes on: said anew
 _ADDRESS = re.compile(r"\\\\|//|\b[A-Za-z]:[\\/]|^~|(^|\s)/(home|Users|mnt|media|srv|data|opt|var|tmp|etc|Volumes)\b|\b\d{1,3}(\.\d{1,3}){3}\b|\S@\S+\.\w"
-                      r"|\b([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b|\bUSB\d*::|^COM\d+$|\bwww\.|\.(local|lan)\b", re.IGNORECASE)
-_MOST = re.compile(r"(^|_)(max|limit|limits|most|highest|longest|deepest|fastest)(_|$)")
+                      r"|\b([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b|\bUSB\d*::|^COM\d+$|(\b[0-9a-f]{1,4}:){4}|\b[0-9a-f]{1,4}::[0-9a-f]|\b[\w-]+\.(ch|com|org|net|edu|gov|eu|de|fr|it|at|uk|us|cn|jp)\b|\bwww\.|\.(local|lan)\b", re.IGNORECASE)
+_MOST = re.compile(r"(^|_)(max|limit|limits|most|highest|longest|deepest|fastest)(_|$)|^volts_at_100$")
 _UNIT = re.compile(r"_(nm|um|mm|cm|mw|mv|v|ma|ua|ms|us|s|hz|c|deg|percent)$")
 _LEAST = re.compile(r"^min_")
 WHY = {"private": "Private", "measured": "Measured at your devices", "stays": "Belongs to a user, an experiment or your lab"}
@@ -181,7 +184,8 @@ def names_here(known: dict | None = None) -> set[str]:
 def _hide(names):
     """A function that takes these names out of a text."""
     found = re.compile("|".join(rf"(?<![^\W_]){re.escape(n)}(?![^\W_])" for n in sorted(names, key=len, reverse=True)), re.IGNORECASE) if names else None
-    return (lambda text: found.sub(HIDDEN, text)) if found else (lambda text: text)
+    usual = {v for engine in rigs_mod.ENGINES for _, v in _leaves(defaults(engine)) if isinstance(v, str)} | {"aux", "imaging", "main"}  # words of the program, also if a user is called so
+    return (lambda text: text if text in usual else found.sub(HIDDEN, text)) if found else (lambda text: text)
 
 
 _GONE = object()
@@ -211,6 +215,9 @@ def clean(cfg: dict, hide=lambda text: text) -> tuple[dict, list]:
             out = []
             for i, v in enumerate(value):
                 new = take(v, (*path, i))
+                if path == ("genicam", "settings") and _OF_CAMERA.search(str(v).split("=")[0]):
+                    gone("private", path, v)
+                    continue
                 if isinstance(v, dict) and new is not _GONE:
                     new = {k: new.get(k, blank[k]) if k in v and not isinstance(v[k], (dict, list)) else new.get(k) for k in v if k in new or not isinstance(v[k], (dict, list))}
                 out.append("" if new is _GONE else new)
@@ -409,9 +416,10 @@ def read(file: Path) -> Bundle:
                     elif name == LAB:
                         out.lab = _lab(data)
                     elif name.endswith("/optics.yaml"):
-                        out.files[name] = _optics(_plain(data), lambda t: t)[0]
+                        out.files[name] = _filters(_optics(_plain(data), lambda t: t)[0])
                     else:
                         out.files[name] = _checked(data, name, out.left)
+                        to_enter(out, name.removesuffix("/rig.yaml"))  # the window asks for it
                 except (ValueError, yaml.YAMLError, RecursionError, KeyError, TypeError, AttributeError, IndexError):
                     if name == ABOUT:
                         raise ValueError("This file has no setups for this pyRIS, or was made by a newer one. Update pyRIS here first.") from None
@@ -421,6 +429,8 @@ def read(file: Path) -> Bundle:
     for name in damaged:
         if name.endswith("rig.yaml"):
             out.files = {n: d for n, d in out.files.items() if not n.startswith(name.removesuffix("rig.yaml"))}
+        else:
+            out.files.pop(name, None)
         out.left.append(("stays", name, "this pyRIS cannot use it"))
     for name in list(out.files):  # a part without its setup, or in one that has no such parts
         above = name.split("/")[:-1]
@@ -432,6 +442,20 @@ def read(file: Path) -> Bundle:
     if not out.files:
         raise ValueError("There is no setup in this file that this pyRIS can use.")
     return out
+
+
+def _filters(data: dict) -> dict:
+    """The microscopes of an optics.yaml. ValueError if the Optics page could not show them."""
+    found = data["microscopes"]
+    if not isinstance(found, list) or not found or data.get("current") not in [m["name"] for m in found]:
+        raise ValueError
+    for m in found:
+        for c in m.get("components") or []:
+            if not isinstance(c["name"], str) or not all(isinstance(v, (int, float)) for band in c.get("bands") or [] for v in (band[0], band[1])):
+                raise ValueError
+        if not all(isinstance(p, dict) for p in (m.get("camera_paths") or {}).values()) or not isinstance(m.get("led_filters") or {}, dict):
+            raise ValueError
+    return {k: data[k] for k in ("current", "microscopes")}
 
 
 def _lab(data: dict) -> dict:
@@ -472,7 +496,7 @@ def _checked(data: dict, name: str, left: list) -> dict:
             continue
         if isinstance(now, bool) or kind == "opto_from":
             chosen[kind] = value if type(value) is type(now) and (isinstance(now, bool) or value in config.STIM_FROM) else now
-        elif value in (AUTO, NONE, SIMULATED, "") or value in known or kind in catalogue.engine_kinds(engine) and value in drivers(kind):
+        elif value in (AUTO, NONE, SIMULATED) or value == "" == now or value in known or kind in catalogue.engine_kinds(engine) and value in drivers(kind):
             chosen[kind] = value
         else:
             left.append(("stays", place, f"{catalogue.kind_name(kind)} {value}: this pyRIS does not have this device. Choose one with Change setup"))
@@ -490,7 +514,7 @@ def _fit(new, here, path: tuple, place: str, left: list):
     if isinstance(here, dict) and here:
         if not isinstance(new, dict):
             return here
-        more = {k: v for k, v in new.items() if k not in here and isinstance(v, dict)} if path == ("stim_lines",) else {}  # own modules of the stimulation
+        more = {k: v for k, v in new.items() if k not in here and isinstance(v, dict) and all(isinstance(line, str) for line in v.values())} if path == ("stim_lines",) else {}  # own modules of the stimulation
         return {k: _fit(new[k], v, (*path, k), place, left) if k in new else v for k, v in here.items()} | more
     number = isinstance(here, (int, float)) and not isinstance(here, bool)
     if new is None and (here is None or number and _is(path, _NUMBERS)):

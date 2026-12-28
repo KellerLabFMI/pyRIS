@@ -17,7 +17,7 @@ ENGINES = [e for e, made in rigs.ENGINES.items() if made is not None]
 PC, SERVER, SERIAL, PERSON = "LAB-PC-77", "labserver9", "SN4711X", "marie.curie"
 WORDS = (PC, SERVER, SERIAL, PERSON)
 ADDRESSES = (rf"\\{SERVER}\share\ids", f"//{SERVER}/share", "D:\\data", "E:/data", "/" + "home/me/x", "~/x", "10.20.30.40", "tcp 192.168.1.5:80", "me@lab.org", "00:1b:44:11:3a:b7",
-             "USB0::0x1313::0x8078::P001::INSTR", "camera.lab.local", "COM12")
+             "USB0::0x1313::0x8078::P001::INSTR", "camera.lab.local", "COM12", "fe80::1", "2001:db8:0:0:1:0:0:1", "nas.lab.org")
 
 
 @pytest.fixture(autouse=True)
@@ -151,7 +151,7 @@ def test_private_details_wherever_they_were_entered(ours, private_settings, tmp_
     a_setup(ours, camera={}, leds=[{"name": f"LED of {PERSON}", "driver_serial": SERIAL, "do_line": "port0/line3", "center_nm": 470, "width_nm": 20}])
     a_setup(ours, f"rig9-{PC.lower()}")
     (ours / "rig9-wf/settings.yaml").write_text(yaml.safe_dump({"board": {"camera_trigger_lines": ["port0/line7"]}, "session_info": {"experimenter": PERSON}, "save_folder": "D:\\data"}))
-    (ours / "rig9-wf/optics.yaml").write_text(yaml.safe_dump({"microscopes": {"A": {"notes": f"bought by {PERSON}", "filter": f"{PC} 525/50"}}, "current": "A", "spectra": {"x": [1]}}))
+    (ours / "rig9-wf/optics.yaml").write_text(yaml.safe_dump({"microscopes": [{"name": "A", "notes": f"bought by {PERSON}", "components": [{"name": f"{PC} 525/50"}]}], "current": "A", "spectra": {"x": [1]}}))
     (ours / "rig9-wf/TODO.md").write_text(f"ask {PERSON}")
     file = tmp_path / "all.zip"
     bundle = setupzip.collect(setupzip.groups(), whole=True, more=["Iron Maiden", " "])
@@ -304,6 +304,43 @@ def test_the_list_of_what_is_missing_has_only_names_of_settings(folder, tmp_path
     about = yaml.safe_dump({"pyris_setups": 1, "to_enter": {"other-wf": ["stage com port", "\n# x", 5, "x" * 500], "nowhere": ["a"], "../x": ["a"]}})
     assert setupzip.read(zipped(tmp_path, {"other-wf/rig.yaml": rig_of(folder)}, about)).missing == {"other-wf": ["stage com port"]}
     assert setupzip.read(zipped(tmp_path, {"other-wf/rig.yaml": rig_of(folder)}, "pyris_setups: 1\nto_enter: 5\n")).missing == {}
+
+
+def test_a_user_with_the_name_of_a_setting(folder, monkeypatch):
+    a_setup(folder)
+    monkeypatch.setattr(newrig, "host", lambda: "simultaneous")
+    (users.LOCAL / "aux").mkdir(parents=True)
+    hide = setupzip._hide({"simultaneous", "aux"})
+    assert hide("simultaneous") == "simultaneous" and hide("aux") == "aux" and hide("LED of aux") == "LED of (private)"
+
+
+def test_settings_of_a_network_camera():
+    said = {"genicam": {"settings": ["Width=1280", "GevPersistentIPAddress=167772161", "DeviceUserID=eye", "Gain=6"]}}
+    assert setupzip.clean(said)[0] == {"genicam": {"settings": ["Width=1280", "Gain=6"]}}
+
+
+def test_a_limit_that_is_empty_in_a_new_setup():
+    """Either it must be entered anew, so it is not shared, or empty means that there is none, so any is stricter. Decide for a new one."""
+    empty = {".".join(map(str, path)) for engine in ENGINES for path, v in setupzip._leaves({k: v for k, v in defaults(engine).items() if k in setupzip.SHARED})
+             if v is None and setupzip._MOST.search(str(path[-1])) and not str(path[-1]).endswith("_nm")
+             and not setupzip._is(path, setupzip.MEASURED)}
+    assert empty == {"power.max_focus_nj", "power.max_pulse_nj", "second_laser.max_pulse_nj", "sensor.max_exposure_ms", "detector.gate_longest_ms"}
+
+
+@pytest.mark.parametrize("optics", [{}, {"microscopes": [], "current": "A"}, {"microscopes": {"A": 1}, "current": "A"}, {"microscopes": [{"name": "A", "components": [5]}], "current": "A"},
+                                    {"microscopes": [{"name": "A", "components": [{"name": "x", "bands": ["a"]}]}], "current": "A"}, {"microscopes": [{"name": "A"}], "current": "B"}])
+def test_damaged_filters_are_left_out(folder, tmp_path, optics):
+    bundle = setupzip.read(zipped(tmp_path, {"other-wf/rig.yaml": rig_of(folder), "other-wf/optics.yaml": optics}))
+    assert list(bundle.files) == ["other-wf/rig.yaml"] and "optics" in str(bundle.left)
+
+
+def test_a_listener_can_be_left_out(ours, tmp_path):
+    file = tmp_path / "x.zip"
+    setupzip.write_zip(setupzip.collect([group("rig2-2p")]), file)
+    for name, left in (("rig2-2p", "rig2-2p-aux"), ("rig2-2p-aux", "rig2-2p")):
+        assert setupzip.bring(setupzip.read(file), {name: f"lab-{name}", left: ""}) == [f"lab-{name}"]
+        assert left not in (ours / f"lab-{name}/rig.yaml").read_text(encoding="utf-8").split("\n", 4)[4].replace(f"lab-{name}", "")
+        assert rigs.setups() and setupzip.groups()
 
 
 def test_too_large(folder, tmp_path):

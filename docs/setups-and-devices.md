@@ -500,11 +500,11 @@ A lab that has, or wants, the same hardware can use your setups directly. In the
 |---|---|
 | devices, how they are wired, NI boards and lines | names of computers, users and servers, addresses, folders |
 | which machine has which module | COM ports, serial numbers, device files such as bitfiles |
-| cameras, lights, channels, start values, limits | what was measured at your devices: laser power, ball, piezo, stage limits |
+| cameras, lights, channels, start values, most limits | what was measured at your devices: laser power, ball, piezo, stage limits, limits of a stimulator |
 | filters and dyes of the Optics page | notes, comments, `TODO.md`, stimulation scripts, imported spectra |
 | with all setups: your device list and file formats in `lab.yaml` | everything else in lab-config, its admins and keys, user profiles |
 
-A setting that pyRIS has not been told about stays here too. What a user changed only in a profile is not in the file. Free texts, such as the name of an LED, are
+A new group of settings stays here until pyRIS says that it may be shared. What a user changed only in a profile is not in the file. Free texts, such as the name of an LED, are
 shared, so look through them.
 
 **In the other lab:** *Share setups*, *Import setups from another lab*. Give each setup a name and a room, or untick it.
