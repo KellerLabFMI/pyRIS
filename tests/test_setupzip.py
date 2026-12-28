@@ -20,6 +20,14 @@ ADDRESSES = (rf"\\{SERVER}\share\ids", f"//{SERVER}/share", "D:\\data", "E:/data
              "USB0::0x1313::0x8078::P001::INSTR", "camera.lab.local", "COM12")
 
 
+@pytest.fixture(autouse=True)
+def the_defaults_stay():
+    """The program has them once: a change by the code or by a test would count for every setup opened later."""
+    before = {engine: copy.deepcopy(defaults(engine)) for engine in ENGINES}
+    yield
+    assert all(defaults(engine) == cfg for engine, cfg in before.items())
+
+
 @pytest.fixture
 def folder(tmp_path, monkeypatch, private_settings):
     """The folder rigs/ of a pyRIS of its own."""
@@ -99,7 +107,7 @@ def test_ports_serial_numbers_and_files_of_every_device_stay_here(engine):
         for driver in drivers.drivers(kind):
             for wire in catalogue._wiring(kind, driver):
                 if wire.kind in ("com", "visa", "serial", "file"):
-                    cfg = defaults(engine)
+                    cfg = copy.deepcopy(defaults(engine))  # the program has only one
                     catalogue.blank(cfg)
                     for path in catalogue._expand(cfg, wire.path.split(".")):
                         newrig._put(cfg, path, "PLANTED9")
