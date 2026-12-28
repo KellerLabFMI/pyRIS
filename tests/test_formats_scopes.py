@@ -101,6 +101,7 @@ def test_a_file_that_was_cut_off(tmp_path):
     path.write_bytes(whole[20 * 30 * 2 * 3:])  # the details are there, some images are not
     movie, = formats.movies_of(path)
     assert np.flatnonzero(movie.blank).tolist() == [9, 10, 11] and "not complete" in movie.notes[0]
+    path = tmp_path / "b.isxd"  # Windows writes nothing into a file that is still shown
     path.write_bytes(whole[:-20])
     assert formats.kind_of(path) and pytest.raises(ValueError, formats.open_file, path).match("damaged, or was cut off")
 
