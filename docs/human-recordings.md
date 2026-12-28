@@ -1,6 +1,6 @@
-# Recordings of people
+# Human recordings
 
-Look at fMRI, EEG and body movements of a person together, on one time axis and on a brain in 3D. pyRIS only reads these files; it does not control a scanner. To *record* an EEG, see [EEG of people](human-eeg.md).
+Look at human fMRI, EEG and behaviour recordings together, on one time axis and on a brain in 3D. pyRIS only reads these files; it does not control a scanner. To *record* an EEG, see [Human EEG](human-eeg.md).
 
 ## Start
 
@@ -16,7 +16,7 @@ ROIs, traces, ΔF/F and the mean response around events work as with any other r
 |---|---|---|
 | fMRI and anatomical images | NIfTI (`.nii`, `.nii.gz`), Analyze (`.hdr`), FreeSurfer (`.mgz`, `.mgh`), MINC (`.mnc`), AFNI (`.HEAD`), Philips (`.par`) | NIfTI: real files; AFNI, MINC, MGZ, Philips: the small example files of nibabel; Analyze: made-up files |
 | EEG | BrainVision (`.vhdr`), EDF, BDF, GDF, EEGLAB (`.set`), Neuroscan (`.cnt`), FIF, eXimia (`.nxe`), Persyst (`.lay`), Nihon Kohden (`.eeg`) | BrainVision, EDF, BDF, EEGLAB: real files; FIF: a made-up file; others: not |
-| Body parts | DeepLabCut `.h5` and `.csv`, of one or several people or animals | real files |
+| Body parts | DeepLabCut `.h5` and `.csv`, of one or several humans or animals | real files |
 | Videos | `.mp4`, `.mov`, `.mkv`, `.m4v`, `.avi` | real files |
 
 DICOM images have to be converted to NIfTI first, for example with dcm2niix.
@@ -64,12 +64,12 @@ The button *Brain in 3D*. Drag to turn it, use the wheel to zoom.
 
 A result of DeepLabCut is shown with its video, if that is beside it: the body parts on the image, and their place, speed and likelihood as traces. Points below a likelihood of 0.4 have no place. Add several cameras one after the other to see their videos beside each other.
 
-*Follow body parts*, in *Show with it*, finds 17 body parts of one person in the open video, or in the chosen one of the list, by itself. One person should fill most of the image.
+*Follow body parts*, in *Show with it*, finds 17 body parts of one human in the open video, or in the chosen one of the list, by itself. One body should fill most of the image.
 
 <details>
 <summary>The network for it</summary>
 
-pyRIS does not bring DeepLabCut's network for people. Make its file once, on a computer with DeepLabCut 3:
+pyRIS does not bring DeepLabCut's network for the human body. Make its file once, on a computer with DeepLabCut 3:
 
 ```
 python tools/deeplabcut/export_human.py --out human.onnx
@@ -83,7 +83,7 @@ It takes about a sixth of a second for each image on a processor with 4 cores. T
 
 - **For looking at data, not in place of an analysis.** The images are not moved to correct for head movement (only its share in the signal can be left out of the map), slices are not shifted in time, and the time course of the response is a standard one.
 - **Places on the template are right to 1 to 2 cm.** The outline of the brain is fitted, not its folds. In a trial with a public recording of hand movements the strongest place lay 1 to 2 cm in front of the known hand area.
-- **Sources of the EEG are rough.** In a trial with 300 simulated sources and 59 electrodes, the template head put half of them within 23 mm, the person's own MRI within 19 mm.
+- **Sources of the EEG are rough.** In a trial with 300 simulated sources and 59 electrodes, the template head put half of them within 23 mm, the participant's own MRI within 19 mm.
 - **EEG from the scanner** keeps traces of heartbeat and movement. A change of power during a movement can be the movement.
 - **Not possible:** an own MRI as the head model, DICOM.
 - Nothing is calculated while a program on this computer records.

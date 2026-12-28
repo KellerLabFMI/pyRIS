@@ -1,20 +1,20 @@
-# EEG of people
+# Human EEG
 
-Record the EEG of a person, with pictures, sounds or a virtual reality that pyRIS shows. It works on the [ephys](ephys.md) page, together with auxiliary recorder, behaviour cameras and stimulation. To *look at* EEG and fMRI recordings, see [Recordings of people](human-recordings.md).
+Record a human EEG, with pictures, sounds or a virtual reality that pyRIS shows. It works on the [ephys](ephys.md) page, together with auxiliary recorder, behaviour cameras and stimulation. To *look at* EEG and fMRI recordings, see [Human recordings](human-recordings.md).
 
 > **pyRIS is for research. It is no medical device.**
 >
-> - The amplifier has to be one that its maker made for people, on its battery or isolated from the mains. Nothing else at the mains may touch the person.
+> - The amplifier has to be one that its maker made for use on humans, on its battery or isolated from the mains. Nothing else at the mains may touch the participant.
 > - pyRIS only listens to the amplifier: it sends no current and measures no impedances. Use the maker's program for these before you begin.
-> - **Ask about epilepsy before anybody looks.** Pictures that flicker between 3 and 60 Hz can start a seizure in people with photosensitive epilepsy. pyRIS says so when a protocol does that; it does not know the person.
+> - **Ask about epilepsy before anybody looks.** Pictures that flicker between 3 and 60 Hz can start a seizure in anybody with photosensitive epilepsy. pyRIS says so when a protocol does that; it does not know the participant.
 >
-> All of it has only run with imitations of the amplifiers, not with a real one or a person. Go through the checks for the first use, which begin with these points.
+> All of it has only run with imitations of the amplifiers, not with a real one or a participant. Go through the checks for the first use, which begin with these points.
 
 ## Set it up
 
 1. **Install:** `uv sync --extra human-eeg --extra person-stimuli`, with the other extras of the setup. The first is for BrainFlow and the Lab Streaming Layer, the second for the stimuli that pyRIS shows itself.
 2. ***New setup*:** choose the amplifier under *Electrodes*, and beside it the screen or headset and the sound card.
-3. Enter in *Settings* what the table says, and reference and ground in *Settings, Person*.
+3. Enter in *Settings* what the table says, and reference and ground in *Settings, Participant*.
 4. On the page *Channels*, ***Usual channels*** takes over what the connected amplifier tells. `EEG1`, `EEG2` ... are its electrodes, `AUX1`, `AUX2` ... all else that it sends (trigger, light sensor, acceleration).
 
 | Way | Amplifiers | What you enter in Settings |
@@ -49,8 +49,8 @@ The stimuli run in a process of their own, so neither the window nor the recordi
 
 All sizes and places are in degrees of the visual field, from the place straight ahead of the eyes, where the fixation dot is.
 
-- **Screen:** enter the viewing distance from the eyes to the picture, and its width and height, **measured on the screen,** not taken from the data sheet. pyRIS shows nothing before. Use a chin rest, or measure the distance again for each person. If the eyes are not in front of the middle, enter that too.
-- **Headset:** the sizes follow from its lenses. *Distance of the picture* is how far away it seems. *To the head* keeps it at the same place of the visual field, *In the room* lets the person look around.
+- **Screen:** enter the viewing distance from the eyes to the picture, and its width and height, **measured on the screen,** not taken from the data sheet. pyRIS shows nothing before. Use a chin rest, or measure the distance again for each participant. If the eyes are not in front of the middle, enter that too.
+- **Headset:** the sizes follow from its lenses. *Distance of the picture* is how far away it seems. *To the head* keeps it at the same place of the visual field, *In the room* lets the participant look around.
 
 ### Luminance
 
@@ -67,33 +67,33 @@ Nothing above *Not louder than* is played, 85 dB at first and never more than 10
 The markers have the time at which the computer gave the picture to the screen, or at which the headset says that it shows it. **The screen itself is later, by some 10 to 50 ms,** which no program can know. For exact times:
 
 - **Light sensor:** *Field for a light sensor* is a corner that is white during each trial. Put a photodiode on it, and its signal to an auxiliary input of the amplifier.
-- **Pulse in the sound:** the right channel of the sound card can give a pulse with each event, for an input of the amplifier. The person then hears the left channel only.
+- **Pulse in the sound:** the right channel of the sound card can give a pulse with each event, for an input of the amplifier. The participant then hears the left channel only.
 
 Pictures that came late are counted, shown on the page and written into the log.
 
 ### The headset
 
 1. The page shows an address and a code. Open the address in the browser of the headset and enter the code. No app is needed. Both have to be in the same network, or be connected by a USB cable.
-2. Put it on the person and let them press *Begin*.
+2. Put it on the participant and let them press *Begin*.
 3. **Look at the EEG before you begin:** the strap presses on electrodes at the back of the head.
 
 The headset gets the whole plan before the first trial and shows it by its own clock, which is compared with that of the computer again and again; the page says how well it is known.
 
 ## Virtual reality
 
-*Virtual reality, as for the mice* has the stimuli of the [virtual reality of the mice](virtual-reality.md), drawn for the eyes of a person: tunnel, 2D tunnel with a target, tunnel with patches that stand still (LFM), gratings on the walls, on the screen and in patches, sparse noise and stripes.
+*Virtual reality, as for the mice* has the stimuli of the [virtual reality of the mice](virtual-reality.md), drawn for human eyes: tunnel, 2D tunnel with a target, tunnel with patches that stand still (LFM), gratings on the walls, on the screen and in patches, sparse noise and stripes.
 
-> **Before the person stands up:** a world that stops or does not fit the own movement can make people dizzy or fall. Somebody has to stand beside them, or let them sit. Enter the *Free space around the start*; farther out the world is replaced by grey. pyRIS only counts from where the person was at the start, and does not know the walls and the furniture. Draw the boundary of the headset too.
+> **Before the participant stands up:** a world that stops or does not fit the own movement can make somebody dizzy or fall. Somebody has to stand beside them, or let them sit. Enter the *Free space around the start*; farther out the world is replaced by grey. pyRIS only counts from where the participant was at the start, and does not know the walls and the furniture. Draw the boundary of the headset too.
 
 | What moves the world | Headset | Flat screen |
 |---|---|---|
-| **The person walks:** 1 m in the room is 1 m in the tunnel, times the *gain* | yes | no |
-| **The person leans:** the farther, the faster they go | yes | no |
-| **The person moves the thumbstick** of a controller, in the direction in which they look | yes | no |
+| **The participant walks:** 1 m in the room is 1 m in the tunnel, times the *gain* | yes | no |
+| **The participant leans:** the farther, the faster they go | yes | no |
+| **The participant moves the thumbstick** of a controller, in the direction in which they look | yes | no |
 | **By itself, steadily** | yes | yes |
-| **As recorded before:** a recorded way once more, without the control of the person (open loop) | yes | yes |
+| **As recorded before:** a recorded way once more, without the control of the participant (open loop) | yes | yes |
 
-**To compare closed and open loop,** record while the person walks, and then choose the `_walk.csv` of that recording for *As recorded before*.
+**To compare closed and open loop,** record while the participant walks, and then choose the `_walk.csv` of that recording for *As recorded before*.
 
 **Mismatches** stop the visual flow, or leave a part of it, for one of several durations. The **gain** can change between several values. Both come at random intervals.
 
@@ -102,7 +102,7 @@ The headset gets the whole plan before the first trial and shows it by its own c
 
 On a flat screen each pixel shows what lies behind it, seen from the viewing distance, so the screen is a window into the tunnel. In the headset each eye gets its own picture from its own place. All angles are true in both.
 
-The world is made so large that its floor is where the feet are, from *Height of the eyes*; *A unit is* makes it smaller or larger. Patches and gratings keep their angles, whatever the size of the person. The number of metres that a tunnel needs is told before the start if the free space is too small for it.
+The world is made so large that its floor is where the feet are, from *Height of the eyes*; *A unit is* makes it smaller or larger. Patches and gratings keep their angles, whatever the size of the participant. The number of metres that a tunnel needs is told before the start if the free space is too small for it.
 
 In the headset, mismatches and gain are worked out in the headset itself, so that the picture follows the head with the next frame, whatever the network does. The same number gives the same order as for the mice.
 
@@ -121,7 +121,7 @@ In *New setup*, choose electrodes as what the setup mainly records, and add the 
 Use both ways when milliseconds matter.
 
 - **A line into the amplifier:** the sound itself, a light sensor at the screen, or the marker output of the stimulus computer. It is in the same samples as the EEG, so nothing in between can shift it. For an OpenBCI Cyton enter `/2` in *Commands before the start*: its analog inputs then come instead of the acceleration.
-- **Markers in words** through the Lab Streaming Layer, from PsychoPy, Psychtoolbox, Unity, Presentation and others: enter in *Settings, Person, Marker stream* the name of the stream, or `*` for all.
+- **Markers in words** through the Lab Streaming Layer, from PsychoPy, Psychtoolbox, Unity, Presentation and others: enter in *Settings, Participant, Marker stream* the name of the stream, or `*` for all.
 
 <details>
 <summary>How exact the markers are</summary>
@@ -144,7 +144,7 @@ For the stack ID 350012, beside the other parts of the recording:
 | `S1-T350012_EEG_events.csv` | in the folder for the details of recordings: all events with sample and time. A marker has its text in *name* and its kind in *unit* |
 | `S1-T350012_EEG_walk.csv` | after a virtual reality, a line for each picture, see below |
 
-In MNE: `mne.io.read_raw_brainvision("S1-T350012_EEG.vhdr")`. The three files of BrainVision name each other, so rename them only together. The Data viewer, the combined file and [NWB](nwb.md#photons-fibre-photometry-and-the-eeg-of-people) take these recordings too. In NWB they keep the labels of the electrodes, the reference and the ground.
+In MNE: `mne.io.read_raw_brainvision("S1-T350012_EEG.vhdr")`. The three files of BrainVision name each other, so rename them only together. The Data viewer, the combined file and [NWB](nwb.md#photons-fibre-photometry-and-human-eeg) take these recordings too. In NWB they keep the labels of the electrodes, the reference and the ground.
 
 <details>
 <summary>What is in _walk.csv; lost samples</summary>

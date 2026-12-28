@@ -45,7 +45,7 @@
 | [Boards for electrodes](electrode-boards.md) | Neuropixels, Open Ephys, XDAQ, SpikeGadgets, Intan, Blackrock, ONIX |
 | [Micromanipulator](micromanipulator.md) | move a pipette or probe, with its depth |
 | [Events, spike sorting, closed loop](ephys-signals.md) | find something in the signal, and react to it |
-| [EEG of people](human-eeg.md) | amplifiers, pictures, sounds, virtual reality |
+| [Human EEG](human-eeg.md) | amplifiers, pictures, sounds, virtual reality |
 
 **Behaviour**
 
@@ -76,7 +76,7 @@
 | [Data viewer](data-viewer.md) | ROIs, ΔF/F, averages, responses to stimuli, spikes, files of other microscopes |
 | [z series](z-series.md) | average, sharpen, holograms, VR headset, dendrites and spines in 3D |
 | [Find cells](cells.md) | ROIs that are found by themselves |
-| [Recordings of people](human-recordings.md) | fMRI, EEG and videos, the brain in 3D |
+| [Human recordings](human-recordings.md) | human fMRI, EEG and behaviour videos, the brain in 3D |
 | [Quests](quests.md) | short games from which the networks learn |
 
 ## Files

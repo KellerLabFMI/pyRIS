@@ -50,7 +50,7 @@ def fixed() -> dict[str, str]:
             "images.svg": badge("opens images", "Bruker | CZI | ND2 | OIF | TIFF"),
             "opens_ephys.svg": badge("opens ephys", "SpikeGLX | Open Ephys | Intan | Axon"),
             "flim.svg": badge("opens FLIM", "PTU | SDT | FLIM"),
-            "people.svg": badge("opens recordings of people", "NIfTI | EDF | BrainVision")}
+            "human.svg": badge("opens human recordings", "NIfTI | EDF | BrainVision")}
 
 
 def main() -> None:

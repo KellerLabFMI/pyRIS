@@ -69,7 +69,7 @@ A device that is not in the table, such as an NI board, a stage, or most lasers,
 | Sensapex uMp-3, uMp-4 | `uv sync --extra manipulator-sensapex` (adds the maker's library) | a network cable to its control unit |
 | Luigs & Neumann with SM-5 or SM-10 | `uv sync` | its control box at a serial port |
 | Scientifica PatchStar, MicroStar, IVM | `uv sync` | its Motion Card at a COM port; LinLab closed |
-| [EEG amplifiers for people](human-eeg.md) | `uv sync --extra human-eeg` (adds brainflow and pylsl) | the program or driver of the amplifier |
+| [Human EEG amplifiers](human-eeg.md) | `uv sync --extra human-eeg` (adds brainflow and pylsl) | the program or driver of the amplifier |
 
 ### Signals, valves, running
 
@@ -91,8 +91,8 @@ A device that is not in the table, such as an NI board, a stage, or most lasers,
 | [Virtual reality](virtual-reality.md) | `uv sync --extra vr-screen` (adds GLFW and ModernGL) | drawing on a projector or displays; also a light modulator (SLM) that is a screen of the computer |
 | [Finding cells](cells.md) and [spines](z-series.md#spine3d) | `uv sync --extra find-cells-spines` (adds ONNX Runtime) | the networks in the Data viewer and in Quests |
 | [Files of other recording programs](data-viewer.md#files-that-it-opens) | `uv sync --extra other-file-formats` (adds Neo, sonpy, zarr, oirfile, pydicom and pyxdf) | Intan, Axon, Blackrock, Neuralynx, Plexon, Spike2, TDT, OME-Zarr, Olympus `.oir`, DICOM and Lab Streaming Layer in the Data viewer |
-| [Recordings of people](human-recordings.md) | `uv sync --extra human-fmri-eeg` (adds nibabel, MNE-Python, PyAV and ONNX Runtime) | fMRI, EEG and DeepLabCut files in the Data viewer, with the brain in 3D |
-| [Stimuli for a person](human-eeg.md#show-pictures-give-sounds) | `uv sync --extra person-stimuli` (adds GLFW, ModernGL and sounddevice) | pictures on a flat screen or projector, and sounds. A VR headset needs no package |
+| [Human recordings](human-recordings.md) | `uv sync --extra human-fmri-eeg` (adds nibabel, MNE-Python, PyAV and ONNX Runtime) | fMRI, EEG and DeepLabCut files in the Data viewer, with the brain in 3D |
+| [Stimuli for human EEG](human-eeg.md#show-pictures-give-sounds) | `uv sync --extra person-stimuli` (adds GLFW, ModernGL and sounddevice) | pictures on a flat screen or projector, and sounds. A VR headset needs no package |
 
 ## Start it
 

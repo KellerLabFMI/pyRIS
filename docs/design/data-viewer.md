@@ -1,6 +1,6 @@
 # Live view and data viewer
 
-Design, and the reasons for it: what may be drawn during a recording, reading files, traces, responses, spikes; recordings of people. Part of the [specification](../specification.md).
+Design, and the reasons for it: what may be drawn during a recording, reading files, traces, responses, spikes; human recordings. Part of the [specification](../specification.md).
 
 ## Live view during a recording, and the data viewer
 
@@ -93,7 +93,7 @@ The trace divided by its median, less a slow baseline (smoothed with 0.5 s, of i
 
 The median images, the traces beyond the first about 500 frames, and the search for a reference image are computed by processes of their own with a low priority, one per core. While this program or another pyRIS on the same computer records, shows a virtual reality or has a closed loop switched on, the data viewer ends these processes and reads with one thread, at most 80 MB/s; the search tries one angle after the other. Every window says what it does (`helpers.tell`), other programs see a file in the folder for temporary files that has to be new. Results are the same, bit by bit, with and without these processes (tested). Lossless copies (.h5) can only be read in whole frames: their median images are computed by one thread.
 
-## Recordings of people
+## Human recordings
 
 *Code:* `engine/human/`, `gui/human/`
 

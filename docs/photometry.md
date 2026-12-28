@@ -14,7 +14,7 @@ If the window crashes, a recording goes on until the start signal ends, with its
 
 The upper graphs show each light in volts, without the dark value, and ΔF/F corrected with the control light (baseline 1).
 
-In the [NWB file](nwb.md#photons-fibre-photometry-and-the-eeg-of-people) each light has its trace, linked to its wavelength, power and detector.
+In the [NWB file](nwb.md#photons-fibre-photometry-and-human-eeg) each light has its trace, linked to its wavelength, power and detector.
 
 > **ΔF/F is only shown, not saved.** The control is fitted to the trace over the time shown with a straight line. For a paper, do the correction in your analysis.
 

@@ -168,7 +168,7 @@ Beside recordings of pyRIS and the lab's earlier programs, it opens the files be
 | Spike2 (CED) * | `.smr`, `.smrx` | `.smr`: real files; `.smrx`: one real file |
 | Trodes (SpikeGadgets) | `.rec` | files made by the tests |
 
-### Photometry, people and several kinds in one file
+### Photometry, human recordings and several kinds in one file
 
 | Format | Files | Tried with |
 |---|---|---|
@@ -177,7 +177,7 @@ Beside recordings of pyRIS and the lab's earlier programs, it opens the files be
 | TDT * | `.tsq` with `.tev`, `.tbk` and `.sev`, also of fiber photometry. The files do not say the unit of the values | short real files |
 | Lab Streaming Layer * | `.xdf` of LabRecorder: every stream of numbers is a signal, every stream of words is events, all at one time | four short real files |
 | fNIRS | `.snirf`: light or hemoglobin of each source and detector (`S1-D2 690`: source 1, detector 2, 690 nm), other inputs, stimuli | three real files |
-| fMRI, EEG and videos of people | see [Recordings of people](human-recordings.md) | |
+| Human fMRI, EEG and behaviour videos | see [Human recordings](human-recordings.md) | |
 
 ### What to know about them
 
@@ -225,7 +225,7 @@ The voltage recording becomes signals. It is lined up with the first image of it
 
 - **Olympus `.oir`:** maps of several places and scans along a line cannot be shown.
 - **Inscopix:** `.gpio` and `.imu`, as the box writes them, cannot be read. Export them as `.isxd` in Inscopix Data Processing. Images with two colors in turn have two channels: the file does not say in words which one is green. The size of a pixel is not shown, because the file has that of the sensor, not that in the brain.
-- **DICOM:** files without an ending are not found; give them the ending `.dcm`. The name of the person in the files is not shown.
+- **DICOM:** files without an ending are not found; give them the ending `.dcm`. The name of the participant in the files is not shown.
 
 </details>
 

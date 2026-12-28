@@ -18,7 +18,7 @@ How pyRIS is designed, and why. This is for people and agents who change the pro
 | [Files](design/files.md) | folders, stack IDs, NWB, checksums, compression, long recordings, backup |
 | [Safety and errors](design/safety.md) | what goes dark and when, what happens after a failure, log, reports, what to check at a setup |
 | [The window](design/window.md) | look, sizes, themes, profiles, panels, windows of their own |
-| [Live view and data viewer](design/data-viewer.md) | what may be drawn during a recording, reading files, traces, responses, spikes; recordings of people |
+| [Live view and data viewer](design/data-viewer.md) | what may be drawn during a recording, reading files, traces, responses, spikes; human recordings |
 | [Stimulation and triggers](design/stimulation.md) | opto pulses, galvo calibration, modules, triggers, behaviour events |
 | [Optics and brain areas](design/optics.md) | spectra, light path, ray diagram, the map of the cortex |
 | [Two-photon: scan and recording](design/two-photon.md) | processes, mirrors, digitizers, layers, stimulation, files, safety |

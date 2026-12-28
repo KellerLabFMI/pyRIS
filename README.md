@@ -24,7 +24,7 @@ and ephys from patch clamp, tetrodes, optrodes and Neuropixels to mouse EEG and 
 [![opens images: Bruker | CZI | ND2 | OIF | TIFF](docs/badges/images.svg)](docs/data-viewer.md#files-that-it-opens)
 [![opens ephys: SpikeGLX | Open Ephys | Intan | Axon](docs/badges/opens_ephys.svg)](docs/data-viewer.md#ephys)
 [![opens FLIM: PTU | SDT | FLIM](docs/badges/flim.svg)](docs/flim.md#lifetimes-in-the-data-viewer)
-[![opens recordings of people: NIfTI | EDF | BrainVision](docs/badges/people.svg)](docs/human-recordings.md#files)
+[![opens human recordings: NIfTI | EDF | BrainVision](docs/badges/human.svg)](docs/human-recordings.md#files)
 
 </div>
 
@@ -39,11 +39,11 @@ pyRIS is made for laboratories that record from the brain, with the setups they 
 | | |
 |---|---|
 | **Imaging** | [two-photon](docs/two-photon.md), [three-photon](docs/three-photon.md) (new setups with two galvos, untested), [widefield](docs/widefield.md), [spinning disk and one-photon point scanning](docs/confocal.md), [miniscope](docs/miniscope.md), [fluorescence lifetimes (FLIM)](docs/flim.md) |
-| **Ephys** | [patch clamp](docs/patch-clamp.md), [tetrodes, LFP and EEG of mice](docs/electrodes.md), [Neuropixels](docs/electrode-boards.md#neuropixels-probes), [EEG of people](docs/human-eeg.md), [spike sorting, and light or current at events](docs/ephys-signals.md) |
+| **Ephys** | [patch clamp](docs/patch-clamp.md), [tetrodes, LFP and mouse EEG](docs/electrodes.md), [Neuropixels](docs/electrode-boards.md#neuropixels-probes), [human EEG](docs/human-eeg.md), [spike sorting, and light or current at events](docs/ephys-signals.md) |
 | **Fibre photometry** | [many fibres](docs/fiber.md) with a camera, or [one](docs/photometry.md) with a detector |
 | **Stimulation** | [uncaging and holograms](docs/two-photon-stimulation.md) with two-photon, [opto, ECT, TMS, DBS](docs/stimulation.md), [tTIS and tDCS](docs/ttis-tdcs.md), started by a plan or by [any recorded trace](docs/triggers.md) |
 | **Behaviour** | [camera](docs/behaviour-camera.md) with [live tracking](docs/body-tracking.md), [running](docs/vr-controller.md), [virtual reality](docs/virtual-reality.md), [sound and air puffs](docs/sensory-stimuli.md), [training with licks](docs/training.md) |
-| **Looking at data** | [data viewer](docs/data-viewer.md) for pyRIS, other microscopes, ephys and photometry programs, TIFF and NWB: ROIs, ΔF/F, spikes, responses. [z series in 3D](docs/z-series.md), [fMRI and EEG of people](docs/human-recordings.md) |
+| **Looking at data** | [data viewer](docs/data-viewer.md) for pyRIS, other microscopes, ephys and photometry programs, TIFF and NWB: ROIs, ΔF/F, spikes, responses. [z series in 3D](docs/z-series.md), [human fMRI, EEG and behaviour recordings](docs/human-recordings.md), [animal behaviour recordings](docs/behaviour-camera.md) |
 | **Networks** | [short labelling games](docs/quests.md) that teach networks to find spines, cells and body parts |
 
 **Recording comes first:** display and analysis give way, so that they never cost a frame or delay a signal.
@@ -110,9 +110,9 @@ A device is called after its kind and its maker, a function after what it does.
 | Behaviour camera | `uv sync --extra behaviour-camera` | writing videos, live tracking of body parts and the pupil, cameras of Basler, FLIR and Allied Vision |
 | Virtual reality | `uv sync --extra vr-screen` | drawing the scene on a projector or on displays |
 | Files of other recording programs | `uv sync --extra other-file-formats` | Intan, Axon, Blackrock, Neuralynx, Plexon, Spike2, TDT, OME-Zarr, Olympus `.oir`, DICOM and Lab Streaming Layer in the [Data viewer](docs/data-viewer.md#files-that-it-opens). Others, as SpikeGLX and Open Ephys, need no package |
-| Recordings of people | `uv sync --extra human-fmri-eeg` | fMRI, EEG and DeepLabCut files in the [Data viewer](docs/human-recordings.md), with the brain in 3D |
-| EEG of people | `uv sync --extra human-eeg` | amplifiers of OpenBCI, g.tec, Muse and others, and every one with a stream of the Lab Streaming Layer; events of programs for stimuli |
-| Stimuli for a person | `uv sync --extra person-stimuli` | pictures on a flat screen or a projector, and sounds. A VR headset needs no package |
+| Human recordings | `uv sync --extra human-fmri-eeg` | fMRI, EEG and DeepLabCut files in the [Data viewer](docs/human-recordings.md), with the brain in 3D |
+| Human EEG | `uv sync --extra human-eeg` | amplifiers of OpenBCI, g.tec, Muse and others, and every one with a stream of the Lab Streaming Layer; events of programs for stimuli |
+| Stimuli for human EEG | `uv sync --extra person-stimuli` | pictures on a flat screen or a projector, and sounds. A VR headset needs no package |
 | Finding cells and spines | `uv sync --extra find-cells-spines` | networks that find cells in time series and spines in z series, in the Data viewer and in Quests |
 
 Everything else, such as NI boards, Thorlabs cameras, stages, lasers and the Open Ephys board, needs only `uv sync`.
@@ -130,7 +130,7 @@ pyRIS has drivers for these devices. **None of them has been tried on a real set
 | **Multi-photon** | resonant and galvo scanners, PMTs, NI FlexRIO, NI analog inputs and AlazarTech cards; lasers Coherent Chameleon and Discovery, Spectra-Physics Mai Tai and InSight, Light Conversion CRONUS-3P, others run by hand |
 | **Stages** | Thorlabs MCM5000, MCM3000 and KDC101, Sutter MPC-200, Scientifica, ASI, Zaber, PI |
 | **Light** | LEDs switched by TTL, Coherent OBIS and Cobolt lasers, Thorlabs power meter |
-| **Ephys** | MultiClamp, Open Ephys acquisition board, XDAQ, Neuropixels (PXIe, OneBox, XDAQ), Intan controllers through RHX, Blackrock Cerebus, NeuroPort and Gemini, ONIX with headstage-64, for people OpenBCI, g.tec Unicorn, Muse, BrainVision Recorder and amplifiers with the Lab Streaming Layer, micromanipulators Luigs & Neumann, Sensapex, Scientifica |
+| **Ephys** | MultiClamp, Open Ephys acquisition board, XDAQ, Neuropixels (PXIe, OneBox, XDAQ), Intan controllers through RHX, Blackrock Cerebus, NeuroPort and Gemini, ONIX with headstage-64, for human EEG OpenBCI, g.tec Unicorn, Muse, BrainVision Recorder and amplifiers with the Lab Streaming Layer, micromanipulators Luigs & Neumann, Sensapex, Scientifica |
 | **Signals** | NI boards for triggers, analog signals, valves and sound |
 
 Something is missing? [Request it](docs/troubleshooting.md#ask-for-a-feature-or-a-device) from inside pyRIS, or [add it](docs/developing.md#a-new-device). The setups that come with pyRIS are those of the [Keller lab](docs/setups-and-devices.md).

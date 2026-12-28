@@ -35,7 +35,7 @@ After a recording pyRIS puts all its files into one, with a common clock: time 0
 - **Space.** The raw files stay, so a recording may need twice the space.
 - Videos (`.avi`) stay beside it.
 
-### Photons, fibre photometry and the EEG of people
+### Photons, fibre photometry and human EEG
 
 NWB itself has no type for photons with their arrival times. pyRIS uses its own types there, and a published one for photometry. Their definitions are written into each file, so any program that reads NWB can read and explain them without pyRIS. The same is in the `.h5` of `pyris-combine`.
 
@@ -44,7 +44,7 @@ NWB itself has no type for photons with their arrival times. pyRIS uses its own 
 | Lifetimes (FLIM) | `acquisition/photons`: for each photon the number of its laser pulse, its arrival time after the pulse and its detector; also the marker pulses of the scanner | `PhotonArrivals` (pyRIS) |
 | | `processing/ophys/decays_<channel>`: photons of each pixel in each step of the arrival time [image, x, y, step]; in a z series for each depth | `LifetimeDecays` (pyRIS) |
 | Fibre photometry | the trace of each light or fibre, linked to a table with fibre, light, wavelength and detector | `FiberPhotometryResponseSeries` ([ndx-fiber-photometry](https://pypi.org/project/ndx-fiber-photometry/)) |
-| EEG of a person | the EEG, linked to the table of electrodes with their labels (Fp1, Cz), and the reference and ground. Other inputs of the amplifier are beside it | `ScalpElectricalSeries` (pyRIS), a kind of `ElectricalSeries` |
+| Human EEG | the EEG, linked to the table of electrodes with their labels (Fp1, Cz), and the reference and ground. Other inputs of the amplifier are beside it | `ScalpElectricalSeries` (pyRIS), a kind of `ElectricalSeries` |
 
 What pyRIS was not told, such as the emission filter of a photometry, is "not entered" or NaN. In Python, with nothing but `pynwb`:
 

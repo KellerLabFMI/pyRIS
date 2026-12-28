@@ -12,7 +12,7 @@ Record from cells and from the brain: patch clamp, EEG, LFP, spikes of tetrodes 
 | choose and connect a board for electrodes | [Boards for electrodes](electrode-boards.md) |
 | move a pipette or probe | [Micromanipulator](micromanipulator.md) |
 | find events and spikes, react to them within 1 ms, look at signals beside the images | [Events, spikes and closed loop](ephys-signals.md) |
-| record the EEG of a person | [EEG of people](human-eeg.md) |
+| record a human EEG | [Human EEG](human-eeg.md) |
 
 ## The first recording
 

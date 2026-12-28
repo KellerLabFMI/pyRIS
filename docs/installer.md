@@ -38,7 +38,7 @@ them, and checks that they are the files that this pyRIS was made with.
 | Cameras of pco | pco.edge, pco.panda |
 | GenICam cameras | cameras of Basler, FLIR and Allied Vision, for imaging and as behaviour camera |
 | XDAQ of KonteX | electrodes and Neuropixels 2.0 at an XDAQ |
-| EEG amplifiers for people | OpenBCI, g.tec, Muse and others, through BrainFlow |
+| Human EEG amplifiers | OpenBCI, g.tec, Muse and others, through BrainFlow |
 | Micromanipulators of Sensapex | uMp-3, uMp-4 |
 | Spike2 files of CED | opening `.smrx` files in the Data viewer |
 
