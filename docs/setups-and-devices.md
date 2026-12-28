@@ -79,6 +79,7 @@ This is the way with uv, on a command line. Windows also has [an installer](inst
 | optical mouse at the ball (VR controller) | `uv sync --extra ball-mouse` (adds pyvisa) | NI-VISA, and the driver for this mouse |
 | virtual reality on a projector or on displays; a light modulator that is a screen of the PC | `uv sync --extra vr-screen` (adds GLFW and ModernGL) | |
 | [fMRI, EEG and videos of people](human-recordings.md) in the Data viewer | `uv sync --extra human-fmri-eeg` (adds nibabel, MNE-Python, PyAV and ONNX Runtime) | |
+| [files of other recording programs](window.md#files-of-other-microscopes-and-nwb) in the Data viewer: Intan, Axon, Blackrock, Neuralynx, Plexon, Spike2, TDT, OME-Zarr, Olympus `.oir`, DICOM, Lab Streaming Layer | `uv sync --extra other-file-formats` (adds Neo, sonpy, zarr, oirfile, pydicom and pyxdf) | |
 | finding cells and spines in the Data viewer and in Quests | `uv sync --extra find-cells-spines` (adds ONNX Runtime) | |
 | every setup | | NI-DAQmx driver, and the [private settings](#private-settings) |
 
@@ -172,6 +173,8 @@ pyRIS holds nothing that could not be public. What belongs to the lab is in the 
 - Enter everything in the common folder, never in the copy. A change counts from the next start of pyRIS on, never during a recording.
 - `LAB_CONFIG` comes before the chosen folder, and that before a clone beside pyRIS.
 
+**Only for admins, if the lab wants it:** pyRIS can be told to use only a lab-config that an [admin has signed](signed-lab-config.md). This is off by default.
+
 **A lab without one:** choose a folder there and press *Make a template here*. It gets a README that says what belongs where, `lab.yaml`, and a file for each
 computer with examples behind a `#`. Existing files are never changed. A file counts as missing until its line `template: true` is deleted.
 
@@ -203,6 +206,7 @@ parts:
 - **For all setups together** there is `pyris/rigs/lab.yaml`, also for the [prefix of the file names](files.md#where-they-are) (`file_prefix`). To do: enter `user_folder` there, the folder on the NAS for the users with their
   profiles. It must exist and be writable from the PCs of the setups. Until then `rigs/lab.yaml` here names a dummy on the same PC
   (`data/users_dummy_server`), and the start window warns of it. At the first start with the real folder everything is copied to it.
+  Which rights the folders need: [a page for your IT team](file-server.md).
   Also there: `enforce_calliopy` or `storage_path`, for the [backup](files.md#backup).
 - **If the file of a setup is missing,** its hardware is not used, and the start dialog says what to do. `--simulate` works without it, and
   so does `--config`, which reads only the file it names.

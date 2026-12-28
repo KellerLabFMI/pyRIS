@@ -159,7 +159,7 @@ def own_settings(rig, simulate: bool, profile: str = "") -> dict:
         cfg = profiles.load(profile, rig.path)
     else:
         cfg = load_config(rig.path)
-        if profile:
+        if profile and not profiles.why_not(profile, rig.path):  # else with the settings of the setup
             profiles.save(profile, cfg, None)
             cfg["_profile"] = profile
     cfg["_simulate"] = simulate

@@ -1,6 +1,8 @@
 """Drivers, device definitions (devices/) and setups (rigs/)."""
 
 import copy
+import sys
+import threading
 import time
 from dataclasses import replace
 
@@ -402,3 +404,30 @@ def test_chameleon_laser(monkeypatch):
     state["nm"] = "5"
     with pytest.raises(RuntimeError, match="not a Chameleon"):
         drivers.connect(cfg, "imaging_laser")
+
+
+def test_a_device_opens_while_the_settings_change():
+    """The devices are opened in threads of their own, while the engine still enters settings: the stage of a setup was missing now and then."""
+    cfg = copy.deepcopy(defaults("twophoton"))
+    cfg["hardware"]["stage"] = "simulated"
+    over = threading.Event()
+
+    def enter():
+        k = 0
+        while not over.is_set():
+            k += 1
+            for d in (cfg, cfg["stage"]):
+                d[f"_new {k % 50}"] = k
+                d.pop(f"_new {(k + 25) % 50}", None)
+
+    before = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    thread = threading.Thread(target=enter)
+    thread.start()
+    try:
+        for _ in range(100):
+            drivers.connect(cfg, "stage", world=None)[0].close()
+    finally:
+        over.set()
+        thread.join()
+        sys.setswitchinterval(before)

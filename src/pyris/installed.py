@@ -12,6 +12,7 @@ import pkgutil
 import tempfile
 from pathlib import Path
 
+BY_NAME = ("neo", "sonpy", "zarr", "oirfile", "pydicom", "pyxdf", "mne", "nibabel", "onnxruntime", "av", "cv2")  # packages that are loaded only when a file or device needs them
 ASKED = ("--version", "--check", "--add")
 
 
@@ -40,6 +41,11 @@ def check() -> int:
         except Exception as error:
             bad.append(f"{m.name}: {type(error).__name__}: {error}")
     print(f"{n} modules")
+    for name in BY_NAME if added.version() else ():
+        try:
+            importlib.import_module(name)
+        except Exception as error:
+            bad.append(f"{name}: {type(error).__name__}: {error}")
     for name, (_, packages) in added.CHOICES.items():
         try:
             for p in packages:

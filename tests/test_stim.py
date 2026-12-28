@@ -236,8 +236,8 @@ def test_the_pulses_of_a_recording_that_could_not_be_completed_are_written_all_t
     e.stim.use("opto", True)
     e.stim.change("opto", start_delay_s=0.1, train_on_s=0.2)
     e.stim.arm("opto")
-    until(lambda: "could not be completed: no such part" in words(e) and not e.stim.runs)
-    assert list((tmp_path / "data").rglob("*_estim.csv"))
+    until(lambda: "could not be completed: no such part" in words(e) and list((tmp_path / "data").rglob("*_estim.csv")))
+    assert not e.stim.runs
 
 
 def test_chosen_but_not_armed_is_an_error(aux, tmp_path):

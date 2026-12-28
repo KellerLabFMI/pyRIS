@@ -118,7 +118,7 @@ def test_two_lasers_from_the_panel_to_the_ratio(start, monkeypatch):
     wait(lambda: e.state == "idle")
     e.cfg["acquisition"]["duration_s"] = 3.0
     w._record(asked=True)
-    wait(lambda: e.state == "recording")
+    assert e.state == "recording", f"not started: {w._last_problem}"
     wait(lambda: e.state == "idle")
     m = details(e)
     ini = movie(m["files"]["ch525"]).info
@@ -196,7 +196,7 @@ def test_stimulation_and_frap_with_the_imaging_beam(start):
     assert p.step_us == 2 and "pixel" in p.limit and e.stim.rate() == pytest.approx(e.plan()[0].line_rate_hz)
     e.cfg["acquisition"]["duration_s"] = 2.0
     w._record(asked=True)
-    wait(lambda: e.state == "recording")
+    assert e.state == "recording", f"not started: {w._last_problem}"
     with pytest.raises((RuntimeError, ValueError)):
         e.set_wavelength(900)
     wait(lambda: e.state == "idle")
@@ -236,7 +236,7 @@ def test_a_bleach_with_the_imaging_beam_recovers(start, monkeypatch):
     monkeypatch.setattr(frap_window.FrapDialog, "exec", accept)
     page.frap_btn.click()
     w._record(asked=True)
-    wait(lambda: e.state == "recording")
+    assert e.state == "recording", f"not started: {w._last_problem}"
     wait(lambda: e.state == "idle", 60)
     assert e.last_result["problems"] == []
     view = opened(w, wait)
