@@ -75,7 +75,7 @@ jobs:
 
   # The measurements are divided among computers too. Each measures its part with all versions, so what is compared comes from one computer.
   speed-parts:
-    name: Part of the speed against master
+    name: Part of the speed
     if: ${{ github.event_name != 'pull_request' }}
     strategy:
       fail-fast: false
@@ -84,11 +84,11 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 45
     env:
-      BASE: ${{ github.event.merge_group.base_sha || 'origin/master' }}
+      BASE: ${{ github.event.merge_group.base_sha || format('origin/{0}', github.event.repository.default_branch) }}
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0  # master is measured too
+          fetch-depth: 0  # the version before is measured too
       - run: pipx install uv
       - run: uv sync --locked --extra digitizer-ni-flexrio --extra behaviour-camera
       - name: Measure all versions
@@ -104,13 +104,13 @@ jobs:
           path: speed-${{ matrix.part }}.json
 
   speed:
-    name: Speed against master
+    name: Speed
     needs: speed-parts
     if: ${{ always() && github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
-      BASE: ${{ github.event.merge_group.base_sha || 'origin/master' }}
+      BASE: ${{ github.event.merge_group.base_sha || format('origin/{0}', github.event.repository.default_branch) }}
     steps:
       - run: test "${{ needs.speed-parts.result }}" = success
       - uses: actions/checkout@v7
@@ -136,3 +136,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/speed_reviewed.sh "$BASE"
+
+  # The name that the rules of the branch require until they are changed to "Speed". Then this job can go.
+  speed-old-name:
+    name: Speed against master
+    needs: speed
+    if: ${{ always() && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: test "${{ needs.speed.result }}" = success
