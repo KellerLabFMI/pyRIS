@@ -13,7 +13,7 @@ import pytest
 import yaml
 
 from pyris import drivers, rigs
-from pyris.engine.config import DEFAULTS, complete, load_config
+from pyris.engine.config import DEFAULTS, complete, load_config, shipped
 from pyris.engine.files import recordings_today
 from pyris.engine.timing import AcqParams, SensorModel, solve
 
@@ -288,7 +288,7 @@ def four(tmp_path):
     apply_style(app)
     apply_plot_style()
     folder = tmp_path / "rig1-wf-1c-4x"
-    shutil.copytree(rigs.rigs()["rig1-wf-1c-4x"].path.parent, folder,
+    shutil.copytree(shipped(rigs.rigs()["rig1-wf-1c-4x"].path).parent, folder,
                     ignore=shutil.ignore_patterns("session.yaml", "settings.yaml", "profiles", "optics.yaml"))
     shared = yaml.safe_load((folder / "rig.yaml").read_text(encoding="utf-8"))
     shared.update(test_stack_id_folder=str(tmp_path / "ids"), lost_frames_folder=str(tmp_path / "lost"), records_folder=str(tmp_path / "records"), min_free_disk_gb=0, simulation={"prerendered": True})

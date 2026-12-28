@@ -54,13 +54,14 @@ def until(done, what: str, timeout_s: float = 60) -> None:
 
 def copy_ephys_setups() -> None:
     """The page ephys opens copies of the ephys setups: the last settings beside the real ones stay as they are."""
+    from pyris.engine.config import shipped
     from pyris.engine.ephys import host
     known = {}
     for name, rig in host.setups().items():
         path = WORK / "ephys_setups" / name / "rig.yaml"
         if rig.path != path:
             path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(rig.path, path)
+            shutil.copy(shipped(rig.path), path)
         known[name] = dataclasses.replace(rig, path=path)
     host.setups = lambda: known
 

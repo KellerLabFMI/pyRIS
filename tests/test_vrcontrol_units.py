@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 from pyris import rigs
-from pyris.engine.config import load_config
+from pyris.engine.config import load_config, shipped
 from pyris.engine.savefile import read_bytes
 from pyris.engine.vrcontrol import status
 from pyris.engine.vrcontrol.calibration import FORWARD, measure
@@ -201,7 +201,7 @@ def four(tmp_path):
     apply_style(app)
     apply_plot_style()
     folder = tmp_path / RIG
-    shutil.copytree(rigs.rigs()[RIG].path.parent, folder, ignore=shutil.ignore_patterns("session.yaml", "settings.yaml", "profiles"))
+    shutil.copytree(shipped(rigs.rigs()[RIG].path).parent, folder, ignore=shutil.ignore_patterns("session.yaml", "settings.yaml", "profiles"))
     for n in "ABCD":
         file = folder / n / "rig.yaml"
         file.write_text(file.read_text(encoding="utf-8").replace("data/", f"{tmp_path.as_posix()}/data/"), encoding="utf-8")

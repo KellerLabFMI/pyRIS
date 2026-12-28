@@ -59,7 +59,7 @@ def test_every_example_can_be_used_as_it_stands(lab):
             path = REPO_ROOT / file.relative_to(lab / "pyris")
             assert set(data) - {"parts"} <= set(read_rig(path)), file
             for name, section in data.get("parts", {}).items():
-                part = next(f / name / "rig.yaml" for f in (path.parent, path.parent.parent) if (f / name / "rig.yaml").exists())
+                part = next(f / name / "rig.yaml" for f in (path.parent, path.parent.parent) if config.shipped(f / name / "rig.yaml").exists())
                 assert section and set(section) <= set(read_rig(part)) and config.on_computer_of(part) == path, (file, name)
         else:
             assert set(data["formats"]) == {*labformats.SOURCES, *labformats.EXTRAS} and labformats.settings(data, "behaviour") and not labformats.unknown(data)
