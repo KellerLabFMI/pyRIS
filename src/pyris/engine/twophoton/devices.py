@@ -463,7 +463,7 @@ class Stage(Device):
 
     SETTLE_S = 2.0  # after Stop: the time to come to rest
     COUNTS = None  # per µm, where the maker's controller counts the same for all stages
-    below_um = 0.0  # so much deeper than it was a search with the piezo has brought the objective (focusfinder.py): fine z stops that much earlier
+    below_um = 0.0  # so far the piezo can be below its highest place (piezo.py): fine z stops that much earlier
     can_be_lens = False  # drivers of a focus lens (lens.py): no control box moves it, it has no zero that could change, and it cannot touch anything.
     # So nobody has to take control of it, and it may use its whole travel. Never True for a stage with motors
 
@@ -605,7 +605,7 @@ class Stage(Device):
             why = f" The controller goes {past:g} µm past each target, against backlash." if past else ""
             if a == "z_fine" and self.below_um and hi is not None:
                 hi = hi - self.below_um
-                why += f" The piezo has the objective {self.below_um:.0f} µm deeper since Find focus."
+                why += f" The piezo can bring the objective {self.below_um:.0f} µm deeper than the stage alone, so fine z ends that much earlier."
             if not math.isfinite(v) or (lo is not None and v - past < lo) or (hi is not None and v + past > hi):
                 raise ValueError(f"Stage {a.replace('_', ' ')}: {v:g} is outside the allowed travel "
                                  f"{'' if lo is None else format(lo, 'g')} to {'' if hi is None else format(hi, 'g')}.{why}")

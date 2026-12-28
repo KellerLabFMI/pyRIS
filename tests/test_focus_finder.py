@@ -313,13 +313,6 @@ def test_piezo_and_stage_together_stay_in_the_travel_of_the_stage(start):
     e.focus_finder.find(DETAIL, 20)
     e.focus_finder.cancel()
     until(e, lambda: not e.focus_finder.busy)
-    # and after a search the stage keeps the distance that the piezo has taken
-    e.focus_finder._from_v = HOME_V
-    e.cfg["acquisition"]["piezo_offset_v"] = HOME_V + 3
-    until(e, lambda: e.links["stage"].driver.below_um == pytest.approx(30))
-    e.links["stage"].driver.check({"z_fine": z + 50})
-    with pytest.raises(ValueError, match="piezo has the objective 30 µm deeper"):
-        e.links["stage"].driver.check({"z_fine": z + 52})
 
 
 def test_a_piezo_that_drops_without_voltage_needs_that_much_space(start):

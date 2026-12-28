@@ -21,8 +21,8 @@ Safeguards. No program can see the objective and the sample, so nothing moves be
   - The piezo needs its µm per volt and its direction (piezo.more_volts). Its way is added to the place of the stage: together they stay in the allowed travel.
     Counted are also a step that swings too far (SWING), and that the voltage can fall to 0 with the power of the computer.
   - A stage that moves while the piezo looks ends the search. Back is refused once the stage has moved.
-  - After Stop, an error or the end of the scan the piezo is back where it was, and the stage stands still. A found offset is not kept in the profile, and the
-    stage keeps that much more distance from the end of its travel (Stage.below_um).
+  - After Stop, an error or the end of the scan the piezo is back where it was, and the stage stands still. A found offset is not kept in the profile. The
+    stage keeps that much more distance from the end of its travel, as after an offset that was typed (piezo.py).
 The laser power is not changed, and there is no search during a recording.
 """
 
@@ -37,7 +37,8 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from ..journal import commands
-from . import lens
+from . import lens, piezo
+from .piezo import DEEPER, HIGHER
 from .register import ANGLES, Comparer, Picture, _blur, best_depth
 from .scan import STEPS, ScanPlan, _check_piezo, make_plan
 from .stage import depth
@@ -49,7 +50,6 @@ LEAST_DEPTHS, MOST_DEPTHS = 9, 21  # of the first look. From fewer the noise can
 MOST_UM = 50.0  # on each side, also if the settings allow more
 SWING = 0.25  # share of a step by which a piezo may go too far before it stands: added to the deepest place
 PLACE_UM, PLACE_DEG = 500.0, 2.0  # moved farther than this, the free space below the objective is not known any more
-DEEPER, HIGHER = "deeper", "higher"  # piezo.more_volts
 CLOSER = 7  # depths of the second look, within 1.5 steps of the first one on both sides
 LOOK_S = 15.0  # one look at all depths, about; active cells change within seconds, so many rounds are better than a few
 LEAST_LINES = 64  # that are left without those in which the piezo moves
@@ -143,10 +143,7 @@ class FocusFinder(StageJob):
 
     def um_per_v(self) -> float | None:
         """More than 0: more volts are deeper. None: how far or in which direction the piezo goes is not entered."""
-        v, way = self.e.cfg["piezo"]["um_per_v"], self.e.cfg["piezo"]["more_volts"]
-        if way not in (DEEPER, HIGHER) or not v or not 0 < float(v) < math.inf:
-            return None
-        return float(v) if way == DEEPER else -float(v)
+        return piezo.um_per_v(self.e.cfg)
 
     def most(self) -> float:
         return min(MOST_UM, float(self.d["most_um"]))
@@ -280,12 +277,9 @@ class FocusFinder(StageJob):
     def _check_deepest(self, lo: float, hi: float) -> None:
         """Between these voltages, in steps that may swing too far, or without any voltage: is there space, and is it inside the travel of the stage?"""
         cfg, per_v, home = self.e.cfg, self.um_per_v(), float(self.e.cfg["acquisition"]["piezo_offset_v"])
-        ends = [float(v) for v in cfg["piezo"]["limit_v"]]
         swing = SWING * (hi - lo) * abs(per_v)
         self._need_clear(max(*((v - home) * per_v for v in (lo, hi)), 0.0) + swing if per_v > 0 else max((lo - home) * per_v + swing, -home * per_v))
-        # it is not known where the piezo stood when the travel was measured: counted from its highest place, so never too little
-        deepest = max((v - top) * per_v for v in (lo, hi, *((0.0,) if per_v < 0 else ())) for top in ends) + swing
-        self._inside(self._travel_of_z(), deepest)
+        piezo.check(cfg, self.e.position(), self._travel_of_z(), (lo, hi), swing)
 
     def _travel_of_z(self) -> dict:
         """Of fine z, with both ends. Without them, or without the place, nobody knows where the stage is in its travel."""
@@ -296,12 +290,6 @@ class FocusFinder(StageJob):
         if travel.get("min") is None or travel.get("max") is None:
             raise RuntimeError("The allowed travel of fine z is not entered (Settings, Stage).")
         return travel
-
-    def _inside(self, travel: dict, deeper_um: float) -> None:
-        z = self.e.position()["z_fine"]
-        if not float(travel["min"]) <= z <= float(travel["max"]) - deeper_um:
-            raise ValueError(f"Fine z is at {z:.0f} µm, and with the piezo the objective could get as deep as {z + deeper_um:.0f} µm. The allowed travel of the stage ends at "
-                             f"{float(travel['max']):.0f} µm.")
 
     def _check_stage(self, reach: float) -> None:
         e = self.e
@@ -320,21 +308,17 @@ class FocusFinder(StageJob):
         self._check_highest(reach + play)
 
     # ------------------------------------------------------------------ scans: started in poll(), in the thread that also starts and stops the others
-    def _keep_distance(self) -> None:
-        """The stage does not know the piezo: it has to stay above the end of its travel by as much as a search has brought the objective deeper."""
-        e, per_v = self.e, self.um_per_v()
-        now = float(e.cfg["acquisition"]["piezo_offset_v"])
-        stage = e.links["stage"].driver if "stage" in e.links else None
-        if stage is not None:  # it is open
-            stage.below_um = max(0.0, (now - self._from_v) * per_v) if per_v and self._from_v is not None else 0.0
-        if self.result is not None and self.result.unit == "V" and self.result.best is not None and now == self.result.best:
-            e.cfg["_piezo_from_v"] = self._from_v  # for the profile
+    def _tell_profile(self) -> None:
+        """An offset that was found is not kept in the profile, one that was chosen by hand is."""
+        r = self.result
+        if r is not None and r.unit == "V" and r.best is not None and float(self.e.cfg["acquisition"]["piezo_offset_v"]) == r.best:
+            self.e.cfg["_piezo_from_v"] = self._from_v
         elif not self.busy:
-            e.cfg["_piezo_from_v"] = None
+            self.e.cfg["_piezo_from_v"] = None
 
     def poll(self) -> None:
         self._watch_clear()
-        self._keep_distance()
+        self._tell_profile()
         if self._give_up:
             self._give_up = False
             self.e.stop()
@@ -371,7 +355,6 @@ class FocusFinder(StageJob):
         """Live view as it is otherwise, with the piezo there."""
         def make():
             self.e.cfg["acquisition"]["piezo_offset_v"] = volts
-            self._keep_distance()
             scan, plan = self.e.plan()
             if scan is None:
                 raise RuntimeError(" ".join(plan.errors))

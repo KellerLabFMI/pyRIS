@@ -51,6 +51,10 @@ The first scan turns the resonant scanner on, and it stays on until the program 
 - *Stand still at each layer* makes it stop at each layer instead, at the depth that the middle of the image has with the steady movement. It then
   moves in the first 150 lines of every image.
 - With one layer the piezo is off and stands at the offset. Volts outside the limits of the setup are refused.
+- **The piezo counts against the allowed travel of fine z**, once its µm per volt and its direction are entered (Settings, *Scanner*) and the travel (Settings,
+  *Stage*). An offset, an amplitude or a test of the output that would bring the objective deeper is refused, and fine z stops that much earlier. pyRIS counts from the
+  highest place of the piezo, because it does not know where it stood when the travel was measured. If less voltage is deeper, 0 V counts too: there the piezo
+  goes when the computer loses its power. As long as something of this is missing, or the stage gives no position, nothing is counted, and the Piezo panel says so.
 
 ### Phase offset
 
@@ -399,7 +403,7 @@ higher with more volts. Without both the search refuses. It also refuses without
 - **Range:** at most ± 50 µm, whatever the settings say. A range that does not fit is refused.
 - **Piezo and stage together** stay in the allowed travel of fine z. A quarter of the range is added, because a piezo can swing too far after a step. If the piezo
   goes deeper with *less* voltage, its whole way down to 0 V is added too: there it goes when the computer loses its power.
-- **After a search with the piezo** fine z stops that much earlier, and the found offset is not kept in the profile: at the next start, with another mouse, it could be too deep.
+- **After a search with the piezo** the found offset is not kept in the profile: at the next start, with another mouse, it could be too deep.
 - **The stage moves during a search with the piezo:** the search ends, and the piezo goes back.
 - *Stop search*, *Stop* and errors: the piezo goes back to where it was, the stage stands still. If the way back fails, the scan ends, which brings it back too.
 - *Back* is refused once the stage or the piezo has moved.

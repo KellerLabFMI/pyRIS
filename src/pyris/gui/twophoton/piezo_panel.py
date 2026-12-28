@@ -7,6 +7,7 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE
 
 from ...engine.twophoton import lens
+from ...engine.twophoton.piezo import volts_of
 from ...engine.twophoton.scan import STEADY, STEPS
 from .. import theme
 
@@ -67,6 +68,9 @@ class PiezoPanel(theme.Panel):
         self.steps.setVisible(not self.lens)
         self.words = theme.ElidedLabel()
         v.addWidget(self.words)
+        self.not_counted = theme.ElidedLabel()
+        v.addWidget(self.not_counted)
+        self.not_counted.hide()
         for w in (self.layers, self.amplitude, self.offset, self.apart):
             w.valueChanged.connect(self._changed)
         self.steps.toggled.connect(self._changed)
@@ -98,6 +102,7 @@ class PiezoPanel(theme.Panel):
         self.changed.emit()
 
     def show_plan(self, scan):
+        self._show_not_counted(scan)
         if scan is None:
             self.words.setText("")  # what is wrong is said below the acquisition
         elif self.lens:
@@ -109,6 +114,15 @@ class PiezoPanel(theme.Panel):
             at = "Middle of the layers at " if scan.piezo_movement == STEADY else "Layers at "
             self.words.setText("Layers at " + ", ".join(f"{x:.2f}".rstrip("0").rstrip(".") for x in scan.piezo_v[::scan.lasers]) + f" V{apart}. {scan.rate_hz:.4g} Hz each", detail=at + ", ".join(f"{x:g}" for x in scan.piezo_v[::scan.lasers]) + f" V{apart}. "
                                f"{scan.frame_rate_hz:.4g} frames per second, {scan.rate_hz:.4g} of each layer")
+
+    def _show_not_counted(self, scan):
+        """Then only a person can say if there is space below the objective."""
+        missing = self.engine.piezo_not_counted() if scan is not None and any(volts_of(scan)) else ""
+        on = bool(missing)
+        self.not_counted.setVisible(on)
+        if on:
+            self.not_counted.setText("Not counted in the travel of the stage",
+                                     detail=f"Look yourself if there is space below the objective. pyRIS does not know: {missing}")
 
     def update_state(self):
         e = self.engine
