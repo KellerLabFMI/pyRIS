@@ -4,6 +4,9 @@ One analog output task plays x, y and piezo, one sample per pixel (scan.pixel_wa
 waits for the start of the analog inputs of the same board (drivers/digitizer/ni_analog.py). Both divide the same clock of the board, so
 a pixel of the image stays at its place for as long as the scan runs.
 
+With digitizer.clock at laser both get the pulses of the laser as their clock instead (drivers/ni_laser_clock.py). Then there is one sample per pulse here too,
+the same one for all pulses of a pixel: a divided clock would begin at a pulse that nobody knows.
+
 Without a resonant mirror the beam stands still on the sample as soon as the task does. So the shutter opens only when samples go out
 (moving), closes before the task ends, and a board that reports a problem ends the scan.
 
@@ -20,19 +23,20 @@ import numpy as np
 from ...engine.device import Wire
 from ...engine.twophoton.beam import Waves, modulators, timed
 from ...engine.twophoton.devices import do_all
-from ...engine.twophoton.scan import GALVOS, waveforms
+from ...engine.twophoton.scan import GALVOS, by_laser, waveforms
+from .. import ni_laser_clock
 from ..ni_aim import AimOutput
 from ..ni_light import Fed, dark
 from .ni_resonant import AIM, GATES, SECOND, NiResonant, PulseOutput, has_head, own_laser
 
 
 class PixelPulseOutput(PulseOutput):
-    """The TTL input of the opto laser, on a hardware timed digital line with one sample per pixel, clocked by the galvos' samples. The light in
+    """The TTL input of the opto laser, on a hardware timed digital line, clocked by the galvos' samples: `each` of them per pixel. The light in
     the turn of every line needs no counters here."""
 
-    def __init__(self, s, pulses, plan, cfg=None, light=True, keeper=None):
+    def __init__(self, s, pulses, plan, each=1, cfg=None, light=True, keeper=None):
         super().__init__({**s, "line_clock_in": f"/{s['device']}/ao/SampleClock"}, pulses, cfg, light, keeper)
-        self.per_line, self.pixel_us = plan.roi[2] + plan.turn_px, plan.pixel_us
+        self.per_line, self.pixel_us = plan.line_px * each, plan.pixel_us / each
 
     def samples(self, first, end):
         gate = self.lit(first - 1, end)[:, None]
@@ -87,6 +91,10 @@ class NiGalvos(NiResonant):
         Wire("flicker.inverted_line", "Monitor on or dark, inverted", "do_timed", needed=False, hint="For a projector"),
     )
 
+    def __init__(self, cfg, world=None):
+        super().__init__(cfg, world)
+        self._lock = threading.Lock()  # of the shutter
+
     def open(self):
         self.check_mirrors()
         self.need(self.s, "scanner", "device", "galvo_x", "galvo_y", "shutter_line")
@@ -97,10 +105,17 @@ class NiGalvos(NiResonant):
         self.connected = True
         do_all(self._check_light, self._opto_dark, self.stop)
 
+    clock = None  # the pulses of the laser, if they are the clock of the scan
+
     def start(self, plan, pulses=None):
-        """Armed: everything moves when the analog inputs start."""
+        """Armed: everything moves when the analog inputs start, or with go()."""
         import nidaqmx
         from nidaqmx.constants import AcquisitionType, RegenerationMode
+        each = 1  # samples for a pixel
+        if by_laser(self.cfg):
+            each = round(plan.pixel_us * float(self.cfg["imaging_laser"]["pulse_mhz"]))
+            self.clock = ni_laser_clock.LaserClock(self.cfg, self._stands)
+            self.clock.arm()  # before anything else: without pulses there is nothing to begin with
         if pulses is not None:
             if self._gated:
                 self.need(self.s, "scanner", "opto_line")
@@ -120,26 +135,48 @@ class NiGalvos(NiResonant):
         for d in modulators(self.cfg) if waves else ():
             lo, hi = (float(v) for v in d["limit_v"])
             t.ao_channels.add_ao_voltage_chan(str(d["analog_line"]), min_val=min(lo, 0.0), max_val=hi)
-        rate = 1e6 / plan.pixel_us
-        t.timing.cfg_samp_clk_timing(rate, sample_mode=AcquisitionType.CONTINUOUS, samps_per_chan=len(wave["galvo_x"]))
-        same_rate(t, rate)
-        t.triggers.start_trigger.cfg_dig_edge_start_trig(f"/{self.s['device']}/ai/StartTrigger")
+        rate, n = each * 1e6 / plan.pixel_us, each * len(wave["galvo_x"])
+        if self.clock is None:
+            t.timing.cfg_samp_clk_timing(rate, sample_mode=AcquisitionType.CONTINUOUS, samps_per_chan=n)
+            same_rate(t, rate)
+            t.triggers.start_trigger.cfg_dig_edge_start_trig(f"/{self.s['device']}/ai/StartTrigger")
+        else:
+            t.timing.cfg_samp_clk_timing(rate * 1.05, source=ni_laser_clock.output(self.cfg), sample_mode=AcquisitionType.CONTINUOUS, samps_per_chan=n)
         if waves:
             self.feeder = Fed(self.cfg, self.world, self.calm)
-            self.feeder.prepare(t, rate, waves.rows)
+            self.feeder.prepare(t, rate, waves.rows if each == 1 else repeated(waves.rows, each))
         else:
             t.out_stream.regen_mode = RegenerationMode.ALLOW_REGENERATION
-            t.write(np.stack(list(wave.values())), auto_start=False)
+            t.write(np.repeat(np.stack(list(wave.values())), each, axis=1), auto_start=False)
         if AimOutput.needed(self.cfg, pulses):  # before the galvos, whose samples are the clock of all
             if self.s["pixel_clock_out"]:
                 from nidaqmx.constants import Signal
                 t.export_signals.export_signal(Signal.SAMPLE_CLOCK, str(self.s["pixel_clock_out"]))
-            self.aim = AimOutput(self.cfg, pulses, plan.roi[2] + plan.turn_px, None if self._gated else self.keeper)
+            self.aim = AimOutput(self.cfg, pulses, plan.line_px * each, None if self._gated else self.keeper)
             self.aim.start()
-        self._start_output(pulses, PixelPulseOutput, plan)
+        self._start_output(pulses, PixelPulseOutput, plan, each)
         t.start()
         if waves:
             self.feeder.run(self._gone)
+
+    def go(self):
+        """The inputs are ready too: now the ticks may come."""
+        if self.clock is not None:
+            self.clock.start()
+            self.clock_mhz = self.clock.mhz
+
+    def _stands(self):
+        """No more pulses of the laser come, so everything stands as it is, called in the thread of the clock: the shutter first, then all else that is lit.
+        The scan ends by itself (problem)."""
+        lit = [o.dark for o in (self.output, self.aim) if o is not None]  # they have the same clock, and would stay lit
+        do_all(lambda: self._blade(False), *lit, self._end_task, lambda: self.set_shutter(False))
+
+    def _blade(self, is_open):
+        """Two threads may want something else: once the clock has failed, nobody can open it any more."""
+        with self._lock:
+            if is_open and self.clock is not None and self.clock.problem:
+                raise RuntimeError(self.clock.problem)
+            super()._blade(is_open)
 
     feeder = None
 
@@ -155,6 +192,8 @@ class NiGalvos(NiResonant):
 
     @property
     def problem(self):
+        if self.clock is not None and self.clock.problem:
+            return self.clock.problem
         return self.feeder.trouble if self.feeder is not None and self.feeder.trouble else super().problem
 
     def moving(self):
@@ -172,12 +211,24 @@ class NiGalvos(NiResonant):
         self.monitor.steady(mode != "dark")
 
     def stop(self):
+        clock = self.clock
+        if clock is not None:
+            clock.quiet()  # what it has begun is done first
+        park = float(self.s["galvo_park_v"])
         try:
-            self._stop_light()
-        finally:
             # the beam moves until the blade is closed: it never stands still on the sample
-            park = float(self.s["galvo_park_v"])
-            do_all(lambda: self.set_shutter(False), self._end_task, lambda: self._volts(["galvo_x", "galvo_y"], [park, park]), self._piezo_back)
+            do_all(self._stop_light, lambda: self.set_shutter(False), self._end_task, *([clock.stop] if clock is not None else []),
+                   lambda: self._volts(["galvo_x", "galvo_y"], [park, park]), self._piezo_back)
+        finally:
+            self.clock = self.clock_mhz = None
+
+
+def repeated(rows, n):
+    """Each sample n times. rows(first, end, percents), as Waves.rows."""
+    def more(a, b, percents):
+        first = a // n
+        return np.repeat(rows(first, -(-b // n), percents), n, axis=1)[:, a - first * n:b - first * n]
+    return more
 
 
 def same_rate(task, rate, setting="scan.pixel_us"):

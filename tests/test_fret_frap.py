@@ -188,3 +188,18 @@ def test_bleaches_of_a_file(tmp_path):
     (tmp_path / "a_stim.csv").write_text("on_s,off_s,event,repeat,power_mw,target\n5.0,5.1,\"bleach\",1,20,A\n5.2,5.3,\"bleach\",1,20,B\n9,9.1,\"bleach\",2,20,A\n7,7.1,\"x\",1,3,C\n")
     got = frap.bleaches(tmp_path / "a_stim.csv")
     assert [(b.name, b.start_s, b.end_s, b.targets) for b in got] == [("bleach, 1", 5.0, 5.3, ("A", "B")), ("x", 7.0, 7.1, ("C",)), ("bleach, 2", 9.0, 9.1, ("A",))]
+
+
+@pytest.mark.parametrize("n_after", [80, 300])
+def test_noise_is_not_taken_for_a_bleach(n_after):
+    """The first image after the bleach has noise as well: compared only with the mean before, every third cell looked bleached."""
+    rng, t = np.random.default_rng(1), np.arange(60 + n_after) / 30
+    dark = np.where(t >= 2, 0.3 * (0.3 + 0.7 * np.exp(-(t - 2) * np.log(2) / 1.4)), 0)
+
+    def taken(y):
+        try:
+            return bool(frap.fit(frap.recovery(t, 1 / 30, y + rng.normal(0, 0.05, t.size), 2, 2)))
+        except ValueError:
+            return False
+    assert sum(taken(np.ones(t.size)) for _ in range(40)) <= 2
+    assert all(taken(1 - dark) for _ in range(10))

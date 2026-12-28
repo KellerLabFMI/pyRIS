@@ -1020,6 +1020,15 @@ def measure_mems_mirror():
     return {"MEMS mirror, 20 images from analog inputs, ms": took}
 
 
+def measure_laser_pulses():
+    """A laser with 1 MHz, two detectors at a card with 1 GS/s: one number for each pulse."""
+    t, patch = _imitation("test_alazar_pulses")
+    digitizer, _card, plan = t.opened(patch, t.config(scan__pixels=256, scan__lines=256))
+    digitizer.start(plan)
+    pulses = digitizer.shape[0]
+    return {"AlazarTech card, 0.1 s of laser pulses, ms": _shortest(lambda: digitizer._numbers(digitizer.buffers[0]), 5) * 1e5 / pulses * 1000}
+
+
 def measure_genicam():
     """12-bit images of a FLIR camera with 5 megapixels: they come at the upper end of 16 bits."""
     import numpy as np

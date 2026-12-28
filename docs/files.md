@@ -158,6 +158,11 @@ One pair of `.bin` and `.ini` per channel, in the format of the present program.
 - whether the view was flipped (the pixels in the file never are)
 - at the end `pyris.scan.*`, all settings of the scan: region, rates, layers, gains, laser power, and for a z series its depths with the power
   and gain at each
+- for a laser whose pulses per second are entered: `pyris.laser_pulse_nj` at the surface and `laser_pulse_mhz`; with an attenuation length also `laser_pulse_nj_at_focus` (an estimate),
+  `attenuation_um` and `depth_below_surface_um`
+- if the pulses of the laser were the clock: `pyris.laser_clock_mhz`, as counted before the scan
+- `pyris.scan.turn_recorded_us`, if a part of the turns of the mirror was recorded: the outer pixels had more light then
+- `pyris.scan.pmt_by_hand`: what somebody entered for detectors that pyRIS does not set
 
 In MATLAB: `ini = readini(file); ini.pyris.scan`
 
