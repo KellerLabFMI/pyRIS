@@ -73,7 +73,7 @@ KIND_NAMES = {"camera": "Camera", "board": "Board for triggers and lights", "las
               "digitizer": "Digitizer", "detector": "Detectors", "imaging_laser": "Imaging laser", "power": "Laser power control", "stage": "Stage", "piezo": "Piezo for the focus",
               "power_meter": "Power meter", "lifetime": "Photon timing unit (lifetimes)", "analog_in": "Board for the inputs", "ball": "Sensor at the ball",
               "analog_out": "Board for the outputs", "modulation": "Board for lights in turn", "pulse_out": "Board for the stimulation",
-              "sound_out": "Sound card for the stimulation", "valves": "Valves for water and air puffs", "patch": "Board for the patch clamp",
+              "sound_out": "Sound card for the stimulation", "valves": "Outputs for water, air puffs and events", "patch": "Board for the patch clamp",
               "amplifier": "Patch clamp amplifier", "electrodes": "Board for the electrodes", "lines": "Board for the sync pulses",
               "manipulator": "Micromanipulator", "vr_screen": "Screen of the virtual reality",
               "vr_position": "Input for the position", "vr_marker": "Marker outputs",

@@ -186,7 +186,7 @@ def sections(cfg: dict) -> list[tuple]:
               tip="More is refused. It has to be what the amplifier and the speaker can take."),
             F(("hardware", "opto"), "The line of the opto laser is on this computer", "bool")]),
         ("Training", ("hardware",), RESTART, [
-            F(("hardware", "valves"), "Board with the valves for water and air puffs", "choice", choices("valves"),
+            F(("hardware", "valves"), "Board with the outputs for water, air puffs and events", "choice", choices("valves"),
               tip="Lines, times and rules are on the Training page.")]),
         ("Triggers", ("traces",), RESTART, [
             F(("traces", "from"), "Computers whose data can start something here",

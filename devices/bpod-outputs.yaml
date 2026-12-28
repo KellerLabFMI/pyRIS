@@ -1,5 +1,5 @@
-name: Bpod State Machine, water and air puffs
-what: "Valves, lights, BNC and wire outputs of a Bpod State Machine (Sanworks) r0.7 to 2+, for the Training page of the auxiliary recorder. The board times each opening"
+name: Bpod State Machine, outputs
+what: "Valves, lights, BNC and wire outputs of a Bpod State Machine (Sanworks) r0.7 to 2+, for water, air puffs, lights and own events on the Training page of the auxiliary recorder. The board times each opening"
 kind: valves
 driver: bpod
 automatic: false

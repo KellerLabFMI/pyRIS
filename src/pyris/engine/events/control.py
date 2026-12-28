@@ -229,9 +229,9 @@ class BehaviourEvents:
         s, wired = self.settings(key), self.wired(key)
         out = rules.problems(self.name(key), wired, s, self.cfg, self._traces_of(s["trigger"]))
         if not self.there:
-            out.append("This setup has no board for valves (Settings, Training).")
+            out.append("This setup has no board for water, air puffs and events (Settings, Training).")
         elif drivers.is_simulated(self.cfg, "valves") and not self.e.simulated:
-            out.append("The board of the valves is only simulated, the recorder's is not (Settings, Training).")
+            out.append("The board for water, air puffs and events is only simulated, the recorder's is not (Settings, Training).")
         if wired["line"].strip() and not out:
             out += self._clashes(key, wired["line"])
         return out

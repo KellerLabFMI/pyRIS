@@ -353,12 +353,12 @@ def test_the_settings_of_both_only_where_they_are(tmp_path):
     cfg.update(save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0, _path=str(tmp_path / "rig.yaml"))
     assert not {BONSAI, HARP, HARP_OUT, MICRO, OTHER} & {s[0] for s in sections(cfg)}  # a setup without them does not even show their settings
     cfg["hardware"].update(exchange="simulated", behaviour_board="simulated")
-    assert HARP_OUT not in {s[0] for s in sections(cfg)} and HARP_OUT in {s[0] for s in sections({**cfg, "hardware": {**cfg["hardware"], "valves": "harp-behavior-valves"}})}
+    assert HARP_OUT not in {s[0] for s in sections(cfg)} and HARP_OUT in {s[0] for s in sections({**cfg, "hardware": {**cfg["hardware"], "valves": "harp-behavior-outputs"}})}
 
     def names(**hardware):
         return {s[0] for s in sections({**cfg, "hardware": {**cfg["hardware"], "behaviour_board": "none", **hardware}})} & {HARP, HARP_OUT, MICRO, OTHER}
-    assert names(behaviour_board="microcontroller-inputs") == names(valves="microcontroller-valves") == {MICRO}
-    assert names(valves="bpod-valves") == names(analog_in="labjack-inputs") == names(analog_in="ced-inputs") == names(valves="mcc") == {OTHER} and names(valves="ni") == set()
+    assert names(behaviour_board="microcontroller-inputs") == names(valves="microcontroller-outputs") == {MICRO}
+    assert names(valves="bpod-outputs") == names(analog_in="labjack-inputs") == names(analog_in="ced-inputs") == names(valves="mcc") == {OTHER} and names(valves="ni") == set()
     w = AuxRecWindow(AuxRecEngine(cfg))
     try:
         w.show()
@@ -371,9 +371,9 @@ def test_the_settings_of_both_only_where_they_are(tmp_path):
         with pytest.raises(ValueError, match="DO0 has two uses"):
             w._check({**cfg, "harp": two})
         with pytest.raises(ValueError, match="more than the 30 mA"):
-            w._check({**cfg, "hardware": {**cfg["hardware"], "valves": "harp-behavior-valves"}, "harp": {**cfg["harp"], "led0_ma": 50}})
+            w._check({**cfg, "hardware": {**cfg["hardware"], "valves": "harp-behavior-outputs"}, "harp": {**cfg["harp"], "led0_ma": 50}})
         with pytest.raises(ValueError, match="enter the pin"):
-            w._check({**cfg, "hardware": {**cfg["hardware"], "valves": "microcontroller-valves"}, "microcontroller": {**cfg["microcontroller"], "patterns": "5: fast"}})
+            w._check({**cfg, "hardware": {**cfg["hardware"], "valves": "microcontroller-outputs"}, "microcontroller": {**cfg["microcontroller"], "patterns": "5: fast"}})
     finally:
         w._may_close = True
         w.close()

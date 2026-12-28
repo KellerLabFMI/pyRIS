@@ -115,7 +115,7 @@ def board(monkeypatch):
 
 
 def config(**harp):
-    return {"harp": {**harpboard.SETTINGS, "port": "COM5", **harp}, "hardware": {"valves": "harp-behavior-valves", "behaviour_board": "harp-behavior-inputs"}}
+    return {"harp": {**harpboard.SETTINGS, "port": "COM5", **harp}, "hardware": {"valves": "harp-behavior-outputs", "behaviour_board": "harp-behavior-inputs"}}
 
 
 def valves(**harp):
@@ -158,7 +158,7 @@ def test_lines_and_times_that_the_board_cannot_do():
     for bad in ("Harp/SupplyPort3", "Harp/ctr8", "Harp/LED2", "Harp/Servo0", "harp/DO1", "Dev1/SupplyPort0"):
         with pytest.raises(ValueError):
             split_line(bad)
-    chosen = "harp-behavior-valves"
+    chosen = "harp-behavior-outputs"
     assert line_problem("Harp/DO0", 20.0, chosen) == "" and "whole ms" in line_problem("Harp/DO0", 2.5, chosen) and "whole ms" in line_problem("Harp/DO0", 70000, chosen)
     assert "not an output" in line_problem("Dev1/ctr0", 20, chosen) and "not an output" in line_problem("Harp/DO0", 20, "ni-valves")
     for bad in (0, 0.5, 2.5, 65536):
@@ -286,7 +286,7 @@ def test_a_servo_that_does_not_come_back_is_told(board):
     ("Harp/Servo2", {"copy_ir0": "DO2"}, "the copy of the beam of port 0")])
 def test_what_the_board_or_the_device_at_it_cannot_take_is_refused(board, line, settings, words):
     h = {**harpboard.SETTINGS, **settings}
-    assert words in line_problem(line, 20.0, "harp-behavior-valves", h) and not line_problem(line, 20.0, "harp-behavior-valves", harpboard.SETTINGS)
+    assert words in line_problem(line, 20.0, "harp-behavior-outputs", h) and not line_problem(line, 20.0, "harp-behavior-outputs", harpboard.SETTINGS)
     v = valves(**settings)
     before = len(board[0].writes)
     with pytest.raises(ValueError, match=words):

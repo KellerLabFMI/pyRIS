@@ -1,5 +1,5 @@
-name: LabJack T4, T7 or T8, water and air puffs
-what: "Digital lines of a LabJack for the Training page of the auxiliary recorder. The board times each opening"
+name: LabJack T4, T7 or T8, outputs
+what: "Digital lines of a LabJack for water, air puffs, lights and own events on the Training page of the auxiliary recorder. The board times each opening"
 kind: valves
 driver: labjack
 automatic: false
