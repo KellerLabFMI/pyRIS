@@ -95,6 +95,7 @@
 | [The installer](installer.md) | pyRIS for Windows without git, uv or a command line |
 | [Your own setup](new-setup.md) | make it with a few clicks, and the first time with real devices |
 | [Devices](devices.md) | what is supported, what untested means, limits that protect your equipment |
+| [When something does not move as told](moving-parts.md) | the critical warning, and which devices cannot notice an obstruction |
 | [Channels and test outputs](channels.md) | names and lines, and each output by hand before the first experiment |
 | [Several computers](several-computers.md) | connect them, and which page is where |
 | [Private settings of a lab](lab-config.md) | network folders and computer names, outside of the public repository |

@@ -1,5 +1,5 @@
 name: Meta Quest 3
-what: "Shows pictures and gives sounds to a person whose EEG is recorded, in a VR headset"
+what: "Shows pictures and gives sounds to the participant whose EEG is recorded, in a VR headset"
 kind: person_screen
 driver: headset
 automatic: false

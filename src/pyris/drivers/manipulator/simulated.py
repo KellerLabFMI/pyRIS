@@ -3,6 +3,7 @@
 
 import time
 
+from ...engine.follows import MEASURED
 from ...engine.manipulator import NAMES, ManipulatorDevice
 
 START = {"x": 1240.0, "y": -310.0, "z": 5020.0, "approach": 800.0}
@@ -10,6 +11,7 @@ START = {"x": 1240.0, "y": -310.0, "z": 5020.0, "approach": 800.0}
 
 class SimulatedManipulator(ManipulatorDevice):
     driver, title, simulated = "simulated", "Simulated micromanipulator", True
+    position_is = MEASURED
     SPEED = 2000.0  # µm/s
 
     def __init__(self, cfg):

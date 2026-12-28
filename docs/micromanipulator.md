@@ -14,6 +14,7 @@ Move the pipette or the electrodes into the brain from pyRIS, with a depth that 
 <details>
 <summary>What else ends a movement, and what pyRIS does then</summary>
 
+- **If the tip moves without an order while it is inside,** also by the wheel of the hand control, or does not move as told, pyRIS stops it, leaves it to the hand control and shows a [critical warning](moving-parts.md). To move it by hand, press *Leave to the hand* first.
 - A way ends when the hand control is used meanwhile, when an axis does not arrive, and when the cable or the program fails. It is gone in small steps, each at most a tenth of a second long.
 - **The control box does not answer:** the window goes on, and an order that it answers too late is not done. If it says that a stop was not confirmed, look at the tip and stop it at the control box. After the cable was out: *Take control*, or *Connect* first.
 - **During a recording** the box is asked for the positions only every 2 s while nothing moves, because its messages might be heard in the signals. *Leave to the hand* ends them altogether.

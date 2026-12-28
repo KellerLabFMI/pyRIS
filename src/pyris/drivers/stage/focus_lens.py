@@ -11,6 +11,7 @@ import math
 import time
 
 from ...engine.device import Need, Wire
+from ...engine.follows import ORDERED
 from ...engine.twophoton import lens
 from ...engine.twophoton.devices import WORLD, Stage
 from ...engine.twophoton.scan import MEMS
@@ -19,6 +20,7 @@ from ..needs import free_output, moved_by
 
 class FocusLens(Stage):
     driver, title = "focus_lens", "Focus lens of a miniscope"
+    position_is = ORDERED
     can_be_lens = True
     needs = (Need("A MEMS mirror: the lens gets its voltage from the board that moves it.", moved_by(MEMS), "scanner"),
              Need("A free analog output on the board that moves the mirror. Both outputs of the chosen board are used by the mirror.", free_output, "digitizer"))

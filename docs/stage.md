@@ -33,7 +33,7 @@ You can change these limits in *Settings*. To go farther, press *Leave to box*, 
 
 | What happened | What pyRIS does |
 |---|---|
-| **The stage moves without an order from pyRIS** | stops it |
+| **The stage moves without an order from pyRIS,** by the control box or a fault | stops it, with a critical warning in front of all windows |
 | **It is told to move, and its position does not change** for 1.5 s, or it stops too early | stops it, with a critical warning in front of all windows. Something may be in its way, or its position is not read |
 | **The position changed, but the image is the same** | the same warning, and stops it: the specimen may stick to the objective, or the position is wrong. During a recording or a series at several locations pyRIS only warns, and you decide |
 
@@ -45,6 +45,8 @@ You can change these limits in *Settings*. To go farther, press *Leave to box*, 
 - The position is checked without an image, so also between two locations while the light is off. Small steps add up, so it is noticed while you hold an arrow button too. Time and distance are in *Settings, Stage*.
 - The images are the last ones before a move and the first ones after it, for moves of at least 12 pixels in x and y, or 20 µm in z. This needs enough to see, the full field on the screen, and *Register* off. If it is too dark or too empty, it says nothing.
 - The piezo and a focus lens give no position, so these checks cannot see them.
+- **Not every stage can notice an obstruction.** Some controllers only count the steps that they send: [which ones](moving-parts.md#where-pyris-cannot-notice-an-obstruction). The panel *Stage* says so. The images are then the only sign.
+- To move something by hand, press *Leave to box* first. Then there is no warning.
 
 </details>
 

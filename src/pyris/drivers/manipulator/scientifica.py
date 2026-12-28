@@ -17,6 +17,7 @@ millimetres, and how far it goes when Stop is pressed.
 import math
 
 from ...engine.device import Wire
+from ...engine.follows import COUNTED
 from ...engine.manipulator import NAMES, ManipulatorDevice
 from ..motion_card import MANIPULATORS, MotionCard
 
@@ -30,6 +31,7 @@ def _along(cfg) -> bool:
 
 class ScientificaManipulator(MotionCard, ManipulatorDevice):
     driver, title = "scientifica", "Scientifica micromanipulator"
+    position_is = COUNTED
     what = "manipulator"
     arrived_um = 0.5
     wiring = (Wire("manipulator.com_port", "COM port", "com"),

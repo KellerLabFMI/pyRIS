@@ -30,6 +30,7 @@ from ctypes import POINTER, byref, c_char_p, c_float, c_int, c_uint, c_void_p
 from pathlib import Path
 
 from ...engine.device import Wire
+from ...engine.follows import MEASURED
 from ...engine.manipulator import NAMES, ManipulatorDevice
 
 AXES = {1: "X", 2: "Y", 3: "Z", 4: "D"}
@@ -71,6 +72,7 @@ def library():
 
 class Ump(ManipulatorDevice):
     driver, title = "ump", "Sensapex uMp"
+    position_is = MEASURED
     arrived_um, period_s, keeps_speed = 0.5, 0.25, True
     wiring = (Wire("manipulator.device_number", "Number of the manipulator, as at its control unit", "number", hint="Settings of the control unit, device ID"),
               *(Wire(f"manipulator.axes.{a}.unit", f"{NAMES[a]}: axis of the manipulator, 1 X, 2 Y, 3 Z, 4 D", "number",

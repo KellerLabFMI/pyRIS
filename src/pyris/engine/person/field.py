@@ -1,4 +1,4 @@
-"""The stimuli for a person, computed by the graphics card for each pixel: pixel -> direction in which the eye sees it, in degrees -> luminance -> value for the screen.
+"""The stimuli for a participant, computed by the graphics card for each pixel: pixel -> direction in which the eye sees it, in degrees -> luminance -> value for the screen.
 
 This file is never run in Python. It is translated for the graphics card of the computer and for that of the headset, see ../vr/glsl.py for what can stand here.
 Axes: x right, y ahead, z up. right and up are azimuth and elevation, so a size in degrees is the same everywhere on a flat screen, also far from its middle.

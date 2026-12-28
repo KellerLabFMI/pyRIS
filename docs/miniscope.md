@@ -123,7 +123,7 @@ The makers' program and the Bonsai package of Open Ephys set the sensor's axes a
 The panel says by how many turns the cable is twisted. That counts from *Cable is free now*: pyRIS cannot see the cable. The arrows turn it by a quarter turn.
 
 - An Open Ephys commutator ignores the computer while somebody uses its buttons. Press *Cable is free now* after that.
-- If the commutator fails, it stands still, the window says so, and the recording goes on.
+- If the commutator fails, it stands still, the window says so, and the recording goes on. While it follows the head this is a [critical warning](moving-parts.md) in front of all windows, because the cable twists with every turn of the animal. No commutator tells how far it has really turned.
 - A model without head orientation has no commutator that follows.
 
 ## The animal in its arena

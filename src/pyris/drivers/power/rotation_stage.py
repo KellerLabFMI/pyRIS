@@ -12,11 +12,13 @@ import re
 import time
 
 from ...engine.device import Wire
+from ...engine.follows import MEASURED
 from ...engine.twophoton.devices import Power
 
 
 class RotationStage(Power):
     driver, title = "rotation_stage", "Half-wave plate on a rotation stage"
+    position_is = MEASURED
     wiring = (Wire("power.com_port", "COM port of the rotation stage", "com"),
               Wire("power.zero_deg", "Angle with the least light (degrees)", "number"), Wire("power.counts_per_deg", "Counts per degree", "number"))
     port, ready = None, True
@@ -65,9 +67,15 @@ class RotationStage(Power):
             self._counts()
         self._ask(f"A{self.target}R")
 
+    def _halt(self):
+        self._ask("TR")
+
     def arrived(self):
         # a tolerance in light would be tiny near zero: 0.2 degrees are less than 0.7 % of the light everywhere
-        return abs(self._counts() - self.target) <= 0.2 * abs(float(self.d["counts_per_deg"]))
+        return self.off() <= 0.2
+
+    def off(self):
+        return abs(self._counts() - self.target) / abs(float(self.d["counts_per_deg"]))
 
     def close(self):
         try:

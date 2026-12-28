@@ -1,5 +1,5 @@
 name: Mentalab Explore, 8 channels
-what: "Records the EEG of a person with 8 electrodes, over Bluetooth"
+what: "Records human EEG with 8 electrodes, over Bluetooth"
 kind: electrodes
 driver: brain_flow
 automatic: false

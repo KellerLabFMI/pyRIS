@@ -18,6 +18,7 @@ import math
 import time
 
 from ..engine.device import Need, Wire
+from ..engine.follows import NOTHING_MOVES
 from ..engine.twophoton.devices import Power
 from . import needs as _needs
 
@@ -41,6 +42,7 @@ class SteadyLaser(Power):
     _least and _why_not_on."""
 
     laser_class: type
+    position_is = NOTHING_MOVES
     needs, wiring, note = NEEDS, WIRING, NOTE
     ON_AGAIN_S = 0.5  # asked so often while it starts
     LOOK_S = 2.0  # and so often later

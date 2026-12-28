@@ -8,6 +8,7 @@ An output of an NI multifunction board gives 5 mA at most, so it cannot drive an
 (a switch on Conoptics' 302RM) or an amplifier in between. Not yet run on a rig."""
 
 from ...engine.device import Need, Wire
+from ...engine.follows import NOTHING_MOVES
 from ...engine.twophoton.beam import modulator_volts
 from ...engine.twophoton.devices import WORLD, Power
 from ..needs import beam_words, free_output, switches_beam
@@ -30,6 +31,7 @@ def switched_by_line(cfg):
 
 class PockelsCell(Power):
     driver, title = "pockels_cell", "Pockels cell or AOM on an NI board"
+    position_is = NOTHING_MOVES
     with_mirrors = True
     needs = (Need("An analog output on another NI board: both outputs of the board that moves the mirrors are used by them.", free_output, applies=lambda cfg: not switched(cfg)),
              Need(beam_words, switches_beam, "scanner", applies=switched))

@@ -147,7 +147,7 @@ class Show:
             raise RuntimeError("There is no screen for the pictures.")
         sounds = any(c["tone_hz"] for c in plan.conditions)
         if sounds and sound is None and not alone:
-            raise RuntimeError("There is no sound card for the sounds (Settings, Stimuli for a person).")
+            raise RuntimeError("There is no sound card for the sounds (Settings, Stimuli for a participant).")
         self._no_outlet()
         if name := str(settings["stream"]).strip():
             from ...drivers.scalp import Outlet
@@ -169,7 +169,7 @@ class Show:
         if r["tone_hz"] and plan.kind == "tunnel_2d" and not alone:
             from .device import tone
             if sound is None:
-                raise RuntimeError("There is no sound card for the sound at the target (Settings, Stimuli for a person).")
+                raise RuntimeError("There is no sound card for the sound at the target (Settings, Stimuli for a participant).")
             a = tone(r["tone_hz"], r["tone_ms"], amplitude({**r, "name": "The tone at the target"}, s, drivers.is_simulated(self.cfg, "person_sound")), s["ramp_ms"], sound.rate)
             self._tone = np.stack([a, a], 1)
         self._no_outlet()
