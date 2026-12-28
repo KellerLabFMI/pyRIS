@@ -137,6 +137,7 @@ WORDS = {
     "set_regions": None,
     "finder.set_file": "Reference: loaded",
     "finder.here_it_is": "Reference: this is the place",
+    "finder.change_places": "Reference: saved locations updated",
     "finder.calibrate": "Reference: measuring how the image moves with the stage",
     "finder.measure": "Reference: looking for it",
     "finder.move": "Reference: moving to it",

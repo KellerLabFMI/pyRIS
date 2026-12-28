@@ -331,7 +331,8 @@ Enter the mouse ID in Saved locations and press Enter. The origin, the saved loc
 folder of the mouse on the file server, and are saved there, for all setups. pyRIS finds the user's folder. For a new mouse it asks
 first and then makes a folder.
 
-- **The mouse was mounted again:** find one location with its reference image. All others are then known too.
+- **The mouse was mounted again:** find one location with its reference image. pyRIS then shows how far it is off, and asks
+  whether to update all locations by this. The files of earlier sessions stay as they are.
 - **The mouse was not moved:** press *Not moved*.
 
 ### Saved locations
@@ -363,7 +364,18 @@ To compare by eye:
 - *Lay over live image* shows it on top, in the colour opposite to that of each channel, so it is white where they agree.
 - *Then check*, beside *Go to*, does this after every *Go to*.
 
-None of this changes the saved locations.
+**Saved locations stay as they are.** If the location is where it was saved, only the stage was somewhere else. It is then the stage that moves: *Move there* brings it to the saved location, within its limits. Where pyRIS does
+not move the stage, the values and arrows say how far to move it by hand.
+
+**Unless they are outdated.** A saved location is an image and the numbers of the stage. The image shows the place in the tissue; the numbers
+fit only as long as nothing has shifted. pyRIS therefore asks whether to update them, with the numbers, and *Cancel* leaves all as it was:
+
+- *Measure shift* found the location clearly, but not where it was saved: the tissue has drifted, or the mouse has slipped or was mounted again.
+  It asks from 2 µm in x and y, 3 µm in z or 0.5° on; less may be the error of the measurement. After the mouse was mounted again it always asks.
+- *Here it is* says that the location is where the stage is now, found by eye.
+
+All locations of the list are updated by the same shift and turn. What is still off after the next *Move there*, up to 5 µm, is then corrected
+without a second question.
 
 ![A reference found again, with the suggested move](screenshots/twophoton_find_reference.png)
 

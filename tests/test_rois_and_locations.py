@@ -12,6 +12,7 @@ from test_twophoton_mouse import to, until
 
 from pyris.engine.playback import Region
 from pyris.gui.regions import at_point
+from pyris.gui.twophoton import find_panel
 
 
 def test_roi_under_the_mouse():
@@ -145,7 +146,7 @@ def test_only_the_selected_polygon_has_corners_to_drag(window):  # noqa: F811
     assert moved[-1][0] == 1 and moved[-1][3] == [(43, 10), (53, 10), (48, 20)]
 
 
-def test_locations_without_a_mouse_have_images_too(twophoton_window):  # noqa: F811
+def test_locations_without_a_mouse_have_images_too(twophoton_window, monkeypatch):  # noqa: F811
     """And the list is as high as the chosen row until it is opened."""
     from PySide6 import QtCore, QtWidgets
     from PySide6.QtTest import QTest
@@ -193,12 +194,18 @@ def test_locations_without_a_mouse_have_images_too(twophoton_window):  # noqa: F
     assert e.finder.file["place"] is e.map.locations[0] and e.reference["images"] == {}
     wait(lambda: not p.list.caret.isChecked())
     assert t.height() == low and t.isRowHidden(1)
-    # found somewhere else: all locations of the setup move with it
+    # found somewhere else: all locations of the setup move with it, if the user says so
     before = [dict(x.at) for x in e.map.locations]
     e.go({"x": 47.0})
     wait(lambda: abs(e.position()["x"] - 47) < 0.1)
     p.fill(select=1)
+    asks, answers = [], [False, True]
+    monkeypatch.setattr(find_panel, "go_on", lambda parent, title, words, yes: asks.append(words) or answers.pop(0))
     w.find.here.click()
+    assert [x.at for x in e.map.locations] == before and "x +7.0 µm" in asks[0] and "similarity" not in asks[0] and "are replaced" in asks[0]
+    assert [x.at for x in type(e.map).load(e.map.path).locations] == before
+    w.find.here.click()
+    assert len(asks) == 2
     assert [x.at["x"] - b["x"] for x, b in zip(e.map.locations, before)] == pytest.approx([7, 7], abs=0.05)
     p.delete.click()
     assert p.place() is None and e.reference is None and "Choose one of 1" in p.list.none.text()
