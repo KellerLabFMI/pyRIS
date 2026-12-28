@@ -37,7 +37,7 @@ pyRIS is made for laboratories that record from the brain, with the setups they 
 
 | | |
 |---|---|
-| **Imaging** | [two-photon](docs/two-photon.md), [three-photon](docs/three-photon.md), [widefield](docs/widefield.md), [spinning disk](docs/confocal.md), [miniscope](docs/miniscope.md), [fluorescence lifetimes (FLIM)](docs/flim.md) |
+| **Imaging** | [two-photon](docs/two-photon.md), [three-photon](docs/three-photon.md) (new setups with two galvos, untested), [widefield](docs/widefield.md), [spinning disk](docs/confocal.md), [miniscope](docs/miniscope.md), [fluorescence lifetimes (FLIM)](docs/flim.md) |
 | **Ephys** | [patch clamp](docs/patch-clamp.md), [tetrodes, LFP and EEG of mice](docs/electrodes.md), [Neuropixels](docs/electrode-boards.md#neuropixels-probes), [EEG of people](docs/human-eeg.md), [spike sorting, and light or current at events](docs/ephys-signals.md) |
 | **Fibre photometry** | [many fibres](docs/fiber.md) with a camera, or [one](docs/photometry.md) with a detector |
 | **Stimulation** | [uncaging and holograms](docs/two-photon-stimulation.md) with two-photon, [opto, ECT, TMS, DBS](docs/stimulation.md), [tTIS and tDCS](docs/ttis-tdcs.md), started by a plan or by [any recorded trace](docs/triggers.md) |
