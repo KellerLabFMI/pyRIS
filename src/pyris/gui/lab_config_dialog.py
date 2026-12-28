@@ -37,6 +37,11 @@ class LabConfigDialog(QtWidgets.QDialog):
         self.admin_btn.setAutoDefault(False)
         self.admin_btn.clicked.connect(self._admins)
         row.addWidget(self.admin_btn)
+        self.share_btn = QtWidgets.QPushButton("Share with another lab")
+        self.share_btn.setToolTip("Your setups as a zip file for a lab with the same hardware, without the private settings of this folder")
+        self.share_btn.setAutoDefault(False)
+        self.share_btn.clicked.connect(self._share)
+        row.addWidget(self.share_btn)
         self.make_btn.setToolTip("Makes the folder with a README and a file for each setup, to be filled in. Existing files are not changed")
         cancel.setToolTip("Leaves everything as it was")
         self.use_btn.setToolTip("From now on pyRIS reads the private settings of the lab from this folder")
@@ -70,6 +75,14 @@ class LabConfigDialog(QtWidgets.QDialog):
         d.deleteLater()
         if (lab_shared.checked(), lab_shared.signed()) != before:  # other settings are in use now
             self.accept()
+
+    def _share(self) -> None:
+        from .share_dialog import share
+        try:
+            if file := share(self):
+                self.msg.set("ok", f"Saved: {file}")
+        except (OSError, ValueError) as error:
+            self.msg.set("error", f"Could not share it: {error}")
 
     def _browse(self) -> None:
         folder = QtWidgets.QFileDialog.getExistingDirectory(self, "Folder of lab-config", self.edit.text())
