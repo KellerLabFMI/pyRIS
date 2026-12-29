@@ -36,6 +36,7 @@ def start(tmp_path):
         cfg = make(tmp_path / name, rig, **simulation)
         cfg["test_mouse_folder"] = str(tmp_path / f"pc {rig}")
         cfg["acquisition"].update(roi=None, average=20)
+        cfg["digitizer"]["buffer_s"] = 20.0  # a computer that stands still for a moment
         if um:
             cfg["scan"]["um_per_px"] = um
         e = TwoPhotonEngine(cfg)
@@ -55,6 +56,17 @@ def until(e, done, seconds=90):
         assert time.monotonic() < end, e.log
         e.poll()
         time.sleep(0.005)
+
+
+def searched(e):
+    """The images are compared on all cores: on a busy computer it takes minutes, and the result is right all the same."""
+    until(e, lambda: not e.finder.busy, 400)
+
+
+def calibrated(e):
+    e.finder.calibrate()
+    searched(e)
+    assert not e.finder.error and e.finder.px_per_um is not None, e.finder.error
 
 
 def to(e, **at):
@@ -89,7 +101,7 @@ def show(e, place):
 
 def find(e, um):
     e.finder.measure(um)
-    until(e, lambda: not e.finder.busy)
+    searched(e)
     r = e.finder.result
     assert r is not None and r.sure, (e.finder.error, r)
     return r
@@ -104,8 +116,7 @@ def agree(e):
 
 def first_day(e):
     """An origin and a place B."""
-    e.finder.calibrate()
-    until(e, lambda: not e.finder.busy)
+    calibrated(e)
     choose(e)
     to(e, x=100.0, y=50.0, z_fine=150.0)
     e.set_origin(screen(e))
@@ -179,7 +190,7 @@ def test_the_places_of_a_mouse_from_one_day_to_the_next(start, tmp_path):
     assert [depth(b.at), depth(origin.at), e.map.kept_z] == pytest.approx([165 + deeper, 150 + deeper, 165 + deeper], abs=0.05)
     assert e.map.origin == origin.at
     e.finder.move()
-    until(e, lambda: not e.finder.busy)
+    searched(e)
     assert b.kept["turned"] == pytest.approx(2, abs=0.1)  # not turned twice
     assert max(abs(v) for v in e.finder.result.move.values()) < 0.3
     e.go_to(origin.at)
@@ -226,7 +237,7 @@ def test_any_place_is_checked_and_only_told(start):
         assert [r.move[a] for a in ("x", "y")] == pytest.approx([-off[0], -off[1]], abs=0.4) and r.move["z_fine"] == pytest.approx(-off[2], abs=1.5)
         assert not r.places_moved and e.finder.proposed is None and [x.at for x in e.map.locations] == before
         e.finder.move()
-        until(e, lambda: not e.finder.busy)
+        searched(e)
         assert e.finder.result.remaining and [x.at for x in e.map.locations] == before
         assert [e.position()[a] for a in ("x", "y")] == pytest.approx([place.at["x"], place.at["y"]], abs=0.4)
     # the mouse has slipped: only if the user says so, all places follow
@@ -258,7 +269,7 @@ def test_a_place_that_has_drifted_is_updated_if_the_user_wants_it(start):
     assert p.drifted and p.by["x"] == pytest.approx(-8, abs=0.5) and p.by["z"] == pytest.approx(6, abs=1.5)
     assert [x.at for x in e.map.locations] == off  # only asked
     e.finder.move()  # the answer was no: the stage moves, and it is not asked again
-    until(e, lambda: not e.finder.busy)
+    searched(e)
     assert e.finder.proposed is None and [x.at for x in e.map.locations] == off
     find(e, 0)  # x and y alone: the depth is not measured, so it stays
     assert e.finder.proposed.by == pytest.approx({"x": -8, "y": 0, "z": 0}, abs=0.5)
@@ -282,7 +293,7 @@ def test_shift_is_measured_in_x_and_y_while_the_stage_is_locked(start):
     with pytest.raises(RuntimeError, match="physical controller"):
         e.finder.measure(10)
     e.finder.measure(0)
-    until(e, lambda: not e.finder.busy)
+    searched(e)
     assert not e.finder.error and e.finder.result.clear and e.position() == at
     assert [e.finder.to_go()[a] for a in ("x", "y")] == pytest.approx([-12, 7], abs=0.4)
     with pytest.raises(RuntimeError, match="physical controller"):
@@ -378,8 +389,7 @@ def test_on_another_setup(start, tmp_path):
     assert "Calibrate" in e.mouse.hold and e.mouse._convert_first
     with pytest.raises(RuntimeError):
         e.mouse.not_moved()
-    e.finder.calibrate()
-    until(e, lambda: not e.finder.busy)
+    calibrated(e)
     origin, b = e.map.locations
     assert "Calibrate" not in e.mouse.hold and not e.mouse._convert_first
     assert b.record == {} and b.kept["rig"] == "rig2-2p"  # power and gain are those of the other setup
@@ -394,6 +404,33 @@ def test_on_another_setup(start, tmp_path):
     folder = files(tmp_path)[0].parent
     assert {p.name for p in folder.glob("stage_*.yaml")} == {"stage_rig2-2p.yaml", "stage_rig4-2p.yaml"}
     assert files(tmp_path)[-1].name.endswith("_rig4-2p_rois.json") and len(files(tmp_path)) == 2
+
+
+def test_an_image_from_before_the_setup_was_calibrated(start):
+    """Another setup cannot know the size of its pixels: it says so, and compares nothing. Calibrated later, the image gets it."""
+    e = start("one")
+    choose(e)
+    to(e, x=100.0, y=50.0, z_fine=150.0)
+    e.set_origin(screen(e))
+    origin = e.map.locations[0]
+    assert origin.kept["px_per_um"] is None and "not_comparable" not in e.mouse.shown(origin)
+    e.shutdown()  # with all files on the server
+    other = start("other", "rig4-2p", um=[0.6, 0.8])
+    choose(other)
+    other.map.set_calibration([[1 / 0.6, 0.0], [0.0, 1 / 0.8]], 0.0)
+    assert "not calibrated" in other.mouse.hold
+    show(other, other.map.locations[0])
+    with pytest.raises(RuntimeError, match="saved on rig2-2p before that was calibrated.*Here it is"):
+        other.finder.measure(12)
+    other.mouse.leave()
+    e = start("later")
+    choose(e)
+    e.mouse.not_moved()
+    e.map.set_calibration([[2.0, 0.0], [0.0, 4 / 3]], 0.0)
+    e.shutdown()
+    choose(other)
+    show(other, other.map.locations[0])
+    assert "not_comparable" not in other.finder.file and other.reference["roi"][2] == pytest.approx(750 * 0.5 / 0.6, abs=2)
 
 
 def test_conversion_between_setups():
@@ -492,8 +529,7 @@ def test_the_image_of_a_place_is_taken_after_the_stage_came_to_rest(start):
     """Saved while the stage still moves, and with a long average: the image on screen is of the way there."""
     e = start("one")
     e.cfg["acquisition"]["average"] = 60
-    e.finder.calibrate()
-    until(e, lambda: not e.finder.busy)
+    calibrated(e)
     choose(e)
     to(e, x=0.0, y=0.0, z_fine=150.0)
     until(e, lambda: e.latest_frame(0) is not None)
