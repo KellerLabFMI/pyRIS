@@ -282,6 +282,8 @@ class Finder(StageJob):
         """range_um: how far above and below the present depth to look; 0: x and y only."""
         if self.reference is None:
             raise RuntimeError("The loaded file has no reference images.")
+        if self.file.get("not_comparable"):
+            raise RuntimeError(f"{self.file['not_comparable']}.")
         if self.px_per_um is None:
             raise RuntimeError("First measure how the image moves with the stage (Calibrate), at this rotation of the stage.")
         z = self.e.position().get("z_fine")

@@ -1,7 +1,8 @@
 """ROIs for a widefield recording: a template of ROIs (template.py) that a network lays on the mean image, or the user by hand.
 
 The networks come from the quests "Place a template" of the lab (own.py): what people have placed there teaches one, and from then on it can be used here. A template that
-comes with pyRIS, or a file, has no network and is placed by hand.
+comes with pyRIS has a network if there is one with its name in models/widefield: so far the grid over the whole cortex. It is used for a quest with the same ROIs as well, until that
+has a network of its own. All others, and a file, are placed by hand.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from .. import brainmap
+from ..config import REPO_ROOT
 from ..coregister import Stopped
 from . import networks, own, placing, recipe, template
 from .own_making import in_bytes, small_enough
@@ -26,6 +28,7 @@ class Choice:
     file: Path | None = None  # with its ROIs, if it is of no quest
     quest: own.Quest | None = None
     trained: bool = False  # there is a network for it
+    network: Path | None = None  # that comes with pyRIS
     of_areas: bool = False  # the areas of the cortex, from the map in the lab's private settings
 
     def rois(self) -> template.Template:
@@ -40,7 +43,20 @@ class Choice:
 
 
 def ready() -> list[Choice]:
-    return [Choice(title, file) for title, file in recipe.ready().items()] + ([Choice(AREAS, of_areas=True)] if has_areas() else [])
+    """Those with a network first."""
+    out = [Choice(title, file, trained=(network := _with_pyris(file)) is not None, network=network) for title, file in recipe.ready().items()]
+    return sorted(out, key=lambda c: not c.trained) + ([Choice(AREAS, of_areas=True)] if has_areas() else [])
+
+
+def _with_pyris(file: Path) -> Path | None:
+    """The network that comes with pyRIS for this template that comes with it."""
+    network = networks.MODELS / "widefield" / f"{file.stem}.onnx"
+    return network if file.parent == REPO_ROOT / recipe.FOLDER and network.is_file() else None
+
+
+def _for_the_same(rois: template.Template) -> Path | None:
+    """The network that comes with pyRIS, if it is for these ROIs."""
+    return next((c.network for c in ready() if c.network and c.rois().shapes == rois.shapes), None)
 
 
 def has_areas() -> bool:
@@ -57,7 +73,11 @@ def _areas() -> template.Template:
 def of_lab(folder, here=networks.COPIES) -> list[Choice]:
     """Those of its quests, first the ones that have a network. OSError: the shared folder does not answer, so never in the thread of a window."""
     quests = [q for q in own.all_of(folder)[0].values() if q.kind == "place" and q.template]
-    out = [Choice(q.title, quest=q, trained=bool(networks.newest(folder, q.game) or networks.at_hand(here, q.game))) for q in quests]
+    out = []
+    for q in quests:
+        its_own = bool(networks.newest(folder, q.game) or networks.at_hand(here, q.game))
+        network = None if its_own else _for_the_same(q.rois)
+        out.append(Choice(q.title, quest=q, trained=its_own or network is not None, network=network))
     return sorted(out, key=lambda c: (not c.trained, c.title.lower()))
 
 
@@ -73,7 +93,7 @@ def _network(folder, game: str, stop, here):
 
 def find(image: np.ndarray, choice: Choice, folder, stop=lambda: False, here=networks.COPIES) -> placing.Found:
     """image: the mean of the recording. The place is given in its pixels, counted from the corner of the first one. Stopped, or RuntimeError: there is no network that can be used."""
-    file = _network(folder, choice.quest.game, stop, here) if choice.quest else None
+    file = (_network(folder, choice.quest.game, stop, here) if choice.quest else None) or choice.network
     if file is None:
         raise RuntimeError("There is no network for this template yet. Place it by hand")
     if stop():

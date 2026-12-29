@@ -275,6 +275,7 @@ def _set(file, values: str, samples: int = 500):
 
 @pytest.mark.parametrize("name", ["../{}", "{far}", "\\\\server\\share\\{}", "C:\\{}"])
 def test_eeglab_reads_only_what_is_beside_it(tmp_path, name):
+    pytest.importorskip("mne", reason="uv sync --extra human-fmri-eeg")
     from pyris.engine.human.eeg import Eeg
     far = tmp_path / "a.fdt"
     np.full((500, 2), 7, "<f4").tofile(far)
@@ -287,7 +288,7 @@ def test_eeglab_reads_only_what_is_beside_it(tmp_path, name):
 
 
 def test_the_parts_of_a_fif_are_beside_it_and_not_in_a_circle(tmp_path):
-    import mne
+    mne = pytest.importorskip("mne", reason="uv sync --extra human-fmri-eeg")
 
     from pyris.engine.human.eeg import Eeg
     raw = mne.io.RawArray(np.random.default_rng(1).normal(0, 1e-5, (2, 400_000)), mne.create_info(["Cz", "Pz"], 250.0, "eeg"), verbose="ERROR")
@@ -308,6 +309,7 @@ def test_the_parts_of_a_fif_are_beside_it_and_not_in_a_circle(tmp_path):
 
 
 def test_a_new_matlab_file_of_eeglab(tmp_path):
+    pytest.importorskip("mne", reason="uv sync --extra human-fmri-eeg")
     from pyris.engine.human.eeg import check
     with h5py.File(tmp_path / "x.set", "w") as f:
         f["EEG"] = h5py.ExternalLink("../far.h5", "/EEG")

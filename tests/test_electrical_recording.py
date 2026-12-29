@@ -72,8 +72,8 @@ def test_every_site_gets_its_pulses_and_the_others_go_on_recording(make, tmp_pat
     on = np.array([int(r["on_sample"]) for r in dbs])
     assert set(np.diff(on[:65])) == set(np.diff(on[65:])) == {231}
     on_pair = np.array([int(r["on_sample"]) for r in pair])
-    assert told_how_late(e, "starts", [on[0] - 6000, on[65] - 30000, on_pair[0] - 15000])
-    assert (on_pair - on_pair[0]).tolist() == [30000 * b + 300 * k for b in range(3) for k in range(3)]
+    assert told_how_late(e, "starts", [on[0] - 6000, on[65] - 30000, *(on_pair[::3] - 15000 - 30000 * np.arange(3))])  # the program starts each burst
+    assert (np.diff(on_pair.reshape(3, 3)) == 300).all()
     assert {int(r["off_sample"]) - int(r["on_sample"]) for r in pair} == {15}
     r = oefile.read(tmp_path / "raw" / "S1-T1_LFP")
     first = round(0.5 * 30000)  # the start trigger in the file
