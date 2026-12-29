@@ -329,7 +329,7 @@ class LaserPanel(theme.Panel):
         self.power.setEnabled(power.connected and percent is not None)
         if not in_use(self.power):
             show_value(self.power, percent or 0.0)
-        self.power._box.setSpecialValueText("Not known" if percent is None else "")  # instead of 0 %
+        self.power._box.setVisible(percent is not None)  # it would say 0 %
         if self.steps is not None:
             self._show_steps(power)
         mw, nj = self.engine.power_mw(percent), self.engine.pulse_nj(percent)
