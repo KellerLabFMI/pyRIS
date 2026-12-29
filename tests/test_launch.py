@@ -173,12 +173,39 @@ def test_changes_on_this_computer_stay(pc):
     assert (pc.root / "code.py").read_text() == "mine" and pc.at() == pc.first
 
 
-def test_own_commits_and_other_branches_stay(pc):
+def test_from_a_branch_of_github_back_to_the_usual_one(pc):
+    git(pc.server, "checkout", "-b", "trial")
+    tried = commit(pc.server, code__py="tried")
+    git(pc.server, "checkout", "master")
+    new, lab = commit(pc.server, other__py="2"), commit(pc.lab_server, a__txt="2")
+    git(pc.root, "fetch", "origin")
+    git(pc.root, "checkout", "--no-track", "-b", "my-trial", "origin/trial")
+    git(pc.lab, "checkout", "-b", "old")
+    pc.fails = True
+    assert "no network" in launch.update()[1] and pc.at() == tried and git(pc.root, "rev-parse", "--abbrev-ref", "HEAD") == "my-trial"
+    pc.fails = False
+    kind, words = launch.update()
+    assert kind == "ok" and "It was on the branch my-trial" in words
+    assert (pc.at(), pc.at(pc.lab)) == (new, lab) and git(pc.root, "rev-parse", "--abbrev-ref", "HEAD") == "master"
+    assert git(pc.root, "rev-parse", "my-trial") == tried  # it can be looked at again
+    git(pc.root, "pull", "--ff-only")
+    assert launch.update()[1].startswith("pyRIS is up to date") and "branch" not in launch.update()[1]
+
+
+def test_a_branch_without_anything_new(pc):
+    git(pc.root, "checkout", "-b", "trial")
+    kind, words = launch.update()
+    assert kind == "ok" and "branch trial" in words and pc.at() == pc.first and git(pc.root, "rev-parse", "--abbrev-ref", "HEAD") == "master"
+
+
+def test_own_commits_stay(pc):
     commit(pc.server, code__py="2")
     own = commit(pc.root, other__py="mine")
     assert "only on this computer" in launch.update()[1] and pc.at() == own
     git(pc.root, "checkout", "-b", "trial")
-    assert "branch trial" in launch.update()[1] and pc.at() == own
+    assert "branch trial, with commits" in launch.update()[1] and pc.at() == own
+    git(pc.root, "checkout", "-b", "from-github", "origin/master")
+    assert "commits in its master" in launch.update()[1] and git(pc.root, "rev-parse", "--abbrev-ref", "HEAD") == "from-github"
     git(pc.root, "checkout", "--detach", pc.first)
     assert "a certain version was chosen" in launch.update()[1] and pc.at() == pc.first
     assert not pc.synced

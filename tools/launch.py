@@ -10,8 +10,8 @@
 pyRIS.bat has a single line, because Windows goes on reading a .bat file while it runs, and the update may have changed it by then.
 
 pyRIS starts in any case. Without a network, or if anything goes wrong here, it is the installed version, and the start window says why. Nothing is updated while
-a pyRIS is open or something is recorded on this computer, and nothing that was changed by hand is touched: only a clone on master (or main) without changes
-is moved, and only forward. If the packages of the new version cannot be installed, the version before is put back.
+a pyRIS is open or something is recorded on this computer, and nothing that was changed by hand is touched: only a clone without changes
+is moved, and only forward. One that is on another branch, from a test for example, goes back to master; the branch stays in it. To start a branch: --no-update. If the packages of the new version cannot be installed, the version before is put back.
 
 The packages are installed with the extras (pyproject.toml) that this computer has already. A lab chooses in its lab-config whether the update is made
 always, after a question or never: update_at_start in rigs/lab.yaml.
@@ -181,9 +181,8 @@ def fetch(folder: Path) -> str:
     """Get what is new, without using it yet. The commit that is the newest."""
     if git(folder, "status", "--porcelain", "--untracked-files=no"):
         raise Failed("files in it were changed on this computer")
-    branch = git(folder, "rev-parse", "--abbrev-ref", "HEAD")
-    if branch not in BRANCHES:
-        raise Failed("a certain version was chosen on this computer" if branch == "HEAD" else f"it is on the branch {branch}")
+    if git(folder, "rev-parse", "--abbrev-ref", "HEAD") == "HEAD":
+        raise Failed("a certain version was chosen on this computer")
     git(folder, "fetch", "--quiet", "--no-tags", "origin", "HEAD", seconds=FETCH_S)  # the usual branch there, whatever it is called
     return git(folder, "rev-parse", "FETCH_HEAD")
 
@@ -192,7 +191,21 @@ def is_new(folder: Path, newest: str) -> int:
     return int(git(folder, "rev-list", "--count", f"HEAD..{newest}"))
 
 
+def other_branch(folder: Path) -> str:
+    """The branch that the clone is on, or an empty text if it is the usual one."""
+    branch = git(folder, "rev-parse", "--abbrev-ref", "HEAD")
+    return "" if branch in BRANCHES else branch
+
+
 def forward(folder: Path, newest: str) -> None:
+    if branch := other_branch(folder):
+        if int(git(folder, "rev-list", "--count", "HEAD", "--not", "--remotes", newest)):
+            raise Failed(f"it is on the branch {branch}, with commits that are only on this computer")
+        usual = next((b for b in BRANCHES if git(folder, "branch", "--list", b)), BRANCHES[0])
+        if git(folder, "branch", "--list", usual) and int(git(folder, "rev-list", "--count", usual, "--not", newest)):
+            raise Failed(f"there are commits in its {usual} that are only on this computer")
+        git(folder, "checkout", "--quiet", "--no-track", "-B", usual, newest)
+        return
     try:
         git(folder, "merge", "--ff-only", "--quiet", newest)
     except Failed as error:
@@ -213,12 +226,12 @@ def _unfinished() -> Path:
 
 def update_pyris(newest: str) -> bool:
     """To this commit, with its packages. True: something is new. Failed: all is as it was."""
-    note = _unfinished()
+    note, branch = _unfinished(), other_branch(ROOT)
     try:
         kept = set(json.loads(note.read_text(encoding="utf-8")))
     except (OSError, ValueError, TypeError):
         kept = None
-    if not is_new(ROOT, newest) and kept is None:
+    if not is_new(ROOT, newest) and not branch and kept is None:
         return False
     before, there = git(ROOT, "rev-parse", "HEAD"), installed()
     old = extras(there) | (kept or set())
@@ -232,7 +245,7 @@ def update_pyris(newest: str) -> bool:
     try:
         sync(old & set(names) | extras(there))  # the second: those that have another name now
     except (Failed, KeyboardInterrupt) as error:
-        git(ROOT, "reset", "--keep", before)
+        git(ROOT, *(("checkout", "--quiet", branch) if branch else ("reset", "--keep", before)))
         sync(old, offline=True)  # Failed: the note stays, and the next start tries again
         note.unlink()
         raise Failed(f"its packages could not be installed: {error or 'it was stopped'}") from None
@@ -250,30 +263,36 @@ def update(ask=input) -> tuple[str, str]:
     if not find_git():
         return "warning", "pyRIS and lab-config were not updated: Git was not found on this computer. Is Git for Windows installed?"
     print("Looking for a new version of pyRIS and lab-config ...", flush=True)
-    problems, lab = [], lab_config()
+    problems, back, lab = [], "", lab_config()
     with ThreadPoolExecutor(2) as both:
         new = both.submit(fetch, ROOT)
         new_lab = both.submit(fetch, lab) if (lab / ".git").exists() else None
     if new_lab:
         try:
-            forward(lab, new_lab.result())
+            newest_lab, branch = new_lab.result(), other_branch(lab)
+            forward(lab, newest_lab)
+            if branch:
+                back += f"\nlab-config was on the branch {branch}, and is back on the usual one."
         except Failed as error:
             problems.append(f"lab-config was not updated: {error}.")
     done = False
     try:
         newest = new.result()
-        n = is_new(ROOT, newest)
-        if n and how == "ask" and not _yes(ask, f"There is a new version of pyRIS ({n} changes). Update now? [Y/n] "):
-            problems.append("There is a new version of pyRIS, which was not wanted now.")
+        n, branch = is_new(ROOT, newest), other_branch(ROOT)
+        on = f"pyRIS is on the branch {branch}. " if branch else ""
+        if (n or branch) and how == "ask" and not _yes(ask, f"{on}There is a new version of pyRIS ({n} changes). Update now? [Y/n] "):
+            problems.append(f"{on}There is a new version of pyRIS, which was not wanted now.")
         else:
-            if n:
+            if n or branch:
                 print("Updating pyRIS ...", flush=True)
             done = update_pyris(newest)
+            if branch:
+                back = f"\nIt was on the branch {branch}, and is back on the usual one." + back
     except Failed as error:
         problems.append(f"pyRIS was not updated: {error}.")
     if problems:
-        return "warning", "\n".join([*problems, f"Version in use: {version()}."])
-    return "ok", f"pyRIS {'was updated' if done else 'is up to date'}: version of {version()}."
+        return "warning", "\n".join([*problems, f"Version in use: {version()}."]) + back
+    return "ok", f"pyRIS {'was updated' if done else 'is up to date'}: version of {version()}.{back}"
 
 
 def _yes(ask, question: str) -> bool:
