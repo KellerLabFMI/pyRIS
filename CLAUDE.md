@@ -1,6 +1,7 @@
 # pyRIS
 
-Acquisition software for all imaging setups of the lab (repository KellerLabFMI/pyRIS, package `pyris`). The widefield,
+Acquisition software for neural and behaviour recordings, for any lab (repository KellerLabFMI/pyRIS, package `pyris`). It began in the
+Keller lab, whose own setups are in `keller-lab-setups/`; see "For our lab or for everybody". The widefield,
 the two-photon and the fiber photometry engine work with simulated devices (`keller-lab-setups/rigs/*/TODO.md`).
 Design and decisions: `docs/specification.md`. Read the relevant section before changing a module.
 
@@ -46,6 +47,30 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
 - All of pyRIS is under the GPL, version 3 only; files need no note about it. A file with code from elsewhere (Open Ephys, for example) names the
   project, the file, its copyright and its licence at its top, and keeps the notice that its licence asks for. Only code whose licence fits the
   GPL-3.0 may be taken over; the maker's libraries of a device are installed, never copied into git.
+
+## For our lab or for everybody
+
+pyRIS is used by other labs too. Decide this for every change, before writing code and again before a merge, also when the request
+only speaks of our lab. The pull request says which it is.
+
+| The change | Where it goes |
+|---|---|
+| Is only about a setup of the Keller lab: its devices, wiring, start values, names, to-do list | `keller-lab-setups/`, not the program |
+| Has something private in it | The private part goes to the lab's private repository (see "Nothing private" above), the rest where this table puts it |
+| Could be useful to other labs or users: a function, a device, a page, a correction | The program, done properly: no name, value or habit of our lab in the code, a setting for what differs between labs, tests, and its page in `docs/` |
+
+One request can be several of these: divide it. If you are not sure whether others could use it, treat it as useful to others.
+
+- **What our lab decides for itself does not take anything away from others.** If our lab does not want a function, or wants it to work in
+  another way, that becomes a setting; the function stays, with its tests and its page in `docs/`. That setting is off by default.
+  Our choice is entered for our setups only: in the `rig.yaml` of a setup in `keller-lab-setups/`, or, for all setups at once, in
+  `pyris/rigs/lab.yaml` of the lab's private repository.
+- Example: our lab does not want a PIN for user profiles. Right: a setting for it, off by default, which another lab can switch on.
+  Wrong: taking the PIN out of pyRIS.
+- "Remove this" from somebody in our lab means: off for us. Take a function out for everybody only if the user says so in clear words after
+  you have named the choice of a setting, and list it under "Removed for everybody" in the pull request.
+- This does not hold for safeguards and for the rule that raw data come first: no setting switches those off for the convenience of one
+  lab. It also does not ask you to keep faulty code, or old names and formats of pyRIS itself.
 
 ## Working in parallel
 

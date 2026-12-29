@@ -2,6 +2,16 @@
 
 Closes #
 
+## For whom
+
+See "For our lab or for everybody" in CLAUDE.md.
+
+- [ ] What only concerns setups of the Keller lab is in `keller-lab-setups/`, and nothing private is in this pull request
+- [ ] What other labs could use is in the program, without anything specific to our lab
+- [ ] No function was taken away because our lab does not use it: it is a setting instead
+
+Removed for everybody (what, and why; "nothing" if so):
+
 ## Tests
 
 No merge before all of this is true (CLAUDE.md, "Working in parallel"):
