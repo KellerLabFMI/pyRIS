@@ -57,6 +57,7 @@ class Writer(threading.Thread):
         goes on ("goes_on"). The writer asks if it knows nothing, and if no answer comes it goes on in the same file and says so."""
         super().__init__(name="writer", daemon=True)
         self.plan, self.tell, self.sizes = plan, tell, list(sizes)
+        self.changed = 0  # files that have begun after the first one
         self.unit, self._said = 0, None  # which of the sizes is being written; what the engine said about the next one
         self.q, self.parts, self.ending = queue.Queue(), queue.Queue(), threading.Event()
         self.error, self.written, self.max_waiting = "", 0, 0
@@ -239,6 +240,7 @@ class Writer(threading.Thread):
                             files.append(self._insist(partial(BinWriter, path, self.plan.shape), Path(path).parent))
                             write_ini(ini["path"], ini["values"], self._insist)
                     is_open = True
+                    self.changed = part["index"]
                     self.tell("part_started", {"index": part["index"]})
                 blank = frame is None
                 if blank:
@@ -537,6 +539,7 @@ class Run:
         self.changes = np.cumsum(job["sizes"])[:-1].tolist() if job.get("restarts") and self.writer else []  # the frames with which the next files begin
         if self.changes:
             self.writer.WAIT_S = 0  # what is not known when a file ends comes too late: the scan went on
+        self.gap_s, self.blinked = float(job.get("gap_ms") or 0) / 1000, 0  # the scan goes on, and the shutter line drops for so long; files for which it did
         self.first = 0  # the frame with which this scan began
         self.begins_at, self.tried, self.start_s = None, False, 0.0  # when the next scan begins; whether that failed once; from the start to the first line
         self.origin = 0  # the round with which the first segment began
@@ -644,6 +647,18 @@ class Run:
             if self.unit in self.known:
                 return end
         return None
+
+    def _blink(self) -> None:
+        """The files have changed: the start signal of the others drops for a moment. The frames wait in the digitizer meanwhile."""
+        self.blinked, frames = self.writer.changed, self.plan.layers * self.plan.frame_average
+        first, begin = self.scanned + self.digitizer.waiting(), time.monotonic()
+        try:
+            self.scanner.blink(self.gap_s)
+        except Exception as error:
+            self.scanner.set_shutter(True)  # if this fails too, all that follows would be dark
+            self.tell("note", f"The start signal for the auxiliary recorder may not have dropped between two files: {error}")
+        last = first + math.ceil((time.monotonic() - begin) * self.plan.scan_rate_hz)
+        self.tell("blinked", {"run": self.job["run"], "index": self.blinked, "rounds": [first // frames, last // frames]})
 
     def _pause(self, end: int) -> None:
         """Between two files. The resonant scanner stays on."""
@@ -772,6 +787,8 @@ class Run:
                     break
             if self.grab is not None:
                 self._take(scan, self.averager.lines(scanned))
+            if self.gap_s and self.writer.changed > self.blinked and not self.ended:
+                self._blink()
         elif time.monotonic() - self._last > self.no_frames_s:
             error = RuntimeError((NO_SAMPLES if self.rests else NO_IMAGE).format(self.no_frames_s))
             if not self.first or self.next > self.first:

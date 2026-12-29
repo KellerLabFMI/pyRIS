@@ -694,6 +694,8 @@ class AuxRecEngine(StartsUp):
         def tell_number():  # so that the process can go on without this program
             f.look.done.wait()
             self.board.tell("number", told["base"], f.look.number)
+            if f.look.movements:
+                self.board.tell("images", told["base"], f.look.movements)
             if self.follower.newest is f.look:
                 self.board.tell("rises", told["base"], self.follower.state())
         threading.Thread(target=tell_number, name="stack ID for the process", daemon=True).start()

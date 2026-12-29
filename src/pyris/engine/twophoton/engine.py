@@ -1379,16 +1379,20 @@ class TwoPhotonEngine(StartsUp):
             if plan.pulses is not None:  # first: no stack ID is used up if the laser does not answer
                 plan.pulses = self._arm_opto(plan.pulses)
             names = stackid.in_time(lambda: self._new_files(cfg, saved, stack), meanwhile=self.meanwhile)
-            self.told = led is not None or self._tell_auxiliary(cfg, names["base"], [names["stack"]])
+            files = self.restarts(cfg, plan) and bool(saved) and led is None  # each has an auxiliary file, with a pause of the scan or without
+            goes_on = files and self.blinks(cfg, scan)
+            movements = [sum(plan.files[:i]) * scan.layers * scan.frame_average for i in range(len(plan.files))] if goes_on else None
+            self.told = led is not None or self._tell_auxiliary(cfg, names["base"], [names["stack"]], movements)
             if place:
                 place = {**place, "first_stack_id": place["first_stack_id"] or names["stack"]}
             job = self._begin(scan, "record", plan=plan, cfg=cfg, channels=saved, notes=notes, parts=[], started=time.time(), changes=[], pulses=plan.pulses,
                               opto_plan=copy.deepcopy(self.opto_plan if opto is None else opto), place=place, led=led, given=stack is not None, reserve=None, units=0, wanted=None,
                               session=dict(self.session), at_start=self._settings_now(), segments_done=0, rounds_at=[], writing=threading.Lock(),
-                              restarts=self.restarts(cfg, plan) and bool(saved) and led is None)
+                              restarts=files and not goes_on, movements=movements)
             job["saved_later"] = SavedLater(lambda part: self._save_part(job, part, ended=False), lambda text: self._msg(text, "WARN"))
             part = self._add_part(job, names)
             start = {"run": job["run"], "plan": scan, "pulses": plan.pulses, "rounds": plan.rounds, "sizes": [n * scan.layers for n in plan.files], "restarts": job["restarts"],
+                     "gap_ms": float(cfg["scanner"]["file_gap_ms"]) if goes_on else 0.0,
                      "timing": self._timing(), "details": self._wants_details(job),
                      "line_offset": self.cfg["acquisition"]["line_offset"], "part": self._part_spec(job, part),
                      "display": self._display(True, **self._traced(scan))}
@@ -1557,9 +1561,9 @@ class TwoPhotonEngine(StartsUp):
             return None  # made with the first recording; on a real setup a missing folder is a file server that cannot be reached
         return stackid.read_current(file)
 
-    def _tell_auxiliary(self, cfg, recording, stack_ids) -> bool:
+    def _tell_auxiliary(self, cfg, recording, stack_ids, movements=None) -> bool:
         try:
-            stackid.write_current(self._follower_file(cfg), recording, rig_name(cfg), stack_ids)
+            stackid.write_current(self._follower_file(cfg), recording, rig_name(cfg), stack_ids, movements=movements)
         except OSError as error:  # the recording does not depend on it
             self._msg(f"The stack ID could not be written for the auxiliary program: {error}", "WARN")
             return False
@@ -1570,6 +1574,15 @@ class TwoPhotonEngine(StartsUp):
         z series, and not with pulses or lifetimes, which are counted from the start of the scan."""
         return bool(cfg["scanner"]["restart_for_each_file"] and not plan.uses_z and len(plan.files) > 1 and plan.pulses is None
                     and not (self.flim and self.flim.record and self.flim.connected))
+
+    @staticmethod
+    def blinks(cfg, scan) -> bool:
+        """Does the scan go on between such files, while the shutter line drops for a moment (scanner.file_gap_ms)? With a resonant mirror only: with others the
+        first image is not the first movement of the galvo."""
+        gap = float(cfg["scanner"]["file_gap_ms"])
+        if not 0 <= gap < 1000:
+            raise ValueError("scanner.file_gap_ms has to be 0, or less than 1000: after a second the auxiliary recorder takes the recording for over.")
+        return gap > 0 and scan.mirrors == RESONANT
 
     def _add_part(self, job, names) -> dict:
         i, files = len(job["parts"]), job["plan"].files
@@ -1714,7 +1727,7 @@ class TwoPhotonEngine(StartsUp):
             self.commands.put(("part", self._part_spec(job, part)))
             if not job["led"] and not job["restarts"]:  # else once the shutter is closed: see "between"
                 numbers = [p["names"]["stack"] for p in job["parts"]]
-                threading.Thread(target=self._tell_auxiliary, args=(job["cfg"], job["parts"][0]["names"]["base"], numbers),
+                threading.Thread(target=self._tell_auxiliary, args=(job["cfg"], job["parts"][0]["names"]["base"], numbers, job["movements"]),
                                  name="tell the stack IDs", daemon=True).start()
         elif job["wanted"] and (job["stop"].is_set() or time.monotonic() - job["wanted"] > self.LATE_S):
             self._stay_in_file(job)
@@ -1825,7 +1838,9 @@ class TwoPhotonEngine(StartsUp):
             "duration_s": round(part["rounds"] / scan.rate_hz, 6), "frames_per_channel": part["rounds"],
             "recording": {"file": part["index"] + 1, "of": len(plan.files), "first_stack_id": job["parts"][0]["names"]["stack"],
                           "first_frame": part["first"], "frames_per_channel": plan.rounds, "scan_of_its_own": job["restarts"],
-                          "dark_at_start": part.get("dark", 0)},  # frames that began before the shutter was open
+                          "dark_at_start": part.get("dark", 0),  # frames that began before the shutter was open
+                          # first and last one, from 0, during which it was closed for a moment as a signal (scanner.file_gap_ms). The blade can take a little longer
+                          **({"dark_images": part["blinked"]} if "blinked" in part else {})},
             "fpga": self._fpga(cfg),
             "location": job["place"],  # one of several, see tour.py
             "acquisition": plan.kind, "scan": {**scan.to_dict(), "line_offset": cfg["acquisition"]["line_offset"]}, "um_per_px": self.finder.um_per_px() or cfg["scan"]["um_per_px"],
@@ -2066,6 +2081,11 @@ class TwoPhotonEngine(StartsUp):
         elif kind == "between" and job is not None and data["run"] == job["run"]:
             names = next(p["names"] for p in job["parts"] if p["unit"] == data["unit"])  # for those who record along a recording of its own
             threading.Thread(target=self._tell_auxiliary, args=(job["cfg"], names["base"], [names["stack"]]), name="tell the stack ID", daemon=True).start()
+        elif kind == "blinked" and job is not None and data["run"] == job["run"]:
+            part = job["parts"][data["index"]]
+            part["blinked"] = [n - part["first"] for n in data["rounds"]]
+            self._msg("{}: images {} to {} are dark, the shutter was closed as the signal for a new auxiliary file".format(
+                part["names"]["base"], *(n + 1 for n in part["blinked"])))
         elif kind == "light" and job is not None and data["run"] == job["run"]:
             for part in job.get("parts", []):
                 if part["unit"] == data["unit"]:

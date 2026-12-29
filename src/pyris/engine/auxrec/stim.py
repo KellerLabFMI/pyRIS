@@ -40,6 +40,7 @@ from .sound_out import split_output
 
 TEST = "by hand"  # name of what is on call for the panel Test outputs
 NO_RECORDER_HZ = 100  # of what is shown while the recorder does not listen
+DROP_S = 0.05  # the start signal is low for a moment only: between two files of a recording. For triggers and other programs the recording goes on
 LONGEST_S = 4 * 3600.0  # the boards count their samples up to 2 ** 32: 6 h at the 200 kHz of the sound card
 
 
@@ -471,7 +472,11 @@ class AuxStim(StimControl):
     def recording_since(self) -> int | None:
         """The sample with the start trigger of the recording that runs now; None: none runs."""
         run = self.run
-        return run.rises[0] if run is not None and self.high else None
+        return run.rises[0] if run is not None and self._runs() else None
+
+    def _runs(self) -> bool:
+        """Also while the signal drops between two files, however the blocks of samples fall."""
+        return bool(self.high) or self.high is False and self._seen - self._fell <= round(DROP_S * self._input_rate)
 
     # ------------------------------------------------------------------ the start trigger, in the reading thread
     def _forget_signal(self) -> None:
@@ -563,7 +568,7 @@ class AuxStim(StimControl):
     def _since(self, key) -> int | None:
         """The start of the recording in which this module can give something now."""
         run = self.run
-        return run.rises[0] if run is not None and run.played is None and key in run.on_call and self.high else None
+        return run.rises[0] if run is not None and run.played is None and key in run.on_call and self._runs() else None
 
     def _give(self, key, sample, seconds) -> bool:
         """The trigger of this module came, so many s after the start of the recording. Also in the thread of a script."""

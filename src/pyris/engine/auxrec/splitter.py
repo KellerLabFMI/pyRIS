@@ -4,6 +4,8 @@ A recording begins `pre` samples before the trigger channel goes high and ends `
 Every rise is a recording of its own. If the signal rises again within the `post` samples, both get all their samples: the
 last ones of one recording are then also the first ones of the next. Between two files of the same recording (`follows`) nothing is
 missing, however few samples are wanted before and after.
+
+If the main program goes on scanning between two files, the next one begins with the first image of its file, not `pre` samples before the rise: see movements.py.
 """
 
 from __future__ import annotations
@@ -12,6 +14,8 @@ from collections import deque
 from dataclasses import dataclass, field
 
 import numpy as np
+
+from .movements import CannotCount, Movements
 
 
 @dataclass(eq=False)
@@ -23,11 +27,18 @@ class Part:
     fall: int | None = None
     end: int | None = None  # first sample that does not belong to it any more
     next: int = field(default=0)  # next sample to give out
+    counted: bool = False  # it begins with the first image of a file of the main program
+    why: str = ""  # it should, but does not
 
 
 class Splitter:
-    def __init__(self, trigger: int, threshold: float, pre: int, post: int, gap: int):
-        """All times in samples. gap: a rise so soon after the last fall `follows`."""
+    COUNTS_S = 5.0  # so late the signal may say that there is a new file of images
+
+    def __init__(self, trigger: int, threshold: float, pre: int, post: int, gap: int, galvo: int | None = None, rate: float = 0.0):
+        """All times in samples. gap: a rise so soon after the last fall `follows`. galvo: the channel with the frame galvo, sampled with this rate."""
+        self.galvo, self.rate = galvo, rate
+        self._moves: Movements | None = None  # of the recording that runs
+        self._moves_of: Part | None = None
         self.trigger, self.threshold = trigger, threshold
         self.pre, self.post = pre, post  # may be changed at any time
         self.gap = gap
@@ -53,6 +64,8 @@ class Splitter:
             self._high = bool(level[0])
             if self._high:
                 self._start(out, 0, first, whole=False)
+        if self._moves is not None:
+            self._moves.feed(self.pos, block[:, self.galvo])
         before = np.concatenate([[self._high], level[:-1]])
         for i in np.flatnonzero(level != before):
             at = self.pos + int(i)
@@ -76,6 +89,10 @@ class Splitter:
         needed = self.pos - self.pre
         if self._fall is not None and self.pos - self._fall <= self.gap:  # the next file may still come
             needed = min(needed, self._ended)
+        elif self._moves is not None and not self.open:  # the recording is over
+            self._moves = self._moves_of = None
+        if self._moves is not None and self._moves.plan:
+            needed = min(needed, self.pos - round(self.COUNTS_S * self.rate))
         while self._kept and self._kept[0][0] + len(self._kept[0][1]) <= needed:
             self._kept.popleft()
         return out
@@ -101,5 +118,45 @@ class Splitter:
         follows = self._fall is not None and at - self._fall <= self.gap
         begin = max(first, min(at - self.pre, self._ended) if follows else at - self.pre)
         part = Part(rise=at, first=begin, next=begin, follows=follows, whole=whole)
+        if self.galvo is not None:
+            self._count(part, first)
         self.open.append(part)
         out.append(("start", part))
+
+    # ---- files that begin with an image (movements.py)
+    def images(self, rise: int, plan: list[int]) -> None:
+        """What the main program says about the recording to which the file with this rise belongs: with how many movements of the galvo each file begins."""
+        if self._moves is not None and self._moves_of is not None and self._moves_of.rise == rise:
+            self._moves.plan = list(plan)
+
+    def _count(self, part: Part, first: int) -> None:
+        """first: the first sample that is there."""
+        old = self._moves
+        if part.follows and old is not None and old.plan:
+            try:
+                sample, before, low = old.next_file()
+                sample = self._exactly(sample, old.step, low)
+                if not first <= sample <= part.rise:
+                    raise CannotCount("the signal came too late")
+                part.first = part.next = sample
+                part.counted = True
+                self._moves, self._moves_of = old.after(sample, before, old.plan), part
+                return
+            except CannotCount as error:
+                part.why = str(error)
+        # also after a count that failed: the next file is not counted from here, but refused, because the galvo is not at rest
+        self._moves, self._moves_of = Movements(self.rate), part
+        if part.follows and old is not None:
+            self._moves.plan = old.plan
+        for at, b in self._kept:
+            if at + len(b) > part.first:
+                self._moves.feed(max(at, part.first), b[max(0, part.first - at):, self.galvo])
+
+    def _exactly(self, sample: int, step: int, low: float) -> int:
+        """The first of the samples between two that were counted."""
+        while step > 1 and (v := self._volt(sample - 1)) is not None and v < low:
+            sample, step = sample - 1, step - 1
+        return sample
+
+    def _volt(self, sample: int) -> float | None:
+        return next((float(b[sample - at, self.galvo]) for at, b in self._kept if at <= sample < at + len(b)), None)

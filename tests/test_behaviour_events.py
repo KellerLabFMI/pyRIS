@@ -71,6 +71,22 @@ def test_a_puff_when_a_trace_goes_up_only_in_a_recording(quiet, tmp_path):
     assert v.save_part(v.journal, tmp_path / "S2", 1200, 9000, 1700, RATE) and "0.0000" in (tmp_path / "S2_events.csv").read_text(encoding="utf-8")  # its own start trigger
 
 
+def test_the_drop_between_two_files_does_not_end_the_recording(quiet):
+    """Blocks that end while the start signal is low for 10 ms."""
+    v = ready(quiet)
+    v.arm("puff")
+    told, feed = [], v.feed
+    v.feed = lambda block, rate, since: (told.append(since), feed(block, rate, since))
+    play(quiet, np.concatenate([np.ones(1000), np.zeros(10), np.ones(990)]), [500, 1002, 1500])
+    assert set(told) == {10}, "one start for both files, and never none"
+    assert given(v, 3) == [("Air puff", 20.0, 0.5), ("Air puff", 20.0, 1.002), ("Air puff", 20.0, 1.5)] and v.counts["puff"] == 3
+    play(quiet, np.zeros(1500), [200, 1200])
+    assert told[-1] is None and len(v.journal.given) == 3, "nothing after the end of the recording"
+    play(quiet, np.ones(500), [100])
+    assert told[-1] == 3510 and given(v, 4)[3] == ("Air puff", 20.0, 0.1), "a new recording"
+    until(lambda: v.counts["puff"] == 1)
+
+
 def test_water_at_fixed_times_and_a_puff_by_a_script(quiet, tmp_path):
     v = ready(quiet, "water_a", "Dev1/ctr1", 40.0, starts=RECORDING, after_s=0.5, gap_s=1.0, most=2)
     text = "def trigger(Perturbation, new):\n    return Perturbation[-new:].max() > 1\n"

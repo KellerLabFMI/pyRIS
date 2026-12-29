@@ -143,7 +143,7 @@ class Follower:
                 r.blind, r.unsure, r.rises, look.index = "", "", len(ids), len(ids) - 1  # from here on they are known
             if look.index >= len(ids):
                 return None, "the main program has not written the stack ID of this file"
-            look.first = int(ids[0])
+            look.first, look.movements = int(ids[0]), [int(n) for n in told.get("movements") or ()]
             return int(ids[look.index]), ""
 
 
@@ -156,6 +156,7 @@ class Lookup:
         self.before, recording.there = recording.there, None  # numbers after the rise before this one
         self.number: int | None = None
         self.first: int | None = None  # of the first file of this recording
+        self.movements: list[int] = []  # of the frame galvo before each file of the main program, if it goes on scanning between them
         self.why = ""
         self.fell = threading.Event()  # to be set when the signal has fallen
         self.done = threading.Event()

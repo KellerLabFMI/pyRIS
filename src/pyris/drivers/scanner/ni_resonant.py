@@ -644,6 +644,14 @@ class NiResonant(Scanner):
             time.sleep(float(self.s["shutter_open_ms"]) / 1000)
         self.is_open = bool(is_open)
 
+    def blink(self, seconds):
+        """Without waiting for the blade: it is open again as soon as it can."""
+        try:
+            self._blade(False)
+            time.sleep(seconds)
+        finally:
+            self._blade(True)
+
     def stop(self):
         try:
             self._stop_light()
