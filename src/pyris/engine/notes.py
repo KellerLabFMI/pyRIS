@@ -31,6 +31,7 @@ from .config import REPO_ROOT, private_file, read_yaml, resolve_path, rig_name
 from .endings import format_of
 from .linked import from_outside
 from .savefile import write_bytes, write_text
+from .server import help_for
 from .stackid import PER_FOLDER
 from .users import LAB_FILE
 
@@ -214,7 +215,7 @@ class Notes:
             except OSError as error:
                 if not self._told:
                     self._told = True
-                    self.say(f"The folder for the notes about recordings cannot be reached. They wait on this computer: {error}", "WARN")
+                    self.say(f"The folder for the notes about recordings cannot be reached. They wait on this computer: {error}{help_for(top)}", "WARN")
                 return self.AGAIN_S
             self._told = False
             path.unlink(missing_ok=True)

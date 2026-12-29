@@ -13,6 +13,7 @@ rig:
 hardware:
   analog_in: ni
   pulse_out: ni  # stimulation lines, on the same board; touched only when a module of the Stim page is armed
+  sound_out: none  # no sound card: TODO.md
   opto: true  # the line of the opto laser of rig4-2p is on this computer
 
 vr_controller_file: data/vr_controller.json  # of the VR controller (vrcontrol/rig.yaml), which runs on this computer from the same folder
@@ -60,8 +61,6 @@ stim_lines:
   photoconversion: {trigger: Dev2/port0/line7}  # ccls.trigger_line. CHECK which laser is there: TODO.md
   opto: {trigger: Dev2/ao3}  # rms.AO_opto, 0 or 5 V to the TTL input of the laser. CHECK: the VR controller plays with the same clock
 
-# Setups for electrophysiology that record together with this one: on which computer the board is (imaging or aux). Page ephys, Boards
-ephys: {rig4-ephys: aux}
 
 # The virtual reality and the VR controller that belong to this setup, and on which computer each is (imaging or aux). Page VR controller
 vr: {rig4-2p-aux: aux}

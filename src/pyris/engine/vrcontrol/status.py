@@ -1,7 +1,7 @@
 """The settings of the VR controller for the auxiliary recorder, which puts them into the .ach file of each recording.
 
-Both programs run on the same computer. The controller writes this small file again every second and after every
-change; the recorder reads it.
+Both programs run on the same computer. The controller writes this small file again every ten seconds and at once after
+every change; the recorder reads it.
 """
 
 from __future__ import annotations
@@ -14,7 +14,8 @@ from pathlib import Path
 from ..savefile import write_text
 from .calibration import BallCalibration
 
-FRESH_S = 5.0  # an older file: the controller has ended without saying so
+EVERY_S = 10.0  # written so often without a change
+FRESH_S = 30.0  # an older file: the controller has ended without saying so
 NAMES = ("VR_controller.", "mfb.")  # so begin the names of its lines; others belong to the recorder
 
 

@@ -36,6 +36,12 @@ class FixedLaser(ImagingLaser):
     def open(self):
         self.need(self.d, "imaging_laser", "fixed_nm")
         self.d = {**self.d, "min_nm": self.d["fixed_nm"], "max_nm": self.d["fixed_nm"]}
+        self._connect_line()
+        self.label = f"{self.d['name']}, {float(self.d['min_nm']):g} nm"
+        self.connected = True
+
+    def _connect_line(self):
+        """Of a shutter in its beam, closed at once."""
         if self.has_shutter(self.d):
             import nidaqmx
             self.task = nidaqmx.Task()
@@ -45,8 +51,6 @@ class FixedLaser(ImagingLaser):
             except Exception:
                 self._free()
                 raise
-        self.label = f"{self.d['name']}, {float(self.d['min_nm']):g} nm"
-        self.connected = True
 
     def _line(self, is_open):
         self.task.write(bool(is_open), auto_start=True)
@@ -66,8 +70,11 @@ class FixedLaser(ImagingLaser):
         elif is_open:
             raise RuntimeError(f"{self.d['name']} has no shutter that pyRIS can open: do it at the laser.")
 
+    def _wavelength(self) -> dict:
+        return {"wavelength_nm": float(self.d["min_nm"])}
+
     def status(self):
-        return {"wavelength_nm": float(self.d["min_nm"]), "shutter": self.shutter, "ready": True, "output_w": None,
+        return {**self._wavelength(), "shutter": self.shutter, "ready": True, "output_w": None,
                 "text": "Ready" if self.task is not None else "Shutter by hand"}
 
     def close(self):

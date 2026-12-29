@@ -1,0 +1,11 @@
+# Also for a laser with a driver whose cable goes to another computer, such as a Mai Tai with a laptop of its own.
+name: Tuneable laser, run by hand
+what: "Any tuneable laser that pyRIS is not connected to; its wavelength is typed on the Imaging page"
+kind: imaging_laser
+driver: by_hand
+automatic: false
+settings:
+  imaging_laser: {min_nm: 690, max_nm: 1040}
+limits:
+  - "pyRIS neither tunes the laser nor knows its wavelength: type it on the Imaging page after each change. It is written into the files."
+  - "pyRIS opens only a shutter in its beam. Without a line for one, only the shutter of the microscope closes the beam."

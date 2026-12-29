@@ -162,23 +162,28 @@ class PreviewFeeder:
     offer() only stores a reference (a newer frame replaces one not yet copied), so the thread that
     reads the camera never waits for the display. Frames given here are never changed.
 
-    The recording comes first: waiting() is the number of frames not yet read from the camera or not
-    yet written. Above MAX_WAITING nothing is copied until it has been fine again for HOLD_S, and the
-    rate is halved, down to MIN_RATE_HZ. After RECOVER_S without delay it goes up again, step by step.
+    The recording comes first. Nothing is copied while more than MAX_WAITING frames wait in the camera
+    (unread), or while so many wait for the disk (waiting) and are more than MAX_WAITING_S of the
+    recording: a disk now and then takes 0.1 to 0.2 s for a write, and there is memory for seconds. It
+    goes on when nothing has waited for HOLD_S, twice as long each time that it pauses again within
+    RECOVER_S, up to LONGEST_HOLD_S. Each pause halves the rate, down to MIN_RATE_HZ; after RECOVER_S
+    without delay it goes up again, step by step. The live view of two-photon does the same.
     limit() is for the closed loop of the page ephys: what is not drawn is not copied either.
 
     This thread keeps the normal priority of its process: a low-priority thread can be suspended
     while it holds the Python lock, and the camera reader would wait for it.
     """
 
-    MAX_WAITING = 6
+    MAX_WAITING, MAX_WAITING_S = 6, 0.5
     MIN_RATE_HZ = 0.5
-    HOLD_S = 5.0
+    HOLD_S, LONGEST_HOLD_S = 0.5, 5.0
     RECOVER_S = 10.0
 
-    def __init__(self, previews, waiting=None, max_rate_hz: float = 30.0, enabled: bool = True):
+    def __init__(self, previews, waiting=None, max_rate_hz: float = 30.0, enabled: bool = True, unread=None, fps: float = 0.0):
+        """fps: frames that the camera gives per second, of all channels. 0: not known, then only their number counts."""
         self.previews = previews
-        self.waiting = waiting or (lambda: 0)
+        self.waiting, self.unread, self.fps = waiting or (lambda: 0), unread or (lambda: 0), fps
+        self._hold_s = self.HOLD_S
         self.max_rate = float(max_rate_hz)
         self.rate = self.max_rate
         self.slowed = 0  # how often the rate was halved
@@ -207,11 +212,12 @@ class PreviewFeeder:
         if self._most == 0:
             self._end[k] = (frame, int(counter), int(frame_no), now)
             return
-        if self.waiting() > self.MAX_WAITING:
+        if self._late():
             if now >= self._hold_until:  # a new delay, not the one already acted on
                 self.rate = max(self.MIN_RATE_HZ, self.rate / 2)
                 self.slowed += 1
-            self._hold_until = now + self.HOLD_S
+                self._hold_s = min(self.LONGEST_HOLD_S, 2 * self._hold_s) if now - self._hold_until < self.RECOVER_S and self.slowed > 1 else self.HOLD_S
+            self._hold_until = now + self._hold_s
             self._changed = now
             return
         if now < self._hold_until:
@@ -224,6 +230,10 @@ class PreviewFeeder:
         self._last[k] = now
         self._slots[k] = (frame, int(counter), int(frame_no), now)
         self._wake.set()
+
+    def _late(self) -> bool:
+        waiting = self.waiting()
+        return self.unread() > self.MAX_WAITING or waiting > self.MAX_WAITING and waiting > self.MAX_WAITING_S * self.fps
 
     def _loop(self):
         while not self._closing:
@@ -506,7 +516,8 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
     background = None
     loop_error = None
     waiting = (lambda: max(recorder.queue.qsize(), cam.backlog())) if record else (lambda: 0)
-    feeder = PreviewFeeder(previews, waiting=waiting,
+    feeder = PreviewFeeder(previews, waiting=recorder.queue.qsize if record else None, unread=cam.backlog if record else None,
+                           fps=1 / cam.period_s if camera_timed and cam.period_s else n_out * float(job.get("fps", 20.0)),
                            max_rate_hz=float(job.get("preview_hz", 30.0)), enabled=bool(job.get("preview", True)))
     feeder.limit(job.get("preview_limit"))
     feeder.planes = job.get("planes")

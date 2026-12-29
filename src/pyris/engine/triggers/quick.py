@@ -16,9 +16,13 @@ class Quick:
         self._q = ctx.Queue(ROOM)
         self._until = ctx.Value("d", 0.0, lock=False)  # perf_counter, the same in all processes of a computer
 
+    @property
+    def wanted(self) -> bool:
+        return time.perf_counter() < self._until.value
+
     def offer(self, *item) -> None:
         """In the process that has the values. Returns at once."""
-        if time.perf_counter() < self._until.value:
+        if self.wanted:
             try:
                 self._q.put_nowait(item)
                 self._q.cancel_join_thread()  # at its end the process does not wait until somebody has read them

@@ -396,8 +396,9 @@ def sections(cfg: dict) -> list[tuple]:
             *([*where_the_laser_is(cfg),
                F(("imaging_laser", "dispersion"), "Set its dispersion compensation in pyRIS", "bool", tip="For a DeepSee, a Chameleon Vision, a Discovery or a CRONUS-3P. "
                  "Without the tick it stays as set in the maker's program")] if named(cfg, "imaging_laser").talks else
-              [F(("imaging_laser", "fixed_nm"), "Wavelength (nm)", "number", tip="As the laser has it: pyRIS does not ask it. The laser power at the sample "
-                                                                                        "and the PSF are kept for each wavelength"),
+              [F(("imaging_laser", "fixed_nm"), "Wavelength at the start (nm)" if named(cfg, "imaging_laser").typed else "Wavelength (nm)", "number",
+                 tip="As the laser has it: pyRIS does not ask it. The laser power at the sample and the PSF are kept for each wavelength"
+                     + (". Empty: it is typed on the Imaging page" if named(cfg, "imaging_laser").typed else "")),
                F(("imaging_laser", "shutter_line"), "Shutter in its beam: line", tip="High = open. Empty: pyRIS moves no shutter of this laser")]),
             F(("power", "max_percent"), "Highest power (refused above)", "float", lo=0, hi=100, suffix=" %"),
             F(("power", "max_power_mw"), "Highest power at the sample (refused above)", "float", lo=0, hi=1000, suffix=" mW"),
@@ -488,7 +489,7 @@ def sections(cfg: dict) -> list[tuple]:
               tip="A resonant scanner is slower near the ends of the lines, so the pixels are narrower there")]),
         ("Storage", ("storage",), LIVE, [
             *(file_limit(longer="A longer recording goes on in a new file with its own stack ID. Between two files of a time series the scan stops: about 2 s without images.")
-              if cfg["scanner"]["restart_for_each_file"] else file_limit()), record_nwb(".bin and .ini"),
+              if cfg["scanner"]["restart_for_each_file"] else file_limit()), *record_nwb(cfg, ".bin and .ini"),
             F(("storage", "max_lost_percent"), "Stop at the next file if more frames than this were lost", "float", lo=0,
               hi=100, suffix=" %"),
             F(("storage", "save_details"), "Save all details of each recording in a file beside the movies (_acq.json)", "bool",

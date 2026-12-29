@@ -33,7 +33,7 @@ To play one of your own recordings instead of the simulated camera, enter it in 
 ## Beside other recordings
 
 The behaviour camera is a page of the auxiliary recorder and of the imaging programs too, below *Auxiliary recorder*. Say which computer has the camera in *Settings*,
-*Computers*: that of the auxiliary recorder, or that of the imaging. There the page is open, and on the other one it is locked and says where the camera is
+*Computers*: that of the auxiliary recorder, or that of the imaging. Only that computer has the page
 ([how pages and computers belong together](setups-and-devices.md#pages-and-computers)).
 
 - It listens by itself as soon as the camera is connected, and records along with the start signal, under the stack ID of the images.

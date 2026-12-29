@@ -189,16 +189,17 @@ def own_ending(cfg: dict, usual: str) -> list[_Field]:
 
 
 def nwb_file(cfg: dict) -> list[_Field]:
-    """Not for a page or a Listener: there it depends on the program with the images."""
-    return [] if not nwb.can(cfg) else [_Field(("nwb",), "Make an NWB file of each recording, after it", "bool",
+    """Not for a page or a Listener: there it depends on the program with the images. Hidden for now: only a profile that has it switched on shows it, so that
+    it can be switched off."""
+    return [] if not nwb.can(cfg) or not cfg["nwb"] else [_Field(("nwb",), "Make an NWB file of each recording, after it", "bool",
                   tip="One file with the whole recording, which programs of other laboratories can open. It is made after the recording; the raw "
                       "files stay, so it needs up to twice the space")]
 
 
-def record_nwb(raw: str) -> _Field:
-    """raw: the endings of the usual files."""
-    return _Field(("storage", "record_nwb"), "Record images straight into NWB", "bool",
-                  tip=f"One file per channel, for example S1-T350001_ch525.nwb, with its settings inside, instead of {raw}. It is as fast.")
+def record_nwb(cfg: dict, raw: str) -> list[_Field]:
+    """raw: the endings of the usual files. Hidden like nwb_file."""
+    return [] if not cfg["storage"].get("record_nwb") else [_Field(("storage", "record_nwb"), "Record images straight into NWB", "bool",
+                  tip=f"One file per channel, for example S1-T350001_ch525.nwb, with its settings inside, instead of {raw}. It is as fast.")]
 
 
 class CameraModes(_Field):
@@ -473,7 +474,7 @@ def default_sections(cfg):
         *volumes(cfg),
         ("Shutters", ("shutters",), RESTART, "shutters"),
         ("Storage", ("storage",), LIVE, [
-            *file_limit(), record_nwb(".wid and .wii"),
+            *file_limit(), *record_nwb(cfg, ".wid and .wii"),
             _Field(("storage", "max_lost_percent"), "Stop at the next file if more frames than this were lost",
                    "float", lo=0, hi=100, decimals=2, suffix=" %"),
             _Field(("storage", "disk_mb_per_s"), "Speed of one drive", "int", lo=10, hi=100000, suffix=" MB/s",

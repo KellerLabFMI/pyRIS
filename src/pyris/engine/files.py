@@ -19,6 +19,7 @@ from pathlib import Path
 from .config import check_save_folder, resolve_path
 from .endings import raw_ending
 from .framelog import ENDING
+from .server import help_for
 from .stackid import PER_FOLDER, in_time
 
 
@@ -322,7 +323,7 @@ class FolderWatch:
             return "error", problem
         free = SPACE.of(folder)[1]
         if free is None:
-            return "error", f"{folder} cannot be reached."
+            return "error", f"{folder} cannot be reached{help_for(folder)}."
         free /= 1e9
         if free < reserve_gb:
             return "error", f"{free:,.1f} GB free, less than the reserve of {reserve_gb:g} GB."

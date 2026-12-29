@@ -8,6 +8,7 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE
 from labstyle.widgets import SliderWithBox
 
+from ...drivers import named
 from ...engine.twophoton.devices import shutter_words
 from ...engine.twophoton.settings import pmt_name
 from .. import theme
@@ -53,11 +54,25 @@ class LaserPanel(theme.Panel):
         self.shutter = self._toggle("Shutter", "The shutter of the laser itself. The one of the microscope opens and closes "
                                     "with Live and Record.", self.engine.set_laser_shutter, theme.LitButton())
         self.laser_state = theme.StateDot("idle", "Not connected")
-        wavelength = theme.form_field(cfg["imaging_laser"]["name"], self.nm)
+        real = named(cfg, "imaging_laser")  # also when it is simulated
+        self.typed = real.typed
+        if self.typed:
+            self.nm.setSpecialValueText("Not entered")
+        self.scan_shutter = None  # of a laser that is run by hand only this one matters here
+        if not real.talks and not real.has_shutter(cfg["imaging_laser"]) and cfg["scanner"]["shutter_line"]:
+            self.scan_shutter = theme.StateDot("idle", "Shutter not known")
+            self.scan_shutter.setToolTip("The shutter of the microscope. pyRIS opens it with Live and Record, and closes it with Stop. The laser itself is run by hand")
+        wavelength = theme.form_field("Laser wavelength" if self.typed else cfg["imaging_laser"]["name"], self.nm)
         wavelength.setFixedWidth(117)
         self.shutter.setFixedWidth(150)  # as the PMT buttons below it
         v.addLayout(theme.side_by_side((wavelength, 0), (theme.form_field(self.power_words, self.power), 1)))
-        v.addLayout(theme.side_by_side((self.shutter, 0), (self.laser_state, 1)))
+        if self.scan_shutter is None:
+            v.addLayout(theme.side_by_side((self.shutter, 0), (self.laser_state, 1)))
+        else:
+            v.addWidget(self.scan_shutter)
+            for w in (self.shutter, self.laser_state):
+                w.setParent(self)
+                w.hide()
 
         # ---- the depth of the focus, for the energy of a pulse there
         self.surface = None
@@ -165,6 +180,8 @@ class LaserPanel(theme.Panel):
             self.engine.set_pmt(i, on)
 
     def _wavelength(self):
+        if self.typed and self.nm.value() == self.nm.minimum():
+            return
         if self.nm.value() != round(self.engine.wavelength_nm):
             self._try(lambda: self.engine.set_wavelength(float(self.nm.value())))
 
@@ -220,11 +237,16 @@ class LaserPanel(theme.Panel):
         s = laser.state
         for w in (self.nm, self.shutter):
             w.setEnabled(laser.connected)
+        if self.scan_shutter is not None:
+            is_open = self.engine.shutter_open
+            self.scan_shutter.set_status(*(("idle", "Shutter not known") if is_open is None else ("active", "Shutter open") if is_open else ("idle", "Shutter closed")))
         if laser.connected:
             lo, hi = self.engine.nm_range
-            if (self.nm.minimum(), self.nm.maximum()) != (int(lo), int(hi)):
-                self.nm.setRange(int(lo), int(hi))
-                self.nm.setToolTip(f"{lo:g} to {hi:g} nm")
+            lo = int(lo) - self.typed  # the lowest one stands for "Not entered"
+            if (self.nm.minimum(), self.nm.maximum()) != (lo, int(hi)):
+                self.nm.setRange(lo, int(hi))
+                self.nm.setToolTip("Type the wavelength that is set at the laser, again after each change: pyRIS cannot ask it. It is written into the files"
+                                   if self.typed else f"{lo:g} to {hi:g} nm")
             self.nm.setEnabled(self.engine.state != "recording")
             if not self.nm.hasFocus():
                 self.nm.blockSignals(True)

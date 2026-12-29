@@ -108,6 +108,8 @@ class Scanner(Device):
     def go(self) -> None:
         """After the digitizer has started: gives the clock, if neither of the two has one of its own."""
 
+    is_open: bool | None = None  # its shutter, as pyRIS has switched it last. None: not known
+
     def set_shutter(self, is_open: bool) -> None:
         raise NotImplementedError
 
@@ -279,6 +281,7 @@ class ImagingLaser(Device):
 
     SHUTTER_S = 5.0  # it has moved by then
     talks = True
+    typed = False  # True: the user types its wavelength, and status() has none until then
     network = False  # it is reached over the network, not at a serial port
 
     @staticmethod

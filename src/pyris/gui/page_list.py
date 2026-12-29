@@ -57,6 +57,16 @@ class _Entry(QtWidgets.QStyledItemDelegate):
         painter.restore()
 
 
+class _Soon(QtWidgets.QProxyStyle):
+    """Help at the mouse without the usual wait of 0.7 s. Only for the page list, where it is the name of an icon: as the style of all widgets it would be asked
+    from Python for each of them, and windows would open more slowly."""
+
+    WAIT_MS = 150
+
+    def styleHint(self, hint, option=None, widget=None, returned=None):
+        return self.WAIT_MS if hint == QtWidgets.QStyle.StyleHint.SH_ToolTip_WakeUpDelay else super().styleHint(hint, option, widget, returned)
+
+
 class _Pages(QtWidgets.QListWidget):
     """A right click is for the menu (detach.py); it does not open the page. An entry can be dragged to another place within its
     group. This is done here and not by Qt's drag and drop, which runs an event loop of its own while the mouse is down: the window goes on
@@ -67,6 +77,9 @@ class _Pages(QtWidgets.QListWidget):
     def __init__(self):
         super().__init__()
         self.setItemDelegate(_Entry(self))
+        self._soon = _Soon("Fusion")
+        self._soon.setParent(self)
+        self.viewport().setStyle(self._soon)  # it is asked for the help at the mouse; the list itself draws the entries
         self._from = None  # (where the mouse went down, the entry there)
         self._dragged = False
 
@@ -131,6 +144,7 @@ class PageList(QtWidgets.QFrame):
         self.list.setIconSize(QtCore.QSize(20, 20))
         self.list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.icons, self.items = dict(zip(self.pages, icons)), {}
+        self._hidden: dict[str, set[str]] = {}  # page: why it is not in the list
         self.locked: dict[str, str] = {}  # page: why it cannot be opened
         for page in self.wanted:
             item = self.items[page] = QtWidgets.QListWidgetItem(theme.page_icon(self.icons[page]), page_title(page))
@@ -171,10 +185,13 @@ class PageList(QtWidgets.QFrame):
         if self.room.sizeHint() != size:
             self.room.setSizeHint(size)
 
-    def hide_page(self, page: str, hidden: bool) -> None:
-        """For what this setup does not have."""
-        self.items[page].setHidden(hidden)
-        self._push_down()
+    def hide_page(self, page: str, hidden: bool, why: str) -> None:
+        """For what this setup does not have, or not on this computer. why: whose reason it is; the page is shown when nobody has one any more."""
+        reasons = self._hidden.setdefault(page, set())
+        (reasons.add if hidden else reasons.discard)(why)
+        if self.items[page].isHidden() != bool(reasons):
+            self.items[page].setHidden(bool(reasons))
+            self._push_down()
 
     def _switch(self, on):
         self.show_names(on)
