@@ -20,7 +20,7 @@ hardware:  # names of files in devices/, or auto, simulated
   digitizer: ni5772-7975r
   detector: pmt-h7422
   imaging_laser: auto  # Mai Tai or InSight, whichever answers
-  power: waveplate  # or pockels-cell
+  power: waveplate-by-steps  # as in the LabVIEW program; the Laser power page finds the places with the least and the most light
   stage: mcm5000
   power_meter: thorlabs-power-meter  # connected only on the Laser power page
   laser: obis-637
@@ -74,8 +74,6 @@ imaging_laser:
 
 power:
   com_port: ""  # COM4: left out
-  zero_deg: null
-  counts_per_deg: null
   max_power_mw: 75.0  # at the sample; holds once the power was measured on the Laser power page
 
 power_meter:  # Thorlabs PM100D

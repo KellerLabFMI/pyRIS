@@ -10,6 +10,7 @@ from labstyle.widgets import SliderWithBox
 
 from ...drivers import named
 from ...engine.twophoton.devices import shutter_words
+from ...engine.twophoton.plate import UNKNOWN
 from ...engine.twophoton.settings import pmt_name
 from .. import theme
 
@@ -60,8 +61,9 @@ class LaserPanel(theme.Panel):
             theme.word_at_lowest(self.nm, "Not entered")
         self.scan_shutter = None  # of a laser that is run by hand only this one matters here
         if not real.talks and not real.has_shutter(cfg["imaging_laser"]) and cfg["scanner"]["shutter_line"]:
-            self.scan_shutter = theme.StateDot("idle", "Shutter not known")
-            self.scan_shutter.setToolTip("The shutter of the microscope. pyRIS opens it with Live and Record, and closes it with Stop. The laser itself is run by hand")
+            self.scan_shutter = self._toggle("Shutter not known", "The shutter of the microscope. pyRIS opens it with Live and Record, and closes it with Stop. During Live "
+                                             "this button closes and opens it. The laser itself is run by hand", self.engine.set_scan_shutter, theme.LitButton())
+            self.scan_shutter.setFixedWidth(150)
         wavelength = theme.form_field("Laser wavelength" if self.typed else cfg["imaging_laser"]["name"], self.nm)
         wavelength.setFixedWidth(117)
         self.shutter.setFixedWidth(150)  # as the PMT buttons below it
@@ -70,9 +72,12 @@ class LaserPanel(theme.Panel):
             v.addLayout(theme.side_by_side((self.shutter, 0), (self.laser_state, 1)))
         else:
             v.addWidget(self.scan_shutter)
+            self.scan_shutter.clicked.connect(self._show_scan_shutter)  # as it is, not as it was clicked
             for w in (self.shutter, self.laser_state):
                 w.setParent(self)
                 w.hide()
+
+        self.steps = self._build_steps(v) if named(cfg, "power").by_steps else None
 
         # ---- the depth of the focus, for the energy of a pulse there
         self.surface = None
@@ -154,6 +159,65 @@ class LaserPanel(theme.Panel):
         v.addWidget(self.status)
         self._hide = QtCore.QTimer(self, singleShot=True)
         self._hide.timeout.connect(self.status.hide)
+
+    def _build_steps(self, v) -> QtWidgets.QWidget:
+        """A wave plate that is turned in steps (engine: plate.py): until its two marks are there, and to set them anew."""
+        d = self.engine.cfg["power"]
+        self.step = QtWidgets.QSpinBox()
+        self.step.setRange(1, int(d["max_step_counts"]))
+        self.step.setValue(int(d["step_counts"]))
+        self.step.setSuffix(" counts")
+        self.step.setKeyboardTracking(False)
+        self.step.setAccessibleName("Step of the wave plate")
+        self.step.setToolTip("So far the wave plate turns with one press, and between two readings when the Laser power page looks for its marks")
+        self.step.valueChanged.connect(lambda n: d.__setitem__("step_counts", n))
+        self.turn_back, self.turn_on = QtWidgets.QPushButton("Back"), QtWidgets.QPushButton("Forwards")
+        for b, sign, picture in ((self.turn_back, -1, "rotate-left"), (self.turn_on, 1, "rotate-right")):
+            b.setIcon(theme.own_icon(picture))
+            b.setToolTip("Turns the wave plate by one step, at once also during a scan. Look at the power meter: which way gives more light is not known")
+            b.clicked.connect(lambda _=False, sign=sign: self._turn(sign))
+        self.least, self.most = QtWidgets.QPushButton("Least light here"), QtWidgets.QPushButton("Most light here")
+        for b, most in ((self.least, False), (self.most, True)):
+            b.setToolTip(f"Press it where the power meter shows the {'most' if most else 'least'} light. The other mark has to be the next such place beside it. "
+                         "With both, the power is set in %. The Laser power page finds both by itself with a connected meter")
+            b.clicked.connect(lambda _=False, most=most: self._try(lambda: self.engine.mark_plate(most)))
+        self.again = QtWidgets.QPushButton("Mark again")
+        self.again.setToolTip("Forgets the places with the least and the most light, for example if the least light is not at 0 % any more. The plate stays where it is")
+        self.again.clicked.connect(lambda: self._try(self.engine.forget_plate))
+        self.plate_words = theme.ElidedLabel()
+        self.unmarked = QtWidgets.QWidget()
+        rows = QtWidgets.QVBoxLayout(self.unmarked)
+        rows.setContentsMargins(0, 0, 0, 0)
+        rows.setSpacing(SIZE["gap"])
+        rows.addLayout(theme.side_by_side((self.turn_back, 1), (self.step, 1), (self.turn_on, 1)))
+        rows.addLayout(theme.side_by_side((self.least, 1), (self.most, 1)))
+        v.addWidget(self.unmarked)
+        v.addLayout(theme.side_by_side((self.plate_words, 1), (self.again, 0)))
+        return self.unmarked
+
+    def _turn(self, sign: int) -> None:
+        self.step.interpretText()
+        self._try(lambda: self.engine.turn_plate(sign * self.step.value()))
+
+    def _show_steps(self, power) -> None:
+        s, on = power.state.get("steps") or {}, power.connected
+        marked, still = bool(s.get("marked")), bool(s.get("still"))
+        self.unmarked.setVisible(not marked)
+        self.again.setVisible(marked)
+        self.again.setEnabled(on and self.engine.state != "recording")
+        for b in (self.turn_back, self.turn_on):
+            b.setEnabled(on and still)
+        for b, key in ((self.least, "dark"), (self.most, "bright")):
+            b.setEnabled(on and still and self.engine.state != "recording")
+            b.setText(("Least" if key == "dark" else "Most") + (" light here" if s.get(key) is None else f" at {s[key]}"))
+        self.plate_words.setText("Wave plate not connected" if not on else f"Wave plate at {s.get('count')}" + ("" if still else ", turning"), detail=s.get("lost") or
+                                 "Counts of its controller")
+
+    def _show_scan_shutter(self) -> None:
+        is_open = self.engine.shutter_open
+        self.scan_shutter.set_lit(bool(is_open))
+        self.scan_shutter.setChecked(bool(is_open))
+        self.scan_shutter.setText("Shutter not known" if is_open is None else "Shutter open" if is_open else "Shutter closed")
 
     def _toggle(self, words, tip, do, button=None):
         b = button or QtWidgets.QPushButton()
@@ -238,8 +302,7 @@ class LaserPanel(theme.Panel):
         for w in (self.nm, self.shutter):
             w.setEnabled(laser.connected)
         if self.scan_shutter is not None:
-            is_open = self.engine.shutter_open
-            self.scan_shutter.set_status(*(("idle", "Shutter not known") if is_open is None else ("active", "Shutter open") if is_open else ("idle", "Shutter closed")))
+            self._show_scan_shutter()
         if laser.connected:
             lo, hi = self.engine.nm_range
             lo = int(lo) - self.typed  # the lowest one stands for "Not entered"
@@ -262,13 +325,19 @@ class LaserPanel(theme.Panel):
             self._dot("error" if laser.answered else "busy", "Not connected" if laser.answered else "Connecting")
         if self.dispersion is not None:
             self._show_dispersion(laser)
-        percent = float(power.state.get("percent", 0.0))
-        self.power.setEnabled(power.connected)
+        percent = self.engine.percent
+        self.power.setEnabled(power.connected and percent is not None)
         if not in_use(self.power):
-            show_value(self.power, percent)
+            show_value(self.power, percent or 0.0)
+        self.power._box.setSpecialValueText("Not known" if percent is None else "")  # instead of 0 %
+        if self.steps is not None:
+            self._show_steps(power)
         mw, nj = self.engine.power_mw(percent), self.engine.pulse_nj(percent)
         dark = power.driver.still_dark() if power.connected else ""
-        self.power_words.setText("Laser power" + (", still dark" if dark else "") + (", mW at the sample not measured" if mw is None else f", {mw:.1f} mW at the sample" if nj is None else
+        if percent is None:
+            self.power_words.setText("Laser power not known", detail=UNKNOWN)
+        else:
+            self.power_words.setText("Laser power" + (", still dark" if dark else "") + (", mW at the sample not measured" if mw is None else f", {mw:.1f} mW at the sample" if nj is None else
                                                   f", {mw:.1f} mW, {nj:.3g} nJ per pulse"), detail=dark if dark or nj is None else "At the surface of the sample")
         if self.surface is not None:
             deep, there = self.engine.depth_um, self.engine.focus_nj(percent)

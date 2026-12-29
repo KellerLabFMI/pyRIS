@@ -193,7 +193,8 @@ def scan_block(cfg: dict, scan, plan, saved, now: dict, um_per_px) -> dict:
         **({"pmt_by_hand": [d.get("by_hand") or "not entered" for d in cfg["detectors"]]} if now["detector"] and not gains else {}),  # pyRIS does not set them
         "pmt_on": [bool(v) for v in now["detector"].get("on") or []],
         "wavelength_nm": now["imaging_laser"].get("wavelength_nm", 0),
-        "laser_power_percent": float(now["power"].get("percent", 0) if first.power is None else first.power),
+        "laser_power_percent": "not known" if first.power is None and "steps" in now["power"] and "percent" not in now["power"] else
+        float(now["power"].get("percent", 0) if first.power is None else first.power),
         "monitor_flicker": flicker["mode"],
         "monitor_flicker_us": flicker["lit_dark_lit_dark_us"],
     }

@@ -37,7 +37,7 @@ from .binfile import BinWriter, ini_texts, ini_time, write_frames_csv, write_ini
 from .scan import GALVOS, MEMS
 
 
-OF_THE_RUN = ("start", "stop", "segment", "part")  # commands without which a run cannot go on. If another one fails it does
+OF_THE_RUN = ("start", "stop", "segment", "part", "shutter")  # commands without which a run cannot go on. If another one fails it does
 DETAILS_S = 0.5  # so often the details of the frames go to the program
 
 
@@ -640,6 +640,14 @@ class Run:
             i, end = got[0], time.monotonic() + self.no_frames_s
         self.early = got if i >= self.dark else None  # after a loss: the first one that counts
 
+    def shutter(self, is_open: bool) -> None:
+        """By hand, in a live view. If it fails the scan ends, which closes it."""
+        if self.writer is not None:  # it was pressed just before the recording began
+            return
+        if is_open and self.scanner.problem:
+            raise RuntimeError(self.scanner.problem)
+        self.scanner.set_shutter(is_open)
+
     def _open(self, i: int) -> None:
         """Frame i is the first one that came."""
         self.start_s = max(0.0, time.monotonic() - self._last - (i + 1 + self.digitizer.waiting()) / self.plan.scan_rate_hz)
@@ -981,6 +989,8 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world, quic
                         run.arm(data)
                     elif run is not None and kind == "line_offset":
                         run.set_line_offset(data)
+                    elif run is not None and kind == "shutter":
+                        run.shutter(data)
                     elif run is not None and kind == "grab":
                         run.take(data)
                     elif run is not None and kind == "part":

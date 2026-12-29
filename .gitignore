@@ -25,6 +25,7 @@ rigs/**/settings.yaml
 rigs/**/pages.yaml
 rigs/**/profiles/
 rigs/*/stage*.yaml
+rigs/**/waveplate_marks*.yaml
 config/spectra/fpbase_*
 rigs/**/ball_calibration*.yaml
 # users with their profiles, copied to the NAS

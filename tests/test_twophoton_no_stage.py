@@ -31,7 +31,7 @@ def ports(monkeypatch):
 
 def test_no_port_is_opened_from_start_to_close(ports, tmp_path):
     cfg = load_config(FILE)
-    assert cfg["hardware"]["stage"] == "mcm5000" and cfg["hardware"]["power"] == "waveplate" and not cfg["hardware"]["opto"]
+    assert cfg["hardware"]["stage"] == "mcm5000" and cfg["hardware"]["power"] == "waveplate-by-steps" and not cfg["hardware"]["opto"]
     cfg["hardware"].update(scanner="simulated", digitizer="simulated", detector="simulated")
     cfg["digitizer"]["dark_ms"] = 100  # as the card of this setup
     cfg.update(save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0)

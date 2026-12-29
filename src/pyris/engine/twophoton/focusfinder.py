@@ -257,8 +257,7 @@ class FocusFinder(StageJob):
     def _check_highest(self, um: float) -> None:
         """At the highest place a pulse has the most energy at the focus. um: so far above the present one."""
         e, at = self.e, self.e.position()
-        percent = float(e.links["power"].state.get("percent") or 0.0) if "power" in e.links else 0.0
-        e._check_light(percent, z_um=depth(at) - um if "z_fine" in at or "z_coarse" in at else None)
+        e._check_light(e.percent if "power" in e.links else 0.0, z_um=depth(at) - um if "z_fine" in at or "z_coarse" in at else None)
 
     def _check_piezo(self, reach: float) -> None:
         cfg = self.e.cfg

@@ -10,6 +10,9 @@ the shutter closed, and taken away.
 The newest usable measurement of a wavelength then says how many mW a percentage is (devices.mw_at): on the screen, in the files of the
 recordings, and for the limits power.max_power_mw and max_pulse_nj. During a measurement these limits do not hold, because the light goes into the
 sensor and no animal is there; the limit then is what the sensor takes.
+
+A wave plate that is turned in steps (plate.py) knows no percentages at first. Then the measurement begins by looking for them, with a connected meter: it turns
+the plate step by step over more than one wave of the light, and marks the places with the least and the most light.
 """
 
 from __future__ import annotations
@@ -29,11 +32,13 @@ from ..journal import commands
 from ..savefile import replace as replace_file, write_text
 from .beam import lit, timed
 from .devices import NEAR_NM, shutter_words
+from .plate import find, share
 from .stagejob import Cancelled, StageJob
 
 LOG = ("measured", "wavelength_nm", "percent", "mw", "source", "meter", "laser_w", "experimenter", "note", "usable", "why_not", "id")
 FIRST_MAX = 20.0  # %: the first step above 0 while no measurement says how much light that is
 SILICON_NM = 1100.0  # the usual sensors (S121C and others) measure up to here: beyond, they show too little or nothing
+MOST_STEPS = 150  # to look for the marks of a wave plate
 MAX_OFF = 0.03  # of the highest reading: farther off a straight line is said
 
 
@@ -230,10 +235,13 @@ class PowerMeasurement(StageJob):
         e, s = self.e, self.e.cfg["power_meter"]
         laser, power, out = e.links["imaging_laser"], e.links["power"], []
         steps = self.plan()
+        if self.looks_first and not self.connected:
+            out.append("The places of the wave plate with the least and the most light are not known. Connect the power meter: pyRIS then finds them. Or turn the plate "
+                       "yourself and mark them.")
         if not steps:
             out.append("The last step has to be above the first.")
         first = next((p for p in steps if p > 0), 0)
-        if first > FIRST_MAX and laser.connected and e.power_mw(first) is None:
+        if first > FIRST_MAX and laser.connected and e.power_mw(first) is None and not self.looks_first:  # looking for the marks shows how much light there is at most
             out.append(f"Nothing is known yet about the power at this wavelength: start with {FIRST_MAX:g} % or less, so that the "
                        "sensor does not get too much.")
         if not s["sensor_max_mw"]:
@@ -246,11 +254,18 @@ class PowerMeasurement(StageJob):
             out.append("Open the shutter of the laser.")
         elif not laser.state.get("ready"):
             out.append("The laser is not ready.")
+        if laser.connected and not e.wavelength_nm:
+            out.append("Enter the wavelength of the laser: the measurement holds for this one.")
         if laser.connected and e.wavelength_nm:
             out += filter(None, [self._sensor_misses(float(e.wavelength_nm))])
         if "laser" in e.links and e.links["laser"].state.get("emission"):
             out.append("Switch off the opto laser: its light would be measured, too.")
         return out
+
+    @property
+    def looks_first(self) -> bool:
+        """For the marks of the wave plate."""
+        return self.e.links["power"].connected and self.e.percent is None
 
     # ------------------------------------------------------------------ run
     def start(self, note: str = "") -> None:
@@ -358,13 +373,15 @@ class PowerMeasurement(StageJob):
         e, top = self.e, float(self.e.cfg["power_meter"]["sensor_max_mw"])
         if self.with_meter and self.meter.driver.max_mw:  # another sensor than the one that was entered
             top = min(top, float(self.meter.driver.max_mw))
-        laser, before = dict(e.links["imaging_laser"].state), float(e.links["power"].state.get("percent") or 0.0)
+        laser, before = dict(e.links["imaging_laser"].state), e.percent
+        stood = e.links["power"].state["steps"]["count"] if before is None else None  # where the plate stood, without marks
         nm, room, ended = float(laser["wavelength_nm"]), 0.0, ""
         pmt = e.links["detector"]
         on = [bool(v) for v in pmt.state.get("on", [])] if pmt.connected else []
         started = time.strftime("%Y-%m-%d %H:%M:%S")
         try:
-            e._set_power(0.0, self._cancel)
+            if before is not None:
+                e._set_power(0.0, self._cancel)
             self._pmts([False] * len(on))  # the sensor reflects, and the room may be lit
             if self.with_meter:
                 self.busy = "Measuring the light of the room"
@@ -376,6 +393,8 @@ class PowerMeasurement(StageJob):
                 self._pause(0.02)
             self._check()
             self._grab_halves(2)  # images come, so the scanner runs and the shutter is open
+            if before is None:
+                self._find_marks(room, top)
             i = 0
             while i < len(self.steps) and not self._finish:
                 p = self.steps[i]
@@ -406,13 +425,64 @@ class PowerMeasurement(StageJob):
             self._dark(on)
             raise
         finally:
-            self._power_as_before(before)
+            self._power_as_before(before, stood)
+
+    # ---- the marks of a wave plate that is turned in steps
+    def _turn(self, do) -> None:
+        """Until it stands. do(driver): the order."""
+        link = self.e.links["power"]
+        link.do(do, quiet=True).result(timeout=10)
+        end = time.monotonic() + 20
+        while not link.do(lambda d: d.arrived() and d.still(), quiet=True).result(timeout=10):
+            self._check()
+            if time.monotonic() > end:
+                raise RuntimeError("the wave plate did not get to where it was sent")
+            time.sleep(0.02)
+
+    def _light_at_plate(self, room: float, top: float) -> tuple[int, float]:
+        self._settle()
+        count = self.e.links["power"].do(lambda d: d.status()["steps"]["count"], quiet=True).result(timeout=10)
+        mw = self._read()[0]
+        if mw > top:
+            raise RuntimeError(f"the meter shows {mw:.0f} mW, more than the {top:g} mW that the sensor takes. Lower the power at the laser")
+        return count, mw - room
+
+    def _find_marks(self, room: float, top: float) -> None:
+        """Forwards only, so that the counter does not come to its end."""
+        step, seen, got = int(self.e.cfg["power"]["step_counts"]), [], None
+        for i in range(MOST_STEPS):
+            if i:
+                near = 2 * seen[-1][1] - seen[-2][1] if i > 1 else seen[-1][1]
+                if near + room > top:
+                    raise RuntimeError(f"the next step would give about {near:.0f} mW, more than the {top:g} mW that the sensor takes. Lower the power at the laser")
+                self._turn(lambda d: d.turn(step))
+            self.busy = f"Looking for the least and the most light, reading {i + 1}"
+            seen.append(self._light_at_plate(room, top))
+            got = find(*zip(*seen), step)
+            if got:
+                break
+        if got is None:
+            raise RuntimeError(f"the light does not go up and down as behind a wave plate, in {len(seen)} steps of {step} counts. Does light reach the sensor? Else choose "
+                               "larger steps if the light hardly changed, or smaller ones if it jumped")
+        dark, bright, _ = got
+        # steps that are too large make a slow wave out of a quick one: so it has to be right between the readings, too
+        least, most = (f(v for _, v in seen) for f in (min, max))
+        for part in (0.27, 0.5, 0.81, 0.0):
+            count = round(dark + (bright - dark) * part)
+            self.busy = "Checking the places with the least and the most light"
+            self._turn(lambda d, count=count: d.back_to(count))
+            mw = self._light_at_plate(room, top)[1]
+            wanted = least + (most - least) * share(count, dark, bright)
+            if abs(mw - wanted) > 0.1 * (most - least):
+                raise RuntimeError(f"the places that were found are not right: {mw:.1f} mW instead of {wanted:.1f} mW between them. Choose smaller steps")
+        self._turn(lambda d: d.set_marks(dark, bright))
+        self.e._msg(f"Wave plate: least light at {dark}, most light at {bright} counts. The laser power is set in % from now on")
 
     def _dark(self, on: list) -> None:
         """Power 0, shutter closed, and only then the PMTs on again."""
         e = self.e
         try:
-            e.links["power"].do(lambda d: d.set_percent(0.0), quiet=True).result(timeout=10)
+            e.links["power"].do(lambda d: d.leave(), quiet=True).result(timeout=10)
         finally:
             job, self._live = self._job, "end"
             end = time.monotonic() + 20
@@ -421,15 +491,20 @@ class PowerMeasurement(StageJob):
             if not e._closing.is_set() and (job is None or e.job is not job):
                 self._pmts(on)
 
-    def _power_as_before(self, percent: float) -> None:
-        """If the limit in mW, which may only be known now, allows it. The shutter is closed."""
+    def _power_as_before(self, percent: float | None, stood: int | None = None) -> None:
+        """If the limit in mW, which may only be known now, allows it. The shutter is closed. A wave plate without marks goes back to where it stood; if they were
+        found now it stays at the least light."""
         if self.e._closing.is_set():
             return
         try:
+            if percent is None:
+                self.e.links["power"].do(lambda d: None if d.marks else d.back_to(stood), quiet=True).result(timeout=10)
+                return
             self.e._check_light(percent)
             self.e.links["power"].do(lambda d: d.set_percent(percent), quiet=True).result(timeout=10)
         except Exception as error:
-            self.e._msg(f"The laser power stays at 0 %. {str(error) or 'No answer'}", "WARN")
+            self.e._msg(f"The laser power stays at 0 %. {str(error) or 'No answer'}" if percent is not None else
+                        f"The wave plate did not go back to where it stood: look at the light before the next scan. {str(error) or 'No answer'}", "WARN")
 
     def _store(self, note, started, nm, laser, room, ended) -> None:
         e, points = self.e, self.points

@@ -57,7 +57,7 @@ def test_the_panel_of_a_laser_that_is_run_by_hand(tmp_path):
     def look():
         w._tick()
         panel.update_state()
-        return panel.scan_shutter._label.text()
+        return panel.scan_shutter.text()
     try:
         until(e, lambda: e.links["imaging_laser"].state and e.shutter_open is not None)
         assert look() == "Shutter closed" and panel.shutter.isHidden() and panel.laser_state.isHidden()
@@ -69,11 +69,20 @@ def test_the_panel_of_a_laser_that_is_run_by_hand(tmp_path):
         until(e, lambda: e.wavelength_nm == 920)
         w._live()
         until(e, lambda: e.shutter_open)
-        assert look() == "Shutter open" and panel.nm.value() == 920
+        assert look() == "Shutter open" and panel.nm.value() == 920 and panel.scan_shutter.lit
+        panel.scan_shutter.click()
+        until(e, lambda: not e.shutter_open)
+        assert look() == "Shutter closed" and not panel.scan_shutter.lit and e.state == "live"
+        panel.scan_shutter.click()
+        until(e, lambda: e.shutter_open)
         e.stop()
         until(e, lambda: e.state == "idle" and not e.shutter_open)
         assert look() == "Shutter closed"
+        panel.scan_shutter.click()  # the beam would stand still
+        assert "Press Live first" in panel.status.text() and not panel.scan_shutter.isChecked()
         e.start_recording()
+        with pytest.raises(RuntimeError, match="stays open during a recording"):
+            e.set_scan_shutter(False)
         e.wait_idle(30)
         assert not e.last_result["problems"]
         assert "920" in str(e.recordings[-1]) or e.light_state()["nm"] == 920

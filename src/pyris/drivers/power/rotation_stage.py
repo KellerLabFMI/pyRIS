@@ -23,10 +23,13 @@ class RotationStage(Power):
               Wire("power.zero_deg", "Angle with the least light (degrees)", "number"), Wire("power.counts_per_deg", "Counts per degree", "number"))
     port, ready = None, True
 
-    def open(self):
+    def _open_port(self):
         import serial
-        self.need(self.d, "power", "com_port", "zero_deg", "counts_per_deg")
         self.port = serial.Serial(self.d["com_port"], 9600, timeout=0.5, write_timeout=1)
+
+    def open(self):
+        self.need(self.d, "power", "com_port", "zero_deg", "counts_per_deg")
+        self._open_port()
         try:
             self.label = f"rotation stage ({self.d['com_port']}), at {self._counts() / float(self.d['counts_per_deg']):.1f} degrees"
         except RuntimeError:
@@ -58,6 +61,9 @@ class RotationStage(Power):
     def _write(self, fraction):
         degrees = float(self.d["zero_deg"]) + 45 * self.phase(fraction)
         self.target = round(degrees * float(self.d["counts_per_deg"]))
+        self._goto(self.target)
+
+    def _goto(self, counts):
         self._counts()
         for _ in range(20):
             if self.ready:
@@ -65,7 +71,7 @@ class RotationStage(Power):
             self._ask("TR")
             time.sleep(0.02)  # until it stands
             self._counts()
-        self._ask(f"A{self.target}R")
+        self._ask(f"A{counts}R")
 
     def _halt(self):
         self._ask("TR")

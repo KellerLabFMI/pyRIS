@@ -239,6 +239,8 @@ TWOPHOTON: dict = {
         "zero_deg": None,  # rotation stage: angle of the half-wave plate with the least light
         "counts_per_deg": None,
         "motor": 1,
+        "step_counts": 100,  # a wave plate that is turned in steps (plate.py): so far with one press, and between two readings when its marks are looked for
+        "max_step_counts": 1000,  # refused above
         "analog_line": "",  # Pockels cell: control voltage
         "zero_v": None,
         "full_v": None,

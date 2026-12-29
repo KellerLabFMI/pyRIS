@@ -1818,6 +1818,16 @@ Between two steps a straight line, above the last one the same share. `mw_at` an
 of the highest off a straight line give a warning: the percentages are those of the light, so the angle or voltage with the least light has changed. A
 measurement without light on the sensor is kept, but not used. `.ini`: `pyris.laser_power_mw`, `pyris.laser_power_measured`; `_acq.json`: `laser_power_measured`, with all steps.
 
+**Wave plate in steps** (`plate.py`, `drivers/power/rotation_stage_steps.py`). Without marks `status()` has no `percent`, and `engine.percent` is None: never 0, which would say that it is
+dark. Steps are refused while it turns, above `power.max_step_counts`, below 1 count, and of 0 counts (that means "without an end" to the controller). The limits for one photon and for the
+energy of a pulse then allow no light. The two marks are 45° of a half-wave plate apart, or 90° of a quarter-wave plate; the light over the counts is a squared sine either way.
+`PowerMeasurement._find_marks` reads the meter after each step of `power.step_counts`, forwards only, until `find()` fits one wave over more than a whole period with at least 8 steps in each.
+It ends before a step that the sensor would not take. Too large steps would make a slow wave out of a quick one, so four places between the readings have to fit, too.
+If anything fails the plate goes back to where it stood, with the shutter closed. The marks are in `waveplate_marks.yaml` beside the rig file with the last ordered count. On connecting, a
+count that is elsewhere by more than 0.2°, or 0 or 200000 (counter begun anew, or set by the LabVIEW program), deletes them, and pyRIS sets the counter to 300000 without turning.
+
+**Shutter of the microscope by hand** (`engine.set_scan_shutter`). Only during Live, where the beam moves. Not during a recording, whose start signal it is. If it cannot be switched the scan ends.
+
 The Thorlabs driver uses their library TLPM (from Optical Power Monitor) and has not been tried with a meter. The meter is only connected while the
 page uses it, since one program at a time can have it. In the simulation 180 mW and the light of the room are recovered within 2 %.
 

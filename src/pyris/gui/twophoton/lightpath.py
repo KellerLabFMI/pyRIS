@@ -53,7 +53,7 @@ class TwoPhotonLightPath(LightPathView):
         # ---- what is lit
         ir = om.wavelength_color(nm) if nm else t.text2
         out = not live or (state["laser_shutter"] and nm > 0)
-        powered = out and (not live or state["percent"] > 0)
+        powered = out and (not live or state["percent"] != 0)  # None: not known
         scanning = powered and (not live or state["scanning"])
         glows = tp.reaches(res, nm) if scanning else {}
         opto_nm, opto_on = res["laser_nm"], live and state["opto"]
@@ -70,7 +70,7 @@ class TwoPhotonLightPath(LightPathView):
             words += f", shutter {state['laser_shutter_words']}"
         box("laser_2p", *laser, cfg["imaging_laser"]["name"], words, w=170, h=44, click="laser_2p",
             on=ir if live and out else None, tooltip="Imaging laser and its own shutter")
-        mw = f"{state['percent']:g} %" + (f", {state['mw']:.1f} mW" if state["mw"] is not None else "") if live else ""
+        mw = "not known" if live and state["percent"] is None else f"{state['percent']:g} %" + (f", {state['mw']:.1f} mW" if state["mw"] is not None else "") if live else ""
         box("power", *power, "Laser power", mw, w=130, h=44, tooltip="Rotation stage with polariser, or Pockels cell")
         khz = float(cfg["scan"]["resonance_hz"]) / 1000
         box("scanner", *head, "Scan head", {GALVOS: "two galvos", MEMS: "MEMS mirror"}.get(cfg["scan"]["mirrors"], f"resonant {khz:g} kHz, y galvo"), w=170, h=44)

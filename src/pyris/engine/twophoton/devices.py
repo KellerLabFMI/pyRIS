@@ -366,6 +366,7 @@ class Power(Device):
     ARRIVE_S = 15.0  # after this it is stuck: the slowest plate needs about 5 s
     ASTRAY = 1.0  # degrees of the plate, or % of an attenuator: farther from where it rested, something has moved it. It has arrived within 0.2
     light_while_opening = False
+    by_steps = False  # it knows no percentage before its two marks are set (plate.py)
     least_percent = 0.0  # it cannot give less light than this, except none
     with_mirrors = False  # a voltage of a board says how much light there is, so it can be played together with the mirrors (power.timed)
 
@@ -467,9 +468,12 @@ class Power(Device):
         try:
             if self.connected:
                 self._tell(second=0)
-                self.set_percent(0.0)
+                self.leave()
         finally:
             super().close()
+
+    def leave(self) -> None:
+        self.set_percent(0.0)
 
 
 LOCKED = ("Moving the stage with pyRIS is locked: use only the physical controller. Both send on the same RS232 line. "
