@@ -82,8 +82,8 @@ def test_what_is_sent_to_the_controller(cfg, monkeypatch):
     p.turn(-40)
     assert [s for s in port.sent if s[2] in "PD"] == ["/1P100R", "/1D40R"] and p.status()["steps"]["count"] == BEGINS_AT + 60
     sent = len(port.sent)
-    for n in (0, 1001, -1001):
-        with pytest.raises(ValueError, match="1 to 1000 are allowed"):
+    for n in (0, 10001, -10001):
+        with pytest.raises(ValueError, match="1 to 10000 are allowed"):
             p.turn(n)
     with pytest.raises(ValueError, match="not known"):
         p.set_percent(5)
@@ -104,11 +104,12 @@ def test_what_is_sent_to_the_controller(cfg, monkeypatch):
     again = connect(cfg, monkeypatch, port)  # the controller stayed on
     assert again.status()["percent"] == 0
     again.close()
-    for at in (0, 200000, BEGINS_AT + 90):  # its power was off, the LabVIEW program, turned by hand
+    for at in (0, BEGINS_AT, BEGINS_AT + 90):  # its power was off, and the LabVIEW program began anew then; turned by hand
         p = connect(cfg, monkeypatch, other := Controller(at))
         assert "percent" not in p.status() and "do not hold" in p.lost and not [s for s in other.sent if s[2] in "PDA"]
         p.close()
         assert not [s for s in other.sent if s[2] in "PDA"]  # nobody knows where it is dark
+        assert other.at == (at or BEGINS_AT)  # the lab's tables hold for these counts
         assert not p.file.exists()
         port.at = BEGINS_AT + 60
         p.file.write_text(f"least_light: {BEGINS_AT + 60}\nmost_light: {BEGINS_AT + 1060}\nlast: {BEGINS_AT + 60}\n", encoding="utf-8")
@@ -133,7 +134,7 @@ def test_a_counter_that_does_not_follow_cannot_be_marked(cfg, monkeypatch):
 
 def test_the_least_and_the_most_light_in_readings():
     rng = np.random.default_rng(1)
-    for dark, span, step in ((1210, 1800, 100), (700, 450, 90), (50, 3000, 250)):
+    for dark, span, step in ((270000, 105000, 5000), (1210, 1800, 100), (700, 450, 90), (50, 3000, 250)):
         x = np.arange(0, 2.8 * span, step)
         y = 1 + 150 * np.array([share(c, dark, dark + span) for c in x]) * (1 + 0.01 * rng.standard_normal(len(x)))
         a, b, _ = find(x, y, step)
@@ -168,15 +169,16 @@ def test_the_measurement_finds_the_marks(engine, cfg):
     assert not e.links["power"].driver.file.exists()
 
 
-@pytest.mark.parametrize("top, step, why", [(60, 100, "more than the 60 mW"), (500, 1000, "does not go up and down|not right")])
+@pytest.mark.parametrize("top, step, why", [(60, 5000, "more than the 60 mW"), (500, 58000, "does not go up and down|not right")])
 def test_it_goes_back_if_they_are_not_found(engine, top, step, why):
     e, m = engine, engine.sample_power
     e.set_laser_shutter(True)
     m.connect()
     until(e, lambda: m.connected and e.links["imaging_laser"].state.get("shutter"))
-    turned(e, 700)
+    for _ in range(4):
+        turned(e, 10000)
     at = steps(e)["count"]
-    e.cfg["power_meter"]["sensor_max_mw"], e.cfg["power"]["step_counts"] = top, step
+    e.cfg["power_meter"]["sensor_max_mw"], e.cfg["power"]["step_counts"], e.links["power"].driver.d["max_step_counts"] = top, step, 100000
     m.start()
     until(e, lambda: not m.busy, 90)
     assert re.search(why, m.error), m.error

@@ -5,7 +5,7 @@ import time
 from ... import drivers
 from ...engine.follows import MEASURED
 from ...engine.twophoton.devices import Power
-from ...engine.twophoton.plate import BEGINS_AT, StepPlate, share
+from ...engine.twophoton.plate import BEGINS_AT, SPAN_DEG, StepPlate, share
 
 
 class SimulatedPower(Power):
@@ -40,7 +40,7 @@ class SimulatedPower(Power):
 
 
 class SimulatedSteps(StepPlate, SimulatedPower):
-    LEAST, MOST = BEGINS_AT + 1210, BEGINS_AT + 3010  # what pyRIS has to find
+    LEAST, MOST = BEGINS_AT + 70000, BEGINS_AT + 175000  # what pyRIS has to find; as far apart as on a rig of the lab
     with_mirrors = False
     count = 0
 
@@ -62,7 +62,7 @@ class SimulatedSteps(StepPlate, SimulatedPower):
         self._goto(self.count + n)
 
     def _goto(self, counts):
-        self._turning(abs(counts - self.count) / 40)
+        self._turning(abs(counts - self.count) * SPAN_DEG / (self.MOST - self.LEAST))
         self.count = counts
         self._shine()
 

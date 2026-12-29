@@ -1824,7 +1824,8 @@ energy of a pulse then allow no light. The two marks are 45° of a half-wave pla
 `PowerMeasurement._find_marks` reads the meter after each step of `power.step_counts`, forwards only, until `find()` fits one wave over more than a whole period with at least 8 steps in each.
 It ends before a step that the sensor would not take. Too large steps would make a slow wave out of a quick one, so four places between the readings have to fit, too.
 If anything fails the plate goes back to where it stood, with the shutter closed. The marks are in `waveplate_marks.yaml` beside the rig file with the last ordered count. On connecting, a
-count that is elsewhere by more than 0.2°, or 0 or 200000 (counter begun anew, or set by the LabVIEW program), deletes them, and pyRIS sets the counter to 300000 without turning.
+count that is elsewhere by more than 0.2°, or 0 or 200000 (counter begun anew), deletes them. Only at 0 pyRIS gives the place a number, 200000 as the LabVIEW program: any other count stays,
+because a lab can have its powers written down by them.
 
 **Shutter of the microscope by hand** (`engine.set_scan_shutter`). Only during Live, where the beam moves. Not during a recording, whose start signal it is. If it cannot be switched the scan ends.
 

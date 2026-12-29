@@ -102,7 +102,9 @@ them. The settings of Iris on this computer name no opto output, only a second f
 - [ ] MCM5000, with the objective far away from everything: set a new zero at the controller while an axis moves. Does it go on, or stop?
 - [ ] Rotation: which way does the number grow, and do 10 degrees arrive as 10 degrees?
 - [ ] Rotation stage: counts per degree and the angle with the least light (`power.zero_deg`); whether it finds its zero again
-      after it was switched off
+      after it was switched off. The lab's readings at 930 nm (2024 to 2026) fit about 105000 counts from the least to the most light, so about 2300 for a degree of a
+      half-wave plate, but not closely: 90000 to 130000 fit nearly as well, because they end long before the most light. The least light was near 140000 to 175000 counts
+      and moved in those years. To be measured, not to be entered from this
 - [ ] Power at the sample: measure it on the Laser power page. Without it the program can only show and limit percent, not mW. The limit
       is 75 mW for now (`power.max_power_mw`)
 - [ ] Power meter: a Thorlabs PM100D, most likely with the sensor S121C. Read the name on the sensor: `power_meter.sensor_max_mw` is 500 mW for

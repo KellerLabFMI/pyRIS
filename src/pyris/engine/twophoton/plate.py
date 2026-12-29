@@ -7,7 +7,10 @@ percentage, on the screen or in the files. Two marks change that, the counts wit
 polarisers: the light follows the same squared sine. From then on it takes its power in %, with all limits.
 
 The marks hold as long as the controller counts on from the same zero. They are kept beside the rig file with the count of the last order. If the counter is
-somewhere else when pyRIS connects, or at a number that says that it began anew, they are thrown away: a wrong percentage could be far too much light."""
+somewhere else when pyRIS connects, or where it begins anew (0, or 200000 by the LabVIEW program), they are thrown away: a wrong percentage could be far too much light.
+
+A lab may write down its powers by these counts and use them in its LabVIEW program for months. So pyRIS never gives the present place another number, except at 0,
+where the controller could not turn back. It then takes the number that the LabVIEW program takes."""
 
 from __future__ import annotations
 
@@ -20,8 +23,7 @@ import yaml
 from ..savefile import write_text
 from .devices import Power
 
-BEGINS_AT = 300000  # counts. Far from 0, because the controller goes nowhere below it. Another number than the one of the LabVIEW program, to tell them apart
-BEGUN_ANEW = (0, 200000)  # after its power was off; as the LabVIEW program sets it then
+BEGINS_AT = 200000  # counts, instead of 0: as in the LabVIEW program. The controller goes nowhere below 0
 SPAN_DEG = 45.0
 NEAREST = 50  # counts: marks that are nearer cannot be right, or are too coarse
 UNKNOWN = "How much light the wave plate lets through is not known: measure it on the Laser power page first, or mark the places with the least and the most light."
@@ -48,18 +50,19 @@ class StepPlate(Power):
     def begin(self) -> None:
         """Once connected. The plate turns only if the marks still hold: then to the least light."""
         count, kept = self._counts(), self._kept()
-        if count in BEGUN_ANEW:
-            self._number(BEGINS_AT)
-            if self._counts() != BEGINS_AT:
-                raise RuntimeError("the controller of the wave plate did not take a new number for its position")
-            self._forget("its controller has begun to count anew (its power was off, or another program has set it)" if kept else "")
+        if count in (0, BEGINS_AT):  # its power was off, and the LabVIEW program may have begun anew since
+            if count == 0:
+                self._number(BEGINS_AT)
+                if self._counts() != BEGINS_AT:
+                    raise RuntimeError("the controller of the wave plate did not take a new number for its position")
+            self._forget("its controller has begun to count anew (its power was off)" if kept else "")
         elif kept is not None:
             dark, bright, last = kept
             if abs(count - last) <= 0.2 * abs(bright - dark) / SPAN_DEG:
                 self.marks = (dark, bright)
             else:
                 self._forget(f"it stands at {count}, and pyRIS left it at {last}: something else has turned it")
-        self.wanted = count if count not in BEGUN_ANEW else BEGINS_AT
+        self.wanted = count or BEGINS_AT
         if self.marks:
             self.set_percent(0.0)
 

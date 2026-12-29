@@ -87,8 +87,10 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] MCM5000: how fast do x, y and fine z go when pyRIS or Iris orders a move of a few mm? pyRIS counts on less than about 6 mm/s to notice a new zero in time (Thorlabs' program sets 5.8 mm/s)
 - [ ] MCM5000, with the objective far away from everything: set a new zero at the controller while an axis moves. Does it go on, or stop?
 - [ ] Rotation: which way does the number grow, and do 10 degrees arrive as 10 degrees?
-- [ ] Wave plate, first with the shutter closed: one step of 100 counts forwards and back. Does the counter follow by 100? Which part of a turn is that? Then its checklist
-      (page Devices, *Try untested devices*)
+- [ ] Wave plate, first with the shutter closed: one step of 100 counts forwards and back, typed for this. Does the counter follow by 100? Then one of 5000, as in the
+      lab's tables of the laser power. Then its checklist (page Devices, *Try untested devices*)
+- [ ] Wave plate: can it turn all the way round, or does a cable or a stop end it? *Measure* turns it forwards by more than a whole wave of the light, on rig 2 about
+      230000 counts, further than the lab's tables go (160000 to 255000)
 - [ ] Wave plate: *Measure* on the Laser power page with the power meter, which finds the places with the least and the most light. Turn it to little light by hand before
 - [ ] Wave plate, its controller off and on again: does pyRIS say that the places do not hold any more? By Iris the counter is then at 0, and Iris sets it to 200000
 - [ ] Power at the sample: measure it on the Laser power page. Without it the program can only show and limit percent, not mW. The limit
