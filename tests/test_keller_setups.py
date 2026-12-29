@@ -89,6 +89,20 @@ def test_without_the_folder_pyris_has_no_setup_of_the_lab(elsewhere, monkeypatch
     assert not [d for d in drivers.devices().values() if d.id.startswith("signal-")] and "ni-pcie-6363" in drivers.devices()
 
 
+def test_images_start_in_the_colour_of_the_wavelength_and_in_grey_where_the_setup_says_so(elsewhere):
+    """The grey of this lab is in the files of its setups. It holds for nobody else, and not for who has chosen a colour."""
+    from pyris.gui import theme
+    for engine, channels in {"twophoton": ("ch525", "ch610"), "widefield": ("ch525", "ch610"), "miniscope": ("ch525",)}.items():
+        assert {c: theme.channel_color(config.defaults(engine), c) for c in channels} == {c: theme.default_color(c) for c in channels}, engine
+    for name in ("rig2-2p/rig.yaml", "rig4-2p/rig.yaml", "rig4-2p/no-stage.yaml"):
+        path = elsewhere / "rigs" / name
+        cfg = config.load_config(path)
+        assert [theme.channel_color(cfg, c["suffix"]) for c in cfg["channels"]] == ["grey", "grey"], name
+    cfg["display"]["channel_colors"]["ch610"] = "magenta"
+    profiles.save("Anna", cfg, None)
+    assert profiles.load("Anna", path)["display"]["channel_colors"] == {"ch525": "grey", "ch610": "magenta"}
+
+
 def test_the_usual_places_on_the_brain_map():
     assert brainmap.region_sets()[0] == brainmap.FOURTEEN and len(places := brainmap.places_of(brainmap.FOURTEEN, 0.5)) == 14
     assert (places[0].name, places[0].ml, places[0].ap, places[0].size) == ("leftV1", -3.44, 0.02, 0.5)

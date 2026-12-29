@@ -1019,7 +1019,7 @@ after a restart because devices are opened at start.
   handle sets 0.1 to 5, a double click goes back to 1. Display only: files, snapshots and traces keep the counts.
 - `camera_folders` gives each camera its own folder for movies and .wii ("" = the save folder); `_acq.json` lists every movie's path.
   Free space is checked per drive. The data viewer puts the channels together again.
-- Channel colours: `display.channel_colors` (default ch525 green, ch610 red, both grey on two-photon setups; other names from the wavelength in
+- Channel colours: `display.channel_colors` (default ch525 green, ch610 red; a setup can say otherwise in its `rig.yaml`, as the two-photon setups in `keller-lab-setups` do with grey; other names from the wavelength in
   them, else grey), black to that colour, also in the bar under the histogram. One choice for every page. Files
   and snapshot PNGs keep the grey counts. An own colour is kept as "#rrggbb"; its code is typed in the list of the colour button (`ImagePanel.hex_edit`).
 - The recording region fills the view. One thumbnail for all channels, in grey because the region is common, shows it

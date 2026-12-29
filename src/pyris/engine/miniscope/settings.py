@@ -20,7 +20,7 @@ MINISCOPE = _merge(DEFAULTS, {
               "camera_exposure_in": [""]},
     "acquisition": {"channel_mode": "single", "single": {"camera": 0, "led": 0}, "mode": "simultaneous", "simultaneous_led": "continuous", "enforce": "fps",
                     "fps": 20.0, "roi": None, "duration_s": 300.0, "cameras_enabled": [True]},
-    "display": {"channel_colors": {"ch525": "grey"}, "live_rate_hz": 20,
+    "display": {"channel_colors": {"ch525": "green"}, "live_rate_hz": 20,
                 "background": False},  # Imaging: the uneven background is taken out of the images on screen (background.py)
     "simulation": {"miniscope": True, "moves_px": 6},
     "miniscope": {
