@@ -166,6 +166,21 @@ def test_a_request_for_a_feature():
     assert "Setup:" not in report.of_wish().text and r.cleaned("", "for Zelda7")[1] == "for <name>"
 
 
+def test_an_issue_in_own_words(log):
+    written(log, "may not write there")
+    r = report.of_issue(None, log)
+    assert r.title == r.head + " " == "Issue: " and r.text.index(report.FAULT) < r.text.index(report.ASKED)
+    assert "What pyRIS says" not in r.text and "Live: pressed" in r.text and "rig1-wf-2c, simulated devices" in r.text
+    assert report.LOG_HERE in r.text and r.log and not [p for p in PRIVATE if p in r.text + r.log]
+    for i in range(60):
+        journal.write("WARN", f"warning number {i} of many, " + "with words " * 60)
+    written(log, "number 59")
+    long = report.of_issue(None, log)
+    assert "number 59" in long.text and not report.too_long(long.title, long.text)
+    none = report.of_issue({"_path": str(report.REPO_ROOT / "rigs" / "rig1-wf-2c" / "rig.yaml")}, None)
+    assert "- Setup: rig1-wf-2c\n" in none.text and "last steps" not in none.text and not none.log
+
+
 def test_the_version_is_that_of_git(tmp_path):
     out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=report.REPO_ROOT, capture_output=True, text=True)
     if out.returncode:
@@ -305,6 +320,47 @@ def test_the_window_for_a_request(app, monkeypatch):
     finally:
         window.close()
         window.deleteLater()
+        app.processEvents()
+
+
+def test_the_choice_between_a_request_and_an_issue(app, log, monkeypatch):
+    from PySide6 import QtGui, QtWidgets
+
+    from pyris.engine import helpers
+    from pyris.gui.report_window import ReportWindow
+    opened = []
+    monkeypatch.setattr(QtGui.QDesktopServices, "openUrl", lambda url: opened.append(bytes(url.toEncoded()).decode()) or True)
+    monkeypatch.setattr(helpers, "recording", lambda: False)
+    written(log, "may not write there")
+    plain = ReportWindow(messages=["Camera 1 does not answer"])
+    w = ReportWindow(wish=True)
+    w.show()
+    try:
+        assert not plain.choice  # the report of an error is nothing else
+        request, issue = w.choice
+        assert request.isChecked()
+        issue.click()  # also before the text is there
+        until(app, lambda: w.report is not None)
+        assert w.windowTitle() == report.OWN_TITLE and w.title.text() == "Issue: " and w.log.isVisible()
+        assert w.text.textCursor().selectedText() == report.FAULT
+        assert not w.open_btn.isEnabled() and "does not work" in w.status.text()
+        w.title.setText("Issue: the live image is upside down")
+        w.text.insertPlainText("Since today")
+        request.click()
+        until(app, lambda: w.report is not None)
+        assert w.windowTitle() == report.WISH_TITLE and w.title.text() == "Feature request: " and not w.log.isVisible() and not w.log.toPlainText()
+        assert report.WISHED in w.text.toPlainText() and not w.open_btn.isEnabled()
+        w.title.setText("Feature request: two mice at once")
+        issue.click()
+        assert w.title.text() == "Issue: the live image is upside down" and "Since today" in w.text.toPlainText() and w.log.isVisible()
+        w.open_btn.click()
+        assert parse_qs(urlsplit(opened[0]).query) == {"title": [w.title.text()], "body": [w.text.toPlainText()]}
+        assert QtWidgets.QApplication.clipboard().text() == report._block(w.log.toPlainText())
+        request.click()
+        assert w.title.text() == "Feature request: two mice at once"
+    finally:
+        for window in (plain, w):
+            window.close()
         app.processEvents()
 
 

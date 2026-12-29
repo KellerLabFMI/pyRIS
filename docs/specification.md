@@ -1165,6 +1165,8 @@ Issue #665; for users: `docs/human-recordings.md`. Only the data viewer reads su
   person in the place of a marked line. They are the lines of the file up to the error, without what was typed, chosen or given to a command, and cleaned like the rest.
 - **Requests for a feature** (Shreyas, 2026-12-27: pyRIS is for other laboratories too) go the same way: `RequestButton` in the bar of every window, in the start window and in
   the window for a new setup. A new window needs it as well.
+- **Issues in the person's own words** (Shreyas, 2026-12-29) are made with the same button: the person chooses *Feature request* or *Issue* at the top of the window. An issue
+  (`report.of_issue`) has what the report of an error has, except what pyRIS says. What was written for the one choice comes back when the person returns to it.
 - The text is made in a thread, the window blocks nothing, and no browser is started while anything is recorded on the computer.
 
 ## Speed (tools/performance.py)

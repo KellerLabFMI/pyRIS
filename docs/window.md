@@ -2,7 +2,7 @@
 
 What the two-photon and the widefield window have in common. The auxiliary recorder and the VR controller have fewer pages.
 
-**On this page:** [Parts of the window](#parts-of-the-window) · [Starting and closing](#starting-and-closing) · [Reporting an error](#reporting-an-error) · [Requesting a feature](#requesting-a-feature) · [Cleaning up](#cleaning-up) · [Profiles](#profiles) ·
+**On this page:** [Parts of the window](#parts-of-the-window) · [Starting and closing](#starting-and-closing) · [Reporting an error](#reporting-an-error) · [Requesting a feature or reporting an issue](#requesting-a-feature-or-reporting-an-issue) · [Cleaning up](#cleaning-up) · [Profiles](#profiles) ·
 [Images and contrast](#images-and-contrast) · [Which channels are saved](#which-channels-are-saved) · [Recording](#recording) ·
 [Mouse ID and notes](#mouse-id-and-notes) · [Devices and test outputs](#devices-and-test-outputs) · [Settings](#settings) ·
 [Data viewer for any folder](#data-viewer-for-any-folder) · [Files of other microscopes, and NWB](#files-of-other-microscopes-and-nwb) · [Results of other programs](#results-of-suite2p-caiman-inscopix-kilosort-and-phy) · [Borders between panels](#borders-between-panels) · [Windows of their own](#windows-of-their-own) · [Look](#look)
@@ -67,13 +67,20 @@ drive of the save folder, and below it the MB/s that all programs together write
 
 ![The report of a problem](screenshots/report.png)
 
-## Requesting a feature
+## Requesting a feature or reporting an issue
 
-Is something missing in pyRIS, or a device that you have? Press the light bulb at the top of the window (also in the start window and in the data viewer), or
-*Not listed? Request it* while you define a new setup. Say in the title and the text what you wish for, and press *Open on GitHub*. It goes the same way as the report of an
+Is something missing in pyRIS, or a device that you have? Or does something not work as it should, though pyRIS shows no error? Press the light bulb at the top of the window (also in the start window and in the data viewer), or
+*Not listed? Request it* while you define a new setup. Choose at the top of the window:
+
+- **Feature request:** say what is missing and what it is for.
+- **Issue:** say what does not work and when it happens. The last steps, the end of the log, the setup and the versions are there already.
+
+If you change the choice, what you have written for the other one is kept until you close the window. Then press *Open on GitHub*. It goes the same way as the report of an
 error: you send it with your own GitHub account, everybody can read it, and what is private is taken out.
 
 ![A request for a feature](screenshots/request.png)
+
+![An issue](screenshots/request_issue.png)
 
 ## Cleaning up
 
