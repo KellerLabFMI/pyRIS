@@ -5,6 +5,7 @@ import importlib
 import io
 import json
 import re
+import subprocess
 import sys
 import tomllib
 import zipfile
@@ -151,3 +152,12 @@ def test_what_is_kept_out_and_whose_licences_are_there():
         assert {f"{name}-{lock[name]}.txt", f"{name.replace('-', '_')}-{lock[name]}.txt"} & have
     assert prepare.kept_out("hdf5plugin/plugins/libh5sz.dll") and prepare.kept_out("imagecodecs/_heif.pyd")
     assert not prepare.kept_out("hdf5plugin/plugins/libh5zstd.dll") and not prepare.kept_out("libportaudio64bit.dll")
+
+
+def test_licence_texts_that_the_list_names_are_in_git():
+    """The installer takes from models/ only what is in git, and .gitignore leaves out most of that folder."""
+    named = re.findall(r"`(models/[^`]*LICENSE[^`]*)`", (ROOT / "packaging" / "licences" / "SOURCES.md").read_text(encoding="utf-8"))
+    files = subprocess.run(["git", "ls-files", "models"], cwd=ROOT, capture_output=True, text=True)
+    if files.returncode:
+        pytest.skip("not a git checkout")
+    assert named and set(named) <= set(files.stdout.splitlines())
