@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "pyRIS: one program to record and control neural activity, structure and behaviour"
 readme = "README.md"
 license = "GPL-3.0-only"
-license-files = ["LICENSE", "labstyle/fonts/*.md", "labstyle/fonts/*.txt", "labstyle/icons/*.txt", "src/pyris/**/LICENSE-*", "tools/**/LICENSE-*"]
+license-files = ["LICENSE", "labstyle/fonts/*.md", "labstyle/fonts/*.txt", "labstyle/icons/*.txt", "src/pyris/**/LICENSE-*", "tools/**/LICENSE-*", "models/**/LICENSE-*"]
 # The official pco package supports Python up to 3.12.
 requires-python = ">=3.12,<3.13"
 dependencies = [

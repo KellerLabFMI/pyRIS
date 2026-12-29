@@ -34,10 +34,17 @@ With two cameras [align the channels](#align-the-channels) first: the template i
 | How | When |
 |---|---|
 | **By the electrodes** of a 30-channel EEG probe | if they lie on the brain and are seen. The template *30 EEG electrodes* is then chosen and put on them |
-| **By a network** | if your lab has answered and trained a quest [Place a template](own-quests.md#place-a-template). Its template comes first in the list |
+| **By a network of your lab** | if you have answered and trained a quest [Place a template](own-quests.md#place-a-template). Its template comes first in the list |
+| **By the network that comes with pyRIS** | for the ready-made grid over the whole cortex (818 squares), without any training |
 | **As in an earlier recording** of the same animal on this computer | without a network, or if it is not sure. It goes by the blood vessels, and moves nothing if they do not fit clearly |
 
 > **Always check it.** The pattern of the electrodes looks the same in a mirror, so check left and right. Under a probe other templates can be off by about half a mm: drag them onto the vessel along the midline. An error made in an earlier recording is repeated.
+
+**How good is the network of pyRIS?** It has learned from widefield recordings of the Keller lab: the dorsal cortex of the mouse, with a crystal skull or a thinned skull, and the whole window in the image. Networks trained in the same way were tested on 62 images of 13 mice that they had not seen:
+
+- The grid was typically 0.27 mm from where people had put it, and at most 0.65 mm where the network was sure.
+- On four images it was not sure. Then nothing is moved.
+- With other windows, cameras or species it can be wrong, so check it on the vessel along the midline.
 
 **By hand:** drag the template, then hold Shift and drag to turn and enlarge it around the cross. The buttons and the arrow keys are for small steps, *Take back* (Backspace) for the last one. Space hides the outlines for a moment. *Open* takes [a file of your own](own-quests.md#files-with-rois).
 
@@ -52,4 +59,6 @@ With two cameras [align the channels](#align-the-channels) first: the template i
 
 ## Please cite
 
-If you publish areas or outlines of the **Allen Institute**: [Wang et al. 2020](https://doi.org/10.1016/j.cell.2020.04.007), the Allen Mouse Brain Common Coordinate Framework. More: [Built on](built-on.md).
+If you publish areas or outlines of the **Allen Institute**: [Wang et al. 2020](https://doi.org/10.1016/j.cell.2020.04.007), the Allen Mouse Brain Common Coordinate Framework.
+
+If a network placed the ROIs: [He et al. 2016](https://doi.org/10.1109/CVPR.2016.90), ResNet, from which it was trained. More: [Built on](built-on.md).

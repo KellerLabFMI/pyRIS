@@ -22,7 +22,7 @@ Press **New quest** on the start of the page *Quests* and fill in the form. Ever
 | **Choose an answer**: one of 2 to 9 for the whole image, with the keys 1 to 9 | sits, runs, grooms | a small network that already knows photos (ResNet-18) |
 | **Place points** | lever, right paw | DeepLabCut |
 | **Outline objects** | nuclei in slices | Cellpose, beginning from the network for cells |
-| **Place a template** | a grid of ROIs on widefield images | a small network that finds where the template lies (ResNet-18) |
+| **Place a template** | a grid of ROIs on widefield images | two small networks that find where the template lies (ResNet-18). They have to agree, else pyRIS says that it is not sure |
 
 **The images** are only read. They come from
 

@@ -14,6 +14,7 @@ ORIGIN = {
     "labstyle/fonts/JetBrainsMono-*.ttf": "The JetBrains Mono Project Authors, OFL 1.1: NOTICE-JetBrainsMono.txt",
     "labstyle/fonts/SourceSans3-*.ttf": "Adobe, OFL 1.1: LICENSE-SourceSans3.md",
     "models/behaviour/*.onnx": "trained by the lab from nothing, with its own images (docs/body-tracking.md)",
+    "models/widefield/cortex_grid.onnx": "trained by the lab with its own recordings, from weights of timm, Apache 2.0: LICENSE-ResNet18.txt",
     "quests/*/first-images/*.npz": "recordings of the lab",
     "src/pyris/engine/behaviour/example.onnx": "written by tools/deeplabcut/example_model.py, not trained",
     "src/pyris/engine/vr/calibration.npz": "drawn by tools/calibration_image.py",

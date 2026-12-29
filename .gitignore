@@ -8,6 +8,10 @@ data/
 /models/behaviour/*
 !/models/behaviour/pupil.onnx
 !/models/behaviour/mouse_from_the_side.onnx
+!/models/widefield/
+/models/widefield/*
+!/models/widefield/cortex_grid.onnx
+!/models/widefield/LICENSE-ResNet18.txt
 /logs/
 __pycache__/
 *.pyc
