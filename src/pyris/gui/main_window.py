@@ -42,7 +42,7 @@ from .sensory_page import SensoryPage
 from .session_page import MouseField, SessionPage, details_on
 from .device_menu import DeviceMenu
 from .settings_page import SettingsPage, default_sections
-from .quests.place import QuestsPlace
+from .quests.place import Finished, QuestsPlace
 from .stim_trace import StimStrip, StimSwitch
 from .triggers import share
 from labstyle import SIZE, plot_pen
@@ -216,7 +216,7 @@ class MainWindow(BaseWindow):
         self.stim = self.ephys.stim_page({"opto": opto})
         self.stim.parts_made.connect(self.detach.restore)
         self.auxrec, self.behaviour = AuxRecPage(self), BehaviourPage(self)
-        self.sensory, self.quests = SensoryPage(self, self.stim, self.auxrec.guest), QuestsPlace(self)
+        self.sensory, self.quests, self.finished = SensoryPage(self, self.stim, self.auxrec.guest), QuestsPlace(self), Finished(engine)
         self.vr = self.sensory.vr
         for w in (self.ephys, self.auxrec, self.behaviour, self.stim, self.sensory, self.playback, self.quests):
             self.pages.addWidget(w)
@@ -1200,6 +1200,7 @@ class MainWindow(BaseWindow):
     def _tick(self):
         before = self.engine.state
         self.engine.poll()
+        self.finished.look()
         state = self.engine.state
         # The light path is refreshed only when the configuration changes: acquisition starts or
         # stops, or a light source or shutter is switched by hand. Never per frame.

@@ -123,8 +123,8 @@ def in_bytes(picture: np.ndarray) -> np.ndarray:
 
 
 def pictures_of(which: str, activity, highest) -> tuple:
-    """The images that are searched one after the other: those of them that there are."""
-    return tuple(k for k in SERIES.get(which, (which,)) if {"activity": activity, "max": highest, "sum": highest}.get(k, True) is not None)
+    """The images that are searched one after the other: those of them that there are, or else the mean."""
+    return tuple(k for k in SERIES.get(which, (which,)) if {"activity": activity, "max": highest, "sum": highest}.get(k, True) is not None) or ("mean",)
 
 
 def _scaled(a: np.ndarray, by: tuple) -> np.ndarray:

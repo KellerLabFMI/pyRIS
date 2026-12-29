@@ -28,7 +28,16 @@ What stands after `--extra` is a part of pyRIS that only some setups need. Look 
 
 The packages come from PyPI. pyRIS does not use conda.
 
-**To update:** `git pull`, then the same `uv sync` again.
+**To update:** `git pull`, then the same `uv sync` again. Or let `pyRIS.bat` do it:
+
+### Start with a double-click
+
+On Windows, double-click `pyRIS.bat` in the folder of pyRIS. It brings pyRIS up to date, with the parts that this computer has, and the clone of [lab-config](lab-config.md) beside it. Then it starts pyRIS. The last line of the start window says which version runs.
+
+- **An icon on the desktop:** type `pyRIS.bat --desktop-icon` once. For a certain setup: `pyRIS.bat --desktop-icon --rig rig2-2p`.
+- **pyRIS always starts.** Without a network, or if the update fails, it is the installed version, and the start window says why. If the packages of the new version cannot be installed, the version before is put back.
+- **Nothing is updated** while another pyRIS is open or something is recorded on this computer, if somebody has changed files of the clone, or if it is on another branch than `master`.
+- **Without an update, once:** `pyRIS.bat --no-update`. For the whole lab, `update_at_start` in [lab.yaml](lab-config.md#what-goes-into-labyaml) can be `always` (usual), `ask` or `never`.
 
 ## What each device needs
 

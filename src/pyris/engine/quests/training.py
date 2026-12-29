@@ -21,19 +21,20 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 from collections import Counter, deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .. import helpers
+from .. import helpers, own_process
 from ..config import REPO_ROOT
 from ..savefile import write_bytes
-from . import files, networks, sources, turns
+from . import choice, files, networks, own, parcel, sources, turns
 
 TRAINER = REPO_ROOT / "tools" / "quests" / "trainer.py"
 KEPT = REPO_ROOT / "data" / "quest_training.json"  # on this computer: which Python, and whether it trains by itself
 PLACE = Path.home() / "pyris_training" / "programs"  # where Install puts them
-PACKAGES = ("python=3.11", "deeplabcut>=3.0", "cellpose=3.1", "pytorch=2.5.*=cuda126*", "onnx", "onnxruntime", "h5py")
+PACKAGES = ("python=3.11", "deeplabcut>=3.0", "cellpose=3.1", "pytorch=2.5.*=cuda126*", "onnx", "onnxruntime", "h5py", "timm")
 INSTALLERS = ("micromamba", "mamba", "conda")
 LOOK_S = 30.0  # until the answers in the shared folder are counted again
 STATE_S = 2.0  # the same while something is trained, only for how far it is
@@ -42,6 +43,8 @@ OTHERS_SILENT_S = 1800.0
 END_S = 15.0  # a training that was told to end gets so long; then it is ended from outside
 LINES = 400  # of what the program says
 CHECKING, NOT_FOUND = "Looking what is installed for the training", "The programs for the training are not installed on this computer"
+ZIPS = {"export": "The zip is being written", "peek": "Looking into the zip", "import": "The zip is being checked and opened"}
+RESTS_LABEL = "This computer records: the folder is labelled afterwards, from the beginning"
 RESTS = "This computer records: the training waits until it has ended."
 
 
@@ -166,12 +169,16 @@ class Training:
         self.missing: dict | None = None  # {game: packages that are not there}; None: not known (yet)
         self.card = ("", "")  # (its name, why there is none)
         self.programs = ("busy", CHECKING)  # (status kind, words)
-        self.known = {game: Known() for game in files.GAMES}
+        self.known = {game: Known() for game in files.GAMES}  # and the quests of the lab itself, as soon as the folder was looked at
+        self.quests: dict[str, own.Quest] = {}  # these
         self.enough = networks.MORE  # images before a training, for the whole lab
         self._wanted = 0  # another number that was entered here, and does not stand in the shared folder yet
         self.looked = False
         self.error = ""  # why the shared folder cannot be used
         self.busy = ""  # game that is trained from here, "install", or a game whose first network is put in place ("begin")
+        self.zip = ("", "")  # (status kind, what became of the last zip)
+        self.labelled = ("", "", "")  # (game, status kind, what became of the last folder that its network has labelled)
+        self.opened: tuple | None = None  # (zip that was chosen, what is in it: parcel.look, {network's game: doubts}), until the page takes it
         self.game = ""  # that `busy` is about
         self.ending = self.resting = False
         self.lines: deque[str] = deque(maxlen=LINES)
@@ -181,6 +188,7 @@ class Training:
         self._ends_at = 0.0
         self._again: list[tuple] = []  # what a recording has ended: (what, game)
         self._recorded = False  # since the program was started
+        self._mark = ""  # of the folder in which the last zip is opened
         self._task: tuple = ()  # that was begun last
         self._before: dict = {}  # what the shared folder said about the game when its training was started
         self._tried: dict[str, int] = {}  # {game: images with which it was started by itself}
@@ -194,6 +202,11 @@ class Training:
     def by_itself(self) -> bool:
         """Whether a training begins here as soon as there are enough new answers."""
         return bool(self.kept.get("by_itself"))
+
+    def says(self) -> str:
+        """The last line of the program that runs now."""
+        program = self._program
+        return program.last if program is not None else ""
 
     def set_by_itself(self, on: bool) -> None:
         self._tried.clear()
@@ -210,6 +223,42 @@ class Training:
     def begin(self, game: str, file) -> None:
         """The first network of a game."""
         self._tasks.put(("begin", game, str(file)))
+
+    def export(self, what: str, file) -> None:
+        """what: parcel.ANSWERS or parcel.NETWORKS, of all quests, into this zip for another computer."""
+        self._tasks.put(("export", "", what, str(file)))
+
+    def peek(self, file) -> None:
+        """What is in a zip from another computer: then `opened` has it, or `zip` says why not."""
+        self._tasks.put(("peek", "", str(file)))
+
+    def bring(self, file, replace: bool = False) -> None:
+        """Takes over a zip from another computer. replace: networks also if there are doubts, which somebody has read."""
+        self._tasks.put(("import", "", str(file), *(["--replace"] if replace else [])))
+
+    def label(self, game: str, folder, every: int, table) -> None:
+        """The newest network of a quest in which an answer is chosen answers for all images of a folder. A table that is there already is replaced."""
+        self._tasks.put(("label", game, str(folder), int(every), str(table)))
+
+    def why_no_label(self, game: str) -> str:
+        """Why its network cannot label a folder now. Empty: it can."""
+        if self.resting:
+            return RESTS
+        if self.busy:
+            return "Something else is done on this computer now"
+        if not (known := self.known.get(game)) or not known.networks:
+            return "There is no network yet: answer images and train it first"
+        if game in self.quests and "train" in self.quests[game].does:
+            return "This quest trains with code of its own, and only that code knows how to use the network"
+        return ""
+
+    def why_no_zip(self) -> str:
+        """Why none can be written or opened now. Empty: it can."""
+        if self.resting:
+            return RESTS
+        if self.error or self.folder is None:
+            return self.error or "No folder for Quests is entered"
+        return "Something else is done on this computer now" if self.busy else "" if self.looked else "Looking into the shared folder"
 
     def install(self) -> None:
         self._tasks.put(("install",))
@@ -235,7 +284,8 @@ class Training:
 
     def why_not(self, game: str) -> str:
         """Why no training of this game can be started here now. Empty: it can."""
-        known = self.known[game]
+        known, quest, kind = self.known.get(game) or Known(), self.quests.get(game), files.like(game)
+        by_code = quest is not None and "train" in quest.does
         if self.resting:
             return RESTS
         if self.busy:
@@ -244,21 +294,30 @@ class Training:
             return self.error or "No folder for Quests is entered"
         if self.missing is None:
             return self.programs[1]
-        if self.missing.get(game):
-            return f"Not installed: {', '.join(self.missing[game])}"
+        if self.missing.get(kind) and not by_code:
+            return f"Not installed: {', '.join(self.missing[kind])}"
         if not self.looked:
             return "Looking into the shared folder"
         if self.is_trained(game):
             return f"It is trained now, on {known.told.get('computer') or 'another computer'}"
         if not known.answered:
             return "No image is answered yet: play Quests first"
-        if game != "pose" and not known.networks:
+        if by_code and not own.is_allowed(quest):
+            return "The code of this quest was not allowed on this computer yet: open the quest once"
+        if self.needs_first(game):
             return "There is no network to begin with: choose the first one"
         return ""
 
+    def needs_first(self, game: str) -> bool:
+        """Whether there is no network from which a training could go on, and one is needed. Outlines of other things begin with that for cells."""
+        quest, kind = self.quests.get(game), files.like(game)
+        if kind not in ("spines", "cells") or quest is not None and "train" in quest.does:
+            return False
+        return not any(self.known[g].networks for g in {game, kind} & self.known.keys())
+
     def is_trained(self, game: str) -> bool:
         """Somewhere, as far as the shared folder says. One that has gone silent does not count."""
-        known = self.known[game]
+        known = self.known.get(game) or Known()
         if known.told.get("state") != "training":
             return False
         return time.monotonic() - known.since < (SILENT_S if known.told.get("computer") == self.me else OTHERS_SILENT_S)
@@ -308,7 +367,7 @@ class Training:
                         return
                     continue
                 if self.resting:
-                    if task and task[0] in ("check", "begin", "install", "enough"):  # afterwards
+                    if task and task[0] in ("check", "begin", "install", "enough", "export", "peek", "import", "label"):  # afterwards
                         self._again.append(task)
                     continue
                 self._look()
@@ -339,13 +398,47 @@ class Training:
             if installer is None:
                 raise FileNotFoundError("Neither micromamba nor conda was found. Install one of them first")
             self._start("install", "", install_command(installer), os.environ.copy())
+        elif what == "peek":
+            self._peek(*more)
+        elif what == "export":
+            kind, file = more
+            self._start(what, "", own_process.command(parcel.__name__, kind, self.folder, file), {**os.environ, "PYTHONUTF8": "1"})
+        elif what == "import":
+            (file, *how), self._mark = more, uuid.uuid4().hex[:12]
+            self._start(what, "", own_process.command(parcel.__name__, "open", file, self.folder, "--mark", self._mark, *how), {**os.environ, "PYTHONUTF8": "1"})
+        elif what == "label":
+            folder, every, table = more
+            found = networks.newest(self.folder, game)
+            if found is None:
+                raise FileNotFoundError("The network is not there any more")
+            self.labelled = game, "", ""
+            self._start(what, game, own_process.command(choice.__name__, found[0], folder, table, "--every", every, "--replace"), {**os.environ, "PYTHONUTF8": "1"})
+        elif what == "tidy":
+            for left in self.folder.glob(f".zip_{more[0]}_*"):
+                shutil.rmtree(left, ignore_errors=True)
         elif what == "begin":
             self._start("begin", game, [self.python, self.trainer, str(self.folder), "--begin", game, *more])
         elif what == "train" and not self.why_not(game):
             self._start("train", game, [self.python, self.trainer, str(self.folder), "--once", "--now", "--games", game, "--with-window"])
 
+    def _peek(self, file: str) -> None:
+        try:
+            about = parcel.look(file)
+            doubts = {}
+            if about["what"] == parcel.NETWORKS:
+                known = parcel.in_use(self.folder, file, about["games"])
+                if known == about["games"].keys():
+                    raise ValueError("These networks are in use already")
+                about["games"] = {game: g for game, g in about["games"].items() if game not in known}
+                doubts = {game: parcel.doubts(self.folder, game, g.get("about", {})) for game, g in about["games"].items()}
+            self.opened = file, about, doubts
+        except (OSError, ValueError) as error:
+            self.zip = "error", str(error)
+
     def _start(self, what: str, game: str, command, env=None) -> None:
         self._line("")
+        if what in ZIPS:
+            self.zip = "", ""
         self._program = Program(command, self._line, env or _surroundings(self.python))
         self.busy, self.game, self.ending, self._recorded = what, game, False, False
         self._before = networks.state(self.folder, game) if what == "train" else {}
@@ -380,6 +473,17 @@ class Training:
             self._again.append(self._task)
         elif code and not stopped:
             self.say(f"Training: {what} {self.game} ended with {code}: {last}", "WARN")
+        if what in ZIPS:
+            self.zip = ("idle", "") if self._recorded and self._again else ("idle", "Ended before it was done") if stopped else ("error" if code else "ok", last)
+            if what == "export" and (stopped or self._recorded):  # it had no time to take its beginning away
+                Path(self._task[3] + ".part").unlink(missing_ok=True)
+            if what == "import" and (stopped or self._recorded):
+                self._again.insert(0, ("tidy", "", self._mark))
+        if what == "label":
+            ended = stopped or self._recorded and self._again  # it had no time to take its beginning away
+            self.labelled = self.game, *(("idle", RESTS_LABEL if self._recorded and self._again else "Ended. There is no table") if ended else ("error" if code else "ok", last))
+            if ended:
+                Path(self._task[4] + ".part").unlink(missing_ok=True)
         self._program, self.busy, self.game, self.ending = None, "", "", False
         self._looked = -1e9
         if what == "install":
@@ -436,6 +540,8 @@ class Training:
             if everything:
                 images = networks.enough(self.folder)
                 self.enough = self._wanted or images
+                self.quests = own.all_of(self.folder)[0]
+                self.known = {**{game: self.known[game] for game in files.GAMES}, **{game: self.known.get(game) or Known() for game in self.quests}}
             for game, known in self.known.items():
                 told = networks.state(self.folder, game)
                 if told != known.told:

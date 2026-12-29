@@ -30,7 +30,7 @@ As fast as the usual files: the file is made with room for all images before the
 After a recording pyRIS puts all its files into one, with a common clock: time 0 is the start trigger.
 
 - **Checked.** pyRIS reads the file back and compares every original by its [checksum](files.md#checksums). If one differs, there is no file, and pyRIS says so. Until it is complete it is called `.nwb.partial`.
-- **Listeners.** pyRIS waits up to 10 min for their files. What comes within a day is added.
+- **Aux computers.** pyRIS waits up to 10 min for their files. What comes within a day is added.
 - **Recording comes first.** Nothing is made while something is recorded on this computer.
 - **Space.** The raw files stay, so a recording may need twice the space.
 - Videos (`.avi`) stay beside it.

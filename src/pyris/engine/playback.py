@@ -36,13 +36,13 @@ import os
 import threading
 import time
 from concurrent.futures import FIRST_COMPLETED, BrokenExecutor, CancelledError, wait
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
 import numpy.ma  # noqa: F401  otherwise the first np.median loads it: in the thread of the window, after Record has been pressed
 
-from . import foreign, formats, helpers, splitter
+from . import coregister, foreign, formats, helpers, splitter
 from .endings import format_of
 from .files import record_folder, subject_of
 from .journal import commands
@@ -175,6 +175,8 @@ class Movie:
     other = False  # it is a file of formats/
     format = ".wid"  # the usual ending of such images, see endings.py: .bin also for those of the scanner in a .nwb
     distortion = None  # two-photon miniscope: how to put its images straight (twophoton/distortion.py)
+
+    placed = None  # another camera than that of the first channel: where a pixel of that one is on this image (coregister.py). None: at the same place
 
     part, view, layer, layers, _split = None, None, 0, 1, None  # of an image splitter: which image, and its (y, x, height, width) in the frame; plane of a volume
 
@@ -639,6 +641,31 @@ class Recording:
         self.rate_known = self.movies[0].fps is not None
         self.photons = self._photons()
 
+        self.alignment = self._saved_alignment()
+        self.align(self.alignment)
+
+    alignment: dict = {}  # {channel: where a place of the first channel is on it, in pixels of the sensor}: how the cameras were aligned (coregister.py)
+
+    @property
+    def alignment_file(self) -> Path:
+        return coregister.file_of(self.records, self.base)
+
+    def _saved_alignment(self) -> dict:
+        if len(self.movies) < 2:
+            return {}
+        try:
+            return coregister.seen_from(self.movies[0].suffix, *coregister.read(self.alignment_file))
+        except (OSError, ValueError) as error:
+            self.problems.append(str(error))
+            return {}
+
+    def align(self, channels: dict) -> None:
+        """Regions are drawn on the first channel. From now on they lie at the same place of the brain on the others."""
+        self.alignment, first = dict(channels), self.movies[0]
+        for m in self.movies[1:]:
+            placed = channels.get(m.suffix)
+            m.placed = None if placed is None else coregister.on_images(placed, (first.sensor_region(), first.width), (m.sensor_region(), m.width))
+
     photons: Path | None = None  # the file from which its lifetimes can be seen
 
     def _photons(self) -> Path | None:
@@ -732,6 +759,23 @@ class Region:
             return 0, 0
         lines, pixels = self.moved[min(max(0, frame), len(self.moved) - 1)]
         return -int(lines), -int(pixels)
+
+    def on(self, placed) -> "Region":
+        """On the image of another camera (Movie.placed). None: it is at the same place."""
+        if placed is None:
+            return self
+        if self.shape == "circle" and self.aspect == 1:
+            z = complex(coregister.moved(complex(self.x, self.y), placed))
+            return replace(self, x=z.real, y=z.imag, radius=self.radius * float(np.hypot(*placed[:2])))
+        if self.shape == "polygon":
+            corners = np.array([complex(*c) for c in self.corners])
+        elif self.shape == "circle":
+            way = np.exp(2j * np.pi * np.arange(32) / 32)
+            corners = complex(self.x, self.y) + self.radius * (way.real + 1j * self.aspect * way.imag)
+        else:
+            corners = complex(self.x, self.y) + np.array([-1 - 1j, 1 - 1j, 1 + 1j, -1 + 1j]).real * self.width / 2 + 1j * np.array([-1, -1, 1, 1]) * self.height / 2
+        z = coregister.moved(corners, placed)
+        return replace(Region.polygon(self.name, zip(z.real, z.imag), self.layer), moved=self.moved)
 
     @property
     def key(self) -> tuple:
@@ -1087,6 +1131,15 @@ class Player:
             self._traces = {k: t for k, t in self._traces.items() if k[1] in keep}
         self._wake_trace.set()
 
+    def align(self, channels: dict) -> None:
+        """Recording.align of the one that is open: the traces of the other channels are read again."""
+        with self._lock:
+            if self.recording is not None and self.recording.movies:
+                self.recording.align(channels)
+                self._traces = {k: t for k, t in self._traces.items() if k[0] == 0}
+                self._new_regions = True
+        self._wake_trace.set()
+
     def set_step(self, step: int) -> None:
         """Use every step-th frame for the traces. Values already read are kept."""
         with self._lock:
@@ -1354,7 +1407,7 @@ class Player:
     def _compute(self, movie: Movie, frames: np.ndarray, waiting: list) -> None:
         jobs, ways, shown = [], [], self._moved
         for key, region, t in waiting:
-            y0, y1, mask = region.mask(movie.height, movie.width, movie.stamp)
+            y0, y1, mask = region.on(movie.placed).mask(movie.height, movie.width, movie.stamp)
             t.n_pixels = int(mask.sum())
             if t.n_pixels == 0:
                 t.error = f"{region.name} is outside the image of {movie.suffix}"

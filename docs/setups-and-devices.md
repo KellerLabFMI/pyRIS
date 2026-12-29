@@ -14,7 +14,7 @@ Looking for something else?
 | Make a setup from your own hardware | [Your own setup](new-setup.md) |
 | Begin with one of these, or with that of another lab | [Share setups](sharing-setups.md) |
 | What is supported, untested devices | [Devices](devices.md) |
-| Main and Listeners | [Several computers](several-computers.md) |
+| Main and Aux | [Several computers](several-computers.md) |
 | Names of computers, folders on a server | [Private settings](lab-config.md) |
 | Write a driver or a setup by hand | [For developers](developing.md) |
 | What hardware the lab has | [Hardware of the lab](lab-hardware.md), [NI cards](ni-cards.md) |
@@ -33,8 +33,8 @@ Looking for something else?
 | rig1-wf-1c-4x, part vrcontrol | for each of the setups A to D a rotary encoder at the ball and analog outputs of its own two boards | VR controller, four times | simulated only, sensors and lines to be checked | [list](../keller-lab-setups/rigs/rig1-wf-1c-4x/vrcontrol/TODO.md) |
 | rig1-wf-1c-4x, part vr | for each of the setups A to D two flat LCD displays that meet in a V in front of the mouse | virtual reality, four times | simulated only, displays to be measured | [list](../keller-lab-setups/rigs/rig1-wf-1c-4x/vr/TODO.md) |
 | rig2-wf-1c | widefield, one pco.edge 4.2 CL, 470 and 405 nm | widefield | simulated only, planned wiring entered | [list](../keller-lab-setups/rigs/rig2-wf-1c/TODO.md) |
-| rig2-wf-1c, part eeg | EEG on Listener 1 of rig2-wf-1c, Open Ephys acquisition board, sync pulse from an NI board | Ephys | simulated only, start trigger to be checked | [list](../keller-lab-setups/rigs/rig2-wf-1c/eeg/TODO.md) |
-| rig2-wf-1c-aux | Listener 1 beside rig2-wf-1c: auxiliary inputs, NI board; the EEG is a page of it | auxiliary recorder | simulated only, inputs to be entered | [list](../keller-lab-setups/rigs/rig2-wf-1c-aux/TODO.md) |
+| rig2-wf-1c, part eeg | EEG on the Aux computer of rig2-wf-1c, Open Ephys acquisition board, sync pulse from an NI board | Ephys | simulated only, start trigger to be checked | [list](../keller-lab-setups/rigs/rig2-wf-1c/eeg/TODO.md) |
+| rig2-wf-1c-aux | Aux beside rig2-wf-1c: auxiliary inputs, NI board; the EEG is a page of it | auxiliary recorder | simulated only, inputs to be entered | [list](../keller-lab-setups/rigs/rig2-wf-1c-aux/TODO.md) |
 | rig2-wf-1c-aux, part vrcontrol | rotary encoder at the ball and analog outputs beside rig2-wf-1c, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../keller-lab-setups/rigs/rig2-wf-1c-aux/vrcontrol/TODO.md) |
 | rig2-2p | two-photon, resonant scanner, two PMTs, PXIe-7965R, MCM5000 stage | two-photon | simulated only, hardware to be checked | [list](../keller-lab-setups/rigs/rig2-2p/TODO.md) |
 | rig2-2p-aux | optical mouse at the ball and analog outputs beside rig2-2p, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../keller-lab-setups/rigs/rig2-2p-aux/TODO.md) |

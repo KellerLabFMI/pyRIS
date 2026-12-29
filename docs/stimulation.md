@@ -10,7 +10,7 @@ One page for everything that acts directly on the brain: light, current, magneti
 |---|---|
 | [Give pulses](#give-pulses) | the steps for every module |
 | [Modules](#modules) | what there is |
-| [Which computer has the line?](#which-computer-has-the-line) | Main or Listener |
+| [Which computer has the line?](#which-computer-has-the-line) | Main or Aux computer |
 | [Trains and bursts](#trains-and-bursts) | what the settings mean |
 | [Opto trials by chance](#opto-trials-by-chance) | laser and control light in random order |
 | [Photoconversion](#photoconversion) | CaMPARI2 |
@@ -23,15 +23,15 @@ One page for everything that acts directly on the brain: light, current, magneti
 1. ***Add module*,** if yours is not in the list.
 2. **Enter its line** in the panel *Lines*, then *Apply*. Without a line you can look at the module, but not arm it.
 3. **Set its times.** They count from the start of the recording. The plot shows the pulses of all used modules together. Instead, a module can wait for [a trigger](triggers.md), such as the start of running.
-4. Press ***Arm***. On a Listener, *Listen* has to be on.
+4. Press ***Arm***. On an Aux computer, *Listen* has to be on.
 5. **Start the recording** on the Main.
 
-**To stop:** on a Listener, *Stop stimulation* sets all lines low, and the recording goes on. On the Main the pulses are part of the recording, so *Stop* ends both.
+**To stop:** on an Aux computer, *Stop stimulation* sets all lines low, and the recording goes on. On the Main the pulses are part of the recording, so *Stop* ends both.
 
 - **The name of a module is lit while your experiment uses it.** Pressing it only shows it. *Leave out* takes it out for a while, *Use* takes it in again. The cross takes it off the page; its settings stay.
 - **A change disarms.** A new setting or line, *Disarm*, or a restart. TMS, DBS, transcranial, tTIS and opto otherwise stay armed for the next recordings.
 - **ECT and tDCS are armed for one recording.** ECT gives one shock. Its duration has no preset: enter it.
-- **Used but not armed?** The Main refuses to record. A Listener cannot refuse, so it reports an error.
+- **Used but not armed?** The Main refuses to record. An Aux computer cannot refuse, so it reports an error.
 - **Long recordings** in several files: the pulses go through.
 
 ## Modules
@@ -45,7 +45,7 @@ One page for everything that acts directly on the brain: light, current, magneti
 | **ECT** | one trigger for the shock generator, and a relay that disconnects the EEG from 200 ms before to 200 ms after | everywhere |
 | **TMS** | one trigger for each pulse, in bursts and trains | everywhere |
 | **DBS**, **Transcranial** | the same, or [current through electrodes](electrodes.md#stimulation-through-electrodes) | everywhere; the current with an XDAQ |
-| **[tTIS](ttis-tdcs.md)**, **[tDCS](ttis-tdcs.md)** | sines or a steady voltage for a current stimulator | everywhere, on a Listener |
+| **[tTIS](ttis-tdcs.md)**, **[tDCS](ttis-tdcs.md)** | sines or a steady voltage for a current stimulator | everywhere, on an Aux computer |
 | **[Patch clamp](patch-clamp.md#protocols)** | current or voltage through the pipette, in sweeps. It is not armed: *Run protocol* starts it, at once or with the next recording | with an amplifier |
 | **[Your own](#your-own-module)** | square pulses on a digital line, or waves in volts | where the line can be driven |
 
@@ -58,9 +58,9 @@ Each module has its line on the board of one computer, and only pyRIS there cont
 | Line on | Good for | Example |
 |---|---|---|
 | **Main** | pulses at a known place in a frame, such as opto between two frames | `port0/line8` |
-| **Listener** | everything else. The start signal of the recording starts the pulses, which then run on the clock of that board | `Dev1/port0/line8`, or `Dev1/ao3` for a pulse of 5 V |
+| **Aux computer** | everything else. The start signal of the recording starts the pulses, which then run on the clock of that board | `Dev1/port0/line8`, or `Dev1/ao3` for a pulse of 5 V |
 
-On the Main, ECT, TMS, DBS and transcranial are possible only on widefield setups whose cameras the board triggers. On two-photon setups, and with a camera that runs at its own rate, use the Listener. For opto choose the computer in *Settings, The opto stimulation line is on*.
+On the Main, ECT, TMS, DBS and transcranial are possible only on widefield setups whose cameras the board triggers. On two-photon setups, and with a camera that runs at its own rate, use the Aux computer. For opto choose the computer in *Settings, The opto stimulation line is on*.
 
 ## Trains and bursts
 
@@ -84,7 +84,7 @@ Settings that do not fit each other are refused, not changed. An example is a bu
 
 ## Opto trials by chance
 
-On a Listener, choose *Trials by chance* at *Light*. Trials come at random intervals, some with the laser, the others with a control light.
+On an Aux computer, choose *Trials by chance* at *Light*. Trials come at random intervals, some with the laser, the others with a control light.
 
 ![Opto trials by chance](screenshots/stim_opto_trials.png)
 
@@ -157,7 +157,7 @@ No light is given once the start signal is low. A stimulus that is on then ends 
 
 | Computer | Digital | Analog |
 |---|---|---|
-| Listener | port0 of the board with the start trigger | its analog outputs, for example `Dev2/ao1`, -10 to 10 V at most |
+| Aux computer | port0 of the board with the start trigger | its analog outputs, for example `Dev2/ao1`, -10 to 10 V at most |
 | Main, widefield with cameras triggered by the board | a free line of port0 | no: the analog outputs belong to the galvos |
 | Main, two-photon or a camera at its own rate | no | no |
 
@@ -169,7 +169,7 @@ The bar *Timing* at the bottom of the page tells it for the module that is shown
 
 | Line on | Step | Delay after the start trigger |
 |---|---|---|
-| Listener | 10 µs; 0.1 ms for a board that cannot | less than one step: the trigger starts the board itself |
+| Aux computer | 10 µs; 0.1 ms for a board that cannot | less than one step: the trigger starts the board itself |
 | Main, widefield and fiber photometry | 10 µs | none: the pulses are played with the triggers of the cameras |
 | Main, two-photon (opto) | 42 µs at 12 kHz, one line of the scanner | none |
 | Patch clamp | 10 µs, or one sample of the inputs (50 µs at 20 kHz) | about 0.4 ms |
@@ -188,7 +188,7 @@ These are the values by design; those of the ephys modules were measured with si
 - **What the board cannot do is refused when you arm,** with the reason. For steps of 10 µs on digital lines it needs a clock for them, as NI X Series boards (63xx) have. M Series boards (62xx) have none; their analog outputs can be used instead.
 - **What only makes the delay longer is never refused:** a board at a USB cable, a busy computer or a slow detector. The list says it.
 - **Pulse width:** a width that is not a whole number of steps is refused, and the two nearest are named. The times between pulses may be anything: each pulse begins on the nearest step.
-- **Current through electrodes in steps of 10 µs:** not with the headstage. Use a stimulator of its own and give its trigger from the Listener.
+- **Current through electrodes in steps of 10 µs:** not with the headstage. Use a stimulator of its own and give its trigger from the Aux computer.
 - **Long patterns:** up to 4 h. The board has the next 20 s in its memory, and pyRIS adds to it while it plays. If the computer ever stops for longer, the board stops between two pulses, all lines go low, and an error says so. Nothing is played twice or moved.
 - **To see such steps in the recording** the auxiliary recorder needs as many samples per second, 100,000 for 10 µs. The tip *What to know at the limit* works out what that means for your board. The pulses do not need it.
 

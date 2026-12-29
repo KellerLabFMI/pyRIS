@@ -84,7 +84,7 @@ def test_lines_and_arming(tmp_path, start):  # noqa: F811
     e = start(widefield(tmp_path))
     s = e.stim
     assert s.place("ect") == "aux" and not s.is_here("ect")
-    with pytest.raises(RuntimeError, match="ECT is controlled on the Listener"):
+    with pytest.raises(RuntimeError, match="ECT is controlled on the Aux computer"):
         s.use("ect", True)
     used = OutputLines.from_config(e.cfg).used()
     taken = next(iter(used))
@@ -363,7 +363,7 @@ def test_the_page_shows_controls_only_for_lines_of_this_computer(tmp_path, start
         p.select("tms")
         app.processEvents()
         v = p.views["tms"]
-        assert v.elsewhere.isVisible() and "on the Listener: control it there" in v.elsewhere.text()
+        assert v.elsewhere.isVisible() and "on the Aux computer: control it there" in v.elsewhere.text()
         assert not v.controls.isVisible()
         v.place.setCurrentIndex(v.place.findData("imaging"))
         v._moved()

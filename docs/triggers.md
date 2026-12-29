@@ -106,7 +106,7 @@ The script runs in a process of its own. An error, or an answer that takes more 
 
 ## Data of other computers
 
-What is recorded on the Main or on another Listener can start something here. Both need a network cable to the same network.
+What is recorded on the Main or on another Aux computer can start something here. Both need a network cable to the same network.
 
 1. **There,** in each program that has the data: *Settings, Triggers*, *Give the data of this program to other computers*.
 2. **Here:** enter their names in *Computers whose data can start something here*, with `;` between them. `localhost` stands for other pyRIS programs on this computer.

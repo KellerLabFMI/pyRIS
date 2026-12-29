@@ -10,7 +10,7 @@ Port of AuxRec (LabVIEW, `recorder2.vi`, revision 687). Georg's constraints, 202
 
 - **Trigger channel**: the window calls it "pyRIS start trigger in". Its name in the `.ach` file stays (`shutter`): the analysis programs of the lab look for the channel by that name.
 - **Cutting** (`splitter.py`) counts samples only, no clock of the computer. First sample: `rise - pre`, last one: `fall + post - 1`. If the signal rises again within `post`, both recordings get all their samples and overlap.
-- **Two-photon**: the shutter also opens in Live, and then a recording without a stack ID is made. A recording in several files keeps the shutter open, so it has one auxiliary file, under the number of its first file.
+- **Two-photon**: the shutter also opens in Live, and then a recording without a stack ID is made. A time series in several files closes the shutter between them, so each has its auxiliary file ([A scan for each file](two-photon.md#a-scan-for-each-file)). Any other recording in several files keeps the shutter open, so it has one auxiliary file, under the number of its first file.
 - Not run on a real board: `keller-lab-setups/rigs/rig4-2p-aux/TODO.md`.
 
 ## Way of the data

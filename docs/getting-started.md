@@ -43,7 +43,7 @@ You are now on the page **Imaging**.
 
 ![The two-photon window during a recording](screenshots/twophoton_acquire.png)
 
-1. In the panel *Laser and detectors* on the left, press *Shutter closed* to open it, press *PMT 1* and *PMT 2* to switch them on, and set the laser power to 15 %. The buttons turn green.
+1. In the panel *Laser and detectors* on the left, press *Shutter closed* to open it, press *PMT 1* to switch on all PMTs whose channels are recorded, and set the laser power to 15 %. The buttons turn green.
 2. Press **Live** at the top. Simulated cells appear and flicker. Nothing is saved yet. If you see only noise, one of the things in step 1 is missing, as on a real microscope.
 3. Draw a circle on a cell with the ROI buttons below the images. Its brightness over time appears underneath.
 

@@ -56,7 +56,7 @@ If the file is missing, or still a template, the hardware of the setup is not us
 <summary>Parts, units and programs in the folder of another setup</summary>
 
 - A unit of a part is written `vrcontrol/A`.
-- A program that is in the folder of another setup gets its whole place. For example, the EEG of rig2-wf-1c runs on Listener 1, so its section `rig2-wf-1c/eeg` is in the file of rig2-wf-1c-aux.
+- A program that is in the folder of another setup gets its whole place. For example, the EEG of rig2-wf-1c runs on the Aux computer, so its section `rig2-wf-1c/eeg` is in the file of rig2-wf-1c-aux.
 - A section whose name fits nothing on that computer is not used. The start window says so.
 - A file for one part alone (`pyris/rigs/rig1-wf-2c-aux/behaviour/rig.yaml`) is not read.
 - `--simulate` works without private settings, and so does `--config`, which reads only the file that it names. Where [only a signed lab-config counts](signed-lab-config.md), `--config` needs `--simulate`.
@@ -70,6 +70,8 @@ If the file is missing, or still a template, the hardware of the setup is not us
 | Entry | What it does | More |
 |---|---|---|
 | `user_folder` | a folder on the server for the users with their profiles, so that they find their settings on every computer. It must exist and be writable. At the first start everything is copied there | [Users](users.md), [rights on the server](file-server.md) |
+| `user_names` | how the name of a new user has to look, or a list of the names that are allowed. Users that exist keep theirs | [Users](users.md) |
+| `update_at_start` | whether `pyRIS.bat` updates pyRIS: `always`, `ask` or `never` | [Installing](installing.md#start-with-a-double-click) |
 | `file_prefix` | the start of all file names | [Files](files.md#names) |
 | `formats` | the [file formats](files.md#formats) for all setups | |
 | `devices` | what the lab has, see [below](#show-only-the-hardware-of-your-lab) | |

@@ -168,7 +168,7 @@ Left out: overlap of exposure and readout of the Andor cameras (it needs another
 Such a camera runs at its own rate, and its exposure output switches the lights through the board, frame by frame. Choose it in *Settings, Cameras, Frames are started by*. *Sequential* and opto stimulation are then not possible.
 
 - **One light, on all the time?** Choose *Single channel*, the LED, and *Simultaneous* with *LEDs on continuously*. This needs no exposure output, and works with small boards such as the USB-6001.
-- **The board of the Main cannot switch lights with the frames,** but that of a Listener can? Choose it in *Settings, LEDs are switched by*, and connect the exposure output and the LEDs to the Listener's board. pyRIS has to be open there, otherwise imaging does not start and says why. The Listener compares the light of every exposure with its channel, and the Main tells you what did not fit.
+- **The board of the Main cannot switch lights with the frames,** but that of an Aux computer can? Choose it in *Settings, LEDs are switched by*, and connect the exposure output and the LEDs to the Aux computer's board. pyRIS has to be open there, otherwise imaging does not start and says why. The Aux computer compares the light of every exposure with its channel, and the Main tells you what did not fit.
 
 ## Change the hardware
 

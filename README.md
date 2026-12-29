@@ -44,7 +44,7 @@ pyRIS is made for laboratories that record from the brain, with the setups they 
 | **Stimulation** | [uncaging and holograms](docs/two-photon-stimulation.md) with two-photon, [opto, ECT, TMS, DBS](docs/stimulation.md), [tTIS and tDCS](docs/ttis-tdcs.md), started by a plan or by [any recorded trace](docs/triggers.md) |
 | **Behaviour** | [camera](docs/behaviour-camera.md) with [live tracking](docs/body-tracking.md), [running](docs/vr-controller.md), [virtual reality](docs/virtual-reality.md), [sound and air puffs](docs/sensory-stimuli.md), [training with licks](docs/training.md) |
 | **Looking at data** | [data viewer](docs/data-viewer.md) for pyRIS, other microscopes, ephys and photometry programs, TIFF and NWB: ROIs, ΔF/F, spikes, responses. [z series in 3D](docs/z-series.md), [human fMRI, EEG and behaviour recordings](docs/human-recordings.md), [animal behaviour recordings](docs/behaviour-camera.md) |
-| **Networks** | [short labelling games](docs/quests.md) that teach networks to find spines, cells and body parts |
+| **Networks** | [short labelling games](docs/quests.md) that teach networks to find spines, cells and body parts, and [quests of your own](docs/own-quests.md) |
 
 **Recording comes first:** display and analysis give way, so that they never cost a frame or delay a signal.
 
@@ -78,7 +78,7 @@ Only want to look at recordings? Press [Data viewer](docs/data-viewer.md) in the
    On Windows there is also [an installer](docs/installer.md), from the first release on. It needs neither git nor uv.
 
    The names are in the list below. The drivers, and what else each device needs, are in [Installing](docs/installing.md).
-2. **Make the setup:** `uv run pyris`, *New setup*. Choose what it records and its devices, and enter the lines you know ([how](docs/new-setup.md)).
+2. **Make the setup:** double-click `pyRIS.bat` in its folder (it also [keeps pyRIS up to date](docs/installing.md#start-with-a-double-click)) or type `uv run pyris`, then press *New setup*. Choose what it records and its devices, and enter the lines you know ([how](docs/new-setup.md)).
 3. **Keep private things private:** *Choose lab-config* in the start window makes a folder for names of computers and network folders ([why](docs/lab-config.md)). The Keller lab has its own, [lab-config](https://github.com/KellerLabFMI/lab-config).
 4. **Check it.** A setup runs with simulated devices until somebody has checked its wiring and said so. Try every light, laser and stage by itself, at low power and small steps, before the first recording ([checklist](docs/new-setup.md#the-first-time-with-each-device)).
 

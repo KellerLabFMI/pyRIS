@@ -21,7 +21,7 @@ Pages of their own: [NWB](nwb.md), the format that other programs read, and [Bac
 A widefield recording with stack ID 350012 on two computers may look like this:
 
 ```
-Imaging computer                        Listener with ephys and behaviour camera
+Imaging computer                        Aux computer with ephys and behaviour camera
   S1-T350012_ch525.wid    images          S1-T350012_EEG.dat      signals
   S1-T350012_ch525.wii    settings        S1-T350012_EEG.oebin    settings
   S1-T350012_ch610.wid                    S1-T350012_….avi        video
@@ -58,7 +58,7 @@ S1-T 350012 _ch525 .wid
  └ prefix
 ```
 
-**Another prefix:** *Settings, General, File name prefix*. Enter the same on the Main and on all Listeners, otherwise the Data viewer does not put their files together. For all computers at once, enter it in your [private settings](lab-config.md#what-goes-into-labyaml), as `file_prefix: 'Mouse-'`. It then cannot be changed in the program.
+**Another prefix:** *Settings, General, File name prefix*. Enter the same on the Main and on all Aux computers, otherwise the Data viewer does not put their files together. For all computers at once, enter it in your [private settings](lab-config.md#what-goes-into-labyaml), as `file_prefix: 'Mouse-'`. It then cannot be changed in the program.
 
 Letters, digits and `-`, at most 30; no digit at the end, because the stack ID follows. Older recordings keep their names, and the Data viewer opens them all the same.
 
@@ -115,6 +115,8 @@ A setup that was made in the start window can have an ending of its own in place
 | `_rois.json` | two-photon: saved locations, stage position, mouse |
 | `_ref_ch525.png` | two-photon: mean image of each channel (and piezo layer), 16 bit |
 | `_brain.json` | widefield: [brain areas](brain-areas.md), in pixels of the sensor |
+| `-aligned_ch525.wid`, `.wii`, `_frames.csv` | only if you asked for it in the data viewer: a [copy with all cameras the same way round](widefield-rois.md#align-the-channels) |
+| `_channels.json` | how the [channels were aligned](widefield-rois.md#align-the-channels) in the data viewer |
 | `_ch525-corrected.wid` | only if you made it: a [corrected copy](miniscope.md#corrected-copy) of a miniscope recording |
 | `.h5` | optional: a lossless [compressed copy](#compression) of a `.wid` |
 | `_acq.json` | optional, off at first: all that pyRIS knows about the recording, in one text file |

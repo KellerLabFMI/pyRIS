@@ -362,8 +362,8 @@ def sections(cfg: dict) -> list[tuple]:
             *(F(("hardware", k), NAMES[k], "choice", choices(k), off=_other_heads(cfg, k)) for k in kinds(cfg)),
             F(("hardware", "opto"), "An optogenetic laser is on this setup", "bool"),
             F(("hardware", "opto_from"), "The opto stimulation line is on", "choice",
-              [("imaging", "Main: the board of the imaging"), ("aux", "Listener: the board of the auxiliary recorder")],
-              tip="On the Listener: pyRIS leaves the laser alone here, and only the Stimulation page says so."),
+              [("imaging", "Main: the board of the imaging"), ("aux", "Aux: the board of the auxiliary recorder")],
+              tip="On the Aux computer: pyRIS leaves the laser alone here, and only the Stimulation page says so."),
             F(("hardware", "opto_scan_head"), "The optogenetic laser has a scan head of its own", "bool",
               tip="Then the Opto stimulation page has targets. Without one the laser lights the whole field.")]),
         ("Subject folder", ("mouse_folder", "mouse_folder_local", "mouse_folder_keep_days", "iris"), RESTART, [
@@ -487,7 +487,8 @@ def sections(cfg: dict) -> list[tuple]:
             F(("psf", "middle"), "Measure beads only in this middle part of the lines", "float", lo=0.1, hi=1, decimals=2,
               tip="A resonant scanner is slower near the ends of the lines, so the pixels are narrower there")]),
         ("Storage", ("storage",), LIVE, [
-            *file_limit(), record_nwb(".bin and .ini"),
+            *(file_limit(longer="A longer recording goes on in a new file with its own stack ID. Between two files of a time series the scan stops: about 2 s without images.")
+              if cfg["scanner"]["restart_for_each_file"] else file_limit()), record_nwb(".bin and .ini"),
             F(("storage", "max_lost_percent"), "Stop at the next file if more frames than this were lost", "float", lo=0,
               hi=100, suffix=" %"),
             F(("storage", "save_details"), "Save all details of each recording in a file beside the movies (_acq.json)", "bool",

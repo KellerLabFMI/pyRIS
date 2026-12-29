@@ -1,7 +1,7 @@
 """All data of a user as one zip file: to keep, to mail, to share, and to bring into pyRIS on another computer or after a reset.
 
   pyris-user.yaml               that it is such a file, and whose
-  user.yaml                     theme, own themes, kind of checksum. Never the PIN
+  user.yaml                     theme, own themes, kind of checksum. Never the PIN that an older version has left there
   viewer/choices.yaml           choices for the data viewer
   <setup>/<profile>.yaml        the profiles, as in users/<user>/ (users.py)
 
@@ -46,7 +46,7 @@ _OF_SETUP = re.compile(r"(^|_)(limit|limits|offered|calibration|port|output)(_|$
 _LIMIT = re.compile(r"\b(limit|limits|max|min|most|highest|lowest)\b")  # in the words of profiles.differences
 STARTS = {("closed_loop", "on"), ("lick_training", "while_on"), ("perturbation", "on")}  # would drive something without being switched on here
 UNSAFE = {("storage", "delete_raw_after_verify")}  # may delete raw data
-OPEN = {("display", "channel_colors"), ("photometry", "power_mw")}  # their keys are names of channels
+OPEN = {("display", "channel_colors"), ("display", "flips"), ("photometry", "power_mw")}  # their keys are names of channels
 _PLACE = re.compile(r"(^|_)(folder|folders|file|files|path|model)(_|$)")
 _PATH = re.compile(r"[\\/]|[A-Za-z]:[\\/]|~|file:", re.IGNORECASE)
 WORDS = {"optics": "filters and dyes of the Optics page", "stim": "settings of the Stim page", "acquisition": "exposure, frame rate and region", "zseries": "z series",

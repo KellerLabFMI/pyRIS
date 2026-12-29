@@ -13,6 +13,9 @@ refuses to guess: the device then stays "not found", with the missing setting in
 
 **To confirm**
 
+- [ ] A time series in two short files (`scanner.restart_for_each_file`): two auxiliary files with the right stack IDs, in each as many movements of the galvo as
+      images or a few more at the end, and the galvo at rest in the second before the shutter opens
+- [ ] The first image of a file belongs to the first movement of the galvo in the auxiliary file: a flash of light that the images and the auxiliary recorder both see
 - [x] Resonant scanner: 12 kHz. The card test counted 12018 periods and 24038 lines per second (2026-12-23)
 - [ ] Imaging laser: a Mai Tai eHP DS (lab wiki). It is controlled by a laptop of its own, over remote desktop, so it is most likely on no COM port
       of this PC. Then pyRIS cannot set it here (`imaging_laser.com_port`); to be decided
@@ -93,8 +96,8 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Play of the stage: the last part of a go-to (`stage.backlash_um`, now 10 µm) has to be longer. And does coarse z count
       right after a long way up and down? If not, a kept z is wrong by as much
 - [ ] Power meter on Dev2/ai0 and the dark trigger on Dev2/ai8: are they used?
-- [ ] Piezo amplitude: 11 V in the settings file of 2026-12-23. With its steady movement this is at most 9.97 V, and
-      the layers are 2.75 V apart; in pyRIS that distance is an amplitude of 8.25 V with 4 layers
+- [x] Piezo amplitude: 9 V since 2026-12-28, as on rig2-2p. With the steady movement and 4 layers this is at most 8.16 V, and the layers
+      are 2.25 V apart. The LabVIEW program had 11 V: at most 9.97 V, 2.75 V apart
 
 **To check with the real devices**
 

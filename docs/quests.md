@@ -1,12 +1,14 @@
 # Quests
 
-Three short labelling games. The networks that find spines, cells and body parts learn from the answers, one network of each kind for the whole lab.
+Short labelling games. The networks that find spines, cells and body parts learn from the answers, one network of each kind for the whole lab.
 
 | Game | What is asked about | Images from |
 |---|---|---|
 | **Spine by me** | dendritic spines | [z series](z-series.md) of the two-photon microscopes |
 | **Ring any cells?** | cells | [time series](cells.md) of the two-photon microscopes |
 | **Say cheese** | the edge of the pupil, eye, ears, paws, whiskers and other body parts | videos of the [behaviour cameras](behaviour-camera.md) |
+
+Your lab can also describe [quests of its own](own-quests.md), with its own images, question and network.
 
 It needs no hardware: any computer with pyRIS will do. Open the page *Quests* in the imaging window, or press **Train models** in the start window, which needs no setup.
 
@@ -17,7 +19,9 @@ It needs no hardware: any computer with pyRIS will do. Open the page *Quests* in
 | [Correct an outline](#correct-an-outline) | *Feeling adventurous?* |
 | [Whose images](#whose-images) | and what happens while something is recorded |
 | [Train the networks](#train-from-pyris) | by a click, or [by hand](#the-networks-learn) |
+| [Train on another computer](train-elsewhere.md) | without a graphics card in the lab |
 | [Who uses the networks](#who-uses-the-networks) | where they work for you |
+| [Quests of your own](own-quests.md) | a form, templates of ROIs, own code |
 
 ## Play
 
@@ -35,7 +39,7 @@ pyRIS marks what it believes to be a spine, a cell or a body part, and asks abou
 
 After the last mark it asks whether one is missing. If so, click it; the arrow to the right says that none is.
 
-*All quests* at the top left brings you back to the three games; a round goes on where you left it. **Options** at the top right has your name, whose images you see, how many are answered, and when the next network comes.
+*All quests* at the top left brings you back to all games; a round goes on where you left it. **Options** at the top right has your name, whose images you see, how many are answered, and when the next network comes.
 
 <details>
 <summary>All keys</summary>
@@ -210,6 +214,8 @@ Press **Train models** in the start window, on a computer with a graphics card, 
 
 While this computer records, nothing is trained on it.
 
+**No graphics card in the lab?** [Train on another computer](train-elsewhere.md), for example a rented one.
+
 ## Who uses the networks
 
 The newest one is used without choosing a file. It needs `uv sync --extra find-cells-spines`, with the other extras of the setup.
@@ -218,6 +224,7 @@ The newest one is used without choosing a file. It needs `uv sync --extra find-c
 |---|---|
 | [3D view of a z series](z-series.md#spine3d) | finds dendrites and spines as soon as the z series is shown |
 | [Data viewer, time series](cells.md) | finds the cells, which become ROIs |
+| [Data viewer, widefield](widefield-rois.md#auto-rois) | lays the template of a quest *Place a template* over the brain; its ROIs can be used at once |
 | Quests | proposes the marks |
 | [Behaviour camera](body-tracking.md) | only when its file is chosen there |
 
@@ -236,7 +243,7 @@ If the folder cannot be reached, the page says so and keeps the answers. Those t
 <details>
 <summary>What is in the folder</summary>
 
-`<game>` is `spines`, `cells` or `pose`. What is in the files: `src/pyris/engine/quests/files.py`.
+`<game>` is `spines`, `cells`, `pose`, or the name of a quest of your own. What is in the files: `src/pyris/engine/quests/files.py`.
 
 | In the folder | What it is |
 |---|---|
@@ -246,13 +253,14 @@ If the folder cannot be reached, the page says so and keeps the answers. Those t
 | `<game>/networks/` | the networks, with how good each one is (`.json`) |
 | `<game>/training.json` | how far the training is |
 | `dendrites/<setup>/` | dendrites that were chosen and corrected in the 3D window: images (`.npz`) and the lines of each person (`.json`), see `src/pyris/engine/twophoton/corrected.py` |
+| `own/<quest>/` | the description of a [quest of your own](own-quests.md), and its code if it has some |
 | `settings.json` | how many new images it takes until a network learns |
 
 </details>
 
 ### The networks learn
 
-One program trains all three. The page *Training* starts it. By hand, it goes on until Ctrl+C and looks into the folder every minute:
+One program trains all of them. The page *Training* starts it. By hand, it goes on until Ctrl+C and looks into the folder every minute:
 
 ```
 python tools/quests/trainer.py <shared folder>
@@ -292,7 +300,7 @@ python tools/quests/trainer.py <shared folder> --begin cells cells.onnx
 PyTorch, DeepLabCut 3 and Cellpose 3, all from conda-forge. `--override-channels` keeps the `defaults` channel out, which needs a license. With [micromamba](https://mamba.readthedocs.io/en/latest/installation/micromamba-installation.html):
 
 ```
-micromamba create -n quests -c conda-forge --override-channels python=3.11 "deeplabcut>=3.0" cellpose=3.1 "pytorch=2.5.*=cuda126*" onnx onnxruntime h5py
+micromamba create -n quests -c conda-forge --override-channels python=3.11 "deeplabcut>=3.0" cellpose=3.1 "pytorch=2.5.*=cuda126*" onnx onnxruntime h5py timm
 micromamba run -n quests python tools/quests/trainer.py <shared folder>
 ```
 

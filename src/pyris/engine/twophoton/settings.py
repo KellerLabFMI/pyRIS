@@ -93,6 +93,9 @@ TWOPHOTON: dict = {
         "galvo_limit_v": 5.0,
         "shutter_open_ms": 20,  # waited after opening it, and after closing it before the beam stops moving
         "resonant_start_ms": 500,  # until the resonant scanner swings fully, when it is turned on; it then stays on until the program closes
+        # A time series in several files: the scan stops after each file and starts again, so there are no images for about 2 s, and the auxiliary recorder,
+        # which starts with the shutter, makes a file for each. false: no gap, and one auxiliary file for all of them
+        "restart_for_each_file": False,
         "no_frames_s": 3.0,  # without a frame for so long the scan is ended and the shutter closed
         "pixel_clock_out": "",  # two galvos: terminal that gives a pulse for each pixel to the board of the opto laser's scan head
         "opto_line": "",  # digital line to the TTL input of the opto laser; hardware timed, for example port0/line1
@@ -152,8 +155,8 @@ TWOPHOTON: dict = {
         "start_delay": 2512,  # samples from the line trigger to the first pixel; brings the two directions in line
         "samples_per_pixel": 4,
         "sample_rate_mhz": 200.0,
-        # The shutter opens when the first frame has come, because without line pulses the y galvo stands still. Frames of so many ms from
-        # the start of the first one are left out meanwhile. 0: the shutter opens before the card starts
+        # The shutter opens when the first frame has come, because without line pulses the y galvo stands still. A live view leaves out the
+        # frames of so many ms from the start of the first one; a recording keeps them, dark as they are. 0: the shutter opens before the card starts
         "dark_ms": 0,
         "startup_delay": None,  # register StartupDelay; None: left as the bitfile has it
         "data_scaling": None,  # the numbers of the FIFO are divided by this before they become 16 bit pixels
@@ -536,7 +539,7 @@ TWOPHOTON: dict = {
     "session_info": {"subject_id": "", "experimenter": "", "experimenters": [], "project": "", "experiment": "",
                      "state": "awake", "notes": ""},
     "display": {
-        "channel_colors": {"ch525": "green", "ch610": "red"},
+        "channel_colors": {"ch525": "grey", "ch610": "grey"},
         "live_during_recording": True,
         "flip_x": False, "flip_y": False,  # left to right, top to bottom: the view only, never the files
         "overlay": False,  # Acquire: the channels on top of each other in one image, each in its own colour
@@ -548,6 +551,7 @@ TWOPHOTON: dict = {
         "signals_keep_percent": 1,  # data viewer: share of the samples of EEG, LFP and so on that is drawn, lowest and highest value of each stretch
         "ephys_traces": {},  # data viewer: which signals are shown, and where (gui/ephys_traces.py)
         "responses": {},  # data viewer: the mean around each trigger, its baseline and times (engine/responses.py)
+        "flips": {},  # data viewer: {setup/channel: [left to right, top to bottom]} of the images on screen, of further cameras compared with the first
         "spikes": {},  # data viewer: for each channel its indicator and decay time, for the estimated spikes (gui/spikes.py)
         "linked_computers": True,  # data viewer: also what Main and Listeners have saved on their own computers (engine/linked.py)
         "page_names": False,

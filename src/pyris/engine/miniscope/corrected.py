@@ -15,22 +15,19 @@ It gives way to everything: it stands still while anything is recorded on this c
 from __future__ import annotations
 
 import csv
-import threading
 import time
 from pathlib import Path
 
 import numpy as np
 
-from ..files import check_disk
+from ..copying import RESERVE_GB, Copying
 from ..registration import FIRST, Reference, shifted
-from ..savefile import replace
 from ..widfile import WidWriter
 from .background import background
 
 ENDING = "-corrected"
 COUNTS = 16  # an 8-bit camera: 255 x 16 fits well into 16 bits
 MEAN_OF = 100  # frames for the mean of the background
-RESERVE_GB = 20.0  # that stay free on the disk: it is the one that recordings go to
 
 
 def fits(movie) -> bool:
@@ -42,62 +39,27 @@ def path_of(movie) -> Path:
     return movie.path.with_name(f"{movie.path.stem}{ENDING}.wid")
 
 
-class Copy:
-    """One copy, made in a thread. waits(): True while it has to stand still."""
+class Copy(Copying):
+    """One copy, made in a thread."""
 
     def __init__(self, movie, records, waits=lambda: False):
-        self.movie, self.records, self.waits = movie, Path(records), waits
-        self.path = path_of(movie)
-        self.done, self.unclear = 0, 0  # frames
-        self.error, self.finished = "", False
-        self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._run, name="corrected copy", daemon=True)
+        super().__init__(waits)
+        self.movie, self.path, self.total, self.unclear = movie, path_of(movie), movie.n, 0  # unclear: frames
+        self.table = Path(records) / f"{self.path.stem}.csv"
+        self.reserve_gb = RESERVE_GB
 
-    def start(self) -> "Copy":
-        self._thread.start()
-        return self
+    def files(self) -> list[Path]:
+        return [self.table, self.path.with_suffix(".wii"), self.path]
 
-    def running(self) -> bool:
-        return self._thread.is_alive()
-
-    def stop(self, wait_s: float = 5.0) -> None:
-        self._stop.set()
-        if self._thread.is_alive():
-            self._thread.join(wait_s)
-
-    def _go_on(self) -> bool:
-        while not self._stop.is_set() and self.waits():
-            self._stop.wait(0.2)
-        return not self._stop.is_set()
+    def bytes(self) -> int:
+        return self.movie.n * (4 + 2 * self.movie.width * self.movie.height)
 
     # ---- in the thread
-    def _run(self) -> None:
-        begun = []
-        try:
-            if self.path.exists():
-                raise FileExistsError(f"{self.path.name} is there already.")
-            m = self.movie
-            if problem := check_disk(self.path.parent, m.n * (4 + 2 * m.width * m.height), RESERVE_GB):
-                raise OSError(problem.replace("the recording needs", "the copy needs"))
-            self.records.mkdir(parents=True, exist_ok=True)
-            table = self.records / f"{self.path.stem}.csv"
-            new = {final: final.with_name(final.name + ".tmp") for final in (table, self.path.with_suffix(".wii"), self.path)}  # the movie comes last
-            for file in new.values():
-                file.unlink(missing_ok=True)  # of a program that was ended
-            begun = list(new.values())
-            if self._write(new[self.path], new[table]):
-                self._write_wii(new[self.path.with_suffix(".wii")])
-                for final, file in new.items():
-                    replace(file, final)
-                self.finished = True
-        except Exception as error:
-            self.error = str(error) or type(error).__name__
-        finally:
-            for file in begun:
-                try:
-                    file.unlink(missing_ok=True)
-                except OSError:
-                    pass  # it is written over the next time
+    def write(self, new: dict[Path, Path]) -> bool:
+        if not self._write(new[self.path], new[self.table]):
+            return False
+        self._write_wii(new[self.path.with_suffix(".wii")])
+        return True
 
     def _good(self, n: int) -> np.ndarray:
         """So many frames from all over the recording, without blank ones."""
@@ -113,13 +75,13 @@ class Copy:
         neuron = float(m.info["Neuron_px"])
         reference = Reference(wide=neuron)
         for i in self._good(FIRST):
-            if not self._go_on():
+            if not self.go_on():
                 return False
             reference.find({0: m.frame(int(i))})
         reference.n = max(reference.n, FIRST)  # of a short recording: complete all the same
         mean, some = np.zeros((m.height, m.width), np.float32), self._good(MEAN_OF)
         for i in some:
-            if not self._go_on():
+            if not self.go_on():
                 return False
             mean += background(m.frame(int(i)), neuron) / len(some)
         out = WidWriter(movie_file)
@@ -128,7 +90,7 @@ class Copy:
                 rows = csv.writer(f)
                 rows.writerow(["frame", "lines", "pixels", "clear"])
                 for i in range(m.n):
-                    if not self._go_on():
+                    if not self.go_on():
                         return False
                     frame = m.frame(i)
                     if m.blank[i]:

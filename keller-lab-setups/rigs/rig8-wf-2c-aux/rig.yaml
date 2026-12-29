@@ -1,4 +1,4 @@
-# Setup rig8-wf-2c-aux: Listener 1 beside the widefield setup rig8-wf-2c. Both are planned, and this can still change (told on 26 December 2026).
+# Setup rig8-wf-2c-aux: the Aux computer beside the widefield setup rig8-wf-2c. Both are planned, and this can still change (told on 26 December 2026).
 # This file is the auxiliary recorder; the electrodes with the XDAQ (../xdaq-lfp) are a page of its window, with settings of their own.
 # It runs with simulated devices until TODO.md beside this file is worked through.
 # Every setting with its explanation: src/pyris/engine/auxrec/settings.py; what is not said here has its value there.

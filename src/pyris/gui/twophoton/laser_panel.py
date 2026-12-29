@@ -108,8 +108,8 @@ class LaserPanel(theme.Panel):
             words.setText("Detectors: switched and set by hand", detail="pyRIS cannot see whether they are on. Switch them off by hand before the room light goes on")
             v.addWidget(words)
         for k in range(len(cfg["detectors"])) if not engine.pmts_by_hand else ():
-            on = self._toggle(pmt_name(cfg, k), f"Switch {pmt_name(cfg, k)} on or off", lambda x, k=k: self.engine.set_pmt(k, x),
-                              theme.LitButton())
+            on = self._toggle(pmt_name(cfg, k), "Switches it on or off, together with the others whose channels are recorded. Without its tick at Record it is switched alone",
+                              lambda x, k=k: self._pmt(k, x), theme.LitButton())
             gain = SliderWithBox(0, float(cfg["detector"]["max_percent"]), 0, 1.0, "%")
             gain.setToolTip("Gain: control voltage in % of its highest value")
             gain.value_changed.connect(lambda x, k=k: self._try(lambda: self.engine.set_gain(k, x)))
@@ -157,6 +157,12 @@ class LaserPanel(theme.Panel):
             self.status.set("error", str(error))
             self.status.show()
             self._hide.start(10000)
+
+    def _pmt(self, k: int, on: bool) -> None:
+        """One press is for all channels that are recorded, so that none is forgotten."""
+        recorded = [i for i, c in enumerate(self.engine.channels) if c in self.engine.saved_channels]
+        for i in recorded if k in recorded else [k]:
+            self.engine.set_pmt(i, on)
 
     def _wavelength(self):
         if self.nm.value() != round(self.engine.wavelength_nm):

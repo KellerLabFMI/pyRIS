@@ -1,6 +1,6 @@
 # pyRIS documentation
 
-**New here?** [Getting started](getting-started.md) takes you to a first recording in a quarter of an hour, without any hardware. [Words](words.md) explains what Main, Listener, stack ID and rig mean.
+**New here?** [Getting started](getting-started.md) takes you to a first recording in a quarter of an hour, without any hardware. [Words](words.md) explains what Main, Aux, stack ID and rig mean.
 
 > Everything works with simulated devices. Nothing has run on a real setup yet.
 
@@ -78,7 +78,10 @@
 | [z series](z-series.md) | average, sharpen, holograms, VR headset, dendrites and spines in 3D |
 | [Find cells](cells.md) | ROIs that are found by themselves |
 | [Human recordings](human-recordings.md) | human fMRI, EEG and behaviour videos, the brain in 3D |
+| [Widefield: align cameras, place ROIs](widefield-rois.md) | several cameras over each other, a grid or other template of ROIs |
 | [Quests](quests.md) | short games from which the networks learn |
+| [Quests of your own](own-quests.md) | with your images, question and network |
+| [Train on another computer](train-elsewhere.md) | without a graphics card in the lab |
 
 ## Files
 

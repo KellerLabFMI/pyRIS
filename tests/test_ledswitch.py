@@ -213,7 +213,7 @@ def test_a_board_without_a_clock_records_two_leds_with_the_listener(tmp_path, st
     assert len(a) == len(b) == meta["frames_per_channel"] and not result["problems"]
     assert a.min() > 2 * b.max() and b.min() > 100.5
     assert meta["board"]["leds_by"] == "listener"
-    with pytest.raises(RuntimeError, match="Listener"):
+    with pytest.raises(RuntimeError, match="Aux computer"):
         e.set_static(leds={0: True})
 
 
@@ -399,7 +399,7 @@ def test_the_process_of_the_listener(tmp_path):
     finally:
         host.close()
         assert host.process is None
-    until(lambda: "closed on the Listener" in link.lost())
+    until(lambda: "closed on the Aux computer" in link.lost())
     link.close()
     assert [level for level, _ in told] == ["INFO", "INFO"]
     assert not ledswitch.switches(listener(tmp_path)) and ledswitch.switches({"hardware": {"led_switch": "ni"}})

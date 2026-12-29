@@ -1,4 +1,4 @@
-"""Who may change the files of a user: whoever has the PIN, and a Windows account that the file server allows to write there. Two accounts on one computer."""
+"""Who may change the files of a user: a Windows account that the file server allows to write there. Two accounts on one computer."""
 
 import json
 import os
@@ -24,12 +24,12 @@ def rig(tmp_path):
 
 @pytest.fixture
 def anna(rig):
-    """She has a PIN and a profile, and the program was started again since."""
+    """She has a profile, and this Windows account may only read her folder on the file server."""
     root = users.folder(rig)
-    users.save("Anna", "carbon", root, pin="2580")
+    users.save("Anna", "carbon", root)
     profiles.create("Anna", rig)
     users.save("Bert", "chalk", root)
-    rights._entered.clear()
+    rights.may_only_read(root, ["Anna"])
     return root
 
 
@@ -40,39 +40,33 @@ def app(monkeypatch):
     return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 
-# ------------------------------------------------------------------ the PIN
-def test_without_the_pin_nothing_of_the_user_changes(anna, rig):
+# ------------------------------------------------------------------ a user who may only be read
+def test_nothing_of_the_user_changes(anna, rig):
     files = {p: p.read_bytes() for p in anna.rglob("*.yaml")}
-    assert "2580" not in (anna / "Anna" / "user.yaml").read_text(encoding="utf-8")
     cfg = profiles.load("Anna", rig)  # open to everybody
     for do in (lambda: profiles.save("Anna", cfg, None), lambda: profiles.save("Anna/opto", cfg, None), lambda: profiles.delete("Anna", rig),
-               lambda: users.save("Anna", "chalk", anna), lambda: users.save("Anna", None, anna, pin=""), lambda: users.delete_user("Anna", anna)):
+               lambda: users.save("Anna", "chalk", anna), lambda: users.delete_user("Anna", anna)):
         with pytest.raises(NotYours):
             do()
     assert files == {p: p.read_bytes() for p in anna.rglob("*.yaml")}
     profiles.save("Bert", cfg, None)
-    assert not rights.enter("Anna", anna, "0000") and not rights.enter("Anna", anna, "") and rights.enter("anna", anna, "2580")
-    users.save("Anna", "chalk", anna)
-    assert rights.pin_of("Anna", anna) and users.theme("Anna", anna) == "chalk"  # the PIN stays
-    rights.only("Bert", anna)  # somebody else is opened
-    assert rights.asks("Anna", anna)
-    rights.enter("Anna", anna, "2580")
+    rights.may_only_read(anna, ())
     file = anna / "Anna" / "user.yaml"
     file.write_text(file.read_text(encoding="utf-8") + "more: [1, 2]\n", encoding="utf-8")
-    users.save("Anna", None, anna, pin="")
+    users.save("Anna", "chalk", anna)
     assert yaml.safe_load(file.read_text(encoding="utf-8"))["more"] == [1, 2]  # of another version
-    rights.only("", anna)
     assert not rights.why_not("Anna", anna) and users.theme("Anna", anna) == "chalk"
 
 
-def test_a_pin_has_digits_and_a_damaged_one_is_none(anna):
-    for bad in ("123", "abcd", "1234567890123", "12 34"):
-        with pytest.raises(ValueError):
-            users.save("Bert", None, anna, pin=bad)
-    file = anna / "Bert" / "user.yaml"
-    for bad in (1234, "1$2$3", ["x"]):
-        file.write_text(yaml.safe_dump({"name": "Bert", "theme": "chalk", "pin": bad}), encoding="utf-8")
-        assert not rights.asks("Bert", anna)
+def test_a_pin_of_an_older_version_protects_nothing_any_more(anna, rig):
+    rights.may_only_read(anna, ())
+    file = anna / "Anna" / "user.yaml"
+    file.write_text(file.read_text(encoding="utf-8") + f"pin: 200000${'a' * 32}${'b' * 64}\n", encoding="utf-8")
+    cfg = profiles.load("Anna", rig)
+    assert not rights.why_not("Anna", anna) and not profiles.not_kept(cfg)
+    save_overrides(cfg, {"file_prefix": "mine"})
+    users.save("Anna", "chalk", anna)
+    assert profiles.load("Anna", rig)["file_prefix"] == "mine" and users.theme("Anna", anna) == "chalk"
 
 
 def test_changes_of_a_protected_profile_hold_until_the_program_ends(anna, rig):
@@ -82,8 +76,8 @@ def test_changes_of_a_protected_profile_hold_until_the_program_ends(anna, rig):
     save_overrides(cfg, {"file_prefix": "mine"})
     save_session(cfg)
     assert file.read_bytes() == before and profiles.load("Anna", rig)["file_prefix"] == "mine" and "until pyRIS is closed" in profiles.not_kept(cfg)
-    rights.enter("Anna", anna, "2580")
-    profiles.settle("Anna", rig)
+    rights.may_only_read(anna, ())
+    save_overrides(cfg, {"file_prefix": "mine"})
     assert yaml.safe_load(file.read_text(encoding="utf-8"))["config"]["file_prefix"] == "mine" and not profiles.not_kept(cfg) and not profiles._only_here
 
 
@@ -93,12 +87,13 @@ def test_choices_of_the_data_viewer_are_not_kept_for_somebody_else(anna, rig):
     cfg["display"]["responses"] = {"changed": True}
     viewing.keep(cfg)
     assert not viewing.file_of(cfg).exists()
-    rights.enter("Anna", anna, "2580")
+    rights.may_only_read(anna, ())
     viewing.keep(cfg)
     assert viewing.file_of(cfg).exists()
 
 
-def test_a_changed_setup_reaches_profiles_with_a_pin(anna, rig):
+def test_a_changed_setup_reaches_the_profiles(anna, rig):
+    rights.may_only_read(anna, ())
     data = profiles.read("Anna", rig)
     data["config"]["file_prefix"] = "new"
     profiles.rewrite("Anna", data, rig)
@@ -109,57 +104,24 @@ def test_a_changed_setup_reaches_profiles_with_a_pin(anna, rig):
     assert profiles.load("Anna", rig)["file_prefix"] == "new"
 
 
-def test_the_pin_is_taken_away_on_the_command_line(own_users, capsys, monkeypatch):
-    from pyris import main
-    from pyris.engine import lab_shared
-    monkeypatch.setattr(lab_shared, "start", lambda: None)
-    users.save("Anna", "carbon", own_users, pin="2580")
-    rights._entered.clear()
-    assert main.main(["--remove-pin", "anna"]) == 0 and not rights.pin_of("Anna", own_users) and users.theme("Anna", own_users) == "carbon"
-    assert main.main(["--remove-pin", "Anna"]) == 0 and "has no PIN" in capsys.readouterr().out
-    assert main.main(["--remove-pin", "Carl"]) == 1
-
-
-def test_start_window_asks_once(app, own_users, monkeypatch):
+def test_start_window_with_a_user_who_may_only_be_read(app, own_users):
     from pyris import rigs
-    from pyris.gui import pin_dialog
     from pyris.gui import profile_dialog as pd
     known = rigs.rigs()
-    users.save("Anna", "carbon", own_users, pin="2580")
+    users.save("Anna", "carbon", own_users)
     profiles.create("Anna", known["rig1-wf-2c"].path)
-    rights._entered.clear()
-    asked = []
-
-    def answer(press):
-        def run(d):
-            asked.append(d.user)
-            press(d)
-            return d.result()
-        monkeypatch.setattr(pin_dialog.AskPin, "exec", run)
+    rights.may_only_read(own_users, ["Anna"])
     d = pd.ProfileDialog(known["rig1-wf-2c"].path, rigs=known.values(), simulate=True)
     d._fill_users("Anna")
-    assert "protected by a PIN" in d.user_info.text()
-
-    def wrong_then_cancel(box):
-        box.edit.setText("1111")
-        box._check()
-        assert "not the PIN" in box.problem.text() and not box.edit.text()
-        box.reject()
-    answer(wrong_then_cancel)
-    d._next()
-    assert d.steps.currentIndex() == 0
-    answer(lambda box: box.without_btn.click())
+    assert "may only read" in d.user_info.text() and not d.delete_user_btn.isEnabled()
     d._next()
     assert d.steps.currentIndex() == 1 and not d.guard.isHidden() and d.open_btn.isEnabled() and not d.new_btn.isEnabled() and not d.delete_btn.isEnabled()
     d.choose("rig2-2p")  # nothing there yet, and nothing can be made
     assert not d.open_btn.isEnabled() and "your own user" in d.info.text()
     d._back()
-    answer(lambda box: (box.edit.setText("2580"), box._check()))
+    rights.may_only_read(own_users, ())
     d._next()
-    assert d.guard.isHidden() and d.open_btn.isEnabled() and len(asked) == 3
-    d._back()
-    d._next()
-    assert len(asked) == 3
+    assert d.guard.isHidden() and d.open_btn.isEnabled()
     d.deleteLater()
 
 
@@ -167,7 +129,7 @@ def test_window_with_a_protected_profile(app, anna, rig, monkeypatch):
     from PySide6 import QtWidgets
 
     from pyris.engine.engine import Engine
-    from pyris.gui import base_window, pin_dialog
+    from pyris.gui import base_window
     from pyris.gui.main_window import MainWindow
     w = MainWindow(Engine({**profiles.load("Anna", rig), "_simulate": True}))
     w.show()
@@ -175,7 +137,7 @@ def test_window_with_a_protected_profile(app, anna, rig, monkeypatch):
     file = anna / "Anna" / "a" / "Standard.yaml"
     before = file.read_bytes()
     try:
-        assert w.profile_btn.text() == "Anna (protected)" and not w.update_action.isEnabled() and not w.theme_menu.isEnabled() and w.pin_action.text() == "Enter PIN…"
+        assert w.profile_btn.text() == "Anna (protected)" and not w.update_action.isEnabled() and not w.theme_menu.isEnabled()
         w.cfg["file_prefix"] = "mine"
         monkeypatch.setattr(QtWidgets.QMessageBox, "exec", lambda box: pytest.fail("closing asks nothing"))
         assert w._keep_changes() and "protected" in w._profile_told and file.read_bytes() == before
@@ -183,11 +145,11 @@ def test_window_with_a_protected_profile(app, anna, rig, monkeypatch):
         w._save_as_profile()  # a copy for Bert, who has nothing here yet
         assert w.cfg["_profile"] == "Bert" and profiles.load("Bert", rig)["file_prefix"] == "mine" and file.read_bytes() == before
         assert profiles.load("Bert", rig)["session_info"]["experimenter"] == "Bert" == w.engine.session["experimenter"]
-        assert w.profile_btn.text() == "Bert" and w.update_action.isEnabled() and w.pin_action.text() == "Set a PIN…"
+        assert w.profile_btn.text() == "Bert" and w.update_action.isEnabled()
         w.cfg["_profile"] = "Anna"
-        monkeypatch.setattr(pin_dialog.AskPin, "exec", lambda d: (d.edit.setText("2580"), d._check()))
-        w._pin()
-        assert w.update_action.isEnabled() and w.pin_action.text() == "Change PIN…"
+        rights.may_only_read(anna, ())
+        w._show_profile()
+        assert w.update_action.isEnabled()
         w._update_profile()
         assert profiles.load("Anna", rig)["file_prefix"] == "mine"
     finally:

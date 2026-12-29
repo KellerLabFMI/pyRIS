@@ -63,13 +63,13 @@ You choose a user first, then a setup. That opens **your profile** on this setup
 - **Closing** asks if settings were changed since.
 - **Subject ID, notes and the stimulation plan** are in no profile, because they belong to one experiment.
 
-Several profiles, a PIN, a theme of your own, and taking your settings to another computer: [Users, profiles and themes](users.md).
+Several profiles, a theme of your own, and taking your settings to another computer: [Users, profiles and themes](users.md).
 
 ## Images and contrast
 
 None of this changes the files. It is only for your eyes.
 
-- **Colour:** each channel has one, such as green for ch525. The button beside the histogram changes it. For a colour of your own type its hex code (`#ff8800`) under the list and press Enter, or pick it with *Other colour…*. It is the same in live view, recording and data viewer.
+- **Colour:** each channel has one, such as green for ch525. Two-photon setups begin with grey images; while two grey channels lie on top of each other, they have the colour of their wavelength. The button beside the histogram changes it. For a colour of your own type its hex code (`#ff8800`) under the list and press Enter, or pick it with *Other colour…*. It is the same in live view, recording and data viewer.
 - **Limits:** drag the two edges on the histogram for black and white.
 - **Gamma:** drag the handle on the curve between them. Up brightens the dark parts. A double click makes the curve straight again.
 - **Magnifier:** the histogram shows all possible values. The magnifier zooms it to your limits, which helps if they are close together.
@@ -109,7 +109,7 @@ In `_acq.json`, if you have switched that file on in *Settings, Storage*. Two-ph
 
 ### Long recordings
 
-A long recording is divided into files of 5 minutes. Each has its own stack ID, and no frame is lost between them.
+A long recording is divided into files of 5 minutes. Each has its own stack ID, and no frame is lost between them. **On rig2-2p and rig4-2p** the scan of a time series stops and starts again between two files, which takes about 2 s without images. So each file has its own auxiliary file, and what the auxiliary recorder starts with the shutter starts anew.
 
 - **Why:** a finished file is checked at once. If it has an error or more than 1 % lost frames, the recording ends, and you do not find out hours later.
 - **Change it:** *Settings, Storage, Limit the length of a file*. The page says how large such a file is.

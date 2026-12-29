@@ -23,7 +23,7 @@ If the vessels are not those of the first day, pyRIS says so and changes nothing
 ## In a recording
 
 - The regions are saved with every recording as `_brain.json`: name, place and size in pixels of the sensor, lambda and bregma or ICV, µm per pixel, and how the first day was found. They are never saved for another mouse than the one of the map.
-- In the [Data viewer](data-viewer.md), *Brain regions* makes them ROIs with traces.
+- In the [Data viewer](data-viewer.md), *Brain regions* makes them ROIs with traces. A grid or another template of ROIs: [Auto ROIs](widefield-rois.md#auto-rois).
 - During a recording nothing can be changed.
 
 ## Regions and outlines of your own

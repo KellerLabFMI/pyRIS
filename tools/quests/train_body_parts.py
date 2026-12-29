@@ -2,8 +2,8 @@
 
     train(labels, old, new, say)        called by trainer.py. By hand: python train_body_parts.py LABELS NEW_FOLDER [--old OLD.onnx] [--epochs N]
 
-labels: the folder <quests>/pose with questions and answers (engine/quests/files.py); old: the network in use until now (.onnx), or None: then those that
-come with pyRIS; new: a folder for network.onnx.
+labels: the folder <quests>/pose, or that of a quest of the lab itself (pose-...), with questions and answers (engine/quests/files.py); old: the network in use until now (.onnx), or None: then those that
+come with pyRIS, for its own quest only; new: a folder for network.onnx.
 
 The images of all cameras are trained together, so that one network knows them all. DeepLabCut does it, as for the body parts that are clicked beside the
 behaviour camera (tools/deeplabcut/train_clicked.py). It begins anew each time, with all images.
@@ -121,7 +121,7 @@ def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int |
         train_clicked.main()
     finally:
         sys.argv = before
-    was, now = (measured(networks.with_those_of_pyris(f, "pose"), test) for f in (old, network))
+    was, now = (measured(networks.with_those_of_pyris(f, Path(labels).name), test) for f in (old, network))
     return {"network": network.name, "old": was, "new": now, "better": networks.clearly_better(was, now), "images": len(some), "images_apart": len(test),
             "parts": sorted({p for e in some for p in e.points}), "apart": sorted(apart)}
 

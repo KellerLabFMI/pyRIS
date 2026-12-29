@@ -3,7 +3,7 @@
   <folder>/<game>/<setup>/<question>.npz            an image with what is proposed in it. Made once, never changed
   <folder>/<game>/<setup>/<question>.<person>.npz   what this person has answered. Answered again, it is replaced
 
-game is spines, cells or pose. The name of a question is that of the recording, two underscores and a number: so a look at the names in a
+game is spines, cells or pose, or a quest of the lab itself, choice-..., pose-..., cells-... or place-... (own.py). The name of a question is that of the recording, two underscores and a number: so a look at the names in a
 folder is enough to know how many images of each recording were answered, and by whom. Answers by "program" are labels to start with, for example what
 several searches agree on: people are asked all the same, and what a person says counts more.
 
@@ -27,12 +27,31 @@ import numpy as np
 from ..savefile import write_bytes
 
 GAMES = ("spines", "cells", "pose")
+OWN = ("choice", "pose", "cells", "place")  # what the quests of a lab itself can be like: the first part of their names, see own.py
+_OWN = re.compile(rf"({'|'.join(OWN)})-[A-Za-z0-9][\w-]*")
 YES, NO, UNSURE, NOT_ASKED = 1, 0, -1, -2
 CLICKED, DRAWN, MOVED, RESIZED = 1, 2, 4, 8  # how an outline came about (Answer.how), added up. 0: as it was proposed
 END = ".npz"
 PROGRAM = "program"  # as the one who answers: no person
 IN_VR = "-vr"  # at the end of a name: this person has answered in a headset (vr.py). So both ways can be compared, also for one person and one image
 LONG = 1000  # spines: from this number on, a question shows a longer piece of a dendrite. Only for the headset
+
+
+def like(game: str) -> str:
+    """spines, cells, pose, choice or place: how it is played, saved and learned. ValueError: there is no such game."""
+    if game in GAMES:
+        return game
+    if _OWN.fullmatch(game):
+        return game.partition("-")[0]
+    raise ValueError(f"There is no quest {game}")
+
+
+def games_in(folder) -> tuple[str, ...]:
+    """Those of pyRIS, and those of the lab itself that have questions or networks in this folder."""
+    try:
+        return *GAMES, *sorted(e.name for e in os.scandir(folder) if _OWN.fullmatch(e.name) and e.is_dir())
+    except OSError:
+        return GAMES
 
 
 def _none(*shape, kind=np.float32):
@@ -74,20 +93,35 @@ class Question:
     made: str = ""  # with what the proposals were made
     place: str = ""  # the same for recordings of the same cells: a network is never tested with what it has learned from
     stage_um: tuple = ()  # where the stage was, x and y
+    # quests of a lab itself
+    title: str = ""  # another question than the usual one of the quest
+    choices: tuple = ()  # choice: other answers than those of the quest
+    proposed: str = ""  # choice: what the network says; how sure it is, is in `sure`
+    placed: np.ndarray = _none(0)  # place: where the network puts the template (template.py), five numbers. Empty: nothing is proposed
+    across_px: float = 0.0  # cells: how large one is about, 0: not known
     name: str = ""
 
     def __post_init__(self):
-        if self.game not in GAMES or np.ndim(self.image) != 3 or not np.size(self.image):
+        if np.ndim(self.image) != 3 or not np.size(self.image):
             raise ValueError("This is not a question for the Quests.")
-        n = len(self.places)
-        if len(self.sure) != n:
+        n, kind = len(self.places), self.like
+        if len(self.sure) != n and kind not in ("choice", "place"):
             self.sure = np.full(n, np.nan, np.float32)
         if len(self.upright) != n:
             self.upright = np.zeros(n, bool)
-        if self.game == "pose" and len(self.parts) != n:
+        if kind == "pose" and len(self.parts) != n:
             raise ValueError("There is not one place for each body part.")
-        if self.game != "pose" and self.marks.shape != (self.image.shape if self.game == "spines" else self.image.shape[1:]):
-            self.marks = np.zeros(self.image.shape if self.game == "spines" else self.image.shape[1:], np.uint16)
+        if kind in ("spines", "cells") and self.marks.shape != (self.image.shape if kind == "spines" else self.image.shape[1:]):
+            self.marks = np.zeros(self.image.shape if kind == "spines" else self.image.shape[1:], np.uint16)
+
+    @property
+    def like(self) -> str:
+        """How it is played: that of the game, also of a quest of the lab itself."""
+        return like(self.game)
+
+    @property
+    def own(self) -> bool:
+        return self.game not in GAMES
 
     views = None  # spines: sideviews.Sides, once desk.py or the page has made it. Not written
 
@@ -118,6 +152,8 @@ class Answer:
     clicks: np.ndarray = _none(0, 3)
     places: np.ndarray = _none(0, 2)  # pose: line and pixel of each body part. NaN: it cannot be seen
     parts: tuple = ()
+    chosen: str = ""  # choice: the answer. Empty: the person could not tell
+    placed: np.ndarray = _none(0, kind=np.float64)  # place: where the template lies (template.py), five numbers. Empty: the person could not tell
     # spines: which shape each number in `marks` has: place in shapes.SPINE_SHAPES, UNSURE or NOT_ASKED. Empty in answers from before it was asked
     spine_shapes: np.ndarray = _none(0, kind=np.int8)
     by: str = ""
@@ -148,7 +184,7 @@ def _unpack(kind, file):
     try:
         with np.load(io.BytesIO(file.read_bytes()), allow_pickle=False) as f:
             got = {key: f[key] for key in f.files if key in kind.__dataclass_fields__}
-        for key in ("kinds", "parts", "um", "stage_um", "sides_um", "sides_from"):
+        for key in ("kinds", "parts", "choices", "um", "stage_um", "sides_um", "sides_from"):
             if key in got:
                 got[key] = tuple(v.item() for v in got[key])
         return kind(**{key: value.item() if isinstance(value, np.ndarray) and value.ndim == 0 else value for key, value in got.items()})
@@ -262,7 +298,7 @@ def hand_in(kept, folder, rests=lambda: False) -> int:
     """Answers that were kept in a folder of this computer, because the shared one could not be used, go there now. rests(): not at this moment. Gives how
     many images it were."""
     n = 0
-    for game in GAMES:
+    for game in games_in(kept):
         for e in look(kept, game).values():
             if rests():
                 return n

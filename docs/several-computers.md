@@ -5,8 +5,8 @@ Large setups are often spread over computers: one for the images, one for the el
 ```mermaid
 flowchart LR
     M[<b>Main</b><br/>starts the recording,<br/>gives the stack ID]
-    L1[<b>Listener 1</b><br/>for example ephys]
-    L2[<b>Listener 2</b><br/>for example VR]
+    L1[<b>Aux</b><br/>for example ephys]
+    L2[<b>Aux 2</b><br/>for example VR]
     F[(Shared folder<br/>of the Main)]
     M == start signal, by cable ==> L1
     M == start signal, by cable ==> L2
@@ -20,14 +20,14 @@ flowchart LR
 
 ## Connect them
 
-1. **On the Main:** start pyRIS once with its setup. *Settings, Main and Listeners* shows a folder, `data/shared` in the pyRIS folder.
-2. **Share this folder in Windows** under the name `pyRIS` (*Properties, Sharing, Advanced Sharing*). The Windows users of the Listeners need the permission *Change* in the sharing, and *Modify* on the page *Security*. pyRIS shares nothing by itself.
-3. **On each Listener:** enter the folder when you make the setup, or in *Settings, Main and Listeners*. The page says whether it can be reached and written to. If your [private settings](lab-config.md) name the computer of the Main, there is nothing to enter: the Listener looks at `\\<computer>\pyRIS`.
+1. **On the Main:** start pyRIS once with its setup. *Settings, Main and Aux* shows a folder, `data/shared` in the pyRIS folder.
+2. **Share this folder in Windows** under the name `pyRIS` (*Properties, Sharing, Advanced Sharing*). The Windows users of the Aux computers need the permission *Change* in the sharing, and *Modify* on the page *Security*. pyRIS shares nothing by itself.
+3. **On each Aux computer:** enter the folder when you make the setup, or in *Settings, Main and Aux*. The page says whether it can be reached and written to. If your [private settings](lab-config.md) name the computer of the Main, there is nothing to enter: the Aux computer looks at `\\<computer>\pyRIS`.
 4. **Start pyRIS again** on both.
 
-The Main then lists each Listener with its computer, its modules and the folder where it saves.
+The Main then lists each Aux computer with its computer, its modules and the folder where it saves.
 
-> **Share only this folder,** not all of pyRIS. The Listeners write into it, and nobody else should be able to change the program of the Main.
+> **Share only this folder,** not all of pyRIS. The Aux computers write into it, and nobody else should be able to change the program of the Main.
 
 **To see all recordings everywhere,** also share the save folders. Reading is enough. The [Data viewer](data-viewer.md) then shows the recordings of all computers.
 
@@ -43,24 +43,24 @@ A setup has *modules*: Imaging, Electrophysiology, Stimulation, VR controller, B
 
 - **Take a module out,** or put it back, in *Settings, Computers*. This is kept in your profile.
 - **A device that is here but does not answer** locks its page too. *Connect all* on the page *Devices*, or a right click on the page, looks for it again. A right click also opens the page without the device, so that you can change its settings. A device that fails later locks nothing.
-- *Optics* on a Listener shows the filters and dyes of the setup, but not which light is on at the moment.
+- *Optics* on an Aux computer shows the filters and dyes of the setup, but not which light is on at the moment.
 - With simulated devices the names of the computers do not count, so you can try every setup anywhere.
 
 ## Give a computer a name
 
-*Name machine* in the start window replaces *Main* or *Listener 1* by a name of your own. It appears in the start window, in the top bar, and where a locked page says on which computer it is. Rest the mouse on it to see the role and the Windows name.
+*Name machine* in the start window replaces *Main* or *Aux* by a name of your own. It appears in the start window, in the top bar, and where a locked page says on which computer it is. Rest the mouse on it to see the role and the Windows name.
 
 The name is kept on that computer. To set it for all of them, enter it in the private settings of the Main: `rig: {aliases: {main: ..., 1: ...}}`.
 
 ## Details
 
 <details>
-<summary>Changing or removing a Listener</summary>
+<summary>Changing or removing an Aux computer</summary>
 
-- A Listener that was made on its own computer counts for the locked pages of the Main from its next start on.
+- An Aux computer that was made on its own computer counts for the locked pages of the Main from its next start on.
 - If two have the same number or module, the one that told the Main last counts.
 - To take one out, delete its file in `data/shared/<setup>/setups/`.
-- What a Listener was told is kept there in `rigs/shared_folders.yaml`, which is not in git. For all Listeners of a Main it can be in the private settings of the Main: `rig: {shared_folder: ...}`.
+- What an Aux computer was told is kept there in `rigs/shared_folders.yaml`, which is not in git. For all Aux computers of a Main it can be in the private settings of the Main: `rig: {shared_folder: ...}`.
 - Stack IDs that come from a file server (`stack_id_folder`) need that folder only on the Main.
 
 </details>

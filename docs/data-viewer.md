@@ -53,7 +53,9 @@ Draw a rectangle, circle or polygon on the image. Its mean brightness over time 
 - *Hide traces* gives the images more room.
 - ROIs are for the moment. They are not saved.
 
-For two-photon recordings pyRIS can also [look for the cells by itself](cells.md). For widefield recordings, *Brain regions* makes ROIs of the [regions that were saved with them](brain-areas.md).
+For two-photon recordings pyRIS can also [look for the cells by itself](cells.md). For widefield recordings, *Brain regions* makes ROIs of the [regions that were saved with them](brain-areas.md), and *Auto ROIs* lays a [grid or another template](widefield-rois.md#auto-rois) over the brain.
+
+**Several cameras?** *Align channels* puts their images [over each other](widefield-rois.md#align-the-channels), so that an ROI lies at the same place of the brain in each. The two buttons at the right above an image flip it.
 
 ### ΔF/F
 
