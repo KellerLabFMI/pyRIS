@@ -177,6 +177,7 @@ def own_users(tmp_path_factory):
         patch.setattr(users, "LOCAL", folder / "users")
         patch.setattr(users, "LAB_FILE", folder / "lab.yaml")
         yield folder / "users"
+    rights._entered.clear()
     rights._only_read.clear()
 
 

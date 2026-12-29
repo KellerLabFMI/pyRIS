@@ -58,7 +58,7 @@ def test_nothing_of_the_user_changes(anna, rig):
     assert not rights.why_not("Anna", anna) and users.theme("Anna", anna) == "chalk"
 
 
-def test_a_pin_of_an_older_version_protects_nothing_any_more(anna, rig):
+def test_a_pin_protects_nothing_in_a_lab_that_does_not_use_them(anna, rig):
     rights.may_only_read(anna, ())
     file = anna / "Anna" / "user.yaml"
     file.write_text(file.read_text(encoding="utf-8") + f"pin: 200000${'a' * 32}${'b' * 64}\n", encoding="utf-8")

@@ -101,6 +101,9 @@ LAB = """# What holds for all setups of this lab. It comes over rigs/lab.yaml of
 # How the name of a new user has to look. Or only: [a list of names].
 # user_names: {called: Institute user name, example: smitanna, pattern: '[a-z][a-z0-9]{2,7}', help: 'Small letters and digits, at most 8, such as smitanna.'}
 
+# Whether users can protect their profiles with a PIN. Without this line there are no PINs.
+# user_pin: true
+
 # Whether pyRIS.bat updates pyRIS at the start: always, ask or never.
 # update_at_start: always
 

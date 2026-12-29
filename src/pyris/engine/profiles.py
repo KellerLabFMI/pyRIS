@@ -137,11 +137,17 @@ def _write(name: str, data: dict, cfg_path=None) -> Path:
 
 
 def rewrite(name: str, data: dict, cfg_path=None) -> Path:
-    """Replace what read() gave, for changes of the setup that its profiles have to follow. Nobody's choice is changed.
+    """Replace what read() gave, for changes of the setup that its profiles have to follow. Also of those with a PIN: nobody's choice is changed.
     Where the file server allows nothing, it would only come back: the start window shows the difference there."""
     if not rights.refused(split(name)[0], users.folder(cfg_path)):
         _write(name, data, cfg_path)
     return _file(name, cfg_path)
+
+
+def settle(name: str, cfg_path=None) -> None:
+    """The PIN was entered: what was kept only here goes to the file."""
+    if (data := _only_here.get(_file(name, cfg_path))) and not why_not(name, cfg_path):
+        _write(name, data, cfg_path)
 
 
 # ------------------------------------------------------------------ settings <-> profile

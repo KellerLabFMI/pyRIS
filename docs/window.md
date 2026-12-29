@@ -109,11 +109,26 @@ Choose the user first, then the setup. That opens the profile this user has on t
   button in the top bar. The first one is called Standard.
 - **The profile button** also updates the profile, changes to another profile or user, and changes the theme. After another theme the window is then opened
   again, with the devices.
-- **Closing** asks when settings were changed, except in a profile that your Windows account may not change.
+- **Closing** asks when settings were changed, except in a profile that you may not change (a [PIN](#pin), or the rights on the file server).
 - `uv run pyris --rig SETUP --profile USER` (or `USER/PROFILE`) skips the questions.
 
 **From another computer:** a profile can hold something that pyRIS runs: a trigger script, the library of a maker, or a bitfile. If it was not entered on
 this computer and the setup does not have it either, pyRIS shows it and asks before it opens the profile. It asks once on each computer, and again after a change.
+
+### PIN
+
+A PIN keeps others from changing your profiles by mistake. **It is an option that is off at first:** pyRIS shows nothing of it until the lab enters `user_pin: true` in
+`pyris/rigs/lab.yaml` of its [private settings](setups-and-devices.md#private-settings). It counts from the next start of pyRIS on. Even then nobody has to have one.
+
+- **Make one** when you create your user, or with the profile button, *Set a PIN…*: 4 to 12 digits. It holds on every setup.
+- **It is asked once,** when you choose your user. It holds until another user is opened or pyRIS is closed.
+- **Without the PIN** others can press *Open without PIN*: open your profiles and record with them. They cannot save over them, delete them, or change your theme. What
+  they change holds until pyRIS is closed, and *Save a copy for another user…* keeps it for them. Closing asks nothing.
+- **Forgotten?** Whoever looks after the setup closes pyRIS and runs `uv run pyris --remove-pin USER`. Nothing else of the user changes.
+- **Switched off again,** PINs are not asked for and protect nothing. They stay in the files of the users and count again if the option is switched on later.
+
+It is no password: profiles are plain files, and a few digits can be found out by trying. Do not use a PIN that you have elsewhere. Real protection comes from the rights on
+the [file server](file-server.md). All computers need a pyRIS that knows the PIN and has the option on; any other one ignores it.
 
 ### Export and import
 
@@ -121,10 +136,10 @@ All data of a user go into one zip file: the theme, own themes, all profiles of 
 another computer or back after a reset.
 
 - **Export:** in the start window choose the user, then *Export or import*, *Export the chosen user…*. Or press the profile button, *Export all data of this user…*. The names of
-  folders on this computer are in it, so mind whom you send it.
+  folders on this computer are in it, so mind whom you send it. A PIN never is.
 - **Import:** *Export or import*, *Import a user…*. Choose the name of the user here and, for each profile, the setup that gets it. A profile of a setup with another name
   fits every setup of the same kind.
-- **If there is already such a user,** pyRIS says what would be replaced. What is replaced is kept in the folder `.replaced` of the user.
+- **If there is already such a user,** pyRIS says what would be replaced, and asks for the PIN if there is one. What is replaced is kept in the folder `.replaced` of the user.
 - **Before anything is written,** the window lists everything that is left out.
 
 > **An import never changes the wiring, the devices or the limits of a setup,** such as those of lasers and stages. What the file says about them is left out, and the window

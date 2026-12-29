@@ -35,7 +35,7 @@ from .devices_page import StopDialog
 from .live_view import LiveView
 from .page_list import PageList
 from .pages import Room
-from .copy_dialog import ask_whose
+from .pin_dialog import ask_pin, ask_whose, make_pin
 from .problem_strip import ProblemStrip
 from .report_window import RequestButton
 from .profile_dialog import NewUser, ProfileDialog, ask_name
@@ -496,6 +496,7 @@ class BaseWindow(QtWidgets.QMainWindow):
             a = self.checksum_menu.addAction(title, lambda k=kind: self._choose_checksum(k))
             a.setCheckable(True)
             a.setData(kind)
+        self.pin_action = menu.addAction("PIN…", self._pin)
         self.export_action = menu.addAction("Export all data of this user…", self._export_user)
         menu.setToolTipsVisible(True)
         for a, tip in ((self.update_action, "Writes all present settings into the open profile"),
@@ -503,6 +504,7 @@ class BaseWindow(QtWidgets.QMainWindow):
                        (self.switch_action, "The window closes and opens again with the other settings"),
                        (self.theme_menu.menuAction(), "The colours of the windows, the same for this user on every setup"),
                        (self.checksum_menu.menuAction(), "Which checksum pyRIS writes for each recording. It shows later whether a file is still what it was"),
+                       (self.pin_action, "With it only you can change your profiles. Others can still open them and record"),
                        (self.export_action, "The theme and all profiles of this user as one zip file: to keep it, or for another computer")):
             a.setToolTip(tip)
         self.profile_btn.setMenu(menu)
@@ -691,12 +693,15 @@ class BaseWindow(QtWidgets.QMainWindow):
         name = self.cfg.get("_profile")
         shown = profiles.title(name or "")
         user, root = profiles.split(name or "")[0], users.folder(self.cfg.get("_path"))
-        why = rights.why_not(user, root)
+        why, asks = rights.why_not(user, root), rights.asks(user, root)
         state = ", ".join(["protected"] * bool(why) + ["changed"] * (bool(name) and self._profile_changed()))
         self.profile_btn.setText((shown + (f" ({state})" if state else "")) if name else "None")
         self.profile_btn.setToolTip(f"{why} You can record with it. What you change is kept until pyRIS is closed, or saved as a copy of your own" if why else
                                     "Save all settings under a name, or change to the settings of another profile")
         self.save_as_action.setText("Save a copy for another user…" if why else "Save as new profile…")
+        self.pin_action.setVisible(rights.pins())
+        self.pin_action.setText("Enter PIN…" if asks else "Change PIN…" if rights.pin_of(user, root) else "Set a PIN…")
+        self.pin_action.setEnabled(bool(name) and not rights.refused(user, root))
         self.export_action.setEnabled(bool(name))
         self.update_action.setText(f"Update {shown} with the present settings" if name else "Update profile")
         self.update_action.setEnabled(bool(name) and not why)
@@ -769,6 +774,21 @@ class BaseWindow(QtWidgets.QMainWindow):
                 self._flash(done)
         except (OSError, ValueError) as error:
             self._problem(f"The zip file could not be saved: {error}")
+
+    def _pin(self) -> None:
+        """Enter it now, if it was not known at the start, or make another one."""
+        name, path = self.cfg["_profile"], self.cfg.get("_path")
+        user, root = profiles.split(name)[0], users.folder(path)
+        try:
+            if rights.asks(user, root):
+                if ask_pin(self, user, root):
+                    profiles.settle(name, path)
+                    self._flash(f"The profiles of {user} can be changed now.")
+            elif done := make_pin(self, user, root):
+                self._flash(done)
+        except OSError as error:
+            self._problem(f"The PIN or the profile could not be saved: {error}")
+        self._show_profile()
 
     def _user(self) -> tuple[str, Path]:
         """(the user of the open profile, the folder of all users)"""

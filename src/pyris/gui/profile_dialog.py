@@ -15,6 +15,7 @@ from ..engine import accounts, aliases, checksums, journal, lab_shared, machines
 from labstyle import SIZE, icon, set_kind
 
 from . import theme
+from .pin_dialog import ask_pin, pin_field
 from .report_window import RequestButton
 
 NO_USER = "No user (settings of the setup)"
@@ -149,6 +150,13 @@ class NewUser(QtWidgets.QDialog):
             sums.addButton(b)
             lay.addWidget(b)
         self.sums[checksums.USUAL].setChecked(True)
+        self.pin = pin_field("Others can still open your profiles and record with them, but not change them. It can be made or changed later")
+        self.pin.setPlaceholderText("4 to 12 digits, or empty")
+        if rights.pins():
+            lay.addWidget(theme.form_field("PIN, if only you are to change your profiles", self.pin))
+            pin_problem = theme.Status()
+            lay.addWidget(pin_problem)
+            self.pin.textChanged.connect(lambda pin: pin_problem.set("warning", rights.wrong(pin)) if pin and rights.wrong(pin) else pin_problem.clear())
         row, self.ok = _buttons(self, "Create user")
         lay.addLayout(row)
         _name_field(self.edit, problem, self.ok, lambda name: rule.wrong(name) or (
@@ -183,11 +191,15 @@ class NewUser(QtWidgets.QDialog):
         if self.preview:
             theme.wear(QtWidgets.QApplication.instance(), name, self._among())
 
+    def accept(self) -> None:
+        if not self.pin.text() or not rights.wrong(self.pin.text()):  # else the reason stands below the field
+            super().accept()
+
     def ask(self) -> str:
         """The name of the user, who exists then, or an empty text."""
         if self.exec() == QtWidgets.QDialog.DialogCode.Accepted:
             kind = next(k for k, b in self.sums.items() if b.isChecked())
-            users.save(self.edit.text().strip(), self.theme, self.root, kind, themes=self.own)
+            users.save(self.edit.text().strip(), self.theme, self.root, kind, pin=self.pin.text() or None, themes=self.own)
             return self.edit.text().strip()
         if self.preview:
             theme.wear(QtWidgets.QApplication.instance(), *self.before)
@@ -400,6 +412,8 @@ class ProfileDialog(QtWidgets.QDialog):
             self._fill_users(name)
 
     def _next(self) -> None:
+        if not ask_pin(self, self._value(self.user_list), self.root, may_go_on=True):
+            return
         self.user = self._value(self.user_list)
         if self.starting:
             theme.wear(QtWidgets.QApplication.instance(), *theme.of_user(self.user, self.root))
@@ -411,6 +425,8 @@ class ProfileDialog(QtWidgets.QDialog):
         self.accept()
 
     def _view(self) -> None:
+        if not ask_pin(self, self._value(self.user_list), self.root, may_go_on=True):  # what is chosen there is kept for the user
+            return
         self.chosen, self.viewing = self._value(self.user_list), True
         self.accept()
 
@@ -774,6 +790,8 @@ class ProfileDialog(QtWidgets.QDialog):
 
     def _delete_user(self):
         name = self._value(self.user_list)
+        if not ask_pin(self, name, self.root):
+            return
         if not self._sure(f"the user {name}", "All profiles of this user go, on every setup."):
             return
         try:

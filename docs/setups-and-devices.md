@@ -221,6 +221,7 @@ parts:
   (`data/users_dummy_server`), and the start window warns of it. At the first start with the real folder everything is copied to it.
   Which rights the folders need: [a page for your IT team](file-server.md).
   Also there: `user_names`, how the name of a new user has to look, or a list of the names that are allowed; users that exist keep theirs.
+  Also there: `user_pin: true`, if users are to be able to protect their profiles with a [PIN](window.md#pin). Without it there are no PINs.
   Also there: `enforce_calliopy` or `storage_path`, for the [backup](files.md#backup).
 - **If the file of a setup is missing,** its hardware is not used, and the start dialog says what to do. `--simulate` works without it, and
   so does `--config`, which reads only the file it names. Where [only a signed lab-config counts](signed-lab-config.md), `--config` needs `--simulate`.
