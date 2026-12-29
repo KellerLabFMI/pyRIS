@@ -71,6 +71,8 @@ Tick it to see the mean of all frames of each depth, lined up with each other. T
 
 A quick 3D view of any z series, with all channels in their colours. It needs no graphics card and no network.
 
+![A z series as a hologram](screenshots/hologram.png)
+
 | To | Do |
 |---|---|
 | turn, move, zoom | drag, right button, wheel. Double click: back to the first view |

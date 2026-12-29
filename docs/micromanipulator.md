@@ -2,6 +2,8 @@
 
 Move the pipette or the electrodes into the brain from pyRIS, with a depth that is counted from the surface, limits, and a stop button. The panel is on the page *Stimulation*, beside the [patch clamp](patch-clamp.md) or the [stimulation through electrodes](electrodes.md#stimulation-through-electrodes). pyRIS knows [Luigs & Neumann](#luigs--neumann) with SM-5 and SM-10, [Sensapex](#sensapex-ump) uMp-3 and uMp-4, and [Scientifica](#scientifica) PatchStar, MicroStar and IVM.
 
+![The panel: moved by hand, on its way, and moved by pyRIS](screenshots/manipulator.png)
+
 > **Try it without a pipette first,** the direction of each axis and *Stop* above all.
 
 1. Enter in *Settings, Micromanipulator*: the port, which axis is which, and in which direction its count goes on the way into the brain. Also how fast, how deep and how far it may go; more is refused.

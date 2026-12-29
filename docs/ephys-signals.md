@@ -67,6 +67,8 @@ In the table and, for each recording, in `_units.csv`:
 
 A rule says: *when this detector finds something, give these pulses*, on an output for light, as a command to a cell, or as current through an electrode. It is off whenever the program starts.
 
+![The closed loop gives light at each perturbation](screenshots/ephys_loop.png)
+
 1. Add a detector.
 2. In *Closed loop*, add a rule: the detector, what to give, and the delay from the event.
 3. Switch it on.

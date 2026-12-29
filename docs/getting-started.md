@@ -25,6 +25,8 @@ uv sync
 uv run pyris
 ```
 
+![Who are you? The first question at the start](screenshots/start_user.png)
+
 The logo opens, then a window asks **Who are you?**
 
 1. Press *New user*. Enter a name, choose how pyRIS should look, and leave the checksum at *BLAKE3*. All of it can be changed later. *Create user* leads on to the setups.

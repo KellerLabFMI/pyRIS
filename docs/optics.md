@@ -41,6 +41,8 @@ A diagram of the upright microscope. Beams have the colour that they carry, and 
 
 A small optics simulator. It starts from the light path of your setup. Distances, focal lengths and the objective are not known there, so they are assumed, and marked so until you type in the real ones.
 
+![The ray diagram of a widefield microscope](screenshots/ray_diagram.png)
+
 - ***Add*** a light, sample, lens, objective, iris, mirror, dichroic, filter, camera or detector, and click where it should stand. Drag it to move it.
 - **On the left** you read magnification, focus, field of view, NA and what limits it, light lost at the edge, how even the LED light is, and how a laser fills the pupil.
 - ***Laid out flat*, *From the side*, *From above*** show the same layout. *From above* has the 25 mm grid of an optical table.

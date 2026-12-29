@@ -1234,6 +1234,7 @@ def ephys(shots: Path) -> None:
                test_stack_id_folder=str(WORK / "ephys_ids"), _path=str(WORK / "rig4-ephys" / "rig.yaml"))
     cfg["simulation"].update(first_s=4, high_s=30, period_s=40)
     cfg["protocol"].update(sweeps=6, increment=60.0, start="recording", start_after_s=0.0)
+    cfg["closed_loop"]["latency_ms"] = 10.0  # a busy computer keeps its live view, too
     w = EphysWindow(EphysEngine(cfg))
     w.show()
     try:

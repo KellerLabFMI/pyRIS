@@ -2,6 +2,8 @@
 
 The [Data viewer](data-viewer.md) can look for the cells of a time series. They become ROIs named C1, C2, ... with traces like all others. *Experimental: not every ROI is a cell, so check them against the images before you use their traces.*
 
+![Cells that were found, with their traces](screenshots/twophoton_cells_found.png)
+
 ## How to
 
 1. Open a time series and press **Auto ROIs (experimental)** beside the ROI tools.

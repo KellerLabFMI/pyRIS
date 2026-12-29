@@ -26,6 +26,8 @@ The raw file always has **everything that the headstage gives**: the whole band,
 
 It is a page of the widefield, the two-photon and the auxiliary recorder programs. A setup for ephys alone has the same in a window of its own.
 
+![The ephys page in the window of the imaging](screenshots/ephys_page.png)
+
 - **A button for each board:** *EEG*, *Patch clamp*, *LFP* or *Tetrodes*. All boards record at the same time. A button only chooses which one you see.
 - **A board on another computer** has its button too, locked, and it says where the board is controlled. *Boards* on that page says which board is where.
 - **Save folder:** at the left below the tabs, for this source alone. Empty it to use that of the program.

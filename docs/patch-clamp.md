@@ -14,6 +14,8 @@ An NI board and any amplifier with analog outputs and an input for an external c
 
 The signals run through the window all the time. Nothing is saved until you record.
 
+![A protocol of current steps while the images are recorded](screenshots/ephys_cell.png)
+
 ### Seal test
 
 A small pulse again and again. The resistance comes from its end. In voltage clamp, the series resistance comes from the peak at its start.

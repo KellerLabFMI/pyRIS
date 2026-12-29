@@ -19,6 +19,8 @@ The page **Channels** lists every line of a program: what it is for, and at whic
 | ***Inputs*** | the channels of the [auxiliary recorder](auxiliary-recorder.md#choose-the-channels), if it runs in this window. *Other inputs* are read by the devices and not recorded, such as the exposure output of a camera |
 | ***Outputs*** | all lines that the boards give, with *Test outputs* beside them |
 
+![The tab Inputs of an auxiliary recorder](screenshots/auxrec_channels.png)
+
 - *Device* in a row is the board: its name in NI MAX and its model. A setup can have several.
 - *Device* and *Module* above a table show only the lines of one board or one part of the setup, such as *Shutters*.
 - An auxiliary recorder on another computer has its inputs on its own page *Channels*.

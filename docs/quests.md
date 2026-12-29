@@ -74,6 +74,8 @@ You see each image once, first those that nobody has answered. Every eighth is o
 
 ### A spine from three sides
 
+![Is this a spine?](screenshots/quests_spines.png)
+
 Four short lines point at the mark in each picture:
 
 | Picture | What it shows |

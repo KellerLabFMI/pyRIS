@@ -41,6 +41,8 @@ The mean of all electrodes, or of those that you enter, can be taken off for the
 
 Tab *Impedances*, button *Measure*. A small current goes through one electrode after the other, some seconds for 32 of them. Listening stops meanwhile. The values are saved with all recordings after that.
 
+![Impedances, with two electrodes that touch each other](screenshots/ephys_impedances.png)
+
 | Colour | Meaning |
 |---|---|
 | green | below your *Upper limit* |

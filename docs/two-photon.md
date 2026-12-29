@@ -153,6 +153,8 @@ From then on pyRIS shows mW, saves them with every recording, and **refuses more
 
 The point spread function says how blurred a point looks. pyRIS measures it with fluorescent beads of a known size, and uses it to [sharpen z series](z-series.md#sharpen-it).
 
+![The PSF of six beads](screenshots/twophoton_psf.png)
+
 1. Page *PSF*, *Show beads*: scans a field that is 8 times smaller.
 2. *Measure PSF* takes a stack in fine z, finds the beads that lie alone, and fits their width in x, y and z. The size of the bead is taken out.
 

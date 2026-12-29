@@ -2,6 +2,8 @@
 
 Copy recordings to your server and check the copies, on the page **Recordings**, below the list. The backup takes the details of a recording too, such as `_stim.csv`, which are in another folder and easily forgotten.
 
+![The page Recordings, with the backup below the list](screenshots/recordings.png)
+
 | Button | |
 |---|---|
 | **Primary backup** | copies what is not there yet. Nothing in the backup is ever written over |
