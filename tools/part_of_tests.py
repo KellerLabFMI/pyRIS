@@ -15,18 +15,27 @@ from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
 SLOW = {  # seconds on GitHub's Windows computer, only for a better balance
-    "test_twophoton_stack3d": 244, "test_quests_page": 214, "test_twophoton_mouse": 201, "test_detach_everywhere": 157, "test_who_starts": 120,
-    "test_mixed_setups": 111, "test_detach": 102, "test_twophoton_engine": 101, "test_fiber_laser_light": 93, "test_behaviour": 91,
-    "test_fiber_engine": 91, "test_units_cameras": 84, "test_ephys_files": 83, "test_resources": 81, "test_twophoton_cells": 80,
-    "test_twophoton_flip": 80, "test_ephys_window": 78, "test_fiber_window": 70, "test_viewer_window": 66, "test_psf_guess": 63, "test_borders": 60,
-    "test_pixel_size_by_stage": 58, "test_ephys_safe": 57, "test_widefield_engine": 55, "test_behaviour_page": 54, "test_quests_vr": 53,
-    "test_ephys_page": 51, "test_fibers_panel": 49, "test_hologram": 49, "test_acquire_layout": 47, "test_startup": 47, "test_ephys_units": 45,
-    "test_manipulator": 43, "test_twophoton_parts": 41, "test_vr_page": 40, "test_no_stack_id": 39, "test_all_pages": 37, "test_pages_by_device": 37,
-    "test_quests_making": 37, "test_triggers": 37, "test_camera_timed": 36, "test_shutdown": 36, "test_small_screen": 36, "test_vrcontrol": 35,
-    "test_alone": 34, "test_linked": 34, "test_live_values": 34, "test_second_review": 34, "test_twophoton_psf": 34, "test_sensory_page": 33,
-    "test_twophoton_opto": 33, "test_without_images": 33, "test_behaviour_window": 32, "test_licks": 32, "test_rig_options": 32, "test_file_limit":
-    31, "test_patch_safe": 31, "test_rois_and_locations": 30, "test_shared_panels": 29, "test_electrodes": 28, "test_rays": 28, "test_ephys_traces":
-    27, "test_reset_view": 27, "test_ephys_images": 26, "test_electrical_recording": 25, "test_ephys": 25, "test_registration": 25,
+    "test_quests_page": 304, "test_twophoton_mouse": 259, "test_detach_everywhere": 178, "test_focus_finder": 173, "test_twophoton_stack3d": 171,
+    "test_behaviour": 162, "test_hover_texts": 154, "test_viewer_window": 145, "test_mixed_setups": 129, "test_who_starts": 124,
+    "test_units_cameras": 109, "test_third_review_windows": 107, "test_twophoton_engine": 103, "test_detach": 102, "test_ephys_window": 96,
+    "test_fiber_laser_light": 94, "test_coregister": 92, "test_fiber_engine": 91, "test_flim": 91, "test_ephys_files": 84, "test_twophoton_tour": 81,
+    "test_one_beam_windows": 72, "test_borders": 71, "test_backup": 70, "test_twophoton_cells": 70, "test_users": 63, "test_pixel_size_by_stage": 62,
+    "test_behaviour_page": 61, "test_quests_vr": 60, "test_keller_setups": 59, "test_recorder_alone": 59, "test_ephys_page": 57,
+    "test_ephys_safe": 57, "test_vr_page": 57, "test_vrcontrol": 57, "test_psf_guess": 56, "test_small_screen": 55, "test_human_sources": 54,
+    "test_widefield_engine": 54, "test_acquire_layout": 53, "test_nwbtypes": 53, "test_reset_view": 52, "test_second_review": 52,
+    "test_manipulator": 51, "test_share_dialog": 50, "test_startup": 50, "test_hologram": 48, "test_pages_by_device": 46, "test_sensory_page": 46,
+    "test_slm": 46, "test_fiber_window": 45, "test_ephys_units": 44, "test_resources": 44, "test_quests_making": 43, "test_setupzip": 43,
+    "test_triggers": 43, "test_twophoton_flip": 43, "test_fret_frap_windows": 41, "test_no_stack_id": 41, "test_without_images": 41, "test_rays": 39,
+    "test_camera_timed": 38, "test_licks": 38, "test_miniscope_window": 38, "test_newrig": 38, "test_place_window": 38, "test_twophoton_opto": 35,
+    "test_device_choice": 34, "test_nwb": 34, "test_rig_options": 34, "test_twophoton_parts": 34, "test_file_limit": 33, "test_linked": 33,
+    "test_alone": 32, "test_all_pages": 31, "test_confocal": 31, "test_electrodes": 31, "test_framelog": 31, "test_patch_safe": 31,
+    "test_live_values": 30, "test_stage_does_not_move": 30, "test_electrical_recording": 29, "test_fibers_panel": 29, "test_human": 29,
+    "test_miniscope_camera": 29, "test_twophoton_lines": 29, "test_auxrec_window": 28, "test_ephys_kinds": 28, "test_quests_own": 28,
+    "test_rois_and_locations": 28, "test_saved_channels": 28, "test_bonsai": 27, "test_ephys": 27, "test_ephys_images": 27, "test_human_windows": 27,
+    "test_registration": 27, "test_twophoton_psf": 27, "test_behaviour_window": 26, "test_spikes": 26, "test_ephys_view": 25, "test_one_failure": 25,
+    "test_shutdown": 25, "test_stim": 25, "test_ephys_traces": 24, "test_saved_lifetimes": 24, "test_short_texts": 24, "test_quests_parcel": 23,
+    "test_rig_dialog": 23, "test_third_review": 23, "test_auxrec": 22, "test_infer_scale": 22, "test_lab_signing": 22, "test_more_cameras": 22,
+    "test_ephys_filters": 21, "test_manipulator_ump": 21, "test_shared_panels": 21, "test_twophoton_faults": 21,
 }
 TEST_S = 0.7  # of a test in the other files
 
