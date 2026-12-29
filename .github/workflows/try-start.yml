@@ -1,0 +1,29 @@
+name: try start
+on: {push: {branches: [claude/project-thread-u6753t-try]}}
+permissions: {contents: read}
+jobs:
+  try:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with: {fetch-depth: 0}
+      - run: pip install uv
+      - run: uv sync --frozen --extra ball-mouse --extra vr-screen
+      - run: uv run --frozen --extra ball-mouse --extra vr-screen pytest -v tests/test_launch.py
+        env: {QT_QPA_PLATFORM: offscreen}
+      - name: the file itself, on a branch of GitHub, without Git in PATH
+        shell: powershell
+        env: {QT_QPA_PLATFORM: offscreen}
+        run: |
+          git checkout -q -B master origin/master~3
+          git checkout -q -B calibration-image HEAD
+          git checkout -q --no-track -B calibration-image origin/claude/project-thread-u6753t
+          $git = (Get-Command git).Source
+          $uv = Split-Path (Get-Command uv).Source
+          $env:PATH = "$uv;$env:SystemRoot\System32;$env:SystemRoot"
+          cmd /c "pyRIS.bat --help < NUL"
+          & $git status -sb
+          & $git log -1 --format="HEAD %h" ; & $git log -1 --format="MASTER %h" origin/master
+          .venv\Scripts\python.exe -c "import pyvisa, glfw, moderngl; print('EXTRAS KEPT')"
+          exit 0
