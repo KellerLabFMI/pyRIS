@@ -21,6 +21,7 @@ Some parts ask for more to be said:
 | pylablib | `_internal/pylablib` | GPL-3.0 | https://github.com/AlexShkarin/pyLabLib-lightweight |
 | tqdm, certifi | `_internal/tqdm`, `_internal/certifi` | MPL-2.0 | there, as readable code |
 | Python 3.12 | `_internal/python312.dll` and others | PSF licence (`Python.txt`) | https://github.com/python/cpython |
+| The network that places the grid on the cortex | `models/widefield/cortex_grid.onnx` | GPL-3.0, as pyRIS. It was trained further from the weights `resnet18.a1_in1k` of timm, Copyright 2019 Ross Wightman, Apache-2.0 (`models/widefield/LICENSE-timm.txt`); changed: trained with images of the lab, other outputs, smaller numbers | https://huggingface.co/timm/resnet18.a1_in1k, https://github.com/huggingface/pytorch-image-models; how it was trained: `tools/quests` |
 | Microsoft Visual C++ runtime | `msvcp140*.dll`, `vcruntime140*.dll` and others | handed on as Microsoft allows it for programs that need it | |
 
 Qt, PySide6 and FFmpeg are files of their own. You may replace them by your own versions of the same interface; nothing in pyRIS checks them.
