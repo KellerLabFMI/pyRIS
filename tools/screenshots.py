@@ -422,6 +422,9 @@ def modes(p: Program) -> None:
     w.request_btn.click()
     until(lambda: w.request_btn.window_.report is not None, "the request")
     p.shot("request", w.request_btn.window_)
+    w.request_btn.window_.choice[1].click()
+    until(lambda: w.request_btn.window_.report is not None, "the issue")
+    p.shot("request_issue", w.request_btn.window_)
     w.request_btn.window_.close()
 
     # a folder of its own for each camera

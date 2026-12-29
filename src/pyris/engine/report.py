@@ -35,6 +35,7 @@ LOG_HERE = "(Click here, select this line and press Ctrl+V: pyRIS has copied the
 FAULT = "(What happens, and what did you expect?)"
 NOTHING = "(For example: settings, firmware, what was tried besides)"
 WISH = "Feature request:"
+PROBLEM = "Issue:"
 WISHED = "(What should pyRIS do? For a device: its maker and model)"
 
 _traces: deque = deque(maxlen=20)  # (text of the error as the windows show it, where it happened)
@@ -299,6 +300,7 @@ class Report:
     text: str
     names: set  # for clean(), once more before it is sent
     log: str = ""  # the last lines of the log file, which go beside the link
+    head: str = ""  # what the title begins with, before the person has written one
 
     def cleaned(self, title: str, text: str) -> tuple[str, str]:
         return clean(title, self.names), clean(text, self.names)
@@ -342,7 +344,15 @@ def of_wish(cfg: dict | None = None, names=()) -> Report:
     """A request for a feature: a form. cfg: the settings of the window that it is made in."""
     path = Path(cfg["_path"]) if cfg and cfg.get("_path") else None
     parts = ["**What is missing**", WISHED, "**What it is for**", "(The experiment, and how you do it now)", "\n".join(f"- {x}" for x in _versions(_name_of(path) if path else ""))]
-    return Report(f"{WISH} ", clean("\n\n".join(parts), names), set(names))
+    return Report(f"{WISH} ", clean("\n\n".join(parts), names), set(names), head=WISH)
+
+
+def of_issue(cfg: dict | None, log: Path | None, names=()) -> Report:
+    """Something that does not work as it should, told by the person: pyRIS itself need not have noticed anything. cfg: as in of_wish."""
+    found = read_log(log)
+    if not found.setup and cfg and cfg.get("_path"):
+        found.setup = _name_of(Path(cfg["_path"]))
+    return _made([], [], found, names)
 
 
 def of_device(trial, found, connected, label: str, log: Path | None, names=()) -> Report:
@@ -380,16 +390,20 @@ def _made(messages, traces, log: Log, names) -> Report:
     if traces:
         title = _title_of(traces[-1])
     else:
-        title = re.split(r"(?<=[.!?])\s|\n", messages[-1])[0].rstrip(".") if messages else "A problem"
+        title = re.split(r"(?<=[.!?])\s|\n", messages[-1])[0].rstrip(".") if messages else PROBLEM
     title = " ".join(clean(title, names).split())
     title = title if len(title) <= 100 else title[:99].rstrip() + "…"
+    told = not messages and not traces  # only the person knows what it is
+    if told:
+        title += " "
     steps = log.steps
     while True:
-        parts = ["**What happened**", ASKED, "**What pyRIS says**", _block("\n".join(messages))]
+        parts = ["**What does not work**", FAULT, "**When it happens**", ASKED] if told else \
+            ["**What happened**", ASKED, "**What pyRIS says**", _block("\n".join(messages))]
         for t in traces[-2:]:
             parts += [_block(t)]
         if steps:
-            parts += ["**The last steps before it**", _block("\n".join(steps))]
+            parts += ["**The last steps**" if told else "**The last steps before it**", _block("\n".join(steps))]
         if log.lines:
             parts += [f"**The last {len(log.lines)} lines of the log**", LOG_HERE]
         parts += ["\n".join(f"- {x}" for x in _versions(log.setup))]
@@ -400,13 +414,15 @@ def _made(messages, traces, log: Log, names) -> Report:
             steps = steps[max(1, len(steps) // 5):]
         elif len(traces) > 1:
             traces = traces[-1:]
+        elif told:
+            break
         else:  # one very long error
             longest = max([*messages, *traces], key=len)
             if len(longest) < 200:
                 break
             cut = longest[:len(longest) * 3 // 4].rstrip() + "…"
             messages, traces = [cut if m is longest else m for m in messages], [cut if t is longest else t for t in traces]
-    return Report(title, text, names, clean("\n".join(log.lines), names))
+    return Report(title, text, names, clean("\n".join(log.lines), names), PROBLEM if told else "")
 
 
 def _block(text: str) -> str:
