@@ -562,8 +562,9 @@ def test_power_and_laser_have_the_settings_that_their_drivers_know():
     ours, theirs = defaults("widefield"), defaults("twophoton")
     with_mirrors = {"curve", "timed", "clock_in", "dark_return", "ahead_s", "ahead_recording_s"}  # a camera setup has no mirrors to switch it with (beam.py)
     of_a_pulse = {"max_pulse_nj", "max_focus_nj", "photons", "pulse_mhz", "attenuation_um", "max_one_photon_mw"}  # for one focus with few and strong pulses, not for the many of a disk
+    in_steps = {"step_counts", "max_step_counts"}  # a wave plate that only a two-photon setup can have (engines in devices/waveplate-by-steps.yaml)
     for kind in ("power", "imaging_laser"):
-        assert set(theirs[kind]) - with_mirrors - of_a_pulse == set(ours[kind])
+        assert set(theirs[kind]) - with_mirrors - of_a_pulse - in_steps == set(ours[kind])
 
 
 def test_a_laser_in_the_network_can_be_the_light_of_a_disk(tmp_path):
