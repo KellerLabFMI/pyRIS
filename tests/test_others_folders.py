@@ -38,7 +38,7 @@ def preset(private_settings, tmp_path, monkeypatch):
     """As on a setup that got all its paths from the private settings: the stack ID goes through a server, and nobody was asked for a folder."""
     monkeypatch.setattr(helpers, "recording", lambda: False)
     (tmp_path / "server").mkdir()
-    for setup, computer in ((MAIN, "pc-main"), (AUX, "pc-aux")):
+    for setup, computer in ((MAIN, "pc-main"), (AUX, "nas")):
         file = private_settings / "pyris" / "rigs" / setup / "rig.yaml"
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(yaml.safe_dump({"rig": {"computers": [computer]}, "current_stack_id_file": str(tmp_path / "server" / "now.json"),
@@ -50,7 +50,7 @@ def cfg_of(setup):
     return load_config(RIGS / setup / "rig.yaml", session=False)
 
 
-def told(preset, setup=AUX, computer="PC-AUX", network="", recording=False, local="D:\\Raw"):
+def told(preset, setup=AUX, computer="NAS", network="", recording=False, local="D:\\Raw"):
     folder = preset / "server" / "now_computers"
     folder.mkdir(exist_ok=True)
     (folder / f"{computer}_{setup}.json").write_text(json.dumps({"computer": computer, "setup": setup, "recording": recording, "count": str(time.time()), "folders": [
@@ -59,10 +59,10 @@ def told(preset, setup=AUX, computer="PC-AUX", network="", recording=False, loca
 
 def test_what_was_entered_counts_for_all_folders_inside():
     P = linked.Place
-    said = [P("PC", "aux", "D:\\Raw", "", False), P("PC", "aux", "d:\\raw\\records", "", True), P("PC", "aux", "E:\\x", "\\\\PC\\x", True),
-            P("PC", "other", "D:\\Raw", "", False), P("HERE", "aux", "C:\\a", "C:\\a", False)]
+    said = [P("NAS", "aux", "D:\\Path", "", False), P("NAS", "aux", "d:\\path\\records", "", True), P("NAS", "aux", "E:\\x", "\\\\NAS\\x", True),
+            P("NAS", "other", "D:\\Path", "", False), P("HERE", "aux", "C:\\a", "C:\\a", False)]
     now = linked.as_entered(said, {"aux": "/far", "new": "/new"}, "HERE")
-    assert [p.path for p in now] == [os.path.join(os.sep, "far"), os.path.join(os.sep, "far", "records"), "\\\\PC\\x", "", "C:\\a", "/new"]
+    assert [p.path for p in now] == [os.path.join(os.sep, "far"), os.path.join(os.sep, "far", "records"), "\\\\NAS\\x", "", "C:\\a", "/new"]
     assert linked.as_entered(said, {}, "HERE") == said
 
 
@@ -82,7 +82,7 @@ def test_the_entry_of_a_user_counts_at_once(preset):
         while one.folders() != [far, far / "records"]:
             assert time.monotonic() < until_
             time.sleep(0.05)
-        assert one.records_of(far) == far / "records" and one.words()[:2] == ("idle", "Also from PC-AUX")
+        assert one.records_of(far) == far / "records" and one.words()[:2] == ("idle", "Also from NAS")
         told(preset, recording=True)  # a recording there comes first, as before
         while not one.recording():
             assert time.monotonic() < until_
@@ -114,13 +114,13 @@ def test_without_the_common_folder_nothing_is_read(preset, monkeypatch):
 
 def test_main_and_aux_show_each_other(preset):
     [a] = linked.others(cfg_of(MAIN))
-    assert (a.setup, a.words, a.computer, a.local) == (AUX, "Aux", "PC-AUX", "") and linked.state(a)[0] == "idle"
+    assert (a.setup, a.words, a.computer, a.local) == (AUX, "Aux", "NAS", "") and linked.state(a)[0] == "idle"
     [m] = linked.others(cfg_of(AUX))
     assert (m.setup, m.words, m.computer) == (MAIN, "Main", "PC-MAIN")
     told(preset)
     told(preset, setup="more", computer=socket.gethostname())  # on this computer: nothing to enter
     [a] = linked.others(cfg_of(MAIN))
-    assert a.example == "\\\\PC-AUX\\Raw" and linked.state(a)[0] == "warning" and "D:\\Raw is not shared" in linked.state(a)[1]
+    assert a.example == "\\\\NAS\\Raw" and linked.state(a)[0] == "warning" and "D:\\Raw is not shared" in linked.state(a)[1]
     told(preset, network=str(preset))
     [a] = linked.others(cfg_of(MAIN))
     assert linked.state(a) == ("ok", f"Found by itself: {preset}") and linked.state(a, str(preset / "no"))[0] == "error"
@@ -135,14 +135,14 @@ def test_it_is_entered_in_settings(app, preset):
     try:
         until(app, lambda: AUX in part.others.rows and "not shared" in part.others.rows[AUX].note._label.text())
         row = part.others.rows[AUX]
-        assert "PC-AUX" in row.title.text() and row.edit.placeholderText() == "\\\\PC-AUX\\Raw"
+        assert "NAS" in row.title.text() and row.edit.placeholderText() == "\\\\NAS\\Raw"
 
         def enter(text):
             row.edit.setText(text)
             row.edit.editingFinished.emit()
         for bad in ("Raw", "D:\\Raw", str(preset / f"own_{MAIN}")):  # as it is called there, or a folder of this computer
             enter(bad)
-            assert row.note._said[0] == "error" and "\\\\PC-AUX\\Raw" in row.note._said[1] and shared.saves() == {}
+            assert row.note._said[0] == "error" and "\\\\NAS\\Raw" in row.note._said[1] and shared.saves() == {}
         enter(f'"{preset}"')
         until(app, lambda: row.note._said[0] == "ok")
         assert shared.saves() == {AUX: str(preset)} == {AUX: row.edit.text()}
@@ -173,7 +173,7 @@ def test_the_main_does_not_call_it_unconnected(preset):
     assert "has not connected yet" in shared.listeners(MAIN, beside)[0][1]
     told(preset)
     kind, words = shared.listeners(MAIN, beside)[0]
-    assert kind == "ok" and "on PC-AUX." in words and "D:\\Raw (not shared there)" in words
+    assert kind == "ok" and "on NAS." in words and "D:\\Raw (not shared there)" in words
 
 
 def test_the_window_grows_with_its_rows(app, preset):
