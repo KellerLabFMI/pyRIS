@@ -211,8 +211,7 @@ def test_a_laser_that_is_run_by_hand_needs_its_wavelength_first(tmp_path):
         until(e, lambda: e.sample_power.connected)
         assert "Enter the wavelength" in " ".join(e.sample_power.problems())
         e.set_wavelength(920)
-        until(e, lambda: e.wavelength_nm == 920)
-        assert not e.sample_power.problems()
+        until(e, lambda: e.wavelength_nm == 920 and not e.sample_power.problems())
     finally:
         e.shutdown()
 
