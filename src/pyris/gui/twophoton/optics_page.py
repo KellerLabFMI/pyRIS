@@ -99,7 +99,7 @@ class OpticsPage(OpticsTab):
         self.follow.setChecked(planned is None)
         self.nm.setEnabled(planned is not None)
         nm, least = round(self.wavelength()), LASER_NM[photons(self.cfg)][0]
-        self.nm.setSpecialValueText("" if nm else "Not known")  # shown for the smallest value, which is then one below the range
+        theme.word_at_lowest(self.nm, "" if nm else "Not known")  # shown for the smallest value, which is then one below the range
         self.nm.setMinimum(least if nm else least - 1)
         self.nm.setValue(nm)
         self._busy = busy

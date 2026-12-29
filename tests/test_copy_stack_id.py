@@ -62,9 +62,9 @@ def test_widefield_recording_in_several_files(window, clipboard, monkeypatch):  
             break
     w.pump()
     files = w.engine.last_result["files"]
-    assert len(files) > 1 and w.rec_name.ids() == [stack_id_of(f) for f in files]
+    assert len(files) > 1 and w.rec_name.ids() == [stack_id_of(files[-1])]  # only that of the present file
     w.rec_name.copy.click()
-    assert clipboard.text() == ", ".join(str(stack_id_of(f)) for f in files)
+    assert clipboard.text() == str(stack_id_of(files[-1]))
 
     w.show_page("Recordings")
     w.pump()

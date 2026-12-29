@@ -57,7 +57,7 @@ class LaserPanel(theme.Panel):
         real = named(cfg, "imaging_laser")  # also when it is simulated
         self.typed = real.typed
         if self.typed:
-            self.nm.setSpecialValueText("Not entered")
+            theme.word_at_lowest(self.nm, "Not entered")
         self.scan_shutter = None  # of a laser that is run by hand only this one matters here
         if not real.talks and not real.has_shutter(cfg["imaging_laser"]) and cfg["scanner"]["shutter_line"]:
             self.scan_shutter = theme.StateDot("idle", "Shutter not known")
