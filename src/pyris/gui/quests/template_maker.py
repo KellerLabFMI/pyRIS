@@ -637,6 +637,12 @@ class TemplateMaker(QtWidgets.QDialog):
         self.state.set("ok", f"{n:,} ROI{'s' * (n != 1)}")
         self.save_btn.setEnabled(True)
 
+    def _warn(self, text: str) -> None:
+        """What still waits for the timer is made first, otherwise its own message would take the place of this one."""
+        if self.timer.isActive():
+            self._make()
+        self.state.set("warning", text)
+
     def _take(self, names: list, out: bool) -> None:
         if self.timer.isActive():
             self._make()
@@ -730,7 +736,7 @@ class TemplateMaker(QtWidgets.QDialog):
     def read(self, path: Path, how, then) -> None:
         """In a thread. Not while something is recorded: the files may be on the same disk."""
         if helpers.recording():
-            self.state.set("warning", "This computer records: open it when the recording has ended")
+            self._warn("This computer records: open it when the recording has ended")
             return
         self._reads = got = []
 
@@ -751,7 +757,7 @@ class TemplateMaker(QtWidgets.QDialog):
             return
         self._reads = None
         if isinstance(got[0], str):
-            self.state.set("warning", got[0])
+            self._warn(got[0])
             return
         then(got[0])
 
@@ -835,7 +841,7 @@ class TemplateMaker(QtWidgets.QDialog):
         try:
             r = recipe.read(path)
         except (OSError, ValueError) as error:
-            self.state.set("warning", f"{Path(path).name}: {error}")
+            self._warn(f"{Path(path).name}: {error}")
             return
         self._filling = True
         self.name.setText(r.title)
