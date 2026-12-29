@@ -310,8 +310,8 @@ def sections(cfg: dict) -> list[tuple]:
     stage = [F(("stage", "shared_line"), "Move the stage with pyRIS", "not",
                tip="Arrows, Go to, Move there, Calibrate, z series and recordings at several locations. Without the tick only the physical controller "
                    "moves the stage, and pyRIS does not open a real one at all.",
-               warning="The physical controller sends on the same RS232 line. Two that send at once garble each other's commands, and a garbled command "
-                       "can move the stage anywhere. Tick this only if one of them is unplugged or a switch lets only one send."),
+               warning="The physical controller can move the stage too. What the stage does if both send at once is not known, and a wrong move can drive "
+                       "the objective into the animal. Tick this only if just one of them can send, for example because the other one is unplugged."),
              F(("stage", "com_port"), "Serial port"), F(("stage", "baud"), "Baud rate", "int"),
              *_z_controller(cfg),
              F(("stage", "tolerance"), "Has arrived within", "float", lo=0.01, hi=100, suffix=" µm"),
@@ -321,7 +321,7 @@ def sections(cfg: dict) -> list[tuple]:
              F(("stage", "max_goto_xy_um"), "Go-to in x and y, at most", "float", lo=0, hi=100000, suffix=" µm",
                tip="A saved place farther away than this is refused: perhaps the controller counts from another zero since it was off"),
              F(("stage", "unexpected_um"), "Stop if it moves without an order by", "float", lo=1, hi=1000, suffix=" µm",
-               tip="Moved by the control box or by a garbled command. More than its readings vary and than it overshoots"),
+               tip="Moved by the control box, or by a fault. More than its readings vary and than it overshoots"),
              F(("stage", "unmoved_s"), "Stop if its position does not change for", "float", lo=0.5, hi=10, suffix=" s",
                tip="Although it was sent somewhere: then it is blocked, or its position is not read. Longer only for a stage that starts slowly"),
              F(("stage", "unmoved_um"), "and it was sent farther than", "float", lo=1, hi=50, suffix=" µm",

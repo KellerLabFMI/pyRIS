@@ -469,8 +469,8 @@ class Power(Device):
             super().close()
 
 
-LOCKED = ("Moving the stage with pyRIS is locked: use only the physical controller. Both send on the same RS232 line. "
-          "To allow it: Settings, Stage.")
+LOCKED = ("Moving the stage with pyRIS is locked: use only the physical controller. What happens if both send at once is not "
+          "known. To allow it: Settings, Stage.")
 
 
 NOT_TAKEN = "Nobody has pressed Take control yet."  # at the start
@@ -558,7 +558,7 @@ class Stage(Device):
     is not read any more. Both are dangerous, so it is stopped at once and `critical` is set (_check_moves). The same if it gives no position at all on its way, and
     if it moves without an order while it is moved from here (_moves_by_itself). While the control box has it, every movement is one of a person.
 
-    While something else may send on the same serial line (stage.shared_line is not false), the stage is locked: `released` from the start,
+    While something else may send to the controller too (stage.shared_line is not false), the stage is locked: `released` from the start,
     and take() is refused. A driver of a real stage then does not open it at all.
 
     Drivers implement _move, position and _stop; _beyond and _busy where the controller goes past a target. All methods but check() are called in the

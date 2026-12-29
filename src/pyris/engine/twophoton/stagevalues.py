@@ -6,9 +6,9 @@ and the allowed travel. pyRIS moves nothing. The user moves one axis with the co
   begin(axis, "zero")    reads all motors; then `read` after the controller was switched off and on
   use                    enters what was found in the settings, for the next start
 
-Reading is sending too. While the control box may send on the same serial line (devices.locked), each reading needs the word of the user that nobody
+Reading is sending too. While the control box may send too (devices.locked), each reading needs the word of the user that nobody
 touches the box at that moment and that Iris is closed. The box may stay connected: its display asks for the position, as it did beside Iris. A reading
-counts only if the next one gives the same, so an answer that was garbled, or meant for the display, is not taken.
+counts only if the next one gives the same, so a single wrong answer is not taken.
 
 Not to be found this way: which direction of x, y and the rotation should have the larger numbers (free to choose), and what the controller does not count.
 """
@@ -219,7 +219,7 @@ class StageValues:
         return drivers.each_stage(self.e.cfg)[-1 if axis == "z_fine" else 0]
 
     def _still(self) -> tuple[dict, dict]:
-        """(encoders, steps). Two readings in a row that agree: the stage stands, and no answer was garbled or meant for the display of the box."""
+        """(encoders, steps). Two readings in a row that agree: the stage stands, and no single answer was wrong."""
         before, any_answer = None, False
         for _ in range(READINGS):
             now = self._counts()

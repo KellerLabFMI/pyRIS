@@ -1628,9 +1628,9 @@ meanwhile does not start the time anew. An MPC-200 says nothing during a move, s
 before and after each move, in a thread of its own: "the same" is a correlation above 0.9 of that between two halves of the images of one place, "another" below 0.6, and nothing is said in between or where the halves are
 not alike (0.3). It tells after such a stop whether the stage did stand still, and warns if the position changed and the image did not; an image alone ends no recording and no series. Critical warnings go through
 `engine.alarms` to a window in front of all others (`base_window._show_alarm`), also those of everything else that moves (below). The piezo and a focus lens give no position, so nothing of this can see them. Jobs and z series that are under way end with an error. Stop goes before everything that waits, drops the moves that wait, and has to be
-confirmed by the controller (three tries); z is stopped first. All this lowers the risk; it cannot rule out a collision. The commands of the MCM5000 have no
-checksum, so two senders on one serial line can garble a move into another valid one. So as long as `stage.shared_line` is
-not `false`, moving the stage with pyRIS is locked (`devices.locked`), and that is how every setup starts. It is one lock for everything that moves the stage
+confirmed by the controller (three tries); z is stopped first. All this lowers the risk; it cannot rule out a collision. The PC is connected to the MCM5000 with
+a USB cable, and the control box does not share that line (corrected 2026-12-29; one shared RS232 line was assumed before, hence the name of the setting). Both
+can still order moves, and what the controller does if both do so at once is not known. So as long as `stage.shared_line` is not `false`, moving the stage with pyRIS is locked (`devices.locked`), and that is how every setup starts. It is one lock for everything that moves the stage
 (arrows, *Go to*, *Move there*, *Calibrate*, a search in depth, z series, recordings at several locations): their buttons are grey and say on hover to use only
 the physical controller, and the engine and the device refuse too. A real stage is not even opened, because asking for the position is sending as well; it
 then gives no positions. The simulated stage shows them. What moves nothing still works: *Set origin*, the relative z, the reference images, and *Measure shift* in x and y.
@@ -1668,7 +1668,7 @@ comes from, in the heading of this part, which is a line that is there anyway: S
 reads the counts of all five motors (`Stage.counts`; `counts_once` if the stage is not open, which opens the port for this reading alone). It sends only `?8` (encoder)
 and `?0` (steps that were ordered), with at least 50 ms for each command, as Iris and Thorlabs' own program do. At the very end of its travel a motor answers `LL` or `UL` instead of a number: the user moves it back a little and reads again. While the stage is
 locked, `begin` and `read` need `hands_off` for each reading: the user says that nobody touches the control box and that Iris is closed. The box may stay connected, its display and Iris read side by side too; the tick goes out after each. The lock stays as it is.
-Two readings in a row, of at most four, have to agree within 3 counts, encoders and steps: an answer that was garbled or meant for the display of the box is not taken. The motor is the one that counted most; if another moved by more than 5 % of it, the measurement is refused. The counts are the mean
+Two readings in a row, of at most four, have to agree within 3 counts, encoders and steps: a single wrong answer is not taken. The motor is the one that counted most; if another moved by more than 5 % of it, the measurement is refused. The counts are the mean
 of the way there and the way back; more than 2 % between them is a warning. z has to be moved up, which gives its direction. The travel is what lies between the two ends that the
 user went to. pyRIS reads the encoder and orders steps, and one µm is not the same number of both (Iris: x 2 counts, 25.6 steps), so an axis has `counts` and `steps`, both from
 the same move (`steps_of`). Before a move the driver asks for both. If they put the axis at places that differ by more than `unexpected_um`, it refuses, because wrong numbers or a lost zero would send the stage somewhere else. A measurement within 5 % of the entered counts, and with the same steps for each count, confirms the entered numbers instead of replacing them. New counts take out a travel that was entered for others, and without one the real stage is not opened. *Enter in the settings* saves for the next start.
@@ -2642,7 +2642,7 @@ Shreyas, 2026-12-24: for DBS and patch clamp, controlled like the stage of the t
 the one of the lab's protocol (Jordan 2021): Luigs & Neumann Mini 25, SM-5.
 
 - **Two senders:** the hand control has its own way into the control box, and every message of the serial line has a checksum. So the two cannot garble each
-  other, as they can on the shared line of the MCM5000. They can still move it at the same time: a movement that pyRIS did not order during a
+  other. They can still move it at the same time: a movement that pyRIS did not order during a
   way ends the way and leaves it to the hand control. Whether the hand control works while the PC is connected is not known (to-do lists), so the
   connection is given back with *Leave to the hand*.
 - **Small steps** (`engine/manipulator.py`): the box has no command that ends by itself when the PC falls silent. A way is therefore ordered in steps of
