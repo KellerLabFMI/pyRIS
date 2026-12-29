@@ -1,0 +1,14 @@
+# Laser power with a wave plate that an AllMotion stage turns in front of a polariser, where nobody knows its zero and its counts per degree.
+name: Wave plate on a rotation stage, turned in steps
+what: "Slow control of the laser power, with an AllMotion stage on a COM port. Its places with the least and the most light are found with a power meter"
+kind: power
+driver: rotation_stage_steps
+automatic: false
+engines: [twophoton]
+settings: {}
+details:
+  Connection: "COM port"
+limits:
+  - "Slow: it cannot blank the beam within a line or change the power with depth quickly."
+  - "Until its places with the least and the most light are found, the power is not known, and no limit in % or mW holds."
+  - "They are found again after the power of its controller was off."

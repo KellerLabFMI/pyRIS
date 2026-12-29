@@ -47,7 +47,7 @@ from ..triggers.quick import Quick
 from . import beam, flicker, fret, lens, piezo, slm
 from .acquisition import Acquisition, plan_acquisition
 from .binfile import ini_values, scan_block, write_frames_csv
-from .devices import AXES, LOCKED, NOT_TAKEN, WORLD, check_light, depth_um, locked, measured_nm, mw_at, pulse_nj, reaches_focus, shutter_words
+from .devices import AXES, LOCKED, NOT_TAKEN, WORLD, by_one_photon, check_light, depth_um, locked, measured_nm, mw_at, pulse_nj, reaches_focus, shutter_words
 from .finder import Finder
 from .focusfinder import FocusFinder
 from .fretjob import FretCalibration
@@ -61,6 +61,7 @@ from .imagewatch import ImageWatch
 from .opto import Pulses, make_pulses, write_stim
 from .pixelsize import PixelSize
 from .placeimage import PlaceImage, check_place
+from .plate import UNKNOWN
 from .powerlog import PowerMeasurement
 from .psf import PsfMeasurement
 from .rois import LiveTraces, moved, save_rois
@@ -374,7 +375,7 @@ class TwoPhotonEngine(StartsUp):
             raise ValueError(f"{nm:g} nm is outside {lo:g} to {hi:g} nm.")
         if self.same_beam and self.job is not None and self.job.get("pulses") is not None:
             raise RuntimeError("The wavelength stays as it is while a stimulation with the imaging beam runs: its power was calculated for this one.")
-        self._check_light(float(self.links["power"].state.get("percent", 0.0)), nm)  # the same % can be more light there
+        self._check_light(self.percent, nm)  # the same % can be more light there
         self._nm = float(nm)
         self.links["imaging_laser"].do(lambda d: d.set_wavelength(nm), "nm")
         self._note(f"Wavelength {nm:g} nm")
@@ -397,9 +398,22 @@ class TwoPhotonEngine(StartsUp):
         lo, hi = sorted((now, wanted))
         return [now, wanted, *(v for v in measured_nm(self.cfg["power"], self.cfg.get("_power_curves")) if lo < v < hi)]
 
-    def _check_light(self, percent: float, wanted: float | None = None, z_um: float | None = None) -> None:
+    @property
+    def percent(self) -> float | None:
+        """Laser power now. None: a wave plate that is turned in steps, whose places with the least and the most light are not found yet (plate.py)."""
+        state = self.links["power"].state
+        return None if "steps" in state and "percent" not in state else float(state.get("percent") or 0.0)
+
+    def _check_light(self, percent: float | None, wanted: float | None = None, z_um: float | None = None) -> None:
+        """Without a percentage the usual limit in mW cannot hold, and the user looks at the light, as before the first measurement. The stricter ones stay: they
+        give no light that nobody knows, which any percentage above 0 says to them."""
         self._note_depth()
         for nm in self._on_the_way(wanted):
+            if percent is None:
+                power = self.cfg["power"]
+                if by_one_photon(self.cfg, nm) or power.get("max_pulse_nj") is not None or power.get("max_focus_nj") is not None:
+                    raise ValueError(f"{UNKNOWN} Until then there is no light, because of the limits for one photon or for the energy of a pulse.")
+                continue
             check_light(self.cfg, percent, nm, z_um)
 
     def set_surface(self, here: bool = True) -> None:
@@ -433,11 +447,20 @@ class TwoPhotonEngine(StartsUp):
         most, job = self.cfg["power"].get("max_focus_nj"), self.job
         if most is None or job is None or job["stop"].is_set() or job.get("leader") is not None:
             return
-        nj = self.pulse_nj(float(self.links["power"].state.get("percent") or 0.0))
+        nj = self.pulse_nj(self.percent)
         if nj is not None and nj * reaches_focus(self.cfg) > self.FOCUS_ROOM * float(most):
             self._msg(f"Stopped, because the stage went up: a pulse has about {nj * reaches_focus(self.cfg):.3g} nJ at the focus there, and {float(most):g} nJ are allowed "
                       "(power.max_focus_nj). Lower the laser power first.", "ERROR")
             self.stop()
+
+    def set_scan_shutter(self, is_open: bool) -> None:
+        """That of the microscope, during Live. A recording has it open from its first to its last image: it is the start signal of the auxiliary recorder. Without a
+        scan the beam would stand still on one point of the sample, and burn it."""
+        if self.state == "recording":
+            raise RuntimeError("The shutter stays open during a recording. To close it, press Stop.")
+        if self.state != "live":
+            raise RuntimeError("Press Live first: it opens the shutter while the beam moves. Without a scan the beam would stand still on one point of the sample.")
+        self.commands.put(("shutter", bool(is_open)))
 
     def set_laser_shutter(self, is_open: bool) -> None:
         """The laser's own shutter. The one of the microscope follows the scan."""
@@ -447,8 +470,10 @@ class TwoPhotonEngine(StartsUp):
         self.links["imaging_laser"].do(lambda d: d.set_shutter(is_open), "shutter")
         self._note(f"Laser shutter {'opened' if is_open else 'closed'}")
 
-    def power_mw(self, percent: float) -> float | None:
+    def power_mw(self, percent: float | None) -> float | None:
         """mW at the sample, None where it was not measured."""
+        if percent is None:
+            return None
         return mw_at(self.cfg["power"], percent, self.wavelength_nm, self.cfg.get("_power_curves"))
 
     def pulse_nj(self, percent: float) -> float | None:
@@ -463,9 +488,37 @@ class TwoPhotonEngine(StartsUp):
             self._not_testing()
         self._not_measuring_power()
         self._not_on_the_way()
+        if self.percent is None:
+            raise RuntimeError(UNKNOWN)
         self._check_light(percent)
         self.links["power"].do(lambda d: d.set_percent(percent), "power")
         self._note(f"Laser power {percent:g} %", key="power")
+
+    # ---- a wave plate that is turned in steps (plate.py)
+    def _free_plate(self) -> None:
+        if "steps" not in self.links["power"].state:
+            raise RuntimeError("The laser power control of this setup is not turned in steps, or not connected.")
+        self._not_measuring_power()
+        self._not_on_the_way()
+
+    def turn_plate(self, counts: int) -> None:
+        """Back if negative. Also during a recording, which notes it."""
+        self._free_plate()
+        self._not_testing()
+        self.links["power"].do(lambda d: d.turn(counts), "power")
+        self._note(f"Wave plate turned by {counts:+d} counts")
+
+    def mark_plate(self, most: bool) -> None:
+        """The light is the most, or the least, where it stands. With both marks it goes to 0 %."""
+        self._not_recording("The marks of the wave plate")
+        self._free_plate()
+        self.links["power"].do(lambda d: d.mark(most), "mark")
+
+    def forget_plate(self) -> None:
+        """Its marks. It stays where it is."""
+        self._not_recording("The marks of the wave plate")
+        self._free_plate()
+        self.links["power"].do(lambda d: d.forget(), "mark")
 
     def set_second_power(self, percent: float) -> None:
         """Of the second laser, that takes turns with the imaging laser."""
@@ -656,11 +709,11 @@ class TwoPhotonEngine(StartsUp):
         """What is lit and what detects right now, for the light path on the Optics page."""
         laser, power, pmt, opto = (self.links[k].state if k in self.links and self.links[k].connected else {}
                                    for k in ("imaging_laser", "power", "detector", "laser"))
-        percent = float(power.get("percent", 0.0))
+        percent = self.percent if power else 0.0
         return {"state": self.state, "scanning": self.state in ("live", "recording"),
                 "nm": float(laser.get("wavelength_nm") or 0), "laser_shutter": laser.get("shutter", False) not in (False, 0),
                 "laser_shutter_words": shutter_words(laser),
-                "percent": round(percent, 1), "mw": self.power_mw(percent) if laser else None, "nj": self.pulse_nj(percent) if laser else None,
+                "percent": None if percent is None else round(percent, 1), "mw": self.power_mw(percent) if laser else None, "nj": self.pulse_nj(percent) if laser else None,
                 "pmts": [None if self.pmts_by_hand else False] * len(self.channels) if not pmt.get("on") else [bool(on) for on in pmt["on"]],  # None: not known
                 "opto": bool(opto.get("emission")), "opto_mw": float(opto.get("power_mw") or 0)}
 
@@ -1258,7 +1311,7 @@ class TwoPhotonEngine(StartsUp):
         scan, plan = self.plan()
         if scan is None:
             raise ValueError("\n".join(plan.errors))
-        self._check_light(float(self.links["power"].state.get("percent") or 0.0))
+        self._check_light(self.percent)
         pulses = None
         if test is not None:
             self._need("laser")
@@ -1354,7 +1407,7 @@ class TwoPhotonEngine(StartsUp):
         scan, plan = self.plan(settings, opto)
         if plan.errors:
             raise ValueError("\n".join(plan.errors))
-        self._check_light(float(self.links["power"].state.get("percent") or 0.0))  # the limit may be known only since it was set
+        self._check_light(self.percent)  # the limit may be known only since it was set
         if dark := self.links["power"].driver.still_dark() if self.links["power"].connected else "":
             if stack is None:
                 raise RuntimeError(f"{dark}: wait until it is there, otherwise the first images are dark.")
@@ -1364,13 +1417,15 @@ class TwoPhotonEngine(StartsUp):
             if z["gain_on"] and self.pmts_by_hand:
                 raise RuntimeError("The gain cannot follow the depth: the detectors are set by hand on this setup.")
             self._need("stage", *(["power"] if z["power_on"] else []), *(["detector"] if z["gain_on"] else []))
+            if z["power_on"] and self.percent is None:
+                raise RuntimeError(f"The laser power cannot follow the depth. {UNKNOWN}")
             stage = self.links["stage"]
             self.need_stage_control()
             if "z_fine" not in stage.state["axes"]:
                 raise RuntimeError("The stage has no fine z axis.")
             self.check_depths(plan, self.position())
             if not z["power_on"]:  # the same power everywhere, so its highest place counts
-                self._check_light(float(self.links["power"].state.get("percent") or 0.0), z_um=min(plan.depths))
+                self._check_light(self.percent, z_um=min(plan.depths))
         self.check_space(self.bytes_of(scan, plan) + (self.flim.bytes_for(plan.seconds) if self.flim else 0))
         if plan.pulses is not None:
             self._need("laser")
@@ -1740,8 +1795,8 @@ class TwoPhotonEngine(StartsUp):
         out = {k: dict(link.state) for k, link in self.links.items() if link.connected}
         for k in ("imaging_laser", "power", "detector"):
             out.setdefault(k, {})
-        out["power_mw"] = self.power_mw(float(out["power"].get("percent", 0)))
-        percent = float(out["power"].get("percent", 0))
+        percent = self.percent if out["power"] else 0.0
+        out["power_mw"] = self.power_mw(percent)
         out.update({k: v for k, v in (("pulse_nj", self.pulse_nj(percent)), ("focus_nj", self.focus_nj(percent)), ("depth_um", self.depth_um)) if v is not None})
         out["stage"] = self._stage_info()
         out["monitor_flicker"] = {"mode": self.flicker["mode"], "lit_dark_lit_dark_us": list(self.flicker["times"])}
@@ -2225,6 +2280,10 @@ class TwoPhotonEngine(StartsUp):
         """The driver goes to 0 when it opens; a rotation stage needs a moment for it."""
         look = "Check the laser power before the first scan."
         label, link = self._opened("power", look), self.links["power"]
+        if self.percent is None:
+            lost = link.state["steps"]["lost"]
+            self._msg(f"{lost + ' ' if lost else ''}{UNKNOWN}", "WARN")
+            return f"{label}: how much light it lets through is not known yet"
         self._await(lambda: not link.connected or link.state.get("percent") == 0 and link.state.get("arrived"), self.ANSWER_S,
                     f"It did not arrive at 0 %. {look}")
         if not link.connected:
@@ -2266,7 +2325,7 @@ class TwoPhotonEngine(StartsUp):
                    "Its shutter is closed; the laser itself stays on, warm")
         steps += [link(kind, done, look) for kind, done, look in (
             ("imaging_laser", shutter, "Check that its shutter is closed."),
-            ("power", "0 %", "Check the laser power before the next scan."),
+            ("power", "0 %" if self.percent is not None else "Its wave plate stays where it is: no place with the least light is known", "Check the laser power before the next scan."),
             ("detector", "As they were: switch them off by hand before the room light goes on" if self.pmts_by_hand else "Off, gain 0", "Check that the PMTs are off before the room light goes on."),
             ("laser", "Emission off", "Check that it is off."),
             ("slm", "Nothing is bent", "")) if kind in self.links]

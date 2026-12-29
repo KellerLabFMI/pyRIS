@@ -76,7 +76,7 @@ class DevicesPage(QtWidgets.QWidget):
             return ("ok" if s.get("ready") else "warning", s.get("text") or "Connected",
                     f"{label}, {s.get('wavelength_nm') or 0:g} nm, shutter {shutter_words(s)}")
         if k == "power":
-            return "ok", "Connected", f"{label}, {s.get('percent', 0):.1f} %"
+            return "ok", "Connected", f"{label}, " + ("power not known" if e.percent is None else f"{s.get('percent', 0):.1f} %")
         if k == "detector" and e.pmts_by_hand:
             return "ok", "By hand", "Switched and set by hand: pyRIS cannot see whether they are on"
         if k == "detector":

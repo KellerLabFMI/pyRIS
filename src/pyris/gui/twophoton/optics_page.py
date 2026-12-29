@@ -212,7 +212,7 @@ class OpticsPage(OpticsTab):
 
     def _describe(self, state):
         if state["nm"]:
-            words = f"laser at {state['nm']:.0f} nm, shutter {state['laser_shutter_words']}, {state['percent']:g} %"
+            words = f"laser at {state['nm']:.0f} nm, shutter {state['laser_shutter_words']}, " + ("power not known" if state["percent"] is None else f"{state['percent']:g} %")
         else:
             words = "wavelength of the imaging laser not known"
         on = [c["name"] for c, x in zip(self.channels(), state["pmts"]) if x]

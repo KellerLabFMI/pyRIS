@@ -404,8 +404,10 @@ def sections(cfg: dict) -> list[tuple]:
             F(("power", "max_power_mw"), "Highest power at the sample (refused above)", "float", lo=0, hi=1000, suffix=" mW"),
             *(_pulses() if made else []),
             F(("power", "com_port"), "Rotation stage: serial port"),
-            F(("power", "zero_deg"), "Rotation stage: angle with the least light (°)", "number"),
-            F(("power", "counts_per_deg"), "Rotation stage: counts per degree", "number"),
+            *([F(("power", "max_step_counts"), "Rotation stage: largest step (refused above)", "int", lo=1, hi=100000, suffix=" counts",
+                 tip="With one press of Back or Forwards, while the places with the least and the most light are not known")] if named(cfg, "power").by_steps else
+              [F(("power", "zero_deg"), "Rotation stage: angle with the least light (°)", "number"),
+               F(("power", "counts_per_deg"), "Rotation stage: counts per degree", "number")]),
             F(("power", "analog_line"), "Pockels cell: output"),
             F(("power", "zero_v"), "Pockels cell: volts with the least light", "number"),
             F(("power", "full_v"), "Pockels cell: volts with the most light", "number"),

@@ -477,6 +477,21 @@ drivers:
       - {id: close, do: "Close pyRIS.", see: "The emission is off.", risk: true}
   power/cobolt_06: *steady
   power/omicron: *steady
+  power/rotation_stage_steps:
+    instead: true
+    note: "It does not turn when pyRIS connects, as long as its places with the least and the most light are not known. Until then no limit in % or mW holds."
+    before: *beam
+    checks:
+      - {id: still, do: "Look at the wave plate while pyRIS starts for the first time.", see: "It does not turn."}
+      - {id: step, do: "Turn it by one step of 100 counts forwards, then back.", see: "It turns a little and back, and the counts in pyRIS go up by 100 and back.", ask: "Counts before, between, after", risk: true, most: {percent: 5}}
+      - {id: marks, do: "Page Laser power, meter connected, little light: Measure.", see: "pyRIS finds the places with the least and the most light, and goes to the least.", ask: "Counts of both", risk: true, most: {percent: 5}}
+      - {id: zero, do: "Measure the light behind the objective at 0 %.", see: "It is the least that there is.", ask: "mW at 0 %", risk: true, most: {percent: 5}}
+      - {id: little, do: "Measure at 1, 2 and 5 %.", see: "More % is more light, in even steps.", ask: "mW at 1, 2, 5 %", risk: true, most: {percent: 5}}
+      - {id: "off", do: "Close pyRIS, switch the controller of the plate off and on, start pyRIS.", see: "pyRIS says that the places do not hold any more, and the plate does not turn.", risk: true, most: {percent: 5}}
+      - {id: curve, do: "Page Laser power: measure again, up to 100 %.", see: "It rises evenly to 100 % and never falls.", ask: "mW at 100 %", risk: true}
+      - {id: limit, do: "Enter a power that is above the highest allowed mW.", see: "pyRIS refuses it, and the power stays.", risk: true}
+      - {id: stop, do: "Press Stop during Live.", see: "The shutter closes, no light is left.", risk: true}
+      - {id: close, do: "Close pyRIS.", see: "The power goes to 0 %.", risk: true}
   power/elliptec:
     note: "It turns once when pyRIS connects, so there can be light for a moment: block the beam before you start pyRIS."
   scanner/ni_galvos:
