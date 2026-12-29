@@ -168,6 +168,28 @@ def test_a_named_file_that_is_away_is_an_error(preset):
     assert shared.state(where, file)[0] == "error" and "server" in shared.state(where, file)[1]
 
 
+def test_the_main_does_not_call_it_unconnected(preset):
+    beside = linked.common_folder(cfg_of(MAIN))
+    assert "has not connected yet" in shared.listeners(MAIN, beside)[0][1]
+    told(preset)
+    kind, words = shared.listeners(MAIN, beside)[0]
+    assert kind == "ok" and "on PC-AUX." in words and "D:\\Raw (not shared there)" in words
+
+
+def test_the_window_grows_with_its_rows(app, preset):
+    told(preset)
+    w = OthersDialog(cfg_of(MAIN))
+    w.show()
+    try:
+        until(app, lambda: AUX in w.folders.rows and w.folders.rows[AUX].note._said[0] == "warning")
+        until(app, lambda: w.height() >= w.layout().totalHeightForWidth(w.width()))
+        row = w.folders.rows[AUX]
+        assert row.edit.height() >= row.edit.sizeHint().height()
+    finally:
+        w.close()
+        w.deleteLater()
+
+
 def test_a_setup_alone(app, tmp_path):
     folders = OthersFolders({"_path": str(tmp_path / "x.yaml")})
     folders.show()

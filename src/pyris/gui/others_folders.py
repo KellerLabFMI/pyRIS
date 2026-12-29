@@ -144,3 +144,10 @@ class OthersDialog(QtWidgets.QDialog):
         set_kind(self.close_btn, "quiet")
         row.addWidget(self.close_btn)
         lay.addLayout(row)
+
+    def event(self, ev) -> bool:
+        """The rows and their words come after the window is there: it grows with them."""
+        done = super().event(ev)
+        if ev.type() == QtCore.QEvent.Type.LayoutRequest and (need := self.layout().totalHeightForWidth(self.width())) > self.height():
+            self.resize(self.width(), need)
+        return done

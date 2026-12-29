@@ -295,10 +295,11 @@ def listeners(main: str, beside: Path | None = None) -> list[tuple[str, str]]:
     for name in dict.fromkeys((*of_setup, *sorted(told))):
         m = of_setup.get(name)
         what = f"{m.words}, {name}" if m else name
-        if name not in told:
+        by_name = [c for c, setup in saves if setup == name]
+        if name not in told and not by_name:
             rows.append(("idle", f"{what}: has not connected yet"))
             continue
-        computer = told[name]["computer"]
+        computer = told[name]["computer"] if name in told else by_name[0].upper()
         modules = ", ".join(machines.DEVICES[x][1] for x in m.modules) if m else ""
         places = dict.fromkeys(f["network"] or f"{f['local']} (not shared there)" for f in saves.get((computer.lower(), name), ()))
         rows.append(("ok", f"{what}: on {computer}." + (f" {modules}." if modules else "") + (f" Saves to {', '.join(places)}" if places else
