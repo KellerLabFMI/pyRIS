@@ -1228,6 +1228,7 @@ Issue #665; for users: `docs/human-recordings.md`. Only the data viewer reads su
   into its `COLOR` and applies the style again. Painted items keep the colours they were made with, so an open window is made anew.
   Sizes, fonts, plot lines and image colours are the same in all, and so is the meaning of each colour (tested).
   This departs from the lab's guidelines, which have one look: decided for pyRIS on 2026-12-24.
+  Whoever has chosen none gets `theme.default()`: `default_theme` of the lab's `lab.yaml`, else Carbon (`theme.DEFAULT`). A name that no theme has is told in the log.
 - *Themes of a user* are in `user.yaml` (`themes`: name, the theme it began with, only the changed colours) and go where that file goes. `theme.own` makes
   themes of them: codes that are damaged count as not changed, and the roles that nobody chooses (hover, disabled, text on a fill) follow from the chosen
   ones. `own_theme.problem` holds the rules of the editor: least contrast, and the hue of OK, warning and error. `users.save` keeps what it does not know in the file.
