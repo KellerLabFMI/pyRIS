@@ -246,8 +246,8 @@ has to be measured anew, and pyRIS says so.
 
 ### Moving the stage
 
-> **Moving the stage with pyRIS is locked at first** (padlock). Use only the physical controller: it and pyRIS send on the same RS232
-> line and could garble each other's commands.
+> **Moving the stage with pyRIS is locked at first** (padlock). Use only the physical controller: both can move the stage, and
+> what it does if both send at once is not known. At the MCM5000 of the lab the PC is connected with a USB cable, and the control box does not share that line.
 
 While it is locked:
 

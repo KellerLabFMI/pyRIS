@@ -267,7 +267,7 @@ def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
     cfg["stage"]["axes"]["x"].update(motor=1, counts=2.0, steps=25.6, min=3000, max=7000)
     cfg["stage"]["axes"]["z_fine"].update(motor=3, counts=10.0, steps=25.6, invert=True, min=-12000, max=-6000)
     cfg["hardware"]["stage"] = "mcm5000"
-    for shared, why in ((None, "shared_line"), (True, "same serial line")):
+    for shared, why in ((None, "shared_line"), (True, "control box can move the stage too")):
         cfg["stage"]["shared_line"] = shared
         with pytest.raises(RuntimeError, match=why):
             drivers.connect(cfg, "stage")

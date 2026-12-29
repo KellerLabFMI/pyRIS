@@ -2,7 +2,7 @@
 
 The hand control of the manipulator stays the usual way to move it. pyRIS moves nothing until the user takes control, and it gives the
 connection back when told, so that the hand control is certain to work. Its serial line belongs to pyRIS alone: the hand control has its own way
-into the control box, so the two cannot garble each other's commands (as they can with the stage of the two-photon microscopes).
+into the control box, so the two cannot garble each other's commands.
 
 What keeps a tip and the brain whole:
   - A way is gone in small steps: the next one is ordered when the last one has arrived. If the program, the cable or the computer fails, the

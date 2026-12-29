@@ -1,4 +1,4 @@
-"""Moving the stage with pyRIS is locked at first, because the control box shares its serial line: one lock for all that moves it."""
+"""Moving the stage with pyRIS is locked at first, because the control box can move it too: one lock for all that moves it."""
 
 import pytest
 import yaml
@@ -91,7 +91,7 @@ def test_window_locks_and_unlocks(tmp_path, monkeypatch):
         assert not tick.isChecked()
         tick.setChecked(True)
         s.apply()
-        assert len(asked) == 1 and "RS232" in asked[0] and not tick.isChecked() and not file.exists() and "_pending" not in e.cfg
+        assert len(asked) == 1 and "both send at the same time is not known" in asked[0] and not tick.isChecked() and not file.exists() and "_pending" not in e.cfg
         answer(QtWidgets.QMessageBox.ButtonRole.AcceptRole)
         tick.setChecked(True)
         s.apply()
