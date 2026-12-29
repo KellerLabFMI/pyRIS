@@ -178,8 +178,8 @@ class LaserPanel(theme.Panel):
             b.clicked.connect(lambda _=False, sign=sign: self._turn(sign))
         self.least, self.most = QtWidgets.QPushButton("Least light here"), QtWidgets.QPushButton("Most light here")
         for b, most in ((self.least, False), (self.most, True)):
-            b.setToolTip(f"Press it where the power meter shows the {'most' if most else 'least'} light. The other mark has to be the next such place beside it. "
-                         "With both, the power is set in %. The Laser power page finds both by itself with a connected meter")
+            b.setToolTip(f"Press it where the power meter shows the {'most' if most else 'least'} light; the other mark is the next such place beside it. "
+                         "Then the power is set in %. With a connected meter the Laser power page finds both")
             b.clicked.connect(lambda _=False, most=most: self._try(lambda: self.engine.mark_plate(most)))
         self.again = QtWidgets.QPushButton("Mark again")
         self.again.setToolTip("Forgets the places with the least and the most light, for example if the least light is not at 0 % any more. The plate stays where it is")
