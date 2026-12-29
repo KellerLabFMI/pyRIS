@@ -13,6 +13,9 @@ refuses to guess: the device then stays "not found", with the missing setting in
 
 **To confirm**
 
+- [ ] A time series in two short files (`scanner.restart_for_each_file`): two auxiliary files with the right stack IDs, in each as many movements of the galvo as
+      images or a few more at the end, and the galvo at rest in the second before the shutter opens
+- [ ] The first image of a file belongs to the first movement of the galvo in the auxiliary file: a flash of light that the images and the auxiliary recorder both see
 - [x] Resonant scanner: 12 kHz. The card test counted 12018 periods and 24038 lines per second (2026-12-23)
 - [ ] Imaging laser: a Mai Tai eHP DS (lab wiki). It is controlled by a laptop of its own, over remote desktop, so it is most likely on no COM port
       of this PC. Then pyRIS cannot set it here (`imaging_laser.com_port`); to be decided
@@ -96,8 +99,8 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Play of the stage: the last part of a go-to (`stage.backlash_um`, now 10 µm) has to be longer. And does coarse z count
       right after a long way up and down? If not, a kept z is wrong by as much
 - [ ] Power meter on Dev2/ai0 and the dark trigger on Dev2/ai8: are they used?
-- [ ] Piezo amplitude: 11 V in the settings file of 2026-12-23. With its steady movement this is at most 9.97 V, and
-      the layers are 2.75 V apart; in pyRIS that distance is an amplitude of 8.25 V with 4 layers
+- [x] Piezo amplitude: 9 V since 2026-12-28, as on rig2-2p. With the steady movement and 4 layers this is at most 8.16 V, and the layers
+      are 2.25 V apart. The LabVIEW program had 11 V: at most 9.97 V, 2.75 V apart
 
 **To check with the real devices**
 
@@ -173,7 +176,7 @@ enough, started by the start trigger of the recording; then the times are exact 
 ## Piezo, rig4-2p
 
 Controller: Physik Instrumente E-665 (confirmed, 2026-12-28). Piezo: most likely P-726, as in the lab's papers ([2022](https://doi.org/10.7554/eLife.71476), [2025](https://doi.org/10.7554/eLife.104914), [2026](https://doi.org/10.7554/eLife.110827)).
-In pyRIS (settings file on the rig PC): amplitude 11 V with 4 layers, 2.75 V apart, about 19.5 µm; this uses 7.1 µm per volt, an estimate from a note in Iris of 2015 (`piezo.um_per_v_estimate`). pyRIS only shows it as an estimate; recordings say "not measured". By the manual of the E-665 it would be 10 with servo on and a P-726. The layers should be 15 µm apart, as in the papers.
+In pyRIS: amplitude 9 V since 2026-12-28 (before: 11 V) with 4 layers, 2.25 V apart, about 16 µm; this uses 7.1 µm per volt, an estimate from a note in Iris of 2015 (`piezo.um_per_v_estimate`). pyRIS only shows it as an estimate; recordings say "not measured". By the manual of the E-665 it would be 10 with servo on and a P-726. The layers should be 15 µm apart, as in the papers.
 
 Movement: Iris moves the piezo steadily through all layers and back within the last 150 lines (`AO_LineFrame.vi`). pyRIS does the same since 2026-12-26.
 
@@ -187,8 +190,8 @@ Movement: Iris moves the piezo steadily through all layers and back within the l
 - [ ] Is the socket *Sensor monitor* of the controller free? It gives the measured position; pyRIS could read it later and notice an obstruction
 
 Not certain (the entries above settle most of it):
-- **µm per volt.** 7.1 rests on one note in Iris (r253, 2015), "around 75 um between layer 1 and 4", and on the reading that the amplitude was 14 V then. With the other reading it is about 6.5; with servo on and a P-726 it is 10. So the layers may be 18 to 27.5 µm apart (2.75 V between them).
+- **µm per volt.** 7.1 rests on one note in Iris (r253, 2015), "around 75 um between layer 1 and 4", and on the reading that the amplitude was 14 V then. With the other reading it is about 6.5; with servo on and a P-726 it is 10. So the layers may be 14.6 to 22.5 µm apart (2.25 V between them).
 - **The piezo itself.** P-726 comes from the papers, which do not say which rig they used. Iris also names a PIFOC 725.4CD, with another travel.
 - **Direction, servo and DC-OFFSET.** In none of the papers, Iris files or manuals.
 - **Distance of the layers.** 15 µm in most of the papers, about 40 µm in one (2022).
-- **Amplitude.** 11 V is from the settings file on the rig PC (2026-12-23), kept; the newest Iris file on SourceForge has 8 V with 1 layer (r276, 2019).
+- **Amplitude.** 9 V as on rig2-2p; the LabVIEW program had 11 V (settings file of 2026-12-23), the newest Iris file on SourceForge has 8 V with 1 layer (r276, 2019).

@@ -1019,7 +1019,7 @@ after a restart because devices are opened at start.
   handle sets 0.1 to 5, a double click goes back to 1. Display only: files, snapshots and traces keep the counts.
 - `camera_folders` gives each camera its own folder for movies and .wii ("" = the save folder); `_acq.json` lists every movie's path.
   Free space is checked per drive. The data viewer puts the channels together again.
-- Channel colours: `display.channel_colors` (default ch525 green, ch610 red; other names from the wavelength in
+- Channel colours: `display.channel_colors` (default ch525 green, ch610 red, both grey on two-photon setups; other names from the wavelength in
   them, else grey), black to that colour, also in the bar under the histogram. One choice for every page. Files
   and snapshot PNGs keep the grey counts. An own colour is kept as "#rrggbb"; its code is typed in the list of the colour button (`ImagePanel.hex_edit`).
 - The recording region fills the view. One thumbnail for all channels, in grey because the region is common, shows it
@@ -1046,6 +1046,24 @@ after a restart because devices are opened at start.
   process), which is shown in place of the frame of that channel until somebody plays or goes to another frame.
 - The Opto page has a single image and keeps the (grey) thumbnail in its corner; there it hides while something is
   drawn and when the mouse is over it.
+
+## Aligning the channels of several cameras (engine/coregister.py, gui/align_window.py, gui/lay_window.py)
+
+A wish of the lab, 2026-12-28: channels with different light paths have to be aligned before ROIs are compared. Two points by hand, as before, were not enough.
+
+- Only blood vessels are compared, dark or bright, as wavelengths and filters change all else. `find` tries every quarter turn, each also mirrored, and says whether it is sure: the vessels have to agree, and clearly
+  better than in any other position. It never moves anything if it is not. `improve` stays near where the user has put it. It looks
+  roughly at all places there first and closely at the best ones: from the start alone it ended at places where a few vessels happened to agree. It says that it found one only if that is clearly better than the others.
+- `finer` is its last step, only if it is sure: in larger images it looks how far off the vessels still are in each part, and takes the one move that fits all. On 53 recordings of the lab with two cameras `find` was sure in 51,
+  all right, and 1 pixel off without this step (0.01 mm), about half a pixel with it: better in 30 recordings, the same or not to be told in the others, at most 0.6 px worse in two hazy ones. Stretch and shear were 0.1 %, so shift, turn, size and mirror are enough. Between days cameras moved by 0.05 mm, at most 0.2 mm:
+  align each day again. The head plate lies at another height than the brain, so its edges may stay apart.
+- Five numbers, as for a template, in pixels of the sensor. So they hold for another region or binning. They are kept beside the recording and, as a beginning for the next one, per setup on this computer.
+- `Movie.placed` moves the ROIs, not the data: raw pixels are averaged, nothing is interpolated. Only on the screen the image of each channel is laid as the first one lies (`ImagePanel.lay`), so an ROI has the same outline in all.
+- *Before anybody has aligned them* all cameras open the same way round (`orientation.py`): only left to right and top to bottom, from the last alignment of the setup, else by `find` in a thread, once per setup. ROIs do not
+  use that, because nobody has checked it. The buttons are highlighted if the image differs from what the camera saw.
+- *Aligned copy* (`aligned.py`, a `Copying` as that of a miniscope): a recording of its own, never in place of the recorded one. The time stamp of the camera stays in the first pixels. Its name has no digit at the end,
+  as that would be a stack ID, and it is no part of the `.h5` of the recording.
+- `LayWindow` is what this window and *Auto ROIs* share: moving by hand around a place that was put right first, work in a thread that ends when something is recorded.
 
 ## Brain areas (engine/brainmap.py, engine/brainalign.py, gui/brain_window.py)
 
@@ -1189,11 +1207,11 @@ Issue #665; for users: `docs/human-recordings.md`. Only the data viewer reads su
   A deleted file goes to `users/<user>/.deleted` in both places; only if it is found there is it deleted on the next computer, so a NAS that was emptied deletes nothing.
   A damaged file never replaces a good one.
 - *Who may change what* (`engine/rights.py`, 2026-12-28). `rights.why_not(user, root)` is asked in one place each: `users.save`, `users.delete`, `profiles.save`,
-  `profiles.update`, `viewing.keep`. There are two reasons, and the same consequences. (1) The user has a PIN that was not entered: `user.yaml` has a salted hash
-  (PBKDF2), and which PINs were entered is only in memory, until another user is opened. (2) The file server refuses this Windows account: `Sync` opens one file of each
+  `profiles.update`, `viewing.keep`. The one reason: the file server refuses this Windows account: `Sync` opens one file of each
   user there for writing and closes it again, which changes nothing, and keeps the answer in `on_server.json` for a start without the server.
 - A profile that may not be changed opens as usual. `profiles.update` (Apply in Settings and the like) then keeps the sections in memory (`_only_here`), never raises, and
-  so never disturbs a recording. Closing asks nothing. `profiles.rewrite`, by which profiles follow a changed setup, passes a PIN, because it changes nobody's choice.
+  so never disturbs a recording. Closing asks nothing. `profiles.rewrite`, by which profiles follow a changed setup, changes nobody's choice. The PIN of a user was taken out on 2026-12-28; an old
+  one in `user.yaml` is not looked at.
 - What the server refuses for one user does not stop the files of the others. For a user who may only be read, the file on the server counts; a change made here goes to
   `.replaced`. Everything of a user is in one folder, so that the rights can be set there (`docs/file-server.md`).
 - *A user as a zip* (`engine/userzip.py`, `gui/zip_dialog.py`). The file is treated as coming from a stranger: fixed names, sizes, no aliases, nothing unpacked to the disk, no
@@ -1398,9 +1416,17 @@ scanner* in Settings, Scanner, below its amplitude, turns it on before the first
 how long it has been on.
 
 **Start of a scan.** The first frame has come 1.94 s after the start of the FPGA card (rig4, 2026-12-23, two bitfiles), and until then the y galvo most likely gets
-no line pulse. The beam must not stand on one line of the sample, so the shutter opens when the first frame has come. The
-frames of the first `digitizer.dark_ms` (rig4: 100 ms, in whole rounds of layers) are neither shown nor saved nor counted; the opto pulses are
-moved by as many lines, so that their times count from the first frame of the file. (Iris opens the shutter 1.5 s after the start.) How to shorten the 1.9 s is open: a smaller `startup_delay`, or a card that runs on between scans.
+no line pulse. The beam must not stand on one line of the sample, so the shutter opens when the first frame has come. A
+recording saves every frame from the first one on, so its first image belongs to the first movement of the y galvo in the auxiliary file, which is where the analysis takes the images to begin. The
+two or three frames that began before the shutter was open are therefore dark; they are not shown, and `recording.dark_at_start` in `_acq.json` has their number. In a live view the
+frames of the first `digitizer.dark_ms` (rig4: 100 ms, in whole rounds of layers) are left out, and the opto pulses are
+moved by as many lines. (Iris opens the shutter 1.5 s after the start, before the first line.) How to shorten the 1.9 s is open: a smaller `startup_delay`, or a card that runs on between scans.
+
+**A scan for each file** (`scanner.restart_for_each_file`, on for rig2-2p and rig4-2p; `worker.Run`). The shutter line is the start signal of the auxiliary recorder, so it cannot fall between two files while images are taken.
+A time series in several files therefore stops after each file: shutter closed, galvo parked, card stopped, the resonant scanner stays on. Then the scan starts as at the beginning, which takes about 2 s with the FPGA card. The galvo
+rests for `Run.REST_S` (1.2 s) at least, because the auxiliary file begins 1 s before the shutter opens, and a movement of the galvo in that second would be taken for the first images. Once the shutter is closed, the file with the running
+stack ID names the next file as a recording of its own. If the next stack ID is not known when a file ends, the scan goes on in the same file; one that comes later is not used. A start that fails is tried once more.
+Without a pause stay z series, recordings with opto pulses of this computer or with lifetimes (their times count from the start of the scan), and those that another program divides into files. Never run on hardware.
 
 **Full field only.** With `scan.regions: false` (rig2-2p and rig4-2p) `make_plan` gives the full field whatever `acquisition.roi` says, so an old
 region in a user profile has no effect, and the Imaging page has no Region panel. Everything below about regions holds for
@@ -2007,7 +2033,8 @@ main program; files as before (`.lvd`). Song detection, playback, error handling
 - **`.lvd`**: big-endian doubles; samples per second, number of channels, start as the number YYYYMMDDhhmmss, input range in V; then the samples in
   V, channels side by side. **`.ach`**: the `auxrec.` lines as in a file of AuxRec from 2023; its `mfb.` and `VR_controller.` lines
   come from the VR controller (next section). `pyris.` lines are new: samples before the trigger, problems.
-- **Two-photon**: the shutter also opens in Live, and then a recording without a stack ID is made. A recording in several files
+- **Two-photon**: the shutter also opens in Live, and then a recording without a stack ID is made. A time series in several files closes
+  the shutter between them, so each has its auxiliary file (*A scan for each file*). Any other recording in several files
   keeps the shutter open, so it has one auxiliary file, under the number of its first file.
 - Not run on a real board: `keller-lab-setups/rigs/rig4-2p-aux/TODO.md`.
 
@@ -2137,7 +2164,7 @@ to use it: `quests.md`.
   The process that makes questions is ended, not paused: a paused one keeps its memory and its open files, and what it had written is whole anyway. The threads rest, the game
   pauses, and the page is not even loaded, because loading it holds the window for 0.4 s (for the same reason the data viewer does not load its windows for cells and for 3D).
   Answers wait in memory until the recording is over.
-- **The start** (`gui/quests/start.py`) has a button for each quest, and nothing is looked up or calculated before one is chosen. Another page of pyRIS leads back to it; the round and
+- **The start** (`gui/quests/start.py`) has a button for each quest, and no image is looked up or made before one is chosen: a thread only reads which quests the lab has described itself. Another page of pyRIS leads back to it; the round and
   its image are kept.
 - **On the page of a quest nothing stands twice** (a wish of the lab, 2026-12-26). What is needed for each answer is on the page, what one sets once is in *Options*, one click away.
 - **Behind another page it rests, too** (`Desk.pause`): the process is ended, and the shared folder is not looked through any more. So nothing calculates beside a live view.
@@ -2237,6 +2264,48 @@ to use it: `quests.md`.
 - **The training** (`trainer.py`) runs each time in a process of its own, which is ended when its computer records. How far it is stands in `training.json`, which the page reads. DeepD3 is
   trained in PyTorch (`tools/deepd3/network.py`), because its TensorFlow version does not run with the other two in one environment. Doubtful places are left out, not learned as "none".
 - Cells and body parts were trained with made-up answers only, body parts not on a graphics card yet.
+- **Quests of a lab itself** (`own.py`, `own_making.py`, `choice.py`, `gui/quests/own_dialog.py`; a wish of the lab, 2026-12-28: labs define their own quests and train their own networks, from a template, and
+  with their own code if they want to). The first part of the name of its folder says what it is like (`files.like`): `choice-`, `pose-` or `cells-`. So questions, answers, networks and trainings are kept
+  and read like those of the other games, and whoever reads them needs no list. New is only the answer for a whole image. The description is a file of its own (`own/<game>/quest.yaml`),
+  which the form writes, and people can write as well. One that cannot be used is shown with the reason, and does not hide the others.
+- **Code of a lab** (`quest.py`) runs only in the two processes that are ended when something is recorded anyway: the one that makes questions, and the one that trains. Which functions it has
+  is read from its text, without running it. Somebody has to allow it on each computer (`data/quest_code.json` keeps the SHA-256 of what was shown), and what runs are the bytes that were shown, not
+  the file read once more: who can write into the shared folder could otherwise run code on every setup. It is not locked in: it has the rights of the user, and the question says so.
+- **The first network for a choice is compared in turns** (`train_choice.py`): with 100 answered images only 20 would be kept apart, too few to say anything (`networks.FEWEST`). So
+  each recording is kept apart once, in up to five trainings. As soon as there is a network, only recordings that it never saw can be used, as in the other games.
+
+- **Training on another computer** (`parcel.py`; a wish of the lab, 2026-12-28): a zip with the answers goes there, one with the networks comes back. Inside, it is laid out as the shared folder,
+  so the trainer reads it like any other. It leaves the lab: only fields in a list go into it, so that a new field does not leave by mistake. Names become numbers. Which recordings are kept apart was
+  decided by a hash of their names; so the new name says how the old one was sorted and whether it is kept apart (`networks.number`), else a network would be tested with what it learned from.
+  What comes back is not trusted: names of files are compared with those that we give, the weights (Python's pickle) may name nothing but tables of numbers, and each network is tried before it is used.
+  Packing and opening is a process of its own, started and ended by the thread of the page *Training*, as a training is.
+- **Label a folder** (`choice.label`; a wish of the lab, 2026-12-28): the same kind of process, with the newest network of a quest. The table is written beside its place and moved there when it is
+  complete: half a table would look like a whole one. Only for *Choose an answer*; points and outlines have their own ways to be used.
+- **Place a template** (`template.py`, `placing.py`, `tools/quests/train_place.py`; a wish of the lab, 2026-12-28, for ROIs on widefield images). Where it lies are five numbers, `[a.re, a.im, b.re, b.im, mirrored]`:
+  a point z of the template, whose longer side goes from -1 to 1, is at a * z + b on the image. One answer is one placement, not hundreds of outlines, so people are quick and the network has little to
+  learn: it finds four points of the template, and if they do not fit together, it is not sure and nothing is proposed. The template is copied into the quest (`template.json`) and never replaced, as the answers would mean something else.
+- **Where templates come from** (a wish of the lab, 2026-12-28: other labs make their own, without code). `recipe.py` describes one by numbers, in a `.yaml` of a few lines that people can read, change and
+  pass on; the window is `gui/quests/template_maker.py`. A grid gets its form by taking ROIs out with the mouse, not by formulas for one brain, and `moved_to` keeps this form for another size of the ROIs.
+  `svg.py` takes drawings from other programs: closed shapes only, nothing that is linked, no entities. What is drawn on a recording is in mm if the size of a pixel is known. The recording and the reference
+  are never saved with a template, so that it can be public when they are not.
+- **Auto ROIs of a widefield recording** (`auto_rois.py`, `gui/place_window.py`) use the same network in the data viewer, on the mean image of the first channel. What it finds is only a proposal, which *Use* makes ROIs of.
+  *Areas:* `brainmap.named_areas` joins the outlines of the map with the names of the squares in `regions_grid.csv` by majority, on the computer of the lab. Areas without a square have no name and are left out, not
+  guessed. `template.carried` keeps the place on the brain from one template to the next, by bregma if both have it.
+  *Electrodes* (`electrodes.py`): the dark discs of the EEG probe are looked for when the window opens, and get the template made for them. The pattern is tried in 11 sizes and 14 directions on a darkness map of the
+  image (at most 700 px), the best eight are laid on the middles of the discs. It counts from 90 % of the electrodes at a median distance of at most 0.06 mm: 25 recordings with a probe had at least 97 % at 0.028 mm, 64
+  without at best 87 %, and 25 of 30 at 0.09 mm (the limits were chosen on these same recordings). Another template is placed from them only if there is neither a network nor an earlier recording:
+  in 7 mice the middle of the probe lay 0.45 mm beside the sinus of the midline (at most 0.6), the network 0.1 mm (at most 0.43, pulled to the middle of the window; without a probe it is not). Left and right cannot be told: the pattern is symmetric.
+  *The same animal again* (`placed_before.py`): `coregister.find` lays the earlier mean image on the new one, if there is no network or it is not sure: the network comes first, because it does not repeat an
+  error that somebody made before. The vessels have to agree better than for two channels of one recording, because it may be another animal (`ALIKE`, `AHEAD`). A place that was only carried over is not kept as a new one, or errors would
+  add up from day to day.
+  The quests of the lab are looked for in a thread of their own: until the shared folder answers, the templates of pyRIS are there.
+- **`roi_templates/`** has those that come with pyRIS. They were made from positions of the lab's calliope, without the names of the areas: outlines and names of the Allen atlas may not be in a GPL repository.
+- **The real size** (`Template.mm`, `Quest.px_um`) only says how large a template is at first. It can always be changed by hand, as objectives and binning differ.
+- **One image of each widefield recording** (`sources.Entries`): the list of recordings in the shared folder gets a small mean image beside each. Making it reads the recording, so it waits while something
+  is recorded, sleeps after each frame, and gives up in the middle when a recording begins. One is enough: within a recording hardly anything changes, and many similar images would only seem to be many.
+- **Quests from the private settings** (`own.bring`): copied once into the shared folder, which is where all computers read quests and where they are changed. A template is only taken from inside the private folder.
+- **Vessels** (`look.vessels`; a wish of the lab: they are hazy in some channels and close up): the image without its slow background, each place compared with its surroundings, as in the registration
+  (`register.prepare`). It is only drawn; the network and the answers have the image as it is.
 
 ## Fibre photometry with a point detector (engine/photometry/, gui/photometry/, drivers/modulation/)
 

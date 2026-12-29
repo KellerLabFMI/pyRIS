@@ -99,6 +99,7 @@ def test_a_process_that_was_ended_is_started_again(board, watcher):
     until(board.exists)
     until(board.read_text)
     assert board.read_text() == "[['line3'], []]"
+    until(lambda: watcher._process is not process)  # else close() writes to the input that was closed here, which the program never does
 
 
 def test_a_process_that_misses_a_package_is_told(board, watcher):

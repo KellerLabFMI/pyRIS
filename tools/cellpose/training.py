@@ -23,7 +23,6 @@ the outlines as they were before that; both are compared with those of the peopl
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import sys
@@ -41,6 +40,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve
 
 from export_model import export, network_of
 
+from pyris.engine.quests import networks
 from pyris.engine.twophoton import cells
 
 UNKNOWN = 2  # beside 0, no cell, and 1, a cell
@@ -159,17 +159,12 @@ def _summed(some: list[tuple[str, dict]]) -> dict:
     return {**together([one for _, one in some]), "setups": {setup: together([one for s, one in some if s == setup]) for setup in sorted({s for s, _ in some})}}
 
 
-def _number(name: str) -> int:
-    """By chance, but always the same."""
-    return int(hashlib.md5(name.encode()).hexdigest(), 16)
-
-
 def kept_apart(names) -> set:
     """Recordings that are never trained with: always the same ones, also when others are added."""
-    names = sorted(set(names), key=_number)
+    names = sorted(set(names), key=networks.number)
     if len(names) < 2:
         raise ValueError("Labels of at least two recordings are needed: one of them is kept apart for the comparison.")
-    return {n for n in names if _number(n) % 5 == 0 and n != names[-1]} or {names[0]}
+    return {n for n in names if networks.number(n) % networks.ONE_OF == 0 and n != names[-1]} or {names[0]}
 
 
 def _places(examples: list[Example]) -> list[set]:
@@ -324,7 +319,7 @@ def in_turn(labels, old, new, times: int, say=lambda epoch, epochs, words: None,
     examples, new = read(labels)[0], Path(new)
     groups = [set() for _ in range(times)]
     for names in _places(examples):
-        for k, name in enumerate(sorted(names, key=_number)):
+        for k, name in enumerate(sorted(names, key=networks.number)):
             groups[k % times].add(name)
     groups, results, found = [g for g in groups if g], [], {}
     if len(groups) < 2:

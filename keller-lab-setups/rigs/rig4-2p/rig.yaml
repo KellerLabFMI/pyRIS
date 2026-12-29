@@ -46,6 +46,7 @@ scanner:
   piezo: ao3
   shutter_line: port0/line0
   line_clock_in: /Dev2/PFI0  # daq_ch.line_galvo_clock of the present program
+  restart_for_each_file: true  # one auxiliary file for each file of images; about 2 s without images between two files
   resonant_amplitude_v: 4.5
   galvo_delay_lines: 4  # 0.17 ms, seen in the flyback of an image of a brain slice (2026-12-23)
 
@@ -61,7 +62,7 @@ piezo:
   retrace_lines: 150
 
 acquisition:
-  piezo_amplitude_v: 11.0  # as in the present program: moving steadily through 4 layers it gets to 9.96 V
+  piezo_amplitude_v: 9.0  # as on rig2-2p: moving steadily through 4 layers it gets to 8.16 V, and the layers are 2.25 V apart. The LabVIEW program had 11 V
   piezo_offset_v: 0.0
 
 digitizer:

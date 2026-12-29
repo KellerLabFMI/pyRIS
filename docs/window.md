@@ -109,35 +109,22 @@ Choose the user first, then the setup. That opens the profile this user has on t
   button in the top bar. The first one is called Standard.
 - **The profile button** also updates the profile, changes to another profile or user, and changes the theme. After another theme the window is then opened
   again, with the devices.
-- **Closing** asks when settings were changed, except in a profile that is protected.
+- **Closing** asks when settings were changed, except in a profile that your Windows account may not change.
 - `uv run pyris --rig SETUP --profile USER` (or `USER/PROFILE`) skips the questions.
 
 **From another computer:** a profile can hold something that pyRIS runs: a trigger script, the library of a maker, or a bitfile. If it was not entered on
 this computer and the setup does not have it either, pyRIS shows it and asks before it opens the profile. It asks once on each computer, and again after a change.
-
-### PIN
-
-A PIN keeps others from changing your profiles by mistake. It is optional.
-
-- **Make one** when you create your user, or with the profile button, *Set a PIN…*: 4 to 12 digits. It holds on every setup.
-- **It is asked once,** when you choose your user. It holds until another user is opened or pyRIS is closed.
-- **Without the PIN** others can press *Open without PIN*: open your profiles and record with them. They cannot save over them, delete them, or change your theme. What
-  they change holds until pyRIS is closed, and *Save a copy for another user…* keeps it for them. Closing asks nothing.
-- **Forgotten?** Whoever looks after the setup closes pyRIS and runs `uv run pyris --remove-pin USER`. Nothing else of the user changes.
-
-It is no password: profiles are plain files, and a few digits can be found out by trying. Do not use a PIN that you have elsewhere. Real protection comes from the rights on
-the [file server](file-server.md). All computers need a pyRIS that knows the PIN; an older one ignores it.
 
 ### Export and import
 
 All data of a user go into one zip file: the theme, own themes, all profiles of all setups and the choices of the data viewer. Keep it, share it, mail it to yourself, or bring it to
 another computer or back after a reset.
 
-- **Export:** in the start window choose the user, then *Export or import*, *Export the chosen user…*. Or press the profile button, *Export all data of this user…*. The PIN is
-  never in it. The names of folders on this computer are, so mind whom you send it.
+- **Export:** in the start window choose the user, then *Export or import*, *Export the chosen user…*. Or press the profile button, *Export all data of this user…*. The names of
+  folders on this computer are in it, so mind whom you send it.
 - **Import:** *Export or import*, *Import a user…*. Choose the name of the user here and, for each profile, the setup that gets it. A profile of a setup with another name
   fits every setup of the same kind.
-- **If there is already such a user,** pyRIS says what would be replaced, and asks for the PIN if there is one. What is replaced is kept in the folder `.replaced` of the user.
+- **If there is already such a user,** pyRIS says what would be replaced. What is replaced is kept in the folder `.replaced` of the user.
 - **Before anything is written,** the window lists everything that is left out.
 
 > **An import never changes the wiring, the devices or the limits of a setup,** such as those of lasers and stages. What the file says about them is left out, and the window
@@ -157,7 +144,7 @@ changed. Which folders are needed and which rights: [a page for your IT team](fi
 
 ## Images and contrast
 
-- **Colours:** images are shown in the colour of their channel (ch525 green, ch610 red). Change it with the colour button beside the
+- **Colours:** images are shown in the colour of their channel (ch525 green, ch610 red), those of two-photon setups in grey. While grey channels lie on top of each other, they have the colour of their wavelength. Change it with the colour button beside the
   histogram. For a colour of your own, type its hex code (`#ff8800`) under the list and press Enter, or pick it with "Other colour…".
   It is the same in live view, recording, data viewer and opto stimulation.
 - **Limits:** drag the two edges on the histogram for black and white. Drag the handle on the curve between them for the gamma: up
@@ -189,7 +176,8 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 ## Recording
 
 - *Stop* during a recording asks first: Keep recording, or Stop recording.
-- **Long recordings** are split into files of 5 min, each with its own stack ID, without a gap between them. If a finished file has an
+- **Long recordings** are split into files of 5 min, each with its own stack ID. On rig2-2p and rig4-2p the scan stops and starts again between two files of a time series: about 2 s without images, and an
+  auxiliary file for each. What the auxiliary recorder starts with the shutter starts anew with each file. Other setups go on without a gap. If a finished file has an
   error or more than 1 % lost frames, the recording ends.
 - **No stack ID for the next file**, because the file server is away: the recording goes on in the same file, with a message in the log, and
   changes the file next time. No frame is lost.
@@ -210,6 +198,13 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 - **Traces in the data viewer:** the panel under the images opens with the first ROI and goes with the last one, so that the images have the room. *Hide traces* and
   *Show traces* close and open it at any time, for example to see the stimulation without an ROI. It stays closed for a z series without a time series, and is lower
   for one with. A recording without images always has it.
+- **Flip an image:** the two buttons at the right above each image turn it over, left to right or top to bottom. Only the view: files and traces stay as they are. It is kept for this channel
+  of the setup. A button is highlighted while the image is shown the other way round than the camera recorded it.
+- **Several cameras open the same way round** (widefield): all are shown as the first one lies, so a camera that sees the brain in a mirror or upside down is flipped. pyRIS knows this from the last alignment of the
+  setup, or finds it by the blood vessels within some seconds. If it is not sure, the image stays as recorded. The buttons of the first image flip all; those of another image only that one, until it is aligned.
+- **Channels of several cameras** (button *Align channels*, widefield): puts them over each other, so that an ROI lies at the same place of the brain in each. See
+  [Align the channels](widefield.md#align-the-channels).
+- **Auto ROIs of a widefield recording:** a grid or another template of ROIs, placed by a network of your lab or by hand. See [Auto ROIs](widefield.md#auto-rois).
 - **Brain regions in the data viewer:** the regions that were saved with a widefield recording, as ROIs. See [Brain areas](widefield.md#brain-areas).
 - **Responses in the data viewer:** if a recording has stimulation, digital inputs or events, a button beside the traces shows the
   [mean response around each trigger](stimulation.md#mean-response-around-each-trigger), for the ROIs and for all other signals.

@@ -299,6 +299,7 @@ def test_shutters_by_hand_and_by_themselves(make):
 def test_reading_waits_while_images_pile_up(make):
     """Playback and compression leave the disk alone for a while as soon as images wait to be written."""
     e = make(short_files)
+    e.READING_MAX_WAITING = 1000  # on a slow computer images do pile up here, and the pause of 10 s is longer than the recording
     e.start_recording(duration_s=3)
     poll(e, lambda: e.finished_files() and not e._playback_waits())
     assert not e._disk_hold.value

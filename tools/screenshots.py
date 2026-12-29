@@ -645,8 +645,7 @@ class TwoPhoton:
         until(lambda: w.mouse._work is None and self.engine.mouse.mouse, "the folder of the mouse")
         w.laser.shutter.click()
         w.laser.power._box.setValue(15)
-        for on, _gain in w.laser.pmts:
-            on.click()
+        w.laser.pmts[0][0].click()  # both: their channels are recorded
 
     def go(self, **place) -> None:
         self.engine.go(place)
@@ -2075,9 +2074,25 @@ def any_folder(shots: Path) -> None:
         w.close()
 
 
+def _own_quests(desk) -> None:
+    """Three that a lab could have described itself, with the images of mice that come with pyRIS."""
+    import tifffile
+
+    from pyris.engine.quests import files, own
+    folder = WORK / "images of mice"
+    folder.mkdir()
+    for e in files.look(desk.start_folder, "pose").values():
+        tifffile.imwrite(folder / f"{e.name}.tif", files.read(e.file).image[0])
+    for q in (own.Quest("choice-behaviour", "What does it do?", "What does the mouse do?", "Grooming: a paw is at the snout.", choices=("sits", "runs", "grooms"), images=str(folder)),
+              own.Quest("pose-lever", "Where is the lever?", points=("lever", "right_paw"), images=str(folder)),
+              own.Quest("cells-nuclei", "Nuclei in slices", object="nucleus", images=str(folder))):
+        own.write(desk.folder, q, new=True)
+
+
 def quests(shots: Path) -> None:
     """The games with the images that come with pyRIS and with cells of a recording made here, and the tools for outlines."""
     from pyris.engine.quests import networks, sources
+    from pyris.gui.quests.own_dialog import OwnDialog
     real = sources.shared_folder, sources.KEPT, networks.COPIES, networks.MODELS
     sources.shared_folder, sources.KEPT = lambda: (WORK / "quests", False), WORK / "quest_answers"
     networks.COPIES, networks.MODELS = WORK / "quest_networks", WORK / "models"
@@ -2096,6 +2111,9 @@ def quests(shots: Path) -> None:
         def shot(name):  # it is not there while another program on this computer records, which may be a second run of this one
             until(lambda: page.play is not None and page.board.isVisible(), f"an image for {page.game}", 180)
             p.shot(f"quests_{name}")
+        _own_quests(page.desk)
+        page.desk.shelf.look()
+        until(lambda: len(page.start.buttons) > 5, "the quests of the lab")
         p.shot("quests_start")
         for game, name in (("spines", "spines"), ("cells", "cells"), ("pose", "body_parts")):
             page.options.folder.setText(str(WORK / "rig2-2p" / "data"))
@@ -2113,6 +2131,15 @@ def quests(shots: Path) -> None:
         pump(0.5)
         p.shot("quests_options", page.options)
         page.options.hide()
+        page.options.of_all.setChecked(True)
+        page.choose("choice-behaviour")
+        shot("own")
+        form = OwnDialog(page, page.desk.shelf, page.desk.shelf.quests["choice-behaviour"])
+        form.folder.setText("//nas/lab/images of mice")
+        form.show()
+        pump(0.5)
+        p.shot("quests_new", form)
+        form.close()
     finally:
         p.close()
         sources.shared_folder, sources.KEPT, networks.COPIES, networks.MODELS = real
