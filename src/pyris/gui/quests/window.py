@@ -83,7 +83,7 @@ class TrainWindow(FewPages, QtWidgets.QMainWindow):
         super().closeEvent(ev)
 
     def _sure(self) -> bool:
-        what = "installation" if self.work.busy == "install" else "training"
+        what = {"install": "installation", "label": "labelling of the folder", "export": "export", "import": "import"}.get(self.work.busy, "training")
         box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "Close", f"End the {what} and close?", parent=self)
         box.setInformativeText(f"The {what} runs only while this window is open. What it has done so far is lost; answers and earlier networks are kept.")
         go = box.addButton("End and close", QtWidgets.QMessageBox.ButtonRole.DestructiveRole)
