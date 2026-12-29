@@ -85,6 +85,24 @@ def test_the_networks_have_to_agree():
     assert placing.laid(said(placed, template.mirrored(placed)), (200, 300))[1] > placing.MOST_OFF
 
 
+def test_the_network_that_comes_with_pyris():
+    from scipy.ndimage import gaussian_filter
+
+    from pyris.engine.config import REPO_ROOT
+    network = placing.Network(REPO_ROOT / "models" / "widefield" / "cortex_grid.onnx", 2)
+    middles = np.array([complex(*np.mean(s, 0)) for s in template.read(REPO_ROOT / "roi_templates" / "cortex_grid.yaml").shapes])
+    placed = np.array([100, 5, 150, 125, 0], float)
+    y, x = np.mgrid[:250, :300]
+    z = (x + 1j * y - complex(*placed[2:4])) / complex(*placed[:2])
+    # a drawing of a window with vessels: it is like no recording, so the network may say that it is not sure, but it has to see where the window is
+    image = np.where(np.abs(z[..., None] - middles).min(-1) < 0.06, 150.0, 215.0) - 80 * np.exp(-(z.real / 0.025) ** 2) * (np.abs(z.imag) < 1)
+    for down, way in ((-0.55, 1), (-0.2, 1), (0.1, -1), (0.4, -1)):
+        image -= 45 * np.exp(-((z.imag - down - 0.25 * way * np.abs(z.real) ** 1.5) / 0.018) ** 2) * (np.abs(z.real) < 0.7)
+    found = network(gaussian_filter(image, 0.8).clip(0, 255).astype(np.uint8))
+    assert template.apart(found.placed, placed) < 0.2
+    assert not network(np.zeros((250, 300), np.uint8)).good
+
+
 def test_whether_both_sides_are_the_same(grid, tmp_path):
     from pyris.engine.config import REPO_ROOT
     folder = REPO_ROOT / "roi_templates"

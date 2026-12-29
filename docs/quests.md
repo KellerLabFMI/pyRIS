@@ -358,9 +358,10 @@ All networks on a computer are in the folder `models` of pyRIS. Copy a network t
 |---|---|
 | `spines/`, `cells/` | networks of your own, used as long as the shared folder has none for this game. If there are several `.onnx` files, the last by name counts, so name them by date, as the training does (`2026-12-25_083200.onnx`). Folders in there are not looked at |
 | `behaviour/` | those of the [behaviour camera](behaviour-camera.md#networks-that-come-with-pyris), to choose from in its window: two come with pyRIS, and those that were trained with clicked images are put there |
+| `widefield/` | the network that places the [ready-made grid over the cortex](widefield.md#auto-rois). It comes with pyRIS |
 | `from_quests/` | copies of the newest ones in the shared folder. pyRIS makes and deletes them, so put nothing there |
 
-Git leaves out all but the two that come with pyRIS: networks of the lab do not belong into this repository.
+Git leaves out all but the three that come with pyRIS: networks of the lab do not belong into this repository.
 
 ## Quests of your own
 

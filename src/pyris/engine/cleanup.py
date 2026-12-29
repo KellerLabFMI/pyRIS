@@ -40,7 +40,7 @@ KINDS = (
     ("Places of the subjects", ("data/mice", "data/mice_test", "data/mice_dummy_server", "data/placed_templates"), "Reference images, saved locations, and where templates of ROIs were put"),
     ("Answers and labels", ("data/quest_answers", "data/quests_dummy_server", "data/behaviour_labels"), "Of Quests and of the behaviour camera"),
     ("Users and their profiles", ("users", "data/users_dummy_server"), "Also what was deleted or replaced, to be put back by hand"),
-    ("Networks", ("models",), "For cells, spines and body parts"),
+    ("Networks", ("models",), "For cells, spines, body parts and the grid over the cortex"),
     ("Settings and calibrations", ("rigs", "devices", "data/lab-config", "data/shared", "data/viewer"), "Of the setups, and the copy of lab-config"),
     ("Template head", ("data/heads",), "For the brain in 3D of human recordings. Can be loaded again"),
     ("The program", (".venv", ".git", ".github", "src", "tests", "tools", "docs", "quests", "roi_templates"), "With Python, its packages and its history in git"),
