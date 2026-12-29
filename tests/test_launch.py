@@ -236,6 +236,26 @@ def test_the_file_to_double_click_may_be_changed_while_it_runs():
     assert "\n" not in text and text.endswith("& exit /b") and "tools\\launch.py" in text
 
 
+@pytest.mark.skipif(os.name != "nt", reason="a .bat file")
+def test_uv_is_found_without_path(tmp_path):
+    import shutil
+    folder, home = tmp_path / "with a space", tmp_path / "home"
+    (folder / "tools").mkdir(parents=True)
+    shutil.copy(ROOT / "pyRIS.bat", folder)
+    (folder / "tools" / "launch.py").write_text("import sys; print('started with', sys.argv[1:])")
+    system = Path(os.environ["SystemRoot"]) / "System32"
+    env = {**os.environ, "PATH": f"{system};C:\\Some (x86)\\folder", "USERPROFILE": str(home), "LOCALAPPDATA": str(home), "UV_PYTHON": sys.executable}
+
+    def start():
+        return subprocess.run([str(system / "cmd.exe"), "/c", str(folder / "pyRIS.bat"), "--rig", "x"], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    p = start()
+    assert "uv was not found" in p.stdout and "started" not in p.stdout
+    (home / ".local" / "bin").mkdir(parents=True)
+    shutil.copy(os.environ.get("UV") or shutil.which("uv"), home / ".local" / "bin" / "uv.exe")
+    p = start()
+    assert p.returncode == 0 and "started with ['--rig', 'x']" in p.stdout, p.stdout + p.stderr
+
+
 def test_the_lab_decides(pc):
     new = commit(pc.server, code__py="2")
     file = pc.lab / "pyris" / "rigs" / "lab.yaml"
@@ -285,6 +305,18 @@ def test_pyris_starts_whatever_happens(pc, monkeypatch):
     assert launch.SAID == updated.SAID and updated.state() == ("warning", "pyRIS was not updated: something odd.")
     launch.main(["--no-update"])
     assert launch.SAID not in started[1][1]
+
+
+def test_installed_with_another_windows_account(pc, monkeypatch, capsys):
+    commit(pc.server, code__py="2")
+    launch.python().parent.mkdir(parents=True, exist_ok=True)
+    launch.python().touch()
+    monkeypatch.setattr(launch.subprocess, "call", lambda *_, **__: 0)
+    cfg = pc.root / ".venv" / "pyvenv.cfg"
+    cfg.write_text(f"home = {pc.root / 'not-to-be-reached'}\nversion_info = 3.12\n")
+    assert launch.main([]) == 1 and "not-to-be-reached" in capsys.readouterr().out and not pc.synced and pc.at() == pc.first
+    cfg.write_text(f"home = {pc.root}\n")
+    assert launch.main([]) == 0
 
 
 def test_what_the_start_window_shows(monkeypatch, tmp_path):

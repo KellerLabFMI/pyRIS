@@ -8,6 +8,7 @@
     pyRIS.bat --no-update       only starts
 
 pyRIS.bat has a single line, because Windows goes on reading a .bat file while it runs, and the update may have changed it by then.
+It also looks for uv where its installers put it, because Windows does not always name that folder in PATH, and says so if there is none.
 
 pyRIS starts in any case. Without a network, or if anything goes wrong here, it is the installed version, and the start window says why. Nothing is updated while
 a pyRIS is open or something is recorded on this computer, and nothing that was changed by hand is touched: only a clone without changes
@@ -117,6 +118,16 @@ def sync(extras, offline: bool = False) -> None:
 # ------------------------------------------------------------------ this computer
 def python() -> Path:
     return ROOT / ".venv" / ("Scripts/python.exe" if WINDOWS else "bin/python")
+
+
+def of_another_account() -> str:
+    """The folder of the Python that .venv uses, if this account cannot reach it: uv keeps it in the profile of the account that installed pyRIS. uv would then
+    build .venv anew, with a Python that the first account cannot reach."""
+    try:
+        home = re.search(r"^home\s*=\s*(.+)$", (ROOT / ".venv" / "pyvenv.cfg").read_text(encoding="utf-8"), re.MULTILINE)
+    except (OSError, UnicodeDecodeError):
+        return ""
+    return home[1].strip() if home and not os.path.isdir(home[1].strip()) else ""
 
 
 def packages_folder() -> Path | None:
@@ -360,6 +371,10 @@ def main(given) -> int:
         return desktop_icon(given)
     if not python().is_file():
         print("The packages of pyRIS are not installed yet: uv sync, with the extras for this setup (README.md).")
+        return 1
+    if folder := of_another_account():
+        print(f"pyRIS cannot start with this Windows account: the Python that it was installed with cannot be reached ({folder}).\n"
+              "Sign in with the account that pyRIS was installed with. Do not run uv sync here: pyRIS would then stop working for that account.")
         return 1
     env = {k: v for k, v in os.environ.items() if k not in (SAID, "VIRTUAL_ENV")}
     if "--no-update" in given:
