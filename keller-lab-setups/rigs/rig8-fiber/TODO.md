@@ -11,6 +11,7 @@ Wiring:
 - [ ] Who starts the frames (`board.frames_started_by`)? `board`, with a trigger cable: protocols with laser pulses are possible.
       `camera`, without: live view, recordings, the fiber scan and the laser by hand, no pulses
 - [ ] Camera trigger: which port0 line goes to the trigger input of the Prime 95B? `port0/line1` is only a proposal (*new*)
+- [ ] Prime 95B: which binnings does it accept? pyRIS offers 1, 2 and 4, the camera itself lists what it can do. If 4 is refused, pyRIS must not offer it
 - [ ] Laser TTL: planned on `port0/line0` (P0.0, USER1 on the BNC-2090A). Is it wired?
 - [ ] Galvos on ao0 and ao1? Volts per degree set on the GVS002 boards (jumper)?
 - [x] LED 595 nm, laser OBIS 473 nm (told on 24 December 2026)

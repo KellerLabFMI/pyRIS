@@ -67,8 +67,6 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Opto pulses: a hardware timed digital line of the scanner's board to the TTL input of the OBIS (`scanner.opto_line`), and two
       free counters (`scanner.opto_counters`) for light in the turn-round only. The present
       auxiliary program gives its opto signal on Dev2/ao3
-- [ ] Piezo: µm per volt (`piezo.um_per_v`) and its limits (`piezo.limit_v`, now 0 to 10 V). Iris moves
-      the piezo steadily through all layers and back within the last 150 lines (`AO_LineFrame.vi`). pyRIS does the same since 2026-12-26
 - [ ] Piezo: compare the steady movement with *Stand still at each layer* (`acquisition.piezo_movement: steps`) on the setup: vibration and distortion of
       the image, and the last 150 lines of the last layer. Then decide whether the steps stay in pyRIS
 - [ ] **MCM5000: the control box sends on the same serial line as this PC** (confirmed 2026-12-24). Two that send at once garble each other's
@@ -83,6 +81,11 @@ refuses to guess: the device then stays "not found", with the missing setting in
       same in Thorlabs' own program: x and y 2 counts of the encoder and 25.6 steps, fine z 10 and 25.6. z series that Iris recorded fit: fine z arrives within about 0.1 µm.
       Rotation, per degree: 873 counts in both, and 23728.1 steps as at Thorlabs (Iris: 23571). Not entered: coarse z, 1 count and 5 steps per µm in Iris; Thorlabs has none.
       Direction: *Up* in Iris makes the number of fine z larger on both rigs, in pyRIS larger is deeper, so expect `invert: true`
+- [ ] MCM5000, zero of the controller: x and y need a travel that begins at least 2 mm from it, and for fine z it has to lie at least 2 mm deeper than the travel. If not, set
+      the zero at one end of the axis (fine z: the deepest place that is safe) and measure the travel again
+- [ ] MCM5000: how fast do x, y and fine z go when pyRIS or Iris orders a move of a few mm? pyRIS counts on less than about 6 mm/s to notice a new zero in time (Thorlabs' program sets 5.8 mm/s)
+- [ ] MCM5000, with the objective far away from everything: set a new zero at the controller while an axis moves. Does it go on, or stop?
+- [ ] Rotation: which way does the number grow, and do 10 degrees arrive as 10 degrees?
 - [ ] Rotation stage: counts per degree and the angle with the least light (`power.zero_deg`). Iris uses neither: it moves by counts from
       where the plate is. When it starts and finds no valid position, it calls the present one 200000 (`/1z200000R`), so the zero is most
       likely lost when the controller was off. Then `power.zero_deg` would be wrong, and with it the power: pyRIS has to notice this
@@ -169,3 +172,26 @@ enough, started by the start trigger of the recording; then the times are exact 
       computer's board. What it needs is in the to-do list of rig4-2p-aux
 - [ ] The scanner's board cannot play ECT, TMS, DBS or transcranial pulses in pyRIS: these modules are refused if they are set to the imaging
       computer. To be written only if a setup needs it
+
+## Piezo, rig4-2p
+
+Controller: Physik Instrumente E-665 (confirmed, 2026-12-28). Piezo: most likely P-726, as in the lab's papers ([2022](https://doi.org/10.7554/eLife.71476), [2025](https://doi.org/10.7554/eLife.104914), [2026](https://doi.org/10.7554/eLife.110827)).
+In pyRIS: amplitude 9 V since 2026-12-28 (before: 11 V) with 4 layers, 2.25 V apart, about 16 µm; this uses 7.1 µm per volt, an estimate from a note in Iris of 2015 (`piezo.um_per_v_estimate`). pyRIS only shows it as an estimate; recordings say "not measured". By the manual of the E-665 it would be 10 with servo on and a P-726. The layers should be 15 µm apart, as in the papers.
+
+Movement: Iris moves the piezo steadily through all layers and back within the last 150 lines (`AO_LineFrame.vi`). pyRIS does the same since 2026-12-26.
+
+- [ ] Photo of the label on the piezo (model, serial number)
+- [ ] Photo of the label and of the front of the controller, with its switches
+- [ ] Note where the switch *SERVO* on the front stands (on or off), and where the knob *DC-OFFSET* stands. The knob adds up to 10 V to what pyRIS sends, so the limits in pyRIS hold only with the knob at 0. If it is not at 0: first find out why, because the present recordings may count on it
+- [ ] With **nothing under the objective**: one layer, raise the offset by 0.5 V. Does the objective go deeper or higher? Enter it (`piezo.more_volts`)
+- [ ] With a thin layer of beads: focus, change the offset by 1 V, turn fine z until it is sharp again. The way of fine z is the µm per volt (`piezo.um_per_v`); do it at 1, 5 and 8 V
+- [ ] If the layers are then not 15 µm apart: decide which distance is wanted. Amplitude = volts between layers x number of layers
+- [ ] Only 0 to 10 V are ever sent (`piezo.limit_v`). Iris went back to this [in 2015](https://sourceforge.net/p/iris-scanning/code/259/), because the piezo bears -2 to 12 V only for short periods
+- [ ] Is the socket *Sensor monitor* of the controller free? It gives the measured position; pyRIS could read it later and notice an obstruction
+
+Not certain (the entries above settle most of it):
+- **µm per volt.** 7.1 rests on one note in Iris (r253, 2015), "around 75 um between layer 1 and 4", and on the reading that the amplitude was 14 V then. With the other reading it is about 6.5; with servo on and a P-726 it is 10. So the layers may be 14.6 to 22.5 µm apart (2.25 V between them).
+- **The piezo itself.** P-726 comes from the papers, which do not say which rig they used. Iris also names a PIFOC 725.4CD, with another travel.
+- **Direction, servo and DC-OFFSET.** In none of the papers, Iris files or manuals.
+- **Distance of the layers.** 15 µm in most of the papers, about 40 µm in one (2022).
+- **Amplitude.** 9 V as on rig2-2p; the LabVIEW program had 11 V (settings file of 2026-12-23), the newest Iris file on SourceForge has 8 V with 1 layer (r276, 2019).

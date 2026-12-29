@@ -58,6 +58,11 @@ The LEDs are on an Arduino on COM5 now (its sketch has 470 nm on pin 3 and 565 n
 
 - [ ] Test outputs, one after the other (11)
 - [ ] pco: region with binning 2 and 4, real line time, trigger delay, shortest time between triggers (1)
+- [ ] pco: pull the camera's data cable during a test recording. pyRIS should say within seconds that the camera sends no frames, and the file until then must be readable. The maker's package does not raise an error for it, so pyRIS sees only that no frames come
+- [ ] pco: exposure output on an oscilloscope: high once for each image, for as long as the exposure (`exposure output` in the log at the start says which signal is set). Older firmware may not let pyRIS set it
+- [ ] pco: temperature that the camera is set to, on the Devices page, against the one in the maker's program
+- [ ] NI board: end pyRIS in the Task Manager during a test recording with the light blocked: LED lines, camera trigger and start trigger must go low
+- [ ] NI board: is the first exposure edge found at its place (first sample of the counter at tick 0 or 1)? Wrong by one tick (10 µs) does no harm, but the log must not name unexpected exposures
 - [ ] 100 kHz output without underflow while the PC is busy (2)
 - [ ] LED rise and fall times against the 1 ms guard (3)
 - [ ] Write speed of the data drive (6)
