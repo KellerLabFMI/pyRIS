@@ -267,7 +267,7 @@ For a lab without a graphics card. The answers go to another computer as one zip
 4. **In pyRIS:** **Import zip**. pyRIS shows how good the networks are, and asks. Then all setups use them.
 
 - **The images then lie with Google.** Ask your lab first if that is allowed. What the zip leaves out: see below. At the end, *Runtime*, *Disconnect and delete runtime* takes them away there.
-- **Large zip, or many quests:** put the zip into your Google Drive and choose *Google Drive* in step 1 of the notebook. Then each network is kept there as soon as it is trained, also if Google ends the
+- **Large zip, or many quests:** put the zip into your Google Drive and choose *Google Drive* in step 1 of the notebook. Write into *IN_DRIVE* where it is: the zip, under any name, or its folder. Then each network is kept there as soon as it is trained, also if Google ends the
   session. A training that was cut off begins anew.
 - **Not all quests:** write the names of the folders of those you want into *ONLY* in step 3, for example `pose choice-posture`.
 - **Cells and other outlines without a network yet:** tick *CYTO3* in step 3. The training then begins with the one of Cellpose, which was trained with images under CC-BY-NC, so the new network is not

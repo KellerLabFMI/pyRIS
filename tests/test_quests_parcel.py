@@ -384,6 +384,27 @@ def test_colab_gets_the_same_programs_as_pyris_installs():
     assert tuple(known["PACKAGES"]) == training.PACKAGES and '"-c", "conda-forge", "--override-channels"' in steps()[1]
 
 
+@pytest.mark.parametrize("written", ("lab/our.zip", "/lab/our.zip", "lab", " lab/ ", "{drive}/lab", "'{drive}/lab/our.zip'", "lab/none.zip"))
+def test_the_zip_is_found_anywhere_in_the_drive(lab, tmp_path, monkeypatch, written):
+    drive = tmp_path / "drive" / "MyDrive"
+    (drive / "lab").mkdir(parents=True)
+    for k, name in enumerate(("before.zip", "our.zip", "our_networks.zip")):
+        parcel.pack_answers(lab, drive / "lab" / name, ["choice-side"], **NEVER)
+        os.utime(drive / "lab" / name, (k, k))
+    colab = types.ModuleType("google.colab")
+    colab.drive = SimpleNamespace(mount=lambda to: None)
+    monkeypatch.setitem(sys.modules, "google", types.ModuleType("google"))
+    monkeypatch.setitem(sys.modules, "google.colab", colab)
+    one, known = steps()[0].replace('"/content"', repr(tmp_path.as_posix())).replace('FROM = "This computer"', 'FROM = "Google Drive"'), {}
+    one = one.replace('IN_DRIVE = "quests_answers.zip"', f"IN_DRIVE = {written.format(drive=drive.as_posix())!r}")
+    if "none" in written:
+        with pytest.raises(SystemExit, match="IN_DRIVE"):
+            exec(one, known)
+    else:
+        exec(one, known)
+        assert (known["ZIP"], known["OUT"].name) == (drive / "lab" / "our.zip", "our_networks.zip")
+
+
 @pytest.mark.parametrize("where", ("This computer", "Google Drive"))
 def test_the_notebook_trains_what_is_in_the_zip(lab, tmp_path, monkeypatch, where):
     """All but the installation, with the real program for the training and a quest that trains with code of its own."""
