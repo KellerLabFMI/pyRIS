@@ -110,6 +110,14 @@ class AndorCamera(PylablibCamera):
         self._set(output, "FireRow1")
         return f"{output} = FireRow1 (up when the first row starts)"
 
+    def start(self) -> None:
+        super().start()
+        # pylablib casts each buffer that it queues, and then the buffer holds itself (ctypes): it would stay until Python looks for unused objects, which it
+        # does not while pyRIS records. The list of pylablib holds the buffers for as long as they are used, so this frees them with the next start or close.
+        for buffer in self.cam._buffer_mgr.buffers:
+            if buffer._objects:
+                buffer._objects.clear()
+
     def _settings(self, mode):
         clear = [("RollingShutterGlobalClear", self.sensor["shutter"] == "reset")] if self.sensor["shutter"] != "global" else []  # of the rolling shutter only
         for name, on in (("SpuriousNoiseFilter", self.sensor.get("noise_filter")), ("StaticBlemishCorrection", self.sensor.get("blemishes")), ("Overlap", False), *clear):

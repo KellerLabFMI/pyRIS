@@ -77,6 +77,7 @@ def test_dicom_with_its_scale_and_with_several_images_in_a_file(tmp_path):
 
 
 def test_a_damaged_dicom_says_so(tmp_path):
+    pytest.importorskip("pydicom", reason="uv sync --extra other-file-formats")
     (tmp_path / "a.dcm").write_bytes(b"no dicom")
     assert formats.found_in(tmp_path, ["a.dcm"]) == []
     (tmp_path / "b.dcm").write_bytes(bytes(128) + b"DICM" + b"\xff" * 50)

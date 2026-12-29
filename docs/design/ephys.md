@@ -215,7 +215,8 @@ Shreyas, 2026-12-24: DBS or transcranial, uni- or bipolar, while the remaining e
 
 - **Currents** are written into the headstage while nothing is received, and read back. A difference is an error.
 - **Runner** (`electrical.Runner`, in the process of `core.py`): gets for each sample whether the current was on, as the stimulator reports it, compares that with the plan, and switches the triggers. Anything else than planned: all triggers off, sequencers reset, nothing armed, the recording goes on.
-- **A train of one run starts at the edge** of its trigger (`ON_EDGE`), so no second run follows if the program is late or hangs. A train of several runs needs the trigger as long as it lasts.
+- **A single run starts at the edge** of its trigger (`ON_EDGE`), so no second run follows if the program is late or hangs. A train of several runs needs the trigger as long as it lasts.
+- **After a pause of the computer** the runs that were missed are not given in a hurry: no pause is shorter than planned by more than 5 ms (`PAUSE_S`, `_Way.behind`).
 - **The end:** triggers off and sequencers reset while the headstage still gets the commands of the stimulator, then sampling stops. In the other order the headstage could keep its last state.
 - **Triggers left on:** the maker's package clears the stimulator when it opens a device, but not its eight manual triggers. After a program that was killed they would start a current with the next start. So they are switched off when the device is opened, before each start and at each end.
 - **The program dies:** `core.py` ends by itself when the window's process is gone, and with it the current. If `core.py` dies while something is armed, the engine opens the board again, which loads its FPGA anew.
@@ -225,7 +226,10 @@ Shreyas, 2026-12-24: DBS or transcranial, uni- or bipolar, while the remaining e
 
 (`engine/ephys/electrical.py`)
 
-A site becomes whole samples: runs of up to 256 pulses with a fixed period, which the stimulator in the FPGA plays by itself. While its trigger is on, one run follows the other without a gap, so the program only has to take the trigger off some time during the last run. At least 0.1 s are kept for that; what does not leave it is refused.
+A site becomes whole samples: runs of up to 256 pulses with a fixed period, which the stimulator in the FPGA plays by itself, but cannot count.
+
+- **Where possible each run is started by the program and ends by itself:** a train of up to 256 equal pulses, and each burst if at least 0.1 s are left after it (`Program.bursts`; issue #803: a computer that stood still gave a burst too many). Its start is then as exact as that of a train, not to the sample.
+- **Otherwise** (longer trains, quicker bursts) one run follows the other without a gap while the trigger is on, and the program has to take it off during the last run. At least 0.1 s are kept for that; what does not leave it is refused. If the computer stands still for longer just then, a run too many is given; the runner notices it and ends all current.
 
 ### Registers
 

@@ -136,7 +136,7 @@ Probes 1.0 and 2.0. Set the electrodes, reference and gains in Trodes and look a
 Only the maker's *Stimulation Headstage Combiner Unit* with its stimulation headstages can give current. Everything is entered as [above](electrodes.md#stimulation-through-electrodes), with the same limits. What is different:
 
 - **The unit plays each train to its end by itself.** *Stop* ends it at once, but if the network cable comes off or the computer fails in the middle, it goes on until the train is over. So keep trains short, and switch the unit off if in doubt.
-- A train consists of equal pulses. Several bursts in one train are refused.
+- The unit plays trains of equal pulses. Bursts need at least 0.1 s between them, because pyRIS then starts each one. Quicker ones are refused.
 - All electrodes have the same step of the current, from 10 nA to 10 µA. Currents that do not fit one step together are refused.
 - One electrode against the ground always begins with the negative phase.
 - While an electrode gives current, the unit puts the steps of the current into its samples instead of the voltage.

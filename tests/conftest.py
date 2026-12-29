@@ -9,6 +9,8 @@ import time
 import pytest
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # as in pyris/main.py: numpy is not loaded yet
+# main() sets it if it is not there, for all tests that follow: one of them would open the window of a recording that goes on alone, and it stays open
+os.environ["PYRIS_ALONE_WINDOW"] = ""
 MANY_OBJECTS = 50_000  # new since Python has last looked for unused ones
 
 

@@ -60,6 +60,8 @@ With an XDAQ and a headstage for stimulation, any electrode can give current whi
 > **Before an animal is connected, measure the current into a resistor.** [What to check](../keller-lab-setups/rigs/xdaq-lfp/TODO.md)
 >
 > **If the whole computer hangs or the cable is pulled out, switch the XDAQ off.** It may go on alone.
+>
+> **Two settings can give too many pulses if the computer stands still for a moment:** single pulses in trains of more than 256, and bursts with less than 0.1 s between them. The headstage goes on with these until pyRIS switches it off, which it can only do once the computer goes on.
 
 1. **Limits first:** *Settings, Stimulator*, the highest current and the highest charge of a phase. Without them a real headstage gives nothing.
 2. **Measure the [impedances](#impedances-and-shunts).** A current is refused if the electrode would need more than the 7 V of the headstage.
@@ -80,10 +82,10 @@ It ends with the recording, or with *Stop stimulation*, which leaves the recordi
 <summary>How exact, how it is watched</summary>
 
 - **Steps:** at 30 kHz a phase is a multiple of 33.3 µs. Currents go in steps that all electrodes of a headstage chip share, and are rounded down by at most 1 %. The page shows what is really given.
-- **Times:** within a train every pulse is exact to one sample. The start of a train is given by the program: with a simulated board 0.4 ms after the start trigger (slowest 0.5 ms), and within 0.1 ms of its time if it begins later. For this the start trigger has to be at an input of the XDAQ, not at an NI board beside it.
-- **Late starts are told:** more than 10 ms (`late_ms` under `recorder`) are told at the end of the recording and in its details. `_estim.csv` has the true times in any case.
+- **Times:** within a burst, and in a train of single pulses, every pulse is exact to one sample. The start of a train, and of each burst if there is at least 0.1 s between them, is given by the program: with a simulated board 0.4 ms after the start trigger (slowest 0.5 ms), and within 0.1 ms of its time if it begins later. For this the start trigger has to be at an input of the XDAQ, not at an NI board beside it.
+- **Late starts are told:** if the computer is busy just when a train or a burst is due, it begins later, and the next ones are put off too. So no pause between them is shorter than planned by more than 5 ms. More than 10 ms (`late_ms` under `recorder`) are told at the end of the recording and in its details. `_estim.csv` has the true times in any case.
 - **What was given** is read back from the stimulator, not taken from the plan. *Given* counts the pulses, and `S1-T350012_LFP_estim.csv` lists them.
-- **It is watched:** a pulse that is missing, too many or at another time ends all current. If the electrode needs more voltage than the headstage has, the current is lower than set, and the recording says in how many pulses.
+- **It is watched:** a pulse that is missing, too many or at another time ends all current. What the headstage plays in one go (a burst, or a train of up to 256 single pulses) begins with the edge of its trigger, so no second one follows, even if the computer stands still. If the electrode needs more voltage than the headstage has, the current is lower than set, and the recording says in how many pulses.
 - If the part of the program that reads the board dies while something is armed, the board is opened again at once, which ends any current.
 - The electrode that gives current does not record well meanwhile, and electrodes near it see the pulses, too.
 
