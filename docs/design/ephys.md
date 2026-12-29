@@ -273,7 +273,7 @@ Shreyas, 2026-12-24: for DBS and patch clamp, controlled like the stage of the t
 
 ### Two senders
 
-The hand control has its own way into the control box, and every message of the serial line has a checksum. So the two cannot garble each other, as they can on the shared line of the MCM5000. They can still move it at the same time: a movement that pyRIS did not order during a way ends the way and leaves it to the hand control. Whether the hand control works while the PC is connected is not known (to-do lists), so the connection is given back with *Leave to the hand*.
+The hand control has its own way into the control box, and every message of the serial line has a checksum. So the two cannot garble each other. They can still move it at the same time: a movement that pyRIS did not order during a way ends the way and leaves it to the hand control. Whether the hand control works while the PC is connected is not known (to-do lists), so the connection is given back with *Leave to the hand*.
 
 ### Small steps
 

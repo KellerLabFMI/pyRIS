@@ -15,7 +15,7 @@ Move the microscope, keep places, find them again on another day, and record at 
 
 ## Allow pyRIS to move the stage
 
-> **At first the padlock is closed: pyRIS cannot move the stage.** Many stages also have a control box. If box and computer send at the same time, they can garble each other's commands, and the objective may go where nobody wants it.
+> **At first the padlock is closed: pyRIS cannot move the stage.** Many stages also have a control box, which can move them too. What a stage does if box and computer send at the same time is often not known, as with the MCM5000, and the objective may go where nobody wants it.
 
 While it is locked, nothing in pyRIS moves the stage. A real stage is not even connected, so its position is not shown.
 
