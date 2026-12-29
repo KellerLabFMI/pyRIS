@@ -230,7 +230,7 @@ def pack_answers(folder, out, games=None, rests=helpers.recording, say=lambda wo
                 images += bool(e.by)
             told[game] = {"title": quest.title if quest else "", "images": images, "network": "", "code": by_code}
             if quest is not None:
-                _put(z, f"{own.FOLDER}/{game}/{own.ABOUT}", own.as_text(replace(quest, images=LEFT_OUT, files="*")).encode(), time.time())
+                _put(z, f"{own.FOLDER}/{game}/{own.ABOUT}", own.as_text(replace(quest, images=LEFT_OUT, files="*", even=quest.both_sides)).encode(), time.time())
                 if by_code:
                     _put(z, f"{own.FOLDER}/{game}/{own.CODE}", quest.code, time.time())
         if not told:

@@ -358,9 +358,10 @@ All networks on a computer are in the folder `models` of pyRIS. Copy a network t
 |---|---|
 | `spines/`, `cells/` | networks of your own, used as long as the shared folder has none for this game. If there are several `.onnx` files, the last by name counts, so name them by date, as the training does (`2026-12-25_083200.onnx`). Folders in there are not looked at |
 | `behaviour/` | those of the [behaviour camera](behaviour-camera.md#networks-that-come-with-pyris), to choose from in its window: two come with pyRIS, and those that were trained with clicked images are put there |
+| `widefield/` | the network that places the [ready-made grid over the cortex](widefield.md#auto-rois). It comes with pyRIS |
 | `from_quests/` | copies of the newest ones in the shared folder. pyRIS makes and deletes them, so put nothing there |
 
-Git leaves out all but the two that come with pyRIS: networks of the lab do not belong into this repository.
+Git leaves out all but the three that come with pyRIS: networks of the lab do not belong into this repository.
 
 ## Quests of your own
 
@@ -371,7 +372,7 @@ Git leaves out all but the two that come with pyRIS: networks of the lab do not 
 | **Choose an answer**: one of 2 to 9 for the whole image, with the keys 1 to 9 | sits, runs, grooms | a small network that already knows photos (ResNet-18) |
 | **Place points** | lever, right paw | DeepLabCut |
 | **Outline objects** | nuclei in slices | Cellpose, beginning from the network for cells |
-| **Place a template** | a grid of ROIs on widefield images | a small network that finds where the template lies (ResNet-18) |
+| **Place a template** | a grid of ROIs on widefield images | two small networks that find where the template lies (ResNet-18). They have to agree, else pyRIS says that it is not sure |
 
 - **The images** come from a folder: `.png`, `.jpg` and `.tif` images, or videos (`.avi`, `.mp4`, `.mov`, `.mkv`, `.eye`), up to three folders deep. Or from the behaviour cameras of all
   setups, as in *Say cheese*. Or from [the widefield recordings](#widefield-recordings). They are only read. All computers have to reach the folder, so give it as a path on the server.

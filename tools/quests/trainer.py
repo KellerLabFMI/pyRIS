@@ -77,6 +77,8 @@ def train_here(game: str, place: Path) -> int:
             code = own.load(quest)
         elif kind == "choice":
             more["choices"] = quest.choices
+        elif kind == "place":
+            more["even"] = quest.both_sides
     if code is not None:
         train = code.train
         (place / "new").mkdir(exist_ok=True)

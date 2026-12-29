@@ -1,7 +1,11 @@
 """Networks that say where a template of ROIs lies on an image: what a quest of the kind "Place a template" has taught (template.py, tools/quests/train_place.py).
 
-The network does not look for each ROI. It finds four points that every template has (template.ANCHORS), and the template is laid so that it fits them best: only
-moved, turned, made larger or smaller, and mirrored. So a grid stays a grid. How far the four points are from such a place says whether they are to be believed.
+The network does not look for each ROI. It finds 25 points that every template has (template.POINTS), and the template is laid so that it fits them best: only
+moved, turned, made larger or smaller, and mirrored. So a grid stays a grid, and a few points that are wrong do not matter. How far the points are from such a place says
+whether they are to be believed.
+
+One file has several networks that have learned from the same answers, but not in the same way. Each one lays the template, and the mean is taken. Now and then a network turns
+a template back to front on a mouse that it has never seen. Two do not do that on the same image, so they have to agree, or nothing is said.
 """
 
 from __future__ import annotations
@@ -15,14 +19,17 @@ from . import choice, template
 
 SIZE, AROUND = 192, 32  # pixels of the longer side of an image as the network gets it, and of the black around it: the template may reach beyond the image
 WHOLE = SIZE + 2 * AROUND
-MOST_OFF = 0.12  # units of the template: 6 % of its longer side. If the four points fit it no better, nothing is said
+MOST_OFF = 0.12  # units of the template: 6 % of its longer side. If the points fit it no better, or the networks are further apart, nothing is said
 LARGER = 1.5  # than the largest, or smaller than the smallest place that people have given: then neither
+
+
+POINTS = " ".join(f"{z.real:g},{z.imag:g}" for z in template.POINTS)  # as it stands in the file of a network: it can only be read with the points that it has learned
 
 
 @dataclass(frozen=True)
 class Found:
     placed: np.ndarray  # see template.py
-    off: float  # units of the template: how far the four points are from it
+    off: float  # units of the template: how far the points are from it, or the networks from each other, whichever is more
     good: bool
 
 
@@ -51,6 +58,13 @@ def from_network(points, shape) -> np.ndarray:
     return p[..., 0] + 1j * p[..., 1]
 
 
+def laid(points: np.ndarray, shape) -> tuple[np.ndarray, float]:
+    """(placed, off) as in Found, from what the networks say."""
+    each = [template.fitted(from_network(p[:, :2], shape), sure=p[:, 2]) for p in np.asarray(points, float)]
+    placed, most = template.together([p for p, _ in each])
+    return placed, max(most, *(off for _, off in each))
+
+
 class Network:
     def __init__(self, path, threads: int = 1):
         try:
@@ -65,16 +79,18 @@ class Network:
             self.sizes = tuple(float(v) for v in about["template_sizes"].split())  # |a| for an image whose longer side is 1: the smallest and the largest that people gave
             if len(self.sizes) != 2:
                 raise ValueError("template_sizes")
+            if about.get("template_points") != POINTS:
+                raise ValueError("it does not find the points that this version of pyRIS asks for. Train it again")
         except Exception as error:
             raise RuntimeError(f"{Path(path).name} is no network that places a template: {error}") from None
 
     def points(self, ready: np.ndarray) -> np.ndarray:
-        """[4, (x, y)] as to_network() gives them, of an image that prepared() has given."""
+        """[network, point, (x, y, how sure)], the places as to_network() gives them, of an image that prepared() has given."""
         return self._session.run(None, {"image": ready[None, None]})[0][0]
 
     def of_prepared(self, ready: np.ndarray, shape) -> Found:
         """shape: of the image itself."""
-        placed, off = template.fitted(from_network(self.points(ready), shape))
+        placed, off = laid(self.points(ready), shape)
         size = float(np.hypot(*placed[:2])) / max(shape)
         return Found(placed, off, bool(np.isfinite(placed).all() and off <= MOST_OFF and self.sizes[0] / LARGER <= size <= self.sizes[1] * LARGER))
 

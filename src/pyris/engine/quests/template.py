@@ -33,7 +33,10 @@ MOST_MARKS = 20
 LARGEST_DRAWING = 2 ** 24  # bytes
 ENDINGS = (".svg", ".yaml", ".csv", ".mat", ".roi", ".zip", ".tif", ".tiff", ".png")
 ROUND = 24  # corners of a circle or an ellipse
-ANCHORS = np.array([-0.5 - 0.5j, 0.5 - 0.5j, 0.5 + 0.5j, -0.5 + 0.5j])  # points of each template, by which two places of it are compared, and which the network finds
+ANCHORS = np.array([-0.5 - 0.5j, 0.5 - 0.5j, 0.5 + 0.5j, -0.5 + 0.5j])  # points of each template, by which two places of it are compared
+POINTS = np.array([complex(x, y) for y in (-0.44, -0.22, 0, 0.22, 0.44) for x in (-0.36, -0.18, 0, 0.18, 0.36)])  # those that a network finds: well inside, so they are on the image
+OFF = 0.05  # units. A point that is this far from where the others say counts half
+SAME = 0.03  # units: so near is a ROI to the mirror image of another one, if both sides are the same
 FITS = 0.8  # of the image, before anybody has placed it
 
 
@@ -56,6 +59,11 @@ class Template:
     def half(self) -> tuple[float, float]:
         """Of its width and of its height."""
         return _half(self)
+
+    @property
+    def even(self) -> bool:
+        """Its left side is the mirror image of its right one, so whether it was mirrored says nothing."""
+        return _even(self)
 
     def points(self) -> tuple[np.ndarray, np.ndarray]:
         """(all corners as complex numbers, the number of its ROI for each of them)"""
@@ -88,6 +96,17 @@ def _points(t: Template) -> tuple[np.ndarray, np.ndarray]:
 def _half(t: Template) -> tuple[float, float]:
     z = _points(t)[0]
     return float(np.abs(z.real).max()), float(np.abs(z.imag).max())
+
+
+@lru_cache(maxsize=8)
+def _even(t: Template) -> bool:
+    z, of = _points(t)
+    n = np.bincount(of)
+    middle = (np.bincount(of, z.real) + 1j * np.bincount(of, z.imag)) / n
+    size = np.sqrt(np.bincount(of, np.abs(z - middle[of]) ** 2) / n)
+    way = np.abs(-middle.conj()[:, None] - middle[None])
+    other = way.argmin(1)
+    return bool(way.min(1).max() < SAME and np.abs(size - size[other]).max() < SAME)
 
 
 # ------------------------------------------------------------------ where it lies
@@ -131,17 +150,32 @@ def in_words(placed) -> str:
     return f"turned by {angle:+.0f}°" + (", mirrored" if placed[4] else "")
 
 
-def fitted(points) -> tuple[np.ndarray, float]:
-    """(placed, how far the points are from it, in units of the template) for the ANCHORS found in an image: complex numbers. It is only moved, turned, made larger
-    and, if the points say so, mirrored."""
+def fitted(points, of=POINTS, sure=None) -> tuple[np.ndarray, float]:
+    """(placed, how far the points are from it, in units of the template) for these points of the template, found in an image: complex numbers. It is only moved,
+    turned, made larger and, if the points say so, mirrored. sure: how much each one counts. One that does not fit to the others counts less and less."""
     w, found = np.asarray(points, complex), []
+    sure = np.ones(len(w)) if sure is None else np.asarray(sure, float)
     for flip in (False, True):
-        z = -ANCHORS.conj() if flip else ANCHORS
-        a = np.vdot(z - z.mean(), w - w.mean()) / np.vdot(z, z).real
-        b = w.mean() - a * z.mean()
-        found.append((float(np.sqrt(np.mean(np.abs(a * z + b - w) ** 2))), np.array([a.real, a.imag, b.real, b.imag, flip])))
-    away, placed = min(found, key=lambda f: f[0])
-    return placed, away / max(float(np.hypot(*placed[:2])), 1e-9)
+        z = -np.conj(of) if flip else np.asarray(of)
+        counts = sure
+        for _ in range(12):
+            all_ = max(counts.sum(), 1e-12)
+            mz, mw = (counts * z).sum() / all_, (counts * w).sum() / all_
+            a = (counts * (z - mz).conj() * (w - mw)).sum() / max((counts * np.abs(z - mz) ** 2).sum(), 1e-12)
+            b = mw - a * mz
+            away = np.abs(a * z + b - w) / max(abs(a), 1e-9)
+            counts = sure / (1 + (away / OFF) ** 2)
+        off = float(np.sqrt((sure * np.minimum(away, 0.5) ** 2).sum() / max(sure.sum(), 1e-12)))  # beyond that it is only wrong
+        found.append((off, np.array([a.real, a.imag, b.real, b.imag, flip])))
+    off, placed = min(found, key=lambda f: f[0])
+    return placed, off
+
+
+def together(places) -> tuple[np.ndarray, float]:
+    """(their mean, how far the two that differ most are apart, in units of the template)"""
+    places = [np.asarray(p, float) for p in places]
+    most = max((apart(p, q) for i, p in enumerate(places) for q in places[:i]), default=0.0)
+    return (np.mean(places, 0) if len({p[4] for p in places}) == 1 else places[0]), most
 
 
 def apart(one, other) -> float:

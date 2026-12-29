@@ -59,6 +59,7 @@ class Quest:
     object: str = "object"  # cells: what one is called
     size_px: float = 0.0  # cells: how large one is about, in pixels of the image. 0: not known
     px_um: float = 0.0  # place: how large a pixel of the images is on the brain, so that the template begins at its real size. 0: not known
+    even: bool = False  # place: both sides of the template are the same. Only asked where the template itself is not (parcel.py)
     images: str = ""  # a folder, CAMERAS or WIDEFIELD
     files: str = "*"  # which files in it, if the code has images()
     code: bytes = b""  # of quest.py
@@ -76,6 +77,10 @@ class Quest:
     @property
     def rois(self) -> template.Template | None:
         return template.from_bytes(self.template) if self.template else None
+
+    @property
+    def both_sides(self) -> bool:
+        return self.rois.even if self.template else self.even
 
     @property
     def about(self) -> str:
@@ -141,7 +146,7 @@ def from_text(game: str, text: str, code: bytes = b"", rois: bytes = b"") -> Que
     except (TypeError, ValueError):
         raise ValueError("size_px is a number of pixels, and px_um one of µm") from None
     texts = {k: str(got[k]) for k in ("title", "question", "help", "object", "images", "files") if got.get(k) is not None}
-    q = checked(Quest(game, **{"title": "", **texts}, choices=_texts(got.get("choices")), points=_texts(got.get("points")), size_px=size, px_um=px, code=code, template=rois))
+    q = checked(Quest(game, **{"title": "", **texts}, choices=_texts(got.get("choices")), points=_texts(got.get("points")), size_px=size, px_um=px, even=got.get("even") is True, code=code, template=rois))
     if code:
         functions(code)
     if rois:
@@ -164,6 +169,8 @@ def as_text(q: Quest) -> str:
         out += ["# What one of them is called, and how large it is about, in pixels of the image. 0: not known", line("object", q.object), line("size_px", q.size_px), ""]
     if q.kind == "place":
         out += ["# How many µm a pixel of the images is, so that the template begins at its real size. 0: not known", line("px_um", q.px_um), ""]
+        if q.even:
+            out += ["# Both sides of the template are the same", line("even", True), ""]
     out += [f"# A folder with images (.png, .jpg, .tif) or videos, or widefield recordings (.wid), three levels deep; or: {CAMERAS}; or: {WIDEFIELD}", line("images", q.images), "",
             f"# Only if {CODE} has the function images(): which files it gets, for example \"*.npy\"", line("files", q.files), ""]
     return "\n".join(out)

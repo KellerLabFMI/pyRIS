@@ -181,6 +181,24 @@ def test_not_sure_nothing_moves(lab, opened):
     assert "not sure" in w.status._label.text() and np.allclose(w.lies, w.choice.start((200, 240)))
 
 
+def test_the_network_that_comes_with_pyris(monkeypatch, lab, opened):
+    """The ready-made grid is placed without a quest. A quest with the same ROIs uses it too, until there is a network of its own."""
+    shared = lab[0]
+    file = networks.MODELS / "widefield" / "cortex_grid.onnx"
+    file.parent.mkdir()
+    file.write_bytes(b"network")
+    grid = template.read(recipe.REPO_ROOT / recipe.FOLDER / "cortex_grid.yaml")
+    own.write(shared, own.Quest("place-same", "The same grid", images=own.WIDEFIELD, template=template.to_bytes(grid)), new=True)
+    same = next(c for c in auto_rois.of_lab(shared) if c.quest.game == "place-same")
+    assert same.trained and same.network == file and auto_rois.find(np.zeros((200, 240)), same, shared).good
+    other = next(c for c in auto_rois.of_lab(shared) if c.quest.game == "place-map")
+    assert other.trained and other.network is None
+    monkeypatch.setattr(sources, "shared_folder", lambda: (None, False))
+    w = ready(opened)
+    assert "818" in w.choice.title and [c.trained for c in w._choices()].count(True) == 1
+    assert "Placed by the network" in w.status._label.text() and np.allclose(w.lies, TRUE + auto_rois.CORNER)
+
+
 @pytest.mark.parametrize("trained", (True, False))
 def test_electrodes_come_first(monkeypatch, lab, opened, trained):
     from pyris.engine.quests import electrodes
