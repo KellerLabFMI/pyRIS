@@ -60,6 +60,9 @@ class MouseMap(StageMap):
         raise RuntimeError("The origin of a subject is set with its image: MousePlaces.set_origin")
 
     def set_calibration(self, px_per_um, rotation: float) -> None:
+        for p in self.locations:  # images from before it was calibrated: without the size of their pixels no other setup could compare them
+            if p.kept.get("rig") == self.owner.rig and p.kept.get("reference") and not p.kept.get("px_per_um"):
+                p.kept["px_per_um"] = np.asarray(px_per_um, float).tolist()
         super().set_calibration(px_per_um, rotation)
         self.owner.calibrated()
 
@@ -433,6 +436,9 @@ class MousePlaces:
         if k.get("rig") != self.rig and k.get("px_per_um") and own:
             factor = np.array(pixel_um(k["px_per_um"])) / pixel_um(own)
             return rescaled(out, factor, full)
+        if k.get("rig") and k["rig"] != self.rig and not k.get("px_per_um"):
+            out["not_comparable"] = (f"{place.name} was saved on {k['rig']} before that was calibrated, so the size of its pixels is not known. "
+                                     "Find it by eye, then press Here it is")
         if out["full"] != full:
             raise ValueError(f"{place.name} was saved with a field of {out['full'][0]} x {out['full'][1]} pixels, this setup has "
                              f"{full[0]} x {full[1]}" + ("" if own else ": first press Calibrate") + ".")

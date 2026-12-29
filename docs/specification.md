@@ -1744,6 +1744,8 @@ at every start, so that no mouse is taken over from the last user.
   *Set origin* asks in this state whether this is the old origin (all places move with it) or a new one (the list begins again).
 - *Another setup*: ways are converted with the calibrations of both (`between`), images are scaled to its pixels (`rescaled`). So it has to be
   calibrated first. This assumes that no setup shows the tissue as a mirror image of the other. Power and gain are not taken over.
+  An image saved before its own setup was calibrated has pixels of unknown size: it is shown, for finding the place by eye, but *Measure shift* refuses it.
+  It gets the size as soon as its setup is calibrated with this subject.
 - *Images*: a place is saved with an image of its own (`placeimage.py`), so Live has to run. Not the one on screen: that is a running average, which shows the
   place before for a while after a move. The frames are taken after the stage came to rest, at least a quarter of a second of them or as many as the
   average has, and the stage has to be at the same place after the last one. The engine refuses images that were taken elsewhere.
