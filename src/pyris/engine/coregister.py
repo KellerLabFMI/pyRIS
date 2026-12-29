@@ -24,7 +24,6 @@ import numpy as np
 from . import brainalign
 from .brainalign import Shot, Stopped
 from .config import REPO_ROOT
-from .quests.template import is_place
 from .savefile import read_bytes, write_text
 from .twophoton.register import _at, _blur, _inside
 
@@ -308,6 +307,7 @@ def file_of(records, base: str) -> Path:
 
 def _channels(got) -> tuple[str, dict[str, np.ndarray]]:
     out = {str(name): np.array([float(v) for v in one["placed"]]) for name, one in got["channels"].items()}
+    from .quests.template import is_place  # not above: every window that has the data viewer would load it
     if not all(is_place(p) for p in out.values()):
         raise ValueError("it is damaged")
     return str(got["first"]), out
