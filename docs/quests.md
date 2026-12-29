@@ -371,7 +371,7 @@ Git leaves out all but the two that come with pyRIS: networks of the lab do not 
 | **Choose an answer**: one of 2 to 9 for the whole image, with the keys 1 to 9 | sits, runs, grooms | a small network that already knows photos (ResNet-18) |
 | **Place points** | lever, right paw | DeepLabCut |
 | **Outline objects** | nuclei in slices | Cellpose, beginning from the network for cells |
-| **Place a template** | a grid of ROIs on widefield images | a small network that finds where the template lies (ResNet-18) |
+| **Place a template** | a grid of ROIs on widefield images | two small networks that find where the template lies (ResNet-18). They have to agree, else pyRIS says that it is not sure |
 
 - **The images** come from a folder: `.png`, `.jpg` and `.tif` images, or videos (`.avi`, `.mp4`, `.mov`, `.mkv`, `.eye`), up to three folders deep. Or from the behaviour cameras of all
   setups, as in *Say cheese*. Or from [the widefield recordings](#widefield-recordings). They are only read. All computers have to reach the folder, so give it as a path on the server.

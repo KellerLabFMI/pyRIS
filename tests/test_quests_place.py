@@ -57,13 +57,42 @@ def test_moves_and_turns():
 
 
 @pytest.mark.parametrize("flip", [0, 1])
-def test_four_points_say_where_it_lies(flip):
+def test_points_say_where_it_lies(flip):
     placed = np.array([40, 12, 100, 80, flip], float)
-    found, off = template.fitted(template.on_image(template.ANCHORS, placed))
+    there = template.on_image(template.POINTS, placed)
+    found, off = template.fitted(there)
     assert found == pytest.approx(placed) and off < 1e-9
-    rng = np.random.default_rng(0)
-    near, off = template.fitted(template.on_image(template.ANCHORS, placed) + rng.normal(0, 1, 4) + 1j * rng.normal(0, 1, 4))
-    assert template.apart(near, placed) < 0.08 and 0 < off < 0.08
+    rng, n = np.random.default_rng(0), len(there)
+    near, off = template.fitted(there + rng.normal(0, 1, n) + 1j * rng.normal(0, 1, n))
+    assert template.apart(near, placed) < 0.04 and 0 < off < 0.08
+    there[:5] += 60  # some are wrong: they are left aside, but it is said that they do not fit
+    found, off = template.fitted(there)
+    assert template.apart(found, placed) < 0.01 and off > placing.MOST_OFF
+    assert template.fitted(there, sure=np.r_[np.zeros(5), np.ones(n - 5)])[1] < 1e-9
+
+
+def said(*places, sure=1.0):
+    """As networks say it that lay the template there, on an image of 200 x 300."""
+    return np.stack([np.c_[placing.to_network(template.on_image(template.POINTS, p), (200, 300)), np.full(len(template.POINTS), sure)] for p in places])
+
+
+def test_the_networks_have_to_agree():
+    placed = np.array([80, 5, 150, 100, 0], float)
+    near, round_ = template.moved(placed, 4, 0), template.turned(placed, 180)
+    found, off = placing.laid(said(placed, near), (200, 300))
+    assert found == pytest.approx(template.moved(placed, 2, 0), abs=1e-2) and off == pytest.approx(4 / np.hypot(80, 5), abs=1e-3) and off < placing.MOST_OFF
+    assert placing.laid(said(placed, round_), (200, 300))[1] > 1  # one has it back to front
+    assert placing.laid(said(placed, template.mirrored(placed)), (200, 300))[1] > placing.MOST_OFF
+
+
+def test_whether_both_sides_are_the_same(grid, tmp_path):
+    from pyris.engine.config import REPO_ROOT
+    folder = REPO_ROOT / "roi_templates"
+    assert template.read(folder / "cortex_grid.yaml").even and not grid.even
+    q = quest(tmp_path, template.read(folder / "round_window.yaml"))
+    assert q.both_sides and not q.even and "even" not in own.as_text(q)
+    away = own.from_text(q.game, own.as_text(replace(q, even=q.both_sides)))  # as in a zip, without the template
+    assert away.both_sides and away.rois is None and not own.from_text(q.game, own.as_text(quest(tmp_path, grid))).both_sides
 
 
 def test_places_of_the_network_and_back():
