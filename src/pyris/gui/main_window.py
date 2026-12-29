@@ -42,12 +42,12 @@ from .sensory_page import SensoryPage
 from .session_page import MouseField, SessionPage, details_on
 from .device_menu import DeviceMenu
 from .settings_page import SettingsPage, default_sections
-from .quests.place import QuestsPlace
+from .quests.place import Finished, QuestsPlace
 from .stim_trace import StimStrip, StimSwitch
 from .triggers import share
 from labstyle import SIZE, plot_pen
 
-from . import pages_part, shared_part, theme
+from . import lab_lock, pages_part, shared_part, theme
 from .reset_view import ResetView
 
 CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "single": "Single channel",
@@ -216,7 +216,7 @@ class MainWindow(BaseWindow):
         self.stim = self.ephys.stim_page({"opto": opto})
         self.stim.parts_made.connect(self.detach.restore)
         self.auxrec, self.behaviour = AuxRecPage(self), BehaviourPage(self)
-        self.sensory, self.quests = SensoryPage(self, self.stim, self.auxrec.guest), QuestsPlace(self)
+        self.sensory, self.quests, self.finished = SensoryPage(self, self.stim, self.auxrec.guest), QuestsPlace(self), Finished(engine)
         self.vr = self.sensory.vr
         for w in (self.ephys, self.auxrec, self.behaviour, self.stim, self.sensory, self.playback, self.quests):
             self.pages.addWidget(w)
@@ -597,6 +597,9 @@ class MainWindow(BaseWindow):
         self.folder.setToolTip(self._save_folder_tip(raw_ending(self.cfg, ".wid"), ".wii"))
         v.addLayout(theme.side_by_side((theme.label("Save folder"), 1), (self.split_folders, 0)))
         v.addLayout(folder_row(self.folder))
+        if lab_lock.folder(self.cfg, self.folder):
+            self.split_folders.setChecked(False)
+            self.split_folders.hide()
         self.folder_watch = FolderWatch()
         self.folder_free = theme.Status(short=True)  # when every camera uses this folder
         v.addWidget(self.folder_free)
@@ -1085,6 +1088,8 @@ class MainWindow(BaseWindow):
             self._folders_changed()
 
     def _folders_changed(self):
+        if self.folder.isReadOnly():
+            return
         self.cfg["save_folder"] = self.folder.text()
         split = self.split_folders.isChecked()
         self.cfg["camera_folders"] = [e.text().strip() if split else "" for e in self.cam_folders]
@@ -1195,6 +1200,7 @@ class MainWindow(BaseWindow):
     def _tick(self):
         before = self.engine.state
         self.engine.poll()
+        self.finished.look()
         state = self.engine.state
         # The light path is refreshed only when the configuration changes: acquisition starts or
         # stops, or a light source or shutter is switched by hand. Never per frame.

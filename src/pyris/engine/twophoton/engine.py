@@ -23,7 +23,7 @@ from dataclasses import replace
 from pathlib import Path, PureWindowsPath
 from types import SimpleNamespace
 
-from .. import journal, lightpath, stackid
+from .. import enforced, journal, lightpath, stackid
 from ... import drivers
 from ..confocal.pinhole import OUT
 from ..config import check_save_folder, on_aux, plays_opto, resolve_path, rig_name, save_overrides, save_session
@@ -576,6 +576,7 @@ class TwoPhotonEngine(StartsUp):
         wrong = flicker.problem(times, self.cfg)
         if wrong:
             raise ValueError(wrong)
+        enforced.allow(self.cfg, {"flicker": {"timing_us": times}})
         self.cfg["flicker"]["timing_us"] = times
         waiting = self.cfg.get("_pending") or {}
         if "flicker" in waiting:  # lines that were changed in Settings and wait for a restart
@@ -1383,10 +1384,11 @@ class TwoPhotonEngine(StartsUp):
                 place = {**place, "first_stack_id": place["first_stack_id"] or names["stack"]}
             job = self._begin(scan, "record", plan=plan, cfg=cfg, channels=saved, notes=notes, parts=[], started=time.time(), changes=[], pulses=plan.pulses,
                               opto_plan=copy.deepcopy(self.opto_plan if opto is None else opto), place=place, led=led, given=stack is not None, reserve=None, units=0, wanted=None,
-                              session=dict(self.session), at_start=self._settings_now(), segments_done=0, rounds_at=[], writing=threading.Lock())
+                              session=dict(self.session), at_start=self._settings_now(), segments_done=0, rounds_at=[], writing=threading.Lock(),
+                              restarts=self.restarts(cfg, plan) and bool(saved) and led is None)
             job["saved_later"] = SavedLater(lambda part: self._save_part(job, part, ended=False), lambda text: self._msg(text, "WARN"))
             part = self._add_part(job, names)
-            start = {"run": job["run"], "plan": scan, "pulses": plan.pulses, "rounds": plan.rounds, "sizes": [n * scan.layers for n in plan.files],
+            start = {"run": job["run"], "plan": scan, "pulses": plan.pulses, "rounds": plan.rounds, "sizes": [n * scan.layers for n in plan.files], "restarts": job["restarts"],
                      "timing": self._timing(), "details": self._wants_details(job),
                      "line_offset": self.cfg["acquisition"]["line_offset"], "part": self._part_spec(job, part),
                      "display": self._display(True, **self._traced(scan))}
@@ -1563,6 +1565,12 @@ class TwoPhotonEngine(StartsUp):
             return False
         return True
 
+    def restarts(self, cfg, plan) -> bool:
+        """Is each file of this recording a scan of its own, so that the auxiliary recorder makes a file for each (scanner.restart_for_each_file)? Not a
+        z series, and not with pulses or lifetimes, which are counted from the start of the scan."""
+        return bool(cfg["scanner"]["restart_for_each_file"] and not plan.uses_z and len(plan.files) > 1 and plan.pulses is None
+                    and not (self.flim and self.flim.record and self.flim.connected))
+
     def _add_part(self, job, names) -> dict:
         i, files = len(job["parts"]), job["plan"].files
         part = {"index": i, "unit": job["units"], "names": names, "first": sum(files[:i]), "rounds": files[i], "started": 0.0, "saved": False,
@@ -1626,7 +1634,7 @@ class TwoPhotonEngine(StartsUp):
                 rounds = job["plan"].segments[0].rounds
                 values.update({"FPGA.framesperzstep": rounds, "FPGA.framesperlayer": rounds * scan.layers})
             values.update(block)
-            ini.append({"path": str(path), "values": values, "time_now": job["plan"].uses_z})
+            ini.append({"path": str(path), "values": values, "time_now": job["plan"].uses_z or job["restarts"] and part["index"] > 0})
         a, b, _ = self._reference_of(job["plan"], part)
         return {"index": part["index"], "unit": part["unit"], "frames": part["rounds"] * scan.layers, "mean_of": (a * scan.layers, b * scan.layers), "bin": [str(p) for p in names["bin"]],
                 "lost_file": str(self._lost_file(names)), "records": str(names["records"]),
@@ -1704,7 +1712,7 @@ class TwoPhotonEngine(StartsUp):
             job["reserve"] = job["wanted"] = None
             part = self._add_part(job, r["names"])
             self.commands.put(("part", self._part_spec(job, part)))
-            if not job["led"]:
+            if not job["led"] and not job["restarts"]:  # else once the shutter is closed: see "between"
                 numbers = [p["names"]["stack"] for p in job["parts"]]
                 threading.Thread(target=self._tell_auxiliary, args=(job["cfg"], job["parts"][0]["names"]["base"], numbers),
                                  name="tell the stack IDs", daemon=True).start()
@@ -1816,7 +1824,8 @@ class TwoPhotonEngine(StartsUp):
             "started": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(part["started"] or job["started"])),
             "duration_s": round(part["rounds"] / scan.rate_hz, 6), "frames_per_channel": part["rounds"],
             "recording": {"file": part["index"] + 1, "of": len(plan.files), "first_stack_id": job["parts"][0]["names"]["stack"],
-                          "first_frame": part["first"], "frames_per_channel": plan.rounds},
+                          "first_frame": part["first"], "frames_per_channel": plan.rounds, "scan_of_its_own": job["restarts"],
+                          "dark_at_start": part.get("dark", 0)},  # frames that began before the shutter was open
             "fpga": self._fpga(cfg),
             "location": job["place"],  # one of several, see tour.py
             "acquisition": plan.kind, "scan": {**scan.to_dict(), "line_offset": cfg["acquisition"]["line_offset"]}, "um_per_px": self.finder.um_per_px() or cfg["scan"]["um_per_px"],
@@ -2041,6 +2050,9 @@ class TwoPhotonEngine(StartsUp):
             self._msg(text, "ERROR")
         elif kind == "display_failed":
             self._msg(f"The live images and traces stopped, the scan goes on: {data}", "ERROR")
+        elif kind == "display_paused":
+            journal.write("TIME", f"Live images and traces paused for {data['seconds']:.1f} s: up to {data['unread']} frames waited to be read and "
+                                  f"{data['unwritten']} to be written")
         elif kind == "part_started" and job is not None:
             part = job["parts"][data["index"]]
             part["started"] = time.time()
@@ -2051,6 +2063,13 @@ class TwoPhotonEngine(StartsUp):
                 self._msg(f"Recording goes on in {part['names']['base']} (file {part['index'] + 1} of {len(job['plan'].files)})")
                 if len(job["parts"]) < len(job["plan"].files):
                     self._reserve_next(job)
+        elif kind == "between" and job is not None and data["run"] == job["run"]:
+            names = next(p["names"] for p in job["parts"] if p["unit"] == data["unit"])  # for those who record along a recording of its own
+            threading.Thread(target=self._tell_auxiliary, args=(job["cfg"], names["base"], [names["stack"]]), name="tell the stack ID", daemon=True).start()
+        elif kind == "light" and job is not None and data["run"] == job["run"]:
+            for part in job.get("parts", []):
+                if part["unit"] == data["unit"]:
+                    part["dark"] = data["dark"]
         elif kind == "frame_details" and job is not None:
             details = self._details_of(job, job["parts"][data["index"]])
             for note in data["notes"]:
@@ -2080,6 +2099,8 @@ class TwoPhotonEngine(StartsUp):
                 self._end_after(job, part, f"{data['lost']} frames were lost ({lost:.2g} %, limit {limit:g} %)")
         elif kind == "run_done" and job is not None and data["run"] == job["run"]:
             job["ended"] = data
+            if job["kind"] == "record":
+                journal.write("TIME", f"Recording: at most {data['max_unread']} frames waited to be read and {data['max_waiting']} to be written")
             if job["kind"] != "record" or data["error"] or data["saved"] < job["plan"].rounds * job["scan"].layers:
                 job["stop"].set()  # else the thread of a z series still has to take note of its last depth
 

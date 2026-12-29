@@ -27,7 +27,7 @@ from pyris import drivers, rigs
 from pyris.drivers.detector.ni_pmt import NiPmt
 from pyris.drivers.digitizer.iris_fpga import IrisFpga
 from pyris.drivers.scanner.ni_resonant import NiResonant
-from pyris.engine.config import REPO_ROOT, load_config
+from pyris.engine.config import REPO_ROOT, load_config, shipped
 from pyris.engine.files import write_png16
 from pyris.engine.twophoton.devices import do_all
 from pyris.engine.twophoton.scan import line_shift, make_plan
@@ -147,7 +147,7 @@ def main(args=None) -> int:
     a.add_argument("--folder", type=Path, default=REPO_ROOT / "data" / "image_test")
     a = a.parse_args(args)
     file = Path(a.rig) if a.rig.endswith(".yaml") else rigs.RIG_FOLDER / a.rig / "rig.yaml"
-    if not file.exists():  # load_config would take its default values
+    if not shipped(file).exists():  # load_config would take its default values
         raise SystemExit(f"There is no {file}.")
     cfg, a.rig = load_config(file), file.parent.name
     for kind in ("digitizer", "detector"):

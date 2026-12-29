@@ -7,7 +7,7 @@ a 637 nm opto laser. It records 750 x 400 pixels in 2 channels at 60 Hz (this ne
 
 > **Not yet run on a microscope.** The drivers were written from the published version (2020) of the present LabVIEW program and
 > tested against stand-ins. Both setups have `ready: false`, so they run simulated until the points in the to-do lists of
-> [rig2-2p](../rigs/rig2-2p/TODO.md) and [rig4-2p](../rigs/rig4-2p/TODO.md) are checked.
+> [rig2-2p](../keller-lab-setups/rigs/rig2-2p/TODO.md) and [rig4-2p](../keller-lab-setups/rigs/rig4-2p/TODO.md) are checked.
 
 What all windows share (top bar, contrast, profiles, data viewer, settings) is described in [The window](window.md). The files are
 described in [Files](files.md#two-photon).
@@ -208,7 +208,7 @@ has to be measured anew, and pyRIS says so.
 - **Channels:** PMT 1 is ch525, PMT 2 is ch610. This is also how the file names end. Change both names in Settings, *Detectors*;
   they apply after a restart.
 - **Imaging laser:** wavelength, shutter and power. The power is set with a half-wave plate on a rotation stage, or a Pockels cell.
-- **PMTs:** gain and on/off for each.
+- **PMTs:** gain for each. One press switches all PMTs on or off whose channels are recorded; one without its tick at *Record* is switched alone.
 - **Opto laser:** its power.
 - A button is green while its PMT, laser shutter or opto laser is on.
 - Too much power or gain is refused, not reduced.

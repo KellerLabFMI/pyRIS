@@ -28,18 +28,18 @@ def setup(monkeypatch):
 def test_every_computer_of_a_setup_is_listed_by_its_name():
     found = rigs.rigs()
     main = Places(load_config(found["rig4-2p"].path), "imaging")
-    assert [(words, value) for words, value, _ in main.choices("aux")][:2] == [("Main (this one)", "imaging"), ("Listener 1", "aux")]
+    assert [(words, value) for words, value, _ in main.choices("aux")][:2] == [("Main (this one)", "imaging"), ("Aux", "aux")]
     assert len(main.all) == len(rigs.setups()["rig4-2p"].machines)
     listener = Places(load_config(found["rig4-2p-aux"].path), "aux")
-    assert [(words, value) for words, value, _ in listener.choices("aux")][:2] == [("Main", "imaging"), ("Listener 1 (this one)", "aux")]
+    assert [(words, value) for words, value, _ in listener.choices("aux")][:2] == [("Main", "imaging"), ("Aux (this one)", "aux")]
 
 
 def test_a_second_listener_is_chosen_by_its_number(setup):
     of = setup({"main": ["imaging"], 1: {"opens": "a-aux", "modules": ["auxrec", "stim"]}, 2: {"opens": "a-ephys", "modules": ["ephys"]}}, ("bench",))
     main = of("a", "imaging")
-    assert [(words, value) for words, value, _ in main.choices("aux")] == [("Main (this one)", "imaging"), ("Listener 1", "aux"), ("Listener 2", 2)]
+    assert [(words, value) for words, value, _ in main.choices("aux")] == [("Main (this one)", "imaging"), ("Aux", "aux"), ("Aux 2", 2)]
     assert "BENCH" in main.find("aux").about and "Electrophysiology" in main.find(2).about
-    assert main.said(2) == "Listener 2" and main.computer("aux") == "Listener 1"
+    assert main.said(2) == "Aux 2" and main.computer("aux") == "Aux"
 
 
 def test_one_computer_with_both_boards_is_in_the_list_twice(setup):
@@ -50,10 +50,10 @@ def test_one_computer_with_both_boards_is_in_the_list_twice(setup):
 
 def test_a_setup_without_a_room_or_without_a_listener(setup):
     alone = Places({}, "imaging")
-    assert [words for words, *_ in alone.choices("aux")] == ["Main (this one)", "Listener"] and alone.said("aux") == "the Listener"
+    assert [words for words, *_ in alone.choices("aux")] == ["Main (this one)", "Aux"] and alone.said("aux") == "the Aux computer"
     main = setup({"main": ["imaging"]})("a", "imaging")
     assert [words for words, *_ in main.choices("imaging")] == ["Main (this one)"]
-    assert main.choices("aux")[-1] == ("Listener", "aux", "This setup has no Listener yet")  # chosen on another setup
+    assert main.choices("aux")[-1] == ("Aux", "aux", "This setup has no Aux computer yet")  # chosen on another setup
 
 
 def test_the_name_that_somebody_gave_a_computer(setup, monkeypatch):
@@ -62,7 +62,7 @@ def test_the_name_that_somebody_gave_a_computer(setup, monkeypatch):
              for k, s in rigs.setups().items()}
     monkeypatch.setattr(rigs, "setups", lambda: named)
     listener = of("a", "imaging").find("aux")
-    assert listener.words == "Left bench" and listener.about.startswith("Left bench (Listener 1")
+    assert listener.words == "Left bench" and listener.about.startswith("Left bench (Aux")
 
 
 @pytest.mark.parametrize("value, good", [("imaging", True), ("aux", True), (2, True), (0, True), (-1, False), (True, False), ("main", False), (None, False)])

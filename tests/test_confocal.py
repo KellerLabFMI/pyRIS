@@ -11,14 +11,14 @@ import pytest
 from pyris import drivers
 from pyris.drivers import catalogue
 from pyris.engine import newrig
-from pyris.engine.config import defaults, load_config, read_rig
+from pyris.engine.config import defaults, load_config, read_rig, rig_files
 from pyris.engine.confocal import match
 from pyris.engine.confocal.control import present
 from pyris.engine.confocal.pinhole import airy_units
 from pyris.engine.engine import Engine
 from pyris.engine.widfile import read_wii
 
-RIGS = sorted(p.name for p in (drivers.REPO_ROOT / "rigs").iterdir() if (p / "rig.yaml").exists())
+RIGS = sorted(p.parent.name for p in rig_files(drivers.REPO_ROOT / "rigs"))
 
 
 # ------------------------------------------------------------------ the exposure and the disk

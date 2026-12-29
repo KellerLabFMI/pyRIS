@@ -1,0 +1,25 @@
+title: Grid over the whole cortex, 818 squares
+about: Keller lab, from calliope (sourceforge.net/p/iris-scanning/calliope, 12_Widefield/ROItemplate_library). The marks are for lambda with bregma, or with the inferior
+  cerebral vein.
+grid:
+  width: 7.875
+  height: 8.4
+  size: 0.2333
+  gap: 0.0292
+  shape: square
+  area: rectangle
+  without: [L15 row 1, L14 row 1, L13 row 1, L12 row 1, L11 row 1, L10 row 1, L9 row 1, L8 row 1, R8 row 1, R9 row 1, R10 row 1, R11 row 1, R12 row 1, R13 row 1,
+    R14 row 1, R15 row 1, L15 row 2, L14 row 2, L13 row 2, L12 row 2, L11 row 2, L10 row 2, L9 row 2, R9 row 2, R10 row 2, R11 row 2, R12 row 2, R13 row 2, R14 row
+      2, R15 row 2, L15 row 3, L14 row 3, L13 row 3, L12 row 3, L11 row 3, L10 row 3, R10 row 3, R11 row 3, R12 row 3, R13 row 3, R14 row 3, R15 row 3, L15 row 4,
+    L14 row 4, L13 row 4, L12 row 4, L11 row 4, L10 row 4, R10 row 4, R11 row 4, R12 row 4, R13 row 4, R14 row 4, R15 row 4, L15 row 5, L14 row 5, L13 row 5, L12
+      row 5, L11 row 5, R11 row 5, R12 row 5, R13 row 5, R14 row 5, R15 row 5, L15 row 6, L14 row 6, L13 row 6, L12 row 6, R12 row 6, R13 row 6, R14 row 6, R15 row
+      6, L15 row 7, L14 row 7, L13 row 7, R13 row 7, R14 row 7, R15 row 7, L15 row 8, L14 row 8, L13 row 8, R13 row 8, R14 row 8, R15 row 8, L15 row 9, L14 row 9,
+    R14 row 9, R15 row 9, L15 row 10, R15 row 10, L15 row 11, R15 row 11, L1 row 26, R1 row 26, L1 row 27, R1 row 27, L2 row 28, L1 row 28, R1 row 28, R2 row 28,
+    L3 row 29, L2 row 29, L1 row 29, R1 row 29, R2 row 29, R3 row 29, L4 row 30, L3 row 30, L2 row 30, L1 row 30, R1 row 30, R2 row 30, R3 row 30, R4 row 30, L6 row
+      31, L5 row 31, L4 row 31, L3 row 31, L2 row 31, L1 row 31, R1 row 31, R2 row 31, R3 row 31, R4 row 31, R5 row 31, R6 row 31, L8 row 32, L7 row 32, L6 row 32,
+    L5 row 32, L4 row 32, L3 row 32, L2 row 32, L1 row 32, R1 row 32, R2 row 32, R3 row 32, R4 row 32, R5 row 32, R6 row 32, R7 row 32, R8 row 32]
+marks:
+- [Lambda, -0.019, -3.126]
+- [Bregma, -0.019, 1.074]
+- [Inferior Cerebral Vein, -0.019, 4.224]
+unit: mm

@@ -54,13 +54,14 @@ def until(done, what: str, timeout_s: float = 60) -> None:
 
 def copy_ephys_setups() -> None:
     """The page ephys opens copies of the ephys setups: the last settings beside the real ones stay as they are."""
+    from pyris.engine.config import shipped
     from pyris.engine.ephys import host
     known = {}
     for name, rig in host.setups().items():
         path = WORK / "ephys_setups" / name / "rig.yaml"
         if rig.path != path:
             path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(rig.path, path)
+            shutil.copy(shipped(rig.path), path)
         known[name] = dataclasses.replace(rig, path=path)
     host.setups = lambda: known
 
@@ -112,7 +113,7 @@ class Program:
         self.work, self.shots = work, shots
         work.mkdir(parents=True)
         self.folder = work.relative_to(ROOT).as_posix()  # seen in the pictures, so without the path to it
-        rig = yaml.safe_load((ROOT / "rigs" / work.name / "rig.yaml").read_text(encoding="utf-8"))
+        rig = yaml.safe_load((ROOT / "keller-lab-setups" / "rigs" / work.name / "rig.yaml").read_text(encoding="utf-8"))
         rig.update(save_folder=self.folder, test_stack_id_folder=f"{self.folder}/ids", records_folder=f"{self.folder}/records",
                    optics_file=f"{self.folder}/optics.yaml", min_free_disk_gb=1)
         rig.setdefault("calibration", {})["file"] = f"{self.folder}/calibration.yaml"
@@ -523,18 +524,19 @@ def fpbase(p: Program) -> None:
 def four_setups(shots: Path) -> None:
     """rig1-wf-1c-4x: several setups in one window."""
     from pyris import rigs
+    from pyris.engine.config import shipped
     from pyris.gui.units_window import UnitsWindow
     name = "rig1-wf-1c-4x"
     folder = WORK / name
     source = rigs.rigs()[name]
-    shared = yaml.safe_load(source.path.read_text(encoding="utf-8"))
+    shared = yaml.safe_load(shipped(source.path).read_text(encoding="utf-8"))
     at = folder.relative_to(ROOT).as_posix()
     shared.update(test_stack_id_folder=f"{at}/ids", records_folder=f"{at}/records", min_free_disk_gb=1)
     shared["acquisition"].update(duration_s=6, binning=2)
     folder.mkdir()
     (folder / "rig.yaml").write_text(yaml.safe_dump(shared), encoding="utf-8")
     for unit, path in source.units.items():
-        own = yaml.safe_load(path.read_text(encoding="utf-8"))
+        own = yaml.safe_load(shipped(path).read_text(encoding="utf-8"))
         own.update(save_folder=f"{at}/{unit}")
         (folder / unit).mkdir()
         (folder / unit / "rig.yaml").write_text(yaml.safe_dump(own), encoding="utf-8")
@@ -618,7 +620,7 @@ class TwoPhoton:
         self.shots, work = shots, WORK / name
         folder = work.relative_to(ROOT).as_posix()
         work.mkdir(exist_ok=True)
-        rig = yaml.safe_load((ROOT / "rigs" / "rig2-2p" / "rig.yaml").read_text(encoding="utf-8"))
+        rig = yaml.safe_load((ROOT / "keller-lab-setups" / "rigs" / "rig2-2p" / "rig.yaml").read_text(encoding="utf-8"))
         rig.update(save_folder=f"{folder}/data", test_stack_id_folder=f"{folder}/ids", records_folder=f"{folder}/records", min_free_disk_gb=1,
                    current_stack_id_file=f"{folder}/current.json", optics_file=f"{folder}/optics.yaml",
                    test_mouse_folder=f"{folder}/mice")
@@ -643,8 +645,7 @@ class TwoPhoton:
         until(lambda: w.mouse._work is None and self.engine.mouse.mouse, "the folder of the mouse")
         w.laser.shutter.click()
         w.laser.power._box.setValue(15)
-        for on, _gain in w.laser.pmts:
-            on.click()
+        w.laser.pmts[0][0].click()  # both: their channels are recorded
 
     def go(self, **place) -> None:
         self.engine.go(place)
@@ -2073,9 +2074,25 @@ def any_folder(shots: Path) -> None:
         w.close()
 
 
+def _own_quests(desk) -> None:
+    """Three that a lab could have described itself, with the images of mice that come with pyRIS."""
+    import tifffile
+
+    from pyris.engine.quests import files, own
+    folder = WORK / "images of mice"
+    folder.mkdir()
+    for e in files.look(desk.start_folder, "pose").values():
+        tifffile.imwrite(folder / f"{e.name}.tif", files.read(e.file).image[0])
+    for q in (own.Quest("choice-behaviour", "What does it do?", "What does the mouse do?", "Grooming: a paw is at the snout.", choices=("sits", "runs", "grooms"), images=str(folder)),
+              own.Quest("pose-lever", "Where is the lever?", points=("lever", "right_paw"), images=str(folder)),
+              own.Quest("cells-nuclei", "Nuclei in slices", object="nucleus", images=str(folder))):
+        own.write(desk.folder, q, new=True)
+
+
 def quests(shots: Path) -> None:
     """The games with the images that come with pyRIS and with cells of a recording made here, and the tools for outlines."""
     from pyris.engine.quests import networks, sources
+    from pyris.gui.quests.own_dialog import OwnDialog
     real = sources.shared_folder, sources.KEPT, networks.COPIES, networks.MODELS
     sources.shared_folder, sources.KEPT = lambda: (WORK / "quests", False), WORK / "quest_answers"
     networks.COPIES, networks.MODELS = WORK / "quest_networks", WORK / "models"
@@ -2094,6 +2111,9 @@ def quests(shots: Path) -> None:
         def shot(name):  # it is not there while another program on this computer records, which may be a second run of this one
             until(lambda: page.play is not None and page.board.isVisible(), f"an image for {page.game}", 180)
             p.shot(f"quests_{name}")
+        _own_quests(page.desk)
+        page.desk.shelf.look()
+        until(lambda: len(page.start.buttons) > 5, "the quests of the lab")
         p.shot("quests_start")
         for game, name in (("spines", "spines"), ("cells", "cells"), ("pose", "body_parts")):
             page.options.folder.setText(str(WORK / "rig2-2p" / "data"))
@@ -2111,6 +2131,15 @@ def quests(shots: Path) -> None:
         pump(0.5)
         p.shot("quests_options", page.options)
         page.options.hide()
+        page.options.of_all.setChecked(True)
+        page.choose("choice-behaviour")
+        shot("own")
+        form = OwnDialog(page, page.desk.shelf, page.desk.shelf.quests["choice-behaviour"])
+        form.folder.setText("//nas/lab/images of mice")
+        form.show()
+        pump(0.5)
+        p.shot("quests_new", form)
+        form.close()
     finally:
         p.close()
         sources.shared_folder, sources.KEPT, networks.COPIES, networks.MODELS = real

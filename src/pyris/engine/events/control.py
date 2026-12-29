@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ... import drivers
+from .. import enforced
 from ..config import save_overrides
 from ..journal import commands
 from ..licks.harpboard import bare
@@ -181,6 +182,7 @@ class BehaviourEvents:
 
     # ------------------------------------------------------------------ events of the user
     def _keep_own(self, key: str, what: dict | None) -> None:
+        enforced.allow(self.cfg, {"own_events": {**self.cfg["own_events"], key: what}})
         self.cfg["own_events"][key] = what
         save_overrides(self.cfg, {"own_events": copy.deepcopy(self.cfg["own_events"])})
 

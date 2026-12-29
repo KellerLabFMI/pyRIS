@@ -1,0 +1,42 @@
+title: 30 EEG electrodes
+about: Keller lab, from calliope (sourceforge.net/p/iris-scanning/calliope, 12_Widefield/ROItemplate_library). A circle at each electrode of the NeuroNexus mouse
+  EEG probe. mm from bregma.
+places:
+  at:
+  - [E1, 4.05, -4.14]
+  - [E2, 2.24, -4.14]
+  - [E3, 1.0, -4.14]
+  - [E4, 4.13, -3.04]
+  - [E5, 2.88, -3.04]
+  - [E6, 1.13, -3.04]
+  - [E7, 4.05, -1.96]
+  - [E8, 2.88, -1.96]
+  - [E9, 1.12, -1.96]
+  - [E10, 3.5, -0.48]
+  - [E11, 2.12, -0.48]
+  - [E12, 1.93, 1.04]
+  - [E13, 0.55, 1.04]
+  - [E14, 1.5, 2.3]
+  - [E15, 0.5, 2.3]
+  - [E16, -0.5, 2.3]
+  - [E17, -1.5, 2.3]
+  - [E18, -0.55, 1.04]
+  - [E19, -1.93, 1.04]
+  - [E20, -2.12, -0.48]
+  - [E21, -3.5, -0.48]
+  - [E22, -1.12, -1.96]
+  - [E23, -2.88, -1.96]
+  - [E24, -4.05, -1.96]
+  - [E25, -1.13, -3.04]
+  - [E26, -2.88, -3.04]
+  - [E27, -4.13, -3.04]
+  - [E28, -1.0, -4.14]
+  - [E29, -2.24, -4.14]
+  - [E30, -4.05, -4.14]
+  size: 0.8
+  shape: circle
+  parts: 1
+marks:
+- [Bregma, 0.0, 0.0]
+- [Lambda, 0.0, -4.32]
+unit: mm

@@ -91,7 +91,7 @@ wired to. In the Commander, membrane potential and membrane current have to be a
   Samples of the 0.1 s before pyRIS knows of the change still have the old scale. `S1-T350012_patch_ephys.json` lists what the amplifier told, and from which sample on.
 - **The Commander does not answer:** the page says so. What runs goes on, but no new seal test or protocol can be started.
 
-> **Not tried with an amplifier yet.** [What to check](../rigs/rig4-ephys/TODO.md)
+> **Not tried with an amplifier yet.** [What to check](../keller-lab-setups/rigs/rig4-ephys/TODO.md)
 
 ## Electrodes
 
@@ -337,7 +337,7 @@ With an XDAQ and a headstage for stimulation, any electrode can give current whi
 [Stimulation](stimulation.md), as the modules *DBS* and *Transcranial*. They work in the same way; the name goes into the files.
 
 > **Not tried on hardware yet.** The driver was run with the maker's package against an imitated device. Before an animal is connected, measure the current
-> into a resistor: [list](../rigs/xdaq-lfp/TODO.md).
+> into a resistor: [list](../keller-lab-setups/rigs/xdaq-lfp/TODO.md).
 
 1. Press the module, then *Add electrode*. Up to 8 electrodes or pairs can be used at the same time.
 2. For each one, choose:
@@ -448,7 +448,7 @@ The choice is beside *Record* in the imaging programs and at the left of the eph
   say so.
 - If the two computers do not say the same, the page of the auxiliary computer tells within 2 s that the images record without the board.
 - If the imaging is still busy when the next recording is started at the other computer, it says so: there are no images of that one.
-- For the start from the auxiliary computer, both use the [shared folder of the Main](setups-and-devices.md#main-and-listeners-on-several-computers), and the ephys setup the `stack_id_folder`. The imaging begins some
+- For the start from the auxiliary computer, both use the [shared folder of the Main](setups-and-devices.md#main-and-aux-on-several-computers), and the ephys setup the `stack_id_folder`. The imaging begins some
   tenths of a second after the board, more if *Live* has to stop first. **Keep "pyRIS start trigger in" connected in this case, too:** the ephys files then say
   at which samples the images begin and end. Without it, images and signals can be lined up only roughly, and the *Data viewer* says so.
 - A program of an ephys setup of its own has the same choice. When it is main, it also gives "pyRIS start trigger out" on `patch.start_line` or `lines.start_line`.
@@ -617,7 +617,7 @@ error as a band, and how often a detector finds something, for example action po
   the current of the cell.
 
 **On the page Data viewer** of the imaging program, once a recording has ended. What was recorded on this computer and on the
-[linked computers](files.md#recordings-on-the-linked-computers), Main and Listeners, is found by itself. For any other folder with ephys, auxiliary
+[linked computers](files.md#recordings-on-the-linked-computers), Main and Aux computers, is found by itself. For any other folder with ephys, auxiliary
 recordings, photometry or images of the behaviour camera enter *Folders with ephys and auxiliary recordings* in Settings, *General*, with `;` between them.
 
 | Signals | From |

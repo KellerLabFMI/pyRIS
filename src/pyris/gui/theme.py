@@ -654,6 +654,12 @@ def channel_color(cfg: dict, suffix: str) -> str:
     return default_color(suffix)
 
 
+def together_color(cfg: dict, suffix: str) -> str:
+    """The same while channels lie on top of each other. Those in grey could not be told apart there, so they get the colour of their wavelength."""
+    chosen = channel_color(cfg, suffix)
+    return default_color(suffix) if rgb(chosen) is None else chosen
+
+
 def color_name(name: str) -> str:
     return PSEUDOCOLORS[name][0] if name in PSEUDOCOLORS else f"Own colour {name}"
 

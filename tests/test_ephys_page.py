@@ -141,7 +141,7 @@ def test_boards_on_the_other_computer_and_a_new_choice(start, monkeypatch):
     assert "Expects NI board" in w.page_list.locked["Ephys"] and "auxiliary computer" in w.page_list.locked["Ephys"]
     w.ephys.show_boards()  # as on a computer with another board
     boards = w.ephys.boards
-    assert "On the Listener: control it there" in boards.states["rig4-ephys"].text() and boards.back_btn.isHidden()
+    assert "On the Aux computer: control it there" in boards.states["rig4-ephys"].text() and boards.back_btn.isHidden()
     asked = []
     monkeypatch.setattr(w.ephys, "start_again", lambda: asked.append(1))
     box = boards.boxes["rig4-ephys"]

@@ -11,6 +11,10 @@ goes through them.
 Who wants to can put an outline right as well (`put`, `draw`, `shift`, `resize`, `remove`, `as_proposed`): that of the mark that is asked
 about, and at the end that of any other one that was confirmed. This is no answer yet: what was corrected still has to be confirmed.
 
+One of several answers for the whole image (quests of a lab itself): `choose`, and the image is done.
+
+A template that is placed on the image (quests of a lab itself): `lay` puts it somewhere, as often as wanted, and a yes says that it lies right.
+
 In a headset (vr.py) many marks are seen at once, and answered in any order: `mark`, `move`, `click`, `finish`.
 
 `back` takes back the last thing that was done, as often as wanted.
@@ -26,7 +30,7 @@ from typing import NamedTuple
 import numpy as np
 from scipy import ndimage
 
-from . import outline
+from . import outline, template
 from .files import CLICKED, DRAWN, MOVED, NO, NOT_ASKED, RESIZED, UNSURE, YES, Answer, Question
 
 MARK, CLICK, MISSING, DONE = "mark", "click", "missing", "done"
@@ -60,6 +64,8 @@ class _State:
     edge: list = field(default_factory=list)  # of the pupil: clicks so far
     spine_shapes: dict = field(default_factory=dict)  # {number: place in SPINE_SHAPES, or UNSURE}
     whole: bool = False
+    answer: str = ""  # choice
+    placed: tuple = ()  # place: five numbers, see template.py
 
 
 def on_ellipse(x, y, long, short, angle, n: int) -> np.ndarray:
@@ -71,25 +77,34 @@ def on_ellipse(x, y, long, short, angle, n: int) -> np.ndarray:
 
 
 class Play:
-    def __init__(self, question: Question, without=(), clock=time.monotonic, ask_shape: bool = False):
-        """without: body parts that are not asked about. ask_shape: a yes says which shape the spine has."""
+    def __init__(self, question: Question, without=(), clock=time.monotonic, ask_shape: bool = False, first=()):
+        """without: body parts that are not asked about. ask_shape: a yes says which shape the spine has. first: place: where the template lies at first, if nothing is proposed."""
         self.q, self._clock, self._since = question, clock, clock()
         self.in_vr = False  # something was said in a headset
         n = len(question.places)
-        self.pose, self._ask_shape = question.game == "pose", ask_shape and question.game == "spines"
+        self.choice, self.place = question.like == "choice", question.like == "place"
+        self.pose, self._ask_shape = question.like == "pose", ask_shape and question.like == "spines"
         edge = tuple(k for k, part in enumerate(question.parts) if _EDGE_POINT.match(part)) if self.pose else ()
         edge = edge if len(edge) > 2 else ()
         self.asks: list[tuple] = [(k,) for k in range(n) if k not in edge]  # numbers of the marks or body parts that are one question
         if edge:
             self.asks.insert(0, edge)
+        if self.one:
+            self.asks, n = [(0,)], 1
+        self.first = tuple(map(float, question.placed if len(question.placed) else first)) if self.place else ()
         if self.pose:
             self.asks = [ask for ask in self.asks if not all(question.parts[k] in without for k in ask)]
-        self._s = _State(MARK, 0, [NOT_ASKED] * n, places=[NOWHERE] * n if self.pose else [])
+        self._s = _State(MARK, 0, [NOT_ASKED] * n, places=[NOWHERE] * n if self.pose else [], placed=self.first)
         self._before: list[_State] = []
         self._again = ""  # what is done many times in a row, like turning the wheel: it is taken back as one
         self._ask()
 
     # ------------------------------------------------------------------ what is asked now
+    @property
+    def one(self) -> bool:
+        """One answer ends the image."""
+        return self.choice or self.place
+
     @property
     def stage(self) -> str:
         return self._s.stage
@@ -131,7 +146,7 @@ class Play:
     @property
     def corrected(self) -> int:
         """Number of the outline or spine that can be put right now: the one that is asked about, or the one that was clicked last. -1: none."""
-        return -1 if self.pose else self.at if self.stage == MARK else self._s.chosen if self.stage == MISSING else -1
+        return -1 if self.pose or self.one else self.at if self.stage == MARK else self._s.chosen if self.stage == MISSING else -1
 
     @property
     def places(self) -> list:
@@ -165,7 +180,7 @@ class Play:
 
     def progress(self) -> tuple[int, int]:
         """(questions answered, all of this image)"""
-        n = len(self.asks) + (not self.pose)
+        n = len(self.asks) + (not self.pose and not self.one)
         return (n if self.stage == DONE else len(self.asks) if self.stage == MISSING else self._s.at), n
 
     # ------------------------------------------------------------------ what the person does
@@ -180,7 +195,7 @@ class Play:
     def _ask(self) -> None:
         s = self._s
         if s.at >= len(self.asks):
-            s.stage = DONE if self.pose else MISSING
+            s.stage = DONE if self.pose or self.one else MISSING
         elif self.pose:
             s.stage = MARK if np.isfinite(self.q.places[list(self.asks[s.at])][:, 1:]).all() else CLICK
 
@@ -195,6 +210,12 @@ class Play:
         """YES, NO or UNSURE to what is asked. Body parts: UNSURE is that it cannot be seen. Is one missing? YES is that nothing is, UNSURE that one
         cannot tell. shape: of a spine, with YES: its place in SPINE_SHAPES, or UNSURE."""
         if self.stage == DONE or self.stage == MISSING and answer == NO:
+            return
+        if self.choice:
+            if answer == UNSURE or answer == YES and self.q.proposed:
+                self.choose(self.q.proposed if answer == YES else "")
+            return
+        if self.place and (answer == NO or answer == YES and not self.placed):
             return
         if self.stage == MISSING:
             self._step(stage=DONE, whole=answer == YES)
@@ -220,9 +241,26 @@ class Play:
             s.spine_shapes[self.at] = shape
         self._next()
 
+    def choose(self, answer: str) -> None:
+        """choice: this is the answer. Empty: one cannot tell."""
+        if self.choice and self.stage != DONE:
+            self._step(answer=answer)
+            self._s.said[0] = YES if answer else UNSURE
+            self._next()
+
+    @property
+    def placed(self) -> tuple:
+        """place: where the template lies now. Empty: nowhere yet."""
+        return self._s.placed
+
+    def lay(self, placed, again: str = "") -> None:
+        """place: the template lies there now. again: what is done many times in a row has the same word, and is taken back as one."""
+        if self.place and self.stage != DONE and template.is_place(placed):
+            self._step(again, placed=tuple(map(float, placed)))
+
     def click(self, picture: int, y: float, x: float) -> None:
         """In the image: the right place of a body part, a place on the edge of the pupil, or a spine or cell that is missing."""
-        if self.stage == DONE or not self.pose and self.there(picture, y, x) >= 0:
+        if self.stage == DONE or self.one or not self.pose and self.there(picture, y, x) >= 0:
             return
         if not self.pose:
             self._change(len(self.numbers), (picture, y, x), self.grown(picture, y, x), CLICKED)
@@ -239,13 +277,13 @@ class Play:
 
     def there(self, picture: int, y: float, x: float) -> int:
         """Number of the mark that was confirmed, or of the one that was added, at this place. -1: none is there, so one may be missing."""
-        at = tuple(int(np.clip(round(v), 0, n - 1)) for v, n in zip((picture, y, x), self.q.image.shape))[self.q.game != "spines":]
+        at = tuple(int(np.clip(round(v), 0, n - 1)) for v, n in zip((picture, y, x), self.q.image.shape))[self.q.like != "spines":]
         return next((k for k in reversed(self.numbers) if self.is_one(k) and self.outline_of(k)[at]), -1)
 
     def near(self, picture: int, y: float, x: float) -> int:
         """The same for who wants to take hold of it: a spine is small, so the next one that is not far away."""
         ones = [k for k in self.numbers if self.is_one(k)]
-        if self.q.game != "spines" or not ones:
+        if self.q.like != "spines" or not ones:
             return self.there(picture, y, x)
         away = np.linalg.norm((np.array([self.place_of(k) for k in ones]) - (picture, y, x)) / self.reach(), axis=1)
         return ones[int(away.argmin())] if away.min() <= 2 else -1
@@ -254,7 +292,7 @@ class Play:
     def put(self, picture: int, y: float, x: float) -> None:
         """A click. While a mark is asked about: its outline is drawn anew from there, the spine is there. While one looks for what is missing: another one
         can be corrected from now on, or the same one is drawn anew; where none is, one is added."""
-        if self.pose or self.stage == MISSING and self.there(picture, y, x) < 0:
+        if self.pose or self.choice or self.stage == MISSING and self.there(picture, y, x) < 0:
             self.click(picture, y, x)
         elif self.stage == MISSING and (number := self.there(picture, y, x)) != self.corrected:
             self._step(chosen=number)
@@ -263,9 +301,9 @@ class Play:
 
     def draw(self, mask: np.ndarray, picture: int = 0) -> None:
         """An outline by hand: of what is corrected now, or of one that is missing. mask: [line, pixel]. A spine has it in each depth in which it is bright."""
-        if self.stage not in (MARK, MISSING) or self.pose or not mask.any():
+        if self.stage not in (MARK, MISSING) or self.pose or self.choice or not mask.any():
             return
-        if self.q.game == "spines":
+        if self.q.like == "spines":
             deep = self._bright((picture, *(round(v) for v in ndimage.center_of_mass(mask)))).any((1, 2))
             deep[picture] = True
             mask = mask & deep[:, None, None]
@@ -288,7 +326,7 @@ class Play:
         h, w = self.q.image.shape[1:]
         y, x = float(np.clip(y + lines, 0, h - 1)), float(np.clip(x + pixels, 0, w - 1))
         by_hand = number in self._s.shapes and self._s.shapes[number].how & (DRAWN | RESIZED)
-        mask = self.grown(round(d), y, x, number) if self.q.game == "spines" and not by_hand else shifted(self.outline_of(number), lines, pixels)
+        mask = self.grown(round(d), y, x, number) if self.q.like == "spines" and not by_hand else shifted(self.outline_of(number), lines, pixels)
         if mask.any():
             self._change(number, (d, y, x), mask, MOVED, f"shift {number}" if go_on else "")
 
@@ -300,7 +338,7 @@ class Play:
         shape = self._s.shapes.get(number)
         base, before = (shape.whole, shape.steps) if shape is not None and shape.whole is not None else (self.outline_of(number), 0)
         mask = widened(base, before + steps, 1 / self.q.aspect) & (base | ~self._others(number))
-        if mask.sum() >= (LEAST_SPINE if self.q.game == "spines" else LEAST):
+        if mask.sum() >= (LEAST_SPINE if self.q.like == "spines" else LEAST):
             self._change(number, self.place_of(number), mask, RESIZED, f"resize {number}")
             self._s.shapes[number] = self._s.shapes[number]._replace(whole=base, steps=before + steps)
 
@@ -333,7 +371,11 @@ class Play:
         self._s.spine_shapes[number] = shape
 
     def as_proposed(self) -> None:
-        """The outline or place of the mark, as it was before anybody corrected it."""
+        """The outline or place of the mark, or the place of the template, as it was before anybody corrected it."""
+        if self.place:
+            if self.first and self.placed != self.first:
+                self.lay(self.first)
+            return
         if 0 <= self.corrected < len(self.said) and self.is_changed(self.corrected):
             number = self.corrected
             self._step()
@@ -415,6 +457,8 @@ class Play:
         sizes = sizes[sizes >= LEAST]
         if len(sizes):
             return float(np.median(2 * np.sqrt(sizes / (np.pi * q.aspect))))
+        if q.across_px > 0:
+            return q.across_px
         return CELL_UM / q.um[1] if min(q.um) > 0 else CELL_PX
 
     def _others(self, number: int) -> np.ndarray:
@@ -431,10 +475,10 @@ class Play:
         (outline.py), without what belongs to others; for a spine, what is filled from there (_bright), not further away than reach(). number: what it
         is for, if it is not a new one."""
         q = self.q
-        at = tuple(int(np.clip(round(v), 0, n - 1)) for v, n in zip((picture, y, x), q.image.shape))[q.game != "spines":]
+        at = tuple(int(np.clip(round(v), 0, n - 1)) for v, n in zip((picture, y, x), q.image.shape))[q.like != "spines":]
         if (not_asked := int(q.marks[at])) > len(q.places):
             return q.marks == not_asked
-        return self._cell(at, (y, x), number) if q.game == "cells" else self._bright(at)
+        return self._cell(at, (y, x), number) if q.like == "cells" else self._bright(at)
 
     def _cell(self, at: tuple, click: tuple, number: int) -> np.ndarray:
         q = self.q
@@ -473,6 +517,10 @@ class Play:
         said = np.array(s.said, np.int8)
         if self.pose:
             return Answer(said, places=np.array(s.places, np.float32).reshape(-1, 2), parts=q.parts, by=by, at=now, seconds=took)
+        if self.choice:
+            return Answer(said, chosen=s.answer, by=by, at=now, seconds=took)
+        if self.place:
+            return Answer(said, placed=np.array(s.placed if s.said[0] == YES else [], float), by=by, at=now, seconds=took)
         n, last = len(s.said), len(self.numbers)
         marks, left_out = np.zeros(q.marks.shape, np.int32), q.marks > n
         for k in sorted(range(n), key=lambda k: k not in s.shapes):  # where two overlap, what a person has put right counts more

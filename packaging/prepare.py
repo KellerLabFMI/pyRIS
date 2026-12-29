@@ -17,7 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 OUT = ROOT / "dist" / "pyRIS"
-BESIDE = ("rigs", "devices", "models", "quests", "tools", "src", "labstyle", "LICENSE")  # read or run as files. src: also by programs that train networks
+BESIDE = ("rigs", "keller-lab-setups", "devices", "models", "quests", "roi_templates", "tools", "src", "labstyle", "LICENSE")  # read or run as files. src: also by programs that train networks
 AS_SHIPPED = ("rigs", "devices")  # twice, so that an update sees which of them were changed on the computer
 TAGS = ("cp312-win_amd64", "none-win_amd64", "none-any")  # of files that run there
 VERSION = r"\d+\.\d+\.\d+((a|b|rc)\d+)?"

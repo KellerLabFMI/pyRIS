@@ -93,7 +93,7 @@ def test_zero_live_ratio_and_a_recording(start, tmp_path):
     assert f.picture.image is None and "not measured" in f.status._label.text()
     before = e.links["imaging_laser"].state["shutter"]
     f.buttons["zero"].click()
-    wait(lambda: e.fret.said or e.fret.error)
+    wait(lambda: not e.fret.busy)  # `said` is there a moment before its end
     assert not e.fret.error and before and e.cfg["fret"]["zero"]["value"] == pytest.approx([119.5, 34.5], abs=0.3)  # the simulation cuts whole counts off
     wait(lambda: e.links["imaging_laser"].state["shutter"])  # open again
     e.cfg["fret"]["leak"] = {**fret.as_measured(0.15, *e.fret.now()), "donor": 0, "acceptor": 1}

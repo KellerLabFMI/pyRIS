@@ -7,11 +7,12 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE
 
+from ...engine import labformats
 from ...engine.twophoton.devices import LOCKED
 from ...engine.twophoton.scan import GALVOS, MOST_FRAMES, MOST_LINES, RESONANT, by_laser, input_mhz, pixel_time
 from ...engine.twophoton.settings import pmt_name
 from ...engine.twophoton.stage import depth
-from .. import theme
+from .. import lab_lock, theme
 
 TYPES = {"time": ("Time series", "time-series"), "z": ("Z series", "z-series"), "time_z": ("Time + z", "time-z-series")}
 PLACES = {"start": ("Start", "z-start"), "middle": ("Middle", "z-middle"), "stop": ("Stop", "z-stop")}
@@ -75,7 +76,8 @@ class AcquisitionPanel(theme.Panel):
         self.duration = _number(0.1, 86400, a["duration_s"], " s", tip="The recording ends by itself after this time")
         self.duration_cell = theme.form_field("Duration", self.duration)
         self.max_file = _number(0.1, 1440, cfg["storage"]["max_file_min"], " min",
-                                tip="Longer recordings go on without a gap in a new file with its own stack ID. Stacks are "
+                                tip="Longer recordings go on in a new file with its own stack ID"
+                                    + (", after 2 s without images" if cfg["scanner"]["restart_for_each_file"] else ", without a gap") + ". Stacks are "
                                     "never divided unless one is longer than this. The limit is switched on and off in Settings, Storage.")
         self.show_file_limit()
         v.addLayout(theme.side_by_side(self.duration_cell, theme.form_field("Longest file", self.max_file)))
@@ -226,8 +228,14 @@ class AcquisitionPanel(theme.Panel):
         theme.word_at_lowest(w, "" if on else "No limit")
         w.setMinimum(0.1 if on else 0)
         w.setValue(float(storage["max_file_min"]) if on else 0)
-        w.setEnabled(on)
+        w.setEnabled(on and not self._limit_fixed())
         w.blockSignals(False)
+
+    def _limit_fixed(self) -> bool:
+        fixed = labformats.fixed(self.engine.cfg, "storage", "max_file_min")
+        if fixed:
+            self.max_file.setToolTip(lab_lock.WORDS)
+        return fixed
 
     # ------------------------------------------------------------------ values
     @property
@@ -238,7 +246,7 @@ class AcquisitionPanel(theme.Panel):
         """The fields into cfg."""
         a, z = self.engine.cfg["acquisition"], self.engine.cfg["zseries"]
         a.update(type=self.type, duration_s=self.duration.value())
-        if self.engine.cfg["storage"]["limit_file"]:
+        if self.engine.cfg["storage"]["limit_file"] and not self._limit_fixed():
             self.engine.cfg["storage"]["max_file_min"] = self.max_file.value()
         dwell = None if self.engine.cfg["scan"]["mirrors"] != GALVOS or abs(self.dwell.value() - pixel_time(self.engine.cfg)) < 0.005 else self.dwell.value()
         chosen = self.lines_avg.value(), self.frames_avg.value()
@@ -358,6 +366,6 @@ class AcquisitionPanel(theme.Panel):
                   self.step, self.frames, self.depth_s, self.order, self.repeats, self.interval,
                   self.comp_power, self.comp_gain, self.go_back, self.comp_box, self.average_box):
             w.setEnabled(free)
-        self.max_file.setEnabled(free and self.engine.cfg["storage"]["limit_file"])
+        self.max_file.setEnabled(free and self.engine.cfg["storage"]["limit_file"] and not self._limit_fixed())
         if free:
             self._show_rows()

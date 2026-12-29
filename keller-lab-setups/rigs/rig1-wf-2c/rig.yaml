@@ -1,0 +1,180 @@
+# Setup rig1-wf-2c. Plain text, edited by hand; the program never writes to this file.
+# Relative paths are taken from the repository's folder.
+#
+# What belongs to a device itself (sensor, line time, highest power) is in devices/. Here is only what belongs to the
+# setup: which devices it has, how they are wired, and what it starts with.
+# Points marked CHECK in the code still have to be confirmed on the rig, see TODO.md beside this file.
+# The lines below are the plan of 24 December 2026, not yet plugged in: rewire first (TODO.md).
+rig:
+  title: Widefield, two cameras
+  engine: widefield
+  room: rig1
+  setup: Widefield dual camera
+  machines:  # which modules are on which: src/pyris/engine/machines.py
+    main: [imaging]
+    1: {opens: rig1-wf-2c-aux, modules: [stim, vr, behaviour, training, auxrec]}
+  computers: []  # Windows name of the setup's PC: in the lab's private settings
+  ready: false  # the lines below are NOT yet plugged in like this: TODO.md. true once rewired; until then only simulated devices
+save_folder: data
+stack_id_folder: ''  # the lab's folder on the NAS: in the lab's private settings; empty: test numbers of this computer
+file_prefix: S1-T
+min_free_disk_gb: 20
+hardware:  # auto: the first device of devices/ that answers. Or the name of a file there, or simulated
+  camera: auto
+  usual_camera: pco-edge-42-cl
+  board: ni-pcie-6363  # Dev1; any other model is refused
+  laser: auto
+  # Laser and galvos are not on this rig for now: their pages are hidden and their lines and analog outputs are not used.
+  # Their settings below (board: laser_line, galvo_x, galvo_y; galvo; laser; calibration) stay for later.
+  opto: false
+cameras:  # installed: false = this camera is not on the rig
+- suffix: ch525
+  installed: true
+  serial: 0  # needed with two cameras: it tells which one sees which channel
+  led: 0
+- suffix: ch610
+  installed: true
+  serial: 0
+  led: 1
+sensor:
+  trigger_delay_us: 0  # measured on the rig
+  fifo_frames: 2000
+# driver: the program sets the LED's current source over USB (drivers/led/) to TTL mode, at current_percent of the
+#   LED's highest current; without it the source is set by hand
+leds:  # suffix: file name of this LED's channel when multiplexed on one camera; center/fwhm: LED spectrum
+- name: LED 470
+  do_line: port0/line2
+  suffix: ch525
+  center_nm: 470
+  fwhm_nm: 25
+- name: LED 565
+  do_line: port0/line1  # takes the place of the 561 nm laser shutter
+  suffix: ch610
+  center_nm: 565
+  fwhm_nm: 30
+  driver: dc22  # Thorlabs SOLIS-565D on a DC22
+  current_percent: 80
+led_limits:
+  max_rate_hz: 1000
+  min_on_us: 100
+  min_off_us: 100
+board:
+  device: Dev1
+  sample_rate_hz: 100000
+  camera_trigger_lines:  # not named in the LabVIEW settings; line0 is pyRIS start trigger out
+  - port0/line3
+  - port0/line4
+  trigger_pulse_us: 100
+  laser_line: port0/line4  # not used now. Camera 2 has this line: the program refuses both, so choose another if the laser comes back
+  frame_marker_line: ''
+  acquisition_active_line: port0/line5  # high while a recording acquires, low when done
+  acquisition_active_in_live: false
+  # For an auxiliary program that records along: up with the first camera trigger of a recording, down at its end.
+  # In a recording of several files it drops this long before each new file and rises with the file's first trigger.
+  recording_trigger_line: port0/line0  # pyRIS start trigger out, to the auxiliary recorder; '' = none; never up during live view
+  recording_trigger_gap_ms: 10
+  galvo_x: ao0
+  galvo_y: ao1
+  # Exposure output of each camera ("Status Expos", set by the program) wired to a board counter input,
+  # e.g. [PFI0, PFI1]; '' = not wired. Every frame is then matched to the trigger that started it:
+  # a trigger the camera ignored or a lost frame gets a blank frame (marked in the frames csv), so
+  # frames keep their time and, when multiplexed, their channel.
+  camera_exposure_in: ['', '']
+  exposure_counters: [ctr0, ctr1]
+  exposure_match_us: 500
+  buffer_s: 2.0
+  chunk_s: 0.1
+galvo:
+  limit_v: 10.0
+  park_v:
+  - 8.0
+  - 8.0
+  settle_us: 300
+  max_step_v: 20.0  # a longer way is made in several steps with the laser off; twice limit_v: no limit
+# Shutters on board DO lines (high = open). Leave the list empty if the rig has none.
+#   mode auto: open during live view, recording and calibration, closed otherwise
+#   mode manual: opened and closed from the Light path view (also during a run)
+#   covers: led:<index> and/or laser; open_ms: opening time, the first trigger waits for it
+# shutters:
+#   - {name: Laser shutter, line: port0/line7, mode: auto, covers: [laser], open_ms: 20}
+#   - {name: LED shutter, line: port0/line8, mode: manual, covers: ["led:0", "led:1"], open_ms: 20}
+shutters: []
+
+# Laser power per event needs power_control: analog, analog_line (e.g. ao2) and analog_v_per_mw; with usb one power
+# is used for the whole recording.
+laser:
+  com_port: ''  # empty: found by itself
+  power_control: usb  # usb | analog
+  analog_line: ''
+  analog_v_per_mw: 0.1
+  max_power_mw: 50.0
+acquisition:
+  channel_mode: separate  # separate (one channel per camera) | single | multiplexed (one camera, LEDs alternate)
+  single: {camera: 0, led: 0}
+  multiplexed: {camera: 0, leds: [0, 1]}
+  mode: minimal_crosstalk  # simultaneous | minimal_crosstalk | sequential
+  enforce: exposure
+  exposure_ms: 9.0
+  fps: 50.0
+  guard_ms: 1.0
+  binning: 1
+  roi: null
+  simultaneous_led: continuous
+  duration_s: 60.0
+  cameras_enabled:
+  - true
+  - true
+  blank_laser_during_led: false
+storage:
+  online_compression: false
+  codec: zstd
+  level: 1
+  delete_raw_after_verify: false
+  max_file_min: 5.0  # longer recordings continue in a new file with a new stack ID, without a gap
+  disk_mb_per_s: 1000  # what one drive writes for minutes on end (measured on this PC's D: 1000); see docs/widefield.md, Disk speed
+  max_lost_percent: 1.0  # a finished file with more lost frames than this, or any error, ends the recording
+calibration:
+  camera: 0
+  center_v:
+  - 0.0
+  - 0.0
+  half_range_v: 2.0
+  grid_points: 7
+  laser_power_mw: 1.0
+  exposure_ms: 10.0
+  min_snr: 8.0
+  model: poly2
+display:
+  channel_colors:  # green, red, blue, cyan, magenta, yellow, grey, magma or "#rrggbb"; the display only
+    ch525: green
+    ch610: red
+  live_during_recording: true  # update the images while recording (copies for the display only)
+  playback_after_recording: false  # show the new recording in the data viewer when it has ended
+  page_names: false  # page list on the left: names next to the icons, or icons only (button above it)
+  live_rate_hz: 10  # at most, while recording; lowered by itself when the recording is behind
+simulation:
+  true_volts_to_px:
+  - - 180.0
+    - 8.0
+    - 1024.0
+  - - -6.0
+    - 175.0
+    - 1024.0
+  spot_sigma_px: 6.0
+
+# The Stim page. from: imaging (this computer) or aux; a line that is not here is a placeholder, never driven. To confirm: TODO.md
+# Modules that the Stimulation page shows from the start; the user adds others there
+stim: {added: [ect, tms]}
+
+stim_lines:  # lines of the auxiliary computer in the LabVIEW settings
+  ect: {from: aux, trigger: Dev1/port0/line7}  # ECT_trig.DOout; no line for the EEG relay is named
+  tms: {from: aux, trigger: Dev1/port0/line0}  # the default of TMS_stim.vi, not in the settings file
+
+# The auxiliary recorder that records along, and on which computer its board is (imaging or aux). Settings, Computers
+auxrec: {rig1-wf-2c-aux: aux}
+
+# The virtual reality and the VR controller that belong to this setup, and on which computer each is (imaging or aux). Page VR controller
+vr: {rig1-wf-2c-aux: aux}
+
+# Its behaviour camera, on the auxiliary computer. Page Behaviour
+behaviour: {rig1-wf-2c-aux: aux}

@@ -391,6 +391,7 @@ def _signals(rig: str, start, has_data, pause: float = 0.01, what: str = "signal
     long that something new has come each time."""
     took, app, engines, window = _window(rig)
     engine, window.DRAWN_S = engines[0], 0
+    window.DRAWING = 1.0  # each time, however long it takes
     window.timer.stop()
     end = time.monotonic() + 60
 
@@ -483,6 +484,20 @@ def measure_recorder():
     _signals(_made("recorder", "auxrec"), _listens, _records)
 
 
+def measure_noisy_recorder():
+    """With noise, as every real input has it: a line that is not smooth can take many times as long to draw."""
+    import numpy as np
+    def start(window):
+        latest, noise = window.engine.latest, np.random.default_rng(0).normal(0, 0.05, (200000, 1))
+
+        def noisy(seconds):
+            t, v = latest(seconds)
+            return t, v + noise[:len(v)]
+        window.engine.latest = noisy
+        _listens(window)
+    _signals(_made("noisy-recorder", "auxrec"), start, _records, what="noisy signals")
+
+
 def measure_photometry():
     """Two lights in turn and one detector."""
     _signals(_made("photometry", "photometry"), _listens, _records)
@@ -518,9 +533,105 @@ def measure_windows():
     opened("data viewer", ViewerWindow)
     from pyris.gui.quests.window import TrainWindow
     opened("Train models", TrainWindow)
+    try:
+        from pyris.engine.quests.own import Shelf
+        from pyris.gui.quests.own_dialog import OwnDialog
+        opened("New quest", lambda: OwnDialog(None, Shelf(None)))
+    except ImportError:  # versions before #726
+        pass
+    try:
+        from pyris.gui.quests.template_maker import TemplateMaker
+        opened("Make a template of ROIs", TemplateMaker)
+    except ImportError:  # versions before #763
+        pass
+    try:
+        from pyris.gui.quests.label_dialog import LabelDialog
+        opened("Label a folder", lambda: LabelDialog(None, "A", ""))
+    except ImportError:  # versions before #759
+        pass
+    try:
+        from pyris.gui.align_window import AlignWindow
+        from pyris.gui.place_window import PlaceWindow
+        opened("Align channels", lambda: AlignWindow(windows[0].playback))
+        opened("Auto ROIs, widefield", lambda: PlaceWindow(windows[0].playback))
+        out["align two channels, s"] = _aligning()
+        began = time.perf_counter()
+    except ImportError:  # versions before #763
+        pass
+    try:
+        from pyris.engine import aligned
+        out["aligned copy of one image, ms"] = 1000 * _laying(aligned)
+    except ImportError:  # versions before #763
+        pass
+    try:
+        from pyris.engine.quests import template
+        out["place a template of 900 ROIs, ms"] = 1000 * _placing(app, template)
+    except ImportError:  # versions before #763
+        pass
+    try:
+        from pyris.engine.quests import electrodes
+        out["look for electrodes, s"] = _electrodes(electrodes)
+    except ImportError:  # versions before #763
+        pass
     print(RESULT + json.dumps(out), flush=True)
     sys.stdout.flush()
     os._exit(0)
+
+
+def _aligning() -> float:
+    """s, until the place of one camera on the other is found: 1024 x 1024 pixels, turned and in a mirror."""
+    import numpy as np
+
+    from pyris.engine import coregister
+    y, x = np.mgrid[:1024, :1024]
+    vessels = sum(np.exp(-((x * np.cos(a) + y * np.sin(a) - at + 40 * np.sin((x - y) / (90 + 9 * k))) / 7) ** 2) for k, (a, at) in enumerate(((0.3, 500), (1.2, 700), (2.0, 200), (2.6, -300), (0.9, 900))))
+    image = 5000 * np.exp(-((x - 512) ** 2 + (y - 512) ** 2) / 500 ** 2) * (1 - 0.3 * vessels) + 100
+    return _shortest(lambda: coregister.find(image, image[::-1, ::-1][:, ::-1]), 1)
+
+
+def _laying(aligned) -> float:
+    """s, until an image of 1200 x 1107 pixels lies as that of the first camera."""
+    from types import SimpleNamespace
+
+    import numpy as np
+    movie = SimpleNamespace(height=1107, width=1200, placed=np.array([0.999, 0.03, 1190.0, 4.0, 1.0]))
+    lay, image = aligned.Lay(movie, movie, (False, False)), np.random.default_rng(0).integers(0, 60000, (1107, 1200), np.uint16)
+    return _shortest(lambda: lay(image, 14), 5)
+
+
+def _electrodes(electrodes) -> float:
+    """s, for an image without any, 1108 x 1220 pixels: what every user of Auto ROIs waits for, also without a probe."""
+    import numpy as np
+    y, x = np.mgrid[:1108, :1220]
+    image = 100 + 1500 * np.exp(-((x - 610) ** 2 + (y - 554) ** 2) / 500 ** 2) * (1 + 0.3 * np.sin(x / 40) * np.cos(y / 50))
+    rois = electrodes.probe()
+    return _shortest(lambda: electrodes.on(image, rois), 2)
+
+
+def _placing(app, template) -> float:
+    """s, until a step with the mouse is seen."""
+    import numpy as np
+    from PySide6 import QtWidgets
+
+    from pyris.engine.quests.files import Question
+    from pyris.engine.quests.play import Play
+    from pyris.gui.quests.board import Board
+    rois = template.made([(f"{i} {j}", [(i, j), (i + 0.8, j), (i + 0.8, j + 0.8), (i, j + 0.8)]) for i in range(30) for j in range(30)])
+    image = np.random.default_rng(0).integers(0, 255, (1, 1024, 1024), np.uint8)
+    ask = QtWidgets.QWidget()
+    QtWidgets.QVBoxLayout(ask)
+    board, question = Board(ask, QtWidgets.QWidget()), Question("place-a", "rig", "a", image, name="a_0000")
+    play = Play(question, first=rois.start(1024, 1024))
+    board.resize(1200, 800)
+    board.show()
+    board.set_play(play, rois)
+    app.processEvents()
+
+    def step():
+        play.lay(template.moved(play.placed, 1, 1))
+        board.show_marks()
+        board.grab()
+    return _shortest(step, 10)
 
 
 def _shortest(f, times: int) -> float:

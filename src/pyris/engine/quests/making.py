@@ -444,8 +444,9 @@ def _place(folder, source: Source) -> tuple[str, tuple]:
     return files.recording_of(files.name_for(source.base, 0)), at
 
 
-def run(source: Source, folder: str, networks: tuple, news, scratch: str | None = None, scales: dict | None = None, long: bool = False) -> None:
-    """long: longer pieces of dendrites (spines only). scales: sizes of a pixel as entered or found, for files that do not say it (zlayout.um_for). scratch: folder for what is only needed meanwhile. The desk deletes it, also after it has ended this process in the middle."""
+def run(source: Source, folder: str, networks: tuple, news, scratch: str | None = None, scales: dict | None = None, long: bool = False, quest=None) -> None:
+    """quest: of the lab itself (own.Quest); the desk has looked up that its code is allowed. long: longer pieces of dendrites (spines only). scales: sizes of a pixel as entered or found, for files that do not
+    say it (zlayout.um_for). scratch: folder for what is only needed meanwhile. The desk deletes it, also after it has ended this process in the middle."""
     from ..compression import _set_low_priority
     from ..helpers import _end_with_program
     _set_low_priority()
@@ -458,12 +459,26 @@ def run(source: Source, folder: str, networks: tuple, news, scratch: str | None 
             from ..playback import open_movie
             from ..twophoton.zlayout import um_for
             source = replace(source, um=um_for(scales, open_movie(source.path, 0, source.records or None))[::-1])
-        for q in MAKE[source.game](source, networks, _known(folder, source), lambda words: news.put(("step", words)), **({"long": True} if long else {})):
-            q.place, q.stage_um = place, at
+
+        def step(words):
+            news.put(("step", words))
+        told = set()
+
+        def warn(words):
+            if words not in told:
+                told.add(words)
+                news.put(("warn", words))
+        if quest is not None:
+            from . import own, own_making
+            made, most = own_making.questions(source, networks, _known(folder, source), step, quest, own.load(quest, allowed=True), warn), own_making.EACH
+        else:
+            made, most = MAKE[source.game](source, networks, _known(folder, source), step, **({"long": True} if long else {})), EACH
+        for q in made:
+            q.place, q.stage_um = q.place or place, at
             files.write(folder, q)
             news.put(("made", q.name))
             n += 1
-            if n >= EACH:
+            if n >= most:
                 break
         news.put(("done", n))
     except (Exception, MemoryError) as error:  # said on the page, never more

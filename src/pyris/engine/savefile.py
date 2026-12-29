@@ -37,6 +37,7 @@ def write_text(file, text: str, safe: bool = True, newline: str | None = None) -
     """safe: it is on the disk before the old one goes, also if the power fails at that moment; that can take a while.
     newline: as in open()."""
     file = Path(file)
+    file.parent.mkdir(parents=True, exist_ok=True)  # such as rigs/<setup>, of a setup whose files are in keller-lab-setups
     new = file.with_name(file.name + ".tmp")
     with open(new, "w", encoding="utf-8", newline=newline) as f:
         f.write(text)

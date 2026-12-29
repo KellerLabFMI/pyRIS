@@ -1134,9 +1134,9 @@ def test_only_recordings_of_real_devices_come_into_the_list(tmp_path, monkeypatc
     monkeypatch.setattr("pyris.gui.quests.place.rig_name", lambda cfg: "rig-a")
     f = Finished(engine)
     f.look()
-    engine.recordings.append({"folder": str(tmp_path), "base": "S1-T1"})
+    engine.recordings.append({"folder": str(tmp_path), "base": "S1-T1", "mouse": "M1"})
     f.look(), f.look()
-    assert added == [("rig-a", str(tmp_path), "S1-T1")] * listed
+    assert added == [("rig-a", str(tmp_path), "S1-T1", "M1")] * listed
 
 
 # ---------------------------------------------------------------------- is a spine missing?

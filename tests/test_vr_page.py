@@ -7,7 +7,7 @@ import time
 import pytest
 
 from pyris import rigs
-from pyris.engine import helpers, streams
+from pyris.engine import config, helpers, streams
 from pyris.engine.config import load_config
 from pyris.engine.vr import host
 
@@ -47,8 +47,8 @@ def test_the_page_is_locked_where_the_devices_are_not():
     def why(rig, here):
         return streams.lock_reasons(settings(rig), here)["VR"]
     assert why("rig4-2p-aux", "aux") == "" and why("rig1-wf-1c-4x", "imaging") == ""
-    assert "on Listener 1 of 2p_optostim" in why("rig4-2p", "imaging")
-    assert "on Listener 1" in why("rig8-wf-2c", "imaging")
+    assert "on Aux of 2p_optostim" in why("rig4-2p", "imaging")
+    assert "on Aux" in why("rig8-wf-2c", "imaging")
 
 
 def test_the_rig_files_name_only_setups_that_exist():
@@ -75,7 +75,7 @@ def app(tmp_path, monkeypatch):
     from labstyle import apply_plot_style, apply_style
     # copies of the setups, so that the last settings beside the real ones stay as they are
     folder = tmp_path / "rigs"
-    shutil.copytree(rigs.RIG_FOLDER, folder, ignore=shutil.ignore_patterns("session.yaml", "profiles", "this_computer.yaml"))
+    shutil.copytree(config.REPO_ROOT / config.OWN_SETUPS / "rigs", folder, ignore=shutil.ignore_patterns("session.yaml", "profiles", "this_computer.yaml"))
     monkeypatch.setattr(rigs, "RIG_FOLDER", folder)
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     apply_style(app)
