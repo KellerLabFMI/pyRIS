@@ -78,6 +78,25 @@ def run(command, folder: Path, seconds: float, env: dict | None = None, show: bo
     return said
 
 
+def find_git() -> str | None:
+    """Also if Windows does not name it in PATH: Git for Windows was installed that way, or so recently that running programs do not know it yet."""
+    found = shutil.which("git")
+    if found or not WINDOWS:
+        return found
+    import winreg
+    folders = []
+    for where in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        try:
+            with winreg.OpenKey(where, r"SOFTWARE\GitForWindows") as key:  # written by its installer
+                folders.append(winreg.QueryValueEx(key, "InstallPath")[0])
+        except OSError:
+            pass
+    folders += [Path(os.environ[name], *more) for name, *more in (("ProgramFiles", "Git"), ("ProgramFiles(x86)", "Git"), ("LOCALAPPDATA", "Programs", "Git"))
+                if os.environ.get(name)]
+    # the one in cmd, because it also finds the ssh that comes with Git, which lab-config needs
+    return next((str(file) for file in (Path(folder, "cmd", "git.exe") for folder in folders) if file.is_file()), None)
+
+
 def git(folder: Path, *what, seconds: float = GIT_S) -> str:
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "LC_ALL": "C"}  # nobody is asked for a password
     if "GIT_SSH_COMMAND" not in env and "GIT_SSH" not in env and what[0] == "fetch":
@@ -86,7 +105,7 @@ def git(folder: Path, *what, seconds: float = GIT_S) -> str:
         except Failed:
             ssh = "ssh"
         env["GIT_SSH_COMMAND"] = f"{ssh} -o BatchMode=yes -o ConnectTimeout=10"
-    return run([shutil.which("git") or "git", *QUIET, *what], folder, seconds, env)
+    return run([find_git() or "git", *QUIET, *what], folder, seconds, env)
 
 
 def sync(extras, offline: bool = False) -> None:
@@ -184,7 +203,7 @@ def version() -> str:
     try:
         return git(ROOT, "log", "-1", "--format=%cd (%h)", "--date=format-local:%d %B %Y, %H:%M")
     except Failed:
-        return ""
+        return "not known"
 
 
 def _unfinished() -> Path:
@@ -225,9 +244,11 @@ def update(ask=input) -> tuple[str, str]:
     """(kind, words) for the start window."""
     how = way()
     if how == "never":
-        return "idle", f"pyRIS is not updated at the start (update_at_start in lab-config). Version of {version()}."
+        return "idle", f"pyRIS is not updated at the start (update_at_start in lab-config). Version in use: {version()}."
     if why := busy():
-        return "idle", f"No update now: {why}. Version of {version()}."
+        return "idle", f"No update now: {why}. Version in use: {version()}."
+    if not find_git():
+        return "warning", "pyRIS and lab-config were not updated: Git was not found on this computer. Is Git for Windows installed?"
     print("Looking for a new version of pyRIS and lab-config ...", flush=True)
     problems, lab = [], lab_config()
     with ThreadPoolExecutor(2) as both:

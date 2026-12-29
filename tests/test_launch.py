@@ -134,6 +134,30 @@ def test_no_network(pc):
     assert kind == "warning" and "pyRIS was not updated" in words and "lab-config was not updated" in words and pc.first[:7] in words
 
 
+def test_without_git(pc, monkeypatch):
+    monkeypatch.setattr(launch, "find_git", lambda: None)
+    kind, words = launch.update()
+    assert kind == "warning" and "Git was not found" in words and "in use" not in words
+    monkeypatch.setattr(launch.helpers, "recording", lambda: True)
+    monkeypatch.setenv("PATH", "")
+    assert launch.update()[1].endswith("Version in use: not known.")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Git for Windows")
+def test_git_is_found_without_path(pc, monkeypatch, tmp_path):
+    new, lab = commit(pc.server, code__py="2"), commit(pc.lab_server, a__txt="2")
+    with monkeypatch.context() as m:
+        m.setenv("PATH", str(Path(os.environ["SystemRoot"]) / "System32"))
+        assert launch.shutil.which("git") is None and Path(launch.find_git()).is_file()
+        assert launch.update()[0] == "ok"
+        said = tmp_path / "ssh.txt"
+        launch.git(pc.lab, "config", "core.sshCommand", f"ssh -E '{said.as_posix()}'")
+        with pytest.raises(launch.Failed):  # no such computer, but the ssh of Git has looked for it
+            launch.git(pc.lab, "fetch", "ssh://git@no-such-computer.invalid/a")
+        assert "no-such-computer" in said.read_text()
+    assert (pc.at(), pc.at(pc.lab)) == (new, lab)
+
+
 def test_only_lab_config_fails(pc):
     new = commit(pc.server, code__py="2")
     pc.lab_server.rename(pc.lab_server.with_name("lab-away"))
