@@ -4,7 +4,7 @@ A user has one profile on a setup, or several for different uses. The first is c
 ("Anna"); the others have a name of their own ("Anna/opto"). A user who is new to a setup starts with the settings of the setup.
 
 A profile holds the whole configuration and the microscope set-up of the Optics page. It never holds
-what belongs to one animal or one experiment: mouse ID, session notes and the stimulation plan (which
+what belongs to one animal or one experiment: subject ID, session notes and the stimulation plan (which
 would switch on the laser in the next recording). The galvo calibration stays the rig's.
 
 While a profile is open (cfg["_profile"]), rig.yaml, settings.yaml, session.yaml and optics.yaml
@@ -25,7 +25,7 @@ from pathlib import Path
 
 import yaml
 
-from . import rights, users
+from . import enforced, labformats, rights, users
 from .config import DEFAULT_CONFIG_PATH, YAML_LOADER, _merge, apply_lab, complete, defaults, load_config, read_rig
 from .savefile import write_text
 from .users import check_name  # noqa: F401  of one part of the name
@@ -36,7 +36,7 @@ DEVICE_KEYS = ("hardware", "cameras", "sensor", "leds", "led_limits", "board", "
                 "flicker", "imaging_laser", "power", "stage", "analog_in", "trigger", "ball", "outputs", "stim_modules", "stim_lines",
                 "pulse_out", "sound_out", "valves", "extra_outputs", "bonsai", "harp", "microcontroller", "labjack", "mcc", "ced", "bpod", "lights", "modulation", "patch", "amplifier", "pulse_outputs", "electrodes", "intan", "blackrock", "onix", "brainflow", "lsl", "brainvision", "lines", "manipulator",
                 "commutator", "stimulator", "ephys", "auxrec", "behaviour", "vr", "camera", "disk", "pinhole", "focus", "splitter", "fret", "slm")
-NOT_KEPT = {"mouse_id": "", "notes": ""}  # of session_info
+NOT_KEPT = {"subject_id": "", "notes": ""}  # of session_info
 MAIN = "Standard"
 _only_here: dict[Path, dict] = {}  # file of a profile that may not be changed: what would be in it
 RUNS = {"script": "Trigger script", "library": "Library", "library_folder": "Folder of a library", "bitfile": "Bitfile"}  # settings that name something to run
@@ -137,17 +137,11 @@ def _write(name: str, data: dict, cfg_path=None) -> Path:
 
 
 def rewrite(name: str, data: dict, cfg_path=None) -> Path:
-    """Replace what read() gave, for changes of the setup that its profiles have to follow. Also of those with a PIN: nobody's choice is changed.
+    """Replace what read() gave, for changes of the setup that its profiles have to follow. Nobody's choice is changed.
     Where the file server allows nothing, it would only come back: the start window shows the difference there."""
     if not rights.refused(split(name)[0], users.folder(cfg_path)):
         _write(name, data, cfg_path)
     return _file(name, cfg_path)
-
-
-def settle(name: str, cfg_path=None) -> None:
-    """The PIN was entered: what was kept only here goes to the file."""
-    if (data := _only_here.get(_file(name, cfg_path))) and not why_not(name, cfg_path):
-        _write(name, data, cfg_path)
 
 
 # ------------------------------------------------------------------ settings <-> profile
@@ -163,13 +157,14 @@ def snapshot(cfg: dict) -> dict:
             at = at[k]
         at.pop(key, None)
     for *path, key in (setting.split(".") for setting in cfg.get("_lab_formats", ())):
-        at = out
-        for k in path:
-            at = at[k]
-        at.pop(key, None)
+        at = labformats.get(out, path)
+        if isinstance(at, dict) and not (path and path[0] in enforced.BY_NUMBER):  # a camera or LED keeps all its settings: its list replaces that of the setup
+            at.pop(key, None)
     for key in cfg.get("_lab", ()):
         out.pop(key, None)
     out["session_info"] = {**(out.get("session_info") or {}), **NOT_KEPT}
+    if cfg.get("_piezo_from_v") is not None:  # found by the focus finder for this place: at the next start it could be too deep
+        out["acquisition"]["piezo_offset_v"] = cfg["_piezo_from_v"]
     from .viewing import without
     return without(out, cfg)
 

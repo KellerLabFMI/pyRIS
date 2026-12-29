@@ -209,15 +209,15 @@ def test_two_programs_of_a_computer_and_its_own(fake):
     x, y = fake("x"), fake("y")  # a hub does not keep an engine alive
     a.offer(x)
     b.offer(y)
-    first = Giver(0, hub=a, place="Listener 1")
+    first = Giver(0, hub=a, place="Aux")
     own = Giver(0, hub=here)
-    second = Giver(0, hub=b, place="Listener 1")
+    second = Giver(0, hub=b, place="Aux")
     said = []
     others = Others(f"127.0.0.1:{first.port};127.0.0.1:{own.port}; 127.0.0.1:{second.port}", 1, lambda: None, lambda *k: None,
                     lambda words, level="INFO": said.append((level, words)), here)
     until(lambda: len(here.channels()) == 2 and others.takers[1].own)
-    assert sorted(c["name"] for c in here.channels()) == ["Imaging on Listener 1: y", "Imaging: x"] or sorted(c["name"] for c in here.channels()) == [
-        "Imaging on Listener 1: x", "Imaging: y"]
+    assert sorted(c["name"] for c in here.channels()) == ["Imaging on Aux: y", "Imaging: x"] or sorted(c["name"] for c in here.channels()) == [
+        "Imaging on Aux: x", "Imaging: y"]
     assert "No other program" in others.state()[1]
     others.close()
     for g in (first, own, second):
@@ -531,7 +531,7 @@ def test_a_window_gives_nothing_unless_it_is_switched_on(window):  # noqa: F811
 # ---------------------------------------------------------------------- which there are
 def test_which_sources_a_setup_has():
     cfg = load_config(REPO_ROOT / "rigs" / "rig2-wf-1c-aux" / "rig.yaml")
-    assert place_of(cfg) == "Listener 1"
+    assert place_of(cfg) == "Aux"
     all_of_them = absent(cfg, ())
     assert ("Imaging", "Main") in all_of_them and "Imaging" not in [t for t, _ in absent(cfg, {"imaging"})]
     assert absent({}, ()) == [] and place_of({}) == ""

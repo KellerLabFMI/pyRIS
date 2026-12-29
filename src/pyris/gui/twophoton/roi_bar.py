@@ -192,6 +192,18 @@ def thinned(t, lines, points: int):
     return t[first:first + k * n:n // 2], out
 
 
+def with_gaps(t, at, lines):
+    """at, lines: what is drawn of the values at the times t. Where values are missing in t the lines [ROI, time] get a NaN, so that no line is drawn over it."""
+    if len(t) < 3:
+        return at, lines
+    steps = np.diff(t)
+    before = np.flatnonzero(steps > 2.5 * np.median(steps))
+    where = np.searchsorted(at, t[before], side="right")
+    inside = (where > 0) & (where < len(at))
+    where, middle = where[inside], ((t[before] + t[before + 1]) / 2)[inside]
+    return np.insert(at, where, middle), np.insert(lines, where, np.nan, axis=1)
+
+
 class LiveTraces(QtWidgets.QWidget):
     """One plot per channel with a line for each ROI; without ROIs the mean of the whole image."""
 
@@ -246,7 +258,7 @@ class LiveTraces(QtWidgets.QWidget):
             lines = v[c] if len(t) and shown[c] else np.zeros((0, 0))
             while len(curves) < len(lines):
                 curves.append(theme.add_trace(plot, plot_pen(len(curves))))
-            at, lines = thinned(t, lines, 2 * max(100, plot.width() - 70))
+            at, lines = with_gaps(t, *thinned(t, lines, 2 * max(100, plot.width() - 70)))
             for i, curve in enumerate(curves):
                 if i < len(lines):
                     curve.setData(at, lines[i])

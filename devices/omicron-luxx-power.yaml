@@ -1,0 +1,14 @@
+# The laser itself is the device "Laser of one wavelength, or run by hand" (fixed-laser), where its wavelength is entered.
+name: Power of an Omicron LuxX
+what: "Laser power of an Omicron LuxX, LuxX+ or PhoxX, set over its own cable, for one-photon scanning without a modulator"
+kind: power
+driver: omicron
+automatic: false
+engines: [twophoton]
+settings: {}
+details:
+  Connection: "USB or RS-232, as a COM port"
+limits:
+  - "Constant light: it cannot be dark while the mirrors turn round, or change with each line. A Pockels cell or AOM can."
+  - "The shutter of the microscope has to open and close the beam."
+  - "Its enable input has to allow the light."

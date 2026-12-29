@@ -326,7 +326,7 @@ def test_files_of_other_microscopes_in_the_window(open_window, tmp_path):
     w.until(lambda: page.player.trace(0, page.regions[0]) is not None and page.player.trace(0, page.regions[0]).count)
     opened(tmp_path / "nwb" / "a.nwb")
     w.until(lambda: "running running" in page.ephys.names)
-    w.until(lambda: "mouse M7" in page.status._label.text())
+    w.until(lambda: "subject M7" in page.status._label.text())
     opened(tmp_path / "nwb" / "signals.nwb")
     w.until(lambda: page.ephys.names)
     assert not page._rec.movies and not page.panels[0].isVisible()

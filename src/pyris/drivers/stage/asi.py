@@ -18,6 +18,7 @@ Not yet run with a real one. CHECK there with small moves, first of all the dire
 
 import re
 
+from ...engine.follows import MEASURED
 from ..serial_stage import SerialStage, wiring
 
 ERRORS = {"-1": "unknown command", "-2": "unknown axis", "-3": "a value is missing", "-4": "out of range", "-5": "failed", "-6": "undefined error"}
@@ -27,6 +28,7 @@ FASTEST_MM_S = 8.0  # the usual screws do not go faster. pyRIS looks about every
 
 class Asi(SerialStage):
     driver, title = "asi", "ASI stage"
+    position_is = MEASURED
     wiring = wiring()
     COUNTS = 10  # of an axis that does not tell its units
 

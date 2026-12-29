@@ -1,4 +1,4 @@
-"""Amplifiers for the EEG of people that BrainFlow talks to (brainflow.org, MIT licence): OpenBCI Cyton, Daisy, Ganglion and Galea, g.tec Unicorn, ANT Neuro eego, Muse, Neurosity
+"""Amplifiers for human EEG that BrainFlow talks to (brainflow.org, MIT licence): OpenBCI Cyton, Daisy, Ganglion and Galea, g.tec Unicorn, ANT Neuro eego, Muse, Neurosity
 Crown, BrainBit, Mentalab Explore, FreeEEG32, PiEEG and more. Which one it is, is entered by its name in BrainFlow.
 
 EEG1 and so on are the electrodes of the amplifier, in uV. AUX1 and so on are the other values that BrainFlow gives for it, in its order: acceleration, turning, analog inputs, pulse, and
@@ -23,6 +23,7 @@ import time
 
 import numpy as np
 
+from ...engine import added
 from ...engine.device import Need, Wire
 from .. import as_chosen
 from ..scalp import EXTRA, NO_DATA_S, ScalpAmplifier, ten_twenty
@@ -57,7 +58,7 @@ def others_of(about: dict) -> list[tuple[int, str, str]]:
 
 class BrainFlow(ScalpAmplifier):
     driver, title = "brain_flow", "Amplifier through BrainFlow"
-    note = ("Close the maker's program first. Enter the port or the address of the amplifier in Settings. pyRIS records only, through any amplifier for people.")
+    note = ("Close the maker's program first. Enter the port or the address of the amplifier in Settings. pyRIS records only, through any amplifier for human EEG.")
     wiring = (Wire("brainflow.serial_port", "COM port of its dongle or cable", "com", needed=lambda cfg: _board(cfg) in AT_A_PORT, applies=lambda cfg: _board(cfg) in AT_A_PORT or not _board(cfg)),)
     needs = (Need("The name of the amplifier in BrainFlow, on the page Settings, BrainFlow.", lambda cfg, beside: bool(_board(cfg))),)
     channels = ten_twenty("Fp1", "Fp2", "C3", "C4", "P3", "P4", "O1", "O2")
@@ -72,7 +73,7 @@ class BrainFlow(ScalpAmplifier):
         try:
             from brainflow import board_shim
         except ImportError as error:
-            raise RuntimeError(f"The package brainflow is missing: {EXTRA} ({error})") from None
+            raise RuntimeError(f"The package brainflow is missing: {added.how('brainflow', EXTRA)} ({error})") from None
         return board_shim
 
     def open(self) -> str:

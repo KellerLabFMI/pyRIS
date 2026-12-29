@@ -27,7 +27,7 @@ from ...engine.twophoton.scan import GALVOS, by_laser, waveforms
 from .. import ni_laser_clock
 from ..ni_aim import AimOutput
 from ..ni_light import Fed, dark
-from .ni_resonant import AIM, GATES, SECOND, NiResonant, PulseOutput, has_head, own_laser
+from .ni_resonant import AIM, GATES, PIEZO, SECOND, NiResonant, PulseOutput, has_head, own_laser
 
 
 class PixelPulseOutput(PulseOutput):
@@ -81,7 +81,7 @@ class NiGalvos(NiResonant):
         Wire("scan.pixel_us", "Time for a pixel (µs)", "number", start=True),
         Wire("scan.turn_us", "Time to turn round at the end of a line (µs)", "number", start=True, hint="What these galvos can do: see their manual"),
         Wire("scan.mirror_lag_us", "The mirrors follow their voltage after (µs)", "number", start=True, hint="Brings the two scan directions in line"),
-        Wire("scanner.piezo", "Piezo", "ao", needed=False, hint="Without it there are no layers"),
+        PIEZO,
         Wire("scanner.opto_line", "TTL input of the opto laser", "do_timed", applies=own_laser),
         *AIM,
         *GATES,

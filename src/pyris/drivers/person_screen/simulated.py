@@ -6,7 +6,7 @@ from ...engine.person.device import PersonScreen
 
 
 class SimulatedPersonScreen(PersonScreen):
-    driver, title, simulated = "simulated", "Simulated screen for a person", True
+    driver, title, simulated = "simulated", "Simulated screen for a participant", True
     waits = False
 
     def open(self) -> str:

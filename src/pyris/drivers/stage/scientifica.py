@@ -7,12 +7,14 @@ away from the allowed travel, as with the MCM5000.
 Not yet run with a real one. CHECK there with small moves, first of all the direction of z; and the positions against the display of LinLab.
 """
 
+from ...engine.follows import COUNTED
 from ..motion_card import MANIPULATORS, PER_UM, MotionCard
 from ..serial_stage import SerialStage, wiring
 
 
 class Scientifica(MotionCard, SerialStage):
     driver, title = "scientifica", "Scientifica stage"
+    position_is = COUNTED
     what = "stage"
     wiring = wiring()
     COUNTS = PER_UM[2]  # that of this card from _hello on

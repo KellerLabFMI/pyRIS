@@ -9,10 +9,9 @@ import copy
 import time
 from html import escape
 
-import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
-from labstyle import SIZE, icon, plot_pen, set_kind
+from labstyle import SIZE, icon, set_kind
 
 from ...drivers import choices
 from ...engine.auxrec.outside import there
@@ -27,7 +26,7 @@ from ..detach import seen
 from ..limit_tip import LimitTip
 from ..listening import ListeningWindow
 from ..log_panel import LogPanel
-from ..plots import name_beside
+from ..plots import TimedGraphs, name_beside
 from ..sensory_page import SensoryPage
 from ..settings_page import RESTART, SettingsPage, _Field as F, nwb_file, own_ending
 from ..stim_page import StimPage
@@ -151,7 +150,7 @@ def harp_outputs() -> list:
         lo, hi = LIMITS[limits]
         return F(("harp", key), words, "int", lo=lo, hi=hi, suffix=suffix, tip=tip, **more)
 
-    servo = "What the motor can take, from its data sheet. pyRIS refuses everything beyond."
+    servo = "What the motor can take, from its data sheet. pyRIS refuses everything beyond. A servo motor gives no position back, so pyRIS cannot notice that it is blocked."
     out = [field("servo_shortest_us", "Servo motors, shortest pulse allowed", "servo_us", " µs", servo), field("servo_longest_us", "Servo motors, longest pulse allowed", "servo_us", " µs", servo)]
     for k in (2, 3):
         out += [field(f"servo{k}_rest_us", f"Servo{k} at rest", "servo_us", " µs", "Even numbers. It goes there when it is armed, after each time and with Stop."),
@@ -186,8 +185,8 @@ def sections(cfg: dict) -> list[tuple]:
               tip="More is refused. It has to be what the amplifier and the speaker can take."),
             F(("hardware", "opto"), "The line of the opto laser is on this computer", "bool")]),
         ("Training", ("hardware",), RESTART, [
-            F(("hardware", "valves"), "Board with the valves for water and air puffs", "choice", choices("valves"),
-              tip="Lines, times and rules are on the Training page.")]),
+            F(("hardware", "valves"), "Board with the timed outputs", "choice", choices("valves"),
+              tip="It times each pulse itself: for valves, lights or anything else. Lines, times and rules are on the Training page.")]),
         ("Triggers", ("traces",), RESTART, [
             F(("traces", "from"), "Computers whose data can start something here",
               tip="Their names in the network, with ; between them. There, Give the data has to be on (Settings, Triggers). localhost: other pyRIS programs on this computer. "
@@ -210,7 +209,7 @@ class AuxRecWindow(ListeningWindow):
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
     FIRST_PAGE = "Record"
     DRAWN_S = 0.1
-
+    DRAWING = 0.25  # of the time at most: on a slow computer the signals are drawn less often, and the window stays quick
 
     def __init__(self, engine, host=None):
         """host: the window with the page Auxiliary recorder (page.py) that shows this one."""
@@ -219,7 +218,7 @@ class AuxRecWindow(ListeningWindow):
         super().__init__(engine, host)
         self.resize(1400, 900)
         self._auto = True  # listen as soon as the board is connected
-        self._drawn = 0.0
+        self._drawn = self._next_signals = 0.0
         self.record_page = page = Borders(SIDE, "columns")
         side = QtWidgets.QWidget()
         self.left = QtWidgets.QVBoxLayout(side)
@@ -333,7 +332,7 @@ class AuxRecWindow(ListeningWindow):
         self.seconds.valueChanged.connect(lambda v: self.cfg["display"].update(seconds=v))
         top.addWidget(self.seconds)
         g.body.addLayout(top)
-        self.graphs = pg.GraphicsLayoutWidget()
+        self.graphs = TimedGraphs()
         self.none_shown = theme.label("No channel is ticked to be shown. Tick Show on the Channels page.")
         g.body.addWidget(self.none_shown)
         g.body.addWidget(self.graphs, 1)
@@ -363,7 +362,7 @@ class AuxRecWindow(ListeningWindow):
                 p.hideAxis("bottom")
             else:
                 p.setLabel("bottom", "Time (s)")
-            line = p.plot(pen=plot_pen(k), skipFiniteCheck=True)
+            line = p.plot(pen=theme.signal_pen(k), skipFiniteCheck=True)  # a wider one takes a second with noisy signals
             line.setDownsampling(auto=True, method="peak")
             self.lines.append((p, line))
         self._room_for_names(self.graphs)
@@ -473,11 +472,14 @@ class AuxRecWindow(ListeningWindow):
         k = [c["name"] for c in self.cfg["channels"]].index(name)
         high = v[-1, k] > limit
         self.trigger_state.set("active" if high else "idle", f"{START_IN}: {'high' if high else 'low'}")
-        if not seen(self.record_page):
+        began = time.perf_counter()
+        if not seen(self.record_page) or began < self._next_signals:
             return
         for c, (plot, line) in zip(self.shown, self.lines):
             line.setData(t, v[:, c])
             self._fit(plot, float(v[:, c].min()), float(v[:, c].max()))
+        done = time.perf_counter()
+        self._next_signals = done + (done - began + self.graphs.took) * (1 / self.DRAWING - 1)
 
     def _fit(self, plot, low: float, top: float, least: float = 0.05):
         """least: noise of a signal that stands still is not blown up."""

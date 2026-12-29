@@ -35,7 +35,7 @@ from .devices_page import StopDialog
 from .live_view import LiveView
 from .page_list import PageList
 from .pages import Room
-from .pin_dialog import ask_pin, ask_whose, make_pin
+from .copy_dialog import ask_whose
 from .problem_strip import ProblemStrip
 from .report_window import RequestButton
 from .profile_dialog import NewUser, ProfileDialog, ask_name
@@ -157,6 +157,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.ending = self.ended = False  # the checklist of shutdown_panel.py is being worked through, is finished
         self._problems_shown = set()
         self._lost_box = None  # the warning about lost frames
+        self._alarm_box = None  # critical warnings, as that the stage does not follow
         self._last_problem = ""
         self._n_msgs = 0
         self.next_profile = None  # set when the program is to start again with another profile
@@ -441,7 +442,10 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.clock.setText(f"{s // 3600:02d}:{s // 60 % 60:02d}:{s % 60:02d}")
 
     def _new_log_entries(self) -> bool:
-        """Errors in the log go to the problem strip as well."""
+        """Errors in the log go to the problem strip as well, and what may have damaged something to a window in front of everything."""
+        alarms = getattr(self.engine, "alarms", None)
+        while alarms:
+            self._show_alarm(alarms.popleft())
         if len(self.engine.log) == self._n_msgs:
             return False
         new = self.engine.log[self._n_msgs:]
@@ -492,8 +496,15 @@ class BaseWindow(QtWidgets.QMainWindow):
             a = self.checksum_menu.addAction(title, lambda k=kind: self._choose_checksum(k))
             a.setCheckable(True)
             a.setData(kind)
-        self.pin_action = menu.addAction("PIN…", self._pin)
         self.export_action = menu.addAction("Export all data of this user…", self._export_user)
+        menu.setToolTipsVisible(True)
+        for a, tip in ((self.update_action, "Writes all present settings into the open profile"),
+                       (self.save_as_action, "Keeps the present settings under another name. The open profile stays as it was saved"),
+                       (self.switch_action, "The window closes and opens again with the other settings"),
+                       (self.theme_menu.menuAction(), "The colours of the windows, the same for this user on every setup"),
+                       (self.checksum_menu.menuAction(), "Which checksum pyRIS writes for each recording. It shows later whether a file is still what it was"),
+                       (self.export_action, "The theme and all profiles of this user as one zip file: to keep it, or for another computer")):
+            a.setToolTip(tip)
         self.profile_btn.setMenu(menu)
         lay.addWidget(self.profile_btn)
         self.request_btn = RequestButton(lambda: self.cfg)
@@ -622,6 +633,18 @@ class BaseWindow(QtWidgets.QMainWindow):
         box.setText(f"{box.text()}\n{new}" if box.isVisible() else new)
         box.show()
 
+    def _show_alarm(self, text: str) -> None:
+        """In front of all windows until somebody has seen it. Holds up nothing: a recording goes on, and Stop can be pressed."""
+        if self._alarm_box is None:
+            box = self._alarm_box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Critical, "Look at the microscope", "", parent=self)
+            box.addButton("I have looked", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+            box.setModal(False)
+            box.setWindowFlag(QtCore.Qt.WindowType.WindowStaysOnTopHint)
+        box = self._alarm_box
+        box.setText(f"{box.text()}\n\n{text}" if box.isVisible() else text)
+        box.show()
+        box.raise_()
+
     def _save_folder_tip(self, movie, settings):
         kinds = "the movies with their settings inside (.nwb)" if self.cfg["storage"].get("record_nwb") else f"the movies ({movie}) with their settings ({settings})"
         return (f"Gets only {kinds}.\nEverything else about a recording is in "
@@ -668,15 +691,13 @@ class BaseWindow(QtWidgets.QMainWindow):
         name = self.cfg.get("_profile")
         shown = profiles.title(name or "")
         user, root = profiles.split(name or "")[0], users.folder(self.cfg.get("_path"))
-        why, asks = rights.why_not(user, root), rights.asks(user, root)
+        why = rights.why_not(user, root)
         state = ", ".join(["protected"] * bool(why) + ["changed"] * (bool(name) and self._profile_changed()))
         self.profile_btn.setText((shown + (f" ({state})" if state else "")) if name else "None")
         self.profile_btn.setToolTip(f"{why} You can record with it. What you change is kept until pyRIS is closed, or saved as a copy of your own" if why else
                                     "Save all settings under a name, or change to the settings of another profile")
         self.save_as_action.setText("Save a copy for another user…" if why else "Save as new profile…")
-        self.pin_action.setText("Enter PIN…" if asks else "Change PIN…" if rights.pin_of(user, root) else "Set a PIN…")
         self.export_action.setEnabled(bool(name))
-        self.pin_action.setEnabled(bool(name) and not rights.refused(user, root))
         self.update_action.setText(f"Update {shown} with the present settings" if name else "Update profile")
         self.update_action.setEnabled(bool(name) and not why)
         self.switch_action.setEnabled(self.engine.state in ("idle", "live"))
@@ -748,21 +769,6 @@ class BaseWindow(QtWidgets.QMainWindow):
                 self._flash(done)
         except (OSError, ValueError) as error:
             self._problem(f"The zip file could not be saved: {error}")
-
-    def _pin(self) -> None:
-        """Enter it now, if it was not known at the start, or make another one."""
-        name, path = self.cfg["_profile"], self.cfg.get("_path")
-        user, root = profiles.split(name)[0], users.folder(path)
-        try:
-            if rights.asks(user, root):
-                if ask_pin(self, user, root):
-                    profiles.settle(name, path)
-                    self._flash(f"The profiles of {user} can be changed now.")
-            elif done := make_pin(self, user, root):
-                self._flash(done)
-        except OSError as error:
-            self._problem(f"The PIN or the profile could not be saved: {error}")
-        self._show_profile()
 
     def _user(self) -> tuple[str, Path]:
         """(the user of the open profile, the folder of all users)"""

@@ -3,7 +3,8 @@
 Spectra, filters and the file are those of engine/optics.py. Here the light goes another way:
   excitation of all channels = the imaging laser, one line at the wavelength it is set to; how well a fluorophore is excited
                  is read from its two-photon spectrum (relative to its own peak), or on a setup for three photons
-                 (imaging_laser.photons) from a three-photon one, else from the wavelengths that papers have used
+                 (imaging_laser.photons) from a three-photon one, else from the wavelengths that papers have used; for one photon
+                 from the usual excitation spectrum
   detection of PMT k = primary dichroic (which reflects or transmits the emission) x infrared blocking filter
                  x [splitter between the PMTs (transmit or reflect)] x emission filter of PMT k
   opto laser     = a line at laser.wavelength_nm, exciting with one photon
@@ -22,7 +23,7 @@ import numpy as np
 
 from ..config import has_opto
 from ..optics import WL, Component, _collection, _od, all_dyes, laser_nm, microscope, of_signal
-from .settings import many_photons, photons, pmt_name
+from .settings import many_photons, photons, pmt_name, with_pinhole
 
 NOT_ENTERED = "Example, filters not entered"
 
@@ -45,9 +46,18 @@ EXAMPLE = {
 }
 
 
+EXAMPLE_ONE = {  # one photon: the laser is reflected to the sample, and the emission is longer than it
+    **EXAMPLE,
+    "components": [{"name": "Primary dichroic 505 LP", "type": "dichroic", "edge": 505, "t_max": 0.95, "od": 2.0, "edge_nm": 6.0}, *EXAMPLE["components"][2:]],
+    "main_dichroic": "Primary dichroic 505 LP",
+    "main_use": "transmit",
+    "blocker": None,
+}
+
+
 def example(cfg: dict) -> dict:
     """What the Optics page shows until the filters of the microscope are entered. Its name says that it is an example."""
-    return {"current": NOT_ENTERED, "microscopes": [copy.deepcopy(EXAMPLE)],
+    return {"current": NOT_ENTERED, "microscopes": [copy.deepcopy(EXAMPLE_ONE if photons(cfg) == 1 else EXAMPLE)],
             "sample": {"fluorophores": {c["suffix"]: d for c, d in zip(
                 cfg["channels"], ("GCaMP6s / 6f (Ca-bound)", "jRGECO1a"))}, "opsin": "ChrimsonR" if has_opto(cfg) else None},
             "imported_spectra": []}
@@ -186,6 +196,10 @@ def evaluate(cfg: dict, optics: dict, nm: float) -> dict:
             row["items"].append(("ok" if leak < 1e-6 else "warning" if leak < 1e-4 else "error",
                                  f"Opto laser {opto_nm:.0f} nm reaching this PMT: {_blocked(leak)}"
                                  + ("" if leak < 1e-6 else " (pulses will show in the images)")))
+    if order == 1:
+        notes.append(("idle", "With a pinhole: only light that comes back over the scan mirrors can go through it. The drawing does not show that way.") if with_pinhole(cfg)
+                     else ("idle", "Without a pinhole: the PMTs get light from all depths that the laser passes, so the images have no optical sections. "
+                                   "The PMTs can be on either side of the scan mirrors."))
     if opsin is not None:
         x = excited(opsin)
         if x is not None:

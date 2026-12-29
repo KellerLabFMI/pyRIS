@@ -91,7 +91,7 @@ wired to. In the Commander, membrane potential and membrane current have to be a
   Samples of the 0.1 s before pyRIS knows of the change still have the old scale. `S1-T350012_patch_ephys.json` lists what the amplifier told, and from which sample on.
 - **The Commander does not answer:** the page says so. What runs goes on, but no new seal test or protocol can be started.
 
-> **Not tried with an amplifier yet.** [What to check](../rigs/rig4-ephys/TODO.md)
+> **Not tried with an amplifier yet.** [What to check](../keller-lab-setups/rigs/rig4-ephys/TODO.md)
 
 ## Electrodes
 
@@ -254,7 +254,7 @@ Trodes uses these:
 Only the maker's *Stimulation Headstage Combiner Unit* with its stimulation headstages can give current. Sites are entered as [below](#stimulation-through-electrodes), with the same upper limits for
 current and charge. What is different from the XDAQ:
 
-- A train consists of equal pulses. Several bursts in one train are refused.
+- The unit plays trains of equal pulses. Bursts are possible only if there is at least 0.1 s between them, because pyRIS then starts each one. Quicker ones are refused.
 - All electrodes have the same step of the current, from 10 nA to 10 µA. Currents that do not fit one step together are refused.
 - One electrode against the ground always begins with the negative phase.
 - The unit plays each train to its end by itself. Stop ends it at once, but if the network cable comes off or the computer fails in the middle of a train, the unit goes on until the train is over.
@@ -337,7 +337,7 @@ With an XDAQ and a headstage for stimulation, any electrode can give current whi
 [Stimulation](stimulation.md), as the modules *DBS* and *Transcranial*. They work in the same way; the name goes into the files.
 
 > **Not tried on hardware yet.** The driver was run with the maker's package against an imitated device. Before an animal is connected, measure the current
-> into a resistor: [list](../rigs/xdaq-lfp/TODO.md).
+> into a resistor: [list](../keller-lab-setups/rigs/xdaq-lfp/TODO.md).
 
 1. Press the module, then *Add electrode*. Up to 8 electrodes or pairs can be used at the same time.
 2. For each one, choose:
@@ -353,14 +353,17 @@ With an XDAQ and a headstage for stimulation, any electrode can give current whi
   electrodes of a headstage chip share, and are rounded down by at most 1 %; the page shows what is really given.
 - **Impedances first:** a real headstage gives nothing before *Measure* (tab *Impedances*) was pressed. A current is refused if the electrode would need
   more than the 7 V of the headstage, as far as its impedance at one frequency can tell.
-- **Times:** within a train every pulse is exact to one sample of the recording, 33.3 µs at 30 kHz. This is the shortest step that the headstage has. The start of a
-  train is given by the program: with a simulated board it came 0.4 ms after the start trigger (slowest 0.5 ms), and within 0.1 ms of its time if it begins later. For this
+- **Times:** within a burst, and in a train of single pulses, every pulse is exact to one sample of the recording, 33.3 µs at 30 kHz. This is the shortest step that the
+  headstage has. The start of a train, and of each burst if there is at least 0.1 s between them, is given by the program: with a simulated board it came 0.4 ms after the start trigger (slowest 0.5 ms), and within 0.1 ms of its time if it begins later. For this
   the start trigger has to be at an input of the XDAQ, not at an NI board beside it. The bar *Timing* of the page shows what your computer reaches.
-- **Late starts are told:** if something else keeps the computer busy just when a train is due, it begins later. More than 10 ms (`late_ms` under `recorder` in the
+- **Late starts are told:** if something else keeps the computer busy just when a train or a burst is due, it begins later, and the next ones are put off too, so that the pauses
+  between them do not get shorter than planned by more than 5 ms. More than 10 ms (`late_ms` under `recorder` in the
   settings) are told at the end of the recording and in its details, with the longest delay; `_estim.csv` has the true times in any case.
 - **What was given** is read back from the stimulator, not taken from the plan: *Given* counts the pulses, and `S1-T350012_LFP_estim.csv` lists them.
-- **It is watched:** a pulse that is missing, too many or at another time ends all current. A train that the headstage plays in one go (up to 256 pulses)
-  begins with the edge of its trigger, so that no second one follows, whatever the program does. If the electrode needs more voltage than the headstage has,
+- **It is watched:** a pulse that is missing, too many or at another time ends all current. What the headstage plays in one go (a burst, or a train of up to 256
+  single pulses) begins with the edge of its trigger, so that no second one follows, even if the computer stands still. **Two cases remain:** single pulses in trains of more
+  than 256, and bursts with less than 0.1 s between them. There the headstage goes on until pyRIS switches it off, so if the computer stands still at the end of the train, it gives
+  too many pulses until the computer goes on, and pyRIS can only end them then. If the electrode needs more voltage than the headstage has,
   the current is lower than set, and the recording says in how many pulses.
 - **It ends** with the recording, and with *Stop stimulation*, which leaves the recording running. If the part of the program that reads the board
   dies while something is armed, the board is opened again at once, which ends any current. **If the whole computer hangs or the cable is
@@ -375,7 +378,7 @@ It holds the pipette or the electrodes. Known so far: the Mini 25 of Luigs & Neu
 
 - **The hand control has it** until *Take control* is pressed, and again after *Leave to the hand*. Before that pyRIS moves nothing.
 - **Surface is here:** press it when the tip touches the brain. From then on the panel shows the depth, *Go to depth* counts from there, and nothing
-  moves sideways while the tip is inside. The surface is forgotten when the tip is out, because the next pipette has another length.
+  moves sideways while the tip is inside. If the tip then moves without an order, also by the wheel, a [critical warning](moving-parts.md) comes and it is left to the hand control. The surface is forgotten when the tip is out, because the next pipette has another length.
 - **One step:** each press of an arrow is one step; further presses are added. Steps, *Go* and *Take out* use the slow speed of the control box, at most the
   speed that is entered.
 - **Stop** comes before everything else, and what was still waiting is not done any more. A way also ends when the hand control is used meanwhile, when an
@@ -445,7 +448,7 @@ The choice is beside *Record* in the imaging programs and at the left of the eph
   say so.
 - If the two computers do not say the same, the page of the auxiliary computer tells within 2 s that the images record without the board.
 - If the imaging is still busy when the next recording is started at the other computer, it says so: there are no images of that one.
-- For the start from the auxiliary computer, both use the [shared folder of the Main](setups-and-devices.md#main-and-listeners-on-several-computers), and the ephys setup the `stack_id_folder`. The imaging begins some
+- For the start from the auxiliary computer, both use the [shared folder of the Main](setups-and-devices.md#main-and-aux-on-several-computers), and the ephys setup the `stack_id_folder`. The imaging begins some
   tenths of a second after the board, more if *Live* has to stop first. **Keep "pyRIS start trigger in" connected in this case, too:** the ephys files then say
   at which samples the images begin and end. Without it, images and signals can be lined up only roughly, and the *Data viewer* says so.
 - A program of an ephys setup of its own has the same choice. When it is main, it also gives "pyRIS start trigger out" on `patch.start_line` or `lines.start_line`.
@@ -614,7 +617,7 @@ error as a band, and how often a detector finds something, for example action po
   the current of the cell.
 
 **On the page Data viewer** of the imaging program, once a recording has ended. What was recorded on this computer and on the
-[linked computers](files.md#recordings-on-the-linked-computers), Main and Listeners, is found by itself. For any other folder with ephys, auxiliary
+[linked computers](files.md#recordings-on-the-linked-computers), Main and Aux computers, is found by itself. For any other folder with ephys, auxiliary
 recordings, photometry or images of the behaviour camera enter *Folders with ephys and auxiliary recordings* in Settings, *General*, with `;` between them.
 
 | Signals | From |

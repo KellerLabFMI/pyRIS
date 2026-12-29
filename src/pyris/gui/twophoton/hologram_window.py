@@ -343,7 +343,7 @@ class HologramWindow(QtWidgets.QWidget):
             self._channels.addWidget(w)
             self.channels.append(w)
             strip = SceneLut(w.text() if len(self.movies) > 1 else "")
-            strip.set_channel(m.suffix, theme.channel_color(self.engine.cfg, m.suffix))
+            strip.set_channel(m.suffix, self._color(m.suffix))
             strip.changed.connect(self._lut_changed)
             strip.color_chosen.connect(self._color_chosen)
             w.toggled.connect(strip.setVisible)
@@ -547,6 +547,10 @@ class HologramWindow(QtWidgets.QWidget):
             else:
                 self.cfg["own"][key] = state
 
+    def _color(self, suffix):
+        """Two channels lie in one another here, so not in grey."""
+        return (theme.together_color if len(self.movies) > 1 else theme.channel_color)(self.engine.cfg, suffix)
+
     def _color_chosen(self, suffix, color):
         """One colour per channel, the same on every page."""
         self.engine.cfg["display"].setdefault("channel_colors", {})[suffix] = color
@@ -658,7 +662,7 @@ class HologramWindow(QtWidgets.QWidget):
         self.view.scale = None if by_depth is None else (by_depth, "top", f"{self._scenes()[0].deep_um:.0f} µm deeper")
         scenes = self._scenes()
         for k, strip in enumerate(self.luts):
-            strip.set_color(theme.channel_color(self.engine.cfg, strip.channel))  # it may have been chosen elsewhere
+            strip.set_color(self._color(strip.channel))  # it may have been chosen elsewhere
             if self._luts_of is not scenes and k < len(scenes):
                 strip.show_values(scenes[k].values)
         self._luts_of, self._stale, self._for_headset = scenes, False, True

@@ -9,6 +9,8 @@ import time
 import pytest
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # as in pyris/main.py: numpy is not loaded yet
+# main() sets it if it is not there, for all tests that follow: one of them would open the window of a recording that goes on alone, and it stays open
+os.environ["PYRIS_ALONE_WINDOW"] = ""
 MANY_OBJECTS = 50_000  # new since Python has last looked for unused ones
 
 
@@ -73,6 +75,15 @@ def values_of_other_tests_are_gone():
 
 
 @pytest.fixture(autouse=True)
+def log_file_is_closed():
+    """A test that starts the whole program (main.main) begins a log file. Lines of later tests would go into it."""
+    yield
+    journal = sys.modules.get("pyris.engine.journal")
+    if journal and journal.running():
+        journal.stop()
+
+
+@pytest.fixture(autouse=True)
 def private_settings(tmp_path_factory):
     """No test reads the lab's own private settings, which may be beside this folder. Gives the folder used instead."""
     folder = tmp_path_factory.mktemp("lab")
@@ -92,6 +103,15 @@ def only_the_networks_of_pyris(tmp_path_factory):
         patch.setattr(networks, "COPIES", folder / "from_quests")
         patch.setattr(settings, "FOLDER", folder / "behaviour")
         yield folder
+
+
+@pytest.fixture(autouse=True)
+def no_templates_placed_before(tmp_path_factory):
+    """No test finds or leaves places of templates in data/ of this checkout. Gives the folder that is used instead."""
+    from pyris.engine.quests import placed_before
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(placed_before, "FOLDER", tmp_path_factory.mktemp("placed") / "templates")
+        yield placed_before.FOLDER
 
 
 @pytest.fixture(autouse=True)
@@ -137,12 +157,13 @@ def copied_ephys_setups(tmp_path, monkeypatch):
     import dataclasses
     import json
 
+    from pyris.engine.config import shipped
     from pyris.engine.ephys import host
     known = {}
     for name, rig in host.setups().items():
         path = tmp_path / "ephys_setups" / name / "rig.yaml"
         path.parent.mkdir(parents=True)
-        path.write_text(f"{rig.path.read_text(encoding='utf-8')}\nrecords_folder: {json.dumps(str(tmp_path / 'records'))}\n", encoding="utf-8")
+        path.write_text(f"{shipped(rig.path).read_text(encoding='utf-8')}\nrecords_folder: {json.dumps(str(tmp_path / 'records'))}\n", encoding="utf-8")
         known[name] = dataclasses.replace(rig, path=path)
     monkeypatch.setattr(host, "setups", lambda: known)
 
@@ -156,7 +177,6 @@ def own_users(tmp_path_factory):
         patch.setattr(users, "LOCAL", folder / "users")
         patch.setattr(users, "LAB_FILE", folder / "lab.yaml")
         yield folder / "users"
-    rights._entered.clear()
     rights._only_read.clear()
 
 
@@ -175,10 +195,11 @@ def own_backup_notes(tmp_path_factory):
 @pytest.fixture(autouse=True)
 def own_quests(tmp_path_factory):
     """No test sees what this computer has from the page Quests, or the folder that all setups share. Gives an empty one instead."""
-    from pyris.engine.quests import networks, sources
+    from pyris.engine.quests import networks, own, sources
     folder = tmp_path_factory.mktemp("quests")
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(networks, "COPIES", folder / "copies")
+        patch.setattr(own, "ALLOWED", folder / "quest_code.json")
         patch.setattr(sources, "KEPT", folder / "kept")
         patch.setattr(sources, "shared_folder", lambda: (folder / "shared", False))
         yield folder
@@ -191,6 +212,17 @@ def own_log(tmp_path_factory):
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(journal, "FOLDER", tmp_path_factory.mktemp("logs"))
         patch.setattr(journal, "crashes", [])
+        yield
+
+
+@pytest.fixture(autouse=True, scope="session")
+def no_notes_afterwards(tmp_path_factory):
+    """What a thread of an engine still writes when its test is over does not come into data/ of this checkout either: every program started there goes on with it."""
+    from pyris.engine import notes, nwb
+    folder = tmp_path_factory.mktemp("notes_afterwards")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(nwb, "WAITING", folder / "nwb")
+        patch.setattr(notes, "LOCAL", folder / "local")
         yield
 
 
@@ -250,7 +282,8 @@ def own_trust(tmp_path_factory):
         patch.setattr(lab_shared, "_signed", None)
         patch.setattr(lab_shared, "_trouble", "")
         yield folder
-    os.environ.pop(config.SIGNED, None)
+    for name in (config.SIGNED, config.FIXED):
+        os.environ.pop(name, None)
 
 
 @pytest.fixture

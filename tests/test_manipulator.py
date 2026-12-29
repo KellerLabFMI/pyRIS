@@ -106,10 +106,45 @@ def test_the_hand_control_during_a_way_stops_it(m):
     assert level == "ERROR" and "sideways is not locked" in text
 
 
-def test_the_hand_control_at_rest_is_only_shown(m):
+def test_the_hand_control_at_rest_is_only_shown_until_the_surface_is_set(make):
+    alarms = []
+    m = make()
+    m._alarm = alarms.append
+    m.take()
+    by_hand(m, "approach", 40)  # to the brain
+    until(lambda: m.at["approach"] == 840)
+    time.sleep(0.5)
+    assert m.taken and not m.ended and not alarms
+    m.set_surface()
+    until(lambda: len(m._rest) == len(m.at))
+    by_hand(m, "approach", 2)  # less than unexpected_um
+    time.sleep(0.5)
+    assert m.taken and not alarms
     by_hand(m, "approach", 40)
-    until(lambda: m.depth == 40)
+    until(lambda: not m.taken)
+    assert "Approach moved without an order" in m.ended and "without an order" in alarms[0] and "stopped" in alarms[0]
+
+
+def test_one_garbled_position_at_rest_is_no_movement(m, monkeypatch):
+    until(lambda: len(m._rest) == len(m.at))
+    d, wrong = m._device, [500.0]
+    right = d.position
+    monkeypatch.setattr(d, "position", lambda axis: right(axis) + (wrong.pop() if wrong else 0))
+    until(lambda: not wrong)
+    time.sleep(0.5)
     assert m.taken and not m.ended
+
+
+def test_what_goes_on_after_stop(m, monkeypatch):
+    monkeypatch.setattr(Manipulator, "SETTLE_S", 0.5)
+    m.go_to_depth(100, 50)
+    until(lambda: m.depth > 3)
+    d, start = m._device, time.monotonic()
+    for counter in ("position", "second"):
+        monkeypatch.setattr(d, counter, lambda axis, right=getattr(d, counter): right(axis) + (20 * (time.monotonic() - start) if axis == "approach" else 0))
+    m.stop()
+    until(lambda: not m.taken)
+    assert "does not come to rest" in m.ended
 
 
 # ------------------------------------------------------------------ ways
@@ -218,9 +253,10 @@ def test_the_direction_has_to_be_known(make):
 
 
 def test_the_surface_is_forgotten_with_the_pipette_and_with_a_new_zero(m):
-    by_hand(m, "approach", -502)
+    m.take_out(200)
     until(lambda: m.surface is None)
     assert "the tip is out" in m.told[-1][1]
+    arrived(m)
     m.set_surface()
     m._device.zero["x"] = 7.0  # the second counter was set to 0 there
     until(lambda: m.surface is None)
@@ -229,12 +265,15 @@ def test_the_surface_is_forgotten_with_the_pipette_and_with_a_new_zero(m):
 
 # ------------------------------------------------------------------ trouble
 def test_an_axis_that_does_not_arrive(m, monkeypatch):
-    monkeypatch.setattr(Manipulator, "LATE_S", 0.3)
+    monkeypatch.setattr(Manipulator, "UNMOVED_S", 0.3)
     monkeypatch.setattr(SimulatedManipulator, "go", lambda self, axis, um: None)
     monkeypatch.setattr(SimulatedManipulator, "hindered", lambda self, axis: "The axis has no power.")
+    alarms = []
+    monkeypatch.setattr(m, "_alarm", alarms.append)
     m.go_to_depth(10, 30)
     until(lambda: not m.taken)
-    assert m.ended == "Approach did not arrive. The axis has no power."
+    assert m.ended == "Approach was sent 3.0 µm, but its position does not change. The axis has no power."
+    assert len(alarms) == 1 and "Look at the tip now" in alarms[0]
 
 
 def test_a_stop_that_is_not_confirmed_is_an_error(m, monkeypatch):
@@ -580,7 +619,7 @@ def test_sm5_says_why_an_axis_does_not_move(box, monkeypatch):
     m.take()
     m.step("x", 10)
     until(lambda: not m.taken)
-    assert m.ended == "x did not arrive. It is at its limit switch in positive direction."
+    assert m.ended == "x was sent 3.0 µm, but its position does not change. It is at its limit switch in positive direction."
 
 
 @pytest.mark.parametrize("changes, words", [({"axes": {"x": {"unit": 7}}}, "no axis with the number 7"), ({"axes": {}}, "no axis is entered")])

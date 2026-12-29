@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ... import drivers
+from .. import enforced
 from ..config import save_overrides
 from ..journal import commands
 from ..licks.harpboard import bare
@@ -181,6 +182,7 @@ class BehaviourEvents:
 
     # ------------------------------------------------------------------ events of the user
     def _keep_own(self, key: str, what: dict | None) -> None:
+        enforced.allow(self.cfg, {"own_events": {**self.cfg["own_events"], key: what}})
         self.cfg["own_events"][key] = what
         save_overrides(self.cfg, {"own_events": copy.deepcopy(self.cfg["own_events"])})
 
@@ -229,9 +231,9 @@ class BehaviourEvents:
         s, wired = self.settings(key), self.wired(key)
         out = rules.problems(self.name(key), wired, s, self.cfg, self._traces_of(s["trigger"]))
         if not self.there:
-            out.append("This setup has no board for valves (Settings, Training).")
+            out.append("This setup has no board with timed outputs (Settings, Training).")
         elif drivers.is_simulated(self.cfg, "valves") and not self.e.simulated:
-            out.append("The board of the valves is only simulated, the recorder's is not (Settings, Training).")
+            out.append("The board with the timed outputs is only simulated, the recorder's is not (Settings, Training).")
         if wired["line"].strip() and not out:
             out += self._clashes(key, wired["line"])
         return out
@@ -315,6 +317,7 @@ class BehaviourEvents:
     def _connect(self, lines) -> None:
         if self.valves is None:
             self.valves, label, _ = drivers.connect(self.cfg, "valves")
+            self.valves.tell = self.e._msg
             self.e._msg(f"Behaviour events: {label} is connected.")
         self.valves.use(lines)
         if self._thread is None:

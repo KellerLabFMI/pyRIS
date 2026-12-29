@@ -28,7 +28,7 @@ def test_a_user_new_to_a_setup_brings_only_the_theme(tmp_path):
     cfg["acquisition"]["exposure_ms"] = 3.0
     profiles.save("Anna", cfg, None)
     other = load_config(b)  # what somebody without a user did last on b
-    other["save_folder"], other["session_info"]["mouse_id"] = "E:/bert", "M-1"
+    other["save_folder"], other["session_info"]["subject_id"] = "E:/bert", "M-1"
     save_session(other)
     assert load_config(b)["save_folder"] == "E:/bert"
     profiles.create("Anna", b)

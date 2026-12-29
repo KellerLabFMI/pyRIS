@@ -9,7 +9,11 @@ pyRIS takes the wavelength from the settings: the power at the sample and the PS
 """
 
 from ...engine.device import Wire
-from ...engine.twophoton.devices import ImagingLaser
+from ...engine.twophoton.devices import ImagingLaser, by_one_photon
+
+
+def _scanned(cfg) -> bool:
+    return cfg["rig"].get("engine") == "twophoton"
 
 
 class FixedLaser(ImagingLaser):
@@ -17,6 +21,10 @@ class FixedLaser(ImagingLaser):
     note = "Without a shutter line pyRIS cannot close the shutter of this laser. A two-photon microscope then needs a shutter of its own."
     talks = False
     wiring = (Wire("imaging_laser.fixed_nm", "Wavelength of the laser (nm)", "number"),
+              Wire("imaging_laser.photons", "A molecule is excited by", "choice", start=True, applies=_scanned,
+                   options=((1, "one photon"), (2, "two photons"), (3, "three photons")), hint="One photon: with a pinhole, or without one"),
+              Wire("power.max_one_photon_mw", "Highest power at the sample with one photon (mW)", "number", applies=lambda cfg: _scanned(cfg) and by_one_photon(cfg, cfg["imaging_laser"]["fixed_nm"]),
+                   hint="Far less than with two photons. More is refused"),
               Wire("imaging_laser.shutter_line", "Shutter in its beam (high = open)", "do", needed=False, full=True,
                    hint="Empty: pyRIS moves no shutter. Not a line that switches the light with the frames: that is the TTL input of a light source"))
     task, shutter = None, None
@@ -52,7 +60,7 @@ class FixedLaser(ImagingLaser):
     def _write_wavelength(self, nm):
         pass  # it has only this one, which check_wavelength has seen to
 
-    def set_shutter(self, is_open):
+    def _write_shutter(self, is_open):
         if self.task is not None:
             self._line(is_open)
         elif is_open:

@@ -17,7 +17,7 @@ from ..engine.ephys.settings import of_person
 from ..engine.laser import shortest_pulse_us
 from ..engine.twophoton import beam
 from ..engine.twophoton.opto import turn_round
-from ..engine.twophoton.settings import photons
+from ..engine.twophoton.settings import VISIBLE_NM, photons
 from ..engine.twophoton.scan import GALVOS, LASER, MEMS, RESONANT, by_laser, make_plan
 from . import NONE, SIMULATED, as_chosen, catalogue, devices, load, ni_models
 
@@ -162,6 +162,17 @@ def _three_photons(cfg) -> bool:
     return _is("twophoton")(cfg) and is_there(cfg, "scanner") and is_there(cfg, "digitizer") and photons(as_chosen(cfg)) == 3
 
 
+def _visible(cfg) -> bool:
+    """A laser of one wavelength whose light excites with one photon."""
+    if not _is("twophoton")(cfg) or not is_there(cfg, "imaging_laser") or getattr(driver_of(cfg, "imaging_laser"), "talks", True):
+        return False
+    return 0 < float(as_chosen(cfg)["imaging_laser"].get("fixed_nm") or 0) < VISIBLE_NM
+
+
+def _visible_words(cfg) -> str:
+    return f"Excitation with one photon: light of {float(as_chosen(cfg)['imaging_laser']['fixed_nm']):g} nm does that. A pinhole is possible, but not necessary."
+
+
 def _reads_pulses(cfg, beside=()) -> bool:
     """The detectors are read once for each pulse of the laser."""
     return _clock_could(cfg) and by_laser(as_chosen(cfg))
@@ -235,12 +246,16 @@ OF_KIND = {
     "detector": (Need("A digitizer that takes its signals.", chosen("digitizer"), "digitizer"),),
     "imaging_laser": (Need("A power control: pyRIS keeps the power at the sample below its limit with it.", chosen("power"), "power", applies=_is("twophoton")),
                       Need("A scanner: its shutter line keeps the light away from the sample.", chosen("scanner"), "scanner", applies=_is("twophoton")),
+                      Need(_visible_words, lambda cfg, beside: photons(as_chosen(cfg)) == 1, "imaging_laser", applies=_visible,
+                           fix=(("imaging_laser", "photons"), 1, "Set one photon")),
                       Need(_pulse_words, _reads_pulses, "digitizer", applies=lambda cfg: _three_photons(cfg) and not _clock_could(cfg)),
                       Need(_pulse_words, _reads_pulses, "digitizer", applies=lambda cfg: _three_photons(cfg) and _clock_could(cfg),
                            fix=(("digitizer", "clock"), LASER, "Read them with the pulses")),
                       Need("The light source \"Laser as the light of a camera\": pyRIS opens the shutter only for a run with this light.", _laser_light, "led", applies=_with_camera)),
     "power": (Need("An imaging laser, whose light it dims.", chosen("imaging_laser"), "imaging_laser"),),
     "stage": (),
+    "piezo": (Need("A resonant scanner or two galvos, whose board gives its voltage: a head with a MEMS mirror has a focus lens instead.", moved_by(RESONANT, GALVOS), "scanner"),
+              Need("A third analog output on the board that moves the mirrors, for its voltage: this model has only two.", free_output, "digitizer")),
     "lifetime": (Need("A resonant scanner: pyRIS measures lifetimes only with one.", moved_by(RESONANT), "scanner"),
                  Need("Detectors that count single photons.", chosen("detector"), "detector"),
                  Need("A pulsed laser, whose pulses start its clock.", chosen("imaging_laser"), "imaging_laser")),
@@ -265,8 +280,8 @@ OF_KIND = {
     "electrodes": (),
     "lines": (Need("A board for electrodes, beside which it reads the start trigger.", chosen("electrodes"), "electrodes"),),
     "manipulator": (),
-    "person_screen": (Need("An amplifier for the EEG of a person: the stimuli go along with its recordings.", _records_person, "electrodes"),),
-    "person_sound": (Need("An amplifier for the EEG of a person: the stimuli go along with its recordings.", _records_person, "electrodes"),),
+    "person_screen": (Need("An amplifier for human EEG: the stimuli go along with its recordings.", _records_person, "electrodes"),),
+    "person_sound": (Need("An amplifier for human EEG: the stimuli go along with its recordings.", _records_person, "electrodes"),),
     "vr_screen": (Need("The position from the VR controller: without it the picture stands still.", chosen("vr_position"), "vr_position"),),
     "vr_position": (Need("A screen that shows the virtual reality.", chosen("vr_screen"), "vr_screen"),),
     "vr_marker": (Need("A screen, whose pictures it marks.", chosen("vr_screen"), "vr_screen"),),

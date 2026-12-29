@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ...engine.confocal.pinhole import OUT
 from .. import theme
 
 
@@ -10,7 +11,7 @@ class PinholePanel(theme.Panel):
         super().__init__("Pinhole")
         self.engine = engine
         self.size = theme.ShortCombo()
-        self.size.help = "Smaller: sharper in depth, but with less light. 1 Airy unit is a good start"
+        self.size.help = "Smaller: sharper in depth, but with less light. 1 Airy unit is a good start. Without a pinhole: no optical sections with one photon"
         self.size.activated.connect(self._choose)
         self.words = theme.StateDot("busy", "Connecting")
         self.body.addLayout(theme.side_by_side((theme.form_field("Diameter", self.size), 1), (self.words, 2)))
@@ -34,9 +35,9 @@ class PinholePanel(theme.Panel):
             return
         if not self.size.count():
             for um in link.driver.sizes:
-                self.size.addItem(f"{um:g} µm", um)
+                self.size.addItem("No pinhole" if um == OUT else f"{um:g} µm", um)
         um, airy = link.state.get("um"), link.state.get("airy")
         if not self.size.view().isVisible():
             self.size.setCurrentIndex(self.size.findData(um))
-        self.words.set_status("warning" if um is None else "ok", "Size not known" if um is None else "Airy units not known" if airy is None else
+        self.words.set_status("warning" if um is None else "ok", "Size not known" if um is None else "Open" if um == OUT else "Airy units not known" if airy is None else
                               f"{airy:.2f} Airy units")

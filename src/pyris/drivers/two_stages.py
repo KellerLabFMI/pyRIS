@@ -5,6 +5,7 @@ So if one of them moves without an order, or does not answer, both stop. z is st
 """
 
 from ..engine import firstuse
+from ..engine.follows import UNKNOWN, worst
 from ..engine.twophoton.devices import AXES, Stage, do_all
 from . import connect, each_stage, named
 from .serial_stage import SerialStage
@@ -12,6 +13,7 @@ from .serial_stage import SerialStage
 
 class TwoStages(Stage):
     title = "Stage with two controllers"
+    position_is = UNKNOWN  # until both are open
     first = ""  # name in devices/ of the one for x and y
 
     def __init__(self, cfg, world=None):
@@ -40,6 +42,7 @@ class TwoStages(Stage):
         self.axes = tuple(a for a in AXES if any(a in p.axes for p in self.parts))
         self.label = ", fine z: ".join(p.label for p in self.parts)
         self.first_use = firstuse.together(*(p.first_use for p in self.parts))
+        self.position_is = worst(*(p.position_is for p in self.parts))
         self.connected = True
 
     def of_axis(self, axis):
@@ -56,6 +59,12 @@ class TwoStages(Stage):
     def _busy(self):
         self._tell_ways()
         return any(p._busy() for p in self.parts)
+
+    def _stalled(self):
+        return next((a for p in self.parts if (a := p._stalled())), "")
+
+    def _unread(self, a):
+        return self.of_axis(a)._unread(a)
 
     def take(self):
         for p in self.parts:  # what each has to look at first

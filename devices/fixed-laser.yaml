@@ -7,4 +7,4 @@ automatic: false
 settings: {}
 limits:
   - "pyRIS opens only a shutter in its beam. Without a line for one, you open and close it yourself."
-  - "The laser itself is switched on at its own controls."
+  - "The laser itself is switched on at its own controls, unless its power is set over its cable (an OBIS, Cobolt 06 or LuxX as laser power control)."

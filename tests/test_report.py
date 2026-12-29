@@ -62,7 +62,7 @@ def log(tmp_path):
     """The log file of a pyRIS with private things in it."""
     file = journal.start(folder=tmp_path / "logs")
     journal.write("INFO", f"Setup {report.REPO_ROOT / 'rigs' / 'rig1-wf-2c' / 'rig.yaml'}, profile Somebody/opto, simulated")
-    journal.write("ACTION", "pyRIS rig1-wf-2c > Session > Mouse ID: = 'Zelda7'")
+    journal.write("ACTION", "pyRIS rig1-wf-2c > Session > Subject ID: = 'Zelda7'")
     journal.write("ACTION", "pyRIS rig1-wf-2c > Recordings: clicked Zelda7 in the morning")
     journal.write("ACTION", "pyRIS rig1-wf-2c > Live: pressed")
     journal.write("COMMAND", "set_folder('" + FOLDER + "')")
@@ -130,7 +130,7 @@ def test_the_last_lines_of_the_log(tmp_path):
     journal.write("INFO", f"Setup {report.REPO_ROOT / 'rigs' / 'rig1-wf-2c' / 'rig.yaml'}, profile Somebody/opto, simulated")
     for i in range(150):
         journal.write("INFO", f"line {i} of many")
-    journal.write("ACTION", "pyRIS rig1-wf-2c > Session > Mouse ID: = 'Zelda7'")
+    journal.write("ACTION", "pyRIS rig1-wf-2c > Session > Subject ID: = 'Zelda7'")
     journal.write("ACTION", f"{report.WISH_TITLE} > Title: = 'more'")
     journal.write("COMMAND", "set_folder('" + FOLDER + "')")
     journal.write("DEVICE", "camera 0: start({roi: [1, 2], notes: 'the pup\\'s ear', by: \"Ann O'Hara\", fps: 30.5})")
@@ -146,7 +146,7 @@ def test_the_last_lines_of_the_log(tmp_path):
     assert len(lines) == report.LOG_LINES and lines[-1].endswith("ERROR    It went wrong") and "after the error" not in r.log
     assert lines[-2].endswith("INFO     <name> is saved in <path>") and lines[-5].endswith("COMMAND  set_folder")
     assert lines[-4].endswith("camera 0: start({roi: [1, 2], notes: '…', by: '…', fps: 30.5})") and lines[-3].endswith("names: ['…', '…'")
-    assert lines[-6].endswith("Mouse ID: set") and "line 56 of many" in lines[0]
+    assert lines[-6].endswith("Subject ID: set") and "line 56 of many" in lines[0]
     whole = report.of_crash(file, None)
     assert "Setup rig1" not in whole.log and "after the error" in whole.log
     for text in (r.log, whole.log):

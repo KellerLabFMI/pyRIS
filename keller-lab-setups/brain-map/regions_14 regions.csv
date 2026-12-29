@@ -1,0 +1,15 @@
+name,ml_mm,ap_mm,size_mm,shape
+leftV1,-3.44,0.02,,circle
+rightV1,2.91,0.04,,circle
+leftV2am,-2.17,0.82,,circle
+rightV2am,1.97,0.78,,circle
+leftRSC,-0.49,0.43,,circle
+rightRSC,0.54,0.43,,circle
+leftS1,-2.19,2.97,,circle
+rightS1,1.95,2.97,,circle
+leftM1,-2.11,4.57,,circle
+rightM1,1.99,4.49,,circle
+leftACC,-0.61,4.65,,circle
+rightACC,0.41,4.63,,circle
+leftM2,-0.51,6.37,,circle
+rightM2,0.45,6.37,,circle

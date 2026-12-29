@@ -113,8 +113,8 @@ class _Tile(QtWidgets.QFrame):
         self.name_label.set(win.recording, win.rec_name.ids() if win.recording else ())
         self._show_progress(win)
         sched, e = win._sched, win.engine
-        mouse = e.session.get("mouse_id")
-        facts = [f"Mouse {mouse}" if mouse else "No mouse ID"]
+        mouse = e.session.get("subject_id")
+        facts = [f"Subject {mouse}" if mouse else "No subject ID"]
         if self.moving is not None:
             r = self.moving
             facts.append(f"Region {r.width} x {r.height} at {r.x0}, {r.y0}: drag the box")
@@ -257,7 +257,7 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
         self.stop_btn.setToolTip("Stop every ticked setup")
         self.copy_btn = QtWidgets.QPushButton("Copy settings")
         self.copy_btn.setToolTip("Copy the Imaging page of one setup to the other ticked setups: timing, channels, region "
-                                 "and duration.\nSave folder, mouse ID, note and everything on the other pages "
+                                 "and duration.\nSave folder, subject ID, note and everything on the other pages "
                                  "stay as they are.")
         menu = QtWidgets.QMenu(self.copy_btn)
         for name in self.units:
@@ -454,11 +454,11 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
         if problems:
             self._problem("Nothing was started. " + "\n".join(problems))
             return
-        unnamed = [n for n, w in wins.items() if not w.engine.session.get("mouse_id")]
+        unnamed = [n for n, w in wins.items() if not w.engine.session.get("subject_id")]
         if unnamed:
-            box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No mouse",
-                                        f"No mouse ID is entered for setup {', '.join(unnamed)}, so these recordings will "
-                                        "have no animal ID. Record anyway?", parent=self)
+            box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No subject",
+                                        f"No subject ID is entered for setup {', '.join(unnamed)}, so nothing in these recordings will "
+                                        "say whose they are. Record anyway?", parent=self)
             go = box.addButton("Record anyway", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
             box.addButton("Cancel", QtWidgets.QMessageBox.ButtonRole.RejectRole)
             box.exec()

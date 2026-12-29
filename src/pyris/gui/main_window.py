@@ -42,12 +42,12 @@ from .sensory_page import SensoryPage
 from .session_page import MouseField, SessionPage, details_on
 from .device_menu import DeviceMenu
 from .settings_page import SettingsPage, default_sections
-from .quests.place import QuestsPlace
+from .quests.place import Finished, QuestsPlace
 from .stim_trace import StimStrip, StimSwitch
 from .triggers import share
 from labstyle import SIZE, plot_pen
 
-from . import pages_part, shared_part, theme
+from . import lab_lock, pages_part, shared_part, theme
 from .reset_view import ResetView
 
 CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "single": "Single channel",
@@ -216,7 +216,7 @@ class MainWindow(BaseWindow):
         self.stim = self.ephys.stim_page({"opto": opto})
         self.stim.parts_made.connect(self.detach.restore)
         self.auxrec, self.behaviour = AuxRecPage(self), BehaviourPage(self)
-        self.sensory, self.quests = SensoryPage(self, self.stim, self.auxrec.guest), QuestsPlace(self)
+        self.sensory, self.quests, self.finished = SensoryPage(self, self.stim, self.auxrec.guest), QuestsPlace(self), Finished(engine)
         self.vr = self.sensory.vr
         for w in (self.ephys, self.auxrec, self.behaviour, self.stim, self.sensory, self.playback, self.quests):
             self.pages.addWidget(w)
@@ -597,6 +597,9 @@ class MainWindow(BaseWindow):
         self.folder.setToolTip(self._save_folder_tip(raw_ending(self.cfg, ".wid"), ".wii"))
         v.addLayout(theme.side_by_side((theme.label("Save folder"), 1), (self.split_folders, 0)))
         v.addLayout(folder_row(self.folder))
+        if lab_lock.folder(self.cfg, self.folder):
+            self.split_folders.setChecked(False)
+            self.split_folders.hide()
         self.folder_watch = FolderWatch()
         self.folder_free = theme.Status(short=True)  # when every camera uses this folder
         v.addWidget(self.folder_free)
@@ -635,7 +638,7 @@ class MainWindow(BaseWindow):
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
         for w in (theme.form_field("Duration", self.duration), self.mouse):
-            row.addWidget(w, 1, QtCore.Qt.AlignmentFlag.AlignTop)  # a message under the mouse ID leaves the inputs in line
+            row.addWidget(w, 1, QtCore.Qt.AlignmentFlag.AlignTop)  # a message under the subject ID leaves the inputs in line
         v.addLayout(row)
         self.note_field = theme.form_field("Note", self.notes)
         self.note_field.setVisible(details_on(self.cfg))
@@ -1085,6 +1088,8 @@ class MainWindow(BaseWindow):
             self._folders_changed()
 
     def _folders_changed(self):
+        if self.folder.isReadOnly():
+            return
         self.cfg["save_folder"] = self.folder.text()
         split = self.split_folders.isChecked()
         self.cfg["camera_folders"] = [e.text().strip() if split else "" for e in self.cam_folders]
@@ -1118,7 +1123,7 @@ class MainWindow(BaseWindow):
         self._show_record()
 
     def _record(self, _checked=False, *, asked=False, stack=None):
-        """asked: the missing mouse ID was accepted elsewhere (several setups started together). stack: the ephys on the other computer has started
+        """asked: the missing subject ID was accepted elsewhere (several setups started together). stack: the ephys on the other computer has started
         with this stack ID."""
         try:
             if stack is None and self.starter.record(self._saves_images()):
@@ -1132,12 +1137,12 @@ class MainWindow(BaseWindow):
                 self.engine.stop()
                 self._record_pending = {"asked": asked, "stack": stack}
                 return
-            if not asked and not self.engine.session.get("mouse_id"):
-                box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No mouse",
-                                            "No mouse ID is entered, so this recording will have no animal ID. "
+            if not asked and not self.engine.session.get("subject_id"):
+                box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No subject",
+                                            "No subject ID is entered: nothing in this recording will say whose it is. "
                                             "Record anyway?", parent=self)
                 go = box.addButton("Record anyway", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
-                box.addButton("Enter the mouse ID", QtWidgets.QMessageBox.ButtonRole.RejectRole)
+                box.addButton("Enter the subject ID", QtWidgets.QMessageBox.ButtonRole.RejectRole)
                 box.exec()
                 if box.clickedButton() is not go:
                     self.show_page("Acquire")
@@ -1195,6 +1200,7 @@ class MainWindow(BaseWindow):
     def _tick(self):
         before = self.engine.state
         self.engine.poll()
+        self.finished.look()
         state = self.engine.state
         # The light path is refreshed only when the configuration changes: acquisition starts or
         # stops, or a light source or shutter is switched by hand. Never per frame.

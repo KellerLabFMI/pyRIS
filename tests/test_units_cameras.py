@@ -13,7 +13,7 @@ import pytest
 import yaml
 
 from pyris import drivers, rigs
-from pyris.engine.config import DEFAULTS, complete, load_config
+from pyris.engine.config import DEFAULTS, complete, load_config, shipped
 from pyris.engine.files import recordings_today
 from pyris.engine.timing import AcqParams, SensorModel, solve
 
@@ -288,7 +288,7 @@ def four(tmp_path):
     apply_style(app)
     apply_plot_style()
     folder = tmp_path / "rig1-wf-1c-4x"
-    shutil.copytree(rigs.rigs()["rig1-wf-1c-4x"].path.parent, folder,
+    shutil.copytree(shipped(rigs.rigs()["rig1-wf-1c-4x"].path).parent, folder,
                     ignore=shutil.ignore_patterns("session.yaml", "settings.yaml", "profiles", "optics.yaml"))
     shared = yaml.safe_load((folder / "rig.yaml").read_text(encoding="utf-8"))
     shared.update(test_stack_id_folder=str(tmp_path / "ids"), lost_frames_folder=str(tmp_path / "lost"), records_folder=str(tmp_path / "records"), min_free_disk_gb=0, simulation={"prerendered": True})
@@ -311,7 +311,7 @@ def four(tmp_path):
     w.until = until
     until(lambda: all(x.engine.state == "idle" for x in w.wins.values()))
     for n, x in w.wins.items():
-        x.engine.session = {"mouse_id": f"M-{n}"}
+        x.engine.session = {"subject_id": f"M-{n}"}
     yield w, tmp_path
     w.close()
     w.deleteLater()  # PySide6 keeps a window that was only closed, and each one more makes the next slower to open
@@ -337,7 +337,7 @@ def test_chosen_units_record_together_each_with_its_own_stack_id(four):
         (acq,) = (folder / n).glob("*_acq.json")
         meta = json.loads(acq.read_text(encoding="utf-8"))
         assert [r["base"] for r in recordings_today(w.wins[n].cfg)] == [meta["base"]]  # only its own
-        assert meta["rig"] == f"rig1-wf-1c-4x {n}" and meta["session"]["mouse_id"] == f"M-{n}"
+        assert meta["rig"] == f"rig1-wf-1c-4x {n}" and meta["session"]["subject_id"] == f"M-{n}"
         assert w.wins[n].engine.last_result["problems"] == [] and len(list((folder / n).glob("*.wid"))) == 1
         stacks[n] = meta["stack_id"]
     assert sorted(stacks.values()) == [1, 2, 3, 4] and stacks["C"] == 4
@@ -388,7 +388,7 @@ def test_settings_of_one_unit_are_copied_to_the_ticked_ones(four):
     assert c.acquire_settings() == before["C"]
     assert abs(b._sched.fps - 50) < 0.1 and b._sched.fps == a._sched.fps and b.engine.params().roi.width == 512
     assert places() == folders and b.notes.text() == "mine"
-    assert b.engine.session["mouse_id"] == "M-B"
+    assert b.engine.session["subject_id"] == "M-B"
     seen = d._last_frames
     w.until(lambda: d.engine.state == "live" and d._last_frames and d._last_frames is seen
             and next(iter(d._last_frames.values())).shape == (256, 256))  # Live goes on with the new region
@@ -525,7 +525,7 @@ def test_overview_shows_progress_and_lost_frames(four):
     old.close()
     w.until(lambda: w.wins.get("B", old) is not old and w.wins["B"].engine.state == "idle")
     win = w.wins["B"]
-    win.engine.session = {"mouse_id": "M-B"}
+    win.engine.session = {"subject_id": "M-B"}
     for n in "AB":
         w.wins[n].duration.setValue(3.0)
     w._record()

@@ -10,14 +10,15 @@ from PySide6 import QtCore, QtWidgets
 from ...engine import optics as om
 from ...engine import ray_start
 from ...engine.twophoton import optics as tp
-from ...engine.twophoton.settings import many_photons, photons
+from ...engine.twophoton.settings import MANY, many_photons, photons
 from .. import theme
 from ..optics_tab import NONE, OpticsTab
 from ..spectrum_view import SpectrumExplorer
 from .lightpath import TwoPhotonLightPath
 
 
-PLOT_NM = {2: (450, 1280), 3: (400, 1750)}  # with two and with three photons
+PLOT_NM = {1: (350, 800), 2: (450, 1280), 3: (400, 1750)}  # with one, two and three photons
+LASER_NM = {1: (350, 800), 2: (600, 1800), 3: (600, 1800)}
 
 
 class TwoPhotonExplorer(SpectrumExplorer):
@@ -31,8 +32,8 @@ class TwoPhotonExplorer(SpectrumExplorer):
         curves, words = [], []
         by = d.excited_by(self.photons)
         if by is not None:
-            curves.append((f"{self.photons}P", by, "dash"))
-            words.append(f"{'three' if self.photons == 3 else 'two'}-photon ex {om.WL[int(np.argmax(by))]:.0f} nm")
+            curves.append(("ex" if self.photons == 1 else f"{self.photons}P", by, "dash"))
+            words.append(f"{MANY[self.photons].lower()} ex {om.WL[int(np.argmax(by))]:.0f} nm")
         if d.em is not None:
             curves.append(("em", d.em, "solid"))
             words.append(f"em {d.em_peak:.0f} nm")
@@ -47,7 +48,7 @@ class TwoPhotonExplorer(SpectrumExplorer):
         g = group("Detection")
         for c in tp.channels(cfg):
             add(g, f"camera:{c['camera']}", c["name"], [("", paths.detection[c["camera"]], "fill")],
-                "Everything in front of this PMT: primary dichroic, infrared blocker, splitter and emission filter")
+                "Everything in front of this PMT: primary dichroic, blocker of the laser light, splitter and emission filter")
 
     def select_defaults(self, channels, sample):
         keys = [f"camera:{c['camera']}" for c in channels]
@@ -74,7 +75,7 @@ class OpticsPage(OpticsTab):
         self.follow.toggled.connect(self._nm_edited)
         self.nm = QtWidgets.QSpinBox()
         self.nm.setToolTip("Wavelength of the imaging laser for the calculation. The laser itself is not changed")
-        self.nm.setRange(600, 1800)
+        self.nm.setRange(*LASER_NM[photons(self.cfg)])
         self.nm.setSuffix(" nm")
         self.nm.setKeyboardTracking(False)
         self.nm.setAccessibleName("Imaging laser")
@@ -130,7 +131,7 @@ class OpticsPage(OpticsTab):
         self.main_use = use(s.get("main_use"), "What the primary dichroic does with the emission; the laser goes the other way")
         self.paths_form.addRow("Primary dichroic, emission", theme.side_by_side((self.main_box, 2), (self.main_use, 1)))
         self.blocker_box = self._combo(s.get("blocker"), names)
-        self.paths_form.addRow("Infrared blocker", self.blocker_box)
+        self.paths_form.addRow("Laser blocker" if photons(self.cfg) == 1 else "Infrared blocker", self.blocker_box)
         self.cam_boxes = {}
         for ch in self.channels():
             k = ch["camera"]

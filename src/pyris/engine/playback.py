@@ -36,15 +36,15 @@ import os
 import threading
 import time
 from concurrent.futures import FIRST_COMPLETED, BrokenExecutor, CancelledError, wait
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
 import numpy.ma  # noqa: F401  otherwise the first np.median loads it: in the thread of the window, after Record has been pressed
 
-from . import foreign, formats, helpers, splitter
+from . import coregister, foreign, formats, helpers, splitter
 from .endings import format_of
-from .files import record_folder
+from .files import record_folder, subject_of
 from .journal import commands
 from .recorded import base_of
 from .runningmean import RunningMean
@@ -169,11 +169,14 @@ class Movie:
     stamp, dtype = STAMP_PIXELS, np.uint16
     skip = 0  # first lines of every frame that are not part of the image (two-photon: flyback)
     aspect = 1.0  # width / height of a pixel on the screen
+    both_ways = False  # every second line was scanned in the other direction, so they can lie beside each other (twophoton/lines.py)
     layout = None  # how the frames are divided into depths (zlayout.Layout), if it is known without the .ini of a two-photon recording
     first_s = 0.0  # time of its first frame, by the clock of the signals in the same file (NWB)
     other = False  # it is a file of formats/
     format = ".wid"  # the usual ending of such images, see endings.py: .bin also for those of the scanner in a .nwb
     distortion = None  # two-photon miniscope: how to put its images straight (twophoton/distortion.py)
+
+    placed = None  # another camera than that of the first channel: where a pixel of that one is on this image (coregister.py). None: at the same place
 
     part, view, layer, layers, _split = None, None, 0, 1, None  # of an image splitter: which image, and its (y, x, height, width) in the frame; plane of a volume
 
@@ -429,6 +432,8 @@ class BinMovie(Movie):
         if self.fps is None:
             self.problems.append(f"{self.path.name}: no frame rate in {'it' if images else 'the .ini file'}")
         self.blank = self._blank_frames()
+        averaged = (_number(self.info.get("pyris.scan.line_average")) or 1) > 1  # each line is then the mean of both directions
+        self.both_ways = not averaged and (self.height + self.skip) % 2 == 0  # with an odd number the directions change places in every frame
         if self.info.get("pyris.scan.distortion_order") and self.full_field():
             from .twophoton.distortion import Distortion
             try:
@@ -610,12 +615,12 @@ class Recording:
             except (OSError, ValueError) as error:
                 self.problems.append(f"{meta.name} cannot be read: {error}")
         if self.other and not self.meta:
-            self.meta = {"session": {"mouse_id": formats.open_file(self.other).mouse}}
+            self.meta = {"session": {"subject_id": formats.open_file(self.other).mouse}}
         rois = self.own_rois
         if not self.meta and rois is not None:  # of a two-photon recording: they also say the mouse and where the stage was
             try:
                 stage = json_dict(rois).get("stage") or {}
-                self.meta = {"session": {"mouse_id": stage.get("mouse", "")}, "at_start": {"stage": stage}}
+                self.meta = {"session": {"subject_id": stage.get("mouse", "")}, "at_start": {"stage": stage}}
             except (OSError, ValueError):
                 pass
         if not self.movies:
@@ -635,6 +640,31 @@ class Recording:
         self.fps = self.movies[0].fps or 1.0  # without a rate one frame counts as one second
         self.rate_known = self.movies[0].fps is not None
         self.photons = self._photons()
+
+        self.alignment = self._saved_alignment()
+        self.align(self.alignment)
+
+    alignment: dict = {}  # {channel: where a place of the first channel is on it, in pixels of the sensor}: how the cameras were aligned (coregister.py)
+
+    @property
+    def alignment_file(self) -> Path:
+        return coregister.file_of(self.records, self.base)
+
+    def _saved_alignment(self) -> dict:
+        if len(self.movies) < 2:
+            return {}
+        try:
+            return coregister.seen_from(self.movies[0].suffix, *coregister.read(self.alignment_file))
+        except (OSError, ValueError) as error:
+            self.problems.append(str(error))
+            return {}
+
+    def align(self, channels: dict) -> None:
+        """Regions are drawn on the first channel. From now on they lie at the same place of the brain on the others."""
+        self.alignment, first = dict(channels), self.movies[0]
+        for m in self.movies[1:]:
+            placed = channels.get(m.suffix)
+            m.placed = None if placed is None else coregister.on_images(placed, (first.sensor_region(), first.width), (m.sensor_region(), m.width))
 
     photons: Path | None = None  # the file from which its lifetimes can be seen
 
@@ -672,7 +702,7 @@ class Recording:
 
     @property
     def mouse(self) -> str:
-        return (self.meta.get("session") or {}).get("mouse_id") or ""
+        return subject_of(self.meta.get("session"))
 
     @classmethod
     def from_file(cls, path, folders=(), records=None, look=None) -> "Recording":
@@ -729,6 +759,23 @@ class Region:
             return 0, 0
         lines, pixels = self.moved[min(max(0, frame), len(self.moved) - 1)]
         return -int(lines), -int(pixels)
+
+    def on(self, placed) -> "Region":
+        """On the image of another camera (Movie.placed). None: it is at the same place."""
+        if placed is None:
+            return self
+        if self.shape == "circle" and self.aspect == 1:
+            z = complex(coregister.moved(complex(self.x, self.y), placed))
+            return replace(self, x=z.real, y=z.imag, radius=self.radius * float(np.hypot(*placed[:2])))
+        if self.shape == "polygon":
+            corners = np.array([complex(*c) for c in self.corners])
+        elif self.shape == "circle":
+            way = np.exp(2j * np.pi * np.arange(32) / 32)
+            corners = complex(self.x, self.y) + self.radius * (way.real + 1j * self.aspect * way.imag)
+        else:
+            corners = complex(self.x, self.y) + np.array([-1 - 1j, 1 - 1j, 1 + 1j, -1 + 1j]).real * self.width / 2 + 1j * np.array([-1, -1, 1, 1]) * self.height / 2
+        z = coregister.moved(corners, placed)
+        return replace(Region.polygon(self.name, zip(z.real, z.imag), self.layer), moved=self.moved)
 
     @property
     def key(self) -> tuple:
@@ -890,6 +937,8 @@ class Player:
         self._average, self._per_depth = 1, None  # see set_average
         self._sums: dict[int, RunningMean] = {}  # channel number: only for the thread that reads the frames
         self._average_part: float | None = None
+        self._lines = False  # see show_straight_lines
+        self.line_shift = None  # lines.Found of this recording, once it is measured
         self._left = False  # an average was left for a frame far away; the next one is finished, so that something is seen while the slider is drawn
         self._wake_median = threading.Event()
         self._wake_frame = threading.Event()
@@ -973,6 +1022,7 @@ class Player:
             self._median_part = 0.0
             self._last_index = 0
             self._per_depth = None
+            self.line_shift = None
         self._sums = {}
 
     def show_dff(self, on: bool) -> None:
@@ -984,6 +1034,13 @@ class Player:
     def show_flyback(self, on: bool) -> None:
         """Give the frames with their first movie.skip lines."""
         self._whole = bool(on)
+        self._again()
+
+    def show_straight_lines(self, on: bool) -> None:
+        """Give the frames of a scan in both directions with their lines in line, as twophoton/lines.py measures it once for a recording. Until then they come
+        as recorded, and so do the traces always."""
+        self._lines = bool(on)
+        self._wake_median.set()
         self._again()
 
     def set_average(self, frames: int, per_depth: tuple | None = None) -> None:
@@ -1072,6 +1129,15 @@ class Player:
             self._new_regions = True
             keep = {r.key for r in regions}
             self._traces = {k: t for k, t in self._traces.items() if k[1] in keep}
+        self._wake_trace.set()
+
+    def align(self, channels: dict) -> None:
+        """Recording.align of the one that is open: the traces of the other channels are read again."""
+        with self._lock:
+            if self.recording is not None and self.recording.movies:
+                self.recording.align(channels)
+                self._traces = {k: t for k, t in self._traces.items() if k[0] == 0}
+                self._new_regions = True
         self._wake_trace.set()
 
     def set_step(self, step: int) -> None:
@@ -1168,6 +1234,7 @@ class Player:
                 if want is not None:
                     self._last_index = want
                 medians, whole = dict(self._medians) if self._dff else {}, self._whole
+                beside = self.line_shift.px if self._lines and self.line_shift is not None else 0.0
             if rec is None or want is None or not rec.movies:
                 continue
             try:
@@ -1178,6 +1245,9 @@ class Player:
                     frames = {k: dff_image(f, medians[k][-len(f):], rec.movies[k].stamp) for k, f in frames.items()}
                 else:  # counts are whole numbers, also when they are a mean
                     frames = {k: f if f.dtype.kind != "f" else np.round(f).astype(rec.movies[k].dtype) for k, f in frames.items()}
+                if beside:
+                    from .twophoton.lines import straight
+                    frames = {k: straight(f, beside, 0 if whole else rec.movies[k].skip) for k, f in frames.items()}
             except Exception as error:
                 self._error(f"Cannot read frame {want} of {rec.base}: {error}")
                 continue
@@ -1185,10 +1255,35 @@ class Player:
                 if gen == self._generation:
                     self._shown = _Shown(want, frames)
 
+    def _measure_lines(self, rec: Recording, gen: int) -> None:
+        """One shift for all channels, from the one that shows it best: they were scanned at the same time."""
+        from .twophoton import lines
+        found = lines.Found(0.0, False, 0.0)
+
+        def go_on(n_bytes):
+            self._pace(n_bytes)
+            return not (self._closing or self._waits() or gen != self._generation or not self._lines)
+        try:
+            for movie in rec.movies:
+                if (one := lines.measure(movie, go_on)) is None:
+                    return  # interrupted: it begins again later
+                found = max(found, one, key=lambda f: (f.clear, f.sure))
+        except Exception as error:
+            self._error(f"The lines of {rec.base} could not be compared: {error}")
+        with self._lock:
+            if gen == self._generation:
+                self.line_shift = found
+        if found.px:
+            self._again()
+
     def _median_loop(self):
         while not self._closing:
             with self._lock:
                 rec, gen = self.recording, self._generation
+            if rec is not None and self._lines and self.line_shift is None and rec.movies and rec.movies[0].both_ways and not self._waits():
+                self._measure_lines(rec, gen)
+                continue
+            with self._lock:
                 todo = [] if rec is None or not self._dff else [k for k in range(len(rec.movies))
                                                                 if k not in self._medians]
             if not todo or self._waits():
@@ -1312,7 +1407,7 @@ class Player:
     def _compute(self, movie: Movie, frames: np.ndarray, waiting: list) -> None:
         jobs, ways, shown = [], [], self._moved
         for key, region, t in waiting:
-            y0, y1, mask = region.mask(movie.height, movie.width, movie.stamp)
+            y0, y1, mask = region.on(movie.placed).mask(movie.height, movie.width, movie.stamp)
             t.n_pixels = int(mask.sum())
             if t.n_pixels == 0:
                 t.error = f"{region.name} is outside the image of {movie.suffix}"

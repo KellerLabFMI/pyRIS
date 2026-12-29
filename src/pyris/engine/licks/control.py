@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 
 from ... import drivers
+from .. import enforced
 from ..config import save_overrides
 from .harpboard import bare
 from .settings import OUTPUTS, SPOUTS, given, joined, output_problem, problems, words
@@ -133,9 +134,9 @@ class LickTraining:
 
     def _board_problems(self) -> list[str]:
         if not self.there:
-            return ["This setup has no board for valves (Settings, Training)."]
+            return ["This setup has no board with timed outputs (Settings, Training)."]
         if drivers.is_simulated(self.cfg, "valves") and not self.e.simulated:
-            return ["The board of the valves is only simulated, the recorder's is not (Settings, Training)."]
+            return ["The board with the timed outputs is only simulated, the recorder's is not (Settings, Training)."]
         return []
 
     def _line_problems(self, o: str) -> list[str]:
@@ -174,6 +175,7 @@ class LickTraining:
         for own in self.cfg["own_events"].values():
             if line and own and bare(own["line"]) == bare(line):
                 raise ValueError(f"{line} is the line of {own['name']}.")
+        enforced.allow(self.cfg, {"valves": {output: {"line": line}}})
         self.cfg["valves"][output]["line"] = line
         save_overrides(self.cfg, {"valves": copy.deepcopy(self.cfg["valves"])})
         self.e._msg(f"{OUTPUTS[output]}: {f'its line is {line}' if line else 'no line'}.")
@@ -284,6 +286,7 @@ class LickTraining:
         """Connect the board if that was not done yet; the lines are low."""
         if self.valves is None:
             self.valves, label, _ = drivers.connect(self.cfg, "valves")
+            self.valves.tell = self.e._msg
             self.e._msg(f"Training: {label} is connected.")
         self.valves.use(lines)
         if not self._threads:

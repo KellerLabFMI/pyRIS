@@ -100,7 +100,7 @@ analog-in-mcc = [
 electrodes-blackrock = [
     "pycbsdk>=10.9,<11",
 ]
-# The EEG of people: BrainFlow talks to amplifiers of OpenBCI, g.tec, Muse and others, pylsl reads streams of the Lab Streaming Layer, with the events of programs for stimuli.
+# Human EEG: BrainFlow talks to amplifiers of OpenBCI, g.tec, Muse and others, pylsl reads streams of the Lab Streaming Layer, with the events of programs for stimuli.
 human-eeg = [
     "brainflow>=5.24,<6",
     "pylsl>=1.18,<2",
@@ -123,7 +123,7 @@ vr-screen = [
     "glfw",
     "moderngl",
 ]
-# Stimuli for a person: pictures on a flat screen or a projector (glfw, moderngl) and sounds (sounddevice). A VR headset needs none of them.
+# Stimuli for a participant: pictures on a flat screen or a projector (glfw, moderngl) and sounds (sounddevice). A VR headset needs none of them.
 person-stimuli = [
     "glfw",
     "moderngl",
@@ -133,7 +133,7 @@ person-stimuli = [
 find-cells-spines = [
     "onnxruntime",
 ]
-# Shows recordings of people in the data viewer: nibabel reads fMRI, mne reads EEG and finds its sources, av reads videos, onnxruntime follows body parts in them.
+# Shows human recordings in the data viewer: nibabel reads fMRI, mne reads EEG and finds its sources, av reads videos, onnxruntime follows body parts in them.
 human-fmri-eeg = [
     "av",
     "mne>=1.13.2,<1.14",
@@ -205,7 +205,7 @@ testpaths = ["tests"]
 
 [tool.coverage.run]
 source = ["pyris"]
-omit = ["*/pyris/engine/vr/scene.py"]  # runs only on the graphics card, never in Python
+omit = ["*/pyris/engine/vr/scene.py", "*/pyris/engine/person/field.py"]  # shaders: they run only on the graphics card, never in Python
 core = "sysmon"  # hardly slows the tests, some of which count on time
 parallel = true  # a file for each process
 concurrency = ["thread", "multiprocessing"]

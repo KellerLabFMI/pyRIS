@@ -34,7 +34,7 @@ that is there, records on one computer or on several together, and keeps all fil
 | **Stimulation** | [opto, ECT, TMS, DBS, transcranial, tTIS and tDCS](docs/stimulation.md), started by hand, by a plan or by [any recorded trace](docs/triggers.md) |
 | **Behaviour** | [camera with live tracking](docs/behaviour-camera.md) of body parts, [running and virtual reality](docs/auxiliary-and-vr.md), sound and air puffs, [training with licks](docs/training.md) |
 | **Looking at data** | [data viewer](docs/window.md#data-viewer-for-any-folder) for recordings of pyRIS, [other microscopes, TIFF and NWB](docs/window.md#files-of-other-microscopes-and-nwb), [fMRI, EEG and videos of people](docs/human-recordings.md): ROIs, ΔF/F, spikes, responses to stimuli, z series in 3D |
-| **Networks** | [short labelling games](docs/quests.md) that teach networks to find spines, cells and body parts |
+| **Networks** | [short labelling games](docs/quests.md) that teach networks to find spines, cells and body parts, and [quests of your own](docs/quests.md#quests-of-your-own) |
 
 Recording comes first: display and analysis give way, so that they never cost a frame or delay a signal.
 
@@ -95,7 +95,7 @@ To look at recordings in any folder, no setup is needed: press [Data viewer](doc
    Everything else, such as NI boards, Thorlabs cameras, stages, lasers and the Open Ephys board, needs only `uv sync`. What the computer needs besides:
    [Installing and starting](docs/setups-and-devices.md#installing-and-starting).
 
-3. Start it with `uv run pyris`. For a setup that is not in the list, press *New setup*: choose what it records and its devices, and enter the lines you know
+3. Start it with a double-click on `pyRIS.bat` in its folder, which also [keeps it up to date](docs/setups-and-devices.md#installing-and-starting), or with `uv run pyris`. For a setup that is not in the list, press *New setup*: choose what it records and its devices, and enter the lines you know
    ([how](docs/setups-and-devices.md#adding-a-setup)).
 4. Choose the folder for what belongs to your lab alone, such as names of computers and network folders: *Choose lab-config* in the start window
    makes one from a template ([private settings](docs/setups-and-devices.md#private-settings)). The Keller lab has its own,
@@ -142,9 +142,10 @@ The setups that come with pyRIS, those of the Keller lab, are listed with their 
 | [Microcontrollers](docs/microcontrollers.md) | Arduino, Teensy, Raspberry Pi Pico or ESP32 for valves, lights, inputs and camera triggers; untested |
 | [Other boards](docs/other-boards.md) | LabJack, Measurement Computing, Bpod and CED 1401 in place of the NI board of the auxiliary recorder, AlazarTech for the detectors of a two-photon microscope; untested |
 | [Widefield](docs/widefield.md) | the widefield window: imaging modes, opto stimulation, optics, several setups in one window |
-| [Spinning disk and confocal](docs/confocal.md) | for new setups: disk units, a pulsed laser as the light of a camera, volumes with a tunable lens or piezo, image splitters, a pinhole for a scan head |
+| [Spinning disk and confocal](docs/confocal.md) | for new setups: disk units, a pulsed laser as the light of a camera, volumes with a tunable lens or piezo, image splitters, a scan head with one photon, with a pinhole or without one |
 | [Fiber photometry](docs/fiber.md) | the fiber window: fibers, fiber scan, stimulation protocols |
 | [Miniscope](docs/miniscope.md) | one-photon imaging of a freely moving mouse: head orientation, commutator, arena camera. For new setups, not tried with a real one |
+| [When something does not move as told, or moves by itself](docs/moving-parts.md) | the critical warning, and which devices cannot notice an obstruction |
 | [The window](docs/window.md) | what all share: contrast, profiles, data viewer, settings, detached windows, reporting an error |
 | [Auxiliary recorder and VR controller](docs/auxiliary-and-vr.md) | the two programs that run beside the imaging |
 | [Fibre photometry with a detector](docs/photometry.md) | lights in turn through one fibre, one trace for each |

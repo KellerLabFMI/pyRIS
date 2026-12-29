@@ -15,16 +15,19 @@ Not yet run with a real one. CHECK there: the angle with the least light, and ho
 import time
 
 from ...engine.device import Wire
+from ...engine.follows import COUNTED, MEASURED, UNKNOWN
 from ...engine.twophoton.devices import Power
 from ..apt import HOME, HOMED, MOVING, SILENT, SLOWING_DOWN, STOP, Apt
 from ..needs import SHUTTER
 
 COUNTS = {"K10CR1": 409600 / 3, "PRM1-Z8": 1919.6418578623391}  # per degree
+PLACES = {"K10CR1": COUNTED, "PRM1-Z8": MEASURED}  # a stepper motor without an encoder, and a DC servo motor with one
 STAGES = {6: "PRM1-Z8"}  # what a KDC101 or TDC001 says that it runs
 
 
 class Kinesis(Apt, Power):
     driver, title = "kinesis", "Half-wave plate in a Thorlabs rotation mount"
+    position_is = UNKNOWN
     what = "rotation mount"
     light_while_opening = True
     needs = (SHUTTER,)
@@ -45,6 +48,7 @@ class Kinesis(Apt, Power):
             mount = model.split("/")[0]
             if mount in ("KDC101", "TDC001"):
                 mount = STAGES.get(stage, "")
+            self.position_is = PLACES.get(mount, UNKNOWN)
             self.counts_per_deg = float(self.d["counts_per_deg"] or COUNTS.get(mount, 0))
             if not self.counts_per_deg:
                 raise RuntimeError(f"the {model} on {self.d['com_port']} does not say that it runs a rotation mount that pyRIS knows. If it does run one, enter its "
@@ -68,6 +72,9 @@ class Kinesis(Apt, Power):
                 return
         raise RuntimeError("the rotation mount did not find its zero")
 
+    def _halt(self):
+        self._order(STOP, 1, SLOWING_DOWN)
+
     # ------------------------------------------------------------------ light
     def _write(self, fraction):
         degrees = (float(self.d["zero_deg"]) + 45 * self.phase(fraction)) % 360
@@ -85,7 +92,10 @@ class Kinesis(Apt, Power):
         if self._state() & MOVING:
             return False
         # a tolerance in light would be tiny near zero: 0.2 degrees are less than 0.7 % of the light everywhere
-        return abs(self._at() - self.target) <= 0.2 * self.counts_per_deg
+        return self.off() <= 0.2
+
+    def off(self):
+        return abs(self._at() - self.target) / self.counts_per_deg
 
     def close(self):
         try:

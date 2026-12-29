@@ -17,14 +17,14 @@ from .config import REPO_ROOT, _merge, read_yaml
 from .twophoton.settings import TWOPHOTON
 
 SECTIONS = ("stack3d", "hologram", "cells", "saved_lifetimes", "human")
-HUMAN = {  # recordings of people (gui/human/)
+HUMAN = {  # human recordings (gui/human/)
     "network": "",  # .onnx file that follows the body parts of a person: tools/deeplabcut/export_human.py
     "smooth_mm": 5.0,  # of fMRI, before the map is calculated
     "method": "dSPM",  # of the sources of the EEG, see human/sources.py
     "anatomy": "",  # the anatomical image that was opened last
 }
 USUAL = {**TWOPHOTON, "human": HUMAN}
-DISPLAY = ("event_trace", "signals_keep_percent", "ephys_traces", "responses")  # of the section display
+DISPLAY = ("event_trace", "signals_keep_percent", "ephys_traces", "responses", "flips")  # of the section display
 SIZES = ("um_per_px", "um_by_zoom")  # of stack3d: sizes of a pixel, see zlayout.um_for
 KEPT = REPO_ROOT / "data" / "viewer"  # choices of the program without a setup, one file per user (viewer.py)
 NOBODY = "no user"

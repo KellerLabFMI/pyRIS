@@ -13,6 +13,7 @@ from labstyle import SIZE
 from ...engine.twophoton.devices import LOCKED
 from .. import theme
 from ..image_panel import view_flip
+from ..regions import go_on
 
 AXES = (("x", "x", ("right", "left")), ("y", "y", ("down", "up")), ("z_fine", "Fine z", ("deeper", "higher")))
 SMALL_UM = 0.05  # shown as 0.0: no direction
@@ -113,7 +114,7 @@ class FindPanel(theme.Fold):
                               "then returns.")
         self.measure = QtWidgets.QPushButton("Measure shift")
         self.measure.setToolTip("Compares the live image with the reference, also at other depths, and suggests a move. The stage moves and ends "
-                                "where it was. It also corrects saved locations not found yet")
+                                "where it was. If the location is not where it was saved, it asks whether to update")
         self.measure.clicked.connect(self.check)
         self.status = theme.Status(short=True)
         v.addWidget(self.status)
@@ -136,14 +137,14 @@ class FindPanel(theme.Fold):
         self.move.clicked.connect(lambda: self._try(self.finder.move))
         self.here = QtWidgets.QPushButton("Here it is")
         self.here.setIcon(theme.own_icon("set-here"))
-        self.here.setToolTip("Take the present location as that of the reference: found by eye, or after Move there. All other "
-                             "locations of the list move with it.")
+        self.here.setToolTip("Take the present location as that of the reference: found by eye, or after Move there. It asks before "
+                             "saved locations change")
         self.here.clicked.connect(self._here)
         self.calibrate = calibrate_button(engine)  # only while there is none; later in Settings, Stage
         self.calibrate.clicked.connect(lambda: self._try(self.finder.calibrate))
         v.addLayout(theme.side_by_side((self.measure, 1), (self.move, 1)))
         v.addLayout(theme.side_by_side((self.range, 1), (self.calibrate, 1), (self.here, 1)))
-        self._anchor = None
+        self._anchor, self._asking = None, False
 
     def _try(self, do, *args):
         try:
@@ -162,9 +163,39 @@ class FindPanel(theme.Fold):
         self._try(self.finder.measure, 0 if self.engine.stage_locked else self.range.value())
 
     def _here(self):
-        self._try(self.finder.here_it_is)
+        shift = self.finder.here()
+        if shift:
+            if not self._may_change(shift):
+                return
+            self._try(self.finder.change_places, shift)
+        else:
+            self._try(self.finder.here_it_is)
         self.finder.result = None
         self.update_state()
+
+    def _measured(self):
+        """Found clearly, but not where it was saved: the saved locations are outdated."""
+        shift = self.finder.proposed
+        self.finder.proposed = None
+        try:
+            if shift is not None and (not shift or self._may_change(shift)):
+                self._try(self.finder.change_places, shift)
+        finally:
+            self._asking = False
+
+    def _may_change(self, shift) -> bool:
+        """What pyRIS recommends, why, and what is kept. Short: it is read while an animal waits."""
+        name, n = shift.place.name, len(self.engine.map.locations)
+        off = ", ".join(f"{a} {signed(v)} µm" for a, v in shift.by.items()) + (f", turned {signed(shift.turn)}°" if abs(shift.turn) >= SMALL_UM else "")
+        if shift.score is None:
+            words = ("Recommended: Cancel, and press Measure shift first.\n\n"
+                     f"The images were not compared here, {shift.far:.0f} µm from where {name} was saved ({off}).")
+        else:
+            why = "the subject was mounted again" if self.engine.mouse.hold else "the tissue, subject or stage has shifted"
+            words = (f"Recommended: update {f'all {n} saved locations' if n > 1 else 'the saved location'}.\n\n"
+                     f"{name} matches clearly ({100 * shift.score:.0f} %), but {shift.far:.0f} µm from where it was saved ({off}): {why}.")
+        return go_on(self, "Update saved locations?", f"{words}\n\nOnly positions change. The original reference images are kept.",
+                     "Update all" if n > 1 else "Update")
 
     def update_state(self):
         f, ref = self.finder, self.engine.reference
@@ -210,6 +241,9 @@ class FindPanel(theme.Fold):
             self.status.set("idle", f"Not measured. Saved {self._far(f.away())}")
         else:
             self.status.set("idle", "Not measured yet" if ref else "First choose a location")
+        if f.proposed is not None and not f.busy and not self._asking:
+            self._asking = True
+            QtCore.QTimer.singleShot(0, self._measured)
         if f.anchor is not self._anchor:
             self._anchor = f.anchor
             self.found.emit()

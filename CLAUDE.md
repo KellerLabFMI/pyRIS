@@ -1,7 +1,7 @@
 # pyRIS
 
 Acquisition software for all imaging setups of the lab (repository KellerLabFMI/pyRIS, package `pyris`). The widefield,
-the two-photon and the fiber photometry engine work with simulated devices (`rigs/*/TODO.md`).
+the two-photon and the fiber photometry engine work with simulated devices (`keller-lab-setups/rigs/*/TODO.md`).
 Design and decisions: `docs/specification.md`. Read the relevant section before changing a module.
 
 ## Environment
@@ -34,7 +34,8 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
   it goes off on close. Never exceed `laser.max_power_mw`; refuse, do not clip.
 - After a visible change of the GUI, run `tools/screenshots.py` and commit the pictures with the change (only those that the pages in `docs/` show are in git).
 - Hardware is only touched in `src/pyris/drivers/`, one file per kind of device. Settings of a device belong in
-  `devices/`, wiring in `rigs/<setup>/rig.yaml`. Never fall back from missing hardware to a simulated device.
+  `devices/`, wiring in the `rig.yaml` of a setup. What only the Keller lab has (setups, names of signals, rooms, brain regions) is in
+  `keller-lab-setups/`, never in the program; pyRIS reads it as if it were in `rigs/` (`config.shipped`), and works without it. Never fall back from missing hardware to a simulated device.
 - Nothing private in this repository, its issues or pull requests: network folders, paths on a PC, computer and user names go into
   `pyris/rigs/<setup>/rig.yaml` of the lab's private repository (`LAB_REPO` in `engine/config.py`), passwords and tokens into neither (environment variables
   of the PC). If the private settings are missing, the program says so and uses no hardware.
@@ -48,7 +49,8 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
 
 ## Working in parallel
 
-The open issues and draft pull requests on GitHub are the work plan.
+The open issues and draft pull requests on GitHub are the work plan. `master` will be renamed to `main`: if there is no `master` any more,
+read `main` wherever this file says `master`.
 
 - At the start of a session: update to the latest `master`, then read the open issues, the open pull requests,
   and the files each one changes. If someone is working on the files you need, tell the user before editing.

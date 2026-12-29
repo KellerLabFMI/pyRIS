@@ -53,6 +53,7 @@ TWOPHOTON: dict = {
         "lifetime": "none",  # a photon timing unit for fluorescence lifetimes (flim/). Only setups that name one have anything of it
         "opto": True,
         "opto_from": "imaging",  # board with the line of its pulses. aux: that of the auxiliary computer, which then controls the laser
+        "piezo": "none",  # for the focus, a module of setups made with New setup. Those of the lab have scanner.piezo alone (with_piezo)
         "pinhole": "none",  # for confocal imaging with one photon (engine/confocal/pinhole.py)
         "slm": "none",  # a light modulator that splits the beam of the opto laser into one spot for each target (slm.py)
         "opto_scan_head": False,  # True: the opto laser has galvos of its own and is aimed at targets. Else it lights the whole field
@@ -92,6 +93,9 @@ TWOPHOTON: dict = {
         "galvo_limit_v": 5.0,
         "shutter_open_ms": 20,  # waited after opening it, and after closing it before the beam stops moving
         "resonant_start_ms": 500,  # until the resonant scanner swings fully, when it is turned on; it then stays on until the program closes
+        # A time series in several files: the scan stops after each file and starts again, so there are no images for about 2 s, and the auxiliary recorder,
+        # which starts with the shutter, makes a file for each. false: no gap, and one auxiliary file for all of them
+        "restart_for_each_file": False,
         "no_frames_s": 3.0,  # without a frame for so long the scan is ended and the shutter closed
         "pixel_clock_out": "",  # two galvos: terminal that gives a pulse for each pixel to the board of the opto laser's scan head
         "opto_line": "",  # digital line to the TTL input of the opto laser; hardware timed, for example port0/line1
@@ -136,7 +140,9 @@ TWOPHOTON: dict = {
     },
     "piezo": {
         "max_layers": 4,
-        "um_per_v": None,  # only to show the distance of the layers in µm
+        "um_per_v": None,  # measured at the sample: shows the distance of the layers in µm, and counts against the travel of fine z (piezo.py)
+        "um_per_v_estimate": None,  # nobody has measured it: shown in the Piezo panel as an estimate until um_per_v is entered. Never counted, never written into a recording
+        "more_volts": None,  # deeper | higher: where the objective goes with more volts. None: nobody has looked. Then nothing is counted, and the focus finder does not move
         "limit_v": [0.0, 10.0],  # refused outside
         "retrace_lines": 150,  # steady: it goes back within this many lines, the last of a round; steps: it reaches each layer within so many
         "settle_ms": 50,  # before the scan starts, after the piezo was somewhere else
@@ -149,8 +155,8 @@ TWOPHOTON: dict = {
         "start_delay": 2512,  # samples from the line trigger to the first pixel; brings the two directions in line
         "samples_per_pixel": 4,
         "sample_rate_mhz": 200.0,
-        # The shutter opens when the first frame has come, because without line pulses the y galvo stands still. Frames of so many ms from
-        # the start of the first one are left out meanwhile. 0: the shutter opens before the card starts
+        # The shutter opens when the first frame has come, because without line pulses the y galvo stands still. A live view leaves out the
+        # frames of so many ms from the start of the first one; a recording keeps them, dark as they are. 0: the shutter opens before the card starts
         "dark_ms": 0,
         "startup_delay": None,  # register StartupDelay; None: left as the bitfile has it
         "data_scaling": None,  # the numbers of the FIFO are divided by this before they become 16 bit pixels
@@ -212,7 +218,7 @@ TWOPHOTON: dict = {
         "serial": "",  # and its serial number, which that program shows
         "channel": 1,  # and which of its outputs
         "fixed_nm": None,  # wavelength of a laser that pyRIS does not talk to
-        "photons": 2,  # how many of them excite a molecule at a time: 2 | 3. For the Optics page and the size of the focus
+        "photons": 2,  # how many of them excite a molecule at a time: 1 (with a pinhole or without) | 2 | 3. For the Optics page, the size of the focus and the limit in mW
         "pulse_mhz": None,  # pulses of light per µs that reach the sample, behind a pulse picker. For the energy of a pulse, and digitizer.clock
         "attenuation_um": None,  # depth over which the light that reaches the focus falls to 1/e, for its energy there. None: not estimated
         "min_nm": 690,
@@ -227,6 +233,7 @@ TWOPHOTON: dict = {
         "max_percent": 100.0,  # of the light that the modulator lets through at most; refused above
         "max_power_mw": 75.0,  # at the sample; refused above, once it was measured (Laser power page) or mw_at_full is entered
         "mw_at_full": {},  # {wavelength in nm: mW at the sample at 100 %}, measured. Not needed with the Laser power page
+        "max_one_photon_mw": None,  # at the sample, for light that excites with one photon: far less is needed than with two. Refused above, and no light without it
         "max_pulse_nj": None,  # energy of a pulse at the surface of the sample; refused above. None: only the limit in mW
         "max_focus_nj": None,  # the same at the focus, estimated from its depth; refused above. None: no such limit
         "zero_deg": None,  # rotation stage: angle of the half-wave plate with the least light
@@ -286,6 +293,10 @@ TWOPHOTON: dict = {
         "room_deg": 10.0,
         "unexpected_um": 10.0,  # farther than this from its place or its way: moved by something else, the stage is stopped
         "unexpected_deg": 0.5,
+        # Sent somewhere by more than this, and its position does not change for so long: it is blocked, or its position is not read. The stage is stopped
+        "unmoved_um": 3.0,
+        "unmoved_deg": 0.3,
+        "unmoved_s": 1.5,
         "calibration_um": 30.0,  # moved in x and y to measure how the image moves with the stage
         "steps_um": [1, 5, 10, 50, 100, 500],
         "step_um": 10,  # chosen at the start: of the arrows for x, y and z
@@ -432,6 +443,13 @@ TWOPHOTON: dict = {
         "least_photons": 20,  # pixels with fewer have no colour
         "smooth": 3,  # lifetime of a pixel from so many pixels in each direction
     },
+    "focus_finder": {  # looks for the best depth around the present one (focusfinder.py), experimental
+        "offered": False,  # True: its panel is on the Imaging page. Not on the setups that existed before it
+        "range_um": 20.0,  # up to so far from the present depth on both sides, as last chosen
+        "most_um": 50.0,  # farther is refused; more than 50 is never possible
+        "step_um": 3.0,  # between two depths of the first look, about
+        "frames": 16,  # at each depth
+    },
     "fret": {  # ratio of two channels (fret.py)
         "offered": False,  # True: the button FRET is there. Not on the setups that existed before it
         "donor": 0,  # number of the channel
@@ -518,10 +536,10 @@ TWOPHOTON: dict = {
         "save_details": False,  # an _acq.json with all details beside each recording
         "frame_details": False,  # stage, power, PMTs and so on for each frame: engine/framelog.py. New setups have it on (newrig.py)
     },
-    "session_info": {"mouse_id": "", "experimenter": "", "experimenters": [], "project": "", "experiment": "",
+    "session_info": {"subject_id": "", "experimenter": "", "experimenters": [], "project": "", "experiment": "",
                      "state": "awake", "notes": ""},
     "display": {
-        "channel_colors": {"ch525": "green", "ch610": "red"},
+        "channel_colors": {"ch525": "grey", "ch610": "grey"},
         "live_during_recording": True,
         "flip_x": False, "flip_y": False,  # left to right, top to bottom: the view only, never the files
         "overlay": False,  # Acquire: the channels on top of each other in one image, each in its own colour
@@ -533,6 +551,7 @@ TWOPHOTON: dict = {
         "signals_keep_percent": 1,  # data viewer: share of the samples of EEG, LFP and so on that is drawn, lowest and highest value of each stretch
         "ephys_traces": {},  # data viewer: which signals are shown, and where (gui/ephys_traces.py)
         "responses": {},  # data viewer: the mean around each trigger, its baseline and times (engine/responses.py)
+        "flips": {},  # data viewer: {setup/channel: [left to right, top to bottom]} of the images on screen, of further cameras compared with the first
         "spikes": {},  # data viewer: for each channel its indicator and decay time, for the estimated spikes (gui/spikes.py)
         "linked_computers": True,  # data viewer: also what Main and Listeners have saved on their own computers (engine/linked.py)
         "page_names": False,
@@ -576,17 +595,61 @@ TWOPHOTON: dict = {
 }
 
 
+MANY = {1: "One-photon", 2: "Two-photon", 3: "Three-photon"}
+VISIBLE_NM = 650  # light below this excites with one photon, whatever was entered
+
+
 def photons(cfg: dict) -> int:
     """How many photons of the imaging laser excite a molecule at a time."""
     n = (cfg.get("imaging_laser") or {}).get("photons", 2)
-    if n not in (2, 3):
-        raise ValueError(f"imaging_laser.photons has to be 2 or 3, not {n!r}.")
+    if n not in MANY:
+        raise ValueError(f"imaging_laser.photons has to be 1, 2 or 3, not {n!r}.")
     return n
 
 
 def many_photons(cfg: dict) -> str:
     """For what is on the screen."""
-    return "Three-photon" if photons(cfg) == 3 else "Two-photon"
+    return MANY[photons(cfg)]
+
+
+def with_pinhole(cfg: dict) -> bool:
+    """The setup has a pinhole. It may be taken out at the moment."""
+    return (cfg.get("hardware") or {}).get("pinhole", "none") not in (None, "", "none")
+
+
+def with_piezo(cfg: dict) -> bool:
+    """The scanner moves the focus with a piezo. Without one the motorized z of the stage does it. In setups made with New setup it is a module that can be
+    added and removed; in those written by hand it is there if its output is entered."""
+    if (cfg.get("rig") or {}).get("made_in_pyris"):
+        return cfg["hardware"].get("piezo", "none") not in (None, "", "none")
+    return bool(cfg["scanner"]["piezo"]) and not cfg["lens"]["present"]
+
+
+def ask_for_piezo(cfg: dict, data: dict) -> None:
+    """data: what the file of a setup says. If it was made before the piezo was a module, complete_piezo decides once all settings are together: its output
+    may have been entered in Settings or in a user profile."""
+    if "piezo" not in (data.get("hardware") or {}):
+        cfg["hardware"]["piezo"] = ""
+
+
+def complete_piezo(cfg: dict) -> None:
+    """Only setups made with New setup. One from before there was the module has it if an output is entered. If there is none, nothing is sent to its output any
+    more, no planes take turns, and the voltages of one that was taken out do not count."""
+    if not (cfg.get("rig") or {}).get("made_in_pyris"):
+        return
+    if cfg["hardware"]["piezo"] == "":
+        cfg["hardware"]["piezo"] = "voltage-piezo" if cfg["scanner"]["piezo"] and not _plays_lens(cfg) else "none"
+    if not with_piezo(cfg) and not _plays_lens(cfg):
+        cfg["piezo"]["limit_v"] = list(TWOPHOTON["piezo"]["limit_v"])
+        cfg["scanner"]["piezo"] = ""
+        cfg["acquisition"].update(layers=1, piezo_offset_v=0.0)
+
+
+def _plays_lens(cfg: dict) -> bool:
+    """scanner.piezo is the output for a focus lens."""
+    from ...drivers import devices
+    scanner = cfg["hardware"].get("scanner")
+    return bool(cfg["lens"]["present"]) or cfg["scan"]["mirrors"] == "mems" or getattr(devices().get(scanner), "driver", scanner) == "ni_mems"
 
 
 KINDS = ("scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "laser")

@@ -1,6 +1,6 @@
 """Any amplifier whose program gives a stream of the Lab Streaming Layer (labstreaminglayer.org), through pylsl (MIT licence).
 
-That are most amplifiers for the EEG of people: the makers' own programs or those of the Lab Streaming Layer give streams for Brain Products, BioSemi, ANT Neuro, g.tec, EGI, Neuroscan,
+That are most amplifiers for human EEG: the makers' own programs or those of the Lab Streaming Layer give streams for Brain Products, BioSemi, ANT Neuro, g.tec, EGI, Neuroscan,
 TMSi, NeurOne, Neuroelectrics, mBrainTrain, Cognionics, Wearable Sensing, Emotiv, Mentalab, Bitbrain, OpenBCI, Muse and others. That program has to run, on this computer or on
 another one in the same network.
 
@@ -35,7 +35,7 @@ MOST = 4096  # samples that are taken at once
 class Lsl(ScalpAmplifier):
     driver, title = "lsl", "Lab Streaming Layer"
     note = ("Start the program of the amplifier first, and let it stream. The names of the electrodes come from the stream: Usual channels on the page Channels takes them over. "
-            "pyRIS records only, through any amplifier for people.")
+            "pyRIS records only, through any amplifier for human EEG.")
     channels = ten_twenty("Fp1", "Fp2", "C3", "C4", "P3", "P4", "O1", "O2")
 
     def __init__(self, cfg: dict, **_):

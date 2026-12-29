@@ -20,7 +20,7 @@ from types import SimpleNamespace
 from .. import journal
 from ..journal import commands
 from ..shutdown import DONE, UNUSED, Checklist, NotUsed, end_process, wait_for
-from ..workers import _high_priority
+from ..workers import _high_priority, _short_sleeps
 from . import calibration
 from .engine import VRControlEngine
 
@@ -108,7 +108,11 @@ def _about(device):
 
 def _run(cfg: dict, pipe) -> None:
     _high_priority()  # the outputs are control signals
-    _Server(cfg, pipe).serve()
+    _short_sleeps(True)  # else NI-VISA hands over the reports of the ball in lots, and the outputs stand still for 10 ms each time
+    try:
+        _Server(cfg, pipe).serve()
+    finally:
+        _short_sleeps(False)
 
 
 # ---------------------------------------------------------------------- in the program with the window

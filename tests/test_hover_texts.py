@@ -84,6 +84,28 @@ def test_every_control_says_what_it_does(page):
         assert "Only for viewing" in w.short_z.toolTip() and "data really have a larger spread in z" in w.short_z.toolTip()
 
 
+def test_the_start_window_says_what_everything_is(own_users):
+    from pyris import rigs
+    from pyris.gui import profile_dialog
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    apply_style(app)
+    known = rigs.rigs()
+    d = profile_dialog.ProfileDialog(None, None, None, [r for r in known.values() if not r.is_part], True)
+    d.show()
+    for step in (0, 1):
+        d._go(step)
+        for name in d.rigs:  # those with devices that are checked, too
+            d.choose(name)
+            assert wrong(d) == [] and d.sim_box.toolTip()
+    assert d.user_list.toolTip() and d.list.toolTip()
+    new = profile_dialog.NewUser(d, d.cfg_path, preview=False)
+    new.show()
+    assert wrong(new) == []
+    for w in (new, d):
+        w.close()
+        w.deleteLater()
+
+
 @pytest.mark.parametrize("name", KINDS)
 def test_every_control_on_every_page_does(app, start, name):  # noqa: F811
     w = start(name)

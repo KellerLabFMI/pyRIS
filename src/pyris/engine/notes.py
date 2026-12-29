@@ -99,6 +99,7 @@ class Notes:
         self._new: deque[dict] = deque()
         self._lock, self._wake, self._thread = threading.Lock(), threading.Event(), None
         self._told = False  # that the folder cannot be reached
+        self._told_disk = False  # that the disk of this computer takes no note
         nwb.go_on(say)  # with what was left when pyRIS was closed
 
     # ------------------------------------------------------------------ for the engines
@@ -165,8 +166,16 @@ class Notes:
             if job["number"] is None:  # it has no stack ID, so it belongs to nothing
                 continue
             job["note"]["stack_id"] = job["number"]
-            del job["since"]
-            write_text(self._waiting(job), json.dumps(job, indent=1))
+            try:
+                write_text(self._waiting(job), json.dumps({k: v for k, v in job.items() if k != "since"}, indent=1))
+            except OSError as error:  # a full disk, for instance: the note is kept, and the others are sent
+                self._new.append(job)
+                pauses.append(self.AGAIN_S)
+                if not self._told_disk:
+                    self._told_disk = True
+                    self.say(f"The notes about recordings could not be written. They are tried again: {type(error).__name__}: {error}", "WARN")
+                continue
+            self._told_disk = False
             if job["nwb"]:
                 nwb.ask(job["number"], job["base"], job["files"]["folders"], self._top(job), job["test"], self.say, job["checksum"])
         folder, no_number = self.local / "waiting", len(pauses)

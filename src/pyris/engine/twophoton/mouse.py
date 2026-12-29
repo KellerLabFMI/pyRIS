@@ -57,9 +57,12 @@ class MouseMap(StageMap):
         self.owner.save()
 
     def set_origin(self, at: dict) -> None:
-        raise RuntimeError("The origin of a mouse is set with its image: MousePlaces.set_origin")
+        raise RuntimeError("The origin of a subject is set with its image: MousePlaces.set_origin")
 
     def set_calibration(self, px_per_um, rotation: float) -> None:
+        for p in self.locations:  # images from before it was calibrated: without the size of their pixels no other setup could compare them
+            if p.kept.get("rig") == self.owner.rig and p.kept.get("reference") and not p.kept.get("px_per_um"):
+                p.kept["px_per_um"] = np.asarray(px_per_um, float).tolist()
         super().set_calibration(px_per_um, rotation)
         self.owner.calibrated()
 
@@ -170,7 +173,7 @@ class MousePlaces:
             iris = f._answer(lambda: irislist.lists(f.server / user / mouse))
         if data is not None:
             images = [n for p in data["places"] for stack in p.get("reference", {}).values() for n in stack]
-            threading.Thread(target=self._fetch_all, args=([f"{rel}/{n}" for n in images],), name="images of the mouse", daemon=True).start()
+            threading.Thread(target=self._fetch_all, args=([f"{rel}/{n}" for n in images],), name="images of the subject", daemon=True).start()
         return Opened(mouse, user, data, stage, iris, there)
 
     def _fetch_all(self, rels) -> None:
@@ -181,7 +184,7 @@ class MousePlaces:
                 return  # tried again when it is shown
 
     def _free(self) -> None:
-        self.e._not_recording("The mouse")
+        self.e._not_recording("The subject")
         self.e._not_finding()
 
     def use(self, opened: Opened, keep_places: bool = False) -> None:
@@ -192,7 +195,7 @@ class MousePlaces:
             self.leave()
             self.mouse, self.user = opened.mouse, opened.user
             self.folders.open = (self.user, self.mouse)
-            e.session["mouse_id"] = self.mouse
+            e.session["subject_id"] = self.mouse
             if not self.own.calibration and opened.stage.get("calibration"):  # lost on this computer
                 self.own.calibration = copy.deepcopy(opened.stage["calibration"])
                 self.own.save()
@@ -213,7 +216,7 @@ class MousePlaces:
                                                    {"origin": True, "rig": self.rig}))
                 self.own.save()
                 self.save()
-        self.e._msg(f"Mouse {self.mouse} ({self.user}): {len(e.map.locations)} places")
+        self.e._msg(f"Subject {self.mouse} ({self.user}): {len(e.map.locations)} places")
 
     def _image_of(self, p: Location) -> dict:
         """The reference image that a place got before the mouse was chosen, now in the folder of the mouse."""
@@ -233,7 +236,7 @@ class MousePlaces:
         self.mouse = self.user = self.hold = self.note = self._came_from = ""
         self._file, self.at, self._data, self._stage, self._convert_first = None, None, {}, {}, False
         self.folders.open = None
-        self.e.session["mouse_id"] = ""
+        self.e.session["subject_id"] = ""
         self.e.map = self.own
 
     def before(self, mouse: str) -> list[Location]:
@@ -400,7 +403,7 @@ class MousePlaces:
     def origin_as_before(self) -> None:
         """The stage is at the old origin: all places move with it."""
         if self.origin is None:
-            raise RuntimeError("This mouse has no origin yet.")
+            raise RuntimeError("This subject has no origin yet.")
         self._free()
         self.found(self.origin, self.e.position(), None)
 
@@ -433,6 +436,9 @@ class MousePlaces:
         if k.get("rig") != self.rig and k.get("px_per_um") and own:
             factor = np.array(pixel_um(k["px_per_um"])) / pixel_um(own)
             return rescaled(out, factor, full)
+        if k.get("rig") and k["rig"] != self.rig and not k.get("px_per_um"):
+            out["not_comparable"] = (f"{place.name} was saved on {k['rig']} before that was calibrated, so the size of its pixels is not known. "
+                                     "Find it by eye, then press Here it is")
         if out["full"] != full:
             raise ValueError(f"{place.name} was saved with a field of {out['full'][0]} x {out['full'][1]} pixels, this setup has "
                              f"{full[0]} x {full[1]}" + ("" if own else ": first press Calibrate") + ".")
@@ -496,7 +502,7 @@ class MousePlaces:
         newer = [n for n in there if n.endswith("_rois.json") and n[:15] > last[:15]]
         with self._lock:
             if newer and mouse == (self.user, self.mouse) and max(newer) > (self._file.name if self._file else self._came_from):
-                self.note = f"Changed on another setup meanwhile ({max(newer)}): press Enter in the mouse field to read it"
+                self.note = f"Changed on another setup meanwhile ({max(newer)}): press Enter in the subject field to read it"
                 self._came_from, self._file = max(newer), None  # what is saved here from now on is a new file; both stay
 
     # ------------------------------------------------------------------ Iris
@@ -509,7 +515,7 @@ class MousePlaces:
         """These rows become the places of this mouse."""
         self._free()
         if self.map.locations:
-            raise RuntimeError("This mouse has places already.")
+            raise RuntimeError("This subject has places already.")
         with self._lock:
             now = self.e.position()
             for r in rows:

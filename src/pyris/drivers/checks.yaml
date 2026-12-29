@@ -239,7 +239,7 @@ kinds:
   pulse_out: &pulses
     before: &load
       - "The stimulator, laser or coil behind it is off. An oscilloscope or a resistor is there instead"
-      - No animal and no person is connected
+      - No animal and no human is connected
       - "The limits in Settings are entered (voltage, current, length, rate)"
     checks:
       - {id: idle, do: "Measure the output after the start of pyRIS.", see: "It is at 0 V."}
@@ -273,7 +273,7 @@ kinds:
   electrodes:
     before:
       - "The stimulator outputs go to a resistor or to nothing"
-      - No animal and no person is connected
+      - No animal and no human is connected
       - "The limits in Settings are entered (voltage, current, length, rate)"
       - I know the highest voltage that the inputs take, and stay below it
     checks:
@@ -355,6 +355,19 @@ kinds:
       - {id: refused, do: "Light blocked, disk stopped: start Live.", see: "pyRIS refuses it, because the disk stands.", risk: true}
       - {id: stripes, do: "Disk turns: Live with little light on an even slide.", see: "The image is even, without stripes.", ask: "Speed and exposure", risk: true}
       - {id: close, do: "Close pyRIS.", see: "The shutter closes first, then the disk stops.", risk: true}
+
+  piezo:
+    before:
+      - "The objective is raised as far as it goes, and nothing is below it"
+      - The laser shutter is closed and no animal is at the setup
+      - The lowest and highest voltage in Settings are those that its controller bears
+    checks:
+      - {id: idle, do: "Controller of the piezo off, its cable at a voltmeter: start pyRIS.", see: "The voltage stays inside the limits that are entered."}
+      - {id: volts, do: "Cable still at the voltmeter: page Imaging, one layer, offset at the lowest, then at the highest voltage. Start Live each time.", see: "The meter shows this voltage. The next one outside is refused.", ask: "Volts", risk: true}
+      - {id: direction, do: "Controller on, objective far away from everything: offset up by 0.5 V during Live.", see: "The focus goes where Settings say: deeper or higher.", ask: "Direction", risk: true}
+      - {id: scale, do: "Focus on a slide, change the offset by 1 V and focus again with the stage.", see: "The stage moved by the µm per volt that are entered.", ask: "µm for 1 V", risk: true}
+      - {id: layers, do: "Two layers in Live on a slide with some depth.", see: "Each layer shows its own depth, without other sounds.", risk: true}
+      - {id: stop, do: "Press Stop.", see: "The piezo goes back to the offset and stands still.", risk: true}
 
   pinhole:
     before:
@@ -448,6 +461,22 @@ drivers:
   electrodes/neuropixels_pxi: {maker: Open Ephys with its plugin Neuropixels PXI}
   electrodes/neuropixels_onebox: {maker: Open Ephys with its plugin Neuropixels PXI}
   amplifier/multiclamp: {maker: MultiClamp Commander of Molecular Devices}
+  power/obis: &steady
+    instead: true
+    note: "Constant light, and the shutter of the microscope opens and closes the beam. At 0 % the emission of the laser is off."
+    before: *beam
+    checks:
+      - {id: idle, do: "Look at the laser after the start of pyRIS.", see: "Its emission is off."}
+      - {id: name, do: "Compare name, wavelength and highest power on the page Devices with the label of the laser.", see: "They are the same."}
+      - {id: little, do: "Measure the light at two or three low powers, for example 2, 5 and 10 %.", see: "It is this part of the highest power, less what is lost on the way. After 0 % it can take 5 s or more until there is light.", ask: "mW for each %", risk: true, most: {percent: 10}}
+      - {id: "off", do: "Go to 0 % while there is light.", see: "The emission goes off at once, and the laser shows it.", risk: true, most: {percent: 10}}
+      - {id: stop, do: "Press Stop during Live.", see: "The shutter closes, no light is left behind the objective.", risk: true, most: {percent: 10}}
+      - {id: cable, do: "Pull the cable of the laser during Live at a low power.", see: "pyRIS says within a few seconds that the laser does not answer.", risk: true, most: {percent: 10}}
+      - {id: curve, do: "Page Laser power: measure the whole curve into the power meter.", see: "It rises evenly to 100 % and never falls.", ask: "mW at 100 %", risk: true}
+      - {id: limit, do: "Enter a power that is above the highest allowed mW.", see: "pyRIS refuses it, and the power stays.", risk: true}
+      - {id: close, do: "Close pyRIS.", see: "The emission is off.", risk: true}
+  power/cobolt_06: *steady
+  power/omicron: *steady
   power/elliptec:
     note: "It turns once when pyRIS connects, so there can be light for a moment: block the beam before you start pyRIS."
   scanner/ni_galvos:
@@ -656,16 +685,16 @@ drivers:
     note: "pyRIS changes which channels the instrument sends. Do not record with Central meanwhile. pyRIS gives no current through it: skip the last two checks."
   electrodes/brain_flow: &scalp
     instead: true
-    note: "pyRIS is no medical device and only listens to the amplifier. Follow the maker's rules for people."
+    note: "pyRIS is no medical device and only listens to the amplifier. Follow the maker's rules for use on humans."
     before:
-      - "The amplifier runs on its battery, or its maker says that it is isolated from the mains and may be connected to a person"
-      - "The amplifier is not damaged, and nothing else at the mains touches the person"
-      - "The person has agreed to it, as the rules here ask for"
+      - "The amplifier runs on its battery, or its maker says that it is isolated from the mains and may be used on humans"
+      - "The amplifier is not damaged, and nothing else at the mains touches the participant"
+      - "The participant has agreed to it, as the rules here ask for"
     checks:
-      - {id: found, do: "No person connected: look at what pyRIS says about the amplifier.", see: "Number of electrodes, rate and the other channels are right.", ask: "What was found"}
-      - {id: noise, do: "No person connected: all inputs connected with reference and ground, listen.", see: "Low even noise on all channels.", ask: "Noise in µV"}
-      - {id: known, do: "No person connected: put a small known sine on the inputs (below 1 mV) from a source with a battery.", see: "Right amplitude, frequency and order of the channels.", ask: "Put in, shown", risk: true}
-      - {id: eyes, do: "With a person: close and open the eyes every 10 s, then blink.", see: "Waves of about 10 Hz at the back of the head while they are closed, blinks at the front.", ask: "Where, µV", risk: true}
+      - {id: found, do: "No participant connected: look at what pyRIS says about the amplifier.", see: "Number of electrodes, rate and the other channels are right.", ask: "What was found"}
+      - {id: noise, do: "No participant connected: all inputs connected with reference and ground, listen.", see: "Low even noise on all channels.", ask: "Noise in µV"}
+      - {id: known, do: "No participant connected: put a small known sine on the inputs (below 1 mV) from a source with a battery.", see: "Right amplitude, frequency and order of the channels.", ask: "Put in, shown", risk: true}
+      - {id: eyes, do: "With a participant: close and open the eyes every 10 s, then blink.", see: "Waves of about 10 Hz at the back of the head while they are closed, blinks at the front.", ask: "Where, µV", risk: true}
       - {id: times, do: "Give a sound or a flash together with its marker, and record it at an input or a light sensor too.", see: "The same time between the two again and again.", ask: "ms between them, shortest and longest", risk: true}
       - {id: record, do: "Record for 10 minutes, and once more in the maker's program.", see: "No samples lost, right length in the file, signals of the same size.", ask: "Samples planned, saved", risk: true}
   electrodes/lsl: *scalp

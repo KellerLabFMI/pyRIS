@@ -67,7 +67,7 @@ def test_waveforms_stay_in_their_limits_and_close(cfg):
 
 
 def test_piezo_moves_steadily_unless_steps_are_chosen(cfg):
-    """As Iris does it on rig 4: 11 V over 4 layers, back in the last 150 of 1600 lines."""
+    """As Iris did it on rig 4: 11 V over 4 layers, back in the last 150 of 1600 lines."""
     a = cfg["acquisition"]
     assert a["piezo_movement"] == "steady"
     a.update(layers=4, piezo_amplitude_v=11.0)
@@ -391,7 +391,7 @@ def test_live_traces_keep_a_minute_and_give_dff():
 
 
 def test_traces_on_screen_keep_their_peaks_with_few_points():
-    from pyris.gui.twophoton.roi_bar import thinned
+    from pyris.gui.twophoton.roi_bar import thinned, with_gaps
     t = np.arange(3600) / 60 + 5
     v = np.random.default_rng(0).normal(size=(3, 3600))
     v[1, 1777], v[2, 100:200] = 50, np.nan
@@ -400,6 +400,12 @@ def test_traces_on_screen_keep_their_peaks_with_few_points():
     assert np.isnan(few[2]).any() and not np.isnan(few[:2]).any() and np.all(np.diff(at) > 0)
     assert abs(at[np.argmax(few[1])] - t[1777]) < 0.25
     assert thinned(t[:300], v[:, :300], 700)[0] is not at and len(thinned(t[:300], v[:, :300], 700)[0]) == 300
+    assert with_gaps(t, at, few)[1].shape == few.shape  # nothing is missing
+    there = (t < 20) | (t > 30)  # no line over the time in which the display was paused
+    for points in (700, 10000):
+        at, few = with_gaps(t[there], *thinned(t[there], v[:, there], points))
+        gap = np.flatnonzero(np.isnan(few[0]))
+        assert len(gap) == 1 and 20 < at[gap[0]] < 30 and at[gap[0] - 1] < 20.2 and at[gap[0] + 1] > 29.8 and np.all(np.diff(at) > 0)
 
 
 # ---------------------------------------------------------------------- stage

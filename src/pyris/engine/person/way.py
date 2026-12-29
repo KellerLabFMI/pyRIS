@@ -45,7 +45,7 @@ class WayFile:
 
     def _gone(self, error) -> None:
         self._close()
-        self._msg(f"Where the person was cannot be saved: {error}. The recording goes on.", "ERROR")
+        self._msg(f"Where the participant was cannot be saved: {error}. The recording goes on.", "ERROR")
 
     def _close(self) -> None:
         file, self._file = self._file, None

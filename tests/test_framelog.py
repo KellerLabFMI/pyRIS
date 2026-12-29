@@ -14,7 +14,7 @@ from test_saved_channels import _cfg
 from test_twophoton_engine import light, make
 
 from pyris import rigs
-from pyris.engine import combine, framelog, newrig, notes, recorded
+from pyris.engine import combine, config, framelog, newrig, notes, recorded
 from pyris.engine.calibration import GalvoCalibration, fit_map
 from pyris.engine.config import defaults, load_config
 from pyris.engine.engine import Engine
@@ -75,7 +75,7 @@ def test_on_for_new_setups(folder):  # noqa: F811
 
 
 def test_the_setups_of_the_lab_have_it_off():
-    real = [p for p in rigs.RIG_FOLDER.glob("*/rig.yaml")]
+    real = config.rig_files(rigs.RIG_FOLDER)
     assert len(real) > 10 and not any(load_config(p).get("storage", {}).get("frame_details") for p in real)
 
 
@@ -121,7 +121,8 @@ def test_two_photon_each_frame_and_the_nwb_file(two_photon, tmp_path, raw):
         np.testing.assert_allclose([float(r["start_s"]) for r in t], np.arange(len(t)) / 200, atol=2e-6)
         np.testing.assert_allclose([float(r["stop_s"]) for r in t], (np.arange(len(t)) + 1) / 200, atol=2e-6)
     blank = [k for k, r in enumerate(rows) if r["status"] == "blank"]
-    assert len(blank) == 2 and all(rows[k]["scans"] == "0" for k in blank) and {r["scans"] for r in rows} == {"0", "1"}
+    assert blank == [60, 61, 160, 161]  # each file is a scan of its own on this setup, and the simulated digitizer loses these frames of every scan
+    assert all(rows[k]["scans"] == "0" for k in blank) and {r["scans"] for r in rows} == {"0", "1"}
     percent = [float(r["power_percent"]) for r in rows]
     assert percent[0] == 15 and percent[-1] == 22 and percent == sorted(percent)
     assert rows[-1]["ch610_gain_percent"] == "40" and rows[0]["ch525_on"] == "1"

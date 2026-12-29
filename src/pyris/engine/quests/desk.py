@@ -17,11 +17,12 @@ import shutil
 import threading
 import time
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 
 from .. import helpers
 from ..config import REPO_ROOT
-from . import files, making, networks, sources, turns
+from . import files, making, networks, own, own_making, sources, turns
 from .files import NOT_ASKED, YES, Entry, Question
 
 START = REPO_ROOT / "quests"  # the first images, which come with pyRIS
@@ -48,9 +49,12 @@ class Desk:
         self.start_folder, self.rests, self.say, self.networks_here = Path(start), rests, say, Path(networks_here or networks.COPIES)
         self.kept = Path(kept or sources.KEPT)
         self.scales: dict | None = None  # settings with the sizes of a pixel that were entered or found, for files that do not say it (zlayout.um_for)
+        self.shelf = own.Shelf(folder, rests)  # quests of the lab itself
+        self.quest: own.Quest | None = None  # the one that is open, if it is one of them
         self.game, self.me, self.own_folder = "spines", "", ""
         self.long = False  # spines: longer pieces of dendrites are wanted, for the headset
         self.error = ""
+        self.missing = ""  # why there are no images to make questions of, in words
         self._away = ""  # why the shared folder cannot be used, as it was found the last time
         self._told = ""  # what the log says about it
         self._shown = False  # somebody looks at the page
@@ -63,6 +67,7 @@ class Desk:
         self.made = 0  # questions, since the page is open
         self.making = ""  # what the process does, in words
         self._no_more: set = set()  # recordings that gave no new question
+        self._warned: set = set()  # what was said about files and code that cannot be used
         self._listed: tuple = (None, 0.0, [])  # (game and own folder, when, recordings)
         self._tasks: queue.Queue = queue.Queue()
         self._ready: list[tuple[int, Question]] = []  # (number of the choice of a game, question)
@@ -84,12 +89,12 @@ class Desk:
     # ------------------------------------------------------------------ the page asks; nothing here waits
     def use(self, game: str, me: str, own_folder: str = "", long: bool = False) -> None:
         """Which game, who plays, and the folder with the recordings that are wanted (empty: those of all setups). long: spines, longer pieces of dendrites."""
-        me, self._shown = files.person_name(me), True
-        if (game, me, own_folder, long) == (self.game, self.me, self.own_folder, self.long) and self._thread is not None:
+        me, self._shown, quest = files.person_name(me), True, self.shelf.quests.get(game)
+        if (game, me, own_folder, long, quest) == (self.game, self.me, self.own_folder, self.long, self.quest) and self._thread is not None:
             self._wake()
             return
         with self._lock:
-            self.game, self.me, self.own_folder, self.long = game, me, own_folder, long
+            self.game, self.me, self.own_folder, self.long, self.quest, self.missing = game, me, own_folder, long, quest, ""
             self._wants += 1
             self._ready.clear()
             self._taken.clear()
@@ -142,7 +147,7 @@ class Desk:
 
     def needless(self, q: Question) -> tuple:
         """Body parts that the camera of this setup never shows."""
-        if q.game != "pose" or random.random() < CHECK:
+        if q.like != "pose" or random.random() < CHECK:
             return ()
         out = tuple(p for p in q.parts if (n := self._parts.get((q.setup, p))) and n[0] >= OFTEN and not n[1])
         return out if len(out) < len(q.parts) else ()
@@ -152,6 +157,8 @@ class Desk:
         return self._unsaved
 
     def proposed_by(self) -> str:
+        if self.quest and "propose" in self.quest.does:
+            return "Proposals by the code of this quest"
         network = self.network
         if network:
             return f"Proposals by the network of {network[1].get('at') or 'the lab'}"
@@ -182,6 +189,8 @@ class Desk:
         if not self.looked:
             return "busy", "Looking for images"
         n = self.open_for_me()
+        if not n and self.missing:
+            return "warning", self.missing
         return "ok", f"{n} image{'s are' if n != 1 else ' is'} waiting for you"
 
     def close(self) -> None:
@@ -279,7 +288,7 @@ class Desk:
                 raise
             except OSError as error:  # the first images can still be answered
                 away = self._cannot(error)
-        if game == "pose":
+        if files.like(game) == "pose":
             self._count_parts(entries.values())
         if game == "spines":
             entries = {k: e for k, e in entries.items() if e.long == long}
@@ -336,14 +345,30 @@ class Desk:
     # ------------------------------------------------------------------ new questions, in a process
     def _recordings(self) -> list[sources.Source]:
         """Of which images can be made. Looked up once a minute at most: that may take a while."""
-        what = self.game, self.own_folder
+        what = self.game, self.own_folder, self.quest
         if self._listed[0] != what or time.monotonic() - self._listed[1] > LOOK_S:
-            found = sources.in_folder(self.own_folder, self.game, self.rests) if self.own_folder else sources.shared(self.folder, self.game, self.rests)
+            if self.quest is not None:
+                found = self._of_quest(replace(self.quest, images=self.own_folder) if self.own_folder else self.quest)
+            elif self.game not in files.GAMES:  # its quest.yaml is not there any more, or cannot be used: what was made can still be answered
+                found = []
+            else:
+                found = sources.in_folder(self.own_folder, self.game, self.rests) if self.own_folder else sources.shared(self.folder, self.game, self.rests)
             self._listed = what, time.monotonic(), found
         return self._listed[2]
 
+    def _of_quest(self, quest) -> list[sources.Source]:
+        self.missing = ""
+        try:
+            found = own_making.of_quest(self.folder, quest, self.rests)
+        except FileNotFoundError as error:
+            self.missing = str(error)
+            return []
+        if not found:
+            self.missing = f"No images were found: {quest.images}"
+        return found
+
     def _make(self) -> None:
-        what = self.game, self.own_folder, self.long
+        what = self.game, self.own_folder, self.long, self.quest
         if self._process is not None and self._made_for != what:  # somebody waits for those of another game now
             self._end_making()
         if self._process is not None:
@@ -356,10 +381,13 @@ class Desk:
             count = Counter((e.setup, e.recording) for e in self.entries.values())
         if unanswered >= (FEW_LONG if self.long else FEW):
             return
+        if what[3] is not None and not own.is_allowed(what[3]):  # exactly the one that would run
+            self.missing = "No new images: the code of this quest was not allowed on this computer"
+            return
         of_setup = Counter()
         for (setup, _), n in count.items():
             of_setup[setup] += n
-        found = [s for s in self._recordings() if (s, self.long) not in self._no_more]
+        found = [s for s in self._recordings() if (s, *what[2:]) not in self._no_more]
         if not found or self.rests():  # to look them up may have taken long
             return
         s = min(reversed(found), key=lambda s: (count[s.setup, files.recording_of(files.name_for(s.base, 0))], of_setup[s.setup]))
@@ -368,7 +396,8 @@ class Desk:
         self._news = context.Queue()
         self._source = s
         self._scratch.append(helpers.scratch("quests"))
-        process = context.Process(target=making.run, args=(s, str(self.folder), proposing, self._news, self._scratch[-1], self.scales, self.long), name="new questions", daemon=True)
+        process = context.Process(target=making.run, args=(s, str(self.folder), proposing, self._news, self._scratch[-1], self.scales, self.long, what[3]),
+                                  name="new questions", daemon=True)
         self._stopped = False
         process.start()
         self._process, self._made_for = process, what
@@ -397,9 +426,13 @@ class Desk:
                 self._looked = 0.0
             elif kind == "step":
                 self.making = f"{what} ({self._source.base})"
+            elif kind == "warn":
+                if what not in self._warned:  # once, not with each round of images
+                    self._warned.add(what)
+                    self.say(f"{self._source.base}: {what}", "WARN")
             else:  # done | failed
                 if kind == "failed" or not what:
-                    self._no_more.add((self._source, self._made_for[2]))
+                    self._no_more.add((self._source, *self._made_for[2:]))
                 if kind == "failed":
                     self.say(f"No questions from {self._source.base}: {what}", "WARN")
                 self._end_making()
@@ -407,7 +440,7 @@ class Desk:
         if gone and self._stopped:  # by a recording that is over already: it is made again
             self._end_making()
         elif gone:
-            self._no_more.add((self._source, self._made_for[2]))
+            self._no_more.add((self._source, *self._made_for[2:]))
             self.say(f"No questions from {self._source.base}: the calculation ended unexpectedly", "WARN")
             self._end_making()
 

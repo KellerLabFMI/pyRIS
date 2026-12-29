@@ -22,6 +22,18 @@ WINDOWS = ("pyqtgraph", "pyris.gui.actions", "pyris.gui.base_window", "pyris.gui
 
 
 def main(argv=None) -> int:
+    from . import installed
+    from .engine import own_process
+    os.environ.setdefault("PYRIS_ALONE_WINDOW", "pyris.gui.alone_panel")  # engine/alone.py: opened if this program is gone and a recording goes on
+    given = sys.argv[1:] if argv is None else list(argv)
+    if own_process.packed():  # this is where all its processes begin
+        from .engine import added
+        own_process.begin()
+        added.use()
+    if given[:1] and given[0] in installed.ASKED:
+        return installed.run(given)
+    if own_process.is_meant(given):
+        return own_process.run(given)
     try:
         return _main(argv)
     except Exception:
@@ -38,19 +50,18 @@ def _main(argv) -> int:
     # As soon as other programs calculate, a small product then takes 30 times as long (300 x 300: 8 in place of 0.25 ms), and the processor from those that record.
     os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
     os.environ.setdefault("PYTHONFAULTHANDLER", "1")  # a crash in a driver, in one of the processes, tells on the command line where it was
-    os.environ.setdefault("PYRIS_ALONE_WINDOW", "pyris.gui.alone_panel")  # engine/alone.py: opened if this program is gone and a recording goes on
     p = argparse.ArgumentParser(description="pyRIS, the acquisition program of the lab's setups")
     p.add_argument("--rig", default=None, help="setup: a folder in rigs/ (default: the one of this computer)")
     p.add_argument("--simulate", action="store_true", help="no hardware: every device is simulated")
     p.add_argument("--config", default=None, help="another settings file instead of a setup")
     p.add_argument("--profile", default=None, help='user profile to open without asking ("" for none)')
-    p.add_argument("--remove-pin", metavar="USER", default=None, help="take away the PIN of a user who has forgotten it, then end")
     p.add_argument("--sign-lab-config", metavar="FOLDER", nargs="?", const="", default=None, help="for an admin: show what has changed in a lab-config and sign it, then end")
     p.add_argument("--check-lab-config", metavar="FOLDER", nargs="?", const="", default=None, help="whether a lab-config is signed as it is, then end")
     p.add_argument("--debug", action="store_true", help="show everything that is done in the windows on this command line")
+    from .engine import own_process
+    if own_process.without_command_line:
+        p.error = own_process.refuse
     a = p.parse_args(argv)
-    if a.remove_pin is not None:
-        return remove_pin(a.remove_pin)
     if a.sign_lab_config is not None or a.check_lab_config is not None:
         from .engine import lab_admin
         return lab_admin.check_here(a.check_lab_config) if a.sign_lab_config is None else lab_admin.sign_here(a.sign_lab_config)
@@ -62,9 +73,11 @@ def _main(argv) -> int:
     from labstyle import apply_plot_style, apply_style
 
     from . import rigs
-    from .engine import cleanup, journal, lab_shared, lightpath, newrig, profiles, rights, users
-    from .engine.config import around_part, load_config, private_missing, setup_id
+    from .engine import cleanup, journal, lab_shared, lightpath, newrig, profiles, users
+    from .engine.config import around_part, in_rigs, load_config, private_missing, setup_id
 
+    if a.config:  # one of keller-lab-setups is that setup, which needs its private settings like any other
+        a.config = str(in_rigs(Path(a.config)))
     lab_shared.start()  # the common lab-config, before anything reads it
     try:
         known = {} if a.config else rigs.rigs()
@@ -84,6 +97,10 @@ def _main(argv) -> int:
 
     steps("Qt and the setups loaded")
     journal.start(a.debug)
+    from .engine import updated
+    kind, words = updated.state()
+    if words:
+        journal.write("WARN" if kind == "warning" else "INFO", words.replace("\n", " "))
     if lab_shared.state()[0] == "warning":
         journal.write("WARN", lab_shared.state()[1].replace("\n", " "))
     from .gui import iris, theme
@@ -157,12 +174,14 @@ def _main(argv) -> int:
             known = rigs.rigs()  # one may have been made or changed there
             rigs.remember(setup_id(path), simulate)
         steps("choice of the user", own=False)
+    if lab_shared.look_again():
+        journal.write("WARN", "The signed lab-config on this computer had changed since the start. " + lab_shared.state()[1].replace("\n", " "))
+        known = rigs.rigs() if known else known
     if lightpath.guarded(Path(path)):  # alone, nothing would keep the other one dark
         p.error(f"{setup_id(Path(path))} is a part of {setup_id(around_part(Path(path)))}: open that setup.")
-    if not simulate and private_missing(Path(path)):
-        p.error(private_missing(Path(path)))
+    if not simulate and (problem := lab_shared.only_simulated(Path(path)) or private_missing(Path(path))):
+        p.error(problem)
     journal.write("INFO", f"Setup {path}, profile {name or 'none'}" + (", simulated" if simulate else ""))
-    rights.only(profiles.split(name)[0], root)
     from .gui.opening import Opening
     units = known[setup_id(path)].programs if known else {}
     if problem := settings_problem(units.values() if units else [path], "" if units else name):
@@ -182,6 +201,8 @@ def _main(argv) -> int:
     steps("modules of the setup loaded")
     size_asked = False
     while True:
+        if size_asked:  # another profile than at the start
+            lab_shared.look_again()
         cfg = profiles.load(name, path) if name else load_config(path)
         cfg["_simulate"] = simulate
         if newrig.refusal(cfg):
@@ -193,7 +214,6 @@ def _main(argv) -> int:
             engine._msg(f"{what}: not the device that was checked at this setup.", "WARN")
         steps("settings read, processes of the devices started")
         profiles.remember(name, path)
-        rights.only(profiles.split(name)[0], root)
         opening.step("Making the window")
         win = Window(engine)
         steps("window made")
@@ -215,31 +235,6 @@ def _main(argv) -> int:
         win.deleteLater()
         theme.wear(app, *theme_of(name))
         opening = Opening(setup_id(Path(path)), steps=2)
-
-
-def remove_pin(user: str) -> int:
-    """For whoever looks after the setup. The words go to the command line."""
-    from .engine import lab_shared, rights, users
-    lab_shared.start()
-    users.start(lambda level, text: print(text))
-    users.wait_first(30)  # the newest user.yaml may be on the file server
-    try:
-        found = next((n for n in users.names(users.LOCAL) if n.lower() == user.lower()), "")
-        if not found:
-            print(f"There is no user {user}. There are: {', '.join(users.names(users.LOCAL)) or 'none'}.")
-            return 1
-        if not rights.pin_of(found, users.LOCAL):
-            print(f"{found} has no PIN.")
-            return 0
-        rights.known(found, users.LOCAL)
-        users.save(found, None, users.LOCAL, pin="")
-        print(f"{found} has no PIN any more. A new one is made with the profile button.")
-        return 0
-    except OSError as error:
-        print(f"The PIN could not be taken away: {error}")
-        return 1
-    finally:
-        users.finish()
 
 
 def settings_problem(paths, profile: str | None = "") -> str:

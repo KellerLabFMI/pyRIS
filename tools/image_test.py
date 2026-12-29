@@ -27,7 +27,7 @@ from pyris import drivers, rigs
 from pyris.drivers.detector.ni_pmt import NiPmt
 from pyris.drivers.digitizer.iris_fpga import IrisFpga
 from pyris.drivers.scanner.ni_resonant import NiResonant
-from pyris.engine.config import REPO_ROOT, load_config
+from pyris.engine.config import REPO_ROOT, load_config, shipped
 from pyris.engine.files import write_png16
 from pyris.engine.twophoton.devices import do_all
 from pyris.engine.twophoton.scan import line_shift, make_plan
@@ -129,7 +129,7 @@ def take(cfg, scanner, card, pmts, gain, frames, say, dark=False):
                 f"scatter over the frames {np.median(out[name + '_sd'][k, plan.flyback_lines:]):.1f}")
     for k, image in enumerate(out["image"]):
         shift, alike = line_shift(image[plan.flyback_lines:], plan.flyback_lines)
-        say(f"Channel {k + 1}: the two scan directions are {shift:.2f} pixels apart (likeness {alike:.2f}; below 0.5 this says nothing)")
+        say(f"Channel {k + 1}: the two scan directions are {shift:.2f} pixels apart (likeness {alike:.2f}; below 0.1 this says nothing)")
     say(f"{'OK' if not reader.lost else 'PROBLEM'}: {reader.lost} frames were lost.")
     return out, raw
 
@@ -147,7 +147,7 @@ def main(args=None) -> int:
     a.add_argument("--folder", type=Path, default=REPO_ROOT / "data" / "image_test")
     a = a.parse_args(args)
     file = Path(a.rig) if a.rig.endswith(".yaml") else rigs.RIG_FOLDER / a.rig / "rig.yaml"
-    if not file.exists():  # load_config would take its default values
+    if not shipped(file).exists():  # load_config would take its default values
         raise SystemExit(f"There is no {file}.")
     cfg, a.rig = load_config(file), file.parent.name
     for kind in ("digitizer", "detector"):

@@ -6,8 +6,9 @@
   places      the other places of that file, counted from where its reference is now
 
 The reference is that of a loaded file, or of any saved place of a mouse. What is suggested is always a change of the present
-position of the stage. A measurement moves the saved places of a mouse only while it is not known where they are (after the mouse was
-mounted again). Later it is a check and changes nothing; `here_it_is` moves them.
+position of the stage. A place that is found clearly, but not where it was saved (drift, the mouse has slipped or was mounted again),
+has outdated positions: `proposed` then says how far all saved places are off, and `change_places` updates them, once the user was
+asked. No measurement does it by itself. `here_it_is` does the same for the present location; `here` says before how far that is.
 
 Nothing is moved by `measure` in the end: the stage returns to where it was. The mechanics of a stage have play, so
 the last part of every move here comes from the same side.
@@ -28,6 +29,10 @@ from .rois import load_rois
 from .stage import Location, depth
 from .stagejob import Cancelled, StageJob, pixel_um
 
+DRIFT = {"x": 2.0, "y": 2.0, "z": 3.0}  # µm; less is not told from the error of a measurement
+DRIFT_TURN = 0.5  # degrees: 9 µm at 1 mm
+LEFT_UM = 5.0  # what is left after a move that the user agreed to is corrected without asking again, up to this
+
 
 @dataclass
 class Suggestion:
@@ -41,11 +46,36 @@ class Suggestion:
     edge: str = ""  # "above" or "below": the best depth was the first or the last one
     depths: list = field(default_factory=list)  # [z, similarity]
     remaining: bool = False  # measured after a move: this is what is left
-    places_moved: bool = False  # the saved places were moved with it
+    asked: bool = False  # it was proposed to update the saved places
+    places_moved: bool = False  # the user let the saved places be moved with it
 
     @property
     def sure(self) -> bool:
         return self.clear and not self.edge
+
+
+@dataclass
+class Shift:
+    """A saved place is not where it was saved: by how much all saved places would be updated."""
+    place: Location
+    now: dict  # where this place is
+    angle: float | None  # of its image; None: not measured
+    by: dict  # µm, z: fine + coarse
+    turn: float  # degrees
+    score: float | None = None  # similarity, if it was measured there
+
+    @property
+    def far(self) -> float:
+        """µm"""
+        return float(np.linalg.norm(list(self.by.values())))
+
+    @property
+    def drifted(self) -> bool:
+        """More than the error of a measurement."""
+        return abs(self.turn) > DRIFT_TURN or any(abs(v) > DRIFT[a] for a, v in self.by.items())
+
+    def __bool__(self):
+        return max(map(abs, (*self.by.values(), self.turn)), default=0.0) >= 0.05
 
 
 @dataclass
@@ -68,7 +98,7 @@ def deeper(record: dict, by: float) -> dict:
     return {**record, **{k: record[k] + by for k in ("start_um", "stop_um") if record.get(k) is not None}}
 
 
-@commands(name="finder", but=("places", "to_go", "um_per_px"))
+@commands(name="finder", but=("places", "to_go", "um_per_px", "here"))
 class Finder(StageJob):
     TITLE = "Finding the reference"
 
@@ -79,12 +109,13 @@ class Finder(StageJob):
         self.file: dict | None = None  # of the reference: load_rois, with "path"
         self._others: list = []
         self._before: Suggestion | None = None  # the measurement before this one
+        self.proposed: Shift | None = None  # what the last measurement would change; the window asks
 
     # ------------------------------------------------------------------ reference
     def set_file(self, path, found: dict) -> None:
         self.cancel()
         self.file = {**found, "path": Path(path)}
-        self.result, self.error = None, ""
+        self.result, self.proposed, self.error = None, None, ""
         if self.anchor is not None and (not self._key(found)[0] or self.anchor.key != self._key(found) or found.get("place") is not None):
             self.anchor = None  # another mouse or day, or nobody knows which mouse
         self._others = self._other_files()
@@ -124,7 +155,7 @@ class Finder(StageJob):
     def _other_files(self) -> list:
         """Other recordings of the same mouse and day, in records_folder. `kept` says which file: it has a reference image."""
         if self.file.get("place") is not None or not self._key(self.file)[0]:
-            return []  # without a mouse ID they could be of any mouse
+            return []  # without a subject ID they could be of any mouse
         path, out = self.file["path"], []
         found = records_of_day(records_folder(self.e.cfg), datetime.date.fromisoformat(self.file["saved"][:10]), "*_rois.json")
         for p in sorted(found, key=lambda p: p.name):
@@ -171,13 +202,47 @@ class Finder(StageJob):
         return {**{a: float(at[a]) - now[a] for a in ("x", "y") if a in at and a in now}, "z_fine": depth(at) - depth(now)}
 
     def here_it_is(self) -> None:
-        """The present location is that of the reference: found by eye, or by a measurement if the stage is where that found it."""
+        """The present location is that of the reference: found by eye, or by a measurement if the stage is where that found it.
+        All saved places move with it: the window asks before, with here()."""
+        self._set_anchor(self.e.position(), self._angle_here())
+
+    def here(self) -> Shift | None:
+        """What here_it_is would change. None: no saved place, only the positions of a loaded file, which are not saved."""
+        angle = self._angle_here()
+        shift = self._shift_to(self.e.position(), angle)
+        if shift is not None and angle is not None:
+            shift.score = self.result.score
+        return shift
+
+    def change_places(self, shift: Shift) -> None:
+        """All saved places are updated by this. Only after the user said so."""
+        f = self.file
+        if self.busy or f is None or f.get("place") is not shift.place:
+            raise RuntimeError("Another location was chosen meanwhile. Nothing was changed.")
+        self._set_anchor(shift.now, shift.angle)
+        if self.result is not None:
+            self.result.places_moved = True
+
+    def _angle_here(self) -> float | None:
         r, left = self.result, self.to_go()
         measured = r is not None and r.sure and left and max(abs(v) for v in left.values()) < 2
-        self._set_anchor(self.e.position(), r.angle if measured else None)
+        return r.angle if measured else None
+
+    def _shift_to(self, now, angle) -> Shift | None:
+        place = (self.file or {}).get("place")
+        if place is None or not place.at or not now:
+            return None
+        by = {a: float(now[a]) - float(place.at[a]) for a in ("x", "y") if a in now and a in place.at}
+        turn = 0.0 if angle is None else float(angle) - float(place.kept.get("turned", 0.0))
+        return Shift(place, dict(now), angle, {**by, "z": depth(now) - depth(place.at)}, turn)
+
+    @staticmethod
+    def _same_rotation(place, now) -> bool:
+        return abs(now.get("rotation", 0.0) - place.at.get("rotation", now.get("rotation", 0.0))) <= 0.5
 
     def _set_anchor(self, now, angle) -> None:
         """angle None: not measured."""
+        self.proposed = None
         saved = (self.file or {}).get("stage", {}).get("position")
         if saved and now and self.file.get("place") is not None:  # a saved location: all of them move with this one
             self.e.mouse.found(self.file["place"], now, angle)
@@ -217,6 +282,8 @@ class Finder(StageJob):
         """range_um: how far above and below the present depth to look; 0: x and y only."""
         if self.reference is None:
             raise RuntimeError("The loaded file has no reference images.")
+        if self.file.get("not_comparable"):
+            raise RuntimeError(f"{self.file['not_comparable']}.")
         if self.px_per_um is None:
             raise RuntimeError("First measure how the image moves with the stage (Calibrate), at this rotation of the stage.")
         z = self.e.position().get("z_fine")
@@ -229,7 +296,7 @@ class Finder(StageJob):
 
     def _measure(self, range_um: float, remaining: bool = False) -> None:
         ref, m = self.reference, self.px_per_um
-        self._before, self.result = self.result, None
+        self._before, self.result, self.proposed = self.result, None, None
         compare = Comparer(ref, m)
         self._compared = self._reference_channels()
         try:
@@ -289,13 +356,21 @@ class Finder(StageJob):
         target = {a: home[a] + v for a, v in move.items()}
         self.result = Suggestion(move, target, error, match.angle, match.score, match.clear, edge, table, remaining)
         place, before = self.file.get("place"), self._before
-        known = place is not None and not self.e.mouse.hold and not (remaining and before is not None and before.places_moved)
-        if match.clear and not edge and not known:
-            self.result.places_moved = place is not None
+        agreed = remaining and before is not None and before.places_moved  # the user let them be moved: this is what was left of it
+        if match.clear and not edge:
             # the saved position is that of the middle of the full field; the suggested move fits the middle of the reference
             middle = (np.array(self._job["scan"].full, float) - 1) / 2
             x, y = move_for(match.shift_at(middle, ref, m), m)
-            self._set_anchor({**home, **target, "x": home["x"] + float(x), "y": home["y"] + float(y)}, match.angle)
+            now = {**home, **target, "x": home["x"] + float(x), "y": home["y"] + float(y)}
+            hold = self.e.mouse.hold
+            if place is not None and place.at and not hold and not range_um and not agreed and "z_fine" in now:
+                now["z_fine"] -= depth(now) - depth(place.at)  # the depth was not measured: that of the place stays
+            shift = self._shift_to(now, match.angle)
+            if shift is None or agreed and max(map(abs, shift.by.values())) <= LEFT_UM:
+                self._set_anchor(now, match.angle)
+                self.result.places_moved = agreed
+            elif (hold or shift.drifted and self._same_rotation(place, now)) and not (remaining and before is not None and before.asked and not agreed):
+                shift.score, self.result.asked, self.proposed = match.score, True, shift
         e._msg("Reference " + ("found: " if match.clear else "not found clearly: ") + ", ".join(
             f"{a} {v:+.1f} µm" for a, v in move.items()) + f", turned {match.angle:.1f}°, similarity {match.score:.2f}")
 

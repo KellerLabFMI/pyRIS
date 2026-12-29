@@ -27,7 +27,7 @@ What is in the file
     notes             what the programs said about it, see notes.py
     about             JSON: when it was combined, what is missing, problems
 
-What NWB has no type for (photons with their arrival times, the EEG of people) has one of ours, and fibre photometry that of a published extension: nwbtypes/. Their
+What NWB has no type for (photons with their arrival times, human EEG) has one of ours, and fibre photometry that of a published extension: nwbtypes/. Their
 definitions, with a description of every field, are in the file as well.
 
 Time 0 is the start trigger, by the clock of the images. What was recorded before it has times below 0. Nothing is resampled: each signal keeps its
@@ -67,7 +67,7 @@ from .compression import _filter_kwargs, _set_low_priority, h5_to_wid
 from .endings import format_of, raw_beside
 from .ephys.trace import Board, Fibers, Lights, Recorder
 from .fiber.fiberfile import read_h5, rois_from_config
-from .files import stack_id_of
+from .files import stack_id_of, subject_of
 from .formats import is_recorded
 from .nwbtypes import photons, photometry, scalp
 from .nwbmovie import Images, settings_of
@@ -371,7 +371,7 @@ class _Build:
         started, said = self._started()
         if not said:
             files.problems.append("No file says when the recording was made: the time of the oldest file is used")
-        mouse, person, text = (str(v or "") for v in (session.get("mouse_id"), session.get("experimenter"), self.meta.get("notes")))
+        mouse, person, text = (str(v or "") for v in (subject_of(session), session.get("experimenter"), self.meta.get("notes")))
         self.file = pynwb.NWBFile(session_description=text or f"Recording {self.base}", identifier=f"{self.base} {uuid.uuid4()}", session_start_time=started,
                                   session_id=str(stack_id_of(self.base) or self.base), experimenter=[person] if person else None,
                                   subject=pynwb.file.Subject(subject_id=mouse) if mouse else None)
@@ -462,6 +462,14 @@ class _Build:
             self._kinds[name] = kind
         return max(lasted, default=None)
 
+    def _by_one_photon(self, o: Original) -> bool:
+        """Images of a scanner whose laser excites with one photon."""
+        if is_recorded(o.path):
+            said = [settings_of(o.path)[0]]
+        else:
+            said = [read_ini(path) for name, path in self.at.items() if name.endswith(".ini")]
+        return any(values.get("pyris.excitation_photons") == "1" for values in said)
+
     def line_up(self, sources) -> None:
         """The clock of the auxiliary recorder first: the boards get theirs from it."""
         fps = next((fps for name, (fps, *_) in self._movies.items() if fps and self._kinds[name] == WIDEFIELD), None)
@@ -496,7 +504,8 @@ class _Build:
                 words += f". They are in {o.path.name}, not in this file"
                 where = {"format": "external", "external_file": [o.at], "starting_frame": [0], "dimension": list(o.layout.shape[::-1]),  # width, height
                          **({"num_samples": o.layout.rows} if "rate" in times else {})}
-            make = ophys.TwoPhotonSeries if kind == TWOPHOTON else ophys.OnePhotonSeries
+            one = kind != TWOPHOTON or self._by_one_photon(o)
+            make = ophys.OnePhotonSeries if one else ophys.TwoPhotonSeries
             self.file.add_acquisition(make(name=called, description=words, imaging_plane=plane, unit="counts", **where, **times))
             self.clocks[called] = clock
             if kind == TWOPHOTON and self.first_image is None and clock["lined_up"]:
@@ -588,7 +597,7 @@ class _Build:
                 **({"depth": np.array(d.depths, float)} if d.depths else {})))
 
     def _person(self, s, o: Original) -> bool:
-        """The EEG of a person. False: these are other signals."""
+        """Human EEG. False: these are other signals."""
         if (split := scalp.columns_of(s.path.with_suffix(".oebin"))) is None:
             return False
         electrodes, others, about = split

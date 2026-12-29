@@ -1,0 +1,33 @@
+# Setup rig8-wf-2c-aux: the Aux computer beside the widefield setup rig8-wf-2c. Both are planned, and this can still change (told on 26 December 2026).
+# This file is the auxiliary recorder; the electrodes with the XDAQ (../xdaq-lfp) are a page of its window, with settings of their own.
+# It runs with simulated devices until TODO.md beside this file is worked through.
+# Every setting with its explanation: src/pyris/engine/auxrec/settings.py; what is not said here has its value there.
+rig:
+  title: Auxiliary computer of rig 8, widefield (XDAQ, stimulation and recorder, planned)
+  engine: auxrec
+  planned: true  # not installed yet; take this line out when it is
+  computers: []  # Windows name of the PC: in the lab's private settings
+  ready: false  # true once the inputs are entered and everything is checked; until then only simulated devices
+
+hardware:
+  analog_in: ni
+  pulse_out: ni  # stimulation lines; touched only when a module of the Stimulation page is armed
+  opto: false
+
+trigger:
+  channel: Shutter
+  threshold_v: 2.0  # preset of AuxRec
+
+channels:  # The board and the inputs are not known: TODO.md. More signals are added in the window
+  - {name: Shutter, input: "", values: "[0 1]", key: "[closed,open]", description: "Digital shutter signal, triggers 2P and aux recording"}
+  - {name: Running, input: "", values: "[-10:0.1:10]", key: analog, description: Running speed encoded as a virtual position - diff to get speed}
+
+# Modules that the Stimulation page shows from the start; the user adds others there
+stim: {added: [dbs, tdcs, ttis]}
+
+# Stimulation (DBS, tDCS, tTIS): no line is known, so all modules are placeholders, never driven. They go into stim_lines, see TODO.md
+pulse_out:
+  start_in: ""  # input of the start trigger, not known. Nothing can be armed without it
+
+# The electrodes that record together with the images, on this computer. Page Electrophysiology
+ephys: {xdaq-lfp: aux}

@@ -9,6 +9,14 @@
 # TODO: this is a DUMMY, a folder of pyRIS on this computer. Enter the real folder in lab-config; it must exist and be writable.
 user_folder: data/users_dummy_server
 
+# How the name of a new user has to look, for example the user name of the institute. Without it every name is allowed. Users that exist keep theirs.
+#   called: what the field is called; example: shown in the empty field; pattern: a regular expression for the whole name; help: said if a name does not fit it.
+#   only: a list of names. Then no other one is accepted, and the pattern does not count.
+# user_names: {called: Institute user name, example: smitanna, pattern: '[a-z][a-z0-9]{2,7}', help: 'Small letters and digits, at most 8, such as smitanna.'}
+
+# Whether pyRIS.bat (tools/launch.py) updates pyRIS before it starts it: always, ask (when there is a new version) or never.
+update_at_start: always
+
 # The backup on the page Recordings. pyRIS calls primary_backup and check_backup of Calliopy and shows their log. As long as Calliopy does not have them, pyRIS copies and checks by
 # itself, into storage_path. See src/pyris/engine/calliopy_backup.py.
 # true: only Calliopy, never pyRIS itself. If its functions are missing, nothing is copied and pyRIS says so.

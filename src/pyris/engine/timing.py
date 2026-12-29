@@ -427,7 +427,7 @@ def _camera_timed_errors(params: AcqParams) -> list:
         out.append("Sequential needs the LED on before the exposure starts, which cannot be known when the camera runs at "
                    "its own rate: use minimal crosstalk.")
     if params.leds_apart:
-        return out + ([f"The Listener can switch {MAX_LEDS} LEDs in turn, not {len(active)}."] if len(active) > MAX_LEDS else [])
+        return out + ([f"The Aux computer can switch {MAX_LEDS} LEDs in turn, not {len(active)}."] if len(active) > MAX_LEDS else [])
     if _leds_switched(params) and not params.board_clock:
         out.append("This board has no clock for its digital lines, so it cannot switch an LED with the frames. One LED that stays on is possible: "
                    "Channels, Single channel; Mode, Simultaneous, LEDs on continuously.")

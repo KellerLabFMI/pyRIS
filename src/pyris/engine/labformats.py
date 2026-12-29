@@ -71,12 +71,12 @@ def unknown(lab: dict, cfg: dict | None = None) -> list[str]:
     cfg: also an ending of its own for the source of this program, if it can have none."""
     out = [name for name in _entries(lab) if name not in SOURCES and name not in EXTRAS]
     for name, value in _entries(lab).items():
-        if cfg is not None and name in SOURCES and _engine(cfg) in SOURCES[name][0] and _of_source(name, value)[1] and ENDING not in cfg:
+        if cfg is not None and name in SOURCES and engine_of(cfg) in SOURCES[name][0] and _of_source(name, value)[1] and ENDING not in cfg:
             out.append(f"{name}: ending")
     return out
 
 
-def _engine(cfg: dict) -> str:
+def engine_of(cfg: dict) -> str:
     return (cfg.get("rig") or {}).get("engine", "widefield")
 
 
@@ -98,24 +98,32 @@ def settings(lab: dict, engine: str = "") -> dict:
     return out
 
 
-def _has(cfg: dict, setting: str) -> bool:
-    for key in setting.split("."):
-        if not isinstance(cfg, dict) or key not in cfg:
-            return False
-        cfg = cfg[key]
-    return True
+def get(cfg, path, missing=None):
+    """The value of a setting. path: its keys, also the number of an entry in a list, as a number or as a text."""
+    for key in path:
+        if isinstance(cfg, list) and str(key).isdigit() and int(key) < len(cfg):
+            cfg = cfg[int(key)]
+        elif isinstance(cfg, dict) and key in cfg:
+            cfg = cfg[key]
+        else:
+            return missing
+    return cfg
+
+
+def has(cfg: dict, setting: str) -> bool:
+    return get(cfg, setting.split("."), has) is not has
 
 
 def put(cfg: dict, setting: str, value) -> None:
     *above, key = setting.split(".")
     for k in above:
-        cfg = cfg[k]
-    cfg[key] = value
+        cfg = cfg[int(k)] if isinstance(cfg, list) else cfg.setdefault(k, {})
+    cfg[int(key) if isinstance(cfg, list) else key] = value
 
 
 def apply(cfg: dict, lab: dict, own: list[dict]) -> list[str]:
     """Enter the formats of the lab into the settings of a program. own: the private settings of its setup, which come first. Gives the settings that are now fixed."""
-    wanted = {s: v for s, v in settings(lab, _engine(cfg)).items() if _has(cfg, s) and not any(_has(f, s) for f in own)}
+    wanted = {s: v for s, v in settings(lab, engine_of(cfg)).items() if has(cfg, s) and not any(has(f, s) for f in own)}
     for setting, value in wanted.items():
         put(cfg, setting, value)
     return list(wanted)
@@ -123,4 +131,4 @@ def apply(cfg: dict, lab: dict, own: list[dict]) -> list[str]:
 
 def fixed(cfg: dict, *path) -> bool:
     """Whether this setting is entered for the lab, so that it cannot be changed in the window."""
-    return path[0] in cfg.get("_lab", ()) or ".".join(map(str, path)) in cfg.get("_lab_formats", ())
+    return path[0] in cfg.get("_lab", ()) or any(".".join(map(str, path[:n])) in cfg.get("_lab_formats", ()) for n in range(1, len(path) + 1))

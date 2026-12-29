@@ -64,7 +64,7 @@ class Chameleon(ImagingLaser):
     def _write_wavelength(self, nm):
         self._ask(f"WAVELENGTH={nm:.0f}")
 
-    def set_shutter(self, is_open):
+    def _write_shutter(self, is_open):
         self._ask(f"SHUTTER={int(bool(is_open))}")
         end = time.monotonic() + 1.0
         while bool(self._number("?S")) != bool(is_open):

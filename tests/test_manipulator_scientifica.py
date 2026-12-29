@@ -123,7 +123,7 @@ def test_a_new_order_does_not_leave_the_line_when_z_is_stuck(of):
     m.card.stuck = "Z"
     m.move_in(20, 100)
     until(lambda: not m.busy)
-    assert "did not arrive" in m.ended and "approach switch" in m.ended
+    assert "does not change" in m.ended and "approach switch" in m.ended
     piece = 10  # µm, at 100 µm/s
     assert abs(m.card.um["X"] - 1000) <= piece * math.cos(math.radians(30)) + 0.1  # X has not gone on alone, although the order was sent five times
 

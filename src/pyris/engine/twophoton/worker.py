@@ -4,7 +4,7 @@
                    \\-> display thread: a running average in shared memory, and the ROI traces of every frame
 
 The recording comes first. The loop never waits for the display: it only hands over a reference to the frame. As soon as frames
-wait to be read or written, the display pauses for some seconds and goes on at half the rate; Python's search for unused memory is
+wait for longer to be read or written, the display pauses until they do not, and goes on at half the rate; Python's search for unused memory is
 off while a recording runs. Only the display may skip frames. A frame that the digitizer lost is written as a blank one, so that all others stay at
 their time; blank frames are marked in <file>_frames.csv (../lostframes.py).
 
@@ -283,12 +283,17 @@ class Writer(threading.Thread):
 class Display:
     """Running average of the layer on screen, and the traces of the ROIs from every frame, in a thread of its own."""
 
-    MAX_WAITING = 6  # frames to be read or written: above it the display pauses
-    MIN_HZ, HOLD_S, RECOVER_S = 0.5, 5.0, 10.0
+    # With more frames than this to be read or written, and more time in them than this, the display pauses. A disk now and then takes 0.1 to 0.2 s for a
+    # write. That is no danger: there is memory for seconds.
+    MAX_WAITING, MAX_WAITING_S = 6, 0.5
+    MIN_HZ, RECOVER_S = 0.5, 10.0
+    HOLD_S, LONGEST_HOLD_S = 0.5, 5.0  # so long nothing may wait before it goes on. Twice as long each time that it pauses again within RECOVER_S
     ROOM = 30  # frames that may wait for this thread; more are left out here, never in the file
 
-    def __init__(self, plan, previews, failed=lambda text: None, quick=None):
-        """quick: gets the ROIs of each volume at once, for triggers (engine/triggers/quick.py)."""
+    def __init__(self, plan, previews, failed=lambda text: None, quick=None, was_paused=lambda pause: None):
+        """quick: gets the ROIs of each volume at once, for triggers (engine/triggers/quick.py). was_paused: told after each pause, for the log file."""
+        self.was_paused, self._pause, self._hold_s = was_paused, None, self.HOLD_S  # _pause: {"began", "unread", "unwritten"} while it lasts
+        self._went_on = -math.inf
         self.plan, self.previews, self.failed, self.quick = plan, previews, failed, quick
         self.on, self.hz, self.average, self.layer = True, 20.0, 1, 0
         self.key, self.jobs, self.trace, self._t, self._last = 0, [], deque(), 0.0, deque()
@@ -307,25 +312,39 @@ class Display:
         self._todo.append((None, d, 0.0))
         self._wake.set()
 
-    def offer(self, i: int, frame, waiting: int) -> None:
+    def offer(self, i: int, frame, unread: int, unwritten: int = 0) -> None:
+        """unread: scans that wait in the digitizer. unwritten: frames that wait for the disk."""
         now = time.perf_counter()
-        if waiting > self.MAX_WAITING:
-            if now >= self._hold_until:  # a new delay, not the one already acted on
+        if unread + unwritten > self.MAX_WAITING and unread / self.plan.scan_rate_hz + unwritten / self.plan.frame_rate_hz > self.MAX_WAITING_S:
+            if self._pause is None:
+                self._pause = {"began": now, "unread": 0, "unwritten": 0}
+                self._hold_s = min(self.LONGEST_HOLD_S, 2 * self._hold_s) if now - self._went_on < self.RECOVER_S else self.HOLD_S
                 self.share, self.slowed = max(self.MIN_HZ / max(self.hz, self.MIN_HZ), self.share / 2), self.slowed + 1
-            self._hold_until, self._changed = now + self.HOLD_S, now
+            self._pause.update(unread=max(unread, self._pause["unread"]), unwritten=max(unwritten, self._pause["unwritten"]))
+            self._hold_until, self._changed = now + self._hold_s, now
             return
-        if now < self._hold_until or len(self._todo) > self.ROOM:
+        if now < self._hold_until:
+            return
+        self._go_on(now)
+        if len(self._todo) > self.ROOM:
             return
         if self.share < 1 and now - self._changed > self.RECOVER_S:
             self.share, self._changed = min(1.0, self.share * 1.5), now
         self._todo.append((i, frame, now))
         self._wake.set()
 
+    def _go_on(self, now: float) -> None:
+        pause, self._pause = self._pause, None
+        if pause is not None:
+            self._went_on = now
+            self.was_paused({"seconds": now - pause["began"], "unread": pause["unread"], "unwritten": pause["unwritten"]})
+
     @property
     def paused(self) -> bool:
-        return time.perf_counter() < self._hold_until
+        return self._pause is not None
 
     def close(self) -> None:
+        self._go_on(time.perf_counter())
         thread, self._thread = self._thread, None
         if thread is not None:
             self._todo.clear()
@@ -467,6 +486,10 @@ class Averager:
         turn, layer = divmod(number, self.plan.layers)
         return ((turn + 1) * self.plan.frame_average - 1) * self.plan.layers + layer
 
+    def forget(self) -> None:
+        """What is not complete: the scan has ended."""
+        self._open.clear()
+
     def _close(self, number: int) -> tuple:
         total, n = self._open.pop(number)
         if n < self.plan.frame_average:
@@ -480,14 +503,16 @@ NO_SAMPLES = "no image came for {:g} s. Check the analog inputs of the board."
 
 
 class Run:
-    """One live view or recording."""
+    """One live view or recording. With job["restarts"] each file is a scan of its own: at its end the shutter closes, the scanner and the digitizer stop,
+    and they start again for the next file. So a program that records the shutter and the galvo makes a file for each of them, too."""
 
     MOVES_S = 0.2  # two galvos: from the start until they surely move
+    REST_S = 1.2  # so long the galvo stands still between two such scans: the auxiliary recorder keeps 1 s before the shutter opens, and what moves in it is taken for images
 
     def __init__(self, job, scanner, digitizer, previews, tell, quick=None):
         self.plan, self.job, self.tell = job["plan"], job, tell
         self.scanner, self.digitizer = scanner, digitizer
-        self.display = Display(self.plan, previews, lambda text: tell("display_failed", text), quick)
+        self.display = Display(self.plan, previews, lambda text: tell("display_failed", text), quick, lambda pause: tell("display_paused", pause))
         self.display.set(job.get("display", {}))
         self.total = job.get("rounds")  # to be saved; None: live view
         self.writer = Writer(self.plan, tell, job.get("sizes") or [self.total]) if self.total else None
@@ -495,14 +520,25 @@ class Run:
         self.details = bool(job.get("details"))  # of each frame: framedetails.py
         self.segment, self.next, self.lost, self.saved, self.ended = None, 0, 0, 0, False
         self._t = 0.0
-        # the first frames of the card, which do not count
+        self.max_unread = 0  # scans that waited in the digitizer
+        # The first frames of the card, which do not count. A recording has them all: its first image is the first movement of the galvo that others record
         self.dark = math.ceil(float(scanner.cfg["digitizer"]["dark_ms"]) / 1000 * self.plan.look_rate_hz) * self.plan.layers
+        self.waits = self.dark > 0  # the shutter does, for the first frame
         self.ramp_s = float(scanner.cfg["mems"]["ramp_ms"]) / 1000 if self.plan.mirrors == MEMS else 0.0  # until the mirror swings fully
         self.rests = self.plan.mirrors in (GALVOS, MEMS)  # without a resonant mirror the beam stands still until the scan has begun
         if self.rests:  # these are over once the shutter is open
             opens_s = float(scanner.cfg["scanner"]["shutter_open_ms"]) / 1000 + self.MOVES_S + self.ramp_s
             self.dark = max(self.dark, math.ceil(opens_s * self.plan.look_rate_hz) * self.plan.layers)
-        self.early = None
+            self.waits = False
+        elif self.writer is not None:
+            self.dark = 0
+        self.early, self.unlit, self.lit_from = None, False, 0  # unlit: the shutter still waits; lit_from: the first frame that is shown
+        self.unit, self.known = 0, set()  # which file of a recording it is, counted as the writer does; of which the next ones are known
+        self.changes = np.cumsum(job["sizes"])[:-1].tolist() if job.get("restarts") and self.writer else []  # the frames with which the next files begin
+        if self.changes:
+            self.writer.WAIT_S = 0  # what is not known when a file ends comes too late: the scan went on
+        self.first = 0  # the frame with which this scan began
+        self.begins_at, self.tried, self.start_s = None, False, 0.0  # when the next scan begins; whether that failed once; from the start to the first line
         self.origin = 0  # the round with which the first segment began
         self.no_frames_s, self._last = float(scanner.cfg["scanner"]["no_frames_s"]), time.monotonic()
         if self.rests or self.plan.line_average > 1:  # a frame can take longer than that
@@ -510,7 +546,7 @@ class Run:
         self.windows = list(job.get("means") or [])  # [first, end) of frames whose mean images are wanted (head.py)
         self._mean = [0, None, 0]  # which window, sum, frames
         self.keeper, self._dark_told = None, 0  # of the holograms: pulses that got no light
-        self.grab = None  # {"number", "layer", "from", "left", "halves"}
+        self.grab = None  # {"number", "from", "left", ...}, see take
         first = job.get("segment")
         if first:  # from the very first frame
             self.segment = (first["number"], 0, first["rounds"] * self.plan.layers)
@@ -523,24 +559,29 @@ class Run:
         pulses = self.job.get("pulses")
         if pulses is not None and self.dark:  # they are counted from the first line of the card, all else from the first frame with light
             pulses = pulses.later(self.dark * self.plan.swept_lines)
+        self._begin(pulses)
+        self.keeper = self.scanner.keeper or self.digitizer.keeper if pulses is not None and pulses.patterns else None
+        if self.unlit:
+            self._light()
+        self._last = time.monotonic()
+
+    def _begin(self, pulses=None) -> None:
         self.digitizer.pulses = pulses
         self.scanner.calm = self.segment is not None
         self.scanner.start(self.plan, pulses)
         self.digitizer.set_line_offset(self.job.get("line_offset", 0))
-        if not self.dark:
+        if not self.dark and not self.waits:
             self.scanner.set_shutter(True)
+        self.unlit = self.waits
         self.digitizer.start(self.plan)
+        self._last = time.monotonic()
         self.scanner.go()
         if self.scanner.clock_mhz:
             self.tell("laser_clock", self.scanner.clock_mhz)
             if self.writer is not None:
                 self.writer.clock_mhz = self.scanner.clock_mhz
-        self.keeper = self.scanner.keeper or self.digitizer.keeper if pulses is not None and pulses.patterns else None
         if self.rests:
             self._light_when_moving()
-        elif self.dark:
-            self._light()
-        self._last = time.monotonic()
 
     def _light_when_moving(self) -> None:
         """Two galvos: a frame takes long, so the shutter opens during the first one. What has begun before is left out by step()."""
@@ -557,22 +598,82 @@ class Run:
             self.tell("problem", f"The first {begun - self.dark} frames are dark: the shutter opened late (scanner.shutter_open_ms).")
 
     def _light(self) -> None:
-        """Opens the shutter once frames come: before, the card gives no line pulse, and the beam would stand on one line of the sample. The frames
-        taken meanwhile are left out, whole rounds of layers."""
+        """Opens the shutter once frames come: before, the card gives no line pulse, and the beam would stand on one line of the sample. In a live view
+        the frames taken meanwhile are left out, whole rounds of layers."""
         i, end = -1, time.monotonic() + self.no_frames_s
-        while i < self.dark - 1:
+        while i < max(self.dark - 1, 0):
             got = self.digitizer.read(0.2)
             if got is None:
                 if time.monotonic() > end:
                     raise RuntimeError(NO_IMAGE.format(self.no_frames_s))
                 continue
-            if i < 0:
-                self.scanner.set_shutter(True)
-                begun = got[0] + 2 + self.digitizer.waiting()  # frames that began before it was open
-                if begun > self.dark:
-                    self.tell("problem", f"The first {begun - self.dark} frames are dark: the shutter opened late (digitizer.dark_ms).")
+            if self.unlit:
+                self._open(got[0])
             i, end = got[0], time.monotonic() + self.no_frames_s
         self.early = got if i >= self.dark else None  # after a loss: the first one that counts
+
+    def _open(self, i: int) -> None:
+        """Frame i is the first one that came."""
+        self.start_s = max(0.0, time.monotonic() - self._last - (i + 1 + self.digitizer.waiting()) / self.plan.scan_rate_hz)
+        self.scanner.set_shutter(True)
+        self.unlit = False
+        begun = i + 2 + self.digitizer.waiting()  # frames that began before it was open
+        if self.writer is None:
+            if begun > self.dark:
+                self.tell("problem", f"The first {begun - self.dark} frames are dark: the shutter opened late (digitizer.dark_ms).")
+            return
+        self.scanned = self.first * self.plan.frame_average + i + 1
+        rounds = -(-begun // (self.plan.layers * self.plan.frame_average))
+        self.lit_from = self.first + rounds * self.plan.layers
+        self.tell("light", {"run": self.job["run"], "unit": self.unit, "dark": rounds})
+
+    # ---- a scan for each file
+    def add(self, part: dict) -> None:
+        """The next file, or that the present one goes on, for the writer."""
+        if self.job.get("restarts") and not part.get("goes_on"):
+            if part["unit"] <= self.unit:  # too late: the scan went on, and so does the file
+                return
+            self.known.add(part["unit"])
+        self.writer.add(part)
+
+    def _file_ends(self, i: int) -> int | None:
+        """The frame with which the next file begins, if that is frame i + 1 or an earlier one. A next file that is not known yet does not stop the scan."""
+        while self.changes and self.changes[0] <= i + 1:
+            end = self.changes.pop(0)
+            self.unit += 1
+            if self.unit in self.known:
+                return end
+        return None
+
+    def _pause(self, end: int) -> None:
+        """Between two files. The resonant scanner stays on."""
+        self.scanner.stop()
+        self.digitizer.stop()
+        self.averager.forget()
+        self.first = self.next = end
+        self.tried = False
+        self.begins_at = time.monotonic() + max(0.0, self.REST_S - self.start_s)
+        self.tell("between", {"run": self.job["run"], "unit": self.unit})
+
+    def _go_on(self) -> None:
+        if (left := self.begins_at - time.monotonic()) > 0:
+            time.sleep(min(left, 0.02))
+            return
+        self.begins_at = None
+        try:
+            self._begin()
+        except Exception as error:
+            self._try_again(error)
+
+    def _try_again(self, error) -> None:
+        """Once: a long recording does not end because the board refused one start."""
+        if self.tried:
+            raise error
+        self.tried = True
+        self.tell("note", f"The scan for the next file did not start: {error} It is tried again.")
+        for stop in (self.scanner.stop, self.digitizer.stop):
+            stop()
+        self.begins_at = time.monotonic() + self.REST_S
 
     def _coming(self, skip: int) -> int:
         """The first round of saved frames that begins after `skip` whole rounds of scanned ones from now on.
@@ -589,20 +690,27 @@ class Run:
         self.segment = (s["number"], begin * self.plan.layers, (begin + s["rounds"]) * self.plan.layers)
 
     def take(self, s: dict) -> None:
-        """Mean images for the finder: `frames` frames of a layer as they are scanned, `skip` rounds from now. The even and the odd ones apart."""
+        """Mean images for the finder: `frames` frames of a layer as they are scanned, `skip` rounds from now. The even and the odd ones apart.
+        layer None: of every layer, each told as soon as it is complete."""
         begin = -(-(self.scanned + self.digitizer.waiting()) // self.plan.layers) + s["skip"] + 1
-        self.grab = {**s, "from": begin * self.plan.layers, "n": 0,
-                     "sums": np.zeros((2, self.plan.channels, *self.plan.shape), np.int64)}
+        left = range(self.plan.layers) if s["layer"] is None else [min(s["layer"], self.plan.layers - 1)]
+        self.grab = {**s, "from": begin * self.plan.layers, "left": {k: [0, None] for k in left}}  # layer: frames, their sums
 
     def _take(self, i, frame) -> None:
         g = self.grab
-        if i < g["from"] or i % self.plan.layers != min(g["layer"], self.plan.layers - 1):
+        layer = i % self.plan.layers
+        if i < g["from"] or layer not in g["left"]:
             return
-        g["sums"][g["n"] % 2] += frame
-        g["n"] += 1
-        if g["n"] >= 2 * max(1, g["frames"] // 2):
-            self.grab = None
-            self.tell("grabbed", {"number": g["number"], "halves": (g["sums"] / (g["n"] / 2)).astype(np.float32)})
+        n, sums = g["left"][layer]
+        if sums is None:
+            sums = np.zeros((2, self.plan.channels, *self.plan.shape), np.int64)
+        sums[n % 2] += frame
+        g["left"][layer] = [n + 1, sums]
+        if n + 1 >= 2 * max(1, g["frames"] // 2):
+            del g["left"][layer]
+            if not g["left"]:
+                self.grab = None
+            self.tell("grabbed", {"number": g["number"], "layer": layer, "halves": (sums / ((n + 1) / 2)).astype(np.float32)})
 
     def _mean_of(self, i, frame) -> None:
         k, total, n = self._mean
@@ -624,29 +732,54 @@ class Run:
 
     @property
     def seconds_left(self) -> float:
-        return max(0, self.segment[2] - self.next) / self.plan.frame_rate_hz
+        return max(0, self.segment[2] - self.next) / self.plan.frame_rate_hz + len(self.changes) * max(self.REST_S, self.start_s)
+
+    def set_line_offset(self, samples) -> None:
+        self.digitizer.set_line_offset(samples)
+        self.job["line_offset"] = samples  # for the scans of the next files
 
     def step(self) -> None:
+        if self.begins_at is not None:
+            self._go_on()
+            self._watch(0)
+            return
         got, self.early = self.early or self.digitizer.read(0.2), None
         waiting = self.digitizer.waiting()
+        self.max_unread = max(self.max_unread, waiting)
         if got is not None and got[0] < self.dark:  # only with two galvos: the shutter was not open yet
             got, self._last = None, time.monotonic()
         if got is not None:
-            scan, scanned = got[0] - self.dark, got[1]
+            if self.unlit:  # the scan of a next file
+                self._open(got[0])
+            scan, scanned = got[0] - self.dark + self.first * self.plan.frame_average, got[1]
             begin = time.perf_counter() - (waiting + scan + 1) / self.plan.scan_rate_hz if self.details else 0.0  # of the first scan, by this one
             self._last, self.scanned = time.monotonic(), scan + 1
             for i, frame in self.averager.add(scan, scanned):
-                for k in range(self.next, i):
+                end = self._file_ends(i)
+                for k in range(self.next, i if end is None else min(i, end)):
                     self._save(k, None, begin)
+                if end is not None and i >= end:  # the last frames of the file were lost
+                    self._pause(end)
+                    break
                 self._save(i, frame, begin)
                 self.next = i + 1
-                self.display.offer(i, frame, waiting + (self.writer.q.qsize() if self.writer else 0))
+                if i >= self.lit_from:
+                    self.display.offer(i, frame, waiting, self.writer.q.qsize() if self.writer else 0)
                 if self.windows:
                     self._mean_of(i, frame)
+                if end is not None:
+                    self._pause(end)
+                    break
             if self.grab is not None:
                 self._take(scan, self.averager.lines(scanned))
         elif time.monotonic() - self._last > self.no_frames_s:
-            raise RuntimeError((NO_SAMPLES if self.rests else NO_IMAGE).format(self.no_frames_s))
+            error = RuntimeError((NO_SAMPLES if self.rests else NO_IMAGE).format(self.no_frames_s))
+            if not self.first or self.next > self.first:
+                raise error
+            self._try_again(error)
+        self._watch(waiting)
+
+    def _watch(self, waiting: int) -> None:
         if self.writer is not None and self.writer.error:
             raise RuntimeError(self.writer.error)
         now = time.perf_counter()
@@ -739,7 +872,7 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world, quic
                 gc.enable()
                 gc.unfreeze()
             tell("run_done", {"run": r.job["run"], "lost": r.lost, "saved": r.saved, "error": r.writer.error if r.writer else "",
-                              "max_waiting": r.writer.max_waiting if r.writer else 0})
+                              "max_waiting": r.writer.max_waiting if r.writer else 0, "max_unread": r.max_unread})
     open_devices()
     if cfg["storage"].get("record_nwb"):
         import pynwb  # noqa: F401  takes seconds: now, not when a recording starts
@@ -815,11 +948,11 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world, quic
                     elif run is not None and kind == "segment":
                         run.arm(data)
                     elif run is not None and kind == "line_offset":
-                        run.digitizer.set_line_offset(data)
+                        run.set_line_offset(data)
                     elif run is not None and kind == "grab":
                         run.take(data)
                     elif run is not None and kind == "part":
-                        run.writer.add(data)
+                        run.add(data)
                     elif run is not None and kind == "display":
                         run.display.tell(data)
                     continue
@@ -840,7 +973,7 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world, quic
                     continue
                 tell("error", str(error) or type(error).__name__)
                 if starting is not None:  # there is no run that could end
-                    tell("run_done", {"run": starting, "lost": 0, "saved": 0, "error": str(error), "max_waiting": 0})
+                    tell("run_done", {"run": starting, "lost": 0, "saved": 0, "error": str(error), "max_waiting": 0, "max_unread": 0})
                     starting = None
                 try:
                     end()

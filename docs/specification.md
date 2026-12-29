@@ -53,11 +53,17 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
 
 ## 2a. Setups, devices and drivers (rigs.py, drivers/)
 
+- The setups of the Keller lab are in `keller-lab-setups/`, divided like the folder `pyris` of a lab-config. Their place for the program stays `rigs/<setup>/`: `config.shipped` gives the file
+  that is read, `config.rig_files` lists both folders, a file in `rigs/` wins, and everything that is saved goes to `rigs/<setup>/`.
 - Merged in this order, later wins: `DEFAULTS` → `rigs/<setup>/rig.yaml` → the lab's private settings, one file per computer with sections for its parts (`read_private`; see `setups-and-devices.md`) → `settings.yaml` and `session.yaml` (or the
   profile) → the settings of the device in use from `devices/`. Exception: `laser.max_power_mw` is the lower one.
+- **Enforced settings** (`enforced.py`, section `enforce` of the lab-config): entered last, in `config.apply_lab`, listed in `cfg["_enforced"]` and in `cfg["_lab_formats"]`, by which
+  `labformats.fixed` locks inputs and profiles leave them out. `enforced.allow` refuses every change in `save_overrides`, and before that wherever a change counts at once. A device file still says
+  what its device is. Limits (`AT_MOST`, `AT_LEAST`, `RANGES`) are not locked: the stricter of two counts (`within`), so a new limit is entered there. What windows change by themselves is in `enforced.CHOSEN` and cannot be enforced: a new section of that kind is added there.
 - **Signed lab-config** (optional, `signed-lab-config.md`): `lab_signing.py` (Ed25519, lists of admins that sign each other), `lab_trust.py` (the list that only an administrator of the computer
   can change; if it exists, signatures are checked), `lab_shared.py` (takes over only what is signed and not older) and `lab_admin.py` (what an admin does). `config.private_folder()` is then the last signed version,
-  told to all processes by an environment variable. A missing or wrong signature never keeps a setup from recording: the administrator's file holds a whole signed version.
+  told to all processes by an environment variable. The same file fixes the folder of lab-config (`config.FIXED`): then `shared.json` and `LAB_CONFIG`, which every user can change, do not count, and a settings file outside
+  `rigs/` opens only with simulated devices. The version in use is checked again before a setup opens (`lab_shared.look_again`). A missing or wrong signature never keeps a setup from recording: the administrator's file holds a whole signed version.
 - `drivers.connect` opens a device where it lives (camera and board in their processes, the laser in the engine) and
   reports which one it is; the engine then applies the same settings, so both sides plan with the same numbers.
 - `Driver.check_identity` compares the device's own name with `match` before anything is set on it.
@@ -591,7 +597,7 @@ For users: [Triggers](triggers.md).
 - **LabJack, Measurement Computing, Bpod** (`drivers/labjack.py`, `drivers/mcc.py`, `drivers/valves/bpod.py`): lines have the name of the maker in place of an NI device, `OTHERS` in `engine/licks/valves.py`. Only outputs that the board times are
   taken. Not as a clock for imaging: a LabJack refills its output from the computer too slowly, and a USB-1808X has four digital lines.
 - **CED 1401** (`drivers/analog_in/ced.py`): ADCMEM round a ring in the memory of the 1401, asked for its place with text commands. Inputs only: timed pulses (DIGTIM) differ between the models and were not checked, so it is not in `OTHERS`.
-- **Not run on a board.** What to check: `rigs/rig4-2p-aux/TODO.md`.
+- **Not run on a board.** What to check: `keller-lab-setups/rigs/rig4-2p-aux/TODO.md`.
 
 ## 6b. Optics (engine/optics.py, gui/optics_tab.py)
 
@@ -965,13 +971,17 @@ after a restart because devices are opened at start.
 - **Registered live images** (`engine/registration.py`, button *Register*, `display.register`; issue #419), for the screen only. `OnlineRegistration` runs in one thread of the
   window, not in a process that acquires, and keeps only the newest image of each group (all channels of a scan, or one camera), so nothing waits for it. It gets the
   copies that the window has anyway: when the recording is behind, no images come, and it rests too. `Reference.find` is the comparison of the cell search
-  (`zstack.Aligner`), without waves longer than `SLOW` pixels, which are light and activity; images above 768 pixels are compared 2 or 4 times smaller. The channel in which
-  the place is clearest decides for all. Measured on 4 cores without a graphics card: about 4 ms per channel of 386 x 750 pixels, 25 ms for 2048 x 2048.
-  An image is moved as the median of the last three says (`STEADY`), one image late at most, because with few photons the place found jumps by a pixel or two. Checked with
-  frames that the registration had not seen, in the 15 s with the most movement of 10 real two-photon recordings: with movement of several pixels the images lie clearly better on
-  each other, with hardly any (or very few photons) as well as without registration. Without the median, 3 of the 10 became slightly worse.
+  (`zstack.Aligner`), without waves longer than `SLOW` pixels, which are light and activity; images above 768 pixels are compared 2 or 4 times smaller. A channel in which
+  nothing stands out is left out. Measured on 4 cores without a graphics card: about 6 ms per channel of 386 x 750 pixels, 26 ms for 2048 x 2048.
+  **Dim images:** the best place of one image with few photons is wrong by a pixel or two, so an image moved by it jumps although the animal is still. The median of three
+  (as it was at first) hid only part of that, and came one image late for fast movement. Now each frequency counts by how far the reference stands out of the noise there,
+  and how likely each place is is carried on from image to image (`Reference._go`): `COST` for each pixel the animal goes on, `FAR` at most. A bright image decides alone, of
+  dim ones several count together. The whole pixels on screen change only when the place is clearly another one (`STAYS`). Measured with a dim two-photon recording, 15
+  images per second, single images: with simulated photons and no movement 72 % of the images were shown 1 pixel off before, none now. In its real movement (off by 2.4 and
+  1.6 pixels rms without registration) they lie 0.6 and 0.5 pixels off, before 0.9 and 1.2; that is measured against the same comparison with a better reference. The mean of 4
+  images as they come would be steady too, but lies 1.3 and 1.4 pixels off, because it lags behind.
   Two-photon: while it is on, the acquisition process averages only the frames between two images on screen, the window the rest after they were moved
-  (`TwoPhotonEngine._display`). `set_registered` tells the engine the median shift of the last second, at most twice per second; `regions_now` are the ROIs where
+  (`TwoPhotonEngine._display`). `set_registered` tells the engine the median of the shifts on screen over the last second, at most twice per second; `regions_now` are the ROIs where
   their cells are in the frames as they come, for the live traces and for opto targets made from ROIs. `simulation.moves_px` makes the simulated animal move.
 - `simulation.lose_frames: [40, 41]` makes the simulated cameras lose these images, to test the counting.
 - `simulation.prerendered: true` lets the simulated cameras keep up with the full data rate for such tests.
@@ -1009,7 +1019,7 @@ after a restart because devices are opened at start.
   handle sets 0.1 to 5, a double click goes back to 1. Display only: files, snapshots and traces keep the counts.
 - `camera_folders` gives each camera its own folder for movies and .wii ("" = the save folder); `_acq.json` lists every movie's path.
   Free space is checked per drive. The data viewer puts the channels together again.
-- Channel colours: `display.channel_colors` (default ch525 green, ch610 red; other names from the wavelength in
+- Channel colours: `display.channel_colors` (default ch525 green, ch610 red, both grey on two-photon setups; other names from the wavelength in
   them, else grey), black to that colour, also in the bar under the histogram. One choice for every page. Files
   and snapshot PNGs keep the grey counts. An own colour is kept as "#rrggbb"; its code is typed in the list of the colour button (`ImagePanel.hex_edit`).
 - The recording region fills the view. One thumbnail for all channels, in grey because the region is common, shows it
@@ -1036,6 +1046,24 @@ after a restart because devices are opened at start.
   process), which is shown in place of the frame of that channel until somebody plays or goes to another frame.
 - The Opto page has a single image and keeps the (grey) thumbnail in its corner; there it hides while something is
   drawn and when the mouse is over it.
+
+## Aligning the channels of several cameras (engine/coregister.py, gui/align_window.py, gui/lay_window.py)
+
+A wish of the lab, 2026-12-28: channels with different light paths have to be aligned before ROIs are compared. Two points by hand, as before, were not enough.
+
+- Only blood vessels are compared, dark or bright, as wavelengths and filters change all else. `find` tries every quarter turn, each also mirrored, and says whether it is sure: the vessels have to agree, and clearly
+  better than in any other position. It never moves anything if it is not. `improve` stays near where the user has put it. It looks
+  roughly at all places there first and closely at the best ones: from the start alone it ended at places where a few vessels happened to agree. It says that it found one only if that is clearly better than the others.
+- `finer` is its last step, only if it is sure: in larger images it looks how far off the vessels still are in each part, and takes the one move that fits all. On 53 recordings of the lab with two cameras `find` was sure in 51,
+  all right, and 1 pixel off without this step (0.01 mm), about half a pixel with it: better in 30 recordings, the same or not to be told in the others, at most 0.6 px worse in two hazy ones. Stretch and shear were 0.1 %, so shift, turn, size and mirror are enough. Between days cameras moved by 0.05 mm, at most 0.2 mm:
+  align each day again. The head plate lies at another height than the brain, so its edges may stay apart.
+- Five numbers, as for a template, in pixels of the sensor. So they hold for another region or binning. They are kept beside the recording and, as a beginning for the next one, per setup on this computer.
+- `Movie.placed` moves the ROIs, not the data: raw pixels are averaged, nothing is interpolated. Only on the screen the image of each channel is laid as the first one lies (`ImagePanel.lay`), so an ROI has the same outline in all.
+- *Before anybody has aligned them* all cameras open the same way round (`orientation.py`): only left to right and top to bottom, from the last alignment of the setup, else by `find` in a thread, once per setup. ROIs do not
+  use that, because nobody has checked it. The buttons are highlighted if the image differs from what the camera saw.
+- *Aligned copy* (`aligned.py`, a `Copying` as that of a miniscope): a recording of its own, never in place of the recorded one. The time stamp of the camera stays in the first pixels. Its name has no digit at the end,
+  as that would be a stack ID, and it is no part of the `.h5` of the recording.
+- `LayWindow` is what this window and *Auto ROIs* share: moving by hand around a place that was put right first, work in a thread that ends when something is recorded.
 
 ## Brain areas (engine/brainmap.py, engine/brainalign.py, gui/brain_window.py)
 
@@ -1179,11 +1207,11 @@ Issue #665; for users: `docs/human-recordings.md`. Only the data viewer reads su
   A deleted file goes to `users/<user>/.deleted` in both places; only if it is found there is it deleted on the next computer, so a NAS that was emptied deletes nothing.
   A damaged file never replaces a good one.
 - *Who may change what* (`engine/rights.py`, 2026-12-28). `rights.why_not(user, root)` is asked in one place each: `users.save`, `users.delete`, `profiles.save`,
-  `profiles.update`, `viewing.keep`. There are two reasons, and the same consequences. (1) The user has a PIN that was not entered: `user.yaml` has a salted hash
-  (PBKDF2), and which PINs were entered is only in memory, until another user is opened. (2) The file server refuses this Windows account: `Sync` opens one file of each
+  `profiles.update`, `viewing.keep`. The one reason: the file server refuses this Windows account: `Sync` opens one file of each
   user there for writing and closes it again, which changes nothing, and keeps the answer in `on_server.json` for a start without the server.
 - A profile that may not be changed opens as usual. `profiles.update` (Apply in Settings and the like) then keeps the sections in memory (`_only_here`), never raises, and
-  so never disturbs a recording. Closing asks nothing. `profiles.rewrite`, by which profiles follow a changed setup, passes a PIN, because it changes nobody's choice.
+  so never disturbs a recording. Closing asks nothing. `profiles.rewrite`, by which profiles follow a changed setup, changes nobody's choice. The PIN of a user was taken out on 2026-12-28; an old
+  one in `user.yaml` is not looked at.
 - What the server refuses for one user does not stop the files of the others. For a user who may only be read, the file on the server counts; a change made here goes to
   `.replaced`. Everything of a user is in one folder, so that the rights can be set there (`docs/file-server.md`).
 - *A user as a zip* (`engine/userzip.py`, `gui/zip_dialog.py`). The file is treated as coming from a stranger: fixed names, sizes, no aliases, nothing unpacked to the disk, no
@@ -1191,6 +1219,9 @@ Issue #665; for users: `docs/human-recordings.md`. Only the data viewer reads su
   made anew: it begins as that of a new user on the setup here and takes over what `FREE` names, and what `WIRED` names if all device settings other than limits are the same.
   A setting that is in neither list, such as one of a later version, stays as it is here. `tests/test_userzip.py` changes every value of a profile of every setup and looks at
   what comes through.
+- *Setups as a zip for another laboratory* (`engine/setupzip.py`, `gui/share_dialog.py`). Two lists, `SHARED` and `STAYS`, name every section of the settings; a new one stays here until it
+  is in the first (`tests/test_setupzip.py` fails until it is in one of them). Within a shared section, ports, serial numbers, folders and measured values are taken out by name, and
+  every text by what an address looks like. The same is done again with a file that comes in. It becomes a setup made in the start window that nobody has confirmed, so with simulated devices.
 - *Several Windows accounts on one computer* (`engine/accounts.py`): the temporary folder belongs to one account, so the marks "records now", "goes on alone" and "has this
   setup open" are in `%ProgramData%\pyRIS`. Each account writes its own files there. Calibrations stay in the folder of each installation.
 - *Themes.* `gui/themes.yaml` gives other values to the colour roles of labstyle, which stays an unchanged copy. `theme.wear` puts them
@@ -1297,8 +1328,10 @@ Issue #665; for users: `docs/human-recordings.md`. Only the data viewer reads su
 The display gets copies. Slow devices (PMTs, imaging laser, laser power, stage, opto laser) have a thread each (`link.py`).
 
 **The recording comes first.** The loop of that process only reads a frame, puts it into the queue of the writer and hands a reference to the
-display thread; it waits for neither. When more than 6 frames wait to be read or written, live images and traces pause for 5 s and go on
-at half the rate (`Display.offer`), and the data viewer waits. Python's search for unused memory is off while a recording runs. Up to 4 GB may
+display thread; it waits for neither. When more than 0.5 s of frames (and more than 6) wait to be read or written, live images and traces pause until this
+has been over for 0.5 s, and go on at half the rate (`Display.offer`). If it happens again within 10 s the pause is twice as long, up to 5 s. A disk that takes
+0.1 to 0.2 s for a write now and then no longer stops them: until 28 December 2026 more than 6 frames, 0.1 s at 60 Hz, stopped them for 5 s. The log file
+notes each pause and the most frames that waited (`TIME`), and the traces have a gap where values are missing. The data viewer waits too. Python's search for unused memory is off while a recording runs. Up to 4 GB may
 wait for the disk. After Stop, and when the program is closed, all frames that wait are written first. 750 x 400 pixels, 2 channels at 60 Hz
 are 72 MB/s. Time per frame on 1 core of a server, of 16.7 ms: conversion of the FPGA data 0.8 ms, writing 0.3 ms, reference sum 0.4 ms.
 Tested in the simulation in real time for 40 s with 40 ROIs, overlay, changing pages with the data viewer, and all cores busy: no frame lost, at
@@ -1384,9 +1417,17 @@ scanner* in Settings, Scanner, below its amplitude, turns it on before the first
 how long it has been on.
 
 **Start of a scan.** The first frame has come 1.94 s after the start of the FPGA card (rig4, 2026-12-23, two bitfiles), and until then the y galvo most likely gets
-no line pulse. The beam must not stand on one line of the sample, so the shutter opens when the first frame has come. The
-frames of the first `digitizer.dark_ms` (rig4: 100 ms, in whole rounds of layers) are neither shown nor saved nor counted; the opto pulses are
-moved by as many lines, so that their times count from the first frame of the file. (Iris opens the shutter 1.5 s after the start.) How to shorten the 1.9 s is open: a smaller `startup_delay`, or a card that runs on between scans.
+no line pulse. The beam must not stand on one line of the sample, so the shutter opens when the first frame has come. A
+recording saves every frame from the first one on, so its first image belongs to the first movement of the y galvo in the auxiliary file, which is where the analysis takes the images to begin. The
+two or three frames that began before the shutter was open are therefore dark; they are not shown, and `recording.dark_at_start` in `_acq.json` has their number. In a live view the
+frames of the first `digitizer.dark_ms` (rig4: 100 ms, in whole rounds of layers) are left out, and the opto pulses are
+moved by as many lines. (Iris opens the shutter 1.5 s after the start, before the first line.) How to shorten the 1.9 s is open: a smaller `startup_delay`, or a card that runs on between scans.
+
+**A scan for each file** (`scanner.restart_for_each_file`, on for rig2-2p and rig4-2p; `worker.Run`). The shutter line is the start signal of the auxiliary recorder, so it cannot fall between two files while images are taken.
+A time series in several files therefore stops after each file: shutter closed, galvo parked, card stopped, the resonant scanner stays on. Then the scan starts as at the beginning, which takes about 2 s with the FPGA card. The galvo
+rests for `Run.REST_S` (1.2 s) at least, because the auxiliary file begins 1 s before the shutter opens, and a movement of the galvo in that second would be taken for the first images. Once the shutter is closed, the file with the running
+stack ID names the next file as a recording of its own. If the next stack ID is not known when a file ends, the scan goes on in the same file; one that comes later is not used. A start that fails is tried once more.
+Without a pause stay z series, recordings with opto pulses of this computer or with lifetimes (their times count from the start of the scan), and those that another program divides into files. Never run on hardware.
 
 **Full field only.** With `scan.regions: false` (rig2-2p and rig4-2p) `make_plan` gives the full field whatever `acquisition.roi` says, so an old
 region in a user profile has no effect, and the Imaging page has no Region panel. Everything below about regions holds for
@@ -1426,7 +1467,8 @@ than that of the cortical surface): it moves from the offset at a speed of ampli
 lines of the last layer, as Iris does on rig4 (`AO_LineFrame.vi`). It gets to offset + amplitude x (1 - retrace_lines / lines of the round), which has
 to be inside `piezo.limit_v`. `steps`: it stands still at each layer and moves there in the first `retrace_lines` lines of each frame. Both have layer k (from 0) at
 offset + amplitude x (k + 0.5) / n, for the steady movement in the middle of the frame, so they can be compared at the same depths. With one
-layer it is off and stands at the offset; it also goes back there after a stop. `piezo.um_per_v` is only for showing µm. The movement is saved
+layer it is off and stands at the offset; it also goes back there after a stop. `piezo.um_per_v`, measured, gives the distance of the
+layers in µm and, with `piezo.more_volts`, counts against the travel of fine z. `piezo.um_per_v_estimate` is only shown in the Piezo panel, as an estimate; the files then say "not measured". The movement is saved
 (`pyris.piezo_movement` in the `.ini`, `_acq.json`). That the piezo follows its voltage a little late is not corrected.
 
 **FPGA card.** The values that belong to a bitfile are in `devices/ni5772-*.yaml` with its signature; another bitfile is refused. They
@@ -1440,9 +1482,16 @@ the middle of the 41.7 µs of a line. Both channels are always sent, one 32 bit 
 compares the driver with the real bitfiles if `PYRIS_BITFILES` names their folder (they are not in this repository).
 
 **Line offset.** Samples added to `digitizer.start_delay`. One sample more moves the lines of one direction to the left and those
-of the other to the right, so the two are 2 / `samples_per_pixel` pixels further apart. *Measure* compares every second line
-with the mean of its neighbours (`scan.line_shift`) and refuses if they are not alike. It can change in live view, not during a
+of the other to the right, so the two are 2 / `samples_per_pixel` pixels further apart. *Measure phase* compares every second line
+with the mean of its neighbours (`scan.line_shift`) and refuses if they are not alike. Before that the lines are smoothed over 5 pixels and their mean over 51 is
+taken away: with brightness that changes slowly along the lines, and is not quite the same in both directions, the shift came out wrong by some tenths of a pixel. It can change in live view, not during a
 recording. The `.ini` has the sum in `CRS.startdelay` and the offset in `pyris.line_offset`.
+
+`twophoton/lines.py` uses the same comparison twice more, for the screen only. In live view `PhaseWatch` adds up 15 images every 10 s and compares their lines in
+a thread of its own; the window says so after two measurements above 0.5 pixels that agree, and never while something is recorded. In the Data viewer the
+`Player` measures one shift per recording in the thread that also calculates the medians (20 moments of 30 images; the first and the second half must agree within
+0.4 pixels, otherwise nothing is moved), gives way to a recording, and moves each direction by half of it in the thread that reads the images. A
+file is left alone if its lines were averaged or if its frames have an odd number of lines, because the directions then change places in every frame.
 
 **What is recorded** (`acquisition.py`). A list of segments, each a number of rounds at one depth (a round: one frame of each piezo
 layer). A thread moves the stage and sets power and gain; then the acquisition process saves the wanted number of frames,
@@ -1574,7 +1623,12 @@ always ends downwards by `stage.backlash_um`. Farther than `stage.max_goto_um` (
 **The control box moves the same stage** (`devices.Stage`). Every reading is compared with what pyRIS ordered: an axis stays where it rests or on
 its way to the target, within `stage.unexpected_um`. If two readings in a row say otherwise, or a move does not arrive in `timeout_s`, the stage is
 stopped and left to the box: pyRIS moves nothing until *Take control*, which is refused while the stage moves. The box also has it after every start and every new connection. *Leave to box* does the same by
-hand. Jobs and z series that are under way end with an error. Stop goes before everything that waits, drops the moves that wait, and has to be
+hand. **The readings have to follow the orders** (`Stage._check_moves`): an axis that was sent farther than `stage.unmoved_um` and whose position does not change for `unmoved_s`, that stops before its
+target, or that gives no position on its way, is stopped, left to the box, and `critical` is set. Orders that count as arrived at once (within `tolerance`) are added up, and an order that comes
+meanwhile does not start the time anew. An MPC-200 says nothing during a move, so its time begins at the end of the move (`_unread`). `engine/twophoton/imagewatch.py` compares small copies of the images on screen
+before and after each move, in a thread of its own: "the same" is a correlation above 0.9 of that between two halves of the images of one place, "another" below 0.6, and nothing is said in between or where the halves are
+not alike (0.3). It tells after such a stop whether the stage did stand still, and warns if the position changed and the image did not; an image alone ends no recording and no series. Critical warnings go through
+`engine.alarms` to a window in front of all others (`base_window._show_alarm`), also those of everything else that moves (below). The piezo and a focus lens give no position, so nothing of this can see them. Jobs and z series that are under way end with an error. Stop goes before everything that waits, drops the moves that wait, and has to be
 confirmed by the controller (three tries); z is stopped first. All this lowers the risk; it cannot rule out a collision. The commands of the MCM5000 have no
 checksum, so two senders on one serial line can garble a move into another valid one. So as long as `stage.shared_line` is
 not `false`, moving the stage with pyRIS is locked (`devices.locked`), and that is how every setup starts. It is one lock for everything that moves the stage
@@ -1585,6 +1639,11 @@ Settings, Stage, *Move the stage with pyRIS* sets `shared_line: false`, after a 
 stops and locks the stage at once. pyRIS never sends home (`Z`, through the whole travel) and never sets a new zero (`z`).
 
 **A new zero.** The panel of the MCM5000 can set one (`z`), and no command tells that it happened; then `min` and `max` and all saved places are wrong. So:
+- **Everything else that moves** (`engine/follows.py`): a device notes each order in its `watch` once it has taken it, and `follow_up(status)` compares it with each reading in the thread of the device (`Link`). What is
+  not there in time, a driver that raises `Blocked`, and a device that falls silent on its way go to `Link.take_alarms` and from there to `engine.critical`. What was there once
+  is followed on (`watch.moved`): a change at rest that two readings one after the other show is the same warning. A motor of the laser power has to be more than `Power.ASTRAY` away. Stage and
+  micromanipulator warn only while they are moved from here (Shreyas, 2026-12-28): what a hand at the control box does looks the same in the readings. It covers laser power, disk units, pinhole wheels and the shutter of an imaging laser. It ends no recording. The micromanipulator (`Stuck`) and the commutator do the same in their own threads.
+  Every driver of a kind that moves says in `position_is` what its position is worth (measured, counted, unknown, ordered); a test asks for it, and the windows show it.
 - `take` gives a room around the place where the stage stands (`Stage.room`; `stage.room_xy_um`, `room_up_um`, `room_down_um`, `room_deg`), while somebody looks at the
   microscope. It is counted from there, so a new zero from before cannot shift it. `check` refuses a target outside of it or outside of `min` and `max`. It ends when the
   box gets the stage.
@@ -1643,17 +1702,22 @@ not hit the button that comes in its place. Its image is what *Find reference*, 
 
 - *Save here* saves the location with the images of the running live view: in the folder of the mouse, or without a mouse as a `_rois.json` in the folder for
   records, whose path is in `stage.yaml` (`kept`). Without Live a location of the setup is saved without an image. While the stage is at the chosen location
-  (within 5 µm) the button is *New image* and replaces only its image.
+  (within 5 µm) the button is *Replace reference* (without an image yet: *Add reference*) and
+  replaces only its image and its position. It asks first, as deleting a
+  location does. Each of these questions says in a few lines what pyRIS recommends and why.
 - *Load* shows everything that was saved with a recording; its cross goes back to the own list. In it only recordings have an image of their own: for the other
   places that of the file stays the reference.
-- *Here it is* moves all locations of the list, also those of the setup without a mouse.
+- *Here it is* moves all locations of the list, also those of the setup without a mouse. A warning says before by how much (`Finder.here`), and Cancel is
+  the default. Without a mouse the old positions are replaced in `stage.yaml`; with one the files of earlier sessions stay.
 - *Then check* beside *Go to* starts the comparison on arrival; not if the way ended elsewhere.
 
 - *Values*: always the change from the present position of the stage to the best match, so they get smaller on the way there. The sign is that of the
   position on the Stage panel; the word beside it (right, down, deeper) is the arrow button that does it, also in a flipped view. The direction comes from
   *Calibrate*, so it does not matter which way an axis counts. The turn of the tissue is shown and never corrected.
-- *Saved locations stay* when one of them is checked. They move with a measurement only while they are held back, after the mouse was mounted again. If a
-  check shows that the mouse has slipped: *Move there*, then *Here it is* moves all of them.
+- *Saved locations stay* when one of them is checked. No measurement changes them by itself. If the place was found clearly, but not where it was saved
+  (more than `DRIFT`, 2 µm in x and y, 3 µm in z, or 0.5 degrees; always while they are held back, after the mouse was mounted again), the change is in
+  `Finder.proposed`; the window asks, and only `Finder.change_places` updates them. A depth that was not measured is not changed. After a no it is not asked
+  again on *Move there*; after a yes, what is left then is corrected without asking again, up to 5 µm (`LEFT_UM`). If it is seen by eye that the mouse has slipped: *Move there*, then *Here it is* moves all of them.
 - *Preview*: *Show saved image* shows it in place of the live one, *Lay over live image* over it. Every
   channel keeps its colour and the reference gets the opposite one (magenta over green, cyan over red), so that it is white where they agree; for grey, magma and
   pale or dark colours it is magenta over green. The channels are side by side meanwhile. It works while the stage is moved by hand. Display only.
@@ -1676,10 +1740,13 @@ at every start, so that no mouse is taken over from the last user.
   recording, the angle of its images (`turned`) and `site_id`, the first stack ID recorded there. It has no positions of a controller: these are only in
   `stage_<setup>.yaml`, which is why every setup has its own.
 - *Mounted again*: all positions are off by the same shift and turn. Go to, kept z, new places and recording at several locations are refused until one
-  place was found, with *Measure shift*, *Here it is*, or *Not moved* if the mouse was not taken out. Then all places move with it (`MousePlaces.found`).
+  place was found, with *Measure shift*, *Here it is*, or *Not moved* if the mouse was not taken out. Then all places move with it (`MousePlaces.found`),
+  once the user said yes to the warning.
   *Set origin* asks in this state whether this is the old origin (all places move with it) or a new one (the list begins again).
 - *Another setup*: ways are converted with the calibrations of both (`between`), images are scaled to its pixels (`rescaled`). So it has to be
   calibrated first. This assumes that no setup shows the tissue as a mirror image of the other. Power and gain are not taken over.
+  An image saved before its own setup was calibrated has pixels of unknown size: it is shown, for finding the place by eye, but *Measure shift* refuses it.
+  It gets the size as soon as its setup is calibrated with this subject.
 - *Images*: a place is saved with an image of its own (`placeimage.py`), so Live has to run. Not the one on screen: that is a running average, which shows the
   place before for a while after a move. The frames are taken after the stage came to rest, at least a quarter of a second of them or as many as the
   average has, and the stage has to be at the same place after the last one. The engine refuses images that were taken elsewhere.
@@ -1887,7 +1954,7 @@ What can fail, and what then happens (`tests/test_twophoton_faults.py`):
 The highest power in mW holds for the present wavelength, for the one the laser is tuning to, and for the measured ones between them. A
 recording does not start while a go-to is still under way, and a z series is over only when the stage is back.
 
-**To check on the rig**: `rigs/rig2-2p/TODO.md`, `rigs/rig4-2p/TODO.md`.
+**To check on the rig**: `keller-lab-setups/rigs/rig2-2p/TODO.md`, `keller-lab-setups/rigs/rig4-2p/TODO.md`.
 
 ## Fiber photometry (engine/fiber/, gui/fiber/)
 
@@ -1957,7 +2024,7 @@ main program; files as before (`.lvd`). Song detection, playback, error handling
   lab look for the channel by that name.
 - **Channels**: `show` and `save` of each channel (Shreyas, 2026-12-24). In the window, ticking Save also ticks Show (Shreyas, 2026-12-27). All are sampled; the writer picks the columns to save, as they were
   when the recording began, and the `.ach` file numbers only those. The trigger channel is always saved. `use_channels` changes them without a
-  restart: listening stops and starts again, and if the board refuses, the old channels are used again. Names come from `devices/signal-*.yaml`; others
+  restart: listening stops and starts again, and if the board refuses, the old channels are used again. Names come from `keller-lab-setups/devices/signal-*.yaml`; others
   are kept in `own_signals`. Playback in the VR controller needs its channels in the file.
 - **Cutting** (`splitter.py`) counts samples only, no clock of the computer. First sample: `rise - pre`, last one: `fall + post - 1`. If the signal
   rises again within `post`, both recordings get all their samples and overlap.
@@ -1969,9 +2036,10 @@ main program; files as before (`.lvd`). Song detection, playback, error handling
 - **`.lvd`**: big-endian doubles; samples per second, number of channels, start as the number YYYYMMDDhhmmss, input range in V; then the samples in
   V, channels side by side. **`.ach`**: the `auxrec.` lines as in a file of AuxRec from 2023; its `mfb.` and `VR_controller.` lines
   come from the VR controller (next section). `pyris.` lines are new: samples before the trigger, problems.
-- **Two-photon**: the shutter also opens in Live, and then a recording without a stack ID is made. A recording in several files
+- **Two-photon**: the shutter also opens in Live, and then a recording without a stack ID is made. A time series in several files closes
+  the shutter between them, so each has its auxiliary file (*A scan for each file*). Any other recording in several files
   keeps the shutter open, so it has one auxiliary file, under the number of its first file.
-- Not run on a real board: `rigs/rig4-2p-aux/TODO.md`.
+- Not run on a real board: `keller-lab-setups/rigs/rig4-2p-aux/TODO.md`.
 
 ### Training with licks (engine/licks/, gui/auxrec/training_page.py, drivers/valves/)
 
@@ -1992,7 +2060,7 @@ One general module in place of the many LabVIEW programs for licks, water and ai
 - **Files**: `training_<date>_<time>.csv` for the whole training, `<recording>_training.csv` for the part in a recording, with times from its start trigger, and the rule in the `.ach` file
   (`pyris.training`). The first lines of the whole file have all settings.
 - **Left out**: the tones and beeps of the LabVIEW programs, which their computers played, and the switch that counts rewards while the valve stays closed.
-- **Not run on a board**: what to check is in `rigs/rig4-2p-aux/TODO.md`.
+- **Not run on a board**: what to check is in `keller-lab-setups/rigs/rig4-2p-aux/TODO.md`.
 
 ### Pages by device (engine/streams.py, engine/auxrec/host.py, gui/base_window.py)
 
@@ -2087,7 +2155,7 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
   (`BehaviourEngine._save_what`). The name `_few` is there because calliopy's `find_saccades` takes any `.eye` file for a whole recording.
 - **Brightness of the eye and movement of the face** (`face.py`) are what `find_saccades` takes from all images beside the pupil. They are measured in the second half of the work on an
   image, because the movement needs the image before, and give the same numbers.
-- Not run with a real camera: `rigs/behaviour-camera/TODO.md`.
+- Not run with a real camera: `keller-lab-setups/rigs/behaviour-camera/TODO.md`.
 
 ## Quests (engine/quests/, gui/quests/, tools/quests/)
 
@@ -2099,7 +2167,7 @@ to use it: `quests.md`.
   The process that makes questions is ended, not paused: a paused one keeps its memory and its open files, and what it had written is whole anyway. The threads rest, the game
   pauses, and the page is not even loaded, because loading it holds the window for 0.4 s (for the same reason the data viewer does not load its windows for cells and for 3D).
   Answers wait in memory until the recording is over.
-- **The start** (`gui/quests/start.py`) has a button for each quest, and nothing is looked up or calculated before one is chosen. Another page of pyRIS leads back to it; the round and
+- **The start** (`gui/quests/start.py`) has a button for each quest, and no image is looked up or made before one is chosen: a thread only reads which quests the lab has described itself. Another page of pyRIS leads back to it; the round and
   its image are kept.
 - **On the page of a quest nothing stands twice** (a wish of the lab, 2026-12-26). What is needed for each answer is on the page, what one sets once is in *Options*, one click away.
 - **Behind another page it rests, too** (`Desk.pause`): the process is ended, and the shared folder is not looked through any more. So nothing calculates beside a live view.
@@ -2199,6 +2267,48 @@ to use it: `quests.md`.
 - **The training** (`trainer.py`) runs each time in a process of its own, which is ended when its computer records. How far it is stands in `training.json`, which the page reads. DeepD3 is
   trained in PyTorch (`tools/deepd3/network.py`), because its TensorFlow version does not run with the other two in one environment. Doubtful places are left out, not learned as "none".
 - Cells and body parts were trained with made-up answers only, body parts not on a graphics card yet.
+- **Quests of a lab itself** (`own.py`, `own_making.py`, `choice.py`, `gui/quests/own_dialog.py`; a wish of the lab, 2026-12-28: labs define their own quests and train their own networks, from a template, and
+  with their own code if they want to). The first part of the name of its folder says what it is like (`files.like`): `choice-`, `pose-` or `cells-`. So questions, answers, networks and trainings are kept
+  and read like those of the other games, and whoever reads them needs no list. New is only the answer for a whole image. The description is a file of its own (`own/<game>/quest.yaml`),
+  which the form writes, and people can write as well. One that cannot be used is shown with the reason, and does not hide the others.
+- **Code of a lab** (`quest.py`) runs only in the two processes that are ended when something is recorded anyway: the one that makes questions, and the one that trains. Which functions it has
+  is read from its text, without running it. Somebody has to allow it on each computer (`data/quest_code.json` keeps the SHA-256 of what was shown), and what runs are the bytes that were shown, not
+  the file read once more: who can write into the shared folder could otherwise run code on every setup. It is not locked in: it has the rights of the user, and the question says so.
+- **The first network for a choice is compared in turns** (`train_choice.py`): with 100 answered images only 20 would be kept apart, too few to say anything (`networks.FEWEST`). So
+  each recording is kept apart once, in up to five trainings. As soon as there is a network, only recordings that it never saw can be used, as in the other games.
+
+- **Training on another computer** (`parcel.py`; a wish of the lab, 2026-12-28): a zip with the answers goes there, one with the networks comes back. Inside, it is laid out as the shared folder,
+  so the trainer reads it like any other. It leaves the lab: only fields in a list go into it, so that a new field does not leave by mistake. Names become numbers. Which recordings are kept apart was
+  decided by a hash of their names; so the new name says how the old one was sorted and whether it is kept apart (`networks.number`), else a network would be tested with what it learned from.
+  What comes back is not trusted: names of files are compared with those that we give, the weights (Python's pickle) may name nothing but tables of numbers, and each network is tried before it is used.
+  Packing and opening is a process of its own, started and ended by the thread of the page *Training*, as a training is.
+- **Label a folder** (`choice.label`; a wish of the lab, 2026-12-28): the same kind of process, with the newest network of a quest. The table is written beside its place and moved there when it is
+  complete: half a table would look like a whole one. Only for *Choose an answer*; points and outlines have their own ways to be used.
+- **Place a template** (`template.py`, `placing.py`, `tools/quests/train_place.py`; a wish of the lab, 2026-12-28, for ROIs on widefield images). Where it lies are five numbers, `[a.re, a.im, b.re, b.im, mirrored]`:
+  a point z of the template, whose longer side goes from -1 to 1, is at a * z + b on the image. One answer is one placement, not hundreds of outlines, so people are quick and the network has little to
+  learn: it finds four points of the template, and if they do not fit together, it is not sure and nothing is proposed. The template is copied into the quest (`template.json`) and never replaced, as the answers would mean something else.
+- **Where templates come from** (a wish of the lab, 2026-12-28: other labs make their own, without code). `recipe.py` describes one by numbers, in a `.yaml` of a few lines that people can read, change and
+  pass on; the window is `gui/quests/template_maker.py`. A grid gets its form by taking ROIs out with the mouse, not by formulas for one brain, and `moved_to` keeps this form for another size of the ROIs.
+  `svg.py` takes drawings from other programs: closed shapes only, nothing that is linked, no entities. What is drawn on a recording is in mm if the size of a pixel is known. The recording and the reference
+  are never saved with a template, so that it can be public when they are not.
+- **Auto ROIs of a widefield recording** (`auto_rois.py`, `gui/place_window.py`) use the same network in the data viewer, on the mean image of the first channel. What it finds is only a proposal, which *Use* makes ROIs of.
+  *Areas:* `brainmap.named_areas` joins the outlines of the map with the names of the squares in `regions_grid.csv` by majority, on the computer of the lab. Areas without a square have no name and are left out, not
+  guessed. `template.carried` keeps the place on the brain from one template to the next, by bregma if both have it.
+  *Electrodes* (`electrodes.py`): the dark discs of the EEG probe are looked for when the window opens, and get the template made for them. The pattern is tried in 11 sizes and 14 directions on a darkness map of the
+  image (at most 700 px), the best eight are laid on the middles of the discs. It counts from 90 % of the electrodes at a median distance of at most 0.06 mm: 25 recordings with a probe had at least 97 % at 0.028 mm, 64
+  without at best 87 %, and 25 of 30 at 0.09 mm (the limits were chosen on these same recordings). Another template is placed from them only if there is neither a network nor an earlier recording:
+  in 7 mice the middle of the probe lay 0.45 mm beside the sinus of the midline (at most 0.6), the network 0.1 mm (at most 0.43, pulled to the middle of the window; without a probe it is not). Left and right cannot be told: the pattern is symmetric.
+  *The same animal again* (`placed_before.py`): `coregister.find` lays the earlier mean image on the new one, if there is no network or it is not sure: the network comes first, because it does not repeat an
+  error that somebody made before. The vessels have to agree better than for two channels of one recording, because it may be another animal (`ALIKE`, `AHEAD`). A place that was only carried over is not kept as a new one, or errors would
+  add up from day to day.
+  The quests of the lab are looked for in a thread of their own: until the shared folder answers, the templates of pyRIS are there.
+- **`roi_templates/`** has those that come with pyRIS. They were made from positions of the lab's calliope, without the names of the areas: outlines and names of the Allen atlas may not be in a GPL repository.
+- **The real size** (`Template.mm`, `Quest.px_um`) only says how large a template is at first. It can always be changed by hand, as objectives and binning differ.
+- **One image of each widefield recording** (`sources.Entries`): the list of recordings in the shared folder gets a small mean image beside each. Making it reads the recording, so it waits while something
+  is recorded, sleeps after each frame, and gives up in the middle when a recording begins. One is enough: within a recording hardly anything changes, and many similar images would only seem to be many.
+- **Quests from the private settings** (`own.bring`): copied once into the shared folder, which is where all computers read quests and where they are changed. A template is only taken from inside the private folder.
+- **Vessels** (`look.vessels`; a wish of the lab: they are hazy in some channels and close up): the image without its slow background, each place compared with its surroundings, as in the registration
+  (`register.prepare`). It is only drawn; the network and the answers have the image as it is.
 
 ## Fibre photometry with a point detector (engine/photometry/, gui/photometry/, drivers/modulation/)
 
@@ -2219,7 +2329,7 @@ Lights in turn through one fibre, one detector: the 405 and 561 nm lasers of rig
 - **Lights** go on only by the button and stay on between recordings, so that the seconds before a trigger have light too. They go off with Lights off, Stop
   listening, any error of the board, closing, and if the copy of a light shows no pulse for 2 s. If switching off is not confirmed, it says so.
 - **Power** of a laser with a `device` is set over its own port, refused above the lower limit of setup and device. Its emission is off while the lights are off.
-- Not run on a real board: `rigs/rig1-wf-optostim/photometry/TODO.md`.
+- Not run on a real board: `keller-lab-setups/rigs/rig1-wf-optostim/photometry/TODO.md`.
 
 ## VR controller (engine/vrcontrol/, gui/vrcontrol/, drivers/ball/, drivers/analog_out/)
 
@@ -2261,11 +2371,13 @@ ported; its sensor is (`drivers/ball/rotary_encoder.py`).
   values for the display come back 30 times a second. A process that has ended is told with an error on its page and is started again with
   Connect all; the others do not notice. If the program of the window is gone, each process sets its outputs to 0 V and ends.
   `settings.shared_by_units` refuses two setups with the same board, sensor or file.
+- **Timer of Windows**: the process of the controller sets it to 1 ms (`_short_sleeps`). Without it NI-VISA wakes only every 10 ms. Measured with a G502 HERO at 1000 reports
+  per second, Windows Server 2016, 5 s each, ball turning: 10 reports at a time every 10 ms without it, about 2 every 2 ms with it, longest 2.5 ms; no report was lost in either.
 - **Delay**, from the moment a report of the sensor is due until the outputs are set. Measured on a cloud computer (Linux, simulated sensor at 1 kHz,
   window open, partly moved and used, 4 times 25 s each): later than 5 ms were 0.21 % of the reports with the engine in the program of the window and
   0.02 % in its own process; 99.9 % were faster than 4.2 to 9.5 ms before and 2.5 to 3.6 ms now. A bare loop has 2.5 ms on that computer. Single
   delays of up to 33 ms remain there (97 ms before). Not measured on Windows or with a real sensor.
-- Not run with a real sensor or board: `rigs/rig4-2p-aux/vrcontrol/TODO.md`.
+- Not run with a real sensor or board: `keller-lab-setups/rigs/rig4-2p-aux/vrcontrol/TODO.md`.
 
 ## Ephys (engine/ephys/, gui/ephys/, drivers/patch/, drivers/electrodes/, drivers/lines/)
 
@@ -2382,7 +2494,7 @@ choices made for that.
   second; what does not fit waits. A stretch is added 0.1 s after its end, because spikes are told only when their waveform is complete. If the memory no
   longer has the signal of an event, the view says how many were left out.
 - **Not known:** an empty sensitivity (`per_volt`, `pa_per_v`, `mv_per_v`) is refused with a real board. With the simulated one a usual value is taken.
-- Not run with a real board: `rigs/rig4-ephys/TODO.md`.
+- Not run with a real board: `keller-lab-setups/rigs/rig4-ephys/TODO.md`.
 
 ### Electrodes
 
@@ -2464,7 +2576,7 @@ Shreyas, 2026-12-24: the EEG recorded so far with Open Ephys and HACER-MAN has t
   that is not connected, all of them an EEG whose ground is worse than its electrodes.
 - **No electrode:** an impedance above that of 30 pF (5.3 MΩ at 1000 Hz, `device.is_open`) is told as "as high as with nothing connected". Then only wires are left at
   the input, beside the chip's own 12 pF, which are 13 MΩ at 1 kHz (data sheet of the RHD2000).
-- Not run with real boards: `rigs/rig2-wf-1c/eeg/TODO.md`, `rigs/xdaq-lfp/TODO.md`.
+- Not run with real boards: `keller-lab-setups/rigs/rig2-wf-1c/eeg/TODO.md`, `keller-lab-setups/rigs/xdaq-lfp/TODO.md`.
 
 ### Stimulation through electrodes
 
@@ -2472,16 +2584,19 @@ Shreyas, 2026-12-24: DBS or transcranial, uni- or bipolar, while the remaining e
 between, pulses), train on and off, number of trains, start.
 
 - **Program** (`engine/ephys/electrical.py`): a site becomes whole samples: runs of up to 256 pulses with a fixed period, which the stimulator in the FPGA
-  plays by itself. While its trigger is on, one run follows the other without a gap, so the program only has to take the trigger off some time during the
-  last run. At least 0.1 s are kept for that; what does not leave it is refused.
+  plays by itself, but cannot count. Where possible each run is started by the program and ends by itself: a train of up to 256 equal pulses, and each burst if at least
+  0.1 s are left after it (`Program.bursts`; issue #803: a computer that stood still gave a burst too many). Its start is then as exact as that of a train, not to the sample.
+  Otherwise (longer trains, quicker bursts) one run follows the other without a gap while the trigger is on, and the program has to take it off during the last run, for which
+  at least 0.1 s are kept; what does not leave it is refused. If the computer stands still for longer just then, a run too many is given; the runner notices it and ends all current.
 - **Registers** (`drivers/stim_sequencer.py`) are written in samples. The helper of pyxdaq is not used: it cuts times off to whole samples, limits
   currents without a word, and sets the currents of the other electrodes to 0. The file has also an imitation of the stimulator, compared in the tests
   with a transcription of Intan's published logic, sample by sample.
 - **Currents** are written into the headstage while nothing is received, and read back. A difference is an error.
 - **Runner** (`electrical.Runner`, in the process of `core.py`): gets for each sample whether the current was on, as the stimulator reports it, compares that with
   the plan, and switches the triggers. Anything else than planned: all triggers off, sequencers reset, nothing armed, the recording goes on.
-- **A train of one run starts at the edge** of its trigger (`ON_EDGE`), so no second run follows if the program is late or hangs. A train of several runs needs
+- **A single run starts at the edge** of its trigger (`ON_EDGE`), so no second run follows if the program is late or hangs. A train of several runs needs
   the trigger as long as it lasts.
+- **After a pause of the computer** the runs that were missed are not given in a hurry: no pause is shorter than planned by more than 5 ms (`PAUSE_S`, `_Way.behind`).
 - **At events** (issue #209; `start: event` of a site): the site is an output of the rules by its name, "DBS 1-7" (`electrical.at_events`). `Core.fire` gives the sample
   of the event to `Runner.answer`; the times of the site count from there, and the delay of the rule is added. After its last train the site waits for the next
   event, once the trigger was off for 1 ms (`LOW_S`). Its last run ends as soon as its pulses and the time for the charge have passed; one that starts with
@@ -2493,7 +2608,7 @@ between, pulses), train on and off, number of trains, start.
   they would start a current with the next start. So they are switched off when the device is opened, before each start and at each end.
 - **The program dies:** `core.py` ends by itself when the window's process is gone, and with it the current. If `core.py` dies while something is
   armed, the engine opens the board again, which loads its FPGA anew.
-- **That the FPGA of KonteX does what Intan's does** is not known, only that the registers are the same. To check: `rigs/xdaq-lfp/TODO.md`.
+- **That the FPGA of KonteX does what Intan's does** is not known, only that the registers are the same. To check: `keller-lab-setups/rigs/xdaq-lfp/TODO.md`.
 
 ### In line with the images
 
@@ -2620,9 +2735,12 @@ sparse noise.
   picture, without a lock; it never reads a picture back. The replica starts at the first look and rests while no page shows it.
 - **Turned and flipped** (`screen.rotate_deg`, `screen.mirrored`): the shader turns the place of each pixel, about the middle of the ring or of each flat
   display. The page changes the screen of the computer only while nothing is shown, and refuses the one on which its own window is.
+- **Calibration image** (scene 10, `VREngine.calibrate`, 2026-12-28): the directions as lines and words, from one picture of all directions (`calibration.npz`, made by
+  `tools/calibration_image.py`), so it goes through the same mapping as the stimuli and shows what is wrong with it. The edges of the ring are drawn by the shader. It is
+  no stimulus of the settings (`CALIBRATION` is not in `STIMULI`): the chosen one stays, and nothing can begin with it.
 - **Markers**: voltage of the condition while it is shown, 0 V otherwise. Set by software just after the first picture was taken.
 - **Closing** ends the process, which sets the marker outputs to 0 V; it says so if that failed.
-- Not run with a real projector or board: `rigs/rig4-2p-aux/vr/TODO.md`. Not there yet: patches that the VR controller asks for (`lfmSensoryMap.py`).
+- Not run with a real projector or board: `keller-lab-setups/rigs/rig4-2p-aux/vr/TODO.md`. Not there yet: patches that the VR controller asks for (`lfmSensoryMap.py`).
 - **Two flat displays in a V** (`screen.shape: flat`, `drivers/vr_screen/displays.py`, setup `rig1-wf-1c-4x vr`): the shader takes the place of each pixel in
   cm and from it the direction from the eye; everything after that is the same as for the ring. One picture over both displays, so that they change
   together. The place of the displays is measured and entered (`screen.flat`); without it only the grey is shown. Simulated displays have a place of their own.

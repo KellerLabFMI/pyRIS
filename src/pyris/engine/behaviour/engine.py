@@ -701,7 +701,7 @@ class BehaviourEngine(StartsUp):
         if self.by_program and not hasattr(getattr(self.host, "engine", None), "start_signal"):
             raise RuntimeError("Only the program of a miniscope can start the camera without a wire. Choose another start signal in Settings.")
         if not self.tells_ids:
-            self._msg("The shared folder of the Main is not known (Settings, Main and Listeners): recordings will only get temporary names.", "WARN")
+            self._msg("The shared folder of the Main is not known (Settings, Main and Aux): recordings will only get temporary names.", "WARN")
         self._stopped = False
         self.follower.restart()
         self._halt = halt = threading.Event()

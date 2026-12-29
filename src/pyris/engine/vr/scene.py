@@ -31,7 +31,7 @@ centre: vec2       # of the ring, from the middle of the picture, in halves of i
 ring: vec2         # inner and outer radius, in halves of the height
 turn: float        # of the ring on the picture, radians, counterclockwise
 scene: int         # 0 one grey, 1 tunnel, 2 grating all around, 3 grating in a round patch, 4 stripes on the glass, 5 grating on the glass, 6 2D tunnel, 7 LFM tunnel,
-                   # 8 grating patches on the walls, 9 sparse noise
+                   # 8 grating patches on the walls, 9 sparse noise, 10 calibration image
 background: float  # where there is nothing: grey value 0..1
 blank: float       # the grey of scene 0 and of the wall between gratings
 position: float    # of the animal along the tunnel
@@ -44,6 +44,7 @@ dots: sampler2D
 stripes: sampler2D
 target_dashes: sampler2D
 noise: sampler2D   # scene 9: across is up the wall, up is around it
+calibration: sampler2D  # scene 10: all directions, 360 degrees across and 50 below to 50 above the eye
 blocks: sampler2DArray  # one piece of the walls of scene 7 in each layer
 grating: vec4      # direction in radians, spatial frequency, phase in radians, contrast. Scene 8: stripes over the height of a patch, along it, phase, contrast
 same_over_height: bool  # scene 5: as many stripes over the height of a display as over its width
@@ -75,6 +76,7 @@ OPEN_ANGLE: float = PI / 2.0
 BLACK_RADIUS: float = 18.0
 BLACK_FOOT: float = -12.0
 NOISE_HEIGHT: float = 40.0
+CALIBRATED_UP: float = PI / 3.6  # so far up and down goes the calibration image: 50 degrees
 TARGET_LOW: float = 1.6  # the target of the 2D tunnel is a blue cylinder that hangs from the ceiling and ends here
 TAPS: int = 8  # places in a picture for one pixel, see mean_of
 
@@ -286,6 +288,22 @@ def tunnel_2d(d: vec3, dx: vec3, dy: vec3) -> vec3:
     return vec3(mean_of(stripes, vec2(side, 1.0) * at, gx, gy))  # a mirror image on the left
 
 
+def on_calibration(d: vec3) -> vec2:
+    return vec2(0.5 + atan(d.x, d.y) / (2.0 * PI), 0.5 + 0.5 * atan(d.z, length(d.xy)) / CALIBRATED_UP)
+
+
+def calibration_image(d: vec3, dx: vec3, dy: vec3) -> vec3:
+    """Lines and words for the directions, and the two edges of the ring"""
+    if shape == 0 and abs(d.z) > 0.975 * HALF_HEIGHT:
+        return vec3(1.0)
+    at: vec2 = on_calibration(d)
+    gx: vec2 = (on_calibration(dx) - at) / 2.0
+    gy: vec2 = (on_calibration(dy) - at) / 2.0
+    gx.x -= 0.5 * floor(2.0 * gx.x + 0.5)  # straight behind the animal its two ends meet
+    gy.x -= 0.5 * floor(2.0 * gy.x + 0.5)
+    return vec3(mean_of(calibration, at, gx, gy))
+
+
 def lfm(d: vec3, dx: vec3, dy: vec3) -> vec3:
     """The LFM tunnel: only walls, the right one with black and white exchanged, and nothing behind the animal"""
     side: float = -1.0 if d.x < 0.0 else 1.0
@@ -382,6 +400,8 @@ def main() -> vec4:
             total += tunnel_2d(heading(d), heading(d + beside - here), heading(d + above - here))
         elif scene == 7:
             total += lfm(d, d + beside - here, d + above - here)
+        elif scene == 10:
+            total += calibration_image(d, d + beside - here, d + above - here)
         else:
             total += vec3(grey(d, soften))
     total = total / places

@@ -1,6 +1,7 @@
 """Hamamatsu and Andor cameras (drivers/camera/dcam.py, andor.py) against imitations of the makers' libraries: no real one was tried."""
 
 import copy
+import weakref
 
 import numpy as np
 import pytest
@@ -16,6 +17,7 @@ def cfg_of(device, modes=None, **camera):
     cfg = complete(copy.deepcopy(DEFAULTS))
     cfg["sensor"]["chosen"] = modes or {}
     drivers.apply(cfg, device)
+    cfg["sensor"]["fifo_frames"] = 50  # not 2000: the store of an Andor camera is real memory here too, 4 GB
     cfg["hardware"]["camera"] = device
     cfg["cameras"][0].update(camera)
     return cfg
@@ -229,6 +231,22 @@ def test_andor_with_12_bits_and_its_filters(sdk3, gain, name):
     cam.start()
     image = sdk3.give()
     assert np.array_equal(cam.read(0.5)[0], image)
+
+
+def test_andor_gives_the_memory_for_images_back(sdk3):
+    """Without Python's search for unused objects, which is switched off while pyRIS records (and in the tests)."""
+    cam, _ = opened(cfg_of("zyla-4.2"), "andor")
+    stores = []
+    for _ in range(3):
+        cam.configure([512, 512, 1024, 1024], 1, 0.03, "external", 15.0)
+        cam.start()
+        stores.append([weakref.ref(b) for b in cam.cam._buffer_mgr.buffers])
+        image = sdk3.give()
+        assert np.array_equal(cam.read(0.5)[0], image)
+        cam.stop()
+        assert all(b() is not None for b in stores[-1]) and not any(b() is not None for store in stores[:-1] for b in store)
+    cam.close()
+    assert not any(b() is not None for b in stores[-1])
 
 
 # ---------------------------------------------------------------------------- cameras that read two rows at a time, and other models

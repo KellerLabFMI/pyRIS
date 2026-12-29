@@ -21,7 +21,7 @@ def folders(tmp_path):
     return MouseFolders(tmp_path / "nas", tmp_path / "pc", 30)
 
 
-def test_mouse_id():
+def test_subject_id():
     assert check_mouse(" ab_261224_001 ") == ("AB_261224_001", True)
     assert check_mouse("AB_269924_001")[1] is False and check_mouse("M-7") == ("M-7", False)
     for wrong in ("", "..", "a/b", "a\\b", "CON", "x.", "a b"):

@@ -1,1 +1,1 @@
-"""Windows of the data viewer for recordings of people (engine/human/)."""
+"""Windows of the data viewer for human recordings (engine/human/)."""
