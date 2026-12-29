@@ -13,6 +13,7 @@ All programs that record together share the file with the running stack ID (curr
 - While one of them records, nothing at all is read from any of them: they record together, and their disks are for the raw data. Record tells it
   when it is pressed, before the first image is taken.
 - Files are only read, through the shared folders of Windows. pyRIS shares no folder itself: one that is not shared is told, see words().
+- What was entered on this computer about the save folder of another one (shared.enter_saves) counts in place of what that one tells, at once.
 - Everything that asks a disk or a server is done in threads of its own. All calls return at once.
 - Programs with simulated devices neither tell nor look: they must not be mixed up with the recordings of the lab.
 """
@@ -26,11 +27,12 @@ import socket
 import sys
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path, PureWindowsPath
 
-from . import helpers
+from . import helpers, shared
 from .config import resolve_path, rig_name
+from .files import recording_folders
 from .savefile import read_bytes, write_bytes
 
 LOOK_S = 0.2
@@ -101,17 +103,122 @@ class Place:
     records: bool  # the details of the recordings, and not their raw data
 
 
+def as_entered(places, entered: dict, computer: str) -> list[Place]:
+    """entered: setup -> its save folder as this computer reaches it. The folders in it are found there too, such as that of the details. A setup that has
+    not told anything has this one folder."""
+    out, first = [], {}
+    for p in places:
+        base = first.setdefault((p.computer, p.setup), PureWindowsPath(p.local))
+        there = PureWindowsPath(p.local)
+        if p.setup in entered and p.computer != computer and there.is_relative_to(base):
+            p = replace(p, path=str(Path(entered[p.setup], *there.relative_to(base).parts)))
+        out.append(p)
+    told = {p.setup for p in places}
+    return out + [Place(setup, setup, "", folder, False) for setup, folder in entered.items() if setup not in told]
+
+
+def common_folder(cfg: dict) -> Path | None:
+    """Where the programs of a setup say it."""
+    name = str(cfg.get("current_stack_id_file") or "").strip()
+    file = resolve_path(cfg, name) if name else None
+    return file.with_name(f"{file.stem}_computers") if file else None
+
+
+def team(cfg: dict) -> dict:
+    """setup -> what it is called, of the other machines that record together with this one, as the rig files say it."""
+    from .. import rigs
+    try:
+        where, setups = shared.of(cfg), rigs.setups()
+    except (OSError, ValueError):  # a wrong rig file: the start window says so
+        return {}
+    setup, own = setups.get(where.main) if where else None, {rig_name(cfg), rig_name(cfg).split(" ")[0]}
+    return {m.opens: m.words for m in (setup.machines if setup else ()) if m.opens not in own}
+
+
+# ------------------------------------------------------------------ for the window in which their folders are entered
+@dataclass(frozen=True)
+class Other:
+    """Another program of the setup, for the user."""
+    setup: str
+    words: str  # Aux, or its name
+    computer: str = ""  # empty: not known
+    local: str = ""  # its save folder as it is called there. Empty: it has not told it yet
+    network: str = ""  # the same from outside, as that computer says. Empty: it is not shared
+    records: bool = False  # it records now
+
+    @property
+    def example(self) -> str:
+        """How its folder is most likely called here."""
+        return self.network or f"\\\\{self.computer or 'computer'}\\{PureWindowsPath(self.local).name or 'shared folder'}"
+
+
+def others(cfg: dict) -> list[Other]:
+    """Asks a server: in a thread."""
+    from .. import rigs
+    here, own, told = socket.gethostname().lower(), rig_name(cfg), {}
+    folder = common_folder(cfg)
+    try:
+        files = sorted(((e.stat().st_mtime, e.path) for e in os.scandir(folder) if e.name.endswith(".json")) if folder else ())
+    except OSError:  # nobody has said anything yet, or the server is away
+        files = []
+    for when, file in files:  # the newest last: it counts
+        if time.time() - when > KEEP_DAYS * 86400:
+            continue
+        try:
+            said = json.loads(read_bytes(file).decode("utf-8"))
+            raw = next((f for f in said["folders"] if not f["records"]), {"local": "", "network": ""})
+            told[str(said["setup"])] = str(said["computer"]), str(raw["local"]), str(raw["network"]), bool(said["recording"]) and abs(time.time() - when) < 60
+        except (OSError, ValueError, KeyError, TypeError):  # being written
+            continue
+    names, out = team(cfg), []
+    for setup in dict.fromkeys((*names, *told)):
+        computers = [told[setup][0]] if setup in told else list(rigs.computers_of(setup))
+        if setup != own and here not in [c.lower() for c in computers]:
+            out.append(Other(setup, names.get(setup, setup), computers[0].upper() if computers else "", *told.get(setup, ("", "", "", False))[1:]))
+    return out
+
+
+def wrong(cfg: dict, other: Other, folder: str) -> str:
+    """Why this cannot be its save folder. Empty: it can."""
+    path = PureWindowsPath(folder)
+    if not (path.is_absolute() or Path(folder).is_absolute()):
+        return f"Enter the whole path, for example {other.example}"
+    own = [PureWindowsPath(f) for f in recording_folders(cfg)] if str(cfg.get("save_folder") or "").strip() else []
+    if path in own or other.local and path == PureWindowsPath(other.local) and not path.drive.startswith("\\\\"):
+        return f"{folder} is a folder on this computer. Enter it as this computer reaches the other one, for example {other.example}"
+    return ""
+
+
+def state(other: Other, entered: str = "") -> tuple[str, str]:
+    """(status kind, words) of its save folder. Asks that computer, unless it records: in a thread."""
+    path = entered or other.network
+    if not path:
+        return ("warning", f"{other.local} is not shared there. Share it in Windows on that computer, to read only is enough. If it is shared already, "
+                "enter its path here.") if other.local else ("idle", "Has not said yet where it saves. Start pyRIS there once, or enter its save folder here.")
+    if other.records:
+        return "idle", "It records now, so its folder is not looked at"
+    try:
+        with os.scandir(path) as entries:
+            next(entries, None)
+    except OSError:
+        return "error", f"{path} cannot be reached. Is the computer on, is the folder shared, and may your Windows user read it?"
+    if not other.local:
+        return "ok", f"{path} can be read. That computer has not said anything itself yet, so its files are read also while it records."
+    return "ok", f"{path} can be read" if entered else f"Found by itself: {path}"
+
+
 class Linked:
     def __init__(self, cfg: dict, simulated: bool = False):
-        name = str(cfg.get("current_stack_id_file") or "").strip()
-        file = resolve_path(cfg, name) if name and not simulated else None
-        self.folder = file.with_name(f"{file.stem}_computers") if file else None
+        self.folder = None if simulated else common_folder(cfg)
         self.computer = socket.gethostname()
         self._file = re.sub(r"[^\w-]+", "-", self.computer) + "_" + re.sub(r"[^\w-]+", "-", rig_name(cfg)) + ".json"
         self._setup = rig_name(cfg)
         self._own: tuple = ()
         self._told, self._told_at, self._count = None, 0.0, 0
-        self._places: list[Place] = []
+        self.cfg, self._team = cfg, None  # the other machines of the setup, once they are asked for
+        self._said: list[Place] = []  # as the others tell it
+        self._places: list[Place] = []  # with what was entered here
+        self._away = False  # the common folder could not be read
         self._counts: dict[str, tuple] = {}  # file: (count, when it was new, says that it records, computer)
         self._news, self._wanted = float("-inf"), time.monotonic()  # the first look is at the start
         self._answers: dict[str, tuple[bool, float]] = {}  # folder: it can be read, when it was tried
@@ -161,6 +268,8 @@ class Linked:
         far = [p for p in self._places if p.computer != self.computer]
         if not far:
             return "", "", ""
+        if self._away and time.monotonic() - self._news > UNSURE_S:
+            return "warning", "Nothing is read", f"{self.folder.parent} cannot be reached, so nobody knows whether the other computers record."
         lines, computers, recording = [], list(dict.fromkeys(p.computer for p in far)), self._recording_ones()
         good = [c for c in computers if any(p.computer == c and self._answers.get(p.path, (False,))[0] for p in far)]
         bad = False
@@ -203,6 +312,7 @@ class Linked:
                 if not here and time.monotonic() - self._wanted < WANTED_S:
                     self._look()
             except (OSError, ValueError):  # the server is away: the recordings do not depend on it
+                self._away = True
                 if last:
                     return
 
@@ -218,9 +328,16 @@ class Linked:
                                                           "count": f"{os.getpid()}-{self._count}"}, indent=1).encode())
         self._told, self._told_at = says, now
 
+    def _entered(self, said) -> dict:
+        """Only of this setup: the same pyRIS folder can have others."""
+        if self._team is None:
+            self._team = set(team(self.cfg))
+        return {s: f for s, f in shared.saves().items() if s in self._team or any(p.setup == s for p in said)}
+
     def _look(self) -> None:
         places, counts, now = [], {}, time.monotonic()
         if not self.folder.is_dir():
+            self._places = as_entered(self._said, self._entered(self._said), self.computer)
             raise FileNotFoundError(self.folder)
         for e in sorted(os.scandir(self.folder), key=lambda e: e.name):
             if not e.name.endswith(".json") or e.name == self._file or time.time() - e.stat().st_mtime > KEEP_DAYS * 86400:
@@ -236,8 +353,9 @@ class Linked:
             except (OSError, ValueError, KeyError, TypeError):
                 if e.name in self._counts:  # being written, or gone: what it said last
                     counts[e.name] = self._counts[e.name]
-                    places += [p for p in self._places if f"{re.sub(r'[^\w-]+', '-', p.computer)}_{re.sub(r'[^\w-]+', '-', p.setup)}.json" == e.name]
-        self._counts, self._places, self._news = counts, places, time.monotonic()
+                    places += [p for p in self._said if f"{re.sub(r'[^\w-]+', '-', p.computer)}_{re.sub(r'[^\w-]+', '-', p.setup)}.json" == e.name]
+        self._said, places = places, as_entered(places, self._entered(places), self.computer)
+        self._counts, self._places, self._news, self._away = counts, places, time.monotonic(), False
         busy = self._recording_ones()
         for p in places:
             if p.path and not busy - {self.computer} and p.path not in self._trying and now - self._answers.get(p.path, (False, float("-inf")))[1] > AGAIN_S:

@@ -171,6 +171,9 @@ machine has which modules. An Aux computer is told only where this folder is, an
 - What is entered is kept on that computer, in `rigs/shared_folders.yaml`, which git ignores. For all Aux computers of a Main it can be in the private settings of the Main,
   `rig: {shared_folder: ...}`.
 - The save folders are shared separately, to read only is enough: the *Data viewer* then shows the recordings of all machines.
+  Below the shared folder, *Settings, Main and Aux* lists the save folder of each other machine and whether it can be read, also on a setup that got all its paths from the
+  private settings. If one is not found by itself, [enter it there](files.md#recordings-on-the-linked-computers).
+- If the private settings name the file with the running stack ID (`current_stack_id_file`), stack ID and save folders go that way, and the shared folder is not needed for them.
 - The lab's stack IDs come from the NAS (`stack_id_folder`), and only the Main needs that folder.
 
 ## Private settings

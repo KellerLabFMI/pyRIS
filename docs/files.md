@@ -110,7 +110,10 @@ entered yourself in Settings are read in both cases.
 the details of the recordings (events, ROIs, frame lists) share the folder for the details too. Folders on a file server need nothing.
 
 - The line beside the box says which computers are read, and what is wrong: a folder that is not shared, or a computer that does not answer. Hold the mouse over it for details.
-- pyRIS must have been started once on the other computer since this version. Later it can be closed there; the computer has to be on.
+- **To see or enter where the others save:** the folder button at the end of that line, or *Settings, Main and Aux*, on every computer of the setup and at any time. Each
+  other computer has a row with its save folder and whether it can be read. Leave the field empty if it is found by itself. Otherwise enter the folder as this computer reaches it, such as
+  `\\computer\share`, not as it is called there (`D:\...`). This counts at once and is kept on this computer. Folders inside it, such as the one for the details, are found with it.
+- Unless you enter its folder, pyRIS must have been started once on the other computer since this version. Later it can be closed there; the computer has to be on.
 - **A recording comes first:** while one of the linked computers records, nothing is read from any of them: no images, no signals, no lists. The line beside the box says so, and a recording that
   is opened then waits. *Record* tells it to the others as soon as it is pressed. What is being read at that moment ends within a few tenths of a second.
 - Files on the other computer are only read, never changed.
