@@ -1231,7 +1231,7 @@ def auxrec(shots: Path) -> None:
         pump(3)
         w.grab().save(str(shots / "aux_cameras.png"))
         w.show_page("VR")
-        until(lambda: w.vr.display is not None and w.vr.ball is not None and w.vr.ball.rec_btn.isEnabled() and w.vr.display.rec_btn.isEnabled(), "the virtual reality", 60)
+        until(lambda: w.vr.display is not None and w.vr.ball is not None and w.vr.ball.rec_btn.isEnabled() and w.vr.display.rec_btn.isEnabled() and w.vr.feedback_btn.isEnabled(), "the virtual reality", 60)
         w.vr.feedback_btn.click()
         pump(6)
         w.grab().save(str(shots / "aux_vr.png"))
