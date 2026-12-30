@@ -1,1 +1,1 @@
-@(uv run --script "%~dp0tools\launch.py" %* || pause) & exit /b
+@setlocal & set "PATH=%PATH%;%USERPROFILE%\.local\bin;%USERPROFILE%\.cargo\bin;%LOCALAPPDATA%\Microsoft\WinGet\Links;%ProgramFiles%\WinGet\Links" & (where /q uv || (echo pyRIS cannot start: uv was not found for this Windows account. If pyRIS was installed with another account of this computer, sign in with that one. Otherwise see README.md & pause & exit /b 1)) & (uv run --script "%~dp0tools\launch.py" %* || pause) & exit /b

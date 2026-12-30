@@ -134,6 +134,30 @@ def test_no_network(pc):
     assert kind == "warning" and "pyRIS was not updated" in words and "lab-config was not updated" in words and pc.first[:7] in words
 
 
+def test_without_git(pc, monkeypatch):
+    monkeypatch.setattr(launch, "find_git", lambda: None)
+    kind, words = launch.update()
+    assert kind == "warning" and "Git was not found" in words and "in use" not in words
+    monkeypatch.setattr(launch.helpers, "recording", lambda: True)
+    monkeypatch.setenv("PATH", "")
+    assert launch.update()[1].endswith("Version in use: not known.")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Git for Windows")
+def test_git_is_found_without_path(pc, monkeypatch, tmp_path):
+    new, lab = commit(pc.server, code__py="2"), commit(pc.lab_server, a__txt="2")
+    with monkeypatch.context() as m:
+        m.setenv("PATH", str(Path(os.environ["SystemRoot"]) / "System32"))
+        assert launch.shutil.which("git") is None and Path(launch.find_git()).is_file()
+        assert launch.update()[0] == "ok"
+        said = tmp_path / "ssh.txt"
+        launch.git(pc.lab, "config", "core.sshCommand", f"ssh -E '{said.as_posix()}'")
+        with pytest.raises(launch.Failed):  # no such computer, but the ssh of Git has looked for it
+            launch.git(pc.lab, "fetch", "ssh://git@no-such-computer.invalid/a")
+        assert "no-such-computer" in said.read_text()
+    assert (pc.at(), pc.at(pc.lab)) == (new, lab)
+
+
 def test_only_lab_config_fails(pc):
     new = commit(pc.server, code__py="2")
     pc.lab_server.rename(pc.lab_server.with_name("lab-away"))
@@ -149,12 +173,39 @@ def test_changes_on_this_computer_stay(pc):
     assert (pc.root / "code.py").read_text() == "mine" and pc.at() == pc.first
 
 
-def test_own_commits_and_other_branches_stay(pc):
+def test_from_a_branch_of_github_back_to_the_usual_one(pc):
+    git(pc.server, "checkout", "-b", "trial")
+    tried = commit(pc.server, code__py="tried")
+    git(pc.server, "checkout", "master")
+    new, lab = commit(pc.server, other__py="2"), commit(pc.lab_server, a__txt="2")
+    git(pc.root, "fetch", "origin")
+    git(pc.root, "checkout", "--no-track", "-b", "my-trial", "origin/trial")
+    git(pc.lab, "checkout", "-b", "old")
+    pc.fails = True
+    assert "no network" in launch.update()[1] and pc.at() == tried and git(pc.root, "rev-parse", "--abbrev-ref", "HEAD") == "my-trial"
+    pc.fails = False
+    kind, words = launch.update()
+    assert kind == "ok" and "It was on the branch my-trial" in words
+    assert (pc.at(), pc.at(pc.lab)) == (new, lab) and git(pc.root, "rev-parse", "--abbrev-ref", "HEAD") == "master"
+    assert git(pc.root, "rev-parse", "my-trial") == tried  # it can be looked at again
+    git(pc.root, "pull", "--ff-only")
+    assert launch.update()[1].startswith("pyRIS is up to date") and "branch" not in launch.update()[1]
+
+
+def test_a_branch_without_anything_new(pc):
+    git(pc.root, "checkout", "-b", "trial")
+    kind, words = launch.update()
+    assert kind == "ok" and "branch trial" in words and pc.at() == pc.first and git(pc.root, "rev-parse", "--abbrev-ref", "HEAD") == "master"
+
+
+def test_own_commits_stay(pc):
     commit(pc.server, code__py="2")
     own = commit(pc.root, other__py="mine")
     assert "only on this computer" in launch.update()[1] and pc.at() == own
     git(pc.root, "checkout", "-b", "trial")
-    assert "branch trial" in launch.update()[1] and pc.at() == own
+    assert "branch trial, with commits" in launch.update()[1] and pc.at() == own
+    git(pc.root, "checkout", "-b", "from-github", "origin/master")
+    assert "commits in its master" in launch.update()[1] and git(pc.root, "rev-parse", "--abbrev-ref", "HEAD") == "from-github"
     git(pc.root, "checkout", "--detach", pc.first)
     assert "a certain version was chosen" in launch.update()[1] and pc.at() == pc.first
     assert not pc.synced
@@ -183,6 +234,26 @@ def test_not_while_pyris_is_open(pc):
 def test_the_file_to_double_click_may_be_changed_while_it_runs():
     text = (ROOT / "pyRIS.bat").read_text(encoding="ascii").strip()
     assert "\n" not in text and text.endswith("& exit /b") and "tools\\launch.py" in text
+
+
+@pytest.mark.skipif(os.name != "nt", reason="a .bat file")
+def test_uv_is_found_without_path(tmp_path):
+    import shutil
+    folder, home = tmp_path / "with a space", tmp_path / "home"
+    (folder / "tools").mkdir(parents=True)
+    shutil.copy(ROOT / "pyRIS.bat", folder)
+    (folder / "tools" / "launch.py").write_text("import sys; print('started with', sys.argv[1:])")
+    system = Path(os.environ["SystemRoot"]) / "System32"
+    env = {**os.environ, "PATH": f"{system};{tmp_path} (x86)", "USERPROFILE": str(home), "LOCALAPPDATA": str(home), "UV_PYTHON": sys.executable}
+
+    def start():
+        return subprocess.run([str(system / "cmd.exe"), "/c", str(folder / "pyRIS.bat"), "--rig", "x"], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    p = start()
+    assert "uv was not found" in p.stdout and "started" not in p.stdout
+    (home / ".local" / "bin").mkdir(parents=True)
+    shutil.copy(os.environ.get("UV") or shutil.which("uv"), home / ".local" / "bin" / "uv.exe")
+    p = start()
+    assert p.returncode == 0 and "started with ['--rig', 'x']" in p.stdout, p.stdout + p.stderr
 
 
 def test_the_lab_decides(pc):
@@ -234,6 +305,18 @@ def test_pyris_starts_whatever_happens(pc, monkeypatch):
     assert launch.SAID == updated.SAID and updated.state() == ("warning", "pyRIS was not updated: something odd.")
     launch.main(["--no-update"])
     assert launch.SAID not in started[1][1]
+
+
+def test_installed_with_another_windows_account(pc, monkeypatch, capsys):
+    commit(pc.server, code__py="2")
+    launch.python().parent.mkdir(parents=True, exist_ok=True)
+    launch.python().touch()
+    monkeypatch.setattr(launch.subprocess, "call", lambda *_, **__: 0)
+    cfg = pc.root / ".venv" / "pyvenv.cfg"
+    cfg.write_text(f"home = {pc.root / 'not-to-be-reached'}\nversion_info = 3.12\n")
+    assert launch.main([]) == 1 and "not-to-be-reached" in capsys.readouterr().out and not pc.synced and pc.at() == pc.first
+    cfg.write_text(f"home = {pc.root}\n")
+    assert launch.main([]) == 0
 
 
 def test_what_the_start_window_shows(monkeypatch, tmp_path):

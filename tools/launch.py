@@ -8,10 +8,11 @@
     pyRIS.bat --no-update       only starts
 
 pyRIS.bat has a single line, because Windows goes on reading a .bat file while it runs, and the update may have changed it by then.
+It also looks for uv where its installers put it, because Windows does not always name that folder in PATH, and says so if there is none.
 
 pyRIS starts in any case. Without a network, or if anything goes wrong here, it is the installed version, and the start window says why. Nothing is updated while
-a pyRIS is open or something is recorded on this computer, and nothing that was changed by hand is touched: only a clone on master (or main) without changes
-is moved, and only forward. If the packages of the new version cannot be installed, the version before is put back.
+a pyRIS is open or something is recorded on this computer, and nothing that was changed by hand is touched: only a clone without changes
+is moved, and only forward. One that is on another branch, from a test for example, goes back to master; the branch stays in it. To start a branch: --no-update. If the packages of the new version cannot be installed, the version before is put back.
 
 The packages are installed with the extras (pyproject.toml) that this computer has already. A lab chooses in its lab-config whether the update is made
 always, after a question or never: update_at_start in rigs/lab.yaml.
@@ -78,6 +79,25 @@ def run(command, folder: Path, seconds: float, env: dict | None = None, show: bo
     return said
 
 
+def find_git() -> str | None:
+    """Also if Windows does not name it in PATH: Git for Windows was installed that way, or so recently that running programs do not know it yet."""
+    found = shutil.which("git")
+    if found or not WINDOWS:
+        return found
+    import winreg
+    folders = []
+    for where in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        try:
+            with winreg.OpenKey(where, r"SOFTWARE\GitForWindows") as key:  # written by its installer
+                folders.append(winreg.QueryValueEx(key, "InstallPath")[0])
+        except OSError:
+            pass
+    folders += [Path(os.environ[name], *more) for name, *more in (("ProgramFiles", "Git"), ("ProgramFiles(x86)", "Git"), ("LOCALAPPDATA", "Programs", "Git"))
+                if os.environ.get(name)]
+    # the one in cmd, because it also finds the ssh that comes with Git, which lab-config needs
+    return next((str(file) for file in (Path(folder, "cmd", "git.exe") for folder in folders) if file.is_file()), None)
+
+
 def git(folder: Path, *what, seconds: float = GIT_S) -> str:
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "LC_ALL": "C"}  # nobody is asked for a password
     if "GIT_SSH_COMMAND" not in env and "GIT_SSH" not in env and what[0] == "fetch":
@@ -86,7 +106,7 @@ def git(folder: Path, *what, seconds: float = GIT_S) -> str:
         except Failed:
             ssh = "ssh"
         env["GIT_SSH_COMMAND"] = f"{ssh} -o BatchMode=yes -o ConnectTimeout=10"
-    return run([shutil.which("git") or "git", *QUIET, *what], folder, seconds, env)
+    return run([find_git() or "git", *QUIET, *what], folder, seconds, env)
 
 
 def sync(extras, offline: bool = False) -> None:
@@ -98,6 +118,16 @@ def sync(extras, offline: bool = False) -> None:
 # ------------------------------------------------------------------ this computer
 def python() -> Path:
     return ROOT / ".venv" / ("Scripts/python.exe" if WINDOWS else "bin/python")
+
+
+def of_another_account() -> str:
+    """The folder of the Python that .venv uses, if this account cannot reach it: uv keeps it in the profile of the account that installed pyRIS. uv would then
+    build .venv anew, with a Python that the first account cannot reach."""
+    try:
+        home = re.search(r"^home\s*=\s*(.+)$", (ROOT / ".venv" / "pyvenv.cfg").read_text(encoding="utf-8"), re.MULTILINE)
+    except (OSError, UnicodeDecodeError):
+        return ""
+    return home[1].strip() if home and not os.path.isdir(home[1].strip()) else ""
 
 
 def packages_folder() -> Path | None:
@@ -162,9 +192,8 @@ def fetch(folder: Path) -> str:
     """Get what is new, without using it yet. The commit that is the newest."""
     if git(folder, "status", "--porcelain", "--untracked-files=no"):
         raise Failed("files in it were changed on this computer")
-    branch = git(folder, "rev-parse", "--abbrev-ref", "HEAD")
-    if branch not in BRANCHES:
-        raise Failed("a certain version was chosen on this computer" if branch == "HEAD" else f"it is on the branch {branch}")
+    if git(folder, "rev-parse", "--abbrev-ref", "HEAD") == "HEAD":
+        raise Failed("a certain version was chosen on this computer")
     git(folder, "fetch", "--quiet", "--no-tags", "origin", "HEAD", seconds=FETCH_S)  # the usual branch there, whatever it is called
     return git(folder, "rev-parse", "FETCH_HEAD")
 
@@ -173,7 +202,21 @@ def is_new(folder: Path, newest: str) -> int:
     return int(git(folder, "rev-list", "--count", f"HEAD..{newest}"))
 
 
+def other_branch(folder: Path) -> str:
+    """The branch that the clone is on, or an empty text if it is the usual one."""
+    branch = git(folder, "rev-parse", "--abbrev-ref", "HEAD")
+    return "" if branch in BRANCHES else branch
+
+
 def forward(folder: Path, newest: str) -> None:
+    if branch := other_branch(folder):
+        if int(git(folder, "rev-list", "--count", "HEAD", "--not", "--remotes", newest)):
+            raise Failed(f"it is on the branch {branch}, with commits that are only on this computer")
+        usual = next((b for b in BRANCHES if git(folder, "branch", "--list", b)), BRANCHES[0])
+        if git(folder, "branch", "--list", usual) and int(git(folder, "rev-list", "--count", usual, "--not", newest)):
+            raise Failed(f"there are commits in its {usual} that are only on this computer")
+        git(folder, "checkout", "--quiet", "--no-track", "-B", usual, newest)
+        return
     try:
         git(folder, "merge", "--ff-only", "--quiet", newest)
     except Failed as error:
@@ -184,7 +227,7 @@ def version() -> str:
     try:
         return git(ROOT, "log", "-1", "--format=%cd (%h)", "--date=format-local:%d %B %Y, %H:%M")
     except Failed:
-        return ""
+        return "not known"
 
 
 def _unfinished() -> Path:
@@ -194,12 +237,12 @@ def _unfinished() -> Path:
 
 def update_pyris(newest: str) -> bool:
     """To this commit, with its packages. True: something is new. Failed: all is as it was."""
-    note = _unfinished()
+    note, branch = _unfinished(), other_branch(ROOT)
     try:
         kept = set(json.loads(note.read_text(encoding="utf-8")))
     except (OSError, ValueError, TypeError):
         kept = None
-    if not is_new(ROOT, newest) and kept is None:
+    if not is_new(ROOT, newest) and not branch and kept is None:
         return False
     before, there = git(ROOT, "rev-parse", "HEAD"), installed()
     old = extras(there) | (kept or set())
@@ -213,7 +256,7 @@ def update_pyris(newest: str) -> bool:
     try:
         sync(old & set(names) | extras(there))  # the second: those that have another name now
     except (Failed, KeyboardInterrupt) as error:
-        git(ROOT, "reset", "--keep", before)
+        git(ROOT, *(("checkout", "--quiet", branch) if branch else ("reset", "--keep", before)))
         sync(old, offline=True)  # Failed: the note stays, and the next start tries again
         note.unlink()
         raise Failed(f"its packages could not be installed: {error or 'it was stopped'}") from None
@@ -225,34 +268,42 @@ def update(ask=input) -> tuple[str, str]:
     """(kind, words) for the start window."""
     how = way()
     if how == "never":
-        return "idle", f"pyRIS is not updated at the start (update_at_start in lab-config). Version of {version()}."
+        return "idle", f"pyRIS is not updated at the start (update_at_start in lab-config). Version in use: {version()}."
     if why := busy():
-        return "idle", f"No update now: {why}. Version of {version()}."
+        return "idle", f"No update now: {why}. Version in use: {version()}."
+    if not find_git():
+        return "warning", "pyRIS and lab-config were not updated: Git was not found on this computer. Is Git for Windows installed?"
     print("Looking for a new version of pyRIS and lab-config ...", flush=True)
-    problems, lab = [], lab_config()
+    problems, back, lab = [], "", lab_config()
     with ThreadPoolExecutor(2) as both:
         new = both.submit(fetch, ROOT)
         new_lab = both.submit(fetch, lab) if (lab / ".git").exists() else None
     if new_lab:
         try:
-            forward(lab, new_lab.result())
+            newest_lab, branch = new_lab.result(), other_branch(lab)
+            forward(lab, newest_lab)
+            if branch:
+                back += f"\nlab-config was on the branch {branch}, and is back on the usual one."
         except Failed as error:
             problems.append(f"lab-config was not updated: {error}.")
     done = False
     try:
         newest = new.result()
-        n = is_new(ROOT, newest)
-        if n and how == "ask" and not _yes(ask, f"There is a new version of pyRIS ({n} changes). Update now? [Y/n] "):
-            problems.append("There is a new version of pyRIS, which was not wanted now.")
+        n, branch = is_new(ROOT, newest), other_branch(ROOT)
+        on = f"pyRIS is on the branch {branch}. " if branch else ""
+        if (n or branch) and how == "ask" and not _yes(ask, f"{on}There is a new version of pyRIS ({n} changes). Update now? [Y/n] "):
+            problems.append(f"{on}There is a new version of pyRIS, which was not wanted now.")
         else:
-            if n:
+            if n or branch:
                 print("Updating pyRIS ...", flush=True)
             done = update_pyris(newest)
+            if branch:
+                back = f"\nIt was on the branch {branch}, and is back on the usual one." + back
     except Failed as error:
         problems.append(f"pyRIS was not updated: {error}.")
     if problems:
-        return "warning", "\n".join([*problems, f"Version in use: {version()}."])
-    return "ok", f"pyRIS {'was updated' if done else 'is up to date'}: version of {version()}."
+        return "warning", "\n".join([*problems, f"Version in use: {version()}."]) + back
+    return "ok", f"pyRIS {'was updated' if done else 'is up to date'}: version of {version()}.{back}"
 
 
 def _yes(ask, question: str) -> bool:
@@ -320,6 +371,10 @@ def main(given) -> int:
         return desktop_icon(given)
     if not python().is_file():
         print("The packages of pyRIS are not installed yet: uv sync, with the extras for this setup (README.md).")
+        return 1
+    if folder := of_another_account():
+        print(f"pyRIS cannot start with this Windows account: the Python that it was installed with cannot be reached ({folder}).\n"
+              "Sign in with the account that pyRIS was installed with. Do not run uv sync here: pyRIS would then stop working for that account.")
         return 1
     env = {k: v for k, v in os.environ.items() if k not in (SAID, "VIRTUAL_ENV")}
     if "--no-update" in given:

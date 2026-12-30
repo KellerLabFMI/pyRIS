@@ -102,7 +102,9 @@ uv run pytest                              # tests
 which version runs. `pyRIS.bat --desktop-icon`, typed once, puts an icon for it on the desktop.
 
 - pyRIS always starts. Without a network, or if the update fails, it is the installed version, and the start window says why.
-- Nothing is updated while another pyRIS is open or something is recorded on this computer, if files of the clone were changed by hand, or if it is on another branch than `master`.
+- Nothing is updated while another pyRIS is open or something is recorded on this computer, if files of the clone were changed by hand, or if it has commits that are only on this computer.
+- A clone that is on another branch, from a test for example, goes back to `master`, and the start window says so. The branch stays in the clone. To start pyRIS from a branch:
+  `git checkout <branch>`, `uv sync` with the extras of the setup, then `pyRIS.bat --no-update`.
 - If the packages of the new version cannot be installed, the version before is put back.
 - `update_at_start` in the lab's `pyris/rigs/lab.yaml` can be `always` (usual), `ask` or `never`. Once without an update: `pyRIS.bat --no-update`.
 - For a certain setup, name it when the icon is made: `pyRIS.bat --desktop-icon --rig rig2-2p`.
