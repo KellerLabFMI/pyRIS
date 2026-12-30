@@ -169,7 +169,7 @@ def test_preview_never_disturbs_the_reader():
 
     c, waiting = Count(), [50]
     f = PreviewFeeder([c], waiting=lambda: waiting[0], max_rate_hz=10)
-    f.HOLD_S, f.RECOVER_S = 0.1, 0.1
+    f.HOLD_S = f.LONGEST_HOLD_S = f.RECOVER_S = 0.1
     f.offer(0, None, 1, 1)
     time.sleep(0.05)
     assert c.n == 0 and f.rate_now() == 0 and f.rate == 5  # the recording is behind: skipped, then slower
@@ -185,6 +185,30 @@ def test_preview_never_disturbs_the_reader():
         f.offer(0, None, 4, 4)
         time.sleep(0.01)
     assert f.rate == 10 and c.n > 0  # back to the full rate
+    f.close()
+
+
+def test_the_live_view_of_a_camera_pauses_only_while_frames_really_wait(monkeypatch):
+    from pyris.engine import workers
+    now, unwritten, unread = [100.0], [0], [0]
+    monkeypatch.setattr(workers.time, "perf_counter", lambda: now[0])
+    f = workers.PreviewFeeder([], waiting=lambda: unwritten[0], unread=lambda: unread[0], fps=100.0)
+    f._last, f._slots = [0.0], [None]
+
+    def offer(written_late=0, read_late=0, after=0.2):
+        now[0] += after
+        unwritten[0], unread[0], f._slots[0] = written_late, read_late, None
+        f.offer(0, None, 1, 1)
+        return f._slots[0] is not None
+    assert offer() and offer(30) and not f.slowed  # 0.3 s of frames: a hiccup of the disk
+    assert not offer(60) and f.slowed == 1 and f.rate_now() == 0 and not offer(0, after=0.4) and offer(0)
+    assert not offer(0, 7) and f.slowed == 2  # in the camera there is less room
+    assert not offer(0, after=0.9) and offer(0)  # again so soon: twice as long
+    for _ in range(5):
+        offer(60, after=1)
+        offer(0, after=6)
+    assert f._hold_s == f.LONGEST_HOLD_S and offer(0, after=60)
+    assert not offer(60, after=60) and f._hold_s == f.HOLD_S  # a long time later: short again
     f.close()
 
 

@@ -7,6 +7,7 @@ saved locations on the right. Then data viewer, stimulation, Optics, PSF, Record
 from __future__ import annotations
 
 import time
+from collections import deque
 
 import numpy as np
 import pyqtgraph as pg
@@ -142,6 +143,8 @@ class TwoPhotonWindow(BaseWindow):
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
     LOST_TEXT = ("A blank frame is in the place of each, so all others keep their time. The _frames.csv files in {folder} "
                  "say which ones.")
+    # a pause between two updates (usually 0.03 s) that counts as late; LATE of them within WITHIN_S mean that the window cannot keep up; see _traces_may
+    BEHIND_S, LATE, WITHIN_S, TRACES_AT_LEAST_S = 0.15, 3, 1.0, 2.0
     LIVE_TIP = "Live view: the scanner runs and the shutter opens; nothing is saved"
 
     def __init__(self, engine):
@@ -154,6 +157,8 @@ class TwoPhotonWindow(BaseWindow):
         self._scan = self._plan = None
         self._rec_t0 = None
         self._rec_base = "Recording"
+        self._ticked = self._traces_t = 0.0  # the last update of the window, and the last drawing of the traces
+        self._late = deque([0.0] * self.LATE, self.LATE)  # the last updates that came late
         self._files_done = 0
         self._slow_t = self._trace_t = 0.0
 
@@ -946,10 +951,17 @@ class TwoPhotonWindow(BaseWindow):
         self.acq.duration.setValue(seconds)
         self.acq.types["time"].click()
 
+    def _traces_may(self, now: float) -> bool:
+        """The traces are drawn after the images. While the window cannot keep up, only now and then. A single late update, as at the start of a scan, is no reason."""
+        return now - self._late[0] > self.WITHIN_S or now - self._traces_t > self.TRACES_AT_LEAST_S
+
     def _tick(self):
         before = self.engine.state
         self.engine.poll()
         state, now = self.engine.state, time.time()
+        if now - self._ticked > self.BEHIND_S:
+            self._late.append(now)
+        self._ticked = now
         running = (self.engine.job or {}).get("scan")
         self.live_view.limit_images()
         self.finished.look()
@@ -982,7 +994,8 @@ class TwoPhotonWindow(BaseWindow):
                     panel.update_values()
         if now - self._trace_t > 0.2:
             self._trace_t = now
-            if state != "recording" or self.live_view.due("traces"):
+            if self._traces_may(now) and (state != "recording" or self.live_view.due("traces")):
+                self._traces_t = now
                 self.traces.draw(self.rois.kind.currentData(), [p.live is not None for p in self.panels])
             self.live_view.instead(state == "recording", self.done_share(), self.counter.text())
             for w in (self.laser, self.scan_box, self.phase, self.flicker, self.acq, self.stage, self.locations, self.tour):
@@ -1067,13 +1080,13 @@ class TwoPhotonWindow(BaseWindow):
     def _recording_ended(self):
         r = self.engine.last_result or {}
         files, problems, lost = r.get("files") or [self._rec_base], r.get("problems") or [], int(r.get("lost", 0))
-        self._rec_base = files[0] + (f" to {files[-1]}" if len(files) > 1 else "")
+        self._rec_base = files[-1]
         frames, planned = int(r.get("frames", 0)), int(r.get("frames_planned", 0))
         self.progress.setValue(min(frames, self.progress.maximum()))
         self.f_frames.setText(f"{frames:,} / {planned:,}")
         self.f_queue.setText("0 frames")
         self.f_dropped.setText(f"{lost:,} frames")
-        self._show_name(self._rec_base, files)
+        self._show_name(self._rec_base, files[-1:])
         images = any(d["channels"] for d in self.engine.recordings[-1:])
         self.counter.setText(f"{frames:,} of {planned:,} frames {'saved' if images else 'scanned, no images'}")
         self.session.refresh()

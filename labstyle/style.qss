@@ -146,11 +146,13 @@ QListWidget[kind="sidelist"] {
     padding: ${gap}px; outline: none;
 }
 QListWidget[kind="sidelist"]::item {
-    color: $text_secondary; padding: 7px 10px;
-    border-left: 3px solid transparent; border-radius: ${radius}px;
+    color: $text_secondary; padding: 6px 9px 6px 10px;
+    border: 1px solid transparent; border-left: 3px solid transparent; border-radius: ${radius}px;
 }
+QListWidget[kind="sidelist"]::item:hover { border: 1px solid $border; padding-left: 12px; }
+QListWidget[kind="sidelist"]::item:disabled { border: 1px solid transparent; padding-left: 12px; }
 QListWidget[kind="sidelist"]::item:selected {
-    color: $text; background-color: $control; border-left: 3px solid $accent;
+    color: $text; background-color: $control; border: 1px solid transparent; border-left: 3px solid $accent; padding-left: 10px;
 }
 
 /* ---------- tables ---------- */

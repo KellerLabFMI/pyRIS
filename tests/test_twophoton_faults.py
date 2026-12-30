@@ -343,7 +343,7 @@ def test_the_screen_pauses_only_while_frames_really_wait(tmp_path, monkeypatch):
         return len(d._todo) == 1
     assert offer(round(0.2 * plan.frame_rate_hz)) and not d.paused  # a hiccup of the disk
     assert not offer(late) and d.paused and not offer(0, 0.4) and offer(0, 0.2) and not d.paused
-    assert told[0]["unwritten"] == late and told[0]["seconds"] == pytest.approx(0.6)
+    assert told[0]["what"] == "images" and told[0]["unwritten"] == late and told[0]["seconds"] == pytest.approx(0.6)
     assert not offer(late, 1) and not offer(0, 0.9) and offer(0, 0.2)  # again so soon: twice as long
     for _ in range(5):
         offer(late, 1)
@@ -353,6 +353,41 @@ def test_the_screen_pauses_only_while_frames_really_wait(tmp_path, monkeypatch):
     offer(late, 1)
     d.close()
     assert len(told) == 9  # also the one that lasts until the end
+
+
+def test_the_traces_give_way_before_the_images(tmp_path, monkeypatch):
+    from pyris.engine.playback import Region
+    plan, now, told, shown = make_plan(make(tmp_path)), [100.0], [], []
+    monkeypatch.setattr(worker.time, "perf_counter", lambda: now[0])
+    wanted = types.SimpleNamespace(wanted=False, offer=lambda *a: None)
+    d = worker.Display(plan, [types.SimpleNamespace(put=lambda *a: shown.append(a[1]))] * plan.channels, was_paused=told.append, quick=wanted)
+    d.set({"regions": [Region("R1", "rect", 30, 30, width=10, height=10)], "key": 1})
+    frame, n = np.ones((plan.channels, *plan.shape), np.int16), [0]
+
+    def offer(unwritten=0, after=0.2, lag=0):
+        """(traces, images) that this frame gives."""
+        now[0] += after
+        d._todo.extend([None] * lag)
+        d.offer(n[0], frame, 0, unwritten)
+        todo = [x for x in d._todo if x is not None]
+        d._todo.clear()
+        shown.clear()
+        for x in todo:
+            d.frame(*x)
+        n[0] += 1
+        return sum(map(len, d.take_traces().values())), bool(shown)
+    some, many = round(0.3 * plan.frame_rate_hz), round(0.6 * plan.frame_rate_hz)
+    assert offer() == (1, True)
+    assert offer(some) == (0, True)  # the traces first
+    assert offer(many) == (0, False) and offer(0, 0.4) == (0, False)  # then the images
+    assert offer(0, 0.2) == (0, True) and offer(0, 1) == (1, True)  # and they come back in the other order
+    assert [t["what"] for t in told] == ["images", "traces"] and told[1]["unwritten"] == many
+    assert offer(lag=d.TRACES_LATE + 1) == (0, True) and offer(0, 1.1) == (1, True)  # this thread itself is late
+    read = []
+    wanted.wanted, wanted.offer = True, lambda key, came, row: read.append(row)
+    assert offer(some) == (0, True) and len(read) == 1  # a trigger waits for them
+    d.close()
+    assert len(told) == 4 and not d.paused
 
 
 # ---------------------------------------------------------------------- devices

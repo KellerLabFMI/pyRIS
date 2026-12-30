@@ -1,8 +1,8 @@
 # rig4-ephys: to do
 
-**Planned, not installed yet** (told on 26 December 2026): there is no patch clamp on rig 4 now, but this is the rig for it. It is entered on the Aux computer
-(rig4-2p-aux); which computer it will be on was not said, and can be changed: `machines` and `ephys` in `../rig4-2p/rig.yaml`, `ephys` in
-`../rig4-2p-aux/rig.yaml`. When it is installed, take `planned` out of `rig.yaml`.
+**Planned, not installed yet** (told on 26 December 2026): there is no patch clamp on rig 4 now, but this is the rig for it. Until then no computer of rig 4 shows
+the page (2026-12-29). When it is installed: enter `ephys: {rig4-ephys: aux}` (or `imaging`) in `../rig4-2p/rig.yaml` and `../rig4-2p-aux/rig.yaml`, add `ephys` to
+the modules of that computer under `machines` in the first, and take `planned` out of `rig.yaml`.
 
 The ephys page (`engine: ephys`) has only run with simulated devices. No LabVIEW program for patch clamp was in use on rig 4; the
 one of the repository is for rig 2, and is where the signals of this file come from.

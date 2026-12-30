@@ -17,8 +17,8 @@ refuses to guess: the device then stays "not found", with the missing setting in
       images or a few more at the end, and the galvo at rest in the second before the shutter opens
 - [ ] The first image of a file belongs to the first movement of the galvo in the auxiliary file: a flash of light that the images and the auxiliary recorder both see
 - [x] Resonant scanner: 12 kHz. The card test counted 12018 periods and 24038 lines per second (2026-12-23)
-- [ ] Imaging laser: a Mai Tai eHP DS (lab wiki). It is controlled by a laptop of its own, over remote desktop, so it is most likely on no COM port
-      of this PC. Then pyRIS cannot set it here (`imaging_laser.com_port`); to be decided
+- [x] Imaging laser: a Mai Tai eHP DS (lab wiki), controlled by a laptop of its own. Decided (2026-12-29): pyRIS does not control it. Its wavelength is
+      entered on the page Imaging (`hardware.imaging_laser: laser-by-hand`), and the panel shows the shutter of the microscope
 - [ ] Laser power: rotation stage with half-wave plate (`hardware.power: waveplate`) or Pockels cell (`pockels-cell`)
 - [ ] Opto laser: its answer to `*IDN?` has to contain 637 (`devices/obis-637.yaml`), and its TTL input has to be in use
 - [x] Opto laser: no scan head, it lights the whole field (2026-12-24)

@@ -224,7 +224,7 @@ class MainWindow(BaseWindow):
             self._build_calibration()
         else:
             self.pages.addWidget(QtWidgets.QWidget())  # an empty page keeps the numbers of the others
-            self.page_list.hide_page(self.PAGES[self.pages.count() - 1], True)
+            self.page_list.hide_page(self.PAGES[self.pages.count() - 1], True, "no opto")
         self.optics_place.built.connect(self._show_light)
         self.pages.addWidget(self.optics_place)
         self.session = SessionPage(engine)
@@ -1303,9 +1303,9 @@ class MainWindow(BaseWindow):
             r = self.engine.last_result or {}
             probs = r.get("problems")
             files = r.get("files") or [self._rec_base]
-            self._rec_base = files[0] + (f" to {files[-1]}" if len(files) > 1 else "")
+            self._rec_base = files[-1]
             self.recording = self._rec_base
-            self._show_name(self._rec_base, files)
+            self._show_name(self._rec_base, files[-1:])
             self._last_dropped = sum(int(c.get("lost", 0)) for c in (r.get("cameras") or {}).values())
             written = [int(c.get("written", 0)) for c in (r.get("channels") or {}).values()]
             if written:
