@@ -326,6 +326,7 @@ def test_window_compares_and_lays_the_reference_over(start, app):
         w.locations.table.selectRow(0)
         assert e.finder.file["place"] is origin and w.find.title.text() == "Find reference: Origin" and [r.name for r in e.regions] == ["mine"]
         assert e.position() == at and w.locations.selected() == 0
+        w.place.more.setChecked(True)
         wait(lambda: w.find.isVisible())
         bottom = w.locations.mapTo(w.right_scroll.viewport(), w.locations.rect().bottomLeft()).y()
         assert 0 < bottom <= w.right_scroll.viewport().height() and w.right_scroll.verticalScrollBar().value() == 0  # in view without scrolling
@@ -498,7 +499,7 @@ def test_places_saved_before_the_mouse_and_lists_of_iris(start, tmp_path):
     opened = e.mouse.read(e.mouse.look("TS_261020_007"), "tomasnow")
     assert opened.data is None and [p.name for p in opened.iris] == [path.name]
     e.mouse.use(opened)
-    with pytest.raises(RuntimeError, match="Settings"):
+    with pytest.raises(RuntimeError, match="Program settings"):
         e.mouse.read_iris(path)
     e.cfg["iris"].update(x="same", y="same", z="same")
     before = {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()}

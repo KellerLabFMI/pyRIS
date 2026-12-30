@@ -133,10 +133,11 @@ class PageList(QtWidgets.QFrame):
     opened = QtCore.Signal(int)  # number in PAGES of the page that was chosen
     ordered = QtCore.Signal(list)  # the order that the user has chosen, empty: the usual one
 
-    def __init__(self, pages, icons, names_shown: bool, order=()):
+    def __init__(self, pages, icons, names_shown: bool, order=(), titles=None):
+        """titles: of pages that this window calls by another name."""
         super().__init__()
         set_kind(self, "panel")
-        self.pages = tuple(pages)
+        self.pages, self.titles = tuple(pages), titles or {}
         self.wanted = in_order(self.pages, wanted=order)  # of all pages, as if none was locked
         self.list = _Pages()
         self.list.setAccessibleName("Pages")
@@ -147,9 +148,9 @@ class PageList(QtWidgets.QFrame):
         self._hidden: dict[str, set[str]] = {}  # page: why it is not in the list
         self.locked: dict[str, str] = {}  # page: why it cannot be opened
         for page in self.wanted:
-            item = self.items[page] = QtWidgets.QListWidgetItem(theme.page_icon(self.icons[page]), page_title(page))
+            item = self.items[page] = QtWidgets.QListWidgetItem(theme.page_icon(self.icons[page]), self.title(page))
             item.setData(QtCore.Qt.ItemDataRole.UserRole, page)
-            item.setData(QtCore.Qt.ItemDataRole.AccessibleTextRole, page_title(page))
+            item.setData(QtCore.Qt.ItemDataRole.AccessibleTextRole, self.title(page))
             self.list.addItem(item)
         self.room = QtWidgets.QListWidgetItem()  # between the pages and those at the lower border: no page
         self.room.setFlags(QtCore.Qt.ItemFlag.NoItemFlags)
@@ -198,6 +199,9 @@ class PageList(QtWidgets.QFrame):
         self.switched.emit(on)
 
     # ------------------------------------------------------------------ which page, and in which order
+    def title(self, page: str) -> str:
+        return self.titles.get(page) or page_title(page)
+
     def item(self, page: str) -> QtWidgets.QListWidgetItem:
         return self.items[page]
 
@@ -225,7 +229,7 @@ class PageList(QtWidgets.QFrame):
         self._arrange()
 
     def _describe(self, page: str) -> None:
-        item, title, why = self.items[page], page_title(page), self.locked.get(page)
+        item, title, why = self.items[page], self.title(page), self.locked.get(page)
         item.setText(title if self.names_shown else "")
         item.setToolTip(f"{title}. {why}" if why else "" if self.names_shown else title)
         item.setData(QtCore.Qt.ItemDataRole.AccessibleDescriptionRole, why or "")

@@ -252,7 +252,7 @@ class TwoPhotonEngine(StartsUp):
                 break
             time.sleep(0.05)
         raise RuntimeError(f"not connected, because the plate lets all light through while it finds its zero: {why}, and the scanner gives no shutter line that "
-                           "pyRIS could keep closed. Connect the laser first, or enter the line of the shutter (Settings, Scanner)")
+                           "pyRIS could keep closed. Connect the laser first, or enter the line of the shutter (Program settings, Scanner)")
 
     def _read_stage(self, d) -> dict:
         try:
@@ -523,8 +523,8 @@ class TwoPhotonEngine(StartsUp):
     def opto_pulses(self, scan: ScanPlan, plan: OptoPlan, duration_s: float | None = None) -> tuple[Pulses | None, list, list]:
         """(pulses, errors, warnings) of a plan with the present settings."""
         if not self.has_opto:
-            return None, ["the opto laser is controlled by the auxiliary computer (Settings, General)." if self.opto_on_aux
-                          else "This setup has no opto laser (Settings, General)."], []
+            return None, ["the opto laser is controlled by the auxiliary computer (Program settings, General)." if self.opto_on_aux
+                          else "This setup has no opto laser (Program settings, General)."], []
         if flicker.is_timed(self.flicker["mode"], self.cfg):
             return None, ["not while the monitor flickers: the NI board has only one timing for digital lines. Switch the flicker off."], []
         if self.calibration_outdated and any(ev.targets for ev in plan.events):
@@ -1031,8 +1031,8 @@ class TwoPhotonEngine(StartsUp):
         if lens.present(cfg) or not cfg["scanner"].get("piezo"):
             return ""
         missing = [words for words, there in (
-            ("how many µm the piezo moves for 1 V, and in which direction (Settings, Scanner)", piezo.um_per_v(cfg) is not None),
-            ("the allowed travel of fine z (Settings, Stage)", stage is not None and (stage.d["axes"].get("z_fine") or {}).get("max") is not None),
+            ("how many µm the piezo moves for 1 V, and in which direction (Program settings, Scanner)", piezo.um_per_v(cfg) is not None),
+            ("the allowed travel of fine z (Program settings, Stage)", stage is not None and (stage.d["axes"].get("z_fine") or {}).get("max") is not None),
             ("the place of the stage, which gives none now", "z_fine" in self.position() if stage is not None else False)) if not there]
         return "; ".join(missing)
 

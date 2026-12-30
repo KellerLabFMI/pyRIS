@@ -101,7 +101,7 @@ class GridSlide(StageJob):
         if e.state != "live" or e.job is None or e.job.get("stopped"):
             raise RuntimeError("Start the live view and bring the lines of the grid into focus first.")
         if tuple(e.job["scan"].roi) != (0, 0, *e.job["scan"].full):
-            raise RuntimeError("The whole field is needed: choose Full frame on the Imaging page.")
+            raise RuntimeError("The whole field is needed: choose Full frame in Settings, Scan.")
         if e.on_the_way:
             raise RuntimeError("The focus still moves: wait until it has arrived.")
         self.forget()

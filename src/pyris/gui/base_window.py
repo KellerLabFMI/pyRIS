@@ -129,6 +129,7 @@ class BaseWindow(QtWidgets.QMainWindow):
     HERE = ""  # imaging | aux: the program of that computer, which has the page ephys (ephys/page.py)
     PAGES: tuple = ()
     PAGE_ICONS: tuple = ()
+    TITLES: dict = {}  # of pages that this window calls by another name than page_list.py
     FIRST_PAGE = ""  # that is open at the start, if it is not the first of PAGES
     RECORD_TIP = "Takes a new stack ID and saves everything that is ticked, until Stop or the end of its duration"
     LIVE_TIP = LOST_TEXT = ""  # LOST_TEXT: in the warning about lost frames
@@ -176,7 +177,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.pages = QtWidgets.QStackedWidget()
         self.problems = ProblemStrip()  # errors and data problems stay here until acknowledged
         shown = self.cfg["display"]
-        self.page_list = PageList(self.PAGES, self.PAGE_ICONS, bool(shown.get("page_names", False)), shown.get("page_order") or ())
+        self.page_list = PageList(self.PAGES, self.PAGE_ICONS, bool(shown.get("page_names", False)), shown.get("page_order") or (), self.TITLES)
         self.page_list.switched.connect(lambda on: self.cfg["display"].update(page_names=on))
         self.page_list.ordered.connect(lambda order: self.cfg["display"].update(page_order=order))
         self.nav = self.page_list.list

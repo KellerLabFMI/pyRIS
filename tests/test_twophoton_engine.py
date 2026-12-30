@@ -534,11 +534,15 @@ def test_window(tmp_path, rig):
         e.session = {"subject_id": "M1", "state": "awake"}
         w.laser.shutter.click()
         w.laser.power._box.setValue(12)
-        w.laser.pmts[0][0].click()
-        until(lambda: e.links["power"].state.get("percent") == 12 and e.links["detector"].state["on"] == [True, True])  # one press for both: both are recorded
+        w.laser.all_pmts.click()
+        until(lambda: e.links["power"].state.get("percent") == 12 and e.links["detector"].state["on"] == [True, True])  # both are recorded
+        until(lambda: w.laser.pmts[1][0].lit and w.laser.all_pmts.text() == "PMT 1 and 2 on")
+        w.laser.pmts[1][0].click()  # in the settings, each one alone
+        until(lambda: e.links["detector"].state["on"] == [True, False] and w.laser.all_pmts.text() == "PMT 1 on, PMT 2 off")
+        w.laser.all_pmts.click()  # one is on: off
+        until(lambda: not any(e.links["detector"].state["on"]) and w.laser.all_pmts.text() == "PMT 1 and 2 off")
         w.save_boxes["ch610"].click()
-        until(lambda: w.laser.pmts[1][0].lit)
-        w.laser.pmts[1][0].click()  # it is not recorded, so it is switched alone
+        w.laser.all_pmts.click()  # only what is saved
         until(lambda: e.links["detector"].state["on"] == [True, False])
         w.save_boxes["ch610"].click()
         w.live_btn.click()
@@ -582,7 +586,7 @@ def test_window(tmp_path, rig):
         assert [r.name for r in e.regions] == ["R1"]
         until(lambda: len(e.traces.t) > 20)
         # start and stop from where the stage is, and the way back to the middle
-        w.acq.types["z"].click()
+        w.acq.set_type("z")
         w.acq.set_btns["start"].click()
         e.go({"z_fine": 190.0})
         until(lambda: abs(e.position()["z_fine"] - 190) < 0.01)

@@ -33,7 +33,7 @@ def _scanner(cfg: dict) -> list:
                   F(("scan", "turn_recorded_percent"), "Record during this share of the turn", "float", lo=0, hi=MOST_TURN_PERCENT, decimals=0, suffix=" %",
                     tip="A frame is faster then. At its left and right edge the image gets more light: twice as much with 50 %"),
                   F(("scan", "mirror_lag_us"), "The mirrors follow their voltage after", "float", lo=0, hi=10000, suffix=" µs",
-                    tip="Brings the two scan directions in line, together with Phase offset (Line) on the Imaging page")]
+                    tip="Brings the two scan directions in line, together with Phase offset (Line) in the settings of the two-photon system, Scan")]
     elif mems:
         first += [F(("mems", "frequency_hz"), "MEMS mirror: frequency of the fast axis (Hz)", "number",
                     tip="Two lines per period. The board plays the next one that its clock can do."),
@@ -59,7 +59,7 @@ def _scanner(cfg: dict) -> list:
                    F(("mems", "fast_limit_v"), "Fast axis: highest voltage (refused above)", "number"),
                    F(("mems", "slow_limit_v"), "Slow axis: highest voltage (refused above)", "number"),
                    F(("mems", "phase_us"), "The fast axis follows its voltage after", "float", lo=0, hi=10000, suffix=" µs",
-                     tip="Up to half a period near the resonance. Then Phase offset (Line) on the Imaging page"),
+                     tip="Up to half a period near the resonance. Then Phase offset (Line) in the settings of the two-photon system, Scan"),
                    F(("mems", "fill"), "Used share of each line", "float", lo=0.3, hi=1, decimals=2, tip="The mirror turns at its ends, where nothing is recorded"),
                    F(("mems", "ramp_ms"), "Slow start and stop", "float", lo=50, hi=10000, suffix=" ms", tip="The shutter is closed meanwhile"),
                    F(("mems", "enable_line"), "Amplifier: digital line that switches it on"),
@@ -398,7 +398,7 @@ def sections(cfg: dict) -> list[tuple]:
                  "Without the tick it stays as set in the maker's program")] if named(cfg, "imaging_laser").talks else
               [F(("imaging_laser", "fixed_nm"), "Wavelength at the start (nm)" if named(cfg, "imaging_laser").typed else "Wavelength (nm)", "number",
                  tip="As the laser has it: pyRIS does not ask it. The laser power at the sample and the PSF are kept for each wavelength"
-                     + (". Empty: it is typed on the Imaging page" if named(cfg, "imaging_laser").typed else "")),
+                     + (". Empty: it is typed in the settings of the two-photon system, Recording" if named(cfg, "imaging_laser").typed else "")),
                F(("imaging_laser", "shutter_line"), "Shutter in its beam: line", tip="High = open. Empty: pyRIS moves no shutter of this laser")]),
             F(("power", "max_percent"), "Highest power (refused above)", "float", lo=0, hi=100, suffix=" %"),
             F(("power", "max_power_mw"), "Highest power at the sample (refused above)", "float", lo=0, hi=1000, suffix=" mW"),
@@ -465,10 +465,10 @@ def sections(cfg: dict) -> list[tuple]:
           if made or cfg["focus_finder"]["offered"] else []),
         ("Averaging", ("averaging",), LIVE, [
             *([F(("averaging", "lines"), "Line averaging", "bool",
-                 tip="Shows a field on the Imaging page: how many times each line is scanned, for the mean of them, in live view and recordings")]
+                 tip="Shows a field here: how many times each line is scanned, for the mean of them, in live view and recordings")]
               if cfg["scan"]["mirrors"] == RESONANT else []),  # these have the dwell time of a pixel
             F(("averaging", "frames"), "Frame averaging", "bool",
-              tip="Shows a field on the Imaging page: how many frames become one, their mean, in live view and recordings")]),
+              tip="Shows a field here: how many frames become one, their mean, in live view and recordings")]),
         ("Z series", ("zseries",), LIVE, [
             F(("zseries", "settle_frames"), "Frames left out after each move", "int", lo=1, hi=1000,
               tip="As the scanner makes them, before frames are averaged")]),

@@ -533,7 +533,7 @@ def test_the_page(tmp_path, head):
         d.at.setText("5; 1.5 3")
         assert d.ok.isEnabled() and d.values()["times"] == [1.5, 3, 5] and not d.start.isEnabled()
         w.nav.setCurrentRow(0)
-        w.acq.types["z"].click()
+        w.acq.set_type("z")
         assert any("needs a time series" in x for x in w._plan.errors)
     finally:
         w.close()

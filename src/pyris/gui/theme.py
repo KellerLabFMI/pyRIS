@@ -591,6 +591,14 @@ def info_sign(words: str) -> QtWidgets.QLabel:
     return sign
 
 
+def set_aside(owner: QtWidgets.QWidget, *widgets) -> None:
+    """Parts of a panel that the window may put elsewhere. Until then they are its hidden children: a widget without a parent would be a window, and flash."""
+    holder = QtWidgets.QWidget(owner)
+    holder.hide()
+    for w in widgets:
+        w.setParent(holder)
+
+
 def side_by_side(*cells) -> QtWidgets.QHBoxLayout:
     """Fields in one row: widgets, or (widget, share of the width)."""
     row = QtWidgets.QHBoxLayout()

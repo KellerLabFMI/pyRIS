@@ -242,7 +242,6 @@ def _click_page(w, name, button):
 def test_every_page_goes_into_its_own_window_from_the_list(start, two_photon):
     from PySide6 import QtCore, QtWidgets
 
-    from pyris.gui.page_list import page_title
     w = start(two_photon=two_photon)
     w.elsewhere.clear()  # as if the devices of all pages were on this computer
     for page in w.PAGES:
@@ -252,14 +251,14 @@ def test_every_page_goes_into_its_own_window_from_the_list(start, two_photon):
     for name in names:
         _click_page(w, name, QtCore.Qt.MouseButton.RightButton)
         menu = QtWidgets.QApplication.activePopupWidget()
-        assert menu.actions()[0].text() == f"Detach page {page_title(name)}"
+        assert menu.actions()[0].text() == f"Detach page {w.page_list.title(name)}"
         assert w.nav.currentRow() == 0  # a right click opens no page
         menu.actions()[0].trigger()
         menu.close()
         w.pump(0.1)
         page = pages[name]
         assert page.window() is not w and page.window().isVisible() and page.isVisible(), name
-        assert page.window().windowTitle().startswith(page_title(name))
+        assert page.window().windowTitle().startswith(w.page_list.title(name))
         assert w.pages.count() == len(w.PAGES) and w.pages.indexOf(page) < 0
     for name in names:  # the list goes on working: it shows the note and brings the window to the front
         _click_page(w, name, QtCore.Qt.MouseButton.LeftButton)

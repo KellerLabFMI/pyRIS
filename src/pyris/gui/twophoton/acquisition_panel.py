@@ -1,4 +1,5 @@
-"""What is recorded: a time series, a z series, or both. The positions of a z series are fine + coarse z, shown from the
+"""What is recorded next: a time series, a z series, or both. What is chosen before an experiment stands in the settings (system_settings.py): file_box,
+average_box and z_more. The positions of a z series are fine + coarse z, shown from the
 origin of the stage; each of start, middle and stop can be set to where the stage is now, and gone to."""
 
 from __future__ import annotations
@@ -43,7 +44,7 @@ class AcquisitionPanel(theme.Panel):
     changed = QtCore.Signal()  # a setting was changed: cfg is up to date
 
     def __init__(self, engine, problem):
-        super().__init__("Acquisition")
+        super().__init__("Next recording")
         self.engine, self.problem = engine, problem
         cfg = engine.cfg
         a, z = cfg["acquisition"], cfg["zseries"]
@@ -51,26 +52,19 @@ class AcquisitionPanel(theme.Panel):
         v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
 
         # ---- what
-        self.types = {}
-        group = QtWidgets.QButtonGroup(self)
+        self.kind = theme.ShortCombo()
+        self.kind.help = ("Time series: frames at one depth for a given time. Z series: one stack, some frames at every depth from start to stop. "
+                          "Time + z: stacks that are repeated, or a time series at every depth")
         for key, (words, name) in TYPES.items():
-            b = self.types[key] = QtWidgets.QRadioButton(words)
-            b.setIconSize(QtCore.QSize(20, 20))
-            b.setIcon(theme.own_icon(name))
-            b.setChecked(a["type"] == key)
-            group.addButton(b)
-            b.clicked.connect(self._changed)
-        self.types["time"].setToolTip("Frames at one depth for a given time")
-        self.types["z"].setToolTip("One stack: some frames at every depth from start to stop")
-        self.types["time_z"].setToolTip("Stacks that are repeated, or a time series at every depth")
-        v.addLayout(theme.side_by_side(*self.types.values()))
+            self.kind.addItem(theme.own_icon(name), words, key)
+        self.set_type(a["type"])
+        self.kind.setAccessibleName("Kind of recording")
 
-        self.across = QtWidgets.QPushButton("At several locations")
+        self.across = QtWidgets.QPushButton("At several locations")  # in the panel of the locations
         self.across.setCheckable(True)
         self.across.setIcon(theme.own_icon("locations"))
         self.across.setToolTip("Open a table under the images: at which saved locations to record, and what at each of them. The stage goes to one, "
                                "records there, and goes on to the next.")
-        v.addWidget(self.across)
 
         # ---- time
         self.duration = _number(0.1, 86400, a["duration_s"], " s", tip="The recording ends by itself after this time")
@@ -78,9 +72,15 @@ class AcquisitionPanel(theme.Panel):
         self.max_file = _number(0.1, 1440, cfg["storage"]["max_file_min"], " min",
                                 tip="Longer recordings go on in a new file with its own stack ID"
                                     + (", after 2 s without images" if cfg["scanner"]["restart_for_each_file"] else ", without a gap") + ". Stacks are "
-                                    "never divided unless one is longer than this. The limit is switched on and off in Settings, Storage.")
+                                    "never divided unless one is longer. Switched on and off in Program settings, Storage.")
+        v.addLayout(theme.side_by_side(theme.form_field("Kind", self.kind), self.duration_cell))
+        self.file_box = theme.form_field("Longest file", self.max_file)
+        self.average_box, self.z_more = QtWidgets.QWidget(), QtWidgets.QWidget()
+        theme.set_aside(self, self.across, self.file_box, self.average_box, self.z_more)
         self.show_file_limit()
-        v.addLayout(theme.side_by_side(self.duration_cell, theme.form_field("Longest file", self.max_file)))
+        self.layers_row = QtWidgets.QHBoxLayout()  # number of layers and the one that is shown: the window puts them here
+        self.layers_row.setSpacing(SIZE["gap"])
+        v.addLayout(self.layers_row)
 
         # ---- averaging and dwell time
         per_us = input_mhz(cfg) or 1.0
@@ -98,11 +98,9 @@ class AcquisitionPanel(theme.Panel):
             theme.word_at_lowest(w, "Off")
         self.dwell_cell = theme.form_field("Pixel dwell time", self.dwell)
         self.lines_cell, self.frames_avg_cell = theme.form_field("Line averaging", self.lines_avg), theme.form_field("Frame averaging", self.frames_avg)
-        self.average_box = QtWidgets.QWidget()
         lay = theme.side_by_side(self.dwell_cell, self.lines_cell, self.frames_avg_cell)
         lay.setContentsMargins(0, 0, 0, 0)
         self.average_box.setLayout(lay)
-        v.addWidget(self.average_box)
         self.show_averaging()
 
         # ---- z
@@ -111,6 +109,9 @@ class AcquisitionPanel(theme.Panel):
         zl.setContentsMargins(0, 0, 0, 0)
         zl.setSpacing(SIZE["gap"])
         v.addWidget(self.z_box)
+        more = QtWidgets.QVBoxLayout(self.z_more)
+        more.setContentsMargins(0, 0, 0, 0)
+        more.setSpacing(SIZE["gap"])
         grid = QtWidgets.QGridLayout()
         grid.setHorizontalSpacing(SIZE["gap"])
         grid.setVerticalSpacing(4)
@@ -143,8 +144,7 @@ class AcquisitionPanel(theme.Panel):
         self.go_back = QtWidgets.QCheckBox("Return")
         self.go_back.setToolTip("Go back to the present position after the last depth")
         self.go_back.setChecked(bool(z["go_back"]))
-        zl.addLayout(theme.side_by_side((theme.form_field("Step", self.step), 2), (self.frames_cell, 2), (self.depth_s_cell, 2),
-                                        (self.go_back, 1)))
+        zl.addLayout(theme.side_by_side(theme.form_field("Step", self.step), self.frames_cell, self.depth_s_cell))
 
         # ---- both
         self.order = theme.ShortCombo()
@@ -161,7 +161,8 @@ class AcquisitionPanel(theme.Panel):
         lay = theme.side_by_side((theme.form_field("Order", self.order), 3), (self.repeats_cell, 2), (self.interval_cell, 2))
         lay.setContentsMargins(0, 0, 0, 0)
         self.both_box.setLayout(lay)
-        zl.addWidget(self.both_box)
+        more.addWidget(self.both_box)
+        more.addWidget(self.go_back)
 
         # ---- compensation
         self.comp_power = QtWidgets.QCheckBox("Laser power follows depth")
@@ -175,7 +176,7 @@ class AcquisitionPanel(theme.Panel):
             self.comp_gain.hide()
         row = theme.side_by_side((self.comp_power, 0), (self.comp_gain, 0))
         row.addStretch(1)
-        zl.addLayout(row)
+        more.addLayout(row)
         self.comp_box = QtWidgets.QWidget()
         g = QtWidgets.QGridLayout(self.comp_box)
         g.setContentsMargins(0, 0, 0, 0)
@@ -196,7 +197,7 @@ class AcquisitionPanel(theme.Panel):
             g.addWidget(theme.icon_button("set-here", f"Use the present power and gain at {end}",
                                           lambda e=end: self._present(e)), r + 1, 2 + len(gains))
             self.comp[end] = (power, gains)
-        zl.addWidget(self.comp_box)
+        more.addWidget(self.comp_box)
 
         self.words = theme.ElidedLabel()
         v.addWidget(self.words)
@@ -206,7 +207,8 @@ class AcquisitionPanel(theme.Panel):
                   self.repeats, self.interval, self.dwell, self.lines_avg, self.frames_avg):
             w.editingFinished.connect(self._changed)
             w.valueChanged.connect(self._changed)
-        self.order.currentIndexChanged.connect(self._changed)
+        for w in (self.order, self.kind):
+            w.currentIndexChanged.connect(self._changed)
         for w in (self.go_back, self.comp_power, self.comp_gain):
             w.toggled.connect(self._changed)
         self.show_places()
@@ -240,7 +242,10 @@ class AcquisitionPanel(theme.Panel):
     # ------------------------------------------------------------------ values
     @property
     def type(self) -> str:
-        return next(k for k, b in self.types.items() if b.isChecked())
+        return self.kind.currentData()
+
+    def set_type(self, key: str) -> None:
+        self.kind.setCurrentIndex(max(0, self.kind.findData(key)))
 
     def store(self) -> None:
         """The fields into cfg."""
@@ -267,7 +272,6 @@ class AcquisitionPanel(theme.Panel):
         kind, by_depth = self.type, self.order.currentData() == "depths"
         self.z_box.setVisible(kind != "time")
         self.duration_cell.setVisible(kind == "time")
-        self.both_box.setVisible(kind == "time_z")
         series = kind == "time_z" and by_depth
         self.repeats_cell.setVisible(not series)
         self.interval_cell.setVisible(not series)
@@ -362,7 +366,7 @@ class AcquisitionPanel(theme.Panel):
             self.set_btns[key].setEnabled(free and there and (key != "middle" or known))
             self.go_btns[key].setEnabled(free and there and known)
         theme.lock(self.go_btns.values(), LOCKED if self.engine.stage_locked else "")
-        for w in (*self.types.values(), self.across, self.duration, self.max_file, *self.at.values(),
+        for w in (self.kind, self.across, self.duration, self.max_file, *self.at.values(),
                   self.step, self.frames, self.depth_s, self.order, self.repeats, self.interval,
                   self.comp_power, self.comp_gain, self.go_back, self.comp_box, self.average_box):
             w.setEnabled(free)

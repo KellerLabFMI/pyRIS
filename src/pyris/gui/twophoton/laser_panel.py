@@ -1,5 +1,7 @@
-"""Imaging laser, laser power, PMTs, and the opto laser. Every value is the one that the device has: what is refused goes
-back to it, with the reason under the controls."""
+"""Light: laser power, shutter, PMTs, and the opto laser. Every value is the one that the device has: what is refused goes
+back to it, with the reason under the controls.
+
+What is chosen before an experiment stands in the settings (system_settings.py): `before` with the wavelength, and `single` with one button for each PMT."""
 
 from __future__ import annotations
 
@@ -27,11 +29,21 @@ def in_use(slider: SliderWithBox) -> bool:
     return slider._slider.isSliderDown() or slider._box.hasFocus()
 
 
+def pmts_say(names: list[str], on: list[bool]) -> str:
+    """For one button: PMT 1 and 2 on. Which one is on, if they differ. on: empty while they are not connected."""
+    first = names[0].rpartition(" ")[0]
+    short = [names[0], *(n.removeprefix(f"{first} ") if first else n for n in names[1:])]
+    all_ = short[0] if len(short) == 1 else f"{', '.join(short[:-1])} and {short[-1]}"
+    if len(set(on)) > 1:
+        return ", ".join(f"{n} {'on' if x else 'off'}" for n, x in zip(names, on))
+    return f"{all_} {'on' if on[0] else 'off'}" if on else f"{all_}: not connected"
+
+
 class LaserPanel(theme.Panel):
     changed = QtCore.Signal()  # the plan of the scan is another one
 
     def __init__(self, engine):
-        super().__init__("Laser and detectors")
+        super().__init__("Light")
         self.engine = engine
         cfg = engine.cfg
         v = self.body
@@ -63,16 +75,23 @@ class LaserPanel(theme.Panel):
             self.scan_shutter = theme.StateDot("idle", "Shutter not known")
             self.scan_shutter.setToolTip("The shutter of the microscope. pyRIS opens it with Live and Record, and closes it with Stop. The laser itself is run by hand")
         wavelength = theme.form_field("Laser wavelength" if self.typed else cfg["imaging_laser"]["name"], self.nm)
-        wavelength.setFixedWidth(117)
-        self.shutter.setFixedWidth(150)  # as the PMT buttons below it
-        v.addLayout(theme.side_by_side((wavelength, 0), (theme.form_field(self.power_words, self.power), 1)))
+        self.before, self.single = QtWidgets.QWidget(), QtWidgets.QWidget()  # for the settings
+        theme.set_aside(self, self.before, self.single)
+        before = QtWidgets.QVBoxLayout(self.before)
+        before.setContentsMargins(0, 0, 0, 0)
+        before.setSpacing(SIZE["gap"])
+        before.addLayout(theme.side_by_side((wavelength, 1), (QtWidgets.QWidget(), 1)))
+        if self.typed:
+            before.addWidget(theme.label("The wavelength is typed, because pyRIS is not connected to the laser. It is written into every file."))
         if self.scan_shutter is None:
+            self.shutter.setFixedWidth(150)
             v.addLayout(theme.side_by_side((self.shutter, 0), (self.laser_state, 1)))
         else:
             v.addWidget(self.scan_shutter)
             for w in (self.shutter, self.laser_state):
                 w.setParent(self)
                 w.hide()
+        v.addWidget(theme.form_field(self.power_words, self.power))
 
         # ---- the depth of the focus, for the energy of a pulse there
         self.surface = None
@@ -98,8 +117,8 @@ class LaserPanel(theme.Panel):
             self.second.setToolTip("Power of the second laser. More than its limit in Settings is refused")
             self.second.value_changed.connect(self._second)
             field = theme.form_field(self.second_words, self.second)
-            self.turns.setFixedWidth(150)
-            v.addLayout(theme.side_by_side((self.turns, 0), (field, 1)))
+            v.addWidget(self.turns)
+            v.addWidget(field)
 
         # ---- its dispersion compensation
         self.dispersion = None
@@ -113,23 +132,28 @@ class LaserPanel(theme.Panel):
             self.by_curve.setToolTip("The laser sets it by itself for each wavelength, from the curve that was made in its maker's program")
             self.by_curve.clicked.connect(lambda on: self._try(lambda: self.engine.set_dispersion(None if on else self.dispersion.value())))
             field = theme.form_field("Dispersion compensation", self.dispersion)
-            field.setFixedWidth(150)
-            v.addLayout(theme.side_by_side((field, 0), (self.by_curve, 1)))
+            before.addLayout(theme.side_by_side((field, 1), (self.by_curve, 1)))
 
         # ---- PMTs
-        self.pmts = []
+        self.pmts = []  # of each: the button that switches it alone, in the settings, and its gain
+        self.all_pmts = None  # one button for all of them
+        single = QtWidgets.QHBoxLayout(self.single)
+        single.setContentsMargins(0, 0, 0, 0)
+        single.setSpacing(SIZE["gap"])
+        if not engine.pmts_by_hand:
+            self.all_pmts = self._toggle("PMTs off", "Switches all PMTs on whose channels are saved. Pressed again, all of them go off", self._all_pmts, theme.LitButton())
+            v.addWidget(self.all_pmts)
         if engine.pmts_by_hand:
             words = theme.ElidedLabel()
             words.setText("Detectors: switched and set by hand", detail="pyRIS cannot see whether they are on. Switch them off by hand before the room light goes on")
             v.addWidget(words)
         for k in range(len(cfg["detectors"])) if not engine.pmts_by_hand else ():
-            on = self._toggle(pmt_name(cfg, k), "Switches it on or off, together with the others whose channels are recorded. Without its tick at Record it is switched alone",
-                              lambda x, k=k: self._pmt(k, x), theme.LitButton())
+            on = self._toggle(pmt_name(cfg, k), "Switches only this one on or off", lambda x, k=k: self.engine.set_pmt(k, x), theme.LitButton())
             gain = SliderWithBox(0, float(cfg["detector"]["max_percent"]), 0, 1.0, "%")
             gain.setToolTip("Gain: control voltage in % of its highest value")
             gain.value_changed.connect(lambda x, k=k: self._try(lambda: self.engine.set_gain(k, x)))
-            v.addLayout(theme.side_by_side((on, 0), (gain, 1)))
-            on.setFixedWidth(150)
+            v.addWidget(theme.form_field(f"Gain {pmt_name(cfg, k)}", gain))
+            single.addWidget(on)
             self.pmts.append((on, gain))
 
         # ---- opto laser
@@ -173,11 +197,12 @@ class LaserPanel(theme.Panel):
             self.status.show()
             self._hide.start(10000)
 
-    def _pmt(self, k: int, on: bool) -> None:
-        """One press is for all channels that are recorded, so that none is forgotten."""
-        recorded = [i for i, c in enumerate(self.engine.channels) if c in self.engine.saved_channels]
-        for i in recorded if k in recorded else [k]:
-            self.engine.set_pmt(i, on)
+    def _all_pmts(self, _on: bool) -> None:
+        """What the detectors say decides, not the button: while one of them is on, a press switches off."""
+        on = [bool(x) for x in self.engine.links["detector"].state["on"]]
+        saved = [k for k, c in enumerate(self.engine.channels) if c in self.engine.saved_channels] or range(len(on))
+        for k in [k for k, x in enumerate(on) if x] if any(on) else saved:
+            self.engine.set_pmt(k, not on[k])
 
     def _wavelength(self):
         if self.typed and self.nm.value() == self.nm.minimum():
@@ -282,6 +307,12 @@ class LaserPanel(theme.Panel):
             mw = self.engine.second_mw(now)
             self.second_words.setText(d["name"] + (f", {float(d['nm']):g} nm" if d["nm"] else "")
                                       + (f", {mw:.1f} mW at the sample" if mw is not None else ", mW at the sample not measured"))
+        if self.all_pmts is not None:
+            on = [bool(x) for x in pmt.state["on"]] if pmt.connected else []
+            self.all_pmts.setEnabled(pmt.connected)
+            self.all_pmts.set_lit(any(on))
+            self.all_pmts.setChecked(any(on))
+            self.all_pmts.setText(pmts_say([d["name"] for d in self.engine.cfg["detectors"]], on))
         for k, (on, gain) in enumerate(self.pmts):
             for w in (on, gain):
                 w.setEnabled(pmt.connected)

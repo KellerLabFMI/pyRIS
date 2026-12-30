@@ -1,4 +1,4 @@
-"""On/off button of the resonant scanner, below its amplitude in Settings, Scanner."""
+"""On/off button of the resonant scanner, in Settings, Scan."""
 
 from __future__ import annotations
 

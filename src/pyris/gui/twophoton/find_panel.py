@@ -214,7 +214,7 @@ class FindPanel(theme.Fold):
         self.move.setEnabled(free and r is not None and r.clear and bool(r.target))
         locked = e.stage_locked
         theme.lock([self.move, self.calibrate], LOCKED if locked else "")
-        theme.lock([self.range], f"Compared in x and y only, at the present depth. {LOCKED}" if locked else "")
+        theme.lock([self.range], f"Compared only in x and y, at this depth. {LOCKED}" if locked else "")
         to_go = f.to_go()
         flip = view_flip(e.cfg)
         for a, name, _ in AXES:

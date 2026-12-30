@@ -91,7 +91,7 @@ def follow(job, seen: Seen, px_per_um, frames: int) -> Found:
         far = max(new, key=lambda a: abs(new[a]))
         if abs(new[far]) > most:
             raise RuntimeError(f"the tissue has moved by {new[far]:+.1f} µm in {far.replace('_fine', '')} since the first round, more than the allowed {most:g} µm "
-                               "(Settings, Drift correction)")
+                               "(Program settings, Drift correction)")
         at = job._to({a: seen.at[a] + v for a, v in new.items()})
         moved = {a: at[a] - seen.at[a] for a in moved}
     return Found(moved, tuple(float(v) for v in match.shift), match.score, True)

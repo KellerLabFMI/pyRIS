@@ -420,7 +420,7 @@ class Detacher(QtCore.QObject):
         if not self.page_parts:
             self.page_parts = [page for _name, page in self._roots()[:len(self.window.PAGES)]]
             for page, name in zip(self.page_parts, self.window.PAGES):
-                mark(page, page_title(name))
+                mark(page, getattr(self.window, "TITLES", {}).get(name) or page_title(name))
                 page.part_key, page.part_page, page.part_by = f"{name}, page", page, weakref.ref(self)
                 self.keys[page.part_key] = page
                 page.installEventFilter(self)

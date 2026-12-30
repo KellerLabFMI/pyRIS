@@ -266,26 +266,26 @@ def test_notice_in_live_view(tmp_path, monkeypatch):
         light(e)
         p = w.phase
         p.watch.every_s = 0.2
-        assert p.moved.isHidden()
+        assert p.notice.isHidden()
         e.start_live()
-        until(lambda: not p.moved.isHidden())
+        until(lambda: not p.notice.isHidden())
         assert "pixels apart. Press Measure phase." in p.moved.text()
         assert threading.current_thread() is not p.watch._thread
         with monkeypatch.context() as patch:
             patch.setattr(p, "images", lambda: [])  # it takes what the notice says, also if one image alone is too faint
             p.auto.click()
         assert abs(e.cfg["acquisition"]["line_offset"] - 6) <= 1
-        until(lambda: p.moved.isHidden())
+        until(lambda: p.notice.isHidden())
         until(lambda: p.watch._before is None and p.watch._thread is not None and not p.watch._thread.is_alive())
-        assert p.moved.isHidden()
+        assert p.notice.isHidden()
         p.line.setValue(0)
-        until(lambda: not p.moved.isHidden())
+        until(lambda: not p.notice.isHidden())
         e.stop()
-        until(lambda: e.state == "idle" and p.moved.isHidden())
+        until(lambda: e.state == "idle" and p.notice.isHidden())
         e.start_recording()
         until(lambda: e.state == "recording")
         p.update_state()
-        assert p.moved.isHidden() and p.watch._n == 0
+        assert p.notice.isHidden() and p.watch._n == 0
         until(lambda: e.state == "idle")
     finally:
         w.close()

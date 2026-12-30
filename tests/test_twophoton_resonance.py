@@ -1,4 +1,4 @@
-"""On/off button of the resonant scanner in Settings, Scanner."""
+"""On/off button of the resonant scanner in Settings, Scan."""
 
 import os
 import time
@@ -116,8 +116,7 @@ def test_button_is_on_the_settings_page_and_follows_the_scanner(tmp_path):
     try:
         w.show()
         w._tick()  # the page is not made yet
-        w.pages.setCurrentWidget(w.settings_place)
-        w.settings.nav.setCurrentRow(next(i for i in range(w.settings.nav.count()) if w.settings.nav.item(i).text() == "Scanner"))
+        w.show_settings("Scan")
         app.processEvents()
         assert w.resonance.isVisible()
         e.set_resonance(True)

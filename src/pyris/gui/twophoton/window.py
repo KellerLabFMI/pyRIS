@@ -1,7 +1,8 @@
 """The window of a two-photon setup, laid out like the one of the widefield setups (base_window.py).
 
-Acquire: laser, detectors, acquisition, region and recording on the left; images, ROIs and traces in the middle; stage and
-saved locations on the right. Then data viewer, stimulation, Optics, PSF, Recordings, Devices and Settings.
+Acquire has two views. Viewer: light, next recording and place on the left, then the images with their colour scales, and the traces below; the stage with its
+saved locations opens on the right. Settings: what is chosen before an experiment, in one list (system_settings.py). Then data viewer, stimulation, Optics,
+Laser power, Recordings, Devices and Program settings.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from labstyle import SIZE
+from labstyle import SIZE, set_kind
 
 from ...engine.config import resolve_path
 from ...engine.ephys.drawing import FULL
@@ -31,12 +32,13 @@ from ..borders import SIDE, UP, Borders
 from ..detach import mark, seen
 from ..image_panel import ImagePanel, RoiThumbnail, view_flip
 from ..later import Later
-from ..live_view import NoView, RegisterButton
+from ..live_view import NoView, RegisterTick
+from ..pages import Views
 from ..playback_page import PlaybackPage
 from ..quests.place import Finished, QuestsPlace
 from ..sensory_page import SensoryPage
 from ..session_page import SessionPage, details_on
-from ..settings_page import SettingsPage
+from ..settings_page import LiveFields, SettingsPage
 from ..triggers import share
 from .acquisition_panel import AcquisitionPanel
 from .devices_page import DevicesPage
@@ -49,6 +51,7 @@ from .optics_page import OpticsPage
 from .opto_page import OptoPage
 from .phase_panel import PhasePanel
 from .piezo_panel import PiezoPanel
+from .place_panel import PlacePanel
 from .power_page import PowerPage
 from .psf_page import PsfPage
 from .resonance_part import ResonancePart
@@ -56,16 +59,24 @@ from .roi_bar import LiveTraces, RoiBar
 from .settings import sections
 from .stage_panel import StagePanel
 from .stage_values import StageValuesPart
+from .system_settings import SystemSettings, group
 from .tour_panel import TourPanel
 
+HERE = {"Averaging": "averaging", "Z series": "zseries", "Image view": "display"}  # sections of settings.py that stand on the settings of this system
 STAGE_MOVED = 1.0  # µm or degrees: farther, and registered images get a new reference
-PAGES = ("Acquire", "Ephys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
-PAGE_ICONS = ("camera", "ephys", "channels", "mouse", "lightning", "virtual-reality", "film-strip", "quests", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
+PAGES = ("Acquire", "Ephys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Optics", "Laser power", "Recordings", "Devices", "Settings")
+PAGE_ICONS = ("camera", "ephys", "channels", "mouse", "lightning", "virtual-reality", "film-strip", "quests", "prism", "power-meter", "clipboard", "plug", "gear")
+
+
+def clock(seconds: float) -> str:
+    s = int(seconds)
+    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60:02d}:{s % 60:02d}"
 
 
 class ScanPanel(ImagePanel):
     """One channel. live: (frame, region) that came last; the reference image can be shown in its place."""
 
+    PLAIN = True
     live = None
     registered = None  # the image that is drawn in its place, with the lines of the flyback, if they are registered
     _whole = None  # that frame with the lines of the flyback, its region, and how many lines these are
@@ -141,6 +152,7 @@ class ScanPanel(ImagePanel):
 class TwoPhotonWindow(BaseWindow):
     HERE = "imaging"
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
+    TITLES = {"Settings": "Program settings"}
     LOST_TEXT = ("A blank frame is in the place of each, so all others keep their time. The _frames.csv files in {folder} "
                  "say which ones.")
     # a pause between two updates (usually 0.03 s) that counts as late; LATE of them within WITHIN_S mean that the window cannot keep up; see _traces_may
@@ -149,7 +161,7 @@ class TwoPhotonWindow(BaseWindow):
 
     def __init__(self, engine):
         if engine.distortion.there:
-            at = PAGES.index("PSF") + 1
+            at = PAGES.index("Laser power") + 1
             self.PAGES, self.PAGE_ICONS = (*PAGES[:at], "Image distortion", *PAGES[at:]), (*PAGE_ICONS[:at], "distortion", *PAGE_ICONS[at:])
         super().__init__(engine)
         self._record_pending = None  # Record was pressed during Live: with these arguments, once Live has stopped
@@ -162,20 +174,27 @@ class TwoPhotonWindow(BaseWindow):
         self._files_done = 0
         self._slow_t = self._trace_t = 0.0
 
+        # ---- the two views of the first page
+        self.viewer, self.system = QtWidgets.QWidget(), SystemSettings()
+        self.views = Views()
+        self.views.addWidget(self.viewer)
+        self.views.addWidget(self.system)
         page = QtWidgets.QWidget()
         outer = QtWidgets.QVBoxLayout(page)
         outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(self.views)
+        self.pages.addWidget(page)
+        outer = QtWidgets.QVBoxLayout(self.viewer)
+        outer.setContentsMargins(0, 0, 0, 0)
         columns = Borders(SIDE, "columns")
         outer.addWidget(columns)
-        self.pages.addWidget(page)
 
-        # ---- left: settings
-        scroll = QtWidgets.QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.left_scroll = scroll
+        # ---- left: what is needed while the animal waits
+        self.left_scroll = QtWidgets.QScrollArea()
+        self.left_scroll.setWidgetResizable(True)
+        self.left_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         left = QtWidgets.QWidget()
-        scroll.setWidget(left)
+        self.left_scroll.setWidget(left)
         self.left = QtWidgets.QVBoxLayout(left)
         self.left.setContentsMargins(0, 0, 4, 0)
         self.left.setSpacing(SIZE["gap"])
@@ -191,10 +210,9 @@ class TwoPhotonWindow(BaseWindow):
         self.acq.changed.connect(self._settings_changed)
         self.left.addWidget(self.acq)
         self.phase = PhasePanel(engine, self._live_images, self._problem)
-        self.left.addWidget(self.phase)
         self.scan_box = PiezoPanel(engine)
         self.scan_box.changed.connect(self._settings_changed)
-        self.left.addWidget(self.scan_box)
+        self.acq.layers_row.addWidget(self.scan_box.layers_cell, 1)
         self.focus_finder = None
         if self.cfg["focus_finder"]["offered"]:
             from .focus_finder_panel import FocusFinderPanel
@@ -203,14 +221,8 @@ class TwoPhotonWindow(BaseWindow):
             self.left.addWidget(self.focus_finder)
         self.flicker = FlickerPanel(engine, self._problem)
         self.flicker.changed.connect(self._settings_changed)
-        self.left.addWidget(self.flicker)
-        self.left.addStretch(1)
-        column = QtWidgets.QVBoxLayout(columns.add(QtWidgets.QWidget(), 440))
-        column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(SIZE["gap"])
-        column.addWidget(scroll, 1)
-        self.left = column  # below what may scroll: where it is saved to stays in view
         self._build_recording()
+        columns.add(self.left_scroll, 330)
 
         # ---- middle: images, ROIs, traces
         rows = columns.add(Borders(UP, "rows"), share=1)
@@ -220,6 +232,9 @@ class TwoPhotonWindow(BaseWindow):
         full = (engine.sensor.width, engine.sensor.height)
         self.panels = []
         self.over_box = QtWidgets.QVBoxLayout()  # the image of all channels on top of each other, see _apply_show
+        self.region_bar = None
+        if self.cfg["scan"]["regions"]:
+            middle.addWidget(self._build_region_bar())
         middle.addLayout(self.over_box)
         images = Borders(SIDE, "images")  # side by side as in the data viewer: images as high as wide are largest so
         middle.addWidget(images, 1)
@@ -234,6 +249,7 @@ class TwoPhotonWindow(BaseWindow):
             images.add(p, share=1)
         self.rois = RoiBar(engine, self.panels, self._flash)
         middle.addWidget(mark(self.rois, "ROIs"))
+        self.acq.layers_row.addWidget(self.rois.layer_cell, 1)
         self.tour = TourPanel(engine, self._problem)
         self.tour.hide()
         rows.add(self.tour)
@@ -244,15 +260,13 @@ class TwoPhotonWindow(BaseWindow):
         strip.setSpacing(SIZE["gap"])
         self.traces = LiveTraces(engine)
         strip.addWidget(mark(self.traces, "Traces"), 1)
-        self.thumb = self.draw_btn = self.full_btn = None  # only where a part of the field may be imaged
-        if self.cfg["scan"]["regions"]:
-            strip.addWidget(mark(self._build_region(full), "Region", stretch=False))
         self.strip = QtWidgets.QWidget()
         strip.setContentsMargins(0, 0, 0, 0)
         self.strip.setLayout(strip)
+        self.rois.traces_shown.connect(lambda _: self._show_strip())
         rows.add(self.strip, 172, least=80)
 
-        self.live_view.cover = NoView(page, (*self.panels, self.rois, self.strip), above=(self.tour,))
+        self.live_view.cover = NoView(self.viewer, (*self.panels, self.rois, self.strip), above=(self.tour,))
 
         # ---- right: stage
         right = QtWidgets.QWidget()
@@ -275,39 +289,39 @@ class TwoPhotonWindow(BaseWindow):
         self.find.alone_switched.connect(self._show_reference)
         self.mouse.changed.connect(self._mouse_changed)
         rl.addWidget(self.stage)
+        rl.addWidget(self.acq.across)
         rl.addWidget(self.locations, 1)
         columns.add(self.right_scroll, 368)
+        self.acq.body.insertWidget(0, self.mouse)  # whose the next recording is
+        self.place = PlacePanel(engine, self.stage, self.locations)
+        self.place.more_shown.connect(self.right_scroll.setVisible)
+        self.right_scroll.setVisible(self.place.more.isChecked())
+        self.left.addWidget(self.place)
+        self.left.addStretch(1)
 
         self.save_boxes = {}
         self._marked = None  # what the images say about channels that are not recorded
         for k, p in enumerate(self.panels):
-            cb = self.save_boxes[p.channel] = QtWidgets.QCheckBox(f"Record {pmt_name(self.cfg, k)}")
+            cb = self.save_boxes[p.channel] = QtWidgets.QCheckBox(f"Save {pmt_name(self.cfg, k)}")
             cb.setChecked(True)  # at every start, so that no channel is missed by accident
             cb.setToolTip("Save this channel when you record. Without the tick it is shown but gets no file. "
                           "It cannot be changed during a recording.")
             cb.toggled.connect(self._saving_changed)
-            self.show_row.addWidget(cb)
-        self.register_btn = RegisterButton(self.cfg, "The traces of ROIs follow slow movement")
+        self.register_btn = RegisterTick(self.cfg, "The traces of ROIs follow slow movement")
         self.register_btn.toggled.connect(lambda _: self._register_ends())
-        self.show_row.addWidget(self.register_btn)
-        self.straight_btn = QtWidgets.QPushButton("Undistort")
+        self.straight_btn = QtWidgets.QCheckBox("Undistort: without the distortion of the MEMS mirror")
         self.straight_btn.setToolTip("Shows the images without the distortion of the MEMS mirror")
-        self.straight_btn.setCheckable(True)
-        self.straight_btn.setIcon(theme.own_icon("distortion"))
         self.straight_btn.setChecked(bool(self.cfg["display"]["corrected"]))
         self.straight_btn.toggled.connect(lambda on: self.cfg["display"].update(corrected=on))
-        self.straight_btn.setVisible(engine.distortion.there)
-        self.show_row.addWidget(self.straight_btn)
         self._stood = {}  # where the stage was when the reference was taken
         self._together = {}  # channel: the newest frame, until all channels of the same scan are there
-        self.overlay_btn = QtWidgets.QPushButton("Overlay")
-        self.overlay_btn.setCheckable(True)
-        self.overlay_btn.setIcon(theme.own_icon("overlay"))
+        self.overlay_btn = QtWidgets.QCheckBox("Overlay: all channels in one image")
         self.overlay_btn.setChecked(bool(self.cfg["display"]["overlay"]))
         self.overlay_btn.setToolTip("Shows the channels on top of each other in one image, each in its own colour and contrast. Off: side by side. "
                                     "Display only. Needs two recorded channels")
         self.overlay_btn.toggled.connect(self._apply_show)
-        self.show_row.addWidget(self.overlay_btn)
+        theme.set_aside(self, *self.save_boxes.values(), self.register_btn, self.straight_btn, self.overlay_btn)
+        self.straight_btn.setVisible(engine.distortion.there)
         self.overlay_btn.setVisible(len(self.panels) > 1)
         self.lifetimes = None  # its window, once it was opened
         if engine.flim:
@@ -321,6 +335,8 @@ class TwoPhotonWindow(BaseWindow):
             self.fret_btn.setToolTip("The ratio of two channels: image, traces of the ROIs, and what is taken off for the light of the other molecule, in a window of its own")
             self.fret_btn.clicked.connect(self._open_fret)
             self.show_row.addWidget(self.fret_btn)
+
+        self._build_view_switch()
 
         # ---- the other pages
         self.playback = PlaybackPage(engine, self.guests)
@@ -350,11 +366,12 @@ class TwoPhotonWindow(BaseWindow):
         self.auxrec, self.behaviour = AuxRecPage(self), BehaviourPage(self)
         self.sensory, self.quests, self.finished = SensoryPage(self, self.stim, self.auxrec.guest), QuestsPlace(self), Finished(engine)
         self.vr = self.sensory.vr
+        self._build_system(full)
         for w in filter(None, (self.ephys, self.auxrec, self.behaviour, self.stim, self.sensory, self.playback, self.quests, self.optics_place, self.sample_power,
-                               self.psf_place, self.distortion_place, self.session, self.devices, self.settings_place)):
+                               self.distortion_place, self.session, self.devices, self.settings_place)):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
-        self.outer.addWidget(self._build_footer())
+        self._build_numbers()
         self._apply_show()
         self._update_flip()
         self._settings_changed()
@@ -396,23 +413,126 @@ class TwoPhotonWindow(BaseWindow):
         return page
 
     def _settings_page(self) -> SettingsPage:
-        self.calibration = CalibrationPart(self.engine)
         self.stage_values = [StageValuesPart(self.engine, axes, self._stage_values_entered) for axes in (("x", "y", "rotation"), ("z_fine", "z_coarse"))]
-        below = {"Stage": self.calibration, "Stage x, y, rotation": self.stage_values[0], "Stage z": self.stage_values[1],
+        below = {"Stage x, y, rotation": self.stage_values[0], "Stage z": self.stage_values[1],
                  shared_part.NAME: shared_part.SharedPart(self.cfg),
                  "Computers": computers.ComputersPart(self.cfg, self.HERE), "Pages": pages_part.PagesPart(self),
                  "Triggers": share.State(self.link_state)}
-        self.resonance = ResonancePart(self.engine, self._problem) if self.engine.resonant else None
-        if self.resonance:
-            below["Scanner"] = self.resonance
         return SettingsPage(self.engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
-                            sections=[*sections(self.cfg), shared_part.SECTION, computers.SECTION, share.section(), pages_part.SECTION],
+                            sections=[*(s for s in sections(self.cfg) if s[0] not in HERE), shared_part.SECTION, computers.SECTION, share.section(), pages_part.SECTION],
                             check=check_channels, before_save=self._may_save, on_applied=self._applied, parts=below)
 
     def _profile_optics(self):
         return self.optics.optics if self.optics_place.made else self._optics_then
 
-    # ------------------------------------------------------------------ left column
+    # ------------------------------------------------------------------ the two views of the first page
+    def _build_view_switch(self) -> None:
+        """Above the first page: Viewer or Settings."""
+        self.view_switch = QtWidgets.QWidget()
+        row = QtWidgets.QHBoxLayout(self.view_switch)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        group_, self.view_btns = QtWidgets.QButtonGroup(self), {}
+        for name, view, tip in (("Viewer", self.viewer, "The running experiment: light, images, traces"),
+                                ("Settings", self.system, "What is chosen before an experiment")):
+            b = self.view_btns[name] = QtWidgets.QPushButton(name)
+            b.setCheckable(True)
+            b.setToolTip(tip)
+            group_.addButton(b)
+            b.toggled.connect(lambda on, b=b, view=view: self._view_chosen(b, view, on))
+            set_kind(b, "quiet")
+            row.addWidget(b)
+        self.view_btns["Viewer"].setChecked(True)
+        self.show_row.addWidget(self.view_switch)
+
+    def _view_chosen(self, button, view, on: bool) -> None:
+        set_kind(button, "" if on else "quiet")  # only the chosen one has a frame
+        if on:
+            self.views.setCurrentWidget(view)
+            self._section_opened(self.system.section if view is self.system and self.system.names else "")
+
+    def show_settings(self, section: str) -> None:
+        """Opens this section of the settings of the two-photon system."""
+        self.show_page("Acquire")
+        self.view_btns["Settings"].setChecked(True)
+        self.system.show_section(section)
+
+    def show_page(self, page: str) -> None:
+        self.show_settings(page) if page == "PSF" else super().show_page(page)
+
+    def _build_system(self, full) -> None:
+        """What is chosen before an experiment, one section after the other."""
+        live = self.live_fields = {name: LiveFields(self.cfg, key, next(s for s in sections(self.cfg) if s[0] == name)[3], self._live_setting, self._may_save)
+                                   for name, key in HERE.items()}
+        self.resonance = ResonancePart(self.engine, self._problem) if self.engine.resonant else None
+        self.calibration = CalibrationPart(self.engine)
+        self.thumb = self.draw_btn = self.full_btn = None  # only where a part of the field may be imaged
+        half = theme.side_by_side((self.acq.file_box, 1), (QtWidgets.QWidget(), 1))
+        saved = theme.side_by_side(*self.save_boxes.values())
+        saved.addStretch(1)
+        add = self.system.add
+        add("Recording", group("Recording", self.laser.before, half, self.folder_box, saved, self.live_rec),
+            group("Images on the screen", self.register_btn, self.overlay_btn, self.straight_btn, theme.label("Display only: the files stay as they are.")))
+        scan = [group("Region", self._build_region(full))] if self.cfg["scan"]["regions"] else []
+        if self.resonance:
+            scan.append(group("Scanner", self.resonance))
+        add("Scan", *scan, self.phase, group("Image view", live["Image view"]))
+        add("Piezo layers" if not self.scan_box.lens else "Planes", self.scan_box)
+        add("Z series", group("Z series", self.acq.z_more, live["Z series"]))
+        shown = theme.side_by_side((theme.form_field("Images on the screen: mean of", self.rois.average), 1), (theme.form_field("Traces show", self.rois.kind), 1))
+        add("Averaging", group("Averaging", self.acq.average_box, live["Averaging"]), group("On the screen only", shown))
+        colors = theme.side_by_side(*(theme.form_field(pmt_name(self.cfg, k), p.color_btn) for k, p in enumerate(self.panels)))
+        colors.addStretch(1)
+        for p in self.panels:
+            p.color_btn.show()
+        alone = [group("Switch one detector alone", self.laser.single)] if self.laser.pmts else []
+        add("Detectors", *alone, group("Colours of the images", colors))
+        add("Stage", group("Calibration for Find reference", self.calibration), group("Size of a pixel", self.stage.pixel))
+        add("Monitor flicker", self.flicker)
+        add("PSF", self.psf_place, wide=True)
+        self.system.opened.connect(self._section_opened)
+
+    def _section_opened(self, name: str) -> None:
+        if name == "PSF":
+            self.psf.refresh()
+
+    def _live_setting(self, key: str) -> None:
+        """One of HERE was changed."""
+        self._display_settings_changed() if key == "display" else self._applied({key})
+
+    def _build_numbers(self) -> None:
+        """In the top bar: whether data was lost, with the other numbers of the recording when the mouse is over it."""
+        self.footer = self._build_footer()  # its numbers also go into the log file
+        self.footer.setParent(self)
+        self.footer.hide()
+        self.clock.hide()  # beside the name of the recording, with its whole length
+        self.lost = theme.StateDot("ok", "No data lost")
+        self.lost.hide()
+        lay = self.header.layout()
+        lay.insertWidget(lay.indexOf(self.resources), self.lost)
+
+    def _show_lost(self, lost: int) -> None:
+        paused = ", live view paused" if self.engine.state == "recording" and self.engine.progress.get("behind") else ""
+        self.lost.set_status("error" if lost else "ok", (f"{lost:,} frame{'' if lost == 1 else 's'} lost" if lost else "No data lost") + paused)
+        self.lost.setToolTip(f"Frames saved: {self.f_frames.text()}\nFrame rate: {self.f_rate.text()}\nWaiting to be written: {self.f_queue.text()}")
+        self.lost.show()
+
+    def _build_region_bar(self) -> QtWidgets.QWidget:
+        """Above the images while a region is drawn."""
+        self.region_bar = QtWidgets.QWidget()
+        use, cancel = QtWidgets.QPushButton("Use it"), QtWidgets.QPushButton("Cancel")
+        use.setToolTip("The next images have this region")
+        cancel.setToolTip("The region stays as it was")
+        use.clicked.connect(lambda: self.draw_btn.setChecked(False))
+        cancel.clicked.connect(self._cancel_region)
+        row = QtWidgets.QHBoxLayout(self.region_bar)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(theme.label("Region: drag the box on the image", ""), 1)
+        row.addWidget(use)
+        row.addWidget(cancel)
+        self.region_bar.hide()
+        return self.region_bar
+
     def _build_region(self, full):
         """The region in the full field, and the buttons that change it."""
         self.thumb = RoiThumbnail(full, words="The imaging region in the full field, the same for all channels")
@@ -420,27 +540,32 @@ class TwoPhotonWindow(BaseWindow):
         self.thumb.set_roi(None, (1, 1))
         self.thumb.set_roi(None, full)
         box = QtWidgets.QWidget()
-        box.setFixedWidth(self.thumb.width() + 2)
-        lay = QtWidgets.QVBoxLayout(box)
+        lay = QtWidgets.QHBoxLayout(box)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(4)
+        lay.setSpacing(SIZE["gap"])
         self.roi_label = theme.ElidedLabel(kind="numbers")
-        self.draw_btn = QtWidgets.QPushButton("Region")
+        self.draw_btn = QtWidgets.QPushButton("Draw region")
         self.draw_btn.setCheckable(True)
-        self.draw_btn.setToolTip("Draw the recording region: drag the box on the first image, then press the button again to use it. Fewer lines are "
+        self.draw_btn.setToolTip("Draw the recording region: drag the box on the first image, then press Use it above the image. Fewer lines are "
                                  "faster; a narrower region only makes smaller files.")
         self.draw_btn.toggled.connect(self._toggle_draw)
         self.full_btn = QtWidgets.QPushButton("Full frame")
         self.full_btn.setToolTip("Image the full field")
         self.full_btn.clicked.connect(self._full_field)
-        lay.addWidget(self.roi_label)
+        beside = QtWidgets.QVBoxLayout()
+        beside.addWidget(self.roi_label)
+        beside.addWidget(self.draw_btn)
+        beside.addWidget(self.full_btn)
+        beside.addStretch(1)
         lay.addWidget(self.thumb)
-        lay.addLayout(theme.side_by_side((self.draw_btn, 1), (self.full_btn, 1)))
-        lay.addStretch(1)
+        lay.addLayout(beside, 1)
         return box
 
     def _build_recording(self):
-        v = self._group("Recording").body
+        """Where it is saved to (for the settings), and below the next recording what is not as it should be for a real one."""
+        self.folder_box = QtWidgets.QWidget()
+        v = QtWidgets.QVBoxLayout(self.folder_box)
+        v.setContentsMargins(0, 0, 0, 0)
         self.folder = theme.PathEdit(str(resolve_path(self.cfg, self.cfg["save_folder"])))
         self.folder.setToolTip(self._save_folder_tip(raw_ending(self.cfg, ".bin"), ".ini"))
         self.folder.editingFinished.connect(self._folder_changed)
@@ -449,31 +574,27 @@ class TwoPhotonWindow(BaseWindow):
         lab_lock.folder(self.cfg, self.folder)
         self.folder_watch = FolderWatch()
         self.folder_free = theme.Status(short=True)
-        v.addWidget(self.folder_free)
         self.notes = QtWidgets.QLineEdit()
         self.notes.setToolTip("A note that is saved with this recording")
         self.notes.setPlaceholderText("saved with it")
-        self.live_rec = QtWidgets.QCheckBox("Live view")
+        self.live_rec = QtWidgets.QCheckBox("Live view during a recording")
         self.live_rec.setChecked(bool(self.cfg["display"]["live_during_recording"]))
         self.live_rec.setToolTip("Update the images while recording. They are copies for the display; the files are the same "
                                  "either way, and the images wait while the recording is behind. Can be changed during a "
                                  "recording.")
         self.live_rec.toggled.connect(self.engine.set_live_during_recording)
         self.note_field = theme.form_field("Note", self.notes)
-        self.note_field.setVisible(details_on(self.cfg))
-        v.addLayout(theme.side_by_side((self.note_field, 1), (self.live_rec, 0)))
         self.size_label = theme.ElidedLabel()
-        v.addWidget(self.size_label)
         self.power_note = theme.Status(short=True)
+        for w in (self.note_field, self.size_label, self.folder_free, self.power_note, self.phase.notice):
+            self.acq.body.addWidget(w)
         self.power_note.hide()
-        notes = QtWidgets.QHBoxLayout()  # what is not as it should be for a real recording
-        notes.addWidget(self.power_note, 3)
+        self.note_field.setVisible(details_on(self.cfg))
         if self.engine.test_numbers:
             note = theme.Status(short=True)
             note.set("warning", "Test stack IDs" + ("" if self.engine.simulated else
-                                                    ": the lab's folder is not entered in Settings, General"))
-            notes.addWidget(note, 2)
-        v.addLayout(notes)
+                                                    ": the lab's folder is not entered in Program settings, General"))
+            self.acq.body.addWidget(note)
 
     # ------------------------------------------------------------------ settings
     def _live_images(self):
@@ -528,10 +649,14 @@ class TwoPhotonWindow(BaseWindow):
         traces = self.tour.traces.isChecked()
         self.tour.setVisible(on)
         self.tour.show_table(not traces)
-        self.strip.setVisible(not on or traces)
+        self._show_strip()
         if on and not self.engine.tour.busy:
             self.tour.fill()
         self._settings_changed()
+
+    def _show_strip(self) -> None:
+        """The traces: not while they are hidden, or the table of the locations has their place."""
+        self.strip.setVisible(not self.rois.hide_btn.isChecked() and (not self.acq.across.isChecked() or self.tour.traces.isChecked()))
 
     def _mouse_changed(self):
         """Its origin is shown first: with it the places are found again."""
@@ -567,21 +692,25 @@ class TwoPhotonWindow(BaseWindow):
         p = next((x for x in self.panels if not x.isHidden()), self.panels[0]) if on else self._roi_panel
         if on:
             self._roi_panel = p
+            self.view_btns["Viewer"].setChecked(True)
+            self.region_bar.show()
             self.rois.draw(None)
             p.start_roi_drawing(self._scan.shown if self._scan and self.cfg["acquisition"]["roi"] else None)
-            self.draw_btn.setText("Use it")
             return
+        self.region_bar.hide()
         drawn = p.drawn_roi()
         p.stop_roi_drawing()
-        self.draw_btn.setText("Region")
         if drawn:
             self.cfg["acquisition"]["roi"] = self.engine.roi_from_drawing(*drawn)
         self._settings_changed()
 
-    def _full_field(self):
+    def _cancel_region(self):
         if self.draw_btn.isChecked():
             self._roi_panel.stop_roi_drawing()  # nothing of it is used
             self.draw_btn.setChecked(False)
+
+    def _full_field(self):
+        self._cancel_region()
         self.cfg["acquisition"]["roi"] = None
         self._settings_changed()
 
@@ -637,7 +766,7 @@ class TwoPhotonWindow(BaseWindow):
     # ---- without the distortion of a MEMS mirror
     def _correct(self, running) -> None:
         """The correction for the depth that is shown now. Not with the lines of the flyback, nor while a region is drawn: that is one of the scan."""
-        if not self.straight_btn.isVisibleTo(self) or self._scan is None:
+        if not self.engine.distortion.there or self._scan is None:
             return
         grid = self.engine.distortion
         theme.lock([self.straight_btn], "" if grid.usable else "Needs a measurement with a grid slide: page Image distortion" +
@@ -845,15 +974,16 @@ class TwoPhotonWindow(BaseWindow):
                 p.clear_frame()
 
     def page_opened(self, i):
-        if self.PAGES[i] == "Devices":
+        self.view_switch.setVisible(self.PAGES[i] == "Acquire")
+        if self.PAGES[i] == "Acquire":
+            self._section_opened(self.system.section if self.view_btns["Settings"].isChecked() else "")
+        elif self.PAGES[i] == "Devices":
             self.devices.update_status()
             self.devices.log.refresh()
         elif self.PAGES[i] == "Stim" and self.opto:
             self.opto.check()  # the length of the recording may have changed
         elif self.PAGES[i] == "Laser power":
             self.sample_power.refresh()
-        elif self.PAGES[i] == "PSF":
-            self.psf.refresh()
         elif self.PAGES[i] == "Recordings":
             self.session.refresh(look=True)
         elif self.PAGES[i] == "Playback" and self.detach.is_out(self.playback):  # otherwise it sees that it is shown
@@ -866,6 +996,7 @@ class TwoPhotonWindow(BaseWindow):
 
     def _live(self):
         self._clear_name()
+        self.lost.hide()  # it was said of the recording before
         self._final = None
         try:
             self._params()
@@ -892,11 +1023,11 @@ class TwoPhotonWindow(BaseWindow):
                 self._record_pending = {"asked": asked, "stack": stack}
                 return
             if not asked and not self.engine.session.get("subject_id"):
-                box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No subject",
-                                            "No subject is chosen: nothing in this recording will say whose it is. Record anyway?",
+                box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No mouse",
+                                            "No mouse ID is entered: nothing in this recording will say whose it is. Record anyway?",
                                             parent=self)
                 go = box.addButton("Record anyway", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
-                box.addButton("Choose a subject", QtWidgets.QMessageBox.ButtonRole.RejectRole)
+                box.addButton("Enter a mouse ID", QtWidgets.QMessageBox.ButtonRole.RejectRole)
                 box.exec()
                 if box.clickedButton() is not go:
                     self.mouse.id.setFocus()
@@ -949,7 +1080,7 @@ class TwoPhotonWindow(BaseWindow):
     def _frap_planned(self, seconds: float):
         """The recording that the bleach needs. The type and length can be changed before the start as always."""
         self.acq.duration.setValue(seconds)
-        self.acq.types["time"].click()
+        self.acq.set_type("time")
 
     def _traces_may(self, now: float) -> bool:
         """The traces are drawn after the images. While the window cannot keep up, only now and then. A single late update, as at the start of a scan, is no reason."""
@@ -976,7 +1107,7 @@ class TwoPhotonWindow(BaseWindow):
                 self.psf.add_frame(got[0][running.flyback_lines:], running.shown, info, i)
             if self.distortion_place and self.distortion_place.made:
                 self.distortion_place.page.add_frame(got[0][running.flyback_lines:], running.shown, info, i)
-            if running.zoom == 1:  # the small field for beads is only for the PSF page
+            if running.zoom == 1:  # the small field for beads is only for the section PSF
                 registers = self._registers(running)
                 kept = p.registered
                 p.show_live(got[0], running, info, shown=not registers and not self.find.alone.isChecked())
@@ -994,7 +1125,7 @@ class TwoPhotonWindow(BaseWindow):
                 self._traces_t = now
                 self.traces.draw(self.rois.kind.currentData(), [p.live is not None for p in self.panels])
             self.live_view.instead(state == "recording", self.done_share(), self.counter.text())
-            for w in (self.laser, self.scan_box, self.phase, self.flicker, self.acq, self.stage, self.locations, self.tour):
+            for w in (self.laser, self.scan_box, self.phase, self.flicker, self.acq, self.stage, self.locations, self.place, self.tour):
                 w.update_state()
             for w in filter(None, (self.pinhole, self.focus_finder)):
                 w.update_state()
@@ -1008,12 +1139,12 @@ class TwoPhotonWindow(BaseWindow):
             if self.distortion_place and self.distortion_place.made:
                 self.distortion_place.page.update_state()
             self.sample_power.update_state()
-            if self.settings_place.made and seen(self.calibration):
+            if seen(self.calibration):
                 self.calibration.update_state()
             for part in self.stage_values if self.settings_place.made else ():
                 if seen(part):
                     part.update_state()
-            if self.settings_place.made and self.resonance and seen(self.resonance):
+            if self.resonance and seen(self.resonance):
                 self.resonance.update_state()
             if self.optics_place.made and seen(self.optics):
                 self.optics.update_live(self.engine.light_state())
@@ -1058,7 +1189,7 @@ class TwoPhotonWindow(BaseWindow):
         self.f_queue.setText(f"{self.engine.progress.get('queue', 0)} frames" + (", live view paused" if self.engine.progress.get("behind") else ""))
         self.f_dropped.setText(f"{self.engine.progress.get('lost', 0):,} frames")
         job = self.engine.job
-        part = f" (file {sum(bool(p['started']) for p in job['parts'])} of {self._rec_files})" if self._rec_files > 1 else ""
+        part = f", file {sum(bool(p['started']) for p in job['parts'])} of {self._rec_files}" if self._rec_files > 1 else ""
         plan = job["plan"]
         s = plan.segments[min(job["segments_done"], len(plan.segments) - 1)]
         depth = f"depth {s.depth + 1} of {len(plan.depths)}" if plan.uses_z else ""
@@ -1066,8 +1197,9 @@ class TwoPhotonWindow(BaseWindow):
             depth += f", stack {s.stack + 1} of {plan.segments[-1].stack + 1}"
         if depth:
             depth += "   "
-        self._show_running(part)
-        self.counter.setText(f"{depth}{saved:,} of {n:,} frames {'saved' if job['channels'] else 'scanned, no images'}")
+        self._show_running("")  # the time is that of the saved frames: it stands still if saving does
+        self.counter.setText(f"{depth}{clock(plan.seconds * min(saved / max(n, 1), 1))} of {clock(plan.seconds)}{part}" + ("" if job["channels"] else ", no images"))
+        self._show_lost(int(self.engine.progress.get("lost", 0)))
         done = sum(bool(p["saved"]) for p in job["parts"])
         if done != self._files_done:
             self._files_done = done
@@ -1082,6 +1214,7 @@ class TwoPhotonWindow(BaseWindow):
         self.f_frames.setText(f"{frames:,} / {planned:,}")
         self.f_queue.setText("0 frames")
         self.f_dropped.setText(f"{lost:,} frames")
+        self._show_lost(lost)
         self._show_name(self._rec_base, files[-1:])
         images = any(d["channels"] for d in self.engine.recordings[-1:])
         self.counter.setText(f"{frames:,} of {planned:,} frames {'saved' if images else 'scanned, no images'}")

@@ -266,7 +266,7 @@ def hologram_pulses(cfg, columns, names, line_rate_hz, turn, patterns, which, an
     gap, needed = (on[change] - off[change - 1]) / line_rate_hz, slm.change_s(cfg)
     if len(gap) and gap.min() < needed:
         return (f"The light modulator needs {needed:.2f} s in the dark from one group of targets to the next, and here there are only {max(0.0, gap.min()):.2f} s "
-                "(Settings, Light modulator).")
+                "(Program settings, Light modulator).")
     galvo_t = galvo_v = None
     if cfg["hardware"].get("opto_scan_head"):
         got = _spiral(cfg, on, off, line_rate_hz)

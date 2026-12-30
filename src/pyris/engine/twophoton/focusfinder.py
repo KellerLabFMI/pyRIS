@@ -217,7 +217,7 @@ class FocusFinder(StageJob):
         if kind not in (DETAIL, SIGNAL, REFERENCE):
             raise ValueError(f"{kind!r} is not {DETAIL}, {SIGNAL} or {REFERENCE}.")
         if not 0 < reach <= self.most():  # nor what is not a number
-            raise ValueError(f"The range has to be more than 0 and at most ± {self.most():g} µm (Settings, Find focus).")
+            raise ValueError(f"The range has to be more than 0 and at most ± {self.most():g} µm (Program settings, Find focus).")
         if kind == REFERENCE and e.finder.reference is None:
             raise RuntimeError("Choose a saved location with an image first.")
         self._free(moves)
@@ -250,7 +250,7 @@ class FocusFinder(StageJob):
         if e.state == "live" and (e.job is None or e.job["stop"].is_set()):
             raise RuntimeError("Live view is just ending: try again.")
         if e.state == "live" and e.job["scan"].zoom != 1:
-            raise RuntimeError("Live view shows the small field for beads (PSF page). Stop it first.")
+            raise RuntimeError("Live view shows the small field for beads (Settings, PSF). Stop it first.")
         if e.state == "live" and e.job.get("pulses") is not None:
             raise RuntimeError("Pulses of the opto laser are tried out in this live view: stop it first.")
 
@@ -265,7 +265,7 @@ class FocusFinder(StageJob):
         if int(cfg["acquisition"]["layers"]) != 1:
             raise RuntimeError("The piezo makes layers now. Set Piezo layers to 1 first.")
         if not self.um_per_v():
-            raise RuntimeError("Nobody knows how far and in which direction the piezo moves the objective: enter both in Settings, Scanner (piezo.um_per_v, "
+            raise RuntimeError("Nobody knows how far and in which direction the piezo moves the objective: enter both in Program settings, Scanner (piezo.um_per_v, "
                                "piezo.more_volts).")
         lo, hi = self.window(reach)
         if hi - lo < 0.02:
@@ -288,7 +288,7 @@ class FocusFinder(StageJob):
             raise RuntimeError("The place of the stage is not known, so pyRIS cannot tell how deep the objective gets.")
         travel = e.links["stage"].driver.d["axes"]["z_fine"]
         if travel.get("min") is None or travel.get("max") is None:
-            raise RuntimeError("The allowed travel of fine z is not entered (Settings, Stage).")
+            raise RuntimeError("The allowed travel of fine z is not entered (Program settings, Stage).")
         return travel
 
     def _check_stage(self, reach: float) -> None:
