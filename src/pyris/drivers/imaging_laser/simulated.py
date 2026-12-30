@@ -19,7 +19,8 @@ class SimulatedImagingLaser(ImagingLaser):
         self.nm, self.shutter, self.ready_at = 930.0, None if by_hand else False, 0.0
         if not float(self.d["min_nm"]) <= self.nm <= float(self.d["max_nm"]):  # one for three photons
             self.nm = min(max(1300.0, float(self.d["min_nm"])), float(self.d["max_nm"]))
-        if not real.talks:
+        self.known = not real.typed or bool(self.d["fixed_nm"])
+        if not real.talks and not real.typed:
             self.nm = float(self.d["fixed_nm"] or self.nm)
             self.d = {**self.d, "min_nm": self.nm, "max_nm": self.nm}
         self.gdd = None  # None: it follows its curve
@@ -27,7 +28,7 @@ class SimulatedImagingLaser(ImagingLaser):
 
     def _write_wavelength(self, nm):
         self.ready_at = time.monotonic() + min(2.0, abs(nm - self.nm) / 50)
-        self.nm = nm
+        self.nm, self.known = nm, True
         self._tell(nm=nm)
 
     def _write_shutter(self, is_open):
@@ -54,5 +55,5 @@ class SimulatedImagingLaser(ImagingLaser):
 
     def status(self):
         ready = time.monotonic() >= self.ready_at
-        return {**({"dispersion": self.dispersion()} if self.d["dispersion"] else {}), "wavelength_nm": self.nm, "shutter": self.shutter, "ready": ready,
-                "output_w": round(max(0.5, 2.9 - ((self.nm - 800) / 170) ** 2), 2), "text": "Ready" if ready else "Tuning"}
+        return {**({"dispersion": self.dispersion()} if self.d["dispersion"] else {}), **({"wavelength_nm": self.nm} if self.known else {}),
+                "shutter": self.shutter, "ready": ready, "output_w": round(max(0.5, 2.9 - ((self.nm - 800) / 170) ** 2), 2), "text": "Ready" if ready else "Tuning"}

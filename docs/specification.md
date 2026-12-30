@@ -706,7 +706,7 @@ Window, top to bottom (guidelines 5.4):
 | Main buttons | Record (the window's only primary button; from Live, too, which then stops first), Live, Stop, Snapshot, a tick per channel: save it or not |
 | Program icon | the pyRIS logo, for every window and the taskbar: `theme.set_program_icon`, picture in `gui/logo/pyris.ico` (its small sizes are drawn with fewer, thicker lines). The logo for documents is in `docs/logo/`. All in the violet of the theme Carbon (`theme.LOGO`), whatever theme is worn |
 | Opening and closing film | the logo as an iris (`gui/iris.py`, about 1.3 s): its lines are straight, stiff blades, each on a pin on a ring. Before the first window they swing aside from the closed pupil until they are the logo, while the ring turns counter-clockwise; after the shutdown checklist has been closed the same film runs backwards, clockwise. Not when only the profile is changed. It opens in the violet of the logo, because no user is chosen yet (with `--profile USER` in the accent of that user's theme), and closes in the accent of the theme that is worn. A click ends it. **The program is loaded while the logo opens** (`loader.py`, a thread of its own): first what the choice of user and setup needs, then, also during that choice, the modules of the selected setup. The logo stays open until the first part is done, and while the dialog is made. That thread only loads modules and makes no Qt object. So whatever comes before the logo in `main.py`, `gui/iris.py` and `gui/theme.py` must not load pyqtgraph or numpy. No device is open while it plays. The guidelines (5.6) want no animations: this is the only one, a deliberate exception (2026-12-24) |
-| Pages | `PageList` (gui/page_list.py) next to the page stack: icons only (names as tooltips), or icons with names; the button on top or Ctrl+B switches, kept as `display.page_names`. The usual order is that of `MODULES` there, on every computer of every setup, then what else a window has, then Quests; Channels, Devices and Settings stand apart at the lower border (`AT_THE_BORDER`). The pages that a program does not make itself come from `gui/all_pages.py`. Quests and Optics can be on every machine of a setup, switched in *Settings, Pages* (`engine/page_switch.py`, kept in `pages.yaml` beside the rig file). Names that users give the machines: `engine/aliases.py`. An entry can be dragged, or moved with its menu; `display.page_order` keeps the order, empty for the usual one. Locked pages always stand below the others, and an entry is moved only among those of its kind (`in_order`). A page keeps its name in `PAGES` in code and settings; `TITLES` has what the screen says (Acquire: Imaging, ephys: Electrophysiology, Stim: Stimulation). So the row in the list is not the number of the page: `show_page(name)`, `page_list.item(name)`. Icons that labstyle does not have are in `gui/icons/`, drawn for this program in the same line style |
+| Pages | `PageList` (gui/page_list.py) next to the page stack: icons only (names as tooltips), or icons with names; the button on top or Ctrl+B switches, kept as `display.page_names`. The usual order is that of `MODULES` there, on every computer of every setup, then what else a window has, then Quests; Channels, Devices and Settings stand apart at the lower border (`AT_THE_BORDER`). The pages that a program does not make itself come from `gui/all_pages.py`. Quests and Optics can be on every machine of a setup, switched in *Settings, Pages* (`engine/page_switch.py`, kept in `pages.yaml` beside the rig file). Names that users give the machines: `engine/aliases.py`. An entry can be dragged, or moved with its menu; `display.page_order` keeps the order, empty for the usual one. A page that belongs to another computer is not in the list (`hide_page`), nor is one that this setup has nothing for; one that is locked for the moment stays, below the others, and an entry is moved only among those of its kind (`in_order`). A page keeps its name in `PAGES` in code and settings; `TITLES` has what the screen says (Acquire: Imaging, ephys: Electrophysiology, Stim: Stimulation). So the row in the list is not the number of the page: `show_page(name)`, `page_list.item(name)`. Icons that labstyle does not have are in `gui/icons/`, drawn for this program in the same line style |
 | Footer | frame count and thin progress bar, rate, write queue, dropped frames (missing in the camera counter or blank, counted while writing), free disk |
 
 Colour meaning (guidelines 4): blue = main action, selection, an activity running; green = as
@@ -896,9 +896,10 @@ after a restart because devices are opened at start.
 
 - The images keep updating while recording. The camera process hands every frame to the writer first; a
   separate thread then copies the newest frame to shared memory for the
-  window. While recording the live view runs at `display.live_rate_hz` (default 10) at most. When more than
-  6 frames wait in the camera driver or for the disk, it pauses for at least 5 s and continues at half the rate
-  (0.5 per second at least), then speeds up again after 10 s without delay. An error in the display copy only
+  window. While recording the live view runs at `display.live_rate_hz` (default 10) at most. It pauses at once when more than
+  6 frames wait in the camera driver, and when more than 6 wait for the disk and the oldest of them for more than 0.5 s: a disk that
+  is late for a moment is no reason. The pause is 0.5 s, twice as long each time that it was too short, 5 s at most (`PreviewFeeder` in
+  `engine/workers.py`). It continues at half the rate (0.5 per second at least), then speeds up again after 10 s without delay. An error in the display copy only
   ends the live view. `display.live_during_recording` (Imaging, Recording) switches it off, also
   during a recording.
 - Camera and board processes run at Windows high priority, compression below normal.
@@ -1327,7 +1328,9 @@ Issue #665; for users: `docs/human-recordings.md`. Only the data viewer reads su
 ## Two-photon engine (engine/twophoton/, gui/twophoton/)
 
 **Processes.** The scanner and the digitizer are in a process of their own (`worker.py`): digitizer, queue, writer thread, file.
-The display gets copies. Slow devices (PMTs, imaging laser, laser power, stage, opto laser) have a thread each (`link.py`).
+The display gets copies, and gives way in steps when the computer falls behind (`Display` in `twophoton/worker.py`, the timer in
+`gui/twophoton/window.py`): first the traces of the ROIs stop, then the images, never the saving. The traces have a gap where they
+stopped. The means of the ROIs are still worked out for a trigger that waits for them. The log says which of the two paused and for how long. Slow devices (PMTs, imaging laser, laser power, stage, opto laser) have a thread each (`link.py`).
 
 **The recording comes first.** The loop of that process only reads a frame, puts it into the queue of the writer and hands a reference to the
 display thread; it waits for neither. When more than 0.5 s of frames (and more than 6) wait to be read or written, live images and traces pause until this
@@ -2366,9 +2369,9 @@ ported; its sensor is (`drivers/ball/rotary_encoder.py`).
   is low when one is due, it is left out. They are timed by the computer, to some milliseconds; what counts is the recorded signal.
 - **Playback**: perturbation, visual flow and running of an `.lvd` file from the sample before its shutter opens, clocked by the board and
   started by the trigger input. The running of the animal is given out meanwhile. Then feedback again. Stop, an error and closing set 0 V.
-- **Settings in the `.ach` file** (`status.py`): the controller writes `vr_controller_file` every second and after each change, the
+- **Settings in the `.ach` file** (`status.py`): the controller writes `vr_controller_file` every 10 s and after each change, the
   auxiliary recorder reads it when a recording starts and when it has ended. The later values have the names of LabVIEW, those that were
-  different at the start are in `pyris.at_start.` lines. A file older than 5 s is not used, with a warning in the log. Simulated programs
+  different at the start are in `pyris.at_start.` lines. A file older than 30 s is not used, with a warning in the log. Simulated programs
   use a file of their own.
 - **Starting** works through the checklist (`engine/startup.py`): the sensor is there, the board is there and its outputs are at 0 V.
 - **Closing** works through the checklist (`engine/shutdown.py`): outputs, settings for the recorder, sensor, board. It says so if the outputs

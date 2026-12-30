@@ -77,7 +77,7 @@ def make(window, page: str) -> QtWidgets.QWidget:
     if page == "Devices":
         return Later(lambda: Devices(window))
     if page == "Optics":
-        return Later(lambda: _optics(window))
+        return Later(lambda: _optics(window), by_time=False)  # it computes the whole assessment
     if page == "Quests":
         from .quests.place import QuestsPlace
         return QuestsPlace(window)

@@ -118,6 +118,7 @@ def test_the_usual_order_is_that_of_the_modules_and_locked_ones_are_at_the_botto
     w.elsewhere.clear()  # as if the devices of all pages were on this computer
     for page in w.PAGES:
         w.page_list.lock(page, "")
+        w.page_list.hide_page(page, False, "elsewhere")
     usual = ["Acquire", "Ephys", "Stim", "VR", "Behaviour", "Training", "Record", "Playback", "Recordings", "Calibration", "Optics", "Quests",
              "Channels", "Devices", "Settings"]
     assert w.page_list.order() == usual == in_order(w.PAGES)
@@ -146,6 +147,7 @@ def test_pages_can_be_dragged_among_those_that_can_be_opened_and_the_profile_kee
     w.elsewhere.clear()  # as if the devices of all pages were on this computer
     for page in w.PAGES:
         w.page_list.lock(page, "It is on Aux" if page in ("Stim", "VR") else "")
+        w.page_list.hide_page(page, False, "elsewhere")
 
     def drag(page, to):
         port, (start, end) = w.nav.viewport(), (w.nav.visualItemRect(w.page_list.item(p)).center() for p in (page, to))

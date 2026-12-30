@@ -375,7 +375,7 @@ TWOPHOTON: dict = {
         "piezo_offset_v": 0.0,  # where the movement begins; without layers the piezo stands there
         "plane_um": 20.0,  # focus lens: distance of the planes; the first one is at the focus
         "line_offset": 0,  # samples added to digitizer.start_delay: brings the two scan directions in line
-        "average": 4,  # frames averaged for the display
+        "average": 1,  # frames averaged for the display
         "pixel_us": None,  # two galvos: dwell time of a pixel; None: scan.pixel_us
         "line_average": 1,  # resonant mirror: each line is scanned so many times, and the mean is shown and saved
         "frame_average": 1,  # each frame that is shown and saved is the mean of so many of its layer

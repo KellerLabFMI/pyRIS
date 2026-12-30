@@ -281,11 +281,16 @@ class Writer(threading.Thread):
 
 
 class Display:
-    """Running average of the layer on screen, and the traces of the ROIs from every frame, in a thread of its own."""
+    """Running average of the layer on screen, and the traces of the ROIs from every frame, in a thread of its own.
+
+    Saving comes first. If the computer falls behind, the traces pause first and the images only if that was not enough; what is left out here is in the file.
+    ROIs that a trigger waits for are read as long as there are images."""
 
     # With more frames than this to be read or written, and more time in them than this, the display pauses. A disk now and then takes 0.1 to 0.2 s for a
     # write. That is no danger: there is memory for seconds.
     MAX_WAITING, MAX_WAITING_S = 6, 0.5
+    TRACES_WAITING_S, TRACES_LATE = 0.2, 10  # the traces pause earlier: with so much time in these frames, or with so many frames that wait for this thread
+    TRACES_HOLD_S = 1.0  # so long neither may be, before they go on
     MIN_HZ, RECOVER_S = 0.5, 10.0
     HOLD_S, LONGEST_HOLD_S = 0.5, 5.0  # so long nothing may wait before it goes on. Twice as long each time that it pauses again within RECOVER_S
     ROOM = 30  # frames that may wait for this thread; more are left out here, never in the file
@@ -294,6 +299,8 @@ class Display:
         """quick: gets the ROIs of each volume at once, for triggers (engine/triggers/quick.py). was_paused: told after each pause, for the log file."""
         self.was_paused, self._pause, self._hold_s = was_paused, None, self.HOLD_S  # _pause: {"began", "unread", "unwritten"} while it lasts
         self._went_on = -math.inf
+        self._traces, self._traces_until = None, 0.0  # as _pause, and until when they pause at least
+        self._reads = True  # the ROIs of the present round of layers
         self.plan, self.previews, self.failed, self.quick = plan, previews, failed, quick
         self.on, self.hz, self.average, self.layer = True, 20.0, 1, 0
         self.key, self.jobs, self.trace, self._t, self._last = 0, [], deque(), 0.0, deque()
@@ -315,7 +322,9 @@ class Display:
     def offer(self, i: int, frame, unread: int, unwritten: int = 0) -> None:
         """unread: scans that wait in the digitizer. unwritten: frames that wait for the disk."""
         now = time.perf_counter()
-        if unread + unwritten > self.MAX_WAITING and unread / self.plan.scan_rate_hz + unwritten / self.plan.frame_rate_hz > self.MAX_WAITING_S:
+        late_s = unread / self.plan.scan_rate_hz + unwritten / self.plan.frame_rate_hz if unread + unwritten > self.MAX_WAITING else 0.0
+        self._pause_traces(now, late_s, unread, unwritten)
+        if late_s > self.MAX_WAITING_S:
             if self._pause is None:
                 self._pause = {"began": now, "unread": 0, "unwritten": 0}
                 self._hold_s = min(self.LONGEST_HOLD_S, 2 * self._hold_s) if now - self._went_on < self.RECOVER_S else self.HOLD_S
@@ -333,18 +342,34 @@ class Display:
         self._todo.append((i, frame, now))
         self._wake.set()
 
+    def _pause_traces(self, now: float, late_s: float, unread: int, unwritten: int) -> None:
+        if late_s > self.TRACES_WAITING_S or len(self._todo) > self.TRACES_LATE:
+            if self._traces is None:
+                self._traces = {"began": now, "unread": 0, "unwritten": 0}
+            self._traces.update(unread=max(unread, self._traces["unread"]), unwritten=max(unwritten, self._traces["unwritten"]))
+            self._traces_until = now + self.TRACES_HOLD_S
+        elif self._traces is not None and now >= self._traces_until:
+            self._traces_go_on(now)
+
+    def _traces_go_on(self, now: float) -> None:
+        pause, self._traces = self._traces, None
+        if pause is not None and self.jobs:
+            self.was_paused({"what": "traces", "seconds": now - pause["began"], "unread": pause["unread"], "unwritten": pause["unwritten"]})
+
     def _go_on(self, now: float) -> None:
         pause, self._pause = self._pause, None
         if pause is not None:
             self._went_on = now
-            self.was_paused({"seconds": now - pause["began"], "unread": pause["unread"], "unwritten": pause["unwritten"]})
+            self.was_paused({"what": "images", "seconds": now - pause["began"], "unread": pause["unread"], "unwritten": pause["unwritten"]})
 
     @property
     def paused(self) -> bool:
         return self._pause is not None
 
     def close(self) -> None:
-        self._go_on(time.perf_counter())
+        now = time.perf_counter()
+        self._go_on(now)
+        self._traces_go_on(now)
         thread, self._thread = self._thread, None
         if thread is not None:
             self._todo.clear()
@@ -394,14 +419,17 @@ class Display:
     def frame(self, i: int, frame, came: float = 0.0) -> None:
         """came: when it was there (perf_counter)."""
         layer = i % self.plan.layers
-        for k, job in enumerate(self.jobs):
+        if layer == 0:  # whole rounds: never the means of two times in one row
+            self._reads = self._traces is None or self.quick is not None and self.quick.wanted
+        for k, job in enumerate(self.jobs if self._reads else ()):
             if job is not None and job[0] == layer:
                 cut = frame[:, job[1], job[2]]
                 for c in range(len(cut)):
                     self._row[c][k] = float(cut[c].mean() if job[3] is None else cut[c][job[3]].mean())
-        if self.jobs and layer == self.plan.layers - 1:
+        if self.jobs and self._reads and layer == self.plan.layers - 1:
             row = [list(r) for r in self._row]
-            self.trace.append((self.key, (i // self.plan.layers / self.plan.rate_hz, row)))
+            if self._traces is None:
+                self.trace.append((self.key, (i // self.plan.layers / self.plan.rate_hz, row)))
             if self.quick is not None:
                 self.quick.offer(self.key, came, row)
         if not self.on or layer != self.layer:
@@ -848,6 +876,7 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world, quic
     looked = time.monotonic()
     run = starting = None
     swings = False  # the resonant scanner, as it was last told
+    is_open = None  # the shutter of the microscope, as it was last told
 
     def open_devices():
         errors = {}
@@ -896,6 +925,9 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world, quic
             if "scanner" in device and device["scanner"].swings != swings:
                 swings = not swings
                 tell("resonance", swings)
+            if "scanner" in device and device["scanner"].is_open != is_open:
+                is_open = device["scanner"].is_open
+                tell("shutter", is_open)
             try:
                 cmd = commands.get(timeout=0.2) if run is None else commands.get_nowait()
             except queue.Empty:

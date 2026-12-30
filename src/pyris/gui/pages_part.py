@@ -40,4 +40,4 @@ class PagesPart(QtWidgets.QWidget):
             for name, part in zip(self.win.PAGES, tuple(self.win.detach.page_parts)):
                 if name == page:
                     self.win.detach.put_back(part)  # if it is in a window of its own
-        self.win.page_list.hide_page(page, not on)
+        self.win.page_list.hide_page(page, not on, "switch")

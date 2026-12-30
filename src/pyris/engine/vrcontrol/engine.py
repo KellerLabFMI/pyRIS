@@ -427,7 +427,7 @@ class VRControlEngine(StartsUp):
             ended = self._end.wait(0.1)
             try:
                 lines = status.ach_lines(self.cfg, self.mode or "stopped", self.playback_file, self.calibration)
-                if ended or lines != self._told or time.monotonic() - last > status.FRESH_S / 5:
+                if ended or lines != self._told or time.monotonic() - last > status.EVERY_S:
                     status.write(file, not ended, lines)
                     self._told, last, self._told_error = lines, time.monotonic(), ""
             except Exception as error:

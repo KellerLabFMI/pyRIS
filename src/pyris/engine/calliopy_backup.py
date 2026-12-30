@@ -40,6 +40,7 @@ from pathlib import Path
 from . import data_paths, helpers, own_process
 from .backup import Job, Stopped, _count, find, folders, lab_settings
 from .config import private_folder, private_source, shared_lab
+from .server import help_for
 from .stackid import in_time
 
 WAYS = {"explog": "Calliopy with ExpLog", "calliopy": "Calliopy without ExpLog", "pyris": "pyRIS alone"}
@@ -213,7 +214,7 @@ class CalliopyJob(Job):
         roots = folders()
         for root in roots:
             if not in_time(root.is_dir, what=f"The backup folder {root}"):
-                raise RuntimeError(f"The backup folder cannot be reached: {root}")
+                raise RuntimeError(f"The backup folder cannot be reached: {root}{help_for(root)}")
             self._say(f"Backup folder: {root}")
         data_paths.write(data_paths.entries(self.cfgs))
         found = find(self.cfgs, self.choice, self._wait)

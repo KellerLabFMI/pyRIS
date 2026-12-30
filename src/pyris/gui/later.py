@@ -15,8 +15,10 @@ class Later(QtWidgets.QWidget):
 
     built = QtCore.Signal()
 
-    def __init__(self, build: Callable[[], QtWidgets.QWidget]):
+    def __init__(self, build: Callable[[], QtWidgets.QWidget], by_time: bool = True):
+        """by_time: the window calls refresh() twice per second while the page is on the screen. False: the page knows by itself when something has changed."""
         super().__init__()
+        self.by_time = by_time
         self._build, self._page = build, None
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)

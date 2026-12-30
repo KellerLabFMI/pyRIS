@@ -22,7 +22,7 @@ def test_each_computer_of_a_setup_has_the_pages_of_its_own_devices(monkeypatch):
     assert aux["Acquire"] == "It is on Main of Widefield dual camera. You are on Aux. Its device: pco.edge 4.2 CL."
     assert imaging["Ephys"] == "No machine of Widefield dual camera has Electrophysiology. You are on Main."
     assert "Aux" in imaging["Stim"] and "Aux" in imaging["Training"] and not {"Stim", "Training"} & set(aux)
-    assert reasons("rig4-2p-aux", "aux")["Ephys"] == "" and "on Aux" in reasons("rig4-2p", "imaging")["Ephys"]
+    assert "No machine" in reasons("rig4-2p-aux", "aux")["Ephys"] and "No machine" in reasons("rig4-2p", "imaging")["Ephys"]
 
 
 def test_the_names_of_the_computers_decide_if_they_are_known(monkeypatch):
@@ -100,6 +100,8 @@ def test_a_locked_page_does_not_open_and_says_why(start):
     from PySide6 import QtCore, QtTest
     w = start(auxrec={"rig1-wf-2c-aux": "aux"})
     item = w.page_list.item("Record")
+    assert item.isHidden()  # a page of another computer is not in the list
+    item.setHidden(False)
     assert not w.guests and not item.flags() & QtCore.Qt.ItemFlag.ItemIsEnabled
     for names in (False, True):
         w.page_list.show_names(names)
@@ -183,13 +185,14 @@ def test_a_device_that_does_not_answer_locks_its_page_until_it_does(start, monke
     w = start()
     w.until(lambda: "Acquire" in w.page_list.locked)
     told = w.page_list.locked["Acquire"]
+    assert not w.page_list.item("Acquire").isHidden()  # its device belongs here
     assert "does not answer" in told and "no camera found" in told and "You are on the imaging computer" in told
     assert w.pages.currentWidget() is w.devices
     why[0] = ""
     w.until(lambda: "Acquire" not in w.page_list.locked)
     why[0] = "its cable is out"  # later: the images stay in sight
     w._lock_pages()
-    assert "Acquire" not in w.page_list.locked
+    assert "Acquire" not in w.page_list.locked and not w.page_list.item("Acquire").isHidden()
 
 
 def test_a_page_can_be_opened_without_its_device_to_change_the_settings(start, monkeypatch):
@@ -218,7 +221,7 @@ def test_the_computer_of_a_recorder_is_chosen_in_the_settings(start):
     assert w.cfg["auxrec"] == {"rig4-2p-aux": "aux"} == load_config(w.cfg["_path"])["auxrec"] and "started again" in part.note.text()
 
 
-def test_the_recorder_of_rig4_opens_with_the_electrophysiology_of_its_computer(tmp_path, copied_ephys_setups):
+def test_a_recorder_opens_with_the_electrophysiology_of_its_computer(tmp_path, copied_ephys_setups):
     from PySide6 import QtWidgets
 
     from pyris.engine.auxrec.engine import AuxRecEngine
@@ -226,6 +229,7 @@ def test_the_recorder_of_rig4_opens_with_the_electrophysiology_of_its_computer(t
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     cfg = load_config(rigs.rigs()["rig4-2p-aux"].path)
     (tmp_path / "rig4-2p-aux").mkdir()  # the setup is called as its folder
+    cfg["ephys"] = {"rig4-ephys": "aux"}
     cfg.update(_simulate=True, _path=str(tmp_path / "rig4-2p-aux" / "rig.yaml"), save_folder=str(tmp_path / "aux_data"), test_stack_id_folder=str(tmp_path / "ids"))
     w = AuxRecWindow(AuxRecEngine(cfg))
     try:

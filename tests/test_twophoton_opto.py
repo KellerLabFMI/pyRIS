@@ -402,7 +402,7 @@ def test_scan_head_is_calibrated_with_marks_and_then_hits(tmp_path):
 
 
 def test_line_on_the_auxiliary_board(tmp_path):
-    """pyRIS records without the opto laser, never opens it, and only the Stim page speaks of it."""
+    """pyRIS records without the opto laser, never opens it, and does not show the page Stim, which is on the other computer."""
     from PySide6 import QtWidgets
 
     from pyris.gui.twophoton.window import TwoPhotonWindow
@@ -415,7 +415,7 @@ def test_line_on_the_auxiliary_board(tmp_path):
         w.show()
         e.wait_ready()
         assert "laser" not in e.links and e.opto_on_aux and not e.has_opto and cfg["laser"]["wavelength_nm"] == 637
-        assert not w.page_list.item("Stim").isHidden()
+        assert w.page_list.item("Stim").isHidden()  # the other computer has it
         w.show_page("Stim")
         for _ in range(20):
             app.processEvents()
