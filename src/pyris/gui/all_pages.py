@@ -126,13 +126,25 @@ def _viewer(window) -> QtWidgets.QWidget:
     return view
 
 
+class _WhenSeen(Later):
+    """A view of a page is called visible as soon as it has its place. Built only when it is on the screen."""
+
+    def setVisible(self, on: bool) -> None:
+        QtWidgets.QWidget.setVisible(self, on)
+
+    def showEvent(self, ev) -> None:
+        if not self.made:
+            self.page.show()
+        super().showEvent(ev)
+
+
 class DataViewer(System):
     """The page Data viewer of the auxiliary computer: the viewer, which is built when it is opened, and the backup. The switch above the pages changes between them."""
 
     NAMES = (("Viewer", "Look at a finished recording"), ("Backup", "Copy the recordings to the backup folders, and check the copies"))
 
     def __init__(self, window):
-        self.later = Later(lambda: _viewer(window))
+        self.later = _WhenSeen(lambda: _viewer(window))
         self.built = self.later.built
         self.rows = Borders(UP, "backup")  # the window puts the backup here
         super().__init__(self.later, self.rows, self.NAMES)
