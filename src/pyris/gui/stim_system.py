@@ -14,16 +14,11 @@ from . import theme
 from .auxrec.display import fixed
 from .borders import SIDE, UP, Borders
 from .plots import TimedGraphs, name_beside
-from .stim_page import StimPage
+from .stim_page import StimPage, title
 from .stim_trace import draw
 from .system import System
 
-SCREEN = {"opto": "Optogenetics", "tms": "rTMS", "ttis": "Temporal interference"}  # a longer name than that of the module
 SECONDS = 10.0  # of the signals
-
-
-def title(module) -> str:
-    return SCREEN.get(module.key, module.name)
 
 
 class Entry(QtWidgets.QFrame):

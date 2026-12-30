@@ -172,7 +172,7 @@ def test_the_stimulation_of_the_board_is_on_the_page_of_the_program(start):
     page(w, "Stim")
     assert w.stim.stim.uses("patch") == guest.engine.stim.uses("patch")
     before = guest.engine.stim.uses("patch")
-    w.stim.use_btns["patch"].click()
+    w.stim.stim.use("patch", not before)
     w.until(lambda: guest.engine.stim.uses("patch") != before)
     assert guest.cfg is guest.engine.cfg and guest.tip.window() is w
 

@@ -146,19 +146,10 @@ def out_and_back(app, detach, part):
 
 
 def test_panels_of_the_vr_page_come_back_with_their_setup(app, start):
-    w = start("rig4-2p-aux")
+    w = start("rig1-wf-optostim")  # the auxiliary computer has a page of its own, see below
     w.show_page("VR")
     app.until(lambda: w.vr.page is not None and w.vr.page.parts[0].name)
     page = w.vr.page
-    page.tabs.setCurrentIndex(1)
-    controller = page.parts[1].windows[0]
-    app.until(controller.signals.isVisible)
-    app.until(lambda: controller.engine.state != "starting")
-    out_and_back(app, w.detach, controller.signals)
-    w.detach.take_out(controller.signals)
-    key, own = controller.signals.part_key, controller.signals.window()
-    own.setGeometry(150, 160, 500, 400)
-    app.settle()
 
     def other(k):
         app.until(lambda: all(x.engine.state != "starting" for x in w.guests))
@@ -166,22 +157,47 @@ def test_panels_of_the_vr_page_come_back_with_their_setup(app, start):
         page._changed()
         app.settle()
         assert page.screen.currentIndex() == k
+    app.settle()
+    if len(page.parts[0].windows) > 1:  # the four flat displays: the test begins with the dome
+        other(1 - page.screen.currentIndex())
+    display = page.parts[0].windows[0]
+    app.until(display.seen_panel.isVisible)
+    app.until(lambda: display.engine.state != "starting")
+    app.settle()
+    out_and_back(app, w.detach, display.seen_panel)
+    w.detach.take_out(display.seen_panel)
+    key, own = display.seen_panel.part_key, display.seen_panel.window()
+    own.setGeometry(150, 160, 500, 400)
+    app.settle()
+
     first = page.screen.currentIndex()
-    other(1 - first)  # these setups have another controller, or none
+    other(1 - first)  # the flat displays have panels of their own
     w.detach.find()
-    assert page.parts[1].whole is not controller and key not in w.detach.keys and not w.detach.out
+    assert page.parts[0].whole is not display and key not in w.detach.keys and not w.detach.out
     tiles = [x for k, x in w.detach.keys.items() if "Setup" in k and x.isVisible()]
     for tile in tiles:
         out_and_back(app, w.detach, tile)
     other(first)
-    page.tabs.setCurrentIndex(1)
-    app.until(lambda: page.parts[1].name)
+    app.until(lambda: page.parts[0].name)
     app.settle()
-    signals = page.parts[1].windows[0].signals
-    assert signals is not controller.signals and w.detach.is_out(signals) and signals.isVisible()
-    assert (signals.window().geometry().x(), signals.window().width()) == (150, 500)
+    seen = page.parts[0].windows[0].seen_panel
+    assert seen is not display.seen_panel and w.detach.is_out(seen) and seen.isVisible()
+    assert (seen.window().geometry().x(), seen.window().width()) == (150, 500)
     w.detach.store()
     assert [x["part"] for x in w.cfg["display"]["windows"] if x["part"] != "main"] == [key]
+
+
+def test_panels_of_the_vr_page_of_the_auxiliary_computer_come_back(app, start):
+    w = start("rig4-2p-aux")
+    w.show_page("VR")
+    v = w.vr
+    app.until(lambda: v.ball is not None and v.display is not None)
+    app.until(lambda: all(x.engine.state != "starting" for x in w.guests))
+    app.settle()
+    w.detach.find()
+    out_and_back(app, w.detach, v.signals_panel)
+    seen = v.display.seen_panel
+    out_and_back(app, w.detach, seen)
 
 
 def test_the_panels_of_a_3d_window_go_out_and_come_back_when_it_is_closed(app, start):

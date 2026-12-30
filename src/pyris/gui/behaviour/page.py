@@ -36,7 +36,7 @@ class BehaviourPage(AuxRecPage):
             closed[name] = host.why_not(known[name], simulate)
             if not closed[name]:
                 try:
-                    cfgs[name] = host.own_settings(known[name], simulate, win.cfg.get("_profile", ""))
+                    cfgs[name] = host.with_folder(host.own_settings(known[name], simulate, win.cfg.get("_profile", "")), win.cfg)
                 except (ValueError, OSError) as error:
                     closed[name] = str(error)
                     win._problem(f"{self.WORDS} {name}: {error}")

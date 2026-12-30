@@ -31,11 +31,17 @@ AXIS, LINE = 36, 18  # height of the time axis of the plot, and of one line in i
 INFO = "Add module: the list has every module that this setup can have, and Make my own for an output with a function generator.\n" \
        "Press a name to look at a module. Lit: this experiment uses it. Leave out keeps it in the list, the cross takes it off; its settings stay in both cases.\n" \
        "Several modules can be used together, each with a start of its own."
+LONGER = {"opto": "Optogenetics", "tms": "rTMS", "ttis": "Temporal interference"}  # on the auxiliary computer
 ELSEWHERE = "The pulses are switched on in the viewer"
 ELSEWHERE_INFO = "Which devices this list has is chosen on the page Devices.\nPress a name to look at its settings."
 SENSORY_INFO = "Sound is always in the list. Add module, Make my own is for an output with a function generator, such as a masking light.\n" \
                "Press a name to look at a module. Lit: this experiment uses it. The cross takes a module of your own off the list; its settings stay.\n" \
                "The modules of the page Stimulation can be used together with these, and their pulses are drawn here too."
+
+
+def title(module) -> str:
+    """What the auxiliary computer calls it."""
+    return LONGER.get(module.key, module.name)
 
 
 class ModuleView(QtWidgets.QWidget):
@@ -51,7 +57,7 @@ class ModuleView(QtWidgets.QWidget):
         lay.setSpacing(SIZE["gap"])
 
         # ---- what it gives, or where it is controlled
-        panel = theme.Panel(m.name)
+        panel = self.panel = theme.Panel(m.name)
         lay.addWidget(panel, 3)
         self.elsewhere = theme.Status()
         panel.body.addWidget(self.elsewhere)
@@ -390,6 +396,8 @@ class StimPage(QtWidgets.QWidget):
         if key not in self.views:
             v = self.views[key] = ModuleView(self.stim, key)
             v.arm.with_buttons = not self.chosen_elsewhere
+            if self.chosen_elsewhere:
+                v.panel.findChild(QtWidgets.QLabel).setText(title(v.module))
             v.changed.connect(self.refresh)
             self.common.add(v)
             v.refresh()
@@ -522,7 +530,7 @@ class StimPage(QtWidgets.QWidget):
         """Lit: used. The arrow points to the module that is shown."""
         s = self.stim
         for key, b in self.buttons.items():
-            name, used, use = s.modules[key].name, s.uses(key), self.use_btns[key]
+            name, used, use = title(s.modules[key]) if self.chosen_elsewhere else s.modules[key].name, s.uses(key), self.use_btns[key]
             set_kind(b, "primary" if (key == self.shown if self.chosen_elsewhere else used) else "")
             b.setText(f"{name}  \u203a" if key == self.shown else name)
             b.setToolTip(f"Show {name}. This does not change whether the experiment uses it")

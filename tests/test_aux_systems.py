@@ -121,6 +121,7 @@ def test_the_camera_page_has_a_viewer_and_settings_and_its_wiring_is_under_devic
     w.show_page("Behaviour")
     until(lambda: w.view_switch.isVisible())
     guest = w.behaviour.guest
+    assert guest.cfg["save_folder"] == w.cfg["save_folder"]  # none was chosen for the camera: beside the files of the recorder
     assert guest.split and guest.record_page.isVisible() and not guest.settings.isVisible()
     w.behaviour.system_shown.show_view("Settings")
     assert not guest.record_page.isVisible() or w.behaviour.system_shown.view == "Settings"

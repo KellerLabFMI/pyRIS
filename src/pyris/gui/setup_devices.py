@@ -13,7 +13,7 @@ from ..engine import streams
 from ..engine.config import load_config, save_overrides
 from ..engine.stim.own import PREFIX
 from . import theme
-from .stim_system import title
+from .stim_page import title
 from .system import group
 
 GIVES = {"opto": "Pulses for the laser", "tms": "One trigger per pulse, in bursts and trains", "ect": "One trigger for the shock generator, EEG relay off around it",
