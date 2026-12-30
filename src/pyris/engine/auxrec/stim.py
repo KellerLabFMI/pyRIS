@@ -477,7 +477,7 @@ class AuxStim(StimControl):
                 board.end()
                 raise
             self.hand_until = time.monotonic() + self._seconds(plays)
-            self.given[key] = self.times_given(key) + 1
+            self.trains_given[key] = self.times_given(key) + 1
             self.e._msg(f"{self.modules[key].name}: one train, given by hand.")
 
     def _end_hand(self) -> None:
@@ -631,7 +631,7 @@ class AuxStim(StimControl):
             return False
         run.free.update(dict.fromkeys(parts, now + max(int(p.off[-1]) for p in plays) + 1))
         run.fired[key].append((now, seconds))
-        self.given[key] = self.times_given(key) + 1
+        self.trains_given[key] = self.times_given(key) + 1
         self.e.outside.given(self.modules[key].name, now / self.rate())
         self.delays_ms[key].append(1000 * (self.e.link.since(sample) if self._source(t) == LINK else now / self.rate() - seconds))
         if len(run.fired[key]) == int(t["most"]):
@@ -672,7 +672,7 @@ class AuxStim(StimControl):
         self._end_hand()
         plays, on_call, settings = ([], {}, {}) if late else self._loaded
         for key in {p.module for p in plays}:
-            self.given[key] = self.times_given(key) + 1
+            self.trains_given[key] = self.times_given(key) + 1
         self.run = Run(rise, plays, on_call, settings)
         self.run.scripts = {k: t["script"] for k in on_call if (t := self.trigger(k))["starts"] == SCRIPT}
         self.runs.append(self.run)

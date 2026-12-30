@@ -64,7 +64,7 @@ class StimControl:
         self.e = engine
         self.cfg = engine.cfg
         self.armed: set[str] = set()
-        self.given: dict[str, int] = {}  # module -> how often
+        self.trains_given: dict[str, int] = {}  # module -> how often
         self._places: Places | None = None  # read when somebody asks
         self._find_modules()
 
@@ -139,7 +139,7 @@ class StimControl:
 
     def times_given(self, key: str) -> int:
         """How often its pulses began since the program was started, in recordings and by hand."""
-        return self.given.get(key, 0)
+        return self.trains_given.get(key, 0)
 
     def train(self, key: str) -> list[Play]:
         """What is given by hand: one train, without the pause before it. ValueError: why there is none."""

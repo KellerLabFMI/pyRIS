@@ -91,7 +91,7 @@ def test_page_list_shows_icons_and_can_show_names(window):
     from pyris.gui.page_list import in_order, page_title
     PAGES = window.PAGES
     titles = [page_title(p) for p in in_order(PAGES)]
-    assert titles[:7] == ["Imaging", "Electrophysiology", "Stimulation", "Sensory stimuli", "Behaviour", "Training", "Auxiliary recorder"]
+    assert titles[:7] == ["Imaging", "Electrophysiology", "Auxiliary recorder", "Sensory stimuli", "Stimulation", "Behaviour", "Training"]
     w = window
     w.elsewhere.clear()  # as if the devices of all pages were on this computer
     for page in w.PAGES:
@@ -119,7 +119,7 @@ def test_the_usual_order_is_that_of_the_modules_and_locked_ones_are_at_the_botto
     for page in w.PAGES:
         w.page_list.lock(page, "")
         w.page_list.hide_page(page, False, "elsewhere")
-    usual = ["Acquire", "Ephys", "Stim", "VR", "Behaviour", "Training", "Record", "Playback", "Recordings", "Calibration", "Optics", "Quests",
+    usual = ["Acquire", "Ephys", "Record", "VR", "Stim", "Behaviour", "Training", "Playback", "Recordings", "Calibration", "Optics", "Quests",
              "Channels", "Devices", "Settings"]
     assert w.page_list.order() == usual == in_order(w.PAGES)
     w.show_page("Playback")
@@ -162,25 +162,25 @@ def test_pages_can_be_dragged_among_those_that_can_be_opened_and_the_profile_kee
     before = profiles.comparable(profiles.snapshot(w.cfg))
     drag("Playback", "Ephys")
     now = ["Acquire", "Playback", "Ephys", *(p for p in free if p not in ("Acquire", "Playback", "Ephys"))]
-    assert w.page_list.order() == [*now, "Stim", "VR", *border]
+    assert w.page_list.order() == [*now, "VR", "Stim", *border]
     assert w.pages.currentWidget() is w.playback and w.nav.currentRow() == 1  # pressing the mouse opened it, and it stays open
     assert profiles.comparable(profiles.snapshot(w.cfg)) != before  # so the profile says that it can be updated
-    drag("Acquire", "VR")  # not below those that cannot be opened
-    assert w.page_list.order() == [*now[1:], "Acquire", "Stim", "VR", *border]
-    drag("Stim", "VR")  # these change places only among themselves
-    assert w.page_list.order()[-5:] == ["VR", "Stim", *border] and w.page_list.order()[0] == "Playback"
+    drag("Acquire", "Stim")  # not below those that cannot be opened
+    assert w.page_list.order() == [*now[1:], "Acquire", "VR", "Stim", *border]
+    drag("VR", "Stim")  # these change places only among themselves
+    assert w.page_list.order()[-5:] == ["Stim", "VR", *border] and w.page_list.order()[0] == "Playback"
     kept = list(w.cfg["display"]["page_order"])
     again = PageList(w.PAGES, w.PAGE_ICONS, True, kept)  # at the next start
     assert again.order() == kept and sorted(kept) == sorted(usual)
     for page in ("Stim", "VR"):
         w.page_list.lock(page, "")
         again.lock(page, "It is on Aux")
-    assert w.page_list.order() == kept and again.order() == [p for p in kept if p not in ("Stim", "VR", *border)] + ["VR", "Stim", *border]
+    assert w.page_list.order() == kept and again.order() == [p for p in kept if p not in ("Stim", "VR", *border)] + ["Stim", "VR", *border]
     w.page_list.usual_order()
     assert w.page_list.order() == usual and w.cfg["display"]["page_order"] == []
     w.page_list.item("Ephys").setHidden(True)
-    w.page_list.move("Stim", -1)  # over the hidden one as well
-    assert w.page_list.order()[:3] == ["Stim", "Acquire", "Ephys"]
+    w.page_list.move("Record", -1)  # over the hidden one as well
+    assert w.page_list.order()[:3] == ["Record", "Acquire", "Ephys"]
 
 
 def test_a_page_that_the_kept_order_does_not_know_stands_after_its_usual_neighbour():

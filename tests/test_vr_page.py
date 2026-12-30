@@ -116,10 +116,11 @@ def test_dome_and_flat_displays_are_chosen_from_the_list(app, aux, monkeypatch):
     from PySide6 import QtWidgets
     asked = []
     monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a: asked.append(a[1]) or QtWidgets.QMessageBox.StandardButton.No)
-    assert aux.vr.page is None  # nothing is opened at the start
-    aux.show_page("VR")
-    app.until(lambda: aux.vr.page is not None and aux.vr.page.parts[0].name)
-    page = aux.vr.page
+    from pyris.gui.vr.page import VRPage
+    page = VRPage(aux, aux.cfg, "aux")  # the page of an imaging window; the auxiliary computer has one of its own (gui/vr/system.py)
+    page.show()
+    page.look()
+    app.until(lambda: page.parts[0].name)
     dome = page.parts[0].windows[0]
     assert page.screen.currentData() == DOME and page.parts[0].name == DOME and dome in aux.guests
     assert not page.parts[1].name  # the controller is opened with its tab
@@ -142,6 +143,21 @@ def test_dome_and_flat_displays_are_chosen_from_the_list(app, aux, monkeypatch):
     assert dome not in aux.guests and page.parts[0].name == FLAT and list(page.parts[0].whole.wins) == ["A", "B", "C", "D"]
     assert not page.parts[1].name  # the controller of the dome does not go with these
     app.until(lambda: all(w.engine.state == "idle" for w in page.parts[0].windows))
+
+
+def test_the_auxiliary_computer_opens_screen_and_ball_together(app, aux):
+    assert aux.vr.page is None  # nothing is opened at the start
+    aux.show_page("VR")
+    app.until(lambda: aux.vr.display is not None and aux.vr.ball is not None)
+    v = aux.vr
+    assert [p.name for p in v.page.parts] == [DOME, "rig4-2p-aux vrcontrol"] and FLAT not in v.page.known  # one window for each screen
+    shown = [n for i, n in enumerate(v.settings_list.names) if not v.settings_list.nav.item(i).isHidden()]
+    assert "Air puff" in shown and "Sound" not in shown  # rig 4 has no sound card
+    app.until(lambda: v.display.rec_btn.isEnabled() and v.ball.rec_btn.isEnabled() and v.feedback_btn.isEnabled())
+    v.feedback_btn.click()
+    app.until(lambda: v.display.stop_btn.isEnabled() and v.stop_btn.isEnabled())
+    v.stop_btn.click()
+    app.until(lambda: v.display.engine.state == "idle" and v.ball.engine.state == "idle")
 
 
 def test_nothing_is_opened_during_a_recording(app, aux, monkeypatch):

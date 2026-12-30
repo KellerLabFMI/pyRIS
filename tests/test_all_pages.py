@@ -42,8 +42,9 @@ def test_a_listener_has_all_modules(opened, name):
     from PySide6 import QtWidgets
     w = opened(name)
     shown = [module_of(p) for p in w.page_list.order()]
-    assert set(MODULES) <= set(shown)
-    always = {"Playback", "Recordings", "Channels", "Devices", "Settings"}
+    recorder = w.HERE == "aux"  # the backup is beside its data viewer
+    assert set(MODULES) - ({"Recordings"} if recorder else set()) <= set(shown) and ("Recordings" in shown) != recorder
+    always = {"Playback", "Channels", "Devices", "Settings"} | (set() if recorder else {"Recordings"})
     assert not always & set(w.page_list.locked) and "Acquire" in w.page_list.locked and "Log" not in shown
     above = [p in w.page_list.locked for p in w.page_list.order()[:-3]]
     assert above == sorted(above) and shown[-3:] == ["Channels", "Devices", "Settings"]  # locked ones below the others
@@ -51,7 +52,8 @@ def test_a_listener_has_all_modules(opened, name):
         w.show_page(page)
         QtWidgets.QApplication.processEvents()
         assert w.PAGES[w.pages.currentIndex()] == page and w.pages.currentWidget().isVisible(), page
-    w.show_page("Recordings")
+    w.show_backup()
+    QtWidgets.QApplication.processEvents()
     assert w.pages.currentWidget().isAncestorOf(w.backup) and w.backup.check_btn.isVisible()
     if name != "behaviour-camera":  # that one belongs to no room yet
         assert "It is on Main of" in w.page_list.locked["Acquire"]
