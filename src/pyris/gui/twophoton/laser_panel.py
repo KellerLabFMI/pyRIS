@@ -1,7 +1,7 @@
 """Light: laser power, shutter, PMTs, and the opto laser. Every value is the one that the device has: what is refused goes
 back to it, with the reason under the controls.
 
-What is chosen before an experiment stands in the settings (system_settings.py): `before` with the wavelength, and `single` with one button for each PMT."""
+What is chosen before an experiment stands in the settings (../system.py): `before` with the wavelength, and `single` with one button for each PMT."""
 
 from __future__ import annotations
 

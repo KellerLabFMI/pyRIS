@@ -46,13 +46,14 @@ class ListeningWindow(BaseWindow):
             self.host._problem(f"{self.words[1]}: {message}")
 
     # ------------------------------------------------------------------ save folder
-    def _add_folder(self, layout, text: str) -> None:
+    def _add_folder(self, layout, text: str, room_in=None) -> None:
+        """room_in: the layout for how much room there is, if it is another one."""
         self.folder_edit = theme.PathEdit(text)
         self.folder_edit.editingFinished.connect(self._folder_changed)
         layout.addWidget(theme.form_field("Save folder", theme.folder_row(self.folder_edit, self._choose_folder)))
         lab_lock.folder(self.cfg, self.folder_edit)
         self.folder_watch, self.folder_free = FolderWatch(), theme.Status(short=True)
-        layout.addWidget(self.folder_free)
+        (layout if room_in is None else room_in).addWidget(self.folder_free)
 
     def _folder_changed(self):
         folder = self.folder_edit.text().strip()

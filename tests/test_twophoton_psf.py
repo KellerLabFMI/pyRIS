@@ -252,7 +252,7 @@ def test_page(tmp_path):
         until(lambda: not e.psf.busy and p.table.rowCount() == 1)
         assert w.problems.isHidden() and p.values[2].text().startswith("3.") and "today" in p.last.text() and not p.view.isHidden()
         assert len(p.marks.data) == len(e.psf.result["beads"]) and p.table.item(0, 9).text() == "In use"
-        w.view_btns["Viewer"].setChecked(True)
+        w.first.show_view("Viewer")
         until(lambda: e.state == "idle")  # nobody looks at the beads any more
         e.psf.log.set_usable(e.psf.result["id"], False, "test")
         w.show_page("PSF")

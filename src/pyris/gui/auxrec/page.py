@@ -84,7 +84,7 @@ def tabs_of(window) -> QtWidgets.QWidget:
     tabs = window.tabs = theme.Tabs()
     pages = [p for p in window.PAGES if p not in window.added]
     for name in pages:
-        tabs.addTab({"Record": "Signals", "Behaviour": "Image and plots", "Stim": "Stimulation"}.get(name, name))
+        tabs.addTab({"Record": "Signals", "Behaviour": "Image and plots", "Stim": "Stimulation"}.get(name) or window.page_list.title(name))
     tabs.currentChanged.connect(lambda i: window.show_page(pages[i]))
     window.page_list.opened.connect(lambda i: tabs.setCurrentIndex(pages.index(window.PAGES[i])) if window.PAGES[i] in pages else None)
     lay.addWidget(tabs)

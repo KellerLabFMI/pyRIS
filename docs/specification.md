@@ -1462,7 +1462,7 @@ without the tick is shown with words above its image (`ImagePanel.set_mark`), si
 scan runs all the same, since the shutter line of the FPGA is the start trigger.
 
 **Viewer and Settings (issue #850).** The first page of the two-photon window (`gui/twophoton/window.py`) has two views on top of each other: the viewer with what is used while
-the animal waits, and `SystemSettings` (`system_settings.py`), one list of nine sections with nothing below them. What applies at once and is chosen before an experiment is there;
+the animal waits, and `SystemSettings` (`gui/system.py`, with `System` and `ViewSwitch`), one list of nine sections with nothing below them. What applies at once and is chosen before an experiment is there;
 wiring, limits and what needs a restart stay under Program settings (the gear). The sections Averaging, Z series and Image view of the gear page moved there as `LiveFields`, with the
 same keys of the configuration, so profiles did not change. The panels Stage and Saved locations are beside the images only while *Stage and locations* is pressed
 (`display.places`), and the traces only until *Hide traces* (`display.traces`). The PSF page became a section; it is built when it is first opened.
