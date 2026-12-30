@@ -125,7 +125,9 @@ def test_every_module_is_measured():
 
 def test_parts_on_several_computers_give_one_result(tmp_path):
     parts = [performance.part(f"{k}/3") for k in (1, 2, 3)]
-    assert sorted(x for p in parts for x in p) == sorted(performance.MEASURE) and max(map(len, parts)) - min(map(len, parts)) <= 1
+    assert sorted(x for p in parts for x in p) == sorted(performance.MEASURE)
+    took = [sum(performance.SLOW.get(x, performance.OTHERS_S) for x in p) for p in parts]
+    assert set(performance.SLOW) <= set(performance.MEASURE) and max(took) - min(took) <= performance.OTHERS_S
     with pytest.raises(argparse.ArgumentTypeError):
         performance.part("4/3")
 
