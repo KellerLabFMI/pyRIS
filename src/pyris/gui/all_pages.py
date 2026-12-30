@@ -25,6 +25,7 @@ from .in_out import InOut
 from .later import Later
 from .log_panel import LogPanel
 from .page_list import MODULES, module_of
+from .pages import Views
 from .recording_list import RecordingsPanel
 from .system import System
 
@@ -265,7 +266,7 @@ class Devices(QtWidgets.QWidget):
         from .stim_system import Entry
         self.choices = {"stimulation": StimChoice(window.stim_page.stim, lambda: window.cfg["channels"]), "cameras": CameraChoice(window, window.behaviour)}
         self.choices["stimulation"].changed.connect(window.show_what_there_is)
-        self.stack = QtWidgets.QStackedWidget()
+        self.stack = Views()
         for key, words, w in (("stimulation", "Stimulation", self.choices["stimulation"]), ("cameras", "Behaviour cameras", self.choices["cameras"]), ("log", "Log", self.log)):
             self.stack.addWidget(w)
             self.entries[key] = e = Entry(key, words)

@@ -10,6 +10,7 @@ from pyris.engine.config import load_config, shipped
 from pyris.engine.ephys.engine import EphysEngine
 from pyris.gui.later import Later
 from pyris.gui.pages import Room, Wheel
+from pyris.gui.system import System, SystemSettings
 
 LARGE, SMALL = (1920, 1010), (1536, 793)  # a maximised window, less title and task bar
 
@@ -202,6 +203,19 @@ def places(w):
             continue
         w.show_page(name)
         page = opened(w)
+        system = page if isinstance(page, System) else getattr(page, "system_shown", None)
+        if system is not None:
+            for view, _tip in system.names:
+                system.show_view(view)
+                sections = system.settings if view == "Settings" and isinstance(system.settings, SystemSettings) else None
+                for k in range(sections.nav.count()) if sections else ():
+                    if not sections.nav.item(k).isHidden():
+                        sections.nav.setCurrentRow(k)
+                        yield f"{name}, {view}, {sections.section}", [w.pages, sections.stack]
+                if not sections:
+                    yield f"{name}, {view}", [w.pages]
+            system.show_view(system.names[0][0])
+            continue
         inner = [g for g in w.guests if page.isAncestorOf(g.pages)]
         for g in inner:
             for sub in g.PAGES:
@@ -242,7 +256,7 @@ def test_the_window_of_a_setup_fits(app, setup):
         for name, stacks in places(w):
             page, rooms = opened(w), [room_of(s) for s in stacks]
             bars = [r.horizontalScrollBar() for r in rooms]
-            if size == LARGE or name in (first, "Playback"):  # also in a small window nothing scrolls where one watches a recording
+            if size == LARGE or name in (first, f"{first}, Viewer", "Playback", "Playback, Viewer"):  # also in a small window nothing scrolls where one watches a recording
                 bars += [r.verticalScrollBar() for r in rooms]
             buttons = [page.apply_btn, page.cancel_btn] if name.startswith("Settings") else []
             settle(app, 6)

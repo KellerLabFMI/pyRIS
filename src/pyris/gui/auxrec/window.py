@@ -305,7 +305,7 @@ class AuxRecWindow(ListeningWindow):
         lay.addWidget(self.stop_btn)
         self.state_label = theme.label("")
         lay.addWidget(self.state_label, 1)
-        self.view_switch = ViewSwitch()
+        self.view_switch = ViewSwitch(self)
         lay.addWidget(self.view_switch)
         return w
 

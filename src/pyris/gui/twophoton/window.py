@@ -421,7 +421,7 @@ class TwoPhotonWindow(BaseWindow):
     # ------------------------------------------------------------------ the two views of the first page
     def _build_view_switch(self) -> None:
         """Above the first page: Viewer or Settings."""
-        self.view_switch = ViewSwitch()
+        self.view_switch = ViewSwitch(self)
         self.view_switch.follow(self.first)
         self.view_btns = self.view_switch.buttons
         self.first.changed.connect(self._view_changed)

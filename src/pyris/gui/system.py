@@ -111,8 +111,9 @@ class System(QtWidgets.QWidget):
 class ViewSwitch(QtWidgets.QWidget):
     """One button for each view of the system that is open. Only the chosen one has a frame. Not there on a page that is no system."""
 
-    def __init__(self):
-        super().__init__()
+    def __init__(self, window: QtWidgets.QWidget):
+        """window: that it is in. Without it, it would be a small window of its own for a moment."""
+        super().__init__(window)
         self.system: System | None = None
         self.buttons: dict[str, QtWidgets.QPushButton] = {}
         self._row = QtWidgets.QHBoxLayout(self)

@@ -40,6 +40,7 @@ def modules(p):
 @no_recording
 def test_modules_are_added_one_by_one(w):
     w.show_page("Stim")
+    w.stim_page.show_view("Settings")
     p, s = w.stim, w.engine.stim
     before = list(p.buttons)
     assert "TMS" in modules(p) and modules(p)[-1] == "Make my own…"
@@ -56,6 +57,7 @@ def test_modules_are_added_one_by_one(w):
 @no_recording
 def test_any_trace_can_start_a_module(w):
     w.show_page("Stim")
+    w.stim_page.show_view("Settings")
     p, s = w.stim, w.engine.stim
     s.set_lines("tms", "aux", trigger="Dev1/port0/line8")
     p._add("tms")
@@ -84,6 +86,7 @@ def test_any_trace_can_start_a_module(w):
 @no_recording
 def test_a_script_is_written_tried_and_used(w, tmp_path):
     w.show_page("Stim")
+    w.stim_page.show_view("Settings")
     p, s = w.stim, w.engine.stim
     s.set_lines("tms", "aux", trigger="Dev1/port0/line8")
     p._add("tms")
@@ -180,6 +183,7 @@ def test_everything_that_is_recorded_can_be_used(w, monkeypatch):
     from pyris.engine.triggers.live import Signal, hub
     from pyris.engine.triggers.sources import TITLES
     w.show_page("Stim")
+    w.stim_page.show_view("Settings")
     p, s = w.stim, w.engine.stim
     monkeypatch.setattr("pyris.engine.triggers.sources.of", Given)
     monkeypatch.setattr("pyris.gui.triggers.script_window.absent", lambda cfg, kinds: [(TITLES[k], "Main") for k in ("imaging", "behaviour") if k not in kinds])
@@ -260,6 +264,7 @@ def test_traces_of_another_computer(w, monkeypatch):
         w.traces_tip.look()
         assert w.traces_tip.text().startswith("127.0.0.1: the network takes ")
         w.show_page("Stim")
+        w.stim_page.show_view("Settings")
         e.stim.set_lines("tms", "aux", trigger="Dev1/port0/line8")
         w.stim._add("tms")
         t = w.stim.trigger
