@@ -122,6 +122,7 @@ class Core:
         self._threads: list[threading.Thread] = []
         self._read_at = None  # monotonic time of the last samples, while it reads
         self._busy = False  # a recording runs, or its next file may come
+        self._rest: queue.SimpleQueue | None = None  # for the answer of the reader, while rest() waits for it
         self._ended: dict[str, _File] = {}  # temporary name -> not completed yet by the window's program
         self._files: dict = {}
         self._pre, self._post = 0.0, 0.0
@@ -210,6 +211,21 @@ class Core:
             if self._threads[0].is_alive():
                 raise RuntimeError("The board does not answer.")
 
+    def rest(self) -> bool:
+        """Stop reading, but only between two recordings. False: one runs, and it goes on. The thread that reads decides it, so that no recording can begin meanwhile."""
+        if self._halt.is_set() or not self._threads:
+            return True
+        self._rest = answer = queue.SimpleQueue()
+        end = time.monotonic() + 15
+        while self._threads[0].is_alive():
+            try:
+                return answer.get(timeout=0.05)
+            except queue.Empty:
+                if time.monotonic() > end:
+                    self._rest = None
+                    raise RuntimeError("The board does not answer.") from None
+        return True
+
     def join(self, seconds: float) -> None:
         for t in self._threads:
             t.join(seconds)
@@ -271,12 +287,14 @@ class Core:
     def _read(self, halt, blocks) -> None:
         d, head, ring, reason, at = self.device, self.head, self._ring, "", 0
         parts: list = []  # of the next block for the disk
+        trigger, last_high = self.cfg["trigger"], None  # last_high: number of the last sample with the start signal
+        k, volts = [c["name"] for c in self.cfg["channels"]].index(trigger["channel"]), float(trigger["threshold_v"])
 
         def pass_on():
             block = parts[0] if len(parts) == 1 else np.concatenate(parts)
             parts.clear()
             blocks.put(block, timeout=5)
-        tellers = self._tellers(self.cfg["trigger"])
+        tellers = self._tellers(trigger)
         try:
             while not halt.is_set():
                 if head[LED] >= 0:
@@ -301,6 +319,13 @@ class Core:
                 parts.append(block)
                 if sum(map(len, parts)) >= self._block:
                     pass_on()
+                if len(high := np.flatnonzero(block[:, k] > volts)):
+                    last_high = at - n + int(high[-1])
+                if self._rest is not None:
+                    answer, self._rest = self._rest, None
+                    if rests := last_high is None or at - last_high > round(self._post * d.rate) + 1:
+                        halt.set()  # not one more sample is read
+                    answer.put(rests)
         except queue.Full:
             reason = "The disk does not keep up with writing"
         except Exception as error:

@@ -48,7 +48,7 @@ from ..triggers.link import Giver, Others, Taker
 from ..triggers.sources import place_of
 from ..vr import runs
 from ..vrcontrol import status
-from .board import Behind, Board, apart
+from .board import Behind, Board, Stopped, apart
 from .core import FOLLOWS_S, give_name
 from .device import input_problem
 from .follower import Follower
@@ -60,6 +60,7 @@ from .splitter import Part
 from .stim import AuxStim
 
 SHOWN_S = 60.0  # kept for the display
+NOT_NOW = "Not during a recording. Only Show can be changed now."
 SHOWN_HZ = 2000.0  # and at most about so many values per second: drawing must not hold up the reading
 
 
@@ -384,13 +385,15 @@ class AuxRecEngine(StartsUp):
             self.cfg.update(new)
             return
         if self._recording:
-            raise RuntimeError("Not during a recording. Only Show can be changed now.")
+            raise RuntimeError(NOT_NOW)
         for c in channels:
             if problem := self.input_problem(str(c["input"])):
                 raise ValueError(f"{c['name']}: {problem}")
         if problem := self.rate_problem(len(channels)):
             raise ValueError(problem)
         listened = self.listening
+        if listened and not self.board.rest():  # one has begun just now
+            raise RuntimeError(NOT_NOW)
         self.stop()
         for t in self._threads:
             t.join(timeout=10)
@@ -577,6 +580,8 @@ class AuxRecEngine(StartsUp):
                     block = parts[0] if len(parts) == 1 else np.concatenate(parts)
                     parts.clear()
                     self._beside("The live traces", self._show, block)
+        except Stopped:  # as it was asked to
+            pass
         except Exception as error:
             behind, reason = isinstance(error, Behind), str(error) or type(error).__name__
         finally:
