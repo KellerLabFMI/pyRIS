@@ -244,7 +244,7 @@ def test_uv_is_found_without_path(tmp_path):
     shutil.copy(ROOT / "pyRIS.bat", folder)
     (folder / "tools" / "launch.py").write_text("import sys; print('started with', sys.argv[1:])")
     system = Path(os.environ["SystemRoot"]) / "System32"
-    env = {**os.environ, "PATH": f"{system};C:\\Some (x86)\\folder", "USERPROFILE": str(home), "LOCALAPPDATA": str(home), "UV_PYTHON": sys.executable}
+    env = {**os.environ, "PATH": f"{system};{tmp_path} (x86)", "USERPROFILE": str(home), "LOCALAPPDATA": str(home), "UV_PYTHON": sys.executable}
 
     def start():
         return subprocess.run([str(system / "cmd.exe"), "/c", str(folder / "pyRIS.bat"), "--rig", "x"], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
