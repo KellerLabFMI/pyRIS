@@ -11,6 +11,7 @@ data/
 !/models/widefield/
 /models/widefield/*
 !/models/widefield/cortex_grid.onnx
+!/models/widefield/LICENSE-timm.txt
 /logs/
 __pycache__/
 *.pyc
