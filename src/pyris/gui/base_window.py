@@ -144,7 +144,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         super().__init__()
         self.open_windows.add(self)
         self.host = host
-        self.added = all_pages.missing(self.PAGES, engine.cfg) if host is None else ()  # pages that every window has, and this one does not make itself
+        self.added = all_pages.missing(self.PAGES, engine.cfg, self.HERE) if host is None else ()  # pages that every window has, and this one does not make itself
         self.PAGES, self.PAGE_ICONS = (*self.PAGES, *self.added), (*self.PAGE_ICONS, *(all_pages.ICONS[p] for p in self.added))
         self.giver: link.Giver | None = None  # of the data to other computers
         self.guests: list[BaseWindow] = []  # windows that are pages of this one, each with its own engine
@@ -244,7 +244,8 @@ class BaseWindow(QtWidgets.QMainWindow):
                 w.built.connect(self.detach.restore)  # its panels may have been in windows of their own
         if self.host is None:
             self.backup = backup_panel.BackupPanel(self.all_settings)
-            (self.added_pages.get("Recordings") or self.session).rows.add(self.backup, share=2)
+            place = self.added_pages["Playback"] if self.HERE == "aux" else self.added_pages.get("Recordings") or self.session
+            place.rows.add(self.backup, share=2)
         self.timer = QtCore.QTimer(self)
         self.pace = Pace(f"Window {rig_name(self.cfg)}".strip(), self._how_it_goes)
         self.timer.timeout.connect(self._timed_tick)
@@ -266,6 +267,14 @@ class BaseWindow(QtWidgets.QMainWindow):
             self.detach.hosts.add(self)  # also if it is in a window with several setups
             self.detach.place_main()
             QtCore.QTimer.singleShot(0, self.detach, self.detach.restore)  # once this window is on the screen
+
+    def show_backup(self) -> None:
+        """The page with the backup."""
+        if self.HERE == "aux":
+            self.show_page("Playback")
+            self.added_pages["Playback"].show_view("Backup")
+        else:
+            self.show_page("Recordings")
 
     def _give_data(self) -> None:
         """To other computers, for triggers there, if that is wanted. One for the whole program; an auxiliary recorder in it does the same by itself."""

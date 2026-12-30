@@ -1,5 +1,6 @@
-"""The backup, below the list on the page Recordings: who makes it (Calliopy with or without the ExpLog, or pyRIS alone), as Lab-Config allows, the buttons
-Primary backup and Check backup with the log of what they do, and a window with all folders that have recorded data. And the question before closing."""
+"""The backup, below the list on the page Recordings, or beside the data viewer (auxiliary computer): who makes it (Calliopy with or without the ExpLog, or
+pyRIS alone), as Lab-Config allows, the buttons Primary backup and Check backup with the log of what they do, and a window with all folders that have
+recorded data. And the question before closing."""
 
 from __future__ import annotations
 
@@ -536,6 +537,6 @@ def may_close(parent: QtWidgets.QWidget, windows) -> bool:
             if not open_ones:
                 parent.close()
         for w, some in left.items():
-            w.show_page("Recordings")
+            w.show_backup()
             w.backup.back_up(some, lambda w=w: one_done(w))
     return box.clickedButton() is leave
