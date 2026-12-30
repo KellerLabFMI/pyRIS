@@ -34,7 +34,7 @@ def test_a_module_is_locked_on_all_machines_but_one():
     assert why["Ephys"] == "It is on Aux 2 of Widefield. You are on Main."
     assert why["Training"] == "No machine of Widefield has Training. You are on Main."
     assert machines.lock_reasons(setups, "a-ephys")["Acquire"] == "It is on Main of Widefield. You are on Aux 2."
-    assert machines.lock_reasons(setups, "somebody") == {} and setups["a"].free == ["behaviour", "training", "auxrec"]
+    assert machines.lock_reasons(setups, "somebody") == {} and setups["a"].free == ["auxrec", "behaviour", "training"]
 
 
 def test_a_machine_can_say_itself_where_it_belongs():
