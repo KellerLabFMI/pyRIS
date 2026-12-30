@@ -12,7 +12,16 @@ settings:
     height: 2048
     pixel_um: 6.5
     line_time_us: 9.68  # fast scan; the value that the camera reports is used when it does
-    fast_mode: {}  # full speed is with 16 bit: fewer would not be faster (data sheet)
+    bits: 16
+    max_exposure_ms: 10000
+    modes:  # all of the user manual, 1.2, 6 and 7
+      Readout:
+        Fast scan: {}
+        Slow scan: {pixel_rate_hz: 100000000, line_time_us: 26.58, note: "Slow scan: a little less noise."}
+      Hot pixels:
+        As the camera is set: {}
+        "Off": {hot_pixels: "off"}
+        "On": {hot_pixels: "on", note: "The camera replaces pixels: the images are no longer raw data."}
     dual_half_readout: true
     roi_x_step: 16
     roi_y_step: 2  # the camera takes single rows
@@ -21,3 +30,6 @@ settings:
     timestamp: binary
     readout_overlap: true
     frame_overhead_us: 20
+details:
+  Connection: "Camera Link HS, fibre optic cable"
+  Software: "pco.sdk"

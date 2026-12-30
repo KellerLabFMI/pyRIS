@@ -27,10 +27,9 @@ from . import alone, helpers, journal
 from .config import REPO_ROOT
 
 MUCH_GB = 10  # in the pyRIS folder: then the program says so
-LEFT_DAYS = 30  # folders of versions that did not write the number of their program into the name
 START_S = 60.0  # after the start of the program, which has the disk for itself until then
-_SCRATCH = re.compile(r"pyris_(?:3d|cells|scale|quests)_(?:(\d+)_)?[a-z0-9_]{8}")
-MOVIES = (".wid", ".bin", ".h5", ".tif", ".tiff", ".avi", ".mkv", ".mp4", ".dat", ".lvd", ".ach")
+_SCRATCH = re.compile(r"pyris_(?:3d|cells|scale|quests)_(\d+)_[a-z0-9_]{8}")
+MOVIES = (".wid", ".bin", ".h5", ".tif", ".tiff", ".avi", ".mkv", ".mp4", ".dat", ".lvd", ".ach", ".nwb")
 
 # (words, folders in the pyRIS folder, what it is). A folder with a line of its own is not counted in the line of the folder around it
 KINDS = (
@@ -38,12 +37,13 @@ KINDS = (
     ("Details of recordings, snapshots, 3D reconstructions", ("data/records",), "Belongs to your recordings"),
     ("PSF measurements", ("data/psf",), "Your measurements"),
     ("Laser power logs", ("data/laser_power",), "Your measurements of the power at the sample, and their log"),
-    ("Places of the mice", ("data/mice", "data/mice_test", "data/mice_dummy_server"), "Reference images and saved locations"),
+    ("Places of the subjects", ("data/mice", "data/mice_test", "data/mice_dummy_server", "data/placed_templates"), "Reference images, saved locations, and where templates of ROIs were put"),
     ("Answers and labels", ("data/quest_answers", "data/quests_dummy_server", "data/behaviour_labels"), "Of Quests and of the behaviour camera"),
     ("Users and their profiles", ("users", "data/users_dummy_server"), "Also what was deleted or replaced, to be put back by hand"),
-    ("Networks", ("models",), "For cells, spines and body parts"),
+    ("Networks", ("models",), "For cells, spines, body parts and the grid over the cortex"),
     ("Settings and calibrations", ("rigs", "devices", "data/lab-config", "data/shared", "data/viewer"), "Of the setups, and the copy of lab-config"),
-    ("The program", (".venv", ".git", ".github", "src", "tests", "tools", "docs", "quests"), "With Python, its packages and its history in git"),
+    ("Template head", ("data/heads",), "For the brain in 3D of human recordings. Can be loaded again"),
+    ("The program", (".venv", ".git", ".github", "src", "tests", "tools", "docs", "quests", "roi_templates"), "With Python, its packages and its history in git"),
     ("Recordings and other files", ("data", ""), "Movies whose save folder is in the pyRIS folder, and all that has no line here"),
 )
 PROGRAM, MOVIES_IN = KINDS[-2][0], KINDS[-1][0]
@@ -167,8 +167,7 @@ def left_behind(stop=_recording) -> list[tuple[Path, int]]:
         return []
     for folder in folders:
         try:
-            pid = _SCRATCH.fullmatch(folder.name)[1]
-            if alone.alive(int(pid)) if pid else time.time() - folder.stat().st_mtime < LEFT_DAYS * 86400:
+            if alone.alive(int(_SCRATCH.fullmatch(folder.name)[1])):
                 continue
         except OSError:
             continue

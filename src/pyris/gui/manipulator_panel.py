@@ -12,6 +12,7 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE
 
+from ..engine.follows import SHORT
 from ..engine.manipulator import NAMES, NotDone
 from . import theme
 
@@ -40,7 +41,10 @@ class ManipulatorPanel(theme.Panel):
         v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
         self.axes = [a for a in NAMES if a in m.used_axes()]
         self.state = theme.Status()
+        self.unseen = theme.ElidedLabel()
+        self.unseen.hide()
         v.addWidget(self.state)
+        v.addWidget(self.unseen)
 
         # ---- where it is
         self.values = {a: theme.label("–", "numbers") for a in self.axes}
@@ -69,6 +73,7 @@ class ManipulatorPanel(theme.Panel):
         self.into.setToolTip("Which axis brings the tip into the brain: along the pipette, or straight down")
         self.into.activated.connect(lambda _: self._change_axis())
         self.step = QtWidgets.QComboBox()
+        self.step.setToolTip("How far one press of an arrow moves the electrode")
         for um in s["steps_um"]:
             self.step.addItem(f"{um:g} µm", float(um))
         self.step.setCurrentIndex(max(0, self.step.findData(float(s["step_um"]))))
@@ -101,6 +106,7 @@ class ManipulatorPanel(theme.Panel):
 
         # ---- a longer way
         self.to = QtWidgets.QDoubleSpinBox()
+        self.to.setToolTip("How far, or to which depth, the button beside it moves the electrode")
         self.to.setDecimals(0)
         self.to.setRange(0, max(float(s["deepest_um"]), float(s["longest_um"])))
         self.to.setValue(100)
@@ -112,7 +118,7 @@ class ManipulatorPanel(theme.Panel):
         self.speed.setSuffix(" µm/s")
         self.speed.setAccessibleName("Speed")
         self.speed.setToolTip(f"At most {float(s['fastest_in_um_s']):g} µm/s inwards and {float(s['fastest_um_s']):g} µm/s back. "
-                              "Never faster than the slow speed that is set at the control box")
+                              "A Luigs & Neumann never goes faster than the slow speed that is set at its control box")
         self.to_field, self.to_words = QtWidgets.QWidget(), theme.label("Go in by")
         cell = QtWidgets.QVBoxLayout(self.to_field)
         cell.setContentsMargins(0, 0, 0, 0)
@@ -199,6 +205,8 @@ class ManipulatorPanel(theme.Panel):
         waits, steps = self.waiting, all(step for _, step in tuple(self._orders))
         while self._refused:
             self.problem(self._refused.pop(0))
+        self.unseen.setVisible(bool(m.unseen))
+        self.unseen.setText(SHORT if m.unseen else "", detail=m.unseen)
         at, depth, (busy, stepping) = m.at, m.depth, m.doing
         for a, w in self.values.items():
             text = number(at.get(a))

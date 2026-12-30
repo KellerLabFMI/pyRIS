@@ -3,7 +3,8 @@
 The library comes with their program Optical Power Monitor. The meter has to be in the driver mode TLPM, which that program sets
 (Power Meter Driver Switcher); in the mode NI-VISA it is not found. Only one program can use the meter at a time.
 
-Not yet run with a meter. CHECK there: that it is found, and that the reading is the one on its display.
+Not yet run with a meter. CHECK there: that it is found, that the reading is the one on its display, and that the wavelengths of the sensor are
+those on its data sheet.
 """
 
 import ctypes
@@ -14,7 +15,7 @@ from ctypes import byref, c_double, c_int16, c_int32, c_uint16, c_uint32, create
 from ...engine.device import Wire
 from ...engine.twophoton.devices import PowerMeter
 
-HIGHEST = 2  # which value of a setting is asked for (TLPM_ATTR_MAX_VAL)
+LOWEST, HIGHEST = 1, 2  # which value of a setting is asked for (TLPM_ATTR_MIN_VAL, TLPM_ATTR_MAX_VAL)
 
 
 class ThorlabsMeter(PowerMeter):
@@ -55,6 +56,19 @@ class ThorlabsMeter(PowerMeter):
         top = c_double()
         self._call("getPowerRange", c_int16(HIGHEST), byref(top))
         self.max_mw = 1000 * top.value if 0 < top.value < 1e3 else None
+        self.nm_range = self._wavelengths()
+
+    def _wavelengths(self):
+        """Those of the sensor; None if the meter does not tell them: then they are entered."""
+        ends = []
+        for which in (LOWEST, HIGHEST):
+            nm = c_double()
+            try:
+                self._call("getWavelength", c_int16(which), byref(nm))
+            except RuntimeError:
+                return None
+            ends.append(nm.value)
+        return tuple(ends) if 0 < ends[0] < ends[1] else None
 
     def _call(self, name, *args):
         f = getattr(self.dll, f"TLPM_{name}")

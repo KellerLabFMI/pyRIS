@@ -35,7 +35,8 @@ class Wire:
     needed: without it the setup cannot use its hardware; or a function of the settings
     applies: a function of the settings that says whether this setup has it at all
     start: the default of the engine is a sensible start value, which only has to be checked. Never for lines and ports
-    full: with the name of the board (Dev1/ao0), because the driver does not add it. Without it: the line alone (ao0)"""
+    full: with the name of the board (Dev1/ao0), because the driver does not add it. Without it: the line alone (ao0)
+    gives: the board gives a signal at this terminal or counter. The other terminals are inputs"""
 
     path: str
     label: str
@@ -46,6 +47,7 @@ class Wire:
     options: tuple = ()  # of a choice: (value, words)
     start: bool = False
     full: bool = False
+    gives: bool = False
 
     def __post_init__(self):
         if self.kind not in WIRE_KINDS:
@@ -75,12 +77,34 @@ class Wire:
         return text
 
 
+@dataclass(frozen=True)
+class Need:
+    """Something that a device needs from the rest of the setup: another device, a setting, a rate. The driver class lists them as `needs`; what all devices of a
+    kind need is in drivers/needs.py. The window for a new setup shows what is missing.
+
+    words: what is necessary, one sentence; or a function of the settings that gives it
+    met: function(settings of this program, list of those of the other programs on this computer)
+    kind: kind of device that would bring it, to say where to choose it
+    applies: a function of the settings that says whether it is needed at all
+    fix: (("board", "trigger_pulse_us"), 200, "Set 200 µs"): a setting that a button enters, and the words on the button"""
+
+    words: str | Callable
+    met: Callable
+    kind: str = ""
+    applies: Callable | None = None
+    fix: tuple = ()
+
+
 class Driver:
     driver = ""  # name used in devices/*.yaml and in the rig files
     title = ""  # name shown in the settings
     simulated = False
     wiring: tuple = ()  # of Wire: what has to be entered for this device
+    needs: tuple = ()  # of Need: what other devices, settings or rates it needs, beside what its whole kind does
     note = ""  # what somebody has to know before anything is plugged in
+    position_is: str | None = None  # of what moves: what its position is worth (follows.py). None: nobody has said it
+    first_use = None  # engine.firstuse.Limit while pyRIS has never run a real one and its checklist is not done: what it refuses
+    tell = None  # (text, level), given by the engine: what the driver finds out by itself, in any thread
     match = ""  # from the device definition: text that the device's own name must contain
 
     def check_identity(self, name: str) -> None:

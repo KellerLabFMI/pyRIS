@@ -31,7 +31,7 @@ class NiLedSwitch(LedSwitch):
     wiring = (
         Wire("led_switch.device", "Name in NI MAX", "board"),
         Wire("led_switch.exposure_in", "Exposure output of the Main's camera", "terminal", hint="A PFI input of this board"),
-        Wire("led_switch.leds.*", "TTL input of the light", "terminal", hint="An output of a counter: PFI14 or PFI15"),
+        Wire("led_switch.leds.*", "TTL input of the light", "terminal", hint="An output of a counter: PFI14 or PFI15", gives=True),
         Wire("led_switch.watch.exposure", "Exposure output of the Main's camera, once more", "di", hint="A line of port0, to check every exposure"),
         Wire("led_switch.watch.leds.*", "Copy of the TTL signal of the light", "di", hint="A line of port0, to check every exposure"),
     )

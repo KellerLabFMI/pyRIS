@@ -207,3 +207,14 @@ def test_the_program_plays_it_before_the_first_window_and_after_the_last(app, an
     assert main.main(["--rig", "rig1-wf-2c", "--simulate"]) == 0
     assert order == ["iris opens", "choice"] + (["window", "place", "shown", "closed", "iris closes"] if answer != "cancel" else [])
     assert colors_of == [theme.colors(theme.LOGO), None][:len(colors_of)]  # violet while nobody is chosen, then as the theme
+
+
+def test_the_logo_of_the_readme_moves_like_the_film(monkeypatch):
+    """If this fails after a change of the film or its colours: uv run python tools/readme_logo.py"""
+    monkeypatch.syspath_prepend(str(ROOT / "tools"))
+    import readme_logo
+
+    for name, colors in readme_logo.COLORS.items():
+        text = (readme_logo.LOGO / name).read_text(encoding="utf-8")
+        assert readme_logo.draw(text, colors) == text, name
+        assert "<script" not in text and "prefers-reduced-motion" in text

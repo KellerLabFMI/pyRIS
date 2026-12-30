@@ -24,20 +24,25 @@ imaging, an EEG or an ephys recorder, on the same computer or on another one.
   is missing between them, even if both times are 0. The main program's limit for the length of a file (Settings, Storage there) therefore holds for these files too.
 - **Files:** `S1-T<stack ID>.lvd` and `.ach`, as AuxRec wrote them.
 - **Stack ID:** the one of the main program, read from the
-  [shared folder of the Main](setups-and-devices.md#main-and-listeners-on-several-computers) (its form: [Files](files.md#for-an-auxiliary-program)). If there is no new number, the recording is kept as `aux_<date>_<time>`, with a message that
+  [shared folder of the Main](setups-and-devices.md#main-and-aux-on-several-computers) (its form: [Files](files.md#for-an-auxiliary-program)). If there is no new number, the recording is kept as `aux_<date>_<time>`, with a message that
   stays until it is acknowledged.
-- **Channels** are in the table of the Channels page. They count as soon as you press Apply, without a restart; listening is interrupted for
+- **Recordings page:** its recordings, and the [backup](files.md#backup) of all computers of the setup, which can be started here too.
+- **Channels** are in the table of the Channels page, tab *Inputs*. They count as soon as you press Apply, without a restart; listening is interrupted for
   a moment. During a recording only *Show* can be changed.
-  - The pencil beside input, values, key and description opens a field to type in. An input that the connected board does not have, with the
+  - The pencil at the right end of input, values, key and description, seen while the mouse is on that cell, opens a field to type in. An input that the connected board does not have, with the
     wiring that is set, is refused.
+  - *Device* is the board of the inputs, set in Settings, *Board*. The recorder reads the inputs of one board.
+  - *Values* are the limits and steps of the signal, for example `[0 5]` or `[-10:0.1:10]`.
+  - Ticking *Save* also ticks *Show*; you can take *Show* off again.
   - *Show*: the channel is drawn on the Record page. *Save*: it is in the `.lvd` and `.ach` files. A channel that is shown but not saved
     says so above its trace, and the `.ach` file names the channels that were left out (`pyris.channels_not_saved`).
-  - *Name*: choose one of the lab's known signals (`devices/signal-*.yaml`), which also fills in values, key and description, or type a
+  - *Name*: choose one of the lab's known signals (`keller-lab-setups/devices/signal-*.yaml`), which also fills in values, key and description, or type a
     new name. A new name stays in your list.
   - The trigger channel is always saved and keeps its name in the file (`shutter`), because the analysis programs look for it.
   - *Test inputs*, beside the table, shows what each input reads now, its lowest and highest value in the last 2 s, and the signal of the one you choose, to check
-    the wires. It needs the program to listen, and shows a new channel once it is applied. Outputs are not switched here: valves have their test on the
-    Training page.
+    the wires. It needs the program to listen, and shows a new channel once it is applied. The tab *Outputs* lists the lines for stimulation and valves, and *Test outputs* beside
+    them switches each by hand, after [two warnings](window.md#outputs-that-can-do-damage). Press *Stop listening* first.
+  - *Device* and *Module* above the table show only the inputs of one board or one part of the setup.
   - The table, the trigger and your own names are in the user profile that is open, or in `settings.yaml` of the setup if there is none.
 - **Sampling rate:** in Settings, *Board*. The highest rate that the connected board can give is above this field, and below the table of the Channels page, where it follows the
   table while you add and remove channels. Most boards read their inputs one after the other, so it is shared by all channels in the table, also by those that are neither shown nor saved. A
@@ -81,7 +86,17 @@ The signals are made in a process of their own, so that they go on evenly whatev
 - **Arm playback:** the trigger of the next recording starts the visual flow of an earlier recording. Feedback follows.
 - **Nothing is saved here.** Its settings go into the `.ach` file of each recording, through a small file that both programs name
   (`vr_controller_file`).
-- **Sensor:** an optical USB mouse that looks at the ball, or a rotary encoder at its axis that gives the speed as a voltage (Settings, General).
+- **Sensor** (Settings, General): an optical USB mouse that looks at the ball, or a rotary encoder at the axis of the ball or wheel. The encoder either
+  gives the speed as a voltage, or its signals A and B go to a counter of an NI board.
+
+### Rotary encoder at a counter
+
+For the usual incremental encoders with the signals A and B, for example Kübler 05.2400, Omron or Yumo E6B2-CWZ3E.
+
+- **Power it with 5 V, never with 24 V.** Many of them put out the voltage they are powered with, and more than 5 V destroys the inputs of the board.
+- **Board:** one with counters for encoders, for example of the X series. A USB-6001 or USB-6008 cannot do it, and pyRIS says so.
+- **Settings, Sensor:** counter, inputs of A and B, which edges are counted (X1, X2, X4 or two pulses), direction, and a filter against noise.
+- **Calibration:** turn the wheel a few times ([Calibrating the ball](#calibrating-the-ball)). With X4, an encoder of 1024 pulses should give 4096 counts for one turn.
 
 ### Mismatches started by a signal
 
@@ -166,6 +181,10 @@ It draws the picture for the projector, which a spherical mirror throws onto the
 - **Projector:** choose the screen of the computer that the picture fills. *Rotate left*, *Rotate right*, *Flip horizontal* and *Flip vertical* change the
   picture on the projector as it is at that moment, also while a stimulus is shown. What the mouse should see stays the same, so the replica of it
   does not turn. With flat displays each display is turned by itself: left stays left.
+- **Calibration image**, a button below these: lines for the directions, every 30° around and every 15° up and down. It can be shown while no stimulus is. Look at the screen from the
+  place of the mouse. The words can be read and are not mirrored, *AHEAD* is ahead of the mouse, the thick horizontal line is at the height of its eyes, and the two white edges of the
+  ring are at the edges of the toroidal screen. If not, flip and rotate the picture and change *Ring on the projector*: the image follows at once. Save the
+  settings afterwards. Press the button again for the grey screen. No marker is given, and the ball does not move the image.
 
 ### 2D tunnel
 

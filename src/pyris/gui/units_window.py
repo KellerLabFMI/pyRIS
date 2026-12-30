@@ -11,7 +11,7 @@ import math
 
 from PySide6 import QtCore, QtWidgets
 
-from ..engine import profiles, users
+from ..engine import journal, profiles, users
 from ..engine.config import load_config, top_count
 from ..engine.engine import Engine
 from ..engine.files import camera_folder, check_disks, recording_folders, records_folder, shared_drives
@@ -19,12 +19,13 @@ from ..engine.timing import move_roi
 from ..rigs import beside_problems, unit_problems
 from labstyle import SIZE, icon, set_kind
 
-from . import theme
+from . import backup_panel, theme
 from .detach import Detacher, FewPages, OwnPlace, mark, seen
 from .devices_page import StopDialog
 from .image_panel import ImagePanel
 from .main_window import MainWindow
 from .problem_strip import ProblemStrip
+from .report_window import RequestButton
 from .resources_bar import ResourcesBar
 from .shutdown_panel import shut_down
 from .startup_panel import opened, start_up
@@ -112,8 +113,8 @@ class _Tile(QtWidgets.QFrame):
         self.name_label.set(win.recording, win.rec_name.ids() if win.recording else ())
         self._show_progress(win)
         sched, e = win._sched, win.engine
-        mouse = e.session.get("mouse_id")
-        facts = [f"Mouse {mouse}" if mouse else "No mouse ID"]
+        mouse = e.session.get("subject_id")
+        facts = [f"Subject {mouse}" if mouse else "No subject ID"]
         if self.moving is not None:
             r = self.moving
             facts.append(f"Region {r.width} x {r.height} at {r.x0}, {r.y0}: drag the box")
@@ -199,9 +200,7 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
         bar.setProperty("kind", "bar")
         row = QtWidgets.QHBoxLayout(bar)
         row.setContentsMargins(SIZE["padding"], 0, SIZE["padding"], 0)
-        self.tabs = QtWidgets.QTabBar()
-        self.tabs.setExpanding(False)
-        self.tabs.setDrawBase(False)
+        self.tabs = theme.Tabs()
         row.addWidget(self.tabs)
         row.addStretch(1)
         self.resources = ResourcesBar(lambda: list(dict.fromkeys(f for w in self.wins.values() if w.cfg.get("save_folder")
@@ -210,6 +209,8 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
         row.addSpacing(SIZE["padding"])
         self.title = QtWidgets.QLabel(f"pyRIS {rig.id}" + (" (simulated)" if simulate else ""))
         row.addWidget(self.title)
+        self.request_btn = RequestButton(lambda: next((w.cfg for w in self.wins.values()), None))
+        row.addWidget(self.request_btn)
         outer.addWidget(bar)
         self.pages = QtWidgets.QStackedWidget()
         outer.addWidget(self.pages, 1)
@@ -256,7 +257,7 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
         self.stop_btn.setToolTip("Stop every ticked setup")
         self.copy_btn = QtWidgets.QPushButton("Copy settings")
         self.copy_btn.setToolTip("Copy the Imaging page of one setup to the other ticked setups: timing, channels, region "
-                                 "and duration.\nSave folder, mouse ID, note and everything on the other pages "
+                                 "and duration.\nSave folder, subject ID, note and everything on the other pages "
                                  "stay as they are.")
         menu = QtWidgets.QMenu(self.copy_btn)
         for name in self.units:
@@ -359,6 +360,9 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
     def _profile_of(self, user: str | None, path) -> str:
         if user is None:
             return profiles.last_used(path)
+        if user and not profiles.last_of(user, path) and (why := profiles.why_not(user, path)):
+            journal.write("INFO", f"{path.parent.name}: opened with the settings of the setup. {why}")
+            return ""
         try:
             return profiles.last_of(user, path) or (profiles.create(user, path) if user else "")
         except (OSError, ValueError) as error:
@@ -450,11 +454,11 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
         if problems:
             self._problem("Nothing was started. " + "\n".join(problems))
             return
-        unnamed = [n for n, w in wins.items() if not w.engine.session.get("mouse_id")]
+        unnamed = [n for n, w in wins.items() if not w.engine.session.get("subject_id")]
         if unnamed:
-            box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No mouse",
-                                        f"No mouse ID is entered for setup {', '.join(unnamed)}, so these recordings will "
-                                        "have no animal ID. Record anyway?", parent=self)
+            box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No subject",
+                                        f"No subject ID is entered for setup {', '.join(unnamed)}, so nothing in these recordings will "
+                                        "say whose they are. Record anyway?", parent=self)
             go = box.addButton("Record anyway", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
             box.addButton("Cancel", QtWidgets.QMessageBox.ButtonRole.RejectRole)
             box.exec()
@@ -477,6 +481,7 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
             if StopDialog(done, self, words).exec() != QtWidgets.QDialog.DialogCode.Accepted:
                 return
         for w in wins.values():
+            w.nothing_waits()
             if w.engine.state != "idle":
                 w.engine.stop()
                 w.engine.make_safe()
@@ -632,9 +637,12 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
         if question and QtWidgets.QMessageBox.question(self, *question) != QtWidgets.QMessageBox.StandardButton.Yes:
             ev.ignore()
             return
+        if not backup_panel.may_close(self, self.wins.values()):
+            ev.ignore()
+            return
         self._regions_done(live_again=False)
         # everything is asked before the first one is closed
-        if not all(w.may_close(recording_asked=True) for w in self.wins.values()):
+        if not all(w.may_close(recording_asked=True, backup_asked=True) for w in self.wins.values()):
             for w in self.wins.values():
                 w._may_close = False
             ev.ignore()

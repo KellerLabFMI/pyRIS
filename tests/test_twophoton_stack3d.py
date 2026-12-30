@@ -666,6 +666,28 @@ def test_the_noise_is_measured_and_large_voxels_are_not_sharpened():
     assert np.allclose(flat[:3], sharpen.sharpen(seen, (5, 0.1, 0.1), (0, 0.6, 0.6), 5)[0][:3])
 
 
+def test_a_stack_too_large_for_the_free_memory_is_not_begun(monkeypatch):
+    """Said before the memory is taken: without any left, the computer would get slow for a recording as well."""
+    _, seen = blurred((3.0, 0.6, 0.6))
+    need = 8 * seen.size
+    monkeypatch.setattr(sharpen, "free_memory", lambda: sharpen.SPARE + need - 1)
+    with pytest.raises(ValueError, match="too large for the free memory"):
+        sharpen.sharpen(seen, SIZE, (3.0, 0.6, 0.6))
+    monkeypatch.setattr(sharpen, "free_memory", lambda: sharpen.SPARE + need)
+    assert sharpen.sharpen(seen, SIZE, (3.0, 0.6, 0.6), 1)[1] == 1
+
+
+def test_the_sharpening_takes_two_copies_of_the_stack():
+    import tracemalloc
+    seen = np.random.default_rng(0).poisson(50, (40, 300, 300)).astype(np.float32)
+    tracemalloc.start()
+    try:
+        sharpen.sharpen(seen, SIZE, (3.0, 0.6, 0.6), 2)
+        assert tracemalloc.get_traced_memory()[1] < 2.6 * seen.nbytes
+    finally:
+        tracemalloc.stop()
+
+
 # ---------------------------------------------------------------------- the view
 def test_the_view_from_all_sides():
     a = np.zeros((10, 50, 60), np.float32)
@@ -975,15 +997,25 @@ def test_the_window_in_playback(tmp_path, monkeypatch):
         w.flat.click()  # only the picture is made anew
         pump(lambda: not w.job.plan.flat and w.job.state == "idle")
         assert w.job.has("find") and w.job.result is found and w.table.rowCount() == len(found["spines"])
-        w.flat.click()
-        pump(lambda: w.job.plan.flat and w.job.state == "idle")
 
         # the headset shows what the window shows, and one can switch there
         monkeypatch.setattr(headset, "PORT", 0)
         monkeypatch.setattr(headset, "own_folder", lambda: tmp_path / "key")
         w.headset_btn.click()
         offer = w.headset_window.offer
-        pump(lambda: offer._shown is not None)
+        pump(lambda: offer._shown is not None and len(offer._shown.channels) == 3)
+        before, load, loads, asked = offer._shown, w.painter.load, w.painter._loads, []
+
+        def numbered(folder, surfaces, number):
+            scene = loads(folder, surfaces)
+            scene.number = scene.seen(True).number = number
+            return scene
+        w.painter._loads = numbered  # so that it is known whether the last one has come: they are loaded several times, in a thread
+        w.painter.load = lambda *what: (asked.append(what), load(*what, len(asked)))
+        w.flat.click()  # the images are made and loaded again while the headset looks: it gets the new ones
+        pump(lambda: w.job.plan.flat and w.job.state == "idle" and w._shown == (w.job, w.job.scene_number)
+             and getattr(w._seen, "number", 0) == len(asked) > 0 and offer._shown.channels[0].scene is w._seen)
+        assert not offer._shown.same_points(before)
         now, look = offer._shown, lambda: headset.about(offer._shown)
         assert [(c.name, c.shape) for c in now.channels] == [("Images", False), ("Dendrites", True), ("Spines", True)] and now.look.way == "brightest"
         assert look()["ways"] == [["brightest", "Images"], ["solid", "Model"]] and all(np.allclose(c.scene.extent_um, w._seen.extent_um) and len(c.scene.points) for c in now.channels)

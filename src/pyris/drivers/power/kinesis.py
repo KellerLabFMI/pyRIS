@@ -1,0 +1,106 @@
+"""Half-wave plate in a motorised rotation mount of Thorlabs in front of a polariser: K10CR1, or PRM1-Z8 at a KDC101 or TDC001.
+
+Light = sin(2 (angle - zero))^2, so 45 degrees of the plate go from the least to the most light. Its messages: apt.py.
+
+Counts per degree: 409600 / 3 for the K10CR1, 1919.6418578623391 for the PRM1-Z8 (Thorlabs' table, as in pylablib). A KDC101 can run other things than
+a rotation mount, and a stage that is sent to its zero can hit something. So it has to say itself that a PRM1-Z8 is at it, or somebody has entered the counts per
+degree of the mount.
+
+The motor does not know its angle after its power was off. It then finds its zero when pyRIS connects, which takes up to a minute, and on the way the plate
+can let all the light through. So pyRIS closes the shutter of the laser first, as with the Elliptec. One that still knows its zero is left where it is.
+
+Not yet run with a real one. CHECK there: the angle with the least light, and how long it takes to its zero.
+"""
+
+import time
+
+from ...engine.device import Wire
+from ...engine.follows import COUNTED, MEASURED, UNKNOWN
+from ...engine.twophoton.devices import Power
+from ..apt import HOME, HOMED, MOVING, SILENT, SLOWING_DOWN, STOP, Apt
+from ..needs import SHUTTER
+
+COUNTS = {"K10CR1": 409600 / 3, "PRM1-Z8": 1919.6418578623391}  # per degree
+PLACES = {"K10CR1": COUNTED, "PRM1-Z8": MEASURED}  # a stepper motor without an encoder, and a DC servo motor with one
+STAGES = {6: "PRM1-Z8"}  # what a KDC101 or TDC001 says that it runs
+
+
+class Kinesis(Apt, Power):
+    driver, title = "kinesis", "Half-wave plate in a Thorlabs rotation mount"
+    position_is = UNKNOWN
+    what = "rotation mount"
+    light_while_opening = True
+    needs = (SHUTTER,)
+    note = "The plate turns once when pyRIS connects after its power was off, to find its zero. pyRIS closes the laser's shutter before that."
+    wiring = (Wire("power.com_port", "COM port of the rotation mount", "com"), Wire("power.zero_deg", "Angle with the least light (degrees)", "number"),
+              Wire("power.counts_per_deg", "Counts per degree", "number", needed=False, hint="Only for a mount that is neither a K10CR1 nor a PRM1-Z8"))
+    HOME_S, STOP_S = 90.0, 2.0
+    counts_per_deg = 0.0
+    target = 0
+
+    def open(self):
+        import serial
+        self.need(self.d, "power", "com_port", "zero_deg")
+        self.port = serial.Serial(self.d["com_port"], 115200, timeout=0.5, write_timeout=1, rtscts=True)
+        try:
+            self._order(SILENT)  # no messages that nobody asked for
+            model, stage = self._who()
+            mount = model.split("/")[0]
+            if mount in ("KDC101", "TDC001"):
+                mount = STAGES.get(stage, "")
+            self.position_is = PLACES.get(mount, UNKNOWN)
+            self.counts_per_deg = float(self.d["counts_per_deg"] or COUNTS.get(mount, 0))
+            if not self.counts_per_deg:
+                raise RuntimeError(f"the {model} on {self.d['com_port']} does not say that it runs a rotation mount that pyRIS knows. If it does run one, enter its "
+                                   "counts per degree")
+            if not self._state() & HOMED:
+                self._home()
+        except Exception:
+            self.port.close()
+            self.port = None
+            raise
+        self.label = f"Thorlabs {model} ({self.d['com_port']})"
+        self.connected = True
+        self.set_percent(0.0)
+
+    def _home(self):
+        self._order(HOME, 1)
+        end = time.monotonic() + self.HOME_S
+        while time.monotonic() < end:
+            time.sleep(0.2)
+            if self._state() & (HOMED | MOVING) == HOMED:
+                return
+        raise RuntimeError("the rotation mount did not find its zero")
+
+    def _halt(self):
+        self._order(STOP, 1, SLOWING_DOWN)
+
+    # ------------------------------------------------------------------ light
+    def _write(self, fraction):
+        degrees = (float(self.d["zero_deg"]) + 45 * self.phase(fraction)) % 360
+        self.target = round(degrees * self.counts_per_deg)
+        if self._state() & MOVING:  # whether every motor takes a new place in the middle of a move is not in the protocol
+            self._order(STOP, 1, SLOWING_DOWN)  # so that it does not lose steps
+            end = time.monotonic() + self.STOP_S
+            while self._state() & MOVING:
+                if time.monotonic() > end:
+                    raise RuntimeError("the rotation mount did not stop")
+                time.sleep(0.02)
+        self._go(self.target)
+
+    def arrived(self):
+        if self._state() & MOVING:
+            return False
+        # a tolerance in light would be tiny near zero: 0.2 degrees are less than 0.7 % of the light everywhere
+        return self.off() <= 0.2
+
+    def off(self):
+        return abs(self._at() - self.target) / self.counts_per_deg
+
+    def close(self):
+        try:
+            super().close()
+        finally:
+            if self.port is not None:
+                self.port.close()
+                self.port = None

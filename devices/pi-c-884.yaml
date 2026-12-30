@@ -1,0 +1,16 @@
+name: PI C-884 or C-863
+what: "Controller of motor stages of Physik Instrumente (as the M-112 of MINI2P setups), on a COM port"
+kind: stage
+driver: pi
+automatic: false
+settings:
+  stage:
+    name: PI
+    baud: 115200
+details:
+  Connection: "COM port"
+  Axes: "C-884: 4 or 6; C-863: 1, several in a chain"
+limits:
+  - "An axis that has lost its place is refused: find its reference in PIMikroMove, away from the animal."
+  - "Its motors are switched on in PIMikroMove, not in pyRIS."
+source: https://www.physikinstrumente.com/en/products/controllers-and-drivers/motion-controllers-drivers-for-linear-torque-stepper-dc-servo-motors/c-8844dc-c-8846dc-motion-controllers-for-dc-motors-900707

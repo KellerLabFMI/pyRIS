@@ -1,0 +1,33 @@
+# Thorlabs Quantalux CS2100M, monochrome. Numbers: Thorlabs' user manual of the compact scientific cameras.
+name: Thorlabs Quantalux CS2100M
+what: "sCMOS camera, 1920 x 1080, 50 Hz, 16 bit"
+kind: camera
+driver: thorlabs
+match: CS2100M
+automatic: false
+settings:
+  camera:
+    interface: ''
+  sensor:
+    width: 1920
+    height: 1080
+    pixel_um: 5.04
+    line_time_us: 18.52  # from 50 Hz at full frame; the value that the camera reports is used
+    bits: 16
+    modes:
+      Hot pixels:
+        "As measured": {}
+        "Corrected": {hot_pixels: true, note: "The camera replaces pixels: the images are no longer raw data."}
+    dual_half_readout: false
+    roi_x_step: 16  # the smallest region of the CS135MU is 16 x 2 (manual). CHECK the steps of this one: a region that it does not take is refused
+    roi_y_step: 2
+    roi_symmetric_vertical: false
+    pixel_rate_hz: 0
+    timestamp: none  # the number comes with each frame
+    readout_overlap: false  # with a trigger for each frame, the next exposure waits for the readout (manual)
+    frame_overhead_us: 100  # CHECK
+details:
+  Software: "Thorlabs ThorCam"
+  Connection: "USB 3"
+limits:
+  - "It needs a trigger pulse of 200 µs, longer than pyRIS gives by itself: Settings, Board, Camera trigger pulse."

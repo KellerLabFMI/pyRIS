@@ -34,7 +34,7 @@ from .savefile import read_bytes, write_text
 
 SHARE = "pyRIS"  # its name in Windows, as the Listeners look for it
 STACK_ID_FILE = "current_stackid.json"
-IMAGING = ("widefield", "twophoton", "fiber")
+IMAGING = ("widefield", "twophoton", "fiber", "miniscope")
 
 
 # ------------------------------------------------------------------ what was entered on this computer
@@ -99,6 +99,11 @@ def _main_of(own: str, known: dict, setups: dict) -> tuple[str, str]:
     return next(iter(names.items())) if len(names) == 1 else ("", "")
 
 
+def led_by_a_board(setup) -> bool:
+    """A setup without imaging whose board for cells or electrodes starts the recordings, with an auxiliary recorder or a camera beside it that listens to it."""
+    return setup is not None and setup.engine in ("ephys", "electrodes") and bool(setup.beside) and config.read_yaml(setup.path).get("started_by") == "here"
+
+
 def place(path: Path) -> Place:
     """For the program with this rig file. Only from settings, no server is asked."""
     from .. import rigs
@@ -110,6 +115,8 @@ def place(path: Path) -> Place:
     own = config.setup_id(part or whole)
     rig = known.get(config.setup_id(whole)) or rigs.read(whole)
     if rig.engine in IMAGING:
+        return Place(own, unit, str(here()), True, says=True)
+    if led_by_a_board(known.get(own)):
         return Place(own, unit, str(here()), True, says=True)
     try:
         main, where = _main_of(own, known, rigs.setups(config.REPO_ROOT / "rigs"))
@@ -163,7 +170,7 @@ def look(folder: str, main: str = "") -> str:
     for root in (given, given / "data" / "shared", given.parent):
         if any((root / main / "setups").glob("*.yaml")) if main else _mains(root):
             return str(root)
-    raise ValueError(f"{folder} has nothing from {main or 'a Main'}. Start pyRIS once with its setup on the Main; Settings, Main and Listeners shows there "
+    raise ValueError(f"{folder} has nothing from {main or 'a Main'}. Start pyRIS once with its setup on the Main; Settings, Main and Aux shows there "
                      "which folder has to be shared.")
 
 
@@ -302,7 +309,7 @@ def tell_in_thread(cfg_path: Path) -> threading.Thread:
     def run():
         try:
             tell(cfg_path, place(cfg_path))
-        except (OSError, ValueError):  # the Main is off, or may not be written to: Settings, Main and Listeners says it
+        except (OSError, ValueError):  # the Main is off, or may not be written to: Settings, Main and Aux says it
             pass
     thread = threading.Thread(target=run, name="shared folder", daemon=True)
     thread.start()
@@ -315,9 +322,9 @@ def state(where: Place) -> tuple[str, str]:
     if where.own:
         os.makedirs(where.root, exist_ok=True)
         if path := from_outside(where.root):
-            return "ok", f"Shared. The Listeners reach it at {path}"
-        return "warning", (f"Not shared yet. Share this folder in Windows under the name {SHARE}, and let the users of the Listeners read and change it. Without "
-                           "Listeners on other computers nothing has to be done.")
+            return "ok", f"Shared. The Aux computers reach it at {path}"
+        return "warning", (f"Not shared yet. Share this folder in Windows under the name {SHARE}, and let the users of the Aux computers read and change it. Without "
+                           "an Aux computer nothing has to be done.")
     if not where.main:
         return "warning", "The Main is not chosen"
     if not where.root:

@@ -1,0 +1,12 @@
+name: Silicon detectors on Hamamatsu C11204 supplies
+what: "One or two silicon detectors (SiPM, MPPC) in place of PMTs, S13360 on a C12332 board for example, as in the UCLA 2P Miniscope"
+kind: detector
+driver: hamamatsu_c11204
+automatic: false
+settings:
+  detector: {max_percent: 100.0}
+details:
+  Connection: "a COM port for each supply"
+limits:
+  - "The supply gives voltage as soon as it has power, before pyRIS connects: keep the room dark or the detectors covered."
+  - "The lowest and highest voltage of each detector come from its own data sheet."

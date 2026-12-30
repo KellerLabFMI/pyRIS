@@ -1,13 +1,14 @@
 # pyRIS
 
 Acquisition software for all imaging setups of the lab (repository KellerLabFMI/pyRIS, package `pyris`). The widefield,
-the two-photon and the fiber photometry engine work with simulated devices (`rigs/*/TODO.md`).
+the two-photon and the fiber photometry engine work with simulated devices (`keller-lab-setups/rigs/*/TODO.md`).
 Design and decisions: `docs/specification.md`. Read the relevant section before changing a module.
 
 ## Environment
 
 - uv, Python 3.12 (the `pco` package supports up to 3.12). `uv sync`, `uv run python -m pyris.main` (or `uv run pyris`), `uv run pytest`.
-- Rig: `uv sync --extra hardware`. Never use the conda `defaults` channel (no license); conda-forge/bioconda only if conda is ever needed.
+- Rig: `uv sync` with an extra for each device that needs a package (`--extra camera-pco`; the list is in `README.md`). A new one is called `<kind>-<maker or model>`,
+  after the folder of its driver, or, for a function, after what it does (`tests/test_extras.py`). Never use the conda `defaults` channel (no license); conda-forge/bioconda only if conda is ever needed.
 
 ## Rules
 
@@ -33,10 +34,13 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
   it goes off on close. Never exceed `laser.max_power_mw`; refuse, do not clip.
 - After a visible change of the GUI, run `tools/screenshots.py` and commit the pictures with the change (only those that the pages in `docs/` show are in git).
 - Hardware is only touched in `src/pyris/drivers/`, one file per kind of device. Settings of a device belong in
-  `devices/`, wiring in `rigs/<setup>/rig.yaml`. Never fall back from missing hardware to a simulated device.
+  `devices/`, wiring in the `rig.yaml` of a setup. What only the Keller lab has (setups, names of signals, rooms, brain regions) is in
+  `keller-lab-setups/`, never in the program; pyRIS reads it as if it were in `rigs/` (`config.shipped`), and works without it. Never fall back from missing hardware to a simulated device.
 - Nothing private in this repository, its issues or pull requests: network folders, paths on a PC, computer and user names go into
   `pyris/rigs/<setup>/rig.yaml` of the lab's private repository (`LAB_REPO` in `engine/config.py`), passwords and tokens into neither (environment variables
   of the PC). If the private settings are missing, the program says so and uses no hardware.
+- What a security check found in `master` (CodeQL, Dependabot, a private report) is not named in issues, pull requests, commits or logs before the
+  correction is in `master` (`SECURITY.md`). Tell the user instead.
 - Do not guess hardware or wiring of a setup: what is not known goes into its `TODO.md`, and `ready` stays false.
 - Every device has a simulated version; keep them in step with the real ones.
 - All of pyRIS is under the GPL, version 3 only; files need no note about it. A file with code from elsewhere (Open Ephys, for example) names the
@@ -45,7 +49,8 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
 
 ## Working in parallel
 
-The open issues and draft pull requests on GitHub are the work plan.
+The open issues and draft pull requests on GitHub are the work plan. `master` will be renamed to `main`: if there is no `master` any more,
+read `main` wherever this file says `master`.
 
 - At the start of a session: update to the latest `master`, then read the open issues, the open pull requests,
   and the files each one changes. If someone is working on the files you need, tell the user before editing.
@@ -58,13 +63,15 @@ The open issues and draft pull requests on GitHub are the work plan.
   "Merge when ready" puts the pull request into the merge queue, where it is joined with the newest `master`, tested ("All tests on
   Windows", "All tests on Linux", "Speed against master"), and merged only if all pass. The tests run in parts at the same
   time (`tools/part_of_tests.py`); the check passes only if every part did. Only on the user's word. Nothing is run for the pull request itself, so
-  test it on a Windows PC before (`uv run --locked --extra twophoton --extra behaviour pytest`, the whole suite), and mark it ready only when it is meant to be merged.
+  test it on a Windows PC before (`uv run --locked --extra digitizer-ni-flexrio --extra behaviour-camera pytest`, the whole suite), and mark it ready only when it is meant to be merged.
   A failed, skipped or unfinished run is not a pass: find the cause, or open an issue and ask the user. Never switch a test off to
   get a merge. The pull request says what was run and what was not (hardware, FPGA bitfiles).
-- **Much slower than `master` is not merged without a review by a person.** "Speed against master" (`tools/performance.py`) fails if the start,
-  opening the windows, live view, Find reference, writing files, the data viewer or memory got worse by more than a quarter. Then tell the user what got
-  slower and why, and change it, or have them decide. Only a person sets the label `performance reviewed`, after the last commit; never Claude or another
-  agent, not even when asked to get the merge done. What is not seen by these measurements but costs time gets a measurement of its own there.
+- **Much slower than `master` is not merged without a review by a person.** "Speed against master" (`tools/performance.py`) fails if something
+  that it measures (opening windows and pages, live view, memory, what keeps up with a recording, the data viewer and finished files) got worse by more
+  than a quarter. A new module, a driver that has to keep up with a recording, a new window or a new calculation that users wait for gets a
+  measurement there, on a setup of its own (`_made`), also if no rig of the lab has it. Then tell the user what got slower and why, and change it,
+  or have them decide. Only a person sets the label `performance reviewed`, after the last commit; never Claude or another agent, not even when
+  asked to get the merge done. What is not seen by these measurements but costs time gets a measurement of its own there.
 - **Small losses that add up:** each merge is also measured against a fixed older version (`SINCE` in `tools/performance.py`). The table is written
   as a comment on the merged pull request, and all merges are listed on the branch `speed-history`. If it says "much more since the fixed
   version", tell the user and open an issue; the merge itself is not stopped. `SINCE` is moved only on the user's word, because that hides the loss.

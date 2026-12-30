@@ -1,0 +1,15 @@
+name: Measurement Computing USB-1808X, outputs
+what: "The two timer outputs of a board of Measurement Computing (Digilent), for valves, lights or anything else that takes a pulse. What is connected is entered at the setup. The board times each opening"
+kind: valves
+driver: mcc
+automatic: false
+details:
+  Timer outputs: "2, steps of 10 ns"
+  Longest opening: "20 s"
+  Current: "2.5 mA"
+limits:
+  - "Its 4 digital lines are set by software only, so pyRIS does not use them for valves."
+  - "An output cannot drive a valve: it needs a valve driver."
+  - "It cannot be the clock of an imaging setup."
+source: https://digilent.com/shop/mcc-usb-1808x-high-speed-high-precision-simultaneous-usb-daq-device/
+settings: {}

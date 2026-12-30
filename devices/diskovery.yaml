@@ -1,0 +1,14 @@
+# The speed of its disk was not found.
+name: Andor Diskovery
+what: "Spinning disk unit with several disks and a fixed speed, over USB"
+kind: disk
+driver: diskovery
+automatic: false
+settings:
+  disk: {name: Andor Diskovery, baud: 115200}
+details:
+  Connection: "USB, as a COM port"
+  Speed: "fixed"
+limits:
+  - "Its speed and the images in one turn are not known: ask the maker."
+  - "Another disk can take 25 s."

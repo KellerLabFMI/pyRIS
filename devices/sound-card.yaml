@@ -1,0 +1,12 @@
+name: Sound card
+what: "Plays tones to the participant whose EEG is recorded, with headphones or a speaker at this computer"
+kind: person_sound
+driver: sound_card
+automatic: false
+details:
+  Rate: "the one that the system has set for the card"
+  Channels: "2: both the sound, or the right one a pulse for an input of the amplifier"
+limits:
+  - "Levels are right only after a calibration at the ear. pyRIS plays nothing before that."
+  - "A sound comes later than pyRIS can know, much later over Bluetooth. Use a cable, and record the pulse of the right channel."
+source: https://python-sounddevice.readthedocs.io/

@@ -1,0 +1,18 @@
+# The same unit as spikegadgets-mcu.yaml at its USB socket. Needs the D2XX driver of FTDI (ftdichip.com). It cannot stimulate this way.
+name: SpikeGadgets Main Control Unit at USB
+what: Records from the electrodes of a SpikeGadgets headstage over USB, for a computer without a free network card. For many electrodes take Ethernet
+kind: electrodes
+driver: spikegadgets_usb
+automatic: false
+settings: {}
+details:
+  Electrodes: "up to 1024, but few are safer"
+  Rate: "20 or 30 kHz"
+  Connection: "USB"
+limits:
+  - "It cannot stimulate this way."
+  - "For many electrodes the maker recommends Ethernet."
+  - "Close Trodes first: pyRIS talks to the unit itself."
+  - "Sampling rate, band and settling are set in Trodes, not in pyRIS."
+  - "The volts for one step of its analog inputs are not published: until you enter them, they are not recorded."
+source: https://spikegadgets.com/products/main-control-unit/

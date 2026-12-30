@@ -1,0 +1,37 @@
+# FLIR (Teledyne) Blackfly S BFS-U3-51S5M, monochrome (Sony IMX250). Numbers: FLIR's page of the camera. Trigger at Line 0, exposure output at Line 1 (both opto-isolated).
+name: FLIR Blackfly S BFS-U3-51S5M
+what: "CMOS camera with a global shutter, 2448 x 2048, 26 Hz with 12 bit, USB 3"
+kind: camera
+driver: genicam
+match: BFS-U3-51S5M
+automatic: false
+settings:
+  camera:
+    interface: ''
+  sensor:
+    width: 2448
+    height: 2048
+    pixel_um: 3.45
+    line_time_us: 7.18  # from 68 Hz of the sensor with 12 bit; the images need longer through the cable, and more than it can take is refused
+    bits: 12
+    shutter: global
+    modes:
+      Pixel format:
+        12 bit: {}
+        8 bit: {bits: 8, line_time_us: 6.51, note: "8 bit: more images through the USB cable, in coarser steps."}  # 75 Hz at full frame
+      Gain: {number: gain_db, lo: 0, hi: 47, unit: dB, note: "Gain makes dim images brighter, and a pixel is full with less light."}
+    dual_half_readout: false
+    roi_x_step: 16  # CHECK: a region that it does not take is refused
+    roi_y_step: 4
+    roi_symmetric_vertical: false
+    pixel_rate_hz: 0
+    timestamp: none  # the number comes with each frame
+    readout_overlap: false  # it can expose during the readout, but the plan does not count on that. CHECK
+    frame_overhead_us: 100  # CHECK
+details:
+  Connection: "USB 3"
+  Software: "FLIR Spinnaker"
+  Trigger input: "Line 0"
+  Exposure output: "Line 1, both opto-isolated"
+limits:
+  - "The USB cable limits the speed: 26 images per second with 12 bit. pyRIS refuses more than the camera says it can do."

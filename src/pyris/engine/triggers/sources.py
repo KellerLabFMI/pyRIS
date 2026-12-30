@@ -113,6 +113,21 @@ class Widefield(Source):
         return None if math.isnan(at) else ([row], [at])
 
 
+class Miniscope(Widefield):
+    """The same, and where the head points."""
+
+    def signals(self, e):
+        return [*super().signals(e), *(Signal(name, words, "deg") for name, words in (
+            ("heading", "Where the head points, 0 to 360"), ("pitch", "Nose up or down"), ("roll", "Head to its right or left side")))]
+
+    def new(self, e):
+        got = super().new(e)
+        if got is None:
+            return None
+        angles = [math.nan] * 3 if e.pose is None else [float(v) for v in e.angles([e.pose])[0]]
+        return [[*row, *angles] for row in got[0]], got[1]
+
+
 class Fiber(Source):
     title, kind = "Imaging", "imaging"
 
@@ -252,21 +267,21 @@ class Photometry(Source):
 
     def new(self, e):
         with e._lock:
-            now, newest = e._at, [seen[-1] if seen else (0, math.nan) for seen in e._seen]
+            newest = [seen[-1] if seen else (0, math.nan) for seen in e._seen]
         if newest == self._last or not any(at for at, _ in newest):  # no light has been on yet
             return None
         self._last = newest
         return [[v for _, v in newest]], self._clock([max(at for at, _ in newest) / e.rate], time.perf_counter())
 
 
-KINDS = {"widefield": Widefield, "twophoton": TwoPhoton, "fiber": Fiber, "ephys": Ephys, "electrodes": Ephys, "behaviour": Behaviour, "vrcontrol": VRControl, "vr": VR,
+KINDS = {"widefield": Widefield, "twophoton": TwoPhoton, "fiber": Fiber, "miniscope": Miniscope, "ephys": Ephys, "electrodes": Ephys, "behaviour": Behaviour, "vrcontrol": VRControl, "vr": VR,
          "photometry": Photometry}
 
 
 def of(engine) -> Source | None:
     from ..config import whole_setup
     kind = KINDS.get((engine.cfg.get("rig") or {}).get("engine", "widefield"))
-    if kind is None or kind is Widefield and not hasattr(engine, "previews"):
+    if kind is None or kind in (Widefield, Miniscope) and not hasattr(engine, "previews"):
         return None
     source, path = kind(engine), Path(engine.cfg.get("_path") or "")
     if whole_setup(path) is not None:  # one of several equal ones: Imaging A

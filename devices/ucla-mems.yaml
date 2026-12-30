@@ -1,0 +1,19 @@
+# Madruga et al. 2025 (doi 10.1038/s41467-025-62534-y): 2.0 mm mirror A7M20.2-2000AL of Mirrorcle at 1.65 kHz, 512 lines. Which frequencies it stands is
+# not said there: it is on the data sheet of each mirror, and asked for
+name: Mirror of the UCLA 2P Miniscope on an NI board
+what: "UCLA 2P Miniscope: about 445 x 380 µm, 6 images per second with 512 lines at 1.65 kHz"
+kind: scanner
+driver: ni_mems
+automatic: false
+settings:
+  scan: {mirrors: mems}
+limits:
+  - "Its allowed frequency is not published: enter it from the data sheet of the mirror."
+  - "The voltages differ from mirror to mirror: they are on its own data sheet."
+  - "No pulses of an opto laser yet."
+  - "Mirror and detectors have to be on the same board."
+source: https://doi.org/10.1038/s41467-025-62534-y
+needs:
+  - words: "The Varioptic lens on an NI USB-845x: this adapter switches the amplifier of the mirror, and without it no scan starts."
+    kind: stage
+    any: [varioptic-lens]

@@ -1,0 +1,18 @@
+# Coherent's operator's manual of the Axon (1405386): its shutter is a lever at the laser head, and with TPC the input MOD-IN takes 0 to 5 V.
+name: Coherent Axon 920
+what: "Laser of 920 nm for two-photon imaging, switched on by hand; for one with TPC take the AOM as laser power control, 0 to 5 V"
+kind: imaging_laser
+driver: fixed
+automatic: false
+settings:
+  imaging_laser:
+    name: Axon 920
+    fixed_nm: 920
+details:
+  Wavelength: "920 nm"
+  Pulses: "80 MHz, shorter than 150 fs"
+limits:
+  - "Switched on by hand: pyRIS cannot see whether it is on. It moves a shutter in its beam only if you enter a line for one."
+  - "Its shutter is a lever at the laser head."
+  - "Fast power control only in the version TPC, with 0 to 5 V."
+source: https://www.coherent.com/resources/file/view/key/axon-ds

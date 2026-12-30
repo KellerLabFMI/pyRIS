@@ -1,0 +1,14 @@
+# In a network with its control unit. A PC cannot tell which of several manipulators is meant, so a rig file has to give its number.
+name: Sensapex uMp-4
+what: Micromanipulator with four axes, D along the pipette or probe, moved from the Stimulation page
+kind: manipulator
+driver: ump
+automatic: false
+settings:
+  manipulator:
+    travel_um: 20000  # manual 2.2, technical specifications: 20 mm for each axis
+details:
+  Connection: "network cable to its control unit"
+limits:
+  - "It can miss a place by about 0.5 µm: pyRIS sends the order again, at most five times."
+  - "It has to be in one network with its control unit and this computer, and the firewall has to allow pyRIS."

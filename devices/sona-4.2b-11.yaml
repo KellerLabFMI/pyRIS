@@ -1,0 +1,38 @@
+# Andor Sona and Marana 4.2B-11, 16 bit, rolling shutter. Times: Andor's hardware guide of the Sona and Marana. The 4.2B-6 has another sensor.
+name: Andor Sona or Marana 4.2B-11
+what: "Back-illuminated sCMOS camera, 2048 x 2048, 11 µm pixels, 24 Hz at full frame with 16 bit"
+kind: camera
+driver: andor
+automatic: false  # and no match: how the camera calls itself is not known. Its sensor size and its times are compared instead
+settings:
+  camera:
+    interface: ''
+  sensor:
+    width: 2048
+    height: 2048
+    pixel_um: 11
+    line_time_us: 20.52  # 42.025 ms for all rows; the value that the camera reports is used
+    bits: 16
+    modes:  # all of the hardware guide but overlap, which works only with the external exposure trigger
+      Readout:
+        "High dynamic range, 16 bit": {}
+        "Fast speed, 12 bit": {bits: 12, line_time_us: 10.26, note: "Fast speed: two rows at a time, 48 Hz at full frame, and a pixel is full with far fewer electrons."}
+      Noise filter:
+        "Off": {}
+        "On": {noise_filter: true, note: "The camera replaces pixels: the images are no longer raw data."}
+      Blemish correction:
+        "Off": {}
+        "On": {blemishes: true, note: "The camera replaces pixels: the images are no longer raw data."}
+    dual_half_readout: false
+    roi_x_step: 8  # finer steps are possible, but fill up the lines of an image
+    roi_y_step: 2
+    roi_symmetric_vertical: false
+    pixel_rate_hz: 0
+    timestamp: none  # the number comes with each frame
+    readout_overlap: false  # overlap mode off: exposure, then readout
+    frame_overhead_us: 100  # CHECK
+details:
+  Software: "Andor SDK3, which comes with Solis"
+limits:
+  - "Only the 4.2B-11: the 4.2B-6 has another sensor."
+  - "If its memory for images overflows, Andor's driver does not say which images are gone: the recording then ends with an error."

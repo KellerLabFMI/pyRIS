@@ -1,0 +1,15 @@
+name: Focus lens of a miniscope
+what: "Electrically tunable lens in the head of a two-photon miniscope (the µTlens of MINI2P, for example): fine z and planes that are imaged in turn"
+kind: stage
+driver: focus_lens
+automatic: false
+settings:
+  lens: {present: true}
+  stage:
+    name: Focus lens
+    shared_line: false  # nothing else moves it
+    backlash_um: 0.0
+    axes: {z_fine: {motor: null, counts: null, invert: false, min: null, max: null}}
+limits:
+  - "It moves fine z only, and only together with the board of the MEMS mirror."
+  - "Its curve, µm for each voltage, has to be measured."

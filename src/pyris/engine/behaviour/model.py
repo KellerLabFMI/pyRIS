@@ -24,15 +24,16 @@ import numpy as np
 
 from ..config import REPO_ROOT
 from .frames import MOST_PARTS
-from .settings import EXAMPLE, present
+from .settings import EXAMPLE
 
-MISSING = "ONNX Runtime is not installed. In the folder of pyRIS: uv sync --extra behaviour"
+MISSING = "ONNX Runtime is not installed. In the folder of pyRIS: uv sync --extra behaviour-camera"
 KEPT = 2  # cores that are left to the camera and to all other programs
 
 
-def cores_for(wanted: int) -> int:
-    """0: as many as this computer has to spare. The tracking has a low priority, so others get a core at once if they need it."""
-    return wanted or max(1, (os.cpu_count() or 1) - KEPT)
+def cores_for(wanted: int, cameras: int = 1) -> int:
+    """0: as many as this computer has to spare, shared by the trackings of all its behaviour cameras. The tracking has a low priority, so others get a core at
+    once if they need it."""
+    return wanted or max(1, ((os.cpu_count() or 1) - KEPT) // cameras)
 
 
 class PoseModel:
@@ -43,7 +44,7 @@ class PoseModel:
             import onnxruntime
         except ImportError as error:
             raise RuntimeError(f"{MISSING} ({error})") from None
-        file = Path(__file__).with_name("example.onnx") if path == EXAMPLE else REPO_ROOT / present(path)
+        file = Path(__file__).with_name("example.onnx") if path == EXAMPLE else REPO_ROOT / path
         if not file.is_file():
             raise RuntimeError(f"There is no file {file}.")
         self.at_a_time = cores = cores_for(cores)  # images that it works on at the same time, each in the thread that calls find()

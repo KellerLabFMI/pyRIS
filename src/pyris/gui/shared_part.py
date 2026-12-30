@@ -1,4 +1,4 @@
-"""Settings, Main and Listeners: the folder of the Main that the Listeners share (engine/shared.py). The Main shows what to share in Windows, a Listener
+"""Settings, Main and Aux: the folder of the Main that the Listeners share (engine/shared.py). The Main shows what to share in Windows, a Listener
 where it looks for it and whether that works."""
 
 from __future__ import annotations
@@ -14,9 +14,9 @@ from .. import rigs
 from ..engine import shared
 from . import theme
 
-NAME = "Main and Listeners"
+NAME = "Main and Aux"
 # as a section of the Settings page. It has no fields: what is entered is saved at once
-SECTION = (NAME, (), "The Main has one shared folder with all that its Listeners need: the running stack ID, where each machine saves, and which modules it has. "
+SECTION = (NAME, (), "The Main has one shared folder with all that its Aux computers need: the running stack ID, where each machine saves, and which modules it has. "
            "A change counts when pyRIS is started again.", [])
 
 
@@ -34,6 +34,7 @@ class SharedPart(QtWidgets.QWidget):
         self.role = theme.label("", wrap=True)
         lay.addWidget(self.role)
         self.main = QtWidgets.QComboBox()
+        self.main.setToolTip("The setup whose start trigger this computer follows")
         self.main_field = theme.form_field("Main that starts the recordings", self.main)
         self.main.addItem("Not chosen", "")
         for r in rigs.rigs().values():
@@ -42,6 +43,7 @@ class SharedPart(QtWidgets.QWidget):
         self.main.activated.connect(self._entered)
         lay.addWidget(self.main_field)
         self.folder = QtWidgets.QLineEdit()
+        self.folder.setToolTip("With it this computer finds the stack ID and the settings of the Main by itself")
         self.folder.editingFinished.connect(self._entered)
         row = QtWidgets.QWidget()
         row.setLayout(theme.folder_row(self.folder, self._browse))
@@ -49,6 +51,7 @@ class SharedPart(QtWidgets.QWidget):
         self.folder_field = theme.form_field("Shared folder of the Main, as this computer reaches it", row)
         lay.addWidget(self.folder_field)
         self.own = QtWidgets.QLineEdit()
+        self.own.setToolTip("Enter this path at the Aux computers, as they reach it over the network")
         self.own.setReadOnly(True)
         self.own_field = theme.form_field("Shared folder on this computer", self.own)
         lay.addWidget(self.own_field)
@@ -93,7 +96,7 @@ class SharedPart(QtWidgets.QWidget):
             try:
                 answer = do()
                 if self.where.own:
-                    self.listed.emit([("", "Listeners of this Main:"), *rows] if (rows := shared.listeners(self.where.main)) else [])
+                    self.listed.emit([("", "Aux computers of this Main:"), *rows] if (rows := shared.listeners(self.where.main)) else [])
             except (OSError, ValueError) as error:
                 answer = "error", str(error)
             except RuntimeError:  # the window is closed

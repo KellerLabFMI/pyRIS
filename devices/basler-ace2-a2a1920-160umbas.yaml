@@ -1,0 +1,13 @@
+name: Basler ace 2 a2A1920-160umBAS
+what: USB 3 camera for the behaviour of the mouse, 160 images per second at full size, through GenICam
+kind: behaviour_camera
+driver: genicam
+match: a2A1920-160umBAS
+automatic: false
+settings: {}
+details:
+  Connection: "USB 3"
+  Software: "Basler pylon"
+limits:
+  - "It times itself, at the rate that is set. For the true time of each image record its exposure output with the auxiliary recorder."
+  - "Only one program at a time can use the camera: close that of its maker."

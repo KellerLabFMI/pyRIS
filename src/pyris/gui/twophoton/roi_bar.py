@@ -13,6 +13,7 @@ from labstyle import SIZE, plot_pen
 from ...engine.playback import Region
 from ...engine.stim.rows import rows_of_run
 from ...engine.twophoton.rois import WINDOW_S
+from ...engine.twophoton.scan import layer_names
 from .. import theme
 from ..regions import RoiHands, delete_buttons, dragged, next_name, reshaped, shape_buttons
 from ..stim_trace import StimStrip, StimSwitch
@@ -39,6 +40,7 @@ class RoiBar(QtWidgets.QWidget):
         lay.addStretch(1)
         self.layer_label = theme.label("Layer")
         self.layer = QtWidgets.QComboBox()
+        self.layer.setToolTip("The piezo layer in which ROIs are drawn and shown")
         self.layer.currentIndexChanged.connect(self._layer_chosen)
         lay.addWidget(self.layer_label)
         lay.addWidget(self.layer)
@@ -123,25 +125,27 @@ class RoiBar(QtWidgets.QWidget):
 
     def _moved(self, k, x, y, size):
         # after the mouse handler of the moved item has returned, because its item is replaced
-        region = reshaped(self.engine.regions[self._here()[k]], x, y, size)
-        QtCore.QTimer.singleShot(0, lambda: self._change(k, region))
+        i = self._here()[k]
+        region = reshaped(self.engine.regions[i], x, y, size)
+        QtCore.QTimer.singleShot(0, self, lambda: self._change(i, region))
 
-    def _change(self, k, region):
+    def _change(self, i, region):
         if not region.mask(self.engine.sensor.height, self.engine.sensor.width, 0)[2].any():
             return self._draw_regions()  # it would be off the image
         regions = list(self.engine.regions)
-        regions[self._here()[k]] = region
+        regions[i] = region
         self.set_regions(regions, select=region.name)
 
     def _delete(self):
         self.set_regions([r for r in self.engine.regions if r.name != self.chosen])
 
     # ------------------------------------------------------------------ display
-    def set_layers(self, n):
-        if self.layer.count() != n:
+    def set_layers(self, n, names=None):
+        names = names or layer_names(n)
+        if [self.layer.itemText(k) for k in range(self.layer.count())] != names:
             self.layer.blockSignals(True)
             self.layer.clear()
-            self.layer.addItems([f"{k + 1} of {n}" for k in range(n)])
+            self.layer.addItems(names)
             self.engine.layer = min(self.engine.layer, n - 1)
             self.layer.setCurrentIndex(self.engine.layer)
             self.layer.blockSignals(False)
@@ -186,6 +190,18 @@ def thinned(t, lines, points: int):
     groups = lines[:, first:first + k * n].reshape(len(lines), k, n)
     out = np.stack([np.fmin.reduce(groups, axis=2), np.fmax.reduce(groups, axis=2)], axis=2).reshape(len(lines), 2 * k)
     return t[first:first + k * n:n // 2], out
+
+
+def with_gaps(t, at, lines):
+    """at, lines: what is drawn of the values at the times t. Where values are missing in t the lines [ROI, time] get a NaN, so that no line is drawn over it."""
+    if len(t) < 3:
+        return at, lines
+    steps = np.diff(t)
+    before = np.flatnonzero(steps > 2.5 * np.median(steps))
+    where = np.searchsorted(at, t[before], side="right")
+    inside = (where > 0) & (where < len(at))
+    where, middle = where[inside], ((t[before] + t[before + 1]) / 2)[inside]
+    return np.insert(at, where, middle), np.insert(lines, where, np.nan, axis=1)
 
 
 class LiveTraces(QtWidgets.QWidget):
@@ -242,7 +258,7 @@ class LiveTraces(QtWidgets.QWidget):
             lines = v[c] if len(t) and shown[c] else np.zeros((0, 0))
             while len(curves) < len(lines):
                 curves.append(theme.add_trace(plot, plot_pen(len(curves))))
-            at, lines = thinned(t, lines, 2 * max(100, plot.width() - 70))
+            at, lines = with_gaps(t, *thinned(t, lines, 2 * max(100, plot.width() - 70)))
             for i, curve in enumerate(curves):
                 if i < len(lines):
                     curve.setData(at, lines[i])

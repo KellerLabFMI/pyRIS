@@ -26,14 +26,21 @@ from collections import deque
 
 import numpy as np
 
+from .. import foreign
 from .live import Hub, Signal
 from .live import hub as own_hub
 
 SIZES = struct.Struct(">II")
 MOST_JSON, MOST_RAW = 1_000_000, 64_000_000
+MOST_ASKED = 1000  # bytes of what a computer that takes the data sends at once: only pings
+MOST_CLIENTS = 32  # connections at the same time. The thread that reads the board lays each block ready for all of them
+MOST_KEPT = 125_000_000  # samples of all traces of another computer that are kept to be shown: 500 MB
 WAITING_S = 2.0  # so much may wait for one computer before it is let go
 PING_S, SILENT_S, AGAIN_S = 1.0, 5.0, 2.0
+BREATH_S = 0.02  # after each ping of a computer: however quickly it asks, the recorder has its time
+GONE_S = 30.0  # a computer that has not asked for so long is let go: it was switched off
 SHOWN_S = 60.0
+TOLD_S = 60.0  # what is said about the connections of a computer is not repeated before
 PORTS = 3  # programs of one computer that can give something
 MOST_WAITING = 500  # messages: a computer that does not keep up gets no values of the other sources until it does
 ABOUT = ("description", "values", "key")
@@ -54,9 +61,9 @@ def _get(sock, n: int) -> bytes:
     return bytes(out)
 
 
-def _receive(sock) -> tuple[dict, bytes]:
+def _receive(sock, most_json: int = MOST_JSON, most_raw: int = MOST_RAW) -> tuple[dict, bytes]:
     a, b = SIZES.unpack(_get(sock, SIZES.size))
-    if a > MOST_JSON or b > MOST_RAW:
+    if a > most_json or b > most_raw:
         raise ConnectionError("this is not pyRIS")
     words = json.loads(_get(sock, a))
     if not isinstance(words, dict):
@@ -76,6 +83,7 @@ class _Client:
         """asked(client): it says whether it wants the values of the other sources now."""
         self.sock, self._blocks, self._new = sock, deque(), threading.Event()
         self.over = self.wants = False
+        self.heard = time.monotonic()  # when it asked last
         self.told: dict = {}  # number of a source -> its version, of which it knows the signals
         self._asked = asked
         self._lock = threading.Lock()  # samples and answers are sent by two threads
@@ -112,12 +120,14 @@ class _Client:
     def _answer(self) -> None:
         try:
             while not self.over:
-                words, _ = _receive(self.sock)
+                words, _ = _receive(self.sock, MOST_ASKED, 0)
                 with self._lock:
                     _send(self.sock, {"pong": words.get("ping")})
                 self.wants = bool(words.get("wants"))
                 self._asked(self)
-        except (OSError, ValueError):
+                self.heard = time.monotonic()
+                time.sleep(BREATH_S)
+        except (OSError, ValueError, RecursionError):
             pass
         finally:
             self.end()
@@ -139,6 +149,7 @@ class Giver:
     def __init__(self, port: int, said=lambda words, level="INFO": None, place: str = "", hub: Hub = own_hub):
         """port: the first of PORTS that it may use; 0: any. place: what this computer is called in its setup."""
         self._said, self._clients, self._head = said, [], None
+        self._closed, self._told = False, {}  # told: when it was last said of a computer that it takes the data, or was refused
         self._place, self._hub = place, hub
         self._rate = 1.0
         self._lock = threading.Lock()
@@ -157,19 +168,43 @@ class Giver:
                     raise
 
     def _accept(self) -> None:
-        while True:
+        while not self._closed:
             try:
                 sock, (name, *_) = self._socket.accept()
+            except OSError:  # closed, or a computer that has gone again at once
+                if not self._closed:
+                    time.sleep(0.1)
+                continue
+            with self._lock:
+                gone = [c for c in self._clients if time.monotonic() - c.heard > GONE_S]
+                self._clients = [c for c in self._clients if not c.over and c not in gone]
+                full = len(self._clients) >= MOST_CLIENTS
+            for c in gone:
+                c.end()
+            if full:
+                sock.close()
+                self._say(name, f"More than {MOST_CLIENTS} connections to the data that are given here (Settings, Triggers). The last one was refused.", "WARN")
+                continue
+            try:
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)  # a small block goes at once
             except OSError:
-                return  # closed
-            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)  # a small block goes at once
+                sock.close()
+                continue
             client = _Client(sock, self._asked)
             client.lay(({"place": self._place, "program": self._hub.program}, None))
             with self._lock:
                 if self._head is not None:
                     client.lay((self._head, None))
                 self._clients.append(client)
-            self._said("Another computer takes what is recorded here for its triggers.")
+            self._say(name, "Another computer takes what is recorded here for its triggers.")
+
+    def _say(self, name: str, words: str, level: str = "INFO") -> None:
+        """Not again for each connection: they can come quickly."""
+        now = time.monotonic()
+        self._told = {k: at for k, at in self._told.items() if now - at < TOLD_S}
+        if (name, level) not in self._told and len(self._told) < MOST_CLIENTS:
+            self._told[name, level] = now
+            self._said(words, level)
 
     def _asked(self, client) -> None:
         """In the thread of this client, about once a second."""
@@ -218,17 +253,19 @@ class Giver:
 
     def give(self, block, first: int, since: int | None) -> None:
         """In the thread that reads the board. Returns at once."""
+        slow: list = []
         with self._lock:
             for c in self._clients:
                 if c.waiting > WAITING_S * self._rate:
+                    slow.append(c)
                     threading.Thread(target=c.end, daemon=True).start()
                     self._said("The computer that takes what is recorded here does not keep up. It has to connect again.", "WARN")
-                    c.over = True
                 elif not c.over:
                     c.lay(({"first": first, "since": since}, block))
-            self._clients = [c for c in self._clients if not c.over]
+            self._clients = [c for c in self._clients if not c.over and c not in slow]
 
     def close(self) -> None:
+        self._closed = True
         if self in self._hub.givers:
             self._hub.givers.remove(self)
         try:
@@ -279,7 +316,7 @@ class Taker:
                 self._sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                 threading.Thread(target=self._ping, args=(self._sock,), name="ping", daemon=True).start()
                 self._take(self._sock)
-            except (OSError, ValueError, KeyError, TypeError) as error:
+            except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError) as error:
                 self.why = f"What {self._where[0]} records does not come: {error}"
             finally:
                 was, self.connected = self.connected, False
@@ -313,7 +350,7 @@ class Taker:
                 if words.get("program") == self._hub.program:
                     self.own = True
                     return self._over.set()
-                self.place, self.why = str(words["place"]), ""
+                self.place, self.why = foreign.words(words["place"]), ""
                 self.connected = True
                 self._said(f"{self.words()}: what it records can be used here.")
             elif "live" in words:
@@ -325,12 +362,12 @@ class Taker:
                 self.network_s = sorted(self._times)[len(self._times) // 2]
             elif "names" in words:
                 rate = float(words["rate"])
-                channels = [{"name": str(n), **{k: str(a.get(k) or "") for k in ABOUT}} for n, a in zip(words["names"], words["about"])]
+                channels = [{"name": foreign.words(n), **{k: foreign.words(a.get(k) or "") for k in ABOUT}} for n, a in zip(words["names"], words["about"])]
                 if not channels or not 0 < rate <= 1e7:
                     raise ValueError("it has no traces")
                 with self._ring_lock:
                     self.channels, self.rate = channels, rate
-                    self._ring, self._at = np.full((round(SHOWN_S * min(rate, 1e5)), len(channels)), np.nan, np.float32), 0
+                    self._ring, self._at = np.full((max(1, min(round(SHOWN_S * min(rate, 1e5)), MOST_KEPT // len(channels))), len(channels)), np.nan, np.float32), 0
                 self._begun()
             elif "first" in words and self.channels:
                 block = np.frombuffer(raw, "<f4").reshape(-1, len(self.channels))
@@ -344,12 +381,12 @@ class Taker:
         return f"{self.place} ({self._where[0]})" if self.place else self._where[0]
 
     def _live(self, words: dict) -> None:
-        number, title = int(words["live"]), str(words["title"])
+        number, title = int(words["live"]), foreign.words(words["title"])
         if number not in self._series:
             self._series[number] = self._hub.far(title, str(words["kind"]), self.place or self._where[0])
         s = self._series[number]
         self._made.add(s)
-        s.describe(Signal(s.title + str(name), str(what), str(unit)) for name, what, unit in words["signals"])
+        s.describe(Signal(s.title + foreign.words(name), foreign.words(what), foreign.words(unit)) for name, what, unit in words["signals"])
 
     def _row(self, words: dict, raw: bytes) -> None:
         if (s := self._series.get(int(words["row"]))) is not None:

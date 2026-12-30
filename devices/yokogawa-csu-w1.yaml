@@ -1,0 +1,14 @@
+# CHECK images per turn with the maker: 3 comes from its 200 images/s at 4000 rpm.
+name: Yokogawa CSU-W1
+what: "Spinning disk unit with a wide field and 50 or 25 µm pinholes, 1500 to 4000 rpm, on a COM port"
+kind: disk
+driver: yokogawa_w1
+automatic: false
+settings:
+  disk: {name: Yokogawa CSU-W1, min_rpm: 1500, max_rpm: 4000, images_per_turn: 3, baud: 115200}
+details:
+  Connection: "COM port"
+  Speed: "1500 to 4000 rpm"
+  Pinholes: "50 or 25 µm"
+limits:
+  - "The images in one turn (3) come from its highest rate: ask the maker."

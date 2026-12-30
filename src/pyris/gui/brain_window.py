@@ -13,7 +13,7 @@ from labstyle import SIZE
 
 from ..engine import brainmap
 from ..engine.brainalign import Shot
-from ..engine.brainmap import FOURTEEN, SECOND, Placement
+from ..engine.brainmap import SECOND, Placement
 from ..engine.config import top_count
 from . import theme
 from .image_panel import MANY, ImagePanel
@@ -71,6 +71,7 @@ class BrainOverlay:
             for item, ml, ap in self.names:
                 x, y = placement.on_sensor(ml, ap)
                 item.setPos(float(x), float(y))
+                item.setAnchor((0.85 if x < placement.on_sensor(0, ap)[0] else 0.15, 0))  # away from the midline, or the names of both sides are over each other
         for item in (self.lines, self.regions, *(n for n, *_ in self.names)):
             item.setVisible(on)
 
@@ -114,13 +115,14 @@ class BrainWindow(QtWidgets.QDialog):
         col.addWidget(self.status)
         col.addStretch(1)
         self.use = QtWidgets.QPushButton("Use")
-        self.use.setToolTip("Save these regions with every recording of this mouse that starts from now on, and show them on the Imaging page")
+        self.use.setToolTip("Save these regions with every recording of this subject that starts from now on, and show them on the Imaging page")
         theme.set_kind(self.use, "primary")
         self.use.clicked.connect(self._use)
         self.remove = QtWidgets.QPushButton("Remove")
         self.remove.setToolTip("No areas on the images, and none with the next recordings. What is saved stays")
         self.remove.clicked.connect(self._remove)
         close = QtWidgets.QPushButton("Close")
+        close.setToolTip(theme.CLOSE)
         close.clicked.connect(self.close)
         row = QtWidgets.QHBoxLayout()
         row.addStretch(1)
@@ -143,6 +145,7 @@ class BrainWindow(QtWidgets.QDialog):
     def _build_place(self):
         p = theme.Panel("Two points on the brain")
         self.channel = theme.ShortCombo()
+        self.channel.help = "The camera on whose image you mark the two points"
         self.channel.setAccessibleName("Image")
         self.channel.currentIndexChanged.connect(self._other_channel)
         self.second = QtWidgets.QComboBox()
@@ -158,8 +161,8 @@ class BrainWindow(QtWidgets.QDialog):
         for words, mirrored in SIDES:
             self.sides.addItem(words, mirrored)
         self.sides.setCurrentIndex(-1 if self.kept["mirrored"] is None else self.sides.findData(bool(self.kept["mirrored"])))
-        self.sides.setToolTip("Two points on the midline cannot tell whether an image is mirrored. Check it once for a setup: with the front of the "
-                              "brain up in the image, on which side is its right hemisphere? pyRIS keeps the answer")
+        self.sides.setToolTip("Two points cannot tell whether an image is mirrored. With the front of the brain up: on which side is its right "
+                              "hemisphere? Asked once for a setup")
         self.sides.currentIndexChanged.connect(self._side_changed)
         p.body.addLayout(theme.side_by_side(theme.form_field("Image", self.channel), theme.form_field("In front of lambda", self.second)))
         p.body.addWidget(theme.form_field("Right hemisphere, with the front up", self.sides))
@@ -174,11 +177,13 @@ class BrainWindow(QtWidgets.QDialog):
     def _build_show(self):
         p = theme.Panel("Regions")
         self.set = theme.ShortCombo()
+        self.set.help = "Which brain areas get a region with a trace"
         self.set.setAccessibleName("Regions")
         self.set.addItems(brainmap.region_sets())
         self.set.setCurrentIndex(max(0, self.set.findText(self.kept["regions"])))
         self.set.currentIndexChanged.connect(self._sets_changed)
         self.size_mm = QtWidgets.QDoubleSpinBox()
+        self.size_mm.setToolTip("How wide each round region is. Larger gives a smoother trace, but mixes neighbouring areas")
         self.size_mm.setRange(0.05, 2)
         self.size_mm.setSingleStep(0.05)
         self.size_mm.setSuffix(" mm")
@@ -187,6 +192,9 @@ class BrainWindow(QtWidgets.QDialog):
         self.size_cell = theme.form_field("Diameter", self.size_mm)
         p.body.addLayout(theme.side_by_side((theme.form_field("Set", self.set), 3), (self.size_cell, 2)))
         self.show_outlines, self.show_regions, self.show_names = (QtWidgets.QCheckBox(x) for x in ("Outlines", "Regions", "Names"))
+        self.show_outlines.setToolTip("Draws the borders of the brain areas on the image")
+        self.show_regions.setToolTip("Draws the circles from which the traces of the regions are made")
+        self.show_names.setToolTip("Writes the names of the areas on the image")
         row = QtWidgets.QHBoxLayout()
         for box in (self.show_outlines, self.show_regions, self.show_names):
             box.setChecked(True)
@@ -227,8 +235,8 @@ class BrainWindow(QtWidgets.QDialog):
 
     def _sets_changed(self, *_):
         name = self.set.currentText()
-        self.size_cell.setVisible(name == FOURTEEN)
         try:
+            self.size_cell.setVisible(not brainmap.has_sizes(name))
             self._places = tuple(brainmap.places_of(name, self.size_mm.value()))
             self.brain.choose(name, self.size_mm.value())
         except (OSError, ValueError) as error:
@@ -328,7 +336,7 @@ class BrainWindow(QtWidgets.QDialog):
         self.update_state()
 
     def update_state(self):
-        mouse, busy = self.engine.session.get("mouse_id", ""), self._work is not None
+        mouse, busy = self.engine.session.get("subject_id", ""), self._work is not None
         free = self.engine.state in ("idle", "live") and not busy
         at = self.placement()
         self.mark_btn.setEnabled(free and self.shot is not None)
@@ -341,14 +349,14 @@ class BrainWindow(QtWidgets.QDialog):
         used = at is not None and at == self.brain.placement and self.brain.applies
         self.use.setEnabled(free and at is not None and not used)
         self.remove.setEnabled(free and self.brain.placement is not None)
-        self.mouse_words.setText(f"Mouse {mouse}. The first day is kept {'in its folder' if self.brain.on_server else 'on this computer only'}." if mouse else
-                                 "Enter the mouse ID on the Imaging page to save a first day, or to align with it.")
+        self.mouse_words.setText(f"Subject {mouse}. The first day is kept {'in its folder' if self.brain.on_server else 'on this computer only'}." if mouse else
+                                 "Enter the subject ID on the Imaging page to save a first day, or to align with it.")
         if self.shot is None:
             state = "idle", NO_FRAME
         elif used:
             state = "ok", "In use: saved with every recording" + (f" of {self.brain.mouse}" if self.brain.mouse else "")
         elif self.brain.placement is not None and not self.brain.applies:
-            state = "warning", f"In use for {self.brain.mouse}, which is not the mouse now: not saved with recordings"
+            state = "warning", f"In use for {self.brain.mouse}, which is not the subject now: not saved with recordings"
         elif self.brain.placement is not None and at is not None:
             state = "warning", "The points were moved: recordings get the regions as they were. Press Use for the new ones"
         elif at is not None:
@@ -362,7 +370,7 @@ class BrainWindow(QtWidgets.QDialog):
 
     # ------------------------------------------------------------------ in use
     def _use(self):
-        self.brain.place(self.placement(), self.engine.session.get("mouse_id", ""), self.channel.currentText())
+        self.brain.place(self.placement(), self.engine.session.get("subject_id", ""), self.channel.currentText())
         self.status.set("", "")
         self.changed.emit()
         self.update_state()
@@ -419,7 +427,7 @@ class BrainWindow(QtWidgets.QDialog):
         return dialog.chosen() if dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted else None
 
     def _align(self):
-        mouse = self.engine.session["mouse_id"]
+        mouse = self.engine.session["subject_id"]
 
         def looked(found):
             if not found.owners:
@@ -441,19 +449,19 @@ class BrainWindow(QtWidgets.QDialog):
         def compared(result):
             day, fit = result
             if not fit.good:
-                self.status.set("warning", f"The image of the first day ({day.saved}) was not found in this one: {fit.words()}. Check the mouse, the focus "
+                self.status.set("warning", f"The image of the first day ({day.saved}) was not found in this one: {fit.words()}. Check the subject, the focus "
                                            "and the light, or mark the points by hand. Nothing was changed.")
                 return
-            if self.engine.session.get("mouse_id", "") != mouse:
-                self.status.set("warning", "The mouse ID was changed meanwhile. Nothing was changed.")
+            if self.engine.session.get("subject_id", "") != mouse:
+                self.status.set("warning", "The subject ID was changed meanwhile. Nothing was changed.")
                 return
             self.brain.found(day, fit, self.channel.currentText())
             self.take_over()
             self.status.set("ok", f"Found, and in use: {fit.words()}. First day {day.saved}. Look whether the vessels fit.")
-        self._do("Looking for the folder of the mouse", lambda: self.brain.look(mouse), looked)
+        self._do("Looking for the folder of the subject", lambda: self.brain.look(mouse), looked)
 
     def _save(self):
-        mouse, at, shot, channel = self.engine.session["mouse_id"], self.placement(), self._copy(), self.channel.currentText()
+        mouse, at, shot, channel = self.engine.session["subject_id"], self.placement(), self._copy(), self.channel.currentText()
 
         def looked(found):
             if (user := self._whose(found)) is None:
@@ -477,11 +485,12 @@ class BrainWindow(QtWidgets.QDialog):
             self.brain.place(at, mouse, channel)
             self.changed.emit()
             self.status.set("ok", f"Saved as the first day of {day.mouse}, and in use.")
-        self._do("Looking for the folder of the mouse", lambda: self.brain.look(mouse), looked)
+        self._do("Looking for the folder of the subject", lambda: self.brain.look(mouse), looked)
 
-    def closeEvent(self, ev):
+    def hideEvent(self, ev):
+        """Also with Esc, which gives no closeEvent."""
         self.timer.stop()
-        super().closeEvent(ev)
+        super().hideEvent(ev)
 
     def showEvent(self, ev):
         self.timer.start(100)

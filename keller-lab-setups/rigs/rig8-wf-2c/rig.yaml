@@ -1,0 +1,34 @@
+# Setup rig8-wf-2c. Its devices are entered, the wiring is not: work through TODO.md beside this file.
+# rigs/rig1-wf-2c/rig.yaml shows every setting with its explanation; what is not said here has the program's default.
+rig:
+  title: "Widefield, two channels on one camera (planned)"
+  engine: widefield
+  room: rig8
+  setup: Widefield single camera
+  machines:  # which modules are on which: src/pyris/engine/machines.py
+    main: [imaging]
+    1: {opens: rig8-wf-2c-aux, modules: [ephys, stim, vr, behaviour, training, auxrec]}
+  planned: true  # not installed yet, and this can still change (told on 26 December 2026)
+  computers: []  # Windows name of the setup's PC: in the lab's private settings
+  ready: false  # true once the wiring is entered; until then only simulated devices
+hardware:
+  camera: auto
+  usual_camera: prime-95b  # tried first, and simulated
+  board: auto
+  laser: auto
+  opto: false
+cameras:
+- {suffix: ch525, serial: 0, led: 0, installed: true}
+- {suffix: ch610, serial: 0, led: 1, installed: false}  # this setup has one camera
+board:
+  frames_started_by: camera  # it runs at its own rate, and its exposure output switches the LEDs
+  camera_exposure_in: [PFI0, '']  # planned, nothing is wired yet (TODO.md)
+acquisition:
+  channel_mode: multiplexed  # one camera, the two LEDs alternate frame by frame, one file for each
+  mode: minimal_crosstalk
+
+# Modules that the Stimulation page shows from the start; the user adds others there
+stim: {added: [dbs, tdcs, ttis]}
+
+# Setups for electrophysiology that record together with this one: on which computer the board is (imaging or aux). Page ephys, Boards
+ephys: {xdaq-lfp: aux}  # planned: the XDAQ is on rig8-wf-2c-aux

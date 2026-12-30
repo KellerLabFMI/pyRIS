@@ -20,7 +20,7 @@ from ..settings_page import RESTART, _Field as F
 
 
 def sections(cfg: dict) -> list[tuple]:
-    lasers = [("", "None: its power is set by hand")] + [(d.id, d.name) for d in devices("laser").values()]
+    lasers = [("", "None: its power is set by hand")] + [(d.id, d.words) for d in devices("laser").values()]
     lights = []
     for k, light in enumerate(cfg["lights"]):
         name = light["name"]
@@ -66,6 +66,7 @@ class PhotometryWindow(auxrec.AuxRecWindow):
         row.setSpacing(SIZE["gap"])
         self.on_btn, self.off_btn = QtWidgets.QPushButton("Lights on"), QtWidgets.QPushButton("Lights off")
         self.on_btn.setToolTip("The lights go on in turn, also between recordings, until Lights off or Stop listening")
+        self.off_btn.setToolTip("Both lights go off at once")
         self.on_btn.clicked.connect(self._lights_on)
         self.off_btn.clicked.connect(self._lights_off)
         for b in (self.on_btn, self.off_btn):
@@ -79,8 +80,10 @@ class PhotometryWindow(auxrec.AuxRecWindow):
             least = least_ms(self.cfg, float(self.cfg["analog_in"]["sample_rate_hz"]))
         except ValueError:  # a shutter that is not measured: the engine says so and refuses the lights
             least = {"on_ms": 0.1, "gap_ms": 0.1}
-        for key, words in (("on_ms", "Each light on"), ("gap_ms", "Dark after each")):
+        for key, words, tip in (("on_ms", "Each light on", "Longer is less noisy, but the lights take turns more slowly"),
+                                ("gap_ms", "Dark after each", "No light is on for so long, so that the detector does not mix two lights")):
             box = QtWidgets.QDoubleSpinBox()
+            box.setToolTip(tip)
             box.setRange(least[key], 1000)
             box.setSuffix(" ms")
             box.setValue(float(p[key]))
@@ -98,6 +101,7 @@ class PhotometryWindow(auxrec.AuxRecWindow):
                 by_hand.append(name)
                 continue
             box = self.powers[name] = QtWidgets.QDoubleSpinBox()
+            box.setToolTip("Power of this light while it is on. pyRIS sets it at the laser")
             box.setRange(0, limit)
             box.setSuffix(" mW")
             box.setValue(float(p["power_mw"].get(name) or 0))
@@ -122,12 +126,11 @@ class PhotometryWindow(auxrec.AuxRecWindow):
         self.traces = []  # (plot, line, light, is it ΔF/F)
         shown = [(k, False) for k in range(len(lights))] + [(k, True) for k in range(len(lights)) if k != self.control]
         for row, (k, dff) in enumerate(shown):
-            words = f"{lights[k]['name']}, volts without the dark value" + (" (control)" if k == self.control else "")
+            words = [lights[k]["name"] + (" (control)" if k == self.control else ""), "Volts above dark"]
             if dff:
-                words = f"{lights[k]['name']}, ΔF/F (baseline 1)" + (
-                    "" if self.control is None else f", corrected with {lights[self.control]['name']}")
-            self.trace_graphs.addLabel(words, row=2 * row, col=0, justify="left")
-            plot = self.trace_graphs.addPlot(row=2 * row + 1, col=0)
+                words = [lights[k]["name"], "ΔF/F", "baseline 1"] + ([] if self.control is None else [f"corrected with {lights[self.control]['name']}"])
+            self._name(self.trace_graphs, row, words)
+            plot = self.trace_graphs.addPlot(row=row, col=1)
             plot.setMouseEnabled(x=False, y=False)
             plot.setMenuEnabled(False)
             plot.hideButtons()
@@ -138,9 +141,10 @@ class PhotometryWindow(auxrec.AuxRecWindow):
             else:
                 plot.setLabel("bottom", "Time (s)")
             self.traces.append((plot, plot.plot(pen=pens[k]), k, dff))
+        self._room_for_names(self.trace_graphs)
         g.body.addWidget(self.trace_graphs, 1)
-        both.add(g, share=2)
-        both.add(signals, share=3)
+        both.add(g, share=1)
+        both.add(signals, share=1)
         return both
 
     # ------------------------------------------------------------------ what the user does

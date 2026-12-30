@@ -31,6 +31,7 @@ class Fields(QtWidgets.QWidget):
         super().__init__()
         self.items = {i.key: i for i in items}
         self.inputs, self.cells = {}, {}
+        self.columns, self._placed = columns, tuple(self.items)
         lay = QtWidgets.QGridLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         for n, i in enumerate(items):
@@ -41,6 +42,19 @@ class Fields(QtWidgets.QWidget):
             lay.addWidget(cell, n // columns, n % columns, QtCore.Qt.AlignmentFlag.AlignBottom)
         for c in range(columns):
             lay.setColumnStretch(c, 1)
+
+    def show_only(self, keys) -> None:
+        """Those of the inputs that count now, without holes where the others were."""
+        keys = set(keys)
+        shown = tuple(k for k in self.items if k in keys)
+        if shown == self._placed:
+            return
+        self._placed = shown
+        for key, cell in self.cells.items():
+            self.layout().removeWidget(cell)
+            cell.setVisible(key in shown)
+        for n, key in enumerate(shown):
+            self.layout().addWidget(self.cells[key], n // self.columns, n % self.columns, QtCore.Qt.AlignmentFlag.AlignBottom)
 
     def _input(self, i: Item):
         if i.kind == "tick":
@@ -80,13 +94,3 @@ class Fields(QtWidgets.QWidget):
             else:
                 w.setValue(int(value) if kind == "whole" else float(value))
             w.blockSignals(False)
-
-    def set_choices(self, key: str, options) -> None:
-        w = self.inputs[key]
-        now = w.currentData()
-        w.blockSignals(True)
-        w.clear()
-        for value, words in options:
-            w.addItem(words, value)
-        w.setCurrentIndex(w.findData(now))
-        w.blockSignals(False)

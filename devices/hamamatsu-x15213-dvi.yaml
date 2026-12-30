@@ -1,0 +1,26 @@
+# Data sheet LCOS-SLM X15213: 15.9 x 12.8 mm, 256 levels. Rise and fall by version, for example 27 and 83 ms (-03, 1050 nm),
+# 13 and 145 ms (-08): slm.settle_ms. The grey value for 2π and the picture for the correction are in the papers of the unit. Not run on a rig yet.
+# Its screen has 1280 x 1024 pixels; the first 1272 of a line are those of the SLM.
+name: Hamamatsu LCOS-SLM X15213 on DVI
+what: "Splits the beam of the stimulation laser into one spot for each target; connected as a screen"
+kind: slm
+driver: monitor
+automatic: false
+settings:
+  slm:
+    pixels: [1272, 1024]
+    pitch_um: 12.5
+details:
+  Image: "1272 x 1024 pixels of 12.5 µm"
+  Wavelength: "by version, for example 1050 nm (-03) or 1000 to 1550 nm (-08)"
+  Response: "27 and 83 ms (-03), 13 and 145 ms (-08)"
+  Connection: "DVI, 60 Hz"
+limits:
+  - "Ask the maker how much light it stands before you let a pulsed laser in."
+  - "Windows has to show it as a screen of its own, at its own resolution and 100 % scaling, and never as the main screen."
+  - "It cannot confirm that a pattern is on it: enter how long it takes, best measured with a photodiode."
+  - "Enter the grey value for 2π at the wavelength of the laser: it is in the papers of the unit."
+  - "The light that it does not bend stays in the middle: block it in the light path. Targets near it are refused."
+  - "The pattern changes only in the dark. A pulse whose pattern is not there in time stays dark."
+  - "Without a modulator for the laser, all patterns of a recording have to need the same power."
+source: https://www.hamamatsu.com/content/dam/hamamatsu-photonics/sites/documents/99_SALES_LIBRARY/lpd/x15213_E.pdf

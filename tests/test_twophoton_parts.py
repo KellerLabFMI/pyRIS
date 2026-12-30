@@ -67,7 +67,7 @@ def test_waveforms_stay_in_their_limits_and_close(cfg):
 
 
 def test_piezo_moves_steadily_unless_steps_are_chosen(cfg):
-    """As Iris does it on rig 4: 11 V over 4 layers, back in the last 150 of 1600 lines."""
+    """As Iris did it on rig 4: 11 V over 4 layers, back in the last 150 of 1600 lines."""
     a = cfg["acquisition"]
     assert a["piezo_movement"] == "steady"
     a.update(layers=4, piezo_amplitude_v=11.0)
@@ -105,6 +105,18 @@ def test_galvo_voltage_comes_earlier_by_its_delay(cfg):
         cfg["scanner"]["galvo_delay_lines"] = wrong
         with pytest.raises(ValueError, match="galvo_delay_lines"):
             waveforms(plan, cfg["scanner"], cfg["piezo"])
+
+
+@pytest.mark.parametrize("mirrors", ["resonant_galvo", "galvo_galvo"])
+def test_a_voltage_that_is_no_number_does_not_pass_a_limit(cfg, mirrors):
+    cfg["scan"]["mirrors"] = mirrors
+    plan = make_plan(cfg)
+    waveforms(plan, cfg["scanner"], cfg["piezo"])
+    with pytest.raises(ValueError, match="limit"):
+        waveforms(plan, {**cfg["scanner"], "galvo_v": [float("nan"), 3.0]}, cfg["piezo"])
+    cfg["acquisition"]["piezo_offset_v"] = float("nan")
+    with pytest.raises(ValueError, match="piezo.limit_v"):
+        make_plan(cfg)
 
 
 def test_piezo_outside_its_limits_is_refused(cfg):
@@ -219,6 +231,7 @@ def test_devices_refuse_what_is_outside_and_what_is_not_entered(cfg):
             drivers.connect(cfg, kind, world=world)
 
 
+@pytest.mark.usefixtures("first_checks_done")
 def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
     import time
 
@@ -234,7 +247,7 @@ def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
         def write(self, data):
             text = data.decode()
             sent.append(text)
-            times.append(time.monotonic())
+            times.append(time.perf_counter())
             m, c = text[1], text[2:].strip()
             if c == "?8R":
                 self.answer = f"/0{round(self.at[m] / 12.8) if m == '1' else round(self.at[m] / 2.56)}R\r"
@@ -254,7 +267,7 @@ def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
     cfg["stage"]["axes"]["x"].update(motor=1, counts=2.0, steps=25.6, min=3000, max=7000)
     cfg["stage"]["axes"]["z_fine"].update(motor=3, counts=10.0, steps=25.6, invert=True, min=-12000, max=-6000)
     cfg["hardware"]["stage"] = "mcm5000"
-    for shared, why in ((None, "shared_line"), (True, "same serial line")):
+    for shared, why in ((None, "shared_line"), (True, "control box can move the stage too")):
         cfg["stage"]["shared_line"] = shared
         with pytest.raises(RuntimeError, match=why):
             drivers.connect(cfg, "stage")
@@ -378,7 +391,7 @@ def test_live_traces_keep_a_minute_and_give_dff():
 
 
 def test_traces_on_screen_keep_their_peaks_with_few_points():
-    from pyris.gui.twophoton.roi_bar import thinned
+    from pyris.gui.twophoton.roi_bar import thinned, with_gaps
     t = np.arange(3600) / 60 + 5
     v = np.random.default_rng(0).normal(size=(3, 3600))
     v[1, 1777], v[2, 100:200] = 50, np.nan
@@ -387,6 +400,12 @@ def test_traces_on_screen_keep_their_peaks_with_few_points():
     assert np.isnan(few[2]).any() and not np.isnan(few[:2]).any() and np.all(np.diff(at) > 0)
     assert abs(at[np.argmax(few[1])] - t[1777]) < 0.25
     assert thinned(t[:300], v[:, :300], 700)[0] is not at and len(thinned(t[:300], v[:, :300], 700)[0]) == 300
+    assert with_gaps(t, at, few)[1].shape == few.shape  # nothing is missing
+    there = (t < 20) | (t > 30)  # no line over the time in which the display was paused
+    for points in (700, 10000):
+        at, few = with_gaps(t[there], *thinned(t[there], v[:, there], points))
+        gap = np.flatnonzero(np.isnan(few[0]))
+        assert len(gap) == 1 and 20 < at[gap[0]] < 30 and at[gap[0] - 1] < 20.2 and at[gap[0] + 1] > 29.8 and np.all(np.diff(at) > 0)
 
 
 # ---------------------------------------------------------------------- stage
@@ -556,3 +575,13 @@ def test_reference_has_the_colour_that_gives_white_with_the_channel():
     assert theme.over_colors("blue") == ("blue", "yellow") and theme.over_colors("#ff8800") == ("#ff8800", "#0077ff")
     for name in ("grey", "magma", "#ffffff", "#202020"):
         assert theme.over_colors(name) == ("green", "magenta")
+
+
+def test_hints_on_jagged_lines_fit_the_mirrors(cfg):
+    from pyris.gui.twophoton.phase_panel import jumping, uneven
+    def with_(mirrors, digitizer=None):
+        return {**cfg, "scan": {**cfg["scan"], "mirrors": mirrors}, "hardware": {**cfg["hardware"], "digitizer": digitizer or cfg["hardware"]["digitizer"]}}
+    assert "warm" in uneven(with_("resonant_galvo")) and "line trigger" in jumping(with_("resonant_galvo"))
+    assert "Level of the trigger" in jumping(with_("resonant_galvo", "alazar")) and "not set in pyRIS" in jumping(with_("resonant_galvo"))
+    for mirrors in ("galvo_galvo", "mems"):  # no resonance to warm up, no cable with a line trigger
+        assert "warm" not in uneven(with_(mirrors)) and "without a line trigger" in jumping(with_(mirrors))

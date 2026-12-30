@@ -1,0 +1,61 @@
+# UCLA MiniLFOV, on a Miniscope DAQ. The numbers are those of the makers' settings (videoDevices.json of
+# github.com/Aharoni-Lab/Miniscope-LFOV, MiniLFOV_Bin2x_Sum).
+# Left out: rates and gains whose names there do not agree with what the sensor (MT9P031) does by its data sheet. Nobody has tried it with pyRIS yet.
+name: UCLA MiniLFOV
+what: "One-photon miniscope with a large field of view, 1296 x 972 (2 x 2 pixels added), 8 bits, up to 22 Hz, with a sensor for the orientation of the head"
+kind: camera
+driver: miniscope
+automatic: false
+engines: [miniscope]
+settings:
+  camera:
+    interface: USB, Miniscope DAQ
+    scope:  # each packet: address, register, data. value, high and low stand for the number, its upper and its lower byte
+      pixel_clock_mhz: 66.67
+      head_orientation: true
+      led: [[0x58, 0x00, value, value]]  # two LEDs, set together
+      led_off_full: [255, 0]
+      gain: [[0xBA, 0x35, high, low]]
+      gains: {Low: 8, 4x: 32, 8x: 96, 16x: 2144, 32x: 6240}  # Low: 1x. The last two only multiply the numbers
+      rate: [[0xBA, 0x09, high, low]]  # exposure in lines
+      rates: {15: 1536, 22: 1060}
+      focus: [[0xEE, 0x08, value, 0x02]]  # electrowetting lens
+      focus_most: 127
+      init:
+        - [0xC0, 0x0D, 0x99]
+        - [0xC0, 0x22, 0x02]
+        - [0xC0, 0x20, 0x0A]
+        - [0xC0, 0x07, 0xB0]  # address 0x07 in the makers' file, which is none: taken from their other models
+        - [0xB0, 0x0F, 0x02]
+        - [0xB0, 0x1E, 0x0A]
+        - [0xC0, 0x08, 0xBA, 0xEE, 0xA0, 0x50]
+        - [0xC0, 0x10, 0xBA, 0xEE, 0x58, 0x50]
+        - [0x50, 0x41, 0x09, 0x05]
+        - [0x50, 0x3D, 0x0C]
+        - [0xFE, 0x00]
+        - [0xEE, 0x03, 0x03]
+        - [0xBA, 0x22, 0x00, 0x11]  # 2 x 2 pixels
+        - [0xBA, 0x23, 0x00, 0x11]
+        - [0xBA, 0x20, 0x00, 0x20]  # added, not averaged
+  sensor:
+    width: 1296
+    height: 972
+    line_time_us: 20  # not known; only for the plan, the camera starts its frames itself
+    dual_half_readout: false
+    roi_x_step: 1296  # whole images only
+    roi_y_step: 972
+    roi_symmetric_vertical: false
+    pixel_rate_hz: 0
+    timestamp: none
+    readout_overlap: true
+    frame_overhead_us: 0
+    fifo_frames: 300
+details:
+  Connection: "Miniscope DAQ, USB"
+limits:
+  - "Its pixels are added 2 x 2."
+  - "Gains of 16x and 32x only multiply the numbers: they show nothing more."
+  - "It has no trigger input: it runs at its own rate."
+  - "Its frames are timed by the computer and the camera, not by a board."
+  - "Only with Windows, and only one program at a time can use its Miniscope DAQ."
+source: https://github.com/Aharoni-Lab/Miniscope-LFOV

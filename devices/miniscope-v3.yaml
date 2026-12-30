@@ -1,0 +1,53 @@
+# UCLA Miniscope V3, on a Miniscope DAQ. The numbers are those of the makers' settings (videoDevices.json of
+# github.com/Aharoni-Lab/Miniscope-DAQ-QT-Software, Miniscope_V3). Nobody has tried it with pyRIS yet.
+name: UCLA Miniscope V3
+what: "One-photon miniscope, 752 x 480, 8 bits, up to 60 Hz, focus by hand"
+kind: camera
+driver: miniscope
+automatic: false
+engines: [miniscope]
+settings:
+  camera:
+    interface: USB, Miniscope DAQ
+    scope:  # each packet: address, register, data. value, high and low stand for the number, its upper and its lower byte
+      pixel_clock_mhz: 26
+      head_orientation: false
+      led: [[0x98, high, low]]  # a converter without registers
+      led_off_full: [0, 4080]  # 0 to 255 in the makers' program, times 16
+      gain: [[0xB8, 0x35, high, low]]
+      gains: {Low: 16, Medium: 32, High: 64}  # 1x, 2x, 4x
+      rate: [[0xB8, 0x05, high, low, second_high, second_low], [0xB8, 0x0B, third_high, third_low]]  # pauses after a line and an image, exposure in lines
+      rates: {10: [750, 1250, 1720], 15: [657, 750, 1220], 20: [870, 321, 800], 30: [94, 545, 1000], 60: [93, 33, 500]}
+      focus_most: 0  # it has no electric lens
+      init:
+        - [0xC0, 0x22, 0x02]
+        - [0xC0, 0x20, 0x0A]
+        - [0xC0, 0x07, 0xB0]
+        - [0xB0, 0x0F, 0x02]
+        - [0xB0, 0x1E, 0x0A]
+        - [0xC0, 0x08, 0xB8, 0x98]
+        - [0xC0, 0x10, 0xB8, 0x98]
+        - [0xB8, 0x0C, 0x00, 0x01]  # the sensor begins anew
+        - [0xB8, 0xAF, 0x00, 0x00]  # no automatic gain
+  sensor:
+    width: 752
+    height: 480
+    line_time_us: 20  # not known; only for the plan, the camera starts its frames itself
+    dual_half_readout: false
+    roi_x_step: 752  # whole images only
+    roi_y_step: 480
+    roi_symmetric_vertical: false
+    pixel_rate_hz: 0
+    timestamp: none
+    readout_overlap: true
+    frame_overhead_us: 0
+    fifo_frames: 600
+details:
+  Connection: "Miniscope DAQ, USB"
+limits:
+  - "No electric focus: it is set by hand."
+  - "No sensor for the orientation of the head."
+  - "It has no trigger input: it runs at its own rate."
+  - "Its frames are timed by the computer and the camera, not by a board."
+  - "Only with Windows, and only one program at a time can use its Miniscope DAQ."
+source: https://github.com/Aharoni-Lab/Miniscope-DAQ-QT-Software

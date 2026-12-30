@@ -1,0 +1,42 @@
+# Hamamatsu ORCA-Fusion BT (C15440), 16 bit, fast scan. Same size and speed as the ORCA-Fusion on its data sheet, so its times are taken from there.
+name: Hamamatsu ORCA-Fusion BT
+what: "Back-illuminated sCMOS camera, 2304 x 2304, 89 Hz at full frame with CoaXPress, 32 Hz with USB 3"
+kind: camera
+driver: dcam
+match: C15440  # its model number
+automatic: false
+settings:
+  camera:
+    interface: ''
+  sensor:
+    width: 2304
+    height: 2304
+    pixel_um: 6.5
+    line_time_us: 4.867647  # fast scan; the value that the camera reports is used
+    bits: 16
+    frame_overhead_rows: 5  # 4 rows and the rest of one, by the manual's formula for the edge trigger
+    modes:
+      Readout:
+        Fast scan: {}
+        Standard scan: {speed: 2, line_time_us: 18.64706, note: "Standard scan: less noise than Fast."}
+        Ultra quiet scan: {speed: 1, line_time_us: 80.0, note: "Ultra quiet scan: the least noise."}
+      Shutter:
+        Rolling: {}
+        Global reset: {shutter: reset, note: "Global reset: all rows start together. Use light only while all of them expose."}
+      Defective pixels:
+        "As measured": {}
+        "Corrected": {defects: true, note: "The camera replaces pixels: the images are no longer raw data."}
+    dual_half_readout: false  # from the top to the bottom
+    roi_x_step: 4
+    roi_y_step: 4
+    roi_symmetric_vertical: false
+    pixel_rate_hz: 0
+    timestamp: none  # the number comes with each frame
+    readout_overlap: false  # edge trigger: exposure, then readout
+    frame_overhead_us: 0  # as rows, above
+details:
+  Software: "Hamamatsu DCAM-API"
+  Connection: "CoaXPress or USB 3"
+limits:
+  - "Over USB 3 only 32 images per second at full frame, over CoaXPress 89."
+  - "Two of them on one computer: not known whether Hamamatsu's driver allows it, because pyRIS runs each camera in a process of its own."

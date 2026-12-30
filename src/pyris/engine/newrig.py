@@ -21,12 +21,13 @@ import yaml
 
 from . import computer
 from ..drivers import NONE, SIMULATED, catalogue
-from . import lab_shared, lightpath, profiles, users
-from .config import LAB_KEYS, LAB_REPO, _merge, camera_timed, complete, defaults, installed_cameras, kind_of, load_config, private_file, read_rig, read_yaml, setup_id, shared_lab
+from . import lab_shared, labformats, lightpath, profiles, users
+from .config import DEFAULT_CONFIG_PATH, LAB_KEYS, LAB_REPO, _merge, camera_timed, complete, defaults, installed_cameras, kind_of, lab_wide, load_config, private_file, read_rig, read_yaml, setup_id, shared_lab, shipped
 from .ephys.device import usual_channels
+from .ephys.settings import of_person
 from .savefile import read_bytes, write_text
 
-IMAGING = ("widefield", "twophoton", "fiber")
+IMAGING = ("widefield", "twophoton", "fiber", "miniscope")
 RECORDERS = ("auxrec", "photometry")
 FOLLOWERS = ("ephys", "electrodes", "behaviour", "vr", "vrcontrol")  # pages in the window of the imaging or of the auxiliary recorder
 AGAIN = (*IMAGING, *RECORDERS, "ephys", "electrodes", "behaviour")  # a setup can have several of these; one VR page has all screens
@@ -48,7 +49,7 @@ def check_name(name: str, folder: Path) -> str:
         return "Use small letters, digits and single hyphens (at most 40), for example rig5-wf-1c."
     if users.check_name(name):  # it is a folder in users/ too, and Windows does not allow every name
         return users.check_name(name)
-    if (Path(folder) / name).exists():
+    if (Path(folder) / name).exists() or shipped(Path(folder) / name).exists():
         return f"There is already a setup {name}."
     return check_public(name)
 
@@ -62,12 +63,10 @@ def check_public(text: str) -> str:
 def placing(main: str, kinds, recorder: bool = False) -> dict:
     """How further kinds of devices go with a setup whose own engine is main: kind -> ("page", imaging | aux), a page in its window that follows its
     recordings, or ("beside", shared | separate), a window beside it with recordings of its own. recorder: it has an auxiliary recorder as a page."""
-    out, camera = {}, False
+    out = {}
     for name in kinds:
         kind = kind_of(name)
-        again = kind == "behaviour" and camera  # there is one page for it
-        camera = camera or kind == "behaviour"
-        if kind in FOLLOWERS and main in IMAGING + RECORDERS and not again:
+        if kind in FOLLOWERS and main in IMAGING + RECORDERS:
             out[name] = "page", "imaging" if main in IMAGING else "aux"
         elif kind in RECORDERS and main in IMAGING and not recorder:
             out[name], recorder = ("page", "imaging"), True
@@ -99,11 +98,17 @@ def empty(engine: str) -> dict:
     cfg = complete(copy.deepcopy(defaults(engine)))
     catalogue.blank(cfg)
     cfg["rig"] = {"title": "", "engine": engine, "computers": [], "ready": False, "made_in_pyris": True}
+    if "nwb" in cfg:
+        cfg["nwb"] = True  # the standard. The setups of the lab, whose files are written by hand, keep their present files
+    if "record_nwb" in cfg.get("storage", {}) and engine != "fiber":
+        cfg["storage"]["record_nwb"] = True
+    if "frame_details" in cfg.get("storage", {}):
+        cfg["storage"]["frame_details"] = True
     for kind in catalogue.engine_kinds(engine):
         cfg["hardware"][kind] = not_chosen(engine, kind)
     if "opto" in cfg["hardware"]:
         cfg["hardware"]["opto"] = False
-    if "leds" in cfg:
+    if "leds" in cfg and engine != "miniscope":  # a miniscope has its own light
         cfg["leds"] = []
     if engine == "widefield":
         set_cameras(cfg, 1)
@@ -114,8 +119,17 @@ def read(path: Path) -> dict:
     """The settings of a setup that was made here, to change them: from its public file, and its lines also from the Settings page. Nothing
     of the lab's private settings, because what is changed here is written into the public file."""
     data = read_yaml(path)
-    cfg = _merge(empty(data["rig"]["engine"]), data)
-    own = _merge(cfg, read_yaml(path.with_name("settings.yaml")))
+    base = empty(data["rig"]["engine"])
+    for new in ("record_nwb", "frame_details"):  # one from before there were these settings keeps its files
+        if new in base.get("storage", {}):
+            base["storage"][new] = False
+    cfg = _merge(base, data)
+    if data["rig"]["engine"] == "twophoton":
+        from .twophoton.settings import ask_for_piezo
+        ask_for_piezo(cfg, data)
+    own = complete(_merge(cfg, read_yaml(path.with_name("settings.yaml"))))
+    if cfg["hardware"].get("piezo") == "":
+        cfg["hardware"]["piezo"] = own["hardware"]["piezo"]
     for p in catalogue.places(cfg):
         value = p.value(own)
         if value is not None:
@@ -144,9 +158,25 @@ def choose(cfg: dict, kind: str, device_id: str) -> None:
     """A device for this kind; empty: not chosen yet."""
     before, cfg["hardware"][kind] = cfg["hardware"][kind], device_id or not_chosen(cfg["rig"]["engine"], kind)
     if kind == "electrodes" and cfg["channels"] == usual_channels(before):  # not changed by hand
-        cfg["channels"] = usual_channels(cfg["hardware"][kind])
+        cfg["channels"], were = usual_channels(cfg["hardware"][kind]), of_person(cfg)
+        if of_person(cfg) and not were:  # nothing comes in at such an amplifier by itself, so the recordings are started here until somebody enters it
+            cfg.update(file_ending="EEG", started_by="here")
+            cfg["trigger"]["channel"] = ""
+        elif were and not of_person(cfg):
+            cfg.update({k: defaults("electrodes")[k] for k in ("file_ending", "started_by")})
+            cfg["trigger"]["channel"] = defaults("electrodes")["trigger"]["channel"]
     if kind == "camera" and "usual_camera" in cfg["hardware"]:
         cfg["hardware"]["usual_camera"] = device_id
+    if kind == "imaging_laser" and cfg["hardware"][kind] != before and "photons" in cfg[kind]:  # what was entered for the one before says nothing about this one
+        cfg[kind].update(fixed_nm=None, photons=defaults("twophoton")[kind]["photons"])
+        cfg["power"]["max_one_photon_mw"] = None
+    if kind == "piezo" and not device_id:
+        cfg["piezo"].update(um_per_v=None, um_per_v_estimate=None, more_volts=None)  # of the one that was taken out: another one has to be entered anew
+    if kind in ("piezo", "scanner"):
+        complete(cfg)
+    if kind in ("scanner", "digitizer"):
+        from .twophoton.mems import start_field
+        start_field(cfg, before if kind == "scanner" else None)
 
 
 def set_cameras(cfg: dict, n: int) -> None:
@@ -171,9 +201,10 @@ def new_entry(device, nm: int | None = None) -> tuple[str, dict]:
     """(list of the rig file, the entry of an LED or a signal). nm: wavelength of an LED whose file has none."""
     place, entry = catalogue.entry(device)
     if asks_wavelength(device):
-        if nm is None or not 300 <= nm <= 1100:
-            raise ValueError("Enter a wavelength between 300 and 1100 nm.")
-        entry.update(name=f"LED {nm}", suffix=f"led{nm}", center_nm=nm)
+        most = 1700 if entry.get("laser") else 1100  # of two photons
+        if nm is None or not 300 <= nm <= most:
+            raise ValueError(f"Enter a wavelength between 300 and {most} nm.")
+        entry.update(name=f"{entry['name']} {nm}", suffix=f"{entry['suffix']}{nm}", center_nm=nm)
     return place, entry
 
 
@@ -254,7 +285,10 @@ def not_checked(cfg: dict) -> list[str]:
     """Devices of the user's settings that are not those of the rig file, for which somebody has checked the wiring."""
     if cfg.get("_simulate") or not cfg["rig"].get("made_in_pyris"):
         return []
-    checked = complete(read_rig(Path(cfg["_path"])))
+    checked = read_rig(Path(cfg["_path"]))
+    if checked["hardware"].get("piezo") == "":  # from before it was a module: nobody has chosen another one
+        checked["hardware"]["piezo"] = cfg["hardware"]["piezo"]
+    checked = complete(checked)
     out = [catalogue.kind_name(k) for k in catalogue.present(cfg) if cfg["hardware"][k] != checked["hardware"].get(k)]
     return out + [led["name"] for led, other in zip(cfg.get("leds") or [], checked.get("leds") or [])
                   if catalogue.light(led) != catalogue.light(other)]
@@ -273,7 +307,11 @@ def rig_file(cfg: dict) -> dict:
     engine = cfg["rig"]["engine"]
     base = complete(copy.deepcopy(defaults(engine)))
     catalogue.blank(base)
-    own = {k: v for k, v in cfg.items() if k in base and k not in ("optics_file", *LAB_KEYS)}
+    of_lab = set(LAB_KEYS) - ({"file_prefix"} if not lab_wide(DEFAULT_CONFIG_PATH) else set())  # a prefix of this setup alone stays in its file
+    own = copy.deepcopy({k: v for k, v in cfg.items() if k in base and k != "optics_file" and k not in of_lab})
+    for setting in cfg.get("_lab_formats", ()):  # stays in lab-config
+        if labformats.has(base, setting):
+            labformats.put(own, setting, labformats.get(base, setting.split(".")))
     out = {"rig": {**cfg["rig"], "computers": []},
            "hardware": {k: v for k, v in cfg["hardware"].items() if k in catalogue.engine_kinds(engine) or v != base["hardware"].get(k)}}
     if "opto" in cfg["hardware"]:
@@ -293,7 +331,7 @@ def rig_file(cfg: dict) -> dict:
 def write(path: Path, cfg: dict, whole: computer.Wanted | None = None) -> None:
     """rig.yaml and TODO.md of this setup. whole: the computer for everything on it, if that is more than this. What is different in the user's settings and profiles stays; what was the same follows."""
     new = rig_file(cfg)
-    before = load_config(path) if path.exists() else None
+    before = load_config(path) if shipped(path).exists() else None
     path.parent.mkdir(parents=True, exist_ok=True)
     name = setup_id(path)
     head = (f"# Setup {name}, made in the start window of pyRIS, which writes this file anew at every change there: no comments here.\n"
@@ -390,7 +428,7 @@ def private_place(path: Path) -> tuple[Path | None, str]:
             lab_shared.within(5, lambda: os.listdir(lab_shared.original()))
         except OSError:
             return file, "The common lab-config cannot be reached now, so nothing can be entered there. Save the setup, and add this computer later."
-    elif not file.parents[3].is_dir():
+    elif not lab_shared.original_file(file).parents[3].is_dir():
         return file, ("The lab's private settings are not on this computer: choose or make a lab-config in the start window. "
                       "Until then the setup runs with simulated devices only.")
     return file, ""

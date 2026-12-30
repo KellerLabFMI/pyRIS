@@ -1,0 +1,15 @@
+name: LabJack T4, T7 or T8, outputs
+what: "Digital lines of a LabJack for valves, lights or anything else that takes a pulse. What is connected is entered at the setup. The board times each opening"
+kind: valves
+driver: labjack
+automatic: false
+details:
+  Lines that time a pulse: "DIO6 and 7 of a T4, DIO0 and 2 to 5 of a T7, DIO2 to 8, 11 and 12 of a T8"
+  Level: "3.3 V"
+  Connection: "USB or network"
+limits:
+  - "It opens one line at a time, because its lines share one clock."
+  - "A line cannot drive a valve: it needs a valve driver."
+  - "It cannot be the clock of an imaging setup."
+source: https://support.labjack.com/docs/t-series-datasheet
+settings: {}

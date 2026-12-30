@@ -1,0 +1,18 @@
+# Toptica's product page: 920 nm, with an AOM inside. The voltage for its input is not given there: see its manual.
+name: Toptica FemtoFiber ultra 920
+what: "Laser of 920 nm for two-photon imaging, switched on by hand; take the AOM as laser power control, with the voltage from its manual"
+kind: imaging_laser
+driver: fixed
+automatic: false
+settings:
+  imaging_laser:
+    name: FemtoFiber ultra 920
+    fixed_nm: 920
+details:
+  Wavelength: "920 nm"
+  Pulses: "80 MHz; 8 MHz with its pulse picker"
+  Power control: "AOM inside the laser"
+limits:
+  - "Switched on by hand: pyRIS cannot see whether it is on. It moves a shutter in its beam only if you enter a line for one."
+  - "The voltage for its AOM is in its manual: enter it before the laser is on."
+source: https://www.toptica.com/products/femtosecond-lasers/femtofiber-ultra-920

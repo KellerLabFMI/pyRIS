@@ -5,7 +5,7 @@ A stimulation module, an air puff, water or an event of your own can wait for a 
 - **Stimulation:** choose it on the page [Stimulation](stimulation.md), panel *Starts with*.
 - **Behaviour events:** choose it on the page *Training*, view [Behaviour events](#behaviour-events), panel *Given when*. The air puff is also on the page [*Sensory stimuli*](stimulation.md#air-puff).
 
-Triggers are found by the program with the [auxiliary recorder](auxiliary-and-vr.md#auxiliary-recorder), so the line has to be on that computer, usually the Listener. In the other programs
+Triggers are found by the program with the [auxiliary recorder](auxiliary-and-vr.md#auxiliary-recorder), so the line has to be on that computer, usually the Aux computer. In the other programs
 everything starts with the recording. What they record can be used all the same, see [What can be used](#what-can-be-used).
 
 > **Tried with simulated devices only.** Look at each trigger with an oscilloscope before an animal is connected. What to check is in the `TODO.md` of each setup.
@@ -38,10 +38,13 @@ Beside the traces of the auxiliary recorder, each program gives its newest value
 | Imaging, two-photon | mean of each ROI, for each channel; without ROIs that of the whole image | every frame. None while the display pauses for the recording |
 | Imaging, fibers | mean of each fiber | every frame |
 | [Electrophysiology](ephys.md) and patch clamp | every channel as the mean of 1 ms; how often each detector has found something | 1000 per second |
-| [Behaviour camera](behaviour-camera.md) | x, y and how sure the tracking is, for each body part, and what follows from them, such as the pupil | every image that is tracked |
+| [Behaviour camera](behaviour-camera.md) | x, y and how sure the tracking is, for each body part, and what follows from them, such as the pupil | every image that is tracked. A network that is slower than the camera gives them 3 s late, unless [all images](behaviour-camera.md#which-images-are-saved) are saved or its *Highest rate* is low enough |
 | [VR controller](auxiliary-and-vr.md) | running, visual flow, rotation, perturbation, in volts | about 80 per second |
 | Virtual reality | stimulus on, condition, position, and so on | every picture |
 | Photometry | the detector for each light | every pulse of a light |
+| [Bonsai](bonsai.md), if the setup has it | values and events that a workflow sends | whenever one comes |
+| [Harp Behavior board](harp.md), if the setup has one | nose ports, digital and analog inputs, encoder, camera triggers | every change; analog values up to 1000 per second |
+| [Microcontroller](microcontrollers.md), if the setup has one | digital and analog inputs, encoder, camera triggers | every change; analog values up to 1000 per second |
 
 - **The program must be open:** a page in the same window, or a program on [another computer](#data-of-other-computers). Its values are then in the list *Trace*, and in the table of the script.
 - **The table has all sources,** or only the one that you choose above it. How late each one is stands in its line, measured while you look, see [How late](#how-late).
@@ -137,11 +140,11 @@ How old the values of the other sources are when they can be used, each for 15 s
 
 With a script the page counts from the newest sample that the script had, because only the script knows what made it say yes. The event itself can be up to 5 ms older.
 
-If 5 ms is too late, use the closed loop of the [ePhys program](ephys.md#closed-loop), about 0.5 ms.
+If 5 ms is too late, use the closed loop of the [ephys program](ephys.md#closed-loop), about 0.5 ms.
 
 ## Data of other computers
 
-What is recorded on Main or on another Listener can start something here. The computers need a network cable to the same network.
+What is recorded on Main or on another Aux computer can start something here. The computers need a network cable to the same network.
 
 1. In each program that has the data: *Settings, Triggers*, *Give the data of this program to other computers*.
 2. At the computer with the line: enter the names of the others in *Computers whose data can start something here*, with `;` between them. `localhost` stands for other pyRIS programs on this computer.

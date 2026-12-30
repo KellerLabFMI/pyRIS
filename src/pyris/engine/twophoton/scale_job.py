@@ -29,6 +29,7 @@ class Series:
     stack: int = 0
     nm: float = 920.0
     aspect: float = 0.0  # width / height of a pixel; 0: not known
+    photons: int = 2  # that excite a molecule at a time
 
 
 @dataclass(frozen=True)
@@ -76,7 +77,7 @@ def find(asked, folder, step=lambda done, of: None):
     reconstruct._read(plan, Path(folder), lambda name: lambda done, of: step(READING * (0.5 * (name == "read") + 0.5 * done / max(1, of)), 1))
     with np.load(Path(folder) / "images.npz") as f:
         images = f["images"]
-    return infer.from_series(images, lay.step_um, asked.nm, step=lambda done, of: step(READING + (1 - READING) * done / of, 1), aspect=asked.aspect)
+    return infer.from_series(images, lay.step_um, asked.nm, step=lambda done, of: step(READING + (1 - READING) * done / of, 1), aspect=asked.aspect, photons=asked.photons)
 
 
 def _work(asked, folder, say) -> None:

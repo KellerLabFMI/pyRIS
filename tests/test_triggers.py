@@ -246,6 +246,7 @@ def test_a_script_has_the_roi_beside_the_traces(still, imaging):  # noqa: F811
     assert not s.board.fired
     play(still, np.ones(1000), licks=[500])
     until(lambda: s.board.fired == ["tms"])
+    s.abort()  # ends the process of the script
 
 
 def test_two_parts_of_one_clock_cannot_both_follow_the_start_and_wait(still):  # noqa: F811
@@ -381,7 +382,7 @@ def test_address():
 
 def test_a_module_waits_for_a_trace_of_another_computer(aux):  # noqa: F811
     """Two recorders with the same start trigger: the second one has the line, the first one the trace."""
-    a, b = aux(first_s=6.0, high_s=4.0), aux(first_s=6.0, high_s=4.0)
+    a, b = aux(first_s=6.0, high_s=12.0), aux(first_s=6.0, high_s=12.0)  # long: the second one starts its process later, and the trace rises every few seconds
     a.giver = Giver(0)
     a.giver.begin(a.cfg["channels"], a.rate)
     b.others = Others(f"127.0.0.1:{a.giver.port}", 1, b._link_begins, b._link_block, b._msg, Hub())

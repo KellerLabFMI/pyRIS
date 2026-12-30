@@ -1,25 +1,41 @@
 """Simulated scanner. It computes the same waveforms as the real one, so a plan that is refused there is refused here."""
 
+import time
+
 from ...engine.twophoton.devices import Scanner
 from ...engine.twophoton.flicker import is_timed, problem
-from ...engine.twophoton.scan import GALVOS, RESONANT, waveforms
+from ...engine.twophoton.scan import GALVOS, MEMS, RESONANT, waveforms_of
 
 
 class SimulatedScanner(Scanner):
     driver, title, simulated = "simulated", "Simulated scanner", True
 
-    mirrors = (RESONANT, GALVOS)
+    mirrors = (RESONANT, GALVOS, MEMS)
     swings = False
 
     def open(self):
         self.check_mirrors()
         self._sim_open("scanner")
-        self.label = "simulated resonant scanner" if self.cfg["scan"]["mirrors"] == RESONANT else "simulated galvos"
+        self.label = {RESONANT: "simulated resonant scanner", GALVOS: "simulated galvos", MEMS: "simulated MEMS mirror"}[self.cfg["scan"]["mirrors"]]
         self._tell(shutter=0)
 
     def start(self, plan, pulses=None):
-        waveforms(plan, self.cfg["scanner"], self.cfg["piezo"])
+        waveforms_of(self.cfg, plan)
+        if plan.mirrors == MEMS and pulses is not None:
+            raise RuntimeError("pulses of the opto laser are not possible yet with a MEMS mirror")
+        self.begun = time.monotonic()
         self.resonance(True)
+
+    def moving(self):
+        return self.cfg["scan"]["mirrors"] != MEMS or time.monotonic() - self.begun >= float(self.cfg["mems"]["ramp_ms"]) / 1000
+
+    def _test(self, key, wave):
+        if key == "scanner.shutter_line":
+            self.set_shutter(True)
+
+    def _test_off(self, key):
+        if key == "scanner.shutter_line":
+            self.set_shutter(False)
 
     def set_shutter(self, is_open):
         self._tell(shutter=is_open)

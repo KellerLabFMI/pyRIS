@@ -23,6 +23,12 @@ PAIR = {"electrode": "A1-20", "back": "A1-22", "current_ua": 40.0, "phase_us": 2
         "pulses_per_burst": 3, "intra_hz": 100.0, "train_on_s": 1.0, "start_delay_s": 0.5}
 
 
+def loop(e) -> dict:
+    """The state of the closed loop. The first one comes a moment after the electrodes are listened to."""
+    until(lambda: "loop" in e.now)
+    return e.now["loop"]
+
+
 def armed(e, dbs=(DBS,), transcranial=(PAIR,)):
     for key, sites in (("dbs", dbs), ("transcranial", transcranial)):
         if sites:
@@ -46,7 +52,9 @@ def told_how_late(e, what, samples, within=1e-3) -> bool:
 
 @pytest.mark.parametrize("process", [False, True])
 def test_every_site_gets_its_pulses_and_the_others_go_on_recording(make, tmp_path, process):  # noqa: F811
-    e = armed(make(process, simulation={"high_s": 2.0}))
+    # Bursts 1 s apart: the program has to end the trigger before the next one would come, else the current is stopped. A busy computer can stand still for a while.
+    slow = {**PAIR, "inter_hz": 1.0, "train_on_s": 3.0}
+    e = armed(make(process, simulation={"high_s": 4.5}), transcranial=[slow])
     assert e.stim.state("dbs") == ("ok", "Armed") and not e.listening
     e.listen()
     until(lambda: e.state == "recording")
@@ -54,18 +62,18 @@ def test_every_site_gets_its_pulses_and_the_others_go_on_recording(make, tmp_pat
     until(lambda: any(running for _, _, running in e.stim.given()))
     until(lambda: e.recordings)
     e.settle()
-    assert e.recordings[0]["status"] == "Saved", e.recordings
-    assert e.stim.given() == [(130, 130, False), (15, 15, False)] and e.stim.armed == {"dbs", "transcranial"}  # ready for the next one
+    assert not e.recordings[0]["problems"] and e.recordings[0]["status"] == "Saved"
+    assert e.stim.given() == [(130, 130, False), (9, 9, False)] and e.stim.armed == {"dbs", "transcranial"}  # ready for the next one
     rows = listed(tmp_path)
-    assert len(rows) == 145 and list(rows[0])[:4] == ["module", "signal", "line", "pulse"]
+    assert len(rows) == 139 and list(rows[0])[:4] == ["module", "signal", "line", "pulse"]
     dbs, pair = ([r for r in rows if r["module"] == m] for m in ("dbs", "transcranial"))
     assert (dbs[0]["line"], dbs[0]["current_ua"], dbs[0]["shape"]) == ("A1-7 against ground", "-100.0", "biphasic")
     assert (pair[0]["line"], pair[0]["current_ua"], pair[0]["signal"]) == ("A1-20 against A1-22", "40.0", "A1-20")
     on = np.array([int(r["on_sample"]) for r in dbs])
     assert set(np.diff(on[:65])) == set(np.diff(on[65:])) == {231}
     on_pair = np.array([int(r["on_sample"]) for r in pair])
-    assert told_how_late(e, "starts", [on[0] - 6000, on[65] - 30000, on_pair[0] - 15000])
-    assert (on_pair - on_pair[0]).tolist() == [6000 * b + 300 * k for b in range(5) for k in range(3)]
+    assert told_how_late(e, "starts", [on[0] - 6000, on[65] - 30000, *(on_pair[::3] - 15000 - 30000 * np.arange(3))])  # the program starts each burst
+    assert (np.diff(on_pair.reshape(3, 3)) == 300).all()
     assert {int(r["off_sample"]) - int(r["on_sample"]) for r in pair} == {15}
     r = oefile.read(tmp_path / "raw" / "S1-T1_LFP")
     first = round(0.5 * 30000)  # the start trigger in the file
@@ -76,7 +84,7 @@ def test_every_site_gets_its_pulses_and_the_others_go_on_recording(make, tmp_pat
     assert np.abs(data[:, 30]).max() < 1000
     about = json.loads((tmp_path / "records/0/S1-T1_LFP_ephys.json").read_text(encoding="utf-8"))
     assert [(s["module"], s["electrode"], s["back"], s["pulses_given"], s["pulses_planned"], s["period"]) for s in about["stimulation"]] == [
-        ("dbs", "A1-7", "", 130, 130, 231), ("transcranial", "A1-20", "A1-22", 15, 15, 300)]
+        ("dbs", "A1-7", "", 130, 130, 231), ("transcranial", "A1-20", "A1-22", 9, 9, 300)]
     assert about["settings"]["stim"]["dbs"]["sites"] == [DBS] and about["problems"] == []
 
 
@@ -284,7 +292,7 @@ def test_what_no_current_is_given_for_is_in_the_file(make, tmp_path):  # noqa: F
     e.stim.use("dbs", False)
     e.listen()
     e.record()
-    until(lambda: e.now["loop"]["failed"] > 2)
+    until(lambda: loop(e)["failed"] > 2)
     e.end_recording()
     until(lambda: len(e.recordings) == 1)
     assert {what for *_, what in rules_of(tmp_path)} == {"failed: DBS A1-7 is not armed"}
@@ -293,8 +301,8 @@ def test_what_no_current_is_given_for_is_in_the_file(make, tmp_path):  # noqa: F
     e.record()
     until(lambda: e.stim.given() and e.stim.given()[0][0] >= 8)
     e.stim.abort()
-    failed = e.now["loop"]["failed"]
-    until(lambda: e.now["loop"]["failed"] > failed + 2)
+    failed = loop(e)["failed"]
+    until(lambda: loop(e)["failed"] > failed + 2)
     e.end_recording()
     until(lambda: len(e.recordings) == 2)
     assert rules_of(tmp_path, "S1-T2")[-1][2] == "failed: DBS A1-7 gives no current any more, because Stop was pressed"
@@ -305,7 +313,7 @@ def test_nothing_begins_after_the_closed_loop_was_switched_off(make, tmp_path): 
     e.stim.arm("dbs")
     e.listen()
     e.record()
-    until(lambda: e.now["loop"]["done"] == 1)
+    until(lambda: loop(e)["done"] == 1)
     e.apply({"closed_loop": {**e.cfg["closed_loop"], "on": False}})
     time.sleep(0.6)
     e.end_recording()

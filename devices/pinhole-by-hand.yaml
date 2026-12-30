@@ -1,0 +1,8 @@
+name: Pinhole changed by hand
+what: "Any pinhole in front of a descanned detector; its size is said in pyRIS and saved with the recordings"
+kind: pinhole
+driver: by_hand
+automatic: false
+settings: {}
+limits:
+  - "pyRIS cannot see which pinhole is in: it saves what you say."

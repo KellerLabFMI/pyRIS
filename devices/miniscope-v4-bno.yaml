@@ -1,0 +1,54 @@
+# UCLA Miniscope V4 with head orientation, on a Miniscope DAQ. The numbers are those of the makers' settings (deviceConfigs/videoDevices.json of
+# github.com/Aharoni-Lab/Miniscope-DAQ-QT-Software, Miniscope_V4_BNO). Nobody has tried it with pyRIS yet.
+name: UCLA Miniscope V4 with head orientation
+what: "One-photon miniscope, 608 x 608, 8 bits, up to 30 Hz, with a sensor for the orientation of the head"
+kind: camera
+driver: miniscope
+automatic: false
+engines: [miniscope]
+settings:
+  camera:
+    interface: USB, Miniscope DAQ
+    scope:  # each packet: address, register, data. value, high and low stand for the number, its upper and its lower byte
+      pixel_clock_mhz: 16.6
+      head_orientation: true
+      led: [[0x20, 0x01, value], [0x58, 0x00, 0x72, value]]
+      led_off_full: [255, 0]
+      gain: [[0x20, 0x05, 0x00, 0xCC, high, low]]
+      gains: {Low: 225, Medium: 228, High: 36}  # 1x, 2x, 3.5x
+      rate: [[0x20, 0x05, 0x00, 0xC9, high, low]]
+      rates: {5: 20000, 10: 10000, 15: 6667, 20: 5000, 25: 4000, 30: 3300}
+      focus: [[0xEE, 0x08, value, 0x02]]  # electrowetting lens
+      focus_most: 127
+      init:
+        - [0xC0, 0x22, 0x02]
+        - [0xC0, 0x20, 0x0A]
+        - [0xC0, 0x07, 0xB0]
+        - [0xB0, 0x0F, 0x02]
+        - [0xB0, 0x1E, 0x0A]
+        - [0xC0, 0x08, 0x20, 0xEE, 0xA0, 0x50]
+        - [0xC0, 0x10, 0x20, 0xEE, 0x58, 0x50]
+        - [0x50, 0x41, 0x09, 0x05]
+        - [0x50, 0x3D, 0x0C]
+        - [0xFE, 0x00]
+        - [0xEE, 0x03, 0x03]
+  sensor:
+    width: 608
+    height: 608
+    line_time_us: 20  # not known; only for the plan, the camera starts its frames itself
+    dual_half_readout: false
+    roi_x_step: 608  # whole images only
+    roi_y_step: 608
+    roi_symmetric_vertical: false
+    pixel_rate_hz: 0
+    timestamp: none
+    readout_overlap: true
+    frame_overhead_us: 0
+    fifo_frames: 600
+details:
+  Connection: "Miniscope DAQ, USB"
+limits:
+  - "It has no trigger input: it runs at its own rate."
+  - "Its frames are timed by the computer and the camera, not by a board."
+  - "Only with Windows, and only one program at a time can use its Miniscope DAQ."
+source: https://github.com/Aharoni-Lab/Miniscope-DAQ-QT-Software

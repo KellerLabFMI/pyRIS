@@ -36,7 +36,7 @@ def record(w):
             QtWidgets.QApplication.processEvents()
             time.sleep(0.005)
     until(lambda: e.state == "idle")
-    e.session = {"mouse_id": "M1"}
+    e.session = {"subject_id": "M1"}
     until(w.rec_btn.isEnabled)
     w.rec_btn.click()
     until(lambda: e.state == "recording")

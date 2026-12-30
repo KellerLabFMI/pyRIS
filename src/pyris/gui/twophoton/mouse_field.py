@@ -1,4 +1,4 @@
-"""The mouse ID in Saved locations: the places and reference images of the mouse come from its folder and are saved there.
+"""The subject ID in Saved locations: the places and reference images of the mouse come from its folder and are saved there.
 
 What waits for the file server (engine/mousefolder.py) runs in a thread; update_state, called by the window, sees when it is done.
 """
@@ -22,7 +22,7 @@ class OwnerDialog(QtWidgets.QDialog):
 
     def __init__(self, found, parent=None):
         super().__init__(parent)
-        self.setWindowTitle(f"Mouse {found.mouse}")
+        self.setWindowTitle(f"Subject {found.mouse}")
         v = QtWidgets.QVBoxLayout(self)
         v.setContentsMargins(*[SIZE["padding"]] * 4)
         v.setSpacing(SIZE["gap"])
@@ -35,26 +35,29 @@ class OwnerDialog(QtWidgets.QDialog):
             if len(names) == 1:
                 words += f"It will be made for {names[0]}, the only user with these initials. If the ID is a typing error, press Cancel."
             elif names:
-                words += f"{len(names)} users have these initials. Whose mouse is it? The folder remembers it."
+                words += f"{len(names)} users have these initials. Whose subject is it? The folder remembers it."
             elif found.usual:
                 words += (f"No user has the initials {found.mouse[:2]} (first and fifth letter of the user name). Check the ID, or enter the "
                           "user name of a new user.")
             else:
-                words += "The ID is not like AB_261224_001, so it does not say whose mouse it is. Enter the user name."
+                words += "The ID is not like AB_261224_001, so it does not say whose subject it is. Enter the user name."
         v.addWidget(theme.label(words, "", wrap=True, whole=True))
         self.user = QtWidgets.QComboBox()
+        self.user.setToolTip("Whose subject it is. Its places, ROIs and reference images are kept in the folder of this user")
         self.user.setEditable(not several)
         self.user.setMinimumWidth(320)
         self.user.setAccessibleName("User")
         for u in names:
             last = found.last.get(u)
-            self.user.addItem(f"{u} (last mouse {last})" if last else u, u)
+            self.user.addItem(f"{u} (last subject {last})" if last else u, u)
         self.user.setCurrentIndex(0 if len(names) == 1 else -1)
         if not several:
             self.user.lineEdit().setPlaceholderText("Choose, or type the user name of a new user" if names else "User name")
         v.addWidget(theme.form_field("User", self.user))
         self.buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Cancel)
         self.ok = self.buttons.addButton("Open" if several else "Make folder", QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
+        self.ok.setToolTip("Opens the folder of this subject" if several else "Makes a folder for this subject at this user")
+        self.buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Cancel).setToolTip(theme.LEAVE)
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
         v.addWidget(self.buttons)
@@ -82,18 +85,18 @@ class MouseId(QtWidgets.QWidget):
         v.setSpacing(SIZE["gap"])
         self.id = QtWidgets.QLineEdit()
         self.id.setPlaceholderText("e.g. AB_261224_001, then Enter")
-        self.id.setAccessibleName("Mouse ID")
+        self.id.setAccessibleName("Subject ID")
         self.id.returnPressed.connect(self.enter)
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
-        row.addWidget(theme.label("Mouse ID"))
+        row.addWidget(theme.label("Subject ID"))
         row.addWidget(self.id, 1)
         v.addLayout(row)
         self.status = theme.Status(short=True)
         v.addWidget(self.status)
         self.hold = theme.Status(short=True)
         self.same = QtWidgets.QPushButton("Not moved")
-        self.same.setToolTip("The mouse is still mounted as when its places were saved last, for example after a restart of the program: use "
+        self.same.setToolTip("The subject is still mounted as when its places were saved last, for example after a restart of the program: use "
                              "the positions as they are")
         self.same.clicked.connect(self._not_moved)
         self.held = QtWidgets.QWidget()
@@ -127,7 +130,7 @@ class MouseId(QtWidgets.QWidget):
             return
         self._work = None
         if "error" in work:
-            self.problem(f"Mouse: {work['error']}")
+            self.problem(f"Subject: {work['error']}")
         else:
             work["then"](work["value"])
 
@@ -173,14 +176,14 @@ class MouseId(QtWidgets.QWidget):
                 self._do("Reading the list of Iris", lambda: self.mouse.read_iris(opened.iris[0]), lambda rows: self._take(rows, opened))
                 return
         except Exception as error:
-            self.problem(f"Mouse: {error}")
+            self.problem(f"Subject: {error}")
         self._ready()
 
     def _take(self, rows, opened):
         try:
             self.mouse.take_iris(rows, opened.iris[0].name)
         except Exception as error:
-            self.problem(f"Mouse: {error}")
+            self.problem(f"Subject: {error}")
         self._ready()
 
     def _ready(self):
@@ -190,8 +193,8 @@ class MouseId(QtWidgets.QWidget):
 
     def _keep(self, opened) -> bool:
         own = self.mouse.before(opened.mouse)
-        return bool(own) and self._ask("Saved locations", f"{len(own)} locations were saved before the mouse was chosen: "
-                                       f"{', '.join(x.name for x in own[:6])}. Are they of {opened.mouse}?", "Move them to this mouse", "No")
+        return bool(own) and self._ask("Saved locations", f"{len(own)} locations were saved before the subject was chosen: "
+                                       f"{', '.join(x.name for x in own[:6])}. Are they of {opened.mouse}?", "Move them to this subject", "No")
 
     def _ask(self, title, words, yes, no) -> bool:
         box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, title, words, parent=self)
@@ -220,8 +223,8 @@ class MouseId(QtWidgets.QWidget):
             self.hold.set("warning", m.hold)
         n = len(e.map.locations)
         about = (f"{m.mouse}, {m.user}: {n} place{'' if n == 1 else 's'}{' (test folder)' if m.test else ''}" if m.mouse else
-                 "No mouse: the locations belong to this setup")
-        self.id.setToolTip(f"{about}. Press Enter to open the places and reference images of another mouse. Empty: no mouse")
+                 "No subject: the locations belong to this setup")
+        self.id.setToolTip(f"{about}. Press Enter to open the places and reference images of another subject. Empty: no subject")
         typed = self.id.text().strip()
         if self._work is not None:
             kind, words = "busy", self._work["words"]

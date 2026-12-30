@@ -1,0 +1,20 @@
+name: OpenBCI Cyton with Daisy
+what: "Records human EEG with 16 electrodes, over a radio dongle"
+kind: electrodes
+driver: brain_flow
+automatic: false
+electrodes: [Fp1, Fp2, C3, C4, P7, P8, O1, O2, F7, F8, F3, F4, T7, T8, P3, P4]
+settings:
+  brainflow: {board: CYTON_DAISY_BOARD}
+  electrodes: {sample_rate_hz: 125.0}
+details:
+  Electrodes: "16"
+  Sampling: "125 Hz, 24 bits"
+  Connection: "dongle at USB, seen as a COM port"
+  Inputs: "3 analog ones in place of the acceleration, with the command /2"
+limits:
+  - "125 Hz over the dongle: nothing above 60 Hz is recorded."
+  - "Its samples come some 10 ms late. For exact times record the stimulus itself (sound line, light sensor) at an input."
+  - "For research only: pyRIS is no medical device."
+  - "It records only: no current, and impedances are measured with the maker's program."
+source: https://brainflow.readthedocs.io/en/stable/SupportedBoards.html

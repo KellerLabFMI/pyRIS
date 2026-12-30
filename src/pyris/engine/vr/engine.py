@@ -27,7 +27,7 @@ from ..vrcontrol.status import file_for
 from .display import KINDS, Shared, run
 from .replica import Replica
 from .runs import Runs
-from .settings import FOLLOWS, ON_RING, analog_lines, check, digital_lines, turned
+from .settings import CALIBRATION, FOLLOWS, ON_RING, analog_lines, check, digital_lines, flat_of, turned
 
 WORDS = {"vr_screen": "The projector", "vr_position": "The input for the position", "vr_marker": "The marker outputs"}
 SENT = ("screen", "position", "stimulus", "tunnel", "tunnel_2d", "lfm", "gratings", "patches", "wall_patches", "sparse_noise", "stripes", "screen_gratings",
@@ -45,7 +45,7 @@ class VREngine(StartsUp):
         self.labels: dict = {}  # kind: name of the open device
         self.errors: dict = {}  # kind: why it could not be opened
         self.starting = True
-        self.showing = ""  # one of settings.STIMULI while it is on the screen
+        self.showing = ""  # one of settings.STIMULI, or CALIBRATION, while it is on the screen
         self.ended = False
         self._problem = ""  # of the end of the process
         self._closing = False
@@ -105,28 +105,47 @@ class VREngine(StartsUp):
     # ------------------------------------------------------------------ commands
     def start(self) -> None:
         """Show the stimulus of the settings. ValueError or RuntimeError if that is not possible."""
-        if self.ended:
-            raise RuntimeError("The process that draws has ended. Restart the program.")
-        if self.starting:
-            raise RuntimeError("The devices are not connected yet.")
-        check(self.cfg)
+        self._ready(self.cfg)
         kind = self.cfg["stimulus"]
         needs_marker = kind not in FOLLOWS or kind in ON_RING and (analog_lines(self.cfg) or digital_lines(self.cfg))
         for needed in ("vr_screen", *(["vr_position"] if kind in FOLLOWS else []), *(["vr_marker"] if needs_marker else [])):
-            if needed in self.errors:
-                raise RuntimeError(f"{self.words[needed]} cannot be used: {self.errors[needed]}")
+            self._usable(needed)
         common = None if kind in FOLLOWS else self.common(kind)
         if self.runs:
             self.runs.end()
             if kind in ("tunnel_2d", "sparse_noise"):
                 self.runs.begin(kind, self.cfg[kind])
+        self.showing = kind  # before the process knows: its answer may come at once
         self._commands.put(("show", copy.deepcopy({k: self.cfg[k] for k in SENT}), common))
-        self.showing = kind
         self._msg(f"On the screen: {SAID.get(kind, kind)}.")
         if kind not in FOLLOWS and not self.cfg["marker"]["lines"]:
             self._msg("No marker output is entered: the recording will not say which stimulus was shown.", "WARN")
         if kind == "tunnel_2d" and not self.cfg["tunnel_2d"]["reward_line"]:
-            self._msg("No output for the reward is entered: the mouse gets none at the target.", "WARN")
+            self._msg("No output for the reward is entered: the animal gets none at the target.", "WARN")
+
+    def _ready(self, cfg: dict) -> None:
+        if self.ended:
+            raise RuntimeError("The process that draws has ended. Restart the program.")
+        if self.starting:
+            raise RuntimeError("The devices are not connected yet.")
+        check(cfg)
+
+    def _usable(self, kind: str) -> None:
+        if kind in self.errors:
+            raise RuntimeError(f"{self.words[kind]} cannot be used: {self.errors[kind]}")
+
+    def calibrate(self) -> None:
+        """Show the calibration image, until stop() or start(). It needs only the screen, and the chosen stimulus stays chosen."""
+        self._ready(self.cfg)
+        cfg = {**self.cfg, "stimulus": CALIBRATION}
+        if cfg["screen"]["shape"] == "flat":
+            flat_of(cfg)  # it needs the whole place of the displays, the chosen stimulus perhaps not
+        self._usable("vr_screen")
+        if self.runs:
+            self.runs.end()
+        self.showing = CALIBRATION
+        self._commands.put(("show", copy.deepcopy({k: cfg[k] for k in SENT}), None))
+        self._msg("On the screen: the calibration image.")
 
     def reward(self) -> None:
         """One now, in the 2D tunnel."""

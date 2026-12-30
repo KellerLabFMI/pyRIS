@@ -1,0 +1,14 @@
+name: Meta Quest 3
+what: "Shows pictures and gives sounds to the participant whose EEG is recorded, in a VR headset"
+kind: person_screen
+driver: headset
+automatic: false
+details:
+  Connection: "Wi-Fi in the network of this computer, or a USB cable"
+  Pictures: "2064 x 2208 for each eye"
+  Program: "its own browser (WebXR), no app is needed"
+limits:
+  - "The headset draws and sounds by its own clock and tells pyRIS when. How long its screen and its sound need after that is not known: measure it once with a light sensor and a microphone in front of a lens and a speaker."
+  - "Its strap presses on electrodes at the back and the sides of the head."
+  - "The luminance and the level of its sounds are not calibrated."
+source: https://www.meta.com/quest/quest-3/

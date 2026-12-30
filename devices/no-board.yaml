@@ -1,0 +1,9 @@
+name: No board
+what: "For a miniscope on a computer without an NI board: no start signal for other computers, and no stimulation"
+kind: board
+driver: no_board
+automatic: false
+engines: [miniscope]
+settings: {}
+limits:
+  - "Nothing with a board of its own can record along, and there is no stimulation."

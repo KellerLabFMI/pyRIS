@@ -7,6 +7,7 @@ asked about, the three are close-ups of it, always in the middle:
   spines      from above, along its dendrite and across it (engine/twophoton/sideviews.py), over two columns, and one depth, which the wheel changes. The place is
               marked in all of them. Or in 3D, to turn with the mouse (`round.py`). Older questions have no such views: the depth before, that of the mark, the one after
   cells       mean; these three pictures in one, or the maximum projection of the time series, as one chooses in the line below it (`Middle`); activity
+  templates   only two, as below, with all ROIs of the template on them. A drag moves it, a drag at one of its corners turns it and makes it larger, and so does the wheel
   body parts  only two, as wide as the three: the image of the camera, and a close-up
 
 Is one missing? Then the three show the whole image with all marks. How bright they are drawn at first: engine/quests/look.py.
@@ -22,7 +23,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE, set_kind
 
-from ...engine.quests import look
+from ...engine.quests import look, template
 from ...engine.quests import play as p
 from ...engine.quests.files import NO, UNSURE, YES
 from ...engine.twophoton import sideviews
@@ -43,6 +44,8 @@ ALONG = 45, 110  # pixels of the views from above and along the dendrite, to eac
 SPAN = 2.0  # the brightest value in 3D, in units of what is white at first: so far the contrast can be turned down
 Z_BAR = 20  # µm: the bar along z in the view along the dendrite
 CLOSE, WIDER = 2.6, 3.4  # width of the close-up of a cell, in widths of its outline; with the tools, so that there is room to draw
+GRIP = 14  # pixels of the screen around a corner of a template at which it can be turned
+LARGER, DEGREES = 1.02, 1.0  # a template, with each step of the wheel; the same with Shift
 NOTCH = 120  # one step of the wheel. Some mice and touch pads tell many small parts of one
 KINDS = {"mean": "Mean", "max": "Maximum projection of the time series", "activity": "Activity"}
 Rect = QtCore.QRectF
@@ -108,8 +111,8 @@ class Middle(QtWidgets.QWidget):
         row.setContentsMargins(SIZE["gap"], 0, 0, 0)
         row.setSpacing(SIZE["padding"])
         self.choices = {"sum": QtWidgets.QRadioButton("Together"), "max": QtWidgets.QRadioButton("Only maximum")}
-        self.choices["sum"].setToolTip("The mean, the maximum projection and the activity in one picture. Each is made even: how far a pixel is above\n"
-                                       "what is around it. So dim cells are seen beside bright ones, and silent ones beside active ones (3: the other one)")
+        self.choices["sum"].setToolTip("Mean, maximum projection and activity in one picture, each compared with its surroundings, so that dim and "
+                                       "silent cells are seen too (3: the other one)")
         self.choices["max"].setToolTip("The maximum projection of the time series: the brightest moment of each pixel, as it is (3: the other one)")
         self.kind = "sum"
         for kind, b in self.choices.items():
@@ -144,6 +147,7 @@ class Switches(QtWidgets.QWidget):
         lay.setSpacing(SIZE["gap"])
         self.three, self.solid = QtWidgets.QRadioButton("Three views"), QtWidgets.QRadioButton("3D")
         self.three.setChecked(True)
+        self.three.setToolTip("The image from above and from two sides")
         self.solid.setToolTip("What is around the mark, to turn with the mouse (3)")
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(0)
@@ -158,8 +162,10 @@ class Switches(QtWidgets.QWidget):
         lay.addLayout(row)
         self.solid.toggled.connect(self._other_view)
         self.short_z = QtWidgets.QCheckBox("Control the z-spread")
-        self.short_z.setToolTip(f"Ticked: z is drawn at {100 * Z_DRAWN:.3g}\u00a0% of its length, because the microscope blurs so much more in z")
+        self.short_z.setToolTip(f"Only for viewing: z is drawn at {100 * Z_DRAWN:.3g}\u00a0% of its length. The data really have a larger spread in z, from the blur of the "
+                                "microscope, and are not changed")
         self.sharp, self.flat = QtWidgets.QCheckBox("Deconvolved"), QtWidgets.QCheckBox("Background removed")
+        self.sharp.setToolTip("What the microscope has blurred is put back, as well as the noise allows")
         self.flat.setToolTip("What lies between the bright structures of a depth is taken away, so that the dendrite and its spines stay bright on a dark ground")
         for b in (self.sharp, self.flat, self.short_z):
             b.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)  # Space and the arrow keys stay with the page
@@ -308,10 +314,15 @@ class Board(QtWidgets.QWidget):
     drawn = QtCore.Signal(object, int)  # mask [line, pixel], picture
     dragged = QtCore.Signal(int, int, int)  # lines and pixels by which a mark was moved, and its number
     resized = QtCore.Signal(int)  # by the wheel: 1 larger, -1 smaller
+    laid = QtCore.Signal(object, str)  # where the template lies now (template.py), and what is taken back as one
 
     def __init__(self, ask: QtWidgets.QWidget, trace: QtWidgets.QWidget):
         super().__init__()
         self.play: p.Play | None = None
+        self.rois: template.Template | None = None  # place: what is placed
+        self._path: tuple = ()  # its outlines: (template, QPainterPath)
+        self._now: np.ndarray | None = None  # where the mouse holds it
+        self._grip: tuple = ()  # where it was when the drag began, and whether it is turned
         self.hidden = False  # the marks
         self.tools = False  # marks can be put right
         self._held: int | None = None  # number of the mark that the mouse holds; -1: it began where none is
@@ -332,6 +343,12 @@ class Board(QtWidgets.QWidget):
         self.which = Middle()
         self.which.changed.connect(self.show_marks)
         self.middle.below.insertWidget(1, self.which)
+        self.vessels = QtWidgets.QCheckBox("Vessels")
+        self.vessels.setToolTip("Brings out hazy blood vessels: each place is compared with its surroundings. Only the picture changes (W)")
+        self.vessels.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)  # Space and the arrow keys stay with the page
+        self.middle.below.insertWidget(2, self.vessels)
+        self.vessels.toggled.connect(self.show_marks)
+        self.vessels.hide()
         self.switches = Switches()
         self.switches.setParent(self)
         self.switches.changed.connect(self.show_marks)
@@ -381,11 +398,16 @@ class Board(QtWidgets.QWidget):
             self.show_marks()
             self.lay_out()
 
+    @property
+    def _in_two(self) -> bool:
+        """The whole image and a close-up of it, instead of three pictures and what is around: there is only one image."""
+        return self.play is not None and (self.play.pose or self.play.q.own)
+
     def lay_out(self) -> None:
         w, h, apart = self.width(), self.height(), self.apart
         column = (w - 2 * apart) // 3
         rest, need = h - 2 * WORDS - apart, self.need()
-        if self.play is not None and self.play.pose:
+        if self._in_two:
             q = self.play.q
             wide = (w - apart) // 2
             high = max(60, min(int(wide * q.image.shape[1] / (q.image.shape[2] * q.aspect)), h - WORDS - apart - need))
@@ -450,9 +472,11 @@ class Board(QtWidgets.QWidget):
                 words.setGeometry(k * (each + self.apart), height - WORDS, each, WORDS)
 
     # ------------------------------------------------------------------ the pictures
-    def set_play(self, play: p.Play | None) -> None:
+    def set_play(self, play: p.Play | None, rois: template.Template | None = None) -> None:
+        """rois: the template of a quest in which one is placed."""
         self.stop_drawing()
-        self.play = play
+        self.play, self.rois, self._now, self._grip = play, rois, None, ()
+        self._take_drags()
         if play is None:
             self._clear()
             return
@@ -465,7 +489,8 @@ class Board(QtWidgets.QWidget):
 
     def _put_on_scale(self) -> None:
         play, q = self.play, self.play.q
-        now = None if play.pose else (play.stage, play.at)
+        fine = play.place and self.vessels.isChecked()
+        now = fine if play.pose or play.one else (play.stage, play.at)
         views = q.look_from_the_side() if q.game == "spines" else None
         new = self._images is None or now != self._seen
         if new:
@@ -477,6 +502,9 @@ class Board(QtWidgets.QWidget):
             self._look_for_missing(views, new)
         elif views is not None:
             self._look_from_the_side(views)
+        elif new and fine:
+            self._images = np.stack([look.of_vessels(picture) for picture in q.image])
+            self.lut.offer(f"{q.game} vessels", 1.0)
         elif new:
             ends, gamma = look.limits(play)
             self._images = look.on_scale(q.image, ends)
@@ -550,7 +578,7 @@ class Board(QtWidgets.QWidget):
             self.lay_out()
         at_end = self.switches.isVisibleTo(self) and play.stage == p.MISSING  # the switches are where the picture of all depths was: it is one of the three above
         for v in (self.left, self.middle, self.around):
-            v.setVisible(not on and (v is self.middle or not play.pose) and not (at_end and v is self.around))
+            v.setVisible(not on and (v is self.middle or not self._in_two) and not (at_end and v is self.around))
         for w in (self.model, self.model_words, self.round, self.round_words):
             if w is not None:
                 w.setVisible(on)
@@ -607,7 +635,11 @@ class Board(QtWidgets.QWidget):
             self.show_marks()
 
     def _turned(self, by: int) -> None:
-        if self.tools and self.play is not None and self.play.q.game == "cells":
+        if self.play is not None and self.play.place:
+            if self.play.placed and self._now is None:
+                turn = bool(QtWidgets.QApplication.keyboardModifiers() & QtCore.Qt.KeyboardModifier.ShiftModifier)
+                self.laid.emit(template.turned(self.play.placed, by * DEGREES) if turn else template.turned(self.play.placed, 0, LARGER ** -by), "turn" if turn else "size")
+        elif self.tools and self.play is not None and self.play.q.like == "cells":
             self.resized.emit(-by)
         else:
             self.turn_depth(by)
@@ -629,7 +661,9 @@ class Board(QtWidgets.QWidget):
         if q.game == "spines":
             y, x = q.places[play.at, 1:] + 0.5
             wide = CLOSE_UM / q.um[1] if min(q.um) > 0 else CLOSE_PX
-        elif q.game == "cells":
+        elif play.one:
+            return None
+        elif q.like == "cells":
             ys, xs = np.nonzero(q.marks == play.at + 1)  # as it was proposed: the picture stays where it is while somebody puts it right
             if not len(ys):
                 return None
@@ -649,8 +683,9 @@ class Board(QtWidgets.QWidget):
         play, q, images = self.play, self.play.q, self._images
         asked = play.stage == p.MARK
         close = self._close() if asked or play.pose else None
-        choice = q.game == "cells" and set(self.which.choices) <= set(q.kinds)  # older questions have the maximum only
+        choice = q.like == "cells" and not q.own and set(self.which.choices) <= set(q.kinds)  # older questions have the maximum only
         self.which.setVisible(choice)
+        self.vessels.setVisible(play.place)
         self.middle.scale.setVisible(not choice)  # the pictures beside it have the same
         for v in self.views:
             v.um_per_px = q.um[1] if min(q.um) > 0 else 0.0
@@ -686,7 +721,7 @@ class Board(QtWidgets.QWidget):
                 self.around.show_image(images[self._depth], "Around it, this depth", self._depth, None, q.aspect)
             else:
                 self.around.show_image(images.max(0), "All depths in one", len(images), None, q.aspect)
-        elif q.game == "cells":
+        elif q.like == "cells" and not q.own:
             best = self.which.kind if choice else "max"
             named = {**KINDS, best: self.which.words(self.middle.width())} if choice else KINDS
             for v, kind in ((self.left, "mean"), (self.middle, best), (self.right, "activity")):
@@ -698,7 +733,7 @@ class Board(QtWidgets.QWidget):
             k = q.kinds.index(best) if best in q.kinds else 0
             self.around.show_image(images[k], "Around it" if asked else "Under the mouse", k, None, q.aspect)
         else:
-            self.middle.show_image(images[0], "Image of the camera", 0, None, q.aspect, True)
+            self.middle.show_image(images[0], "Image" if q.own else "Image of the camera", 0, None, q.aspect, True)
             self.right.show_image(images[0], "Close-up" if close else "Under the mouse", 0, close, q.aspect)
 
     def _mouse(self, view: View, x: float, y: float) -> None:
@@ -707,13 +742,13 @@ class Board(QtWidgets.QWidget):
         if play is None:
             return
         q = play.q
-        glass = self.around if q.game == "cells" and play.stage == p.MISSING else \
-            self.right if play.pose and play.stage == p.CLICK and not len(self._asked_places()) else None
+        glass = self.around if q.like == "cells" and not q.own and play.stage == p.MISSING else \
+            self.right if play.one or q.own and play.stage == p.MISSING or play.pose and play.stage == p.CLICK and not len(self._asked_places()) else None
         if glass is None or glass is view:
             return
         h, w = q.image.shape[1:]
-        wide = (0.3 if q.game == "cells" else 0.2) * w
-        high = wide * q.aspect if q.game == "cells" else wide * h / w
+        wide = (0.3 if q.like == "cells" else 0.2) * w
+        high = wide * q.aspect if q.like == "cells" else wide * h / w
         if glass.picture != view.picture:
             glass.show_image(self._images[view.picture], glass.words.text(), view.picture, None, q.aspect)
         glass.look_at(Rect(x - wide / 2, y - high / 2, wide, high))
@@ -736,9 +771,13 @@ class Board(QtWidgets.QWidget):
     def set_tools(self, on: bool) -> None:
         self.tools = on
         self.stop_drawing()
+        self._take_drags()
+        self.show_marks()
+
+    def _take_drags(self) -> None:
+        on = self.tools or self.play is not None and self.play.place
         for v in self.views:
             v.vb.on_drag = (lambda start, now, ended, v=v: self._drag(v, start, now, ended)) if on else None
-        self.show_marks()
 
     def show_marks(self) -> None:
         play = self.play
@@ -749,18 +788,21 @@ class Board(QtWidgets.QWidget):
         self._lay_pictures()
         self._show_round()
         for v in self.views:
-            v.glw.setCursor(QtCore.Qt.CursorShape.CrossCursor if play.pose or play.stage != p.MARK or self.tools else QtCore.Qt.CursorShape.ArrowCursor)
+            v.glw.setCursor(QtCore.Qt.CursorShape.SizeAllCursor if play.place else QtCore.Qt.CursorShape.CrossCursor if play.pose or not play.one and play.stage != p.MARK or self.tools else QtCore.Qt.CursorShape.ArrowCursor)
         self._mark()
 
     def _mark(self) -> None:
         self._clear()
         play = self.play
-        if play.stage == p.MARK and not play.pose and self.turn is None:
+        if self._in_two:
+            if play.stage == p.MARK and not play.pose and not play.one:
+                self._frame(self.middle, self.right.rect)
+        elif play.stage == p.MARK and self.turn is None:
             self._frame(self.around, self.middle.rect)
         if self.turn is not None and play.stage == p.MARK:
             self._z_bar()
         if not self.hidden:
-            {"spines": self._mark_spines, "cells": self._mark_cells, "pose": self._mark_parts}[play.q.game]()
+            {"spines": self._mark_spines, "cells": self._mark_cells, "pose": self._mark_parts, "choice": lambda: None, "place": self._mark_template}[play.q.like]()
 
     def _color(self, number: int) -> str:
         """How it was answered; or that it is the one that can be put right now."""
@@ -888,6 +930,59 @@ class Board(QtWidgets.QWidget):
             else:
                 self._name(self.middle, x + 0.5, y + 0.5, symbol, color, words_of(q.parts[ask[0]]))
 
+    def _mark_template(self) -> None:
+        """All of its outlines as one: a grid of many hundred ROIs follows the mouse."""
+        placed = self.play.placed if self._now is None else self._now
+        if self.rois is None or not len(placed):
+            return
+        if not self._path or self._path[0] is not self.rois:
+            path = QtGui.QPainterPath()
+            for shape in self.rois.shapes:
+                path.addPolygon(QtGui.QPolygonF([QtCore.QPointF(x, y) for x, y in (*shape, shape[0])]))
+            self._path = self.rois, path
+        color, (ax, ay, bx, by, flip) = theme.current().accent, placed
+        side = -1 if flip else 1
+        for v in (self.middle, self.right):
+            item = QtWidgets.QGraphicsPathItem(self._path[1])
+            item.setTransform(QtGui.QTransform(side * ax, side * ay, -ay, ax, bx + 0.5, by + 0.5))
+            item.setPen(pg.mkPen(color, width=1))
+            self._add(v, item)
+            for name, at in self.rois.marks:
+                here = template.on_image(complex(*at), placed)
+                if 0 <= here.real < v.shape[1] and 0 <= here.imag < v.shape[0]:
+                    self._name(v, here.real + 0.5, here.imag + 0.5, "+", theme.current().text, name)
+        corners = self._corners(placed) + 0.5
+        self._line(self.middle, *np.vstack([corners, corners[:1]]).T, color, 1.5)
+        self._add(self.middle, pg.ScatterPlotItem(*corners.T, size=9, symbol="o", pen=pg.mkPen(color, width=2), brush=pg.mkBrush(theme.current().window)))
+
+    def _corners(self, placed) -> np.ndarray:
+        """[corner, (x, y)] of the frame around the template"""
+        w, h = self.rois.half
+        z = template.on_image(np.array([-w - 1j * h, w - 1j * h, w + 1j * h, -w + 1j * h]), placed)
+        return np.stack([z.real, z.imag], 1)
+
+    def _drag_template(self, view: View, start, now, ended: bool) -> None:
+        """Near a corner of its frame: it turns about its middle, and gets larger or smaller. Else it goes with the mouse."""
+        if self.rois is None or not self.play.placed or view.picture < 0:
+            return
+        a, b = (np.array([v.x(), v.y()]) - 0.5 for v in (start, now))
+        if not self._grip:
+            away = np.hypot(*((self._corners(self.play.placed) - a) / np.array(view.vb.viewPixelSize())).T).min()
+            self._grip = self.play.placed, away <= GRIP
+        placed, turns = self._grip
+        if turns:
+            middle = complex(placed[2], placed[3])
+            by = (complex(*b) - middle) / (complex(*a) - middle or 1)
+            self._now = template.turned(placed, float(np.degrees(np.angle(by))), abs(by)) if abs(by) > 0.02 else self._now
+        else:
+            self._now = template.moved(placed, *(b - a))
+        if not ended:
+            self._mark()
+            return
+        placed, self._now, self._grip = self._now, None, ()
+        if placed is not None:
+            self.laid.emit(placed, "")
+
     def _mark_edge(self, ask, now: bool, color: str) -> None:
         """The edge of the pupil: a line through its points; while it is clicked, the clicks and the ellipse through them."""
         play, q = self.play, self.play.q
@@ -938,7 +1033,10 @@ class Board(QtWidgets.QWidget):
     def _drag(self, view: View, start, now, ended: bool) -> None:
         """The mark that is asked about goes with the mouse; while one looks for missing ones, the mark at which the drag began."""
         play = self.play
-        if play is None or play.pose or play.stage == p.DONE or view.picture < 0:
+        if play is not None and play.place and play.stage == p.MARK:
+            self._drag_template(view, start, now, ended)
+            return
+        if play is None or play.pose or play.one or play.stage == p.DONE or view.picture < 0:
             return
         if self._held is None:
             self._held = play.at if play.stage == p.MARK else play.near(*self._at(view, start.x(), start.y()))

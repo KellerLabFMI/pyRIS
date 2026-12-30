@@ -1,0 +1,15 @@
+# Any 06-DPL (diode pumped laser: 457, 515, 532, 553, 561, 594 nm), of the 12 V generation. The older one (5 V) is refused by the driver.
+name: Cobolt 06-DPL
+what: "Green to orange laser for optogenetic stimulation; the board switches its light through its modulation input, pyRIS sets its power over USB"
+kind: laser
+driver: cobolt_06
+match: '-06-'
+automatic: false
+settings:
+  laser:
+    min_pulse_us: 500  # up to 1 kHz with its power held, rise below 0.1 ms (manual D0951-C)
+details:
+  Connection: "USB or RS-232"
+  Digital input: "off below 0.8 V, on above 2 V, 2 kΩ, up to 1 kHz"
+limits:
+  - "The older 06-DPL (5 V) is refused, because its modulated light can only be set as a current: take Laser with TTL only."

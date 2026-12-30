@@ -86,8 +86,8 @@ class PixelSizePart(theme.Fold):
         self.moved.setToolTip("How far the stage is from the first image")
         v.addWidget(self.moved)
         self.aside = theme.label("", "")
-        self.aside.setToolTip("How far the image slides sideways as the focus goes deeper, from the move in z: for example because the objective is tilted against "
-                              "the stage. z has no pixels: there the position of the stage is the measure.")
+        self.aside.setToolTip("How far the image slides sideways as the focus goes deeper, for example because the objective is tilted against the "
+                              "stage")
         self.more = theme.label("", wrap=True)
         v.addWidget(self.aside)
         v.addWidget(self.more)
@@ -100,9 +100,10 @@ class PixelSizePart(theme.Fold):
             w.setValue(value)
         theme.word_at_lowest(self.z, "not in z")
         theme.word_at_lowest(self.far, "enter it")
+        self.far.setToolTip("How far the stage was moved by hand between the two images")
         for w, axis in ((self.x, "x"), (self.y, "y")):
-            w.setToolTip(f"How far the stage goes along {axis}, not the size of a pixel: a tenth to a third of the image. If you move it by hand, it need not be "
-                         "exact as long as the stage gives its position, because that is read.")
+            w.setToolTip(f"How far the stage goes along {axis}, not the size of a pixel: a tenth to a third of the image. By hand it need not be "
+                         "exact, because the position of the stage is read")
         self.z.setToolTip("After x and y, one move in z shows how far the image slides sideways with depth. The size of a pixel does not need it.")
         self.fields = QtWidgets.QWidget()
         row = theme.side_by_side(*(theme.form_field(f"Move in {a}", w) for a, w in (("x", self.x), ("y", self.y), ("z", self.z))))

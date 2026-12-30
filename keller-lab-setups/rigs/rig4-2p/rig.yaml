@@ -1,0 +1,121 @@
+# Setup rig4-2p. Two-photon. It runs with simulated devices until TODO.md beside this file is worked through.
+# Every setting with its explanation: src/pyris/engine/twophoton/settings.py; what is not said here has its value there.
+# The lines, ports and start values below are those of the lab's present program (Iris, settings file of its PC, 2026-12-23).
+# CHECK each of them on the setup before `ready` is set to true.
+rig:
+  title: Two-photon
+  engine: twophoton
+  room: rig4
+  setup: 2p_optostim
+  machines:  # which modules are on which: src/pyris/engine/machines.py
+    main: [imaging]
+    1: {opens: rig4-2p-aux, modules: [ephys, stim, vr, behaviour, training, auxrec]}
+  computers: []  # Windows name of the setup's PC: in the lab's private settings
+  ready: false  # true once everything is checked; until then only simulated devices
+
+mouse_folder: data/mice_dummy_server  # a DUMMY on this PC. The folder on the NAS comes into the lab's private settings: see TODO.md
+
+hardware:  # names of files in devices/, or auto, simulated
+  scanner: ni_resonant
+  digitizer: ni5772-7975r
+  detector: pmt-h7422
+  imaging_laser: auto  # Mai Tai or InSight, whichever answers
+  power: waveplate  # or pockels-cell
+  stage: mcm5000
+  power_meter: thorlabs-power-meter  # connected only on the Laser power page
+  laser: obis-637
+  opto: true
+  opto_from: aux  # as now: the auxiliary computer gives the pulses, pyRIS leaves the laser alone. Or imaging: see TODO.md
+  opto_scan_head: false  # the opto laser lights the whole field
+
+scan:
+  mirror_types: [resonant_galvo]  # the scan head has a resonant x mirror and a y galvo; other types are switched off
+  resonance_hz: 12000  # 60 Hz for 750 x 400 pixels, 15 Hz for each of 4 piezo layers. An 8 kHz scanner: 8000, nothing else
+  regions: false  # always the full field; true brings the imaging region and its thumbnail back
+
+drift:
+  offered: false  # no correction of the drift between rounds at several locations
+
+# Off: the Imaging page has no fields for them, and nothing is averaged. Settings, Averaging, switches each on.
+averaging: {lines: false, frames: false}
+
+scanner:
+  device: Dev2
+  galvo_y: ao0
+  resonant_amplitude: ao2
+  piezo: ao3
+  shutter_line: port0/line0
+  line_clock_in: /Dev2/PFI0  # daq_ch.line_galvo_clock of the present program
+  restart_for_each_file: true  # one auxiliary file for each file of images; about 2 s without images between two files
+  resonant_amplitude_v: 4.5
+  galvo_delay_lines: 4  # 0.17 ms, seen in the flyback of an image of a brain slice (2026-12-23)
+
+flicker:  # of the monitor in front of the animal, as in the present program
+  line: port0/line1
+  inverted_line: port0/line9  # for a projector
+  clock_in: /Dev2/PFI2  # one pulse per period of the resonant scanner
+  counter: ctr2
+
+piezo:
+  um_per_v: null  # to be measured
+  um_per_v_estimate: 7.1  # not certain, 6.5 to 7.1, or 10 if servo is on and it is a P-726. From a note in Iris (r253, 2015): about 75 µm from layer 1 to 4, probably with 14 V in place of 10. Shown as an estimate, used for nothing else
+  retrace_lines: 150
+
+acquisition:
+  piezo_amplitude_v: 9.0  # as on rig2-2p: moving steadily through 4 layers it gets to 8.16 V, and the layers are 2.25 V apart. The LabVIEW program had 11 V
+  piezo_offset_v: 0.0
+
+digitizer:
+  resource: PXI1Slot4  # as in the present program (D_FPGA_5772_2ch.vi for the 7975R). CHECK in NI MAX
+  bitfile: ""  # path of Iris-Rig4_FPGATarget_5772DFT2chnew_1bZOHz2KPv0.lvbitx on this PC: in the lab's private settings
+  start_delay: 2538
+  buffer_s: 13.5  # memory of the PC that the card fills by DMA, 1.9 GB. Iris asks for 500 million numbers there, 13.9 s
+
+detectors:
+  - {name: PMT 1, gain_line: PMTCrtl/ao0, on_line: PMTCrtl/port0/line0, default_percent: 50}
+  - {name: PMT 2, gain_line: PMTCrtl/ao1, on_line: PMTCrtl/port0/line1, default_percent: 50}
+
+imaging_laser:
+  com_port: ""
+
+power:
+  com_port: COM4
+  zero_deg: null
+  counts_per_deg: null
+  max_power_mw: 75.0  # at the sample; holds once the power was measured on the Laser power page
+
+power_meter:  # Thorlabs PM100D
+  sensor_max_mw: 500.0  # S121C (500 nW to 500 mW, at most 20 W/cm2). Another sensor: change it on the Laser power page
+
+stage:
+  com_port: COM3
+  shared_line: true  # the control box can move the stage too (see TODO.md); pyRIS never moves it. false (Settings, Stage) only once just one can send
+  read_while_locked: true  # show its position all the same, as Iris does: only questions are sent
+  # Motors, and counts and steps per µm, as in the lab's LabVIEW program (getPosMCM5000.vi, moveAbsMCM5000.vi; its settings of this rig name the same driver)
+  # and in Thorlabs' own program. Rotation, per degree: as at Thorlabs; the lab's program has 23571 steps. Travel and directions: not measured yet, and without a travel pyRIS does not open the stage to move it
+  # invert of fine z: in Iris stage.z.invert is True and Up makes the number larger, in pyRIS larger is deeper. To be confirmed: with the objective up the number gets smaller
+  axes:
+    x: {motor: 1, counts: 2, steps: 25.6}
+    y: {motor: 2, counts: 2, steps: 25.6}
+    z_fine: {motor: 3, counts: 10, steps: 25.6, invert: true}
+    rotation: {motor: 4, counts: 873, steps: 23728.1}
+
+laser:
+  com_port: ""  # empty: found by itself
+
+# The Stim page. from: imaging (this computer) or aux; a line that is not here is a placeholder, never driven. To confirm: TODO.md
+# Modules that the Stimulation page shows from the start; the user adds others there
+stim: {added: [opto]}
+
+stim_lines:
+  photoconversion: {from: aux, trigger: Dev2/port0/line7}  # of the auxiliary computer (rig4-2p-aux): ccls.trigger_line in its LabVIEW settings
+  opto: {trigger: Dev2/ao3}  # of the auxiliary computer (rig4-2p-aux): rms.AO_opto in its LabVIEW settings. Where it is: hardware.opto_from
+
+# Setups for electrophysiology that record together with this one: on which computer the board is (imaging or aux). Page ephys, Boards
+ephys: {rig4-ephys: aux}
+
+# The auxiliary recorder that records along, and on which computer its board is (imaging or aux). Settings, Computers
+auxrec: {rig4-2p-aux: aux}
+
+# The virtual reality and the VR controller that belong to this setup, and on which computer each is (imaging or aux). Page VR controller
+vr: {rig4-2p-aux: aux}

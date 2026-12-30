@@ -1,0 +1,8 @@
+name: Recordings of the miniscope on this computer
+what: Starts and stops the recordings of an arena or behaviour camera with those of the miniscope, without a wire. Only where the camera is a page of the miniscope's program
+kind: trigger_in
+driver: program
+automatic: false
+settings: {}
+limits:
+  - "Its times are times of arrival over USB: they differ from the exposures by some tens of milliseconds."

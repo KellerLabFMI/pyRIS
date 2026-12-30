@@ -5,22 +5,22 @@ from __future__ import annotations
 from .. import settings_page
 from ..settings_page import LIVE, _Field
 
-NOT_HERE = ("online_compression", "codec", "level", "delete_raw_after_verify")
+NOT_HERE = ("record_nwb", "online_compression", "codec", "level", "delete_raw_after_verify")
 
 
 def sections(cfg) -> list:
     out = []
     for name, keys, note, fields in settings_page.default_sections(cfg):
-        if name == "Mouse folder":
+        if name == "Subject folder":
             continue
         if name == "Storage":
             fields = [f for f in fields if f.path[-1] not in NOT_HERE]
         elif name == "Cameras":
             fields = [*fields, _Field(("cameras", 0, "offset_counts"), "What the camera adds to every pixel", "float", hi=65535, decimals=1,
                                       suffix=" counts", tip="For ΔF/F on the screen, if the camera does not say it. The files keep the raw counts.")]
-            fields[0].widget.setToolTip("")
             fields[0].tip = ("The camera: for a camera without a trigger cable. It exposes without a pause, so there are no protocols with "
                              "laser pulses then.")
+            fields[0].widget.setToolTip(fields[0].tip)
         out.append((name, keys, note, fields))
         if name == "General":
             out.append(("Fibers", ("fiber",), LIVE, _fibers()))

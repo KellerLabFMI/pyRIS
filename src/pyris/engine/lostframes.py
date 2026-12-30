@@ -32,7 +32,10 @@ class LostFrames:
     def delete(self) -> None:
         """To be called when the _frames.csv is written, if one is needed; if that fails, the temporary file stays."""
         if self._f is not None:
-            self._f.close()
+            try:
+                self._f.close()
+            except OSError:  # a full disk: what counts is in the details of the recording
+                pass
         remove(self.path)
 
     @staticmethod

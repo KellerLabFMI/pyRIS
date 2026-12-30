@@ -1,0 +1,37 @@
+# Basler ace U acA1920-155um, monochrome (Sony IMX174). Numbers: Basler's page of the camera. Trigger at Line 1, exposure output at Line 2 (both opto-isolated).
+name: Basler ace acA1920-155um
+what: "CMOS camera with a global shutter, 1936 x 1216, 12 bit, USB 3; 164 Hz with 8 bit, with 12 bit it is slower"
+kind: camera
+driver: genicam
+match: acA1920-155um
+automatic: false
+settings:
+  camera:
+    interface: ''
+  sensor:
+    width: 1936
+    height: 1216
+    pixel_um: 5.86
+    line_time_us: 5.08  # from 164 Hz at 1200 rows; the value that the camera reports is used
+    bits: 12
+    shutter: global
+    modes:
+      Pixel format:
+        12 bit: {}
+        8 bit: {bits: 8, note: "8 bit: more images through the USB cable, in coarser steps."}
+      Gain: {number: gain_db, lo: 0, hi: 36, unit: dB, note: "Gain makes dim images brighter, and a pixel is full with less light."}
+    dual_half_readout: false
+    roi_x_step: 16  # CHECK: a region that it does not take is refused
+    roi_y_step: 4
+    roi_symmetric_vertical: false
+    pixel_rate_hz: 0
+    timestamp: none  # the number comes with each frame
+    readout_overlap: false  # it can expose during the readout (manual), but the plan does not count on that. CHECK
+    frame_overhead_us: 100  # CHECK
+details:
+  Connection: "USB 3"
+  Software: "Basler pylon"
+  Trigger input: "Line 1"
+  Exposure output: "Line 2, both opto-isolated"
+limits:
+  - "The USB cable limits the speed: 164 images per second with 8 bit, fewer with 12 bit. pyRIS refuses more than the camera says it can do."

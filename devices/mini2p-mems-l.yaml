@@ -1,0 +1,16 @@
+# Zong et al. 2022 (Cell 185:1240, doi 10.1016/j.cell.2022.02.017): 1.2 mm mirror A3I12.2-1200AL of Mirrorcle, working frequency 2 kHz. The range is
+# the one of its MEMS2000 in the paper. The voltages differ from mirror to mirror: they are on its data sheet
+name: MINI2P with the large field (MEMS-L, 2 kHz) on an NI board
+what: "Two-photon miniscope MINI2P with the slower mirror: about 500 x 500 µm, 15 images per second with 256 lines"
+kind: scanner
+driver: ni_mems
+automatic: false
+settings:
+  scan: {mirrors: mems}
+  mems: {min_hz: 1800, max_hz: 2080}
+limits:
+  - "The voltages differ from mirror to mirror: they are on its own data sheet."
+  - "Near its resonance the mirror can break. pyRIS stays within the allowed frequency."
+  - "No pulses of an opto laser yet."
+  - "Mirror and detectors have to be on the same board."
+source: https://doi.org/10.1016/j.cell.2022.02.017

@@ -237,18 +237,28 @@ def _lights(bench, scope, comps, leds):
 def two_photon(cfg: dict, optics: dict, nm: float) -> tuple[list[dict], list[str]]:
     """nm: of the imaging laser, 0 if not known."""
     from .twophoton import optics as tp
+    from .twophoton.settings import photons, with_pinhole
     scope, dyes = om.microscope(optics), om.all_dyes(cfg, optics)
     paths = tp.light_paths(cfg, scope)
     comps, channels = paths.components, tp.channels(cfg)
     bench = _Bench(scope)
     reflects = scope.get("main_use", "reflect") == "reflect"  # what the primary dichroic does with the emission
     d = np.zeros(3) if reflects else np.array((-65.0, 0, -65.0))  # the way from tube lens to pupil keeps its length without the mirror
-    bench.add("laser", (-289, -80, 118) + d, AWAY, str((cfg.get("imaging_laser") or {}).get("name") or "Imaging laser"), ("nm",) if nm else (),
-              nm=nm or 930, size=4)
+    light = cfg.get("imaging_laser") or {}
+    order = photons(cfg)
+    usual = {1: 488, 2: 930, 3: 1300}[order]
+    source = bench.add("laser", (-289, -80, 118) + d, AWAY, str(light.get("name") or "Imaging laser"), ("nm",) if nm else (),
+                       nm=nm or usual, size=4)
+    if order != 2:
+        source["photons"] = order
+    if order == 1:
+        source["pinhole"] = with_pinhole(cfg)
     head = rays.scan_head(bench.elements, (-289, 0, 118) + d, AWAY)
     if (cfg.get("scan") or {}).get("mirrors", "resonant_galvo") == "resonant_galvo":
         head[0]["name"], head[1]["name"] = "Resonant scanner", "Galvo"
         bench.notes.append("Which scan mirror comes first is not known.")
+    elif cfg["scan"]["mirrors"] == "mems":
+        bench.notes.append("One MEMS mirror tilts around both axes. It is drawn as two mirrors.")
     bench.elements += [assume(e) for e in head]
     bench.add("lens", (-255, 0, 130) + d, RIGHT, "Scan lens", f=40, size=30)
     bench.add("lens", (-55, 0, 130) + d, RIGHT, "Tube lens", f=160, size=40)
@@ -260,7 +270,10 @@ def two_photon(cfg: dict, optics: dict, nm: float) -> tuple[list[dict], list[str
         bench.part("dichroic", (0, 0, 65), towards, main, 45)
     else:
         e = bench.add("dichroic", (0, 0, 65), towards, "Primary dichroic", size=45, edge=700)
-        if not reflects:
+        if order == 1:  # the emission is longer than the laser
+            edge = round(nm or usual) + 15
+            rays.set_bands(e, [[200, edge]] if reflects else [[edge, 1800]])
+        elif not reflects:
             rays.set_bands(e, [[200, 700]])
         bench.notes.append("No primary dichroic is chosen.")
     bench.add("objective", (0, 0, 12.5), DOWN, mag=16, na=0.8)

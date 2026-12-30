@@ -4,7 +4,7 @@ What it drives:
 
 - one or more cameras (pco.edge 4.2, pco.panda or Photometrics Prime 95B): one channel per camera, or several channels on one camera
 - LEDs with a TTL input (up to 1 kHz). LED drivers with USB (Thorlabs DC22) are put into TTL mode at a set current when the program starts
-- optionally an opto laser (Coherent OBIS, or any laser with a TTL input), aimed by a Thorlabs galvo scan head
+- optionally an opto laser (Coherent OBIS, Cobolt, Omicron LuxX, Vortran Stradus, or any laser with a TTL input), aimed by a Thorlabs galvo scan head
 - one NI board, the master clock for every camera trigger, LED, laser pulse and galvo sample
 
 What all windows share (top bar, contrast, profiles, data viewer, settings) is described in [The window](window.md). The files are
@@ -12,7 +12,7 @@ described in [Files](files.md#widefield).
 
 ![Imaging while recording](screenshots/acquire_rec.png)
 
-**On this page:** [Imaging](#imaging) · [Imaging modes](#imaging-modes) · [Brain areas](#brain-areas) · [Lost frames](#lost-frames) · [Disk speed](#disk-speed) ·
+**On this page:** [Imaging](#imaging) · [Imaging modes](#imaging-modes) · [Brain areas](#brain-areas) · [Align the channels](#align-the-channels) · [Auto ROIs](#auto-rois) · [Lost frames](#lost-frames) · [Disk speed](#disk-speed) ·
 [Opto stimulation](#opto-stimulation) · [Calibration](#calibration) · [Optics](#optics) · [Signals](#signals-for-other-devices) ·
 [Adapting to a rig](#adapting-to-a-rig) · [Several setups in one window](#several-setups-in-one-window)
 
@@ -98,20 +98,37 @@ The pco.edge 4.2 is a rolling-shutter camera: its rows start one after the other
 for the full chip). All rows expose together only for the camera's exposure less the readout, and in minimal-crosstalk mode the LED is lit
 for that long. A lower ROI reads out faster and gives more light.
 
-### Faster readout with fewer bits
+### Modes of the camera
 
-Settings, Cameras, *Faster readout with fewer bits per pixel* (`sensor.fast_readout`). It is **off on every setup**, and is used after a restart. Only for a camera that has
-such a mode (`fast_mode` in its file in `devices/`); for the others the tick box is grey.
+Settings, Cameras, *Modes of the camera*: everything that the maker lets one choose, as far as its documents say what it does. The first of each list is the usual one, and is used
+on every setup until somebody chooses another. A choice is used after a restart, stays with the camera (another camera begins with its usual modes), and is written
+into the `.wii` file (`Camera_modes`). Below the lists pyRIS says what follows: the time for a row, and at how many counts a pixel is full.
+**Only the usual modes of the lab's own cameras are meant for its recordings; no other mode was tried with a real camera yet.**
 
-| | Prime 95B, 16 bits (usual) | Prime 95B, 12 bits |
-|---|---|---|
-| Time per row | 20.56 µs | 10.42 µs (manual, not measured) |
-| Full frame, data sheet | 41 per second | 82 per second |
-| A pixel is full at | about 80,000 electrons, 65,535 counts | about 10,000 electrons, 4,095 counts |
+| Camera | What can be chosen |
+|---|---|
+| pco.edge 4.2 | fast or slow scan; correction of hot pixels |
+| pco.edge 5.5 | rolling shutter, global shutter or global reset, each with its speeds; correction of hot pixels |
+| pco.panda 4.2 | nothing: it has one mode |
+| pco.edge 4.2 bi | correction of hot pixels |
+| Hamamatsu ORCA-Flash4.0 V2, V3 and LT, Fusion, Fusion BT, Quest, Quest 2 | speed of the scan; rolling shutter or global reset; correction of defective pixels; numbers of photons (Quest) |
+| Andor Zyla 4.2 and 5.5, Neo 5.5, Sona and Marana 4.2B-11 and 4.2B-6 | speed; 16 bits, or 12 or 11 bits with low noise, a high well or a high speed; rolling shutter, global shutter (5.5) or global clear (Zyla 4.2); filters |
+| Photometrics Prime 95B, Prime BSI (Express), Kinetix, Kinetix22 | every readout of the data sheet, with its bits and its gain |
+| Thorlabs Kiralux, Quantalux | gain in dB (Kiralux); correction of hot pixels |
+| Basler acA1920-155um, FLIR BFS-U3-51S5M | 12 or 8 bits; gain in dB |
 
-Use it if the frame rate is not enough and the image is not bright. The counts of the two modes cannot be compared. The `.wid` file has the same format, with 16 bits
-for every pixel; the `.wii` file then says `Bits_per_pixel = 12`. A pco.edge 4.2 or pco.panda 4.2 has no faster mode: their full speed is with 16 bits.
-**Not yet tried with a real camera.**
+- **Fewer bits** are faster with some cameras (Prime 95B at 12 bits: 82 instead of 41 full frames per second), but a pixel is full with less light, and its counts cannot be compared with
+  those of another mode. The `.wid` file has 16 bits for every pixel in any case; the `.wii` then says `Bits_per_pixel`.
+- **Rolling shutter:** the light of each channel is on while all rows expose. The camera has to be open longer than the light, by its readout time.
+- **Global shutter:** all rows start and end together, so the light can be on for the whole exposure, and light during the readout hardly reaches the image (to a small part it does: see the
+  maker's data sheet). The exposure has to last at least as long as the readout, the next one waits for the end of the readout, and there is more noise.
+- **Global reset** (Andor: global clear): all rows start together, but end one after the other. Every row gets the same light only if it is on while all of them expose, so pyRIS refuses *Sequential*
+  and warns about LEDs that stay on.
+- **Corrections in the camera** replace pixels: the images are then no longer raw data. They are off, except for the hot pixels of the pco cameras, which stay as the camera is set.
+- **pco.edge 5.5 with Camera Link:** at full speed the cable takes only 1,920 columns as raw data. With more the camera compresses 16 to 12 bits, with a small loss. pyRIS refuses that, unless
+  the mode *all columns, compressed* is chosen.
+- **A pco.edge starts anew when its shutter is changed.** Connecting then takes about 15 seconds, once.
+- Left out: overlap of exposure and readout of the Andor cameras (it needs another kind of trigger), 8 and 12 bits of the Hamamatsu cameras, light sheet modes.
 
 ### Cameras without a trigger input
 
@@ -122,9 +139,9 @@ Only one LED, on during the whole recording: Channels, *Single channel*, choose 
 no exposure output, and it also works with small boards such as USB-6001 and USB-6009, which cannot switch LEDs with the frames. With one camera
 for several LEDs the file has the suffix of the LED, for example `ch405`.
 
-**The LEDs are at the Listener.** If the board of the Main cannot switch LEDs with the frames, the board of a Listener can: Settings, *LEDs are switched by*
-(`board.leds_by`). The exposure output of the camera and the LEDs are then connected to the Listener's board. pyRIS must be open on the Listener; if it is not,
-imaging does not start and says why. While it images, the Listener compares the light of every exposure with its channel, and the Main tells what did not fit.
+**The LEDs are at the Aux computer.** If the board of the Main cannot switch LEDs with the frames, the board of an Aux computer can: Settings, *LEDs are switched by*
+(`board.leds_by`). The exposure output of the camera and the LEDs are then connected to the Aux computer's board. pyRIS must be open on the Aux computer; if it is not,
+imaging does not start and says why. While it images, the Aux computer compares the light of every exposure with its channel, and the Main tells what did not fit.
 
 ## Brain areas
 
@@ -147,13 +164,55 @@ vessels, and moves the points with them. It takes about a second. Look whether t
 changes nothing; then mark the points by hand. The first day counts only for the setup on which it was saved.
 
 - **Regions:** 14 regions of the lab, with a diameter in mm. More sets are files in the lab's private settings,
-  `pyris/brain-map/regions_<name>.csv`.
+  `pyris/brain-map/regions_<name>.csv`. If `size_mm` is empty there, the diameter is chosen in the window.
 - **Outlines of the areas** are not part of pyRIS, because their terms (Allen Institute) do not allow it. They are in the private settings, too. Without
   them everything else works.
 - **Two cameras:** the map is drawn at the same pixels of both. The points hold for the camera on whose image they were marked.
 - **Saved with every recording** as [`_brain.json`](files.md#widefield), never for another mouse than the one of the map.
 - **Data viewer:** *Brain regions* makes them ROIs of the recording, with their traces.
 - During a recording nothing can be changed, and a search for the first day ends when one starts.
+
+## Align the channels
+
+Each camera sees the brain from its own place: shifted, a little turned, often in a mirror. *Align channels* below the images of the data viewer puts them over each other. From then on an ROI
+lies at the same place of the brain in every channel, and its traces are read there. All channels are then shown as the first one lies, also turned and out of the mirror (*View aligned*).
+
+1. pyRIS compares the blood vessels and proposes a position. If it is not sure, it says so and moves nothing.
+2. Look whether the vessels lie on each other. *Both*, *First* and *Second* (space) show one or both; each channel has its own contrast, gamma and colours. *Vessels* brings out hazy ones.
+3. By hand: drag one crossing of vessels to its place. Then hold Shift and pull a second one to its place, which turns and enlarges the image around the first. *Improve* goes from there to the best place near it.
+4. *Use* saves it in a small file beside the recording (`<stack ID>_channels.json`). The recording itself is never changed.
+
+The next recording of the same setup begins with the last alignment, because cameras hardly move. Check it all the same.
+
+**Save aligned copy** writes a second recording beside this one, for programs that know nothing of the alignment: `<stack ID>-aligned_<channel>.wid` with its `.wii`, and all channels as you see them. Aligned channels
+are laid on the first one, so their counts are averages of neighbouring pixels; others are only flipped, and no count changes. The recorded files stay as they are. The copy needs as much room on the disk.
+
+## Auto ROIs
+
+*Auto ROIs* below the images of the data viewer lays a whole template of ROIs over the brain, for example a grid.
+
+- **By the electrodes of an EEG probe:** if the 30 electrodes lie on the brain and are seen, the window chooses the ready-made template *30 EEG electrodes* and puts its ROIs on them. Another template is placed by
+  the network or as in an earlier recording, and from the electrodes only if there is neither. Under a probe both can be off by about half a mm, because the electrodes hide the vessels and the probe often
+  lies beside the midline: drag the template onto the vessel along the midline. The pattern looks the same in a mirror, so check left and right, and mirror the
+  template if needed.
+- **By the network that comes with pyRIS:** the ready-made grid over the whole cortex (818 squares) is placed when the window opens, if no electrodes are seen. The network has learned from widefield recordings of
+  the Keller lab: the dorsal cortex of the mouse, with a crystal skull or a thinned skull, and the whole window in the image. Networks trained in the same way were tested on 62 images of 13 mice that they
+  had not seen: the grid was typically 0.27 mm from where people had put it, and at most 0.65 mm where the network was sure. On four images it was not sure; then nothing is moved. With other windows, cameras or species it can be wrong, so check it on the vessel along the midline.
+- **By a network of your own:** answer a quest [Place a template](quests.md#place-a-template) and train it. Its template then comes first in the list and is placed when the window opens, if no electrodes are seen.
+- **As in an earlier recording:** without a network, or if it is not sure. If a template was used in a recording of the same animal on this computer, it is placed there again by the blood vessels, also another
+  template. An error made then is repeated, so check it. If the vessels do not fit clearly, nothing is moved. For this pyRIS keeps a mean image and the place in `data/placed_templates`. Enter the subject ID when you
+  record: without it nothing is kept or compared, because the vessels of two animals can look alike by chance.
+- **By hand:** also for a template that comes with pyRIS, or a file (*Open*). Drag it, then hold Shift and drag to turn and enlarge it around the cross. The buttons, the arrow keys, and
+  *Take back* (Backspace) are for small steps. Space hides the outlines for a moment.
+- **Another template** goes to the same place of the brain as the one before, so one is placed and all can be used. For this both need their real size and a mark for bregma or lambda, as those that come with pyRIS
+  have, except the round window.
+- **Allen areas**, one ROI for each area and side, and **Area names**, which adds the area to the name of each ROI of the other templates (`<area> L, L7 row 1`), are there if your lab has the map: `cortex_outlines.csv`
+  and `regions_grid.csv` in the folder `brain-map` of its [private settings](setups-and-devices.md#private-settings). They are not part of pyRIS, because the terms of the Allen Institute allow research and other
+  noncommercial use only. Cite the Allen Mouse Brain Common Coordinate Framework if you publish them.
+- *Use* makes ROIs of it, in place of those that were placed before. Drawn ROIs stay. Like these, the placed ones are not saved.
+- With two cameras [align the channels](#align-the-channels) first: the template is placed on the first channel.
+
+Nothing is read or searched in either window while something is recorded.
 
 ## Lost frames
 
@@ -234,8 +293,8 @@ All of these need a restart.
 - **One camera:** Settings, Cameras, *Camera 1 is on this rig*. The choices that need it disappear.
 - **Opto line on the imaging or the auxiliary board:** Settings, General, *The opto stimulation line is on*. On the auxiliary board
   pyRIS leaves the laser alone, hides its controls, and only the Stimulation page says where it is controlled.
-- **Checking the wiring:** [Test outputs](window.md#devices-and-test-outputs) also moves galvo X and galvo Y on a sine, with the amplitude and
-  frequency beside them.
+- **Checking the wiring:** [Test outputs](window.md#devices-and-test-outputs) also has a function generator for every
+  output: lights and triggers as a square wave or pulses, galvo X and galvo Y as a sine, triangle, square wave or ramp.
 
 ## Several setups in one window
 

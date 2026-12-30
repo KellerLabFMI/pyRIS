@@ -15,7 +15,7 @@ import time
 
 from . import journal
 
-WAITING, RUNNING, DONE, FAILED, UNUSED = "waiting", "running", "done", "failed", "not used"
+WAITING, RUNNING, DONE, FAILED, UNUSED, UNTESTED = "waiting", "running", "done", "failed", "not used", "untested"
 
 
 class NotUsed(Exception):
@@ -52,10 +52,13 @@ class Checklist:
             item.state = state
             journal.write("ERROR" if state == FAILED else "CHECK", f"Checklist, {name}: {state}" + (f": {text}" if text else ""))
 
-    def add_failure(self, name: str, text: str) -> None:
+    def add_failure(self, name: str, text: str, state: str = FAILED) -> None:
         item = Item(name)
-        item.text, item.state = text, FAILED
+        item.text, item.state = text, state
         self.items = self.items + [item]
+
+    def add_untested(self, names: list[str]) -> None:
+        self.add_failure("Never used before", f"pyRIS has not been used with a real one yet: {', '.join(names)}. Page Devices, Try untested devices, has a checklist", UNTESTED)
 
     @property
     def failed(self) -> list[Item]:

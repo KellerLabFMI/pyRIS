@@ -13,7 +13,8 @@ import numpy as np
 from .settings import FLAT, flat_of, radians, volts_of
 
 RANGE_V = 20.0  # the voltage is a position that goes from +10 V on to -10 V
-GREY, TUNNEL, GRATINGS, PATCH, STRIPES, SCREEN_GRATINGS, TUNNEL_2D, LFM_TUNNEL, WALL_PATCHES, NOISE = range(10)  # scene of the shader
+EYE = 4.0  # height of the eye above the floor of the endless tunnel, as in scene.py
+GREY, TUNNEL, GRATINGS, PATCH, STRIPES, SCREEN_GRATINGS, TUNNEL_2D, LFM_TUNNEL, WALL_PATCHES, NOISE, CALIBRATED = range(11)  # scene of the shader
 
 
 class Position:
@@ -72,6 +73,11 @@ class Sequence:
         if not self._left:
             self._left = [int(i) for i in self.rng.permutation(n)]
         return self._left.pop()
+
+    @property
+    def ends(self) -> float:
+        """When the next stimulus or gap begins."""
+        return self._ends
 
     @property
     def condition(self) -> dict:
@@ -141,7 +147,7 @@ class Sequence:
 def tunnel_picture(cfg: dict, position: float) -> dict:
     period = float(cfg["period"])  # the position within one period: a long way must not cost precision
     return {"scene": TUNNEL, "position": position % period,
-            "tunnel": (float(cfg["half_width"]), float(cfg["height"]), period, 0.0)}
+            "tunnel": (float(cfg["half_width"]), float(cfg["height"]), period, EYE)}
 
 
 def stripes_picture(cfg: dict, position: float) -> dict:

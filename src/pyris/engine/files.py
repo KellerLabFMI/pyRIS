@@ -3,12 +3,11 @@
 The save folder gets only the movies with their settings (.wid and .wii, .bin and .ini), and if they are chosen in Settings, Storage,
 the _acq.json with all details (storage.save_details) and the compressed copy (.h5).
 Everything else about a recording is in records_folder, in subfolders of 1000 stack IDs like the stack IDs themselves, so that it is
-found from the name of the movie. Recordings from before have these files beside the movies; the readers look there first."""
+found from the name of the movie."""
 
 from __future__ import annotations
 
 import datetime
-import json
 import os
 import re
 import shutil
@@ -18,6 +17,8 @@ import time
 from pathlib import Path
 
 from .config import check_save_folder, resolve_path
+from .endings import raw_ending
+from .framelog import ENDING
 from .stackid import PER_FOLDER, in_time
 
 
@@ -106,9 +107,11 @@ def recording_names(cfg: dict, stack_id: int, suffixes: list[str] | None = None,
     for i, suffix in enumerate(suffixes):
         own = camera_folder(cfg, cameras[i])
         stem = own / f"{base}_{suffix}"
-        out[f"wid{i}"] = stem.with_suffix(".wid")
-        out[f"wii{i}"] = stem.with_suffix(".wii")
+        nwb = cfg.get("storage", {}).get("record_nwb")  # with the settings in the file of the images
+        out[f"wid{i}"] = stem.with_suffix(".nwb" if nwb else raw_ending(cfg, ".wid"))
+        out[f"wii{i}"] = stem.with_suffix(".nwb" if nwb else ".wii")
         out[f"frames{i}"] = about / f"{base}_{suffix}_frames.csv"
+        out[f"details{i}"] = about / f"{base}_{suffix}{ENDING}"
     out["json"] = folder / f"{base}_acq.json"
     out["stim"] = about / f"{base}_stim.csv"
     out["estim"] = about / f"{base}_estim.csv"
@@ -121,7 +124,7 @@ def recording_names(cfg: dict, stack_id: int, suffixes: list[str] | None = None,
 def recordings_today(cfg: dict, stop=lambda: False) -> list[dict] | None:
     """Recordings saved today in the save folder, oldest first: from their _acq.json, or if there is none from the movies.
     Reads files: not in the thread of a window, and not during a recording. None: stop() said so in between."""
-    from .playback import find_recordings
+    from .playback import find_recordings, json_dict
     folder = resolve_path(cfg, cfg["save_folder"])
     today = datetime.date.today()
     out = {}
@@ -130,11 +133,17 @@ def recordings_today(cfg: dict, stop=lambda: False) -> list[dict] | None:
             return None
         if datetime.date.fromtimestamp(r["modified"]) == today:
             try:
-                out[r["base"]] = _from_details(json.loads(Path(r["meta"]).read_text(encoding="utf-8")), folder) if r["meta"] else \
+                out[r["base"]] = _from_details(json_dict(Path(r["meta"])), folder) if r["meta"] else \
                     _from_movies(r, cfg)
             except (OSError, ValueError):
                 continue
     return list(out.values())
+
+
+def subject_of(session: dict | None) -> str:
+    """The subject ID of a recording, from the session in its details. Files from before 2027 call it mouse_id."""
+    session = session or {}
+    return str(session.get("subject_id") or session.get("mouse_id") or "")
 
 
 def _from_details(m: dict, folder: Path) -> dict:
@@ -145,7 +154,7 @@ def _from_details(m: dict, folder: Path) -> dict:
             "duration_s": m.get("duration_s", 0), "channels": list(chans),
             "frames": min((c.get("written", 0) for c in chans.values()), default=0),
             "frames_planned": m.get("frames_per_channel", 0),
-            "mouse": (m.get("session") or {}).get("mouse_id", ""),
+            "mouse": subject_of(m.get("session")),
             "status": "Problem" if probs else "Saved" if chans else "No images", "problems": probs}
 
 
@@ -194,6 +203,54 @@ def check_folders(folders, seconds: float | None = None, meanwhile=None) -> str 
         except RuntimeError as error:
             return str(error)
     return None
+
+
+class SavedLater:
+    """The details of the finished files of a recording that goes on. They are saved by look(), which poll() calls, once their folders have answered: a
+    file server that hangs or is gone for a while must neither hold the program nor end the recording. What is left is saved after the recording."""
+    AGAIN_S = 10.0
+
+    def __init__(self, save, say):
+        """save(part); say(text): once for each time that it does not work."""
+        self.save, self.say = save, say
+        self._waiting: list[tuple] = []  # (part, folders)
+        self._answer: list = []  # of the thread that asks: what is wrong, or ""
+        self._asked = self._told = False
+        self._not_before = 0.0
+
+    def add(self, part: dict, folders) -> None:
+        self._waiting.append((part, tuple(folders)))
+
+    def look(self) -> None:
+        if self._asked and not self._answer or not self._waiting:
+            return
+        part, folders = self._waiting[0]
+        if not self._asked:
+            if time.monotonic() >= self._not_before:
+                self._asked = True
+                threading.Thread(target=self._ask, args=(folders,), name="folder of the details", daemon=True).start()
+            return
+        self._asked, problem = False, self._answer.pop()
+        if not problem:
+            try:
+                self.save(part)
+            except Exception as error:
+                problem = str(error) or type(error).__name__
+        self._waiting.pop(0)
+        if not problem:
+            self._told = False
+            return
+        self._waiting.append((part, folders))  # it must not keep the others from being saved
+        self._not_before = time.monotonic() + self.AGAIN_S
+        if not self._told:
+            self._told = True
+            self.say(f"The details of {part['names']['base']} cannot be saved now: {problem} The images are not affected, and the recording goes on. It is tried again.")
+
+    def _ask(self, folders) -> None:
+        try:
+            self._answer.append(check_folders(folders) or "")
+        except Exception as error:
+            self._answer.append(str(error) or type(error).__name__)
 
 
 class DriveSpace:

@@ -1,6 +1,7 @@
 """Files of other microscopes and NWB in the data viewer. All are made up here: tifffile writes TIFF, h5py Imaris and NWB, _czi() a small Zeiss file. A Nikon file
 cannot be written, so nd2 has a stand-in that says what the real package says."""
 
+import json
 import pickle
 import struct
 import subprocess
@@ -331,6 +332,232 @@ def _letters(attrs, **values):
         attrs[key] = np.array(list(str(value).encode()), np.uint8).view("S1")
 
 
+def _codes(text: str, dtype=np.uint16) -> np.ndarray:
+    return np.array([*text.encode("utf-16-le")[::2], 0], np.uint16) if dtype == np.uint16 else np.frombuffer(text.encode() + b"\0", np.uint8)
+
+
+def _mesc_unit(f, name: str, images, role: int, step: float, offsets=(-786.0, -1170.0), **more):
+    """images [channel, image, line, pixel]"""
+    g = f.create_group(name)
+    g.attrs.update({"XAxisConversionConversionLinearScale": 0.5, "XAxisConversionUnitName": _codes("µm"), "YAxisConversionConversionLinearScale": 0.25,
+                    "YAxisConversionUnitName": _codes("µm", np.uint8), "ZAxisConversionConversionLinearScale": step, "ZAxisGeomRole": role,
+                    "ZAxisConversionUnitName": _codes("µm" if role else "ms"), **more})
+    for c, some in enumerate(images):
+        g.create_dataset(f"Channel_{c}", data=some, chunks=(1, *some.shape[1:]), compression="gzip")
+        g.attrs[f"Channel_{c}_Name"] = _codes(("UG", "UR")[c])
+        if offsets:
+            g.attrs.update({f"Channel_{c}_Conversion_ConversionLinearOffset": offsets[c], f"Channel_{c}_Conversion_ConversionLinearScale": 1.0})
+    return g
+
+
+def test_femtonics(tmp_path):
+    films = np.random.default_rng(2).integers(0, 65536, (2, 9, 12, 16), np.uint16)
+    films[0, 0, 0, :2] = 0, 65535
+    with h5py.File(tmp_path / "a.mesc", "w") as f:
+        g = _mesc_unit(f, "MSession_0/MUnit_2", films, 0, 32.0, Comment=_codes("before\nmore"))
+        times = np.arange(1, 11) * 1_600_000
+        times[4:] += 16_000_000  # ten images long
+        g.create_group("Curve_0")["CurveDataYRawData"] = times
+        g["Curve_0"].attrs["Comment"] = _codes("INPUT;TIMESTAMP")
+        _mesc_unit(f, "MSession_0/MUnit_10", films[:1, :6], 3, 2.0, offsets=None)
+        f.create_group("MSession_0/MUnit_3")  # broken off
+    movies = formats.movies_of(tmp_path / "a.mesc")
+    assert movies[0].layer_names == ["MUnit_2 before", "MUnit_10"] and [m.suffix for m in movies] == ["UG", "UR"]
+    for movie, some, dark in zip(movies, films, (786, 1170)):
+        assert movie.dtype == np.int16 and movie.factor == 0.5
+        assert np.array_equal(np.stack([movie.frame(i) for i in range(movie.n)]), np.round((some[:, ::-1].astype(float) - dark) / 2))  # MESc has its first line at the bottom
+    assert movies[0].fps == pytest.approx(31.25) and movies[0].info["pyris.scan.um_per_px"] == "0.5 0.25" and layout_of(movies[0]) is None
+    assert any("after image 4: later images were taken up to 0.32 s later" in note for note in movies[0].notes)
+    stack, = formats.movies_of(tmp_path / "a.mesc", 1)
+    _same(stack, films[0, :6, ::-1])
+    layout = layout_of(stack)
+    assert (len(layout.z_um), layout.step_um, layout.stacks) == (6, 2.0, 1) and layout.z_um[-1] == -10 and stack.fps is None
+
+
+def test_femtonics_upside_down(tmp_path):
+    """As in files of MESc 1.0 and 3.3."""
+    films = np.random.default_rng(2).integers(0, 65536, (1, 5, 12, 16), np.uint16)
+    films[0, 0, 0, :2] = 0, 65535
+    with h5py.File(tmp_path / "a.mesc", "w") as f:
+        g = _mesc_unit(f, "MSession_0/MUnit_0", films, 0, 32.0)
+        g.attrs.update({"Channel_0_Conversion_ConversionLinearOffset": 65535.0, "Channel_0_Conversion_ConversionLinearScale": -1.0})
+    movie, = formats.movies_of(tmp_path / "a.mesc")
+    _same(movie, 65535 - films[0, :, ::-1])
+    assert movie.dtype == np.uint16 and not movie.notes
+
+
+def _new_mesc(f, number: int, method: int, images, **more):
+    """As MESc 4.5 and later write it: text in JSON, no roles of the axes."""
+    g = f.create_group(f"MSession_0/MUnit_{number}")
+    g.attrs.update({"MethodType": method, "ImageRole": 0, "TStepInMs": 0.5, "MeasurementDatePosix": 1_700_000_000 + 10 * number, "MeasurementDateNanoSecs": 500_000_000, **more})
+    if images is not None:
+        g.create_dataset("Channel_0", data=images)
+        g.attrs["Channel_0_Name"] = "UG"
+    return g
+
+
+def _curve(unit, number: int, name: str, y, **more):
+    g = unit.create_group(f"Curve_{number}")
+    g["CurveDataYRawData"] = y
+    g.attrs.update({"Name": name, "CurveDataXType": 1, "CurveDataXRawX0": 0.0, "CurveDataXRawDelta": 1.0, "CurveDataXConversionUnitName": "ms",
+                    "CurveDataYConversionUnitName": "V", "CurveDataYConversionConversionLinearScale": 0.5, "CurveDataYConversionConversionLinearOffset": 1.0, **more})
+    return g
+
+
+VIEW = json.dumps({"viewports": [{"width": 8.0, "height": 3.0, "geomTransTransl": [0, 0, 0], "geomTransRot": [0, 0, 0, 1]}]})
+
+
+def test_femtonics_every_kind_of_scan(tmp_path):
+    pattern = json.dumps({"scanPatterns": {"patterns": [{}, {"pixelSizeX": 3, "pixelSizeY": 2}]}})
+    lines, tiles, films, volume = _images(40, 24), _images(5, 8, 24), _images(6, 12, 16), _images(7, 3, 12, 16)
+    with h5py.File(tmp_path / "a.mesc", "w") as f:
+        _new_mesc(f, 0, 1, films[:1], ImageRole=1, ReferenceViewportJSON=VIEW)
+        _new_mesc(f, 1, 6, lines[None], MultiROIProtocolJSON=json.dumps({"scanPatterns": {"patterns": [{"pixelSize": 0.7}]}}), T0InMs=2.0)
+        _new_mesc(f, 2, 8, tiles, MultiROIProtocolJSON=pattern)
+        _new_mesc(f, 3, 1, films, ReferenceViewportJSON=VIEW, YAxisInvertedDisplay=1, XAxisInvertedDisplay=1)
+        _new_mesc(f, 4, 2, films, ReferenceViewportJSON=VIEW, MinZ=-10.0, MaxZ=0.0, ScanningDirection="topToBottom", Empty=h5py.Empty("f"))
+        _new_mesc(f, 5, 3, volume, ReferenceViewportJSON=VIEW, MinZ=0.0, MaxZ=8.0, Comment="four axes")
+        _new_mesc(f, 6, 3, volume.reshape(-1, 12, 16), Slices=3, MinZ=0.0, MaxZ=8.0, Comment="three axes")
+        _new_mesc(f, 7, 12, volume.reshape(-1, 12, 16), LogicalDimSizes=[16, 12, 3, 7])
+        _new_mesc(f, 8, 11, volume.reshape(-1, 12, 16))
+        _new_mesc(f, 9, 5, lines[:, :3])
+        _new_mesc(f, 10, 1, np.zeros((2, 2, 2, 12, 16), np.uint16))
+    of = {name: k for k, name in enumerate(formats.movies_of(tmp_path / "a.mesc")[0].layer_names)}
+    assert list(of) == ["MUnit_1 lines", "MUnit_2 chessboard", "MUnit_3", "MUnit_4", *(f"MUnit_5 volume four axes, depth {d} of 3" for d in (1, 2, 3)),
+                        *(f"MUnit_6 volume three axes, depth {d} of 3" for d in (1, 2, 3)), *(f"MUnit_7 snake, depth {d} of 3" for d in (1, 2, 3)), "MUnit_8 cubes",
+                        "MUnit_9 points", "MUnit_0 reference"]
+
+    def movie(name):
+        return formats.movies_of(tmp_path / "a.mesc", of[name])[0]
+    line = movie("MUnit_1 lines")
+    _same(line, np.repeat(lines[:, None], 16, 1))
+    assert line.fps == pytest.approx(2000) and line.first_s == pytest.approx(10.502) and line.info["pyris.scan.um_per_px"] == "0.7 0.7"
+    assert "16 pixels high" in line.notes[0] and "MUnit_10" in line.notes[-1]
+    board = movie("MUnit_2 chessboard")
+    _same(board, tiles)
+    assert board.info["pyris.scan.um_per_px"] == "3 2"
+    _same(movie("MUnit_3"), films[:, :, ::-1])
+    assert movie("MUnit_3").info["pyris.scan.um_per_px"] == "0.5 0.25" and movie("MUnit_3").fps == pytest.approx(2000)
+    stack = movie("MUnit_4")
+    _same(stack, films[:, ::-1])
+    assert layout_of(stack).z_um[-1] == pytest.approx(10) and stack.fps is None
+    for kind in ("MUnit_5 volume four axes", "MUnit_6 volume three axes"):
+        for d in range(3):
+            _same(movie(f"{kind}, depth {d + 1} of 3"), volume[:, d, ::-1])
+    _same(movie("MUnit_7 snake, depth 2 of 3"), volume[:, 1])
+    assert movie("MUnit_8 cubes").n == 21 and "how many depths" in movie("MUnit_8 cubes").notes[0]
+    _same(movie("MUnit_9 points"), np.repeat(lines[:, None, :3], 16, 1))
+    _same(movie("MUnit_0 reference"), films[:1, ::-1])
+
+
+def test_femtonics_signals(tmp_path):
+    with h5py.File(tmp_path / "a.mesc", "w") as f:
+        _curve(_new_mesc(f, 0, 1, _images(4, 12, 16)), 0, "Analog 1", np.arange(20, dtype=np.int16))
+        g = _new_mesc(f, 1, 1, _images(4, 12, 16))
+        _curve(g, 0, "UG", np.arange(5), Comment="INPUT;TIMESTAMP")
+        _curve(g, 1, "Analog 1", np.arange(1000, dtype=np.float32))
+        held = _curve(g, 2, "Trigger", np.array([0, 4, 0], np.uint8), CurveDataYType=2)
+        held["CurveDataYIdxNextSample"] = np.array([5000, 5001, 9000])
+        given = _curve(g, 3, "Velocity", np.array([2.0, 4.0]), CurveDataXType=0)
+        given["CurveDataXRawData"] = np.array([10.0, 30.0])
+        _curve(g, 4, "Spectrum", np.arange(5), CurveDataXConversionUnitName="nm")
+    movie, = formats.movies_of(tmp_path / "a.mesc", 1)
+    found = everything("a.mesc", [tmp_path], zero=movie.first_s, seconds=1.0)
+    assert found.problems == ["MUnit_1 Spectrum cannot be shown: it is not a signal over time"]
+    steady, trigger, velocity, before = found.sources
+    assert {s.words for s in found.sources} == {"The times are those in the file"}
+    assert [s.kind for s in found.sources] == ["MUnit_1 Analog 1", "MUnit_1 Trigger", "MUnit_1 Velocity", "MUnit_0 Analog 1"]
+    assert steady.time(100) == pytest.approx(0.1) and np.allclose(steady.data()[2:4] * steady.per_bit, [[2.0], [2.5]]) and steady.channels == [("MUnit_1 Analog 1", "V")]
+    assert np.allclose(trigger.data()[:, 0], [1, 1, 3, 1, 1]) and np.allclose([trigger.time(k) for k in range(5)], [0, 4.999, 5, 5.001, 8.999])
+    assert np.allclose([velocity.time(0), velocity.time(1)], [0.01, 0.03]) and before.time(0) == pytest.approx(-10)
+
+
+def test_femtonics_with_signals_only(tmp_path):
+    with h5py.File(tmp_path / "a.mesc", "w") as f:
+        _curve(_new_mesc(f, 0, 4, None), 0, "Patch", np.arange(20, dtype=np.float32))
+    assert formats.movies_of(tmp_path / "a.mesc") == []
+    source, = everything("a.mesc", [tmp_path]).sources
+    assert source.samples == 20
+
+
+def _save_mes(path, variables: dict, kind: str):
+    """As MATLAB of version 5 writes it, or 7.3: there each field of several entries is a list of references, and texts are numbers."""
+    if kind != "7.3":
+        from scipy.io import savemat
+        return savemat(path, variables, do_compression=kind == "packed")
+    with h5py.File(path, "w", userblock_size=512) as f:
+        def put(where, name, value):
+            if isinstance(value, dict):
+                g = where.create_group(name)
+                for k, v in value.items():
+                    put(g, k, v)
+            elif isinstance(value, str):
+                where.create_dataset(name, data=np.array([[ord(c)] for c in value], np.uint16)).attrs["MATLAB_class"] = np.bytes_("char")
+            else:
+                where.create_dataset(name, data=np.atleast_2d(np.asarray(value)).T)
+        for name, value in variables.items():
+            if not isinstance(value, list):
+                put(f, name, value)
+                continue
+            for key in value[0]:
+                for k, entry in enumerate(value):
+                    put(f.require_group("#refs#"), f"{name}_{key}_{k}", entry[key])
+                f.require_group(name).create_dataset(key, data=np.array([[f[f"#refs#/{name}_{key}_{k}"].ref] for k in range(len(value))], h5py.ref_dtype), dtype=h5py.ref_dtype)
+    with open(path, "r+b") as f:
+        f.write(b"MATLAB 7.3 MAT-file, Platform: PCWIN64".ljust(126) + b"\x00\x02")
+
+
+@pytest.mark.parametrize("kind", ("plain", "packed", "7.3"))
+def test_femtonics_mes(tmp_path, kind):
+    """The format before .mesc: a z series with two channels, a time series folded into one image, a line scan, and one that is not whole."""
+    stack, films, lines = _images(2, 5, 12, 16), _images(6, 12, 16), _images(40, 24)
+    um = {"WidthStep": 0.5, "WidthUnit": "um", "HeightStep": 0.25, "HeightUnit": "um", "HeightDirection": "normal", "Comment": ""}
+    out = {}
+
+    def entry(name, image, **more):
+        out[name] = image.T  # pixels of a line first
+        return {"Type": "XY", "Context": "Zstack", "Channel": "UG", "IMAGE": name, "Zlevel": 0.0, **um, **more}
+    out["DF0002"] = [entry(f"IF0002_{2 * z + c + 1:04}", stack[c, z], Channel=("UG", "UR")[c], Zlevel=-100.0 + 2 * z) for z in range(5) for c in range(2)]
+    before = np.full((3, 16), 9, np.uint16)
+    folded = {"firstFramePos": 4.0, "numFrameLines": 12.0, "numFrames": 6.0, "frameTimeLength": 40.0}
+    out["DF0010"] = [entry("IF0010_0001", np.concatenate([before, films.reshape(-1, 16), before]), Type="FF", Context="Measure", FoldedFrameInfo=folded, HeightUnit="ms")]
+    out["DF0011"] = [entry("IF0011_0001", lines, Type="Line2", Context="Measure", HeightStep=2.0, HeightUnit="ms")]
+    out["DF0012"] = [entry("IF0012_0001", films[0], Context="Photo", HeightDirection="reverse")]
+    out["DF0013"] = [entry("IF0013_0001", films[0], Type="FF", FoldedFrameInfo={**folded, "numFrames": 0.0})]
+    path = tmp_path / "a.mes"
+    _save_mes(path, out, kind)
+    green, red = formats.movies_of(path)
+    assert green.layer_names == ["DF0002 Zstack", "DF0010 Measure", "DF0011 Measure lines", "DF0012 Photo"] and (green.suffix, red.suffix) == ("UG", "UR")
+    for movie, images in ((green, stack[0]), (red, stack[1])):
+        _same(movie, images[:, ::-1])
+    assert layout_of(green).z_um[-1] == pytest.approx(-8) and green.info["pyris.scan.um_per_px"] == "0.5 0.25" and "DF0013" in green.notes[-1]
+    film, = formats.movies_of(path, 1)
+    _same(film, films[:, ::-1])
+    assert film.fps == pytest.approx(25) and film.layout is None
+    line, = formats.movies_of(path, 2)
+    _same(line, np.repeat(lines[:, None], 16, 1))
+    assert line.fps == pytest.approx(500) and "16 pixels high" in line.notes[0]
+    _same(formats.movies_of(path, 3)[0], films[:1])
+
+
+def test_a_mes_file_that_is_cut_off_or_none(tmp_path):
+    path = tmp_path / "a.mes"
+    entry = {"Type": "XY", "Context": "Photo", "Channel": "UG", "Zlevel": 0.0}
+    _save_mes(path, {"DF0001": [{**entry, "IMAGE": "IF0001_0001"}], "IF0001_0001": _images(12, 16).T, "DF0002": [{**entry, "IMAGE": "IF0002_0001"}], "IF0002_0001": _images(12, 16).T}, "plain")
+    path.write_bytes(path.read_bytes()[:-50])
+    assert formats.movies_of(path)[0].layer_names == ["DF0001 Photo"]
+    path.write_bytes(b"something else" * 20)
+    with pytest.raises(ValueError, match="not a file of MES"):
+        formats.movies_of(path)
+
+
+def test_other_hdf5_is_not_femtonics(tmp_path):
+    with h5py.File(tmp_path / "a.mesc", "w") as f:
+        f["x"] = 1
+    with pytest.raises(ValueError, match="is not a file of MESc"):
+        formats.movies_of(tmp_path / "a.mesc")
+
+
 def test_imaris(tmp_path):
     images = _images(2, 3, 6, 12, 16)  # time, channel, depth
     with h5py.File(tmp_path / "a.ims", "w") as f:
@@ -463,7 +690,7 @@ def test_listed_in_any_folder_and_not_on_a_setup(tmp_path):
 def test_the_program_starts_without_them():
     """The packages are loaded with the first file that needs them, and nd2 is used without the large ones that it asks for."""
     code = ("import sys, pyris.engine.playback, pyris.engine.viewer, pyris.engine.recorded\n"
-            "names = 'czifile nd2 liffile oiffile tifffile imagecodecs h5py'.split()\n"
+            "names = 'czifile nd2 liffile oiffile ptufile sdtfile tifffile imagecodecs h5py'.split()\n"
             "assert not (there := [n for n in names if n in sys.modules]), there\n"
             "import pyris.engine.formats.nikon, pyris.engine.formats.bruker, pyris.engine.formats.zeiss, pyris.engine.formats.leica, pyris.engine.formats.olympus\n"
             "assert not (there := [n for n in ('dask', 'ome_types', 'pydantic', 'PIL', 'matplotlib') if n in sys.modules]), there\n")

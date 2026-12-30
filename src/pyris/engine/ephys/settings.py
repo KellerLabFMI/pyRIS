@@ -1,14 +1,18 @@
-"""Defaults of a setup with the ePhys engine, each with its explanation, and what makes settings unusable."""
+"""Defaults of a setup with the ephys engine, each with its explanation, and what makes settings unusable."""
 
 from __future__ import annotations
 
 import copy
+import ipaddress
 import math
 import re
 
 from .. import manipulator
 from . import amplifier
 from ..auxrec.settings import LONGEST_S
+from ..endings import raw_ending
+from ..person.settings import PERSON_STIMULI
+from ..person.settings import check as check_stimuli
 from ..triggers.share import SHARE
 from .around import AROUND
 
@@ -22,6 +26,8 @@ EPHYS: dict = {
     "save_folder": "data",
     "save_folders": {},  # of a kind of source (patch, eeg, lfp, tetrode) with a folder of its own, see files.raw_folder
     "file_prefix": "S1-T",
+    "raw_ending": "",  # of the names of the raw files, for example raw. Empty: the usual one, .dat. See engine/endings.py
+    "nwb": False,  # after each recording all its files in one .nwb file too, see engine/nwb.py. Setups made in the start window have it
     "records_folder": "data/records",  # events, spikes and all settings of a recording; the save folder gets the raw data
     "min_free_disk_gb": 5,  # less is an error message; the recording is made all the same
     # trigger: another program starts the recordings (two-photon, widefield): "pyRIS start trigger in" and its stack ID.
@@ -35,7 +41,7 @@ EPHYS: dict = {
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
     "hardware": {"patch": "simulated",  # ni | simulated
                  "amplifier": "none",  # one that tells its settings: none | simulated | multiclamp-700b. none: they are entered by hand
-                 "manipulator": "none"},  # of the pipette or the electrodes: none | simulated | mini-25-sm5
+                 "manipulator": "none"},  # of the pipette or the electrodes: none | simulated | a device of this kind, as mini-25-sm5
     "file_ending": "patch",  # S1-T350012_patch.dat
     "patch": {
         "device": "Dev1",
@@ -139,8 +145,10 @@ EPHYS: dict = {
 
 
 # ------------------------------------------------------------------ electrodes: a board with headstages instead of a cell
-# Of the inputs of such a board: an electrode, the same one unfiltered, the LFP band that some probes give beside it, an analog input
-UNITS = {"amp": "uV", "dc": "mV", "lfp": "uV", "adc": "V"}
+# Of the inputs of such a board: an electrode, the same one unfiltered, the LFP band that some probes give beside it, an analog input. Only of a SpikeGadgets
+# unit: a digital line that is recorded as a channel, and the motion sensors of its headstage
+UNITS = {"amp": "uV", "dc": "mV", "lfp": "uV", "adc": "V", "line": "0/1", "acc": "g", "gyro": "deg/s", "mag": "steps", "eeg": "uV", "aux": None}  # None: any
+OF_PERSON = ("eeg", "aux")  # inputs of an amplifier for human EEG: an electrode on the scalp, and whatever else it sends
 
 
 def _electrode_channels(headstage: str, count: int) -> list[dict]:
@@ -148,8 +156,13 @@ def _electrode_channels(headstage: str, count: int) -> list[dict]:
 
 
 ANALOG_INPUTS = [{"name": f"ADC{k}", "input": f"ADC{k}", "units": UNITS["adc"]} for k in range(1, 9)]
-SAME = ("save_folder", "save_folders", "file_prefix", "records_folder", "min_free_disk_gb", "started_by", "stack_id_folder", "test_stack_id_folder",
+SAME = ("save_folder", "save_folders", "file_prefix", "raw_ending", "nwb", "records_folder", "min_free_disk_gb", "started_by", "stack_id_folder", "test_stack_id_folder",
         "stack_id_first", "current_stack_id_file", "traces", "rig", "recorder", "storage", "manipulator", "session_info", "simulation")
+BLACKROCK = {"NSP": "Gemini NSP", "LEGACY_NSP": "Cerebus or NeuroPort (NSP)", "HUB1": "Gemini Hub 1", "HUB2": "Gemini Hub 2", "HUB3": "Gemini Hub 3",
+             "NPLAY": "nPlay (a file that is played)"}
+ONIX_HEADSTAGES = {"headstage-64": 2}  # number that its hub says
+ONIX_VOLTS = 3.3, 10.8  # at the port: what the search of the maker can come to
+ONIX_RANGES = {10.0: 0, 5.0: 2, 2.5: 1}  # of the analog inputs, V: their number
 
 ELECTRODES: dict = {
     **{k: copy.deepcopy(EPHYS[k]) for k in SAME},
@@ -158,9 +171,11 @@ ELECTRODES: dict = {
                 "band_hz": [0.0, 0.0],  # the electrodes are drawn from and to this frequency. 0: no limit
                 "impedance_limit_kohm": 0,  # the names of the electrodes with a lower impedance are green in the table of the impedances. 0: no limit
                 "negative_up": False},
-    "hardware": {"electrodes": "simulated",  # openephys | xdaq | neuropixels_pxi | neuropixels_onebox | neuropixels_xdaq | simulated
+    "hardware": {"electrodes": "simulated",  # openephys | xdaq | neuropixels_pxi | neuropixels_onebox | neuropixels_xdaq | spikegadgets | spikegadgets_usb |
+                 # intan_rhx | blackrock | onix | brain_flow | lsl | brainvision_rda | simulated
                  "lines": "none",  # none | ni | simulated; only opened if one of the lines below is entered
-                 "manipulator": "none"},
+                 "manipulator": "none",
+                 "person_screen": "none", "person_sound": "none"},  # stimuli for a participant: engine/person/
     "file_ending": "LFP",  # S1-T350012_LFP.dat, see RECORDED
     "electrodes": {
         "sample_rate_hz": 30000.0,
@@ -186,12 +201,61 @@ ELECTRODES: dict = {
         "blue_site": 0,  # Opto: the site from 1 to 14 at which the light of this colour comes out. 0: none
         "red_site": 0,
     },
+    # Only for a Main Control Unit of SpikeGadgets: drivers/electrodes/spikegadgets.py
+    "spikegadgets": {
+        "address": "192.168.0.254",  # of the unit in the network, as it is delivered
+        "adc_bit_v": None,  # volts for 1 at the analog inputs of the Environmental Control Unit. null: not measured yet, they are then not recorded
+        "stimulate": False,  # may the headstage give current? Nobody has tried it with pyRIS: first into a resistor, on an oscilloscope
+    },
+    # Only for a controller of Intan: drivers/electrodes/intan_rhx.py. As they are shown in RHX, under Network, Remote TCP Control
+    "intan": {"address": "127.0.0.1", "command_port": 5000, "data_port": 5001},
+    # Only for an instrument of Blackrock: drivers/electrodes/blackrock.py
+    "blackrock": {
+        "device": "NSP",  # LEGACY_NSP (Cerebus, NeuroPort) | NSP (Gemini) | HUB1 | HUB2 | HUB3 | NPLAY
+        "filtered": False,  # at 30 kHz: the signal behind the filter that is set in the instrument, instead of the raw one
+    },
+    # Only for ONIX of Open Ephys: drivers/electrodes/onix.py
+    "onix": {
+        "port": "A",
+        "headstage": "",  # headstage-64. Empty: not entered, the port then gets no voltage, because the wrong one breaks a headstage
+        "volts": None,  # at the port. null: pyRIS finds what this cable needs, as the maker's software does
+        "analog_range_v": 10.0,  # of the analog inputs, from - to +: 10, 5 or 2.5
+    },
+    # Only for an amplifier for human EEG: which electrodes the board measures against. Only written into the files. Empty: not entered
+    "person_stimuli": copy.deepcopy(PERSON_STIMULI),  # what a person sees and hears: engine/person/settings.py
+    "person": {
+        "reference": "",  # for example A1, or linked earlobes
+        "ground": "",
+        "markers": "",  # name of a marker stream of the Lab Streaming Layer that is recorded too, * for all that there are when listening starts. Empty: none
+    },
+    # Only for an amplifier that is reached with BrainFlow: drivers/electrodes/brain_flow.py
+    "brainflow": {
+        "board": "",  # its name in BrainFlow, for example CYTON_BOARD
+        "serial_port": "",  # COM3
+        "mac_address": "",  # of a Bluetooth amplifier. Empty: the first one that is found
+        "ip_address": "",
+        "ip_port": 0,  # 0: not used
+        "serial_number": "",
+        "other_info": "",
+        "rate_hz": 0,  # samples per second, if a command has changed it. 0: what BrainFlow says
+        "timeout_s": 15,  # it is looked for so long
+        "commands": "",  # sent before it starts, with spaces between them, as the maker describes them: /2 lets a Cyton send its analog inputs
+    },
+    # Only for a stream of the Lab Streaming Layer: drivers/electrodes/lsl.py
+    "lsl": {
+        "stream": "",  # its name. Empty: the only one of type EEG
+        "source_id": "",  # only needed if several have the same name
+        "unit": "",  # of the electrodes, if the stream does not say it: uV | mV | V. Empty: uV
+    },
+    # Only for BrainVision Recorder: drivers/electrodes/brainvision_rda.py
+    "brainvision": {"address": "127.0.0.1", "port": 51244},
     # Taken off the electrodes for the detectors and the display, never in the file. Empty: nothing, they are as the headstage gives them, against its
     # own reference input; all: the mean of all electrodes; or the mean of some, names with commas between them
     "reference": "",
     # In the order in which they are in the file. input: headstage, dash, number of the electrode (A1-7), with dc at its end for the
-    # unfiltered signal of a headstage for stimulation (1-7dc), or ADC1 to ADC8 for the analog inputs of the board. P1-7 is channel 7 of a Neuropixels
-    # probe, P1-7lfp its LFP band.
+    # unfiltered signal of a headstage for stimulation (1-7dc), or ADC1 to ADC8 (some boards: ADC16) for the analog inputs of the board. P1-7 is channel 7 of a Neuropixels
+    # probe, P1-7lfp its LFP band. H1-7 is electrode 7 at a SpikeGadgets unit, DIN9 to DIN32 are digital inputs of its Environmental Control Unit, and ACCX, GYROX,
+    # MAGX (Y, Z) the motion sensors of its headstage.
     "channels": [*_electrode_channels("A1", 32), *ANALOG_INPUTS],
     "trigger": {"channel": "TTL1",  # name of a channel; TTL1 to TTL16: digital input of the board; empty: lines.start_in
                 "threshold": 2.0},
@@ -215,13 +279,24 @@ ELECTRODES: dict = {
     "stim": {"added": ["dbs"], "use": [], "dbs": {"sites": []}, "transcranial": {"sites": []}},  # modules of the page Stimulation: shown, used by the
     # experiment, their sites
     "stim_lines": {},  # these modules have none
+    # Tetrodes that somebody moves by turning screws by hand: drive.py. How far each was turned is kept for each mouse
+    "tetrode_drive": {"on": False,
+                      "tetrodes": None,  # how many, and the way of one turn: offered when the log of a mouse begins. null: not known
+                      "um_per_turn": None},
+    "mouse_folder": "",  # on the server, with the log of each mouse. Empty: that of the program around this page, or only on this computer
+    "mouse_folder_local": "data/mice_ephys",  # written first, then copied to mouse_folder
+    "mouse_folder_keep_days": 30,  # what was not used for so long is deleted here, if it is in mouse_folder
+    "test_mouse_folder": "data/mice_test_ephys",  # simulated devices
     "event_detectors": [],
     "closed_loop": {"on": False, "latency_ms": LATENCY_MS, "rules": []},
 }
 
+LSL_UNITS = {"": 1.0, "uV": 1.0, "mV": 1e3, "V": 1e6}  # microvolts for 1
+
 RECORDED = ("EEG", "LFP", "tetrode")  # file_ending of electrodes, as the window offers it. Only names and folders differ, never the samples
 
-INPUT = re.compile(r"(?:(?P<headstage>[A-Za-z]?\d+)-(?P<number>\d+)(?P<band>dc|lfp)?|ADC(?P<adc>[1-8]))", re.IGNORECASE)
+INPUT = re.compile(r"(?:(?P<headstage>[A-Za-z]?\d+)-(?P<number>\d+)(?P<band>dc|lfp)?|ADC(?P<adc>1[0-6]|[1-9])|"
+                   r"DIN(?P<line>9|[12]\d|3[0-2])|(?P<sensor>ACC|GYRO|MAG)(?P<axis>[XYZ])|(?P<person>EEG|AUX)(?P<of>[1-9]\d{0,3}))", re.IGNORECASE)
 TTL = re.compile(r"TTL([1-9]|1[0-6])")
 LINE = re.compile(r"[\w ]+/port\d+/line\d+", re.IGNORECASE)
 
@@ -237,16 +312,32 @@ def board(cfg: dict) -> dict:
 
 
 def input_of(channel: dict) -> tuple[str, str, int]:
-    """(amp | dc | lfp | adc, headstage, number from 1)"""
+    """(what it is, as in UNITS; headstage; number from 1)"""
     m = INPUT.fullmatch(str(channel.get("input") or "").strip())
     if m is None:
         raise ValueError(f"Channel {channel.get('name')}: {channel.get('input')!r} is no input. For example A1-7 for electrode 7 of headstage A1, "
                          "or ADC1.")
     if m["adc"]:
         return "adc", "", int(m["adc"])
+    if m["line"]:
+        return "line", "", int(m["line"])
+    if m["person"]:
+        return m["person"].lower(), "", int(m["of"])
+    if m["sensor"]:
+        return m["sensor"].lower(), "", "XYZ".index(m["axis"].upper()) + 1
     if int(m["number"]) < 1:
         raise ValueError(f"Channel {channel.get('name')}: electrodes are counted from 1.")
     return (m["band"] or "amp").lower(), m["headstage"].upper(), int(m["number"])
+
+
+def of_person(cfg: dict) -> bool:
+    """Is this human EEG? Its samples are then floating point numbers, as such an amplifier gives them, and it says events in words."""
+    return kind(cfg) == "electrodes" and any(input_of(c)[0] in OF_PERSON for c in cfg["channels"])
+
+
+def sample_type(cfg: dict) -> str:
+    """Of the raw data. Amplifiers for people measure with 24 bits, which 16 would cut."""
+    return "float32" if of_person(cfg) else "int16"
 
 
 def uses_lines(cfg: dict) -> bool:
@@ -256,7 +347,16 @@ def uses_lines(cfg: dict) -> bool:
 
 def electrodes(cfg: dict) -> list[str]:
     """Names of the channels that are electrodes."""
-    return [c["name"] for c in cfg["channels"] if input_of(c)[0] == "amp"] if kind(cfg) == "electrodes" else []
+    return [c["name"] for c in cfg["channels"] if input_of(c)[0] in ("amp", "eeg")] if kind(cfg) == "electrodes" else []
+
+
+MOST_TETRODES = 128
+
+
+def tetrodes(cfg: dict) -> list[list[str]]:
+    """The electrodes by fours, in the order of the channels."""
+    names = electrodes(cfg)
+    return [names[i:i + 4] for i in range(0, len(names) - 3, 4)]
 
 
 REFERENCES = {"": "Headstage reference (as recorded)", "all": "Mean of all electrodes", "some": "Mean of these"}  # to choose from, live and later
@@ -347,8 +447,11 @@ def check(cfg: dict) -> None:
             number(ch.get("gain"), f"The gain of channel {name}", 0, above=True)
             if ch.get("per_volt") is not None and number(ch["per_volt"], f"Units per volt of channel {name}") == 0:
                 raise ValueError(f"Units per volt of channel {name} cannot be 0.")
-        elif ch.get("units") != UNITS[input_of(ch)[0]]:
-            raise ValueError(f"Channel {name}: the units of the input {ch['input']} are {UNITS[input_of(ch)[0]]}.")
+        elif (units := UNITS[input_of(ch)[0]]) is None:
+            if not str(ch.get("units") or "").strip():
+                raise ValueError(f"Channel {name}: enter its units, for example uV or V.")
+        elif ch.get("units") != units:
+            raise ValueError(f"Channel {name}: the units of the input {ch['input']} are {units}.")
     trigger = cfg["trigger"]["channel"]
     if cfg["started_by"] == "trigger" and trigger not in names and (cell or trigger and not TTL.fullmatch(trigger)):
         raise ValueError(f"The trigger channel {trigger} is not one of the channels.")
@@ -360,6 +463,7 @@ def check(cfg: dict) -> None:
     number(cfg["storage"]["max_file_min"], "The longest file in min", 0)
     if not re.fullmatch(r"\w+", str(cfg["file_ending"])):
         raise ValueError("The ending of the files can only have letters and digits.")
+    raw_ending(cfg, ".dat")
     number(p["sample_rate_hz"], "The sampling rate in Hz", 100, 500000)
     number(p["block_ms"], "The time of a block in ms", 0.5, 1000)
     (_check_command if cell else _check_electrodes)(cfg, names)
@@ -400,6 +504,34 @@ def _check_command(cfg: dict, names: list[str]) -> None:
             raise ValueError(f"The holding value is {c[f'holding_{end}']:g} {units}, the limit is {limit:g} {units}.")
 
 
+def _check_onix(o: dict) -> None:
+    if o["port"] not in ("A", "B"):
+        raise ValueError(f"The port of ONIX is A or B, not {o['port']}.")
+    if o["headstage"] not in ("", *ONIX_HEADSTAGES):
+        raise ValueError(f"The headstage at ONIX is {' or '.join(ONIX_HEADSTAGES)}, not {o['headstage']}. pyRIS does not know which voltage another one needs.")
+    if o["volts"] is not None:
+        number(o["volts"], "The voltage at the port of ONIX", *ONIX_VOLTS)
+    if o["analog_range_v"] not in ONIX_RANGES:
+        raise ValueError(f"The range of the analog inputs of ONIX is {', '.join(f'{r:g}' for r in ONIX_RANGES)} V, not {o['analog_range_v']}.")
+
+
+def _check_person(cfg: dict) -> None:
+    if other := next((c for c in cfg["channels"] if input_of(c)[0] not in OF_PERSON), None):
+        raise ValueError(f"Channel {other['name']}: an amplifier for human EEG has the inputs EEG1, EEG2 and so on, and AUX1, AUX2 and so on, not {other['input']}.")
+    if TTL.fullmatch(cfg["trigger"]["channel"]):
+        raise ValueError(f"This amplifier has no input {cfg['trigger']['channel']}. Choose the channel that has the start trigger, or start the recordings here.")
+    b, v = cfg["brainflow"], cfg["brainvision"]
+    for value, words in ((b["ip_port"], "The port of the amplifier"), (v["port"], "The port of BrainVision Recorder")):
+        if number(value, words, 0, 65535) % 1:
+            raise ValueError(f"{words} has to be a whole number.")
+    number(b["rate_hz"], "The sampling rate of the amplifier in Hz", 0, 20000)
+    number(b["timeout_s"], "The time to look for the amplifier in s", 1, 600)
+    if not str(v["address"]).strip():
+        raise ValueError("The address of the computer with BrainVision Recorder is missing. 127.0.0.1 is this computer.")
+    if cfg["lsl"]["unit"] not in LSL_UNITS:
+        raise ValueError(f"The unit of the stream is uV, mV or V, not {cfg['lsl']['unit']}.")
+
+
 def _check_electrodes(cfg: dict, names: list[str]) -> None:
     e, lines = cfg["electrodes"], cfg["lines"]
     low = number(e["low_hz"], "The lower end of the band in Hz", 0.09, 500)
@@ -410,8 +542,33 @@ def _check_electrodes(cfg: dict, names: list[str]) -> None:
         if cfg["stimulator"][key] is not None:
             number(cfg["stimulator"][key], words, 0, above=True)
     number(cfg["stimulator"]["recovery_ms"], "The time for the charge that is left in ms", 0, 100)
+    for key, words, high in (("tetrodes", "The number of movable tetrodes", MOST_TETRODES), ("um_per_turn", "The way of one turn in µm", 5000)):
+        if cfg["tetrode_drive"][key] is not None:
+            number(cfg["tetrode_drive"][key], words, 0, high, above=True)
     for key in ("blue_site", "red_site"):
         number(cfg["neuropixels"][key], "The site for light of the probe", 0, 14)
+    if address := str(cfg["spikegadgets"]["address"]).strip():  # empty: as it is delivered
+        try:
+            ipaddress.IPv4Address(address)
+        except ValueError:
+            raise ValueError(f"The address of the SpikeGadgets unit has to be four numbers, such as 192.168.0.254, not {address}.") from None
+    if not isinstance(cfg["spikegadgets"]["stimulate"], bool):
+        raise ValueError("Current from a SpikeGadgets headstage is either allowed or not (true, false).")
+    if cfg["spikegadgets"]["adc_bit_v"] is not None:
+        number(cfg["spikegadgets"]["adc_bit_v"], "Volts for 1 at the analog inputs of SpikeGadgets", 0, 0.1, above=True)
+    if not str(cfg["intan"]["address"]).strip():
+        raise ValueError("The address of the computer with RHX is missing. 127.0.0.1 is this computer.")
+    for key, words in (("command_port", "commands"), ("data_port", "samples")):
+        if number(cfg["intan"][key], f"The port of RHX for {words}", 1, 65535) % 1:
+            raise ValueError(f"The port of RHX for {words} has to be a whole number.")
+    if cfg["blackrock"]["device"] not in BLACKROCK:
+        raise ValueError(f"The Blackrock instrument is one of {', '.join(BLACKROCK)}, not {cfg['blackrock']['device']}.")
+    if not isinstance(cfg["blackrock"]["filtered"], bool):
+        raise ValueError("The signal of a Blackrock instrument is either filtered or not (true, false).")
+    _check_onix(cfg["onix"])
+    if of_person(cfg):
+        _check_person(cfg)
+        check_stimuli(cfg["person_stimuli"])
     if missing := [n for n in reference(cfg) if n not in electrodes(cfg)]:
         raise ValueError(f"The reference {missing[0]} is not one of the electrodes.")
     if cfg["started_by"] == "trigger" and not cfg["trigger"]["channel"] and not lines["start_in"]:

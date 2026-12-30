@@ -1,6 +1,5 @@
 """The Stim page and its modules: which pulses are given, by which computer, and when none are."""
 
-import copy
 import csv
 import os
 import time
@@ -9,8 +8,9 @@ import numpy as np
 import pytest
 
 from pyris.engine.auxrec.engine import AuxRecEngine
+from pyris.engine.auxrec.outside import Outside
 from pyris.engine.auxrec.stim import AuxStim
-from pyris.engine.config import REPO_ROOT, load_config
+from pyris.engine.config import REPO_ROOT, load_config, rig_files, shipped
 from pyris.engine.events.control import BehaviourEvents
 from pyris.engine.licks.control import LickTraining
 from pyris.engine.stim.modules import MODULES
@@ -64,13 +64,13 @@ def test_ect_is_one_shock_with_the_eeg_cut_off_around_it(ms):
 
 
 # ------------------------------------------------------------------ every setup
-@pytest.mark.parametrize("rig", sorted(p.parent.relative_to(REPO_ROOT / "rigs").as_posix() for p in (REPO_ROOT / "rigs").glob("*/rig.yaml")))
+@pytest.mark.parametrize("rig", sorted(p.parent.relative_to(REPO_ROOT / "rigs").as_posix() for p in rig_files(REPO_ROOT / "rigs")))
 def test_the_lines_of_a_setup_can_be_used_and_its_to_do_list_speaks_of_them(rig):
     from pyris.engine.auxrec.pulse_out import split_line
     cfg = load_config(str(REPO_ROOT / "rigs" / rig / "rig.yaml"))
     if "stim_lines" not in cfg:
         pytest.skip("no stimulation")
-    todo = (REPO_ROOT / "rigs" / rig / "TODO.md").read_text(encoding="utf-8")
+    todo = shipped(REPO_ROOT / "rigs" / rig / "TODO.md").read_text(encoding="utf-8")
     assert "**Stimulation (Stim page)**" in todo
     for key, entry in cfg["stim_lines"].items():
         for signal, line in entry.items():
@@ -84,7 +84,7 @@ def test_lines_and_arming(tmp_path, start):  # noqa: F811
     e = start(widefield(tmp_path))
     s = e.stim
     assert s.place("ect") == "aux" and not s.is_here("ect")
-    with pytest.raises(RuntimeError, match="ECT is controlled on the Listener"):
+    with pytest.raises(RuntimeError, match="ECT is controlled on the Aux computer"):
         s.use("ect", True)
     used = OutputLines.from_config(e.cfg).used()
     taken = next(iter(used))
@@ -227,6 +227,19 @@ def test_pulses_follow_the_start_trigger(aux, tmp_path):
     assert "pyris.stim.ect" in ach
 
 
+def test_the_pulses_of_a_recording_that_could_not_be_completed_are_written_all_the_same(aux, tmp_path):
+    e = aux(first_s=2.0, high_s=1.0)
+
+    def broken(*args):
+        raise RuntimeError("no such part")
+    e.outside.complete = broken
+    e.stim.use("opto", True)
+    e.stim.change("opto", start_delay_s=0.1, train_on_s=0.2)
+    e.stim.arm("opto")
+    until(lambda: "could not be completed: no such part" in words(e) and list((tmp_path / "data").rglob("*_estim.csv")))
+    assert not e.stim.runs
+
+
 def test_chosen_but_not_armed_is_an_error(aux, tmp_path):
     e = aux()
     e.stim.use("opto", True)
@@ -257,7 +270,7 @@ class Still:
 
 def equip(e):
     """Its parts, as the recorder has them."""
-    e.stim, e.training, e.events = AuxStim(e, 1.0), LickTraining(e), BehaviourEvents(e)
+    e.stim, e.training, e.events, e.outside = AuxStim(e, 1.0), LickTraining(e), BehaviourEvents(e), Outside(e)
     return e
 
 
@@ -350,7 +363,7 @@ def test_the_page_shows_controls_only_for_lines_of_this_computer(tmp_path, start
         p.select("tms")
         app.processEvents()
         v = p.views["tms"]
-        assert v.elsewhere.isVisible() and "on the Listener: control it there" in v.elsewhere.text()
+        assert v.elsewhere.isVisible() and "on the Aux computer: control it there" in v.elsewhere.text()
         assert not v.controls.isVisible()
         v.place.setCurrentIndex(v.place.findData("imaging"))
         v._moved()

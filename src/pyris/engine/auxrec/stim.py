@@ -21,7 +21,9 @@ from pathlib import Path
 import numpy as np
 
 from ... import drivers
+from .. import enforced
 from ..config import save_overrides
+from ..function_generator import pulses
 from ..sampling import SHORT_US, what_to_know
 from ..stim.control import Play, StimControl, write_given
 from ..stim.modules import MODULES
@@ -36,6 +38,7 @@ from ..vrcontrol import status
 from .pulse_out import LONGEST_ON_CALL_S, is_digital, parts_of, split_line
 from .sound_out import split_output
 
+TEST = "by hand"  # name of what is on call for the panel Test outputs
 NO_RECORDER_HZ = 100  # of what is shown while the recorder does not listen
 LONGEST_S = 4 * 3600.0  # the boards count their samples up to 2 ** 32: 6 h at the 200 kHz of the sound card
 
@@ -89,6 +92,7 @@ class AuxStim(StimControl):
                 raise RuntimeError("Not while a recording runs.")
             if self.runs:
                 raise RuntimeError("The last recording is still being written. Try again in a moment.")
+            enforced.allow(self.cfg, {"pulse_out": {"sample_rate_hz": 1e6 / us}})
             for k in list(self.armed):
                 self._disarm(k)
             for board in self._boards():  # they were made for the other step
@@ -193,7 +197,7 @@ class AuxStim(StimControl):
             return
         self._ball_asked = now
         try:
-            self.ball_cm_per_v = float(status.read(file).get("VR_controller.pyris_running_cm_per_V") or 0)
+            self.ball_cm_per_v = float(status.read(file, patient=at_once).get("VR_controller.pyris_running_cm_per_V") or 0)
         except (RuntimeError, ValueError):
             self.ball_cm_per_v = 0.0
 
@@ -368,6 +372,7 @@ class AuxStim(StimControl):
         if board is None:
             board, label, _ = drivers.connect(self.cfg, self._KINDS[name])
             setattr(self, name, board)
+            board.tell = self.e._msg
             self.e._msg(f"Stimulation: {label} is connected.")
         return board
 
@@ -415,6 +420,28 @@ class AuxStim(StimControl):
             self._end()
             if armed:
                 self.e._msg("The stimulation was stopped, all its lines are low.", "WARN")
+
+    def test(self, key: str, signal: str, wave: dict | None, seconds: float, form) -> None:
+        """One line by hand (hand_tests.py), from the memory of the board, which ends it. form: volts of an analog output, None for a digital line, or forms of a
+        sound as in Play."""
+        with self._lock:
+            if self.armed or self.run is not None:
+                raise RuntimeError("Not while the stimulation is armed.")
+            if why := self.cannot(key):
+                raise RuntimeError(why)
+            on, off = pulses(wave, self.rate(), seconds)
+            forms = form if isinstance(form, tuple) else () if form is None else ((len(on), "square", float(form)),)
+            board = self._connect(next(name for name, kind in self._KINDS.items() if kind == self.modules[key].board))
+            try:
+                board.load([], on_call={TEST: [Play(key, signal, self.lines(key)[signal], on, off, forms)]})
+                board.fire(TEST)
+            except Exception:
+                board.end()
+                raise
+
+    def end_test(self) -> None:
+        with self._lock:
+            self._end()
 
     def close(self) -> None:
         with self._lock:
@@ -556,6 +583,7 @@ class AuxStim(StimControl):
             return False
         run.free.update(dict.fromkeys(parts, now + max(int(p.off[-1]) for p in plays) + 1))
         run.fired[key].append((now, seconds))
+        self.e.outside.given(self.modules[key].name, now / self.rate())
         self.delays_ms[key].append(1000 * (self.e.link.since(sample) if self._source(t) == LINK else now / self.rate() - seconds))
         if len(run.fired[key]) == int(t["most"]):
             self.e._msg(f"{self.modules[key].name}: its trigger has come as often as it may in this recording, {len(run.fired[key])} time{'s' * (len(run.fired[key]) != 1)}.")
@@ -679,7 +707,12 @@ class AuxStim(StimControl):
         if run.saved or run is self.run or len(run.files) < len(run.rises):
             return
         run.saved = True
-        self.runs.remove(run)
+        try:
+            self._write(run)
+        finally:
+            self.runs.remove(run)  # not before: until then no other step can be chosen, and whoever asks is told that it is still being written
+
+    def _write(self, run) -> None:
         seen, tick = [], lambda k: round((k - run.rises[0]) / self._input_rate * self.rate())
         if run.vr:
             on, off = (np.array([tick(p[i]) for p in run.vr], np.int64) for i in (0, 1))

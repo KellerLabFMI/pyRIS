@@ -164,6 +164,10 @@ def _extras(saved: dict, e: dict) -> dict:
         bands = [[float(low), float(high)] for low, high in saved["bands"]]
         if bands and np.isfinite(bands).all():
             out["bands"] = bands
+    if e["kind"] == "laser" and saved.get("photons") in (1, 3):
+        out["photons"] = saved["photons"]
+        if saved["photons"] == 1:
+            out["pinhole"] = bool(saved.get("pinhole"))
     if isinstance(saved.get("assumed"), list):
         out["assumed"] = [k for k in ("pos", *KINDS[e["kind"]][1]) if k in saved["assumed"]]
     return out
@@ -647,12 +651,17 @@ class Path:
             rows.append(("warning" if fill > 1.05 else "", f"Beam is {_mm(2 * fill * e['na'] * focal_length(e))} wide at the pupil and fills {100 * fill:.0f} % of it" + (", the rest is lost" if fill > 1.05 else "")))
             na = min(slope * self.opening, e["index"] * 0.999)
             if na > 1e-6:
-                wide, deep = two_photon_focus(nm, na, e["index"]) if nm >= 680 else (0.51 * nm / na / 1000, 0.0)
+                photons = self.source.get("photons", 2)
+                wide, deep = two_photon_focus(nm, na, e["index"], photons) if nm >= 680 or photons == 1 else (0.51 * nm / na / 1000, 0.0)
+                how = {1: "one-photon, with a pinhole of about 1 Airy unit", 2: "two-photon", 3: "three-photon"}[photons]
+                if photons == 1 and not self.source.get("pinhole"):
+                    deep = 0.0
+                    rows.append(("", "Without a pinhole: light from all depths is collected, no optical sections"))
                 real = self.point_size()
                 if spot <= 2 * wide and real is not None and real > 2 * wide:
                     rows.append(("warning", f"In focus, but spherical lenses make it {_um(real)} wide instead of {wide:.2g} µm"))
                 elif spot <= 2 * wide:
-                    rows.append(("ok", f"In focus, about {wide:.2g} µm wide" + (f" and {deep:.2g} µm deep (two-photon)" if deep else "")))
+                    rows.append(("ok", f"In focus, about {wide:.2g} µm wide" + (f" and {deep:.2g} µm deep ({how})" if deep else "")))
                 else:
                     rows.append(("", f"Not in focus: lights {_um(spot)} of the sample"))
         else:
@@ -696,10 +705,12 @@ def _um(v: float) -> str:
     return f"{v:.2g} µm" if v < 100 else f"{v:.0f} µm" if v < 1000 else _mm(v / 1000)
 
 
-def two_photon_focus(nm: float, na: float, index: float) -> tuple[float, float]:
-    """Width and depth in µm (half maximum) of the two-photon focus of an evenly filled pupil: Zipfel, Williams and Webb, Nat Biotechnol 2003."""
-    w = (0.320 / na if na <= 0.7 else 0.325 / na ** 0.91) * nm / math.sqrt(2)
-    z = 0.532 * nm / math.sqrt(2) / (index - math.sqrt(index ** 2 - na ** 2))
+def two_photon_focus(nm: float, na: float, index: float, photons: int = 2) -> tuple[float, float]:
+    """Width and depth in µm (half maximum) of the two-photon focus of an evenly filled pupil: Zipfel, Williams and Webb, Nat Biotechnol 2003.
+    They give the 1/e width of the squared intensity; with three photons it is that of the cubed one, narrower by the root of 2/3,
+    and with one that of the intensity itself: the light of the laser. That is also what a confocal microscope sees with a pinhole of 1 Airy unit or a little more."""
+    w = (0.320 / na if na <= 0.7 else 0.325 / na ** 0.91) * nm / math.sqrt(photons)
+    z = 0.532 * nm / math.sqrt(photons) / (index - math.sqrt(index ** 2 - na ** 2))
     return tuple(2 * math.sqrt(math.log(2)) * v / 1000 for v in (w, z))
 
 

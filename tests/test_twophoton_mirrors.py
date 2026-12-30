@@ -16,13 +16,13 @@ from test_twophoton_engine import details, light, make  # noqa: E402
 from pyris import drivers, rigs  # noqa: E402
 from pyris.drivers import catalogue  # noqa: E402
 from pyris.engine import newrig  # noqa: E402
-from pyris.engine.config import load_config  # noqa: E402
+from pyris.engine.config import load_config, shipped  # noqa: E402
 from pyris.engine.opto import StimEvent  # noqa: E402
 from pyris.engine.twophoton import flicker  # noqa: E402
 from pyris.engine.twophoton.binfile import BinReader, read_ini  # noqa: E402
 from pyris.engine.twophoton.engine import TwoPhotonEngine  # noqa: E402
 from pyris.engine.twophoton.opto import OptoPlan, make_pulses, turn_round  # noqa: E402
-from pyris.engine.twophoton.scan import GALVOS, RESONANT, make_plan, set_timing, waveforms, zoomed_plan  # noqa: E402
+from pyris.engine.twophoton.scan import GALVOS, MEMS, RESONANT, make_plan, set_timing, waveforms, zoomed_plan  # noqa: E402
 from pyris.engine.twophoton.settings import TWOPHOTON  # noqa: E402
 
 
@@ -367,6 +367,10 @@ def test_the_shutter_opens_only_when_the_mirrors_move(cfg, monkeypatch):
     class Scanner:
         problem = ""
         looks = 0
+        clock_mhz = None
+
+        def go(self):
+            did.append("go")
 
         def __init__(self):
             self.cfg = cfg
@@ -387,7 +391,7 @@ def test_the_shutter_opens_only_when_the_mirrors_move(cfg, monkeypatch):
     pulses = make_pulses(OptoPlan(events=[StimEvent(0.1, [], pulse_ms=5, freq_hz=10, n_pulses=2, power_mw=5)]), cfg, plan.line_rate_hz)[0]
     run = worker.Run({"plan": plan, "pulses": pulses}, Scanner(), digitizer, [], lambda *a: did.append(a))
     run.start()
-    assert did[:3] == ["armed", "moves", ("shutter", True, 4)] and len(did) == 3
+    assert did == ["armed", "moves", "go", ("shutter", True, 4)]
     assert run.dark >= 1 and run.scanner.pulses.on[0] == pulses.on[0] + run.dark * 40  # counted from the first frame with light
     run.display.close()
     did.clear()
@@ -449,11 +453,11 @@ def test_settings_show_what_the_setup_can_have(tmp_path):
         w = f.widget
         return {w.itemData(i): w.model().item(i).isEnabled() for i in range(w.count())}
     lab = load_config(rigs.RIG_FOLDER / "rig2-2p" / "rig.yaml")
-    assert can(field(lab, "scan", "mirrors")) == {RESONANT: True, GALVOS: False}
+    assert can(field(lab, "scan", "mirrors")) == {RESONANT: True, GALVOS: False, MEMS: False}
     assert not can(field(lab, "hardware", "scanner"))["ni-galvos"] and not can(field(lab, "hardware", "digitizer"))["ni_analog"]
     assert can(field(lab, "hardware", "scanner"))["ni-resonant"] and field(lab, "scan", "resonance_hz") and not field(lab, "scan", "pixel_us")
     new = new_setup(tmp_path)
-    assert can(field(new, "scan", "mirrors")) == {RESONANT: True, GALVOS: True}
+    assert can(field(new, "scan", "mirrors")) == {RESONANT: True, GALVOS: True, MEMS: False}
     assert can(field(new, "hardware", "scanner"))["ni-galvos"]
     new["scan"]["mirrors"] = GALVOS
     assert field(new, "scan", "turn_us") and field(new, "digitizer", "inputs") and not field(new, "scan", "resonance_hz")
@@ -461,5 +465,5 @@ def test_settings_show_what_the_setup_can_have(tmp_path):
 
 def test_rig_files_name_what_they_have():
     for name in ("rig2-2p", "rig4-2p"):
-        data = yaml.safe_load((rigs.RIG_FOLDER / name / "rig.yaml").read_text(encoding="utf-8"))
+        data = yaml.safe_load(shipped(rigs.RIG_FOLDER / name / "rig.yaml").read_text(encoding="utf-8"))
         assert data["scan"]["mirror_types"] == [RESONANT]

@@ -1,0 +1,15 @@
+name: Open Ephys ONIX with a headstage-64
+what: "Records from 64 electrodes with a headstage-64 at the ONIX system, with the analog and digital inputs of its breakout board"
+kind: electrodes
+driver: onix
+automatic: false
+details:
+  Connection: "PCI Express card with gateware 2, breakout board, one headstage at port A or B"
+  Electrodes: "64, always 30 kHz, 16 bit, 0.195 µV for 1"
+  Inputs: "12 analog (±10, ±5 or ±2.5 V), 8 digital"
+limits:
+  - "The headstage needs 5.0 to 5.5 V at its own end of the cable; more can break it. pyRIS gives none until the headstage is entered in Settings."
+  - "Other headstages of ONIX (Neuropixels, RHS2116, NRIC1384) are refused, and there is one in a setup, because each has its own clock."
+  - "Its stimulators, motion sensor and position tracking are switched off and not used."
+source: https://github.com/open-ephys/bonsai-onix1
+settings: {}

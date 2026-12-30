@@ -1,0 +1,11 @@
+name: MEMS mirror on an NI board
+what: MEMS mirror in the head of a two-photon miniscope, with the shutter and the focus lens, on one NI board
+kind: scanner
+driver: ni_mems
+automatic: false  # used only where a rig file names it
+settings:
+  scan: {mirrors: mems}
+limits:
+  - "Near its resonance a MEMS mirror can break: enter the allowed frequency from its data sheet."
+  - "No pulses of an opto laser yet."
+  - "Mirror and detectors have to be on the same board."

@@ -43,7 +43,6 @@ def test_name_with_button(clipboard):
 
 
 def test_widefield_recording_in_several_files(window, clipboard, monkeypatch):  # noqa: F811
-    from pyris.gui.main_window import PAGES
     w = window
     w.mouse.id.setText("M-1")
     w.cfg["storage"]["max_file_min"] = 1.5 / 60

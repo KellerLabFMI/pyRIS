@@ -1,0 +1,8 @@
+title: Round window, 20 squares across
+about: Keller lab, from calliope (sourceforge.net/p/iris-scanning/calliope, 12_Widefield/ROItemplate_library). A grid that fills a round cranial window. The marks
+  are its rear and its front edge.
+grid: {width: 4.0, height: 4.0, size: 0.18, gap: 0.02, shape: square, area: round}
+marks:
+- [Rear edge, 0.0, -2.0]
+- [Front edge, 0.0, 2.0]
+unit: any

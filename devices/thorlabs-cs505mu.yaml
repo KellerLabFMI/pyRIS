@@ -1,0 +1,37 @@
+# Thorlabs Kiralux CS505MU, monochrome. Numbers: Thorlabs' user manual of the compact scientific cameras. The CS505MU1 reaches only 35 Hz.
+name: Thorlabs Kiralux CS505MU
+what: "CMOS camera with a global shutter, 2448 x 2048, 53 Hz, 12 bit"
+kind: camera
+driver: thorlabs
+match: CS505MU
+automatic: false
+settings:
+  camera:
+    interface: ''
+  sensor:
+    width: 2448
+    height: 2048
+    pixel_um: 3.45
+    line_time_us: 9.18  # from 53.2 Hz at full frame; the value that the camera reports is used
+    bits: 12
+    shutter: global
+    modes:
+      Gain: {number: gain_db, lo: 0, hi: 48, unit: dB, note: "Gain makes dim images brighter, and a pixel is full with less light."}
+      Hot pixels:
+        "As measured": {}
+        "Corrected": {hot_pixels: true, note: "The camera replaces pixels: the images are no longer raw data."}
+    dual_half_readout: false
+    roi_x_step: 16  # the smallest region of the CS135MU is 16 x 2 (manual). CHECK the steps of this one: a region that it does not take is refused
+    roi_y_step: 2
+    roi_symmetric_vertical: false
+    pixel_rate_hz: 0
+    timestamp: none  # the number comes with each frame
+    readout_overlap: false  # with a trigger for each frame, the next exposure waits for the readout (manual)
+    frame_overhead_us: 100  # CHECK
+details:
+  Software: "Thorlabs ThorCam"
+  Connection: "USB 3"
+limits:
+  - "It needs a trigger pulse of 200 µs, longer than pyRIS gives by itself: Settings, Board, Camera trigger pulse."
+  - "pyRIS plans it like a rolling shutter: with lights in turn the camera could be faster."
+  - "The CS505MU1 is another model, with only 35 images per second."

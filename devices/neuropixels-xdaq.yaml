@@ -6,3 +6,15 @@ kind: electrodes
 driver: neuropixels_xdaq
 automatic: false
 settings: {}
+details:
+  Probes: "2.0 with one or four shanks"
+  Rate: "30 kHz"
+  Digital inputs: "16"
+  Analog inputs: "8"
+limits:
+  - "One probe at a time in one setup."
+  - "384 of the electrodes at once: two that share a channel cannot be recorded together."
+  - "No impedances, and no current through the electrodes."
+  - "No probes 1.0."
+  - "It has one mode at a time: no other headstage and no stimulation meanwhile."
+source: https://docs.kontex.io/XDAQ/CORE2/

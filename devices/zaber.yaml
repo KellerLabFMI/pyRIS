@@ -1,0 +1,15 @@
+name: Zaber stage
+what: "Stages of Zaber with the ASCII protocol, on a COM port"
+kind: stage
+driver: zaber
+automatic: false
+settings:
+  stage:
+    name: Zaber
+    baud: 115200
+details:
+  Connection: "COM port"
+limits:
+  - "After its power was off it has to be sent home in Zaber's program: pyRIS never does that, because it is a long way near an animal."
+  - "No program can tell which axis moves the image where: enter motor, direction and travel of each. An axis without them is not moved."
+  - "Check the direction of z with small moves, without a sample."

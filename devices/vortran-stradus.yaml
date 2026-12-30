@@ -1,0 +1,17 @@
+# Any Stradus. The laser says its wavelength and its highest power.
+name: Vortran Stradus
+what: "Diode laser for optogenetic stimulation; the board switches its light through its digital input, pyRIS sets its power over USB"
+kind: laser
+driver: stradus
+match: Stradus
+automatic: false
+settings:
+  laser:
+    min_pulse_us: 20  # the laser itself follows 200 MHz (manual)
+details:
+  Connection: "USB or RS-232"
+  Digital input: "50 Ω, off below 0.8 V, on above 3.5 V, about 70 mA"
+limits:
+  - "A line of a board cannot drive its input: a 50 Ω line driver has to be between them."
+  - "It takes whole mW only."
+  - "Its light comes 5 s after it is switched on."

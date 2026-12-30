@@ -17,8 +17,10 @@ from pathlib import Path
 
 import numpy as np
 
+from .. import enforced
 from ..config import has_opto, save_overrides
 from ..journal import commands
+from ..savefile import replace
 from ..triggers.settings import check_values, complete, waits, with_unit
 from .modules import MODULES
 from .own import PREFIX, check_module, own_modules
@@ -267,6 +269,7 @@ class StimControl:
                     taken[line.lower()] = signal
         self._disarm(key)
         entry = {**({} if key == "opto" else {"from": place}), **new, **connected}
+        enforced.allow(self.cfg, {"stim_lines": {**self.cfg["stim_lines"], key: entry}})
         self.cfg["stim_lines"][key] = entry
         save_overrides(self.cfg, {"stim_lines": copy.deepcopy(self.cfg["stim_lines"])})
 
@@ -294,6 +297,7 @@ class StimControl:
         return {"name": name, "output": output, "lowest_v": float(lowest_v), "highest_v": float(highest_v)}
 
     def _keep_own(self, key, what, lines) -> None:
+        enforced.allow(self.cfg, {"stim_modules": {**(self.cfg.get("stim_modules") or {}), key: what}, "stim_lines": {**self.cfg["stim_lines"], key: lines}})
         self.cfg.setdefault("stim_modules", {})[key] = what
         self.cfg["stim_lines"][key] = lines
         self._find_modules()
@@ -365,13 +369,13 @@ class StimControl:
         """(edges, forms) for the plot: in the recording, or after one trigger."""
         module, s = self.modules[key], self.settings(key)
         if not self.waits(key):
-            return self.edges(key), module.forms(s)
+            return self.edges(key), module.forms(s, self.rate())
         return ({}, {}) if module.problems(s, self.lines(key), self.rate()) else module.one(s, self.rate())
 
     def plays(self, keys) -> list[Play]:
         out = []
         for key in keys:
-            lines, forms = self.lines(key), self.modules[key].forms(self.settings(key))
+            lines, forms = self.lines(key), self.modules[key].forms(self.settings(key), self.rate())
             out += [Play(key, s, lines[s], on, off, forms.get(s, ())) for s, (on, off) in self.edges(key).items() if s in lines]
         return out
 
@@ -484,11 +488,16 @@ class NoBoardStim(StimControl):
     """Two-photon: the pulses of the opto laser are planned by the engine; nothing else can be played by its board yet."""
 
     def rate(self):
-        """Lines of the resonant scanner, by which the pulses are timed."""
-        return 2 * float(self.cfg["scan"]["resonance_hz"])
+        """Lines of the scanner, by which the pulses are timed."""
+        from ..twophoton.scan import line_rate
+        return line_rate(self.cfg)
 
     def precision(self, key, us=None):
+        from ..twophoton.beam import pixel_rate_hz, same_beam
         cannot = self.cannot(key)
+        if key == "opto" and same_beam(self.cfg) and not cannot:
+            return Precision(1e6 / pixel_rate_hz(self.cfg), after_start="none, the pulses are counted in pixels of the scanner", needs=(STIMULATOR,),
+                             limit="A pulse of the imaging beam begins and ends with a pixel of the scan. A shorter time for a pixel gives finer steps.")
         return Precision(1e6 / self.rate(), after_start="none, the pulses are counted in lines of the scanner",
                          needs=(Need("A line on this computer", False, cannot),) if cannot else (STIMULATOR,),
                          limit=self._to_aux("A pulse begins and ends with a line of the scanner. For steps of 10 µs put the line of the laser on {there}."))
@@ -532,5 +541,5 @@ def write_given(path: Path, plays, rate: float, first: int = 0, before: int | No
             w = csv.writer(f)
             w.writerow([*HEAD, *(f"frame_{n}" for n in frame_names), *(["event_s"] if called else [])])
             w.writerows(rows)
-        part.replace(path)
+        replace(part, path)
     return len(rows)

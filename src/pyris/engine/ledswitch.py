@@ -147,9 +147,9 @@ def problems(report: dict) -> list[str]:
         out.append(f"{report['wrong']} exposures did not have the light of their channel, from exposure {report['first_wrong']} on (counted from 0, both "
                    "channels together): from there the channels can be exchanged or dark. The auxiliary recorder has the true signals")
     if report.get("unseen"):
-        out.append(f"the Listener's board did not see {report['unseen']} exposures. Check the cable of the exposure output")
+        out.append(f"the Aux computer's board did not see {report['unseen']} exposures. Check the cable of the exposure output")
     if report.get("extra"):
-        out.append(f"{report['extra']} pulses on the Listener's exposure input were no exposures")
+        out.append(f"{report['extra']} pulses on the Aux computer's exposure input were no exposures")
     if report.get("blind"):
         out.append(f"the light of the exposures was not checked to the end: {report['blind']}")
     return out
@@ -294,15 +294,15 @@ class LedLink:
     def not_ready(self) -> str:
         """Why no recording can start, or an empty text."""
         if self._box is None:
-            return "The LEDs are switched by the Listener, but no common folder is set for the two computers (Settings, Main and Listeners)."
+            return "The LEDs are switched by the Aux computer, but no common folder is set for the two computers (Settings, Main and Aux)."
         told = self._box.heard
         if told is None or time.monotonic() - self._box.heard_at > SILENT_S:
-            return ("The LEDs are switched by the Listener, and it does not answer. Start pyRIS there with hardware, and check that both computers reach "
+            return ("The LEDs are switched by the Aux computer, and it does not answer. Start pyRIS there with hardware, and check that both computers reach "
                     f"the common folder{f' ({self._box.error})' if self._box.error else ''}.")
         if told.get("state") == "failed" and not told.get("token"):
-            return f"The LEDs are switched by the Listener, whose board is not ready: {told.get('why')}"
+            return f"The LEDs are switched by the Aux computer, whose board is not ready: {told.get('why')}"
         if missing := [x["name"] for x in self.cfg["leds"] if x["name"] not in (told.get("leds") or ())]:
-            return f"The Listener does not know {', '.join(missing)}: enter the output there (led_switch.leds in its rig file)."
+            return f"The Aux computer does not know {', '.join(missing)}: enter the output there (led_switch.leds in its rig file)."
         return ""
 
     def ask(self, light: Light) -> None:
@@ -318,11 +318,11 @@ class LedLink:
         """The LEDs wait for the first exposure. RuntimeError if they will not."""
         told = self._answer()
         if told.get("state") == "failed":
-            raise RuntimeError(f"The Listener could not get the LEDs ready: {told.get('why')}")
+            raise RuntimeError(f"The Aux computer could not get the LEDs ready: {told.get('why')}")
         if told.get("state") == "armed":
             return True
         if time.monotonic() - self._asked > ARM_S:
-            raise RuntimeError(self.not_ready() or "The Listener did not get the LEDs ready in time. Start again.")
+            raise RuntimeError(self.not_ready() or "The Aux computer did not get the LEDs ready in time. Start again.")
         return False
 
     def report(self) -> dict:
@@ -335,7 +335,7 @@ class LedLink:
         if self.light is None or not told:
             return ""
         if told.get("token") != self.token:
-            return "the Listener's program was restarted, so the LEDs are off"
+            return "the Aux computer's program was restarted, so the LEDs are off"
         return f"the LEDs are off: {told.get('why')}" if told.get("state") in ("failed", "off") else ""
 
     def off(self) -> None:
@@ -469,7 +469,7 @@ class Switcher:
                 self.device.close()
             except Exception as error:
                 problem = str(error) or type(error).__name__
-        self.box.tell({"count": f"{os.getpid()}-end", "token": self.token, "state": "failed", "why": "pyRIS was closed on the Listener.", "leds": self.names,
+        self.box.tell({"count": f"{os.getpid()}-end", "token": self.token, "state": "failed", "why": "pyRIS was closed on the Aux computer.", "leds": self.names,
                        "report": self.device.report() if self.device is not None else {}})
         self.box.close()
         return problem
@@ -489,7 +489,7 @@ def switch_worker(cfg: dict, commands, status) -> None:
         try:
             switcher.step()
         except Exception as error:  # of a message: the lights go on
-            status.put(("failed", f"Messages about the LEDs of the Main: {error}"))
+            status.put(("error", f"Messages about the LEDs of the Main: {error}"))
             time.sleep(1)
     problem = switcher.close()
     if _program_gone():
@@ -511,25 +511,29 @@ class LedSwitchHost:
         self.tell, self.process = tell, None
         self.busy = False  # LEDs are on, or wait for the camera
         if letters(cfg) is None:
-            tell("The LEDs of the Main cannot be switched: no common folder is set (Settings, Main and Listeners).", "ERROR")
+            tell("The LEDs of the Main cannot be switched: no common folder is set (Settings, Main and Aux).", "ERROR")
             return
         ctx = mp.get_context("spawn")
         self.commands, self.status = ctx.Queue(), ctx.Queue()
         self.process = ctx.Process(target=switch_worker, name="pyris-leds", daemon=True, args=({k: v for k, v in cfg.items() if k != "_pending"}, self.commands, self.status))
         self.process.start()
 
-    def poll(self) -> None:
-        if self.process is None:
-            return
+    def _pass_on(self) -> None:
         while True:
             try:
                 kind, text = self.status.get_nowait()
             except queue.Empty:
-                break
+                return
             self.busy = kind == "armed" or self.busy and kind not in ("off", "failed")
-            self.tell(text, "ERROR" if kind == "failed" else "INFO")
+            self.tell(text, "ERROR" if kind in ("failed", "error") else "INFO")
+
+    def poll(self) -> None:
+        if self.process is None:
+            return
+        self._pass_on()
         if not self.process.is_alive():
             self.process = None
+            self._pass_on()  # what it said last
             self.tell("The process that switches the LEDs of the Main has ended: check that they are off, then restart pyRIS here.", "ERROR")
 
     def close(self) -> None:
@@ -539,3 +543,5 @@ class LedSwitchHost:
             process.join(10)
             if process.is_alive():
                 process.terminate()
+                self.tell("The process that switches the LEDs of the Main did not answer and was ended: check that they are off.", "ERROR")
+            self._pass_on()  # it may say at the end that they could not be switched off

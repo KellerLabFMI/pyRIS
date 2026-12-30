@@ -7,7 +7,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ...engine import optics as om
 from ...engine.twophoton import optics as tp
-from ...engine.twophoton.scan import GALVOS
+from ...engine.twophoton.scan import GALVOS, MEMS
 from .. import theme
 from ..lightpath import LightPathView, _dedupe, _Node
 
@@ -18,7 +18,7 @@ def _corner(p, q, first):
 
 
 class TwoPhotonLightPath(LightPathView):
-    result = None  # evaluate() of the set-up that is drawn
+    result = None  # evaluate() of the setup that is drawn
 
     def _draw(self):
         if self._args is None or self.result is None:
@@ -67,13 +67,13 @@ class TwoPhotonLightPath(LightPathView):
         # ---- imaging laser: laser, power, shutter, scan head, primary dichroic, objective, sample
         words = f"{nm:.0f} nm" if nm else "wavelength not known"
         if live:
-            words += ", shutter " + ("open" if state["laser_shutter"] else "closed")
+            words += f", shutter {state['laser_shutter_words']}"
         box("laser_2p", *laser, cfg["imaging_laser"]["name"], words, w=170, h=44, click="laser_2p",
             on=ir if live and out else None, tooltip="Imaging laser and its own shutter")
         mw = f"{state['percent']:g} %" + (f", {state['mw']:.1f} mW" if state["mw"] is not None else "") if live else ""
         box("power", *power, "Laser power", mw, w=130, h=44, tooltip="Rotation stage with polariser, or Pockels cell")
         khz = float(cfg["scan"]["resonance_hz"]) / 1000
-        box("scanner", *head, "Scan head", "two galvos" if cfg["scan"]["mirrors"] == GALVOS else f"resonant {khz:g} kHz, y galvo", w=170, h=44)
+        box("scanner", *head, "Scan head", {GALVOS: "two galvos", MEMS: "MEMS mirror"}.get(cfg["scan"]["mirrors"], f"resonant {khz:g} kHz, y galvo"), w=170, h=44)
         self._beam([(laser[0] + 85, laser[1]), (power[0] - 65, laser[1])], ir if out else dim, 3 if out else 1.5, dash=not out,
                    arrow=False)
         x_sh = (power[0] + 65 + head[0] - 85) / 2
@@ -141,7 +141,8 @@ class TwoPhotonLightPath(LightPathView):
                 n += 1
         if not n:
             self._beam(_dedupe([D, (B[0] - 75, D[1]), (B[0] - 75, B[1])]), dim, 1.5, dash=True, arrow=False)
-        box("blocker", *B, *part(scope.get("blocker"), "no infrared blocker"), w=150, tooltip="Infrared blocking filter: keeps the "
+        box("blocker", *B, *part(scope.get("blocker"), "no laser blocker" if res["photons"] == 1 else "no infrared blocker"), w=150,
+            tooltip=f"{'Blocking' if res['photons'] == 1 else 'Infrared blocking'} filter: keeps the "
             "scattered laser light from the PMTs")
         if split:
             off = (0.0, -80.0)
@@ -173,7 +174,7 @@ class TwoPhotonLightPath(LightPathView):
                 self._beam(_corner((F[0] + 70, F[1]), (P[0] - 75, P[1]), "h"), color, width, dash=not glow, arrow=False)
             box(f"emfilter:{k}", *F, *part(own.get("emission"), "no emission filter"), w=140, tooltip="Emission filter")
             on = live and state["pmts"][k]
-            node = _Node(self, *P, c["name"], ("on" if on else "off") if live else "", paths.detection[k], "", key=f"camera:{k}",
+            node = _Node(self, *P, c["name"], ("by hand" if state["pmts"][k] is None else "on" if on else "off") if live else "", paths.detection[k], "", key=f"camera:{k}",
                          w=150, drag=f"camera:{k}", tooltip="The curve is everything that this PMT can see")
             if on:
                 node.setPen(QtGui.QPen(QtGui.QColor(t.accent), 2))
@@ -181,4 +182,4 @@ class TwoPhotonLightPath(LightPathView):
 
         self._finish(("Live: coloured beams carry light now, grey dashed ones are dark. " if live else "Plan: as if everything were on. ")
                      + "Curves: transmission of each element, 380-750 nm. Click an element to open it in the spectrum "
-                       "explorer; drag it to match your set-up.", place("note", 0, Y_D - 60))
+                       "explorer; drag it to match your setup.", place("note", 0, Y_D - 60))

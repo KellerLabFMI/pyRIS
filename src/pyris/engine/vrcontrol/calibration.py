@@ -129,6 +129,9 @@ def calibration(forward: list[Measurement], rotation: list[Measurement], diamete
 def sensor_of(cfg: dict, driver: str) -> dict:
     """What a calibration depends on. A sensor in another place, or at another ball, is not seen here."""
     b = cfg["ball"]
+    if driver == "quadrature_encoder":
+        e = b["encoder"]
+        return {"driver": driver, "address": str(e["counter"]), "decoding": str(e["decoding"]), "reversed": bool(e["reversed"])}
     return {"driver": driver, "address": str(b["input"] if driver == "rotary_encoder" else b["resource"]),
             "forward_byte": int(b["forward_byte"]), "rotation_byte": int(b["rotation_byte"])}
 

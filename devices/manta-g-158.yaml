@@ -1,0 +1,14 @@
+name: Allied Vision Manta G-158
+what: Network (GigE) camera for the behaviour of the mouse, whose clock can follow the network (PTP), through GenICam
+kind: behaviour_camera
+driver: genicam
+match: G-158
+automatic: false
+settings: {}
+details:
+  Connection: "Network (GigE)"
+  Software: "Allied Vision Vimba X"
+limits:
+  - "It times itself, at the rate that is set. For the true time of each image record its exposure output with the auxiliary recorder."
+  - "Only one program at a time can use the camera: close that of its maker."
+  - "PTP: Windows can follow a network clock, but is not exact enough to lead one."

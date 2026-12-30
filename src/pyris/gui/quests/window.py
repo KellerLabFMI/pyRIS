@@ -10,7 +10,9 @@ from labstyle import SIZE, set_kind
 from ...engine import journal, users
 from ...engine.quests.desk import Desk
 from ...engine.quests.training import Training
+from .. import theme
 from ..detach import Detacher, FewPages, OwnPlace
+from ..report_window import RequestButton
 from .page import QuestsPage
 from .training_page import TrainingPage
 
@@ -39,14 +41,14 @@ class TrainWindow(FewPages, QtWidgets.QMainWindow):
         bar.setProperty("kind", "bar")
         row = QtWidgets.QHBoxLayout(bar)
         row.setContentsMargins(SIZE["padding"], 0, SIZE["padding"], 0)
-        self.tabs = QtWidgets.QTabBar()
-        self.tabs.setExpanding(False)
-        self.tabs.setDrawBase(False)
+        self.tabs = theme.Tabs()
         self.tabs.setAccessibleName("Pages")
         self.tabs.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)  # the arrow keys are for the answers
         row.addWidget(self.tabs)
         row.addStretch(1)
         row.addWidget(QtWidgets.QLabel("Train models"))
+        self.request_btn = RequestButton()
+        row.addWidget(self.request_btn)
         outer.addWidget(bar)
         self.pages = QtWidgets.QStackedWidget()
         outer.addWidget(self.pages, 1)
@@ -81,7 +83,7 @@ class TrainWindow(FewPages, QtWidgets.QMainWindow):
         super().closeEvent(ev)
 
     def _sure(self) -> bool:
-        what = "installation" if self.work.busy == "install" else "training"
+        what = {"install": "installation", "label": "labelling of the folder", "export": "export", "import": "import"}.get(self.work.busy, "training")
         box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "Close", f"End the {what} and close?", parent=self)
         box.setInformativeText(f"The {what} runs only while this window is open. What it has done so far is lost; answers and earlier networks are kept.")
         go = box.addButton("End and close", QtWidgets.QMessageBox.ButtonRole.DestructiveRole)

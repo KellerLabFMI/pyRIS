@@ -52,7 +52,7 @@ class SimulatedBoard(Board):
     def _light(self, gen: Generator, camera: int, tick: int, samples=None) -> dict:
         """What the camera sees in the frame that starts at this tick. samples: (digital, analog) if not those of gen."""
         s = gen.s
-        n = s.exposure_ticks + s.readout_ticks
+        n = s.exposing_ticks
         do, ao = samples or gen.chunk(tick, n)
         leds = []
         for b in self.lines.led:
@@ -76,13 +76,16 @@ class SimulatedBoard(Board):
         else:
             g = (float(ao[0][0]), float(ao[1][0]))
         light = {"led": leds, "laser": min(1.0, frac), "galvo": g, "tick": int(tick)}
+        if gen.focus is not None:
+            f = self.cfg["focus"]
+            light["focus_um"] = float((self.focus_row(gen, tick, n) - float(f["zero_v"])).mean() * float(f["um_per_v"]))
         if self.fibers:
             light["pulse"] = self._pulse_before(gen, tick)
         return light
 
     def _pulse_before(self, gen, tick):
         """(galvo x, galvo y, mW) of a laser pulse in the dark gap before the frame that starts at this tick, or None."""
-        gap = gen.s.cycle_ticks - gen.s.exposure_ticks - gen.s.readout_ticks
+        gap = gen.s.cycle_ticks - gen.s.exposing_ticks
         if gap <= 0 or self.lines.laser is None or not len(gen.table.power_t):
             return None
         do, ao = gen.chunk(tick - gap, gap)
@@ -145,13 +148,13 @@ class SimulatedBoard(Board):
         (SimulatedCamera.start). simulation.missed_triggers: exposures whose edge does not arrive here."""
         if not self.clocked:
             raise RuntimeError("this board has no clock for its digital lines: it cannot switch an LED with the frames.")
-        cam, n, s = gen.follows, gen.burst_ticks, gen.s
+        cam, s = gen.follows, gen.s
         self._hw_static(gen.waiting_word(), self.park)
         self._stop.wait(gen.lines.shutter_preroll_s())
         at = 5 + 2 * cam
         self.playing.set()
         t_start = time.perf_counter()
-        dark = np.full(s.exposure_ticks + s.readout_ticks, gen.auto_shutter_word, dtype=np.uint32)
+        dark = np.full(s.exposing_ticks, gen.auto_shutter_word, dtype=np.uint32)
         still = np.tile(np.reshape(self.park, (2, 1)), len(dark))
         k = 0  # exposure of the camera
         while not self._stop.is_set():

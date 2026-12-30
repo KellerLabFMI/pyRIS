@@ -59,7 +59,7 @@ class Samples:
         """Numbers as in the file, electrodes less the reference."""
         raw = self.read(first, n, columns)
         which = np.arange(len(self.per_bit)) if columns is None else np.asarray(columns, int)
-        if raw.size and (ends := (raw.max(axis=0) >= LIMIT) | (raw.min(axis=0) <= -LIMIT)).any():
+        if raw.size and raw.dtype.kind == "i" and (ends := (raw.max(axis=0) >= LIMIT) | (raw.min(axis=0) <= -LIMIT)).any():
             self.limit[which[ends]] = first + n
         if not (away := self._columns(reference(self.cfg))):
             return raw

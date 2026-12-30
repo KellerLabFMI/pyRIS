@@ -37,7 +37,11 @@ class AuxRecPage(QtWidgets.QWidget):
             self.refused = str(error)
             win._problem(f"{self.WORDS}: {error}")
         if self.guest is not None:
-            lay.addWidget(self.guest)
+            lay.addWidget(self.content())
+
+    def content(self) -> QtWidgets.QWidget:
+        """What the page shows, once something is open."""
+        return self.guest
 
     def _open(self) -> None:
         win, simulate = self.win, bool(self.win.cfg.get("_simulate"))
@@ -71,18 +75,18 @@ def as_page(window) -> None:
 
 
 def tabs_of(window) -> QtWidgets.QWidget:
-    """In place of the list of pages and the top bar that the window of its own has: its pages as tabs, and what it does in words."""
+    """In place of the list of pages and the top bar that the window of its own has: its pages as tabs, and what it does in words. The pages that every
+    window has (all_pages.py) are those of the window around it."""
     w = QtWidgets.QWidget()
     lay = QtWidgets.QHBoxLayout(w)
     lay.setContentsMargins(0, 0, 0, 0)
     lay.setSpacing(SIZE["gap"])
-    tabs = window.tabs = QtWidgets.QTabBar()
-    tabs.setDrawBase(False)
-    tabs.setExpanding(False)
-    for name in window.PAGES:
+    tabs = window.tabs = theme.Tabs()
+    pages = [p for p in window.PAGES if p not in window.added]
+    for name in pages:
         tabs.addTab({"Record": "Signals", "Behaviour": "Image and plots", "Stim": "Stimulation"}.get(name, name))
-    tabs.currentChanged.connect(lambda i: window.show_page(window.PAGES[i]))
-    window.page_list.opened.connect(tabs.setCurrentIndex)
+    tabs.currentChanged.connect(lambda i: window.show_page(pages[i]))
+    window.page_list.opened.connect(lambda i: tabs.setCurrentIndex(pages.index(window.PAGES[i])) if window.PAGES[i] in pages else None)
     lay.addWidget(tabs)
     lay.addWidget(window.toolbar, 1)
     for x in (window.state_dot, window.rec_name, window.counter):

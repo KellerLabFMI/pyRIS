@@ -76,12 +76,13 @@ class Sound(Module):
     fields = (
         Field("timed", "Timing", choices={EVEN: "At equal intervals", TRAINS: "Bursts and trains"}, start=EVEN,
               tip="At equal intervals: the list, one sound after the other. Bursts and trains: every train has the next sound of the list"),
-        Field("what", "Sound", choices={TONES: "Tones", NOISE: "White noise"}, start=TONES),
+        Field("what", "Sound", choices={TONES: "Tones", NOISE: "White noise"}, start=TONES,
+              tip="Pure tones of the frequencies below, or noise with all frequencies"),
         Field("hz", "Frequencies (Hz)", text=True, start="4000, 8000, 16000, 32000", tip="One after the other, with commas between them"),
         Field("level_db", "Level", " dB SPL", hi=130, decimals=1, start=0.0, tip="At the ear, as measured with these volts. pyRIS only writes it down. 0: not measured"),
         Field("volts", "Peak volts of each", text=True, start="", tip="As many as there are frequencies, or one for all. Those of the calibration at the wanted level"),
         Field("start_delay_s", "First sound after", " s", start=1.0, tip="Counted from the start of the recording (its start trigger)"),
-        Field("pulse_ms", "Length of a sound", " ms", start=500.0, empty="Not entered"),
+        Field("pulse_ms", "Length of a sound", " ms", start=500.0, empty="Not entered", tip="Of each sound, with its rise and fall"),
         Field("ramp_ms", "Rise and fall", " ms", start=5.0, tip="The sound begins and ends softly, without a click"),
         Field("gap_s", "Time between sounds", " s", lo=0.001, start=2.0, tip="From the start of one to the start of the next"),
         Field("repeats", "Repetitions", lo=1, hi=10000, decimals=0, start=10, tip="Of the whole list"),
@@ -165,7 +166,7 @@ class Sound(Module):
         off = on + round(float(s["pulse_ms"]) / 1000 * rate)
         return {"trigger": (on, off)}
 
-    def forms(self, s):
+    def forms(self, s, rate=None):
         try:
             order, ramp = self.order(s), float(s["ramp_ms"])
         except ValueError:

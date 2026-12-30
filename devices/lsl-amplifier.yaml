@@ -1,0 +1,17 @@
+name: Amplifier with a stream of the Lab Streaming Layer
+what: "Records human EEG with any amplifier whose program gives such a stream: Brain Products, BioSemi, ANT Neuro, g.tec, EGI, TMSi, Neuroelectrics and more"
+kind: electrodes
+driver: lsl
+automatic: false
+settings: {}
+details:
+  Amplifiers: "all with a program for the Lab Streaming Layer"
+  Electrodes: "as many as the stream has"
+  Sampling: "as the stream says"
+  Connection: "network, or the same computer"
+limits:
+  - "The program of the amplifier has to run and stream before pyRIS listens."
+  - "Exact times need a trigger input of the amplifier, or its own time stamps."
+  - "For research only: pyRIS is no medical device."
+  - "It records only: no current, and impedances are measured with the maker's program."
+source: https://labstreaminglayer.readthedocs.io/info/supported_devices.html

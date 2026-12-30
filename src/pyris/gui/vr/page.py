@@ -20,10 +20,11 @@ from ...engine.vr import host
 from .. import theme
 from ..auxrec.page import tabs_of
 from ..detach import seen
+from ..pages import Views
 from ..shutdown_panel import shut_down
 from ..startup_panel import start_up
 
-PARTS = ("Display for the mouse", "Ball and signals")
+PARTS = ("Display for the animal", "Ball and signals")
 
 
 def _single(rig, simulate: bool, profile: str, win):
@@ -47,7 +48,7 @@ def _as_page(window) -> None:
     window.body.insertWidget(window.body.indexOf(window.toolbar), tabs_of(window))
 
 
-class _Part(QtWidgets.QStackedWidget):
+class _Part(Views):
     """What is open of one setup, or why nothing is."""
 
     def __init__(self):
@@ -96,25 +97,21 @@ class VRPage(QtWidgets.QWidget):
         row.setSpacing(SIZE["gap"])
         self.known = host.screens()
         self.screen = QtWidgets.QComboBox()
-        self.screen.setAccessibleName("Screen of the mouse")
-        self.screen.setToolTip("What the mouse looks at. A change ends what is shown now and opens the other setup.")
+        self.screen.setAccessibleName("Screen of the animal")
+        self.screen.setToolTip("What the animal looks at. A change ends what is shown now and opens the other setup.")
         rigs = streams.setups("vr")
         for name, words in self.known.items():
             self.screen.addItem(f"{words} ({rigs[name].setup})", name)
         self.screen.setCurrentIndex(max(0, self.screen.findData(host.usual_screen(cfg, here))))
         self.screen.activated.connect(self._changed)
-        row.addWidget(theme.label("Screen of the mouse"))
+        row.addWidget(theme.label("Screen of the animal"))
         row.addWidget(self.screen)
-        self.tabs = QtWidgets.QTabBar()
-        self.tabs.setDrawBase(False)
-        self.tabs.setExpanding(False)
-        for words in PARTS:
-            self.tabs.addTab(words)
+        self.tabs = theme.Tabs(*PARTS)
         row.addSpacing(SIZE["padding"])
         row.addWidget(self.tabs)
         row.addStretch(1)
         lay.addLayout(row)
-        self.stack = QtWidgets.QStackedWidget()
+        self.stack = Views()
         self.parts = [_Part() for _ in PARTS]
         for p in self.parts:
             self.stack.addWidget(p)

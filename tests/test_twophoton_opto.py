@@ -233,7 +233,7 @@ def test_board_that_cannot_go_on_goes_dark(cfg, monkeypatch):
     assert board.levels["Dev2/port0/line1"] is False
     cfg["hardware"]["opto_scan_head"] = True
     plan = OptoPlan(targets=[OptoTarget("A", "point", 10, 10)], events=[event(1, ["A"])])
-    with pytest.raises(RuntimeError, match="no driver yet"):
+    with pytest.raises(RuntimeError, match="not entered in the rig file: galvo.device"):
         s.start(make_plan(cfg), make_pulses(plan, cfg, RATE, None, nominal_calibration(cfg))[0])
 
 
@@ -405,7 +405,7 @@ def test_line_on_the_auxiliary_board(tmp_path):
     """pyRIS records without the opto laser, never opens it, and only the Stim page speaks of it."""
     from PySide6 import QtWidgets
 
-    from pyris.gui.twophoton.window import PAGES, TwoPhotonWindow
+    from pyris.gui.twophoton.window import TwoPhotonWindow
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     cfg = make(tmp_path)
     cfg["hardware"]["opto_from"] = "aux"
@@ -424,7 +424,7 @@ def test_line_on_the_auxiliary_board(tmp_path):
         w.stim.select("opto")
         app.processEvents()
         view = w.stim.views["opto"]
-        assert w.opto is None and "on Listener 1: control it there" in view.elsewhere.text() and not view.controls.isVisible()
+        assert w.opto is None and "on Aux: control it there" in view.elsewhere.text() and not view.controls.isVisible()
         w.show_page("Acquire")
         app.processEvents()
         assert w.laser.opto is None  # nor does the laser panel have controls
@@ -432,7 +432,7 @@ def test_line_on_the_auxiliary_board(tmp_path):
         assert e.plan()[1].pulses is None
         assert "auxiliary computer" in e.opto_pulses(e.plan()[0], e.opto_plan)[1][0]
         light(e)
-        e.session = {"mouse_id": "M1"}
+        e.session = {"subject_id": "M1"}
         e.start_recording()
         end = time.time() + 20
         while (e.last_result is None or e.state != "idle") and time.time() < end:
@@ -463,7 +463,7 @@ def test_the_page(tmp_path, head):
 
     from labstyle import apply_plot_style, apply_style
     from pyris.gui.opto_tab import E_COLS, SequenceDialog
-    from pyris.gui.twophoton.window import PAGES, TwoPhotonWindow
+    from pyris.gui.twophoton.window import TwoPhotonWindow
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     apply_style(app)
     apply_plot_style()
@@ -481,7 +481,7 @@ def test_the_page(tmp_path, head):
         assert done(), w.problem_text()
     try:
         w.show()
-        e.session = {"mouse_id": "M1"}
+        e.session = {"subject_id": "M1"}
         until(lambda: e.state == "idle")
         light(e)
         o = w.opto
@@ -512,7 +512,7 @@ def test_the_page(tmp_path, head):
         o._redraw()
         assert all(np.array_equal(p._frame, np.maximum.reduce([f for _, f in s])) for p, s in zip(o.images, o._stacks))
         o.channel.setCurrentIndex(1)
-        assert a.img.isVisible() and not b.img.isVisible()
+        assert a.img.isVisible() and not b.img.isVisible() and a.color == "grey"
         until(lambda: w.rec_btn.isEnabled())
         w.rec_btn.click()
         until(lambda: e.last_result is not None and e.state == "idle")
@@ -547,3 +547,16 @@ def test_pulses_fit_the_shutter_of_the_laser(cfg):
     cfg["laser"].update(shutter_open_ms=12, shutter_close_ms=20)
     assert not wrong()
     assert "shortest one of this laser" in wrong(pulse_ms=8)[0] and "do not fit" in wrong(pulse_ms=35)[0]
+
+
+def test_a_scan_waits_until_the_opto_laser_can_give_light():
+    """Some lasers need seconds from the command to the light (OBIS): the first pulses would be dark."""
+    from types import SimpleNamespace as Has
+
+    from pyris.engine.twophoton.engine import TwoPhotonEngine
+    did = []
+    laser = Has(START_S=10.0, set_power=lambda mw: did.append(mw), set_emission=did.append, wait_for_light=lambda lead: did.append(("wait", lead)))
+    link = Has(driver=laser, do=lambda f, quiet: Has(result=lambda timeout: f(laser)))
+    engine = Has(links={"laser": link}, _check_first_use=lambda p: None)
+    TwoPhotonEngine._arm_opto(engine, Has(patterns=(), power_mw=5.0, on=np.array([800, 1600]), line_rate_hz=8000.0))
+    assert did == [5.0, True, ("wait", 0.1)]

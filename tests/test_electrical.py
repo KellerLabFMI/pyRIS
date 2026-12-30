@@ -84,9 +84,10 @@ def test_the_imitated_stimulator_does_what_the_logic_of_intan_does(values, rever
 @pytest.mark.parametrize("values, expected", [  # pulses of a run, samples between them, runs of a train
     ({"inter_hz": 130.0, "train_on_s": 1.0}, (130, 231, 1)),  # 231 samples: 129.87 Hz
     ({"inter_hz": 130.0, "train_on_s": 1800.0}, (256, 231, 913)),
-    ({"inter_hz": 5.0, "pulses_per_burst": 4, "intra_hz": 100.0, "train_on_s": 2.0}, (4, 300, 10)),
+    ({"inter_hz": 5.0, "pulses_per_burst": 4, "intra_hz": 100.0, "train_on_s": 2.0}, (4, 300, 1)),  # the program starts each burst
+    ({"inter_hz": 8.0, "pulses_per_burst": 4, "intra_hz": 100.0, "train_on_s": 2.0}, (4, 300, 16)),  # no time for that between them
     ({"inter_hz": 0.2, "train_on_s": 20.0}, (1, 0, 1)),  # the program starts each pulse
-    ({"inter_hz": 1.0, "pulses_per_burst": 3, "intra_hz": 50.0, "train_on_s": 5.0}, (3, 600, 5))])
+    ({"inter_hz": 1.0, "pulses_per_burst": 3, "intra_hz": 50.0, "train_on_s": 5.0}, (3, 600, 1))])
 def test_what_is_set_becomes_runs_of_the_stimulator(values, expected):
     p = make(**values)
     assert (p.pulses, p.period, p.runs) == expected
@@ -150,6 +151,15 @@ class Board:
         self.switched.append((k, on))
         return self.at
 
+    def stand_still(self, seconds):
+        """The computer does, and the stimulator goes on. Afterwards the program sees all at once."""
+        n = round(seconds * RATE)
+        on = np.stack([q.run(n, self.triggers << 24) != 0 for q in self.sites], axis=1)
+        self.at += n
+        self.rows += self.runner.feed(on, np.zeros_like(on), self.at - n)
+        if self.runner.due <= self.at:
+            self.runner.begin(self.at)
+
     def play(self, seconds=20.0, n=150):
         while not self.runner.done and self.at < seconds * RATE:
             on = np.stack([q.run(n, self.triggers << 24) != 0 for q in self.sites], axis=1)
@@ -175,7 +185,7 @@ def test_the_runner_plays_every_site_at_its_own_times():
         assert (rows[:, 1] - rows[:, 0] == p.width).all()
         late = rows[:, 0] - 1000 - p.onsets()
         assert 0 <= late.min() and late.max() <= 300  # two blocks
-        assert len(set(late)) <= len(p.starts)  # exact to the sample within a train
+        assert len(set(late)) <= len(p.starts)  # exact to the sample within what the program starts
     assert b.play().feed(np.zeros((9, 4), bool), np.zeros((9, 4), bool), b.at) == [] and r.due == np.inf
     assert len(r.late) == sum(len(p.starts) for p in b.programs) and all(0 <= late <= 300 and not after_event for after_event, late in r.late)
 
@@ -209,6 +219,46 @@ def test_the_runner_notices_what_was_not_planned():
         with pytest.raises(Failed, match=words):
             b.play()
         assert len(b.rows) == b.programs[0].count // 2
+
+
+BURSTS = {"inter_hz": 5.0, "pulses_per_burst": 4, "intra_hz": 100.0, "train_on_s": 2.0}
+
+
+@pytest.mark.parametrize("values", [BURSTS, {**BURSTS, "start": "event"}, {**BURSTS, "train_off_s": 0.2, "trains": 2}, {"inter_hz": 130.0, "train_on_s": 1.5}])
+@pytest.mark.parametrize("at, stands_s", [(0.3, 1.1), (1.0, 0.35), (1.0, 30.0), (1.86, 0.8), (1.9, 0.6), (1.95, 30.0)])
+def test_no_burst_too_many_if_the_computer_stands_still(values, at, stands_s):
+    b = Board([make(**values)], rise=0)
+    p, = b.programs
+    assert p.runs == 1
+    if p.at_events:
+        b.runner.answer(p.name, 0)
+    b.play(at)
+    before = len(b.rows)
+    b.stand_still(stands_s)
+    assert len(b.rows) - before <= p.pulses  # only what had begun went on to its end
+    b.play(b.at / RATE + 10)
+    assert len(b.rows) == p.count and not b.runner.over and not b.triggers  # none is left out either
+    first = np.array([row[1] for row in b.rows])[::p.pulses]
+    assert (np.diff(first) >= np.diff(p.starts) - 150 - 150).all()  # and none comes in a hurry: 5 ms, and a block of this test
+
+
+def test_a_burst_too_many_is_noticed_where_the_stimulator_goes_on_by_itself():
+    """Bursts so quick that the program cannot start each one."""
+    b = Board([make(**{**BURSTS, "inter_hz": 8.0})], rise=0)
+    b.play(1.87)
+    with pytest.raises(Failed, match="more pulses than planned"):
+        b.stand_still(0.5)
+
+
+def test_the_computer_stands_still_while_it_starts_something():
+    b = Board([make(**BURSTS)], rise=0)
+
+    def slowly(k, on):
+        b.runner.switch = b.switch
+        b.at += 30000  # the board counts on before the trigger is given
+        return b.switch(k, on)
+    b.runner.switch = slowly
+    assert b.play().state() == [(40, 40, False)]
 
 
 def test_with_the_edge_of_the_trigger_one_run_follows_and_no_second_one():
@@ -299,6 +349,21 @@ def test_what_waits_is_not_given_any_more_when_the_rules_change():
     assert r.state() == [(1, 1, False), (20, 20, False), (520, 520, False), (13, 13, False)] and r.due == np.inf
     r.stop("the recording ended")
     assert r.problems() == []
+
+
+def test_a_train_of_bursts_goes_on_to_its_end_when_the_rules_change():
+    b = Board([make(**BURSTS, start="event", train_off_s=1.0, trains=2)])
+    r = b.runner
+    b.play(0.1)
+    r.answer("DBS 1-7", b.at)
+    b.play(0.1 + 0.5)  # between two bursts
+    assert r.state() == [(12, 80, True)]
+    r.forget()
+    b.play(6.0)
+    assert r.state() == [(40, 40, False)] and r.due == np.inf
+    r.answer("DBS 1-7", b.at)
+    b.play(12.0)
+    assert r.state() == [(120, 120, False)]
 
 
 def test_a_trigger_is_off_for_a_moment_before_the_next_event():

@@ -1,0 +1,18 @@
+name: FreeEEG32
+what: "Records human EEG with 32 electrodes, at USB"
+kind: electrodes
+driver: brain_flow
+automatic: false
+settings:
+  brainflow: {board: FREEEEG32_BOARD}
+  electrodes: {sample_rate_hz: 512.0}
+details:
+  Electrodes: "32"
+  Sampling: "512 Hz"
+  Connection: "USB, seen as a COM port"
+limits:
+  - "A computer that is at the mains must not be connected to a participant without isolation."
+  - "Single samples that get lost on the way are not seen."
+  - "For research only: pyRIS is no medical device."
+  - "It records only: no current, and impedances are measured with the maker's program."
+source: https://brainflow.readthedocs.io/en/stable/SupportedBoards.html

@@ -1,0 +1,10 @@
+# An acousto-optic modulator whose driver takes a voltage for its power works like a Pockels cell for pyRIS.
+name: Acousto-optic modulator
+what: "Fast control of the laser power, on an analog output of an NI board"
+kind: power
+driver: pockels_cell
+automatic: false
+settings: {}
+limits:
+  - "Its voltages with the least and the most light have to be measured and entered."
+  - "It needs a free analog output of an NI board."

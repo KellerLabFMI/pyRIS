@@ -6,3 +6,7 @@ kind: manipulator
 driver: sm5
 automatic: false
 settings: {}
+details:
+  Connection: "serial port"
+limits:
+  - "The speeds are those set at its hand control: pyRIS does not change them."

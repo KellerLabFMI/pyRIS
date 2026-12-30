@@ -11,14 +11,14 @@ from PySide6 import QtCore, QtWidgets
 
 from .. import rigs as rigs_mod
 from ..engine import optics as om
-from ..engine import aliases, journal, lab_shared, machines, profiles, users
-from ..engine.config import load_config
-from ..engine.renamed import new_name
+from ..engine import accounts, aliases, checksums, journal, lab_shared, machines, profiles, rights, updated, users
 from labstyle import SIZE, icon, set_kind
 
 from . import theme
+from .report_window import RequestButton
 
 NO_USER = "No user (settings of the setup)"
+MACHINES = "Main has the microscope and starts the recordings. Aux is the computer beside it that records along"
 SHOWN = 6  # differences listed before "and N more"
 ROLE = QtCore.Qt.ItemDataRole.UserRole
 
@@ -27,6 +27,8 @@ def _buttons(d: QtWidgets.QDialog, words: str):
     row = QtWidgets.QHBoxLayout()
     row.addStretch(1)
     cancel, ok = QtWidgets.QPushButton("Cancel"), QtWidgets.QPushButton(words)
+    cancel.setToolTip("Goes back without a change")
+    ok.setToolTip("Saves what is entered here")
     set_kind(cancel, "quiet")
     set_kind(ok, "primary")
     ok.setDefault(True)
@@ -48,6 +50,23 @@ def _name_field(edit, problem, ok, wrong):
     check()
 
 
+def may_run(name: str, items) -> bool:
+    """Whether what a profile from another computer would run here may be used. items: (what it is, value). For profiles.ask."""
+    box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "Profile from another computer",
+                                f"{profiles.title(name)} would run something that was not entered on this computer.", parent=QtWidgets.QApplication.activeWindow())
+    box.setTextFormat(QtCore.Qt.TextFormat.PlainText)
+    short = [f"{what}: {value if len(value) <= 100 and len(value.splitlines()) == 1 else f'{len(value.splitlines())} lines, see Details'}" for what, value in items]
+    more = [f"and {len(short) - SHOWN} more, see Details"] if len(short) > SHOWN else []
+    box.setInformativeText("\n".join([*short[:SHOWN], *more, "", "Use it only if you know who made it. It is asked once on each computer, and again after a change."]))
+    box.setDetailedText("\n\n".join(f"{what}:\n{value}" for what, value in items))
+    use = box.addButton("Use it here", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+    leave = box.addButton("Do not open", QtWidgets.QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(leave)
+    box.setEscapeButton(leave)
+    box.exec()
+    return box.clickedButton() is use
+
+
 def ask_name(parent, title: str, cfg_path, user: str) -> str:
     """The full name of a new profile of this user, or an empty text when cancelled."""
     d = QtWidgets.QDialog(parent)
@@ -56,6 +75,7 @@ def ask_name(parent, title: str, cfg_path, user: str) -> str:
     lay.setSpacing(SIZE["gap"])
     edit = QtWidgets.QLineEdit()
     edit.setPlaceholderText("what it is for, e.g. opto")
+    edit.setToolTip("A profile keeps the settings of one user on one setup. Several help if you do different experiments")
     edit.setMinimumWidth(380)
     problem = theme.Status()
     lay.addWidget(theme.form_field(f"Another profile of {user} on this setup", edit))
@@ -75,6 +95,7 @@ def ask_alias(parent, setup, machine) -> bool:
     lay.setSpacing(SIZE["gap"])
     edit = QtWidgets.QLineEdit(machine.alias)
     edit.setPlaceholderText(machine.role)
+    edit.setToolTip("Stands in the start window in place of its usual name")
     edit.setMinimumWidth(380)
     problem = theme.Status()
     lay.addWidget(theme.form_field(f"{machine.role} of {setup.title} is called", edit))
@@ -89,50 +110,87 @@ def ask_alias(parent, setup, machine) -> bool:
     return True
 
 
+SUMS = {"blake3": "fastest, recommended", "sha256": "slower, but Windows can check it without pyRIS",
+        "both": "slowest, two independent checks"}
+
+
 class NewUser(QtWidgets.QDialog):
-    """Name and theme of a new user. The program shows the chosen theme at once, if preview is on."""
+    """Name, theme and kind of checksum of a new user. The program shows the chosen theme at once, if preview is on."""
 
     def __init__(self, parent, cfg_path, preview: bool = True):
         super().__init__(parent)
-        self.root, self.preview, self.before = users.folder(cfg_path), preview, theme.worn()
-        self.theme = theme.DEFAULT
+        self.root, self.preview, self.before = users.folder(cfg_path), preview, theme.wearing()
+        self.theme, self.own = theme.default(), {}  # own: the themes made here, as users.save takes them
         self.setWindowTitle("New user")
         lay = QtWidgets.QVBoxLayout(self)
         lay.setSpacing(SIZE["gap"])
-        self.edit = QtWidgets.QLineEdit()
-        self.edit.setPlaceholderText("e.g. your name")
+        self.edit, rule = QtWidgets.QLineEdit(), users.new_name()
+        self.edit.setToolTip("The name under which your profiles are kept, on every setup")
+        self.edit.setPlaceholderText(f"e.g. {rule.example or 'your name'}")
         self.edit.setMinimumWidth(460)
         problem = theme.Status()
-        lay.addWidget(theme.form_field("Name", self.edit))
+        lay.addWidget(theme.form_field(rule.called, self.edit))
         lay.addWidget(problem)
         lay.addWidget(theme.label("Theme, the same on every setup. It can be changed later with the profile button.", wrap=True))
-        self.choices = {}
-        for name, t in theme.THEMES.items():
-            b = QtWidgets.QRadioButton(f"{t['title']}: {t['about']}")
-            b.setIcon(theme.theme_icon(name))
-            b.setIconSize(QtCore.QSize(64, 40))
-            b.toggled.connect(lambda on, n=name: on and self._choose(n))
-            self.choices[name] = b
+        self.choices, self.sums = {}, {}
+        self.theme_group, sums = QtWidgets.QButtonGroup(self), QtWidgets.QButtonGroup(self)
+        self.theme_rows = QtWidgets.QVBoxLayout()
+        lay.addLayout(self.theme_rows)
+        for name in theme.THEMES:
+            self._offer(name)
+        self.make_btn = QtWidgets.QPushButton("Make your own theme…")
+        self.make_btn.setToolTip("Change the colours of the chosen theme and keep them under a name of your own")
+        self.make_btn.clicked.connect(self._make_theme)
+        lay.addLayout(theme.side_by_side((self.make_btn, 0), (QtWidgets.QWidget(), 1)))
+        lay.addWidget(theme.label("Checksums show whether a recorded file is still what it was.", wrap=True))
+        for kind, words in SUMS.items():
+            b = self.sums[kind] = QtWidgets.QRadioButton(f"{checksums.CHOICES[kind]}: {words}")
+            b.setToolTip("pyRIS writes this checksum for each of your recordings. It can be changed later")
+            sums.addButton(b)
             lay.addWidget(b)
+        self.sums[checksums.USUAL].setChecked(True)
         row, self.ok = _buttons(self, "Create user")
         lay.addLayout(row)
-        _name_field(self.edit, problem, self.ok, lambda name: users.check_name(name) or (
+        _name_field(self.edit, problem, self.ok, lambda name: rule.wrong(name) or (
             f"There is already a user {name}." if users.exists(name, self.root) else ""))
         self.choices[self.theme].setChecked(True)
         self.edit.setFocus()
 
+    def _among(self) -> dict:
+        return {**theme.THEMES, **theme.own(self.own)}
+
+    def _offer(self, name: str) -> None:
+        among = self._among()
+        b = QtWidgets.QRadioButton(f"{theme.title(name, among)}: {among[name]['about']}")
+        b.setIcon(theme.theme_icon(name, among))
+        b.setToolTip("Shows these colours at once, to try them")
+        b.setIconSize(QtCore.QSize(64, 40))
+        b.toggled.connect(lambda on: on and self._choose(name))
+        self.choices[name] = b
+        self.theme_group.addButton(b)
+        self.theme_rows.addWidget(b)
+
+    def _make_theme(self) -> None:
+        from .own_theme import edit_theme
+        made = edit_theme(self, self.own, begin=self.theme)
+        if made:
+            name, self.own = made
+            self._offer(name)
+            self.choices[name].setChecked(True)
+
     def _choose(self, name: str) -> None:
         self.theme = name
         if self.preview:
-            theme.wear(QtWidgets.QApplication.instance(), name)
+            theme.wear(QtWidgets.QApplication.instance(), name, self._among())
 
     def ask(self) -> str:
         """The name of the user, who exists then, or an empty text."""
         if self.exec() == QtWidgets.QDialog.DialogCode.Accepted:
-            users.save(self.edit.text().strip(), self.theme, self.root)
+            kind = next(k for k, b in self.sums.items() if b.isChecked())
+            users.save(self.edit.text().strip(), self.theme, self.root, kind, themes=self.own)
             return self.edit.text().strip()
         if self.preview:
-            theme.wear(QtWidgets.QApplication.instance(), self.before)
+            theme.wear(QtWidgets.QApplication.instance(), *self.before)
         return ""
 
 
@@ -152,7 +210,7 @@ class ProfileDialog(QtWidgets.QDialog):
         self.starting = current is None
         self.rigs, self.simulate = {r.id: r for r in rigs}, simulate
         self.setWindowTitle("pyRIS: choose user and setup" if self.starting else "pyRIS: choose a profile")
-        self.setMinimumSize(620, 520)
+        self.setMinimumSize(660, 520)
         gap = SIZE["gap"]
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(2 * gap, 2 * gap, 2 * gap, 2 * gap)
@@ -175,10 +233,20 @@ class ProfileDialog(QtWidgets.QDialog):
     # ------------------------------------------------------------------ first step: the user
     def _build_user_step(self):
         w, lay = self._page()
-        lay.addWidget(QtWidgets.QLabel("Who are you?"))
+        self.request_btn = RequestButton()
+        self.zip_btn = QtWidgets.QPushButton("Export or import")
+        self.zip_btn.setToolTip("All data of a user as one zip file: to keep it, to share it, or to bring it to another computer")
+        menu = QtWidgets.QMenu(self.zip_btn)
+        menu.setToolTipsVisible(True)
+        self.export_action = menu.addAction("Export the chosen user…", self._export)
+        self.export_action.setToolTip("Writes the theme and all profiles of the chosen user into one zip file")
+        menu.addAction("Import a user…", self._import).setToolTip("Reads such a zip file. Before anything is written, pyRIS shows what it would change")
+        self.zip_btn.setMenu(menu)
+        lay.addLayout(theme.side_by_side((QtWidgets.QLabel("Who are you?"), 1), (self.zip_btn, 0), (self.request_btn, 0)))  # the lower row is full
         lay.addWidget(theme.label("Your theme is the same on every setup. All other settings are yours on each setup.", wrap=True))
         self.user_list = QtWidgets.QListWidget()
         set_kind(self.user_list, "sidelist")
+        self.user_list.setToolTip("Choose yourself, then press Next. If you are not in the list, press New user")
         self.user_list.currentItemChanged.connect(self._show_user)
         self.user_list.itemDoubleClicked.connect(lambda _: self._next())
         lay.addWidget(self.user_list, 1)
@@ -192,10 +260,17 @@ class ProfileDialog(QtWidgets.QDialog):
         self.lab_btn.clicked.connect(self._choose_lab_config)
         if self.starting:
             lay.addLayout(theme.side_by_side((self.lab, 1), (self.lab_btn, 0)))
+            kind, words = updated.state()  # of pyRIS.bat
+            if words:
+                self.update_info = theme.Status()
+                self.update_info.set(kind, words)
+                lay.addWidget(self.update_info)
         row = QtWidgets.QHBoxLayout()
         self.new_user_btn = QtWidgets.QPushButton("New user")
+        self.new_user_btn.setToolTip("Makes a user with a theme. Each user has profiles of their own")
         self.new_user_btn.clicked.connect(self._new_user)
         self.delete_user_btn = QtWidgets.QPushButton("Delete")
+        self.delete_user_btn.setToolTip("Deletes the chosen user with all profiles. Recordings stay. pyRIS asks first")
         self.delete_user_btn.setIcon(icon("trash"))
         self.delete_user_btn.clicked.connect(self._delete_user)
         self.train_btn = QtWidgets.QPushButton("Train models")
@@ -209,6 +284,7 @@ class ProfileDialog(QtWidgets.QDialog):
         self.clean_btn.setToolTip("How much is in the pyRIS folder, and delete what nobody needs. Recordings and profiles stay")
         self.clean_btn.clicked.connect(self._clean_up)
         self.next_btn = QtWidgets.QPushButton("Next")
+        self.next_btn.setToolTip("Goes on with the chosen user to the setups")
         set_kind(self.next_btn, "primary")
         self.next_btn.clicked.connect(self._next)
         row.addWidget(self.new_user_btn)
@@ -232,6 +308,7 @@ class ProfileDialog(QtWidgets.QDialog):
 
     def _cancel_button(self):
         b = QtWidgets.QPushButton("Quit" if self.starting else "Cancel")
+        b.setToolTip("Closes pyRIS" if self.starting else "Closes this window. User and profile stay as they are")
         set_kind(b, "quiet")
         b.clicked.connect(self.reject)
         return b
@@ -263,6 +340,7 @@ class ProfileDialog(QtWidgets.QDialog):
 
     def _show_user(self, *_):
         name = self._value(self.user_list)
+        self.export_action.setEnabled(bool(name))
         self.delete_user_btn.setEnabled(bool(name) and name != profiles.split(self.open_now or "")[0])
         if not name:
             text = "Settings from the rig file and the last use without a user, in the default theme."
@@ -270,9 +348,11 @@ class ProfileDialog(QtWidgets.QDialog):
                 text += " There are no users yet: New user makes one."
             self.user_info.set("idle", text)
             return
-        here = sorted({new_name(p.parent.name) for p in (self.root / name).glob("*/*.yaml")}, key=str.lower)
-        self.user_info.set("idle", f"Theme {theme.THEMES[theme.known(users.theme(name, self.root))]['title']}. "
-                           + (f"Profiles on {', '.join(here)}." if here else "No profile on any setup yet."))
+        here = sorted({p.parent.name for p in users.files_of(self.root / name)} - {"viewer"}, key=str.lower)
+        why = rights.why_not(name, self.root)
+        self.delete_user_btn.setEnabled(self.delete_user_btn.isEnabled() and not rights.refused(name, self.root))
+        self.user_info.set("idle", f"Theme {theme.title(*theme.of_user(name, self.root))}. "
+                           + (f"Profiles on {', '.join(here)}." if here else "No profile on any setup yet.") + (f" {why}" if why else ""))
 
     def _show_nas(self) -> None:
         self.nas.setVisible(self.root == users.LOCAL)
@@ -301,10 +381,28 @@ class ProfileDialog(QtWidgets.QDialog):
             self._fill_users(name)
             self._next()
 
+    def _export(self) -> None:
+        from .zip_dialog import save_zip
+        try:
+            if done := save_zip(self, self._value(self.user_list), self.root):
+                self.user_info.set("ok", done)
+        except (OSError, ValueError) as error:
+            self.user_info.set("error", f"Could not save it: {error}")
+
+    def _import(self) -> None:
+        from .zip_dialog import open_zip
+        try:
+            name = open_zip(self, self.root, rigs_mod.rigs(), profiles.split(self.open_now or "")[0])
+        except (OSError, ValueError) as error:
+            self.user_info.set("error", f"Could not read it: {error}")
+            return
+        if name:
+            self._fill_users(name)
+
     def _next(self) -> None:
         self.user = self._value(self.user_list)
         if self.starting:
-            theme.wear(QtWidgets.QApplication.instance(), users.theme(self.user, self.root))
+            theme.wear(QtWidgets.QApplication.instance(), *theme.of_user(self.user, self.root))
         self._fill(self._usual())
         self._go(1)
 
@@ -332,6 +430,8 @@ class ProfileDialog(QtWidgets.QDialog):
         lay.addWidget(self.heading)
         if self.rigs:
             self.room_box, self.setup_box, self.machine_box = (QtWidgets.QComboBox() for _ in range(3))
+            self.room_box.setToolTip("The room in which the setup stands")
+            self.setup_box.setToolTip("The microscope or other setup in this room that you want to use")
             self._fill_rooms(Path(self.cfg_path).parent.name if self.cfg_path else "")
             self.sim_box = QtWidgets.QCheckBox("Simulated devices (no hardware is used)")
             self.sim_box.setChecked(self.simulate)
@@ -341,13 +441,20 @@ class ProfileDialog(QtWidgets.QDialog):
             self.change_rig_btn = QtWidgets.QPushButton("Change setup")
             self.change_rig_btn.clicked.connect(lambda: self._rig_window(self.rig.path))
             self.name_btn = QtWidgets.QPushButton("Name machine")
-            self.name_btn.setToolTip("Give this machine a name of your own, instead of Main or Listener 1")
+            self.name_btn.setToolTip("Give this machine a name of your own, instead of Main or Aux")
             self.name_btn.clicked.connect(self._name_machine)
             lay.addLayout(theme.side_by_side((theme.form_field("Room", self.room_box), 1), (theme.form_field("Setup", self.setup_box), 2),
                                              (theme.form_field("This machine", self.machine_box), 1)))
             self.modules = theme.label("", wrap=True)
             lay.addWidget(self.modules)
-            lay.addLayout(theme.side_by_side((self.new_rig_btn, 0), (self.change_rig_btn, 0), (self.name_btn, 0), (QtWidgets.QWidget(), 1)))
+            self.share_btn = QtWidgets.QPushButton("Share setups")
+            self.share_btn.setToolTip("Setups as a zip file for a lab with the same hardware, without private details, setups from such a lab, or the chosen setup as one of your own")
+            menu = QtWidgets.QMenu(self.share_btn)
+            menu.addAction("Share setups with another lab…", self._share_setups)
+            menu.addAction("Import setups from another lab…", self._import_setups)
+            menu.addAction("Use this setup for your lab…", self._take_over)
+            self.share_btn.setMenu(menu)
+            lay.addLayout(theme.side_by_side((self.new_rig_btn, 0), (self.change_rig_btn, 0), (self.name_btn, 0), (self.share_btn, 0), (QtWidgets.QWidget(), 1)))
             lay.addWidget(self.sim_box)
             self.private = theme.Status()  # the private settings of the setup are missing
             lay.addWidget(self.private)
@@ -356,14 +463,17 @@ class ProfileDialog(QtWidgets.QDialog):
             self.machine_box.currentIndexChanged.connect(self._rig_chosen)
             self.sim_box.clicked.connect(self._rig_chosen)
         lay.addWidget(theme.label("A profile holds all settings on this setup: imaging, channels, folders, colours, devices and optics. "
-                                  "Mouse ID, notes and stimulation plan are not part of it.", wrap=True))
+                                  "Subject ID, notes and stimulation plan are not part of it.", wrap=True))
         self.list = QtWidgets.QListWidget()
         set_kind(self.list, "sidelist")
+        self.list.setToolTip("Your profiles on this setup. Choose one and press Open. The first time there is only one, and Open makes it")
         self.list.currentItemChanged.connect(self._show)
         self.list.itemDoubleClicked.connect(lambda _: self._open())
         lay.addWidget(self.list, 1)
         self.info = theme.Status()
         lay.addWidget(self.info)
+        self.guard = theme.Status()  # the profiles of this user may not be changed now
+        lay.addWidget(self.guard)
         row = QtWidgets.QHBoxLayout()
         self.back_btn = QtWidgets.QPushButton("Back")
         self.back_btn.setToolTip("Choose another user")
@@ -372,9 +482,11 @@ class ProfileDialog(QtWidgets.QDialog):
         self.new_btn.setToolTip("Another profile of this user on this setup. It starts as a copy of the selected one.")
         self.new_btn.clicked.connect(self._new)
         self.delete_btn = QtWidgets.QPushButton("Delete")
+        self.delete_btn.setToolTip("Deletes the chosen profile. Recordings stay. pyRIS asks first")
         self.delete_btn.setIcon(icon("trash"))
         self.delete_btn.clicked.connect(self._delete)
         self.open_btn = QtWidgets.QPushButton("Open")
+        self.open_btn.setToolTip("Starts the chosen setup with the chosen profile")
         set_kind(self.open_btn, "primary")
         self.open_btn.clicked.connect(self._open)
         row.addWidget(self.back_btn)
@@ -403,7 +515,8 @@ class ProfileDialog(QtWidgets.QDialog):
         for r in self.rigs.values():  # programs of their own, and setups from before there were rooms
             if r.id not in placed and (r.made or not self._in_a_room(r, everything)):
                 self._rooms.setdefault("", {})[r.id] = (r.title or r.id, [("Main", r.id)])
-        rooms = sorted(self._rooms, key=lambda room: (not room, list(machines.ROOMS).index(room) if room in machines.ROOMS else len(machines.ROOMS), room))
+        order = list(machines.rooms())
+        rooms = sorted(self._rooms, key=lambda room: (not room, order.index(room) if room in order else len(order), room))
         self._refill(self.room_box, [(machines.room_title(room) or "Other", room) for room in rooms])
         self.choose(select)
 
@@ -471,8 +584,37 @@ class ProfileDialog(QtWidgets.QDialog):
         d.deleteLater()
         if not saved:
             return
+        self.lab.set(*lab_shared.state())  # an admin may have to sign what was entered
         self.rigs[name] = rigs_mod.rigs()[name]
         self._fill_rooms(name)
+
+    def _share_setups(self) -> None:
+        from .share_dialog import share
+        try:
+            if file := share(self, self.rig.id):
+                self.info.set("ok", f"Saved: {file}")
+        except (OSError, ValueError) as error:
+            self.info.set("error", f"Could not share it: {error}")
+
+    def _import_setups(self) -> None:
+        from .share_dialog import bring
+        self._bring_setups(lambda: bring(self))
+
+    def _take_over(self) -> None:
+        from .share_dialog import take_over
+        self._bring_setups(lambda: take_over(self, self.rig.id))
+
+    def _bring_setups(self, ask) -> None:
+        try:
+            names = ask()
+        except (OSError, ValueError) as error:
+            self.info.set("error", f"Could not read it: {error}")
+            return
+        if names:
+            self.lab.set(*lab_shared.state())  # an admin may have to sign a new lab.yaml
+            known = rigs_mod.rigs()
+            self.rigs.update({name: known[name] for name in names})
+            self._fill_rooms(names[0])
 
     def _choose_lab_config(self) -> None:
         from .lab_config_dialog import LabConfigDialog
@@ -497,6 +639,8 @@ class ProfileDialog(QtWidgets.QDialog):
             return self.lab.set("error", str(error))
         self.rigs = {name: known.get(name, rig) for name, rig in self.rigs.items()}
         self._fill_users(self._value(self.user_list))
+        if self.steps.currentIndex() == 0:  # the lab may have another default theme
+            theme.wear(QtWidgets.QApplication.instance(), *theme.of_user(self._value(self.user_list), self.root))
         if self.rigs:
             self._fill_rooms(self.rig.path.parent.name)
 
@@ -504,7 +648,7 @@ class ProfileDialog(QtWidgets.QDialog):
         rig = self.rig
         self.on_rig(rig)
         self._say_modules(rig)
-        self.machine_box.setToolTip(self._computer_of(rig.id))
+        self.machine_box.setToolTip(f"{self._computer_of(rig.id)}\n{MACHINES}")
         self.name_btn.setEnabled(machines.find(rigs_mod.setups(), rig.id) is not None)
         self.change_rig_btn.setEnabled(not rig.units)
         self.change_rig_btn.setText("Change setup" if rig.made else "Add equipment")
@@ -515,7 +659,7 @@ class ProfileDialog(QtWidgets.QDialog):
         if not rig.ready:
             self.sim_box.setChecked(True)
         self.sim_box.setEnabled(rig.ready)
-        self.sim_box.setToolTip("" if rig.ready else "The wiring of this setup is not entered and checked yet: "
+        self.sim_box.setToolTip("On: to try pyRIS out, no real device is touched and the images are made up. Off: the devices of the setup are used" if rig.ready else "The wiring of this setup is not entered and checked yet: "
                                                      + ("Change setup" if rig.made else f"{rig.folder}/TODO.md"))
         self.simulate = self.sim_box.isChecked()
         self.cfg_path = rig.path
@@ -525,6 +669,9 @@ class ProfileDialog(QtWidgets.QDialog):
             self.private.set("warning" if self.simulate else "error", rig.missing)
         elif unused:
             self.private.set("warning", unused)
+        elif not self.simulate and (elsewhere := accounts.open_elsewhere(rig.id)):
+            self.private.setVisible(True)
+            self.private.set("warning", elsewhere)
         self._fill(self._usual())
 
     def _usual(self) -> str:
@@ -554,11 +701,13 @@ class ProfileDialog(QtWidgets.QDialog):
     def _show(self, *_):
         """What is known about the selected line; device settings that differ from the rig's are named."""
         name = self._value(self.list)
-        new = self._is_new()
-        self.delete_btn.setEnabled(bool(name) and not new and not self._units() and name != self.open_now)
+        new, why = self._is_new(), rights.why_not(self.user, self.root)
+        self.guard.setVisible(bool(why))
+        self.guard.set("idle", f"{why} You can open them and record. What you change is kept until pyRIS is closed.")
+        self.delete_btn.setEnabled(bool(name) and not why and not new and not self._units() and name != self.open_now)
         self.open_btn.setEnabled(True)
         rig = self.rig
-        self.new_btn.setEnabled(bool(name) and not new and (rig is None or rig.available))
+        self.new_btn.setEnabled(bool(name) and not why and not new and (rig is None or rig.available))
         if rig is not None and not rig.available:
             self.info.set("warning", rigs_mod.why_not(rig))
             self.open_btn.setEnabled(False)
@@ -578,6 +727,10 @@ class ProfileDialog(QtWidgets.QDialog):
             return
         if not name:
             self.info.set("idle", "Settings from the rig file and the last use without a user.")
+            return
+        if new and why:
+            self.info.set("warning", f"{self.user} has no profile on this setup, and one cannot be made now. Press Back and choose your own user.")
+            self.open_btn.setEnabled(False)
             return
         if new:
             self.info.set("idle", f"{self.user} has not used this setup yet. Open makes a profile that starts with the settings of the "
@@ -613,7 +766,7 @@ class ProfileDialog(QtWidgets.QDialog):
 
     def _sure(self, what: str, detail: str) -> bool:
         box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "Delete", f"Delete {what}?", parent=self)
-        box.setInformativeText(detail + " Recordings are not touched. The files are moved to the folder users/.deleted.")
+        box.setInformativeText(detail + " Recordings are not touched. The files are moved to .deleted in the folder of the user.")
         go = box.addButton("Delete", QtWidgets.QMessageBox.ButtonRole.DestructiveRole)
         set_kind(go, "danger")
         keep = box.addButton("Keep", QtWidgets.QMessageBox.ButtonRole.RejectRole)
@@ -652,6 +805,15 @@ class ProfileDialog(QtWidgets.QDialog):
                 name = profiles.create(self.user, self.cfg_path)
             except Exception as error:
                 self.info.set("error", f"Could not make the profile: {error}")
+                return
+        elif name and not self._units():
+            try:
+                profiles.load(name, self.cfg_path)
+            except profiles.Unseen as error:
+                self.info.set("warning", str(error))
+                return
+            except (OSError, ValueError) as error:
+                self.info.set("error", str(error))
                 return
         self.chosen = name
         self.accept()

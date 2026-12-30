@@ -16,15 +16,15 @@ settings and lines stay.
 | [Photoconversion](#photoconversion) | violet light at fixed times, or at running onset, visual onset or mismatch; two mirrors, if the setup has them | on setups that name it in `stim_lines`: rig4, rig2-wf-1c, rig1-wf-optostim |
 | ECT | one trigger for the shock generator, and a relay that disconnects the EEG from 200 ms before to 200 ms after | everywhere |
 | TMS | one trigger per pulse, in bursts and trains | everywhere |
-| DBS | the same; or [current through electrodes](ephys.md#stimulation-through-electrodes) | everywhere; the current in the ePhys program with an XDAQ |
+| DBS | the same; or [current through electrodes](ephys.md#stimulation-through-electrodes) | everywhere; the current in the ephys program with an XDAQ |
 | Transcranial | as DBS | as DBS |
-| [tTIS](#ttis-and-tdcs) | temporal interference: two sines of slightly different frequency for two current stimulators | everywhere, on the Listener |
-| [tDCS](#ttis-and-tdcs) | a steady voltage with ramps for a current stimulator | everywhere, on the Listener |
-| [Sound](#sound), on the page *Sensory stimuli* | tones or white noise from a sound card | everywhere, on the Listener with the card |
-| Patch clamp | current or voltage through the pipette, in sweeps | in the [ePhys program](ephys.md#patch-clamp), which has the amplifier |
+| [tTIS](#ttis-and-tdcs) | temporal interference: two sines of slightly different frequency for two current stimulators | everywhere, on the Aux computer |
+| [tDCS](#ttis-and-tdcs) | a steady voltage with ramps for a current stimulator | everywhere, on the Aux computer |
+| [Sound](#sound), on the page *Sensory stimuli* | tones or white noise from a sound card | everywhere, on the Aux computer with the card |
+| Patch clamp | current or voltage through the pipette, in sweeps | in the [ephys program](ephys.md#patch-clamp), which has the amplifier |
 | [Your own](#your-own-module) | what you program: square pulses on a digital line, or waves in volts on an analog output | where the line can be driven, see there |
 
-ECT, TMS, DBS and transcranial are triggers. Current, strength and shape are set at the stimulator. Only the ePhys program with an XDAQ is itself the
+ECT, TMS, DBS and transcranial are triggers. Current, strength and shape are set at the stimulator. Only the ephys program with an XDAQ is itself the
 stimulator for DBS and transcranial: there the page sets the current of each electrode.
 
 > **Not tried on hardware yet.** The lines and what has to be checked are in the `TODO.md` of each setup. Before an animal is connected, look at the
@@ -32,7 +32,7 @@ stimulator for DBS and transcranial: there the page sets the current of each ele
 
 ## Where the line is
 
-**Main** is the computer that images, a **Listener** one that waits for its start signal and has the auxiliary recorder. *The lines are on* lists all computers of the setup, with the names that
+**Main** is the computer that images, an **Aux computer** one that waits for its start signal and has the auxiliary recorder. *The lines are on* lists all computers of the setup, with the names that
 you gave them. A setup with one computer has both boards on Main.
 
 Each module has its line on the board of one computer, and only pyRIS on that computer controls it. On the other computers the page says where it is
@@ -47,26 +47,26 @@ controlled, and shows no controls.
 | Where | Good for | Lines |
 |---|---|---|
 | Main | pulses at a known place in a frame, such as opto between two frames | a free line of port0, for example `port0/line8` |
-| Listener | everything else. The start trigger of the recording starts the pulses, which then run on the clock of that board | on the board with the start trigger: `Dev1/port0/line8`, or `Dev1/ao3` for a pulse of 5 V |
+| Aux computer | everything else. The start trigger of the recording starts the pulses, which then run on the clock of that board | on the board with the start trigger: `Dev1/port0/line8`, or `Dev1/ao3` for a pulse of 5 V |
 
 On Main ECT, TMS, DBS and transcranial pulses are possible only on widefield setups whose cameras the board triggers. On the
-two-photon setups, and with a camera that runs at its own rate, use the Listener. tTIS and tDCS need analog outputs, so they are always there.
+two-photon setups, and with a camera that runs at its own rate, use the Aux computer. tTIS and tDCS need analog outputs, so they are always there.
 
 ## Giving pulses
 
 1. *Add module*, if it is not in the list. Its name is lit while the experiment uses it. *Leave out* takes it out for a while, *Use* takes it in again.
    To look at a module, press its name: that never switches it on, off or disarms it. The plot marks its pulses *not used*.
 2. Set its times. They count from the start of the recording. The plot shows the pulses of all used modules together.
-   On the Listener it can also wait for [a trigger](triggers.md): any recorded trace, running onset, visual onset, mismatch, or a script of your own. Then the times count from the trigger.
-3. Press *Arm*. On the Listener *Listen* has to be on, and the start trigger low.
+   On the Aux computer it can also wait for [a trigger](triggers.md): any recorded trace, running onset, visual onset, mismatch, or a script of your own. Then the times count from the trigger.
+3. Press *Arm*. On the Aux computer *Listen* has to be on, and the start trigger low.
 4. Start the recording on Main.
 
 - **Armed until you change something:** a new setting or line, *Disarm*, or a restart disarms the module. TMS, DBS, transcranial, tTIS and opto stay armed
   for the next recordings.
 - **ECT is armed for one recording,** and so is tDCS. ECT gives one shock. Its duration has no preset: enter it.
-- **Used but not armed:** Main refuses to record. The Listener cannot refuse, so it reports an error.
+- **Used but not armed:** Main refuses to record. The Aux computer cannot refuse, so it reports an error.
 - **Recording in several files:** the pulses go through. A new file does not start them again.
-- **To stop:** on the Listener *Stop stimulation* sets all lines low, and the recording goes on. On Main the pulses are
+- **To stop:** on the Aux computer *Stop stimulation* sets all lines low, and the recording goes on. On Main the pulses are
   part of the recording, so *Stop recording* ends both.
 
 Patch clamp is not armed either: *Run protocol* starts it, at once or with the next recording. Beside it is the panel of the
@@ -82,20 +82,20 @@ ends, and the **delay** before the first pulse.
 
 | Line on | Step | Delay after the start trigger |
 |---|---|---|
-| Listener | 10 µs; 0.1 ms can be chosen for a board that cannot | less than one step: the trigger starts the board itself |
+| Aux computer | 10 µs; 0.1 ms can be chosen for a board that cannot | less than one step: the trigger starts the board itself |
 | Main, widefield and fiber photometry | 10 µs, one sample of its board | none: the pulses are played with the triggers of the cameras |
 | Main, two-photon (opto) | 42 µs at 12 kHz, one line of the scanner | none: counted in lines of the scanner |
-| [ePhys](ephys.md), patch clamp | 10 µs, or one sample of the inputs (50 µs at 20 kHz) | about 0.4 ms: the program sees the trigger and starts the command |
-| ePhys, DBS and transcranial through electrodes (XDAQ) | 33.3 µs at 30 kHz, one sample of the headstage; shorter is not possible | about 0.4 ms, in the same way |
+| [Ephys](ephys.md), patch clamp | 10 µs, or one sample of the inputs (50 µs at 20 kHz) | about 0.4 ms: the program sees the trigger and starts the command |
+| Ephys, DBS and transcranial through electrodes (XDAQ) | 33.3 µs at 30 kHz, one sample of the headstage; shorter is not possible | about 0.4 ms, in the same way |
 
-In the ePhys program an event can start the pulses, too: patch clamp, light and [current through electrodes](ephys.md#current-at-events), about 0.5 ms after it.
+In the ephys program an event can start the pulses, too: patch clamp, light and [current through electrodes](ephys.md#current-at-events), about 0.5 ms after it.
 
-These are the values by design; the delays of the ePhys program were measured with simulated boards. Nothing has been measured on a real board. For the ePhys modules the bar shows the delays
+These are the values by design; the delays of the ephys program were measured with simulated boards. Nothing has been measured on a real board. For the ephys modules the bar shows the delays
 of your own computer, as they are measured with each start and each answer of the closed loop.
 
 - **Requirements:** *Requirements and limits…* lists what the step needs. pyRIS asks the connected board and marks each point as met, not met, or to be checked by you.
   The list also opens before a shorter step is used.
-- **Current through electrodes in steps of 10 µs:** not with the headstage. Use a stimulator of its own and give its trigger from the Listener.
+- **Current through electrodes in steps of 10 µs:** not with the headstage. Use a stimulator of its own and give its trigger from the Aux computer.
 - **What only makes the delay longer is never refused:** a board at a USB cable, a busy computer or a slow detector. The list says it.
 - **What the board cannot do is refused when you arm,** with the reason. For steps of 10 µs on digital lines it needs a clock for them, as NI X Series boards (63xx) have.
   M Series boards (62xx) have none; their analog outputs can be used in place of it.
@@ -112,7 +112,7 @@ of your own computer, as they are measured with each start and each answer of th
 
 ## Opto trials by chance
 
-On the Listener. Choose *Trials by chance* at *Light*: trials then come at random intervals, some with the laser, the others with a control light.
+On the Aux computer. Choose *Trials by chance* at *Light*: trials then come at random intervals, some with the laser, the others with a control light.
 
 ![Opto trials by chance](screenshots/stim_opto_trials.png)
 
@@ -177,7 +177,7 @@ for licks, are on the page [Training](training.md).
 ## Sound
 
 Tones or white noise from a sound card of its own, through an amplifier to a speaker (in the lab an NI PCI-6738, TDT SA1 and MF1). The card is on the
-Listener; choose it in *Settings, Stimulation*, with the input that gets the start trigger.
+Aux computer; choose it in *Settings, Stimulation*, with the input that gets the start trigger.
 
 ![Sound on the page Sensory stimuli](screenshots/stim_sound.png)
 
@@ -295,7 +295,7 @@ from one to the next: 100 ms at 10 Hz.
 
 | Computer | Digital | Analog |
 |---|---|---|
-| Listener | port0 of the board with the start trigger | its analog outputs, for example `Dev2/ao1`, -10 to 10 V at most |
+| Aux computer | port0 of the board with the start trigger | its analog outputs, for example `Dev2/ao1`, -10 to 10 V at most |
 | Main, widefield with cameras triggered by the board | a free line of port0 | no: the analog outputs belong to the galvos |
 | Main, two-photon or a camera at its own rate | no | no |
 
@@ -306,10 +306,10 @@ user profile. *Delete module…* removes it for good.
 
 The stimulation is shown in line with the traces of the images, below them, with the same time axis:
 
-- **Imaging:** during a recording, for everything that this computer gives. What the Listener gives is not known here.
-- **Data viewer:** what was given, from `_stim.csv` and `_estim.csv` of the recording. Also what the [ePhys program](ephys.md#in-line-with-the-images) gave, if its folder
+- **Imaging:** during a recording, for everything that this computer gives. What the Aux computer gives is not known here.
+- **Data viewer:** what was given, from `_stim.csv` and `_estim.csv` of the recording. Also what the [ephys program](ephys.md#in-line-with-the-images) gave, if its folder
   is entered.
-- **ePhys window:** the pulses of the last seconds, below the signals.
+- **Ephys window:** the pulses of the last seconds, below the signals.
 
 The perturbations of the VR controller are there too, in the data viewer, as the auxiliary recorder saw them (`events.mismatch` of its setup). They are
 controlled in the VR controller, on the page *Sensory stimuli*.

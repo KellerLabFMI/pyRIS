@@ -1,0 +1,15 @@
+name: ASI MS-2000
+what: "Controller of ASI's XY stages and focus drives, on a COM port"
+kind: stage
+driver: asi
+automatic: false
+settings:
+  stage:
+    name: MS-2000
+    baud: 9600  # its switches can set 115200
+details:
+  Connection: "COM port"
+limits:
+  - "Its button ZERO makes a new zero. pyRIS moves it only if the zero lies away from the allowed travel."
+  - "No program can tell which axis moves the image where: enter motor, direction and travel of each. An axis without them is not moved."
+  - "Check the direction of z with small moves, without a sample."

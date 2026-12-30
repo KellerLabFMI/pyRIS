@@ -1,0 +1,35 @@
+# Teledyne Photometrics Kinetix22. Numbers: its data sheet. Its chip name is not known, so it is told by its number of pixels and its time per row.
+name: Photometrics Kinetix22
+what: "Back-illuminated sCMOS camera, 2400 x 2400, 83 Hz with PCIe, 70 Hz with USB, 16 bit"
+kind: camera
+driver: photometrics
+automatic: false
+settings:
+  camera:
+    interface: ''
+  sensor:
+    width: 2400
+    height: 2400
+    pixel_um: 6.5
+    line_time_us: 5  # Dynamic Range mode
+    bits: 16
+    modes:  # all of its data sheet
+      Readout:
+        "Dynamic Range, 16 bit": {}
+        "Sensitivity, 12 bit": {bits: 12, line_time_us: 4.71, note: "Sensitivity: a pixel is full with 1,000 instead of 15,000 electrons."}
+        "Speed, 8 bit": {bits: 8, line_time_us: 0.836, note: "Speed: a pixel is full with 200 instead of 15,000 electrons."}
+        "Sub-Electron, 16 bit": {line_time_us: 80.12, speed: slow, note: "Sub-Electron: the least noise, and a pixel is full with 1,000 instead of 15,000 electrons."}
+    dual_half_readout: false
+    roi_x_step: 4  # CHECK: the camera may take finer steps
+    roi_y_step: 4
+    roi_symmetric_vertical: false
+    pixel_rate_hz: 0
+    timestamp: none  # the number comes with each frame
+    readout_overlap: false  # CHECK: as with the Prime 95B, where it was measured
+    frame_overhead_us: 100  # CHECK
+details:
+  Software: "PVCAM"
+  Connection: "PCIe or USB"
+limits:
+  - "Over USB only 70 images per second at full frame. pyRIS does not know which cable is used: plan no more than that, or use a smaller region."
+  - "The faster modes with 12 and 8 bit are full with 1,000 and 200 instead of 15,000 electrons."

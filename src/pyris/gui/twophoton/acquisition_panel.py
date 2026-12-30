@@ -7,11 +7,12 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE
 
+from ...engine import labformats
 from ...engine.twophoton.devices import LOCKED
-from ...engine.twophoton.scan import MOST_FRAMES, MOST_LINES, pixel_time
+from ...engine.twophoton.scan import GALVOS, MOST_FRAMES, MOST_LINES, RESONANT, by_laser, input_mhz, pixel_time
 from ...engine.twophoton.settings import pmt_name
 from ...engine.twophoton.stage import depth
-from .. import theme
+from .. import lab_lock, theme
 
 TYPES = {"time": ("Time series", "time-series"), "z": ("Z series", "z-series"), "time_z": ("Time + z", "time-z-series")}
 PLACES = {"start": ("Start", "z-start"), "middle": ("Middle", "z-middle"), "stop": ("Stop", "z-stop")}
@@ -72,19 +73,20 @@ class AcquisitionPanel(theme.Panel):
         v.addWidget(self.across)
 
         # ---- time
-        self.duration = _number(0.1, 86400, a["duration_s"], " s")
+        self.duration = _number(0.1, 86400, a["duration_s"], " s", tip="The recording ends by itself after this time")
         self.duration_cell = theme.form_field("Duration", self.duration)
         self.max_file = _number(0.1, 1440, cfg["storage"]["max_file_min"], " min",
-                                tip="Longer recordings go on without a gap in a new file with its own stack ID. Stacks are "
+                                tip="Longer recordings go on in a new file with its own stack ID"
+                                    + (", after 2 s without images" if cfg["scanner"]["restart_for_each_file"] else ", without a gap") + ". Stacks are "
                                     "never divided unless one is longer than this. The limit is switched on and off in Settings, Storage.")
         self.show_file_limit()
         v.addLayout(theme.side_by_side(self.duration_cell, theme.form_field("Longest file", self.max_file)))
 
         # ---- averaging and dwell time
-        per_us = float(cfg["digitizer"]["input_rate_mhz"])
+        per_us = input_mhz(cfg) or 1.0
         self.dwell = _number(1 / per_us, max(1 / per_us, float(cfg["scan"]["turn_us"]) / 2), pixel_time(cfg), " µs", decimals=2,
                              tip="How long the beam stays on each pixel. Longer: less noise, fewer frames per second, more light on each place. "
-                                 "All samples of the PMTs during this time are averaged.")
+                                 + ("It is a whole number of pulses of the laser." if by_laser(cfg) else "All samples of the PMTs during this time are averaged."))
         self.dwell.setSingleStep(1 / per_us)
         self.lines_avg = _number(1, MOST_LINES, int(a["line_average"]), " times", decimals=0,
                                  tip="Each line is scanned so many times in turn, and the mean is shown and saved. The frame rate falls by as much. "
@@ -133,10 +135,10 @@ class AcquisitionPanel(theme.Panel):
             else:
                 box.editingFinished.connect(lambda k=key: self._typed(k))
         zl.addLayout(grid)
-        self.step = _number(0.1, 1000, z["step_um"], " µm")
+        self.step = _number(0.1, 1000, z["step_um"], " µm", tip="From one depth to the next. Smaller shows more of thin structures and takes longer")
         self.frames = _number(1, 100000, int(z["frames"]), decimals=0, tip="Frames that are saved at every depth")
         self.frames_cell = theme.form_field("Frames per depth", self.frames)
-        self.depth_s = _number(0.1, 86400, z["depth_duration_s"], " s")
+        self.depth_s = _number(0.1, 86400, z["depth_duration_s"], " s", tip="How long is recorded at each depth before the stage goes on")
         self.depth_s_cell = theme.form_field("Time per depth", self.depth_s)
         self.go_back = QtWidgets.QCheckBox("Return")
         self.go_back.setToolTip("Go back to the present position after the last depth")
@@ -146,10 +148,11 @@ class AcquisitionPanel(theme.Panel):
 
         # ---- both
         self.order = theme.ShortCombo()
+        self.order.help = "The whole stack again and again, or one long recording at each depth"
         self.order.addItem("Repeat the stack", "stacks")
         self.order.addItem("Time series at each depth", "depths")
         self.order.setCurrentIndex(max(0, self.order.findData(z["order"])))
-        self.repeats = _number(1, 100000, int(z["repeats"]), decimals=0)
+        self.repeats = _number(1, 100000, int(z["repeats"]), decimals=0, tip="How many times the stack is recorded")
         self.interval = _number(0, 86400, z["interval_s"], " s", tip="From the start of one stack to the start of the next. "
                                                                      "0: without a pause")
         self.repeats_cell = theme.form_field("Stacks", self.repeats)
@@ -168,6 +171,8 @@ class AcquisitionPanel(theme.Panel):
         self.comp_gain = QtWidgets.QCheckBox("PMT gain follows depth")
         self.comp_gain.setToolTip("From the values at start to those at stop, in a straight line")
         self.comp_gain.setChecked(bool(z["gain_on"]))
+        if engine.pmts_by_hand:
+            self.comp_gain.hide()
         row = theme.side_by_side((self.comp_power, 0), (self.comp_gain, 0))
         row.addStretch(1)
         zl.addLayout(row)
@@ -181,8 +186,8 @@ class AcquisitionPanel(theme.Panel):
         self.comp = {}
         for r, end in enumerate(("start", "stop")):
             g.addWidget(theme.label(f"At {end}"), r + 1, 0)
-            power = _number(0, float(cfg["power"]["max_percent"]), z["power_percent"][r], " %")
-            gains = [_number(0, float(cfg["detector"]["max_percent"]), z["gain_percent"][r][k], " %")
+            power = _number(0, float(cfg["power"]["max_percent"]), z["power_percent"][r], " %", tip=f"Laser power at the {end} of the range")
+            gains = [_number(0, float(cfg["detector"]["max_percent"]), z["gain_percent"][r][k], " %", tip=f"Gain of this detector at the {end} of the range")
                      for k in range(len(cfg["detectors"]))]
             for c, w in enumerate((power, *gains)):
                 g.addWidget(w, r + 1, c + 1)
@@ -209,8 +214,8 @@ class AcquisitionPanel(theme.Panel):
 
     def show_averaging(self) -> None:
         """What these mirrors can do and Settings, Averaging, allows."""
-        on, resonant = self.engine.cfg["averaging"], self.engine.resonant
-        shown = {self.dwell_cell: not resonant, self.lines_cell: resonant and bool(on["lines"]), self.frames_avg_cell: bool(on["frames"])}
+        on, mirrors = self.engine.cfg["averaging"], self.engine.cfg["scan"]["mirrors"]
+        shown = {self.dwell_cell: mirrors == GALVOS, self.lines_cell: mirrors == RESONANT and bool(on["lines"]), self.frames_avg_cell: bool(on["frames"])}
         for cell, yes in shown.items():
             cell.setVisible(yes)
         self.average_box.setVisible(any(shown.values()))
@@ -223,8 +228,14 @@ class AcquisitionPanel(theme.Panel):
         theme.word_at_lowest(w, "" if on else "No limit")
         w.setMinimum(0.1 if on else 0)
         w.setValue(float(storage["max_file_min"]) if on else 0)
-        w.setEnabled(on)
+        w.setEnabled(on and not self._limit_fixed())
         w.blockSignals(False)
+
+    def _limit_fixed(self) -> bool:
+        fixed = labformats.fixed(self.engine.cfg, "storage", "max_file_min")
+        if fixed:
+            self.max_file.setToolTip(lab_lock.WORDS)
+        return fixed
 
     # ------------------------------------------------------------------ values
     @property
@@ -235,9 +246,9 @@ class AcquisitionPanel(theme.Panel):
         """The fields into cfg."""
         a, z = self.engine.cfg["acquisition"], self.engine.cfg["zseries"]
         a.update(type=self.type, duration_s=self.duration.value())
-        if self.engine.cfg["storage"]["limit_file"]:
+        if self.engine.cfg["storage"]["limit_file"] and not self._limit_fixed():
             self.engine.cfg["storage"]["max_file_min"] = self.max_file.value()
-        dwell = None if self.engine.resonant or abs(self.dwell.value() - pixel_time(self.engine.cfg)) < 0.005 else self.dwell.value()
+        dwell = None if self.engine.cfg["scan"]["mirrors"] != GALVOS or abs(self.dwell.value() - pixel_time(self.engine.cfg)) < 0.005 else self.dwell.value()
         chosen = self.lines_avg.value(), self.frames_avg.value()
         if dwell is not None or chosen != (a["line_average"], a["frame_average"]):
             self.engine.set_averaging(*chosen, dwell)
@@ -339,7 +350,7 @@ class AcquisitionPanel(theme.Panel):
             minutes = plan.seconds / 60
             text += f", {'about ' if plan.uses_z else ''}" + (f"{plan.seconds:.1f} s" if minutes < 2 else f"{minutes:.1f} min")
             text += f", {len(plan.files)} files" if len(plan.files) > 1 else ""
-            per = " per channel and layer" if scan.layers > 1 else " per channel"
+            per = " per channel, layer and laser" if scan.layers > scan.lasers > 1 else " per channel and laser" if scan.lasers > 1 else " per channel and layer" if scan.layers > 1 else " per channel"
             self.words.setText(text, detail=text + ". Frames are counted" + per + (f", each the mean of {scan.frame_average}." if scan.frame_average > 1 else "."))
         self.status.set_rows([("error", e) for e in plan.errors] + [("warning", w) for w in plan.warnings])
 
@@ -355,6 +366,6 @@ class AcquisitionPanel(theme.Panel):
                   self.step, self.frames, self.depth_s, self.order, self.repeats, self.interval,
                   self.comp_power, self.comp_gain, self.go_back, self.comp_box, self.average_box):
             w.setEnabled(free)
-        self.max_file.setEnabled(free and self.engine.cfg["storage"]["limit_file"])
+        self.max_file.setEnabled(free and self.engine.cfg["storage"]["limit_file"] and not self._limit_fixed())
         if free:
             self._show_rows()

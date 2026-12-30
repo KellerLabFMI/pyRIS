@@ -10,7 +10,8 @@ Which files there are, says eyefile.py. Another word than eye in their names is 
 recording: a body part has no place where its likelihood was below the least one.
 
 Times are s from the start signal, by the clock of the computer with the camera. The end of the signal shows how much that clock differs from the one of the
-images, as for all other devices.
+images, as for all other devices. An image is at the beginning of its exposure if that was recorded (exposures.py) and is certain, else at the time
+stamp of the camera (stamps.py), else at its arrival.
 """
 
 from __future__ import annotations
@@ -28,13 +29,14 @@ import numpy as np
 from ..ephys.trace import Nothing, Timed
 from ..stim.rows import rows_of_files
 from .eyefile import FIRST, POINT, open_eye
+from .arena import UNITS as OF_ARENA
 from .trackers import PUPIL, SHAPE
 from .video import AviImages
 
-FILE = re.compile(r"_([^\W_]+)(?:(?:_repaired)?\.avi|_points\.csv|\.json)|\.(eye[^\W_]*)", re.IGNORECASE)
+FILE = re.compile(r"_([^\W_]+)(?:(?:_repaired)?\.avi|_points\.csv|\.json)|(?:_few)?\.(eye[^\W_]*)", re.IGNORECASE)
 NOT_THESE = {"acq", "rois"}  # .json files of the imaging programs
 PROGRAM = "pyRIS behaviour camera"
-UNITS = {"pupil_diameter": "px", "pupil_long_axis": "px", "pupil_short_axis": "px", "pupil_angle": "°"}
+UNITS = {"pupil_diameter": "px", "pupil_long_axis": "px", "pupil_short_axis": "px", "pupil_angle": "°", **OF_ARENA}
 
 
 def cameras_of(folder, base: str) -> list[Path]:
@@ -71,12 +73,24 @@ class Camera(Timed):
             raise Nothing(f"{about.name} is of another program")
         self.kind, self.label = ("Camera", "Behaviour camera") if word == "eye" else (f"Camera {word}", f"Behaviour camera, {word}")
         self.by_hand, self.problems = told.get("started_by") == "hand", list(told.get("problems") or ())
-        self.film = _film(about, base, word, told.get("image_size"))
+        exposed = _exposures(about.with_name(f"{base}_{word}_exposures.csv")) if (told.get("exposures") or {}).get("certain") else None
+        if exposed is None:
+            exposed = _stamps(about.with_name(f"{base}_{word}_camera.csv"))
+        whole = told.get("images") is not None and told["images"] == told.get("images_in_file")
+        self.film, self.few = _film(about, base, word, told.get("image_size"), exposed, whole)
         self.corner = tuple(((told.get("saved") or {}).get("region") or (0, 0))[:2])  # where its first pixel is in the whole image of the camera
         points = about.with_name(f"{base}_{word}_points.csv")
         columns = _table(points) if points.exists() else {c: np.zeros(0) for c in FIRST}
         if missing := [c for c in FIRST if c not in columns]:
             raise ValueError(f"{points.name} has no column {missing[0]}")
+        times = about.with_name(f"{base}_{word}_times.csv")
+        if self.few and times.exists():  # it says which ones are in the film
+            t = _table(times)
+            there = np.flatnonzero(np.isfinite(t["saved"]))
+            _, line, k = np.intersect1d(columns["image"], t["image"][there], return_indices=True)
+            columns["saved"][line] = t["saved"][there[k]]
+        if exposed is not None and len(columns["image"]):
+            columns["ms"] = _when(columns["image"], columns["ms"], exposed)
         values = self._body_parts(columns, told.get("tracking") or {})
         self._fill(columns["ms"][:, None] / 1000, values, None if self.by_hand else told.get("seconds"))
 
@@ -96,7 +110,7 @@ class Camera(Timed):
         self.channels = [*((_in_words(c), UNITS.get(c, "")) for c in others), *((f"{_in_words(p)} {c}", "px") for p in parts for c in "xy"),
                          *((f"{_in_words(p)} likelihood", "") for p in parts)]
         edge = tracking.get("pupil_points") or ()
-        self.at_first = [k for k, c in enumerate(others) if c == SHAPE[0]] + [a + 2 * k + i for k, p in enumerate(parts) if p not in edge for i in (0, 1)]
+        self.at_first = [k for k, c in enumerate(others) if c == SHAPE[0] or c in OF_ARENA] + [a + 2 * k + i for k, p in enumerate(parts) if p not in edge for i in (0, 1)]
         self.part = {c: (c - a) // 2 if c < b else c - b for c in range(a, len(self.channels))}
         if PUPIL in parts:
             self.part.update({k: parts.index(PUPIL) for k, c in enumerate(others) if c.startswith(PUPIL)})
@@ -130,23 +144,67 @@ class Camera(Timed):
         return self.places[line], ellipse if np.isfinite(ellipse).all() else None
 
 
+def _exposures(path) -> dict[str, np.ndarray] | None:
+    """The exposures that have an image."""
+    try:
+        columns = _table(path)
+        there = np.isfinite(columns["image"])
+    except (OSError, KeyError):
+        return None
+    return {c: values[there] for c, values in columns.items()} if there.any() else None
+
+
+def _stamps(path) -> dict[str, np.ndarray] | None:
+    """The same of the time stamps of the camera, where they are known on the clock of the computer."""
+    try:
+        columns = _table(path)
+        there = np.isfinite(columns["ms"])
+        return {"image": columns["image"][there], "on_ms": columns["ms"][there]} if there.any() else None
+    except (OSError, KeyError):
+        return None
+
+
+def _when(image: np.ndarray, arrived: np.ndarray, exposed: dict) -> np.ndarray:
+    """The time in ms of each of these images: the beginning of its exposure or the time stamp of the camera, where that is not known its arrival."""
+    began = dict(zip(exposed["image"].tolist(), exposed["on_ms"].tolist()))
+    return np.array([began.get(n, t) for n, t in zip(image.tolist(), arrived.tolist())], float)
+
+
 # ------------------------------------------------------------------ images
-def _film(about: Path, base: str, word: str, size):
-    """size: (width, height) of the images, if it is known."""
+def _film(about: Path, base: str, word: str, size, exposed=None, whole=False) -> tuple:
+    """(the images, whether these are only a few of the recording). size: (width, height) of the images, if it is known. exposed: of _exposures() or _stamps().
+    whole: every image is in the file. An .eye file does not say which one was left out, so without this its images keep the times of their arrival."""
     times = about.with_name(f"{base}_{word}_times.csv")
     for name in (f"{base}_{word}_repaired.avi", f"{base}_{word}.avi"):  # the first is a copy with an index
         if (path := about.with_name(name)).exists():
-            return Video(path, times, size)
-    path = about.with_name(f"{base}.{word}")
-    return Raw(path) if path.exists() and path.stat().st_size else None
+            return Video(path, times, size, exposed), False
+    if (path := about.with_name(f"{base}.{word}")).exists() and path.stat().st_size:
+        known = dict(zip(exposed["image"].astype(int).tolist(), (exposed["on_ms"] / 1000).tolist())) if whole and exposed is not None else {}
+        return Raw(path, known), False
+    if (path := about.with_name(f"{base}_few.{word}")).exists() and path.stat().st_size:
+        return Raw(path, _when_saved(times, exposed)), True
+    return None, False
+
+
+def _when_saved(times: Path, exposed) -> dict[int, float]:
+    """The time in s of each of the few images, where another one than that of its arrival is known."""
+    if exposed is None or not times.exists():
+        return {}
+    columns = _table(times)
+    there = np.isfinite(columns["saved"])
+    ms = _when(columns["image"][there], columns["ms"][there], exposed)
+    return dict(zip(columns["saved"][there].astype(int).tolist(), (ms / 1000).tolist()))
 
 
 class Video:
     """Motion JPEG, and its times in a file beside it. Without that one it has only a rate."""
 
-    def __init__(self, path, times, size=None):
+    def __init__(self, path, times, size=None, exposed=None):
         self.path, self.size, self.count, self._images = path, tuple(size or ()), 0, None  # count: of the images, once it is open
-        at = _table(times).get("ms") if times.exists() else None
+        columns = _table(times) if times.exists() else {}
+        at = columns.get("ms")
+        if at is not None and exposed is not None and "image" in columns:
+            at = _when(columns["image"], at, exposed)
         self._at = None if at is None else at / 1000
         self.ends = () if at is None or not len(at) else (self.at(0), self.at(-1))  # when its first and its last image were taken, if that is known
         self.slow = False  # to open: so it stays open
@@ -156,7 +214,7 @@ class Video:
         try:
             self._images = AviImages(self.path, between)
         except RuntimeError:
-            raise ValueError("the library for videos is not installed. In the folder of pyRIS: uv sync --extra behaviour") from None
+            raise ValueError("the library for videos is not installed. In the folder of pyRIS: uv sync --extra behaviour-camera") from None
         if self._at is None:
             self._at = np.arange(len(self._images)) / self._images.rate
         self.count = min(len(self._images), len(self._at))  # not the same if the program ended between the two
@@ -178,8 +236,9 @@ class Video:
 class Raw:
     """An .eye file. The time of each image is beside it, all over a long file: only those that are needed are read."""
 
-    def __init__(self, path):
-        self.path, self.slow, self._times = path, False, {}
+    def __init__(self, path, times=()):
+        """times: in s, of the images for which it is not the one in the file."""
+        self.path, self.slow, self._times = path, False, dict(times)
         self.open()
         self.size = self._data["image"].shape[:0:-1]
         self.ends = (self.at(0), self.at(self.count - 1)) if self.count else ()

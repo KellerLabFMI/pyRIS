@@ -1,0 +1,14 @@
+name: Bonsai, over the network
+what: Another program (bonsai-rx.org) that gets start, stop, triggers and values of pyRIS, and gives values and events that can start what is armed for them
+kind: exchange
+driver: bonsai
+automatic: false
+settings: {}
+details:
+  Connection: "OSC over TCP"
+  Package in Bonsai: "Bonsai.Osc"
+limits:
+  - "It cannot start or stop a recording, only what you have armed for it."
+  - "No password: name only computers that you trust."
+  - "Some ms late: for anything exact use a wire."
+source: https://bonsai-rx.org

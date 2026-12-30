@@ -8,21 +8,27 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE
 
-from ...engine.auxrec.settings import ABOUT, START_IN, always_saved, known_signals, saves, with_new_names
-from ...engine import profiles
+from ...engine.auxrec.settings import ABOUT, START_IN, always_saved, known_signals, module_of, saves, with_new_names
+from ...engine import enforced, profiles
+from ...engine.line_edits import addable
 from ...engine.config import save_overrides
 from ...engine.sampling import n_channels, whole
+from ...drivers import catalogue
 from .. import tables, theme
 from ..borders import SIDE, Borders
+from ..devices_page import TestPanel
+from ..in_out import DEVICE_TIP, InOut
 from ..input_tests import InputTests
 
 COLUMNS = ("show", "save", "name", "input", *ABOUT)
-HEADERS = ("Show", "Save", "Name", "Input", "Values", "Key", "Description")
-TIPS = {"show": "Draw this channel on the Record page", "save": "Write this channel to the .lvd and .ach files",
+HEADERS = ("Show", "Save", "Name", "Input", "Values", "Key", "Description", "Device", "Module")  # these two are shown beside the input
+TIPS = {"show": "Draw this channel on the Record page", "save": "Write this channel to the .lvd and .ach files. Ticking it also ticks Show",
         "name": "Choose a known signal, or type a new name: it stays in the list", "input": "Input of the board, for example ai5",
-        "values": "Only written to the .ach file", "key": "Only written to the .ach file",
+        "values": "Limits and steps of the signal, for example [0 5] or [-10:0.1:10]. Only written to the .ach file", "key": "Only written to the .ach file",
         "description": "Only written to the .ach file"}
 SHOW, SAVE, NAME, INPUT = range(4)
+DEVICE = len(COLUMNS)
+MODULE = DEVICE + 1
 
 
 class _Name(QtWidgets.QComboBox):
@@ -47,58 +53,35 @@ class _Name(QtWidgets.QComboBox):
         ev.ignore()  # it scrolls the table
 
 
-class _Typed(tables._Cells):
-    """Cells with text, and a pencil beside it: a click on that, or a double click on the text, opens a field to type in."""
-
-    SIZE_PX, GAP = 16, 8
-
-    def __init__(self, table):
-        super().__init__(table, ())
-        self.pencil = theme.own_icon("pencil", "text_secondary")
-
-    def pencil_at(self, option, index) -> QtCore.QRect:
-        """Behind the text, or at the right end of the cell where the text is longer."""
-        cell, words = option.rect, option.fontMetrics.horizontalAdvance(index.data() or "")
-        x = min(cell.left() + 8 + (words + self.GAP if words else 0), cell.right() - self.SPACE - self.SIZE_PX)
-        return QtCore.QRect(x, cell.center().y() - self.SIZE_PX // 2 + 1, self.SIZE_PX, self.SIZE_PX)
-
-    def paint(self, painter, option, index):
-        at = self.pencil_at(option, index)
-        text = QtWidgets.QStyleOptionViewItem(option)
-        super().paint(painter, text, index, room=self.SIZE_PX + self.GAP)
-        self.pencil.paint(painter, at)
-
-    def editorEvent(self, event, model, option, index):
-        if event.type() == QtCore.QEvent.Type.MouseButtonRelease and event.button() == QtCore.Qt.MouseButton.LeftButton and \
-                self.pencil_at(option, index).adjusted(-4, -6, 4, 6).contains(event.position().toPoint()):
-            QtCore.QTimer.singleShot(0, self.parent(), lambda at=QtCore.QPersistentModelIndex(index): self.open(at))  # after the click is over
-            return True
-        return super().editorEvent(event, model, option, index)
-
-    def open(self, at) -> None:
-        if at.isValid():
-            self.parent().setCurrentCell(at.row(), at.column())
-            self.parent().editItem(self.parent().item(at.row(), at.column()))
-
-
 class ChannelsPage(QtWidgets.QWidget):
-    def __init__(self, engine, changed=lambda sections: None):
-        """changed: called when the engine uses other channels, with the sections of the settings that were saved."""
+    filled = QtCore.Signal()  # other rows, or other names
+
+    def __init__(self, engine, changed=lambda sections: None, own_page: bool = True):
+        """own_page: with the tabs Inputs and Outputs. Without: the inputs only, for the page of the window around it (all_pages.py).
+        changed: called when the engine uses other channels, with the sections of the settings that were saved."""
         super().__init__()
         self.cfg, self.engine, self.changed = engine.cfg, engine, changed
+        self.table = QtWidgets.QTableWidget()
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         columns = Borders(SIDE, "columns")
-        lay.addWidget(columns)
+        if own_page:
+            tests = TestPanel(engine, by_itself=True)
+            self.parts = InOut((engine,), columns, tests if tests.rows or addable(engine) else None, recorder=self)
+            lay.addWidget(self.parts)
+        else:
+            lay.addWidget(columns)
         panel = columns.add(theme.Panel("Channels"), share=1)
         self.inputs = columns.add(InputTests(engine, self._read, "Changed channels: after Apply."), 460)
         panel.body.addWidget(theme.label(
             "In the order in which they are in the file. Values, key and description are only written to the .ach file.", wrap=True))
-        self.table = QtWidgets.QTableWidget()
         tables.set_up(self.table, HEADERS)
         for c, key in enumerate(COLUMNS):
             self.table.horizontalHeaderItem(c).setToolTip(TIPS[key])
-        self.typed = _Typed(self.table)
+        self.table.horizontalHeaderItem(DEVICE).setToolTip(DEVICE_TIP)
+        self.table.horizontalHeaderItem(MODULE).setToolTip("The part of the setup that the signal comes from. Known for the signals in the list of names")
+        self.device = catalogue.device_of(self.cfg, "analog_in") or "not entered"
+        self.typed = tables.Typed(self.table)
         for c in range(INPUT, len(COLUMNS)):
             self.table.setItemDelegateForColumn(c, self.typed)
         self.table.itemChanged.connect(self._typed)
@@ -106,8 +89,12 @@ class ChannelsPage(QtWidgets.QWidget):
         self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.verticalHeader().setDefaultSectionSize(SIZE["control_height"] + 4)
         head = self.table.horizontalHeader()
-        for c, width in enumerate((62, 62, 210, 90, 130, 260)):
+        for c, width in enumerate((62, 62, 210, 90, 130, 180)):
             self.table.setColumnWidth(c, width)
+        head.moveSection(DEVICE, INPUT + 1)
+        self.table.setColumnWidth(DEVICE, 170)
+        head.moveSection(head.visualIndex(MODULE), INPUT + 2)
+        self.table.setColumnWidth(MODULE, 120)
         head.setStretchLastSection(True)
         panel.body.addWidget(self.table, 1)
         self.fastest = theme.Status()
@@ -118,9 +105,11 @@ class ChannelsPage(QtWidgets.QWidget):
         trigger = QtWidgets.QHBoxLayout()
         trigger.setSpacing(SIZE["gap"])
         self.trigger = QtWidgets.QComboBox()
+        self.trigger.setToolTip("The channel with the start trigger of the Main. A recording runs while it is high")
         self.trigger.setMinimumWidth(170)
         self.trigger.currentTextChanged.connect(self._trigger_is_saved)
         self.threshold = QtWidgets.QDoubleSpinBox()
+        self.threshold.setToolTip("Above this voltage the trigger counts as high. About half of its height")
         self.threshold.setRange(-10, 10)
         self.threshold.setSuffix(" V")
         trigger.addWidget(theme.form_field(START_IN, self.trigger))
@@ -130,13 +119,16 @@ class ChannelsPage(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
         self.msg = theme.Status()
-        for words, do in (("Add channel", self._add), ("Remove channel", self._remove)):
+        for words, do, tip in (("Add channel", self._add, "A new row at the end of the table. It is recorded after Apply"),
+                               ("Remove channel", self._remove, "Takes the chosen row out of the table. Files that were recorded keep it")):
             b = QtWidgets.QPushButton(words)
+            b.setToolTip(tip)
             b.clicked.connect(lambda _=False, do=do: do())
             row.addWidget(b)
         row.addWidget(self.msg, 1)
-        for words, do in (("Cancel", self.load), ("Apply", self.apply)):
+        for words, do, tip in (("Cancel", self.load, theme.CANCEL), ("Apply", self.apply, theme.APPLY)):
             b = QtWidgets.QPushButton(words)
+            b.setToolTip(tip)
             b.clicked.connect(lambda _=False, do=do: do())
             row.addWidget(b)
         panel.body.addLayout(row)
@@ -184,16 +176,20 @@ class ChannelsPage(QtWidgets.QWidget):
             tick = QtWidgets.QCheckBox()
             tick.setChecked(bool(on))
             tick.setAccessibleName(HEADERS[col])
+            tick.setToolTip("Draws this channel on the Record page" if col == SHOW else "Saves this channel in the files")
             cell = QtWidgets.QWidget()
             lay = QtWidgets.QHBoxLayout(cell)
             lay.setContentsMargins(0, 0, 0, 0)
             lay.addWidget(tick, 0, QtCore.Qt.AlignmentFlag.AlignCenter)
             cell.tick = tick
             tick.installEventFilter(self)
+            if col == SAVE:  # what is saved is also seen, unless Show is taken off again
+                tick.clicked.connect(lambda on, show=self.table.cellWidget(r, SHOW).tick: show.setChecked(True) if on else None)
             self.table.setCellWidget(r, col, cell)
         known = known_signals(self.cfg)
         name = _Name(known, c.get("name", ""))
         name.setAccessibleName("Name")
+        name.setToolTip("Choose a signal that pyRIS knows, which fills in the row, or type a name of your own")
         name.last = name.currentText()
         name.activated.connect(lambda _=0, n=name: self._chosen(n, known))
         name.editTextChanged.connect(lambda _="": self._names())
@@ -204,6 +200,13 @@ class ChannelsPage(QtWidgets.QWidget):
             item = QtWidgets.QTableWidgetItem(str(c.get(COLUMNS[col]) or ""))
             item.setToolTip(f"{item.text()}\nClick the pencil to change it".strip())
             self.table.setItem(r, col, item)
+        device = QtWidgets.QTableWidgetItem(self.device)
+        device.setFlags(device.flags() & ~QtCore.Qt.ItemFlag.ItemIsEditable)
+        device.setToolTip(f"{self.device}\n{DEVICE_TIP}")
+        self.table.setItem(r, DEVICE, device)
+        module = QtWidgets.QTableWidgetItem(module_of(self.cfg, c.get("name", "")))
+        module.setFlags(module.flags() & ~QtCore.Qt.ItemFlag.ItemIsEditable)
+        self.table.setItem(r, MODULE, module)
         self.table.blockSignals(False)
         if channel is None:
             self.table.setCurrentCell(r, NAME)
@@ -262,6 +265,14 @@ class ChannelsPage(QtWidgets.QWidget):
         self.trigger.setCurrentIndex(at if same else names.index(now) if now in names else -1)
         self.trigger.blockSignals(False)
         self._trigger_is_saved()
+        for r, name in enumerate(names):  # a signal with another name can come from another part
+            if (cell := self.table.item(r, MODULE)) is not None and cell.text() != (module := module_of(self.cfg, name)):
+                cell.setText(module)
+        self.filled.emit()
+
+    def rows(self) -> list[tuple]:
+        """(board, module) of each row, for the filter."""
+        return [(self.device, self._text(r, MODULE)) for r in range(self.table.rowCount())]
 
     def _trigger_is_saved(self, _="") -> None:
         needed = always_saved(self.cfg) - {self.cfg["trigger"]["channel"]}
@@ -289,6 +300,7 @@ class ChannelsPage(QtWidgets.QWidget):
         channels = self._entered()
         trigger = {**self.cfg["trigger"], "channel": self.trigger.currentText(), "threshold_v": self.threshold.value()}
         try:
+            enforced.allow(self.cfg, {"channels": channels, "trigger": trigger, "own_signals": with_new_names(self.cfg, channels)})
             self.engine.use_channels(channels, trigger)
         except (ValueError, RuntimeError) as error:
             self.msg.set("error", str(error))
@@ -304,4 +316,7 @@ class ChannelsPage(QtWidgets.QWidget):
         self.changed(sections)
         self.load()
         profile = self.cfg.get("_profile")
+        if only := profiles.not_kept(self.cfg):
+            self.msg.set("warning", f"In use. {only}")
+            return
         self.msg.set("ok", f"In use, and saved in {f'the profile {profiles.title(profile)}' if profile else path.name}.")

@@ -10,3 +10,9 @@ settings:
     baud: 19200
     min_nm: 690  # CHECK against its data sheet: depends on the model
     max_nm: 1040
+details:
+  Connection: "COM port"
+limits:
+  - "pyRIS never switches the laser on or off, it only tunes it and moves its shutter."
+  - "It cannot say its name, so its COM port has to be right."
+  - "Its safety timer (HEARTBEAT) stays as another program has set it. If it is on, the laser switches itself off some time after pyRIS is closed."

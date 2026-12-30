@@ -31,9 +31,9 @@ PULSES = (
     Field("pulses_per_burst", "Pulses per burst", lo=1, hi=1000, decimals=0, tip="1: single pulses at the inter burst frequency"),
     Field("intra_hz", "Intra burst frequency", " Hz", lo=0.001, tip="Pulses within a burst"),
     Field("inter_hz", "Inter burst frequency", " Hz", lo=0.001, tip="Bursts within a train"),
-    Field("train_on_s", "Train on", " s", lo=0.001),
+    Field("train_on_s", "Train on", " s", lo=0.001, tip="How long each train of pulses lasts"),
     Field("train_off_s", "Train off", " s", tip="Pause after each train"),
-    Field("trains", "Number of trains", lo=1, hi=100000, decimals=0))
+    Field("trains", "Number of trains", lo=1, hi=100000, decimals=0, tip="How many trains are given one after the other, with the pause between them"))
 
 
 class Module:
@@ -97,13 +97,13 @@ class Module:
         """signal -> (on, off) in samples after the start trigger."""
         return {"trigger": self.timing(s).ticks(rate)}
 
-    def forms(self, s: dict) -> dict:
-        """signal -> ((number of pulses, shape, volts), ...) in turn. Without an entry its pulses are TTL."""
+    def forms(self, s: dict, rate: float | None = None) -> dict:
+        """signal -> ((number of pulses, shape, volts), ...) in turn. Without an entry its pulses are TTL. rate: as in edges(), for a number of pulses that depends on it."""
         return {}
 
     def one(self, s: dict, rate: float) -> tuple[dict, dict]:
         """(edges, forms) of what one trigger starts, in samples after it."""
-        return self.edges(s, rate), self.forms(s)
+        return self.edges(s, rate), self.forms(s, rate)
 
     def not_with_triggers(self, s: dict) -> str:
         """Why these settings need the start of a recording, or an empty text."""

@@ -15,7 +15,7 @@ MINE = {
     "data/records/350/S1-T350012_ref_ch525.png": 700, "data/records/snapshots/20260101_100000_ch525.png": 500, "data/psf/2026-01-01_1/stack_ch525.tif": 900,
     "data/laser_power/20260101_100000.json": 21, "data/laser_power/laser_power_log.csv": 22, "data/mice/anna/an_1/pyRIS/places.json": 30, "data/quest_answers/a.json": 20, "data/behaviour_labels/side/1.png": 40, "data/lab-config/pyris/rigs/lab.yaml": 10,
     "data/shared/rig1/current_stackid.json": 10, "data/lost_frames/x.txt": 5, "data/stackid_test/0/1": 0, "data/S1-T1_ch525.wid": 3000, "data/new_kind/x": 7,
-    "users/Anna/user.yaml": 11, "users/Anna/rig1-wf-2c/Anna.yaml": 12, "users/.deleted/Anna/rig1/old.yaml": 13, "models/spines/mine.onnx": 100,
+    "users/Anna/user.yaml": 11, "users/Anna/rig1-wf-2c/Anna.yaml": 12, "users/Anna/.deleted/rig1/old.yaml": 13, "models/spines/mine.onnx": 100,
     "rigs/rig1-wf-2c/galvo_calibration.yaml": 9, "logs/notes.txt": 8, "own/pyris_20200101_120000_1.log": 6, ".venv/lib/x.py": 50, "README.md": 4,
 }
 
@@ -54,14 +54,12 @@ def test_only_log_files_and_what_ended_programs_left_can_go(root, ended):
     log, crash = (old(root / "logs" / f"pyris_20260101_120000_{ended}{end}", 60) for end in (".log", ".crash"))
     running = old(root / "logs" / f"pyris_20260101_120000_{os.getpid()}.log", 60)
     gone = [old(temp / f"pyris_3d_{ended}_abcd_123" / "images.npz", 100).parent, old(temp / f"pyris_quests_{ended}_abcdefgh" / "x" / "y", 10).parent.parent]
-    before = old(temp / "pyris_cells_ab12cd34" / "images.npz", 100).parent  # of a version that did not write its number
-    os.utime(before, (time.time() - 40 * DAY,) * 2)
     others = [old(temp / f"pyris_3d_{os.getpid()}_abcdefgh" / "x", 1), old(temp / "pyris_cells_zz12cd34" / "x", 1), old(temp / "pyris_notes" / "x", 1),
               old(temp / f"other_{ended}_abcdefgh" / "x", 1), old(temp / "pyris_alone" / "1_2.json", 1)]
     found = cleanup.look(root)
-    assert {p for p, _ in found.leftovers} == {log, crash, *gone, before}
-    assert found.can_go == 330 and cleanup.delete(found.leftovers) == 330
-    assert not any(p.exists() for p in (log, crash, *gone, before))
+    assert {p for p, _ in found.leftovers} == {log, crash, *gone}
+    assert found.can_go == 230 and cleanup.delete(found.leftovers) == 230
+    assert not any(p.exists() for p in (log, crash, *gone))
     assert running.exists() and all(p.exists() for p in others)
     assert {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()} == {*MINE, running.relative_to(root).as_posix()}
     assert cleanup.look(root).leftovers == []

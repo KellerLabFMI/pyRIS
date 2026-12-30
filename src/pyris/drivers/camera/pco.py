@@ -1,4 +1,11 @@
-"""pco cameras (pco.edge 4.2, pco.panda 4.2) through the official `pco` package."""
+"""pco cameras (pco.edge 4.2, pco.edge 5.5, pco.panda 4.2) through the official `pco` package.
+
+A pco.edge keeps its shutter mode and starts anew with another one. As in pco's own description (sc2_camexport.h), Lima of the ESRF and pylablib: set it,
+reboot, close, wait 10 s, open again.
+
+A pco.edge 5.5 with Camera Link cannot send more than 1920 columns at full speed. Then pco's driver takes 12 bits per pixel, with a square root, from a table in
+the camera (pco's interface manual of the pco.edge). That is not raw data, so the driver looks whether the table is in use.
+"""
 
 from __future__ import annotations
 
@@ -7,14 +14,18 @@ import time
 import numpy as np
 
 from ...engine.camera import Camera
-from ...engine.config import installed_cameras
+from ...engine.config import installed_cameras, sensor
 from ...engine.device import Wire
 from ...engine.resources import share_of_memory
 from ...engine.widfile import decode_pco_timestamp
 
 
+SHUTTERS = {"rolling": "rolling shutter", "global": "global shutter", "reset": "global reset"}  # the words of the package (2.6)
+FITS = 0.05  # how far the size and the time per row that the camera says may be from those in its file in devices/
+
+
 class PcoCamera(Camera):
-    """pco.edge 4.2 over Camera Link (ME4 frame grabber) or pco.panda over USB, with the official `pco` package.
+    """pco.edge over Camera Link (ME4 frame grabber), Camera Link HS or USB, or pco.panda over USB, with the official `pco` package.
 
     Not yet run on the rig. Points to check there are marked CHECK.
     """
@@ -27,28 +38,82 @@ class PcoCamera(Camera):
     def __init__(self, cfg: dict, index: int, **_):
         super().__init__(cfg, index)
         self.cam = None
-        self.line_time_s = float(cfg["sensor"]["line_time_us"]) * 1e-6
+        self.sensor = sensor(cfg)  # in the modes that the user has chosen
+        self.line_time_s = float(self.sensor["line_time_us"]) * 1e-6
         self._last_counter = None
         self._waiting = 0
         self._pixel_rates = []
 
-    def open(self) -> dict:
+    RESTART_S = 10.0  # pco: at least so long after a reboot, before the camera is opened again
+    BACK_S = 25.0  # after that it must have answered
+
+    def _connect(self):
         import pco  # needs the pco.sdk runtime and the Silicon Software ME4 runtime
 
         serial = int(self.cam_cfg.get("serial") or 0) or None
-        self.cam = pco.Camera(interface=self.cam_cfg.get("interface") or None, serial=serial)
-        self.check_identity(f"{self.cam.camera_name}")
-        desc = self.cam.description
-        self.sensor_width = int(desc["max width"])
-        self.sensor_height = int(desc["max height"])
-        self._pixel_rates = list(desc.get("pixelrates") or [])
+        return pco.Camera(interface=self.cam_cfg.get("interface") or None, serial=serial)
+
+    def _shutter(self) -> str | None:
+        """The shutter mode that the camera has, or None if it has no such modes."""
+        return self._asked(setup=lambda: self.cam.sdk.get_camera_setup("shutter mode")["setup"]).get("setup")
+
+    def _set_shutter(self) -> None:
+        words, now = SHUTTERS[self.sensor["shutter"]], self._shutter()
+        if now == words or self.sensor["shutter"] == "rolling" and now not in SHUTTERS.values():
+            return
+        if now is None:
+            raise RuntimeError(f"this camera does not say its shutter mode, so it cannot be set to {words}")
+        self.cam.sdk.set_timeouts(2000, 3000, 250)  # as pco asks for before this change
+        self.cam.sdk.set_camera_setup("shutter mode", words)
+        self.cam.sdk.reboot_camera()
         try:
-            self.line_time_s = float(self.cam.sdk.get_cmos_line_timing()["line time"]) or self.line_time_s
+            self.close()
         except Exception:
-            pass  # CHECK: line timing may only be reported in lightsheet mode; config value is used then
+            pass  # it is gone already
+        time.sleep(self.RESTART_S)
+        end = time.monotonic() + self.BACK_S
+        while self.cam is None:
+            try:
+                self.cam = self._connect()
+            except Exception as error:
+                if time.monotonic() > end:
+                    raise RuntimeError(f"the camera did not come back after its change to {words}: {error}. Switch it off and on") from error
+                time.sleep(1.0)
+        if self._shutter() != words:
+            raise RuntimeError(f"the camera did not change to {words}")
+
+    def _size(self) -> tuple[int, int]:
+        return int(self.cam.description["max width"]), int(self.cam.description["max height"])
+
+    def _set_hot_pixels(self) -> str:
+        """The camera can replace hot pixels by their neighbours. Only set if the user has chosen it; how it is goes into the settings of the recording."""
+        wanted, sdk = self.sensor.get("hot_pixels"), self.cam.sdk
+        if wanted:
+            sdk.set_hot_pixel_correction_mode(wanted)
+        now = self._asked(mode=lambda: sdk.get_hot_pixel_correction_mode()["hot pixel correction mode"]).get("mode")
+        if wanted and now != wanted:
+            raise RuntimeError(f"the camera did not switch the correction of hot pixels {wanted}")
+        return now or "not known"
+
+    def open(self) -> dict:
+        self.cam = self._connect()
+        self.check_identity(f"{self.cam.camera_name}")
+        size = self._size()
+        for n, planned in zip(size, (int(self.sensor["width"]), int(self.sensor["height"]))):
+            if abs(n / planned - 1) > FITS:  # the names do not tell all models apart
+                raise RuntimeError(f"found a camera with {size[0]} x {size[1]} pixels ({self.cam.camera_name}), not {self.sensor['width']} x {self.sensor['height']}")
+        self._set_shutter()
+        desc = self.cam.description  # another one after a change of the shutter
+        self.sensor_width, self.sensor_height = self._size()
+        self._pixel_rates = list(desc.get("pixelrates") or [])
+        said = self._asked(s=lambda: float(self.cam.sdk.get_cmos_line_timing()["line time"])).get("s")
+        # CHECK: the camera may say it only for a light sheet, or for the speed that it had before. Then the one from its manual counts
+        if said and abs(said / self.line_time_s - 1) < FITS:
+            self.line_time_s = said
         info = {"model": f"{self.cam.camera_name}", "sensor": (self.sensor_width, self.sensor_height),
                 "line_time_s": self.line_time_s, "serial": self.cam.camera_serial,
-                "roi_steps": desc.get("roi steps"), "roi_symmetric": desc.get("roi is vert symmetric")}
+                "roi_steps": desc.get("roi steps"), "roi_symmetric": desc.get("roi is vert symmetric"),
+                "hot_pixel_correction": self._set_hot_pixels()}
         ins = self.cfg["board"].get("camera_exposure_in") or []
         if self.index < len(ins) and ins[self.index]:
             info["exposure_output"] = self._set_exposure_output()
@@ -63,18 +128,20 @@ class PcoCamera(Camera):
         any line exposing. 'first line' rises at the exposure start of each frame, so it follows the
         trigger by the system delay (50-150 ns) plus at most one line time of jitter. 'global' would
         give no pulse at all when the exposure is shorter than the readout. Uses the pco.python
-        configureHWIO_4_statusExpos call (pco.python manual 2.1.12)."""
+        configureHWIO_4_statusExpos call (pco.python manual 2.1.12).
+        With the other shutters all rows start together, and the camera takes no such choice (manual 7.1)."""
+        first = "first line" if self.sensor["shutter"] == "rolling" else None
         try:
-            ok = self.cam.configureHWIO_4_statusExpos(True, "high level", "status expos", "first line")
+            ok = self.cam.configureHWIO_4_statusExpos(True, "high level", "status expos", first)
             if not ok:
                 return "this camera has no 'status expos' on SMA #4: check in Camware"
-            return "SMA #4 = Status Expos, first line, high level"
+            return f"SMA #4 = Status Expos, {'first line, ' if first else ''}high level"
         except Exception as error:
             return f"could not set SMA #4 ({error}): set Status Expos, first line, in Camware"
 
     def _pixel_rate(self) -> int:
         """The camera's own value next to the one in the settings; another one would change the readout time."""
-        want = int(self.cfg["sensor"]["pixel_rate_hz"])
+        want = int(self.sensor["pixel_rate_hz"])
         if not self._pixel_rates:
             return want
         if not want:
@@ -96,7 +163,7 @@ class PcoCamera(Camera):
         # pco ROI: 1-based, inclusive, in binned pixels. CHECK on the rig with binning 2 and 4.
         roi_pco = (x0 // b + 1, y0 // b + 1, (x0 + w) // b, (y0 + h) // b)
         trigger = "external exposure start & software trigger" if mode == "external" else "auto sequence"
-        s = self.cfg["sensor"]
+        s = self.sensor
         conf = {
             "exposure time": self.exposure_s,
             "delay time": 0.0,
@@ -108,6 +175,7 @@ class PcoCamera(Camera):
             "binning": (b, b, "sum"),
         }
         self.cam.configuration = conf
+        self._check_raw()
         if mode == "external":
             # SMA #1 takes the board's trigger; a rising edge starts the exposure. A trigger that
             # arrives while the camera is busy is ignored (manual 7.1), see exposure_log.py.
@@ -116,6 +184,13 @@ class PcoCamera(Camera):
             except Exception:
                 pass  # CHECK on the rig: older firmware may not offer HWIO configuration
         self.period_s = self._set_period(1.0 / self.fps) if mode == "internal" else None
+
+    def _check_raw(self) -> None:
+        table = self._asked(n=lambda: self.cam.sdk.get_active_lookup_table()["identifier"]).get("n")
+        # with the global shutter the camera sends two images of 12 bits, which the frame grabber puts together (pco's interface manual, 4.2)
+        if table and self.sensor["shutter"] != "global" and not self.sensor.get("compressed"):
+            raise RuntimeError("the camera would send its images compressed from 16 to 12 bits, with loss. Use a narrower region, or another mode of the camera "
+                               "(Settings, Cameras)")
 
     def _set_period(self, wanted_s: float) -> float:
         """Free running (auto sequence): the camera starts the next frame as soon as it can, after a delay that is set
@@ -174,6 +249,11 @@ class PcoCamera(Camera):
     def start(self) -> None:
         self._last_counter = None
         self.cam.record(number_of_images=self._fifo_frames(), mode="fifo")
+        try:
+            self._check_raw()  # again: the driver may choose the way to send the images only now
+        except RuntimeError:
+            self.stop()
+            raise
 
     def _fifo_frames(self) -> int:
         """The images that wait in the driver. pco.recorder takes the memory for all of them at once, and if there is less, all that is free: nothing would
@@ -189,6 +269,8 @@ class PcoCamera(Camera):
             st = rec.get_status()
             if st.get("bFIFOOverflow"):
                 raise RuntimeError("pco driver FIFO overflow: frames were lost.")
+            if st.get("dwLastError", 0) & 0xC0000000 == 0x80000000:  # an error, not a warning (PCO_err.h)
+                raise RuntimeError(f"the camera or its frame grabber reports the error 0x{st['dwLastError']:08X}. Are its cable and power on?")
             if st["dwProcImgCount"] > 0:
                 break
             if time.perf_counter() > t_end:

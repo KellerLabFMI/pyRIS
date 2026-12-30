@@ -28,7 +28,16 @@ def chosen(engine):
     catalogue.blank(cfg)
     known = catalogue.for_engine(engine)
     cfg["hardware"].update({k: known[k][0].id for k in catalogue.engine_kinds(engine)})
+    if engine == "twophoton":
+        cfg["hardware"]["digitizer"] = digitizer_for(known["scanner"][0].id)
     return cfg
+
+
+def digitizer_for(scanner):
+    """The first one that can read these mirrors."""
+    there = drivers.devices()
+    mirrors = drivers.load("scanner", there[scanner].driver).mirrors
+    return next(d.id for d in drivers.devices("digitizer").values() if set(mirrors) & set(drivers.load("digitizer", d.driver).mirrors))
 
 
 def test_every_device_says_what_it_is_for_and_fits_an_engine():

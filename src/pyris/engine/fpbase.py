@@ -99,7 +99,6 @@ def index(file: Path, fresh: bool = False) -> tuple[list[Entry], str]:
         rows = json.loads(file.read_text(encoding="utf-8"))
         kept = [Entry(**e) for e in rows]
         age = (time.time() - file.stat().st_mtime) / 86400
-        fresh = fresh or not all("ex2p" in e for e in rows)  # kept by a version that did not ask for two-photon spectra
     except (OSError, ValueError, TypeError):
         pass
     if kept and not fresh and age < LIST_DAYS:

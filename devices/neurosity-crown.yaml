@@ -1,0 +1,19 @@
+name: Neurosity Crown
+what: "Records human EEG with 8 electrodes, over Wi-Fi"
+kind: electrodes
+driver: brain_flow
+automatic: false
+electrodes: [CP3, C3, F5, PO3, PO4, F6, C4, CP4]
+settings:
+  brainflow: {board: CROWN_BOARD}
+  electrodes: {sample_rate_hz: 256.0}
+details:
+  Electrodes: "8, at fixed places"
+  Sampling: "256 Hz"
+  Connection: "Wi-Fi, in the same network"
+limits:
+  - "Single samples that get lost on the way are not seen."
+  - "Its samples come some 10 ms late. For exact times record the stimulus itself (sound line, light sensor) at an input."
+  - "For research only: pyRIS is no medical device."
+  - "It records only: no current, and impedances are measured with the maker's program."
+source: https://brainflow.readthedocs.io/en/stable/SupportedBoards.html

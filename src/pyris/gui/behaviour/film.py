@@ -73,7 +73,7 @@ class _View(QtWidgets.QWidget):
         self.shown = shown
         self._put(*shown.image.shape[::-1])
         self.panel.show_frame(shown.image, self._place, 1)
-        self.panel.info.setText(f"image {shown.number + 1}, {shown.time:.2f} s")
+        self.panel.info.setText(f"image {shown.number + 1}{f' of {self.camera.film.count}' if self.camera.few else ''}, {shown.time:.2f} s")
         self._show_parts()
 
     def _switched(self, on: bool) -> None:
@@ -82,7 +82,7 @@ class _View(QtWidgets.QWidget):
 
     def _show_parts(self) -> None:
         places, outline = self.camera.points(self.shown.number if self.shown and self.parts_btn.isChecked() else -1)
-        self.marks.show(self.camera.parts, places, outline)
+        self.marks.show(self.camera.parts, places, outline, getattr(self.camera, "joints", ()))
 
 
 class CameraImages:

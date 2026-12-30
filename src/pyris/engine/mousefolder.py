@@ -40,7 +40,7 @@ def check_mouse(text: str) -> tuple[str, bool]:
     """(the ID as it is written, whether it is like AB_261224_001). ValueError if it cannot be the name of a folder."""
     text = text.strip()
     if not usable(text):
-        raise ValueError(f"Mouse ID {text!r}: only letters, digits, _ and - are possible.")
+        raise ValueError(f"Subject ID {text!r}: only letters, digits, _ and - are possible.")
     m = MOUSE.fullmatch(text)
     if m:
         try:
@@ -110,11 +110,11 @@ class MouseFolders:
 
     # ------------------------------------------------------------------ which user?
     def _answer(self, do):
-        return in_time(do, what="The folder of the mice on the server")
+        return in_time(do, what="The folder of the subjects on the server")
 
     def _root(self) -> Path:
         if not self.server.is_dir():  # never made here: a wrong path would become a new empty folder
-            raise RuntimeError(f"The folder of the mice cannot be reached: {self.server}")
+            raise RuntimeError(f"The folder of the subjects cannot be reached: {self.server}")
         return self.server
 
     def look(self, text: str) -> Found:
@@ -139,7 +139,7 @@ class MouseFolders:
             raise ValueError(f"User name {user!r}: only letters, digits, _ and - are possible.")
         if found.usual and initials(user) != found.mouse[:2]:
             raise ValueError(f"{found.mouse} begins with {found.mouse[:2]}, but the first and the fifth letter of {user} are "
-                             f"{initials(user) or 'missing'}. Check the mouse ID and the user name.")
+                             f"{initials(user) or 'missing'}. Check the subject ID and the user name.")
         if self.server is not None and found.server:
             def do():
                 root = self._root()
@@ -255,7 +255,10 @@ class MouseFolders:
             self.send()
             if not self.error and cleared != datetime.date.today():
                 cleared = datetime.date.today()
-                self.clear()
+                try:
+                    self.clear()
+                except OSError:
+                    pass  # tomorrow again; what waits to be copied must not wait for this
 
     def send(self) -> bool:
         """Copy what waits. True: all of it is on the server."""
@@ -268,20 +271,26 @@ class MouseFolders:
                         owners[user, mouse] = [] if (self._root() / user / mouse).is_dir() else [
                             u for u in _folders(self.server) if (self.server / u / mouse).is_dir()]
                     if owners[user, mouse]:  # made here while the server was away, and there by somebody else
-                        wrong = (f"{mouse} is a mouse of {owners[user, mouse][0]} on the server, but was entered as one of {user} here. "
+                        wrong = (f"{mouse} is a subject of {owners[user, mouse][0]} on the server, but was entered as one of {user} here. "
                                  f"Its files are not copied: {self.local / user / mouse}")
                         continue
-                    state = self._state(self.local / rel)
-                    self._put(self.server / rel, (self.local / rel).read_bytes())
+                    try:
+                        state, data = self._state(self.local / rel), (self.local / rel).read_bytes()
+                    except FileNotFoundError:
+                        continue  # deleted meanwhile
+                    except OSError as error:  # held by another program: the others do not wait for it
+                        wrong = wrong or f"{self.local / rel} cannot be read: {error}"
+                        continue
+                    self._put(self.server / rel, data)
                     self._mark(rel, state)
                 self.error = wrong
             except Exception as error:
                 self.error = str(error) or type(error).__name__
             if self.error and self.error != before:
-                self.say(f"Mouse folder on the server: {self.error}" + ("" if wrong else ". The files are safe on this computer and are "
+                self.say(f"Subject folder on the server: {self.error}" + ("" if wrong else ". The files are safe on this computer and are "
                                                                        "copied as soon as possible."), "WARN")
             elif before and not self.error:
-                self.say("Mouse folder: all files are on the server again")
+                self.say("Subject folder: all files are on the server again")
             return not self.error
 
     def clear(self) -> int:
@@ -311,7 +320,7 @@ class MouseFolders:
         if n:
             with self._lock:
                 self._write_index()
-            self.say(f"Mouse folder: {n} files not used for {self.keep_days:g} days were deleted on this computer; they are on the server")
+            self.say(f"Subject folder: {n} files not used for {self.keep_days:g} days were deleted on this computer; they are on the server")
         return n
 
     def close(self, seconds: float = 10) -> int:

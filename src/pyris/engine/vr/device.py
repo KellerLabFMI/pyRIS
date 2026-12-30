@@ -14,6 +14,19 @@ from .settings import analog_lines, digital_lines, inputs
 from .stimuli import NOISE
 
 
+def patterns() -> dict:
+    """The pictures on the walls of the 2D tunnel and the LFM tunnel, out of the old programs (patterns.npz), first row at the floor, the empty one for the sparse noise,
+    and the calibration image (calibration.npz, made by tools/calibration_image.py).
+    name: (grey values [height x width], or [layers x height x width], (does it repeat along the width, along the height))."""
+    with np.load(Path(__file__).with_name("calibration.npz")) as f:
+        calibration = f["image"]
+    with np.load(Path(__file__).with_name("patterns.npz")) as f:
+        blocks = np.repeat(np.unpackbits(f["lfm"], axis=2), 16, axis=1) * np.uint8(255)  # sharp edges also between two rows
+        return {"dots": (np.unpackbits(f["dots"], axis=1) * np.uint8(255), (True, False)), "stripes": (f["stripes"][None], (True, True)),
+                "target_dashes": (np.unpackbits(f["target"], axis=1) * np.uint8(255), (True, True)), "blocks": (blocks, (False, False)), "noise": (np.zeros((SIDE, SIDE), np.uint8), (False, False)),
+                "calibration": (calibration, (True, False))}
+
+
 class Painter:
     """Draws the picture into a framebuffer of a ModernGL context."""
 
@@ -36,19 +49,13 @@ void main() {  // one triangle over the whole picture
 
     @staticmethod
     def _patterns(context) -> dict:
-        """The pictures on the walls of the 2D tunnel and the LFM tunnel, out of the old programs. patterns.npz, first row at the floor."""
-        with np.load(Path(__file__).with_name("patterns.npz")) as f:
-            blocks = np.repeat(np.unpackbits(f["lfm"], axis=2), 16, axis=1) * np.uint8(255)  # sharp edges also between two rows
-            pictures = {"dots": np.unpackbits(f["dots"], axis=1) * np.uint8(255), "stripes": f["stripes"][None],
-                        "target_dashes": np.unpackbits(f["target"], axis=1) * np.uint8(255)}
-        out = {name: context.texture(p.shape[::-1], 1, p.tobytes(), alignment=1) for name, p in pictures.items()}
-        out["blocks"] = context.texture_array(blocks.shape[::-1], 1, blocks.tobytes(), alignment=1)
-        for t in out.values():
-            t.build_mipmaps()
-            t.filter = context.LINEAR_MIPMAP_LINEAR, context.LINEAR
-        out["noise"] = context.texture((SIDE, SIDE), 1, bytes(SIDE * SIDE), alignment=1)
-        out["noise"].repeat_x = out["noise"].repeat_y = False
-        out["blocks"].repeat_x = out["blocks"].repeat_y = out["dots"].repeat_y = False
+        out = {}
+        for name, (p, repeats) in patterns().items():
+            out[name] = t = (context.texture_array if p.ndim == 3 else context.texture)(p.shape[::-1], 1, p.tobytes(), alignment=1)
+            t.repeat_x, t.repeat_y = repeats
+            if name != "noise":
+                t.build_mipmaps()
+                t.filter = context.LINEAR_MIPMAP_LINEAR, context.LINEAR
         return out
 
     def draw(self, target, picture: dict) -> None:

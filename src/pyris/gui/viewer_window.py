@@ -13,6 +13,7 @@ from .base_window import BaseWindow
 from .detach import Detacher, FewPages
 from .playback_page import PlaybackPage
 from .problem_strip import ProblemStrip
+from .report_window import RequestButton
 
 
 class FolderPage(PlaybackPage):
@@ -47,7 +48,7 @@ class FolderPage(PlaybackPage):
         return "A program on this computer is recording. The data viewer waits until it has finished."
 
     def close_all(self):
-        for w in (self.cells_window, self.stack_window, self.hologram_window):
+        for w in (self.cells_window, self.stack_window, self.hologram_window, self.together_window, self.eeg_window, self.brain_window):
             if w is not None:
                 w.close()
 
@@ -92,7 +93,10 @@ class ViewerWindow(FewPages, QtWidgets.QMainWindow):
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._tick)
         self.timer.start(200)
-        if host is None:  # otherwise its parts are those of the window around it
+        if host is None:
+            self.request_btn = RequestButton()
+            self.playback.list_row.addWidget(self.request_btn)
+            # otherwise its parts are those of the window around it
             self.detach.place_main()
             QtCore.QTimer.singleShot(0, self.detach, self.detach.restore)
         self.playback.folder_edit.browse.setFocus()

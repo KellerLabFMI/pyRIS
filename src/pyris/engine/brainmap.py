@@ -20,10 +20,9 @@ from __future__ import annotations
 import csv
 import datetime
 import json
-import math
 import re
 import threading
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -32,7 +31,7 @@ import numpy as np
 
 from .. import drivers
 from .brainalign import Fit, Shot, Stopped, align
-from .config import private_folder, resolve_path, rig_name
+from .config import OWN_SETUPS, REPO_ROOT, private_folder, resolve_path, rig_name
 from .files import write_png16
 from .helpers import recording
 from .journal import commands
@@ -47,12 +46,7 @@ MIN_APART_PX = 20
 ENDING = "_brain.json"
 REGION_MM = 0.2
 
-# The lab's 14 regions: ml, ap in mm
-FOURTEEN = "14 regions"
-REGIONS = {"leftV1": (-3.44, 0.02), "rightV1": (2.91, 0.04), "leftV2am": (-2.17, 0.82), "rightV2am": (1.97, 0.78),
-           "leftRSC": (-0.49, 0.43), "rightRSC": (0.54, 0.43), "leftS1": (-2.19, 2.97), "rightS1": (1.95, 2.97),
-           "leftM1": (-2.11, 4.57), "rightM1": (1.99, 4.49), "leftACC": (-0.61, 4.65), "rightACC": (0.41, 4.63),
-           "leftM2": (-0.51, 6.37), "rightM2": (0.45, 6.37)}
+FOURTEEN = "14 regions"  # the usual set: regions_14 regions.csv in keller-lab-setups/brain-map
 
 
 @dataclass(frozen=True)
@@ -114,17 +108,25 @@ class Placement:
 
 
 # ---------------------------------------------------------------------- the map
+KELLER = REPO_ROOT / OWN_SETUPS / "brain-map"
+
+
 def map_folder() -> Path:
     return private_folder() / "brain-map"
 
 
-@lru_cache(maxsize=4)
-def _outlines(path: Path, changed: int) -> tuple:
+@lru_cache(maxsize=2)
+def _label(path: Path, changed: int) -> np.ndarray:
     lines = np.loadtxt(path, delimiter=",")
     if lines.shape != OUTLINE_SHAPE or not (lines == 0).any():
         raise ValueError(f"{path.name} is not a map of {OUTLINE_SHAPE[0]} x {OUTLINE_SHAPE[1]} numbers with 0 on the lines")
+    return areas(lines > 0)
+
+
+@lru_cache(maxsize=4)
+def _outlines(path: Path, changed: int) -> tuple:
     out = []
-    for line in borders(areas(lines > 0)):
+    for line in borders(_label(path, changed)):
         out.append((((line[:, 0] - 0.5) - LAMBDA_AT[1]) * MM_PER_PIXEL, (LAMBDA_AT[0] - (line[:, 1] - 0.5)) * MM_PER_PIXEL))
     return tuple(out)
 
@@ -187,27 +189,91 @@ def _smoothed(line: np.ndarray, n: int) -> np.ndarray:
     return mean[keep]
 
 
+@dataclass(frozen=True)
+class Areas:
+    """The areas of the outlines with the names that the lab's squares have (regions_grid.csv). An area in which there is no square has no name, and is left out."""
+    label: np.ndarray  # as areas() gives it
+    names: dict  # {number: name}
+    squares: tuple  # (ml + i ap, names) of the squares themselves
+
+    def name_at(self, ml, ap) -> list[str]:
+        """The area at each of these places and its side: "V1 L". Empty: none with a name."""
+        z = np.asarray(ml, float) + 1j * np.asarray(ap, float)
+        near = np.abs(z[:, None] - self.squares[0][None])
+        square = near.argmin(1)
+        line, pixel = (np.floor(v + 0.5).astype(int) for v in (LAMBDA_AT[0] - z.imag / MM_PER_PIXEL, LAMBDA_AT[1] + z.real / MM_PER_PIXEL))
+        there = (line >= 0) & (line < self.label.shape[0]) & (pixel >= 0) & (pixel < self.label.shape[1])
+        number = np.where(there, self.label[np.clip(line, 0, self.label.shape[0] - 1), np.clip(pixel, 0, self.label.shape[1] - 1)], 0)
+        out = []
+        for k, (n, s) in enumerate(zip(number, square)):
+            name = self.squares[1][s] if near[k, s] < SAME_MM else self.names.get(int(n), "")  # the lab's own name counts where it has one
+            out.append(f"{name} {'L' if z[k].real < 0 else 'R'}" if name else "")
+        return out
+
+    def rois(self) -> list:
+        """[(name, [corner, (ml, ap)])], those that reach over the midline once for each side."""
+        out, left = [], np.arange(self.label.shape[1]) < LAMBDA_AT[1]
+        for number, name in self.names.items():
+            for side, there in (("L", left), ("R", ~left)):
+                whole = self.label == number
+                mask = np.pad(whole & there, 1)
+                if mask.sum() < LEAST_SIDE * whole.sum():
+                    continue
+                line = max(borders(mask), key=len)
+                out.append((f"{name} {side}", np.stack([(line[:, 0] - 1.5 - LAMBDA_AT[1]) * MM_PER_PIXEL, (LAMBDA_AT[0] - (line[:, 1] - 1.5)) * MM_PER_PIXEL], 1)))
+        return sorted(out, key=lambda r: r[0])
+
+
+SAME_MM = 0.03  # a place that is so near to the middle of a square of the lab is this square
+LEAST_SIDE = 0.1  # of an area is on a side, or it is not there: only the line at the midline
+
+
+@lru_cache(maxsize=2)
+def _named(outlines_: Path, squares: Path, outlines_changed: int, _squares_changed: int) -> Areas:
+    label, there = _label(outlines_, outlines_changed), places_of("grid")
+    names = tuple(p.name.split()[0] for p in there)
+    votes = defaultdict(Counter)
+    for p, name in zip(there, names):
+        line, pixel = LAMBDA_AT[0] - p.ap / MM_PER_PIXEL + 0.5, LAMBDA_AT[1] + p.ml / MM_PER_PIXEL + 0.5
+        if 0 <= line < label.shape[0] and 0 <= pixel < label.shape[1]:
+            votes[int(label[int(line), int(pixel)])][name] += 1
+    votes.pop(int(label[0, 0]), None)  # what is around the brain
+    return Areas(label, {number: v.most_common(1)[0][0] for number, v in sorted(votes.items())}, (np.array([complex(p.ml, p.ap) for p in there]), names))
+
+
+def named_areas() -> Areas:
+    """OSError: this computer does not have the map, or not the names. ValueError: they cannot be read."""
+    paths = map_folder() / "cortex_outlines.csv", map_folder() / "regions_grid.csv"
+    return _named(*paths, *(p.stat().st_mtime_ns for p in paths))
+
+
 def region_sets() -> list[str]:
     """The names of the sets of regions that this computer has."""
-    return [FOURTEEN, *sorted(p.stem.removeprefix("regions_") for p in map_folder().glob("regions_*.csv"))]
+    names = {p.stem.removeprefix("regions_") for folder in (KELLER, map_folder()) for p in folder.glob("regions_*.csv")}
+    return sorted(names, key=lambda name: (name != FOURTEEN, name))
 
 
 def places_of(name: str, size: float = REGION_MM) -> list[Place]:
-    """The regions of a set. size: of the 14 regions, which have none of their own."""
-    if name == FOURTEEN:
-        return [Place(n, ml, ap, size) for n, (ml, ap) in REGIONS.items()]
+    """The regions of a set. size: of those that have none of their own, as the 14 regions. A file in the lab-config comes in place of one that is here."""
     if name not in region_sets():
+        if name in ("", FOURTEEN):  # there is none on this computer, and nobody has chosen it
+            return []
         raise ValueError(f"There is no set of regions with the name {name}.")
-    out = []
-    with open(map_folder() / f"regions_{name}.csv", encoding="utf-8", newline="") as f:
+    out, file = [], map_folder() / f"regions_{name}.csv"
+    with open(file if file.is_file() else KELLER / file.name, encoding="utf-8", newline="") as f:
         for row in csv.DictReader(f):
             try:
-                out.append(Place(row["name"], float(row["ml_mm"]), float(row["ap_mm"]), float(row["size_mm"]), row["shape"]))
-            except (KeyError, TypeError, ValueError):
+                out.append(Place(row["name"], float(row["ml_mm"]), float(row["ap_mm"]), float(row["size_mm"].strip() or size), row["shape"]))
+            except (KeyError, TypeError, AttributeError, ValueError):
                 raise ValueError(f"regions_{name}.csv: not a region: {dict(row)}") from None
             if out[-1].shape not in ("circle", "square"):
                 raise ValueError(f"regions_{name}.csv: {out[-1].name} is neither a circle nor a square")
     return out
+
+
+def has_sizes(name: str) -> bool:
+    """Does each region of the set have its size? If not, it is chosen in the window."""
+    return places_of(name, 1) == places_of(name, 2)
 
 
 def on_sensor(places, at: Placement) -> list[dict]:
@@ -303,7 +369,7 @@ class BrainMap:
     @property
     def applies(self) -> bool:
         """It is of the mouse that is there now, as far as is known."""
-        return self.placement is not None and (not self.mouse or self.mouse.lower() == self.e.session.get("mouse_id", "").lower())
+        return self.placement is not None and (not self.mouse or self.mouse.lower() == self.e.session.get("subject_id", "").lower())
 
     def place(self, placement: Placement, mouse: str = "", channel: str = "") -> None:
         """Marked by hand."""
@@ -341,7 +407,7 @@ class BrainMap:
         """What the recording that starts now gets. None: there is no map, or it is that of another mouse."""
         if self._record is None:
             return None
-        mouse = self.e.session.get("mouse_id", "")
+        mouse = self.e.session.get("subject_id", "")
         if self.applies:
             self.mouse = mouse
         else:

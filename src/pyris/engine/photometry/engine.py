@@ -3,7 +3,8 @@
 It is the auxiliary recorder (../auxrec/engine.py), which records the detector, a copy of every light signal and whatever else is a
 channel, plus the lights:
 
-    lights.py        switches them in turn on the clock of the board, and sets the power of the lasers
+    lights.py        switches them in turn on the clock of the board, and sets the power of the lasers. It is in the process that records
+                     (../auxrec/core.py): if this program ends without a word, a recording goes on with its lights
     demultiplex.py   gives one trace for each light, from the recorded copies
 
 The recorder's files stay as they are. When one is complete, the traces are written beside it as <name>_photometry.csv, and the settings
@@ -24,14 +25,15 @@ from pathlib import Path
 
 import numpy as np
 
+from ..auxrec.board import Board, FarLights
 from ..auxrec.engine import SHOWN_S, AuxRecEngine
 from ..guard import LIGHTS, Guard
 from ..journal import commands
-from ..savefile import write_text
 from ..shutdown import NotUsed
-from .demultiplex import Demultiplexer, Pulses, from_file
+from .demultiplex import Demultiplexer
 from .lights import Lights
 from .settings import check, lags, places, settle_samples
+from .tracefile import write_traces
 
 
 @commands(but=("traces", "clipped"))
@@ -42,14 +44,23 @@ class PhotometryEngine(AuxRecEngine):
     check = staticmethod(check)
 
     def __init__(self, cfg: dict, host=None):
-        self.lights, self._guard = Lights(cfg), Guard(cfg)
+        self.lights, self._guard = None, Guard(cfg)
         self._demux: Demultiplexer | None = None
         self._seen: list[deque] = [deque() for _ in cfg["lights"]]  # (sample, volts) of each light
         self._last: list[int] = []  # newest pulse of each light
         self._lit: dict = {}  # what the lights are set to, empty: off
         self._switched = 0  # how often
+        self._went_dark = False  # with a board that stopped by itself
         self._clipped_at = -np.inf
         super().__init__(cfg, host)
+
+    def _board(self) -> Board:
+        """The lights are where the board is read."""
+        here = Lights(self.cfg)
+        board = super()._board(here)
+        self.lights = FarLights(self.cfg, board) if board.in_process else here
+        board.on_process = self._guard.follow  # they stay on while it records alone
+        return board
 
     # ------------------------------------------------------------------ devices
     def _open(self):
@@ -59,7 +70,6 @@ class PhotometryEngine(AuxRecEngine):
                 self._guard.add(LIGHTS, self._msg)
             except Exception as error:
                 self._msg(f"The lights cannot be used: {error}", "ERROR")
-        self.links = {"wires": self.lights.wires}
         if self.device is None:
             super()._open()
         else:
@@ -85,7 +95,7 @@ class PhotometryEngine(AuxRecEngine):
         self._opener.join(timeout=20)
         if self._opener.is_alive():
             raise RuntimeError("The board of the lights does not answer. Switch the lights off by hand.")
-        if self.lights.board is None:
+        if not self.lights.ready and not self.lights.is_on:
             raise NotUsed("Not connected")
         self._lit = {}
         self.lights.close()
@@ -102,6 +112,8 @@ class PhotometryEngine(AuxRecEngine):
         now = self._at
         self._last = [now] * len(self._seen)
         said = self.lights.on()
+        with self._lock:  # switching on can take longer than the lights may be without a pulse
+            self._last = [max(last, self._at) for last in self._last]
         self._lit = said
         self._switched += 1
         if self._halt.is_set():  # it ended meanwhile
@@ -110,9 +122,11 @@ class PhotometryEngine(AuxRecEngine):
         p = self.cfg["photometry"]
         self._msg(f"Lights on, in turn: {', '.join(e['name'] for e in self.lights.entries())}; {float(p['on_ms']):g} ms each, "
                   f"{float(p['gap_ms']):g} ms dark after each.")
+        if self.lights.late:
+            self._msg(f"{' and '.join(self.lights.late)}: the light can come some seconds late, because the laser waits after it is switched on. Record once its trace is there.")
 
     def lights_off(self) -> None:
-        was = self.lights.is_on
+        was = self.lights.is_on or bool(self._lit)
         if was:
             self._switched += 1
         self._lit = {}
@@ -127,7 +141,7 @@ class PhotometryEngine(AuxRecEngine):
 
     def use_channels(self, channels: list, trigger: dict) -> None:
         """The lights go off with the listening, and stay off: they go on only when someone says so."""
-        lit = self.lights.is_on
+        lit = bool(self._lit)
         super().use_channels(channels, trigger)
         if lit and not self.lights.is_on:
             self._msg("The lights went off with the change of the channels. Switch them on again.", "WARN")
@@ -140,14 +154,14 @@ class PhotometryEngine(AuxRecEngine):
         """Off, whatever happens; what went wrong is told."""
         if why:
             self._msg(f"The lights are switched off: {why}", "ERROR")
-        if self.lights.is_on:
+        if self.lights.is_on or self._lit:
             try:
                 self.lights_off()
             except Exception as error:
                 self._msg(str(error), "ERROR")
 
     # ------------------------------------------------------------------ live traces
-    def listen(self) -> None:
+    def _listen(self) -> None:
         if not self.listening and not self._recording and self.device is not None:
             rate = self.rate
             check(self.cfg, self.simulated)
@@ -157,15 +171,37 @@ class PhotometryEngine(AuxRecEngine):
             self._seen = [deque() for _ in copies]
             self._last = [0] * len(copies)
             self._clipped_at = -np.inf
-        super().listen()
+        super()._listen()
 
-    def _read_loop(self, halt, blocks):
+    def _read_loop(self, halt):
         try:
-            super()._read_loop(halt, blocks)
+            super()._read_loop(halt)
         finally:
+            self._went_dark = bool(self._lit) and not self._over.is_set()  # the process that reads has switched them off already
             self._dark("")
 
+    def _reopen(self) -> None:
+        if self.board.gone:  # its lights were there as well
+            try:
+                self.lights.open()
+            except Exception as error:  # the recorder works without them
+                self._msg(f"The lights cannot be used: {error}", "ERROR")
+        super()._reopen()
+
+    def _told_again(self) -> None:
+        """The lights stay off: they go on only when someone says so."""
+        super()._told_again()
+        if self._went_dark:
+            self._msg("The lights went off when the board stopped. Switch them on again.", "ERROR")
+
     def _show(self, block):
+        try:
+            self._sort(block)
+        finally:  # without new pulses it switches the lights off
+            if self._lit:
+                self._watch()
+
+    def _sort(self, block) -> None:
         super()._show(block)
         limit = self.CLIPPED * float(self.cfg["analog_in"]["range_v"])
         if np.abs(block[:, self._demux.detector]).max(initial=0) >= limit:
@@ -178,8 +214,6 @@ class PhotometryEngine(AuxRecEngine):
             for seen in self._seen:
                 while seen and seen[0][0] < self._at - SHOWN_S * self.rate:
                     seen.popleft()
-        if self._lit:
-            self._watch()
 
     def _watch(self) -> None:
         """Are they really in turn? The copies say so."""
@@ -209,9 +243,9 @@ class PhotometryEngine(AuxRecEngine):
         return self._at - self._clipped_at < self.rate
 
     # ------------------------------------------------------------------ files
-    def _begin(self, part, rate):
-        now = self._switched, dict(self._lit), dict(self.cfg["photometry"])  # first: opening the file can take a while
-        super()._begin(part, rate)
+    def _begin(self, part, rate, told):
+        now = self._switched, dict(self._lit), dict(self.cfg["photometry"])
+        super()._begin(part, rate, told)
         f = self._files[part]
         f.switched, f.lit, f.photometry = now
 
@@ -221,25 +255,4 @@ class PhotometryEngine(AuxRecEngine):
         super()._end(part)
 
     def _describe(self, f, folder: Path) -> dict:
-        if not f.lit:
-            f.problems.append("the lights were off when it started")
-        if f.switched_later:
-            f.problems.append("the lights were switched during the recording")
-        used = {**self.cfg, "photometry": f.photometry, "channels": f.channels}  # as they are in the file
-        pulses = from_file(folder / f"{f.base}.lvd", *places(used), float(f.photometry["threshold_v"]), settle_samples(used, f.rate),
-                           lags(used, f.rate))
-        if not len(pulses):
-            return f.lit
-        path = folder / f"{f.base}_photometry.csv"
-        if path.exists():
-            f.problems.append(f"{path.name} is there already, it was not touched")
-        else:
-            write_text(path, table(pulses, [e["name"] for e in self.lights.entries()], f.rate))
-        return {**f.lit, "photometry.file": path.name}
-
-
-def table(pulses: Pulses, names: list[str], rate: float) -> str:
-    """One line for each pulse. time_s counts from the first sample of the .lvd file, volts are without the dark value."""
-    rows = [f"{names[k]},{at / rate:.6f},{v:.6f},{d:.6f}" for k, at, v, d in
-            zip(pulses.light.tolist(), pulses.at.tolist(), pulses.volts.tolist(), pulses.dark.tolist())]
-    return "\n".join(["light,time_s,volts,dark_volts", *rows]) + "\n"
+        return write_traces(folder / f.base, f)

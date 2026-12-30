@@ -11,9 +11,12 @@
     Another ending than eye (save.ending) has the same format; eyeR is the right eye.
 
 _eye.avi and _eye_times.csv: the images as Motion JPEG and their times, instead of .eye, see video.py.
-_eye_times.csv alone: no images were saved, only the values (save.images: none), see TimesWriter.
+_few.eye and _eye_times.csv: not every image is saved (save.images: some or none), see TimesWriter. The name is another one, because a program that takes
+    these few images for a whole recording gives wrong values. Without _few.eye there is no image at all.
 _eye_points.csv: one line per image that was followed, see PointsWriter. Not every image is: compare the column `image`.
 _eye_stim.csv: one line per pulse at the inputs for the stimulation, see PulseWriter. Not there if there was none.
+_eye_exposures.csv: when each image was exposed, if the pulses of the camera are recorded, see exposures.py.
+_eye_camera.csv: the time stamps of the camera itself, if it gives any, see stamps.py.
 _eye.json: the settings, the camera, what followed the body parts, what was lost, and problems.
 
 tools/deeplabcut/ uses this file on the computer with DeepLabCut, where only numpy is there: of others nothing is imported here.
@@ -21,12 +24,9 @@ tools/deeplabcut/ uses this file on the computer with DeepLabCut, where only num
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import numpy as np
-
-from .. import savefile
 
 META = 9
 FIRST = ("image", "saved", "ms", "clock_ms", "delay_ms")  # columns of the files with points, before those of the body parts
@@ -34,46 +34,64 @@ POINT = ("x", "y", "likelihood")
 
 
 def ends(save: dict) -> dict[str, str]:
-    """What follows the name of the recording in its files: images, points, pulses of the stimulation, everything about it, and the times if the
-    images are a video or are not saved. save: cfg["save"]"""
+    """What follows the name of the recording in its files: images, points, pulses of the stimulation, exposures, time stamps of the camera, everything about
+    it, and the times if the images are a video or are not all saved. save: cfg["save"]"""
     e = save["ending"]
-    times = {"times": f"_{e}_times.csv"}
-    names = {"images": f".{e}", "points": f"_{e}_points.csv", "stim": f"_{e}_stim.csv", "about": f"_{e}.json"}
-    if save["images"] == "none":
-        del names["images"]
-        return {**names, **times}
-    return {**names, **times, "images": f"_{e}.avi"} if save["format"] == "avi" else names
+    names = {"images": f".{e}", "points": f"_{e}_points.csv", "stim": f"_{e}_stim.csv", "exposures": f"_{e}_exposures.csv", "camera": f"_{e}_camera.csv", "about": f"_{e}.json"}
+    if save["images"] != "all":
+        names["images"] = f"_few.{e}"
+    elif save["format"] == "avi":
+        names["images"] = f"_{e}.avi"
+    else:
+        return names
+    return {**names, "times": f"_{e}_times.csv"}
+
+
+def about_of(path) -> Path:
+    """The .json file of the recording, from the one with its images."""
+    path = Path(path)
+    return path.with_suffix(".json") if path.suffix.lower() == ".avi" else path.with_name(f"{path.stem.removesuffix('_few')}_{path.suffix[1:]}.json")
 
 
 class _File:
-    """Never over an older one. Every write goes to Windows at once: safe if this program ends unexpectedly."""
+    """Never over an older one. Every write goes to Windows at once: safe if this program ends unexpectedly. One that failed can be given again."""
 
-    def __init__(self, path):
-        self.path = Path(path)
-        self._file = open(self.path, "xb")
+    def __init__(self, path, head: bytes = b""):
+        from ..growing import GrowingFile  # only what writes needs it, see above
+        self.path, self._closed = Path(path), False
+        self._file = GrowingFile(self.path)
+        if head:
+            try:
+                self._put(head)
+            except OSError:
+                self.discard()
+                raise
+
+    @property
+    def bytes(self) -> int:
+        return self._file.size
 
     def _put(self, *data) -> None:
-        for d in data:
-            self._file.write(d)
-        self._file.flush()
+        self._file.append(*data)
 
     def close(self) -> None:
-        if not self._file.closed:
-            try:
-                self._file.flush()
-                os.fsync(self._file.fileno())
-            finally:
-                self._file.close()
+        if not self._closed:
+            self._file.close()
+            self._closed = True
+
+    def discard(self) -> None:
+        """Nothing is in it."""
+        try:
+            self.close()
+            self.path.unlink()
+        except OSError:
+            pass  # it stays, empty
 
 
 class EyeWriter(_File):
     def __init__(self, path):
         super().__init__(path)
         self.images = 0
-
-    @property
-    def bytes(self) -> int:
-        return self._file.tell()
 
     def write(self, image: np.ndarray, ms: float, clock_ms: float, index: int = -1) -> None:
         """index: which image of the recording. There is no place for it in this file."""
@@ -85,26 +103,21 @@ class EyeWriter(_File):
 
 
 class TimesWriter(_File):
-    """In place of the images, if only the values are saved: when each image was taken, with the columns of the times of a video (video.py). So the images
-    without values are known. The column `saved` stays empty."""
-    images = 0  # that are in a file
+    """When each image was taken, if not all of them are saved, with the columns of the times of a video (video.py). saved: which one in the _few.eye, empty if
+    it is not there. Its values are in the line of the points with the same number in the column `image`."""
 
     def __init__(self, path):
-        super().__init__(path)
-        self._put(b"saved,image,ms,clock_ms\r\n")
+        super().__init__(path, b"saved,image,ms,clock_ms\r\n")
 
-    @property
-    def bytes(self) -> int:
-        return self._file.tell()
-
-    def write(self, image: np.ndarray, ms: float, clock_ms: float, index: int) -> None:
-        self._put(f",{index},{ms:.3f},{clock_ms:.3f}\r\n".encode())
+    def write(self, saved: int, index: int, ms: float, clock_ms: float) -> None:
+        self._put(f"{saved if saved >= 0 else ''},{index},{ms:.3f},{clock_ms:.3f}\r\n".encode())
 
 
 class PointsWriter(_File):
-    """image: which one of the recording, counted from 0. saved: which one in the file with the images, empty if this image was not saved. ms,
-    clock_ms: as in the .eye file. delay_ms: from the arrival of the image until its points were there. Then x, y (pixels of the camera image, the
-    middle of the first pixel is 0) and the likelihood of each body part, as in DeepLabCut, and other values. Empty: not found."""
+    """image: which one of the recording, counted from 0. saved: which one in the file with the images, empty if it was not saved, or not yet: if not all
+    images are saved, _eye_times.csv says it. ms, clock_ms: as in the .eye file. delay_ms: from the arrival of the image until its points were there.
+    Then x, y (pixels of the camera image, the middle of the first pixel is 0) and the likelihood of each body part, as in DeepLabCut, and other values.
+    Empty: not found."""
 
     def __init__(self, path, parts, others=()):
         super().__init__(path)
@@ -135,6 +148,7 @@ class PulseWriter(_File):
 
 def join_points(files) -> None:
     """All lines into the first of these files, with the columns of all: a body part that was added during the recording has no values before."""
+    from .. import savefile
     texts = [Path(f).read_text(encoding="utf-8").splitlines() for f in files]
     heads = [text[0].split(",") for text in texts]
     columns = list(dict.fromkeys(c for head in reversed(heads) for c in head[len(FIRST):]))

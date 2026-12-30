@@ -1,0 +1,13 @@
+name: Other GenICam camera
+what: Any camera of Basler, FLIR (Teledyne), Allied Vision and others with USB3 Vision or GigE Vision, with the software of its maker
+kind: behaviour_camera
+driver: genicam
+automatic: false
+settings: {}
+details:
+  Connection: "USB3 Vision or GigE Vision"
+  Software: "Basler pylon, FLIR Spinnaker or Allied Vision Vimba X"
+limits:
+  - "It times itself, at the rate that is set. For the true time of each image record its exposure output with the auxiliary recorder."
+  - "Only one program at a time can use the camera: close that of its maker."
+  - "A setting that the camera does not have is refused."

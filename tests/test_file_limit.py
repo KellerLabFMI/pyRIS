@@ -7,15 +7,16 @@ import numpy as np
 import pytest
 import yaml
 
-from pyris.engine.config import DEFAULTS, REPO_ROOT, load_config
+from pyris.engine.config import DEFAULTS, load_config
 from pyris.engine.engine import Engine
 from pyris.engine.fiber import fiberfile, protocol as p
-from pyris.engine.fiber.engine import FiberEngine
 from pyris.engine.files import file_minutes
 from pyris.engine.twophoton.acquisition import plan_acquisition
 from pyris.engine.twophoton.scan import make_plan
 from pyris.engine.twophoton.settings import TWOPHOTON
 from pyris.engine.widfile import read_wii
+from test_notes import noted
+from test_recorded import comes_back
 from test_acquire_layout import window as widefield  # noqa: F401
 from test_auxrec_window import window as auxrec  # noqa: F401
 from test_fiber_engine import engine as fiber, scanned  # noqa: F401
@@ -50,6 +51,10 @@ def test_widefield_files_have_every_frame(tmp_path, limit, files):
         for wii in Path(cfg["save_folder"]).glob("*.wii"):
             saved.setdefault(wii.stem.split("_")[-1], []).append(int(read_wii(wii)["Frames_saved"]))
         assert len(saved) == 2 and all(len(n) == files and sum(n) == info["frames"] for n in saved.values())
+        for k in range(files):
+            note = noted(e, f"S1-T{info['stack'] + k}", cfg["save_folder"], cfg["records_folder"])
+            assert note["file"] == k + 1 and note["first_stack_id"] == info["stack"] and note["role"] == "main"
+            comes_back(note["recording"], [cfg["save_folder"], cfg["records_folder"]])
     finally:
         e.shutdown()
 
@@ -97,19 +102,6 @@ def test_fiber_without_the_limit(fiber):  # noqa: F811
     fiber.wait_idle()
     config = fiberfile.read_h5(started["names"]["wii0"])
     assert started["files"] == 1 and config["frames_saved"] == started["frames"] and "recording" not in config
-
-
-def test_fiber_settings_from_before(tmp_path):
-    """They have 0 minutes, because there was no limit: it is on now, with the usual length."""
-    cfg = load_config(REPO_ROOT / "rigs" / "rig8-fiber" / "rig.yaml")
-    cfg.update(_simulate=True, _path=str(tmp_path / "rig.yaml"))
-    cfg["storage"]["max_file_min"] = 0
-    e = FiberEngine(cfg)
-    try:
-        assert file_minutes(cfg) == 5
-        e.wait_ready()
-    finally:
-        e.shutdown()
 
 
 def storage_page(settings):

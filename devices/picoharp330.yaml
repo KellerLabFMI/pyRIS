@@ -1,0 +1,16 @@
+# Photon timing unit for fluorescence lifetimes. Needs the driver and the library PH330Lib of PicoQuant on this computer.
+name: PicoQuant PicoHarp 330
+what: "Times every photon after its laser pulse, for lifetime images; on USB 3 with 1 to 4 inputs, 1 ps steps"
+kind: lifetime
+driver: picoharp330
+match: "PicoHarp 330"
+automatic: false
+settings: {}
+details:
+  Connection: "USB 3"
+  Inputs: "1 to 4"
+  Steps: "1 ps"
+  Laser pulses: "below 81 MHz"
+limits:
+  - "The maker's driver and library have to be installed; they are not part of pyRIS."
+  - "Its place in the image needs a line pulse of the scanner at a marker input."

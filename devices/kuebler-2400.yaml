@@ -1,0 +1,14 @@
+# Data sheet of the maker (series 2400/2420): 4 to 1024 pulses for one turn, 160 kHz at most, push-pull output of 5 to 24 V.
+name: Kübler 05.2400 rotary encoder
+what: Incremental encoder at the axis of a wheel or ball, signals A and B at a counter of an NI board
+kind: ball
+driver: quadrature_encoder
+automatic: false
+settings: {}
+details:
+  Pulses in one turn: "4 to 1024"
+  Highest rate: "160 kHz"
+  Supply: "5 to 24 V, or 8 to 30 V: take the one for 5 V"
+limits:
+  - "It measures forwards and backwards only, not whether a ball turns."
+source: https://www.farnell.com/datasheets/1702880.pdf

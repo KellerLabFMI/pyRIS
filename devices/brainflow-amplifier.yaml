@@ -1,0 +1,15 @@
+name: Another amplifier that BrainFlow knows
+what: "Records human EEG with an amplifier whose name in BrainFlow you enter, such as ANT Neuro eego"
+kind: electrodes
+driver: brain_flow
+automatic: false
+settings: {}
+details:
+  Amplifiers: "those in the list of BrainFlow, among them ANT Neuro eego, FreeEEG128, PiEEG, Neuropawn Knight"
+  Electrodes: "as BrainFlow says"
+limits:
+  - "Enter its name as in BrainFlow, for example ANT_NEURO_EE_411_BOARD."
+  - "Single samples that get lost on the way are not seen."
+  - "For research only: pyRIS is no medical device."
+  - "It records only: no current, and impedances are measured with the maker's program."
+source: https://brainflow.readthedocs.io/en/stable/SupportedBoards.html

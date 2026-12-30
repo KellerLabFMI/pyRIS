@@ -1,0 +1,22 @@
+# Madruga et al. 2025 (doi 10.1038/s41467-025-62534-y): Varioptic A-25H1 with a MAX14574. More voltage is a nearer focus; about 40 V is no lens at all
+name: Varioptic lens of the UCLA 2P Miniscope, on an NI USB-845x
+what: "Liquid lens in the head of the UCLA 2P Miniscope, 150 µm of fine z. The same NI USB-8451 or 8452 switches the amplifier of the mirror"
+kind: stage
+driver: varioptic_lens
+automatic: false
+settings:
+  lens: {present: true, played: false, lowest_v: 24.4, highest_v: 60}  # what the chip can give at least, and the lens stands at most
+  mems: {enabled_by_lens: true}
+  stage:
+    name: Focus lens
+    shared_line: false  # nothing else moves it
+    backlash_um: 0.0
+    axes: {z_fine: {motor: null, counts: null, invert: false, min: null, max: null}}
+details:
+  Connection: "NI USB-8451 or 8452"
+  Range: "about 150 µm; 24.4 to 60 V"
+limits:
+  - "Too slow for planes that are imaged in turn."
+  - "Its curve, µm for each voltage, has to be measured."
+  - "The same adapter switches the mirror's amplifier: without it no scan starts."
+source: https://doi.org/10.1038/s41467-025-62534-y

@@ -9,15 +9,17 @@ each kind for the whole lab.
 | **Ring any cells?** | cells | time series of the two-photon microscopes |
 | **Say cheese** | the edge of the pupil, eye, ears, paws, whiskers and other body parts | videos of the behaviour cameras |
 
+Your lab can also describe [quests of its own](#quests-of-your-own), with its own images, question and network.
+
 *Quests* is in the list of pages of the widefield, the two-photon and the fiber window. It needs no hardware: any computer with pyRIS will do.
 **Train models** in the start window opens it without a setup, together with a page to [train the networks](#train-from-pyris).
 
 **On this page:** [Play](#play) · [A spine from three sides](#a-spine-from-three-sides) · [The shape of a spine](#the-shape-of-a-spine) · [Feeling adventurous?](#feeling-adventurous) · [Whose images](#whose-images) · [While something is recorded](#while-something-is-recorded) · [The shared folder](#the-shared-folder) ·
-[Train from pyRIS](#train-from-pyris) · [The networks learn](#the-networks-learn) · [Who uses the networks](#who-uses-the-networks)
+[Train from pyRIS](#train-from-pyris) · [Train on another computer](#train-on-another-computer) · [The networks learn](#the-networks-learn) · [Who uses the networks](#who-uses-the-networks) · [Quests of your own](#quests-of-your-own)
 
 ## Play
 
-*Quests* opens with three buttons, one for each quest. *All quests* at the top left brings you back to them; a round that you have begun goes on where you left it.
+*Quests* opens with three buttons, one for each quest, and below them smaller ones for the quests of your lab. *All quests* at the top left brings you back to them; a round that you have begun goes on where you left it.
 
 pyRIS marks what it believes to be a spine, a cell or a body part, and asks about one mark after the other. A round has 20 images, and ends with confetti.
 
@@ -250,9 +252,40 @@ While this computer records, nothing is trained on it. A training that was ended
 conda-forge into `pyris_training/programs` in the folder of the user; it needs micromamba, or a conda that is there already. The button beside it copies the command. An
 environment that was made by hand with the name `quests` is found by itself; any other one can be chosen.
 
+## Train on another computer
+
+For a lab without a graphics card. The answers go to another computer as one zip, for example to a rented one, and the networks come back as another. No particular cloud service is needed,
+only Linux or Windows with an NVIDIA graphics card, about 20 GB on the disk, and the internet. A computer that reaches the shared folder needs no zip: start [the program](#the-networks-learn) there.
+
+1. **At the lab:** *Training*, **Export answers**. The zip has all answered images with their answers, and the networks in use, from which the training goes on.
+2. **Upload** the zip to the other computer.
+3. **Train there.** In its terminal, with [micromamba](https://mamba.readthedocs.io/en/latest/installation/micromamba-installation.html) installed:
+
+   ```
+   git clone https://github.com/KellerLabFMI/pyRIS
+   micromamba create -n quests -c conda-forge --override-channels python=3.11 "deeplabcut>=3.0" cellpose=3.1 "pytorch=2.5.*=cuda126*" onnx onnxruntime h5py timm
+   micromamba run -n quests python pyRIS/tools/quests/trainer.py quests_answers.zip
+   ```
+
+   It trains each quest once, and writes the networks that became clearly better into `quests_answers_networks.zip`. `--games spines` trains only this one. No screen, no setup and no installed pyRIS is needed.
+4. **Download** that zip.
+5. **At the lab:** **Import zip**. pyRIS shows how good the networks are, and asks. Then all setups use them.
+
+With a pyRIS and a screen on the other computer, the page *Training* does it too: *Import zip*, *Train now*, *Export networks*. Use the same version of pyRIS at both places.
+
+- **What leaves the lab:** images, answers, and the names and questions of [your own quests](#quests-of-your-own). Names of people, setups, recordings, folders and computers are replaced by numbers or left out. The views
+  from the side and the traces are left out as well, because no network learns from them. What is seen in an image itself stays. If a quest has its own `train()`, `quest.py` goes along as it is.
+- **What comes back is checked:** the zip may only have files with the names that pyRIS gives. Nothing in it is run as code. Each network is tried with an empty image, and pyRIS says if it was not compared
+  with the network that is in use now, or is not clearly better. The networks before stay in the shared folder.
+- **Code of your lab** is trained there only with `--allow-code`. A network of such code is known to nobody but that code, so pyRIS cannot try it.
+- The recordings that are kept apart are the same at both places. So a network is never tested with what it has learned from.
+- While this computer records, no zip is written or opened. It begins anew afterwards.
+- Spines, cells and outlines need [a first network](#the-networks-learn) at the lab before the answers are exported: the training goes on from it.
+- 1 GB stays free on the disk: before that, writing the zip is ended with an error.
+
 ## The networks learn
 
-One program trains all three. The page *Training* starts it. It can also be started by hand, on a computer with a graphics card, in a copy of pyRIS, and then goes on until Ctrl+C:
+One program trains all of them. The page *Training* starts it. It can also be started by hand, on a computer with a graphics card, in a copy of pyRIS, and then goes on until Ctrl+C:
 
 ```
 python tools/quests/trainer.py <shared folder>
@@ -291,7 +324,7 @@ are trained further from them are in this repository.
 no license. With [micromamba](https://mamba.readthedocs.io/en/latest/installation/micromamba-installation.html), about 3 GB on Windows:
 
 ```
-micromamba create -n quests -c conda-forge --override-channels python=3.11 "deeplabcut>=3.0" cellpose=3.1 "pytorch=2.5.*=cuda126*" onnx onnxruntime h5py
+micromamba create -n quests -c conda-forge --override-channels python=3.11 "deeplabcut>=3.0" cellpose=3.1 "pytorch=2.5.*=cuda126*" onnx onnxruntime h5py timm
 micromamba run -n quests python tools/quests/trainer.py <shared folder>
 ```
 
@@ -302,13 +335,14 @@ PyTorch 2.5 also runs on cards from before 2018 (GTX 10). Newer cards may need a
 
 ## Who uses the networks
 
-The newest one is used without choosing a file. It needs the extra `spines` (`uv sync --extra spines`, with the other extras of the setup). Each computer has its own copy, which
+The newest one is used without choosing a file. It needs the extra `find-cells-spines` (`uv sync --extra find-cells-spines`, with the other extras of the setup). Each computer has its own copy, which
 it renews only while it does not record, so a file server that is away stops nothing.
 
 | Where | What it does |
 |---|---|
 | [3D view of a z series](two-photon.md#spine3d-dendrites-and-spines-of-a-z-series) | finds dendrites and spines as soon as the z series is shown |
 | [Data viewer, time series](two-photon.md#rois-of-cells-found-by-themselves-experimental) | finds the cells, which become ROIs |
+| [Data viewer, widefield](widefield.md#auto-rois) | lays the template of a quest *Place a template* over the brain; its ROIs can be used at once |
 | Quests | proposes the marks |
 | [Behaviour camera](behaviour-camera.md) | only when its file is chosen there |
 
@@ -324,6 +358,157 @@ All networks on a computer are in the folder `models` of pyRIS. Copy a network t
 |---|---|
 | `spines/`, `cells/` | networks of your own, used as long as the shared folder has none for this game. If there are several `.onnx` files, the last by name counts, so name them by date, as the training does (`2026-12-25_083200.onnx`). Folders in there are not looked at |
 | `behaviour/` | those of the [behaviour camera](behaviour-camera.md#networks-that-come-with-pyris), to choose from in its window: two come with pyRIS, and those that were trained with clicked images are put there |
+| `widefield/` | the network that places the [ready-made grid over the cortex](widefield.md#auto-rois). It comes with pyRIS |
 | `from_quests/` | copies of the newest ones in the shared folder. pyRIS makes and deletes them, so put nothing there |
 
-Git leaves out all but the two that come with pyRIS: networks of the lab do not belong into this repository. What was in `data/quest_networks` before is brought over by itself.
+Git leaves out all but the three that come with pyRIS: networks of the lab do not belong into this repository.
+
+## Quests of your own
+
+**New quest** on the start of the page opens a form. No code is needed. Everybody who uses the same [shared folder](#the-shared-folder) sees the quest and can answer it.
+
+| What people do | Example | Its network learns with |
+|---|---|---|
+| **Choose an answer**: one of 2 to 9 for the whole image, with the keys 1 to 9 | sits, runs, grooms | a small network that already knows photos (ResNet-18) |
+| **Place points** | lever, right paw | DeepLabCut |
+| **Outline objects** | nuclei in slices | Cellpose, beginning from the network for cells |
+| **Place a template** | a grid of ROIs on widefield images | two small networks that find where the template lies (ResNet-18). They have to agree, else pyRIS says that it is not sure |
+
+- **The images** come from a folder: `.png`, `.jpg` and `.tif` images, or videos (`.avi`, `.mp4`, `.mov`, `.mkv`, `.eye`), up to three folders deep. Or from the behaviour cameras of all
+  setups, as in *Say cheese*. Or from [the widefield recordings](#widefield-recordings). They are only read. All computers have to reach the folder, so give it as a path on the server.
+- **Give each animal, or each day, a folder of its own.** The images of a folder count as one recording. One of five recordings is never trained with, and shows how good the network is. If the
+  images of one animal were on both sides, the network would look better than it is. Images that lie directly in the folder that you have chosen count one by one.
+- Backspace brings back the image before, to choose another answer.
+- New images can be added to the folder at any time. A file that cannot be read is left out, and named in the log.
+- *Options*, *Change this quest* changes its question, answers or images. An answer that you take out is not learned any more.
+- To take a quest away, delete its folder in `own` in the shared folder. The images and answers stay in the folder with its name, until you delete that too.
+
+**The network** is trained as [those of the other quests](#the-networks-learn): on the page *Training*, or by itself after enough answers. After that it proposes answers, and the arrow to
+the right accepts what it says. *Choose an answer* needs at least two answers with 5 images each. As long as there is no network, up to five are trained to compare them with always giving the
+most common answer, each without some of the recordings; so the first training takes longer. The one that knows photos is downloaded once from GitHub (47 MB). Without the internet it
+begins from nothing, and needs many more images.
+
+**Label a folder:** the network of *Choose an answer* can answer all images of a folder by itself, for example a whole day of video. On the page *Training*, choose the quest under *Quests of your own* and press **Label a folder**.
+Choose the folder and where the table goes. You get a `.csv` with one line for each image: its file, its number in the file (from 0), the answer, and how likely each answer is, from 0 to 1.
+
+- Images, videos and folders in folders, as above. Of a video you can take only every tenth image, for example. The images are only read.
+- The network is not always right. The window says how many images it answered as people did in recordings that it never saw. Look at some lines of the table before you use it.
+- A file that cannot be read is left out, and pyRIS says how many there were.
+- *Stop* ends it. If this computer begins to record, it is ended, and begins anew afterwards. The table is there only when it is complete.
+- If the quest has a `train()` of its own, only that code knows how to use the network, so there is no such button for it.
+
+The same as a command, for example for a job of a cluster:
+
+```
+uv run python -m pyris.engine.quests.choice <shared folder>/<quest>/networks/<newest>.onnx <folder with images> table.csv
+```
+
+Networks for points work in the [behaviour camera](behaviour-camera.md), and those for outlines in the search for cells of the data viewer: copy them into [the folder models](#the-folder-models).
+
+### Place a template
+
+A template is a set of ROIs, for example a grid. It is placed as a whole: nobody has to draw each ROI on each image.
+
+**The ROIs** are chosen once, in the form:
+
+- *Ready-made*: a grid over the whole cortex (818 squares), a round window, 14 regions, 30 EEG electrodes, and rings around these electrodes. Files in the folder `roi_templates` of your
+  [private settings](setups-and-devices.md#private-settings) are in the same list.
+- *Make one*: a grid, rings around places, or drawn on one of your recordings, [in a window](#make-a-template).
+- A file of your own:
+
+| File | What is in it |
+|---|---|
+| `.svg` | [a drawing](#a-drawing-from-another-program), for example from Inkscape or Illustrator |
+| `.yaml` | a template that was made with *Make one* |
+| `.csv` | the columns `name, x, y, size, shape`, one line for each ROI, y downwards. `shape` is `square`, `circle` or `point`. Or a table for the window [*Brain areas*](widefield.md), as it is |
+| `.mat` | a list of ROIs with `indices` (MATLAB's numbers of the pixels) and names |
+| `.roi`, `.zip` | ROIs of ImageJ |
+| `.tif`, `.png` | a label image: 0 is nothing, and each other number is one ROI |
+
+A `point`, for example bregma, is no ROI. It is shown with its name, and helps to put the template at the right place.
+
+**Its real size is optional.** Enter how long the longer side of the template is (mm), and how large a pixel of the images is on the brain (µm): then the template begins at its real size on
+each image. Without them it begins as large as fits. It can always be made larger or smaller by hand.
+
+| What you do | With the mouse | With the keys |
+|---|---|---|
+| Move | drag it | Shift and the arrows |
+| Turn | drag a corner, or Shift and the wheel | E, R |
+| Enlarge, shrink | drag a corner, or the wheel | V, C |
+| Mirror | the button | X |
+| Back to where it was | the button | Z |
+| Hide it for a moment | *Hide marks* | hold T |
+
+- **Hazy blood vessels:** *Vessels* under the image (W) compares each place with its surroundings, so that dim vessels are seen as well as clear ones. The contrast, the gamma and the colours of
+  both pictures are under the picture on the right, for the image as well as for the vessels.
+- The next image of the same setup begins where you left the template on the last one, because the head is mostly held at the same place.
+- **The network** learns where the whole template goes. It proposes a place only if it is sure enough. An image counts as right if the template lies within 3 % of its length of where a person has put it.
+  At least 10 images are needed, better from many animals.
+- The ROIs of a quest cannot be changed later, because the answers belong to them. Make a new quest for another template.
+- **The template stays in your shared folder.** It does not go into the zip for [a training on another computer](#train-on-another-computer).
+
+#### Make a template
+
+*Make one* opens a window with three ways on the left. A template may use several of them.
+
+- **Grid:** width, height, size of a ROI and gap. It fills a rectangle or a round area. Click a ROI to take it out, or drag over several: so a grid gets the form of whatever it lies on, and
+  keeps it when you change the size of the ROIs. `L3 row 2` is the third column to the left of the middle, second row from the top; `R3 row 2` is its partner on the right.
+- **Places:** one line for each place, `name, right, up`, also pasted from a table. A hole makes a ring, and *Parts* cuts each one into pieces.
+- **Draw:** freehand, polygon, rectangle or circle, and a list with the names.
+  - *Recording* puts the mean image of one of your recordings behind it, with its contrast and *Vessels*. With the size of a pixel, all that you draw has its real size.
+  - *Reference* puts a picture over it that you want to trace, for example a map. Move it with the mouse, make it larger with the wheel, turn it with Shift and the wheel. Each of the two pictures has its own contrast and gamma below; a picture with colours keeps them.
+  - How much you see of each of them is set below. Neither is saved with the template, so it can be shared.
+- **Marks**, for example bregma, are entered in the same way as places, or clicked under *Draw*.
+
+It is saved as a small text file (`.yaml`), which can be opened and changed again, or given to another lab. A quest keeps the ROIs with which it was made.
+
+#### A drawing from another program
+
+pyRIS takes a drawing (`.svg`) if your areas are neither squares nor circles.
+
+- Each **closed shape** is one ROI. Its name is that of the object in the drawing (the label in Inkscape, the name of the layer entry in Illustrator).
+- A small shape called `lambda`, `bregma` or `point ...` is a **mark** at its middle.
+- Open lines, text, pictures and hidden objects are left out. So is a rectangle behind everything.
+- Copies that are only links to another shape (clones, symbols) have to be made shapes first; pyRIS says so.
+- The drawing has no real size for pyRIS. Enter it in the form, if you know it.
+
+### Widefield recordings
+
+A quest can take its images from **the widefield recordings of all setups**. From each recording, one image is kept: the mean of some frames of its first channel. More would show the same, because
+little changes within a recording.
+
+- The image is made after the recording, slowly, by a thread that stops as soon as something is recorded. It is a small copy in the shared folder. So it is there for a training later, wherever the recording goes.
+- Recordings from before can be used too: choose the folder with the `.wid` files instead. Give each mouse a folder of its own.
+- All images of a mouse are either learned from or kept apart to test the network, never both.
+
+### Quests in the private settings
+
+A lab can keep a quest with its [private settings](setups-and-devices.md#private-settings), for example because its template must not be public:
+
+```
+pyris/quests/<quest>/quest.yaml     as above. The line `template:` names the file with the ROIs, seen from the folder pyris
+pyris/quests/<quest>/quest.py       only if it has code of its own
+```
+
+pyRIS copies it into the shared folder once, and then it is there for everybody who uses this folder. From then on the one in the shared folder counts, so changes are made there.
+
+### With code of your own
+
+Tick in the form what your own Python code should do. pyRIS then writes a template that works, `quest.py`, next to the description of the quest, and does the rest by itself.
+
+| Function | What it does | Why you may want it |
+|---|---|---|
+| `images(file)` | gives the images of one file | another file format, or only some of the images. It can also give another question or other answers for each image |
+| `propose(image, network)` | says what is proposed | a rule, or a network that you have already |
+| `train(labels, old, new, say)` | learns from the answers | any other kind of network. It says how good the old and the new one are, and pyRIS decides as always whether the new one is used |
+
+```
+<shared folder>/own/<quest>/quest.yaml     what stands in the form. It can be changed by hand
+<shared folder>/own/<quest>/quest.py       your code
+<shared folder>/<quest>/...                questions, answers and networks, as for the other quests
+```
+
+- **pyRIS asks before code runs**, once on each computer, and again after each change of the code. It shows the code. Allow it only if you know what it does or trust who wrote it: it
+  runs with your rights, and can do all that you can do on this computer. Who does not allow it can still answer the images that are there.
+- **It cannot get in the way of a recording.** It runs in a process of its own with a low priority, never in the program that records, and is ended at once when a recording begins.
+- `images` and `propose` run with the packages of pyRIS, `train` with those of [the training](#the-networks-learn). An error in your code is said on the page, or on the page *Training*.

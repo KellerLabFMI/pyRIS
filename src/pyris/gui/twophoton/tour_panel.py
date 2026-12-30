@@ -11,7 +11,7 @@ from labstyle import SIZE
 
 from ...engine.twophoton.devices import LOCKED
 from ...engine.twophoton.stage import depth
-from ...engine.twophoton.tour import MOVE_S, present_settings
+from ...engine.twophoton.tour import MOVE_S, present_settings, rounds_wrong
 from .. import tables, theme
 
 KINDS = {"time": ("Time series", "time-series", "Frames at one depth for the given time"),
@@ -50,12 +50,20 @@ class TourPanel(theme.Panel):
         self.rounds.setToolTip("How often all ticked locations are visited, one after the other")
         self.rounds.valueChanged.connect(self.check)
         self.take = QtWidgets.QPushButton("Take present")
-        self.take.setToolTip("Give the selected locations the present settings: kind of recording, times and z positions of the Acquisition panel, "
-                             "laser power and gain. If the z range does not reach a location, it is moved to have that location in its middle.")
+        self.take.setToolTip("Gives the selected locations the present settings: kind, times, z positions, laser power and gain. A z range that "
+                             "does not reach a location is moved to have it in the middle")
         self.take.clicked.connect(self._take)
         self.same = QtWidgets.QPushButton("Same for all")
         self.same.setToolTip("Give all locations the settings of the selected one. A z range is moved along with the depth of the location.")
         self.same.clicked.connect(self._same)
+        self.follow = QtWidgets.QCheckBox("Follow drift")
+        self.follow.setToolTip("In later rounds the stage first goes to where the tissue is now. Needs Calibrate at Find reference once, "
+                               "and some more seconds of light at each location")
+        self.follow.toggled.connect(self.check)
+        self.pulses = QtWidgets.QPushButton("Take pulses")
+        self.pulses.setToolTip("Gives the selected locations the targets and pulses of the Stimulation page. As soon as one location has its own, "
+                               "nothing is stimulated at the others. Clear the field to remove them")
+        self.pulses.clicked.connect(self._take_pulses)
         self.go = QtWidgets.QPushButton("Go to")
         self.go.setIcon(theme.own_icon("go-to"))
         self.go.setToolTip("Move x, y and fine z to the selected location, for example to set its z start and z stop")
@@ -63,20 +71,22 @@ class TourPanel(theme.Panel):
         self.traces = QtWidgets.QPushButton("Traces")
         self.traces.setCheckable(True)
         self.traces.setToolTip("Show the traces of the ROIs in place of the table")
-        v.addLayout(theme.side_by_side((self.words, 1), (self.rounds, 0), (self.go, 0), (self.take, 0), (self.same, 0), (self.traces, 0)))
+        v.addLayout(theme.side_by_side((self.words, 1), (self.rounds, 0), (self.follow, 0), (self.go, 0), (self.take, 0), (self.pulses, 0), (self.same, 0), (self.traces, 0)))
         self.table = QtWidgets.QTableWidget()
         self.light = [("Laser (%)", "Laser power. " + PAIR), *((f"{d['name']} (%)", "Gain. " + PAIR) for d in cfg["detectors"])]
-        titles = ["", "Location", "Recording", *(f[1] for f in FIELDS), *(w for w, _ in self.light), "State"]
+        aimed = [("Pulses", "Rounds in which this location is stimulated with its own targets and pulses: 2, or 2 to 4. Empty: never")]
+        self.own = aimed if engine.has_scan_head else []  # else the light reaches the whole field, and one plan serves all
+        titles = ["", "Location", "Recording", *(f[1] for f in FIELDS), *(w for w, _ in self.light + self.own), "State"]
         tables.set_up(self.table, titles, titles[3:-1])
         for c, tip in enumerate(("Tick the locations to record at", "In the order of the saved locations", "What is recorded there",
-                                 *(f[6] for f in FIELDS), *(t for _, t in self.light), "")):
+                                 *(f[6] for f in FIELDS), *(t for _, t in self.light + self.own), "")):
             self.table.horizontalHeaderItem(c).setToolTip(tip)
         self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.DoubleClicked | QtWidgets.QAbstractItemView.EditTrigger.EditKeyPressed
                                    | QtWidgets.QAbstractItemView.EditTrigger.AnyKeyPressed | QtWidgets.QAbstractItemView.EditTrigger.SelectedClicked)
         head = self.table.horizontalHeader()
-        for c, w in enumerate((30, 62, 168, *WIDTHS, *(66 for _ in self.light), 0)):
-            self.table.setColumnWidth(c, w)
+        for c, w in enumerate((30, 62, 168, *WIDTHS, *(66 for _ in self.light), *(58 for _ in self.own), 0)):
+            self.table.setColumnWidth(c, w - 12 if self.own and w in (88, 168) else w)  # room for one more
         head.setSectionResizeMode(len(titles) - 1, QtWidgets.QHeaderView.ResizeMode.Stretch)
         head.setMinimumSectionSize(24)
         self.table.verticalHeader().setDefaultSectionSize(SIZE["control_height"] + 4)
@@ -89,6 +99,8 @@ class TourPanel(theme.Panel):
         self.table.setVisible(on)
         for w in (self.rounds, self.go, self.take, self.same):
             w.setVisible(on)
+        self.follow.setVisible(on and bool(self.engine.cfg["drift"]["offered"]))
+        self.pulses.setVisible(on and bool(self.own))
         self.setMinimumHeight(0)
         self.setMaximumHeight(16777215)
         self.layout().activate()
@@ -123,6 +135,7 @@ class TourPanel(theme.Panel):
         tick = t.cellWidget(i, 0)
         if tick is None:
             tick = QtWidgets.QCheckBox()
+            tick.setToolTip("With the tick this location is part of the next round")
             tick.clicked.connect(lambda on, i=i: self._ticked(i, on))
             t.setCellWidget(i, 0, tick)
         tick.setAccessibleName(f"Record at {p.name}")
@@ -134,6 +147,7 @@ class TourPanel(theme.Panel):
         box = t.cellWidget(i, 2)
         if box is None:
             box = theme.ShortCombo()
+            box.help = "What is recorded at this location"
             box.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)
             for key, (words, icon, tip) in KINDS.items():
                 box.addItem(theme.own_icon(icon), words, key)
@@ -164,6 +178,9 @@ class TourPanel(theme.Panel):
         for pair in (r["power"], *r["gains"]):
             one = pair is None or r["kind"] == "time" or pair[0] == pair[1]
             texts.append("–" if pair is None else f"{pair[0]:g}" if one else f"{pair[0]:g} to {pair[1]:g}")
+        if self.own:
+            first, last = r["opto"]["rounds"] if r.get("opto") else (0, 0)
+            texts.append(None if not last else f"{first}" if first == last else f"{first} to {last}")  # nothing to enter without pulses
         for c, text in enumerate((*texts, ""), 3):
             item = QtWidgets.QTableWidgetItem(text or "")
             if text is None or c == t.columnCount() - 1:
@@ -248,6 +265,8 @@ class TourPanel(theme.Panel):
                 if not low <= v <= high or (not decimals and v != int(v)):
                     raise ValueError(f"{words}: {'a whole number, ' if not decimals else ''}{low:g} to {high:g}.")
                 r[self._key(r, key)] = v if decimals else int(v)
+            elif c - 3 - len(FIELDS) >= len(self.light):
+                self._pulses_in(r, item.text())
             else:
                 k = c - 3 - len(FIELDS)
                 v = self._numbers(item.text(), 1 if r["kind"] == "time" else 2, self.light[k][0])
@@ -260,6 +279,16 @@ class TourPanel(theme.Panel):
             self.problem(f"{self.places[i].name}: {error}")
         self._kept(i)
 
+    def _pulses_in(self, r, text):
+        words = self.own[0][0]
+        if not text.strip():
+            del r["opto"]
+            return
+        v = self._numbers(text, 2, words)
+        if any(x != int(x) or x < 1 for x in v) or v[0] > v[-1]:
+            raise ValueError(f"{words}: enter a round, or two such as 2 to 4.")
+        r["opto"] = {**r["opto"], "rounds": [int(v[0]), int(v[-1])]}
+
     @staticmethod
     def _numbers(text, at_most, words) -> list[float]:
         parts = [p for p in re.split(r"\s*(?:to|>|→|–)\s*|\s+", text.replace(",", ".").strip()) if p]
@@ -267,7 +296,7 @@ class TourPanel(theme.Panel):
             out = [float(p) for p in parts]
         except ValueError:
             out = []
-        if not 1 <= len(out) <= at_most:
+        if not 1 <= len(out) <= at_most or not all(map(math.isfinite, out)):
             raise ValueError(f"{words}: enter a number" + (", or two such as 15 to 25." if at_most > 1 else "."))
         return out
 
@@ -279,7 +308,22 @@ class TourPanel(theme.Panel):
         rows = self._rows()
         for i in rows:
             p = self.places[i]
-            p.record = {"on": p.record["on"], **present_settings(self.engine, p.at)}
+            p.record = {"on": p.record["on"], **self._aimed(p), **present_settings(self.engine, p.at)}
+        self._kept(*rows)
+
+    @staticmethod
+    def _aimed(p) -> dict:
+        """Targets belong to one location: they are never taken over from another."""
+        return {"opto": p.record["opto"]} if p.record.get("opto") else {}
+
+    def _take_pulses(self):
+        plan, n = self.engine.opto_plan, self.rounds.value()
+        if not plan.events:
+            return self.problem("The Stimulation page has no events yet. Add targets and events there first.")
+        rows = self._rows()
+        for i in rows:
+            r = self.places[i].record
+            r["opto"] = {"plan": plan.to_dict(), "rounds": r["opto"]["rounds"] if r.get("opto") else [min(2, n), min(2, n)]}
         self._kept(*rows)
 
     def _same(self):
@@ -288,7 +332,7 @@ class TourPanel(theme.Panel):
         for p in self.places:
             if p is not a:
                 by = depth(p.at) - depth(a.at)
-                p.record = {**a.record, "on": p.record["on"], "gains": [g and list(g) for g in a.record["gains"]], "power": a.record["power"] and list(a.record["power"]),
+                p.record = {**{k: v for k, v in a.record.items() if k != "opto"}, **self._aimed(p), "on": p.record["on"], "gains": [g and list(g) for g in a.record["gains"]], "power": a.record["power"] and list(a.record["power"]),
                             **{k: None if a.record[k] is None else a.record[k] + by for k in ("start_um", "stop_um")}}
         self._kept(*range(len(self.places)))
 
@@ -298,7 +342,8 @@ class TourPanel(theme.Panel):
         self._errors, seconds, size = {}, 0.0, 0
         chosen = self.chosen()
         for p in chosen:
-            scan, plan, errors = self.tour.plan(p)
+            scan, plan, errors = self.tour.plan(p, chosen)
+            errors += [w for w in [rounds_wrong(p, self.rounds.value())] if w]
             if errors:
                 self._errors[p.name] = errors
                 continue
@@ -314,8 +359,9 @@ class TourPanel(theme.Panel):
             shown = ("error", "Not possible yet: " + "; ".join(f"{k}: {' '.join(v)}" for k, v in self._errors.items()))
         else:
             minutes = seconds * n / 60
+            aimed = [p.name for p in chosen if p.record.get("opto")]
             shown = ("ok", f"{len(chosen)} location{'s' if len(chosen) > 1 else ''}, {len(chosen) * n} recording{'s' if len(chosen) * n > 1 else ''}, each with "
-                     f"its own stack ID. About " + (f"{seconds * n:.0f} s" if minutes < 2 else f"{minutes:.0f} min") + f", {self.bytes / 1e9:.1f} GB")
+                     f"its own stack ID. About " + (f"{seconds * n:.0f} s" if minutes < 2 else f"{minutes:.0f} min") + f", {self.bytes / 1e9:.1f} GB" + (f". Stimulation at {', '.join(aimed)}" if aimed else ""))
         if not self.tour.busy:
             self.words.set(*shown)
         self.update_state()
@@ -329,6 +375,8 @@ class TourPanel(theme.Panel):
         self.table.setEnabled(not busy)
         rows = self._rows()
         self.rounds.setEnabled(not busy)
+        self.follow.setEnabled(not busy)
+        self.pulses.setEnabled(not busy and bool(rows))
         self.go.setEnabled(not busy and len(rows) == 1 and self.engine.links["stage"].connected)
         theme.lock([self.go], LOCKED if self.engine.stage_locked else "")
         self.take.setEnabled(not busy and bool(rows))

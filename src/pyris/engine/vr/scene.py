@@ -12,28 +12,31 @@ Scenes 6 and 7 are the 2D tunnel and the LFM tunnel: straight walls with the pic
 patches with gratings on such walls. Scene 9 is sparse noise on the wall of the gratings; its picture is made by noise.py.
 The same is worked out the other way round for the replica of what the animal sees (view 1): direction -> place on the ring or display -> grey value.
 Axes of the scene: x right, y ahead, z up. The animal's eye is at (0, position, EYE).
+For a person (engine/person/world.py) the same scenes are seen on one flat screen at a viewing distance (shape 2), or by each eye in a headset (shape 3): only the way
+from the pixel to the direction, and to the place on the glass, is another one. pose.x, position and the height in `tunnel` are then those of this eye, `turned` has the
+direction of the head, and grey values are luminances, so the gamma of the screen is taken out at the end.
 """
 
-from .glsl import (asin, atan, clamp, cos, cross, dot, floor, fract, gl_FragCoord, length, log2, mat2, mix, mod, radians, sampler2D, sampler2DArray, sin, sqrt,
-                   tan, textureLod, textureSize, vec2, vec3, vec4)
+from .glsl import (asin, atan, clamp, cos, cross, dot, floor, fract, gl_FragCoord, length, log2, mat2, mat3, mix, mod, normalize, pow, radians, sampler2D,
+                   sampler2DArray, sin, sqrt, tan, textureLod, textureSize, vec2, vec3, vec4)
 
 size: vec2         # of the picture in pixels
 view: int          # 0 the picture for the projector, 1 what the animal sees: straight ahead in the middle, evenly spaced in degrees
 looks: vec3        # view 1: how far to each side, lowest and highest direction, radians
 oriented: mat2     # turned and mirrored about the middle of the ring or of each display: from the place seen there to that on the usual picture
-shape: int         # 0 the ring, 1 two flat displays
-display: vec4      # width and height of one, height of the eye above its lower edge, half the gap where they meet; in cm
+shape: int         # 0 the ring, 1 two flat displays, 2 a flat screen in front of a person, 3 one eye in a headset
+display: vec4      # width and height of one, height of the eye above its lower edge, half the gap where they meet; in cm. Shape 3: of a screen that hangs there, for scenes 4 and 5
 vee: vec2          # from the eye to the edge where they meet, in cm; half the angle between them in radians
 centre: vec2       # of the ring, from the middle of the picture, in halves of its height, up is positive
 ring: vec2         # inner and outer radius, in halves of the height
 turn: float        # of the ring on the picture, radians, counterclockwise
 scene: int         # 0 one grey, 1 tunnel, 2 grating all around, 3 grating in a round patch, 4 stripes on the glass, 5 grating on the glass, 6 2D tunnel, 7 LFM tunnel,
-                   # 8 grating patches on the walls, 9 sparse noise
+                   # 8 grating patches on the walls, 9 sparse noise, 10 calibration image
 background: float  # where there is nothing: grey value 0..1
 blank: float       # the grey of scene 0 and of the wall between gratings
 position: float    # of the animal along the tunnel
 tunnel: vec4       # half width, height, length of one period of the stripes (scene 4: in cm) or of one picture on the wall, height of the eye (6, 7, 8)
-pose: vec2         # scene 6: of the animal, to the right of the middle, and turned to the left in radians
+pose: vec2         # scene 6, and all scenes for a person: to the right of the middle. Scene 6: turned to the left in radians
 course: vec4       # scene 6, along the tunnel: its beginning, where dots become stripes, its end, the target. Scene 8: where the walls are grey: from and to ahead of the animal, from and to above the floor
 patch_wall: vec4   # scene 7: the patch is on the wall -1 left, 1 right, 2 on both (scene 8), 0 there is none; its lower and upper edge above the floor; 0
 patch_along: vec3  # scenes 7 and 8: from and to, ahead of the animal; how much farther back the wall is from which it has its pattern (scene 7)
@@ -41,10 +44,22 @@ dots: sampler2D
 stripes: sampler2D
 target_dashes: sampler2D
 noise: sampler2D   # scene 9: across is up the wall, up is around it
+calibration: sampler2D  # scene 10: all directions, 360 degrees across and 50 below to 50 above the eye
 blocks: sampler2DArray  # one piece of the walls of scene 7 in each layer
 grating: vec4      # direction in radians, spatial frequency, phase in radians, contrast. Scene 8: stripes over the height of a patch, along it, phase, contrast
 same_over_height: bool  # scene 5: as many stripes over the height of a display as over its width
 patch_at: vec3     # to the right and up in radians, radius
+# For a person:
+corner: vec2       # lower left pixel, if several pictures are drawn beside each other
+flat_screen: vec3  # shape 2: width and height of the picture and the viewing distance, in cm
+eye: vec3          # shape 2: the place straight ahead of the eyes, from the middle of the picture, in cm. Shape 3: the eye from the middle of the head: right, ahead, up, in m
+tangents: vec4     # shape 3: how far the eye sees to the left, right, down and up
+turned: mat3       # from the axes of the eye to those of the scene
+away: float        # shape 3: what has a direction but no place seems to be so far away, in m. 0: without end
+gamma: float       # luminance = value ^ gamma
+fixation: vec4     # colour, and radius in degrees, straight ahead
+sensor: vec3       # shape 2, field for a light sensor: in which corner (-1 or 1, twice), and its side in cm. 0: none
+sensor_on: float
 
 PI: float = 3.14159265358979
 EYE: float = 4.0
@@ -61,6 +76,7 @@ OPEN_ANGLE: float = PI / 2.0
 BLACK_RADIUS: float = 18.0
 BLACK_FOOT: float = -12.0
 NOISE_HEIGHT: float = 40.0
+CALIBRATED_UP: float = PI / 3.6  # so far up and down goes the calibration image: 50 degrees
 TARGET_LOW: float = 1.6  # the target of the 2D tunnel is a blue cylinder that hangs from the ceiling and ends here
 TAPS: int = 8  # places in a picture for one pixel, see mean_of
 
@@ -78,7 +94,31 @@ def on_glass(p: vec2) -> vec3:
     return vec3(across + (-1.0 if p.x < 0.0 else 1.0) * display.w / display.x, 0.5 * p.y * upright, abs(across))
 
 
+def of_eye(p: vec2) -> vec3:
+    """Direction in the axes of a person's eye, 1 ahead. p: 0 to 1 over the picture"""
+    if shape == 2:
+        return vec3((p.x - 0.5) * flat_screen.x - eye.x, flat_screen.z, (p.y - 0.5) * flat_screen.y - eye.y) / flat_screen.z
+    return vec3(mix(tangents.x, tangents.y, p.x), 1.0, mix(tangents.z, tangents.w, p.y))
+
+
+def for_person(p: vec2) -> vec3:
+    d: vec3 = turned * of_eye(p)
+    if scene == 4 or scene == 5:
+        upright: float = 1.0 if same_over_height else display.y / display.x
+        q: vec2 = p - 0.5
+        if shape == 3:  # on a screen that hangs in the room
+            q = (eye.xz + (away - eye.y) / max(d.y, 1e-6) * d.xz) * 100.0 / display.xy
+            if d.y < 1e-6 or abs(q.x) > 0.5 or abs(q.y) > 0.5:
+                return vec3(0.0, 9.0, 0.0)
+        return vec3(q.x, q.y * upright, abs(q.x))
+    if away > 0.0 and (scene == 2 or scene == 3 or scene == 9):
+        return normalize(d) * away + eye
+    return d
+
+
 def direction(p: vec2) -> vec3:
+    if shape > 1:
+        return for_person(p)
     if scene == 4 or scene == 5:
         return on_glass(p)
     if shape == 1:
@@ -104,14 +144,14 @@ def on_patch(d: vec3) -> vec3:
 
 def on_wall(d: vec3, side: float) -> vec2:
     """Place on the wall on one side: along the tunnel from the animal, up from the floor"""
-    t: float = (side * tunnel.x - (pose.x if scene == 6 else 0.0)) / (side * max(side * d.x, 1e-6))
+    t: float = (side * tunnel.x - (pose.x if scene == 6 or shape > 1 else 0.0)) / (side * max(side * d.x, 1e-6))
     return vec2(t * d.y, tunnel.w + t * d.z)
 
 
 def phase(d: vec3) -> float:
     """Phase of the stripes in the direction d, wherever the walls end"""
     if scene == 1:
-        return 2.0 * PI * (position + d.y * tunnel.x / max(abs(d.x), 1e-6)) / tunnel.z
+        return 2.0 * PI * (position + on_wall(d, -1.0 if d.x < 0.0 else 1.0).x) / tunnel.z
     if scene == 4:
         return 2.0 * PI * (d.z * display.x - position) / tunnel.z
     if scene == 5:
@@ -150,10 +190,12 @@ def grey(d: vec3, soften: float) -> float:
         return blank
     if scene == 8:
         return on_walls(d, soften)
+    if (scene == 4 or scene == 5) and d.y > 8.0:  # beside the screen in the headset
+        return background
     if scene == 9:
         return sparse_noise(d)
     if scene == 1:
-        z: float = EYE + d.z * tunnel.x / max(abs(d.x), 1e-6)
+        z: float = on_wall(d, -1.0 if d.x < 0.0 else 1.0).y
         return 0.0 if z < 0.0 or z > tunnel.y else 0.5 + 0.5 * soften * sin(phase(d))
     if scene == 4:
         return 0.5 + 0.5 * soften * sin(phase(d))
@@ -246,12 +288,28 @@ def tunnel_2d(d: vec3, dx: vec3, dy: vec3) -> vec3:
     return vec3(mean_of(stripes, vec2(side, 1.0) * at, gx, gy))  # a mirror image on the left
 
 
+def on_calibration(d: vec3) -> vec2:
+    return vec2(0.5 + atan(d.x, d.y) / (2.0 * PI), 0.5 + 0.5 * atan(d.z, length(d.xy)) / CALIBRATED_UP)
+
+
+def calibration_image(d: vec3, dx: vec3, dy: vec3) -> vec3:
+    """Lines and words for the directions, and the two edges of the ring"""
+    if shape == 0 and abs(d.z) > 0.975 * HALF_HEIGHT:
+        return vec3(1.0)
+    at: vec2 = on_calibration(d)
+    gx: vec2 = (on_calibration(dx) - at) / 2.0
+    gy: vec2 = (on_calibration(dy) - at) / 2.0
+    gx.x -= 0.5 * floor(2.0 * gx.x + 0.5)  # straight behind the animal its two ends meet
+    gy.x -= 0.5 * floor(2.0 * gy.x + 0.5)
+    return vec3(mean_of(calibration, at, gx, gy))
+
+
 def lfm(d: vec3, dx: vec3, dy: vec3) -> vec3:
     """The LFM tunnel: only walls, the right one with black and white exchanged, and nothing behind the animal"""
     side: float = -1.0 if d.x < 0.0 else 1.0
     at: vec2 = on_wall(d, side)
     part: vec2 = vec2(1.0 / tunnel.z, 1.0 / tunnel.y)
-    if at.y < 0.0 or at.y > tunnel.y or d.y < -abs(d.x):
+    if at.y < 0.0 or at.y > tunnel.y or d.y < -abs(d.x) and shape < 2:  # a person can turn round
         return vec3(0.0)
     gx: vec2 = (on_wall(dx, side) - at) * part / 2.0
     gy: vec2 = (on_wall(dy, side) - at) * part / 2.0
@@ -299,9 +357,20 @@ def place(at: vec2) -> vec3:
         right: float = p.x / (0.5 * size.x) * looks.x
         up: float = mix(looks.y, looks.z, 0.5 + p.y / size.y)
         return seen_at(vec3(cos(up) * sin(right), cos(up) * cos(right), sin(up)))
+    if shape > 1:
+        return vec3((at - corner) / size, 1.0)
     p = p / (0.5 * size.y) - centre
     r: float = length(p)
     return vec3(usual(p), shape == 1 or ring.x <= r <= ring.y)
+
+
+def over_all(p: vec2) -> vec4:
+    """What a person sees in front of the scene: the dot to look at, and the field for a light sensor. The fourth value is 0 where there is nothing"""
+    aside: vec2 = vec2(0.5 - sensor.x * (p.x - 0.5), 0.5 - sensor.y * (p.y - 0.5)) * flat_screen.xy
+    if shape == 2 and sensor.z > 0.0 and aside.x <= sensor.z and aside.y <= sensor.z:
+        return vec4(vec3(sensor_on), 1.0)
+    d: vec3 = of_eye(p)
+    return vec4(fixation.xyz, 1.0 if atan(length(d.xz), d.y) < radians(fixation.w) else 0.0)
 
 
 def main() -> vec4:
@@ -314,15 +383,26 @@ def main() -> vec4:
     x: float = min(length(vec2(phase(beside) - phase(here), phase(above) - phase(here))), 2.0 * PI) / 2.0
     soften: float = 1.0 if x < 1e-3 else sin(x) / x
     total: vec3 = vec3(0.0)
-    for i in range(4):  # four places in the pixel, for smooth edges
+    places: float = 2.0 if shape == 3 else 4.0  # in the pixel, for smooth edges. A headset has many pixels and a small graphics card
+    for i in range(4):
+        if float(i) >= places:
+            break
         q: vec3 = place(p + (vec2(-0.125, -0.375), vec2(0.375, -0.125), vec2(0.125, 0.375), vec2(-0.375, 0.125))[i])
         if q.z < 0.5:
             continue
+        if shape > 1:
+            front: vec4 = over_all(q.xy)
+            if front.w > 0.0:
+                total += front.xyz
+                continue
         d: vec3 = direction(q.xy)
         if scene == 6:
             total += tunnel_2d(heading(d), heading(d + beside - here), heading(d + above - here))
         elif scene == 7:
             total += lfm(d, d + beside - here, d + above - here)
+        elif scene == 10:
+            total += calibration_image(d, d + beside - here, d + above - here)
         else:
             total += vec3(grey(d, soften))
-    return vec4(total / 4.0, 1.0)
+    total = total / places
+    return vec4(pow(clamp(total, vec3(0.0), vec3(1.0)), vec3(1.0 / gamma)) if shape > 1 else total, 1.0)

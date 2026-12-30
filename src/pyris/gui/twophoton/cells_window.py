@@ -87,8 +87,8 @@ class CellsWindow(QtWidgets.QWidget):
         for key, words in cells.FOUND_BY.items():
             self.found_by.addItem(words, key)
         self.found_by.setCurrentIndex(max(0, self.found_by.findData(self.cfg["found_by"])))
-        self.found_by.setToolTip("Each image is searched by itself, and the activity over time. What only the search over time shows is mostly no cell, "
-                                 "nor is what is small and not in the mean image, or darker than its surroundings in every image")
+        self.found_by.setToolTip("Each image and the activity over time are searched. Left out is what only the search over time shows, what is "
+                                 "small and not in the mean image, and what is always dark")
         self.found_by.currentIndexChanged.connect(lambda _i: self.cfg.__setitem__("found_by", self.found_by.currentData()))
         form.addRow("Found by", self.found_by)
         self.follow = QtWidgets.QCheckBox("ROIs follow the movement of the animal")
@@ -230,7 +230,7 @@ class CellsWindow(QtWidgets.QWidget):
     def _say(self):
         job, working = self.job, self.job.state != "idle"
         part = (celljob.STEPS.index(job.step) + job.part) / len(celljob.STEPS) if working else None
-        self.said.emit(("failed" if job.error or self._note[0] == "error" else "") if not working else "waits" if job.state == "waits" else f"{100 * part:.0f}%")
+        self.said.emit(("failed" if job.error or self._note[0] == "error" else "") if not working else "waits" if job.state == "waits" else f"{100 * part:.0f} %")
         if job.state == "waits":
             self.status.set("idle", "Waits: something is being recorded. It goes on by itself afterwards.")
         elif working:

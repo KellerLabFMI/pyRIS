@@ -1,4 +1,4 @@
-"""Names that the users give the machines of a setup, instead of Main and Listener 1. No Qt in here.
+"""Names that the users give the machines of a setup, instead of Main and Aux. No Qt in here.
 
 They are kept in rigs/aliases.yaml on this computer, which git ignores: {setup: {main: Microscope PC, 1: Dome PC}}. For all computers the same can be said in
 the lab's private settings of the Main, `rig: {aliases: {main: ..., 1: ...}}`; a name given here comes before it. Never in the public rig files."""
@@ -48,8 +48,8 @@ def wrong(setup, machine, alias: str) -> str:
     """Why this machine of the setup cannot have that name, or an empty text. An empty name is that of its role."""
     if len(alias) > LONGEST:
         return f"At most {LONGEST} characters."
-    if re.fullmatch(r"main|listener\s*\d*", alias, re.IGNORECASE):
-        return "Main and Listener are the roles of the machines. Choose another name."
+    if re.fullmatch(r"main|(aux|listener)\s*\d*", alias, re.IGNORECASE) and alias.lower() != machine.role.lower():
+        return "Main and Aux are the roles of the machines. Choose another name."
     other = next((m for m in setup.machines if m.number != machine.number and alias and m.alias.lower() == alias.lower()), None)
     return f"{other.role} has this name already." if other else ""
 

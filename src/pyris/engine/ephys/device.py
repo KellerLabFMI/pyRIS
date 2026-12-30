@@ -1,4 +1,4 @@
-"""What the drivers of the ePhys page have in common: boards for patch clamp (drivers/patch/), boards with headstages for electrodes
+"""What the drivers of the ephys page have in common: boards for patch clamp (drivers/patch/), boards with headstages for electrodes
 (drivers/electrodes/), and the digital lines of an NI board beside the latter (drivers/lines/)."""
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ class EphysBoard(Driver):
     digital = 0  # number of digital inputs, up to 16. If there are any, read() gives one column more at the end: bit 0 is line 1
     source = stream = ""  # as Open Ephys calls them in the .oebin file; empty: the name of the board
     lost = 0  # samples that the board has left out since start(). They are filled with the last ones, so that the time stays right
+    silent = False  # does the board say that its headstage does not answer? What it sends for the electrodes is then not measured
     rate = 0.0
     block = 1  # so many samples are read at once. May be changed while sampling
     sends = 0  # so many come at once from a board for which that has to be set before it starts
@@ -52,6 +53,10 @@ class EphysBoard(Driver):
         """Units of the channel for 1 in the file."""
         raise NotImplementedError
 
+    def sample_at(self, seconds: float) -> int | None:
+        """The sample that was taken at this time, by time.perf_counter(). None: this board does not know."""
+        return None
+
     def place(self, channel: dict) -> dict:
         """What else the description of the raw data says about this channel: where on the probe its electrode is, if the board knows it."""
         return {}
@@ -61,8 +66,12 @@ class EphysBoard(Driver):
         raise NotImplementedError
 
     def read(self) -> np.ndarray:
-        """The next samples, int16 [samples x channels]; waits for them."""
+        """The next samples [samples x channels], int16, or as settings.sample_type() says; waits for them."""
         raise NotImplementedError
+
+    def markers(self) -> list[tuple[int, str, str]]:
+        """What came with the samples since the last time: (sample, type, text). In a file as it came."""
+        return []
 
     def now(self) -> int:
         """How many samples the board has taken since start()."""
@@ -156,7 +165,9 @@ class ElectrodeBoard(EphysBoard):
 
     opens_s = 60  # it may take so long to open
     channels: tuple = ()  # that a new setup gets with this board; empty: those of the settings
+    analog = 8  # how many analog inputs it has
     can_measure = False  # impedances
+    finds_shunts = True  # when it measures them
     can_stimulate = False
     # What the stimulator says about the samples of the last read(), one bit for each site that was loaded: is the current on; did the voltage not
     # suffice for it. None: nothing is loaded
@@ -173,16 +184,26 @@ class ElectrodeBoard(EphysBoard):
         self.lines = None  # the LineBoard of this setup, if there is one: what is wired to a simulated board
 
     def about(self) -> dict:
-        """What the board has set and found: {"headstages": [words], "low_hz", "high_hz", "dsp_hz"}, for the window and the settings file."""
+        """What the board has set and found: {"headstages": [words], "low_hz", "high_hz", "dsp_hz"}, for the window and the settings file. What it does not
+        tell is not in it. "electrodes": {headstage: how many}, for the button Usual channels, if not every headstage has the same."""
         raise NotImplementedError
 
     def no_lfp(self) -> None:
         """For the boards without a probe that gives its LFP band by itself."""
+        self.only_usual()
         if any(kind == "lfp" for kind, _, _ in self.inputs):
             raise RuntimeError("This board has no LFP band of its own (lfp). It is in the signal of the electrode.")
 
+    def only_usual(self) -> None:
+        """For the boards that have electrodes and analog inputs only."""
+        for c, (kind, _, number) in zip(self.cfg["channels"], self.inputs):
+            if kind not in ("amp", "dc", "lfp", "adc"):
+                raise RuntimeError(f"Channel {c['name']}: this board has no input {c['input']}. A SpikeGadgets unit has such ones.")
+            if kind == "adc" and number > self.analog:
+                raise RuntimeError(f"Channel {c['name']}: this board has the analog inputs ADC1 to ADC{self.analog}, not {c['input']}.")
+
     def impedances(self, hz: float) -> tuple[dict, list]:
-        """{input: (ohm, degrees)}, and the shunts: [(input, the other input or GROUND, how much of the voltage of one is also at the other, 0 to 1)].
+        """{input: (ohm, degrees; None: the board does not tell)}, and the shunts: [(input, the other input or GROUND, how much of the voltage of one is also at the other, 0 to 1)].
         Only while not sampling."""
         raise RuntimeError("This board cannot measure impedances.")
 
@@ -204,6 +225,8 @@ class ElectrodeBoard(EphysBoard):
 def usual_channels(name: str) -> list[dict]:
     """The channels of a new setup with this board: a device, a driver, or none yet."""
     device = drivers.devices("electrodes").get(name)
+    if device and device.electrodes:
+        return [{"name": n, "input": f"EEG{k}", "units": "uV"} for k, n in enumerate(device.electrodes, 1)]
     driver = device.driver if device else name
     return copy.deepcopy(list(driver in drivers.drivers("electrodes") and drivers.load("electrodes", driver).channels or ELECTRODES["channels"]))
 

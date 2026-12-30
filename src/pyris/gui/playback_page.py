@@ -11,7 +11,9 @@ import datetime
 import time
 from dataclasses import replace
 from functools import cached_property, partial
+from importlib import import_module
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pyqtgraph as pg
@@ -19,12 +21,15 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..engine.config import resolve_path
 from ..engine.files import record_folder, recording_folders, stack_id_of
-from ..engine import viewing
-from ..engine.formats import KINDS as KINDS_OF_OTHERS
+from ..engine import coregister, frap, orientation, viewing
+from ..engine.aligned import OF
+from ..engine.formats import KINDS as KINDS_OF_OTHERS, NAMES, OF_FOLDERS
+from ..engine.formats import SCANS, kind_of
 from ..engine.listing import MOST, Listing
 from ..engine.playback import MEDIAN_FRAMES, Region, divide_by_median, find_recordings
-from ..engine.twophoton import stackcheck
+from ..engine.twophoton import fret, stackcheck
 from ..engine.twophoton.deconvolve import depths_in
+from ..engine.twophoton.rois import moved
 from ..engine.twophoton.settings import channel_words
 from ..engine.twophoton.zlayout import keep_um, layout_of, um_for
 from labstyle import SIZE, icon, plot_pen
@@ -32,12 +37,14 @@ from labstyle import SIZE, icon, plot_pen
 from . import theme
 from .behaviour.film import CameraImages
 from .borders import SIDE, UP, Borders
-from .deconvolve import Deconvolve
+from .deconvolve import Deconvolve, Question
+from .aligned_copy import AlignedCopy
 from .detach import join, mark, seen
 from .downsample import KEEP_PERCENT
 from .ephys_traces import DEVICES, EphysTraces
 from .files_panel import FilesPanel
 from .image_panel import MANY, ImagePanel, RoiThumbnail, view_flip
+from .miniscope.corrected import CorrectedCopy
 from .recording_list import Lister, RecordingsPanel
 from .reset_view import ResetView
 from .responses import Responses
@@ -47,9 +54,11 @@ from .spikes import Spikes
 from .stim_trace import EventSwitch, StimStrip, StimSwitch
 
 SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
+EEG_TIP = "Spectrum, power over time, map of the electrodes, and the power of a band as a signal of its own"
+BRAIN_TIP = "The brain as a solid surface with the map of the fMRI, the voltages of the EEG or its sources. Areas can be chosen with the mouse"
 KINDS = {"mean": "mean", "dff": "ΔF/F", "spikes": "estimated spikes"}  # the plots of every channel, and their words. The last one is made when it is wanted
-OTHERS = " ".join(f"*{ending}" for ending in KINDS_OF_OTHERS)
-FILTER = f"Recordings (*.wid *.h5 *.bin *.oebin *.dat *.lvd *.avi *.eye *.eyeR {OTHERS});;Of other programs: Zeiss, Nikon, Leica, Olympus, Imaris, TIFF, NWB ({OTHERS});;All files of a recording (*)"
+OTHERS = " ".join((*(f"*{ending}" for ending in KINDS_OF_OTHERS), *NAMES, *OF_FOLDERS))
+FILTER = f"Recordings (*.wid *.h5 *.bin *.oebin *.dat *.lvd *.avi *.eye *.eyeR {OTHERS});;Of other programs: Zeiss, Nikon, Leica, Olympus, Femtonics, Imaris, Inscopix, Scanbox, Doric, OME-Zarr, DICOM, TIFF, NWB, lifetimes, electrodes, patch clamp, fMRI, fNIRS, EEG, videos ({OTHERS});;All files of a recording (*)"
 FEW = 10  # images: of so few nothing is a time series
 DEPTHS_PER_S = 5  # Play goes through the averaged depths so quickly, at speed 1
 BELOW = 100  # row under the plots of all channels
@@ -58,7 +67,14 @@ SCALE_TIP = "Estimates it from this z series, or finds it from images with a kno
 STACK_TIP = "Show this z series in 3D, and find its dendrites and spines"
 
 
+AS_DEPTHS, AS_TIMES = "Show as z series", "Show as time series"
+AS_DEPTHS_TIP = "This file names no frame rate. If its images are depths and not times, they can be deconvolved and seen in 3D"
+ALIGN_TIP = "Cameras see the brain from different places. Put their images over each other, so that an ROI lies at the same place of the brain in every channel"
+PLACE_TIP = "Lay a template of ROIs over the brain: by a network that your lab has trained in a quest, or by hand"
 CELLS, CELLS_TIP = "Auto ROIs (experimental)", "Let a network look for the cells of this time series and make ROIs of them"
+FRET_TIP = "Ratio of the acceptor and the donor of this recording: image and traces of the ROIs, with what was measured for its gains and wavelength"
+FRAP_TIP = "How the light comes back after the bleach: half-time and mobile fraction of the ROIs, or the FRET efficiency from a bleached acceptor"
+LIFETIMES_TIP = "Fluorescence lifetimes of these images and of the ROIs: colours, decays with a fit, phasors, and values over time or depth"
 PICTURE_TIP = "The whole recording in one image in which cells stand out: mean, maximum and activity together, or the frames as they were recorded. Display only."
 
 
@@ -77,7 +93,7 @@ def _was_found(region) -> bool:
 
 def _is_series(rec, layout) -> bool:
     """A two-photon recording that is no z series, or that of another microscope."""
-    return layout is None and bool(rec.movies) and (rec.movies[0].path.suffix == ".bin" or rec.other is not None and rec.n > FEW)
+    return layout is None and bool(rec.movies) and (rec.movies[0].format == ".bin" or rec.other is not None and rec.n > FEW)
 
 
 class PlaybackPage(QtWidgets.QWidget):
@@ -91,7 +107,7 @@ class PlaybackPage(QtWidgets.QWidget):
     opened = QtCore.Signal()  # a recording is shown; there may be new images and plots
 
     def __init__(self, engine, guests=(), parent=None):
-        """guests: windows whose programs record on this computer too (the page ePhys)."""
+        """guests: windows whose programs record on this computer too (the page ephys)."""
         super().__init__(parent)
         self.engine = engine
         viewing.take(engine.cfg)
@@ -149,12 +165,14 @@ class PlaybackPage(QtWidgets.QWidget):
         self.table.cellClicked.connect(self._row_clicked)
         self.which = p.which
         body.insertLayout(0, self._build_folder())
-        row = QtWidgets.QHBoxLayout()
+        self.list_row = row = QtWidgets.QHBoxLayout()
         self.refresh_btn = QtWidgets.QPushButton("Refresh list")
         self.refresh_btn.setIcon(icon("arrow-clockwise"))
+        self.refresh_btn.setToolTip("Looks for recordings that were saved in the meantime")
         self.refresh_btn.clicked.connect(lambda: self.refresh())
         self.file_btn = QtWidgets.QPushButton("Open file")
         self.file_btn.setIcon(icon("folder-open"))
+        self.file_btn.setToolTip("Opens one file from anywhere, also of another microscope, TIFF or NWB. It is only read, never changed")
         self.file_btn.clicked.connect(self._choose_file)
         row.addWidget(self.refresh_btn)
         row.addWidget(self.file_btn)
@@ -162,8 +180,8 @@ class PlaybackPage(QtWidgets.QWidget):
         body.addLayout(row)
         row = QtWidgets.QHBoxLayout()
         self.linked_box = QtWidgets.QCheckBox("Include linked computers")
-        self.linked_box.setToolTip("Also list what Main and Listeners have saved on their own computers with the same stack IDs, and show it together with the "
-                                   "data of this one: images, signals, triggers, stimulation, behaviour camera. Nothing there is changed.")
+        self.linked_box.setToolTip("Also lists what Main and Aux computers saved on their own computers with the same stack IDs, and shows it together. "
+                                   "Nothing there is changed")
         self.linked_box.setChecked(bool(engine.cfg["display"].get("linked_computers", True)))
         self.linked_box.toggled.connect(self._include_linked)
         row.addWidget(self.linked_box)
@@ -173,6 +191,9 @@ class PlaybackPage(QtWidgets.QWidget):
         body.addLayout(row)
         ll.addWidget(p, 3)
         self.files = FilesPanel()
+        self.files.check_wanted.connect(self._check_file)
+        self.files.more_wanted.connect(self._show_together)
+        self.check_window = None  # of the NWB file
         ll.addWidget(self.files, 2)
 
         # ---- right: status, images, transport, traces
@@ -195,6 +216,14 @@ class PlaybackPage(QtWidgets.QWidget):
         row.setAlignment(choices, QtCore.Qt.AlignmentFlag.AlignTop)
         right.addLayout(row)
         right.addWidget(self._build_stack())
+        right.addWidget(self._build_human())
+        self.corrected_copy = CorrectedCopy(self)
+        self.player.beside.append(self.corrected_copy)
+        right.addWidget(self.corrected_copy)
+        self.player.beside.append(SimpleNamespace(shutdown=self._stop_ways))
+        self.aligned_copy = AlignedCopy(self)
+        self.player.beside.append(self.aligned_copy)
+        right.addWidget(self.aligned_copy)
         self._say("idle", "No recording open. Choose one in the list, or use Open file.")
         self.rows = Borders(UP, "rows")
         right.addWidget(self.rows, 1)
@@ -214,17 +243,20 @@ class PlaybackPage(QtWidgets.QWidget):
         bar.setSpacing(gap)
         self.play_btn = QtWidgets.QPushButton("Play")
         self.play_btn.setIcon(icon("play"))
+        self.play_btn.setToolTip("Plays the recording from this frame on, at the chosen speed. Click again to stop")
         self.play_btn.clicked.connect(self._toggle_play)
         bar.addWidget(self.play_btn)
         self._depths: list[int] = []  # go_by_depth: the frame in the middle of each depth
         # slider plus number box; the range changes with every recording and both follow playback
         self.slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
+        self.slider.setToolTip("Drag to go through the recording")
         self.slider.valueChanged.connect(lambda v: self._go(self._depths[v] if self._depths else self._snap(v), by_hand=True))
         bar.addWidget(self.slider, 1)
         self.frame_label = theme.label("Frame")
         bar.addWidget(self.frame_label)
         self.frame_box = QtWidgets.QSpinBox()
         self.frame_box.setKeyboardTracking(False)
+        self.frame_box.setToolTip("Type a number to go there")
         self.frame_box.setMinimumWidth(90)
         self.frame_box.valueChanged.connect(lambda v: self._go(self._depths[v - 1] if self._depths else v - 1, by_hand=True))
         bar.addWidget(self.frame_box)
@@ -233,7 +265,7 @@ class PlaybackPage(QtWidgets.QWidget):
         bar.addWidget(self.time_label)
         self.layer_label = theme.label("Layer")
         self.layer = QtWidgets.QComboBox()
-        self.layer.setToolTip("Piezo layer. Each layer has its own ROIs.")
+        self.layer.setToolTip("Depth of a volume. Each layer has its own ROIs.")
         self.layer.currentIndexChanged.connect(self._layer_chosen)
         for w in (self.layer_label, self.layer):
             w.hide()
@@ -253,6 +285,7 @@ class PlaybackPage(QtWidgets.QWidget):
         for s in SPEEDS:
             self.speed.addItem(f"{s:g} x", float(s))
         self.speed.setCurrentIndex(SPEEDS.index(1))
+        self.speed.setToolTip("How fast it is played. 1 x: as fast as it was recorded")
         self.speed.currentIndexChanged.connect(self._speed_changed)
         bar.addWidget(self.speed)
         right.addLayout(bar)
@@ -351,8 +384,8 @@ class PlaybackPage(QtWidgets.QWidget):
         self.average = QtWidgets.QSpinBox()
         self.average.setRange(1, 200)
         self.average.setAccessibleName("Average")
-        self.average.setToolTip("Mean of so many frames, up to the one that is chosen, for the images on screen. Every frame of the file counts, also with "
-                                "Downsample. In a z series only frames of the same depth. The file and the traces keep every frame.")
+        self.average.setToolTip("Shows the mean of so many frames, up to the present one; in a z series only of the same depth. "
+                                "The file and the traces keep every frame")
         self.average.setKeyboardTracking(False)
         self.average.valueChanged.connect(self._average_chosen)
         self.show_images = QtWidgets.QComboBox()
@@ -362,7 +395,75 @@ class PlaybackPage(QtWidgets.QWidget):
         self.show_images.setToolTip("ΔF/F: every pixel divided by its own median over the recording (baseline is 1), "
                                     f"from {MEDIAN_FRAMES} frames spread over it. The files are not changed.")
         self.show_images.currentIndexChanged.connect(self._images_chosen)
-        return [theme.label("Average"), self.average, theme.label("Images"), self.show_images]
+        self.straight_btn = QtWidgets.QPushButton("Undistort")
+        self.straight_btn.setCheckable(True)
+        self.straight_btn.setChecked(True)
+        self.straight_btn.setIcon(theme.own_icon("distortion"))
+        self.straight_btn.setToolTip("Takes the measured distortion of the MEMS mirror out of the images on screen. "
+                                     "The file and the traces stay as they were scanned")
+        self.straight_btn.toggled.connect(lambda _: self._straighten())
+        self.straight_btn.hide()
+        self._straight = None  # the correction for the image that is shown
+        self._lines_said = None  # what stands on lines_box
+        self.lines_box = QtWidgets.QCheckBox("Straight lines")
+        self.lines_box.setChecked(True)
+        self.lines_box.toggled.connect(self._straight_lines)
+        self.lines_box.setToolTip("Puts the lines of both scan directions in line, only on screen")
+        self.lines_box.hide()
+        self.player.show_straight_lines(True)
+        return [self.lines_box, self.straight_btn, theme.label("Average"), self.average, theme.label("Images"), self.show_images]
+
+    # ---- without the comb of a phase offset that was not right
+    def _straight_lines(self, on: bool) -> None:
+        self.player.show_straight_lines(on)
+        self._name_lines()
+
+    def _name_lines(self) -> None:
+        """What was found stands on the button, and more on hover."""
+        there = self._rec is not None and bool(self._rec.movies) and self._rec.movies[0].both_ways
+        self.lines_box.setVisible(there)
+        found = self.player.line_shift if there else None
+        text = "Straight lines"
+        if found is None:
+            tip = "Not measured yet."
+        elif found.px:
+            text += f" ({abs(found.px):.1f} px)"
+            tip = f"Every second line lies {abs(found.px):.1f} pixels beside its neighbours: the phase offset was not right."
+        elif found.clear:
+            tip = "The lines fit: nothing is moved."
+        else:
+            tip = "Nothing is moved: the images show too little, or the shift changed meanwhile."
+        self.lines_box.setText(text)
+        self.lines_box.setToolTip(f"Puts the lines of both scan directions in line, only on screen. {tip}\nFile and traces stay as recorded.")
+
+    # ---- without the distortion of a MEMS mirror
+    def _straighten(self, draw: bool = True) -> None:
+        """For the depth that is shown now. The ROIs are kept as in the file, and only shown where their cells are on the corrected image."""
+        movies = self._rec.movies if self._rec is not None else []
+        there = bool(movies) and movies[0].distortion is not None and movies[0].sensor_region() is not None
+        self.straight_btn.setVisible(there)
+        new = None
+        if there and self.straight_btn.isChecked() and not self._flyback:
+            new = movies[0].straight(None if self._layout is None else self._layout.z_um[int(self._layout.places(self._loaded)[1])])
+        if new is self._straight:
+            return
+        self._straight = new
+        for k, (panel, m) in enumerate(zip(self.panels, movies)):
+            panel.set_aspect(m.aspect if new is None else new.um[0] / new.um[1])
+            if draw and k in self._frames:
+                self._draw_image(k)
+        self._draw_regions()
+
+    def _as_shown(self, region: Region, back: bool = False) -> Region:
+        """An ROI of the file where it is on the corrected image. back: one that was drawn on that image, as in the file."""
+        if self._straight is None:
+            return region
+        x, y = self._rec.movies[0].sensor_region()[:2]
+        out = self._straight.region(moved(region, x, y), back=not back)
+        return region if out is None else replace(moved(out, -x, -y), moved=region.moved)
+
+    def _shown_regions(self) -> list[Region]:
+        return [self._as_shown(r) for r in self.regions]
 
     def _build_stack(self):
         """The line of a z series: what its check has found."""
@@ -411,6 +512,25 @@ class PlaybackPage(QtWidgets.QWidget):
         self.stack_row.hide()
         return self.stack_row
 
+    def _build_human(self):
+        """The line of a recording of a person: fMRI, or an EEG."""
+        self.together_window = self.eeg_window = self.brain_window = None
+        self.human_row = QtWidgets.QWidget()
+        row = QtWidgets.QHBoxLayout(self.human_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(SIZE["gap"])
+        row.addStretch(1)
+        self.eeg_btn = QtWidgets.QPushButton("EEG")
+        self.eeg_btn.setToolTip(EEG_TIP)
+        self.eeg_btn.clicked.connect(self._show_eeg)
+        self.human_brain_btn = QtWidgets.QPushButton("Brain in 3D")
+        self.human_brain_btn.setToolTip(BRAIN_TIP)
+        self.human_brain_btn.clicked.connect(self._show_brain)
+        for b in (self.eeg_btn, self.human_brain_btn):
+            row.addWidget(b)
+        self.human_row.hide()
+        return self.human_row
+
     def _build_rois(self):
         """The row under the images, as on the Acquire page of the two-photon setups."""
         box = mark(QtWidgets.QWidget(), "ROIs")
@@ -426,22 +546,60 @@ class PlaybackPage(QtWidgets.QWidget):
         self.outlines_btn = _switch("Hide outlines", "Show outlines")
         self.outlines_btn.setToolTip("The images with or without the ROIs on them. Their traces stay")
         self.outlines_btn.clicked.connect(self._hide_outlines)
-        self.hands = RoiHands(self, lambda: self.regions, lambda: None if self.outlines_btn.isChecked() else self.chosen, self._clicked, self._change_region,
+        self.hands = RoiHands(self, self._shown_regions, lambda: None if self.outlines_btn.isChecked() else self.chosen, self._clicked, lambda i, r: self._change_region(i, self._as_shown(r, back=True)),
                               self._delete_region, self._clicked_twice)
         for w in (*self.shape_btns.values(), self.delete_btn, self.delete_all_btn, self.outlines_btn):
             row.addWidget(w)
+        self.depths_btn = QtWidgets.QPushButton(AS_DEPTHS)
+        self.depths_btn.setToolTip(AS_DEPTHS_TIP)
+        self.depths_btn.clicked.connect(self._depths_or_times)
+        self.depths_btn.hide()
+        self.depths_box = None  # its question
+        row.addWidget(self.depths_btn)
         self.cells_window, self._cells_later = None, False
         self.cells_btn = QtWidgets.QPushButton(CELLS)
         self.cells_btn.setToolTip(CELLS_TIP)
         self.cells_btn.clicked.connect(self._show_cells)
         self.cells_btn.hide()
         row.addWidget(self.cells_btn)
+        self.fret_btn, self.frap_btn, self.lifetimes_btn = (QtWidgets.QPushButton(words) for words in ("FRET", "FRAP", "Lifetimes"))
+        self.fret_btn.setToolTip(FRET_TIP)
+        self.frap_btn.setToolTip(FRAP_TIP)
+        self.fret_btn.clicked.connect(self._show_fret)
+        self.frap_btn.clicked.connect(self._show_frap)
+        self.lifetimes_btn.setToolTip(LIFETIMES_TIP)
+        self.lifetimes_btn.clicked.connect(self._show_lifetimes)
+        self.fret_window = self.frap_window = self.lifetimes_window = None  # of this recording
+        for w in (self.fret_btn, self.frap_btn, self.lifetimes_btn):
+            w.hide()
+            row.addWidget(w)
+        self.align_window = None
+        self._way_search, self._ways, self._ways_by_hand, self._ways_wanted = None, {}, set(), False  # which way round the cameras are
+        self.align_btn = QtWidgets.QPushButton("Align channels")
+        self.align_btn.setToolTip(ALIGN_TIP)
+        self.align_btn.clicked.connect(self._show_align)
+        self.align_btn.hide()
+        row.addWidget(self.align_btn)
+        row.addWidget(self.aligned_copy.button)
+        self.place_window = None
+        self.place_btn = QtWidgets.QPushButton("Auto ROIs")
+        self.place_btn.setToolTip(PLACE_TIP)
+        self.place_btn.clicked.connect(self._show_auto_rois)
+        self.place_btn.hide()
+        row.addWidget(self.place_btn)
+        self._placed_names: set[str] = set()
         self._brain_names: set[str] = set()
         self.brain_btn = QtWidgets.QPushButton("Brain regions")
         self.brain_btn.setToolTip("The regions on the brain that were saved with this recording, as ROIs")
         self.brain_btn.clicked.connect(self._take_brain_regions)
         self.brain_btn.hide()
         row.addWidget(self.brain_btn)
+        self._result_names: set[str] = set()
+        self.results_btn = QtWidgets.QPushButton()
+        self.results_btn.setToolTip("Outlines of the cells that another program has found in this recording, as ROIs. Their own traces are below, under Signals")
+        self.results_btn.clicked.connect(self._take_results)
+        self.results_btn.hide()
+        row.addWidget(self.results_btn)
         self.picture_btn = _switch("Show ROI image", "Hide ROI image")
         self.picture_btn.setToolTip(PICTURE_TIP)
         self.picture_btn.clicked.connect(self._show_picture)
@@ -449,8 +607,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.hint = theme.ElidedLabel()
         row.addWidget(self.hint, 1)
         self.traces_btn = _switch("Show traces", "Hide traces")
-        self.traces_btn.setToolTip("The panel under the images with the traces of the ROIs, the signals of the other devices and the stimulation. It opens by itself "
-                                   "with the first ROI, but not for a z series without a time series")
+        self.traces_btn.setToolTip("The panel under the images: traces of the ROIs, signals of the other devices and the stimulation")
         self.traces_btn.clicked.connect(self._traces_wanted)
         row.addWidget(self.traces_btn)
         return box
@@ -696,6 +853,15 @@ class PlaybackPage(QtWidgets.QWidget):
             self._more_there, self._listed = True, False
             self.refresh()
 
+    def _check_file(self, file):
+        from .nwb_check import CheckWindow
+        if self.check_window is not None:
+            self.check_window.close()
+            self.check_window.deleteLater()
+        self.check_window = CheckWindow(self, self.engine.cfg, file, let_go=lambda f: self.open(str(f)))
+        self.check_window.deleted.connect(self.refresh)
+        self.check_window.show()
+
     def _more_of_this(self):
         """The list of the other computers has come: signals of the recording on screen that were not looked for yet."""
         rec, self._more_there = self._rec, False
@@ -772,6 +938,8 @@ class PlaybackPage(QtWidgets.QWidget):
             panel.polygon_drawn.connect(self._polygon_drawn)
             panel.color_chosen.connect(self.color_chosen)
             panel.flyback_wanted.connect(self._show_flyback)
+            panel.offer_flips()
+            panel.flip_wanted.connect(partial(self._flip, panel))
             self.hands.add(panel)
             self.panels.append(panel)
             self.images.add(panel, share=1, at=len(self.panels) - 1)  # the behaviour cameras are on the right
@@ -788,8 +956,9 @@ class PlaybackPage(QtWidgets.QWidget):
                 panel.set_top_count(m.top_count)
                 self._place(panel, m)
                 panel.reset.reset()
-                panel.set_flip(*(view_flip(self.engine.cfg) if rec.other is None else (False, False)))  # the flips are those of this setup
                 self._name_plots(k)
+        self._look_for_ways()
+        self._lay_channels()
         for strip in (*self.stim_strips.values(), *self.event_strips.values()):
             strip.set_rows([])
         self.files.set_files([], "Looking for them")
@@ -797,6 +966,9 @@ class PlaybackPage(QtWidgets.QWidget):
         self.ephys.open(rec)
         self._show_plots()
         self._show_place(rec)
+        self._straighten(draw=False)
+        self._lines_said = None
+        self._name_lines()
         if n and any(not (0 <= r.x < w and 0 <= r.y < h) for r in self.regions):
             self.regions = []  # drawn on a recording with a larger frame
         self._set_range()
@@ -805,14 +977,35 @@ class PlaybackPage(QtWidgets.QWidget):
         self._fold = self._fold and None  # opened: only for the recording before. Closed: also for this one
         self._set_average()
         self.stack_row.setVisible(self._layout is not None)
+        self.corrected_copy.opened(rec)
+        self.aligned_copy.opened(rec)
         self.scale_btn.setVisible(self._layout is not None and not self._layout.known)
         if self.scale_window is not None:
             self.scale_window.close()  # of the recording before
         self.cells_btn.setVisible(_is_series(rec, self._layout))
+        self._offer_ratios(rec)
+        self._offer_human()
+        self.files.more_btn.show()
+        self.depths_btn.setVisible(self._may_be_depths())
+        self.depths_btn.setText(AS_DEPTHS if self._layout is None else AS_TIMES)
+        self.depths_btn.setToolTip(AS_DEPTHS_TIP if self._layout is None else "They are times after all")
         self.brain_btn.setVisible(n > 0 and rec.brain_regions is not None and rec.movies[0].sensor_region() is not None)
+        self.align_btn.setVisible(self.has_other_cameras())
+        if self.align_window is not None and rec is not self.align_window.recording:
+            self.align_window.close()  # of the recording before
+        self.place_btn.setVisible(self._is_widefield())
+        if self.place_window is not None and rec is not self.place_window.recording:
+            self.place_window.close()
+        self.results_btn.hide()  # until they are found
+        if self._result_names and not self._same_file:
+            self.regions = [r for r in self.regions if r.name not in self._result_names]
+            self._result_names = set()
         if self._brain_names and not self._same_file:  # they were at other places in another recording
             self.regions = [r for r in self.regions if r.name not in self._brain_names]
             self._brain_names = set()
+        if self._placed_names and not self._same_file:
+            self.regions = [r for r in self.regions if r.name not in self._placed_names]
+            self._placed_names = set()
         self._find_cells(rec if self.cells_btn.isVisibleTo(self.rois) else None)
         self._set_drawing(self._drawing)  # also on new images; a polygon begun on the old ones is dropped
         self._name_keep()
@@ -826,9 +1019,53 @@ class PlaybackPage(QtWidgets.QWidget):
         self._regions_changed()
         self.opened.emit()
 
+    def _may_be_depths(self) -> bool:
+        return self._rec is not None and self._rec.other is not None and bool(self._rec.movies) and self._rec.movies[0].may_be_depths
+
+    def _depths_or_times(self):
+        """What a file has that does not say it. The file is not changed."""
+        if not self._may_be_depths():
+            return
+        rec, on = self._rec, self._layout is None
+        if not on:
+            return self._show_as(rec, None)
+        movie = rec.movies[0]
+        self.depths_box = box = Question(self.window(), False, min(um_for(self.engine.cfg["stack3d"], movie)) <= 0 and "pyris.scan.um_per_px" not in movie.info, True, AS_DEPTHS)
+
+        def answered():
+            if box.um:
+                keep_um(self.engine.cfg["stack3d"], movie, [w.value() for w in box.um])
+            if self._rec is rec:
+                self._show_as(rec, box.step.value())
+        box.accepted.connect(answered)
+        box.finished.connect(box.deleteLater)
+        box.help.hide()
+        box.open()
+
+    def _show_as(self, rec, step_um: float | None):
+        """Its images are depths, so far apart, or None: times."""
+        self.stack_check.leave()
+        self.deconvolve.leave()
+        self._stack_said = None
+        self.stack_status.clear()
+        for m in rec.movies:
+            m.as_depths(step_um is not None)
+            if step_um is not None:
+                m.layout = m.layout.with_step(step_um)
+        self._opened(rec)
+
+    def take_layout(self, layout):
+        """The step in z that the user has entered. The z series is checked again with it."""
+        self._layout = layout
+        for m in self._rec.movies:
+            if m.layout is not None:
+                m.layout = layout
+        self._job, self._checked = None, {}
+        self._move_stack()
+
     def _clear(self):
         """Nothing is open, because the last one could not be: what is on screen would be taken for it."""
-        for w in (*self.panels, self.thumb, self.stack_row):
+        for w in (*self.panels, self.thumb, self.stack_row, self.human_row, self.files.more_btn, self.corrected_copy, self.aligned_copy, self.aligned_copy.button):
             w.hide()
         self._frames = {}
         self.time_label.clear()
@@ -876,6 +1113,75 @@ class PlaybackPage(QtWidgets.QWidget):
             self.hologram_window = HologramWindow(self)
             join(self, "Hologram", self.hologram_window)
         self.hologram_window.open(self._rec)
+
+    def _offer_human(self) -> None:
+        """What there is for human recordings, as soon as it is known that this is one."""
+        rec = self._rec
+        eeg = any(s.kind == "EEG" for s in self.ephys.sources)
+        scan = rec.other is not None and kind_of(rec.other)[1] in SCANS and bool(rec.movies) and rec.movies[0].file.data.shape[3] > 1
+        self.eeg_btn.setVisible(eeg)
+        self.human_brain_btn.setVisible(scan or eeg)
+        self.human_row.setVisible(scan or eeg)
+
+    def _human_window(self, name: str, module: str, kind: str):
+        window = getattr(self, name)
+        if window is None:
+            with stackcheck.LOADING:  # as in _show_stack
+                window = getattr(import_module(f".human.{module}", __package__), kind)(self)
+            setattr(self, name, window)
+            join(self, kind, window)
+        window.open(self._rec)
+
+    def _show_together(self):
+        if self._rec is not None:
+            self._human_window("together_window", "together_window", "TogetherWindow")
+
+    def _show_eeg(self):
+        self._human_window("eeg_window", "eeg_window", "EegWindow")
+
+    def _show_brain(self):
+        self._human_window("brain_window", "brain_window", "BrainWindow")
+
+    def read_again(self) -> None:
+        """Other files are shown with this recording, or in another way. The images and the ROIs stay."""
+        if self._rec.movies:
+            self._rec.found = None
+            self.ephys.open(self._rec)
+        else:
+            self.open(self._rec.entry)
+
+    def _offer_ratios(self, rec) -> None:
+        """FRET: of a recording that names donor and acceptor. FRAP: of one with a bleach. Lifetimes: if the photons were timed. The windows belong to one
+        recording."""
+        if self.fret_window is not None:
+            self.fret_window.end()
+        for w in (self.fret_window, self.frap_window, self.lifetimes_window):
+            if w is not None:
+                w.close()
+                w.deleteLater()
+        self.fret_window = self.frap_window = self.lifetimes_window = None
+        self.lifetimes_btn.setVisible(rec.photons is not None)
+        self.fret_btn.setVisible(fret.of_recording(rec) is not None)
+        self.frap_btn.setVisible(self._layout is None and frap.offered(rec, self.engine.cfg))
+
+    def _show_fret(self):
+        if self.fret_window is None:
+            from .twophoton.fret_window import FileSource, FretWindow
+            self.fret_window = FretWindow(FileSource(self), self)
+        self.fret_window.open()
+
+    def _show_frap(self):
+        if self.frap_window is None:
+            from .twophoton.frap_window import FrapWindow
+            self.frap_window = FrapWindow(self, self)
+        self.frap_window.open()
+
+    def _show_lifetimes(self):
+        if self.lifetimes_window is None:
+            with stackcheck.LOADING:  # as above
+                from .twophoton.saved_lifetimes_window import SavedLifetimes
+            self.lifetimes_window = SavedLifetimes(self)
+        self.lifetimes_window.open()
 
     def _find_cells(self, rec):
         """Of a time series that is shown now, by itself; None: this is none."""
@@ -962,7 +1268,7 @@ class PlaybackPage(QtWidgets.QWidget):
         elif job.waits:
             now = "idle", "The check of the z series waits until nothing is recorded any more."
         else:
-            now = "active", f"Checking the z series: {100 * job.part:.0f}%"
+            now = "active", f"Checking the z series: {100 * job.part:.0f} %"
         if job is not None and self._layout.stacks > 1:
             now = now[0], f"Stack {job.stack + 1} of {self._layout.stacks}: {now[1]}"
         if now != self._stack_said:
@@ -992,7 +1298,7 @@ class PlaybackPage(QtWidgets.QWidget):
         skip = rec.movies[0].skip  # the thumbnail begins below the flyback, too
         if place and skip:
             place, full = (place[0], place[1] - skip, *place[2:]), (full[0], full[1] - skip)
-        self.thumb.set_flip(*view_flip(self.engine.cfg))
+        self.thumb.set_flip(*self.panels[0].flip)
         self.thumb.clear()
         self.thumb.set_roi(place, full, rec.movies[0].aspect)
         self.thumb.setVisible(place is not None)  # older files do not say where the region was
@@ -1008,7 +1314,7 @@ class PlaybackPage(QtWidgets.QWidget):
         else:
             text = f"{'Images of the behaviour camera only' if self.cameras.cameras else 'No images'}, {rec.n / rec.fps:.1f} s"
         if rec.mouse:
-            text += f", mouse {rec.mouse}"
+            text += f", subject {rec.mouse}"
         text += "".join(f". {note[:1].upper()}{note[1:]}" for note in rec.notes)
         if problems := [*rec.problems, *self.ephys.problems, *self.cameras.problems]:
             self._say("error", text + ". Problems in this recording: " + "; ".join(problems), rec.base)
@@ -1033,6 +1339,7 @@ class PlaybackPage(QtWidgets.QWidget):
     def _show_flyback(self, on):
         """In the images of all channels alike, until the program ends."""
         self._flyback = on
+        self._straighten()  # not with the lines of the flyback, which are no part of the field
         self.player.show_flyback(on)
         for panel, movie in zip(self.panels, self._rec.movies):
             panel.flyback_btn.setChecked(on)
@@ -1098,6 +1405,8 @@ class PlaybackPage(QtWidgets.QWidget):
                 if [r.name for r in strip.rows] != [r.name for r in rows]:
                     strip.set_rows(rows)
         self.responses.found([*found.stim, *found.events])
+        self._offer_results(found.results)
+        self._offer_human()
         if found.files:
             self.files.set_files(found.files)
         self._say_what()
@@ -1240,10 +1549,10 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def _name_keep(self):
         for i, pct in enumerate(KEEP_PERCENT):
-            text = f"{pct}%" if pct < 100 else "100% (all frames"
+            text = f"{pct} %" if pct < 100 else "100 % (all frames"
             if self._rec is not None and self._rec.rate_known:
                 rate = f"{self._rec.fps / self.keep.itemData(i):.3g} Hz"
-                text = f"{pct}% ({rate})" if pct < 100 else f"{text}, {rate})"
+                text = f"{pct} % ({rate})" if pct < 100 else f"{text}, {rate})"
             elif pct == 100:
                 text += ")"
             self.keep.setItemText(i, text)
@@ -1333,7 +1642,176 @@ class PlaybackPage(QtWidgets.QWidget):
         self.hint.setText(text)
 
     def _region_drawn(self, shape, x0, y0, x1, y1):
-        self._add_region(dragged(self._next_name(), shape, x0, y0, x1, y1, self._rec.layer, self._rec.movies[0].aspect))
+        region = dragged(self._next_name(), shape, x0, y0, x1, y1, self._rec.layer, self.panels[0].aspect)
+        self._add_region(self._as_shown(region, back=True))
+
+    # ------------------------------------------------------------------ cameras with a light path of their own (engine/coregister.py)
+    def has_other_cameras(self) -> bool:
+        """Widefield channels, which can be from different cameras."""
+        return self._is_widefield() and len(self._rec.movies) > 1
+
+    def _is_widefield(self) -> bool:
+        rec = self._rec
+        return rec is not None and bool(rec.movies) and rec.other is None and self._layout is None and all(m.format == ".wid" for m in rec.movies)
+
+    def words_of(self, suffix: str) -> str:
+        return channel_words(self.engine.cfg, suffix)
+
+    def _lay_channels(self) -> None:
+        """All channels the same way round, as the first one lies: exactly once they are aligned, so that an ROI has the same outline in all, and until then at least flipped."""
+        first = self._first_flip()
+        for k, (p, m) in enumerate(zip(self.panels, self._rec.movies)):
+            aligned, turned = m.placed is not None, self._turned(k)
+            p.lay(coregister.back(m.placed) if aligned else None)
+            on = first[0] != turned[0], first[1] != turned[1]  # compared with what the camera has seen
+            p.set_flip(*(first if aligned else on), marked=on)
+            for b, words in zip(p.flip_btns, ("left to right", "top to bottom")):
+                what = "all images, which lie the same way" if k == 0 or aligned else "this image; the first one flips all"
+                b.setToolTip(f"Flip {what}, {words}. Highlighted: shown the other way round than the camera has recorded it.\nOnly the view: the files and the traces stay as they are")
+            seen = self._rec.movies[0] if aligned else m
+            if p.sensor_size != (seen.width, seen.height):
+                p.set_sensor_size(seen.width, seen.height)
+                self._place(p, seen)
+        if self._rec.movies:
+            self.thumb.set_flip(*self.panels[0].flip)
+
+        self.aligned_copy.lies_changed()
+
+    def flips_shown(self) -> list[tuple[bool, bool]]:
+        """For each channel, as it is on the screen."""
+        first = self._first_flip()
+        return [first if m.placed is not None else (first[0] != t[0], first[1] != t[1]) for k, m in enumerate(self._rec.movies) for t in [self._turned(k)]]
+
+    def _rig(self) -> str:
+        return str(self._rec.meta.get("rig") or ("aligned copies" if OF in self._rec.movies[0].info else ""))
+
+    def _flip_key(self, k: int) -> str:
+        """Of a further channel: compared with the first one."""
+        first, name = self._rec.movies[0].suffix, self._rec.movies[k].suffix
+        return f"{self._rig()}/{name}" + (f" on {first}" if k else "")
+
+    def _chosen_flip(self, k: int) -> tuple[bool, bool] | None:
+        chosen = self.engine.cfg["display"].get("flips", {}).get(self._flip_key(k))
+        return (bool(chosen[0]), bool(chosen[1])) if isinstance(chosen, (list, tuple)) and len(chosen) == 2 else None
+
+    def _first_flip(self) -> tuple[bool, bool]:
+        """As the user has flipped the first channel, else as this setup shows its images."""
+        if not self._rec.movies:
+            return False, False
+        if OF in self._rec.movies[0].info:
+            return self._chosen_flip(0) or (False, False)
+        return self._chosen_flip(0) or (view_flip(self.engine.cfg) if self._rec.other is None else (False, False))
+
+    def _turned(self, k: int) -> tuple[bool, bool]:
+        """How this channel has to be flipped to lie as the first one."""
+        if k == 0:
+            return False, False
+        m = self._rec.movies[k]
+        if m.placed is not None:
+            return orientation.of(m.placed) or (False, False)
+        return self._chosen_flip(k) or self._ways.get(m.suffix) or (False, False)
+
+    def _flip(self, panel, left_right: bool, top_bottom: bool) -> None:
+        """For all recordings of this setup. They lie the same way, so the first channel flips all of them, and so does each one that is aligned. Another one by itself: pyRIS
+        did not know, or was wrong."""
+        k = self.panels.index(panel)
+        if self._rec is None or k >= len(self._rec.movies):
+            return
+        by = self._turned(k) if k == 0 or self._rec.movies[k].placed is not None else self._first_flip()
+        if k and self._rec.movies[k].placed is None:
+            self._ways_by_hand.add(self._rec.movies[k].suffix)
+        key = self._flip_key(0 if self._rec.movies[k].placed is not None else k)
+        self.engine.cfg["display"].setdefault("flips", {})[key] = [left_right != by[0], top_bottom != by[1]]
+        self._lay_channels()
+
+    def _look_for_ways(self) -> None:
+        """Another recording: what is known of its cameras, and a search for the rest. Without the name of a setup it may be another one each time, so it is always looked for."""
+        self._stop_ways()
+        self._way_search, self._ways, self._ways_by_hand, self._ways_wanted = None, {}, set(), False
+        if not self.has_other_cameras() or OF in self._rec.movies[0].info:  # a copy lies right already
+            return
+        self._ways = orientation.known(self._rig(), self._rec.movies[0].suffix)
+        self._ways_wanted = any(m.placed is None and not (self._rig() and (self._chosen_flip(k) or m.suffix in self._ways)) for k, m in enumerate(self._rec.movies) if k)
+
+    def _stop_ways(self) -> None:
+        if self._way_search is not None:
+            self._way_search.stop()
+
+    def _rests(self) -> bool:
+        return self.player.busy() or self.player.gentle()
+
+    def _ways_tick(self) -> None:
+        if self._ways_wanted and self._way_search is None and self._rec is not None and not self._rests():
+            self._ways_wanted = False
+            self._way_search = orientation.Search([m for k, m in enumerate(self._rec.movies) if k == 0 or m.placed is None], self._rests)
+        search = self._way_search
+        if search is None or not search.done:
+            return
+        self._way_search = None
+        if search.stopped:
+            self._ways_wanted = True  # again when nothing is recorded any more
+            return
+        for k, m in enumerate(self._rec.movies):
+            if m.placed is None and m.suffix in search.found and m.suffix not in self._ways_by_hand:
+                self.engine.cfg["display"].setdefault("flips", {})[self._flip_key(k)] = list(search.found[m.suffix])
+        self._lay_channels()
+
+    def _show_align(self):
+        if self.align_window is None:
+            with stackcheck.LOADING:
+                from .align_window import AlignWindow
+            self.align_window = AlignWindow(self)
+            self.align_window.aligned.connect(self._aligned)
+            join(self, "Align channels", self.align_window)
+        self.align_window.open(self._rec)
+
+    def _aligned(self, channels: dict, by: str):
+        """From now on the ROIs lie at the same place of the brain in each channel. It is kept beside the recording."""
+        rec, first = self._rec, self._rec.movies[0].suffix
+        self.player.align(channels)
+        for k, m in enumerate(rec.movies):
+            if m.suffix in channels:  # it says that better
+                self.engine.cfg["display"].get("flips", {}).pop(self._flip_key(k), None)
+        self._ways = orientation.known(self._rig(), first)
+        self._lay_channels()
+        self._draw_regions()
+        self._drawn_state = None
+        try:
+            coregister.write(rec.alignment_file, first, channels, by)
+            if channels:
+                coregister.remember(str(rec.meta.get("rig") or ""), first, channels)
+        except OSError as error:
+            self.align_window.said("error", f"In use, but it could not be saved beside the recording: {error}")
+            return
+        self.align_window.said("ok", "In use, and saved beside the recording" if channels else "Removed. ROIs lie at the same pixels in each channel")
+
+    def _show_auto_rois(self):
+        if self.place_window is None:
+            with stackcheck.LOADING:
+                from .place_window import PlaceWindow
+            self.place_window = PlaceWindow(self)
+            self.place_window.placed.connect(self._take_placed)
+            join(self, "Auto ROIs", self.place_window)
+        self.place_window.open(self._rec)
+
+    @property
+    def has_placed(self) -> bool:
+        return bool(self._placed_names)
+
+    def _take_placed(self, found: list) -> None:
+        """The ROIs of a template, in place of those that were placed before. []: only these are taken away. Drawn ones stay."""
+        kept = [r for r in self.regions if r.name not in self._placed_names]
+        taken = {r.name for r in kept}
+        inside = [r if r.name not in taken else replace(r, name=f"{r.name} (template)") for r in found if self._n_pixels(r)]
+        self.regions, self._placed_names = kept + inside, {r.name for r in inside}
+        if inside:
+            self.outlines_btn.setChecked(False)
+        self._regions_changed()
+        words = f"{len(inside)} ROIs in use" + (f", {len(found) - len(inside)} are outside of the image" if len(inside) < len(found) else "") if found else "The placed ROIs are taken away"
+        if inside and self.has_other_cameras() and not self._rec.alignment:
+            self.place_window.said("warning", words + ". The channels are not aligned: use Align channels, or they lie beside their place in the other ones")
+        else:
+            self.place_window.said("ok" if inside or not found else "warning", words)
 
     def _take_brain_regions(self):
         """In place of those that were taken before."""
@@ -1354,6 +1832,21 @@ class PlaybackPage(QtWidgets.QWidget):
         if len(inside) < len(found):
             self.hint.setText(f"{len(found) - len(inside)} of {len(found)} regions are outside of the recorded region.")
 
+    def _offer_results(self, results) -> None:
+        self._results = [r for r in results if r.regions()]
+        self.results_btn.setVisible(bool(self._results))
+        self.results_btn.setText("ROIs of " + ", ".join(dict.fromkeys(r.program for r in self._results)))
+
+    def _take_results(self) -> None:
+        """In place of those that were taken before; drawn ones stay."""
+        several, found = len(self._results) > 1, []
+        for r in self._results:
+            found += [replace(region, name=f"{r.program} {region.name}") if several else region for region in r.regions()]
+        self.regions = [r for r in self.regions if r.name not in self._result_names] + [r for r in found if self._n_pixels(r)]
+        self._result_names = {r.name for r in found}
+        self.outlines_btn.setChecked(False)
+        self._regions_changed()
+
     def _next_name(self):
         return next_name([r for rs in (self.regions, *self._other_layers.values()) for r in rs if not _was_found(r)])
 
@@ -1361,7 +1854,7 @@ class PlaybackPage(QtWidgets.QWidget):
         if len(corners) < 3:
             self.hint.setText("A polygon needs at least 3 corners. Click them on the image, double click the last.")
             return
-        self._add_region(Region.polygon(self._next_name(), corners, self._rec.layer))
+        self._add_region(self._as_shown(Region.polygon(self._next_name(), corners, self._rec.layer), back=True))
 
     def _add_region(self, region):
         if not self._n_pixels(region):
@@ -1375,7 +1868,7 @@ class PlaybackPage(QtWidgets.QWidget):
         return int(region.mask(m.height, m.width, m.stamp)[2].sum())
 
     def _region_moved(self, i, x, y, size):
-        region = reshaped(self.regions[i], x, y, size)
+        region = self._as_shown(reshaped(self._as_shown(self.regions[i]), x, y, size), back=True)
         # after the mouse handler of the moved item has returned, because its item is replaced
         QtCore.QTimer.singleShot(0, lambda: self._change_region(i, region))
 
@@ -1420,7 +1913,7 @@ class PlaybackPage(QtWidgets.QWidget):
             return [self.chosen]
         if len(self.regions) <= MANY:
             return list(range(len(self.regions)))
-        found = [i for i, r in enumerate(self.regions) if _was_found(r) or r.name in self._brain_names]
+        found = [i for i, r in enumerate(self.regions) if _was_found(r) or r.name in self._brain_names or r.name in self._placed_names or r.name in self._result_names]
         some = found[:MANY // 2] if self.chosen is None else []
         return [i for i in range(len(self.regions)) if i == self.chosen or i in some or i not in found]
 
@@ -1464,7 +1957,7 @@ class PlaybackPage(QtWidgets.QWidget):
             self._show_hint()
 
     def _draw_regions(self, *_):
-        regions = [] if self.outlines_btn.isChecked() else self.regions
+        regions = [] if self.outlines_btn.isChecked() else self._shown_regions()
         for p in self.panels:
             # while drawing, regions stay where they are, so that a new one can start inside another
             p.set_targets(regions, self.chosen, editable=self._drawing is None, on_moved=self._region_moved)
@@ -1476,7 +1969,7 @@ class PlaybackPage(QtWidgets.QWidget):
             return
         if not rec.movies:
             first = "Only the behaviour camera has recorded images" if self.cameras.cameras else "This recording has no images"
-            self.trace_status.set("idle", f"{first}. Everything else of it is below, in line with the start trigger.")
+            self.trace_status.set("idle", f"{first}. Everything else of it is below{'' if rec.other else ', in line with the start trigger'}.")
             return
         some = self._with_traces()
         traces = {(k, i): self.player.trace(k, self.regions[i]) for k in range(len(rec.movies)) for i in some}
@@ -1545,7 +2038,7 @@ class PlaybackPage(QtWidgets.QWidget):
     def _set_enabled(self):
         busy = self.player.busy()
         ready = self._rec is not None and not busy
-        for w in (self.layer, self.play_btn, self.slider, self.frame_box, self.speed, self.keep, self.show_images, *self.shape_btns.values()):
+        for w in (self.layer, self.play_btn, self.slider, self.frame_box, self.speed, self.keep, self.show_images, self.lines_box, *self.shape_btns.values()):
             w.setEnabled(ready)
         self.average.setEnabled(ready and not self._depths)
         self.delete_btn.setEnabled(ready and self.chosen is not None and not self.outlines_btn.isChecked())
@@ -1557,12 +2050,21 @@ class PlaybackPage(QtWidgets.QWidget):
         for w in (self.file_btn, self.refresh_btn):
             w.setEnabled(not busy and self.engine.state != "recording")
 
+    def _show_in(self, panel, m, image, x, y, skip: int = 0) -> None:
+        """x, y: by so much beside its place."""
+        place = [0, 0, m.width, m.height]
+        if self._straight is not None and not skip:
+            roi = m.sensor_region()
+            image, at = self._straight.image(image, tuple(roi))
+            place = [at[0] - roi[0], at[1] - roi[1], *at[2:]]
+        panel.show_frame(image, [place[0] + x, place[1] + y - skip, place[2], place[3] + skip], 1, skip=skip)
+
     def _draw_image(self, k):
         """Of this channel: the frame on screen, or the image of the whole recording. In that one the movement of the animal is corrected."""
         m, panel, frame, index = self._rec.movies[k], self.panels[k], self._frames[k], self._loaded
         if self.picture_btn.isChecked() and self.picture[0] == k:
             _, image, self._frame_text[k] = self.picture
-            panel.show_frame(image, [0, 0, m.width, m.height], 1)
+            self._show_in(panel, m, image, 0, 0)
             panel.follow(None)
             return
         skip = len(frame) - m.height  # lines of the flyback, if they are shown
@@ -1570,7 +2072,7 @@ class PlaybackPage(QtWidgets.QWidget):
         mean, sharp = self.deconvolve.image(k, index, frame) or (None, False)
         if mean is not None:  # its depths are in line already
             frame, skip, y, x = mean, 0, 0, 0
-        panel.show_frame(frame, [x, y - skip, m.width, len(frame)], 1, skip=skip)
+        self._show_in(panel, m, frame, x, y, skip)
         panel.follow(index)
         first = self.player.averaged_from(index)
         if mean is not None:
@@ -1588,6 +2090,7 @@ class PlaybackPage(QtWidgets.QWidget):
             if self._rec is None and not self.player.opening:
                 self._say("error", text)
                 self._clear()
+        self._ways_tick()
         busy = self.player.busy()
         recording = self.engine.state == "recording"
         n_files = len(self.engine.finished_files()) if recording else 0
@@ -1645,12 +2148,23 @@ class PlaybackPage(QtWidgets.QWidget):
             self.deconvolve.tick()
             self._offer(self.stack_btn, self.stack_window, STACK_TIP)
             self._offer(self.hologram_btn, self.hologram_window, HOLOGRAM_TIP)
+        if self._rec is not None:
+            self._offer(self.fret_btn, self.fret_window, FRET_TIP)
+            self._offer(self.lifetimes_btn, self.lifetimes_window, LIFETIMES_TIP)
+            self._offer(self.eeg_btn, self.eeg_window, EEG_TIP)
+            self._offer(self.human_brain_btn, self.brain_window, BRAIN_TIP)
         if self._rec is not None and self._layout is None:
             self._offer(self.cells_btn, self.cells_window, CELLS_TIP)
+            self._offer(self.frap_btn, self.frap_window, FRAP_TIP)
+            self._offer(self.align_btn, self.align_window, ALIGN_TIP)
+            self._offer(self.place_btn, self.place_window, PLACE_TIP)
             if self._cells_later and self.cells_btn.isEnabled():
                 self._find_cells(self._rec)
         if self._rec is None or busy:
             return
+        if self.player.line_shift is not self._lines_said:
+            self._lines_said = self.player.line_shift
+            self._name_lines()
         if self._play_from is not None:
             t0, i0 = self._play_from
             if self._depths:
@@ -1669,12 +2183,13 @@ class PlaybackPage(QtWidgets.QWidget):
         if got is not None:
             self._loaded, frames = got
             self._frames.update(frames)
+            self._straighten(draw=False)  # another depth of a z series has another one
             for k in frames:
                 self._draw_image(k)
         part = self.player.median_progress()
-        waiting = "" if part is None else f"  ΔF/F: median image {100 * part:.0f}%"
+        waiting = "" if part is None else f"  ΔF/F: median image {100 * part:.0f} %"
         if (part := self.player.average_progress()) is not None:
-            waiting += f"  averaging {100 * part:.0f}%"
+            waiting += f"  averaging {100 * part:.0f} %"
         for k, text in self._frame_text.items():
             self.panels[k].info.setText(text + waiting)
         now = time.perf_counter()

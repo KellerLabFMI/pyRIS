@@ -1,0 +1,46 @@
+# Hamamatsu ORCA-Flash4.0 LT, LT+ and LT3 (C11440-42U, -42U30, -42U40), 16 bit. Times: Hamamatsu's instruction manual C11440-42U30.
+name: Hamamatsu ORCA-Flash4.0 LT
+what: "sCMOS camera, 2048 x 2048, USB 3, 30 Hz at full frame, 27 Hz with triggers"
+kind: camera
+driver: dcam
+match: C11440-42U  # its model number
+automatic: false
+settings:
+  camera:
+    interface: ''
+  sensor:
+    width: 2048
+    height: 2048
+    pixel_um: 6.5
+    line_time_us: 32.4812
+    bits: 16
+    speed: 1  # standard scan
+    start_delay_rows: 10  # as the V3; its own manual does not say it. CHECK
+    frame_overhead_rows: 10
+    modes:
+      Readout:
+        Standard scan: {}
+        Rapid rolling: {speed: 2, line_time_us: 10, note: "Rapid rolling: more noise (1.9 instead of 1.5 electrons), 40 Hz at full frame."}
+      Shutter:
+        Rolling: {}
+        Global reset: {shutter: reset, note: "Global reset: all rows start together. Use light only while all of them expose."}
+      Defective pixels:
+        "As measured": {}
+        "Corrected": {defects: true, note: "The camera replaces pixels: the images are no longer raw data."}
+    dual_half_readout: true
+    roi_x_step: 4
+    roi_y_step: 8
+    roi_symmetric_vertical: false  # any place is possible; the fastest one is around the middle
+    pixel_rate_hz: 0
+    timestamp: none  # the number comes with each frame
+    readout_overlap: false  # edge trigger: exposure, then readout
+    frame_overhead_us: 0  # as rows, above
+details:
+  Software: "Hamamatsu DCAM-API"
+  Connection: "USB 3"
+  Noise: "1.5 electrons (rms) in standard scan"
+  Full pixel: "30,000 electrons"
+limits:
+  - "Only 30 images per second at full frame."
+  - "Two of them on one computer: not known whether Hamamatsu's driver allows it, because pyRIS runs each camera in a process of its own."
+source: https://hep.hamamatsu.com/eu/en/products/C11440-42U40.html

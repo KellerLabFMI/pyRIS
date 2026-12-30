@@ -13,11 +13,11 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, Panel
 
-from ..engine.shutdown import DONE, FAILED, RUNNING, UNUSED, WAITING
+from ..engine.shutdown import DONE, FAILED, RUNNING, UNTESTED, UNUSED, WAITING
 from . import theme
 
 SHOWN = {WAITING: ("idle", "Waiting"), RUNNING: ("busy", "Running"), DONE: ("ok", "Done"), FAILED: ("error", "Failed"),
-         UNUSED: ("idle", "Not used")}
+         UNUSED: ("idle", "Not used"), UNTESTED: ("warning", "Untested")}
 
 
 class _List(QtWidgets.QWidget):
@@ -82,6 +82,7 @@ class ChecklistPanel(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout()
         row.addStretch(1)
         self.button = QtWidgets.QPushButton("Close")
+        self.button.setToolTip("Closes this list. It can be opened again on the page Devices")
         self.button.clicked.connect(self.close)
         row.addWidget(self.button)
         lay.addLayout(row)

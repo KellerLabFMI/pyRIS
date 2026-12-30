@@ -19,6 +19,7 @@ from pyris.engine.twophoton.mouse import between, rescaled
 from pyris.engine.twophoton.rois import load_rois
 from pyris.engine.twophoton.stage import depth
 from pyris.gui.image_panel import view_flip
+from pyris.gui.twophoton import find_panel, locations_panel
 from pyris.gui.twophoton.find_panel import direction
 from pyris.gui.twophoton.mouse_field import MouseId, OwnerDialog
 from pyris.gui.twophoton.window import TwoPhotonWindow
@@ -35,6 +36,7 @@ def start(tmp_path):
         cfg = make(tmp_path / name, rig, **simulation)
         cfg["test_mouse_folder"] = str(tmp_path / f"pc {rig}")
         cfg["acquisition"].update(roi=None, average=20)
+        cfg["digitizer"]["buffer_s"] = 20.0  # a computer that stands still for a moment
         if um:
             cfg["scan"]["um_per_px"] = um
         e = TwoPhotonEngine(cfg)
@@ -54,6 +56,17 @@ def until(e, done, seconds=90):
         assert time.monotonic() < end, e.log
         e.poll()
         time.sleep(0.005)
+
+
+def searched(e):
+    """The images are compared on all cores: on a busy computer it takes minutes, and the result is right all the same."""
+    until(e, lambda: not e.finder.busy, 400)
+
+
+def calibrated(e):
+    e.finder.calibrate()
+    searched(e)
+    assert not e.finder.error and e.finder.px_per_um is not None, e.finder.error
 
 
 def to(e, **at):
@@ -88,16 +101,22 @@ def show(e, place):
 
 def find(e, um):
     e.finder.measure(um)
-    until(e, lambda: not e.finder.busy)
+    searched(e)
     r = e.finder.result
     assert r is not None and r.sure, (e.finder.error, r)
     return r
 
 
+def agree(e):
+    """The user says yes to what the window asks."""
+    assert e.finder.proposed and e.finder.result.asked
+    e.finder.change_places(e.finder.proposed)
+    assert e.finder.proposed is None
+
+
 def first_day(e):
     """An origin and a place B."""
-    e.finder.calibrate()
-    until(e, lambda: not e.finder.busy)
+    calibrated(e)
     choose(e)
     to(e, x=100.0, y=50.0, z_fine=150.0)
     e.set_origin(screen(e))
@@ -158,7 +177,12 @@ def test_the_places_of_a_mouse_from_one_day_to_the_next(start, tmp_path):
     assert len(files(tmp_path)) == 1  # looking changes nothing
     to(e, x=260.0, y=-50.0, z_fine=165.0)
     show(e, b)  # any place will do, it need not be the origin
+    kept = [dict(x.at) for x in e.map.locations]
     deeper = find(e, 12).target["z_fine"] - 165
+    off = e.finder.proposed
+    assert e.mouse.hold and [x.at for x in e.map.locations] == kept and len(files(tmp_path)) == 1  # nothing without the user's word
+    assert off.place is b and off.turn == pytest.approx(2, abs=0.1) and off.by["z"] == pytest.approx(deeper, abs=0.05) and off.score > 0.5
+    agree(e)
     assert not e.mouse.hold and b.kept["turned"] == pytest.approx(2, abs=0.1) == origin.kept["turned"]
     assert [b.at["x"], b.at["y"]] == pytest.approx(turned(250, -60, 2, [21.4, -12.6]), abs=0.5)
     assert [origin.at["x"], origin.at["y"]] == pytest.approx(turned(100, 50, 2, [21.4, -12.6]), abs=0.8)
@@ -166,7 +190,7 @@ def test_the_places_of_a_mouse_from_one_day_to_the_next(start, tmp_path):
     assert [depth(b.at), depth(origin.at), e.map.kept_z] == pytest.approx([165 + deeper, 150 + deeper, 165 + deeper], abs=0.05)
     assert e.map.origin == origin.at
     e.finder.move()
-    until(e, lambda: not e.finder.busy)
+    searched(e)
     assert b.kept["turned"] == pytest.approx(2, abs=0.1)  # not turned twice
     assert max(abs(v) for v in e.finder.result.move.values()) < 0.3
     e.go_to(origin.at)
@@ -194,7 +218,7 @@ def test_the_places_of_a_mouse_from_one_day_to_the_next(start, tmp_path):
     e.mouse.check()
     assert e.map.locations[1].at == pytest.approx(b.at, abs=0.01)
     e.mouse.leave()
-    assert e.map is e.mouse.own and e.session["mouse_id"] == "" and e.go_to  # as before a mouse was chosen
+    assert e.map is e.mouse.own and e.session["subject_id"] == "" and e.go_to  # as before a mouse was chosen
 
 
 def test_any_place_is_checked_and_only_told(start):
@@ -211,15 +235,50 @@ def test_any_place_is_checked_and_only_told(start):
         r = find(e, 12)
         until(e, lambda: all(abs(e.position()[a] - v) < 0.05 for a, v in here.items()))  # it goes back
         assert [r.move[a] for a in ("x", "y")] == pytest.approx([-off[0], -off[1]], abs=0.4) and r.move["z_fine"] == pytest.approx(-off[2], abs=1.5)
-        assert not r.places_moved and [x.at for x in e.map.locations] == before
+        assert not r.places_moved and e.finder.proposed is None and [x.at for x in e.map.locations] == before
         e.finder.move()
-        until(e, lambda: not e.finder.busy)
+        searched(e)
         assert e.finder.result.remaining and [x.at for x in e.map.locations] == before
         assert [e.position()[a] for a in ("x", "y")] == pytest.approx([place.at["x"], place.at["y"]], abs=0.4)
     # the mouse has slipped: only if the user says so, all places follow
     to(e, x=origin.at["x"] + 6, y=origin.at["y"], z_fine=origin.at["z_fine"])
-    e.finder.here_it_is()
+    off = e.finder.here()
+    assert off.by == pytest.approx({"x": 6, "y": 0, "z": 0}, abs=0.1) and [x.at for x in e.map.locations] == before  # only told
+    show(e, b)
+    with pytest.raises(RuntimeError, match="Another location"):
+        e.finder.change_places(off)
+    show(e, origin)
+    assert off.score is None  # the images were not compared here
+    e.finder.change_places(off)
     assert [x.at["x"] - v["x"] for x, v in zip(e.map.locations, before)] == pytest.approx([6, 6], abs=0.1)
+
+
+def test_a_place_that_has_drifted_is_updated_if_the_user_wants_it(start):
+    """Clearly the same tissue, but not at the saved position any more."""
+    e = start("one")
+    b = first_day(e)
+    at = [dict(x.at) for x in e.map.locations]
+    for x in e.map.locations:  # as if the tissue had drifted by the opposite
+        x.at.update(x=x.at["x"] + 8, z_fine=x.at["z_fine"] - 6)
+    off = [dict(x.at) for x in e.map.locations]
+    e.go_to(b.at)
+    until(e, lambda: not e.on_the_way)
+    show(e, b)
+    find(e, 12)
+    p = e.finder.proposed
+    assert p.drifted and p.by["x"] == pytest.approx(-8, abs=0.5) and p.by["z"] == pytest.approx(6, abs=1.5)
+    assert [x.at for x in e.map.locations] == off  # only asked
+    e.finder.move()  # the answer was no: the stage moves, and it is not asked again
+    searched(e)
+    assert e.finder.proposed is None and [x.at for x in e.map.locations] == off
+    find(e, 0)  # x and y alone: the depth is not measured, so it stays
+    assert e.finder.proposed.by == pytest.approx({"x": -8, "y": 0, "z": 0}, abs=0.5)
+    find(e, 12)
+    agree(e)
+    assert [x.at["x"] for x in e.map.locations] == pytest.approx([a["x"] for a in at], abs=0.5)
+    assert [x.at["z_fine"] for x in e.map.locations] == pytest.approx([a["z_fine"] for a in at], abs=1.5)
+    find(e, 12)
+    assert e.finder.proposed is None  # it fits now
 
 
 def test_shift_is_measured_in_x_and_y_while_the_stage_is_locked(start):
@@ -234,7 +293,7 @@ def test_shift_is_measured_in_x_and_y_while_the_stage_is_locked(start):
     with pytest.raises(RuntimeError, match="physical controller"):
         e.finder.measure(10)
     e.finder.measure(0)
-    until(e, lambda: not e.finder.busy)
+    searched(e)
     assert not e.finder.error and e.finder.result.clear and e.position() == at
     assert [e.finder.to_go()[a] for a in ("x", "y")] == pytest.approx([-12, 7], abs=0.4)
     with pytest.raises(RuntimeError, match="physical controller"):
@@ -330,8 +389,7 @@ def test_on_another_setup(start, tmp_path):
     assert "Calibrate" in e.mouse.hold and e.mouse._convert_first
     with pytest.raises(RuntimeError):
         e.mouse.not_moved()
-    e.finder.calibrate()
-    until(e, lambda: not e.finder.busy)
+    calibrated(e)
     origin, b = e.map.locations
     assert "Calibrate" not in e.mouse.hold and not e.mouse._convert_first
     assert b.record == {} and b.kept["rig"] == "rig2-2p"  # power and gain are those of the other setup
@@ -339,12 +397,40 @@ def test_on_another_setup(start, tmp_path):
     show(e, origin)
     assert e.reference["roi"][2] == pytest.approx(750 * 0.5 / 0.6, abs=5)  # the size of a pixel is measured in the images, to about 0.5 %
     z = find(e, 12).target["z_fine"]
+    agree(e)
     assert not e.mouse.hold and z == pytest.approx(142, abs=4)
     assert [b.at["x"], b.at["y"]] == pytest.approx([550, -20], abs=1.0) and depth(b.at) == pytest.approx(z + 15, abs=0.05)
     e.shutdown()
     folder = files(tmp_path)[0].parent
     assert {p.name for p in folder.glob("stage_*.yaml")} == {"stage_rig2-2p.yaml", "stage_rig4-2p.yaml"}
     assert files(tmp_path)[-1].name.endswith("_rig4-2p_rois.json") and len(files(tmp_path)) == 2
+
+
+def test_an_image_from_before_the_setup_was_calibrated(start):
+    """Another setup cannot know the size of its pixels: it says so, and compares nothing. Calibrated later, the image gets it."""
+    e = start("one")
+    choose(e)
+    to(e, x=100.0, y=50.0, z_fine=150.0)
+    e.set_origin(screen(e))
+    origin = e.map.locations[0]
+    assert origin.kept["px_per_um"] is None and "not_comparable" not in e.mouse.shown(origin)
+    e.shutdown()  # with all files on the server
+    other = start("other", "rig4-2p", um=[0.6, 0.8])
+    choose(other)
+    other.map.set_calibration([[1 / 0.6, 0.0], [0.0, 1 / 0.8]], 0.0)
+    assert "not calibrated" in other.mouse.hold
+    show(other, other.map.locations[0])
+    with pytest.raises(RuntimeError, match="saved on rig2-2p before that was calibrated.*Here it is"):
+        other.finder.measure(12)
+    other.mouse.leave()
+    e = start("later")
+    choose(e)
+    e.mouse.not_moved()
+    e.map.set_calibration([[2.0, 0.0], [0.0, 4 / 3]], 0.0)
+    e.shutdown()
+    choose(other)
+    show(other, other.map.locations[0])
+    assert "not_comparable" not in other.finder.file and other.reference["roi"][2] == pytest.approx(750 * 0.5 / 0.6, abs=2)
 
 
 def test_conversion_between_setups():
@@ -443,8 +529,7 @@ def test_the_image_of_a_place_is_taken_after_the_stage_came_to_rest(start):
     """Saved while the stage still moves, and with a long average: the image on screen is of the way there."""
     e = start("one")
     e.cfg["acquisition"]["average"] = 60
-    e.finder.calibrate()
-    until(e, lambda: not e.finder.busy)
+    calibrated(e)
     choose(e)
     to(e, x=0.0, y=0.0, z_fine=150.0)
     until(e, lambda: e.latest_frame(0) is not None)
@@ -476,7 +561,7 @@ def test_the_image_of_a_place_is_taken_after_the_stage_came_to_rest(start):
 
 def test_window(start, app, monkeypatch, tmp_path):
     e = start("one")
-    e.cfg["session_info"]["mouse_id"] = "ME_250101_001"  # of the last time: never taken over
+    e.cfg["session_info"]["subject_id"] = "ME_250101_001"  # of the last time: never taken over
     w = TwoPhotonWindow(e)
     w.show()
     asked, said = [], []
@@ -510,14 +595,14 @@ def test_window(start, app, monkeypatch, tmp_path):
         wait(lambda: w.mouse._work is None)
     try:
         wait(lambda: e.state == "idle")
-        assert e.session["mouse_id"] == "" and w.mouse.id.text() == ""
+        assert e.session["subject_id"] == "" and w.mouse.id.text() == ""
         assert not w.mouse.status.isVisible() and not w.mouse.held.isVisible()  # only the field
         w.mouse.id.setText("x")
         w.locations.update_state()
         assert "Press Enter" in w.mouse.status.text()
         w.locations.save.click()
         enter("me_261224_020")
-        assert len(asked) == len(said) == 1 and e.session["mouse_id"] == MOUSE == w.mouse.id.text() and e.mouse.user == USER
+        assert len(asked) == len(said) == 1 and e.session["subject_id"] == MOUSE == w.mouse.id.text() and e.mouse.user == USER
         assert e.map.locations[0].name == "L1"
         w.find.update_state()
         assert "without an image" in w.find.title.text() and not w.find.over.isEnabled()
@@ -530,10 +615,15 @@ def test_window(start, app, monkeypatch, tmp_path):
         assert [x.name for x in e.map.locations] == ["Origin", "L1"] and w.locations.table.item(0, 0).text() == "Origin"
         w.locations.table.selectRow(0)
         w.locations.update_state()
-        assert not w.locations.delete.isEnabled() and w.locations.save.text() == "New image"
+        assert not w.locations.delete.isEnabled() and w.locations.save.text() == "Replace reference"
         before = dict(e.map.locations[0].kept["reference"])
         w.rois._drawn("rect", 210, 110, 230, 130)
         time.sleep(1.1)  # its file name has the time
+        said_first = []
+        monkeypatch.setattr(locations_panel, "go_on", lambda parent, title, words, yes: said_first.append(words) or len(said_first) > 1)
+        w.locations.save.click()
+        assert e.map.locations[0].kept["reference"] == before and w.locations._then is None  # the answer was no
+        assert said_first[0].startswith("Recommended: keep the original reference image of Origin")
         w.locations.save.click()
         saved()
         assert e.map.locations[0].kept["reference"] != before and len(e.map.locations) == 2 and "rois" not in e.map.locations[0].kept
@@ -558,6 +648,26 @@ def test_window(start, app, monkeypatch, tmp_path):
         w.locations.table.selectRow(2)
         w.locations.update_state()
         assert w.locations.go.isEnabled()
+        # mounted again: it asks before it changes the list, once
+        asks, answers = [], [False, True]
+        monkeypatch.setattr(find_panel, "go_on", lambda parent, title, words, yes: asks.append(words) or answers.pop(0))
+        enter(MOUSE)
+        place = e.map.locations[2]
+        w.locations.table.selectRow(2)
+        kept = [dict(x.at) for x in e.map.locations]
+
+        def measured():
+            e.finder.proposed = e.finder._shift_to({**place.at, "x": place.at["x"] + 30}, None)
+            e.finder.proposed.score = 0.86
+            w.find.update_state()
+            w.find.update_state()
+            wait(lambda: e.finder.proposed is None and not w.find._asking)
+        measured()
+        assert len(asks) == 1 and "x +30.0 µm" in asks[0] and "original reference images are kept" in asks[0]
+        assert asks[0].startswith("Recommended: update all 3 saved locations.") and "mounted again" in asks[0] and "86 %" in asks[0]
+        assert e.mouse.hold and [x.at for x in e.map.locations] == kept
+        measured()
+        assert len(asks) == 2 and not e.mouse.hold and [x.at["x"] - k["x"] for x, k in zip(e.map.locations, kept)] == pytest.approx([30] * 3)
         # two users with the same initials
         for user in ("mariexyz", "marieque"):
             (tmp_path / "nas" / user).mkdir(exist_ok=True)
@@ -565,7 +675,7 @@ def test_window(start, app, monkeypatch, tmp_path):
         assert len(asked) == 2 and e.mouse.user == "mariexyz" and e.map.locations == [] and e.regions
         assert (tmp_path / "nas" / "mariexyz" / "ME_261224_021").is_dir()
         enter("")
-        assert e.map is e.mouse.own and e.session["mouse_id"] == ""
+        assert e.map is e.mouse.own and e.session["subject_id"] == ""
         enter("a/b")
         assert "only letters" in w.problem_text()
     finally:

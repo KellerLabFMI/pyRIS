@@ -89,7 +89,7 @@ def test_an_amplifier_that_tells_its_settings(make):
 
 def test_it_listens_by_itself_and_follows_the_start_trigger(make):
     w = make()
-    assert w.PAGES[0] == "ePhys" and w.rec_btn.text() == "Record alone"
+    assert w.PAGES[0] == "Ephys" and w.rec_btn.text() == "Record alone"
     w.until(lambda: w.state_shown() == ("idle", "Listening, not saving"))
     w.until(lambda: w.state_shown() == ("active", "Recording") and w.rec_name.text() == "S1-T1")
     assert not w.rec_btn.isEnabled()  # it ends with the start trigger
@@ -242,7 +242,7 @@ def test_what_comes_around_an_event(make):
 # ------------------------------------------------------------------ electrodes
 def test_electrodes_are_listened_to_and_recorded(make):
     w = make(ELECTRODES, hardware={**ELECTRODES["hardware"], "lines": "simulated"}, lines={**ELECTRODES["lines"], "sync": "Dev2/port0/line0"})
-    assert [w.parts.tabText(k) for k in range(w.parts.count())] == ["Electrodes", "Impedances", "Events", "Closed loop", "Recordings"]
+    assert [w.parts.tabText(k) for k in range(w.parts.count()) if w.parts.isTabVisible(k)] == ["Electrodes", "Impedances", "Events", "Closed loop", "Recordings"]
     w.until(lambda: w.source.found.text() == "A1: 32 electrodes" and w.source.sync.text() == "Sync pulse on Dev2/port0/line0")
     assert w.source.values["high_hz"].text() == "7,500 Hz"
     w.until(lambda: w.state_shown() == ("active", "Recording") and w.rec_name.text() == "S1-T1")
@@ -382,7 +382,7 @@ def test_without_an_output_there_are_no_rules(make):
 def test_channels_page_of_electrodes(make):
     w = make(ELECTRODES, started_by="here")
     page = w.pages.widget(w.PAGES.index("Channels"))
-    assert page.table.columnCount() == 3 and page.boxes["trigger"].currentText() == "TTL1"
+    assert page.table.columnCount() == 4 and page.table.horizontalHeaderItem(3).text() == "Device" and page.boxes["trigger"].currentText() == "TTL1"
     page.table.item(0, 1).setText("ai0")
     page.apply()
     assert "'ai0' is no input" in page.msg.text()
@@ -395,7 +395,7 @@ def test_channels_page_of_electrodes(make):
 
 def test_the_stim_page_has_the_protocol_and_the_micromanipulator(make):
     w = make(started_by="here", hardware={"patch": "simulated", "manipulator": "simulated"})
-    assert w.PAGES[:5] == ("ePhys", "Stim", "Channels", "Devices", "Settings")
+    assert w.PAGES[:5] == ("Ephys", "Stim", "Channels", "Devices", "Settings")
     w.show_page("Stim")
     view = w.stim_views["patch"]
     w.until(lambda: view.run.button.isEnabled() and w.tip.state.text() == "Moved by the hand control")
@@ -552,3 +552,44 @@ def test_a_board_that_cannot_stimulate_has_no_page_for_it_and_all_others_are_in_
     for page, cls in (("Channels", ChannelsPage), ("Settings", SettingsPage)):
         w.show_page(page)
         assert isinstance(w.pages.currentWidget(), cls)
+
+
+def test_a_spikegadgets_unit_has_its_fields_and_tells_its_electrodes(make):
+    from pyris.gui.ephys import window
+    from pyris.gui.ephys.channels_page import ChannelsPage
+    cfg = {**ELECTRODES, "hardware": {**ELECTRODES["hardware"], "electrodes": "spikegadgets-mcu"}}
+    assert "SpikeGadgets" in [title for title, *_ in window.sections(cfg)] and "SpikeGadgets" not in [title for title, *_ in window.sections(ELECTRODES)]
+    w = make(ELECTRODES)
+    page = w.findChild(ChannelsPage)
+    usual = next(b for b in page.findChildren(QtWidgets.QPushButton) if b.text() == "Usual channels")
+    w.engine.cfg["_pending"] = {"hardware": cfg["hardware"]}  # another board is there still, whatever it tells
+    w.engine.about = {**w.engine.about, "electrodes": {"H1": 128}}
+    usual.click()
+    assert page.table.rowCount() == 32
+    w.engine.cfg.pop("_pending")
+    usual.click()
+    assert page.table.rowCount() == 128 and [page.table.item(127, c).text() for c in range(3)] == ["CH128", "H1-128", "uV"]
+
+
+@pytest.mark.parametrize("device, section", [("intan-rhx", "intan"), ("blackrock-nsp", "blackrock"), ("onix-headstage-64", "onix")])
+def test_boards_of_other_makers_have_their_fields(make, device, section):
+    from pyris.gui.ephys import window
+    cfg = {**ELECTRODES, "hardware": {**ELECTRODES["hardware"], "electrodes": device}}
+    fields = [f.path for _, _, _, fields in window.sections(cfg) for f in fields if f.path[0] == section]
+    assert fields == [(section, key) for key in ELECTRODES[section]] and not any(f.path[0] == section for *_, fs in window.sections(ELECTRODES) for f in fs)
+    make(cfg, _simulate=True).show_page("Settings")
+
+
+@pytest.mark.parametrize("device, section", [("openbci-cyton", "brainflow"), ("lsl-amplifier", "lsl"), ("brainvision-recorder", "brainvision")])
+def test_an_amplifier_for_people(make, device, section):
+    from pyris.engine import newrig
+    from pyris.gui.ephys import window
+    cfg = {**newrig.empty("electrodes"), "rig": {}}
+    newrig.choose(cfg, "electrodes", device)
+    paths = [f.path for *_, fields in window.sections(cfg) for f in fields]
+    assert {(section, k) for k in ELECTRODES[section]} | {("person", k) for k in ELECTRODES["person"]} <= set(paths)
+    assert not any(p[:2] in (("electrodes", "low_hz"), ("electrodes", "impedance_hz")) or p[0] in ("stimulator", "tetrode_drive") for p in paths)  # nothing of a headstage
+    w = make(cfg, _simulate=True)
+    w.show_page("Settings")
+    w.show_page("Channels")
+    assert not w.engine.about["can_measure"] and "scalp" in w.engine.about["headstages"][0]

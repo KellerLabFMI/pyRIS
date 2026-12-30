@@ -84,7 +84,7 @@ class Keeper:
                 self._write(*task)
             except InterruptedError:
                 pass
-            except (OSError, ValueError, KeyError) as error:
+            except Exception as error:  # a broken file among them: the next ones are written all the same
                 self.say(f"The lines of the chosen dendrites could not be kept for training: {error}", "WARN")
             self._tasks.task_done()
 

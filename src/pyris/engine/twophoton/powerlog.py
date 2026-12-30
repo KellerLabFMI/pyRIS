@@ -8,8 +8,8 @@ the shutter closed, and taken away.
 <power_meter.folder>/laser_power_log.csv  a line for every reading of all of them, written anew each time
 
 The newest usable measurement of a wavelength then says how many mW a percentage is (devices.mw_at): on the screen, in the files of the
-recordings, and for the limit power.max_power_mw. During a measurement that limit does not hold, because the light goes into the sensor
-and no animal is there; the limit then is what the sensor takes.
+recordings, and for the limits power.max_power_mw and max_pulse_nj. During a measurement these limits do not hold, because the light goes into the
+sensor and no animal is there; the limit then is what the sensor takes.
 """
 
 from __future__ import annotations
@@ -27,15 +27,17 @@ from ... import drivers
 from ..config import resolve_path, rig_name
 from ..journal import commands
 from ..savefile import replace as replace_file, write_text
-from .devices import NEAR_NM
+from .beam import lit, timed
+from .devices import NEAR_NM, shutter_words
 from .stagejob import Cancelled, StageJob
 
 LOG = ("measured", "wavelength_nm", "percent", "mw", "source", "meter", "laser_w", "experimenter", "note", "usable", "why_not", "id")
 FIRST_MAX = 20.0  # %: the first step above 0 while no measurement says how much light that is
+SILICON_NM = 1100.0  # the usual sensors (S121C and others) measure up to here: beyond, they show too little or nothing
 MAX_OFF = 0.03  # of the highest reading: farther off a straight line is said
 
 
-@commands(name="power.log", but=("read", "last", "curves", "for_recording"))
+@commands(name="power.log", but=("read", "last", "curves", "lit", "for_recording"))
 class PowerLog:
     """All measurements of one setup, the newest first."""
 
@@ -95,6 +97,13 @@ class PowerLog:
                 out[d["wavelength_nm"]] = [[p["percent"], p["mw"]] for p in d["points"]]
         return out
 
+    def lit(self) -> dict:
+        """{wavelength: share of the time in which there was light}, for the same measurements: less than 1 if a modulator was dark in the turns of the mirrors."""
+        out = {}
+        for nm in self.curves():
+            out[nm] = float(next(d for d in self.entries if d["usable"] and d["wavelength_nm"] == nm).get("lit") or 1.0)
+        return out
+
     def for_recording(self, nm: float | None) -> dict | None:
         d = self.last(nm) if nm else None
         if d is None:
@@ -115,7 +124,7 @@ def deviation(points: list[dict]) -> float | None:
     return float(np.abs(y - np.polyval(np.polyfit(x, y, 1), x)).max() / y.max())
 
 
-@commands(name="sample_power", but=("missing_today", "plan", "problems", "poll", "expected"))
+@commands(name="sample_power", but=("missing_today", "plan", "problems", "poll", "expected", "sensor_nm"))
 class PowerMeasurement(StageJob):
     TITLE = "Measuring the laser power"
 
@@ -129,6 +138,7 @@ class PowerMeasurement(StageJob):
         self._typed: queue.Queue = queue.Queue()
         self._finish = self.with_meter = False
         self._live = ""  # wanted, on, end, or "error: ..."; see poll()
+        self._lit = 1.0  # share of the time with light, in the scan of the measurement
         self._log = None
 
     @property
@@ -146,7 +156,7 @@ class PowerMeasurement(StageJob):
 
     def use(self) -> None:
         """What the log says holds from now on."""
-        self.e.cfg["_power_curves"] = self._log.curves()
+        self.e.cfg["_power_curves"], self.e.cfg["_power_lit"] = self._log.curves(), self._log.lit()
 
     def set_usable(self, name: str, usable: bool, why: str = "") -> None:
         try:
@@ -173,6 +183,23 @@ class PowerMeasurement(StageJob):
     def connected(self) -> bool:
         return self.meter is not None and self.meter.connected
 
+    def sensor_nm(self) -> tuple[float, float] | None:
+        """The wavelengths that the sensor measures: what the meter says of it, else what was entered."""
+        if self.connected and self.meter.driver.nm_range:
+            return tuple(map(float, self.meter.driver.nm_range))
+        entered = self.e.cfg["power_meter"].get("sensor_nm")
+        return tuple(map(float, entered)) if entered and entered[0] < entered[1] else None
+
+    def _sensor_misses(self, nm: float) -> str:
+        """Outside of its range a sensor shows too little: the animal would get more light than the measurement says."""
+        covers = self.sensor_nm()
+        if covers is None:
+            return "" if nm <= SILICON_NM else (f"Enter which wavelengths the sensor measures: many end at {SILICON_NM:.0f} nm, and the laser is at "
+                                                f"{nm:.0f} nm.")
+        if covers[0] <= nm <= covers[1]:
+            return ""
+        return f"The sensor measures {covers[0]:.0f} to {covers[1]:.0f} nm, not the {nm:.0f} nm of the laser: use another one, such as a thermal sensor."
+
     # ------------------------------------------------------------------ before the start
     def missing_today(self) -> str:
         """When the power at this wavelength was measured last, in words. Empty: today, or the laser is not there."""
@@ -188,12 +215,16 @@ class PowerMeasurement(StageJob):
         return "yesterday" if days == 1 else f"{days} days ago"
 
     def plan(self) -> list[float]:
-        s, top = self.e.cfg["power_meter"], float(self.e.cfg["power"]["max_percent"])
+        """The percentages. Only those that the device takes: up to 10 %, for example, until its checks are done, and nothing below its least light."""
+        s, top, power = self.e.cfg["power_meter"], float(self.e.cfg["power"]["max_percent"]), self.e.links["power"].driver
+        if (first := getattr(power, "first_use", None)) and (most := first.most("percent")) is not None:
+            top = min(top, most)
         a, b, step = float(s["from_percent"]), min(float(s["to_percent"]), top), float(s["step_percent"])
         if step <= 0 or b < a:
             return []
         out = [round(a + i * step, 3) for i in range(int((b - a) / step + 1e-6) + 1)]
-        return out if b - out[-1] < 1e-6 else [*out, b]
+        least = getattr(power, "least_percent", 0.0)
+        return [p for p in (out if b - out[-1] < 1e-6 else [*out, b]) if not 0 < p < least]
 
     def problems(self) -> list[str]:
         e, s = self.e, self.e.cfg["power_meter"]
@@ -211,10 +242,12 @@ class PowerMeasurement(StageJob):
             out.append("The laser power control is not connected.")
         if not laser.connected:
             out.append("The imaging laser is not connected.")
-        elif not laser.state.get("shutter"):
+        elif shutter_words(laser.state) == "closed":
             out.append("Open the shutter of the laser.")
         elif not laser.state.get("ready"):
             out.append("The laser is not ready.")
+        if laser.connected and e.wavelength_nm:
+            out += filter(None, [self._sensor_misses(float(e.wavelength_nm))])
         if "laser" in e.links and e.links["laser"].state.get("emission"):
             out.append("Switch off the opto laser: its light would be measured, too.")
         return out
@@ -244,6 +277,7 @@ class PowerMeasurement(StageJob):
                 if scan is None:
                     raise RuntimeError(" ".join(plan.errors))
                 self._job = self.e._start_live(scan)
+                self._lit = float(lit(scan, self.e.cfg)[0].mean()) if timed(self.e.cfg) else 1.0
                 self._live = "on"
             except Exception as error:
                 self._live = f"error: {error}"
@@ -405,7 +439,7 @@ class PowerMeasurement(StageJob):
         off = deviation(points)
         entry = {"measured": started, "rig": rig_name(e.cfg), "simulated": [k for k in e.kinds if drivers.is_simulated(e.cfg, k)],
                  "wavelength_nm": round(nm, 1), "points": points, "source": "power meter" if self.with_meter else "typed",
-                 "meter": self.meter.label if self.with_meter else "", "room_mw": round(room, 4), "ended": ended,
+                 "meter": self.meter.label if self.with_meter else "", "room_mw": round(room, 4), "ended": ended, "lit": round(self._lit, 4),
                  "laser_w": laser.get("output_w"), "off_line": None if off is None else round(off, 4),
                  "experimenter": e.session.get("experimenter", ""), "note": note, "usable": not dark,
                  "why_not": "no light reached the sensor" if dark else ""}

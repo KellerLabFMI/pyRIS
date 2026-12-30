@@ -10,7 +10,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from labstyle import COLOR, SIZE
 
 from ...engine.ephys.device import GROUND, is_open
-from ...engine.ephys.settings import REFERENCES, electrodes, reference
+from ...engine.ephys.settings import REFERENCES, electrodes, of_person, reference
 from .. import tables, theme
 from .fields import Fields, Item
 
@@ -51,7 +51,8 @@ class ElectrodePanel(QtWidgets.QWidget):
 
     # ------------------------------------------------------------------ parts
     def _headstages(self):
-        p = theme.Panel("Headstages")
+        person = of_person(self.cfg)
+        p = theme.Panel("Amplifier" if person else "Headstages")
         self.found = theme.Status()
         p.body.addWidget(self.found)
         grid = QtWidgets.QGridLayout()
@@ -62,6 +63,8 @@ class ElectrodePanel(QtWidgets.QWidget):
             v = self.values[key] = theme.label("–", "numbers")
             cell = theme.form_field(words, v)
             cell.setToolTip(tip)
+            if person:  # such an amplifier does not tell its band
+                cell.hide()
             grid.addWidget(cell, 0, n)
         p.body.addLayout(grid)
         self.sync = theme.Status()
@@ -72,12 +75,12 @@ class ElectrodePanel(QtWidgets.QWidget):
 
     def _reference(self):
         p = theme.Panel("Reference and view")
-        self.kind = Fields([Item("kind", "Reference of the electrodes", "choice", options=tuple(REFERENCES.items()),
-                                 tip="A mean is taken off all electrodes for the display, the detectors and the closed loop. The file always has what the "
-                                     "headstage gives: each electrode against its reference input. That is a ground reference only if this input is "
-                                     "connected to ground")])
+        kinds = {**REFERENCES, **({"": "Its reference electrode (as recorded)"} if of_person(self.cfg) else {})}
+        self.kind = Fields([Item("kind", "Reference of the electrodes", "choice", options=tuple(kinds.items()),
+                                 tip="A mean is taken off all electrodes for the display, the detectors and the closed loop. The file always has "
+                                     "each electrode against its reference input")], 1)
         self.kind.changed.connect(self._kind_changed)
-        self.some = Fields([Item("names", "Electrodes, with commas between them", "text")], 1)
+        self.some = Fields([Item("names", "Electrodes, with commas between them", "text", tip="The mean of these is taken off all, for example CH1, CH5")], 1)
         self.some.changed.connect(lambda key, value: self._set(value))
         p.body.addWidget(self.kind)
         p.body.addWidget(self.some)
@@ -123,8 +126,8 @@ class ElectrodePanel(QtWidgets.QWidget):
         head.setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
         head.setStretchLastSection(True)
         self.table.horizontalHeaderItem(4).setToolTip(
-            "Electrodes of the same headstage that are connected with each other, for example by moisture at a connector: they record nearly the same.\n"
-            "If they are many at once, look at the ground first. Without a good contact there, all electrodes show the same")
+            "Electrodes that are connected with each other, for example by moisture: they record nearly the same. If they are many at once, look "
+            "at the ground first")
         self.table.setMinimumHeight(200)
         names = electrodes(self.cfg)
         self.rows = [c for c in self.cfg["channels"] if c["name"] in names]
@@ -199,7 +202,7 @@ class ElectrodePanel(QtWidgets.QWidget):
         else:
             shunted = len({name for a, b, _ in e.shunts for name in (a, b)} - {GROUND})
             kind, more = ("idle", ", not while recording") if e.state == "recording" else ("error", f", {shunted} shunted") if shunted else (
-                "idle", ", no shunts" if e.impedances else "")
+                "idle", "" if not e.impedances else ", no shunts" if e.about.get("finds_shunts", True) else ", shunts are not looked for")
             self.measure_words.set(kind, f"At {float(self.cfg['electrodes']['impedance_hz']):g} Hz{more}")
         if e.impedances is not self._shown and not e.measuring:
             self._shown, self._shunts = e.impedances, e.shunts

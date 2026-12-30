@@ -1,0 +1,17 @@
+# Any LuxX, LuxX+ or PhoxX. The laser says its wavelength and its highest power.
+name: Omicron LuxX
+what: "Diode laser for optogenetic stimulation; the board switches its light through its digital or its enable input, pyRIS sets its power over USB"
+kind: laser
+driver: omicron
+match: Omicron
+automatic: false
+settings:
+  laser:
+    min_pulse_us: 20  # the enable input follows 500 kHz, the digital input more (data sheet of the LuxX+)
+details:
+  Connection: "USB or RS-232"
+  Digital input: "200 Ω, 25 mA at 5 V"
+  Enable input: "2 kΩ, up to 500 kHz"
+limits:
+  - "Many boards cannot give the 25 mA of its digital input: use the enable input."
+  - "A LuxX without a plus may have no digital input."

@@ -1,4 +1,4 @@
-"""A recording that the ePhys starts by itself, and its files. No Qt in here.
+"""A recording that the ephys starts by itself, and its files. No Qt in here.
 
 After the longest time of a file (storage.limit_file, storage.max_file_min) it goes on in another one with a stack ID of its own. The number is taken early,
 because the file server may be slow, and the file changes only once it is there: as long as there is none, the recording goes on in the file that it has.

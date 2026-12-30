@@ -1,0 +1,18 @@
+# Photon timing card for fluorescence lifetimes. Needs the driver and the library SPCM-DLL of Becker & Hickl on this computer.
+name: Becker & Hickl SPC-150
+what: "Times every photon after its laser pulse, for lifetime images; a PCI card with one input, for several detectors with a router or one board each"
+kind: lifetime
+driver: spc150
+automatic: false
+settings:
+  lifetime:
+    line_marker: 2
+details:
+  Connection: "PCI card"
+  Inputs: "1"
+  Steps: "about 4 ps"
+limits:
+  - "Blind for 100 ns after each photon: above 1 million photons per second it misses more than 10 %."
+  - "One input: several detectors need a router, or a board each (up to four)."
+  - "Laser pulses and photons have to be negative pulses."
+  - "The maker's driver and library have to be installed; they are not part of pyRIS."

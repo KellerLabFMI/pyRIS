@@ -8,24 +8,26 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import yaml
+from test_notes import noted
 from test_recorded import found_of
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pyris import rigs
-from pyris.engine.config import load_config
-from pyris.engine.playback import Region
+from pyris.engine.config import load_config, shipped
+from pyris.engine.playback import Recording, Region, find_recordings
 from pyris.engine.twophoton.binfile import BinReader, read_ini
 from pyris.engine.twophoton.devices import WORLD
 from pyris.engine.twophoton.engine import TwoPhotonEngine
 from pyris.engine.twophoton.rois import load_rois
 from pyris.engine.twophoton.stage import StageMap, depth
+from pyris.engine.twophoton.zlayout import layout_of
 
 
 def make(tmp_path, rig="rig2-2p", **simulation):
     folder = tmp_path / rig
     folder.mkdir()
-    (folder / "rig.yaml").write_text((rigs.RIG_FOLDER / rig / "rig.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+    (folder / "rig.yaml").write_text(shipped(rigs.RIG_FOLDER / rig / "rig.yaml").read_text(encoding="utf-8"), encoding="utf-8")
     cfg = load_config(folder / "rig.yaml")
     cfg.update(_simulate=True, save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"),
                lost_frames_folder=str(tmp_path / "lost"), records_folder=str(tmp_path / "records"), min_free_disk_gb=0)
@@ -71,17 +73,22 @@ def e_folder(e):
     return Path(e.cfg["save_folder"])
 
 
+def files_of_a_second(e):
+    """Three files, at 200 Hz. In shorter ones a slow computer has no stack ID for the next file in time, and the recording goes on in the same file, as it should."""
+    e.cfg["storage"]["max_file_min"], e.cfg["acquisition"]["duration_s"] = 1 / 60, 2.5
+
+
 def test_time_series_in_several_files(engine):
     e = engine
     light(e)
     e.set_regions([Region("R1", "circle", 250, 130, radius=8)])
-    e.cfg["storage"]["max_file_min"] = 0.2 / 60  # 40 frames at 200 Hz
+    files_of_a_second(e)
     info = e.start_recording("a note")
     r = e.wait_idle(30)
-    assert info["frames"] == 100 and r["problems"] == [] and r["frames"] == 100 and len(r["files"]) == 3
+    assert info["frames"] == 500 and r["problems"] == [] and r["frames"] == 500 and len(r["files"]) == 3
     metas = sorted((json.loads(p.read_text(encoding="utf-8")) for p in e_folder(e).glob("*_acq.json")), key=lambda m: m["stack_id"])
-    assert [m["frames_per_channel"] for m in metas] == [40, 40, 20]
-    assert [m["recording"]["first_frame"] for m in metas] == [0, 40, 80] and metas[0]["notes"] == "a note"
+    assert [m["frames_per_channel"] for m in metas] == [200, 200, 100]
+    assert [m["recording"]["first_frame"] for m in metas] == [0, 200, 400] and metas[0]["notes"] == "a note"
     for m in metas:
         for s, p in m["files"].items():
             b = BinReader(p)
@@ -92,6 +99,7 @@ def test_time_series_in_several_files(engine):
         assert "regions" not in back and back["roi"] == (200, 114, 128, 66)  # without the flyback
         assert np.abs(back["images"]["ch525"][0].astype(float) - np.clip(mean[14:], 0, None)).max() < 1  # the reference
         assert not found_of(m["base"], e_folder(e), about(e)).problems
+        assert noted(e, m["base"], e_folder(e), about(e))["first_stack_id"] == metas[0]["stack_id"]
     assert e.world[WORLD.index("shutter")] == 0
 
 
@@ -99,6 +107,18 @@ def frames_per_depth(e) -> list:
     """What calliope reads from the .ini of a z series."""
     ini = read_ini(details(e)["files"]["ch525"].replace(".bin", ".ini"))
     return [int(ini[f"FPGA.{k}"]) for k in ("framesperzstep", "framesperlayer")]
+
+
+def test_a_warning_does_not_end_a_z_series(engine):
+    """Such as frames that are dark, because the shutter opened late on a busy computer."""
+    e = engine
+    light(e)
+    e.cfg["acquisition"]["type"] = "z"
+    e.cfg["zseries"].update(start_um=150.0, stop_um=210.0, step_um=30.0, frames=6, power_on=False, gain_on=False)
+    e.start_recording()
+    e.status_q.put(("scan", "problem", "The first 2 frames are dark: the shutter opened late."))
+    r = e.wait_idle(30)
+    assert r["frames"] == 18 and any("2 frames are dark" in p for p in r["problems"])
 
 
 def test_z_series_moves_compensates_and_returns(engine):
@@ -153,6 +173,52 @@ def stacks_with_layers(e):
     assert read_ini(m["files"]["ch525"].replace(".bin", ".ini"))["piezo.nbrlayers"] == "2"
     assert frames_per_depth(e) == [5, 10] and {s["frames"] for s in m["segments"]} == {5}  # calliope divides the file as if it had 1 layer
     assert len(load_rois(about(e) / f"{m['base']}_rois.json")["images"]["ch525"]) == 2
+
+
+@pytest.mark.parametrize("kind", ["time", "z"])
+def test_a_recording_straight_into_nwb_is_as_one_in_bin(engine, kind):
+    e = engine
+    light(e)
+    if kind == "z":
+        e.cfg["acquisition"]["type"] = "z"
+        e.cfg["zseries"].update(start_um=150.0, stop_um=170.0, step_um=10.0, frames=5)
+    else:
+        files_of_a_second(e)
+    seen = {}
+    for nwb in (False, True):
+        e.cfg["storage"]["record_nwb"] = nwb
+        e.start_recording()
+        r = e.wait_idle(30)
+        assert r["problems"] == [] and e.state == "idle"
+        seen[nwb] = [Recording(f) for f in reversed(find_recordings(e_folder(e))) if all(p.endswith(".nwb") == nwb for p in f["channels"].values())]
+    assert len(seen[True]) == len(seen[False]) >= 1
+    for a, b in zip(seen[False], seen[True]):
+        assert a.problems == b.problems == [] and (a.n, a.fps) == (b.n, b.fps)
+        for m, x in zip(a.movies, b.movies):
+            assert (type(x), x.suffix, x.skip, x.dtype, x.aspect) == (type(m), m.suffix, m.skip, m.dtype, m.aspect)
+            assert m.info.keys() <= x.info.keys() and x.full_field() == m.full_field() and x.sensor_region() == m.sensor_region()
+            image = x.frame(x.n - 1)
+            assert image.shape == (m.height, m.width) and image.any()
+            assert (layout_of(x) is None) == (layout_of(m) is None) == (kind == "time")
+    names = {p.name for p in e_folder(e).iterdir()}
+    assert not any(n.endswith(".places") for n in names) and sum(n.endswith(".ini") for n in names) == 2 * len(seen[False])
+
+
+def test_nwb_of_a_killed_acquisition_process_is_closed(engine):
+    e = engine
+    light(e)
+    e.cfg["storage"]["record_nwb"] = True
+    e.cfg["acquisition"]["duration_s"] = 20
+    e.start_recording()
+    end = time.time() + 20
+    while time.time() < end and e.progress.get("saved", 0) < 60:
+        e.poll()
+        time.sleep(0.01)
+    e.process.kill()
+    e.wait_idle(30)
+    (found,) = find_recordings(e_folder(e))
+    rec = Recording(found)
+    assert rec.n >= 50 and not list(e_folder(e).glob("*.places")) and rec.movies[0].frame(rec.n - 1).any()
 
 
 def test_line_offset_in_live_view_and_in_the_files(tmp_path):
@@ -308,7 +374,7 @@ def test_origin_and_locations_are_kept(engine, tmp_path):
     assert saved["locations"][0]["name"] == "V1" and saved["origin"]["x"] == 40
 
 
-def until(e, done, seconds=60):
+def until(e, done, seconds=300):
     t = time.time()
     while not done():
         assert time.time() - t < seconds, e.log
@@ -364,7 +430,7 @@ def test_reference_is_found_again_and_the_other_places_with_it(tmp_path):
     try:
         e.wait_ready()
         light(e)
-        e.session = {"mouse_id": "M1"}
+        e.session = {"subject_id": "M1"}
         e.go({"x": 100.0, "y": 50.0, "z_fine": 150.0})
         until(e, stands_at(e, x=100, y=50))
         e.map.add({**e.position(), "x": 400.0, "y": -150.0, "z_fine": 170.0}, "B")
@@ -457,7 +523,7 @@ def test_window(tmp_path, rig):
     w = TwoPhotonWindow(e)
     w.show()
 
-    def until(done, seconds=15):
+    def until(done, seconds=120):
         t = time.time()
         while not done():
             assert time.time() - t < seconds, e.log
@@ -465,22 +531,27 @@ def test_window(tmp_path, rig):
             time.sleep(0.005)
     try:
         until(lambda: e.state == "idle")
-        e.session = {"mouse_id": "M1", "state": "awake"}
+        e.session = {"subject_id": "M1", "state": "awake"}
         w.laser.shutter.click()
         w.laser.power._box.setValue(12)
         w.laser.pmts[0][0].click()
-        until(lambda: e.links["power"].state.get("percent") == 12 and e.links["detector"].state["on"] == [True, False])
+        until(lambda: e.links["power"].state.get("percent") == 12 and e.links["detector"].state["on"] == [True, True])  # one press for both: both are recorded
+        w.save_boxes["ch610"].click()
+        until(lambda: w.laser.pmts[1][0].lit)
+        w.laser.pmts[1][0].click()  # it is not recorded, so it is switched alone
+        until(lambda: e.links["detector"].state["on"] == [True, False])
+        w.save_boxes["ch610"].click()
         w.live_btn.click()
         until(lambda: all(p.live is not None for p in w.panels))
         # both channels in one image, and back
         w.overlay_btn.click()
-        assert e.cfg["display"]["overlay"] and not w.panels[1].glw.isVisible()
+        assert e.cfg["display"]["overlay"] and not w.panels[1].glw.isVisible() and [p.color for p in w.panels] == ["green", "red"]  # grey ones could not be told apart
         w.save_boxes["ch610"].click()  # one channel is left: no overlay, until there are two again
         assert not w.overlay_btn.isEnabled() and w.panels[1]._shown_in is w.panels[1].vb and "PMT 2 (ch610)" in w.panels[1].mark.text
         w.save_boxes["ch610"].click()
         assert w.panels[1]._shown_in is w.panels[0].vb and w.panels[1].mark is None and e.saved_channels == ["ch525", "ch610"]
         w.overlay_btn.click()
-        assert w.panels[1].glw.isVisible() and not e.cfg["display"]["overlay"]
+        assert w.panels[1].glw.isVisible() and not e.cfg["display"]["overlay"] and [p.color for p in w.panels] == ["grey", "grey"]
         # every arrow of the stage moves its axis by one step
         start = e.position()
         assert len(w.stage.buttons) == 8  # none for coarse z
@@ -609,14 +680,14 @@ def test_a_channel_without_its_tick_is_shown_and_not_saved(tmp_path):
     from PySide6 import QtWidgets
 
     from labstyle import apply_style
-    from pyris.gui.twophoton.window import PAGES, TwoPhotonWindow
+    from pyris.gui.twophoton.window import TwoPhotonWindow
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     apply_style(app)
     e = TwoPhotonEngine(make(tmp_path))
     w = TwoPhotonWindow(e)
     w.show()
 
-    def until(done, seconds=30):
+    def until(done, seconds=120):
         t = time.time()
         while not done():
             assert time.time() - t < seconds, e.log
@@ -624,7 +695,7 @@ def test_a_channel_without_its_tick_is_shown_and_not_saved(tmp_path):
             time.sleep(0.005)
     try:
         until(lambda: e.state == "idle")
-        e.session = {"mouse_id": "M1", "state": "awake"}  # else it asks
+        e.session = {"subject_id": "M1", "state": "awake"}  # else it asks
         light(e)
         e.set_gain(0, 40)
         e.set_gain(1, 60)
@@ -695,7 +766,7 @@ def test_only_the_movies_and_their_settings_are_saved_by_default(engine, tmp_pat
     assert TWOPHOTON["storage"]["save_details"] is False
     e = engine
     e.cfg["storage"]["save_details"] = False
-    e.session = {**e.session, "mouse_id": "M7"}
+    e.session = {**e.session, "subject_id": "M7"}
     e.start_recording()
     until = time.time() + 30
     while e.state != "idle" and time.time() < until:

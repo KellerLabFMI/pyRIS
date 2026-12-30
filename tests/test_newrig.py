@@ -12,6 +12,7 @@ from pyris.engine import config, newrig, profiles
 from pyris.engine.config import load_config, read_rig
 from pyris.engine.engine import Engine
 from pyris.engine.waveforms import OutputLines
+from test_catalogue import digitizer_for
 
 ENGINES = [e for e, made in rigs.ENGINES.items() if made is not None]
 
@@ -30,7 +31,7 @@ def first_of_each(engine):
     cfg = newrig.empty(engine)
     for kind, known in catalogue.for_engine(engine).items():
         if kind in cfg["hardware"]:
-            newrig.choose(cfg, kind, known[0].id)
+            newrig.choose(cfg, kind, digitizer_for(cfg["hardware"]["scanner"]) if kind == "digitizer" else known[0].id)
     if "leds" in cfg:
         newrig.add(cfg, drivers.devices()["led-470"])
     return cfg
@@ -134,6 +135,33 @@ def test_other_engines_open_simulated_without_lines(folder, tmp_path):
             e.wait_ready()
         finally:
             e.shutdown()
+
+
+@pytest.mark.parametrize("scanner, digitizer, stage, detector", [
+    ("mini2p-mems-l", "ni-analog-pmts", "focus-lens", "pmt-h7422"), ("mini2p-mems-f", "ni-analog-pmts", "focus-lens", "pmt-h7422"),
+    ("mini2p-mems-f", "ni-pxie-6386-pmts", "focus-lens", "pmt-h7422"), ("ucla-mems", "ni-analog-pmts", "varioptic-lens", "sipm-c11204"),
+    ("ni-mems", "ni-analog-pmts", "focus-lens", "pmt-h7422")])
+def test_a_miniscope_opens_simulated_before_the_values_of_its_mirror_are_entered(scanner, digitizer, stage, detector, folder, tmp_path):
+    cfg = newrig.empty("twophoton")
+    for kind, device in (("scanner", scanner), ("digitizer", digitizer), ("stage", stage), ("detector", detector)):
+        newrig.choose(cfg, kind, device)
+    fast = digitizer == "ni-pxie-6386-pmts"
+    assert any("Samples of each input" in p.label for p in catalogue.places(cfg)) != fast
+    newrig.write(folder / "a" / "rig.yaml", cfg)
+    e = rigs.load_class("twophoton")(simulated(folder / "a" / "rig.yaml", tmp_path))
+    try:
+        e.wait_ready()
+        assert e.state == "idle" and (e.cfg["scan"]["pixels"] == 256) == fast and e.distortion.there
+        e.start_live()
+        end = time.time() + 30
+        while e.latest_frame(0) is None:
+            assert time.time() < end, e.messages
+            e.poll()
+            time.sleep(0.02)
+    finally:
+        e.shutdown()
+    newrig.choose(cfg, "scanner", "ni-galvos")
+    assert cfg["scan"]["pixels"] == 750
 
 
 def test_line_that_a_later_version_adds_is_empty_too(folder, monkeypatch):

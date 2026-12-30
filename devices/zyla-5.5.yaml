@@ -1,0 +1,47 @@
+# Andor Zyla 5.5. Times: Andor's hardware guide of the Zyla.
+name: Andor Zyla 5.5
+what: "sCMOS camera, 2560 x 2160, rolling or global shutter; 75 Hz at full frame with 16 bit over Camera Link, 40 Hz with USB 3"
+kind: camera
+driver: andor
+match: zyla  # CHECK: in the name or model that the camera gives. The 4.2 has it too, so the size of the sensor is compared
+automatic: false
+settings:
+  camera:
+    interface: ''
+  sensor:
+    width: 2560
+    height: 2160
+    pixel_um: 6.5
+    line_time_us: 9.24  # 560 MHz; the value that the camera reports is used
+    bits: 16
+    modes:  # all of the hardware guide but overlap, which works only with the external exposure trigger
+      Readout:
+        "560 MHz": {}
+        "200 MHz": {speed: slow, line_time_us: 25.41, note: "200 MHz: a little less noise."}
+      Gain:
+        "Low noise and high well, 16 bit": {}
+        "Low noise, 12 bit": {bits: 12, gain: low noise, note: "Low noise, 12 bit: a pixel is full with 1,100 instead of 30,000 electrons."}
+        "High well, 12 bit": {bits: 12, gain: high well, note: "High well, 12 bit: coarser steps than with 16 bit."}
+      Shutter:
+        Rolling: {}
+        Global: {shutter: global, min_exposure_rows: 4, start_delay_rows: 2, frame_overhead_rows: 14, note: "Global shutter: all rows expose together, at least as long as the readout, with more noise."}
+      Noise filter:
+        "Off": {}
+        "On": {noise_filter: true, note: "The camera replaces pixels: the images are no longer raw data."}
+      Blemish correction:
+        "Off": {}
+        "On": {blemishes: true, note: "The camera replaces pixels: the images are no longer raw data."}
+    dual_half_readout: true
+    roi_x_step: 8  # finer steps are possible, but fill up the lines of an image
+    roi_y_step: 2
+    roi_symmetric_vertical: false  # any place is possible; the fastest one is around the middle
+    pixel_rate_hz: 0
+    timestamp: none  # the number comes with each frame
+    readout_overlap: false  # overlap mode off: exposure, then readout
+    frame_overhead_us: 100  # CHECK
+details:
+  Software: "Andor SDK3, which comes with Solis"
+  Connection: "Camera Link or USB 3"
+limits:
+  - "Over USB 3 only 40 images per second at full frame, over Camera Link 75 with 16 bit."
+  - "If its memory for images overflows, Andor's driver does not say which images are gone: the recording then ends with an error."

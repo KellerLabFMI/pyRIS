@@ -1,0 +1,19 @@
+name: OpenBCI Galea
+what: "Records human EEG, eyes, muscles, skin and pulse, in a headset"
+kind: electrodes
+driver: brain_flow
+automatic: false
+electrodes: [F1, F2, C3, C4, P3, P4, O1, O2, Cz, Pz]
+settings:
+  brainflow: {board: GALEA_BOARD}
+  electrodes: {sample_rate_hz: 250.0}
+details:
+  Electrodes: "10 for the EEG, more for eyes and muscles"
+  Sampling: "250 Hz"
+  Connection: "network, or a COM port"
+limits:
+  - "BrainFlow lists 16 places for the EEG, of which 10 have a name of the 10-20 system."
+  - "Single samples that get lost on the way are not seen."
+  - "For research only: pyRIS is no medical device."
+  - "It records only: no current, and impedances are measured with the maker's program."
+source: https://brainflow.readthedocs.io/en/stable/SupportedBoards.html

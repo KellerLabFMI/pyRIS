@@ -24,6 +24,7 @@ class Layout:
     um_per_px: tuple = (0.0, 0.0)  # x, y; 0: not known
     known: bool = True  # False: the file does not say it all
     timed: bool = False  # a time series, too: stack after stack, or one at each depth
+    step_known: bool = True  # False: the file says nothing about the depths, z_um has 1 µm from one to the next
 
     @property
     def step_um(self) -> float:
@@ -46,6 +47,11 @@ class Layout:
     def stacks_in(self, n: int) -> list[int]:
         """Those of which this file has more than one depth."""
         return [s for s in range(self.stacks) if len(self.numbers(n, s)) > 1]
+
+    def with_step(self, step_um: float) -> "Layout":
+        """The user has entered it."""
+        way = -step_um if self.z_um[-1] < self.z_um[0] else step_um
+        return replace(self, z_um=tuple(way * k for k in range(len(self.z_um))), step_known=True)
 
     def changed(self, n: int, frames: int, step_um: float, um_per_px) -> "Layout":
         """With what the user has entered. A step that is not that of the file gives new depths."""
@@ -105,7 +111,7 @@ def layout_of(movie, um_per_px=(0.0, 0.0)) -> Layout | None:
     if (own := getattr(movie, "layout", None)) is not None:
         return own if min(own.um_per_px) > 0 else replace(own, um_per_px=tuple(float(v) for v in um_per_px))
     info = getattr(movie, "info", None)
-    if info is None or movie.path.suffix != ".bin":
+    if info is None or getattr(movie, "format", movie.path.suffix) != ".bin":
         return None
 
     def one(key, other=0.0):

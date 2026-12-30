@@ -19,13 +19,13 @@ marked 'blank' in the _frames.csv (a trigger without a frame) have no value (NaN
 With set_moved() the regions follow the images of a z series that are shown in line with each other. A region can also follow the movement of the animal by
 itself (Region.moved): then the images are shown as recorded, and its pixels are taken from where the animal has moved them to.
 
-A recording can be without movies: ePhys, auxiliary recorder, photometry, behaviour camera or stimulation alone (recorded.py finds what there is).
+A recording can be without movies: ephys, auxiliary recorder, photometry, behaviour camera or stimulation alone (recorded.py finds what there is).
 It is then played on a clock of its own, RATE_HZ, from the first to the last thing in it. The images of the behaviour camera: behaviour/film.py.
 
 Files that were not made by pyRIS (other microscopes, TIFF, NWB) are read by formats/. One of them is a whole recording, with all its channels.
 
-Beside the movies there is an _acq.json if that was chosen. _frames.csv and _rois.json are in records_folder, or beside the movie in
-older recordings: see files.py.
+Beside the movies there is an _acq.json if that was chosen. _frames.csv and _rois.json are in records_folder (files.py); without a setup,
+where listing.py finds them in the chosen folder.
 """
 
 from __future__ import annotations
@@ -36,14 +36,15 @@ import os
 import threading
 import time
 from concurrent.futures import FIRST_COMPLETED, BrokenExecutor, CancelledError, wait
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
 import numpy.ma  # noqa: F401  otherwise the first np.median loads it: in the thread of the window, after Record has been pressed
 
-from . import formats, helpers
-from .files import record_folder
+from . import coregister, foreign, formats, helpers, splitter
+from .endings import format_of
+from .files import record_folder, subject_of
 from .journal import commands
 from .recorded import base_of
 from .runningmean import RunningMean
@@ -70,19 +71,23 @@ def _split_name(stem: str) -> tuple[str, str]:
     return (base, suffix) if base else (stem, "")
 
 
-def _signals_in(name: str, beside) -> tuple[str, str] | None:
-    """The recording, and what there is of it, of a file that makes a recording without movies one. beside: the names of all files in its folder."""
-    stem, ext = os.path.splitext(name)
+def _signals_in(name: str, beside, ext: str) -> tuple[str, str] | None:
+    """The recording, and what there is of it, of a file that makes a recording without movies one. beside: the names of all files in its folder.
+    ext: endings.format_of it."""
+    stem = os.path.splitext(name)[0]
     if ext == ".oebin":
         return _split_name(stem)
     if ext == ".lvd":
         return stem, "Aux"
     if name.endswith("_photometry.csv"):
         return stem.removesuffix("_photometry"), "Photometry"
-    if ext in (".eye", ".eyeR") or f"{stem}_{ext[1:]}.json" in beside:  # a behaviour camera with another word, uncompressed
-        return stem, "Camera"
-    base, _ = _split_name(stem.removesuffix("_repaired")) if ext == ".avi" else ("", "")
-    return (base, "Camera") if base else None
+    base = stem.removesuffix("_few")
+    if ext in (".eye", ".eyeR") or f"{base}_{ext[1:]}.json" in beside:  # a behaviour camera with another word, uncompressed
+        return base, "Camera"
+    base = stem.removesuffix("_repaired").removesuffix("_times")
+    if ext == ".avi" or name.endswith("_times.csv") and f"{base}.json" in beside:  # there is no image at all if only the values were saved
+        return _split_name(base)[0], "Camera"
+    return None
 
 
 def _movie_at(path) -> Path | None:
@@ -111,9 +116,16 @@ def find_recordings(folders, limit: int = 100, base: str = "", signals: bool = F
             continue
         names = {e.name for e in entries}
         for e in entries:
-            stem, ext = os.path.splitext(e.name)
-            beside = signals and _signals_in(e.name, names)
-            if ext not in (".wid", ".h5", ".bin", ".tif") and not e.name.endswith("_acq.json") and not beside or e.name.endswith(FIBER_H5):
+            if e.name in formats.NAMES or e.name.endswith(".bin") and f"{e.name[:-4]}.meta" in names:  # Open Ephys and SpikeGLX (formats/)
+                continue
+            stem, ext = os.path.splitext(e.name)[0], format_of(folder / e.name, names)
+            beside = signals and _signals_in(e.name, names, ext)
+            own = ext == ".nwb" and formats.is_recorded(folder / e.name)
+            if own and formats.RECORDED.fullmatch(e.name)[3]:  # more images of the file without this number
+                continue
+            if ext not in (".wid", ".h5", ".bin", ".tif") and not own and not e.name.endswith("_acq.json") and not beside or e.name.endswith(FIBER_H5):
+                continue
+            if ext == ".h5" and formats.is_combined(folder / e.name):  # no movie
                 continue
             try:
                 modified = e.stat().st_mtime
@@ -138,7 +150,7 @@ def find_recordings(folders, limit: int = 100, base: str = "", signals: bool = F
             break
         if r["meta"]:
             try:
-                files = json.loads(Path(r["meta"]).read_text(encoding="utf-8")).get("files") or {}
+                files = json_dict(Path(r["meta"])).get("files") or {}
             except (OSError, ValueError):
                 files = {}
             for suffix, path in files.items():
@@ -157,14 +169,21 @@ class Movie:
     stamp, dtype = STAMP_PIXELS, np.uint16
     skip = 0  # first lines of every frame that are not part of the image (two-photon: flyback)
     aspect = 1.0  # width / height of a pixel on the screen
+    both_ways = False  # every second line was scanned in the other direction, so they can lie beside each other (twophoton/lines.py)
     layout = None  # how the frames are divided into depths (zlayout.Layout), if it is known without the .ini of a two-photon recording
     first_s = 0.0  # time of its first frame, by the clock of the signals in the same file (NWB)
     other = False  # it is a file of formats/
+    format = ".wid"  # the usual ending of such images, see endings.py: .bin also for those of the scanner in a .nwb
+    distortion = None  # two-photon miniscope: how to put its images straight (twophoton/distortion.py)
+
+    placed = None  # another camera than that of the first channel: where a pixel of that one is on this image (coregister.py). None: at the same place
+
+    part, view, layer, layers, _split = None, None, 0, 1, None  # of an image splitter: which image, and its (y, x, height, width) in the frame; plane of a volume
 
     @property
     def source(self) -> str:
         """What open_movie() needs, as text."""
-        return str(self.path)
+        return str(self.path) if self.part is None else f"{self.path}|{self.part}"
 
     @property
     def whole_frames(self) -> bool:
@@ -175,15 +194,14 @@ class Movie:
         """Two-photon: width and height of the whole field."""
         return None
 
-    def __init__(self, path, records=None):
-        """records: the folder with its _frames.csv, if that is not beside it."""
+    def __init__(self, path, records=None, layer: int = 0, part: int | None = None):
+        """records: the folder with its _frames.csv. None: there is no records_folder, it is looked for beside the movie. layer: plane of a volume. part: 0 or 1, one image of an image splitter."""
         self.path, self.records = Path(path), records
         self.suffix = _split_name(self.path.stem)[1] or self.path.stem
         self.problems: list[str] = []
         if self.path.suffix == ".h5":
-            import h5py
             import hdf5plugin  # noqa: F401  registers the zstd filter
-            with h5py.File(self.path, "r") as f:
+            with foreign.open_h5(self.path) as f:
                 frames = f.get("frames")
                 if len(getattr(frames, "shape", ())) != 3:
                     raise ValueError(f"{self.path.name} holds no images of a recording.")
@@ -212,11 +230,39 @@ class Movie:
             self.fps = None
         if self.fps is None:
             self.problems.append(f"{self.path.name}: no frame rate in the .wii file")
+        self._choose(layer, part)
         self.blank = self._blank_frames()
 
+    def _choose(self, layer: int, part: int | None) -> None:
+        """One plane of a volume and one image of an image splitter, as the .wii describes them."""
+        planes = str(self.info.get("Focus_planes", ""))
+        self._all = self.n
+        self.layers = max(1, int(planes)) if planes.isdigit() else 1
+        self.layer = min(int(layer), self.layers - 1)
+        if self.layers > 1:
+            self.n = len(range(self.layer, self._all, self.layers))
+            if not self.n:
+                raise ValueError(f"{self.path.name} ended before plane {self.layer + 1}.")
+            self.fps = self.fps and self.fps / self.layers
+        self._split = None
+        try:
+            self._split = splitter.of_info(self.info)
+        except (KeyError, ValueError) as error:
+            self.problems.append(f"{self.path.name}: the two images of the image splitter are not found ({error})")
+        if part is not None and self._split is not None:
+            self.part = int(part)
+            self.view = self._split[0][self.part]
+            y, x, self.height, self.width = self.view
+            self.suffix = f"{self.suffix} {self._split[1][self.part]}"
+            self.stamp = self.stamp if (y, x) == (0, 0) else 0
+
+    @property
+    def parts(self) -> int:
+        return 0 if self._split is None else 2
+
     def _frames_csv(self) -> Path | None:
-        own = self.path.with_name(self.path.stem + "_frames.csv")
-        return next((p for p in (own, *([Path(self.records) / own.name] if self.records else [])) if p.exists()), None)
+        p = Path(self.records or self.path.parent) / f"{self.path.stem}_frames.csv"
+        return p if p.exists() else None
 
     @property
     def top_count(self) -> int:
@@ -225,7 +271,7 @@ class Movie:
         return 2 ** int(bits) - 1 if bits.isdigit() else MAX_COUNTS
 
     def _blank_frames(self) -> np.ndarray:
-        return self._read_blank(self.n)
+        return self._read_blank(self._all)[self.layer::self.layers]
 
     def _read_blank(self, n: int) -> np.ndarray:
         blank = np.zeros(n, dtype=bool)
@@ -243,18 +289,37 @@ class Movie:
             roi = [int(self.info[k]) for k in ("ROI_x0", "ROI_y0", "ROI_sensor_width", "ROI_sensor_height")]
         except (KeyError, ValueError):
             return None
+        if self.view:
+            b = int(self.info.get("Binning", 1))
+            roi = [roi[0] + self.view[1] * b, roi[1] + self.view[0] * b, self.width * b, self.height * b]
         return roi if min(roi) >= 0 and roi[2] > 0 and roi[3] > 0 else None
 
     def frame(self, i: int, whole: bool = False) -> np.ndarray:
         """whole: with its first skip lines, which are not part of the image."""
+        i = self.layer + int(i) * self.layers
         if self._wid is not None:
-            return self._wid.frame(i)
-        import h5py
-        with h5py.File(self.path, "r") as f:
-            return f["frames"][i]
+            image = self._wid.frame(i)
+        else:
+            import h5py
+            with h5py.File(self.path, "r") as f:
+                image = f["frames"][i]
+        if self.view:
+            y, x, h, w = self.view
+            image = image[y:y + h, x:x + w]
+        return image
 
     def rows(self, indices, y0: int, y1: int):
         """Lines y0..y1 of the given frames, one array at a time."""
+        indices = (self.layer + int(i) * self.layers for i in indices)
+        if not self.view:
+            yield from self._rows(indices, y0, y1)
+            return
+        y, x, _, w = self.view
+        for rows in self._rows(indices, y0 + y, y1 + y):
+            yield rows[:, x:x + w]
+
+    def _rows(self, indices, y0: int, y1: int):
+        """Whole lines, of frames as they are counted in the file."""
         if self._wid is None:
             import h5py
             with h5py.File(self.path, "r") as f:
@@ -262,7 +327,7 @@ class Movie:
                 for i in indices:
                     yield ds[int(i), y0:y1]
             return
-        rec, w = self._wid.record, self.width
+        rec, w = self._wid.record, self._wid.shape[1]
         size = 2 * w * (y1 - y0)
         with open(self.path, "rb", buffering=0) as f:
             for i in indices:
@@ -273,24 +338,82 @@ class Movie:
                 yield np.frombuffer(buf, dtype="<u2").reshape(y1 - y0, w)
 
 
+def _number(text) -> float | None:
+    try:
+        return float(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def _cut_off(path, images) -> list[str]:
+    return [f"{path.name} was cut off while it was recorded: it has {len(images)} images"] if images.cut_off else []
+
+
+class NwbMovie(Movie):
+    """One channel that was recorded straight into NWB (nwbmovie.py)."""
+
+    whole_frames = False
+
+    def __init__(self, path, records=None, images=None, layer: int = 0, part: int | None = None):
+        """images: nwbmovie.Images of this file. layer, part: see Movie."""
+        self.path, self.records, self._images = Path(path), records, images
+        self.suffix = _split_name(self.path.stem)[1]
+        self.problems = _cut_off(self.path, images)
+        self.n, (self.height, self.width), self.info = len(self._images), self._images.shape, self._images.info
+        if self.n < 1:
+            raise ValueError(f"{self.path.name} has no frames.")
+        self.fps = float(self.info["Images_per_second"])
+        self._choose(layer, part)
+        self.blank = self._blank_frames()
+
+    def _read_blank(self, n: int) -> np.ndarray:
+        return self._images.blank
+
+    def frame(self, i: int, whole: bool = False) -> np.ndarray:
+        return next(self.rows([i], 0, self.height))
+
+    def _rows(self, indices, y0: int, y1: int):
+        yield from self._images.rows(indices, y0, y1)
+
+
+class _LayerOf:
+    """The images of one piezo layer of nwbmovie.Images, as binfile.BinReader."""
+
+    left_over = 0
+
+    def __init__(self, images, layers: int, layer: int):
+        self.images, self.layers, self.layer, self.shape, self.total = images, layers, layer, images.shape, len(images)
+        self.n = self.total // layers
+
+    def rows(self, indices, y0: int, y1: int):
+        return self.images.rows((int(i) * self.layers + self.layer for i in indices), y0, y1)
+
+    def frame(self, i: int) -> np.ndarray:
+        return next(self.rows([i], 0, self.shape[0]))
+
+
 class BinMovie(Movie):
-    """One channel of a two-photon recording (.bin), one piezo layer of it."""
+    """One channel of a two-photon recording (.bin, or .nwb of nwbmovie.py), one piezo layer of it."""
 
-    stamp, dtype = 0, np.int16
+    stamp, dtype, format, whole_frames = 0, np.int16, ".bin", False
 
-    def __init__(self, path, layer: int = 0, records=None):
+    def __init__(self, path, layer: int = 0, records=None, images=None):
+        """images: nwbmovie.Images of a .nwb."""
         from .twophoton.binfile import BinReader, read_ini
+        from .twophoton.scan import layer_names
         self.path, self.records = Path(path), records
         self.suffix = _split_name(self.path.stem)[1] or self.path.stem
-        self.problems = []
+        self.problems, self._images = _cut_off(self.path, images) if images else [], images
         ini = self.path.with_suffix(".ini")
-        self.info = read_ini(ini) if ini.exists() else {}
+        self.info = images.info if images else read_ini(ini) if ini.exists() else {}
         try:
             self.layers = max(1, int(float(self.info.get("piezo.nbrlayers", 1))))
         except ValueError:
             self.layers = 1
+        self.lasers = 2 if self.info.get("pyris.scan.lasers") == "2" and self.layers % 2 == 0 else 1  # that took turns, frame by frame
+        self.layer_names = layer_names(self.layers, self.lasers, [_number(self.info.get(f"pyris.scan.{k}")) for k in ("wavelength_nm", "second_wavelength_nm")])
         self.layer = min(int(layer), self.layers - 1)
-        self._bin = BinReader(self.path, self.layers, self.layer)
+        self._bin = _LayerOf(images, self.layers, self.layer) if images else BinReader(self.path, self.layers, self.layer)
         # first lines, not part of the image. Older files do not say it
         self.skip = (self._region("flyback_lines") or [0])[0]
         self.height, self.width = self._bin.shape
@@ -307,11 +430,29 @@ class BinMovie(Movie):
         except ValueError:
             self.fps = None
         if self.fps is None:
-            self.problems.append(f"{self.path.name}: no frame rate in the .ini file")
+            self.problems.append(f"{self.path.name}: no frame rate in {'it' if images else 'the .ini file'}")
         self.blank = self._blank_frames()
+        averaged = (_number(self.info.get("pyris.scan.line_average")) or 1) > 1  # each line is then the mean of both directions
+        self.both_ways = not averaged and (self.height + self.skip) % 2 == 0  # with an odd number the directions change places in every frame
+        if self.info.get("pyris.scan.distortion_order") and self.full_field():
+            from .twophoton.distortion import Distortion
+            try:
+                self.distortion = Distortion.from_block({k.removeprefix("pyris.scan."): v for k, v in self.info.items()}, self.full_field(), self.skip)
+            except (KeyError, ValueError) as error:
+                self.problems.append(f"{self.path.name}: the distortion cannot be corrected ({error})")
+
+    def straight(self, z_um: float | None = None):
+        """The Correction of the images of this layer. z_um: depth in a z series (fine + coarse), None: where it was during a time series."""
+        try:
+            fine, coarse = (float(self.info.get(f"pyris.stage_z_{k}_um", 0) or 0) for k in ("fine", "coarse"))
+            focus = fine if z_um is None else float(z_um) - coarse
+            planes = [float(v) for v in str(self.info.get("pyris.scan.lens_planes_um", "")).split()]
+        except ValueError:
+            focus, planes = 0.0, []
+        return self.distortion.at(focus + (planes[self.layer] if self.layer < len(planes) else 0.0))
 
     def _blank_frames(self) -> np.ndarray:
-        return self._read_blank(self._bin.total)[self.layer::self.layers][:self.n]
+        return (self._images.blank if self._images else self._read_blank(self._bin.total))[self.layer::self.layers][:self.n]
 
     def _region(self, *names) -> list[int] | None:
         try:
@@ -381,11 +522,12 @@ class TifMovie(Movie):
             self.problems.append("the recording did not end in the normal way")
         if config.get("stimulation_problem"):
             self.problems.append(str(config["stimulation_problem"]))
+        self._choose(0, None)
         self.blank = self._blank_frames()
 
     def _frames_csv(self) -> Path | None:
-        name = f"{self.path.stem}_{self.suffix}_frames.csv"
-        return next((p for f in (self.path.parent, self.records) if f and (p := Path(f) / name).exists()), None)
+        p = Path(self.records or self.path.parent) / f"{self.path.stem}_{self.suffix}_frames.csv"
+        return p if p.exists() else None
 
     def frame(self, i: int, whole: bool = False) -> np.ndarray:
         return next(self.rows([i], 0, self.height))
@@ -405,8 +547,36 @@ def open_movie(path, layer: int = 0, records=None) -> Movie:
     """path: or a Movie.source."""
     if formats.kind_of(formats.split(path)[0]):
         return formats.movie_of(path, layer)
-    ext = Path(path).suffix
-    return BinMovie(path, layer, records) if ext == ".bin" else TifMovie(path, records) if ext == ".tif" else Movie(path, records)
+    path, part = formats.split(path) if "|" in str(path) else (Path(path), None)
+    ext = format_of(path)
+    if ext == ".nwb":
+        from .nwbmovie import Images
+        images = Images(path)
+        return BinMovie(path, layer, records, images) if images.two_photon else NwbMovie(path, records, images, layer, part)
+    return BinMovie(path, layer, records) if ext == ".bin" else TifMovie(path, records) if ext == ".tif" else Movie(path, records, layer, part)
+
+
+def open_movies(path, layer: int = 0, records=None) -> list[Movie]:
+    """All channels that are in one file."""
+    if formats.kind_of(path):
+        return formats.movies_of(path, layer)
+    movie = open_movie(path, layer, records)
+    return [open_movie(f"{path}|{k}", layer, records) for k in range(movie.parts)] or [movie]
+
+
+def photons_in(nwb) -> Path | None:
+    """The photons in the NWB file of a recording, if lifetimes can be seen from it alone: its images do not say which layer is on screen."""
+    from .nwbtypes.photons import first_in
+    from .twophoton.flim.ptu import details_of
+    path = first_in(nwb)
+    return path if path is not None and int(details_of(path)["scan"].get("layers", 1)) == 1 else None
+
+
+def json_dict(path: Path) -> dict:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("it has no settings in it")
+    return data
 
 
 class Recording:
@@ -421,30 +591,36 @@ class Recording:
         meta = Path(entry.get("meta") or self.folder / f"{self.base}_acq.json")
         self.records = Path(entry["records"]) if entry.get("records") else record_folder(records, self.base) if records else self.folder  # its frame lists and ROIs
         self.movies = []
+        failed = []  # one damaged file does not hide the other channels
         for p in entry["channels"].values():
-            self.movies += formats.movies_of(p, self.layer) if formats.kind_of(p) else [open_movie(p, self.layer, self.records)]
+            try:
+                self.movies += open_movies(p, self.layer, self.records)
+            except (OSError, ValueError, KeyError, RuntimeError) as error:
+                failed.append(error)
+        if failed and not self.movies:
+            raise failed[0]
         self.layers = max((getattr(m, "layers", 1) for m in self.movies), default=1)
-        self.layer_names = next((m.layer_names for m in self.movies if m.other), None) or [f"{k + 1} of {self.layers}" for k in range(self.layers)]
+        self.layer_names = next((m.layer_names for m in self.movies if m.other or getattr(m, "lasers", 1) > 1), None) or [f"{k + 1} of {self.layers}" for k in range(self.layers)]
         self.notes = list(dict.fromkeys(note for m in self.movies if m.other for note in m.notes))  # what the user should know, but is no problem
         self.other = next((Path(p) for p in entry["channels"].values() if formats.kind_of(p)), None)  # the file, if it was not made by pyRIS
         self.entry = entry
         self.start_s, self.found = 0.0, None
         if not self.movies and look is None:
             raise ValueError(f"{self.base} has no movie files.")
-        self.problems = [p for m in self.movies for p in m.problems]
+        self.problems = [p for m in self.movies for p in m.problems] + [str(error) for error in failed]
         self.meta = {}
         if meta.exists():
             try:
-                self.meta = json.loads(meta.read_text(encoding="utf-8"))
+                self.meta = json_dict(meta)
             except (OSError, ValueError) as error:
                 self.problems.append(f"{meta.name} cannot be read: {error}")
         if self.other and not self.meta:
-            self.meta = {"session": {"mouse_id": formats.open_file(self.other).mouse}}
+            self.meta = {"session": {"subject_id": formats.open_file(self.other).mouse}}
         rois = self.own_rois
         if not self.meta and rois is not None:  # of a two-photon recording: they also say the mouse and where the stage was
             try:
-                stage = json.loads(rois.read_text(encoding="utf-8")).get("stage") or {}
-                self.meta = {"session": {"mouse_id": stage.get("mouse", "")}, "at_start": {"stage": stage}}
+                stage = json_dict(rois).get("stage") or {}
+                self.meta = {"session": {"subject_id": stage.get("mouse", "")}, "at_start": {"stage": stage}}
             except (OSError, ValueError):
                 pass
         if not self.movies:
@@ -463,12 +639,48 @@ class Recording:
         self.n = max(ns)
         self.fps = self.movies[0].fps or 1.0  # without a rate one frame counts as one second
         self.rate_known = self.movies[0].fps is not None
+        self.photons = self._photons()
+
+        self.alignment = self._saved_alignment()
+        self.align(self.alignment)
+
+    alignment: dict = {}  # {channel: where a place of the first channel is on it, in pixels of the sensor}: how the cameras were aligned (coregister.py)
+
+    @property
+    def alignment_file(self) -> Path:
+        return coregister.file_of(self.records, self.base)
+
+    def _saved_alignment(self) -> dict:
+        if len(self.movies) < 2:
+            return {}
+        try:
+            return coregister.seen_from(self.movies[0].suffix, *coregister.read(self.alignment_file))
+        except (OSError, ValueError) as error:
+            self.problems.append(str(error))
+            return {}
+
+    def align(self, channels: dict) -> None:
+        """Regions are drawn on the first channel. From now on they lie at the same place of the brain on the others."""
+        self.alignment, first = dict(channels), self.movies[0]
+        for m in self.movies[1:]:
+            placed = channels.get(m.suffix)
+            m.placed = None if placed is None else coregister.on_images(placed, (first.sensor_region(), first.width), (m.sensor_region(), m.width))
+
+    photons: Path | None = None  # the file from which its lifetimes can be seen
+
+    def _photons(self) -> Path | None:
+        if self.other:
+            if formats.with_lifetimes(self.other):
+                return self.other
+            return photons_in(self.other) if self.other.suffix.lower() == ".nwb" else None
+        path = self.movies[0].path.with_name(f"{self.base}_photons.ptu")  # of a setup with a photon timing unit (twophoton/flim/)
+        return path if path.exists() else None
 
     def _without_movies(self, look) -> None:
         self.found = look(self)
         first, last = self.found.span()
         if last <= first:
-            raise ValueError(f"no images, no signals and no stimulation of {self.base} were found.")
+            raise ValueError(" ".join([f"no images, no signals and no stimulation of {self.base} were found.", *self.found.problems]))
         self.start_s, self.fps, self.rate_known = first, RATE_HZ, True
         self.n = max(1, round((last - first) * RATE_HZ))
 
@@ -481,16 +693,16 @@ class Recording:
     @property
     def own_rois(self) -> Path | None:
         """The ROIs that were saved with it."""
-        return next((p for f in (self.folder, self.records) if (p := f / f"{self.base}_rois.json").exists()), None)
+        return p if (p := self.records / f"{self.base}_rois.json").exists() else None
 
     @property
     def brain_regions(self) -> Path | None:
         """The regions on the brain that were saved with it (brainmap.py)."""
-        return next((p for f in (self.folder, self.records) if (p := f / f"{self.base}_brain.json").exists()), None)
+        return p if (p := self.records / f"{self.base}_brain.json").exists() else None
 
     @property
     def mouse(self) -> str:
-        return (self.meta.get("session") or {}).get("mouse_id") or ""
+        return subject_of(self.meta.get("session"))
 
     @classmethod
     def from_file(cls, path, folders=(), records=None, look=None) -> "Recording":
@@ -498,8 +710,8 @@ class Recording:
         path = formats.main_of(path)
         if formats.kind_of(path):
             return cls(formats.entry_of(path), records, look)
-        if look is not None and (path.suffix not in (".wid", ".h5", ".bin", ".tif") or path.name.endswith(FIBER_H5)):
-            base = base_of(path.name)
+        if look is not None and (format_of(path) not in (".wid", ".h5", ".bin", ".tif", ".nwb") or path.name.endswith(FIBER_H5)):
+            base = base_of(path.stem + format_of(path))
             found = find_recordings([path.parent, *folders], base=base, signals=True)
             return cls({**(found[0] if found else {"base": base, "folder": str(path.parent), "channels": {}}), "beside": str(path.parent)}, records, look)
         if path.name.endswith(FIBER_H5):  # chosen for its movie
@@ -547,6 +759,23 @@ class Region:
             return 0, 0
         lines, pixels = self.moved[min(max(0, frame), len(self.moved) - 1)]
         return -int(lines), -int(pixels)
+
+    def on(self, placed) -> "Region":
+        """On the image of another camera (Movie.placed). None: it is at the same place."""
+        if placed is None:
+            return self
+        if self.shape == "circle" and self.aspect == 1:
+            z = complex(coregister.moved(complex(self.x, self.y), placed))
+            return replace(self, x=z.real, y=z.imag, radius=self.radius * float(np.hypot(*placed[:2])))
+        if self.shape == "polygon":
+            corners = np.array([complex(*c) for c in self.corners])
+        elif self.shape == "circle":
+            way = np.exp(2j * np.pi * np.arange(32) / 32)
+            corners = complex(self.x, self.y) + self.radius * (way.real + 1j * self.aspect * way.imag)
+        else:
+            corners = complex(self.x, self.y) + np.array([-1 - 1j, 1 - 1j, 1 + 1j, -1 + 1j]).real * self.width / 2 + 1j * np.array([-1, -1, 1, 1]) * self.height / 2
+        z = coregister.moved(corners, placed)
+        return replace(Region.polygon(self.name, zip(z.real, z.imag), self.layer), moved=self.moved)
 
     @property
     def key(self) -> tuple:
@@ -708,6 +937,8 @@ class Player:
         self._average, self._per_depth = 1, None  # see set_average
         self._sums: dict[int, RunningMean] = {}  # channel number: only for the thread that reads the frames
         self._average_part: float | None = None
+        self._lines = False  # see show_straight_lines
+        self.line_shift = None  # lines.Found of this recording, once it is measured
         self._left = False  # an average was left for a frame far away; the next one is finished, so that something is seen while the slider is drawn
         self._wake_median = threading.Event()
         self._wake_frame = threading.Event()
@@ -791,6 +1022,7 @@ class Player:
             self._median_part = 0.0
             self._last_index = 0
             self._per_depth = None
+            self.line_shift = None
         self._sums = {}
 
     def show_dff(self, on: bool) -> None:
@@ -802,6 +1034,13 @@ class Player:
     def show_flyback(self, on: bool) -> None:
         """Give the frames with their first movie.skip lines."""
         self._whole = bool(on)
+        self._again()
+
+    def show_straight_lines(self, on: bool) -> None:
+        """Give the frames of a scan in both directions with their lines in line, as twophoton/lines.py measures it once for a recording. Until then they come
+        as recorded, and so do the traces always."""
+        self._lines = bool(on)
+        self._wake_median.set()
         self._again()
 
     def set_average(self, frames: int, per_depth: tuple | None = None) -> None:
@@ -890,6 +1129,15 @@ class Player:
             self._new_regions = True
             keep = {r.key for r in regions}
             self._traces = {k: t for k, t in self._traces.items() if k[1] in keep}
+        self._wake_trace.set()
+
+    def align(self, channels: dict) -> None:
+        """Recording.align of the one that is open: the traces of the other channels are read again."""
+        with self._lock:
+            if self.recording is not None and self.recording.movies:
+                self.recording.align(channels)
+                self._traces = {k: t for k, t in self._traces.items() if k[0] == 0}
+                self._new_regions = True
         self._wake_trace.set()
 
     def set_step(self, step: int) -> None:
@@ -986,6 +1234,7 @@ class Player:
                 if want is not None:
                     self._last_index = want
                 medians, whole = dict(self._medians) if self._dff else {}, self._whole
+                beside = self.line_shift.px if self._lines and self.line_shift is not None else 0.0
             if rec is None or want is None or not rec.movies:
                 continue
             try:
@@ -996,6 +1245,9 @@ class Player:
                     frames = {k: dff_image(f, medians[k][-len(f):], rec.movies[k].stamp) for k, f in frames.items()}
                 else:  # counts are whole numbers, also when they are a mean
                     frames = {k: f if f.dtype.kind != "f" else np.round(f).astype(rec.movies[k].dtype) for k, f in frames.items()}
+                if beside:
+                    from .twophoton.lines import straight
+                    frames = {k: straight(f, beside, 0 if whole else rec.movies[k].skip) for k, f in frames.items()}
             except Exception as error:
                 self._error(f"Cannot read frame {want} of {rec.base}: {error}")
                 continue
@@ -1003,10 +1255,35 @@ class Player:
                 if gen == self._generation:
                     self._shown = _Shown(want, frames)
 
+    def _measure_lines(self, rec: Recording, gen: int) -> None:
+        """One shift for all channels, from the one that shows it best: they were scanned at the same time."""
+        from .twophoton import lines
+        found = lines.Found(0.0, False, 0.0)
+
+        def go_on(n_bytes):
+            self._pace(n_bytes)
+            return not (self._closing or self._waits() or gen != self._generation or not self._lines)
+        try:
+            for movie in rec.movies:
+                if (one := lines.measure(movie, go_on)) is None:
+                    return  # interrupted: it begins again later
+                found = max(found, one, key=lambda f: (f.clear, f.sure))
+        except Exception as error:
+            self._error(f"The lines of {rec.base} could not be compared: {error}")
+        with self._lock:
+            if gen == self._generation:
+                self.line_shift = found
+        if found.px:
+            self._again()
+
     def _median_loop(self):
         while not self._closing:
             with self._lock:
                 rec, gen = self.recording, self._generation
+            if rec is not None and self._lines and self.line_shift is None and rec.movies and rec.movies[0].both_ways and not self._waits():
+                self._measure_lines(rec, gen)
+                continue
+            with self._lock:
                 todo = [] if rec is None or not self._dff else [k for k in range(len(rec.movies))
                                                                 if k not in self._medians]
             if not todo or self._waits():
@@ -1130,7 +1407,7 @@ class Player:
     def _compute(self, movie: Movie, frames: np.ndarray, waiting: list) -> None:
         jobs, ways, shown = [], [], self._moved
         for key, region, t in waiting:
-            y0, y1, mask = region.mask(movie.height, movie.width, movie.stamp)
+            y0, y1, mask = region.on(movie.placed).mask(movie.height, movie.width, movie.stamp)
             t.n_pixels = int(mask.sum())
             if t.n_pixels == 0:
                 t.error = f"{region.name} is outside the image of {movie.suffix}"

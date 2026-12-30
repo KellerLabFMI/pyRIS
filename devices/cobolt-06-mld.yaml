@@ -1,0 +1,18 @@
+# Any 06-MLD (diode laser: 375 to 785 nm). Its input, power and highest power are set for each setup.
+# Its model number has the wavelength at its start (0473-06-01-...): a rig that has two of them needs a file with `match` for each.
+name: Cobolt 06-MLD
+what: "Diode laser for optogenetic stimulation; the board switches its light through its modulation input, pyRIS sets its power over USB"
+kind: laser
+driver: cobolt_06
+match: '-06-'
+automatic: false
+settings:
+  laser:
+    min_pulse_us: 20  # the laser itself follows 10 MHz (manual D0951-C)
+details:
+  Connection: "USB or RS-232"
+  Digital input: "off below 0.8 V, on above 2 V, 2 kΩ, up to 10 MHz; older laser (5 V): off below 1.5 V, on above 3.5 V, 1 kΩ"
+limits:
+  - "An older laser (5 V) shines at once when its key is turned, with up to its full power: block the beam."
+  - "Whether an older laser (5 V) stays dark each time pyRIS switches it on is not known: try it with a power meter before an animal is there."
+  - "An older laser (5 V) needs more than 3.5 V at its input: a board with 3.3 V does not switch it."

@@ -1,0 +1,18 @@
+name: BrainVision Recorder (Brain Products)
+what: "Records human EEG with actiCHamp, BrainAmp, LiveAmp and others through BrainVision Recorder, with its markers"
+kind: electrodes
+driver: brainvision_rda
+automatic: false
+settings: {}
+details:
+  Amplifiers: "all that BrainVision Recorder records"
+  Electrodes: "as many as its workspace has"
+  Sampling: "as set in Recorder"
+  Connection: "network, or the same computer"
+  Markers: "those of Recorder, at their sample"
+limits:
+  - "Remote Data Access has to be switched on in Recorder, and its monitor has to run."
+  - "If the monitor is stopped, pyRIS stops listening."
+  - "For research only: pyRIS is no medical device."
+  - "It records only: no current, and impedances are measured with the maker's program."
+source: https://www.brainproducts.com/downloads/recorder/

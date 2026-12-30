@@ -1,0 +1,20 @@
+name: Muse S
+what: "Records human EEG with a soft headband of 4 electrodes, also during sleep"
+kind: electrodes
+driver: brain_flow
+automatic: false
+electrodes: [TP9, AF7, AF8, TP10]
+settings:
+  brainflow: {board: MUSE_S_BOARD}
+  electrodes: {sample_rate_hz: 256.0}
+details:
+  Electrodes: "4, at fixed places"
+  Sampling: "256 Hz"
+  Connection: "Bluetooth of the computer"
+limits:
+  - "Its movement and pulse are not recorded."
+  - "Single samples that get lost on the way are not seen."
+  - "Its samples come some 10 ms late. For exact times record the stimulus itself (sound line, light sensor) at an input."
+  - "For research only: pyRIS is no medical device."
+  - "It records only: no current, and impedances are measured with the maker's program."
+source: https://brainflow.readthedocs.io/en/stable/SupportedBoards.html

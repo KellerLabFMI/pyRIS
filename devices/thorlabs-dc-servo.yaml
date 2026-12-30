@@ -1,0 +1,18 @@
+name: Thorlabs KDC101 or TDC001
+what: "One linear stage or actuator of Thorlabs with a DC servo motor (such as PT1-Z9, Z825B or MTS25-Z8), on a COM port"
+kind: stage
+driver: kinesis
+automatic: false
+settings:
+  stage:
+    name: KDC101
+    baud: 115200
+details:
+  Connection: "USB as a COM port (Load VCP in Windows' Device Manager)"
+  Axes: "one, mostly fine z beside another controller for x and y"
+limits:
+  - "After its power was off it has to be homed in Kinesis or at its panel, with the objective well away: pyRIS never does that."
+  - "It does not tell the counts per µm: enter them for your stage. Then check them with a move by hand."
+  - "Kinesis has to be closed: only one program can have the port."
+  - "Check the direction of z with small moves, without a sample."
+source: https://punchout.thorlabs.com/images/TabImages/ETN017655-D02.pdf

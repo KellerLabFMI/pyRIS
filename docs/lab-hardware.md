@@ -29,12 +29,12 @@ Cameras, boards, scanners, PMTs, stage, power control and the other lasers and L
 
 | Setup | Sensor | VR controller in pyRIS |
 |---|---|---|
-| rig4-2p | optical mouse | [the VR controller of rig4-2p-aux](../rigs/rig4-2p-aux/vrcontrol/TODO.md) |
-| rig2-2p | optical mouse | [rig2-2p-aux](../rigs/rig2-2p-aux/TODO.md) |
-| rig2-wf-1c | rotary encoder | [the VR controller of rig2-wf-1c-aux](../rigs/rig2-wf-1c-aux/vrcontrol/TODO.md) |
-| rig1-wf-2c | optical mouse | [the VR controller of rig1-wf-2c-aux](../rigs/rig1-wf-2c-aux/vrcontrol/TODO.md) |
-| rig1-wf-optostim | rotary encoder | [its part vrcontrol](../rigs/rig1-wf-optostim/vrcontrol/TODO.md) |
-| rig1-wf-1c-4x | four rotary encoders | [its part vrcontrol](../rigs/rig1-wf-1c-4x/vrcontrol/TODO.md), four independent ones |
+| rig4-2p | optical mouse | [the VR controller of rig4-2p-aux](../keller-lab-setups/rigs/rig4-2p-aux/vrcontrol/TODO.md) |
+| rig2-2p | optical mouse | [rig2-2p-aux](../keller-lab-setups/rigs/rig2-2p-aux/TODO.md) |
+| rig2-wf-1c | rotary encoder | [the VR controller of rig2-wf-1c-aux](../keller-lab-setups/rigs/rig2-wf-1c-aux/vrcontrol/TODO.md) |
+| rig1-wf-2c | optical mouse | [the VR controller of rig1-wf-2c-aux](../keller-lab-setups/rigs/rig1-wf-2c-aux/vrcontrol/TODO.md) |
+| rig1-wf-optostim | rotary encoder | [its part vrcontrol](../keller-lab-setups/rigs/rig1-wf-optostim/vrcontrol/TODO.md) |
+| rig1-wf-1c-4x | four rotary encoders | [its part vrcontrol](../keller-lab-setups/rigs/rig1-wf-1c-4x/vrcontrol/TODO.md), four independent ones |
 
 ## Not in pyRIS
 
@@ -45,5 +45,6 @@ Cameras, boards, scanners, PMTs, stage, power control and the other lasers and L
 | Patch clamp amplifier, manipulator, Open Ephys, XDAQ | in work (#117, #120) |
 | Arduino that switches the LEDs | its lines move to the NI board (`TODO.md` of rig1-wf-2c) |
 | Loudspeaker (Tucker-Davis SA1 and MF1, NI PCI-6738) | pyRIS plays no sounds |
-| Open field and maze: miniscope, commutator, rotation stage, FLIR and Imaging Source cameras, pellet feeder, beam breaks, doors | they are no setups in pyRIS |
+| Open field and maze: miniscope, commutator, cameras | no setup here has them. A new one can: [Miniscope](miniscope.md) |
+| Open field and maze: rotation stage, pellet feeder, beam breaks, doors | they are no setups in pyRIS |
 | Older devices of Iris (piezo on a serial port, Newport stage) | not in the settings files of today's setups |

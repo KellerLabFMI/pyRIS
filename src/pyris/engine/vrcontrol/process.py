@@ -15,13 +15,12 @@ import copy
 import itertools
 import multiprocessing as mp
 import threading
-import time
 from types import SimpleNamespace
 
 from .. import journal
 from ..journal import commands
 from ..shutdown import DONE, UNUSED, Checklist, NotUsed, end_process, wait_for
-from ..workers import _high_priority
+from ..workers import _high_priority, _short_sleeps
 from . import calibration
 from .engine import VRControlEngine
 
@@ -109,7 +108,11 @@ def _about(device):
 
 def _run(cfg: dict, pipe) -> None:
     _high_priority()  # the outputs are control signals
-    _Server(cfg, pipe).serve()
+    _short_sleeps(True)  # else NI-VISA hands over the reports of the ball in lots, and the outputs stand still for 10 ms each time
+    try:
+        _Server(cfg, pipe).serve()
+    finally:
+        _short_sleeps(False)
 
 
 # ---------------------------------------------------------------------- in the program with the window
@@ -127,6 +130,7 @@ class VRControlProcess(VRControlEngine):
         self._sending = threading.Lock()
         self._closing = False
         self._last: list | None = None  # what came out when the process closed its devices
+        self._no_answer = ""  # why nothing came out
         self._start_process()
 
     def _start_process(self) -> None:
@@ -264,8 +268,14 @@ class VRControlProcess(VRControlEngine):
         return c
 
     def _came_out(self, name: str) -> str:
+        if self._no_answer:  # one that hangs is waited for once, not for each line of the checklist
+            raise RuntimeError(self._no_answer)
         if self._last is None:
-            self._last = self._ask("shutdown")
+            try:
+                self._last = self._ask("shutdown")
+            except RuntimeError as error:
+                self._no_answer = str(error)
+                raise
         text, state = next((text, state) for n, text, state in self._last if n == name)
         if state == UNUSED:
             raise NotUsed(text)

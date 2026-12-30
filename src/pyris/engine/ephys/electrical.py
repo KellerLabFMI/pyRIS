@@ -6,10 +6,13 @@ current, so that no charge stays behind.
 
 The stimulator in the FPGA of the XDAQ (Intan's, see drivers/stim_sequencer.py) plays *runs*: up to 256 pulses with a fixed period,
 then a pause. While the trigger of a site is on, one run follows the other without a gap. When it is off, the run that has begun is completed
-and none follows. The program switches only this trigger: on at the start of a train, off during its last run. So every pulse within a train
-is exact to the sample. Only the start of a train is given by the program, a fraction of a millisecond after the time that was set. When the
-pulses really came is read back from the stimulator, and compared with what was planned. A train of a single run begins with the edge of its trigger:
-no second one can follow, even if the program hangs.
+and none follows. The program switches only this trigger. What it starts comes a fraction of a millisecond after the time that was set, and everything
+within a run is exact to the sample. When the pulses really came is read back from the stimulator, and compared with what was planned.
+
+The stimulator cannot count runs. So what the program starts is a single run wherever that is possible: it begins with the edge of its trigger, and no second
+one can follow, even if the computer stands still for ever. That holds for trains of up to 256 equal pulses, and for bursts, each of which is started by the
+program, if there is time for it between them (WINDOW_S). Only longer trains and quicker bursts are runs one after the other: exact to the sample, but
+if the computer stands still for all of the last run, another one follows, until the program can switch the trigger off.
 
 The times of a site count from the start trigger of the recording, or from an event: then a rule of the closed loop starts them, again and again.
 """
@@ -25,9 +28,9 @@ from ..stim.modules import MODULES, PULSES, Field, Module
 from ..stim.pattern import Timing
 from .settings import input_of, number
 
-FIELDS = (Field("current_ua", "Current of a phase", " µA", hi=2550.0),
+FIELDS = (Field("current_ua", "Current of a phase", " µA", hi=2550.0, tip="The same height in both phases"),
           Field("phase_us", "Length of a phase", " µs", lo=10.0, hi=5000.0, decimals=1, tip="A pulse has two phases of the same length and opposite current"),
-          Field("gap_us", "Gap between the phases", " µs", hi=5000.0, decimals=1),
+          Field("gap_us", "Gap between the phases", " µs", hi=5000.0, decimals=1, tip="No current flows between the first and the second phase for so long"),
           *(f for f in PULSES if f.key != "pulse_ms"))
 SITE = {"electrode": "", "back": "", "start": "recording", "current_ua": 0.0, "phase_us": 100.0, "gap_us": 0.0, "first": "negative"}  # back: empty is the ground
 FIRST = ("negative", "positive")  # phase
@@ -36,7 +39,8 @@ KEYS = ("dbs", "transcranial")  # the modules with sites
 SITES = 8  # triggers of the stimulator
 MOST_PULSES = 256  # of a run
 LONGEST = 65535  # samples: between two pulses of a run, and from its last pulse to its end
-WINDOW_S = 0.1  # so long the program has at least for switching the trigger off
+WINDOW_S = 0.1  # so long the program has at least for switching the trigger off, or for starting the next burst
+PAUSE_S = 0.005  # no pause gets shorter than planned by more than this: a computer that stood still must not give the bursts that it has missed in a hurry
 LOW_S = 0.001  # so long the trigger is off at least before it is switched on again, otherwise the stimulator may not see the edge
 CHIP = 16  # electrodes that share one step of the current
 STEPS_UA = (0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10)
@@ -67,6 +71,7 @@ class Program:
     rate: float
     step_ua: float = 0.0  # of the headstage, for all its electrodes: with_steps()
     at_events: bool = False
+    bursts: int = 1  # so many of the starts are one train, whose bursts the program starts one by one
 
     @property
     def width(self) -> int:
@@ -205,8 +210,8 @@ def program(key: str, site: dict, rate: float, stimulator: dict) -> Program:
                              **({"start_delay_s": 0.0} if events else {})})  # then the delay is the one of the rule
     if problems := t.problems(rate):
         raise ValueError(" ".join(problems))
-    pulses, period, length, runs, starts = _runs(t, width, recovery, rate, events)
-    return Program(key, s["electrode"], s["back"], current, s["first"], phase, gap, recovery, pulses, period, length, runs, starts, rate, at_events=events)
+    pulses, period, length, runs, starts, together = _runs(t, width, recovery, rate, events)
+    return Program(key, s["electrode"], s["back"], current, s["first"], phase, gap, recovery, pulses, period, length, runs, starts, rate, at_events=events, bursts=together)
 
 
 def _runs(t: Timing, width: int, recovery: int, rate: float, events: bool) -> tuple:
@@ -222,11 +227,16 @@ def _runs(t: Timing, width: int, recovery: int, rate: float, events: bool) -> tu
         raise ValueError(f"A burst can have at most {MOST_PULSES} pulses.")
     if period > LONGEST:
         raise ValueError(f"Within a burst the stimulator can give no less than {rate / LONGEST:.2f} pulses per second.")
-    single = [0]
+    single, together = [0], 1
+
+    def needed(pulses, period):  # from the first pulse of a run until the electrode is no longer used
+        return (pulses - 1) * period + width + (recovery + 1 if recovery else 0) + 1
     if bursts == 1:
         pulses, runs = n, 1
     elif between - (n - 1) * period > LONGEST:  # the pause is longer than the stimulator can count: each burst is started by the program
         pulses, runs, single = n, 1, [k * between for k in range(bursts)]
+    elif n > 1 and between - window >= needed(n, period):  # the same, so that none can be given too many
+        pulses, runs, single, together = n, 1, [k * between for k in range(bursts)], bursts
     elif n > 1:
         if between < window:
             raise ValueError(f"No more than {1 / WINDOW_S:g} bursts per second are possible.")
@@ -242,7 +252,7 @@ def _runs(t: Timing, width: int, recovery: int, rate: float, events: bool) -> tu
             runs = bursts // pulses
     starts = tuple(samples(t.start_delay_s) + k * (on + off) + s for k in range(trains) for s in single)
     last = (pulses - 1) * period  # its last pulse in a run
-    needed = last + width + (recovery + 1 if recovery else 0) + 1
+    end = needed(pulses, period)
     following = min(np.diff(starts)) if len(starts) > 1 else math.inf
     if runs > 1:
         length = between if n > 1 else pulses * between
@@ -250,16 +260,17 @@ def _runs(t: Timing, width: int, recovery: int, rate: float, events: bool) -> tu
             raise ValueError(f"From the last pulse of a train to the next train there have to be at least "
                              f"{1000 * (window + length - last - width) / rate:.0f} ms.")
     else:  # the longest one, or, where the next event may come soon, the shortest
-        shortest = needed if events else max(needed, window)
-        length = needed if events else int(min(last + LONGEST, following - window))
+        short = events or together > 1
+        shortest = end if short else max(end, window)
+        length = end if short else int(min(last + LONGEST, following - window))
         if min(length, following - window) < shortest:
             raise ValueError(f"From the last pulse of a train to the next one there have to be at least "
                              f"{1000 * (window + shortest - last - width) / rate:.0f} ms.")
-    if length < needed:
+    if length < end:
         raise ValueError(f"After the pulses there is no time for the charge that is left. {1000 * recovery / rate:g} ms are set (Settings, Stimulator).")
     if pulses > 1 and period <= width:
         raise ValueError("The pulses do not fit into the frequency.")
-    return pulses, period, length, runs, starts
+    return pulses, period, length, runs, starts, together
 
 
 def volts(p: Program, impedance: tuple, hz: float) -> float:
@@ -324,7 +335,8 @@ class _Way:
         self.origin: int | None = None if p.at_events else rise  # its times count from this sample. None: it waits for an event
         self.planned = 0 if p.at_events else p.count  # pulses
         self.trains = len(p.starts)  # to be given from this origin
-        self.train = 0  # the next one, or the one that runs
+        self.train = 0  # the next one, or the one that runs. A burst that the program starts counts as one here
+        self.behind = 0  # samples by which the next one is put off, because the one before came late
         self.asked: int | None = None  # the trigger was switched on at this sample
         self.since: int | None = None  # its first pulse
         self.edge = 0  # the next one of the train
@@ -343,7 +355,13 @@ class _Way:
     @property
     def due(self) -> float:
         """The sample at which its next train is to begin. inf: none is left, the one that runs has to end first, or no event has come."""
-        return math.inf if self.done or self.origin is None or self.asked is not None else self.origin + self.p.starts[self.train]
+        return math.inf if self.done or self.origin is None or self.asked is not None else \
+            self.origin + self.behind + self.p.starts[self.train]
+
+    @property
+    def between(self) -> bool:
+        """Between two bursts of a train."""
+        return self.origin is not None and self.asked is None and self.train % self.p.bursts > 0
 
 
 class Runner:
@@ -384,23 +402,23 @@ class Runner:
             raise RuntimeError(f"{name} gives no current any more, because {self.over}")
         if w.origin is not None:
             raise RuntimeError(f"{name} has not ended yet from the event before")
-        w.origin, w.trains, w.planned = round(at), len(w.p.starts), w.planned + w.p.count
+        w.origin, w.behind, w.trains, w.planned = round(at), 0, len(w.p.starts), w.planned + w.p.count
 
     def forget(self) -> None:
         """The rules have changed: a train that waits for its time after an event is not given any more. One that runs goes on to its end."""
         for w in self.ways:
             if w.p.at_events and w.origin is not None:
-                before, w.trains = w.trains, w.train + (w.asked is not None)
+                before, w.trains = w.trains, math.ceil((w.train + (w.asked is not None)) / w.p.bursts) * w.p.bursts
                 w.planned -= (before - w.trains) * w.p.runs * w.p.pulses
-                if w.asked is None:
+                if w.asked is None and not w.between:
                     w.train, w.origin = 0, None
 
     def begin(self, now: int) -> None:
         """Start the trains that are due. now: sample at which the board is."""
         for k, w in enumerate([] if self.over else self.ways):
             if now >= w.due:
-                self.switch(k, True)
-                w.high, w.asked = True, now
+                w.behind = max(0, now - w.origin - w.p.starts[w.train] - round(PAUSE_S * w.p.rate))
+                w.high, w.asked = True, self.switch(k, True)  # the sample at which it was given: the computer may stand still before that, too
 
     def feed(self, on: np.ndarray, weak: np.ndarray, first: int, lost: bool = False) -> list[tuple[int, int, int]]:
         """on, weak: [samples x sites], whether the current was on, and whether the voltage did not suffice for it. first: number of the first
@@ -477,7 +495,7 @@ class Runner:
 
     def state(self) -> list[tuple[int, int, bool]]:
         """(pulses given, planned, does a train run now) of each site."""
-        return [(w.given, w.planned, w.since is not None and w.edge < w.p.edges and not self.over) for w in self.ways]
+        return [(w.given, w.planned, (w.since is not None and w.edge < w.p.edges or w.between) and not self.over) for w in self.ways]
 
     def problems(self, late_ms: float = math.inf) -> list[str]:
         """After the recording. late_ms: so late the current may begin without a word."""

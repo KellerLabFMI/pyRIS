@@ -72,13 +72,18 @@ class StageJob:
         try:
             do(*args)
         except Cancelled:
-            self.error = "Stopped."
+            self.error = self._ended_by() or "Stopped."
             self._halt()
         except Exception as error:
             self.error = str(error) or type(error).__name__
             self.e._msg(f"{self.TITLE}: {self.error}", "ERROR")
         finally:
             self.busy = ""
+
+    def _ended_by(self) -> str:
+        """Why the live view ended, if nobody has pressed Stop. The engine has said it already."""
+        job = self._job or {}
+        return "" if self._cancel.is_set() else "; ".join(job.get("errors") or ()) or str((job.get("ended") or {}).get("error") or "")
 
     def _halt(self) -> None:
         """After Stop."""
@@ -88,11 +93,11 @@ class StageJob:
         return self._cancel.is_set() or self._job["stop"].is_set()
 
     # ------------------------------------------------------------------ images
-    def _grab_halves(self, frames: int) -> np.ndarray:
+    def _grab_halves(self, frames: int, layer: int | None = None) -> np.ndarray:
         """Two mean images of every channel from frames taken from now on, as they are scanned (scan.look_rate_hz), those of the even and of the odd ones:
-        [half, channel, line, pixel], with the lines of the flyback."""
+        [half, channel, line, pixel], with the lines of the flyback. layer: other than the one on screen."""
         e, scan, number = self.e, self._job["scan"], next(_ids)
-        e.commands.put(("grab", {"number": number, "frames": frames, "layer": e.layer,
+        e.commands.put(("grab", {"number": number, "frames": frames, "layer": e.layer if layer is None else layer,
                                  "skip": max(1, int(e.cfg["zseries"]["settle_frames"]))}))
         end = time.monotonic() + 20 + 3 * frames / scan.look_rate_hz
         while time.monotonic() < end:

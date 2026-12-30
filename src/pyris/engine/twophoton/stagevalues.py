@@ -6,9 +6,9 @@ and the allowed travel. pyRIS moves nothing. The user moves one axis with the co
   begin(axis, "zero")    reads all motors; then `read` after the controller was switched off and on
   use                    enters what was found in the settings, for the next start
 
-Reading is sending too. While the control box may send on the same serial line (devices.locked), each reading needs the word of the user that nobody
+Reading is sending too. While the control box may send too (devices.locked), each reading needs the word of the user that nobody
 touches the box at that moment and that Iris is closed. The box may stay connected: its display asks for the position, as it did beside Iris. A reading
-counts only if the next one gives the same, so an answer that was garbled, or meant for the display, is not taken.
+counts only if the next one gives the same, so a single wrong answer is not taken.
 
 Not to be found this way: which direction of x, y and the rotation should have the larger numbers (free to choose), and what the controller does not count.
 """
@@ -208,13 +208,18 @@ class StageValues:
             self.busy = ""
 
     def _counts(self) -> dict:
-        link = self.e.links["stage"]
+        link, axis = self.e.links["stage"], self.course.axis
         if link.connected:
-            return link.do(lambda d: d.counts(), quiet=True).result(timeout=20)
-        return drivers.named(self.e.cfg, "stage").counts_once(self.e.cfg)
+            return link.do(lambda d: d.of_axis(axis).counts(), quiet=True).result(timeout=20)
+        cfg = self._cfg_of(axis)
+        return drivers.named(cfg, "stage").counts_once(cfg)
+
+    def _cfg_of(self, axis: str) -> dict:
+        """The settings of the controller of this axis alone."""
+        return drivers.each_stage(self.e.cfg)[-1 if axis == "z_fine" else 0]
 
     def _still(self) -> tuple[dict, dict]:
-        """(encoders, steps). Two readings in a row that agree: the stage stands, and no answer was garbled or meant for the display of the box."""
+        """(encoders, steps). Two readings in a row that agree: the stage stands, and no single answer was wrong."""
         before, any_answer = None, False
         for _ in range(READINGS):
             now = self._counts()
@@ -235,6 +240,16 @@ class StageValues:
             return f
         return replace(f, counts=counts, steps=steps, confirms=True)
 
+    def _by_the_maker(self, f: Found) -> Found:
+        """A controller that always counts the same is more exact than a distance measured by hand, and the driver goes by it."""
+        axis, open_one = self.course.axis, self.e.links["stage"].driver
+        known = (open_one.of_axis(axis) if open_one else drivers.named(self._cfg_of(axis), "stage")).COUNTS  # a simulated one has its own
+        if not known:
+            return f
+        if abs(f.counts / known - 1) > NEAR:
+            raise ValueError(f"The motor counted {f.counts:g} per µm, and this controller always counts {known:g}. Was the stage moved by {self.course.by:g} µm?")
+        return replace(f, counts=float(known))
+
     def _take(self, now: dict, steps: dict) -> None:
         c = self.course
         if c.readings and now.keys() != c.readings[0].keys():
@@ -243,7 +258,7 @@ class StageValues:
         if c.kind == "counts" and len(readings) > 1:
             here = (c.readings[0], c.steps[0]), (readings[1], [*c.steps, steps][1])
             steps_of(None, *here)
-            found = scale(c.axis, readings, c.by, bool(self.entered(c.axis).get("invert")))
+            found = self._by_the_maker(scale(c.axis, readings, c.by, bool(self.entered(c.axis).get("invert"))))
             each = steps_of(found.motor, *here)
             self.found = found if each is None else self._confirmed(replace(found, steps=round(each * found.counts, 4)))
         elif c.kind == "travel":

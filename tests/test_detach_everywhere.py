@@ -7,12 +7,14 @@ import time
 import pytest
 
 from pyris import rigs
-from pyris.engine import helpers
+from pyris.engine import config, helpers, newrig
 from pyris.engine.config import load_config
+
+MADE = "rig9-miniscope"  # no setup of the lab: made here as in the start window
 
 # one setup for each kind of program, with as many pages as possible
 KINDS = ("rig1-wf-optostim", "rig4-2p", "rig8-fiber", "rig4-2p-aux", "rig4-ephys", "rig2-wf-1c eeg", "behaviour-camera", "rig1-wf-optostim photometry",
-         "rig4-2p-aux vr", "rig4-2p-aux vrcontrol")
+         "rig4-2p-aux vr", "rig4-2p-aux vrcontrol", MADE)
 
 
 @pytest.fixture
@@ -22,8 +24,12 @@ def app(tmp_path, monkeypatch):
     from labstyle import apply_plot_style, apply_style
     # copies of the setups, so that the last settings beside the real ones stay as they are
     folder = tmp_path / "rigs"
-    shutil.copytree(rigs.RIG_FOLDER, folder, ignore=shutil.ignore_patterns("session.yaml", "profiles", "this_computer.yaml"))
+    shutil.copytree(config.REPO_ROOT / config.OWN_SETUPS / "rigs", folder, ignore=shutil.ignore_patterns("session.yaml", "profiles", "this_computer.yaml"))
     monkeypatch.setattr(rigs, "RIG_FOLDER", folder)
+    cfg = newrig.empty("miniscope")
+    for kind, device in (("camera", "miniscope-v4-bno"), ("board", "no-board"), ("commutator", "open-ephys-commutator")):
+        newrig.choose(cfg, kind, device)
+    newrig.write(folder / MADE / "rig.yaml", cfg)
     monkeypatch.setattr(helpers, "recording", lambda: False)  # another test, or a program on this computer
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     apply_style(app)
@@ -98,7 +104,7 @@ def left_out(window) -> list[str]:
     return out
 
 
-def test_every_kind_of_program_is_tried_here():
+def test_every_kind_of_program_is_tried_here(app):
     assert {rigs.rigs()[name].engine for name in KINDS} == set(rigs.ENGINES)
 
 
@@ -260,6 +266,7 @@ def test_test_outputs_go_off_when_nobody_sees_them_any_more(app, start):
     calls, tests = [], w.devices.tests
     tests.all_off = lambda: calls.append(1)
     w.show_page("Channels")
+    w.added_pages["Channels"].tabs.setCurrentIndex(1)
     w.detach.take_out(tests)
     app.settle()
     w.show_page("Recordings")
@@ -277,8 +284,19 @@ def test_test_outputs_go_off_when_nobody_sees_them_any_more(app, start):
     assert not calls and tests.isVisible()  # it was seen all the time
 
 
+def test_the_panel_shows_what_is_on_while_its_own_page_is_open(app, start):
+    w = start("rig1-wf-2c")
+    w.show_page("Channels")
+    row = w.devices.tests.rows["led:0"]
+    app.until(row.button.isEnabled)
+    row.button.click()
+    app.until(lambda: row.on and row.button.text() == "Switch off" and w.devices.tests.off.isEnabled())
+    w.show_page("Recordings")
+    app.until(lambda: not any(o["on"] for o in w.engine.outputs()))
+
+
 def test_the_menu_of_a_log_offers_it_too(app, start):
-    from PySide6 import QtCore, QtGui, QtWidgets
+    from PySide6 import QtGui, QtWidgets
     w = start("behaviour-camera")
     w.show_page("Devices")
     app.settle()

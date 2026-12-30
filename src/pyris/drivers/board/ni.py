@@ -35,6 +35,11 @@ def _exposure_needed(cfg: dict) -> bool:
     return camera_timed(cfg) and not leds_apart(cfg) and cfg["acquisition"]["channel_mode"] == "multiplexed"
 
 
+def _own_light(cfg: dict) -> bool:
+    """A miniscope starts its frames itself and has its own light: the board only gives signals to others."""
+    return (cfg.get("rig") or {}).get("engine") == "miniscope"
+
+
 class NiBoard(Board):
     """Not yet run on the rig. Points to check there are marked CHECK."""
 
@@ -43,12 +48,12 @@ class NiBoard(Board):
             "into port0. On a board without a clock for its digital lines (USB-6001, USB-6009) only the lines entered here are outputs.")
     wiring = (
         Wire("board.device", "Name in NI MAX", "board"),
-        Wire("board.frames_started_by", "Each frame is started by", "choice", start=True,
+        Wire("board.frames_started_by", "Each frame is started by", "choice", start=True, applies=lambda cfg: not _own_light(cfg),
              options=(("board", "the board, on the camera's trigger input"), ("camera", "the camera itself, at its own rate"))),
         Wire("board.camera_trigger_lines.*", "Trigger input of the camera", "do_timed", applies=lambda cfg: not camera_timed(cfg)),
-        Wire("board.camera_exposure_in.*", "Exposure output of the camera", "terminal", needed=_exposure_needed,
+        Wire("board.camera_exposure_in.*", "Exposure output of the camera", "terminal", needed=_exposure_needed, applies=lambda cfg: not _own_light(cfg),
              hint="A PFI input of this board. It switches the LEDs of a camera that runs at its own rate, and finds lost frames"),
-        Wire("leds.*.do_line", "TTL input of the light", "do_timed", applies=lambda cfg: not leds_apart(cfg)),
+        Wire("leds.*.do_line", "TTL input of the light", "do_timed", applies=lambda cfg: not leds_apart(cfg) and not _own_light(cfg)),
         Wire("shutters.*.line", "TTL input of the shutter", "do_timed"),
         Wire("board.laser_line", "TTL input of the opto laser", "do_timed", applies=plays_opto),
         Wire("board.galvo_x", "Galvo x", "ao", applies=plays_opto),
@@ -66,15 +71,13 @@ class NiBoard(Board):
         lp = cfg["laser"]
         self.opto = plays_opto(cfg)
         self.power_line = lp.get("analog_line") if self.opto and lp.get("power_control") == "analog" else None
+        self.focus_line = cfg["focus"]["analog_line"]
 
     def _ao_names(self):
-        if not self.opto:
-            return []
-        b = self.cfg["board"]
-        names = [f"{self.dev}/{b['galvo_x']}", f"{self.dev}/{b['galvo_y']}"]
-        if self.power_line:
-            names.append(f"{self.dev}/{self.power_line}")
-        return names
+        b, lines = self.cfg["board"], []
+        if self.opto:
+            lines = [b["galvo_x"], b["galvo_y"], *([self.power_line] if self.power_line else [])]
+        return [f"{self.dev}/{x}" for x in (*lines, *([self.focus_line] if self.focus_line else []))]  # the focus is always the last
 
     def _hw_open(self):
         import nidaqmx
@@ -148,12 +151,27 @@ class NiBoard(Board):
                 for name in names:
                     ao.ao_channels.add_ao_voltage_chan(name, min_val=-10.0, max_val=10.0)
                 # galvos, and the laser power command (if analog): 0 V unless the laser is on by hand
-                ao.write([float(galvo[0]), float(galvo[1])] + [self.static["power_v"]] * (len(names) - 2),
-                         auto_start=True)
+                volts = [float(galvo[0]), float(galvo[1]), *([self.static["power_v"]] if self.power_line else [])] if self.opto else []
+                if self.focus_line:
+                    volts.append(float(self.focus_row(None, 0, 1)[0]))
+                ao.write(volts if len(volts) > 1 else volts[0], auto_start=True)
         # light off first, whatever happens with the analog outputs; light on only once the galvos are there
         first, then = (analog, digital) if self.static["laser"] else (digital, analog)
         first()
         then()
+
+    def _hw_galvos(self):
+        """The board measures its own analog outputs (internal channels of X and M series). Asked only if a largest step is entered, when the
+        board opens and after a run that was stopped. CHECK on the rig."""
+        b = self.cfg["board"]
+        try:
+            with self.nidaqmx.Task() as ai:
+                for name in (b["galvo_x"], b["galvo_y"]):
+                    ai.ai_channels.add_ai_voltage_chan(f"{self.dev}/_{name}_vs_aognd", min_val=-10.0, max_val=10.0)
+                x, y = ai.read()
+                return float(x), float(y)
+        except Exception:  # a board without them, or its inputs are in use: the last known place holds
+            return None
 
     def _hw_play(self, gen: Generator) -> None:
         if not self.clocked:
@@ -229,9 +247,12 @@ class NiBoard(Board):
                 d, a = gen.chunk(pos, n)
                 dw.write_many_sample_port_uint32(np.ascontiguousarray(d, dtype=np.uint32), timeout=10.0)
                 if aw is not None:
-                    a = a[:len(ao_names)]  # the galvo test also gives a power, which not every rig has
-                    if len(a) < len(ao_names):  # a run without the laser: its power command stays 0 V
-                        a = np.vstack([a, np.zeros((len(ao_names) - len(a), n))])
+                    rows = len(ao_names) - bool(self.focus_line)
+                    a = a[:rows]  # the function generator also gives a power, which not every rig has
+                    if len(a) < rows:  # a run without the laser: its power command stays 0 V
+                        a = np.vstack([a, np.zeros((rows - len(a), n))])
+                    if self.focus_line:
+                        a = np.vstack([a, self.focus_row(gen, pos, n)])
                     aw.write_many_sample(np.ascontiguousarray(a, dtype=np.float64), timeout=10.0)
                 pos += n
 

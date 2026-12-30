@@ -4,3 +4,5 @@ kind: pulse_out
 driver: ni
 automatic: false
 settings: {}
+limits:
+  - "Digital pulses all come from one clock: valves on port0 of the same board cannot be used with them."

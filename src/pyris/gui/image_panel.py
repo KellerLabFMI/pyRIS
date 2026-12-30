@@ -15,6 +15,7 @@ from .reset_view import ResetView
 pg.setConfigOptions(imageAxisOrder="row-major", antialias=True)
 
 TARGET_COLORS = theme.SET2
+HEX = r"\s*#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})\s*"  # an own colour as it is typed or pasted
 MANY = 40  # ROIs: from here on only the selected one has an item and a curve of its own
 
 
@@ -26,6 +27,25 @@ def view_flip(cfg) -> tuple[bool, bool]:
     """Left to right, top to bottom."""
     d = cfg["display"]
     return bool(d.get("flip_x")), bool(d.get("flip_y"))
+
+
+class _HexEdit(QtWidgets.QLineEdit):
+    """The hex code of an own colour, in a menu. Enter with a part of a code marks it as wrong; the menu, which would close, does not get the key."""
+
+    def __init__(self):
+        super().__init__()
+        self.setPlaceholderText("#rrggbb")
+        self.setAccessibleName("Hex code of an own colour")
+        self.setToolTip("Hex code of a colour of your own: # and two digits each for red, green and blue. Press Enter to use it")
+        self.setValidator(QtGui.QRegularExpressionValidator(HEX, self))
+        self.textChanged.connect(lambda: theme.set_error(self, False))
+
+    def keyPressEvent(self, ev):
+        super().keyPressEvent(ev)
+        if ev.key() in (QtCore.Qt.Key.Key_Return, QtCore.Qt.Key.Key_Enter):
+            if not self.hasAcceptableInput():
+                theme.set_error(self, True)
+            ev.accept()
 
 
 class _DrawBox(pg.ViewBox):
@@ -556,6 +576,13 @@ class _GammaCurve(pg.GraphicsObject):
             self.finished.emit()
 
 
+def transform(placed) -> QtGui.QTransform:
+    """Of five numbers as in engine/coregister.py."""
+    p, q, x, y, mirrored = (float(v) for v in placed)
+    side = -1 if mirrored else 1
+    return QtGui.QTransform(side * p, side * q, -q, p, x, y)
+
+
 class ImagePanel(QtWidgets.QWidget):
     """Shows frames placed at their sensor position (so overlays are in sensor pixels).
 
@@ -573,7 +600,7 @@ class ImagePanel(QtWidgets.QWidget):
 
     Signals: clicked(x, y) in sensor pixels; roi_drawn(shape, x0, y0, x1, y1) and polygon_drawn(corners)
     after start_drawing();
-    color_chosen(channel, colour); flyback_wanted(on) of the button that offer_flyback() shows.
+    color_chosen(channel, colour); flyback_wanted(on) of the button that offer_flyback() shows; flip_wanted(left to right, top to bottom) of those of offer_flips().
     """
 
     clicked = QtCore.Signal(float, float)
@@ -581,6 +608,7 @@ class ImagePanel(QtWidgets.QWidget):
     polygon_drawn = QtCore.Signal(object)
     color_chosen = QtCore.Signal(str, str)
     flyback_wanted = QtCore.Signal(bool)
+    flip_wanted = QtCore.Signal(bool, bool)
 
     def __init__(self, title: str, sensor_size=(2048, 2048), parent=None, corner_thumbnail=False,
                  vertical_lut=False, kind="counts"):
@@ -605,23 +633,27 @@ class ImagePanel(QtWidgets.QWidget):
         top.addWidget(self.title)
         top.addWidget(self.flipped)
         top.addWidget(self.info, 1)
-        self.flyback_btn = QtWidgets.QToolButton()  # as small as the copy button of a stack ID: the row stays as high as its text
-        self.flyback_btn.setAutoRaise(True)
-        self.flyback_btn.setCheckable(True)
-        self.flyback_btn.setIcon(theme.own_icon("flyback"))
-        self.flyback_btn.setIconSize(QtCore.QSize(theme.SIZE["icon"], theme.SIZE["icon"]))
-        self.flyback_btn.setFixedSize(theme.SIZE["icon"] + 8, theme.SIZE["icon"] + 8)
-        self.flyback_btn.setAccessibleName("Show the flyback lines")
-        self.flyback_btn.clicked.connect(self.flyback_wanted)
-        self.flyback_btn.hide()
-        top.addWidget(self.flyback_btn)
         self.title_row = top  # a page can add buttons to it
+        self.flyback_btn = self._small_button("flyback", "Show the flyback lines")
+        self.flyback_btn.clicked.connect(self.flyback_wanted)
+        self.flip_btns: tuple = ()  # offer_flips()
         self.channel, self.color = "", ""
         self.color_btn = QtWidgets.QPushButton()
         self.color_btn.setAccessibleName("Image colour")
         menu = QtWidgets.QMenu(self.color_btn)
         for name, (words, _rgb) in theme.PSEUDOCOLORS.items():
             menu.addAction(theme.swatch(name), words, lambda n=name: self.color_chosen.emit(self.channel, n))
+        self.hex_edit = _HexEdit()
+        self.hex_edit.returnPressed.connect(self._hex_entered)
+        line = QtWidgets.QWidget()
+        lay_hex = QtWidgets.QHBoxLayout(line)
+        lay_hex.setContentsMargins(theme.SIZE["gap"], 4, theme.SIZE["gap"], 4)
+        lay_hex.addWidget(QtWidgets.QLabel("Hex"))
+        lay_hex.addWidget(self.hex_edit, 1)
+        action = QtWidgets.QWidgetAction(menu)
+        action.setDefaultWidget(line)
+        menu.addAction(action)
+        menu.aboutToShow.connect(self._show_hex)
         menu.addSeparator()
         menu.addAction("Other colour…", self._other_color)
         self.color_btn.setMenu(menu)
@@ -639,6 +671,7 @@ class ImagePanel(QtWidgets.QWidget):
         self.mark = None  # set_mark
         self._mark_words = None
         self.flip = (False, False)
+        self._lies = None  # lay()
         self._shown_in = self.vb  # another panel's after lay_over
         # contrast: a low strip under the image, so that the image keeps the whole width, or a column beside it
         self.vertical_lut = vertical_lut
@@ -743,6 +776,27 @@ class ImagePanel(QtWidgets.QWidget):
         self.reset.add(self.glw, self.vb)
         self.set_color("grey")
 
+    def _small_button(self, icon: str, name: str) -> QtWidgets.QToolButton:
+        """At the end of the title, hidden. As small as the copy button of a stack ID: the row stays as high as its text."""
+        b = QtWidgets.QToolButton()
+        b.setAutoRaise(True)
+        b.setCheckable(True)
+        b.setIcon(theme.own_icon(icon))
+        b.setIconSize(QtCore.QSize(theme.SIZE["icon"], theme.SIZE["icon"]))
+        b.setFixedSize(theme.SIZE["icon"] + 8, theme.SIZE["icon"] + 8)
+        b.setAccessibleName(name)
+        b.hide()
+        self.title_row.addWidget(b)
+        return b
+
+    def offer_flips(self) -> None:
+        """Buttons that turn the view over, for a camera that sees the brain in a mirror."""
+        self.flip_btns = tuple(self._small_button(f"flip-{way}", f"Flip {words}") for way, words in (("horizontal", "left to right"), ("vertical", "top to bottom")))
+        for b, words in zip(self.flip_btns, ("left to right", "top to bottom")):
+            b.setToolTip(f"Flip {words}. Highlighted: shown the other way round than recorded.\nOnly the view: the files and the traces stay as they are")
+            b.clicked.connect(lambda _on: self.flip_wanted.emit(*(x.isChecked() for x in self.flip_btns)))
+            b.show()
+
     def offer_flyback(self, lines: int, on: bool = False):
         """The button that shows the lines in which the galvo flies back, which are otherwise left out. lines 0: no button."""
         self.flyback_btn.setVisible(lines > 0)
@@ -766,17 +820,37 @@ class ImagePanel(QtWidgets.QWidget):
             self.vb.setAspectLocked(True, aspect)
             self._fit()
 
-    def set_flip(self, left_right: bool, top_bottom: bool):
-        """Show the image mirrored. Only how it looks: the frames and all places stay in image pixels."""
+    def set_flip(self, left_right: bool, top_bottom: bool, marked=None):
+        """Show the image mirrored. Only how it looks: the frames and all places stay in image pixels. marked: which of the buttons are highlighted, if lay() flips it as well."""
         self.flip = (bool(left_right), bool(top_bottom))
+        for b, on in zip(self.flip_btns, marked or self.flip):
+            b.setChecked(on)
         self.vb.invertX(self.flip[0])
         self.vb.invertY(not self.flip[1])  # rows are counted from the top
-        words = " and ".join(w for w, on in zip(("left to right", "top to bottom"), self.flip) if on)
-        self.flipped.setToolTip(f"Flipped {words}. {FLIP_NOTE}")
-        self.flipped.setVisible(any(self.flip))
+        self._say_view()
         if self.corner is not None:
             self.corner.set_flip(*self.flip)
         self._place_labels()
+
+    def lay(self, lies):
+        """Show the image of another camera as that of the first one lies: its place there, five numbers as in engine/coregister.py. All places are those of the first
+        one then. Only how it looks. None: as it was recorded."""
+        if (None if lies is None else tuple(lies)) == self._lies:
+            return
+        self._lies = None if lies is None else tuple(lies)
+        self._frame_rect = None
+        self._say_view()
+        if self._frame is not None:
+            self._draw()
+
+    def _say_view(self):
+        words = " and ".join(w for w, on in zip(("left to right", "top to bottom"), self.flip) if on)
+        said = [f"Flipped {words}. {FLIP_NOTE}"] if words else []
+        if self._lies is not None:
+            said.append("Turned, moved and mirrored so that it lies as the first channel. Only the view: the file has it as the camera sees it")
+        self.flipped.setText("View aligned" if self._lies is not None else "View flipped")
+        self.flipped.setToolTip("\n".join(said))
+        self.flipped.setVisible(self._lies is not None or bool(said) and not self.flip_btns)  # the buttons say it
 
     def set_mark(self, words: str | None = None):
         """Grey words in the middle of a strip of their own above the image, which they never cover, in the font of the title.
@@ -890,6 +964,17 @@ class ImagePanel(QtWidgets.QWidget):
         self.hist.set_colormap(theme.colormap(name))
         self.color_btn.setIcon(theme.swatch(name))
         self.color_btn.setToolTip(f"Image colour: {theme.color_name(name)}. Display only, files keep the counts.")
+
+    def _show_hex(self):
+        """The code of the colour in use, if it is an own one."""
+        own = self.color and self.color not in theme.PSEUDOCOLORS
+        self.hex_edit.setText(QtGui.QColor(self.color).name() if own else "")
+        theme.set_error(self.hex_edit, False)
+
+    def _hex_entered(self):
+        """Only a whole code gets here (HEX)."""
+        self.color_btn.menu().close()
+        self.color_chosen.emit(self.channel, QtGui.QColor("#" + self.hex_edit.text().strip().lstrip("#")).name())
 
     def _other_color(self):
         c = QtWidgets.QColorDialog.getColor(parent=self, title=f"Colour of {self.channel}")
@@ -1141,6 +1226,8 @@ class ImagePanel(QtWidgets.QWidget):
         rect = QtCore.QRectF(self._rect.x(), self._rect.y(), shown.shape[1] * k, shown.shape[0] * k)
         if (rect, shown.shape) != self._frame_rect:
             self.img.setRect(rect)
+            if self._lies is not None:
+                self.img.setTransform(self.img.transform() * transform(self._lies))
             self._frame_rect = (rect, shown.shape)
 
     def _view_changed(self, *_):

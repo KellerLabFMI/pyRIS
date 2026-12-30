@@ -4,7 +4,9 @@ import gc
 import json
 import math
 import multiprocessing as mp
+import os
 import queue
+import signal
 import sys
 import threading
 import time
@@ -17,7 +19,7 @@ import pytest
 from pyris import drivers, rigs
 from pyris.drivers.digitizer.simulated import SimulatedDigitizer
 from pyris.engine import alone
-from pyris.engine.config import load_config
+from pyris.engine.config import load_config, shipped
 from pyris.engine.twophoton import worker
 from pyris.engine.twophoton.binfile import BinReader
 from pyris.engine.twophoton.devices import WORLD
@@ -31,7 +33,7 @@ from pyris.engine.twophoton.scan import make_plan
 def make(tmp_path, **simulation):
     folder = tmp_path / "rig2-2p"
     folder.mkdir()
-    (folder / "rig.yaml").write_text((rigs.RIG_FOLDER / "rig2-2p" / "rig.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+    (folder / "rig.yaml").write_text(shipped(rigs.RIG_FOLDER / "rig2-2p" / "rig.yaml").read_text(encoding="utf-8"), encoding="utf-8")
     cfg = load_config(folder / "rig.yaml")
     cfg.update(_simulate=True, save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0,
                lost_frames_folder=str(tmp_path / "lost"), records_folder=str(tmp_path / "records"))
@@ -89,6 +91,20 @@ def test_no_images_any_more(start):
     assert details(e)["result"]["channels"]["ch525"]["written"] == 40
 
 
+def test_closing_does_not_wait_for_images_that_nobody_reads(start):
+    """Those that a job of the stage has asked for, which was then cancelled."""
+    e = start()
+    e.start_live()
+    until(lambda: e.state == "live" and e.progress.get("rate_hz", 1), e)
+    for number in range(3):
+        e.commands.put(("grab", {"number": number, "frames": 2, "layer": 0, "skip": 0}))
+        time.sleep(0.5)  # one after the other
+    assert not e._steps.empty()
+    began = time.monotonic()
+    c = e.shutdown()
+    assert not c.failed and time.monotonic() - began < 9
+
+
 def test_acquisition_process_dies(start):
     e = start()
     e.set_laser_shutter(True)
@@ -104,6 +120,22 @@ def test_acquisition_process_dies(start):
     until(lambda: not world(e, "shutter") and not world(e, "beam"), e)
     with pytest.raises(RuntimeError, match="not connected"):
         e.start_live()
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGSTOP"), reason="a process cannot be made to hang here")
+@pytest.mark.parametrize("stop", [False, True])
+def test_acquisition_process_hangs_with_the_shutter_open(start, monkeypatch, stop):
+    e = start()
+    monkeypatch.setattr(e, "HANGS_S", (30, 1) if stop else (2, 30))
+    e.set_laser_shutter(True)
+    e.start_recording()
+    until(lambda: e.progress.get("saved", 0) > 60, e)
+    os.kill(e.process.pid, signal.SIGSTOP)
+    if stop:
+        e.stop()
+    r = e.wait_idle(15)
+    assert r["frames"] > 30 and any("process ended" in p for p in r["problems"])
+    until(lambda: not world(e, "shutter") and not world(e, "beam"), e)
 
 
 def test_lost_frames_are_known_after_the_process_died(start, tmp_path):
@@ -137,7 +169,7 @@ def test_program_dies(tmp_path, monkeypatch):
 def test_the_screen_fails_but_not_the_recording(tmp_path):
     cfg = make(tmp_path)
     told = []
-    scanner = types.SimpleNamespace(cfg=cfg, problem="", start=lambda *a: None, set_shutter=lambda on: None, stop=lambda: None)
+    scanner = types.SimpleNamespace(cfg=cfg, problem="", start=lambda *a: None, set_shutter=lambda on: None, stop=lambda: None, go=lambda: None, clock_mhz=None)
     plan = make_plan(cfg)
     frames = iter(range(5))
     digitizer = types.SimpleNamespace(read=lambda t: (next(frames), np.zeros((2, *plan.shape), np.int16)), waiting=lambda: 0,
@@ -155,10 +187,12 @@ def test_the_screen_fails_but_not_the_recording(tmp_path):
     assert run.next == 5 and told.count("display_failed") == 1
 
 
+@pytest.mark.parametrize("recording", [False, True])
 @pytest.mark.parametrize("layers, lost, late", [(1, (), False), (3, (), False), (1, (-1, 0, 1), False), (1, (), True)])
-def test_light_only_once_frames_come(tmp_path, layers, lost, late):
-    """Without line pulses the beam stands on one line. The dark frames do not count, and the opto pulses are moved with them."""
-    cfg, order, told, taken = make(tmp_path), [], [], []
+def test_light_only_once_frames_come(tmp_path, recording, layers, lost, late):
+    """Without line pulses the beam stands on one line. In a live view the dark frames do not count, and the opto pulses are moved with them. A recording has every
+    frame from the first movement of the galvo on, which is where the images begin for those who record the galvo."""
+    cfg, order, told, shown, saved = make(tmp_path), [], {}, [], []
     cfg["digitizer"]["dark_ms"] = 60
     cfg["acquisition"].update(layers=layers, roi=[200, 100, 128, 200])
     cfg["hardware"]["opto"] = True
@@ -167,7 +201,7 @@ def test_light_only_once_frames_come(tmp_path, layers, lost, late):
     assert not errors
     dark = math.ceil(0.06 * plan.rate_hz) * layers
     assert dark % layers == 0 and dark / plan.frame_rate_hz >= 0.06
-    numbers = iter([None, None, *(i for i in range(dark + 5) if i - dark not in lost)])
+    numbers = iter([None, None, *(i for i in range(dark + 7) if i - dark not in lost)])
 
     def read(timeout):
         i = next(numbers)
@@ -175,18 +209,28 @@ def test_light_only_once_frames_come(tmp_path, layers, lost, late):
         return None if i is None else (i, np.full((2, *plan.shape), i, np.int16))
     armed = {}
     scanner = types.SimpleNamespace(cfg=cfg, problem="", start=lambda p, pulses: armed.update(p=pulses), stop=lambda: None,
-                                    set_shutter=lambda on: order.append("light"))
+                                    set_shutter=lambda on: order.append("light"), go=lambda: None, clock_mhz=None)
     digitizer = types.SimpleNamespace(read=read, waiting=lambda: dark if late and len(order) <= 5 else 0,
                                       set_line_offset=lambda n: None, start=lambda p: order.append("card"), stop=lambda: None)
-    run = worker.Run({"run": 1, "plan": plan, "pulses": pulses}, scanner, digitizer, [], lambda kind, data: told.append(kind))
-    run.display.offer = lambda i, frame, waiting: taken.append((i, int(frame[0, 0, 0])))
+    wanted = 2 * layers if recording else 0
+    run = worker.Run({"run": 1, "plan": plan, "pulses": pulses, **({"rounds": 2, "sizes": [wanted], "segment": {"number": 0, "rounds": 2}} if recording else {})},
+                     scanner, digitizer, [], lambda kind, data: told.update({kind: data}))
+    if recording:
+        run.writer.put = lambda frame, note=None: saved.append(None if frame is None else int(frame[0, 0, 0]))
+    run.display.offer = lambda i, frame, *waiting: shown.append((i, int(frame[0, 0, 0])))
     run.start()
-    assert order[:5] == ["card", None, None, 0, "light"] and not taken
-    while run.next < 5:
+    assert order[:5] == ["card", None, None, 0, "light"] and not shown
+    while run.next < (dark + 5 if recording else 5):
         run.step()
     run.stop()
-    assert taken == [(i, i + dark) for i in range(5) if i not in lost] and ("error" in told) == late
-    assert (armed["p"].on - pulses.on).tolist() == [dark * plan.roi[3]] and armed["p"].lines == pulses.lines + dark * plan.roi[3]
+    assert "error" not in told  # which would end the recording
+    if recording:
+        begun = (2 + (dark if late else 0) + layers - 1) // layers
+        assert saved == list(range(wanted)) and armed["p"] is pulses and "problem" not in told
+        assert shown[0] == (begun * layers, begun * layers) and told["light"] == {"run": 1, "unit": 0, "dark": begun}
+    else:
+        assert shown == [(i, i + dark) for i in range(5) if i not in lost] and ("problem" in told) == late
+        assert (armed["p"].on - pulses.on).tolist() == [dark * plan.roi[3]] and armed["p"].lines == pulses.lines + dark * plan.roi[3]
 
 
 def test_reference_counts_the_lost_frames_of_its_layer(tmp_path):
@@ -208,13 +252,13 @@ def test_slow_disk_loses_nothing_and_the_screen_waits(tmp_path, monkeypatch):
 
     def slow(self, frame):
         gc_on.append(gc.isenabled())
-        time.sleep(0.006)
+        time.sleep(0.01)
         write(self, frame)
     monkeypatch.setattr(worker.BinWriter, "write", slow)
     monkeypatch.setattr(worker, "_high_priority", lambda: None)
     cfg, w = make(tmp_path), [0.0] * len(WORLD)
     cfg["simulation"]["noise"] = 1  # the frames are made once more below
-    plan, n = make_plan(cfg), 150  # they come in 0.75 s, writing takes 1.8 s
+    plan, n = make_plan(cfg), 150  # they come in 0.75 s, writing takes 3 s
     commands, status, steps = queue.Queue(), queue.Queue(), queue.Queue()
     part = {"index": 0, "frames": n, "lost_file": str(tmp_path / "lost.txt"), "records": str(tmp_path), "mean_of": (0, n), "bin": [str(tmp_path / f"{c}.bin") for c in "ab"],
             "ini": [{"path": str(tmp_path / f"{c}.ini"), "values": {}, "time_now": False} for c in "ab"], "channels": [0, 1]}
@@ -243,6 +287,35 @@ def test_slow_disk_loses_nothing_and_the_screen_waits(tmp_path, monkeypatch):
     assert not any(gc_on) and gc.isenabled()
 
 
+def test_a_value_that_the_card_refuses_does_not_end_a_recording(tmp_path, monkeypatch):
+    def refuse(self, samples):
+        if self.n_read:
+            raise ValueError("The line offset has to leave the first pixel in its line.")
+    monkeypatch.setattr(worker, "_high_priority", lambda: None)
+    monkeypatch.setattr(SimulatedDigitizer, "n_read", 0, raising=False)
+    monkeypatch.setattr(SimulatedDigitizer, "set_line_offset", refuse)
+    cfg, w = make(tmp_path), [0.0] * len(WORLD)
+    plan, n = make_plan(cfg), 60
+    commands, status, steps = queue.Queue(), queue.Queue(), queue.Queue()
+    commands.put(("start", {"run": 1, "plan": plan, "rounds": n, "segment": {"number": 0, "rounds": n, "skip": 0, "not_before": 0},
+                            "part": {"index": 0, "frames": n, "lost_file": str(tmp_path / "lost.txt"), "records": str(tmp_path), "mean_of": (0, n), "bin": [str(tmp_path / "a.bin")],
+                                     "ini": [{"path": str(tmp_path / "a.ini"), "values": {}, "time_now": False}], "channels": [0]}}))
+    read = SimulatedDigitizer.read
+
+    def read_then_change(self, *a):
+        got = read(self, *a)
+        if got is not None:
+            self.n_read = 1
+            if got[0] in (10, n - 1):
+                commands.put(("line_offset", 1000) if got[0] == 10 else ("quit",))
+        return got
+    monkeypatch.setattr(SimulatedDigitizer, "read", read_then_change)
+    worker.scan_worker(cfg, commands, status, steps, [], 0, w)
+    told = [(kind, data) for _, kind, data in status.queue]
+    assert dict(told)["run_done"]["saved"] == n == BinReader(tmp_path / "a.bin").total
+    assert not [d for kind, d in told if kind == "error"] and any("line offset" in d and "goes on" in d for kind, d in told if kind == "note")
+
+
 def test_the_loop_does_not_wait_for_the_screen(tmp_path):
     plan = make_plan(make(tmp_path))
     d = worker.Display(plan, [])
@@ -252,9 +325,34 @@ def test_the_loop_does_not_wait_for_the_screen(tmp_path):
     for i in range(300):
         d.offer(i, frame, 0)
     assert time.perf_counter() - start < 0.1 and len(d._todo) <= d.ROOM + 1
-    d.offer(300, frame, 20)  # frames wait: pause, then half the rate
+    d.offer(300, frame, 0, round(0.6 * plan.frame_rate_hz))  # frames wait: pause, then half the rate
     assert d.paused and d.share == 0.5
     d.close()
+
+
+def test_the_screen_pauses_only_while_frames_really_wait(tmp_path, monkeypatch):
+    plan, now, told = make_plan(make(tmp_path)), [100.0], []
+    monkeypatch.setattr(worker.time, "perf_counter", lambda: now[0])
+    d = worker.Display(plan, [], was_paused=told.append)
+    late = round(0.6 * plan.frame_rate_hz)
+
+    def offer(unwritten, after=0.0):
+        now[0] += after
+        d._todo.clear()
+        d.offer(0, None, 0, unwritten)
+        return len(d._todo) == 1
+    assert offer(round(0.2 * plan.frame_rate_hz)) and not d.paused  # a hiccup of the disk
+    assert not offer(late) and d.paused and not offer(0, 0.4) and offer(0, 0.2) and not d.paused
+    assert told[0]["unwritten"] == late and told[0]["seconds"] == pytest.approx(0.6)
+    assert not offer(late, 1) and not offer(0, 0.9) and offer(0, 0.2)  # again so soon: twice as long
+    for _ in range(5):
+        offer(late, 1)
+        offer(0, 6)
+    assert d._hold_s == d.LONGEST_HOLD_S and d.slowed == len(told) == 7
+    assert not offer(late, 60) and offer(0, 0.6)  # a long time later: short again
+    offer(late, 1)
+    d.close()
+    assert len(told) == 9  # also the one that lasts until the end
 
 
 # ---------------------------------------------------------------------- devices
@@ -405,6 +503,7 @@ class Port:
     def close(self): ...
 
 
+@pytest.mark.usefixtures("first_checks_done")
 def test_rotation_stage_ends_a_move_before_the_next(tmp_path, monkeypatch):
     import serial
     busy = [0]

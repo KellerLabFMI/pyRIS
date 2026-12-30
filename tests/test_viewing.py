@@ -3,7 +3,6 @@
 import copy
 
 import pytest
-import yaml
 
 from pyris.engine import profiles, users, viewing
 from pyris.engine.config import DEFAULTS
@@ -24,7 +23,7 @@ def program(tmp_path):
 
 def test_every_setup_has_the_sections(program):
     wide, two = program(), program(base=TWOPHOTON)
-    assert all(wide[k] == two[k] == TWOPHOTON[k] and wide[k] is not TWOPHOTON[k] for k in viewing.SECTIONS)
+    assert all(wide[k] == two[k] == viewing.USUAL[k] and wide[k] is not viewing.USUAL[k] for k in viewing.SECTIONS)
     viewing.keep(wide)
     assert not viewing.file_of(wide).exists()  # nothing was chosen
 
@@ -58,35 +57,6 @@ def test_two_programs_that_are_open_at_the_same_time(program):
     viewing.keep(c)
     viewing.keep(a)
     assert [v[:4] for v in a["stack3d"]["um_by_zoom"]] == [v[:4] for v in program()["stack3d"]["um_by_zoom"]] == [[1.0, 1.0, 750, 400]]
-
-
-def test_what_was_kept_before_is_taken_over(program, tmp_path):
-    """From the program without a setup, and the sizes of a pixel from profiles. Other values of a profile are old defaults."""
-    old = tmp_path / "users" / "Anna" / "rig4-2p" / "Standard.yaml"
-    old.parent.mkdir(parents=True)
-    old.write_text(yaml.safe_dump({"saved": "2026-12-25 10:00:00", "config": {"stack3d": {"spine_peak": 0.8, "um_by_zoom": [[1.0, 1.0, 750, 400, 0.1, 0.1]]}}}))
-    (tmp_path / "viewer").mkdir()
-    kept = tmp_path / "viewer" / "Anna.yaml"
-    kept.write_text(yaml.safe_dump({"folder": "x", "stack3d": {"solid": True, "um_by_zoom": [[*ZOOM, 0.24, 0.57]], "um_per_px": [0.24, 0.57]}}))
-    a = program(base=TWOPHOTON)
-    s = a["stack3d"]
-    assert s["solid"] and s["spine_peak"] == TWOPHOTON["stack3d"]["spine_peak"] and len(s["um_by_zoom"]) == 2 and s["um_per_px"] == [0.24, 0.57]
-    viewing.keep(a)
-    kept.unlink()
-    assert program()["stack3d"] == s
-
-
-def test_sizes_of_this_computer_are_added_to_a_file_from_the_nas(program, tmp_path):
-    a = program()
-    a["cells"]["likely"] = 0.7
-    viewing.keep(a)
-    (tmp_path / "viewer").mkdir()
-    (tmp_path / "viewer" / "Anna.yaml").write_text(yaml.safe_dump({"stack3d": {"um_by_zoom": [[*ZOOM, 0.24, 0.57]], "um_per_px": [0.24, 0.57]}}))
-    b = program()
-    assert b["stack3d"]["um_by_zoom"] == [[*ZOOM, 0.24, 0.57]] and b["cells"]["likely"] == 0.7
-    viewing.keep(b)
-    (tmp_path / "viewer" / "Anna.yaml").unlink()
-    assert program()["stack3d"]["um_per_px"] == [0.24, 0.57]
 
 
 @pytest.mark.parametrize("text", ["stack3d: [\n", "stack3d: 3\ncells: {likely: much}\ndisplay: 4\n", "- 1\n"])

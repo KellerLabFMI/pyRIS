@@ -42,8 +42,10 @@ OVER = 0.5  # of their colour have dendrites and spines over the images in the h
 COLUMNS = {"No.": "number", "z (µm)": "z_um", "y (µm)": "y_um", "x (µm)": "x_um", "Length (µm)": "length_um", "Volume (µm³)": "volume_um3",
            "Probability": "probability", "Dendrite": "dendrite"}
 SHORT_Z = "Control the z-spread"
-SHORT_Z_TIP = (f"The microscope blurs about ten times more in z than in the plane, so everything looks stretched along z. Ticked: z is drawn at {100 * render.Z_DRAWN:.3g} % of "
-               "its length, so that dendrites look round. Only the picture changes")
+SHORT_Z_TIP = (f"Only for viewing: z is drawn at {100 * render.Z_DRAWN:.3g} % of its length, so that dendrites look round. The data really have a larger spread in z, "
+               "from the blur of the microscope, and are not changed")
+LOOK_TIP = "Turns the stack to this side. Only the view changes"
+STOP_TIP = "Stops this calculation. The recording is not changed"
 # rotations of (x, y, z): the depth goes down on the screen in the two from the edge
 SEEN = {"Look from above": render.turned(0, 0), "Look from the front": render.turned(0, -90),
         "Look from the side": np.array([[0, 1, 0], [0, 0, 1], [1, 0, 0]], float)}
@@ -114,6 +116,7 @@ class _Painter:
                     if picture is not None:
                         with self._lock:
                             self._got = (picture, *want, self.scene)
+                self.error = ""
             except Exception as error:  # a file that another start has just replaced
                 self.error = str(error)
             self.since = None
@@ -446,6 +449,7 @@ class StackWindow(QtWidgets.QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])
         self.status, self.working = theme.Status(), theme.Working()
+        self.working.stop_btn.setToolTip(STOP_TIP)
         self.working.stopped.connect(self.job_stop)
         lay.addLayout(self.working.beside(self.status))
         rows = Borders(UP, "rows")
@@ -504,8 +508,8 @@ class StackWindow(QtWidgets.QWidget):
         self.as_images, self.as_model = QtWidgets.QRadioButton("Images"), QtWidgets.QRadioButton("Model")
         (self.as_model if self.cfg["solid"] else self.as_images).setChecked(True)
         self.as_images.setToolTip("The images themselves in 3D, with what was found over them")
-        self.as_model.setToolTip("What was found, as solid shapes above a flat grey picture of the images. Everything lies at its real depth and is as thick in z as it is "
-                                 "wide, because its thickness in z cannot be seen: the focus is longer")
+        self.as_model.setToolTip("What was found, as solid shapes at their real depths. They are drawn as thick in z as they are wide, because the blur hides "
+                                 "their thickness in z")
         ways = QtWidgets.QButtonGroup(p)
         for w in (self.as_images, self.as_model):
             ways.addButton(w)
@@ -520,7 +524,8 @@ class StackWindow(QtWidgets.QWidget):
         ways.addButton(self.everything)
         ways.addButton(self.only)
         self.everything.setChecked(True)
-        self.only.setToolTip("One or as many as you like. Only these are sharpened and searched for spines, which is much quicker, and nothing in front hides them")
+        self.everything.setToolTip("The whole stack, or the whole chosen region")
+        self.only.setToolTip("Click the dendrites that you want. Only these are sharpened and searched for spines, which is much quicker")
         for w in (self.everything, self.only):
             row.addWidget(w)
         row.addStretch(1)
@@ -559,6 +564,8 @@ class StackWindow(QtWidgets.QWidget):
         p = theme.Panel("Images")
         form = theme.body_layout(p, QtWidgets.QFormLayout)
         self.channel, self.stack, self.region = (QtWidgets.QComboBox() for _ in range(3))
+        self.channel.setToolTip("The channel that is shown and searched for dendrites and spines")
+        self.stack.setToolTip("Which z series of this recording, if it holds several")
         self.region.setToolTip("A small region is quicker and is shown finer. Draw an ROI in the data viewer to get it in this list; its surrounding "
                                "rectangle is used.")
         self.channel.currentIndexChanged.connect(self._channel_chosen)
@@ -585,15 +592,15 @@ class StackWindow(QtWidgets.QWidget):
         self.depths_line = self._tick_box("Move the depths into line", "depths_in_line",
                                           "Takes out what the check of the z series has found: jumps in x and y from one depth to the next")
         self.even_shift = self._tick_box("Also an even shift", "even_shift",
-                                         "The image can move a little to one side with every step in z, if the axis of the stage is not exactly that of the "
-                                         "light. This takes it out, if all parts of the field show it. If most dendrites run obliquely the same way, untick it: "
-                                         "they would be made upright")
+                                         "Takes out a small shift to one side with every step in z, from a tilted stage. "
+                                         "Untick it if most dendrites run obliquely the same way: they would be made upright")
         self.depths_line.toggled.connect(self.even_shift.setEnabled)
         self.even_shift.setEnabled(self.depths_line.isChecked())
         form.addRow(self.frames_line)
         form.addRow(self.depths_line)
         form.addRow(self.even_shift)
         self.show_btn = QtWidgets.QPushButton("Show in 3D")
+        self.show_btn.setToolTip("Prepares the images with these choices and shows them. The recording is not changed")
         self.show_btn.clicked.connect(lambda: self._start(False))
         form.addRow(self.show_btn)
         self.checked = theme.Status()  # what the check has found
@@ -605,8 +612,8 @@ class StackWindow(QtWidgets.QWidget):
         p = theme.Panel("Sharpen with the PSF")
         form = theme.body_layout(p, QtWidgets.QFormLayout)
         self.psf = QtWidgets.QComboBox()
-        self.psf.setToolTip("Deconvolution with the point spread function that was measured with beads (page PSF), or with one that is inferred from the finest "
-                            "structures in the images. The recording itself is not changed")
+        self.psf.setToolTip("Takes blur out, with the point spread function measured with beads (page PSF) or one inferred from the finest structures. "
+                            "The recording is not changed")
         self.psf.activated.connect(lambda _k: self.cfg.__setitem__("sharpen", self.psf.currentData() is not None))
         self.psf.currentIndexChanged.connect(self._psf_chosen)
         form.addRow("PSF", self.psf)
@@ -626,13 +633,14 @@ class StackWindow(QtWidgets.QWidget):
         p = theme.Panel("Dendrites and spines")
         form = theme.body_layout(p, QtWidgets.QFormLayout)
         self.network = theme.PathEdit(self.cfg["network"])
+        self.network.explain("File of the network that finds dendrites and spines")
         self.network.textChanged.connect(lambda t: self.cfg.__setitem__("network", t.strip()))
         self.network.editingFinished.connect(self._network_chosen)
         form.addRow("Network", theme.folder_row(self.network, self._choose_network))
         self.network.browse.setToolTip("Choose the network. tools/deepd3/export_model.py makes the file from a network of DeepD3 (.h5)")
         self.network.browse.setAccessibleName("Choose the network")
-        self.network_um = [self._spin(0, 10, 4, 0.01, " µm", "The images are brought to pixels of this size for the network. It comes with the file if it was entered "
-                                      "there. As recorded: the network gets the images as they are, as calliope gives them to DeepD3.", "as recorded")
+        self.network_um = [self._spin(0, 10, 4, 0.01, " µm", "The network gets the images in pixels of this size, usually told by its file. "
+                                      "As recorded: it gets them as they are", "as recorded")
                            for _ in "xy"]
         for w, v in zip(self.network_um, self.cfg["network_um"]):
             w.setValue(float(v))
@@ -655,6 +663,7 @@ class StackWindow(QtWidgets.QWidget):
         self.auto.toggled.connect(self._auto_changed)
         form.addRow(self.auto)
         self.find_btn = QtWidgets.QPushButton("Find dendrites and spines")
+        self.find_btn.setToolTip("The network looks for dendrites and spines in these images and lists them in the table")
         self.find_btn.clicked.connect(lambda: self._start(True))
         form.addRow(self.find_btn)
         self.numbers = theme.label("", "numbers", wrap=True)  # of the dendrites
@@ -668,8 +677,11 @@ class StackWindow(QtWidgets.QWidget):
         rows.setSpacing(SIZE["gap"])
         row.setSpacing(SIZE["gap"])
         self.show_parts = {}
-        for key, words in (("volume", "Images"), ("dendrites", "Dendrites"), ("spines", "Spines")):
+        for key, words, tip in (("volume", "Images", "Shows or hides the images themselves"),
+                                ("dendrites", "Dendrites", "Shows or hides the dendrites that were found"),
+                                ("spines", "Spines", "Shows or hides the spines that were found. The table keeps them")):
             w = self.show_parts[key] = QtWidgets.QCheckBox(words)
+            w.setToolTip(tip)
             w.setChecked(True)
             w.toggled.connect(self._stale_now)
             row.addWidget(w)
@@ -681,10 +693,11 @@ class StackWindow(QtWidgets.QWidget):
         self.from_sides = []
         for words, turn in SEEN.items():
             b = QtWidgets.QPushButton(words)
+            b.setToolTip(LOOK_TIP)
             self.from_sides.append(b)
             b.clicked.connect(lambda _on=False, t=turn: self.view.look(t))
             row.addWidget(b)
-        self.short_z = self._tick_box(SHORT_Z, "short_z", SHORT_Z_TIP + ". Lengths and volumes in the table stay those of the images")
+        self.short_z = self._tick_box(SHORT_Z, "short_z", SHORT_Z_TIP)
         self.short_z.toggled.connect(self._stale_now)
         row.addWidget(self.short_z)
         row.addStretch(1)
@@ -752,7 +765,7 @@ class StackWindow(QtWidgets.QWidget):
                 self._start(False)
 
     def _forget(self):
-        self.whole.close()
+        self.whole.close(self._saving)
         self._forget_one()
         self.everything.setChecked(True)
         self._shown, self._seen, self._chosen, self._note, self._again = None, None, 0, ("", ""), False
@@ -771,7 +784,7 @@ class StackWindow(QtWidgets.QWidget):
         return self.only.isChecked() and not self._alone
 
     def _forget_one(self):
-        self.one.close()
+        self.one.close(self._saving)
         self._alone, self._picked, self._way, self._before, self._follows, self._begun = False, [], {}, [], False, {}
         self._mark()
 
@@ -1210,6 +1223,8 @@ class StackWindow(QtWidgets.QWidget):
             self.status.set("busy", reconstruct.WORDS[job.step])
         elif job.error:
             self.status.set("error", job.error)
+        elif self.painter.error:
+            self.status.set("error", self.painter.error)
         elif self._note[1]:
             self.status.set(*self._note)
         elif self.solid and (since := self.painter.since) is not None and time.monotonic() - since > SOON_S:
@@ -1377,6 +1392,7 @@ class StackWindow(QtWidgets.QWidget):
                 self._note = "ok", f"Saved in {reconstruct.save(folder, to, plan, result, lambda: self.waits() and not self._ends)}"
             except Exception as error:
                 self._note = "error", f"Not saved: {error}"
+                self.engine._msg(f"3D view of {rec.base} not saved: {error}", "ERROR")  # the window may be closed, or show another recording
         self._note = "busy", "Saving"
         self._saving = threading.Thread(target=run, name="save 3D", daemon=True)
         self._saving.start()

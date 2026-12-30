@@ -16,7 +16,6 @@ import time
 
 import numpy as np
 
-from ..compression import _set_low_priority
 from ..shutdown import end_process
 from .device import Painter
 from .noise import DOTS
@@ -27,11 +26,12 @@ SCREENS_S = 1.0  # from one look at the screens of the computer to the next
 TEXT = 8000
 NUMBERS = {"shape": 1, "oriented": 4, "centre": 2, "ring": 2, "turn": 1, "display": 4, "vee": 2, "background": 1, "scene": 1, "blank": 1, "position": 1,
            "tunnel": 4, "grating": 4, "same_over_height": 1, "patch_at": 3, "pose": 2, "course": 4, "patch_wall": 4, "patch_along": 3,  # of the shader: how many numbers each has
+           "flat_screen": 3, "eye": 3, "tangents": 4, "turned": 9, "away": 1, "gamma": 1, "fixation": 4, "sensor": 3, "sensor_on": 1,  # for a person
            "spots": 3 + 3 * DOTS}  # of the sparse noise, for the Painter (noise.packed)
 WHOLE = ("shape", "scene", "same_over_height")
-VIEWS = ("projector", "animal")
-SIZES = {"ring": {"projector": (320, 240), "animal": (600, 180)}, "flat": {"projector": (640, 200), "animal": (480, 200)}}  # width, height
-LOOKS = {"ring": (150, -45, 45), "flat": (120, -50, 50)}  # degrees to each side, lowest, highest direction
+SIZES = {"ring": {"projector": (320, 240), "animal": (600, 180)}, "flat": {"projector": (640, 200), "animal": (480, 200)},
+         "person": {"person": (480, 270)}}  # width, height
+LOOKS = {"ring": (150, -45, 45), "flat": (120, -50, 50), "person": (0, 0, 0)}  # degrees to each side, lowest, highest direction
 
 
 class Values:
@@ -88,6 +88,7 @@ class _Memory:
 
 def run(shape: str, values: Values, memory: _Memory) -> None:
     """The whole life of the process."""
+    from ..compression import _set_low_priority  # only this process needs it, not the window
     _set_low_priority()
     parent = mp.parent_process()
     try:
@@ -100,8 +101,8 @@ def run(shape: str, values: Values, memory: _Memory) -> None:
                     listed = began
                     memory.say("screens", json.dumps(screens()))
                 if painter is not None and (picture := values.get()) is not None:
-                    for i, v in enumerate(VIEWS):
-                        small = painter.copy({**picture, "view": i, "looks": looks}, memory.sizes[v])
+                    for v in memory.sizes:
+                        small = painter.copy({**picture, "view": int(v == "animal"), "looks": looks}, memory.sizes[v])
                         np.frombuffer(memory.pictures[v], np.uint8)[:] = small.ravel()
                     memory.drawn.value += 1
             time.sleep(max(0.005, EVERY_S - (time.perf_counter() - began)))

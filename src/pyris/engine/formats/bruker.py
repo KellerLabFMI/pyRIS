@@ -15,7 +15,7 @@ from collections import OrderedDict
 import numpy as np
 import tifffile
 
-from .. import helpers
+from .. import foreign, helpers
 from .other import File, Part, names_of, rate
 from .signals import Table
 
@@ -130,7 +130,7 @@ class Bruker(File):
 
     def _page(self, where: tuple):
         name, number = where
-        tif = self._open.pop(name, None) or tifffile.TiffFile(self.path.parent / name)
+        tif = self._open.pop(name, None) or tifffile.TiffFile(foreign.beside(self.path, name))
         self._open[name] = tif  # the last one that was used is at the end
         if len(self._open) > OPEN:
             self._open.popitem(last=False)[1].close()
@@ -138,10 +138,12 @@ class Bruker(File):
 
     def plane(self, part, channel, time, depth, y0, y1):
         where = self._where[time, depth].get(self._channels[channel])
-        image = self._page(where).asarray() if where else np.zeros((part.height, part.width), part.dtype)
-        if image.shape != (part.height, part.width):
+        if not where:
+            return np.zeros((part.height, part.width), part.dtype)
+        page = self._page(where)
+        if page.shape != (part.height, part.width):  # before anything is read: a damaged one can ask for all of the memory
             raise ValueError(f"{where[0]} has another size than the images before")
-        return image
+        return page.asarray()
 
     def close(self):
         for tif in self._open.values():
@@ -182,7 +184,7 @@ def signals_of(path, zero: float = 0.0) -> tuple[list, list[str]]:
     for cycle in _read(path)[0]:
         for data, about, (at, exact) in cycle.volts:
             try:
-                names, lines = _table(path.parent / data)
+                names, lines = _table(foreign.beside(path, data))
             except (OSError, ValueError, TypeError) as error:
                 problems.append(f"the voltage recording {data} cannot be read: {error}")
                 continue
@@ -190,7 +192,7 @@ def signals_of(path, zero: float = 0.0) -> tuple[list, list[str]]:
                 found.setdefault(tuple(names[1:]), []).append((exact, about, lines[:, 0] / 1000 + at - zero, lines[:, 1:]))
     out = []
     for names, parts in found.items():
-        units = _units(path.parent / parts[0][1]) if parts[0][1] else {}
+        units = _units(foreign.beside(path, parts[0][1])) if foreign.is_inside(parts[0][1]) else {}
         out.append(Table(path, f"Voltage {len(out) + 1}" if len(found) > 1 else "Voltage", [(n, units.get(n, "V")) for n in names], np.concatenate([p[2] for p in parts]),
                          np.concatenate([p[3] for p in parts]), "Lined up by the start of the scan" if all(p[0] for p in parts) else
                          "Lined up only roughly: by the times that Prairie View has noted, because the scan did not start it", all(p[0] for p in parts)))

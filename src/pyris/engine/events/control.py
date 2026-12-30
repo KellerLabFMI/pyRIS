@@ -21,11 +21,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ... import drivers
+from .. import enforced
 from ..config import save_overrides
 from ..journal import commands
+from ..licks.harpboard import bare
 from ..licks.settings import OUTPUTS
 from ..licks.settings import given as given_by
-from ..licks.valves import split_line
+from ..licks.valves import shares_clock, split_line
 from ..triggers.settings import LINK, SCRIPT, SPEED, TRACE, check_values, complete, how_late, with_unit
 from ..triggers.watch import Watch
 from . import settings as rules
@@ -176,10 +178,11 @@ class BehaviourEvents:
     def _same_line(self, key: str, line: str) -> str:
         """Which other event or output of the training has it."""
         wired = [(k, OUTPUTS[k], o["line"]) for k, o in self.cfg["valves"].items()] + [(k, o["name"], o["line"]) for k, o in self.cfg["own_events"].items() if o]
-        return next((name for k, name, used in wired if k != key and _bare(used) == _bare(line)), "")
+        return next((name for k, name, used in wired if k != key and bare(used) == bare(line)), "")
 
     # ------------------------------------------------------------------ events of the user
     def _keep_own(self, key: str, what: dict | None) -> None:
+        enforced.allow(self.cfg, {"own_events": {**self.cfg["own_events"], key: what}})
         self.cfg["own_events"][key] = what
         save_overrides(self.cfg, {"own_events": copy.deepcopy(self.cfg["own_events"])})
 
@@ -228,9 +231,9 @@ class BehaviourEvents:
         s, wired = self.settings(key), self.wired(key)
         out = rules.problems(self.name(key), wired, s, self.cfg, self._traces_of(s["trigger"]))
         if not self.there:
-            out.append("This setup has no board for valves (Settings, Training).")
+            out.append("This setup has no board with timed outputs (Settings, Training).")
         elif drivers.is_simulated(self.cfg, "valves") and not self.e.simulated:
-            out.append("The board of the valves is only simulated, the recorder's is not (Settings, Training).")
+            out.append("The board with the timed outputs is only simulated, the recorder's is not (Settings, Training).")
         if wired["line"].strip() and not out:
             out += self._clashes(key, wired["line"])
         return out
@@ -241,14 +244,14 @@ class BehaviourEvents:
         stim, training = self.e.stim, self.e.training
         for k in stim.keys():
             for used in stim.lines(k).values():
-                if _bare(used) == _bare(line):
+                if bare(used) == bare(line):
                     out.append(f"{line} is the line of {stim.modules[k].name} (page {stim.modules[k].page}).")
                 elif k in stim.armed and _same_clock(used, line):
                     out.append(f"{stim.modules[k].name} is armed on port0 of the same board, which has one clock for all its lines. Use a counter output, such as Dev1/ctr0.")
         run = training.run
         if run is not None:
             for used in (run.s["outputs"][o]["line"] for o in given_by(run.s)):
-                if _bare(used) == _bare(line) or _same_clock(used, line):
+                if bare(used) == bare(line) or _same_clock(used, line):
                     out.append(f"The training that runs uses {used}.")
         return out
 
@@ -256,7 +259,7 @@ class BehaviourEvents:
         """For the other users of lines: which armed event has this line or its clock, or an empty text."""
         for k in self.armed:
             used = self.wired(k)["line"]
-            if _bare(used) == _bare(line) or _same_clock(used, line):
+            if bare(used) == bare(line) or _same_clock(used, line):
                 return self.name(k)
         return ""
 
@@ -314,6 +317,7 @@ class BehaviourEvents:
     def _connect(self, lines) -> None:
         if self.valves is None:
             self.valves, label, _ = drivers.connect(self.cfg, "valves")
+            self.valves.tell = self.e._msg
             self.e._msg(f"Behaviour events: {label} is connected.")
         self.valves.use(lines)
         if self._thread is None:
@@ -402,7 +406,8 @@ class BehaviourEvents:
         """All inputs, in turn. since: the sample at which the recording began, None: none runs. Never raises."""
         try:
             with self._lock:
-                self._rate, self._seen, self._seen_at = rate, self._pos + len(block), time.perf_counter()
+                first, self._pos = self._pos, self._pos + len(block)  # at once: whatever fails here, the samples are counted
+                self._rate, self._seen, self._seen_at = rate, self._pos, time.perf_counter()
                 if since is not None and since != self._since:
                     self.counts = dict.fromkeys(self.armed, 0)
                 self._since = since
@@ -410,8 +415,7 @@ class BehaviourEvents:
                     if not self._far(key):
                         if w is None:
                             w = self._watches[key] = self._waiting(key, rate)
-                        w.feed(block, self._pos, since)
-                self._pos += len(block)
+                        w.feed(block, first, since)
         except Exception as error:
             threading.Thread(target=self._failed, args=(error,), name="behaviour events failed", daemon=True).start()
 
@@ -480,6 +484,8 @@ class BehaviourEvents:
                 now = self._now()
                 self.journal.given.append(Given(now, key, self.name(key), line, ms, trigger and trigger[1], by, trigger[2] if trigger else 0))
                 self.counts[key] = self.counts.get(key, 0) + 1
+                if self._since is not None:
+                    self.e.outside.given(self.name(key), (now - self._since) / self._rate)
                 if trigger is not None:
                     late = self.e.link.since(trigger[0]) if self._far(key) else (now - trigger[0]) / self._rate
                     self.delays_ms.setdefault(key, deque(maxlen=200)).append(1000 * late)
@@ -514,11 +520,9 @@ class BehaviourEvents:
         return " | ".join(dict.fromkeys(f"{name}: {rule}" for _, _, _, name, rule, _ in held)) or "by hand"
 
 
-def _bare(line: str) -> str:
-    return str(line).strip().strip("/").lower() or "-"
-
-
 def _same_clock(a: str, b: str) -> bool:
-    """Both on port0 of the same board."""
-    a, b = _bare(a), _bare(b)
+    """Both on port0 of the same board, or on another board that opens one line at a time."""
+    if shares_clock(a, b):
+        return True
+    a, b = bare(a), bare(b)
     return "/port0/" in a and "/port0/" in b and a.split("/")[0] == b.split("/")[0]

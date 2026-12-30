@@ -67,6 +67,14 @@ def _keep_awake(on: bool) -> None:
             pass
 
 
+def _short_sleeps(on: bool) -> None:
+    """Windows otherwise wakes a program that waits only every 10 to 16 ms: later than the gap between two files, or than the next report of the ball."""
+    if sys.platform == "win32":
+        import ctypes
+        winmm = ctypes.WinDLL("winmm")
+        (winmm.timeBeginPeriod if on else winmm.timeEndPeriod)(1)
+
+
 def _queue_bytes() -> float:
     """How much may wait in memory for the disk, per camera: 4 GB, but never so much that Windows starts to move memory
     to the disk (up to four cameras can record at once, and Windows itself keeps written files in memory for a while)."""
@@ -125,6 +133,18 @@ class Preview:
             mean, at = float(body[::8, ::8].mean()), int(self.head[6]) / 1e9
             return (seq, mean, at) if int(self.head[0]) == seq else None
 
+    def small(self, n: int, last_seq: int = -1):
+        """(seq, image in which n x n pixels are one, when it came) or None, as mean()."""
+        with self._closing:
+            seq = int(self.head[0]) if self._open else last_seq
+            if seq == last_seq or seq % 2 == 1 or seq == 0:
+                return None
+            h, w = int(self.head[1]), int(self.head[2])
+            body = np.ndarray((h, w), dtype=self.dtype, buffer=self.shm.buf, offset=PREVIEW_HEADER * 8)
+            out = body[:h // n * n, :w // n * n].reshape(h // n, n, w // n, n).mean(axis=(1, 3), dtype=np.float32)
+            at = int(self.head[6]) / 1e9
+            return (seq, out, at) if int(self.head[0]) == seq else None
+
     def close(self, unlink: bool = False):
         try:
             with self._closing:
@@ -145,7 +165,7 @@ class PreviewFeeder:
     The recording comes first: waiting() is the number of frames not yet read from the camera or not
     yet written. Above MAX_WAITING nothing is copied until it has been fine again for HOLD_S, and the
     rate is halved, down to MIN_RATE_HZ. After RECOVER_S without delay it goes up again, step by step.
-    limit() is for the closed loop of the page ePhys: what is not drawn is not copied either.
+    limit() is for the closed loop of the page ephys: what is not drawn is not copied either.
 
     This thread keeps the normal priority of its process: a low-priority thread can be suspended
     while it holds the Python lock, and the camera reader would wait for it.
@@ -167,6 +187,7 @@ class PreviewFeeder:
         self.enabled = enabled
         self.error: str | None = None
         self._most = None  # images per second, see limit()
+        self.planes = None  # (planes of a volume, the one that is shown, from 0)
         self._end = [None] * len(previews)  # the newest frame while none is copied
         self._last = [0.0] * len(previews)
         self._slots = [None] * len(previews)
@@ -180,7 +201,7 @@ class PreviewFeeder:
         self._most, self._end = hz, [None] * len(self.previews)
 
     def offer(self, k: int, frame, counter, frame_no: int) -> None:
-        if not self.enabled:
+        if not self.enabled or self.planes and (frame_no - 1) % self.planes[0] != self.planes[1]:
             return
         now = time.perf_counter()
         if self._most == 0:
@@ -261,6 +282,8 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
             return None
 
     info = open_camera()
+    if cfg.get("storage", {}).get("record_nwb"):
+        import pynwb  # noqa: F401  takes seconds: now, not when a recording starts
     while True:
         try:
             cmd = cmd_q.get(timeout=1)
@@ -277,6 +300,10 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
             if cam is not None and info is not None:
                 cam.cam_cfg.update(cmd[1] or {})
                 send("cooling", cam.cooling() if cmd[1] is None else cam.cool())
+            continue
+        if cmd[0] == "adjust":
+            if cam is not None and info is not None:
+                adjust(cam, cmd[1], send)
             continue
         if cmd[0] == "target_mode":
             if hasattr(cam, "target_mode"):
@@ -321,11 +348,42 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
             send("closed", problem)
 
 
+def adjust(cam, settings, send) -> None:
+    """A value that the camera refuses must not end a recording: it is said, and the old one stays."""
+    try:
+        cam.adjust(settings)
+    except Exception as error:
+        send("note", f"Camera {cam.index}: {error}")
+
+
+class ValueFeed:
+    """What the camera says about each frame, for the window: a few times per second, together."""
+
+    EVERY_S = 0.1
+
+    def __init__(self, send):
+        self.send, self._waiting, self._t = send, [], 0.0
+
+    def add(self, frame_no: int, values: dict) -> None:
+        self._waiting.append((frame_no, values))
+        now = time.perf_counter()
+        if now - self._t > self.EVERY_S:
+            self._t = now
+            self.flush()
+
+    def flush(self) -> None:
+        waiting, self._waiting = self._waiting, []
+        if waiting:
+            self.send("values", waiting)
+
+
 def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, check_counters,
              exposure_queue=None, static_state=None, alone=None, quick=None):
     from .exposure_log import FrameAssigner, first_image
-    from .recorder import Recorder, info_writer
+    from .recorder import InfoWriter, Recorder
 
+    if job.get("adjust"):
+        cam.adjust(job["adjust"])
     camera_timed = job["mode"] == "internal"  # the camera runs at its own rate, and the board follows it
     cam.configure(job["roi"], job["binning"], job["exposure_s"], job["mode"], job.get("camera_fps", job.get("fps", 20.0)))
     record = job.get("record")
@@ -355,7 +413,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
     recorder = None
     if record:  # its threads write the frames and change files; see recorder.py
         recorder = Recorder(record["part"], record["frames_per_file"], max_queue, send,
-                            info_writer(job, cam.frame_shape, bool(job.get("exposure_log"))),
+                            InfoWriter(job, cam.frame_shape, bool(job.get("exposure_log"))),
                             done_marker=bool(record.get("done_marker")))
 
     # exposure log (board.camera_exposure_in wired): frames go to the channel and time of the trigger
@@ -409,14 +467,25 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
                 may_start = True
             elif cmd[0] == "part" and recorder is not None:
                 recorder.add_part(cmd[1])
-            elif cmd[0] == "target_mode" and hasattr(cam, "target_mode"):
-                cam.target_mode = bool(cmd[1])
-            elif cmd[0] == "rois" and tap is not None:
-                tap.set(*cmd[1:])
-            elif cmd[0] == "preview":
-                feeder.enabled = bool(cmd[1])
-            elif cmd[0] == "preview_limit":
-                feeder.limit(cmd[1])
+            else:
+                try:
+                    for_the_screen(*cmd)
+                except Exception as error:  # nothing of this may end a recording
+                    send("note", f"Camera {index}: {error} The images are not affected.")
+
+    def for_the_screen(what, *data):
+        if what == "target_mode" and hasattr(cam, "target_mode"):
+            cam.target_mode = bool(data[0])
+        elif what == "adjust":
+            adjust(cam, data[0], send)
+        elif what == "rois" and tap is not None:
+            tap.set(*data)
+        elif what == "preview":
+            feeder.enabled = bool(data[0])
+        elif what == "preview_limit":
+            feeder.limit(data[0])
+        elif what == "plane":
+            feeder.planes = data[0]
 
     def emit(k, fr, row):
         if k in output_of:
@@ -433,30 +502,31 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
             except queue.Empty:
                 return
 
-    spots = []
+    spots, feed = [], ValueFeed(send)
     background = None
     loop_error = None
     waiting = (lambda: max(recorder.queue.qsize(), cam.backlog())) if record else (lambda: 0)
     feeder = PreviewFeeder(previews, waiting=waiting,
                            max_rate_hz=float(job.get("preview_hz", 30.0)), enabled=bool(job.get("preview", True)))
     feeder.limit(job.get("preview_limit"))
+    feeder.planes = job.get("planes")
     stop_at = None
-    if may_start:
-        cam.start()
-    send("armed", {"frames": n_target, "period_s": cam.period_s if camera_timed else None})
-    if not may_start:  # the board gets ready first: the first exposure must already meet its LED
-        while not (may_start or stop_requested):
-            commands()
-            time.sleep(0.001)
-        if may_start:
-            cam.start()
-        else:
-            stop_at = 0.0  # it never ran: there is nothing to read
-    t0 = time.perf_counter()
     last_status = 0.0
     received = 0
     peak = 0  # most frames waiting since the last progress message
     try:
+        if may_start:
+            cam.start()
+        send("armed", {"frames": n_target, "period_s": cam.period_s if camera_timed else None})
+        if not may_start:  # the board gets ready first: the first exposure must already meet its LED
+            while not (may_start or stop_requested):
+                commands()
+                time.sleep(0.001)
+            if may_start:
+                cam.start()
+            else:
+                stop_at = 0.0  # it never ran: there is nothing to read
+        t0 = time.perf_counter()
         while True:
             if assigner is not None:
                 pull_log()
@@ -467,6 +537,8 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
             if n_target is not None and received >= n_target:
                 break
             commands()  # does not wait
+            for text in cam.news():
+                send("note", f"Camera {index}: {text}")
             if stop_requested:
                 # drain what the driver already has, briefly (at most 2 s, also if triggers go on)
                 if stop_at is None:
@@ -492,11 +564,13 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
             if record:
                 arrival.append(time.perf_counter() - t0)
                 if assigner is not None:
-                    assigner.add_frame(frame, counter, arrival[-1])
+                    assigner.add_frame(frame, counter, arrival[-1], cam.values)
                 else:
                     # blocks only if ~4 GB are waiting; the driver FIFO keeps buffering
                     emit(out_k, frame, {"frame": (received - 1) // n_out, "counter": int(counter),
-                                        "arrival": arrival[-1], "status": "ok", "camera_time": cam.frame_time_s})
+                                        "arrival": arrival[-1], "status": "ok", "camera_time": cam.frame_time_s, "values": cam.values})
+            if cam.values:
+                feed.add(counters[-1] - counters[0] + 1, cam.values)
             if seen_at is not None:
                 static_state[seen_at] = counters[-1] - counters[0] + 1  # with those that were lost on the way
             if tap is not None:
@@ -546,6 +620,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
     result.update(check_counters(counters))
     if tap is not None:
         tap.flush()
+    feed.flush()
     feeder.close()
     result["live_view_slowed"] = feeder.slowed
     if feeder.error:
@@ -622,7 +697,7 @@ def board_worker(cfg, cmd_q, status_q, trigger_queues, static_state, exposure_qu
         send("static", dict(board.static))
 
     def sweep_failed(error):
-        send("error", f"the galvo test ended: {error}. All outputs set by hand are off.")
+        send("error", f"the function generator ended: {error}. All outputs set by hand are off.")
         send("static", dict(board.static))
 
     open_board()

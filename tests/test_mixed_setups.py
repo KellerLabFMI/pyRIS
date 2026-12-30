@@ -1,5 +1,6 @@
 """Several kinds of recording in one setup: chosen in the start window, added to a setup that exists, and only one at a time on a shared optical path."""
 
+import threading
 import time
 from pathlib import Path
 
@@ -77,7 +78,7 @@ def test_widefield_two_photon_and_patch_clamp_in_one_setup(folder, app):  # noqa
     rig = known["rig9-mix"]
     assert list(rig.programs) == ["widefield", "twophoton"] and known["rig9-mix ephys"].is_part
     assert streams.places(load_config(rig.path), "ephys") == {"rig9-mix ephys": "imaging"}
-    assert streams.lock_reasons(load_config(rig.path), "imaging")["ePhys"] == ""
+    assert streams.lock_reasons(load_config(rig.path), "imaging")["Ephys"] == ""
     assert streams.places({**load_config(rig.path), "ephys": {"rig9-mix": None}}, "ephys") == {}  # Settings, Computers: not used
     assert "all devices of this computer together" in (rig.path.parent / "TODO.md").read_text(encoding="utf-8")
     again = RigDialog(path=rig.path)
@@ -235,7 +236,7 @@ def test_both_record_at_once_on_separate_paths_beside_the_patch_clamp(window, ap
     w, wide, two = window("separate", ("ephys", "behaviour", "auxrec", "vrcontrol"))
     assert wide.ephys.names == ["rig9-mix ephys"] and wide.auxrec.name and wide.behaviour.name and not two.ephys.names
     for x in (wide, two):
-        x.engine.session["mouse_id"] = "M1"
+        x.engine.session["subject_id"] = "M1"
     until(app, lambda: len(w._ready_for("rec_btn")) == 2)  # the buttons follow a moment later
     w._press("rec_btn")
     until(app, lambda: wide.engine.state == two.engine.state == "recording")
@@ -252,7 +253,7 @@ def test_both_record_at_once_on_separate_paths_beside_the_patch_clamp(window, ap
 
 def record(app, win, until_known=()):  # noqa: F811
     """One recording of this imaging: its stack ID, and what the pages called theirs meanwhile."""
-    win.engine.session["mouse_id"] = "M1"
+    win.engine.session["subject_id"] = "M1"
     win._record(asked=True)
     until(app, lambda: win.engine.state == "recording")
     first = win.engine.job["parts"][0]
@@ -421,7 +422,7 @@ def test_cameras_of_the_same_kind_need_their_serial_numbers(folder, app, monkeyp
 
 def test_what_only_listens_beside_reads_the_file_of_the_setup():
     assert newrig.placing("widefield", ["behaviour", "behaviour-2", "auxrec", "auxrec-2", "twophoton-2"]) == {
-        "behaviour": ("page", "imaging"), "behaviour-2": ("beside", "separate"), "auxrec": ("page", "imaging"), "auxrec-2": ("beside", "separate"),
+        "behaviour": ("page", "imaging"), "behaviour-2": ("page", "imaging"), "auxrec": ("page", "imaging"), "auxrec-2": ("beside", "separate"),
         "twophoton-2": ("beside", "shared")}
     assert [config.kind_of(n) for n in ("widefield-2", "fiber", "A", "widefield-x", "widefield-")] == ["widefield", "fiber", "", "", ""]
 
@@ -502,6 +503,33 @@ def test_a_listener_knows_the_last_stack_id_when_it_listens(electrophysiology, a
     assert other.engine.current_stack_id() == first.engine.current_stack_id()
 
 
+def test_a_listener_sees_the_start_although_its_first_samples_come_late(electrophysiology, app, monkeypatch):  # noqa: F811
+    from pyris.engine.ephys import core, engine
+    listen, go = core.Core.listen, threading.Event()
+
+    def busy(self, *args):  # its program has told that it listens, and then the computer has something else to do
+        about, tell = listen(self, *args), self.tell
+
+        def told(kind, content=None):
+            tell(kind, content)
+            if kind == "done":
+                self.tell = tell
+                go.wait(30)
+        if not self.here:
+            self.tell = told
+        return about
+    monkeypatch.setattr(core.Core, "listen", busy)
+    monkeypatch.setattr(engine.EphysEngine, "PROCESS", False)
+    w = electrophysiology("ephys", ["electrodes"], {"electrodes": "xdaq-core2"})
+    first, other = w.wins["ephys"], w.wins["electrodes"]
+    first.engine.record()
+    until(app, lambda: first.engine.runs)
+    time.sleep(0.1)  # within this time the listener is told
+    go.set()
+    until(app, lambda: other.engine.current_stack_id())
+    assert other.engine.current_stack_id() == first.engine.current_stack_id()
+
+
 def test_boards_that_wait_for_another_computer_share_its_stack_id(electrophysiology, app):  # noqa: F811
     w = electrophysiology("ephys", ["electrodes"], {"electrodes": "xdaq-core2"})
     first, other = w.wins["ephys"], w.wins["electrodes"]
@@ -511,3 +539,36 @@ def test_boards_that_wait_for_another_computer_share_its_stack_id(electrophysiol
     until(app, lambda: first.engine.state == "live")
     until(app, lambda: first.engine.state == other.engine.state == "recording" and first.engine.current_stack_id(), 60)
     until(app, lambda: other.engine.current_stack_id() == first.engine.current_stack_id())
+
+
+def test_a_recorder_and_a_camera_go_along_with_the_eeg_of_a_person(folder, app, tmp_path):  # noqa: F811
+    from pyris.gui.units_window import window_of
+    d = make({"auxrec": None, "behaviour": None}, main="electrodes")
+    d.next_btn.click()
+    newrig.choose(d.cfgs["electrodes"], "electrodes", "openbci-cyton")
+    d.cfgs["electrodes"]["hardware"].update(person_screen="screen-for-a-person", person_sound="sound-card")
+    for cfg in d.cfgs.values():
+        cfg["save_folder"], cfg["min_free_disk_gb"] = str(tmp_path / "data"), 1
+    d.cfgs["electrodes"]["records_folder"] = str(tmp_path / "data")
+    through(d)
+    files = {load_config(p)["current_stack_id_file"] for p in tmp_path.rglob("rig.yaml")}
+    assert len(files) == 1 and Path(files.pop()).name == "current_stackid.json"  # with real devices they read there what the EEG writes
+    rig = rigs.rigs()["rig9-mix"]
+    w = window_of(rig)(rig, True, "")
+    try:
+        eeg = w.wins["electrodes"].engine
+        until(app, lambda: not eeg.person.starting and all(not x.engine.starting for x in w.wins.values()), 60)
+        until(app, lambda: all(x.engine.state == "live" for x in w.wins.values()), 60)
+        eeg.apply({"person_stimuli": {**eeg.cfg["person_stimuli"], "trials": 4, "trial_s": [0.5, 0.5], "first_after_s": 1.0}})
+        eeg.record()
+        until(app, lambda: all(x.engine.state == "recording" for x in w.wins.values()))
+        until(app, lambda: eeg.recordings and all(x.engine.state == "live" for x in w.wins.values()), 60)
+        assert len(eeg.person.shown) == 4
+        names = lambda: {p.name for p in (tmp_path / "data").rglob("S1-T1*")}  # noqa: E731
+        until(app, lambda: {"S1-T1_EEG.dat", "S1-T1.lvd", "S1-T1_eye.avi"} <= names())
+    finally:
+        w.timer.stop()
+        for x in w.wins.values():
+            x.timer.stop()
+            x.engine.shutdown()
+        w.deleteLater()

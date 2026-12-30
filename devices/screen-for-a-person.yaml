@@ -1,0 +1,13 @@
+name: Screen or projector for a participant
+what: "Shows pictures to the participant whose EEG is recorded, on a screen of this computer"
+kind: person_screen
+driver: screen
+automatic: false
+details:
+  Connection: "a second output of the graphics card, not a copy of the first one"
+  Sizes: "in degrees, from the measured width, height and viewing distance"
+limits:
+  - "A picture comes later than pyRIS can know, by some 10 to 50 ms, and the lower part of the screen after the upper one. Record a light sensor at the screen."
+  - "It keeps the resolution and rate that the system has set. Switch off all that the screen does to improve pictures."
+  - "The luminance is right only with the gamma of this screen."
+source: https://doi.org/10.7717/peerj.9414

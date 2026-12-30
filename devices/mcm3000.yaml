@@ -1,0 +1,15 @@
+name: Thorlabs MCM3000
+what: "Three-axis controller of Thorlabs' Cerna microscopes and focus modules, on a COM port"
+kind: stage
+driver: mcm3000
+automatic: false
+settings:
+  stage:
+    name: MCM3000
+    baud: 460800
+details:
+  Connection: "COM port"
+  Axes: "three"
+limits:
+  - "No program can tell which axis moves the image where: enter motor, direction and travel of each. An axis without them is not moved."
+  - "Check the direction of z with small moves, without a sample."

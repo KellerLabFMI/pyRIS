@@ -12,6 +12,7 @@ image goes on. Behind another page it only saves what was answered.
 
 from __future__ import annotations
 
+import html
 import time
 
 import pyqtgraph as pg
@@ -20,6 +21,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from labstyle import SIZE, icon, set_kind
 
 from ...engine import users
+from ...engine.quests import files, own, template
 from ...engine.quests import play as p
 from ...engine.quests.desk import RESTS, ROUND, Desk
 from ...engine.quests.files import NO, UNSURE, YES, name_in_vr, person_name
@@ -28,6 +30,7 @@ from .. import tables, theme
 from ..behaviour.marks import words_of
 from ..detach import on_screen
 from .board import ASK, Board
+from .choices import Choices
 from .confetti import Confetti
 from .keyboard import BACK, SPACE
 from .keys import ArrowKeys
@@ -49,6 +52,17 @@ LOW = 800  # pixels: in a page that is not as high, the gaps and the words take 
 NEW_S = 20.0  # so long somebody new to a quest sees what the keys do, and how large the shapes are
 HELD_S = 0.35  # a key that is down for longer is held
 NOTE_S = 0.4  # without an image, until the page says why: the next one is mostly there at once
+MOVE, TURN, LARGER = 1 / 400, 0.5, 1.01  # a template with one press of a key: of the width of the image; degrees; times
+TAKE_BACK = "The image before this one, to answer it again (Backspace)"
+
+
+def title_of(game: str, quests: dict) -> str:
+    """quests: those that the lab has described itself (engine/quests/own.py)."""
+    return GAMES.get(game) or (quests[game].title if game in quests else game)
+
+
+def about_of(game: str, quests: dict) -> str:
+    return ABOUT.get(game) or (quests[game].about if game in quests else "")
 
 
 class _Time(pg.AxisItem):
@@ -122,6 +136,10 @@ class Options(QtWidgets.QFrame):
         lay.addWidget(self.shares, 1)
         self.network = theme.label("", wrap=True)
         lay.addWidget(self.network)
+        self.change_btn = QtWidgets.QPushButton("Change this quest")
+        self.change_btn.setIcon(theme.own_icon("pencil-simple"))
+        self.change_btn.setToolTip("Its question, answers and images. The answers so far are kept")
+        lay.addWidget(self.change_btn, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
 
     @property
     def own_folder(self) -> str:
@@ -168,7 +186,17 @@ class Tools(QtWidgets.QStackedWidget):
         self.remove_btn = self._button("trash", "Remove")
         self.close_btn = theme.icon_button("x", "Close: only yes, no and cannot tell (A)", lambda: self.open(False), own=False)
         self.close_btn.setFixedWidth(TOOL)
-        for buttons in ((self.open_btn,), (self.draw_btn, self.shrink_btn, self.enlarge_btn, self.reset_btn, self.remove_btn, self.close_btn)):
+        self.turn_left_btn, self.turn_right_btn = self._button("rotate-left", "Turn left"), self._button("rotate-right", "Turn right")
+        self.turn_left_btn.setToolTip("Turn it to the left (E, or Shift and the wheel)")
+        self.turn_right_btn.setToolTip("Turn it to the right (R, or Shift and the wheel)")
+        self.smaller_btn, self.larger_btn = self._button("minus", "Smaller"), self._button("plus", "Larger")
+        self.smaller_btn.setToolTip("Make it smaller (C, minus, or the wheel)")
+        self.larger_btn.setToolTip("Make it larger (V, plus, or the wheel)")
+        self.mirror_btn, self.put_back_btn = self._button("flip-horizontal", "Mirror"), self._button("put-back", "Reset")
+        self.mirror_btn.setToolTip("Mirror it, left to right: for an image that a camera has seen in a mirror (X)")
+        self.put_back_btn.setToolTip("Reset: where it was at first (Z)")
+        for buttons in ((self.open_btn,), (self.draw_btn, self.shrink_btn, self.enlarge_btn, self.reset_btn, self.remove_btn, self.close_btn),
+                        (self.turn_left_btn, self.turn_right_btn, self.smaller_btn, self.larger_btn, self.mirror_btn, self.put_back_btn)):
             page = QtWidgets.QWidget()
             row = QtWidgets.QHBoxLayout(page)
             row.setContentsMargins(0, 0, 0, 0)
@@ -178,6 +206,7 @@ class Tools(QtWidgets.QStackedWidget):
                 row.addWidget(b)
             row.addStretch(1)
             self.addWidget(page)
+        self.suit("spines")
 
     @staticmethod
     def _button(icon: str, name: str) -> QtWidgets.QPushButton:
@@ -199,12 +228,18 @@ class Tools(QtWidgets.QStackedWidget):
 
     def suit(self, game: str) -> None:
         """What this game needs. Body parts: nothing, a click puts them right anyway."""
-        self.setVisible(game != "pose")
-        cells = game == "cells"
+        outlines, place = files.like(game) in ("spines", "cells"), files.like(game) == "place"
+        if place or self.currentIndex() == 2:
+            self.setCurrentIndex(2 if place else 0)
+        outlines |= place
+        if not outlines or self.parentWidget() is not None:  # without a parent it would be on the screen as a window
+            self.setVisible(outlines)
+        cells = files.like(game) == "cells"
+        one = "object" if cells and game != "cells" else "cell" if cells else "spine"
         more = ", or the wheel" if cells else ""  # there it shows the other depths
         self.shrink_btn.setToolTip(f"Shrink the outline by a pixel (C, minus{more})")
-        self.enlarge_btn.setToolTip(f"Enlarge the outline by a pixel, but not over another {'cell' if cells else 'spine'} (V, plus{more})")
-        self.remove_btn.setToolTip(f"Remove it: this is no {'cell' if cells else 'spine'} (X)")
+        self.enlarge_btn.setToolTip(f"Enlarge the outline by a pixel, but not over another {one} (V, plus{more})")
+        self.remove_btn.setToolTip(f"Remove it: this is no {one} (X)")
         self.open_btn.setToolTip("Put outlines right as well: draw, move, shrink, enlarge, remove (A)")
 
     def allow(self, can_change: bool, can_reset: bool) -> None:
@@ -233,6 +268,11 @@ class QuestsPage(QtWidgets.QWidget):
         self._guide_s = 0.0  # so long the keys and the sizes stay for somebody new
         self.options = Options(self, user)
         self.options.changed.connect(self._use)
+        self.options.change_btn.clicked.connect(self._change_quest)
+        self._before: p.Play | None = None  # choice: the image that was answered last
+        self._laid: dict = {}  # place: {(quest, setup): (size of the image, where the template lay on the last one)}
+        self._then = None  # that was shown when somebody went back to it
+        self._shelved = -1  # which quests the start shows
         self.header = self._build_header()
         self.bar = QtWidgets.QProgressBar()
         self.bar.setRange(0, 100 * ROUND)
@@ -249,10 +289,12 @@ class QuestsPage(QtWidgets.QWidget):
         self.vr = InVr(self)
         self.board.switches.to_headset.connect(self._headset)
         self.board.dragged.connect(lambda lines, pixels, number: self._put_right(lambda play: play.shift(lines, pixels, number)))
+        self.board.laid.connect(self._lay)
         self.board.resized.connect(lambda steps: self._put_right(lambda play: play.resize(steps)))
         self.note = self._build_note()
         self.start = Start(GAMES, ABOUT)
         self.start.chosen.connect(self.choose)
+        self.start.wanted.connect(self._new_quest)
         for w in (self.header, self.bar, self.board, self.note, self.vr.panel, self.start):
             w.setParent(self)
         self.confetti = Confetti(self)
@@ -322,6 +364,11 @@ class QuestsPage(QtWidgets.QWidget):
         self.tools.enlarge_btn.clicked.connect(lambda: self._put_right(lambda play: play.resize(1)))
         self.tools.reset_btn.clicked.connect(lambda: self._put_right(p.Play.as_proposed))
         self.tools.remove_btn.clicked.connect(lambda: self._put_right(p.Play.remove))
+        for b, do in ((self.tools.turn_left_btn, lambda at: template.turned(at, -TURN)), (self.tools.turn_right_btn, lambda at: template.turned(at, TURN)),
+                      (self.tools.smaller_btn, lambda at: template.turned(at, 0, 1 / LARGER)), (self.tools.larger_btn, lambda at: template.turned(at, 0, LARGER)),
+                      (self.tools.mirror_btn, template.mirrored)):
+            b.clicked.connect(lambda _on=False, b=b, do=do: self._lay_by(do, "" if b is self.tools.mirror_btn else b.accessibleName()))
+        self.tools.put_back_btn.clicked.connect(self._lay_back)
         self._below = below
         self.answers = ArrowKeys()
         self.answers.said.connect(self.say)
@@ -331,7 +378,9 @@ class QuestsPage(QtWidgets.QWidget):
         self.shapes.said.connect(self.say)
         self.either = QtWidgets.QStackedWidget()  # as high as the higher one: the pictures above keep their size when the shape is asked for
         self.either.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed)
-        for part in (usual, self.shapes):
+        self.choices = Choices()
+        self.choices.chosen.connect(self.pick)
+        for part in (usual, self.shapes, self.choices):
             self.either.addWidget(part)
         lay.addWidget(self.either)
         lay.addSpacing(SIZE["gap"])
@@ -386,7 +435,7 @@ class QuestsPage(QtWidgets.QWidget):
         self.best = theme.label("", wrap=True)
         g.body.addWidget(self.best)
         self.again_btn = QtWidgets.QPushButton("Play another round")
-        self.again_btn.setToolTip("Key: Enter")
+        self.again_btn.setToolTip("The next images of the same quest. Key: Enter")
         self.again_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
         self.again_btn.clicked.connect(self.another_round)
         g.body.addWidget(self.again_btn)
@@ -398,12 +447,14 @@ class QuestsPage(QtWidgets.QWidget):
         for keys, do in (((Key.Key_Return, Key.Key_Enter), lambda: self.another_round() if self.over else self._pressed(YES)),
                          ((Key.Key_Right,), lambda: self._pressed(YES)), ((Key.Key_Left,), lambda: self._pressed(NO)),
                          ((Key.Key_Down,), lambda: self._pressed(UNSURE)), ((Key.Key_Backspace,), self.back), ((Key.Key_Space, Key.Key_S), self.skip),
-                         ((Key.Key_H,), self.hide_btn.toggle), ((Key.Key_3, Key.Key_N), self.board.turn_view), ((Key.Key_A,), lambda: self.game != "pose" and self.tools.open(not self.tools.is_open)),
-                         *((keys, lambda b=b: b.isVisible() and b.click()) for keys, b in (
-                             ((Key.Key_C, Key.Key_Minus), self.tools.shrink_btn), ((Key.Key_V, Key.Key_Plus), self.tools.enlarge_btn),
-                             ((Key.Key_B,), self.tools.draw_btn), ((Key.Key_Z,), self.tools.reset_btn), ((Key.Key_X,), self.tools.remove_btn))),
+                         ((Key.Key_H,), self.hide_btn.toggle), ((Key.Key_N,), self.board.turn_view),
+                         *(((Key[f"Key_{k}"],), lambda k=k: self._digit(k)) for k in range(1, own.MOST_CHOICES + 1)),
+                         ((Key.Key_A,), lambda: files.like(self.game) in ("spines", "cells") and self.tools.open(not self.tools.is_open)),
+                         *((keys, lambda some=some: [b.click() for b in some if b.isVisible()]) for keys, *some in (
+                             ((Key.Key_C, Key.Key_Minus), self.tools.shrink_btn, self.tools.smaller_btn), ((Key.Key_V, Key.Key_Plus), self.tools.enlarge_btn, self.tools.larger_btn),
+                             ((Key.Key_B,), self.tools.draw_btn), ((Key.Key_Z,), self.tools.reset_btn, self.tools.put_back_btn), ((Key.Key_X,), self.tools.remove_btn, self.tools.mirror_btn))),
                          ((Key.Key_D,), lambda: self._pressed(UNSURE)), ((Key.Key_F,), self._none), ((Key.Key_T,), self._hide_key),
-                         *(((QtCore.Qt.Modifier.SHIFT | key,), lambda by=by: self._put_right(lambda play: play.shift(*by, go_on=True)))
+                         *(((QtCore.Qt.Modifier.SHIFT | key,), lambda by=by: self._shift(*by))
                            for key, by in ((Key.Key_Up, (-1, 0)), (Key.Key_Down, (1, 0)), (Key.Key_Left, (0, -1)), (Key.Key_Right, (0, 1)))),
                          *(((Key[f"Key_{shape.key}"],), lambda k=k: self._letter(k)) for k, shape in enumerate(SPINE_SHAPES)),
                          ((Key.Key_Escape,), self._stop_drawing), ((Key.Key_PageUp,), lambda: self.board.turn_depth(-1)),
@@ -453,7 +504,48 @@ class QuestsPage(QtWidgets.QWidget):
         self.confetti.setGeometry(self.rect())
 
     # ------------------------------------------------------------------ which game, whose images
+    @property
+    def quests(self) -> dict:
+        """Those that the lab has described itself."""
+        return self.desk.shelf.quests
+
+    @property
+    def one(self) -> str:
+        """What is marked in this game."""
+        return ONE.get(self.game) or ("point" if files.like(self.game) == "pose" else self.quests[self.game].object if self.game in self.quests else "object")
+
+    def _new_quest(self) -> None:
+        self._describe(None)
+
+    def _change_quest(self) -> None:
+        self.options.hide()
+        if self.game in self.quests:
+            self._describe(self.quests[self.game])
+
+    def _describe(self, quest) -> None:
+        from .own_dialog import OwnDialog
+        box = OwnDialog(self, self.desk.shelf, quest)
+        box.exec()
+        saved = box.saved
+        box.deleteLater()
+        self._show_quests()
+        if quest is not None and saved is not None:
+            self._put_back()  # its question may be another one now
+            self.choose(saved.game)
+
+    def _show_quests(self) -> None:
+        """At the start: as they were found the last time."""
+        shelf, resting = self.desk.shelf, self.desk.rests()
+        now = shelf.times, resting, shelf.busy and not shelf.times
+        if now != self._shelved:
+            self._shelved = now
+            self.start.show_own({g: (q.title, q.about) for g, q in shelf.quests.items()}, shelf.wrong, "No folder for Quests is entered" if shelf.folder is None else RESTS if resting else "")
+            self._place()
+
     def choose(self, game: str) -> None:
+        if game not in GAMES and game in self.quests and not self.desk.rests():
+            from .own_dialog import code_may_run
+            code_may_run(self, self.quests[game])
         self.at_start = False
         if game != self.game or self.over:  # otherwise the round goes on, with the same image
             self._put_back()
@@ -474,7 +566,7 @@ class QuestsPage(QtWidgets.QWidget):
             self.vr.end()
         self._use()
         if not on and self.play is not None:
-            self.board.set_play(self.play)
+            self.board.set_play(self.play, self._rois)
         self._show()
 
     def go_to_start(self) -> None:
@@ -484,7 +576,11 @@ class QuestsPage(QtWidgets.QWidget):
         self.desk.pause()
         self.start.say_begun(self.game, f"Goes on with image {self.done + 1} of {ROUND}" if (self.done or self.play is not None) and not self.over else "")
         self._stop_drawing()
-        self.start.buttons[self.game].setFocus()
+        self._focus_start()
+        self.desk.shelf.look()
+
+    def _focus_start(self) -> None:
+        self.start.buttons.get(self.game, self.start.buttons["spines"]).setFocus()
 
     def _use(self) -> None:
         if self.at_start:
@@ -505,7 +601,11 @@ class QuestsPage(QtWidgets.QWidget):
         super().showEvent(ev)
         self._use()
         self.timer.start()
-        (self.start.buttons[self.game] if self.at_start else self).setFocus()
+        if self.at_start:
+            self.desk.shelf.look()
+            self._focus_start()
+        else:
+            self.setFocus()
 
     def hideEvent(self, ev) -> None:
         super().hideEvent(ev)
@@ -529,10 +629,26 @@ class QuestsPage(QtWidgets.QWidget):
     def _set_play(self, play: p.Play | None) -> None:
         self.play = play
         self._without = time.monotonic()
-        self.board.set_play(None if self.vr.on else play)
+        self.board.set_play(None if self.vr.on else play, self._rois)
+
+    @property
+    def _rois(self) -> template.Template | None:
+        """place: what is placed. None: this computer does not have it."""
+        return self.quests[self.game].rois if self.game in self.quests else None
+
+    def _first_place(self, q) -> tuple:
+        """place: where the template lies at first: as on the image before this one of the same setup, which is mostly near."""
+        size, placed = self._laid.get((q.game, q.setup), ((), ()))
+        if size == q.image.shape[1:]:
+            return placed
+        return self._rois.start(*q.image.shape[1:], q.um[1]) if self._rois is not None else ()
 
     def _put_back(self) -> None:
         """The image that is shown was not finished."""
+        self._before = None
+        if self._then is not None:
+            self.desk.leave(self._then)
+            self._then = None
         if self.play is not None:
             self.desk.leave(self.play.q)
             self._set_play(None)
@@ -556,28 +672,59 @@ class QuestsPage(QtWidgets.QWidget):
             self._rest(rests)
         if self.vr.on:
             self.vr.follow()
+        if self.at_start:
+            self._show_quests()
         if rests or self.at_start:
             return
         self._guide()
         if self.play is None and not self.over:
-            q = self.desk.next()
+            q, self._then = self._then or self.desk.next(), None
             if q is not None and q.game == self.game:
                 self.hide_btn.setChecked(False)
-                self._set_play(p.Play(q, self.desk.needless(q), ask_shape=True))
+                self._set_play(p.Play(q, self.desk.needless(q), ask_shape=True, first=self._first_place(q) if q.like == "place" else ()))
                 self._show()
                 return
         self._show_state()
 
     def say(self, answer: int, shape: int = UNSURE) -> None:
-        if self.play is not None:
+        if self.play is not None and not (self.play.place and answer == YES and self._rois is None):
             if self.play.stage == p.MISSING and shape != UNSURE:
                 self.play.name_shape(shape)  # of the spine that was clicked last
             else:
                 self.play.say(answer, shape)
             self._went_on()
 
+    def pick(self, answer: str) -> None:
+        """choice: one of the answers, or none ("")."""
+        if self.play is not None and self.play.choice:
+            self.play.choose(answer)
+            self._went_on()
+
+    def _answers(self) -> tuple:
+        """choice: those of this image."""
+        q = self.play.q
+        return q.choices or (self.quests[q.game].choices if q.game in self.quests else ())
+
+    @property
+    def _proposed(self) -> str:
+        """choice: what the network says, if it is still one of the answers."""
+        return self.play.q.proposed if self.play.q.proposed in self._answers() else ""
+
+    def _digit(self, k: int) -> None:
+        if self.play is not None and self.play.choice:
+            if k <= len(names := self._answers()):
+                self.choices.press(names[k - 1])
+                self.pick(names[k - 1])
+        elif k == 3:
+            self.board.turn_view()
+
     def _pressed(self, answer: int, shape: int = UNSURE) -> None:
         """On the keyboard: the key on the screen shows that it was taken."""
+        if self.play is not None and self.play.choice:
+            if answer == UNSURE or answer == YES and self._proposed:
+                self.choices.press(self._proposed if answer == YES else "")
+                self.pick(self._proposed if answer == YES else "")
+            return
         if self.asks_shape:
             self.shapes.press(answer, shape)
         else:
@@ -585,10 +732,14 @@ class QuestsPage(QtWidgets.QWidget):
         self.say(answer, shape)
 
     def _letter(self, shape: int) -> None:
-        """Q, W, E, R: the shape of a spine. Q is a yes in the other quests, too."""
+        """Q, W, E, R: the shape of a spine. Q is a yes in the other quests, too, and in place of the others a template is turned."""
         if self.asks_shape:
             if self.play.stage == p.MARK or self.play.corrected >= 0:
                 self._pressed(YES, shape)
+        elif shape >= 2 and self.play is not None and self.play.place:  # E, R
+            (self.tools.turn_left_btn, self.tools.turn_right_btn)[shape - 2].click()
+        elif shape == 1 and self.play is not None and self.play.place:  # W
+            self.board.vessels.toggle()
         elif shape == 0 and self.play is not None and self.play.stage != p.MISSING:
             self._pressed(YES)
 
@@ -616,6 +767,19 @@ class QuestsPage(QtWidgets.QWidget):
     def back(self) -> None:
         if self.play is not None and self.play.back():
             self._went_on()
+        elif self._goes_back:  # one answer ends an image, so there is no other way to put it right
+            self._then, before, self._before = self.play.q, self._before, None
+            answer = before.answer("")
+            for k in self.counted:
+                self.counted[k] -= int((answer.said == k).sum())
+            self.done -= 1
+            before.back()
+            self._set_play(before)
+            self._show()
+
+    @property
+    def _goes_back(self) -> bool:
+        return self.play is not None and self.play.one and self._before is not None and self.done > 0
 
     def skip(self) -> None:
         """It may come again, but not at once."""
@@ -670,12 +834,25 @@ class QuestsPage(QtWidgets.QWidget):
             self.shortcuts[{BACK: Key.Key_Backspace, SPACE: Key.Key_Space}.get(key) or Key[f"Key_{key}"]].activated.emit()
 
     def _open_options(self) -> None:
+        self.options.change_btn.setVisible(self.game in self.quests and not self.desk.rests())
+        self.options.of_all.setText("As the quest says" if self.game in self.quests else "All setups of the lab, in turn")
         self.options.shares.setVisible(bool(self.desk.shares()))
         self.options.open_below(self.options_btn)
 
     def _name_keys(self) -> None:
         """What the keys do now, for the picture of the keyboard. The same keys do the same in each quest."""
         play, tools = self.play, self.tools.is_open
+        if play.choice:
+            proposed = self._proposed
+            names = {BACK: "Take back" if self._goes_back else "", SPACE: "skip image", "D": "Can't tell", "Q": proposed, **{str(k): name for k, name in enumerate(self._answers()[:5], 1)}}
+            self.board.keyboard.set_names({key: name for key, name in names.items() if name})
+            return
+        if play.place:
+            names = {BACK: "Take back" if play.can_go_back or self._goes_back else "", SPACE: "skip image", "T": "Show it" if self.hide_btn.isChecked() else "Hide it", "D": "Can't tell", "W": "Vessels"}
+            if self._rois is not None:
+                names.update(Q="Fits", E="Turn left", R="Turn right", Z="Reset", X="Mirror", C="Smaller", V="Larger")
+            self.board.keyboard.set_names({key: name for key, name in names.items() if name})
+            return
         spines, missing = play.q.game == "spines", play.stage == p.MISSING
         *_words, no, unsure, yes = self._question()
         names = {BACK: "Take back" if play.can_go_back else "", SPACE: "skip image", "T": "Show marks" if self.hide_btn.isChecked() else "Hide marks",
@@ -697,6 +874,28 @@ class QuestsPage(QtWidgets.QWidget):
     def _put_right(self, do) -> None:
         if self.play is not None and self.tools.is_open and not self.resting:
             do(self.play)
+            self._went_on()
+
+    def _shift(self, lines: int, pixels: int) -> None:
+        if self.play is not None and self.play.place:
+            step = MOVE * self.play.q.image.shape[2]
+            self._lay_by(lambda at: template.moved(at, pixels * step, lines * step), "move")
+        else:
+            self._put_right(lambda play: play.shift(lines, pixels, go_on=True))
+
+    def _lay_by(self, do, again: str) -> None:
+        """do: gives the new place of the template from the one it has."""
+        if self.play is not None and self.play.placed:
+            self._lay(do(self.play.placed), again)
+
+    def _lay(self, placed, again: str = "") -> None:
+        if self.play is not None and self.play.place and self._rois is not None and not self.resting:
+            self.play.lay(placed, again)
+            self._went_on()
+
+    def _lay_back(self) -> None:
+        if self.play is not None and self.play.place and not self.resting:
+            self.play.as_proposed()
             self._went_on()
 
     def _tools_opened(self, on: bool) -> None:
@@ -727,8 +926,11 @@ class QuestsPage(QtWidgets.QWidget):
             for k in self.counted:
                 self.counted[k] += int((answer.said == k).sum())
             self.counted[YES] += len(answer.added)
+            if len(answer.placed):
+                self._laid[self.play.q.game, self.play.q.setup] = self.play.q.image.shape[1:], tuple(answer.placed.tolist())
             self.done += 1
             self.over = self.done >= ROUND
+            self._before = self.play if self.play.one and not self.over else None
             if self.over and self.vr.on:  # nobody is at the screen to begin another one
                 self._new_round()
             self._set_play(None)
@@ -743,8 +945,18 @@ class QuestsPage(QtWidgets.QWidget):
     def _question(self) -> tuple[str, str, str, str, str]:
         """(question, what helps to answer it, and what the three arrow keys say: left, down, right)"""
         play, q = self.play, self.play.q
-        if q.game != "pose":
-            one, cells, tools = ONE[q.game], q.game == "cells", self.tools.is_open
+        title, *more = self._said_by_the_lab()
+        if play.choice:
+            helps = f"The network proposes: {self._proposed}." if self._proposed else ""
+            return title or "What is it?", " ".join(filter(None, (*more, helps))), "", "Cannot tell", ""
+        if play.place:
+            if self._rois is None:
+                return title or "Where does the template lie?", "This computer does not have the template of the quest: its answers were given elsewhere.", "", "Cannot tell", ""
+            helps = "Drag it to its place. A drag at a corner turns it and changes its size. So does the wheel, with and without Shift."
+            return title or "Does the template lie right?", " ".join(filter(None, (*more, "The network has placed it." if len(q.placed) else "", helps))), "", "Cannot tell", "It fits"
+        if not play.pose:
+            one, cells, tools = self.one, q.like == "cells", self.tools.is_open
+            many = f"{'an' if one[:1].lower() in tuple('aeiou') else 'a'} {one}"
             if play.stage == p.MARK:
                 sides = self.board.turn is not None
                 on_it = q.game == "spines" and q.upright[list(play.asked)].any()  # no network has found it
@@ -758,14 +970,16 @@ class QuestsPage(QtWidgets.QWidget):
                          "It is between the four lines. Turn it to see whether it stands out. A swelling without a dendrite is not a spine." if self.board.in_3d else
                          "It is between the four lines. One that points straight up stands out from the side. A swelling without a dendrite is not a spine." if sides else
                          "It is between the four lines. A swelling of a thin process without a dendrite is not a spine.")
-                title = "Is this a spine that points straight up or down?" if on_it else f"Is this a {one}?"
-                return title, DRAWING if self.board.drawing else helps, f"Not a {one}", "Cannot tell", one.capitalize()
+                title = "Is this a spine that points straight up or down?" if on_it else title or f"Is this {many}?"
+                if any(more) and not tools:
+                    helps = more[0]
+                return title, (DRAWING if one == "cell" else DRAWING.replace("the cell", "it")) if self.board.drawing else helps, f"Not {many}", "Cannot tell", one.capitalize()
             more = " or only a dashed one" if (q.marks > len(q.places)).any() else ""  # those were not asked about
-            helps = (f"Click each cell that has no outline{more}." if cells else
+            helps = (f"Click each {one} that has no outline{more}." if cells else
                      "Click a spine without a mark, then choose its shape. Wheel: other depths.")
             if tools:
                 helps += " One that has an outline can be put right or removed after a click on it."
-            return f"Is a {one} missing?", DRAWING if self.board.drawing else helps, "", "Not sure", "No"
+            return f"Is {many} missing?", DRAWING if self.board.drawing else helps, "", "Not sure", "No"
         if play.pupil:
             more = max(0, p.EDGE - len(play.edge))
             if play.stage == p.MARK:
@@ -774,11 +988,18 @@ class QuestsPage(QtWidgets.QWidget):
                 "", "Cannot be seen", "Yes, here"
         part = q.parts[play.at]
         name, at = f"the {words_of(part)}", WHERE.get(part, "its middle")
-        side = " Left and right are those of the mouse." if part.startswith(("left_", "right_")) else ""
+        if q.own:
+            at = "it"
+        side = f" {more[0]}" if any(more) else "" if q.own else " Left and right are those of the mouse." if part.startswith(("left_", "right_")) else ""
         many = part.endswith("s")  # whiskers
         if play.stage == p.MARK:
             return f"{'Are these' if many else 'Is this'} {name}?", f"If not, click {at}.{side}", "No", "Cannot be seen", "Yes"
         return f"Where {'are' if many else 'is'} {name}?", f"Click {at}, in one of the pictures.{side}", "", "Cannot be seen", ""
+
+    def _said_by_the_lab(self) -> tuple[str, str]:
+        """(question, what helps), if the lab has worded them. That of an image itself comes first."""
+        quest = self.quests.get(self.play.q.game)
+        return self.play.q.title or (quest.question if quest else ""), quest.help if quest else ""
 
     def _show(self) -> None:
         play = self.play
@@ -787,16 +1008,16 @@ class QuestsPage(QtWidgets.QWidget):
             w.setVisible(not self.at_start)
         for shortcut in self.shortcuts.values():
             shortcut.setEnabled(not self.at_start and not self.vr.on)  # at the start the keys choose a button
-        self.name.setText(f"<b>{GAMES[self.game]}</b>")
-        self.name.setToolTip(ABOUT[self.game])
+        self.name.setText(f"<b>{html.escape(title_of(self.game, self.quests))}</b>")
+        self.name.setToolTip(about_of(self.game, self.quests))
         self.board.setVisible(play is not None and not self.resting and not self.at_start and not self.vr.on)
         self.vr.panel.setVisible(self.vr.on and not self.at_start)
         if not self.over or self.resting:
             self.confetti.stop()
         if play is not None:
             title, helps, *answers = self._question()
-            self.title.setText(f"<b>{title}</b>")
-            asked = play.stage == p.MARK and not play.pose and len(play.asks) > 1
+            self.title.setText(f"<b>{html.escape(title)}</b>")
+            asked = play.stage == p.MARK and not play.pose and not play.one and len(play.asks) > 1
             at_end = play.stage == p.MISSING and self.asks_shape
             new = play.corrected if at_end else -1
             shape = play.shape_of(new)
@@ -808,10 +1029,16 @@ class QuestsPage(QtWidgets.QWidget):
             self.title.setToolTip(helps)  # in a low window there is no room for it
             self._suit(play.q.game)
             self._name_keys()
-            self.either.setCurrentIndex(int(self.asks_shape))
+            if play.choice:
+                self.choices.ask(self._answers(), self._proposed)
+                self.choices.help.setText(helps)
+            self.either.setCurrentIndex(2 if play.choice else int(self.asks_shape))
+            self.back_btn.setToolTip(TAKE_BACK if play.one and not play.can_go_back else "What you did last in this image (Backspace)")
+            self.hide_btn.setVisible(not play.choice)
             self.tools.allow(play.corrected >= 0, 0 <= play.corrected < len(play.said) and play.is_changed(play.corrected))
-            self.back_btn.setEnabled(play.can_go_back)
+            self.back_btn.setEnabled(play.can_go_back or self._goes_back)
             self.answers.set_answers(*answers)
+            self.tools.put_back_btn.setEnabled(play.place and play.placed != play.first)
             self.answers.allow(YES, play.stage != p.CLICK or play.ellipse() is not None)
             self._show_trace()
         done, of = play.progress() if play is not None else (0, 1)
@@ -822,7 +1049,7 @@ class QuestsPage(QtWidgets.QWidget):
 
     def _suit(self, game: str) -> None:
         """Spines have the drawings of the shapes, in place of the arrow keys, and the tools in the last row: there is no room above it."""
-        spines, policy = game == "spines", QtWidgets.QSizePolicy.Policy
+        spines, choice, policy = game == "spines", files.like(game) == "choice", QtWidgets.QSizePolicy.Policy
         self.tools.suit(game)
         if game == self._suits:
             return
@@ -832,7 +1059,8 @@ class QuestsPage(QtWidgets.QWidget):
             self._last_row.insertWidget(1, self.tools)
         else:
             self._below.insertWidget(1, self.tools)
-        self.tools.setVisible(game != "pose")
+        self.tools.setVisible(files.like(game) in ("spines", "cells", "place"))
+        self.choices.setSizePolicy(policy.Preferred, policy.Preferred if choice else policy.Ignored)
         self.shapes.setSizePolicy(policy.Preferred, policy.Preferred if spines else policy.Ignored)  # as high as this one in the game of the spines only
         self.board.ask_width = WIDE if spines else ASK
         self.board.lay_out()
@@ -870,16 +1098,17 @@ class QuestsPage(QtWidgets.QWidget):
         on = not self.at_start and not self.vr.on and (self.resting or self.play is None and (self.over or time.monotonic() - self._without > NOTE_S))
         if on:
             over = self.over and not self.resting
-            self.note_title.setText("Round finished" if over else GAMES[self.game])
+            self.note_title.setText("Round finished" if over else title_of(self.game, self.quests))
             self.why.setVisible(not over)
             self.why.set(kind if kind != "ok" else "idle", words if kind != "ok" or self.desk.open_for_me() else
                          "You have answered all images. New ones come with the next recordings, or choose a folder of your own.")
             for w in (self.result, self.best, self.again_btn):
                 w.setVisible(over)
-            one = ONE[self.game]
+            one, kind = self.one, files.like(self.game)
             yes, no, unsure = self.counted.values()
-            self.result.setText(f"You found {yes} {one}{'s' * (yes != 1)} in {self.done} images. "
-                                + (f"{unsure} could not be seen." if self.game == "pose" else f"{no} mark{'s were' if no != 1 else ' was'} wrong, {unsure} not clear."))
+            self.result.setText(f"You answered {self.done} images, {unsure} of them with Cannot tell." if kind in ("choice", "place") else
+                                f"You found {yes} {one}{'s' * (yes != 1)} in {self.done} images. "
+                                + (f"{unsure} could not be seen." if kind == "pose" else f"{no} mark{'s were' if no != 1 else ' was'} wrong, {unsure} not clear."))
             self.best.setText(self._how_far())
         if on != self.note.isVisibleTo(self) or on and before != (self.why.text(), self.note_title.text()):
             self.note.setVisible(on)

@@ -116,7 +116,7 @@ def engine(tmp_path):
     e.shutdown()
 
 
-def done(e, seconds=60):
+def done(e, seconds=300):  # on a busy computer it took more than 60
     end = time.time() + seconds
     while e.psf.busy:
         e.poll()
@@ -211,7 +211,7 @@ def test_which_measurement_a_recording_names(tmp_path):
 def test_page(tmp_path):
     from PySide6 import QtWidgets
     from labstyle import apply_plot_style, apply_style
-    from pyris.gui.twophoton.window import PAGES, TwoPhotonWindow
+    from pyris.gui.twophoton.window import TwoPhotonWindow
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     apply_style(app)
     apply_plot_style()

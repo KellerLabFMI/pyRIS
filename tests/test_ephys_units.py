@@ -101,7 +101,8 @@ def test_the_numbers_of_a_recording_are_in_a_file(make, tmp_path, again):  # noq
         assert int(u["spikes"]) == len(mine)
         assert float(u["peak"]) == pytest.approx(np.mean([float(r["value"]) for r in mine]), rel=1e-3)
         assert 0.5 < len(mine) / float(u["rate_hz"]) / e.recordings[0]["seconds"] < 1.5
-        assert u["trough_to_peak_ms"] == "" or 0.2 < float(u["trough_to_peak_ms"]) < 1.1
+        # The clear units have 0.3 to 0.5 ms. The weakest cell is far from these electrodes: of only a few spikes it had up to 1.3 ms, in 11 of 3100 simulated recordings
+        assert u["trough_to_peak_ms"] == "" or 0.2 <= float(u["trough_to_peak_ms"]) <= (0.6 if float(u["peak"]) < -40 else 1.4)
 
 
 def test_without_units_there_is_no_file(make, tmp_path):  # noqa: F811

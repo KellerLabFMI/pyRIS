@@ -1,0 +1,11 @@
+name: "Exposure of a behaviour camera"
+what: "Exposure (strobe) output of a behaviour camera, for the true time of each of its images. Not sampled slower than 5 times per exposure"
+kind: signal
+module: Behaviour
+entry:
+  channels:
+    name: "BehCamExp"
+    input: ''
+    values: "[0 5]"
+    key: "[off, on]"
+    description: "Output of a behaviour camera that is high while an image is exposed"

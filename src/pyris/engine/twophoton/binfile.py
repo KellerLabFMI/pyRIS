@@ -19,32 +19,45 @@ from pathlib import Path
 
 import numpy as np
 
-from .scan import RESONANT
+from ..growing import GrowingFile, NewText
+from .scan import MEMS, RESONANT
 
 HEADER = struct.Struct("<hh")
 
 
 class BinWriter:
-    """Every frame is written whole, so the file can be read when a recording ends early. Never writes over a file."""
+    """Every frame is written whole, so the file can be read when a recording ends early. Never writes over a file. A write that failed
+    (OSError) counts as not done: the same frame can be given again."""
+
+    can_go_on = True  # for growing.Insist
 
     def __init__(self, path, shape: tuple[int, int]):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.shape, self.frames = tuple(shape), 0
-        self._f = open(self.path, "xb", buffering=0)
-        self._f.write(HEADER.pack(*self.shape))
+        self._f, self._open = GrowingFile(self.path), True
+        self._head = HEADER.pack(*self.shape)
+        try:
+            self._append()
+        except OSError:  # it goes in front of the first frame
+            pass
+
+    def _append(self, *pieces) -> None:
+        self._f.append(self._head, *pieces)
+        self._head = b""
 
     def write(self, frame: np.ndarray) -> None:
         if frame.dtype != np.int16 or frame.shape != self.shape:
             raise ValueError(f"a frame of {self.shape} int16 pixels is needed, not {frame.shape} {frame.dtype}")
-        data = memoryview(np.ascontiguousarray(frame, dtype="<i2")).cast("B")
-        while data:  # an unbuffered file may take only a part
-            data = data[self._f.write(data):]
+        self._append(np.ascontiguousarray(frame, dtype="<i2"))
         self.frames += 1
 
     def close(self) -> None:
-        if not self._f.closed:
-            self._f.close()
+        if self._open:
+            if self._head:
+                self._append()
+            self._f.close(sync=False)
+            self._open = False
 
 
 class BinReader:
@@ -82,8 +95,8 @@ class BinReader:
         return next(self.rows([i], 0, self.shape[0]))
 
 
-def write_ini(path, values: dict) -> None:
-    """Values that are numbers are written plainly: readini takes them as numbers although they are in quotes."""
+def ini_texts(values: dict) -> dict:
+    """The values of an .ini as it has them, also for a file that has them inside (../nwbmovie.py)."""
     def text(v):
         if isinstance(v, bool):
             return str(int(v))
@@ -92,9 +105,13 @@ def write_ini(path, values: dict) -> None:
         if isinstance(v, float):
             return f"{v:.10g}"
         return str(v).replace('"', "'").replace("\n", " ").replace("=", ":")  # readini divides the line at "="
-    with open(path, "x", encoding="latin-1", errors="replace", newline="\r\n") as f:
-        for k, v in values.items():
-            f.write(f'{k}="{text(v)}"\n')
+    return {k: text(v) for k, v in values.items()}
+
+
+def write_ini(path, values: dict, insist=lambda do: do()) -> None:
+    """Values that are numbers are written plainly: readini takes them as numbers although they are in quotes."""
+    text = "".join(f'{k}="{v}"\n' for k, v in ini_texts(values).items())
+    insist(NewText(path, text, encoding="latin-1", errors="replace", newline="\r\n"))
 
 
 def read_ini(path) -> dict:
@@ -128,15 +145,15 @@ def ini_values(cfg: dict, scan, suffix: str, started: float, extra: dict | None 
         "FPGA.framesperlayer": int(z["frames"]) * scan.layers if stack else 0,
         "FPGA.zstep": float(z["step_um"]) if stack else 0,
         "piezo.nbrlayers": scan.layers,
-        "piezo.amplitude": float(cfg["acquisition"]["piezo_amplitude_v"]) if scan.layers > 1 else 0.0,
+        "piezo.amplitude": float(cfg["acquisition"]["piezo_amplitude_v"]) if scan.depths > 1 else 0.0,
         "piezo.retracesamples": int(cfg["piezo"]["retrace_lines"]),
         "pyris.framerate_hz": round(scan.frame_rate_hz, 6),
         "pyris.framerate_per_layer_hz": round(scan.rate_hz, 6),
         "pyris.resonance_hz": float(cfg["scan"]["resonance_hz"]) if scan.mirrors == RESONANT else 0.0,
-        "pyris.piezo_movement": scan.piezo_movement if scan.layers > 1 else "none",
+        "pyris.piezo_movement": scan.piezo_movement if scan.depths > 1 else "none",
         "pyris.piezo_offset_v": float(cfg["acquisition"]["piezo_offset_v"]),
         "pyris.line_offset": int(cfg["acquisition"]["line_offset"]),
-        "pyris.layer_distance_um": scan.layer_um if scan.layer_um or scan.layers == 1 else "not measured",
+        "pyris.layer_distance_um": scan.layer_um if scan.layer_um or scan.depths == 1 else "not measured",
         "pyris.flyback_lines": scan.flyback_lines,  # first lines of every frame, not part of the image
         # how the images were shown; the pixels in the file are always in the order of the scan
         **{f"pyris.view_only_{k}": int(bool(cfg["display"].get(k))) for k in ("flip_x", "flip_y")},
@@ -167,23 +184,38 @@ def scan_block(cfg: dict, scan, plan, saved, now: dict, um_per_px) -> dict:
         "frame_rate_per_layer_hz": float(scan.rate_hz),
         "line_offset": int(a["line_offset"]),
         "layers": scan.layers,
-        "piezo_movement": scan.piezo_movement if scan.layers > 1 else "none",
+        "piezo_movement": scan.piezo_movement if scan.depths > 1 else "none",
         "layer_piezo_v": [float(v) for v in scan.piezo_v],
-        "layer_distance_um": scan.layer_um if scan.layer_um or scan.layers == 1 else "not measured",
+        "layer_distance_um": scan.layer_um if scan.layer_um or scan.depths == 1 else "not measured",
         "channels": [c["suffix"] for c in cfg["channels"]],
         "saved_channels": list(saved),
         "pmt_gain_percent": [float(v) for v in gains],  # in the order of the channels; z series: at its first depth, like the power
+        **({"pmt_by_hand": [d.get("by_hand") or "not entered" for d in cfg["detectors"]]} if now["detector"] and not gains else {}),  # pyRIS does not set them
         "pmt_on": [bool(v) for v in now["detector"].get("on") or []],
         "wavelength_nm": now["imaging_laser"].get("wavelength_nm", 0),
         "laser_power_percent": float(now["power"].get("percent", 0) if first.power is None else first.power),
         "monitor_flicker": flicker["mode"],
         "monitor_flicker_us": flicker["lit_dark_lit_dark_us"],
     }
-    if (scan.line_average, scan.frame_average) != (1, 1):  # a file that does not say it has nothing averaged
+    details = cfg["storage"]["frame_details"]
+    if (scan.line_average, scan.frame_average) != (1, 1) or details:  # a file that does not say it has nothing averaged
         out.update(line_average=scan.line_average, frame_average=scan.frame_average, scan_rate_hz=float(scan.scan_rate_hz))
+    if scan.lasers > 1:  # frame by frame in turn, so each depth is there twice in `layers`: first with the imaging laser
+        d = cfg["second_laser"]
+        out.update(lasers=scan.lasers, second_laser=d["name"], second_wavelength_nm=float(d["nm"] or 0), second_power_percent=float(now["power"].get("second", 0)),
+                   second_power_mw="not measured" if d["mw_at_full"] is None else round(float(now["power"].get("second", 0)) / 100 * float(d["mw_at_full"]), 3))
+    if cfg["power"]["timed"]:
+        out.update(laser_dark_in_turns=bool(cfg["power"]["dark_return"]))
     if scan.mirrors != RESONANT:  # a file that does not say it is from a resonant and a galvo mirror
-        out.update(mirrors=scan.mirrors, pixel_us=scan.pixel_us, turn_us=scan.turn_px * scan.pixel_us,
-                   mirror_lag_us=float(cfg["scan"]["mirror_lag_us"]))
+        out.update(mirrors=scan.mirrors, pixel_us=scan.pixel_us)
+        out.update({"mems_hz": scan.line_rate_hz / 2, "mems_fill": scan.fill, "mems_phase_us": float(cfg["mems"]["phase_us"])} if scan.mirrors == MEMS else
+                   {"turn_us": (scan.turn_px + 2 * scan.edge_px) * scan.pixel_us, "mirror_lag_us": float(cfg["scan"]["mirror_lag_us"])})
+        if scan.edge_px:  # the mirror slows down there, so the outer pixels had more time than pixel_us
+            out["turn_recorded_us"] = 2 * scan.edge_px * scan.pixel_us
+    elif details:  # the same for all pixels: what differs along a line is the way that the mirror makes meanwhile
+        out["dwell_us"] = int(cfg["digitizer"]["samples_per_pixel"]) / float(cfg["digitizer"]["sample_rate_mhz"])
+    if scan.planes_um:
+        out["lens_planes_um"] = [float(v) for v in scan.planes_um]  # each layer below the focus, which is the z of the stage
     if not plan.uses_z:
         out["duration_s"] = plan.rounds / scan.rate_hz
     else:
@@ -210,9 +242,9 @@ def scan_block(cfg: dict, scan, plan, saved, now: dict, um_per_px) -> dict:
     return {f"pyris.scan.{k}": v for k, v in out.items()}
 
 
-def write_frames_csv(movies, lost: list[int], frames: int, folder) -> None:
+def write_frames_csv(movies, lost: list[int], frames: int, folder, insist=lambda do: do()) -> None:
     """<movie>_frames.csv in folder with every frame of the file. Nothing is written if none was lost."""
     lost = {k for k in lost if k < frames}
     for movie in map(Path, movies) if lost else ():
-        with open(Path(folder) / f"{movie.stem}_frames.csv", "x", encoding="utf-8", newline="") as csv:
-            csv.write("frame,status\n" + "".join(f"{k},{'blank' if k in lost else 'ok'}\n" for k in range(frames)))
+        text = "frame,status\n" + "".join(f"{k},{'blank' if k in lost else 'ok'}\n" for k in range(frames))
+        insist(NewText(Path(folder) / f"{movie.stem}_frames.csv", text, encoding="utf-8", newline=""))

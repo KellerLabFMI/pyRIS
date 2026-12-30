@@ -1,0 +1,32 @@
+# Teledyne Photometrics Prime BSI. Numbers: its data sheet. Its chip name is not known, so it is told by its number of pixels and its time per row.
+name: Photometrics Prime BSI
+what: "Back-illuminated sCMOS camera, 2048 x 2048, 43 Hz, 16 bit"
+kind: camera
+driver: photometrics
+automatic: false
+settings:
+  camera:
+    interface: ''
+  sensor:
+    width: 2048
+    height: 2048
+    pixel_um: 6.5
+    line_time_us: 11.4  # HDR mode
+    bits: 16
+    modes:  # all of its data sheet; the three gains with 11 bit and their electrons per count (3.5, 2.5, 1): the maker's note on the gains of the Prime BSI
+      Readout:
+        "Combined gain, 16 bit": {}
+        "Full well, 11 bit": {bits: 11, gain: full well, line_time_us: 7.7, note: "Full well: 3.5 electrons per count, and a pixel is full with far fewer electrons than with 16 bit."}
+        "Balanced, 11 bit": {bits: 11, gain: balanced, line_time_us: 7.7, note: "Balanced: 2.5 electrons per count, with less noise than Full well."}
+        "Sensitivity, 11 bit": {bits: 11, gain: sensitivity, line_time_us: 7.7, note: "Sensitivity: 1 electron per count, of the three with 11 bit the least noise."}
+        "Correlated multi-sampling, 12 bit": {bits: 12, note: "Correlated multi-sampling: the least noise, and a pixel is full with 1,000 instead of 45,000 electrons."}
+    dual_half_readout: false
+    roi_x_step: 4  # CHECK: the camera may take finer steps
+    roi_y_step: 4
+    roi_symmetric_vertical: false
+    pixel_rate_hz: 0
+    timestamp: none  # the number comes with each frame
+    readout_overlap: false  # CHECK: as with the Prime 95B, where it was measured
+    frame_overhead_us: 100  # CHECK
+details:
+  Software: "PVCAM"

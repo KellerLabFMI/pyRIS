@@ -1,6 +1,8 @@
 """Drivers, device definitions (devices/) and setups (rigs/)."""
 
 import copy
+import sys
+import threading
 import time
 from dataclasses import replace
 
@@ -12,7 +14,7 @@ from pyris.engine import profiles
 from pyris.engine.auxrec.device import AnalogIn
 from pyris.engine.behaviour.device import BehaviourCamera, PulseIn, TriggerIn
 from pyris.engine.camera import Camera
-from pyris.engine.config import DEFAULTS, complete, defaults, installed_cameras, load_config
+from pyris.engine.config import DEFAULTS, complete, defaults, installed_cameras, load_config, shipped
 from pyris.engine.engine import Engine
 from pyris.engine.ephys.device import ElectrodeBoard, LineBoard, PatchBoard
 from pyris.engine.laser import shortest_pulse_us, shutter_ms
@@ -71,8 +73,8 @@ def test_every_driver_and_device_file_can_be_used():
         if d.kind in drivers.ENTRY_KINDS:
             continue  # an entry of a list: test_catalogue.py
         # its settings go into sections that exist; the opto lasers are on both kinds of setups
-        engines = [e for e in ("widefield", "twophoton", "auxrec", "vrcontrol", "vr", "photometry", "ephys", "electrodes", "behaviour")
-                   if all(k == "camera" or k in defaults(e) for k in d.settings)
+        engines = [e for e in ("widefield", "twophoton", "auxrec", "vrcontrol", "vr", "photometry", "ephys", "electrodes", "behaviour", "miniscope")
+                   if (not d.engines or e in d.engines) and all(k == "camera" or k in defaults(e) for k in d.settings)
                    and d.kind in defaults(e)["hardware"]]
         assert engines, d.id
         have = {}
@@ -81,11 +83,12 @@ def test_every_driver_and_device_file_can_be_used():
             drivers.apply(cfg, d.id)
             for section in d.settings:
                 have.setdefault(section, set()).update(
-                    DEFAULTS["cameras"][0] if section == "camera" else defaults(e)[section])
+                    defaults(e)["cameras"][0] if section == "camera" else defaults(e)[section])
         for section, values in d.settings.items():
             assert not set(values) - have[section], d.id
 
 
+@pytest.mark.usefixtures("first_checks_done")
 def test_swapped_device_is_found_with_its_own_settings(lab):
     cfg = cfg_with(laser="auto")
     for there, limit in (("blue", 50.0), ("red", 30.0)):  # never above the setup's own limit of 50 mW
@@ -140,7 +143,7 @@ def test_engine_with_a_missing_laser_still_starts(lab, tmp_path):
 @pytest.mark.parametrize("name", sorted(rigs.rigs()))
 def test_every_setup(name):
     rig = rigs.rigs()[name]
-    assert rig.title and (rig.path.parent / "TODO.md").exists()
+    assert rig.title and shipped(rig.path.parent / "TODO.md").exists()
     cfg = load_config(rig.path)
     if rig.engine not in ("twophoton", "auxrec", "vrcontrol", "vr", "photometry", "ephys", "electrodes", "behaviour"):
         assert cfg["optics_file"] == f"rigs/{name}/optics.yaml"
@@ -335,6 +338,7 @@ class Talks:
         self.open = False
 
 
+@pytest.mark.usefixtures("first_checks_done")
 def test_cobolt_laser(monkeypatch):
     import serial
     state = {"l": "1", "p": "0.0"}
@@ -371,14 +375,14 @@ def test_cobolt_laser(monkeypatch):
 
 def test_chameleon_laser(monkeypatch):
     import serial
-    state = {"nm": "920", "shutter": "0", "tuning": "0"}
+    state = {"nm": "920", "shutter": "0", "tuning": "0", "locked": "1"}
 
     def reply(text):
         if text.startswith("WAVELENGTH="):
             state.update(nm=text[11:], tuning="1")
         if text.startswith("SHUTTER="):
             state["shutter"] = text[8:]
-        answer = {"PRINT WAVELENGTH": state["nm"], "?S": state["shutter"], "?TS": state["tuning"], "?UF": "2100"}.get(text, "")
+        answer = {"?VW": state["nm"], "?S": state["shutter"], "?TS": state["tuning"], "?MDLK": state["locked"], "?UF": "2100"}.get(text, "")
         return f"CHAMELEON> {text} {answer}\r\n"  # with echo and prompt, in case it does not switch them off
     port = Talks(reply)
     monkeypatch.setattr(serial, "Serial", port)
@@ -389,6 +393,10 @@ def test_chameleon_laser(monkeypatch):
     laser.set_shutter(True)
     laser.set_wavelength(1000)
     assert laser.status()["text"] == "Tuning" and laser.status()["shutter"]
+    state["tuning"] = "0"
+    for locked, words in (("0", "Off"), ("2", "Not mode-locked"), ("1", "Ready")):
+        state["locked"] = locked
+        assert (laser.status()["text"], laser.status()["ready"]) == (words, locked == "1")
     with pytest.raises(ValueError):
         laser.set_wavelength(1200)
     laser.close()
@@ -396,3 +404,30 @@ def test_chameleon_laser(monkeypatch):
     state["nm"] = "5"
     with pytest.raises(RuntimeError, match="not a Chameleon"):
         drivers.connect(cfg, "imaging_laser")
+
+
+def test_a_device_opens_while_the_settings_change():
+    """The devices are opened in threads of their own, while the engine still enters settings: the stage of a setup was missing now and then."""
+    cfg = copy.deepcopy(defaults("twophoton"))
+    cfg["hardware"]["stage"] = "simulated"
+    over = threading.Event()
+
+    def enter():
+        k = 0
+        while not over.is_set():
+            k += 1
+            for d in (cfg, cfg["stage"]):
+                d[f"_new {k % 50}"] = k
+                d.pop(f"_new {(k + 25) % 50}", None)
+
+    before = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    thread = threading.Thread(target=enter)
+    thread.start()
+    try:
+        for _ in range(100):
+            drivers.connect(cfg, "stage", world=None)[0].close()
+    finally:
+        over.set()
+        thread.join()
+        sys.setswitchinterval(before)

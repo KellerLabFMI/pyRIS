@@ -1,0 +1,18 @@
+# Main Control Unit of SpikeGadgets with a headstage of Intan chips (HH128, HH256, Modular Stacking Headstage, Sprite32, Griffin, or several at a Headstage
+# Combiner Unit), over Ethernet. With or without an Environmental Control Unit.
+# https://spikegadgets.com/products/main-control-unit/
+name: SpikeGadgets Main Control Unit
+what: Records from up to 1024 electrodes (tetrodes, silicon probes) with a SpikeGadgets headstage, with its digital and analog inputs
+kind: electrodes
+driver: spikegadgets
+automatic: false
+settings: {}
+details:
+  Electrodes: "up to 1024"
+  Rate: "20 or 30 kHz"
+  Connection: "Ethernet, network card of its own"
+limits:
+  - "Close Trodes first: pyRIS talks to the unit itself."
+  - "Sampling rate, band and settling are set in Trodes, not in pyRIS."
+  - "The volts for one step of its analog inputs are not published: until you enter them, they are not recorded."
+source: https://spikegadgets.com/products/main-control-unit/

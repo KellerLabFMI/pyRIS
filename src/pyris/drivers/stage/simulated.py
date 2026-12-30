@@ -2,6 +2,10 @@
 
 import time
 
+import numpy as np
+
+from ...engine.follows import MEASURED
+from ...engine.twophoton import lens
 from ...engine.twophoton.devices import Stage
 
 # number, counts of the encoder and steps of the motor per µm or degree, as in Iris
@@ -11,12 +15,16 @@ START = {"x": 0.0, "y": 0.0, "z_fine": 150.0, "z_coarse": 0.0, "rotation": 0.0}
 
 class SimulatedStage(Stage):
     driver, title, simulated = "simulated", "Simulated stage", True
+    position_is = MEASURED
+    can_be_lens = True
 
     def open(self):
         self._sim_open("stage")
         self.label = "simulated stage"
         self.speed = float(self.cfg["simulation"]["stage_um_per_s"]) * float(self.cfg["simulation"]["speed"])
         self.at = {a: START[a] for a in self.axes}
+        if lens.present(self.cfg):  # in the middle of its reach
+            self.at["z_fine"] = float(np.mean(lens.reach(self.cfg)))
         self.to, self.t = dict(self.at), time.monotonic()
         self._tell(**self.at)
 

@@ -1,8 +1,8 @@
 """First image of a two-photon setup, without the window of pyRIS: scanner, y galvo, shutter, PMTs and the FPGA card together.
 
-    uv run --extra twophoton python tools/image_test.py rig4-2p "C:\\path\\to\\the.lvbitx" --gain 50
+    uv run --extra digitizer-ni-flexrio python tools/image_test.py rig4-2p "C:\\path\\to\\the.lvbitx" --gain 50
 
-    uv run --extra twophoton python tools/image_test.py bitfile-v0\\rig.yaml --gain 50 --dark --raw    (a settings file, with its own bitfile)
+    uv run --extra digitizer-ni-flexrio python tools/image_test.py bitfile-v0\\rig.yaml --gain 50 --dark --raw    (a settings file, with its own bitfile)
 
 For a fluorescent test slide, not for an animal. It neither knows nor sets the power of the laser: set it in Iris to a low value that you
 know, then close Iris (only one program can use the card). The room is dark. The piezo goes to its offset, if the settings name its output; the stage is not touched.
@@ -27,7 +27,7 @@ from pyris import drivers, rigs
 from pyris.drivers.detector.ni_pmt import NiPmt
 from pyris.drivers.digitizer.iris_fpga import IrisFpga
 from pyris.drivers.scanner.ni_resonant import NiResonant
-from pyris.engine.config import REPO_ROOT, load_config
+from pyris.engine.config import REPO_ROOT, load_config, shipped
 from pyris.engine.files import write_png16
 from pyris.engine.twophoton.devices import do_all
 from pyris.engine.twophoton.scan import line_shift, make_plan
@@ -129,7 +129,7 @@ def take(cfg, scanner, card, pmts, gain, frames, say, dark=False):
                 f"scatter over the frames {np.median(out[name + '_sd'][k, plan.flyback_lines:]):.1f}")
     for k, image in enumerate(out["image"]):
         shift, alike = line_shift(image[plan.flyback_lines:], plan.flyback_lines)
-        say(f"Channel {k + 1}: the two scan directions are {shift:.2f} pixels apart (likeness {alike:.2f}; below 0.5 this says nothing)")
+        say(f"Channel {k + 1}: the two scan directions are {shift:.2f} pixels apart (likeness {alike:.2f}; below 0.1 this says nothing)")
     say(f"{'OK' if not reader.lost else 'PROBLEM'}: {reader.lost} frames were lost.")
     return out, raw
 
@@ -147,7 +147,7 @@ def main(args=None) -> int:
     a.add_argument("--folder", type=Path, default=REPO_ROOT / "data" / "image_test")
     a = a.parse_args(args)
     file = Path(a.rig) if a.rig.endswith(".yaml") else rigs.RIG_FOLDER / a.rig / "rig.yaml"
-    if not file.exists():  # load_config would take its default values
+    if not shipped(file).exists():  # load_config would take its default values
         raise SystemExit(f"There is no {file}.")
     cfg, a.rig = load_config(file), file.parent.name
     for kind in ("digitizer", "detector"):

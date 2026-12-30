@@ -1,0 +1,11 @@
+name: "Images of the miniscope"
+what: "Sync Output of the Miniscope DAQ: changes at the end of every image, and begins with the first one of a recording"
+kind: signal
+module: Imaging
+entry:
+  channels:
+    name: "Frame"  # as in the lab's earlier recordings with a miniscope
+    input: ''
+    values: "[0 1]"
+    key: "[low,high]"
+    description: "Sync Output of the Miniscope DAQ, one edge per image"

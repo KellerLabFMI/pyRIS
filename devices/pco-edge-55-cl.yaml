@@ -1,0 +1,44 @@
+# pco.edge 5.5, Camera Link. Values from the user manual, 1.2, 6 and 7.3. Fast scan sends more than 1920 columns only compressed (pco's interface manual, 3.2.5 and 4.1).
+name: pco.edge 5.5 CL
+what: "sCMOS camera, 2560 x 2160, Camera Link: 33 Hz at full frame, up to 1920 columns 100 Hz; rolling shutter, global shutter or global reset"
+kind: camera
+driver: pco
+match: edge  # its name can be another one with each shutter; the size of the sensor tells it from the 4.2. CHECK
+automatic: false
+settings:
+  camera:
+    interface: Camera Link ME4
+  sensor:
+    width: 2560
+    height: 2160
+    pixel_um: 6.5
+    line_time_us: 27.52  # slow scan; the value that the camera reports is used when it fits
+    bits: 16
+    max_exposure_ms: 2000
+    modes:  # all of the user manual, 1.2, 6 and 7
+      Shutter:
+        Rolling, slow scan: {}
+        "Rolling, fast scan, up to 1920 columns": {pixel_rate_hz: 286000000, line_time_us: 9.17, raw_columns: 1920, note: "Fast scan: 100 Hz at all rows, with a little more noise."}
+        "Rolling, fast scan, all columns, compressed": {pixel_rate_hz: 286000000, line_time_us: 9.17, compressed: true, note: "Compressed: with more than 1920 columns the camera sends 12 bits per pixel along a square root. The images are no longer raw data."}
+        Global: {pixel_rate_hz: 286000000, line_time_us: 9.17, shutter: global, min_exposure_rows: 0, readout_overlap: false, max_exposure_ms: 100, note: "Global shutter: all rows expose together, at least as long as the readout, with more noise."}
+        Global reset, slow scan: {shutter: reset, readout_overlap: false, note: "Global reset: all rows start together. Use light only while all of them expose."}
+        "Global reset, fast scan, up to 1920 columns": {pixel_rate_hz: 286000000, line_time_us: 9.17, raw_columns: 1920, shutter: reset, readout_overlap: false, note: "Global reset: all rows start together. Use light only while all of them expose."}
+      Hot pixels:
+        As the camera is set: {}
+        "Off": {hot_pixels: "off"}
+        "On": {hot_pixels: "on", note: "The camera replaces pixels: the images are no longer raw data."}
+    dual_half_readout: true
+    roi_x_step: 160
+    roi_y_step: 2
+    roi_symmetric_vertical: true
+    pixel_rate_hz: 95333333
+    timestamp: binary
+    readout_overlap: true
+    frame_overhead_us: 20
+details:
+  Connection: "Camera Link"
+  Software: "pco.sdk and the runtime of the frame grabber"
+limits:
+  - "More than 1920 columns at full speed come compressed with loss, 12 bits per pixel: not raw data. Without loss they need slow scan, about 33 images per second."
+  - "A change of the shutter starts the camera anew, which takes more than 10 s."
+source: https://www.excelitas.com/file-download/download/public/102439?filename=pco_edge_3_1__4_2__4_2_LT_and_5_5_User_Manual.pdf

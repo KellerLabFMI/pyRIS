@@ -1,0 +1,42 @@
+# pco.edge 5.5 CLHS: Camera Link HS over a fibre optic cable. Values from the user manual, 1.2, 6 and 7.3.
+name: pco.edge 5.5 CLHS
+what: "sCMOS camera, 2560 x 2160, 100 Hz at full frame, Camera Link HS (fibre optic); rolling shutter, global shutter or global reset"
+kind: camera
+driver: pco
+match: edge  # its name can be another one with each shutter; the size of the sensor tells it from the 4.2. CHECK
+automatic: false
+settings:
+  camera:
+    interface: CLHS
+  sensor:
+    width: 2560
+    height: 2160
+    pixel_um: 6.5
+    line_time_us: 26.24  # slow scan; the value that the camera reports is used when it fits
+    bits: 16
+    max_exposure_ms: 2000
+    modes:  # all of the user manual, 1.2, 6 and 7
+      Shutter:
+        Rolling, slow scan: {}
+        Rolling, fast scan: {pixel_rate_hz: 286000000, line_time_us: 9.17, note: "Fast scan: 100 Hz at full frame, with a little more noise."}
+        Global: {pixel_rate_hz: 286000000, line_time_us: 9.17, shutter: global, min_exposure_rows: 0, readout_overlap: false, max_exposure_ms: 100, note: "Global shutter: all rows expose together, at least as long as the readout, with more noise."}
+        Global reset, slow scan: {shutter: reset, readout_overlap: false, note: "Global reset: all rows start together. Use light only while all of them expose."}
+        Global reset, fast scan: {pixel_rate_hz: 286000000, line_time_us: 9.17, shutter: reset, readout_overlap: false, note: "Global reset: all rows start together. Use light only while all of them expose."}
+      Hot pixels:
+        As the camera is set: {}
+        "Off": {hot_pixels: "off"}
+        "On": {hot_pixels: "on", note: "The camera replaces pixels: the images are no longer raw data."}
+    dual_half_readout: true
+    roi_x_step: 16
+    roi_y_step: 2
+    roi_symmetric_vertical: false  # allowed, but a region in the middle of the sensor reads out faster
+    pixel_rate_hz: 100000000
+    timestamp: binary
+    readout_overlap: true
+    frame_overhead_us: 20
+details:
+  Connection: "Camera Link HS, fibre optic cable"
+  Software: "pco.sdk"
+limits:
+  - "A change of the shutter starts the camera anew, which takes more than 10 s."
+source: https://www.excelitas.com/file-download/download/public/102439?filename=pco_edge_3_1__4_2__4_2_LT_and_5_5_User_Manual.pdf

@@ -22,7 +22,9 @@ import time
 from pathlib import Path
 
 from ... import drivers
+from .. import enforced
 from ..config import save_overrides
+from .harpboard import bare
 from .settings import OUTPUTS, SPOUTS, given, joined, output_problem, problems, words
 from .task import Event, Task
 from .valves import is_counter, split_line
@@ -132,9 +134,9 @@ class LickTraining:
 
     def _board_problems(self) -> list[str]:
         if not self.there:
-            return ["This setup has no board for valves (Settings, Training)."]
+            return ["This setup has no board with timed outputs (Settings, Training)."]
         if drivers.is_simulated(self.cfg, "valves") and not self.e.simulated:
-            return ["The board of the valves is only simulated, the recorder's is not (Settings, Training)."]
+            return ["The board with the timed outputs is only simulated, the recorder's is not (Settings, Training)."]
         return []
 
     def _line_problems(self, o: str) -> list[str]:
@@ -143,7 +145,7 @@ class LickTraining:
         out = [f"{OUTPUTS[o]}: {line} is used by {event}, a behaviour event that is armed. Disarm it."] if (event := self.e.events.clash(line)) else []
         for key in stim.keys():
             for used in stim.lines(key).values():
-                if used.strip("/").lower() == line.lower():
+                if bare(used) == bare(line):
                     out.append(f"{OUTPUTS[o]}: {line} is the line of {stim.modules[key].name} on the page {stim.modules[key].page}.")
                 elif key in stim.armed and not is_counter(line) and used.strip("/").lower().startswith(f"{split_line(line)[0].lower()}/port0/"):
                     out.append(f"{OUTPUTS[o]}: {stim.modules[key].name} is armed on port0 of the same board, which has one clock for all its lines. "
@@ -168,11 +170,12 @@ class LickTraining:
         if line:
             split_line(line)
         for other, o in self.cfg["valves"].items():
-            if line and other != output and o["line"].strip("/").lower() == line.strip("/").lower():
+            if line and other != output and bare(o["line"]) == bare(line):
                 raise ValueError(f"{line} is the line of {OUTPUTS[other]}.")
         for own in self.cfg["own_events"].values():
-            if line and own and own["line"].strip("/").lower() == line.strip("/").lower():
+            if line and own and bare(own["line"]) == bare(line):
                 raise ValueError(f"{line} is the line of {own['name']}.")
+        enforced.allow(self.cfg, {"valves": {output: {"line": line}}})
         self.cfg["valves"][output]["line"] = line
         save_overrides(self.cfg, {"valves": copy.deepcopy(self.cfg["valves"])})
         self.e._msg(f"{OUTPUTS[output]}: {f'its line is {line}' if line else 'no line'}.")
@@ -241,11 +244,22 @@ class LickTraining:
             raise ValueError(f"At most {FLUSH_S:g} s.")
         self._by_hand(output, 1000 * seconds, 1, seconds)
 
-    def _by_hand(self, output, ms, times, every_s):
+    def test(self, output: str, ms: float, times: int, every_s: float) -> None:
+        """From the panel Test outputs: openings of this length, whatever is entered for the training."""
+        if self.running:
+            raise RuntimeError("Not while the training runs.")
+        if not every_s * 1000 >= ms:
+            raise ValueError("The time between two openings has to be longer than an opening.")
+        self._by_hand(output, ms, times, every_s, ms)
+
+    def _by_hand(self, output, ms, times, every_s, checked=None):
+        """checked: the length that has to be allowed, if it is not the one of the training."""
         with self._commands:
             if self.by_hand:
                 raise RuntimeError("A valve is being tested already.")
             o = joined(self.cfg)["outputs"][output]
+            if checked is not None:
+                o["ms"] = checked
             if why := output_problem(output, o) or " ".join(self._board_problems() + self._line_problems(output)):
                 raise ValueError(why)
             line = o["line"].strip()
@@ -272,6 +286,7 @@ class LickTraining:
         """Connect the board if that was not done yet; the lines are low."""
         if self.valves is None:
             self.valves, label, _ = drivers.connect(self.cfg, "valves")
+            self.valves.tell = self.e._msg
             self.e._msg(f"Training: {label} is connected.")
         self.valves.use(lines)
         if not self._threads:

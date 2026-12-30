@@ -10,7 +10,7 @@ import threading
 
 from ... import drivers
 from .pattern import Pattern
-from .settings import LIGHT, check, laser_settings
+from .settings import LIGHT, check, laser_cfg
 
 
 class Lights:
@@ -31,10 +31,6 @@ class Lights:
     def ready(self) -> bool:
         return not self.error
 
-    def _laser_cfg(self, light: dict) -> dict:
-        """As the drivers of lasers want it."""
-        return {"laser": laser_settings(light), "hardware": {"laser": light["device"]}, "_simulate": self.simulated}
-
     def open(self) -> str:
         """All of them or none. Everything is dark afterwards."""
         with self._lock:
@@ -45,7 +41,7 @@ class Lights:
                 for light in self.entries():
                     if light["device"]:
                         try:
-                            self.lasers[light["name"]] = drivers.connect(self._laser_cfg(light), "laser")[0]
+                            self.lasers[light["name"]] = drivers.connect(laser_cfg(self.cfg, light), "laser")[0]
                         except Exception as error:
                             raise RuntimeError(f"{light['name']}: {error}") from None
                 self.error = ""
@@ -58,6 +54,11 @@ class Lights:
                 self.error = why
                 raise RuntimeError(why) from None
             return self.label
+
+    @property
+    def late(self) -> list[str]:
+        """Those that can come some seconds after they are switched on."""
+        return [name for name, laser in self.lasers.items() if laser.START_S]
 
     def limit(self, name: str) -> float | None:
         """Highest power of a light, None if its power is set by hand."""

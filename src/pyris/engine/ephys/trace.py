@@ -10,6 +10,7 @@
   Recorder   the auxiliary recorder (.lvd and .ach, see auxrec/lvdfile.py), also of the LabVIEW program AuxRec
   Fibers     the traces of a fiber recording (_aux.h5, see fiber/fiberfile.py)
   Lights     fibre photometry with a detector (_photometry.csv, see photometry/engine.py)
+  Head       head orientation, light and focus of a miniscope (_miniscope.csv, see framevalues.py)
   Camera     body parts, pupil and images of the behaviour camera (see behaviour/film.py)
 
 Times are s from the start trigger of the images, as in their traces. That trigger is recorded by the board, so the beginning is exact to a sample (or to
@@ -26,6 +27,7 @@ piece by piece, first those on the screen, then the others. No file is changed.
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import glob
 import json
@@ -35,11 +37,13 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import formats
+from .. import foreign, formats
 from ..auxrec.lvdfile import HEAD, read_ach, read_head
+from ..endings import raw_beside
 from ..files import record_folder
 from ..stim.rows import Row, source_nm
 from .filters import Filter
+from .oefile import format_of
 
 BIN = 256  # samples
 AT_ONCE = 4_000_000  # bytes that are read before the reader looks whether something else is wanted
@@ -151,6 +155,7 @@ class Board(Source):
         try:
             about = json.loads(path.read_text(encoding="utf-8"))
             stream = about["continuous"][0]
+            self.dtype = format_of(about)
             self.rate, self.count = float(stream["sample_rate"]), int(stream["num_channels"])
             self.channels = [(str(c["channel_name"]), str(c.get("units") or "uV")) for c in stream["channels"]]
             self._lfp = {k for k, c in enumerate(stream["channels"]) if str(c.get("input") or "").lower().endswith("lfp")}  # a band beside the electrode
@@ -159,9 +164,9 @@ class Board(Source):
             raise ValueError(f"{path.name} is not a description of raw data: {type(error).__name__} {error}") from None
         if len(self.channels) != self.count or self.count < 1 or self.rate <= 0:
             raise ValueError(f"{path.name} contradicts itself")
-        self.path = path.with_suffix(".dat")
+        self.path = raw_beside(path)
         self.kind = path.stem.rpartition("_")[2]  # EEG, LFP, patch
-        self.samples = self.path.stat().st_size // (2 * self.count)
+        self.samples = self.path.stat().st_size // (self.dtype.itemsize * self.count)
         trigger = about.get("start_trigger") or {}
         self.own = trigger.get("high_at_sample")
         if "start_trigger_of_images" in about:  # it was started here
@@ -272,10 +277,9 @@ class Fibers(Source):
 
     def __init__(self, h5):
         """OSError or ValueError if it cannot be read."""
-        import h5py
         self.path = Path(h5)
         try:
-            with h5py.File(self.path, "r") as f:
+            with foreign.open_h5(self.path) as f:
                 if "roi_traces" not in f:
                     raise Nothing(f"{self.path.name}: no fibers were marked")
                 traces = f["roi_traces/values"]
@@ -366,8 +370,8 @@ class Lights(Timed):
             raise ValueError(f"{self.path.name} is not a table of pulses: {error}") from None
         if not rows:
             raise Nothing(f"{self.path.name} is empty")
-        lvd = self.path.with_name(self.path.name[:-len(self.ENDING)] + ".lvd")
-        self._recorder = Recorder(lvd) if lvd.exists() else None
+        lvd = _lvd_of(self.path.parent, self.path.name[:-len(self.ENDING)])
+        self._recorder = Recorder(lvd[0]) if lvd else None
         about = self._recorder.about if self._recorder else {}
         lights = list(dict.fromkeys(r[0] for r in rows))
         light = np.array([lights.index(r[0]) for r in rows])
@@ -393,6 +397,19 @@ class Lights(Timed):
     def light(self, channel: int) -> bool:
         return self.channels[channel][1] == "V"  # the others are ΔF/F already
 
+    def of_light(self, name: str) -> dict:
+        """What the files say about one light: its wavelength in nm, whether it is the control, its power, and the channel of the detector."""
+        about = self._recorder.about if self._recorder else {}
+        k = 0
+        while (told := about.get(f"pyris.photometry.light{k}")) not in (name, None):
+            k += 1
+        here = f"pyris.photometry.light{k}"
+        out = {"nm": next((self.nm.get(c) for c, (n, _) in enumerate(self.channels) if n == name), None), "control": told is not None and about.get(f"{here}.control") == "1",
+               "detector": about.get("pyris.photometry.detector")}
+        with contextlib.suppress(ValueError):  # "set by hand"
+            out["watt"] = float(about.get(f"{here}.power_mw") or 0) / 1000
+        return out
+
     @staticmethod
     def _corrected(at, volts, k, control) -> np.ndarray:
         from ..photometry.demultiplex import corrected
@@ -416,13 +433,48 @@ class Lights(Timed):
         self.stretch, self.words, self.exact, self.known = r.stretch, r.words, r.exact, r.known
 
 
+class Head(Timed):
+    """The table of a miniscope: how the head was held, and light, focus and trigger input. One line for each saved image, so it is in line with the images."""
+
+    kind, ENDING = "Miniscope", "_miniscope.csv"
+    SHOWN = (("heading", "Heading", "°"), ("pitch", "Pitch", "°"), ("roll", "Roll", "°"), ("led_percent", "Light", "%"), ("led2_percent", "LED 2", "%"),
+             ("focus", "Focus", ""), ("trigger", "Trigger input", ""))
+
+    def __init__(self, table):
+        from ..framevalues import read
+        from ..miniscope.orientation import unwrapped
+        self.path = Path(table)
+        got = read(self.path)
+        if not got.get("time_s"):
+            raise Nothing(f"{self.path.name} is empty")
+        at = np.array(got["time_s"], float)
+        there = [(name, words, unit) for name, words, unit in self.SHOWN if name in got]
+        values = np.array([[float(v) if v != "" else np.nan for v in got[name]] for name, _, _ in there]).T
+        if there[0][0] == "heading":
+            values[:, 0] = unwrapped(values[:, 0])
+            self.at_first = [0, 1, 2]
+        self.channels = [(words, unit) for _, words, unit in there]
+        step = float(np.median(np.diff(at))) if len(at) > 1 else 0.0
+        self._fill((at - at[0])[:, None], values, float(at[-1] - at[0]) + step)
+
+    def line_up(self, seconds, of="") -> None:
+        self.stretch = seconds / self._high if seconds and not of and self._high else 1.0
+        self.words, self.exact = "In line with the images: one value for each", True
+
+
 def folders_of(text: str) -> list[Path]:
     """The setting ephys_folders: one or several, with ; between them."""
     return [Path(f.strip()) for f in str(text or "").split(";") if f.strip()]
 
 
-KINDS = ((Board, "_*.oebin", "the ePhys data"), (Fibers, "_aux.h5", "the traces of the fibers"), (Lights, "_photometry.csv", "the fibre photometry"),
-         (Recorder, ".lvd", "the auxiliary recording"))
+KINDS = ((Board, "_*.oebin", "the ephys data"), (Fibers, "_aux.h5", "the traces of the fibers"), (Lights, "_photometry.csv", "the fibre photometry"),
+         (Head, "_miniscope.csv", "the head orientation"))
+
+
+def _lvd_of(folder: Path, base: str) -> list[Path]:
+    """The file of the auxiliary recorder, which can have another ending. None or one."""
+    path = raw_beside(folder / f"{base}.ach")
+    return [path] if path.exists() else []
 
 
 def places_of(base: str, folders) -> list[Path]:
@@ -433,15 +485,16 @@ def places_of(base: str, folders) -> list[Path]:
 def find(base: str, folders, zero: float = 0.0) -> tuple[list[Source], list[str]]:
     """The signals of the recording `base` in these folders or in the subfolder of its stack ID, and what is wrong with others. A file that was not made by
     pyRIS has the signals that are in itself. zero: time of the first image by their clock."""
-    if (kind := next((k for f in folders if (path := Path(f) / base).suffix and path.is_file() and (k := formats.kind_of(path))), None)):
+    if (kind := next((k for f in folders if (path := Path(f) / base).suffix and path.exists() and (k := formats.kind_of(path))), None)):
         if kind[1] not in formats.WITH_SIGNALS:
             return [], []
         try:
-            return import_module(f"..formats.{kind[1]}", __package__).signals_of(next(path for f in folders if (path := Path(f) / base).is_file()), zero)
+            return import_module(f"..formats.{kind[1]}", __package__).signals_of(next(path for f in folders if (path := Path(f) / base).exists()), zero)
         except (OSError, ValueError, KeyError) as error:
             return [], [f"its signals cannot be read: {error}"]
     from ..behaviour import film  # it needs Timed
     kinds = [(make, lambda folder, ending=ending: sorted(folder.glob(glob.escape(base) + ending)), words) for make, ending, words in KINDS]
+    kinds.append((Recorder, lambda folder: _lvd_of(folder, base), "the auxiliary recording"))
     kinds.append((film.Camera, lambda folder: film.cameras_of(folder, base), "the behaviour camera"))
     out, problems, seen = [], [], set()
     for make, files, words in kinds:

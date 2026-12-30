@@ -1,0 +1,17 @@
+# Zong et al. 2022 (Cell 185:1240, doi 10.1016/j.cell.2022.02.017): 1.0 mm mirror A7M10.2-1000AL of Mirrorcle, working frequency 5.6 kHz. The paper
+# also allows 2.98 to 3.68 kHz; between the two ranges is the resonance, where the mirror can break
+name: MINI2P with the fast mirror (MEMS-F, 5.6 kHz) on an NI board
+what: "Two-photon miniscope MINI2P with the faster mirror: about 420 x 420 µm, 40 images per second with 256 lines"
+kind: scanner
+driver: ni_mems
+automatic: false
+settings:
+  scan: {mirrors: mems}
+  mems: {min_hz: 5520, max_hz: 5720}
+limits:
+  - "The voltages differ from mirror to mirror: they are on its own data sheet."
+  - "Near its resonance the mirror can break. pyRIS stays within the allowed frequency."
+  - "No pulses of an opto laser yet."
+  - "Mirror and detectors have to be on the same board."
+  - "Its fast lines need a digitizer with several million samples per second for each detector, such as an NI PXIe-6386."
+source: https://doi.org/10.1016/j.cell.2022.02.017

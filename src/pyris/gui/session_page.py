@@ -1,4 +1,4 @@
-"""Recordings page: the recordings made today and, if it is switched on in Settings, Display, a form with the experimenter and the
+"""Recordings page: the recordings made today, below them the backup (backup_panel.py), and, if it is switched on in Settings, Display, a form with the experimenter and the
 experiment, saved with every recording. The mouse is chosen on the Acquire page; it is never kept for the next start."""
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from ..engine.profiles import split
 from labstyle import icon
 
 from . import theme
-from .borders import SIDE, Borders
+from .borders import SIDE, UP, Borders
 from .recording_list import Lister, RecordingsPanel
 
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_\-\.]*$")
@@ -24,7 +24,7 @@ def details_on(cfg: dict) -> bool:
 
 
 class MouseField(QtWidgets.QWidget):
-    """The mouse of the next recordings: engine.session["mouse_id"]. Empty at every start, so that no recording gets the last animal."""
+    """The mouse of the next recordings: engine.session["subject_id"]. Empty at every start, so that no recording gets the last animal."""
 
     changed = QtCore.Signal()
 
@@ -33,13 +33,13 @@ class MouseField(QtWidgets.QWidget):
         self.engine = engine
         self.id = QtWidgets.QLineEdit()
         self.id.setPlaceholderText("e.g. AB_261224_001")
-        self.id.setAccessibleName("Mouse ID")
+        self.id.setAccessibleName("Subject ID")
         self.id.setToolTip("Saved with every recording that is started from now on. Empty at every start of the program.")
         self.error = QtWidgets.QLabel("Letters, digits, - _ . only")
         self.error.hide()
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(theme.form_field("Mouse ID", self.id, self.error))
+        lay.addWidget(theme.form_field("Subject ID", self.id, self.error))
         self.id.textChanged.connect(self._typed)
 
     def _typed(self, text):
@@ -47,7 +47,7 @@ class MouseField(QtWidgets.QWidget):
         wrong = bool(text) and not ID_RE.match(text)
         self.error.setVisible(wrong)
         theme.set_error(self.id, wrong)
-        self.engine.session["mouse_id"] = "" if wrong else text
+        self.engine.session["subject_id"] = "" if wrong else text
         self.changed.emit()
 
 
@@ -69,13 +69,16 @@ class SessionPage(QtWidgets.QWidget):
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(10)
         self.experimenter = QtWidgets.QComboBox()
+        self.experimenter.setToolTip("Who records. Saved with each recording")
         self.experimenter.setEditable(True)
         self.experimenter.lineEdit().setPlaceholderText("Select or type…")
         for name in info.get("experimenters", []) or []:
             self.experimenter.addItem(name)
         self.project = QtWidgets.QLineEdit()
+        self.project.setToolTip("The project to which the recordings belong")
         self.project.setPlaceholderText("e.g. p-000 Example")
         self.experiment = QtWidgets.QComboBox()
+        self.experiment.setToolTip("What is done, from the list or in words of your own")
         self.experiment.setEditable(True)
         for name in ("Spontaneous activity", "Opto mapping", "Sensory stimulation", "Behaviour"):
             self.experiment.addItem(name)
@@ -84,13 +87,16 @@ class SessionPage(QtWidgets.QWidget):
         grid.addWidget(theme.form_field("Experiment", self.experiment), 1, 1)
         state_row = QtWidgets.QHBoxLayout()
         self.awake = QtWidgets.QRadioButton("Awake")
+        self.awake.setToolTip("The state of the animal, saved with each recording")
         self.anesth = QtWidgets.QRadioButton("Anesthetized")
+        self.anesth.setToolTip("The state of the animal, saved with each recording")
         state_row.addWidget(self.awake)
         state_row.addWidget(self.anesth)
         state_row.addStretch(1)
         grid.addWidget(theme.form_field("State", state_row), 2, 0, 1, 2)
         self.notes = QtWidgets.QTextEdit()
         self.notes.setAcceptRichText(False)
+        self.notes.setToolTip("Anything to remember about this session. Saved with each recording")
         self.notes.setFixedHeight(90)
         grid.addWidget(theme.form_field("Notes", self.notes), 3, 0, 1, 2)
         v.addLayout(grid)
@@ -103,6 +109,7 @@ class SessionPage(QtWidgets.QWidget):
         self.cancel_btn.setProperty("kind", "quiet")
         self.cancel_btn.setToolTip("Back to the saved session")
         self.save_btn = QtWidgets.QPushButton("Save session")
+        self.save_btn.setToolTip("Uses these details for all recordings from now on")
         for b in (self.reset_btn, self.cancel_btn, self.save_btn):
             row.addWidget(b)
         v.addLayout(row)
@@ -120,7 +127,8 @@ class SessionPage(QtWidgets.QWidget):
         p2 = RecordingsPanel(("name", "started", "duration", "mouse", "channels", "frames", "status"),
                              "Made today, newest first", kind="Recordings today")
         self.table = p2.table
-        columns.add(p2, share=1)
+        self.rows = columns.add(Borders(UP, "backup"), share=1)  # the window puts the backup below
+        self.rows.add(p2, share=1)
 
         self.save_btn.setIcon(icon("floppy-disk"))
         self.save_btn.clicked.connect(self.save)
@@ -153,7 +161,7 @@ class SessionPage(QtWidgets.QWidget):
     def use(self):
         """What is saved with the recordings from now on. With the form hidden: the user as experimenter, nothing else of the form."""
         details = self._saved() if details_on(self.cfg) else {"experimenter": split(self.cfg.get("_profile") or "")[0]}
-        self.engine.session = {"mouse_id": self.engine.session.get("mouse_id", ""), **details}
+        self.engine.session = {"subject_id": self.engine.session.get("subject_id", ""), **details}
 
     def load(self):
         info = self._saved()
@@ -190,12 +198,12 @@ class SessionPage(QtWidgets.QWidget):
         s = self.engine.session
         if not self.cfg["storage"].get("save_details"):
             self.current.set("warning", "Not saved with recordings: the file for it (_acq.json) is off. Switch it on in Settings, Storage.")
-        elif s.get("mouse_id"):
-            parts = [s["mouse_id"]] + [s[k] for k in ("experimenter", "project", "experiment") if s.get(k)] + [s.get("state") or "awake"]
+        elif s.get("subject_id"):
+            parts = [s["subject_id"]] + [s[k] for k in ("experimenter", "project", "experiment") if s.get(k)] + [s.get("state") or "awake"]
             self.current.set("ok", "Recordings are saved with: " + " · ".join(parts)
                              + ("  (unsaved changes)" if changed else ""))
         else:
-            self.current.set("warning", "No mouse ID on the Imaging page: recordings will have no animal ID.")
+            self.current.set("warning", "No subject ID on the Imaging page: recordings will not say whose they are.")
 
     def save(self):
         info = self._form()
@@ -218,7 +226,7 @@ class SessionPage(QtWidgets.QWidget):
         import time
         self._extra.append({"base": "(not started)", "started": time.strftime("%Y-%m-%d %H:%M:%S"),
                             "duration_s": 0, "channels": [], "frames": 0, "frames_planned": 0,
-                            "mouse": self.engine.session.get("mouse_id", ""), "status": "Failed",
+                            "mouse": self.engine.session.get("subject_id", ""), "status": "Failed",
                             "problems": [error]})
         self.refresh()
 

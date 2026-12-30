@@ -1,0 +1,10 @@
+# femtoTrain, Fidelity, Monaco, Goji and others, diodes for confocal imaging, and every laser without a driver. The laser is switched on at its own controls.
+name: Laser of one wavelength, or run by hand
+what: "Any pulsed or continuous laser that pyRIS has no driver for; pyRIS opens a shutter in its beam if it has a line"
+kind: imaging_laser
+driver: fixed
+automatic: false
+settings: {}
+limits:
+  - "pyRIS opens only a shutter in its beam. Without a line for one, you open and close it yourself."
+  - "The laser itself is switched on at its own controls, unless its power is set over its cable (an OBIS, Cobolt 06 or LuxX as laser power control)."

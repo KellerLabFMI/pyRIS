@@ -1,0 +1,16 @@
+# NI: 8 inputs at once with up to 14.29 MS/s each, 2 outputs with 3.3 MS/s, 16 bit. The outputs have a quarter of the inputs' rate, so 12.5 MS/s
+name: Analog inputs of an NI PXIe-6386, for the fast MINI2P mirror
+what: Reads the PMTs with 12.5 million samples per second, enough for 256 pixels in a line at 5.6 kHz. The same board moves the mirror
+kind: digitizer
+driver: ni_analog
+automatic: false
+match: "6386"
+settings:
+  digitizer: {input_rate_mhz: 12.5}
+details:
+  Analog inputs: "8 at the same time, 14.29 MS/s each, 16 bit"
+  Analog outputs: "2, 3.3 MS/s"
+  Rate that pyRIS uses: "12.5 MS/s"
+limits:
+  - "Its two outputs are both needed for the mirror: none is left for a focus lens."
+  - "It has to be the board that moves the mirror."

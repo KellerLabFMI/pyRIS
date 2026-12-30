@@ -1,0 +1,19 @@
+name: OpenBCI Ganglion
+what: "Records human EEG with 4 electrodes, over Bluetooth"
+kind: electrodes
+driver: brain_flow
+automatic: false
+electrodes: [C3, C4, O1, O2]
+settings:
+  brainflow: {board: GANGLION_NATIVE_BOARD}
+  electrodes: {sample_rate_hz: 200.0}
+details:
+  Electrodes: "4"
+  Sampling: "200 Hz"
+  Connection: "Bluetooth of the computer"
+limits:
+  - "Single samples that get lost on the way are not seen."
+  - "Its samples come some 10 ms late. For exact times record the stimulus itself (sound line, light sensor) at an input."
+  - "For research only: pyRIS is no medical device."
+  - "It records only: no current, and impedances are measured with the maker's program."
+source: https://brainflow.readthedocs.io/en/stable/SupportedBoards.html

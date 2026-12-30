@@ -13,7 +13,7 @@ import pytest
 import yaml
 
 from pyris import drivers, rigs
-from pyris.engine.config import DEFAULTS, complete, load_config
+from pyris.engine.config import DEFAULTS, complete, load_config, shipped
 from pyris.engine.files import recordings_today
 from pyris.engine.timing import AcqParams, SensorModel, solve
 
@@ -26,14 +26,23 @@ def cfg_with(camera, usual=""):
 
 # ---------------------------------------------------------------------------- cameras
 def test_cameras_say_the_same_things_so_that_nothing_of_the_last_one_is_left():
-    keys = [{(s, k) for s, v in d.settings.items() for k in v} for d in drivers.devices("camera").values()]
+    cameras = {name: d for name, d in drivers.devices("camera").items() if not d.engines}
+    keys = [{(s, k) for s, v in d.settings.items() for k in v if k not in drivers.OF_ONE_CAMERA} for d in cameras.values()]
     assert len(keys) >= 3 and all(k == keys[0] for k in keys)
+    cfg = cfg_with("auto")
+    for d in [*cameras, *reversed(cameras)]:  # the others go back to what is usual
+        drivers.apply(cfg, d)
+        alone = cfg_with("auto")
+        drivers.apply(alone, d)
+        assert cfg["sensor"] == alone["sensor"], d
 
 
 def test_usual_camera_is_tried_first_and_simulated():
     cfg = cfg_with("auto", "prime-95b")
     assert drivers._candidates(cfg, "camera")[0][0].id == "prime-95b"
-    assert len(drivers._candidates(cfg, "camera")) == len(drivers.devices("camera"))  # the others can still be found
+    others = {d.id for d in drivers.devices("camera").values() if d.automatic}
+    assert {d.id for d, _ in drivers._candidates(cfg, "camera")} == others > {"prime-95b", "pco-edge-42-cl"}  # the others can still be found
+    assert not others & {"orca-fusion", "zyla-4.2"}  # not those that no setup here has: they have to be chosen
     cfg["_simulate"] = True
     cam, info, device = drivers.connect(cfg, "camera")
     assert cam.simulated and device == "prime-95b" and info["sensor"] == (1200, 1200)
@@ -279,7 +288,7 @@ def four(tmp_path):
     apply_style(app)
     apply_plot_style()
     folder = tmp_path / "rig1-wf-1c-4x"
-    shutil.copytree(rigs.rigs()["rig1-wf-1c-4x"].path.parent, folder,
+    shutil.copytree(shipped(rigs.rigs()["rig1-wf-1c-4x"].path).parent, folder,
                     ignore=shutil.ignore_patterns("session.yaml", "settings.yaml", "profiles", "optics.yaml"))
     shared = yaml.safe_load((folder / "rig.yaml").read_text(encoding="utf-8"))
     shared.update(test_stack_id_folder=str(tmp_path / "ids"), lost_frames_folder=str(tmp_path / "lost"), records_folder=str(tmp_path / "records"), min_free_disk_gb=0, simulation={"prerendered": True})
@@ -302,7 +311,7 @@ def four(tmp_path):
     w.until = until
     until(lambda: all(x.engine.state == "idle" for x in w.wins.values()))
     for n, x in w.wins.items():
-        x.engine.session = {"mouse_id": f"M-{n}"}
+        x.engine.session = {"subject_id": f"M-{n}"}
     yield w, tmp_path
     w.close()
     w.deleteLater()  # PySide6 keeps a window that was only closed, and each one more makes the next slower to open
@@ -328,7 +337,7 @@ def test_chosen_units_record_together_each_with_its_own_stack_id(four):
         (acq,) = (folder / n).glob("*_acq.json")
         meta = json.loads(acq.read_text(encoding="utf-8"))
         assert [r["base"] for r in recordings_today(w.wins[n].cfg)] == [meta["base"]]  # only its own
-        assert meta["rig"] == f"rig1-wf-1c-4x {n}" and meta["session"]["mouse_id"] == f"M-{n}"
+        assert meta["rig"] == f"rig1-wf-1c-4x {n}" and meta["session"]["subject_id"] == f"M-{n}"
         assert w.wins[n].engine.last_result["problems"] == [] and len(list((folder / n).glob("*.wid"))) == 1
         stacks[n] = meta["stack_id"]
     assert sorted(stacks.values()) == [1, 2, 3, 4] and stacks["C"] == 4
@@ -379,7 +388,7 @@ def test_settings_of_one_unit_are_copied_to_the_ticked_ones(four):
     assert c.acquire_settings() == before["C"]
     assert abs(b._sched.fps - 50) < 0.1 and b._sched.fps == a._sched.fps and b.engine.params().roi.width == 512
     assert places() == folders and b.notes.text() == "mine"
-    assert b.engine.session["mouse_id"] == "M-B"
+    assert b.engine.session["subject_id"] == "M-B"
     seen = d._last_frames
     w.until(lambda: d.engine.state == "live" and d._last_frames and d._last_frames is seen
             and next(iter(d._last_frames.values())).shape == (256, 256))  # Live goes on with the new region
@@ -516,7 +525,7 @@ def test_overview_shows_progress_and_lost_frames(four):
     old.close()
     w.until(lambda: w.wins.get("B", old) is not old and w.wins["B"].engine.state == "idle")
     win = w.wins["B"]
-    win.engine.session = {"mouse_id": "M-B"}
+    win.engine.session = {"subject_id": "M-B"}
     for n in "AB":
         w.wins[n].duration.setValue(3.0)
     w._record()

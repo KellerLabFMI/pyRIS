@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import time
 from pathlib import Path
 
@@ -27,9 +28,8 @@ FEWEST = 30  # spines, cells or points to find in the images of a comparison: wi
 FINDS = 0.9  # of what the network before found, a new one has to find
 WEIGHTS = (".pt", ".pth")  # of spines and of cells
 ROOT = Path(__file__).resolve().parents[4]
-MODELS = ROOT / "models"  # all networks on this computer: spines/, cells/, behaviour/. Nothing that somebody has put there is ever deleted
+MODELS = ROOT / "models"  # all networks on this computer: spines/, cells/, behaviour/, widefield/. Nothing that somebody has put there is ever deleted
 COPIES = MODELS / "from_quests"  # of those in the shared folder: <game>/<when>.onnx. Old ones are deleted
-BEFORE = ROOT / "data" / "quest_networks"  # where these copies were until 26 December 2026
 KEPT = 2  # copies of each game: the last but one may still be in use
 WITH_PYRIS = {"pose": (MODELS / "behaviour" / "pupil.onnx", MODELS / "behaviour" / "mouse_from_the_side.onnx")}  # used until there is a better one
 
@@ -114,21 +114,10 @@ def here(to, game: str) -> Path | None:
 
 
 def at_hand(to, game: str) -> Path | None:
-    """The newest one from the shared folder, or, if there is none, the last by name in models/<game>/."""
-    return here(to, game) or here(MODELS, game)
-
-
-def bring_over() -> None:
-    """What is in the old folder goes to models/<game>/: somebody may have put it there by hand, so not to the copies, which are deleted. A file that is
-    there already, or is in use, stays where it is."""
-    for f in BEFORE.glob("*/*"):
-        to = MODELS / f.parent.name / f.name
-        if f.suffix in (".onnx", ".json", *WEIGHTS) and not to.exists():
-            try:
-                to.parent.mkdir(parents=True, exist_ok=True)
-                f.rename(to)
-            except OSError:
-                pass
+    """The newest one from the shared folder, or, if there is none, the last by name in models/<game>/. For a quest of the lab itself with outlines: then that for
+    cells."""
+    first = here(to, game) or here(MODELS, game)
+    return at_hand(to, "cells") if first is None and game.startswith("cells-") else first  # outlines of other things: what finds cells is a beginning
 
 
 def with_those_of_pyris(network, game: str) -> tuple[str, ...]:
@@ -199,12 +188,26 @@ def clearly_better(old: dict, new: dict) -> bool:
     return not against(old, new)
 
 
+ONE_OF = 5
+_RENAMED = re.compile(r"(?:.*/)?r\d{5}-(\d{5})([ab])", re.DOTALL)
+
+
+def renamed(by_name: int, by_chance: int, apart: bool) -> str:
+    """The name of a place in a zip for another computer (parcel.py): how the real one is sorted by its name and by its number(), and whether it is kept apart."""
+    return f"r{by_name:05d}-{by_chance:05d}{'a' if apart else 'b'}"
+
+
+def number(name: str) -> int:
+    """Of a place: by chance, but always the same, on each computer."""
+    if m := _RENAMED.fullmatch(name):
+        return ONE_OF * int(m[1]) + (m[2] == "b")
+    return int(hashlib.md5(name.encode()).hexdigest(), 16)
+
+
 def kept_apart(places) -> set:
     """One of five places in the brain (or recordings) is never trained with, and serves to compare the networks: always the same ones, also when others
     are added."""
-    def number(name):
-        return hashlib.md5(name.encode()).hexdigest()
     names = sorted(set(places), key=number)
     if len(names) < 2:
         raise ValueError("Answers for at least two recordings are needed: one of them is kept apart for the comparison.")
-    return {n for n in names if int(number(n), 16) % 5 == 0 and n != names[-1]} or {names[0]}
+    return {n for n in names if number(n) % ONE_OF == 0 and n != names[-1]} or {names[0]}

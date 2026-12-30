@@ -13,35 +13,38 @@ from ...engine.ephys.detectors import DEFAULTS, KINDS, channels_of, waits_ms
 from ...engine.ephys.drawing import FULL_MS, WORDS
 from ...engine.ephys.electrical import at_events
 from ...engine.ephys.host import source_of
-from ...engine.ephys.settings import COMMAND, LOWEST_MS, MODES, TOO_QUICK, electrodes, kind, latency_ms
+from ...engine.ephys.settings import COMMAND, LOWEST_MS, MODES, TOO_QUICK, electrodes, kind, latency_ms, tetrodes
 from ...engine.ephys.timing import QUICK_MS, of_loop
 from .. import tables, theme
 from ..stim_timing import Needs
 from .fields import Fields, Item
 
-ACCEPTABLE = ("Longest delay from an event to the start of the pulses that your experiment accepts. The shorter, the fewer samples are read at once. "
-              f"From {FULL_MS:g} ms on a recording has the full live view, below it is drawn twice per second. If the computer does not reach the "
-              "delay, less and less is drawn, down to a progress bar. All raw data are saved in any case")
+ACCEPTABLE = (f"Longest delay from an event to the pulses that your experiment accepts. Below {FULL_MS:g} ms less is drawn on the screen to reach "
+              "it. All raw data are saved in any case")
 REFUSED_S = 20.0  # so long the window says why it has not taken a value
 CURRENT = "The current and the times of its pulses are set on the page Stimulation. It is given only in recordings, and only if it is armed there."
 MS = {"suffix": " ms", "high": 60000.0}
-TIMEOUT = Item("timeout_ms", "Then not again for", **MS)
+TIMEOUT = Item("timeout_ms", "Then not again for", tip="So long after an event nothing new counts as one", **MS)
 STAYS = Item("stay_ms", "Has to stay so for", tip="0: at once. The event comes later by this time", **MS)
-LOW, HIGH = (Item(k, words, low=0.1, high=20000, suffix=" Hz") for k, words in (("low_hz", "Band from"), ("high_hz", "to")))
+LOW, HIGH = (Item(k, words, low=0.1, high=20000, suffix=" Hz", tip="Only this range of frequencies is looked at") for k, words in (("low_hz", "Band from"), ("high_hz", "to")))
 LEARN = Item("learn_s", "Learns for", low=0.1, high=600, suffix=" s", tip="What is usual in this signal, from the start of listening on")
 OTHERS = "others"  # in the place of channels: the user types them
 INPUTS = {
-    "crossing": (Item("direction", "Direction", "choice", options=(("rising", "Upwards"), ("falling", "Downwards"), ("both", "Both"))),
-                 Item("threshold", "Threshold", low=-1e5, high=1e5, decimals=3),
-                 Item("unit", "Threshold in", "choice", options=(("signal", "Units of the signal"), ("noise", "Times the noise, from its middle"))),
+    "crossing": (Item("direction", "Direction", "choice", options=(("rising", "Upwards"), ("falling", "Downwards"), ("both", "Both")), tip="In which direction the signal has to cross the threshold"),
+                 Item("threshold", "Threshold", low=-1e5, high=1e5, decimals=3, tip="The event is where the signal crosses this value"),
+                 Item("unit", "Threshold in", "choice", options=(("signal", "Units of the signal"), ("noise", "Times the noise, from its middle")),
+                      tip="Times the noise follows a signal that is larger on one day than on another"),
                  STAYS, TIMEOUT),
-    "band": (LOW, HIGH, Item("threshold", "Above the mean by", high=1000, suffix=" SD"),
+    "band": (LOW, HIGH, Item("threshold", "Above the mean by", high=1000, suffix=" SD",
+                              tip="How much stronger than usual the band has to be, in standard deviations. Higher finds fewer events"),
              Item("window_ms", "Strength over", tip="Root mean square of the last so many ms", **MS), STAYS, TIMEOUT, LEARN),
     "phase": (LOW, HIGH, Item("phase_deg", "Phase", low=-360, high=360, suffix="°", tip="0: peak, 90: falling, 180: trough, 270: rising"),
               Item("threshold", "Only above", high=1000, decimals=2, suffix=" × mean", tip="Amplitude of the oscillation"),
               Item("ahead_ms", "Tell it earlier by", tip="For the time that the output needs: see Delay on the page Closed loop", **MS), TIMEOUT, LEARN),
-    "spikes": (LOW, HIGH, Item("threshold", "Below zero by", high=1000, suffix=" × noise"), TIMEOUT, LEARN,
-               Item("max_units", "Units at most", "whole", 1, 20), Item("learn_spikes", "Learns from", "whole", 30, 100000, " spikes")),
+    "spikes": (LOW, HIGH, Item("threshold", "Below zero by", high=1000, suffix=" × noise",
+                                tip="How deep a spike has to be. Higher misses small spikes, lower takes noise for spikes"), TIMEOUT, LEARN,
+               Item("max_units", "Units at most", "whole", 1, 20, tip="Into how many cells the spikes are sorted at most"),
+               Item("learn_spikes", "Learns from", "whole", 30, 100000, " spikes", tip="The shapes of the cells are learned from the first spikes, so many")),
 }
 
 
@@ -71,6 +74,8 @@ class _List(QtWidgets.QWidget):
         row = self.buttons = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
         self.add_btn, self.remove_btn = QtWidgets.QPushButton(self.ADD), QtWidgets.QPushButton("Remove")
+        self.add_btn.setToolTip("A new row in this list, with usual settings to begin with")
+        self.remove_btn.setToolTip("Takes the chosen row out of this list")
         self.add_btn.clicked.connect(self._add)
         self.remove_btn.clicked.connect(self._remove)
         row.addWidget(self.add_btn)
@@ -191,8 +196,7 @@ class DetectorList(_List):
 
     def _tetrodes(self) -> list[list[str]]:
         """Four electrodes each, in the order of the channels."""
-        names = electrodes(self.cfg)
-        return [names[i:i + 4] for i in range(0, len(names) - 3, 4)]
+        return tetrodes(self.cfg)
 
     def _short(self, channels: list[str]) -> str:
         return f"{channels[0]} to {channels[-1]}" if channels in self._tetrodes() else ", ".join(channels)
@@ -212,7 +216,7 @@ class DetectorList(_List):
         names, own = [c["name"] for c in self.cfg["channels"]], channels_of(row)
         options = [(n, n) for n in names]
         if row["kind"] != "spikes" or not electrodes(self.cfg):
-            return Item("channel", "Channel", "choice", options=tuple(options))
+            return Item("channel", "Channel", "choice", options=tuple(options), tip="The signal in which it is looked for")
         options += [(", ".join(four), f"{self._short(four)} (tetrode)") for four in self._tetrodes()]
         if len(own) > 1 and own not in self._tetrodes():
             options.append((", ".join(own), ", ".join(own)))
@@ -227,7 +231,9 @@ class DetectorList(_List):
         return {**DEFAULTS[row["kind"]], **row, "channel": ", ".join(channels_of(row))}
 
     def make_fields(self, row):
-        return Fields([Item("name", "Name", "text"), Item("on", "On", "tick"), Item("kind", "Looks for", "choice", options=tuple(KINDS.items())),
+        return Fields([Item("name", "Name", "text", tip="What the detector is called, here and in the files"),
+                       Item("on", "On", "tick", tip="Without the tick it finds nothing. Its settings stay"),
+                       Item("kind", "Looks for", "choice", options=tuple(KINDS.items()), tip="What counts as an event in the signal"),
                        self._channel_item(row), *INPUTS[row["kind"]]])
 
     def _typed(self, row) -> str:
@@ -394,25 +400,28 @@ class RuleList(_List):
 
     def make_fields(self, row):
         kinds = {d["name"]: d["kind"] for d in self.cfg["event_detectors"]}
-        items = [Item("name", "Name", "text"), Item("on", "On", "tick"),
-                 Item("detector", "When this happens", "choice", options=tuple((n, n) for n in kinds)),
-                 Item("output", "Give pulses at", "choice", options=self.outputs)]
+        items = [Item("name", "Name", "text", tip="What the rule is called, here and in the files"),
+                 Item("on", "On", "tick", tip="Without the tick it gives nothing. Its settings stay"),
+                 Item("detector", "When this happens", "choice", options=tuple((n, n) for n in kinds), tip="The detector whose events give the pulses"),
+                 Item("output", "Give pulses at", "choice", options=self.outputs, tip="The output that gets the pulses")]
         if kinds.get(row["detector"]) == "spikes":
             items.append(Item("spike_unit", "Only for unit", "whole", 0, 20, tip="0: for every spike"))
         if row["output"] == COMMAND:
             items.append(Item("amplitude", "Height", low=-1e4, high=1e4, suffix=f" {MODES[self.cfg['command']['mode']][0]}",
                               tip="Added to the holding value"))
         current = row["output"] in at_events(self.cfg)
-        items += [Item("delay_ms", "Delay", high=60000, decimals=2, suffix=" ms"),
+        items += [Item("delay_ms", "Delay", high=60000, decimals=2, suffix=" ms", tip="Waits so long after the event before the first pulse"),
                   *([] if current else [
-                      Item("width_ms", "Length of a pulse", low=0.01, high=60000, decimals=2, suffix=" ms"),
-                      Item("pulses", "Pulses", "whole", 1, 10000), Item("frequency_hz", "Frequency", low=0.01, high=10000, suffix=" Hz")]),
+                      Item("width_ms", "Length of a pulse", low=0.01, high=60000, decimals=2, suffix=" ms", tip="How long the output is on for each pulse"),
+                      Item("pulses", "Pulses", "whole", 1, 10000, tip="How many pulses each event gives"),
+                      Item("frequency_hz", "Frequency", low=0.01, high=10000, suffix=" Hz", tip="How fast the pulses of one event follow each other")]),
                   Item("probability", "Probability", high=1, decimals=2, tip="Below 1, some events are left out by chance: control trials"),
-                  Item("wait_s", "At least between two", high=3600, suffix=" s"),
+                  Item("wait_s", "At least between two", high=3600, suffix=" s", tip="Events that come sooner after the last pulses give nothing"),
                   Item("most", "At most in a recording", "whole", 0, 100000, tip="0: no limit"),
-                  Item("gate", "Only while", "choice", options=(("", "Always"), *((c["name"], c["name"]) for c in self.cfg["channels"]))),
-                  *([Item("gate_above", "is above", low=-1e5, high=1e5, decimals=3)] if row["gate"] else []),
-                  *([] if current else [Item("recording_only", "Only during recordings", "tick")])]
+                  Item("gate", "Only while", "choice", options=(("", "Always"), *((c["name"], c["name"]) for c in self.cfg["channels"])),
+                       tip="Pulses are given only while this signal is high enough, for example the running speed"),
+                  *([Item("gate_above", "is above", low=-1e5, high=1e5, decimals=3, tip="In the units of this signal")] if row["gate"] else []),
+                  *([] if current else [Item("recording_only", "Only during recordings", "tick", tip="Off: pulses are also given while the board only listens")])]
         return Fields(items)
 
     def _chosen(self):
@@ -443,6 +452,7 @@ class RuleList(_List):
     def give(self, name):
         try:
             self.engine.give(name)
+            self.state.set("", "")
         except Exception as error:
             self.state.set("error", str(error))
 
