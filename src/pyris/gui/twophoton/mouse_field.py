@@ -1,4 +1,4 @@
-"""The subject ID in Saved locations: the places and reference images of the mouse come from its folder and are saved there.
+"""The mouse ID of the next recording: the places and reference images of the mouse come from its folder and are saved there.
 
 What waits for the file server (engine/mousefolder.py) runs in a thread; update_state, called by the window, sees when it is done.
 """
@@ -85,11 +85,11 @@ class MouseId(QtWidgets.QWidget):
         v.setSpacing(SIZE["gap"])
         self.id = QtWidgets.QLineEdit()
         self.id.setPlaceholderText("e.g. AB_261224_001, then Enter")
-        self.id.setAccessibleName("Subject ID")
+        self.id.setAccessibleName("Mouse ID")
         self.id.returnPressed.connect(self.enter)
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
-        row.addWidget(theme.label("Subject ID"))
+        row.addWidget(theme.label("Mouse ID"))
         row.addWidget(self.id, 1)
         v.addLayout(row)
         self.status = theme.Status(short=True)

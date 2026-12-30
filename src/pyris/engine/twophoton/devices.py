@@ -473,7 +473,7 @@ class Power(Device):
 
 
 LOCKED = ("Moving the stage with pyRIS is locked: use only the physical controller. What happens if both send at once is not "
-          "known. To allow it: Settings, Stage.")
+          "known. To allow it: Program settings, Stage.")
 
 
 NOT_TAKEN = "Nobody has pressed Take control yet."  # at the start
@@ -616,7 +616,7 @@ class Stage(Device):
     def _new_zero(self, at) -> str:
         """What a place outside of the allowed travel means, in words; empty if there is none."""
         return " ".join(f"The controller now says {at[a]:,.0f} for {a.replace('_', ' ')}, outside of its allowed travel {self._travel(a)[0]:,.0f} to "
-                        f"{self._travel(a)[1]:,.0f}. If nobody moved it there, the controller has a new zero: measure the travel again (Settings, "
+                        f"{self._travel(a)[1]:,.0f}. If nobody moved it there, the controller has a new zero: measure the travel again (Program settings, "
                         "Stage), and do not use places that were saved before." for a in self._outside(at, self._travel))
 
     def read(self) -> dict:
@@ -970,7 +970,7 @@ def most_one_photon(cfg: dict) -> float:
     """The limit for such light. Nobody can choose it but the user: the one for two photons is far too high for it."""
     most = cfg["power"].get("max_one_photon_mw")
     if most is None:
-        raise ValueError("Enter the highest power at the sample for one-photon excitation first (Settings, Imaging laser): the usual limit is meant for two photons, "
+        raise ValueError("Enter the highest power at the sample for one-photon excitation first (Program settings, Imaging laser): the usual limit is meant for two photons, "
                          "and far too much here (power.max_one_photon_mw).")
     return float(most)
 

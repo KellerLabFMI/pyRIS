@@ -51,7 +51,7 @@ class DevicesPage(QtWidgets.QWidget):
         if sim:
             v.addWidget(theme.label("Simulated: " + ", ".join(NAMES[k] if k == "detector" else NAMES[k].lower() for k in sim) + ". "
                                     + ("Chosen at the start of the program." if cfg.get("_simulate")
-                                       else "Change in Settings, General."), wrap=True))
+                                       else "Change in Program settings, General."), wrap=True))
         v.addStretch(1)
         columns.add(p, 520)
         self.log = LogPanel(engine)

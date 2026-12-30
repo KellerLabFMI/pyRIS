@@ -992,6 +992,8 @@ after a restart because devices are opened at start.
   right of the image (`ImagePanel(vertical_lut=True)`), so that a low panel keeps its height for the image.
   The histogram shows all possible values (counts 0 to 65,535, two-photon -4,000 to 32,767, ΔF/F 0 to 3, behaviour camera 0 to 255), or with the zoom
   button the part around the limits. Its bins are fixed, so that the curve does not jump from frame to frame.
+- The live images of the two-photon (`ScanPanel.PLAIN`) have a plain strip instead: a histogram 46 px high, below it the values of black and white, and *Auto*, which goes from the
+  darkest to the brightest pixel (issue #850), so that a few very bright pixels show that a PMT is on. Everything else about the limits is as below.
 - "Auto contrast": 0.5 and 99.8 percentile of the image, averaged over about 0.5 s; the image always has these limits. Those drawn in the
   histogram stay until they are off by more than 8 % of its present axis, then they glide there (`_Follower` in `gui/image_panel.py`).
   They do not move while the mouse is on one of them; dragging one switches Auto contrast off. "Full range" goes back.
@@ -1412,7 +1414,7 @@ that leaves less than `alazar.rearm_samples` until the next trigger. If the card
 one frame. Files, display, traces, opto log and all numbers of frames count what is saved; `swept_lines`, `scan_rate_hz` and `look_rate_hz` what the scanner
 makes. The digitizer reads frames of `swept_lines` lines, so the program of the FPGA card stays the same; y galvo and piezo get one value for each swept
 line. The loop adds in whole numbers (int32) and rounds once. If the digitizer lost some scans, their frame is the mean of the others and the program says how
-many such frames there are; a frame of which nothing came is a lost one. Find reference and the size of a pixel use frames before they are averaged; the PSF page and the
+many such frames there are; a frame of which nothing came is a lost one. Find reference and the size of a pixel use frames before they are averaged; the PSF section and the
 calibration of the opto scan head average nothing. `averaging.lines` and `averaging.frames` switch it off for a setup, whatever `acquisition` says; then plan,
 waveforms and `.ini` are the same as without this function. Never run on hardware.
 
@@ -1453,17 +1455,23 @@ the overlay of the reference; a smaller region keeps the same proportions (`Scan
 only how it looks: files, snapshots and ROI coordinates stay in pixels. A circle is drawn round on the screen, so in pixels it is
 wider than high (`Region.aspect`).
 
-**Channels that are recorded.** The ticks above the images set `TwoPhotonEngine.saved_channels`. `start_recording` copies it into the job, so all
+**Channels that are recorded.** The ticks in Settings, Recording, set `TwoPhotonEngine.saved_channels`. `start_recording` copies it into the job, so all
 files of a recording have the same channels; the digitizer always reads all, and `Writer` writes those of `part["channels"]`. A channel
 without the tick is shown with words above its image (`ImagePanel.set_mark`), side by side with the others also if *Overlay* is on, without the last frame, its histogram and the traces once no new ones come (`_clear_unsaved`), and has no `.bin`, no `.ini` and no reference image; `_acq.json` names it in
 `channels_not_recorded`. *Find reference* then compares only the channels that the reference has. No channel ticked: a recording without images. The
 scan runs all the same, since the shutter line of the FPGA is the start trigger.
 
-**Flip of the view.** `display.flip_x` and `flip_y` (Settings, Image view) mirror how the images of all PMTs are shown, for a microscope whose
+**Viewer and Settings (issue #850).** The first page of the two-photon window (`gui/twophoton/window.py`) has two views on top of each other: the viewer with what is used while
+the animal waits, and `SystemSettings` (`system_settings.py`), one list of nine sections with nothing below them. What applies at once and is chosen before an experiment is there;
+wiring, limits and what needs a restart stay under Program settings (the gear). The sections Averaging, Z series and Image view of the gear page moved there as `LiveFields`, with the
+same keys of the configuration, so profiles did not change. The panels Stage and Saved locations are beside the images only while *Stage and locations* is pressed
+(`display.places`), and the traces only until *Hide traces* (`display.traces`). The PSF page became a section; it is built when it is first opened.
+
+**Flip of the view.** `display.flip_x` and `flip_y` (Settings, Scan) mirror how the images of all PMTs are shown, for a microscope whose
 image comes out mirrored. Both PMTs flip together, as they come from the same scan. It is done in the view alone (`ImagePanel.set_flip` turns the
 axes of the view round), so ROIs, imaging region, opto targets and clicks keep their pixels of the scan, and a go-to or the laser goes to the same
 place as before. Thumbnail and data viewer are flipped with it, and so are the map of the saved locations and the
-arrows for x, y and rotation: "right" is to the right on the screen. The curves and sections of the PSF page keep the axes of the scan.
+arrows for x, y and rotation: "right" is to the right on the screen. The curves and sections of the PSF keep the axes of the scan.
 Nothing that is saved is flipped: `.bin`, ROI and reference files, snapshots. The words "View flipped" stand above each image, and the
 `.ini` notes it (`pyris.view_only_flip_x`, `pyris.view_only_flip_y`).
 

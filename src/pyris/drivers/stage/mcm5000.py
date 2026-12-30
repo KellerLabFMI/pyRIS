@@ -79,7 +79,7 @@ class Mcm5000(Stage):
         self.need(self.d, "stage", "com_port", "shared_line")
         if self.d["shared_line"] is not False:
             raise RuntimeError("not used: the control box can move the stage too, and it is not known what the MCM5000 does if the box and "
-                               "this PC send at once. First let only one of them send, see TODO.md of the setup, then allow it in Settings, Stage "
+                               "this PC send at once. First let only one of them send, see TODO.md of the setup, then allow it in Program settings, Stage "
                                "(stage.shared_line)")
         entered = {a: x for a, x in self.d["axes"].items() if x.get("motor") is not None}
         for a, x in entered.items():
@@ -122,7 +122,7 @@ class Mcm5000(Stage):
         import serial
         d = cfg["stage"]
         if not d["com_port"]:
-            raise RuntimeError("The serial port of the stage is not entered (Settings, Stage).")
+            raise RuntimeError("The serial port of the stage is not entered (Program settings, Stage).")
         port = serial.Serial(d["com_port"], int(d["baud"]), timeout=0.3, write_timeout=1)
         try:
             return _all_counts(port)
@@ -153,7 +153,7 @@ class Mcm5000(Stage):
         off = max(min(before, after) - at, at - max(before, after))
         if off > self._margin(axis):
             raise RuntimeError(f"{axis} does not move: its steps and its encoder differ by {off:.1f} {'degrees' if axis == 'rotation' else 'µm'}, so it would "
-                               "end somewhere else. Check its counts and steps: Settings, Measure by moving it by hand")
+                               "end somewhere else. Check its counts and steps: Program settings, Measure by moving it by hand")
         return round(((before + after) / 2 + v - at) * per)
 
     def _stop(self):

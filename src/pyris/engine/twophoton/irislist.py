@@ -48,7 +48,7 @@ def read(path, directions: dict) -> list[Row]:
     signs = {a: {"same": 1.0, "opposite": -1.0}.get(directions.get(a)) for a in "xyz"}
     if None in signs.values():
         missing = ", ".join(a for a, v in signs.items() if v is None)
-        raise RuntimeError(f"Settings, Subject folder: first enter whether {missing} count in the same direction in Iris and in pyRIS.")
+        raise RuntimeError(f"Program settings, Subject folder: first enter whether {missing} count in the same direction in Iris and in pyRIS.")
     rows, names, base = [], {"Origin"}, None
     for number, line in enumerate(path.read_text(encoding="cp1252").splitlines()):
         cells = [c.strip() for c in line.split("\t")]

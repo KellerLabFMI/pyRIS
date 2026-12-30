@@ -142,7 +142,7 @@ def test_measurement_log_and_recording(engine, tmp_path):
     r = e.psf.result
     assert np.allclose(r["fwhm_um"], e.cfg["simulation"]["psf_um"], rtol=0.04) and len(r["beads"]) >= 3
     assert np.allclose(r["um_per_px"], [0.5 / 8, 0.75 / 8], rtol=0.02) and r["um_per_px_from"] == "measured at this zoom"
-    with pytest.raises(RuntimeError, match="PSF page"):  # the reference cannot be looked for in the small field
+    with pytest.raises(RuntimeError, match="Settings, PSF"):  # the reference cannot be looked for in the small field
         e.finder.calibrate()
     e.stop()
     e.wait_idle(20)
@@ -252,7 +252,7 @@ def test_page(tmp_path):
         until(lambda: not e.psf.busy and p.table.rowCount() == 1)
         assert w.problems.isHidden() and p.values[2].text().startswith("3.") and "today" in p.last.text() and not p.view.isHidden()
         assert len(p.marks.data) == len(e.psf.result["beads"]) and p.table.item(0, 9).text() == "In use"
-        w.nav.setCurrentRow(0)
+        w.view_btns["Viewer"].setChecked(True)
         until(lambda: e.state == "idle")  # nobody looks at the beads any more
         e.psf.log.set_usable(e.psf.result["id"], False, "test")
         w.show_page("PSF")

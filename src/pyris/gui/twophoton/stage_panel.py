@@ -29,7 +29,7 @@ def number(v: float | None, axis: str = "x") -> str:
 
 class StageMapView(QtWidgets.QWidget):
     """The saved locations around the field of view, seen from above: x to the right, y down as in the images, and flipped
-    like these (Settings, Image view). A small arrow
+    like these (Settings, Scan). A small arrow
     beside a location says that it is above or below the plane that is in focus now."""
 
     chosen = QtCore.Signal(int)
@@ -276,9 +276,9 @@ class StagePanel(theme.Panel):
         turn = theme.form_field("Turn by", self.turn)
         self.fold.body.addLayout(theme.side_by_side(theme.form_field("Step", self.step), turn))
         turn.setVisible("rotation" in self.axes)
-        self.pixel = PixelSizePart(engine, problem) if with_image is not None else None  # not on the page PSF: it measures at a zoom of its own
+        self.pixel = PixelSizePart(engine, problem) if with_image is not None else None  # not in the section PSF: it measures at a zoom of its own
         if self.pixel is not None:
-            v.addWidget(self.pixel)
+            theme.set_aside(self, self.pixel)  # the window has it in the settings
         self.control = QtWidgets.QPushButton("Take control")
         self.control.clicked.connect(self._change_control)
         self.who = theme.ElidedLabel()

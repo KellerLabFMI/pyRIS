@@ -66,6 +66,9 @@ def test_window_locks_and_unlocks(tmp_path, monkeypatch):
             p.update_state()
         w.show_page("Acquire")
         app.processEvents()
+        w.view_btns["Viewer"].setChecked(True)
+        w.place.more.setChecked(True)
+        app.processEvents()
         for p in (w.stage, w.psf.stage):
             assert not p.fold.caret.isChecked() and p.fold.content.isHidden() and p.fold.toolTip() == LOCKED
             assert all(not b.isEnabled() and b.toolTip() == LOCKED for b in (*p.buttons, p.step, p.turn, p.back))

@@ -45,11 +45,9 @@ def window(app, tmp_path):
 
 def apply_flip(w, left_right, top_bottom):
     """As the user does it."""
-    s = w.settings
-    s.nav.setCurrentRow([x[0] for x in s.sections].index("Image view"))
-    for f, on in zip(s.fields["Image view"], (left_right, top_bottom)):
+    w.show_settings("Scan")
+    for f, on in zip(w.live_fields["Image view"].fields, (left_right, top_bottom)):
         f.widget.setChecked(on)
-    s.apply()
 
 
 def bright(widget):
@@ -113,9 +111,9 @@ def test_flip_changes_the_view_and_no_file(window, app, monkeypatch):
     e.stop()
     until(e, lambda: e.state == "idle")
     before = [p.live[0].copy() for p in w.panels]
-    page = w.settings
     apply_flip(w, True, False)
-    assert "saved .bin files" in page.note.text() and page.msg.text() == "Applied and saved."
+    assert all("not the saved files" in f.widget.text() for f in w.live_fields["Image view"].fields)
+    assert w.psf  # made when it is asked for
     panels = [*w.panels, w.psf.image, *(w.opto.images if w.opto else ())]
     assert all(p.flip == (True, False) and p.vb.xInverted() and p.vb.yInverted() for p in panels)
     assert w.thumb.flip == w.playback.thumb.flip == (True, False)
@@ -159,6 +157,8 @@ def test_arrows_and_map_of_the_stage_follow_the_view(window, app, monkeypatch, f
 
 
 def test_kept_z_is_shown_below_z_with_its_buttons_beside(window, app):
+    window.place.more.setChecked(True)
+    app.processEvents()
     p, e = window.stage, window.engine
     p.update_state()
     assert p.kept.text() == "–" and p.depth.text() == "" and not p.back.isEnabled()
@@ -195,6 +195,8 @@ def test_set_origin_counts_all_axes_from_here(window):
 
 
 def test_relative_z_has_its_unit_and_its_button_close(window, app):
+    window.place.more.setChecked(True)
+    app.processEvents()
     p = window.stage
     p.update_state()
     assert p.relative.text() == "– µm"

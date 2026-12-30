@@ -111,7 +111,7 @@ class FocusFinderPanel(theme.Panel):
         if self.by_stage:
             return "Not searched yet"
         if not self.job.um_per_v():
-            return "Enter first how far, and in which direction, the piezo moves (Settings, Scanner)"
+            return "Enter first how far, and in which direction, the piezo moves (Program settings, Scanner)"
         lo, hi = self.job.window(self.range.value())
         home = float(self.engine.cfg["acquisition"]["piezo_offset_v"])
         way = f"Looks from {lo:.2f} to {hi:.2f} V"

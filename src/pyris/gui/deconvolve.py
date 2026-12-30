@@ -16,7 +16,7 @@ from . import theme
 WORDS, BACK = "Deconvolve", "Show without it"  # the style of the lab does not show that a button is pressed: its words do
 NO_PSF_TIP = "No PSF was measured for this setup. One can be inferred from the z series itself."
 QUESTION = "No PSF found. Do you want to proceed with inferred PSF from the data?"
-ADVICE = ("We recommend measuring the PSF: record fluorescent beads once on the page PSF. Recordings that were made before can then be deconvolved with it, too.\n\n"
+ADVICE = ("We recommend measuring the PSF: record fluorescent beads once (two-photon, Settings, PSF). Recordings that were made before can then be deconvolved with it, too.\n\n"
           "The inferred PSF is the blur of the thinnest dendrites and axons in this z series. It includes their thickness and small movements, so it may be wider than the real one.")
 AVERAGE_TIP = "Show the mean of all frames of each depth, and go from depth to depth. The file and the traces are not changed."
 MEASURE = "Measuring the PSF with beads is recommended."

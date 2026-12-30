@@ -3,7 +3,7 @@
 Such a controller has one motor, so it is mostly the controller of fine z alone, beside another one for x and y (stage.z_device, two_stages.py).
 
 Counts per µm: Thorlabs lists them for each stage in the protocol. They have to be entered: the controller does not tell them, and the ones that differ by
-little are the ones that nobody notices. Moving by hand shows whether they are right (Settings, Stage).
+little are the ones that nobody notices. Moving by hand shows whether they are right (Program settings, Stage).
 
 The zero is where the switch at one end of the travel is, and nothing at the panel sets another one. A controller whose power was off does not know where it
 is, and pyRIS refuses it. It is never sent home from here, because that is the whole travel, with an objective above the animal.

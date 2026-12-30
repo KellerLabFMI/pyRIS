@@ -203,7 +203,7 @@ RECORD = {  # what is wanted: (words, steps)
         "Use beads of 0.1 to 0.2 µm in agarose, below a cover glass as thick as the one that you image through.",
         "Record a z series in steps of 0.5 µm or finer, with pixels of 0.1 to 0.2 µm, at the wavelength and with the objective of your recordings.",
         "Record beads in the middle of the field and near its corners: the PSF is often longer and tilted there.",
-        "On a setup with pyRIS, the page PSF does all this step by step.")),
+        "On a setup with pyRIS, the section PSF of the two-photon settings does all this step by step.")),
 }
 
 

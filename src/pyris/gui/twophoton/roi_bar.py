@@ -20,7 +20,10 @@ from ..stim_trace import StimStrip, StimSwitch
 
 
 class RoiBar(QtWidgets.QWidget):
-    """The buttons in one row. The ROIs are engine.regions, in pixels of the full field like the images."""
+    """One row between images and traces. The ROIs are engine.regions, in pixels of the full field like the images. The fields average, kind and layer stand
+    elsewhere on the page."""
+
+    traces_shown = QtCore.Signal(bool)
 
     def __init__(self, engine, panels, flash):
         super().__init__()
@@ -30,35 +33,49 @@ class RoiBar(QtWidgets.QWidget):
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])
-        lay.addWidget(theme.label("ROI"))
+        lay.addWidget(theme.label("ΔF/F", ""))
+        self.words = theme.ElidedLabel()
+        lay.addWidget(self.words, 1)
+        self.tools = QtWidgets.QWidget()  # only while they are needed
+        tools = QtWidgets.QHBoxLayout(self.tools)
+        tools.setContentsMargins(0, 0, 0, 0)
+        tools.setSpacing(SIZE["gap"])
         self.shapes = shape_buttons(self.draw)
         for b in self.shapes.values():
-            lay.addWidget(b)
+            tools.addWidget(b)
         self.delete, self.delete_all = delete_buttons(self._delete, lambda: self.set_regions([]))
-        lay.addWidget(self.delete)
-        lay.addWidget(self.delete_all)
-        lay.addStretch(1)
-        self.layer_label = theme.label("Layer")
+        tools.addWidget(self.delete)
+        tools.addWidget(self.delete_all)
+        lay.addWidget(self.tools)
+        self.tools.hide()
+        self.draw_btn = QtWidgets.QPushButton("Draw ROI")
+        self.draw_btn.setCheckable(True)
+        self.draw_btn.setToolTip("Draw circles on an image, and shows the buttons for other shapes and to delete ROIs. Pressed again: done")
+        self.draw_btn.toggled.connect(self._drawing)
+        lay.addWidget(self.draw_btn)
+        self.hide_btn = QtWidgets.QPushButton("Hide traces")
+        self.hide_btn.setToolTip("The images get the room of the traces. The ROIs stay, and so do their values")
+        self.hide_btn.setCheckable(True)
+        self.hide_btn.setChecked(not engine.cfg["display"]["traces"])
+        self.hide_btn.toggled.connect(self._hide)
+        lay.addWidget(self.hide_btn)
+        # in the settings and in the panel of the next recording
         self.layer = QtWidgets.QComboBox()
         self.layer.setToolTip("The piezo layer in which ROIs are drawn and shown")
         self.layer.currentIndexChanged.connect(self._layer_chosen)
-        lay.addWidget(self.layer_label)
-        lay.addWidget(self.layer)
-        lay.addWidget(theme.label("Average"))
+        self.layer_cell = theme.form_field("Layer shown", self.layer)
         self.average = QtWidgets.QSpinBox()
         self.average.setRange(1, 200)
         self.average.setValue(int(engine.cfg["acquisition"]["average"]))
         self.average.setToolTip("Running average of the images on screen, in frames. Files and traces keep every frame.")
         self.average.valueChanged.connect(self._average)
-        lay.addWidget(self.average)
-        lay.addWidget(theme.label("Traces"))
         self.kind = QtWidgets.QComboBox()
         self.kind.addItem("ΔF/F", "dff")
         self.kind.addItem("Mean", "mean")
         self.kind.setCurrentIndex(max(0, self.kind.findData(engine.cfg["display"]["trace"])))
         self.kind.setToolTip("ΔF/F: the mean of the ROI divided by its median over the time shown (baseline is 1)")
         self.kind.currentIndexChanged.connect(lambda: engine.cfg["display"].update(trace=self.kind.currentData()))
-        lay.addWidget(self.kind)
+        theme.set_aside(self, self.layer_cell, self.average, self.kind)
         self.hands = RoiHands(self, lambda: [engine.regions[i] for i in self._here()], self._chosen_here, self._select_here, self._change,
                               self._delete)
         for p in panels:
@@ -67,6 +84,17 @@ class RoiBar(QtWidgets.QWidget):
             p.polygon_drawn.connect(self._polygon)
         self.set_layers(1)
         self.set_regions([])
+        self._hide(self.hide_btn.isChecked())
+
+    def _drawing(self, on: bool) -> None:
+        self.tools.setVisible(on)
+        self.draw_btn.setText("Done" if on else "Draw ROI")
+        self.draw("circle" if on else None)
+
+    def _hide(self, on: bool) -> None:
+        self.engine.cfg["display"]["traces"] = not on
+        self.hide_btn.setText("Show traces" if on else "Hide traces")
+        self.traces_shown.emit(not on)
 
     # ------------------------------------------------------------------ drawing
     def draw(self, shape):
@@ -103,7 +131,9 @@ class RoiBar(QtWidgets.QWidget):
     def select(self, name: str):
         self.chosen = name if any(r.name == name for r in self.engine.regions) else ""
         self.delete.setEnabled(bool(self.chosen))
-        self.delete_all.setEnabled(bool(self.engine.regions))
+        n = len(self.engine.regions)
+        self.delete_all.setEnabled(n > 0)
+        self.words.setText(f"{n} ROI{'' if n == 1 else 's'}" if n else "Mean of the whole image. Draw an ROI for its own trace")
         self._draw_regions()
 
     def _chosen_here(self) -> int | None:
@@ -150,8 +180,7 @@ class RoiBar(QtWidgets.QWidget):
             self.layer.setCurrentIndex(self.engine.layer)
             self.layer.blockSignals(False)
             self._draw_regions()
-        for w in (self.layer, self.layer_label):
-            w.setVisible(n > 1)
+        self.layer_cell.setVisible(n > 1)
 
     def _layer_chosen(self, k):
         self.engine.layer = max(0, k)

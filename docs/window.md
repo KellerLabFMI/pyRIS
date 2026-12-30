@@ -162,6 +162,8 @@ changed. Which folders are needed and which rights: [a page for your IT team](fi
   the handle if they are close together.
 - **Auto contrast** (on at the start): the image follows its brightness all the time. The limits drawn in the histogram move only when they
   are off by more than 8 % of its axis. Dragging a limit switches it off.
+- **Live images of the two-photon** have the values of black and white below the histogram, and *Auto* goes from the darkest to the brightest pixel. See
+  [Viewer and Settings](two-photon.md#viewer-and-settings).
 
 - **Back after a zoom:** the mouse wheel zooms an image or graph, dragging moves it. Then a small house appears in its upper left corner;
   it shows everything again and goes away. It is the same in every image and graph that can be zoomed.
@@ -170,7 +172,7 @@ All of this is display only and never changes the files.
 
 ## Which channels are saved
 
-Each channel has a tick at the top right, such as "Record ch525". Only ticked channels are saved.
+Each channel has a tick at the top right, such as "Record ch525" (two-photon: in Settings, *Recording*). Only ticked channels are saved.
 
 - A channel without its tick stays on screen, with "Not saving" in grey above its image, and gets no file.
 - It shows only what its camera or PMT gives now. Without live view or recording, its image, histogram and trace are empty.

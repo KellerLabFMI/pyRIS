@@ -59,9 +59,8 @@ def handled(w, view, regions, name, delete_all):
 
 
 def test_calibrate_is_shown_when_it_is_needed(twophoton_window):  # noqa: F811
-    """In Find reference only while there is no calibration; always in Settings, Stage."""
+    """In Find reference only while there is no calibration; always in the settings, Stage."""
     w, e = twophoton_window, twophoton_window.engine
-    page = w.settings  # made when it is opened, with the part
     part = w.calibration
     e.wait_ready()
     e.cfg["stage"]["shared_line"] = True
@@ -88,8 +87,8 @@ def test_calibrate_is_shown_when_it_is_needed(twophoton_window):  # noqa: F811
     w.locations.update_state()
     part.update_state()
     assert not w.find.calibrate.isHidden() and "another rotation" in part.status.text()
-    names = [s[0] for s in page.sections]
-    assert page.stack.widget(names.index("Stage")).isAncestorOf(part)
+    w.show_settings("Stage")
+    assert w.system.stack.currentWidget().isAncestorOf(part)
 
 
 def test_rois_on_acquire(twophoton_window):  # noqa: F811
@@ -216,11 +215,16 @@ def test_locations_without_a_mouse_have_images_too(twophoton_window, monkeypatch
 
 
 def test_order_of_the_laser_panel(twophoton_window):  # noqa: F811
-    """The wavelength, to its right the power, and the shutter below them."""
+    """The shutter, the power, one button for all PMTs, and their gains. The wavelength is in the settings."""
     from PySide6 import QtCore, QtWidgets
-    p = twophoton_window.laser
-    twophoton_window.show()
+    w, p = twophoton_window, twophoton_window.laser
+    w.show()
     QtWidgets.QApplication.processEvents()
-    power, shutter, nm = (w.mapTo(p, QtCore.QPoint(0, 0)) for w in (p.power, p.shutter, p.nm))
-    assert nm.x() + p.nm.width() <= power.x() and nm.y() < shutter.y() and power.y() < shutter.y()
-    assert p.nm.width() < p.shutter.width() == p.pmts[0][0].width()
+    shutter = p.shutter if p.scan_shutter is None else p.scan_shutter
+    heights = [x.mapTo(p, QtCore.QPoint(0, 0)).y() for x in (shutter, p.power, p.all_pmts, p.pmts[0][1], p.pmts[1][1])]
+    assert heights == sorted(set(heights))
+    assert not p.nm.isVisible() and not p.pmts[0][0].isVisible()
+    w.show_settings("Recording")
+    assert p.nm.isVisible()
+    w.show_settings("Detectors")
+    assert p.pmts[0][0].isVisible()

@@ -56,7 +56,9 @@ class PiezoPanel(theme.Panel):
         cells = [theme.form_field("Amplitude", self.amplitude), theme.form_field("Offset", self.offset)]
         apart = theme.form_field("Distance", self.apart)
         layers = theme.form_field("Planes" if self.lens else "Piezo layers", self.layers)
-        v.addLayout(theme.side_by_side(layers, apart, *cells))
+        self.layers_cell = layers  # on the viewer, beside the layer that is shown
+        theme.set_aside(self, layers)
+        v.addLayout(theme.side_by_side(apart, *cells))
         if one_plane:
             self.layers.setValue(1)
         for w in cells:

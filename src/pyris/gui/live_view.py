@@ -49,13 +49,10 @@ class NoView(theme.Panel):
             w.raise_()
 
 
-class RegisterButton(QtWidgets.QPushButton):
+class _Registers:
     """The live images in line with each other (engine/registration.py). Only what is drawn changes."""
 
-    def __init__(self, cfg, tip: str):
-        super().__init__("Register")
-        self.setCheckable(True)
-        self.setIcon(theme.own_icon("register"))
+    def prepare(self, cfg, tip: str) -> None:
         self.setChecked(bool(cfg["display"]["register"]))
         self.setToolTip("Holds the images on the screen still while the animal moves. Display only: the files, snapshots and other pages have them "
                         f"as they come. {tip}")
@@ -68,6 +65,22 @@ class RegisterButton(QtWidgets.QPushButton):
         problem(f"The images could not be registered and are shown as they come: {self.images.error}. The files are not affected.")
         self.images.error = ""
         self.setChecked(False)
+
+
+class RegisterButton(_Registers, QtWidgets.QPushButton):
+    def __init__(self, cfg, tip: str):
+        super().__init__("Register")
+        self.setCheckable(True)
+        self.setIcon(theme.own_icon("register"))
+        self.prepare(cfg, tip)
+
+
+class RegisterTick(_Registers, QtWidgets.QCheckBox):
+    """The same among settings."""
+
+    def __init__(self, cfg, tip: str):
+        super().__init__("Register: hold the images still while the animal moves")
+        self.prepare(cfg, tip)
 
 
 class LiveView:

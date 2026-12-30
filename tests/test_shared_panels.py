@@ -47,7 +47,7 @@ def test_widefield(window):  # noqa: F811
 def test_twophoton(twophoton_window):  # noqa: F811
     w = twophoton_window
     check_lists(w, ((w.session.table, "Recordings, Recordings today 1"), (w.playback.table, "Playback, Recent recordings 1")))
-    assert w.draw_btn.text() == "Region" and w.full_btn.text() == "Full frame"
+    assert w.draw_btn.text() == "Draw region" and w.full_btn.text() == "Full frame"
 
 
 def test_auxiliary_recorder(aux_window):  # noqa: F811
@@ -84,8 +84,8 @@ def test_measurements_keep_their_window(twophoton_window):  # noqa: F811
     w = twophoton_window
     assert w.psf  # made when it is asked for
     w.detach.find()
-    for page in ("Laser power", "PSF"):
-        assert part_name(w.detach.keys[f"{page}, Log 1"]) == "Measurements"
+    logs = [k for k, p in w.detach.keys.items() if part_name(p) == "Measurements"]
+    assert len(logs) == 2, sorted(w.detach.keys)
 
 
 def test_delete_all_rois_in_playback(window):  # noqa: F811

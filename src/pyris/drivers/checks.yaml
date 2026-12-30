@@ -171,7 +171,7 @@ kinds:
     checks:
       - {id: idle, do: "Look and listen after the start of pyRIS.", see: "The mirrors stand still and the shutter is closed."}
       - {id: command, do: "Mirror drivers off: start Live and look at the commands on an oscilloscope.", see: "They have the form and size that you expect, within the limits.", ask: "Volts and rate", risk: true}
-      - {id: small, do: "Mirror drivers on: page PSF, show the image with the highest zoom.", see: "The mirrors run without other sounds.", risk: true}
+      - {id: small, do: "Mirror drivers on: Settings, PSF, show the image with the highest zoom.", see: "The mirrors run without other sounds.", risk: true}
       - {id: full, do: "Go to the lowest zoom there in steps, then start Live.", see: "No other sounds, no fault at the mirror driver.", risk: true}
       - {id: shutter, do: "Start and stop Live.", see: "The shutter opens with the scan and closes with its end.", risk: true}
       - {id: stop, do: "Press Stop.", see: "The shutter closes, the y mirror is parked.", risk: true}
@@ -497,7 +497,7 @@ drivers:
       - {id: ramp, do: "Without the mirror: look at the start of Live and at Stop.", see: "The swing grows and ends slowly, without a jump.", ask: "Length of both in ms", risk: true}
       - {id: closed, do: "Without the mirror: close pyRIS during Live. Then once more, and end it in the task manager.", see: "Closed: slowly to 0 V. Ended: note what the outputs do.", ask: "What the outputs do", risk: true}
       - {id: amplifier, do: "Without the mirror: measure the filter clocks and the line that switches the amplifier.", see: "The clocks are right. The amplifier is off without pyRIS.", ask: "Clocks in Hz", risk: true}
-      - {id: small, do: "Close pyRIS, connect the mirror, start again. Beam blocked: page PSF, show the image with the highest zoom.", see: "It runs without a fault at the amplifier.", risk: true}
+      - {id: small, do: "Close pyRIS, connect the mirror, start again. Beam blocked: Settings, PSF, show the image with the highest zoom.", see: "It runs without a fault at the amplifier.", risk: true}
       - {id: full, do: "Beam blocked: go to the lowest zoom there in steps, then start Live.", see: "It runs without a fault at the amplifier.", risk: true}
       - {id: shutter, do: "Start and stop Live.", see: "The shutter opens after the mirror swings, and closes before it stops.", risk: true}
       - {id: late, do: "With little light on a grid or beads: set Phase offset (Line).", see: "Even and odd lines fit.", ask: "Phase offset (Line)", risk: true}

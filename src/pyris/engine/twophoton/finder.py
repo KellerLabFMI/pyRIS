@@ -262,7 +262,7 @@ class Finder(StageJob):
         if e.state == "idle":
             e.start_live()
         elif e.job["scan"].zoom != 1:
-            raise RuntimeError("Live view shows the small field for beads (PSF page). Stop it first.")
+            raise RuntimeError("Live view shows the small field for beads (Settings, PSF). Stop it first.")
         self._start(words, do, *args)
 
     # ------------------------------------------------------------------ how the image moves with the stage

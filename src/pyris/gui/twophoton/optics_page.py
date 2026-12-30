@@ -71,7 +71,7 @@ class OpticsPage(OpticsTab):
     # ---- wavelength
     def _add_laser_rows(self, form):
         self.follow = QtWidgets.QCheckBox("As it is set now")
-        self.follow.setToolTip("Untick to try another wavelength here. The laser itself is set on the Imaging page only.")
+        self.follow.setToolTip("Untick to try another wavelength here. The laser itself is set beside Viewer in Settings, Recording.")
         self.follow.toggled.connect(self._nm_edited)
         self.nm = QtWidgets.QSpinBox()
         self.nm.setToolTip("Wavelength of the imaging laser for the calculation. The laser itself is not changed")

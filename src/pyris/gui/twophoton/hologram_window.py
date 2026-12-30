@@ -730,7 +730,7 @@ class HologramWindow(QtWidgets.QWidget):
                 not_done.append(f"{name}Not deconvolved, because {one['why'] or 'it is too dim'}.")
         if done:
             done = [f"Deconvolved with {'a PSF inferred from the images' if plan.guess_psf else 'the measured PSF'} ({'; '.join(done)})."
-                    + (" Better: measure the PSF with beads (page PSF)." if plan.guess_psf else "")]
+                    + (" Better: measure the PSF with beads (Settings, PSF)." if plan.guess_psf else "")]
         return plan.guess_psf or bool(not_done), " ".join(done + not_done)
 
     # ------------------------------------------------------------------ in a VR headset

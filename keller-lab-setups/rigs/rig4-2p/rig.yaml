@@ -36,7 +36,7 @@ scan:
 drift:
   offered: false  # no correction of the drift between rounds at several locations
 
-# Off: the Imaging page has no fields for them, and nothing is averaged. Settings, Averaging, switches each on.
+# Off: there are no fields for them, and nothing is averaged. Settings, Averaging, switches each on.
 averaging: {lines: false, frames: false}
 
 scanner:

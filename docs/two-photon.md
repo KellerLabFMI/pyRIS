@@ -14,10 +14,40 @@ described in [Files](files.md#two-photon).
 
 ![Recording a time series](screenshots/twophoton_acquire.png)
 
-**On this page:** [Recording](#recording) · [Scan mirrors](#scan-mirrors) · [Laser and detectors](#laser-and-detectors) · [Images](#images) ·
+**On this page:** [Viewer and Settings](#viewer-and-settings) · [Recording](#recording) · [Scan mirrors](#scan-mirrors) · [Laser and detectors](#laser-and-detectors) · [Images](#images) ·
 [Stage and saved locations](#stage-and-saved-locations) · [Several locations](#recording-at-several-locations) ·
 [Opto stimulation](#opto-stimulation) · [Monitor flicker](#monitor-flicker) · [Laser power at the sample](#laser-power-at-the-sample) ·
 [PSF](#psf) · [Optics](#optics) · [Safety](#safety)
+
+## Viewer and Settings
+
+The first page has two parts. The two buttons at its upper right change between them, also during a recording.
+
+**Viewer:** what is needed while the animal waits.
+
+- *Light:* whether the shutter is open, laser power, one button for all PMTs, and their gains.
+- *Next recording:* mouse ID, kind, duration, piezo layers, and which layer is shown.
+- *Place:* x, y, z, the way to a saved location, *Save here*, and *Stop stage* where pyRIS may move the stage. *Stage and locations* opens everything else about the stage beside the images.
+- *The images,* each with its colour scale below it: the histogram, the values that are black and white, *Auto* and *Full range*.
+  *Auto* goes from the darkest to the brightest pixel, so one or two very bright pixels make the image dark. This shows at once that the PMTs are on. Without its tick the limits stay
+  where they are, which helps to see a faint haze.
+- *Traces* of the ROIs. *Hide traces* gives their room to the images.
+
+**Settings:** what is chosen before, in one list. They apply at once.
+
+| Section | What is in it |
+|---|---|
+| Recording | laser wavelength, longest file, save folder, which PMTs are saved, *Register*, *Overlay* |
+| Scan | imaging region, resonant scanner, phase offset, flip of the view |
+| Piezo layers | amplitude, offset, *Stand still at each layer* |
+| Z series | order, pauses, what follows the depth |
+| Averaging | of lines and frames in the files, and of the images on the screen only |
+| Detectors | each PMT alone, colours of the images |
+| Stage | how the image moves with the stage, size of a pixel |
+| Monitor flicker | [see below](#monitor-flicker) |
+| PSF | [see below](#psf) |
+
+What belongs to the whole program or its wiring is under **Program settings**, the gear at the lower left.
 
 ## Recording
 
@@ -29,8 +59,8 @@ described in [Files](files.md#two-photon).
 
 - **Depths:** start, middle and stop each have a *set here* and a *go to* button. Laser power and PMT gain can follow the depth.
 - **Long recordings** continue in a new file after 5 minutes, or after the time you enter. To record into one file however long it
-  takes, switch the limit off in Settings, Storage.
-- **Which channels are saved:** the ticks above the images. A channel without its tick stays on screen with "Not saving" above it,
+  takes, switch the limit off in Program settings, Storage.
+- **Which channels are saved:** the ticks in Settings, *Recording*. A channel without its tick stays on screen with "Not saving" above it,
   and gets no `.bin`, `.ini` or reference image. This does not depend on the on/off button of the PMT. More in
   [The window](window.md#which-channels-are-saved).
 - **Recording comes first:** live images and traces pause when frames wait to be saved. Only the display skips frames. In the
@@ -40,8 +70,8 @@ described in [Files](files.md#two-photon).
 
 ### Resonant scanner
 
-The first scan turns the resonant scanner on, and it stays on until the program closes. It needs minutes to warm up, so turn it on early: Settings, Scanner,
-*Resonant scanner*, below its amplitude. There it can also be turned off, but not while images are taken or the monitor flickers.
+The first scan turns the resonant scanner on, and it stays on until the program closes. It needs minutes to warm up, so turn it on early: Settings, *Scan*,
+*Resonant scanner on*. There it can also be turned off, but not while images are taken or the monitor flickers.
 
 ### Piezo layers
 
@@ -51,18 +81,18 @@ The first scan turns the resonant scanner on, and it stays on until the program 
 - *Stand still at each layer* makes it stop at each layer instead, at the depth that the middle of the image has with the steady movement. It then
   moves in the first 150 lines of every image.
 - With one layer the piezo is off and stands at the offset. Volts outside the limits of the setup are refused.
-- **The piezo counts against the allowed travel of fine z**, once its µm per volt and its direction are entered (Settings, *Scanner*) and the travel (Settings,
+- **The piezo counts against the allowed travel of fine z**, once its µm per volt and its direction are entered (Program settings, *Scanner*) and the travel (Program settings,
   *Stage*). An offset, an amplitude or a test of the output that would bring the objective deeper is refused, and fine z stops that much earlier. pyRIS counts from the
   highest place of the piezo, because it does not know where it stood when the travel was measured. If less voltage is deeper, 0 V counts too: there the piezo
   goes when the computer loses its power. As long as something of this is missing, or the stage gives no position, nothing is counted, and the Piezo panel says so.
 
 ### Phase offset
 
-*Phase offset (Line)* brings the two scan directions in line, by hand or with *Measure phase*. It also works during live view. Measure at the start of
+*Phase offset (Line)*, in Settings, *Scan*, brings the two scan directions in line, by hand or with *Measure phase*. It also works during live view. Measure at the start of
 each session: the offset can change between recordings, although no setting was changed.
 
-- **During live view** pyRIS compares the lines about every 10 s. If they are more than half a pixel apart twice in a row, the block says so: press
-  *Measure phase*, which then uses what was found in these images. Nothing is changed by itself, and nothing is compared during a recording, with line averaging, or if the images show too little.
+- **During live view** pyRIS compares the lines about every 10 s. If they are more than half a pixel apart twice in a row, the viewer says so: press
+  *Measure phase* there, which then uses what was found in these images. Nothing is changed by itself, and nothing is compared during a recording, with line averaging, or if the images show too little.
 - **Files that are already recorded:** the Data viewer measures one shift for the whole recording, to a part of a pixel, and shows the lines of both
   directions in line. *Straight lines* above the images says by how many pixels they were apart; without its tick the images are shown as recorded. This is for the
   screen only: the file, the traces and what is computed from the file (ROIs of cells, 3D views) stay as recorded. Nothing is moved if the lines fit, if
@@ -72,7 +102,7 @@ Two faults look similar, but one phase offset does not remove them. Hover over t
 
 - *Uneven zigzag:* stronger in some parts of the image than in others. The cause is not always known. Things to try: let a resonant scanner run for about
   half an hour and measure again, also after each change of its amplitude (zoom). Two galvos may need more time to turn, a MEMS mirror the right
-  delay (*Settings, Scanner*). Measure on something with edges: an evenly bright slide shows no zigzag.
+  delay (*Program settings, Scanner*). Measure on something with edges: an evenly bright slide shows no zigzag.
 - *Single lines jump:* rare. If you see it, with a resonant scanner check the cable, the plugs and the grounding of the line trigger, and its level at the
   digitizer. Two galvos and MEMS mirrors have no line trigger: check the cables of the mirrors and their amplifier.
 
@@ -85,7 +115,7 @@ region is drawn on the image, and a thumbnail shows it in the full field. Fewer 
 
 ### Averaging and pixel dwell time
 
-These fields are on the Imaging page, under *Acquisition*. They hold for the live view and for recordings:
+These fields are in Settings, *Averaging*. They hold for the live view and for recordings:
 
 | Field | Shown with | What it does |
 |---|---|---|
@@ -97,13 +127,13 @@ These fields are on the Imaging page, under *Acquisition*. They hold for the liv
 - **The files hold the averaged frames. The single scans are not kept.** The `.ini` then has `pyris.scan.line_average` and `pyris.scan.frame_average`.
 - *Frames per depth* counts averaged frames. *Frames left out after each move* counts them as the scanner makes them.
 - With line averaging the image is the mean of both scan directions, so the phase offset cannot be measured meanwhile; pyRIS says so.
-- *Average* above the images (1 at the start) is something else: only the images on the screen, the files keep every frame.
-- **Settings, *Averaging*,** has a tick box for line and one for frame averaging. Without it the field is not shown and nothing is averaged. On
+- *Images on the screen: mean of* (1 at the start) is something else: only the images on the screen, the files keep every frame.
+- **The same section** has a tick box for line and one for frame averaging. Without it the field is not shown and nothing is averaged. On
   rig2-2p and rig4-2p both are off at first.
 
 ### Details of each frame
 
-Settings, *Storage*, **Save the details of each frame in a table**. On for setups made in pyRIS, off for those in `rigs/`. `S1-T350012_framelog.csv`, beside the
+Program settings, *Storage*, **Save the details of each frame in a table**. On for setups made in pyRIS, off for those in `rigs/`. `S1-T350012_framelog.csv`, beside the
 other tables of the recording, has a row for each frame of the `.bin`, and grows while the recording runs:
 
 - begin and end by the scan rate, layer, blank or not, how many scans were averaged
@@ -129,7 +159,7 @@ With the switch on, the `.ini` always has `pyris.scan.line_average`, `frame_aver
 A resonant mirror can also be read by an [AlazarTech digitizer](other-boards.md#alazartech) in place of the FPGA card; untested. With two galvos, the detectors can be read in step
 with the pulses of a laser for three photons: see [Three-photon imaging](three-photon.md).
 
-rig2-2p and rig4-2p have no other mirrors, so two galvos are grey there (Settings, *Scanner*). `scan.mirror_types` in their `rig.yaml` says it.
+rig2-2p and rig4-2p have no other mirrors, so two galvos are grey there (Program settings, *Scanner*). `scan.mirror_types` in their `rig.yaml` says it.
 
 **A new setup with two galvos:** in the start window choose *Two galvos on an NI board* as scanner and *Analog inputs of the scanner's NI board* as
 digitizer. One NI board moves both mirrors and reads the PMTs, so it needs two analog outputs (a third one for a piezo) and one fast analog input
@@ -139,7 +169,7 @@ for each PMT. The FPGA card of the present setups cannot read such a scan, and p
   start values are only a guess that has to be checked with an oscilloscope, first with the laser blocked.
 - **Shutter:** without a resonant mirror the beam stands still between scans. The shutter opens only when the mirrors move and closes before they stop.
   If the board fails, the scan ends, but for some tenths of a second the beam can stand on one place.
-- **Piezo layers:** *Piezo moves within* (Settings, *Scanner*) counts lines, and these are much slower here: 150 lines are 0.3 s. Lower it.
+- **Piezo layers:** *Piezo moves within* (Program settings, *Scanner*) counts lines, and these are much slower here: 150 lines are 0.3 s. Lower it.
 - **Monitor flicker** is not possible: its clock is the resonant mirror, and a galvo turns too rarely. The monitor can still be dark.
 - **Files** are the same `.bin` and `.ini`. The `.ini` has in addition `pyris.scan.mirrors`, `pixel_us`, `turn_us`, `mirror_lag_us`, and `turn_recorded_us` if a part of the turns is recorded; a file without
   `pyris.scan.mirrors` is from a resonant and a galvo mirror.
@@ -174,7 +204,7 @@ For 256 pixels with the fast mirror take an **NI PXIe-6386** (14 MS/s for each i
 - **Start and stop** are ramps (*Slow start and stop*), so that the mirror does not ring. The shutter opens after the first and closes before the second.
 - **Pixels:** the mirror moves like a pendulum, so the samples are sorted into pixels of the same width. The ends of each line are left out
   (*Used share of each line*). *Phase offset (Line)*, or *Measure phase* beside it, brings both directions in line.
-- **Focus lens:** it is *Fine z*, and *Planes* images several depths in turn. Enter a few measured points of its curve, volt and µm: *Settings, Stage z*.
+- **Focus lens:** it is *Fine z*, and *Planes* images several depths in turn. Enter a few measured points of its curve, volt and µm: *Program settings, Stage z*.
 - **Lens of the UCLA 2P Miniscope:** an NI USB-8451 or 8452 sets it, not the board of the scanner. It does not move in step with the images, so there are no
   *Planes*: record a z series. Its curve is in volts: a step of the authors' control program (0 to 1000) is 0.0446 V, and 0 is 24.4 V. pyRIS refuses more than
   60 V, the limit on the data sheet of the lens; that is step 799.
@@ -205,22 +235,23 @@ has to be measured anew, and pyRIS says so.
 
 ## Laser and detectors
 
-- **Channels:** PMT 1 is ch525, PMT 2 is ch610. This is also how the file names end. Change both names in Settings, *Detectors*;
+- **Channels:** PMT 1 is ch525, PMT 2 is ch610. This is also how the file names end. Change both names in Program settings, *Detectors*;
   they apply after a restart.
-- **Imaging laser:** wavelength, shutter and power. The power is set with a half-wave plate on a rotation stage, or a Pockels cell.
-- **PMTs:** gain for each. One press switches all PMTs on or off whose channels are recorded; one without its tick at *Record* is switched alone.
+- **Imaging laser:** the viewer shows whether the shutter of the microscope is open, and sets the power, with a half-wave plate on a rotation stage or a Pockels cell. The wavelength
+  is in Settings, *Recording*. pyRIS shows a button for the shutter of the laser only if it is connected to the laser.
+- **PMTs:** gain for each. One press switches all PMTs on or off whose channels are recorded. In Settings, *Detectors*, each one is switched alone.
 - **Opto laser:** its power.
 - A button is green while its PMT, laser shutter or opto laser is on.
 - Too much power or gain is refused, not reduced.
 
 ## Images
 
-- **Overlay** (above the images) lays both channels on top of each other in one image, each with its own colour and contrast, in live
-  view and while recording. Press it again for side by side. It is off while fewer than two channels are ticked.
-- **Register** (above the images) takes the movement of the animal out of the images on screen, in live view and while recording. Each image is
-  moved to lie on the mean of the first 60 after the button was pressed; the line above the image says how far the animal has moved since.
+- **Overlay** (Settings, *Recording*) lays both channels on top of each other in one image, each with its own colour and contrast, in live
+  view and while recording. Without its tick they are side by side. It is off while fewer than two channels are ticked.
+- **Register** (Settings, *Recording*) takes the movement of the animal out of the images on screen, in live view and while recording. Each image is
+  moved to lie on the mean of the first 60 after it was ticked; the line above the image says how far the animal has moved since.
   - **Display only.** The files, *Snapshot* and all other pages have the images as they come. An analysis still has to register the files.
-  - *Average* is taken after the images were moved, so it gets sharper. It is not needed for a steady image.
+  - The mean on the screen (Settings, *Averaging*) is taken after the images were moved, so it gets sharper. It is not needed for a steady image.
   - In dim images the place of a single one is uncertain, so the ones before it count too: noise does not make the image jump. Clear movement is followed at once.
   - ROIs lie on the registered image, and their live traces follow slow movement. Fast movement stays in the traces.
   - It begins anew when the stage has moved, with another layer, and when the images do not fit any more for about a second. With too little light it
@@ -228,7 +259,7 @@ has to be measured anew, and pyRIS says so.
   - It waits while a reference lies over the images, because there you have to see how the image follows the stage.
   - It helps when the animal moves by several pixels. With less than about one, the images look the same with and without it.
   - Only shifts are corrected, no turns, no stretching, and not a change of depth.
-- **Flip** (Settings, *Image view*) mirrors the images of both PMTs, left to right or top to bottom. **Only the view changes, never the
+- **Flip** (Settings, *Scan*) mirrors the images of both PMTs, left to right or top to bottom. **Only the view changes, never the
   saved files.** ROIs, thumbnail, data viewer, the map of the locations and the arrows of the stage follow the view, and "View flipped"
   stands above each image.
 - **Proportions:** the scanned field is shown as a square, less the lines of the flyback, so the image is 3.5 % lower than wide.
@@ -254,15 +285,15 @@ While it is locked:
 - the arrows, *Go to*, *Move there*, *Calibrate*, z series and recordings at several locations cannot move the stage
 - a real stage is not connected at all, so its position is not shown
 
-Once only one of the two can send, allow it in Settings, Stage, *Move the stage with pyRIS*. It applies from the next start. Then:
+Once only one of the two can send, allow it in Program settings, Stage, *Move the stage with pyRIS*. It applies from the next start. Then:
 
 - **The control box has the stage until you press *Take control*,** also after every start. Look at the microscope first: from this place pyRIS may then go 2.5 mm in
-  x and y, 2 mm up, 0.5 mm down and turn by 10 degrees, not farther (Settings, *Stage x, y, rotation* and *Stage z*). For more, press *Leave to box*, look, and press *Take control* again.
+  x and y, 2 mm up, 0.5 mm down and turn by 10 degrees, not farther (Program settings, *Stage x, y, rotation* and *Stage z*). For more, press *Leave to box*, look, and press *Take control* again.
 - *Move with pyRIS* opens arrows for x and y, the rotation beside them, and a pair for fine z. A step is 10 µm and 0.2 degrees at
   the start.
 - **If the stage is told to move and its position does not change** for 1.5 s, or it stops before it is there, pyRIS stops it and shows a critical warning in front of all
   windows: something may be in its way, or its position is not read. Look at the microscope before you press *Take control* again. This needs no image, so it also works
-  between two locations while the light is off. Small steps add up, so it is also noticed while you hold an arrow button. The time and the distance are in Settings, *Stage*.
+  between two locations while the light is off. Small steps add up, so it is also noticed while you hold an arrow button. The time and the distance are in Program settings, *Stage*.
 - **The images are compared as well,** the last ones before a move with the first ones after it (moves of at least 12 pixels in x and y, or 20 µm in z). If the position changed but the
   image is the same, the specimen may stick to the objective, or the position is wrong: a critical warning, and the stage is stopped. During a recording, or a series at several locations, pyRIS
   only warns, and you decide. It needs enough to see in the image, the full field on the screen, and *Register* off. Too dark or too empty: it says nothing.
@@ -287,7 +318,7 @@ with coarse z, then *go to* the kept z.
 ### Find motor, counts and travel by moving the stage by hand
 
 pyRIS has to know for each axis which motor it is, how many counts of the encoder and how many steps of the motor make one µm (rotation: one degree), and how far it may go. The position is read in counts and a move is ordered in steps; they are not alike. *Measure by moving it by hand*
-in Settings, *Stage x, y, rotation* and *Stage z*, finds this. You move the stage with the control box; pyRIS only reads what the motors count and moves nothing.
+in Program settings, *Stage x, y, rotation* and *Stage z*, finds this. You move the stage with the control box; pyRIS only reads what the motors count and moves nothing.
 
 > **Reading is sending too.** Close Iris first. The control box may stay connected: move with the box, take your hands off it, wait until the stage stands still, then
 > read. While moving the stage with pyRIS is locked, each reading needs your tick that nobody touches the box. If pyRIS says again and again that the readings do not
@@ -435,8 +466,8 @@ steadier.
 - **Saved locations hold the place of the stage, not the offset of the piezo.** After a search with the piezo, *Go to* returns to the saved place only
   with the same offset. Each recording has its offset in the `.ini` (`pyris.piezo_offset_v`).
 
-**To enter once for a piezo** (Settings, *Scanner*), measured with nothing under the objective: how many µm the objective moves for one volt, and whether it goes deeper or
-higher with more volts. Without both the search refuses. It also refuses without the allowed travel of fine z (Settings, *Stage*).
+**To enter once for a piezo** (Program settings, *Scanner*), measured with nothing under the objective: how many µm the objective moves for one volt, and whether it goes deeper or
+higher with more volts. Without both the search refuses. It also refuses without the allowed travel of fine z (Program settings, *Stage*).
 
 <details>
 <summary>What keeps the objective away from the sample</summary>
@@ -828,7 +859,7 @@ Not included: holographic stimulation of many cells at once with a spatial light
 ## Imaging laser switched together with the mirrors
 
 For new setups with a Pockels cell or an AOM. **Tried with simulated devices and an imitated NI board only:** block the laser first, and look at the mirrors and the modulator together on
-an oscilloscope. In Settings, **Laser power**: *The board switches it together with the mirrors*. The voltage of the modulator is then played by a board on the clock of the mirrors,
+an oscilloscope. In Program settings, **Laser power**: *The board switches it together with the mirrors*. The voltage of the modulator is then played by a board on the clock of the mirrors,
 not set by the computer.
 
 | Mirrors | Where the modulator is | How exact | What it allows |
@@ -853,7 +884,7 @@ Anything else with a control voltage is *Pockels cell or AOM on an NI board*. Be
 
 ### Two lasers in turn
 
-For two wavelengths in one recording. Both lasers go through one scan path, each behind its own modulator on the same board. In Settings, **Laser power**: *A second imaging laser on the same
+For two wavelengths in one recording. Both lasers go through one scan path, each behind its own modulator on the same board. In Program settings, **Laser power**: *A second imaging laser on the same
 path*. The panel Laser then has *Two lasers in turn* and the power of the second one.
 
 ![Panel Laser with the second laser](screenshots/twophoton_two_lasers.png)
@@ -882,7 +913,7 @@ Uncaging, two-photon stimulation, or a bleach for [FRAP](fret-frap.md#frap-recov
 
 ### PMTs with a gate
 
-A gate makes a PMT blind while the stimulation light is on. In Settings, **Detectors**, give each such PMT the digital line of its gate and the level that closes it, both from its data sheet. The
+A gate makes a PMT blind while the stimulation light is on. In Program settings, **Detectors**, give each such PMT the digital line of its gate and the level that closes it, both from its data sheet. The
 lines are on the board that gives the light, so they switch with it.
 
 - Closed 10 µs before the light until 10 µs after it. Both can be changed.
@@ -899,7 +930,7 @@ event get their light at the same time. *Hologram* in the Data viewer is somethi
 
 **What it needs:** a stimulation laser of its own (not the imaging beam), and an SLM that is imaged onto the back aperture of the objective. A
 [modulator](#uncaging-and-stimulation-of-single-spines-or-cells) for this laser (Pockels cell or AOM) is needed for events with different numbers of targets or powers. Galvos behind the SLM are not
-needed; if there are any (*scan head of its own*), they stand still or move all spots together in a small spiral during each pulse (Settings, **Light modulator**).
+needed; if there are any (*scan head of its own*), they stand still or move all spots together in a small spiral during each pulse (Program settings, **Light modulator**).
 
 | SLM | Connection |
 |---|---|
@@ -911,7 +942,7 @@ Before the first use:
 
 1. **Block the light that is not bent** (zero order) in the light path. It stays in the middle and is strong. pyRIS refuses targets nearer than 15 µm to it.
 2. Ask the maker whether your laser is within what the SLM stands. pyRIS does not know its power or its pulses on the SLM.
-3. Enter the settings in Settings, **Light modulator**: above all the focal length of the objective divided by the magnification with which the SLM is imaged onto it.
+3. Enter the settings in Program settings, **Light modulator**: above all the focal length of the objective divided by the magnification with which the SLM is imaged onto it.
 4. Compare the power of one spot with a power meter under the objective, near the middle and at the edge. Far from the middle an SLM is weaker; pyRIS calculates how much from the size of its
    pixels, or uses measured values (`slm.efficiency` in the rig file).
 5. Press *Calibrate…* on the Opto stimulation page, with a slide that bleaches. It finds which place of the hologram is which pixel of the image.
@@ -954,6 +985,8 @@ Outside of the wavelengths that a sensor is made for it shows too little, so pyR
 ## PSF
 
 The point spread function, measured with fluorescent beads of a known size, for a later deconvolution.
+
+It is the last section of the settings.
 
 1. *Show beads* scans a field that is 8 times smaller.
 2. *Measure PSF* takes a stack in fine z, finds the beads that lie alone, and fits their width in x, y and z. The size of the bead is

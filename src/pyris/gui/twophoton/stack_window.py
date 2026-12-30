@@ -612,7 +612,7 @@ class StackWindow(QtWidgets.QWidget):
         p = theme.Panel("Sharpen with the PSF")
         form = theme.body_layout(p, QtWidgets.QFormLayout)
         self.psf = QtWidgets.QComboBox()
-        self.psf.setToolTip("Takes blur out, with the point spread function measured with beads (page PSF) or one inferred from the finest structures. "
+        self.psf.setToolTip("Takes blur out, with the point spread function measured with beads (Settings, PSF) or one inferred from the finest structures. "
                             "The recording is not changed")
         self.psf.activated.connect(lambda _k: self.cfg.__setitem__("sharpen", self.psf.currentData() is not None))
         self.psf.currentIndexChanged.connect(self._psf_chosen)
@@ -1052,7 +1052,7 @@ class StackWindow(QtWidgets.QWidget):
         if d is None:
             words.append("" if self.psf.count() > 3 else "No PSF was measured on this setup yet.")
         elif d == INFERRED:
-            words.append("From the thinnest structures, so it is rather too wide. Better: measure the PSF with beads (page PSF).")
+            words.append("From the thinnest structures, so it is rather too wide. Better: measure the PSF with beads (Settings, PSF).")
         elif min(widths) <= 0:
             words.append("Enter all three widths.")
         elif min(size) > 0:

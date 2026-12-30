@@ -20,10 +20,10 @@ def uneven(cfg: dict) -> str:
         do = ("- Let the resonant scanner run for about half an hour, until it is warm. Then press Measure phase again.\n"
               "- Measure again at the start of each session, and after each change of the resonant amplitude (zoom).")
     elif mirrors == GALVOS:
-        do = ("- The galvos may not follow near the ends of the lines. Give them more time: Settings, Scanner, Turn at the end of each line, or a longer time "
+        do = ("- The galvos may not follow near the ends of the lines. Give them more time: Program settings, Scanner, Turn at the end of each line, or a longer time "
               "for each pixel.\n- Then press Measure phase again.")
     else:
-        do = ("- Check in Settings, Scanner, after how long the fast axis follows its voltage, and the used share of each line.\n"
+        do = ("- Check in Program settings, Scanner, after how long the fast axis follows its voltage, and the used share of each line.\n"
               "- Press Measure phase again after each change of the frequency or the amplitude.")
     return ("Uneven zigzag?\nThe zigzag is stronger in some parts of the image than in others. One phase offset cannot remove it everywhere, "
             "and the cause is not always known. Things to try:\n" + do +
@@ -38,7 +38,7 @@ def jumping(cfg: dict) -> str:
     if cfg["scan"]["mirrors"] == RESONANT:
         do = ("- Check the cable and the plugs of the line trigger, from the scanner to the digitizer, and its grounding.\n"
               "- Look at the trigger with an oscilloscope. Its level has to lie well above the noise, about half as high as the pulse"
-              + (": Settings, Digitizer, Level of the trigger." if driver == "alazar" else ". It is not set in pyRIS."))
+              + (": Program settings, Digitizer, Level of the trigger." if driver == "alazar" else ". It is not set in pyRIS."))
     else:
         do = "- The board makes the lines itself, without a line trigger. Check the cables of the mirrors, their amplifier and its grounding."
         if by_laser(cfg):
@@ -68,9 +68,18 @@ class PhasePanel(theme.Panel):
                                        (theme.form_field("From the live image", self.auto), 1)))
         self.line.valueChanged.connect(self._line)
         self.watch = PhaseWatch()
-        self.moved = theme.Status()  # takes room only while there is something to say
-        self.moved.hide()
-        v.addWidget(self.moved)
+        self.moved = theme.Status()
+        self.notice = QtWidgets.QWidget()  # beside the images; takes room only while there is something to say
+        again = QtWidgets.QPushButton("Measure phase")
+        again.setToolTip("Measures the phase offset in the live images and uses it")
+        again.clicked.connect(self._measure)
+        row = QtWidgets.QVBoxLayout(self.notice)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(SIZE["gap"])
+        row.addWidget(self.moved)
+        row.addWidget(again)
+        theme.set_aside(self, self.notice)
+        self.notice.hide()
         self.hints = [theme.ShortText(words(engine.cfg)) for words in (uneven, jumping)]
         for w in self.hints:
             w.LINES = 1  # the question, then the symbol "i"
@@ -97,7 +106,7 @@ class PhasePanel(theme.Panel):
         apart = self.watch.apart
         if apart is not None:
             self.moved.set("warning", f"The lines are {abs(apart):.1f} pixels apart. Press Measure phase.")
-        self.moved.setVisible(apart is not None)
+        self.notice.setVisible(apart is not None)
 
     def _measure(self):
         try:

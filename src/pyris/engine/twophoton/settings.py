@@ -546,6 +546,8 @@ TWOPHOTON: dict = {
         "corrected": True,  # Acquire: images of a MEMS mirror without its distortion, once that was measured
         "check_after_go_to": False,  # Saved locations: after a go-to compare the live image with that of the place
         "playback_after_recording": False,
+        "traces": True,  # Acquire: the traces of the ROIs below the images
+        "places": False,  # Acquire: everything about the stage beside the images
         "stim_trace": True,  # the stimulation in line with the traces
         "event_trace": True,  # data viewer: digital inputs, events and spikes in line with the traces
         "signals_keep_percent": 1,  # data viewer: share of the samples of EEG, LFP and so on that is drawn, lowest and highest value of each stretch
