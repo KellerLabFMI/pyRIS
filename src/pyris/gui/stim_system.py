@@ -75,6 +75,8 @@ class StimSystem(System):
         self.on_btn.setIcon(theme.own_icon("power"))
         self.on_btn.clicked.connect(lambda _on: self._switch())
         self.train_btn.clicked.connect(lambda: self._do(self.stim.by_hand, self.shown))
+        self.on_btn.setToolTip("Switches the pulses of the chosen device on or off")
+        self.train_btn.setToolTip("One train of the chosen device now, by hand")
         self.leave_btn.setToolTip("Recordings are made without this stimulation, and no message says that it is missing")
         self.leave_btn.clicked.connect(lambda: self._do(self.stim.use, self.shown, False))
         self.given, self.light, self.words = theme.label("0", "numbers"), theme.label("", "numbers"), theme.Status()
