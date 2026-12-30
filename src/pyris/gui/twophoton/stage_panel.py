@@ -459,6 +459,7 @@ class StagePanel(theme.Panel):
         self._follow()
         far = self._far(shown)
         self.by.setText("" if locked else far)
+        self.by.setHidden(locked)
         self.go.setEnabled(can_move and bool(far) and far != "Here")
         self.go.setToolTip(f"{self.typed.currentText()} goes to this position: {far}" if far else "Go to this position")
         theme.lock([*self.buttons, self.step, self.turn, self.typed, self.place, self.go, *((self.back,) if "z" in self.values else ())], LOCKED if locked else "")

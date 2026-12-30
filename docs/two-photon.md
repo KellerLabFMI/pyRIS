@@ -256,8 +256,8 @@ While it is locked:
 
 **To see the position live while it is locked** (MCM5000 only), tick *Show the position while that is locked* in Settings, Stage. It is on at rig2-2p and rig4-2p.
 
-- pyRIS then asks the controller for the position of each axis all the time, as Iris does, and sends nothing else: no move and no stop. The control box works as before.
-- Close Iris first: only one program can use the port.
+- pyRIS then asks the controller for the position of each axis all the time and sends nothing else: no move and no stop. The control box works as before.
+- Close Iris, or any other program of the microscope, first: only one program can use the port.
 - Motor and counts of the axes have to be entered.
 - At the very end of its travel the controller tells no number for an axis. The last one before it stays, and the panel says *end of travel*.
 

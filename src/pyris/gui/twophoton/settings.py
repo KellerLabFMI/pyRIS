@@ -144,8 +144,8 @@ def _position_while_locked(cfg) -> list:
     if not named(cfg, "stage").reads_while_locked:
         return []
     return [F(("stage", "read_while_locked"), "Show the position while that is locked", "bool",
-              tip="pyRIS then asks the stage for its position all the time, as Iris does, and never moves or stops it. Close Iris first: only one "
-                  "program can use the port")]
+              tip="pyRIS then asks the stage for its position all the time, and never moves or stops it. Close other programs of the "
+                  "microscope first: only one can use the port")]
 
 
 def _alazar_card(rate) -> list:
@@ -318,7 +318,7 @@ def sections(cfg: dict) -> list[tuple]:
     aims = made or cfg["hardware"]["opto_scan_head"] or cfg["laser"]["power_control"] != "usb"
     stage = [F(("stage", "shared_line"), "Move the stage with pyRIS", "not",
                tip="Arrows, Go to, Move there, Calibrate, z series and recordings at several locations. Without the tick only the physical controller "
-                   "moves the stage, and pyRIS opens a real one only if it may show the position.",
+                   "moves the stage.",
                warning="The physical controller can move the stage too. What the stage does if both send at once is not known, and a wrong move can drive "
                        "the objective into the animal. Tick this only if just one of them can send, for example because the other one is unplugged."),
              *_position_while_locked(cfg),
