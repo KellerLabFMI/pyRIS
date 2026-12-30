@@ -1135,7 +1135,7 @@ class ImagePanel(QtWidgets.QWidget):
             busy = True
             old, aim = np.array(self._axis), np.array(self._axis_aim)
             new = old + (aim - old) * (1 - np.exp(-dt / f.GLIDE_S))
-            near = np.abs(aim - new).max() < 0.01 * np.ptp(aim)
+            near = self.PLAIN or np.abs(aim - new).max() < 0.01 * np.ptp(aim)  # each step on the way counts the pixels again: a plain one goes there at once
             self._show_axis(*(self._axis_aim if near else map(float, new)))
         if busy:
             self._settle.start()
