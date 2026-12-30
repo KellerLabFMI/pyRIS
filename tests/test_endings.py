@@ -162,7 +162,7 @@ def test_electrodes(tmp_path, monkeypatch, process):
     cfg.update(save_folder=str(tmp_path / "raw"), records_folder=str(tmp_path / "records"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0,
                _path=str(tmp_path / "rig.yaml"), _simulate=True, raw_ending="raw")
     cfg["hardware"]["lines"] = "simulated"
-    cfg["simulation"].update(first_s=3.0, high_s=1.0, period_s=50.0)
+    cfg["simulation"].update(first_s=3.0, high_s=4.0, period_s=50.0)  # long: when the computer pauses for a whole recording, it gets no stack ID
     cfg["recorder"].update(pre_s=0.5, post_s=0.25, late_ms=1e9)
     with pytest.raises(ValueError, match="raw files"):
         check({**cfg, "raw_ending": "npy"})
@@ -176,7 +176,8 @@ def test_electrodes(tmp_path, monkeypatch, process):
     finally:
         e.shutdown()
     folder = tmp_path / "raw"
-    assert e.recordings[0]["base"] == "S1-T1" and (folder / "S1-T1_LFP.raw").exists() and not list(folder.glob("*.dat"))
+    assert e.recordings[0]["base"] == "S1-T1", e.recordings[0]["problems"]
+    assert (folder / "S1-T1_LFP.raw").exists() and not list(folder.glob("*.dat"))
     data = oefile.read(folder / "S1-T1_LFP")["data"]
     source, = recorded.everything("S1-T1", [folder]).sources
     assert source.kind == "LFP" and len(data) and np.array_equal(source.data(), data)

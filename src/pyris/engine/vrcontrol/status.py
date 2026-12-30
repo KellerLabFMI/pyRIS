@@ -27,9 +27,10 @@ def write(file, running: bool, ach: dict) -> None:
                                 indent=1), safe=False)
 
 
-def read(file) -> dict:
+def read(file, patient: bool = True) -> dict:
     """The lines for the .ach file; empty when the controller is not running. RuntimeError with the reason when they should be
-    there and cannot be had."""
+    there and cannot be had. On Windows a file that is just replaced is missing for a moment (up to 40 ms were measured): patient waits 0.1 s
+    before it says that there is none."""
     for last in (False, False, True):  # the file may just be replaced
         try:
             data = json.loads(Path(file).read_text(encoding="utf-8"))
@@ -37,7 +38,9 @@ def read(file) -> dict:
             age = (datetime.datetime.now().astimezone() - datetime.datetime.fromisoformat(data["written"])).total_seconds()
             break
         except FileNotFoundError:
-            return {}
+            if last or not patient:
+                return {}
+            time.sleep(0.05)
         except (OSError, ValueError, KeyError, TypeError) as error:
             if last:
                 raise RuntimeError(f"they cannot be read: {error}") from None
