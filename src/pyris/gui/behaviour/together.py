@@ -110,6 +110,12 @@ class Together(QtWidgets.QWidget):
         lay.addLayout(grid, 1)
         return page
 
+    @property
+    def shown(self):
+        """The camera whose tab is open, None: all of them."""
+        i = self.tabs.currentIndex()
+        return self.windows[i - 1] if i else None
+
     def show_states(self) -> None:
         """Called by each camera when it has looked at its engine."""
         states = [(w.said, w.engine.state) for w in self.windows]

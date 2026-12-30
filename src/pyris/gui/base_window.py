@@ -134,6 +134,8 @@ class BaseWindow(QtWidgets.QMainWindow):
     RECORD_TIP = "Takes a new stack ID and saves everything that is ticked, until Stop or the end of its duration"
     LIVE_TIP = LOST_TEXT = ""  # LOST_TEXT: in the warning about lost frames
 
+    bare = False  # a page of host that has only the panels of this window, and neither its top bar nor its buttons (vr/system.py)
+
     closed = QtCore.Signal()  # the engine has ended
     open_windows = weakref.WeakSet()  # of this program
 
@@ -602,6 +604,8 @@ class BaseWindow(QtWidgets.QMainWindow):
 
     def _flash(self, msg, ms=8000):
         """A short note next to the buttons, for things that are not problems (also in Devices, Log)."""
+        if self.bare:  # its buttons are not on the screen
+            return self.host._flash(msg, ms)
         self.state_label.setText(msg)
         self._flash_timer.start(ms)
 

@@ -391,7 +391,8 @@ class VRWindow(BaseWindow):
 
     # ------------------------------------------------------------------ the panels
     def _build_stimulus(self):
-        v = self._group("Stimulus").body
+        self.stimulus_panel = self._group("Stimulus")
+        v = self.stimulus_panel.body
         self.kind = QtWidgets.QComboBox()
         self.kind.setToolTip("What the animal sees. The settings below belong to it")
         self.kind.setAccessibleName("Stimulus")
@@ -568,7 +569,8 @@ class VRWindow(BaseWindow):
         self.forms.adjustSize()
 
     def _build_ring(self):
-        s, v = self.cfg["screen"], self._group("Ring on the projector").body
+        self.place_panel = self._group("Ring on the projector")
+        s, v = self.cfg["screen"], self.place_panel.body
         self.ring = {}
         for keys in ((("inner_radius", "Inner radius", 0, 3), ("outer_radius", "Outer radius", 0.02, 4)),
                      (("centre_x", "To the right", -2, 2), ("centre_y", "Up", -2, 2), ("turn_deg", "Turned", -360, 360))):
@@ -582,7 +584,8 @@ class VRWindow(BaseWindow):
             v.addLayout(theme.side_by_side(*cells))
 
     def _build_flat(self):
-        s, v = self.cfg["screen"]["flat"], self._group("Two flat displays in a V").body
+        self.place_panel = self._group("Two flat displays in a V")
+        s, v = self.cfg["screen"]["flat"], self.place_panel.body
         self.place = {}
         tips = {"width_cm": "Of the visible part of one display", "height_cm": "Of the visible part of one display",
                 "angle_deg": "Between the two displays; 180° is one flat wall",
@@ -621,14 +624,14 @@ class VRWindow(BaseWindow):
 
     def _build_picture(self):
         rows = Borders(UP, "rows")
-        p = theme.Panel("What the animal sees")
+        p = self.seen_panel = theme.Panel("What the animal sees")
         self.seen = Picture(self.engine, "animal")
         body = theme.body_layout(p)
         body.addWidget(self.seen, 1)
         self.seen_words = theme.label(wrap=True)
         body.addWidget(self.seen_words)
         rows.add(p, share=3)
-        p = theme.Panel("On the displays" if self.flat else "On the projector")
+        p = self.picture_panel = theme.Panel("On the displays" if self.flat else "On the projector")
         self.picture = Picture(self.engine)
         body = theme.body_layout(p)
         body.addWidget(self.picture, 1)
@@ -719,9 +722,9 @@ class VRWindow(BaseWindow):
         self.note.setText("Changes are shown after Show again" if showing not in ("", CALIBRATION) else "")
         self.devices.update_status()
         n = e.numbers()
-        if self.pages.currentIndex() == 0:
+        if self.seen_panel.isVisible() or self.picture_panel.isVisible():
             self._show_replica()
-            self.screen_panel.update_status(ready)
+        self.screen_panel.update_status(ready)
         self.f["Pictures"].setText(f"{n['rate_hz']:.1f} Hz" if ready else "–")
         self.f["Late"].setText(f"{n['late']:.0f}" if showing else "–")
         self.f["Longest delay"].setText(f"{n['slowest_ms']:.1f} ms" if showing else "–")

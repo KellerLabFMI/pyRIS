@@ -60,6 +60,13 @@ class SystemSettings(QtWidgets.QWidget):
         if self.nav.count() == 1:
             self.nav.setCurrentRow(0)
 
+    def hide_section(self, name: str, hidden: bool) -> None:
+        """What this setup does not have."""
+        row = self.names.index(name)
+        self.nav.item(row).setHidden(hidden)
+        if hidden and self.nav.currentRow() == row:
+            self.nav.setCurrentRow(next((i for i in range(self.nav.count()) if not self.nav.item(i).isHidden()), row))
+
     @property
     def names(self) -> list[str]:
         return [self.nav.item(i).text() for i in range(self.nav.count())]

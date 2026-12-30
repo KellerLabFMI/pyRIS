@@ -27,11 +27,12 @@ from ..limit_tip import LimitTip
 from ..listening import ListeningWindow
 from ..log_panel import LogPanel
 from ..plots import TimedGraphs, name_beside
-from ..sensory_page import SensoryPage
 from ..settings_page import RESTART, SettingsPage, _Field as F, nwb_file, own_ending
 from ..stim_page import StimPage
+from ..stim_system import StimSystem
 from ..system import System, SystemSettings, ViewSwitch, group
 from ..triggers import share
+from ..vr.system import VRSystem
 from .channels_page import ChannelsPage
 from .display import Limits, LiveBox, fixed
 from .page import as_page
@@ -209,7 +210,7 @@ def sections(cfg: dict) -> list[tuple]:
 class AuxRecWindow(ListeningWindow):
     HERE = "aux"
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
-    TITLES = {"Record": "AuxRec", "Settings": "Program settings"}
+    TITLES = {"Record": "AuxRec", "VR": "VR", "Behaviour": "Behaviour cameras", "Settings": "Program settings"}
     FIRST_PAGE = "Record"
     DRAWN_S = 0.1
     DRAWING = 0.25  # of the time at most: on a slow computer the signals are drawn less often, and the window stays quick
@@ -235,6 +236,7 @@ class AuxRecWindow(ListeningWindow):
         self.log = LogPanel(engine)
         self.stim = self.ephys.stim_page() if host is None else StimPage(engine)
         self.stim.parts_made.connect(self.detach.restore)
+        self.stim_page = StimSystem(self, self.stim) if host is None else self.stim  # self.stim: its settings
         self.training = TrainingPage(engine)
         parts = self._sections()
         self.rate_tip = RateTip(engine, next(f for _, _, _, fields in parts for f in fields if f.path == RATE))
@@ -254,15 +256,21 @@ class AuxRecWindow(ListeningWindow):
             changed.connect(self.rate_tip.work_out)
             changed.connect(self.traces_tip.look)
         before = (QtWidgets.QWidget(), self.ephys) if host is None else ()  # images: never on this computer, so the page is empty and locked
-        self.behaviour, self.sensory = (BehaviourPage(self), SensoryPage(self, self.stim)) if host is None else (None, None)
+        self.behaviour, self.sensory = (BehaviourPage(self), VRSystem(self, self.stim)) if host is None else (None, None)
         self.vr = self.sensory and self.sensory.vr
         self.channels = ChannelsPage(engine, self._channels_changed, own_page=host is None)
-        own = (self.behaviour, self.stim, self.sensory, self.training, self.channels) if host is None else (self.stim, self.log)
+        own = (self.behaviour, self.stim_page, self.sensory, self.training, self.channels) if host is None else (self.stim, self.log)
         for w in (*before, self.record_page, *own, self.settings):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
+        if host is None:
+            self.show_what_there_is()
         self._start()
+
+    def show_what_there_is(self) -> None:
+        """Without a device its page is not in the list; which ones there are is chosen on the page Devices."""
+        self.page_list.hide_page("Stim", not self.stim._listed(), "devices")
 
     def done_share(self) -> None:
         """Nobody knows: a recording lasts as long as the start trigger."""
@@ -501,7 +509,7 @@ class AuxRecWindow(ListeningWindow):
         if now - self._drawn > self.DRAWN_S:
             self._drawn = now
             self._draw(busy)
-            self.stim.update_state()
+            self.stim_page.update_state()
             if self.sensory is not None:
                 self.sensory.update_state()
             self.training.update_state()

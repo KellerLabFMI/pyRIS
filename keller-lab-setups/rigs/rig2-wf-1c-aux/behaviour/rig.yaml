@@ -4,6 +4,7 @@
 rig:
   title: Behaviour camera of rig 2, widefield
   engine: behaviour
+  camera: DMK 22BUC03  # its model, for the page Devices
   computers: []  # Windows name of the PC: in the lab's private settings
   ready: false  # true once everything is checked; until then only simulated devices
 

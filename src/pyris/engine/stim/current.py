@@ -78,6 +78,9 @@ class Current(Module):
     def line_problem(self, line):
         return "" if line.lower().rsplit("/", 1)[-1].startswith("ao") else f"{line} is not an analog output, such as {self.example}."
 
+    def short(self, s):
+        return f"{' and '.join(f'{float(s[ma]):g}' for _, ma, _ in self.pairs)} mA, {float(s['on_s']):g} s"
+
     def block(self, s: dict) -> Block:
         ramp = float(s["ramp_s"])
         return Block(float(s["on_s"]) + 2 * ramp, ramp)

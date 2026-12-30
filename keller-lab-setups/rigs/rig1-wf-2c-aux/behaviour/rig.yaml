@@ -4,6 +4,7 @@
 rig:
   title: Behaviour camera of rig 1, widefield with two cameras
   engine: behaviour
+  camera: Blackfly BFLY-U3-23S6M  # its model, for the page Devices
   computers: []  # Windows name of the PC: in the lab's private settings
   ready: false  # true once everything is checked; until then only simulated devices
 

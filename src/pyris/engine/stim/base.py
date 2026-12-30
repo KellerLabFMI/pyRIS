@@ -121,6 +121,16 @@ class Module:
         """What it needs beside the board. Only a person can tell whether it is met."""
         return (STIMULATOR,)
 
+    def short(self, s: dict) -> str:
+        """The settings in a few words, for a list."""
+        t = self.timing(s)
+        many = f"{t.pulses_per_burst} pulses at {t.intra_hz:g} Hz, " if t.pulses_per_burst > 1 else ""
+        return f"{many}{t.inter_hz:g} Hz, {t.pulse_ms:g} ms, {t.train_on_s:g} s" + (f", {t.trains} trains" if t.trains > 1 else "")
+
+    def one_train(self, s: dict) -> dict:
+        """The settings with which it gives one train now, by hand. ValueError: why it gives none like that."""
+        return {**s, **{k: v for k, v in (("start_delay_s", 0.0), ("trains", 1), ("blocks", 1)) if k in s}}
+
     def words(self, s: dict) -> str:
         """The settings, for the file of a recording."""
         return ", ".join(f"{k} {v}" for k, v in s.items())

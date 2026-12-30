@@ -30,6 +30,12 @@ class Ect(Module):
         t = super().timing(s)
         return replace(t, train_on_s=t.pulse_ms / 1000, inter_hz=1000 / t.pulse_ms) if t.pulse_ms > 0 else t
 
+    def short(self, s):
+        return f"{float(s['pulse_ms']):g} ms after {float(s['start_delay_s']):g} s" if float(s["pulse_ms"]) else "duration not entered"
+
+    def one_train(self, s):
+        raise ValueError("A shock is only given in a recording.")
+
     def problems(self, s, lines, rate):
         out = super().problems(s, lines, rate)
         if lines.get("eeg_off") and self.timing(s).start_delay_s < self.EEG_OFF_S:

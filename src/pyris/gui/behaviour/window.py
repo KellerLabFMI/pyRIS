@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE, icon, plot_pen, set_kind
 
@@ -25,6 +25,7 @@ from ...engine.behaviour.trackers import PUPIL, SHAPE
 from ...engine.behaviour.training import set_name
 from .. import lab_lock, pages_part, shared_part, tables, theme
 from ..auxrec.page import as_page
+from ..borders import SIDE, UP, Borders
 from ..detach import seen
 from ..image_panel import ImagePanel
 from ..listening import ListeningWindow
@@ -33,6 +34,7 @@ from ..plots import Axis, name_beside
 from ..quests.place import Finished
 from ..settings_page import LIVE, RESTART, SettingsPage, _Field as F, file_limit, nwb_file
 from ..stim_trace import StimStrip, StimSwitch
+from ..system import System, SystemSettings
 from ..triggers import share
 from .marks import Marks, mark_icon, words_of
 from .points import PointsWindow, TrainingState
@@ -187,6 +189,9 @@ class BehaviourWindow(ListeningWindow):
 
     def __init__(self, engine, host=None):
         """host: the window with the page Behaviour camera (page.py) that shows this one."""
+        self.split = getattr(host, "HERE", "") == "aux"  # on the auxiliary computer: a viewer, and settings apart from it (system.py)
+        if self.split:
+            self.PAGES, self.PAGE_ICONS = PAGES[:1], PAGE_ICONS[:1]
         if host is None:  # the log is on the page Devices (all_pages.py)
             self.PAGES, self.PAGE_ICONS = zip(*((p, i) for p, i in zip(PAGES, PAGE_ICONS) if p != "Log"))
         super().__init__(engine, host)
@@ -199,7 +204,29 @@ class BehaviourWindow(ListeningWindow):
         self._parts: list[str] = []
         self._size = None  # of the camera image
         self.points_window: PointsWindow | None = None
-        self.record_page = page = QtWidgets.QWidget()
+        self.regions: dict[str, tuple] = {}
+        self.log = LogPanel(engine)
+        self.settings = SettingsPage(engine, sections=[*sections(self.cfg),
+                                                       *([shared_part.SECTION, share.section(), pages_part.SECTION] if host is None else [])],
+                                     check=engine.check, parts={shared_part.NAME: shared_part.SharedPart(self.cfg), "Pages": pages_part.PagesPart(self),
+                                                                "Triggers": share.State(self.link_state)} if host is None else None)
+        if self.split:
+            self.record_page = self._build_system()
+            self.pages.addWidget(self.record_page)
+        else:
+            self.record_page = self._build_page()
+            for w in (self.record_page, *([self.log] if host is not None else []), self.settings):
+                self.pages.addWidget(w)
+        self.page_list.opened.connect(self._page_changed)
+        self.outer.addWidget(self._build_footer())
+        self._show_saving()
+        self._show_method()
+        self._show_regions()
+        self._start()
+
+    def _build_page(self) -> QtWidgets.QWidget:
+        """All in one: recording and tracking at the left of the image."""
+        page = QtWidgets.QWidget()
         row = QtWidgets.QHBoxLayout(page)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(SIZE["gap"])
@@ -212,7 +239,6 @@ class BehaviourWindow(ListeningWindow):
         self.left = QtWidgets.QVBoxLayout(side)
         self.left.setContentsMargins(0, 0, 4, 0)
         self.left.setSpacing(SIZE["gap"])
-        self.regions: dict[str, tuple] = {}
         self._build_recording()
         self._build_tracking()
         self.left.addWidget(self._recordings_panel(), 1)
@@ -223,22 +249,55 @@ class BehaviourWindow(ListeningWindow):
         right.addWidget(self._build_image(), 3)
         right.addWidget(self._build_traces(), 2)
         row.addLayout(right, 1)
-        self.log = LogPanel(engine)
-        self.settings = SettingsPage(engine, sections=[*sections(self.cfg),
-                                                       *([shared_part.SECTION, share.section(), pages_part.SECTION] if host is None else [])],
-                                     check=engine.check, parts={shared_part.NAME: shared_part.SharedPart(self.cfg), "Pages": pages_part.PagesPart(self),
-                                                                "Triggers": share.State(self.link_state)} if host is None else None)
-        for w in (page, *([self.log] if host is not None else []), self.settings):
-            self.pages.addWidget(w)
-        self.page_list.opened.connect(self._page_changed)
-        self.outer.addWidget(self._build_footer())
-        self._show_saving()
-        self._show_method()
-        self._show_regions()
-        self._start()
+        return page
+
+    def _build_system(self) -> System:
+        """Viewer: the image with what is tracked in it, and its course. Settings: the rest."""
+        settings, column = SystemSettings("Behaviour camera"), QtWidgets.QWidget()
+        self.left = QtWidgets.QVBoxLayout(column)  # where the groups are put as they are made
+        self.camera_panel = theme.Panel(self.called)
+        self.camera_panel.body.addWidget(self.toolbar)
+        self._build_recording()
+        self._build_tracking()
+        for name in ("Recording", "Live tracking"):
+            settings.add(name, self.left.takeAt(0).widget())
+        self.settings.setParent(self)  # they stand on the page Devices of the window around this one (setup_devices.py)
+        self.settings.hide()
+        settings.add("Log", self.log, wide=True)
+        self._unseen = self._recordings_panel()  # its files belong to the recordings on the page AuxRec
+
+        view, side = Borders(SIDE, "columns"), QtWidgets.QWidget()
+        left = QtWidgets.QVBoxLayout(side)
+        left.setContentsMargins(0, 0, 0, 0)
+        left.setSpacing(SIZE["gap"])
+        image, traces = self._build_image(), self._build_traces()
+        self.tracked_panel = theme.Panel("Tracked live")
+        self.follow_here = QtWidgets.QCheckBox("Tracking")
+        self.follow_here.setToolTip(self.follow.toolTip())
+        self.follow_here.clicked.connect(lambda on: self._tracking(on=on))
+        self.tracked_panel.body.addWidget(self.follow_here)
+        self.tracked_panel.body.addWidget(self.tracking_state)
+        self.tracked_panel.body.addWidget(self.parts_side, 1)
+        left.addWidget(self.camera_panel)
+        left.addWidget(self.tracked_panel, 1)
+        view.add(side, 360)
+        right = Borders(UP, "rows")
+        right.add(image, share=3)
+        right.add(traces, share=2)
+        view.add(right, share=1)
+        return System(view, settings)
 
     def as_page(self) -> None:
         """Into the page Behaviour camera of another window."""
+        if self.split:
+            self.setWindowFlags(QtCore.Qt.WindowType.Widget)
+            for x in (self.resources, self.header, self.page_list):
+                x.hide()
+            self.body.setContentsMargins(0, 0, 0, SIZE["gap"])
+            row = theme.side_by_side((self.rec_name, 1), (self.counter, 0))
+            self.camera_panel.body.insertWidget(1, self.state_dot)
+            self.camera_panel.body.insertLayout(2, row)
+            return
         as_page(self)
 
     @property
@@ -275,9 +334,15 @@ class BehaviourWindow(ListeningWindow):
                                  "If the signal rises meanwhile, this recording ends and that of the signal begins.")
         self.hand_btn.clicked.connect(lambda: self._try(self.engine.record_by_hand, not (self.engine.current() or {}).get("by_hand")))  # as its words say
         for b in (self.listen_btn, self.stop_btn, self.hand_btn):
-            lay.addWidget(b)
+            lay.addWidget(b, int(self.split))
         self.state_label = theme.label("")
-        lay.addWidget(self.state_label, 1)
+        if self.split:  # a narrow panel, and the state is beside it
+            self.state_label.setParent(w)
+            self.state_label.hide()
+            self.listen_btn.setIcon(QtGui.QIcon())
+            self.stop_btn.setText("Stop")
+        else:
+            lay.addWidget(self.state_label, 1)
         return w
 
     def _region_row(self, key: str) -> QtWidgets.QWidget:
@@ -314,12 +379,8 @@ class BehaviourWindow(ListeningWindow):
         self.room_state.setToolTip("Images waited until they were saved. They are all kept in the memory meanwhile; what is on the screen gives way.\n"
                                    "It comes back step by step when the recording has caught up.")
         self.room_state.hide()
-        g.body.addWidget(self.room_state)
-        g.body.addWidget(self.trigger_state)
-        g.body.addWidget(self.stack_id_state)
-        g.body.addWidget(self.stim_state)
-        g.body.addWidget(self.exposure_state)
-        g.body.addWidget(self.clock_state)
+        for w in (self.room_state, self.trigger_state, self.stack_id_state, self.stim_state, self.exposure_state, self.clock_state):
+            (self.camera_panel if self.split else g).body.addWidget(w)
         save = self.cfg["save"]
         self.what = QtWidgets.QComboBox()
         self.what.addItem("All images", "all")
@@ -513,8 +574,9 @@ class BehaviourWindow(ListeningWindow):
         self.seconds.setToolTip("Time that the plots show")
         self.parts_table = PartsTable()
         self.parts_table.ticked.connect(self._part_ticked)
-        side = QtWidgets.QWidget()
-        side.setFixedWidth(330)
+        side = self.parts_side = QtWidgets.QWidget()
+        if not self.split:
+            side.setFixedWidth(330)
         column = QtWidgets.QVBoxLayout(side)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(SIZE["gap"])
@@ -534,7 +596,8 @@ class BehaviourWindow(ListeningWindow):
         column.addLayout(theme.side_by_side(theme.form_field("Size of the markers", self.marker), theme.form_field("Plots show the last", self.seconds), (self.stim_btn, 0)))
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
-        row.addWidget(side)
+        if not self.split:
+            row.addWidget(side)
         self.graphs = pg.GraphicsLayoutWidget()
         self.graphs.ci.layout.setSpacing(2)
         self.graphs.ci.layout.setContentsMargins(0, 0, 0, 0)  # in line with the strip below
@@ -635,7 +698,11 @@ class BehaviourWindow(ListeningWindow):
 
     def _enter_input(self):
         """Where the copy of the stimulation comes in."""
-        self.show_page("Settings")
+        if self.split:
+            self.host.show_page("Devices")
+            self.host.added_pages["Devices"].page.open_entry("cameras")
+        else:
+            self.show_page("Settings")
         self.settings.show_field(("stimulation", "inputs", 0, "line"))
 
     def _show_saving(self):
@@ -666,6 +733,8 @@ class BehaviourWindow(ListeningWindow):
         t = self.cfg["tracking"]
         network = t["method"] == "network"
         self.follow.setChecked(bool(t["on"]))
+        if self.split:
+            self.follow_here.setChecked(bool(t["on"]))
         self.method.setCurrentIndex(self.method.findData(t["method"]))
         self._show_network(str(t["model"]))
         self.looks.setCurrentIndex(self.looks.findData(t["pupil"]["looks"]))
@@ -764,6 +833,8 @@ class BehaviourWindow(ListeningWindow):
         if not again:
             self._drawing = key
             self.regions[key][1].setText("Cancel")
+            if self.split:  # the image is on the other view
+                self.record_page.show_view("Viewer")
             self.image.start_drawing("rect")
             self._flash("Drag a rectangle on the image.")
 
@@ -776,6 +847,8 @@ class BehaviourWindow(ListeningWindow):
     def _region_drawn(self, _shape, x0, y0, x1, y1):
         key = self._drawing
         self._stop_drawing()
+        if self.split:
+            self.record_page.show_view("Settings")
         if not key or not self._size:
             return
         w, h = self._size

@@ -60,6 +60,8 @@ def outline(shape: str, volts: float) -> tuple[np.ndarray, np.ndarray]:
 class ArmRow(QtWidgets.QWidget):
     """State of a module, and the buttons that arm and stop it. do(function, *arguments) of its view calls the engine and keeps a refusal."""
 
+    with_buttons = True  # False: they are on another view, and here is only what is wrong with the settings
+
     def __init__(self, stim, do):
         super().__init__()
         self.stim, self.key = stim, ""
@@ -85,17 +87,19 @@ class ArmRow(QtWidgets.QWidget):
         armed, used, busy = key in s.armed, s.uses(key), s.busy()
         self.arm_btn.setToolTip("Give these pulses with the next recording" + (" only" if s.modules[key].once else
                                                                                ", and with each one after it until disarmed"))
-        self.arm_btn.setVisible(not armed)
+        self.arm_btn.setVisible(not armed and self.with_buttons)
         self.arm_btn.setEnabled(used and not busy)
-        self.disarm_btn.setVisible(armed and not busy)
-        self.stop_btn.setVisible(armed and busy)
+        self.disarm_btn.setVisible(armed and not busy and self.with_buttons)
+        self.stop_btn.setVisible(armed and busy and self.with_buttons)
         if not s.is_here(key):
             return
         problems = s.problems(key)
         if refused:
             self.status.set("error", refused)
-        elif problems and not armed and (used or s.modules[key].fields == ()):
+        elif problems and not armed and (used or not self.with_buttons or s.modules[key].fields == ()):
             self.status.set("warning", " ".join(problems))
+        elif not self.with_buttons:
+            self.status.set(*("ok", "These settings can be given") if not armed else ("active", "The pulses are on. Switch them off to change the settings"))
         elif not used:
             self.status.set("idle", "Not used in this experiment. To add it, press Use on the left.")
         elif not armed:

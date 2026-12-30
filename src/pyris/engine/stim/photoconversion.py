@@ -52,6 +52,13 @@ class Photoconversion(Module):
     def defaults(self):
         return {f.key: f.start for f in self.fields}
 
+    def short(self, s):
+        return f"{float(s['pulse_ms']):g} ms, {WHEN[s['when']].lower()}" if s["when"] in WHEN else ""
+
+    def one_train(self, s):
+        """One stimulus. The mirrors move before the light."""
+        return {**s, "when": TIMES, "number": 1, "start_delay_s": 5 * LEAD_S}
+
     def needs(self, s, lines):
         mirrors = [f.key for f in self.fields if f.suffix in (" V", " Hz")] if any(g in lines for g in GALVOS) else []
         return {"when", "pulse_ms", "number", "start_delay_s", "gap_s", *self._shown.get(s["when"], ()), *mirrors}
