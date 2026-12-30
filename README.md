@@ -11,6 +11,7 @@ of different merges cannot be compared, because each was measured on another com
 
 | Merged | Pull request | Fixed version | open rig2-2p | memory rig2-2p | all pages rig2-2p | open rig1-wf-2c-aux | memory rig1-wf-2c-aux | all pages rig1-wf-2c-aux | open rig1-wf-1c-4x | memory rig1-wf-1c-4x | open rig1-wf-2c | memory rig1-wf-2c | all pages rig1-wf-2c | start to logo | start to choice of user | start to window | live images rig1-wf-2c | live images rig2-2p |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2026-12-30 | #849 | b33e8dc9 | +23 % | +9 % | +8 % | +12 % | +6 % | +19 % | +22 % | +12 % | +19 % | +10 % | +2 % | +4 % | +2 % | +10 % | – | – |
 | 2026-12-30 | #847 | b33e8dc9 | +24 % | +10 % | +6 % | +15 % | +5 % | +20 % | +22 % | +11 % | +22 % | +10 % | +11 % | +8 % | +3 % | +13 % | – | – |
 | 2026-12-29 | #844 | b33e8dc9 | +21 % | +10 % | +6 % | +10 % | +5 % | +21 % | +23 % | +12 % | +19 % | +10 % | +8 % | +9 % | +3 % | +13 % | – | – |
 | 2026-12-29 | #824 | b33e8dc9 | +23 % | +9 % | +7 % | +11 % | +5 % | +1 % | +23 % | +11 % | +17 % | +10 % | +6 % | +8 % | +3 % | +14 % | – | – |
@@ -60,12 +61,12 @@ of different merges cannot be compared, because each was measured on another com
 | 2026-12-27 | #504 | e7ebe2e1 | -13 % | -17 % | – | – | – | – | -2 % | – | +17 % | +8 % | – | -6 % | -24 % | -2 % | -32 % | -51 % |
 | 2026-12-27 | #513 | e7ebe2e1 | -12 % | -17 % | – | – | – | – | -0 % | – | +24 % | +9 % | – | -3 % | -22 % | +0 % | -20 % | -39 % |
 | 2026-12-27 | #515 | e7ebe2e1 | -14 % | -17 % | – | – | – | – | +0 % | – | +22 % | +9 % | – | -5 % | -22 % | -0 % | -19 % | -41 % |
-| 2026-12-27 | #508 | e7ebe2e1 | -16 % | -17 % | – | – | – | – | -2 % | – | +19 % | +9 % | – | -6 % | -23 % | -2 % | -32 % | -50 % |
 
 ## Modules: opening
 
 | Merged | Pull request | Fixed version | open widefield | all pages widefield | open two-photon-miniscope | all pages two-photon-miniscope | open miniscope | all pages miniscope | open noisy-recorder | all pages noisy-recorder | open vr-controller | all pages vr-controller | open three-cameras | all pages three-cameras | open behaviour | all pages behaviour | open electrodes | all pages electrodes | open neuropixels | all pages neuropixels | open patch-clamp | all pages patch-clamp | open photometry | all pages photometry | open data viewer | open Train models | open New quest | open Make a template of ROIs | open Label a folder | open Align channels | open Auto ROIs, widefield | open two-photon | all pages two-photon | open fiber | all pages fiber | open human-eeg | all pages human-eeg | open recorder | all pages recorder | open vr | all pages vr | open behaviour-camera |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2026-12-30 | #849 | b33e8dc9 | +19 % | +4 % | +12 % | +3 % | +11 % | +10 % | +14 % | +1 % | +14 % | +1 % | +19 % | +2 % | +5 % | +4 % | +9 % | -1 % | +16 % | +4 % | -0 % | -6 % | +12 % | +1 % | +9 % | +4 % | – | – | – | – | – | +15 % | +3 % | +11 % | +6 % | – | – | +15 % | -0 % | +11 % | +1 % | – |
 | 2026-12-30 | #847 | b33e8dc9 | +20 % | +5 % | +13 % | +3 % | +9 % | +11 % | +14 % | +1 % | +12 % | +4 % | +20 % | +0 % | +15 % | +5 % | +18 % | -3 % | +18 % | +3 % | +6 % | -1 % | +13 % | +7 % | +11 % | +2 % | – | – | – | – | – | +15 % | +4 % | +15 % | +4 % | – | – | +13 % | +4 % | +10 % | +3 % | – |
 | 2026-12-29 | #844 | b33e8dc9 | +20 % | +4 % | +12 % | +3 % | +7 % | +8 % | +19 % | +2 % | +13 % | +3 % | +20 % | +2 % | +12 % | +1 % | +8 % | -4 % | +22 % | +5 % | +7 % | +0 % | +13 % | +1 % | +9 % | +1 % | – | – | – | – | – | +17 % | +3 % | +12 % | +4 % | – | – | +13 % | +2 % | +11 % | +5 % | – |
 | 2026-12-29 | #824 | b33e8dc9 | +22 % | +5 % | +12 % | +4 % | +9 % | +8 % | +15 % | +3 % | +13 % | +3 % | +17 % | +1 % | +14 % | +4 % | +8 % | +1 % | +19 % | +4 % | +10 % | -1 % | +13 % | +2 % | +9 % | +1 % | – | – | – | – | – | +16 % | +3 % | +10 % | +3 % | – | – | +16 % | +2 % | +11 % | +2 % | – |
@@ -115,12 +116,12 @@ of different merges cannot be compared, because each was measured on another com
 | 2026-12-27 | #504 | e7ebe2e1 | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | 2026-12-27 | #513 | e7ebe2e1 | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | 2026-12-27 | #515 | e7ebe2e1 | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
-| 2026-12-27 | #508 | e7ebe2e1 | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 
 ## Modules: live view
 
 | Merged | Pull request | Fixed version | tracking: points after | tracking: 95 % of the points after | tracking: from one followed image to the next | tracking while recording .wid: points after | tracking while recording .wid: 95 % of the points after | tracking while recording .wid: from one followed image to the next | tracking while recording .nwb: points after | tracking while recording .nwb: 95 % of the points after | tracking while recording .nwb: from one followed image to the next | live view: image on the screen after | live view: 95 % of the images after | live view while recording .wid: image on the screen after | live view while recording .wid: 95 % of the images after | live view while recording .nwb: image on the screen after | live view while recording .nwb: 95 % of the images after | live images widefield | live images two-photon-miniscope | live images miniscope | live noisy signals noisy-recorder | live images three-cameras | live images behaviour | points of an image behaviour | live signals electrodes | live signals neuropixels | live signals patch-clamp | live signals photometry | live images two-photon | live signals fiber | live signals human-eeg | live signals recorder | live images behaviour-camera | points of an image behaviour-camera |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2026-12-30 | #849 | b33e8dc9 | +12 % | -2 % | +0 % | +3 % | +7 % | +0 % | – | – | – | +10 % | +3 % | -4 % | +2 % | – | – | +1 % | +0 % | +0 % | -94 % | +1 % | +1 % | -8 % | -0 % | -0 % | +3 % | -5 % | +9 % | +1 % | – | -23 % | – | – |
 | 2026-12-30 | #847 | b33e8dc9 | +2 % | -4 % | +0 % | +6 % | -2 % | +0 % | – | – | – | +1 % | +1 % | -8 % | +9 % | – | – | -0 % | -1 % | -4 % | -95 % | -0 % | +3 % | -1 % | +2 % | +1 % | -1 % | -7 % | -0 % | +1 % | – | -21 % | – | – |
 | 2026-12-29 | #844 | b33e8dc9 | -2 % | +1 % | -0 % | +3 % | +4 % | -1 % | – | – | – | +11 % | +4 % | +14 % | -1 % | – | – | +4 % | +1 % | +2 % | -95 % | +0 % | -1 % | +0 % | +1 % | +1 % | +3 % | -7 % | +0 % | -6 % | – | -21 % | – | – |
 | 2026-12-29 | #824 | b33e8dc9 | +1 % | -0 % | -0 % | +5 % | +5 % | +3 % | – | – | – | +1 % | +0 % | -4 % | -3 % | – | – | +2 % | -0 % | -4 % | -94 % | +1 % | -2 % | +19 % | +0 % | -1 % | +1 % | -10 % | +2 % | +0 % | – | -23 % | – | – |
@@ -170,12 +171,12 @@ of different merges cannot be compared, because each was measured on another com
 | 2026-12-27 | #504 | e7ebe2e1 | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | 2026-12-27 | #513 | e7ebe2e1 | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | 2026-12-27 | #515 | e7ebe2e1 | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
-| 2026-12-27 | #508 | e7ebe2e1 | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 
 ## Modules: memory
 
 | Merged | Pull request | Fixed version | memory widefield | memory two-photon-miniscope | memory miniscope | memory noisy-recorder | memory vr-controller | memory three-cameras | memory behaviour | memory electrodes | memory neuropixels | memory patch-clamp | memory photometry | memory two-photon | memory fiber | memory human-eeg | memory recorder | memory vr | memory behaviour-camera |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2026-12-30 | #849 | b33e8dc9 | +10 % | +9 % | +8 % | +6 % | +7 % | +10 % | +6 % | +6 % | +2 % | +6 % | +7 % | +9 % | +9 % | – | +8 % | +7 % | – |
 | 2026-12-30 | #847 | b33e8dc9 | +10 % | +9 % | +8 % | +6 % | +7 % | +10 % | +6 % | +6 % | +3 % | +6 % | +7 % | +10 % | +9 % | – | +8 % | +7 % | – |
 | 2026-12-29 | #844 | b33e8dc9 | +10 % | +9 % | +9 % | +6 % | +8 % | +10 % | +6 % | +7 % | +3 % | +6 % | +7 % | +10 % | +8 % | – | +8 % | +7 % | – |
 | 2026-12-29 | #824 | b33e8dc9 | +10 % | +9 % | +9 % | +6 % | +7 % | +10 % | +6 % | +7 % | +3 % | +6 % | +6 % | +10 % | +9 % | – | +8 % | +7 % | – |
@@ -225,12 +226,12 @@ of different merges cannot be compared, because each was measured on another com
 | 2026-12-27 | #504 | e7ebe2e1 | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | 2026-12-27 | #513 | e7ebe2e1 | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | 2026-12-27 | #515 | e7ebe2e1 | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
-| 2026-12-27 | #508 | e7ebe2e1 | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 
 ## Modules: while recording
 
 | Merged | Pull request | Fixed version | write 100 frames .wid | write 200 frames .bin | write 100 frames .nwb | output of the board for 10 s | Register, 20 images | average lines and frames, 40 frames | read 1 s of a Neuropixels probe | read 1 s of 256 electrodes, Blackrock | two galvos, 20 images from analog inputs | FLIR camera, 10 images | closed loop, 2 s, spikes of a tetrode | closed loop, 2 s, strength of a band | closed loop, 2 s, phase | miniscope, background of 20 images | photometry, two lights apart for 30 s | read 1 s of 256 electrodes, SpikeGadgets | read 1 s of 64 electrodes, ONIX | MEMS mirror, 20 images from analog inputs | write 10 s .lvd | write 10 s of 64 electrodes | 24 fibres in 100 frames | distortion of a MEMS mirror, 20 images | arena, 60 images | read 1 s of 256 electrodes, Intan through RHX | read 20 images of an AlazarTech card |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2026-12-30 | #849 | b33e8dc9 | -0 % | +1 % | – | -2 % | +8 % | +5 % | -0 % | – | +0 % | – | -2 % | +1 % | -0 % | +3 % | -0 % | +0 % | – | -2 % | +7 % | +18 % | +1 % | -2 % | -0 % | – | – |
 | 2026-12-30 | #847 | b33e8dc9 | +0 % | +5 % | – | -1 % | +9 % | +1 % | +1 % | – | -0 % | – | +1 % | -1 % | -0 % | -1 % | -0 % | +0 % | – | +7 % | +11 % | -32 % | -0 % | +1 % | -1 % | – | – |
 | 2026-12-29 | #844 | b33e8dc9 | +3 % | -3 % | – | +2 % | +8 % | +1 % | +1 % | – | -1 % | – | -1 % | -0 % | +1 % | +1 % | -0 % | +1 % | – | +11 % | +7 % | -23 % | +0 % | -3 % | -1 % | – | – |
 | 2026-12-29 | #824 | b33e8dc9 | +1 % | +3 % | – | -0 % | +14 % | -1 % | -1 % | – | +1 % | – | -1 % | -0 % | +0 % | +1 % | +0 % | -1 % | – | -2 % | -20 % | +22 % | +0 % | -1 % | -1 % | – | – |
@@ -280,12 +281,12 @@ of different merges cannot be compared, because each was measured on another com
 | 2026-12-27 | #504 | e7ebe2e1 | +1 % | -1 % | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | 2026-12-27 | #513 | e7ebe2e1 | -2 % | +3 % | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | 2026-12-27 | #515 | e7ebe2e1 | +1 % | -1 % | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
-| 2026-12-27 | #508 | e7ebe2e1 | -1 % | +0 % | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
 
 ## Modules: data viewer and finished files
 
 | Merged | Pull request | Fixed version | one file with 2 million photons | virtual reality for a person, 12000 pictures | its plan | Playback, open | Playback, 20 frames | Playback, 20 frames from anywhere | Playback, trace of a ROI | Playback of .nwb, open | Playback of .nwb, 20 frames | Playback of .nwb, 20 frames from anywhere | Playback of .nwb, trace of a ROI | Hologram, one view | Deconvolve, 5 rounds | compress 100 frames | align two channels | aligned copy of one image | place a template of 900 ROIs | look for electrodes | lifetimes of a file, 20 images | lifetime of each pixel | Estimate spikes, 60000 frames | mean response to 300 stimuli, 10 ROIs | miniscope, corrected copy of 80 images | one file for a recording | Find reference, one image | AlazarTech card, 0.1 s of laser pulses | cells by their activity | find the grid of the slide, MEMS mirror | lines of a two-photon recording compared | lines of 20 images put in line |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2026-12-30 | #849 | b33e8dc9 | – | – | – | -12 % | +9 % | -9 % | +2 % | – | – | – | – | +1 % | -2 % | -0 % | – | – | – | – | – | – | -1 % | -1 % | **+29 %** | -1 % | +0 % | – | +1 % | -2 % | – | – |
 | 2026-12-30 | #847 | b33e8dc9 | – | – | – | +8 % | +2 % | -1 % | +27 % | – | – | – | – | +1 % | -4 % | +0 % | – | – | – | – | – | – | -3 % | +6 % | **+36 %** | -1 % | -0 % | – | +1 % | -1 % | – | – |
 | 2026-12-29 | #844 | b33e8dc9 | – | – | – | +1 % | -2 % | -4 % | -0 % | – | – | – | – | +6 % | -8 % | +2 % | – | – | – | – | – | – | +0 % | +2 % | **+29 %** | +0 % | +0 % | – | +0 % | -1 % | – | – |
 | 2026-12-29 | #824 | b33e8dc9 | – | – | – | -10 % | -2 % | +5 % | -2 % | – | – | – | – | +1 % | +0 % | -1 % | – | – | – | – | – | – | +1 % | -2 % | +23 % | +2 % | +2 % | – | -1 % | -0 % | – | – |
@@ -335,4 +336,3 @@ of different merges cannot be compared, because each was measured on another com
 | 2026-12-27 | #504 | e7ebe2e1 | – | – | – | – | -2 % | – | -2 % | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | +2 % | – | – | – | – | – |
 | 2026-12-27 | #513 | e7ebe2e1 | – | – | – | – | +16 % | – | +19 % | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | +2 % | – | – | – | – | – |
 | 2026-12-27 | #515 | e7ebe2e1 | – | – | – | – | -3 % | – | +24 % | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | +0 % | – | – | – | – | – |
-| 2026-12-27 | #508 | e7ebe2e1 | – | – | – | – | -4 % | – | +3 % | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | +1 % | – | – | – | – | – |
