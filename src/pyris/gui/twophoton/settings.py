@@ -139,6 +139,15 @@ def _z_controller(cfg) -> list:
     return [F(("stage", "z_device"), "Controller of fine z", "choice", options), F(("stage", "z_com_port"), "Serial port of the controller of fine z")] if options else []
 
 
+def _position_while_locked(cfg) -> list:
+    """Only for a stage whose driver can be opened just to read."""
+    if not named(cfg, "stage").reads_while_locked:
+        return []
+    return [F(("stage", "read_while_locked"), "Show the position while that is locked", "bool",
+              tip="pyRIS then asks the stage for its position all the time, and never moves or stops it. Close other programs of the "
+                  "microscope first: only one can use the port")]
+
+
 def _alazar_card(rate) -> list:
     """A card of AlazarTech. What it cannot do, its library refuses."""
     return [F(("digitizer", "inputs"), "Inputs of the detectors, in their order", "list", tip="Letters of the card, for example A, B"),
@@ -309,9 +318,10 @@ def sections(cfg: dict) -> list[tuple]:
     aims = made or cfg["hardware"]["opto_scan_head"] or cfg["laser"]["power_control"] != "usb"
     stage = [F(("stage", "shared_line"), "Move the stage with pyRIS", "not",
                tip="Arrows, Go to, Move there, Calibrate, z series and recordings at several locations. Without the tick only the physical controller "
-                   "moves the stage, and pyRIS does not open a real one at all.",
+                   "moves the stage.",
                warning="The physical controller can move the stage too. What the stage does if both send at once is not known, and a wrong move can drive "
                        "the objective into the animal. Tick this only if just one of them can send, for example because the other one is unplugged."),
+             *_position_while_locked(cfg),
              F(("stage", "com_port"), "Serial port"), F(("stage", "baud"), "Baud rate", "int"),
              *_z_controller(cfg),
              F(("stage", "tolerance"), "Has arrived within", "float", lo=0.01, hi=100, suffix=" µm"),

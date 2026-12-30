@@ -12,7 +12,8 @@ from ..journal import device
 
 
 class Link:
-    """connect() gives an open driver. read(driver) gives its state as a dict, asked for every period_s.
+    """connect() gives an open driver. read(driver) gives its state as a dict, asked for every period_s, and not again for at least rest_s after an
+    answer, however long that took: somebody else may need the line.
 
     do(f, key): f(driver) in the thread, in order. A command that is still waiting is replaced by a newer one with the same
     key, so that dragging a slider does not fill the queue. The Future has the result; errors nobody waits for are kept for
@@ -23,8 +24,8 @@ class Link:
     LOST_S = 2.0
     KEPT = 600  # readings
 
-    def __init__(self, name: str, connect, read, period_s: float = 0.1):
-        self.name, self._connect, self._read, self.period = name, connect, read, period_s
+    def __init__(self, name: str, connect, read, period_s: float = 0.1, rest_s: float = 0.0):
+        self.name, self._connect, self._read, self.period, self.rest = name, connect, read, period_s, rest_s
         self.driver, self.state, self.error, self.label = None, {}, "", ""
         self.readings: deque = deque(maxlen=self.KEPT)  # (time.perf_counter() when the answer was there, state), for the details of each frame
         self.answered = False  # opened, or failed to
@@ -148,6 +149,7 @@ class Link:
                             self._alarm("It was told to move and does not answer any more. Nobody knows where it is.")
                         self._let_go(str(error))
                         failed = 0
+                next_read = max(next_read, time.monotonic() + self.rest)
         self._let_go()
 
     def _let_go(self, why: str = "") -> None:

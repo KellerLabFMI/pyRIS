@@ -17,10 +17,11 @@ The panel of the controller can do more than turn a motor: set the zero, change 
 axes at once. After a new zero, min and max of that axis are no longer true. Stage in engine/twophoton/devices.py says what is done about it; here
 take() asks for a travel that is away from 0, so that a new zero shows at the next reading.
 
-The PC is connected with a USB cable, which Windows shows as a COM port. The control box beside the microscope moves the same motors. It does not
-share the line of the PC (the lab, 2026-12-29; before, one shared RS232 line was assumed). What the controller does if both send at once is not known,
-and the commands have no checksum. So the driver refuses to open until somebody has said that only one can send (stage.shared_line; the name is from
-before), and Stage in engine/twophoton/devices.py watches for movement that was not ordered.
+The PC is connected with a USB cable, which Windows shows as a COM port; Iris opens the same port (com_ch.mcontroller in its settings, 9600 baud) and sends the
+same commands. The control box beside the microscope moves the same motors. It does not share the line of the PC (the lab, 2026-12-29; before, one shared
+RS232 line was assumed). What the controller does if both order a move at once is not known, and the commands have no checksum. So the driver refuses to open until
+somebody has said that only one can send (stage.shared_line; the name is from before), and Stage in engine/twophoton/devices.py watches for movement that was not
+ordered. With stage.read_while_locked it opens all the same, but sends nothing except /<motor>?8R: no move and no stop, whoever asks for them.
 
 Not yet run on a rig. CHECK there with small moves, first of all the direction of z.
 """
@@ -30,7 +31,7 @@ import time
 
 from ...engine.device import Wire
 from ...engine.follows import MEASURED
-from ...engine.twophoton.devices import Stage, do_all, zero_too_near
+from ...engine.twophoton.devices import LOCKED, Stage, do_all, locked, zero_too_near
 
 
 MOTORS = (1, 2, 3, 4, 5)  # in Iris: x, y, fine z, rotation, coarse z
@@ -62,6 +63,7 @@ def _all_counts(port) -> dict:
 class Mcm5000(Stage):
     driver, title = "mcm5000", "Thorlabs MCM5000"
     position_is = MEASURED
+    reads_while_locked = True
     wiring = (
         Wire("stage.com_port", "COM port of the stage", "com"),
         Wire("stage.shared_line", "Can the control box move the stage too, while this PC is connected?", "choice",
@@ -73,31 +75,45 @@ class Mcm5000(Stage):
         Wire("stage.axes.*.max", "Highest position allowed", "number", needed=False),
     )
     port = None
+    read_only = False  # opened while the stage is locked: it is only asked for its position
 
     def open(self):
         import serial
         self.need(self.d, "stage", "com_port", "shared_line")
-        if self.d["shared_line"] is not False:
+        self.read_only = locked(self.cfg)
+        if self.read_only and not self.d["read_while_locked"]:
             raise RuntimeError("not used: the control box can move the stage too, and it is not known what the MCM5000 does if the box and "
-                               "this PC send at once. First let only one of them send, see TODO.md of the setup, then allow it in Settings, Stage "
-                               "(stage.shared_line)")
+                               "this PC send at once. To move it with pyRIS, first let only one of them send, see TODO.md of the setup, then allow it in Settings, "
+                               "Stage (stage.shared_line). To see its position only: Settings, Stage (stage.read_while_locked)")
         entered = {a: x for a, x in self.d["axes"].items() if x.get("motor") is not None}
         for a, x in entered.items():
-            self.need(x, f"stage.axes.{a}", "counts", "steps", "min", "max")
+            self.need(x, f"stage.axes.{a}", "counts", *(() if self.read_only else ("steps", "min", "max")))
         if not entered:
             raise RuntimeError("no axis has a motor number in the rig file (stage.axes)")
-        self.axes = tuple(a for a in self.axes if a in entered)
+        self.axes, self._seen = tuple(a for a in self.axes if a in entered), {}
         self.port = serial.Serial(self.d["com_port"], int(self.d["baud"]), timeout=0.3, write_timeout=1)
         try:
+            silent = self._leave_out_silent() if self.read_only else ()
             self.position()
         except RuntimeError:
             self.port.close()
             self.port = None
             raise
-        self.label = f"MCM5000 ({self.d['com_port']})"
+        words = [self.d["com_port"], *(["position only"] if self.read_only else []), *(f"no answer from {a.replace('_', ' ')}" for a in silent)]
+        self.label = f"MCM5000 ({', '.join(words)})"
         self.connected = True
 
+    def _leave_out_silent(self) -> tuple:
+        """Only to show positions: a motor that this microscope does not have must not hide those of the others."""
+        silent = tuple(a for a in self.axes if not self._ask_place(a)[1])
+        if len(silent) == len(self.axes):
+            raise RuntimeError(f"the MCM5000 does not answer at {self.d['com_port']}: is it on, and is this its port?")
+        self.axes = tuple(a for a in self.axes if a not in silent)
+        return silent
+
     def _ask(self, axis, command):
+        if self.read_only:
+            raise RuntimeError(LOCKED)
         return _exchange(self.port, f"/{self.d['axes'][axis]['motor']}{command}")
 
     def _factor(self, axis, what="counts"):
@@ -105,7 +121,29 @@ class Mcm5000(Stage):
         return float(x[what]) * (-1 if x.get("invert") else 1)
 
     def position(self):
-        return {a: self._number(a) / self._factor(a) for a in self.axes}
+        return self._shown() if self.read_only else {a: self._number(a) / self._factor(a) for a in self.axes}
+
+    def _shown(self) -> dict:
+        """While the stage is locked, so nothing is moved after these numbers. A jump is asked for again before it is shown. At the end of its travel an axis
+        tells no number: then its last one stays, as in Iris, and `at_end` names it; at the start there is none yet, and the axis is left out."""
+        out, ends = {}, []
+        for a in self.axes:
+            now, answer = self._ask_place(a)
+            if now is not None and a in self._seen and abs(now - self._seen[a]) > self._margin(a):
+                now, answer = self._ask_place(a)
+            if now is None and re.search("UL|LL", answer):
+                ends.append(a)
+                now = self._seen.get(a)
+            elif now is None:
+                raise RuntimeError(f"the stage answered {answer!r} to the position of {a}")
+            if now is not None:
+                out[a] = now
+        self._seen, self.at_end = out, tuple(ends)
+        return out
+
+    def _ask_place(self, axis) -> tuple:
+        n, answer = _counts_of(self.port, self.d["axes"][axis]["motor"])
+        return (None if n is None else n / self._factor(axis)), answer
 
     def _number(self, axis, what=8):
         n, answer = _counts_of(self.port, self.d["axes"][axis]["motor"], what)
@@ -130,6 +168,8 @@ class Mcm5000(Stage):
             port.close()
 
     def take(self):
+        if self.read_only:
+            raise RuntimeError(LOCKED)
         for a in self.axes:
             why = zero_too_near(a, *self._travel(a))
             if why:
@@ -137,6 +177,8 @@ class Mcm5000(Stage):
         super().take()
 
     def _move(self, target):
+        if self.read_only:
+            raise RuntimeError(LOCKED)
         for a in target:
             if a not in self.axes:
                 raise RuntimeError(f"the axis {a} is not entered in the rig file")
@@ -157,6 +199,8 @@ class Mcm5000(Stage):
         return round(((before + after) / 2 + v - at) * per)
 
     def _stop(self):
+        if self.read_only:
+            return  # nothing was moved from here, and the control box may be moving it now
         first = sorted(self.axes, key=lambda a: not a.startswith("z"))  # z can touch something
         do_all(*(lambda a=a: self._stop_axis(a) for a in first))
 

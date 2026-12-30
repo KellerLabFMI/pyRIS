@@ -190,3 +190,99 @@ def test_buttons_follow_the_control(engine):
     panel.control.click()
     until(engine, lambda: not engine.stage_released)
     panel.deleteLater()
+
+
+def test_a_typed_position_counts_from_the_origin_and_moves_that_axis_alone(engine):
+    e = engine
+    e.leave_stage()
+    until(e, lambda: e.stage_released == HANDED_OVER)
+    by_box(e, z_coarse=2000.0, x=40.0, y=7.0)
+    until(e, stands_at(e, x=40, y=7, z_coarse=2000))
+    e.take_stage()
+    until(e, lambda: not e.stage_released)
+    e.set_origin()
+    z = e.position()["z_fine"]
+    e.go_shown("z_fine", 120.0)
+    until(e, stands_at(e, x=40, y=7, z_fine=z + 120, z_coarse=2000))
+    e.go_shown("x", -30.0)
+    until(e, stands_at(e, x=10, y=7, z_fine=z + 120, z_coarse=2000))
+    until(e, lambda: not e.on_the_way)
+    before = dict(driver(e).to)
+    for axis, value, why in (("z_fine", 700.0, "at most 500"), ("x", 5100.0, "at most 5000"), ("x", 3000.0, "x"), ("z_coarse", 0.0, "not sent"), ("rotation", 1.0, "not sent")):
+        with pytest.raises(ValueError, match=why):
+            e.go_shown(axis, value)
+    assert driver(e).to == before
+    e.leave_stage()
+    until(e, lambda: e.stage_released == HANDED_OVER)
+    with pytest.raises(RuntimeError, match="Take control"):
+        e.go_shown("x", 0.0)
+
+
+def test_the_typed_position_moves_the_stage_only_with_its_button(engine):
+    from PySide6 import QtCore, QtTest, QtWidgets
+
+    from pyris.gui.twophoton.stage_panel import StagePanel
+    app, e, refused = QtWidgets.QApplication.instance() or QtWidgets.QApplication([]), engine, []
+    e.set_origin()  # the simulated stage starts at another z
+    z = e.position()["z_fine"]
+    p = StagePanel(e, refused.append)
+    p.fold.caret.setChecked(True)
+    p.show()
+    p.update_state()
+    assert p.typed.currentText() == "Fine z" and p.place.value() == 0 and p.by.text() == "Here" and not p.go.isEnabled()
+    e.step_stage("z_fine", 20)
+    until(e, stands_at(e, z_fine=z + 20))
+    p.update_state()
+    assert p.place.value() == 20 and not p.go.isEnabled()  # it follows until somebody types
+
+    line = p.place.lineEdit()
+    line.selectAll()
+    QtTest.QTest.keyClicks(line, "32")
+    QtTest.QTest.keyClick(line, QtCore.Qt.Key.Key_Return)
+    p.update_state()
+    app.processEvents()
+    assert p.by.text() == "12.0 µm deeper" and p.go.isEnabled() and "12.0 µm deeper" in p.go.toolTip()
+    time.sleep(0.3)
+    assert e.position()["z_fine"] == z + 20 and not e.on_the_way  # Enter moved nothing
+    p.go.click()
+    until(e, stands_at(e, z_fine=z + 32))
+    p.update_state()
+    assert p.by.text() == "Here" and p.place.value() == 32
+
+    p.typed.setCurrentIndex(p.typed.findData("x"))
+    p.update_state()
+    assert p.place.value() == 0 and p.by.text() == "Here"  # the number of the other axis is not kept
+    p.place.setValue(9000)
+    p.update_state()
+    p.go.click()
+    assert refused and "at most 5000" in refused[-1]
+    e.lock_stage()
+    p.update_state()
+    from pyris.engine.twophoton.devices import LOCKED
+    assert all(not w.isEnabled() and w.toolTip() == LOCKED for w in (p.typed, p.place, p.go)) and not p.by.text()
+    with pytest.raises(RuntimeError, match="physical controller"):
+        e.go_shown("x", 5.0)
+    p.close()
+
+
+def test_the_panel_says_what_is_not_known(engine, monkeypatch):
+    """An axis at the end of its travel, and a coarse z that gives no number."""
+    from PySide6 import QtWidgets
+
+    from pyris.gui.twophoton.stage_panel import ONE_Z, TOGETHER, StagePanel
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    e = engine
+    e.set_origin()
+    p = StagePanel(e, lambda _: None)
+    p.update_state()
+    assert p.values["z"].text() == "0.0 µm" and p.values["z"].toolTip() == TOGETHER and p.unseen.isHidden()
+    e.lock_stage()  # pyRIS moves no stage that does not give all numbers
+    d = driver(e)
+    right = d.position
+    monkeypatch.setattr(d, "position", lambda: {a: v for a, v in right().items() if a != "z_coarse"})
+    d.at_end = ("x", "z_fine")
+    until(e, lambda: "z_coarse" not in e.position() and e.links["stage"].state["at_end"])
+    p.update_state()
+    assert p.values["z_coarse"].text() == p.values["z"].text() == "–" and p.values["z_fine"].text() == "0.0 µm"
+    assert p.values["z"].toolTip() == ONE_Z and p.zero.isEnabled()
+    assert not p.unseen.isHidden() and p.unseen.text() == "x, Fine z: end of travel"

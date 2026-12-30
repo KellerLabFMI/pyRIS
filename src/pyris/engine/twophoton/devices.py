@@ -562,13 +562,16 @@ class Stage(Device):
     if it moves without an order while it is moved from here (_moves_by_itself). While the control box has it, every movement is one of a person.
 
     While something else may send to the controller too (stage.shared_line is not false), the stage is locked: `released` from the start,
-    and take() is refused. A driver of a real stage then does not open it at all.
+    and take() is refused. A driver of a real stage then does not open it at all, or, with stage.read_while_locked,
+    only asks for the position.
 
     Drivers implement _move, position and _stop; _beyond and _busy where the controller goes past a target. All methods but check() are called in the
     thread of the device."""
 
     SETTLE_S = 2.0  # after Stop: the time to come to rest
     COUNTS = None  # per µm, where the maker's controller counts the same for all stages
+    reads_while_locked = False  # can the driver be opened only to show the position (stage.read_while_locked)?
+    at_end = ()  # axes at the end of their travel, where the controller gives no number: position() has the one before, or none
     below_um = 0.0  # so far the piezo can be below its highest place (piezo.py): fine z stops that much earlier
     can_be_lens = False  # drivers of a focus lens (lens.py): no control box moves it, it has no zero that could change, and it cannot touch anything.
     # So nobody has to take control of it, and it may use its whole travel. Never True for a stage with motors

@@ -988,6 +988,10 @@ class TwoPhotonWindow(BaseWindow):
         self._register(running)
         self._correct(running)
         self.locations.image_taken()
+        if state != "recording":  # then with the rest below, less often
+            for panel in (self.stage, *((self.psf.stage,) if self.psf_place.made else ())):
+                if seen(panel):
+                    panel.update_values()
         if now - self._trace_t > 0.2:
             self._trace_t = now
             if self._traces_may(now) and (state != "recording" or self.live_view.due("traces")):

@@ -252,14 +252,22 @@ has to be measured anew, and pyRIS says so.
 While it is locked:
 
 - the arrows, *Go to*, *Move there*, *Calibrate*, z series and recordings at several locations cannot move the stage
-- a real stage is not connected at all, so its position is not shown
+- a real stage is not connected at all, so its position is not shown, unless pyRIS may show it (next lines)
+
+**To see the position live while it is locked** (MCM5000 only), tick *Show the position while that is locked* in Settings, Stage. It is on at rig2-2p and rig4-2p.
+
+- pyRIS then asks the controller for the position of each axis all the time and sends nothing else: no move and no stop. The control box works as before.
+- Close Iris, or any other program of the microscope, first: only one program can use the port.
+- Motor and counts of the axes have to be entered.
+- At the very end of its travel the controller tells no number for an axis. The last one before it stays, and the panel says *end of travel*.
 
 Once only one of the two can send, allow it in Settings, Stage, *Move the stage with pyRIS*. It applies from the next start. Then:
 
 - **The control box has the stage until you press *Take control*,** also after every start. Look at the microscope first: from this place pyRIS may then go 2.5 mm in
   x and y, 2 mm up, 0.5 mm down and turn by 10 degrees, not farther (Settings, *Stage x, y, rotation* and *Stage z*). For more, press *Leave to box*, look, and press *Take control* again.
 - *Move with pyRIS* opens arrows for x and y, the rotation beside them, and a pair for fine z. A step is 10 µm and 0.2 degrees at
-  the start.
+  the start. *Go to* sends x, y or fine z to a number that you type, counted as the panel shows it. The line below says how far and which way that is. Only the button
+  moves the stage, not Enter. Fine z goes at most 500 µm at once.
 - **If the stage is told to move and its position does not change** for 1.5 s, or it stops before it is there, pyRIS stops it and shows a critical warning in front of all
   windows: something may be in its way, or its position is not read. Look at the microscope before you press *Take control* again. This needs no image, so it also works
   between two locations while the light is off. Small steps add up, so it is also noticed while you hold an arrow button. The time and the distance are in Settings, *Stage*.
@@ -276,6 +284,8 @@ Once only one of the two can send, allow it in Settings, Stage, *Move the stage 
 ### Position and z
 
 - The panel shows the position of every axis. *Set origin* makes the present place the origin.
+- "–" means that the controller gives no number for this axis, or that its motor is not entered. Without coarse z the sum *z (fine + coarse)* is not known either:
+  relative z, kept z and saved locations then count fine z alone, and are wrong after a move of coarse z. This is so at rig2-2p and rig4-2p at present.
 - The button beside the relative z sets it to 0 anywhere, without changing the origin.
 - **z is fine + coarse z.** Every *go to* moves x, y and fine z only, never the rotation. Coarse z is only shown here; move it at the
   microscope.
@@ -336,7 +346,7 @@ A tenth to a third of the image is good for x and y, for example 50 µm.
 - **Let pyRIS move:** if pyRIS has control of the stage, it goes along x and back, along y and back, takes an image at each place, and ends where it began.
 - **Move by hand:** you make the same moves, with the control box or the arrows. pyRIS says which one comes next and shows how far the stage has gone. Press
   *Take image* at each place. The distance need not be exact, because the position of the stage is read. While moving the stage with pyRIS is locked, a real stage
-  gives no position: enter how far you moved it.
+  gives no position, unless pyRIS may show it: enter how far you moved it.
 - **Back at the start,** image and stage should agree. If they do not, the stage has play or the tissue moved, and pyRIS says so. Arrive from the same side
   each time.
 - **z has no pixels:** there the position of the stage is the measure. The move in z shows how far the image slides sideways with depth, for example

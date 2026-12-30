@@ -1639,8 +1639,13 @@ a USB cable, and the control box does not share that line (corrected 2026-12-29;
 can still order moves, and what the controller does if both do so at once is not known. So as long as `stage.shared_line` is not `false`, moving the stage with pyRIS is locked (`devices.locked`), and that is how every setup starts. It is one lock for everything that moves the stage
 (arrows, *Go to*, *Move there*, *Calibrate*, a search in depth, z series, recordings at several locations): their buttons are grey and say on hover to use only
 the physical controller, and the engine and the device refuse too. A real stage is not even opened, because asking for the position is sending as well; it
-then gives no positions. The simulated stage shows them. What moves nothing still works: *Set origin*, the relative z, the reference images, and *Measure shift* in x and y.
-Settings, Stage, *Move the stage with pyRIS* sets `shared_line: false`, after a window that says why it is dangerous, for the next start; taking the tick away
+then gives no positions. With `stage.read_while_locked` (Settings, Stage, *Show the position while that is locked*) it is opened, but the driver sends nothing except
+`?8`: no move, and no stop on *Stop*, error or close. It needs motor and counts of an axis, not its travel. Iris does the same beside the box: it opens the COM port that
+Windows gives to the USB cable (`com_ch.mcontroller`, 9600 baud) and sends `/<motor>?8R`. A jump of more than `unexpected_um` is asked for again before it is shown,
+and after each round of questions the line rests for 50 ms. At the end of its travel an axis gives no number: its last one stays and the panel says so (`Stage.at_end`); this holds only while the
+stage is locked, a stage that is moved from here has to give a new number each time. A motor that does not answer at all is left out. The numbers on the panel are drawn with every tick of the window, during a recording five times a second. The simulated stage shows them always. What moves nothing still works: *Set origin*, the relative z, the reference images, and *Measure shift* in x and y.
+A typed place (`engine.go_shown`: x, y or fine z alone, counted from the origin) is a go-to with all its limits, and is locked like the arrows. Its field begins at the present
+position, and only its button moves the stage. Settings, Stage, *Move the stage with pyRIS* sets `shared_line: false`, after a window that says why it is dangerous, for the next start; taking the tick away
 stops and locks the stage at once. pyRIS never sends home (`Z`, through the whole travel) and never sets a new zero (`z`).
 
 **A new zero.** The panel of the MCM5000 can set one (`z`), and no command tells that it happened; then `min` and `max` and all saved places are wrong. So:

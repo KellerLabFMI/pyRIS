@@ -70,18 +70,20 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Piezo: compare the steady movement with *Stand still at each layer* (`acquisition.piezo_movement: steps`) on the setup: vibration and distortion of
       the image, and the last 150 lines of the last layer. Then decide whether the steps stay in pyRIS
 - [ ] **MCM5000: the control box and this PC can both move the stage.** They do not share one RS232 line, as was written here before: the PC is
-      connected with a USB cable (2026-12-29). What the controller does if both send at once is not known, and the commands have no checksum. pyRIS
-      therefore does not open the stage (`stage.shared_line: true`), and the lab's present program must not be used together with the box either. To be
-      found out before `shared_line: false`: what happens if both send, and where the cable in the socket *Control Box* of the
+      connected with a USB cable (2026-12-29). What the controller does if both order a move at once is not known, and the commands have no checksum. pyRIS
+      therefore never moves the stage (`stage.shared_line: true`) and only shows its position (`stage.read_while_locked: true`). In the lab's present program do not move
+      it while somebody uses the box. To be found out before `shared_line: false`: what happens if both send, and where the cable in the socket *Control Box* of the
       MCM5000 leads. This was seen on photos of one MCM5000, and which rig it belongs to is not noted: look whether the one here is connected in the same way
 - [ ] MCM5000: motors 1, 2, 3 are x, y and z (counts and steps from Iris, entered in `stage.axes`). To be measured: direction and
-      allowed travel (`min`, `max`; without them the stage is not opened), with Settings, *Stage x, y, rotation* and *Stage z*, *Measure by moving it by hand*. Iris has `stage.z.invert` True. Try the direction of z first,
-      with small steps and nothing under the objective. Iris also knows motor 4 (rotation) and 5 (coarse z): are they on this rig?
+      allowed travel (`min`, `max`; without them pyRIS does not move the stage), with Settings, *Stage x, y, rotation* and *Stage z*, *Measure by moving it by hand*. Iris has `stage.z.invert` True. Try the direction of z first,
+      with small steps and nothing under the objective. Iris also knows motor 4 (rotation) and 5 (coarse z): are they on this rig? A motor
+      that gives no answer is left out, and the Devices page names it.
       Motors, from their labels (of rig2-2p, likely the same here): three Lin Engineering 4418S-51D-02RO, 1 A (likely x, y, fine z), one 5718L-01P-RO, 2.8 A (likely coarse z), one Lin
       Engineering motor on a 7:1 gearbox, label not readable (likely the rotation). Both types have 200 full steps per turn. The numbers per µm, in Iris and the
       same in Thorlabs' own program: x and y 2 counts of the encoder and 25.6 steps, fine z 10 and 25.6. z series that Iris recorded fit: fine z arrives within about 0.1 µm.
       Rotation, per degree: 873 counts in both, and 23728.1 steps as at Thorlabs (Iris: 23571). Not entered: coarse z, 1 count and 5 steps per µm in Iris; Thorlabs has none.
-      Direction: *Up* in Iris makes the number of fine z larger on both rigs, in pyRIS larger is deeper, so expect `invert: true`
+      Direction: *Up* in Iris makes the number of fine z larger on both rigs, in pyRIS larger is deeper, so `invert: true` is entered. To be confirmed before
+      pyRIS moves it: with the objective up, the number of *Fine* z in pyRIS gets smaller
 - [ ] MCM5000, zero of the controller: x and y need a travel that begins at least 2 mm from it, and for fine z it has to lie at least 2 mm deeper than the travel. If not, set
       the zero at one end of the axis (fine z: the deepest place that is safe) and measure the travel again
 - [ ] MCM5000: how fast do x, y and fine z go when pyRIS or Iris orders a move of a few mm? pyRIS counts on less than about 6 mm/s to notice a new zero in time (Thorlabs' program sets 5.8 mm/s)

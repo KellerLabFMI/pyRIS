@@ -71,6 +71,7 @@ from .stagevalues import StageValues
 from .tour import Tour, present_settings
 from .worker import BinPreview, scan_worker
 
+TYPED = ("x", "y", "z_fine")  # what can be sent to a number that somebody types
 HANDED_OVER = "Left to it in pyRIS."  # why the control box has the stage
 LOOK_AT_IT = ("Look at the microscope now, before anything else is moved. Is the objective or the stage touching something? Has the controller power, and are its "
               "cables in? pyRIS moves nothing until you press Take control.")
@@ -231,7 +232,8 @@ class TwoPhotonEngine(StartsUp):
                 self.nm_range = (float(dev.d["min_nm"]), float(dev.d["max_nm"]))
             return dev
         read = self._read_stage if kind == "stage" else (lambda d: d.status())
-        return Link(NAMES[kind], connect, read, {"stage": 0.1, "power": 0.1}.get(kind, 0.5))
+        return Link(NAMES[kind], connect, read, {"stage": 0.1, "power": 0.1}.get(kind, 0.5),
+                    rest_s=0.05 if kind == "stage" and locked(self.cfg) else 0.0)
 
     def _close_light(self) -> None:
         """Before the laser power is connected, in its thread. Raises if no shutter is known to keep the light from the sample."""
@@ -268,7 +270,7 @@ class TwoPhotonEngine(StartsUp):
                           "INFO" if d.released == HANDED_OVER else "ERROR")
                 self._note(f"stage left to the control box: {d.released}")
             self._released = d.released
-        return {**at, "axes": d.axes, "released": d.released, "room": d.room}
+        return {**at, "axes": d.axes, "released": d.released, "room": d.room, "at_end": d.at_end}
 
     @property
     def stage_unseen(self) -> str:
@@ -813,6 +815,18 @@ class TwoPhotonEngine(StartsUp):
         way = self.way_to(at, self.position())
         self._way = mark = object()
         threading.Thread(target=self._go_steps, args=(way, mark), name="stage way", daemon=True).start()
+
+    def go_shown(self, axis: str, value: float) -> None:
+        """x, y or fine z alone, to a number as the Stage panel shows it (from the origin). With the limits of a go-to, fine z always from above."""
+        if axis not in TYPED:
+            raise ValueError(f"{axis} is not sent to a number.")
+        now = self.position()
+        if axis not in now:
+            raise RuntimeError(f"The stage gives no position for {axis.replace('_', ' ')}.")
+        to = {axis: float(value) + float(self.map.origin.get(axis, 0.0))}
+        if axis == "z_fine" and "z_coarse" in now:  # the depth of a place is both together: here only fine z is meant
+            to["z_coarse"] = now["z_coarse"]
+        self.go_to(to)
 
     def way_to(self, at: dict, now: dict) -> list[dict]:
         """The steps of a go-to from `now`. ValueError if it is refused."""

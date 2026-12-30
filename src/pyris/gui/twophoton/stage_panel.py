@@ -15,12 +15,18 @@ from labstyle import SIZE
 from ...engine.follows import SHORT
 from ...engine.twophoton import lens
 from ...engine.twophoton.devices import LOCKED
+from ...engine.twophoton.engine import TYPED
 from ...engine.twophoton.stage import ABOVE, BELOW, StageMap, depth
 from .. import theme
 from ..image_panel import view_flip
 from .pixel_size import PixelSizePart
 
 NAMES = {"x": "x", "y": "y", "z_fine": "Fine z", "z_coarse": "Coarse z", "rotation": "Rotation"}
+
+
+TOGETHER = "Fine and coarse z together. Saved locations and the depths of a z series are counted in this z."
+ONE_Z = ("One of the two z gives no number, so their sum is not known. Relative z, the kept z and saved locations count the other one alone: they are "
+         "wrong after a move of the one that is missing.")
 
 
 def number(v: float | None, axis: str = "x") -> str:
@@ -209,8 +215,7 @@ class StagePanel(theme.Panel):
             self.zero = theme.icon_button("arrow-clockwise", "Set the relative z to 0: count it from the present position. The stage does not "
                                           "move; the origin, saved locations and the kept z stay as they are.",
                                           lambda: self._try(engine.zero_z), own=False)
-            self.values["z"].setToolTip("Fine and coarse z together. Saved locations and the depths of a z series are counted "
-                                        "in this z.")
+            self.values["z"].setToolTip(TOGETHER)
             self.keep = theme.icon_button("set-here", "Keep this z, to come back to it exactly: for example before the objective "
                                           "is lifted for water", lambda: self._try(engine.keep_z))
             self.back = theme.icon_button("go-to", "Go to the kept z, with fine z alone", lambda: self._try(engine.go_to_z))
@@ -276,6 +281,26 @@ class StagePanel(theme.Panel):
         turn = theme.form_field("Turn by", self.turn)
         self.fold.body.addLayout(theme.side_by_side(theme.form_field("Step", self.step), turn))
         turn.setVisible("rotation" in self.axes)
+        # a typed place. Only the button moves the stage: neither Enter nor the wheel does
+        self.typed = QtWidgets.QComboBox()
+        self.typed.setToolTip("Which axis goes to the number beside it")
+        self.typed.setAccessibleName("Axis")
+        for a in reversed([a for a in TYPED if a in self.axes]):
+            self.typed.addItem(NAMES[a], a)
+        self.place = QtWidgets.QDoubleSpinBox()
+        self.place.setRange(-1e6, 1e6)
+        self.place.setDecimals(1)
+        self.place.setSuffix(" µm")
+        self.place.setAccessibleName("Position")
+        self.place.setToolTip("Counted as the numbers above, from the origin")
+        self.typed.currentIndexChanged.connect(lambda: self._follow(anew=True))
+        self.go = theme.icon_button("go-to", "", self._go_to_place)
+        self.by = theme.ElidedLabel()  # how far and which way that is, before anything moves
+        self._followed = self.place.value()  # the number that the program wrote; another one was typed
+        typed = theme.side_by_side((theme.form_field("Go to", self.typed), 1), (theme.form_field("Position", self.place), 1), (self.go, 0))
+        if self.typed.count():
+            self.fold.body.addLayout(typed)
+            self.fold.body.addWidget(self.by)
         self.pixel = PixelSizePart(engine, problem) if with_image is not None else None  # not on the page PSF: it measures at a zoom of its own
         if self.pixel is not None:
             v.addWidget(self.pixel)
@@ -300,6 +325,27 @@ class StagePanel(theme.Panel):
         if {"x": x, "y": y, "rotation": x != y}.get(axis):
             sign = -sign
         self._try(lambda: self.engine.step_stage(axis, sign * by))
+
+    def _follow(self, anew=False):
+        """Until somebody types a number it is that of the present position: a press of the button by mistake then moves nothing."""
+        now = self.engine.shown_position().get(self.typed.currentData())
+        if now is not None and (anew or self.place.value() == self._followed and not self.place.hasFocus()):
+            self.place.setValue(now)
+            self._followed = self.place.value()
+
+    def _go_to_place(self):
+        self.place.interpretText()  # also what is typed and not left yet
+        self._try(lambda: self.engine.go_shown(self.typed.currentData(), self.place.value()))
+
+    def _far(self, shown) -> str:
+        now = shown.get(self.typed.currentData())
+        if now is None:
+            return ""
+        by = self.place.value() - now
+        if abs(by) < 0.1:
+            return "Here"
+        way = {"z_fine": "deeper" if by > 0 else "higher"}.get(self.typed.currentData(), "from here")
+        return f"{abs(by):,.1f} µm {way}"
 
     def _change_control(self):
         self._try(self.engine.take_stage if self.engine.stage_released else self.engine.leave_stage)
@@ -344,11 +390,11 @@ class StagePanel(theme.Panel):
             self.origin_changed.emit()
         self.with_image(set_it)
 
-    def update_state(self):
-        link = self.engine.links["stage"]
+    def update_values(self) -> dict:
+        """Only the numbers: they follow the stage at the rate of the screen, see TwoPhotonWindow._tick."""
         shown = self.engine.shown_position()
         if shown and "z" in self.values:
-            shown["z"] = depth(shown)
+            shown["z"] = depth(shown) if all(a in shown for a in self.axes if a.startswith("z")) else None
         for a, w in self.values.items():
             text = number(shown.get(a), a)
             if w.text() != text:
@@ -357,12 +403,20 @@ class StagePanel(theme.Panel):
             text = "– µm" if self.engine.relative_z is None else number(self.engine.relative_z)
             if self.relative.text() != text:
                 self.relative.setText(text)
-            self.zero.setEnabled(link.connected)
+        return shown
+
+    def update_state(self):
+        link = self.engine.links["stage"]
+        shown = self.update_values()
+        if "z" in self.values:
+            some = any(a.startswith("z") for a in shown)
+            self.zero.setEnabled(link.connected and some)
+            self.values["z"].setToolTip(TOGETHER if shown.get("z") is not None or not some else ONE_Z)
         self.connecting.setVisible(not shown and not link.answered)
         if shown:
             kept = self.engine.map.kept_z
             by = 0.0 if kept is None else kept - depth(self.engine.position())
-            self.depth.setText("" if kept is None or "z" not in self.values else "Here" if abs(by) < 0.1 else
+            self.depth.setText("" if kept is None or "z" not in self.values or not some else "Here" if abs(by) < 0.1 else
                                f"{abs(by):,.{int(abs(by) < 100)}f} µm {'deeper' if by > 0 else 'higher'}")
             if "z" in self.values:
                 self.kept.setText("–" if kept is None else number(kept - depth(self.engine.map.origin)))
@@ -378,8 +432,12 @@ class StagePanel(theme.Panel):
         self.who.setVisible(bool(released) and not locked)
         self.who.setText("Moved by the control box", detail=released)
         unseen = self.engine.stage_unseen
-        self.unseen.setVisible(bool(unseen))
-        self.unseen.setText(SHORT if unseen else "", detail=unseen)
+        ends = ", ".join(NAMES[a] for a in self.engine.links["stage"].state.get("at_end", ()))
+        self.unseen.setVisible(bool(unseen or ends))
+        if ends:
+            self.unseen.setText(f"{ends}: end of travel", detail="There the controller gives no number: what is shown is the last one before it")
+        else:
+            self.unseen.setText(SHORT if unseen else "", detail=unseen)
         s, room = self.engine.cfg["stage"], self.engine.stage_room
         left = ", ".join(f"{NAMES[a]} by -{back:,.0f} to +{on:,.0f}{'°' if a == 'rotation' else ' µm'}" for a, (back, on) in room.items())
         self.control.setText("Take control" if released else "Leave to box")
@@ -396,9 +454,15 @@ class StagePanel(theme.Panel):
             self.keep.setEnabled(free and not mouse.hold)
             self.back.setEnabled(can_move and not mouse.hold and self.engine.map.kept_z is not None)
         self.stop.setEnabled(link.connected)
-        for w in (self.step, self.turn):
+        for w in (self.step, self.turn, self.typed, self.place):
             w.setEnabled(not locked)
-        theme.lock([*self.buttons, self.step, self.turn, *((self.back,) if "z" in self.values else ())], LOCKED if locked else "")
+        self._follow()
+        far = self._far(shown)
+        self.by.setText("" if locked else far)
+        self.by.setHidden(locked)
+        self.go.setEnabled(can_move and bool(far) and far != "Here")
+        self.go.setToolTip(f"{self.typed.currentText()} goes to this position: {far}" if far else "Go to this position")
+        theme.lock([*self.buttons, self.step, self.turn, self.typed, self.place, self.go, *((self.back,) if "z" in self.values else ())], LOCKED if locked else "")
         self.fold.setToolTip(LOCKED if locked else "")
         if self.pixel is not None:
             self.pixel.update_state()

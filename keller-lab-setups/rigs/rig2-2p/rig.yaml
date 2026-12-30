@@ -89,13 +89,15 @@ power_meter:  # Thorlabs PM100D
 
 stage:
   com_port: COM9
-  shared_line: true  # the control box can move the stage too (see TODO.md); pyRIS does not open the stage. false (Settings, Stage) only once just one can send
+  shared_line: true  # the control box can move the stage too (see TODO.md); pyRIS never moves it. false (Settings, Stage) only once just one can send
+  read_while_locked: true  # show its position all the same, as Iris does: only questions are sent
   # Motors, and counts and steps per µm, as in the lab's LabVIEW program (getPosMCM5000.vi, moveAbsMCM5000.vi; its settings of this rig name the same driver)
   # and in Thorlabs' own program. Rotation, per degree: as at Thorlabs; the lab's program has 23571 steps. Travel and directions: not measured yet, and without a travel pyRIS does not open the stage to move it
+  # invert of fine z: in Iris stage.z.invert is True and Up makes the number larger, in pyRIS larger is deeper. To be confirmed: with the objective up the number gets smaller
   axes:
     x: {motor: 1, counts: 2, steps: 25.6}
     y: {motor: 2, counts: 2, steps: 25.6}
-    z_fine: {motor: 3, counts: 10, steps: 25.6}
+    z_fine: {motor: 3, counts: 10, steps: 25.6, invert: true}
     rotation: {motor: 4, counts: 873, steps: 23728.1}
 
 laser:

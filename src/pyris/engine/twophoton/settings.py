@@ -272,6 +272,9 @@ TWOPHOTON: dict = {
         # does not even open a real stage: what a stage does if both send at once is not known. false: only one can ever send. Settings,
         # Stage: "Move the stage with pyRIS". The name is from when box and PC were thought to share one serial line at the MCM5000: they do not
         "shared_line": None,
+        # Read the position of a real stage also while that is so, to show it, as Iris does. Only questions are sent, no move and no stop. For stages whose
+        # driver can do it (MCM5000). Settings, Stage: "Show the position while that is locked"
+        "read_while_locked": False,
         # counts of the encoder and steps of the motor per µm (rotation: per degree): the position is read in counts and moves are ordered in steps, which
         # are not alike (Iris: x 2 and 25.6). And the travel that is allowed. z is depth: larger is deeper.
         # Fine z on a controller of its own: that controller (a name in devices/) and its port. Empty: one controller has all axes
