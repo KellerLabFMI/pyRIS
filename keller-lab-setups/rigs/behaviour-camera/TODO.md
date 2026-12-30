@@ -14,7 +14,7 @@ program eye_monitor stays in use until this list is done. How it works: `docs/be
 - [ ] Board and digital input with the start signal: `trigger.device`, `trigger.line`. Without a signal, recordings are started by hand
 - [ ] Digital inputs that get a copy of the stimulation, and their names: `stimulation.inputs`, or on the page Settings, Stimulation. A T junction at the
       line that the Main computer drives, on lines of port0 of the same board, so that short pulses are not missed. The pulses need more than 2.2 V
-- [ ] Share the folder of the Main (the setup that it belongs to, chosen on that page) once in Windows and look at *Settings, Main and Aux* on this computer: [how](../../../docs/setups-and-devices.md#main-and-aux-on-several-computers)
+- [ ] Share the folder of the Main (the setup that it belongs to, chosen on that page) once in Windows and look at *Settings, Main and Aux* on this computer: [how](../../../docs/several-computers.md#connect-them)
 - [ ] `training.folder`: the folder that this computer and the one with the graphics card share. It is entered in the window and stays in the profile
 - [ ] A network for the body parts of this setup: does one of `models/behaviour/` fit, or has one to be trained? `tracking.model`
 - [ ] Whether the camera is to be triggered by the imaging. The manual of the colour twin of the DMK 22BUC03 (DFK 22BUC03) lists a trigger input (optocoupler, 3.3

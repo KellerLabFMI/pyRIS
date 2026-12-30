@@ -22,7 +22,7 @@ Known, from pictures of Open Ephys 0.6.7 and HACER-MAN and from the LabVIEW sett
 - [ ] The cable for the start trigger: best to the first digital input of the board (then `trigger.channel: TTL1`), because it is read there on the clock of
       the samples. Entered now is the line `eeg.trigger_line` of the LabVIEW settings (Dev2/port0/line1); they also have `eeg.trigger` (Dev1/port0/line10)
 - [ ] Nothing else uses Dev2/port0/line0 and line1 while pyRIS runs (HACER-MAN is closed)
-- [ ] Share the folder of the Main (rig2-wf-1c) once in Windows and look at *Settings, Main and Aux* on this computer: [how](../../../../docs/setups-and-devices.md#main-and-aux-on-several-computers)
+- [ ] Share the folder of the Main (rig2-wf-1c) once in Windows and look at *Settings, Main and Aux* on this computer: [how](../../../../docs/several-computers.md#connect-them)
 
 **Stimulation (Stim page)**
 

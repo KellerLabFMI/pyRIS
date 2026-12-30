@@ -13,7 +13,7 @@ package pyxdaq against an imitation of the device.
 - [ ] Where the ground and the reference of the headstage go
 - [ ] Digital input for "pyRIS start trigger in" (`trigger.channel`): voltage that it takes. The maker lists 1 and 3 to 8 as inputs, so not 2.
       It is needed also if this program is main: it then says where the images begin
-- [ ] Share the folder of the Main (rig8-wf-2c) once in Windows and look at *Settings, Main and Aux* on this computer: [how](../../../docs/setups-and-devices.md#main-and-aux-on-several-computers)
+- [ ] Share the folder of the Main (rig8-wf-2c) once in Windows and look at *Settings, Main and Aux* on this computer: [how](../../../docs/several-computers.md#connect-them)
 
 - [ ] The micromanipulator of the electrodes: is it a Luigs & Neumann with SM-5, as in the lab's protocol for patch clamp? Then as in
       [rig4-ephys](../rig4-ephys/TODO.md#micromanipulator)

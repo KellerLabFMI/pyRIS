@@ -16,7 +16,7 @@ Boards in NI MAX of this computer (picture of 26 December 2026): NI PCIe-6363 De
       *Shutter* in an `.ach` file of this computer. Enter it in `rig.yaml`, `channels`. Needed first: the behaviour camera starts from this channel too, and
       until then its videos are started by hand
 - [ ] The channel EEGsync, which gets the sync pulse of the EEG, is missing in `rig.yaml`
-- [ ] Share the folder of the Main (rig2-wf-1c) once in Windows and look at *Settings, Main and Aux* on this computer: [how](../../../docs/setups-and-devices.md#main-and-aux-on-several-computers)
+- [ ] Share the folder of the Main (rig2-wf-1c) once in Windows and look at *Settings, Main and Aux* on this computer: [how](../../../docs/several-computers.md#connect-them)
 - [ ] Behaviour camera: [its own list](behaviour/TODO.md)
 
 **Stimulation (Stim page)**

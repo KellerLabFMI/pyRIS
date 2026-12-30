@@ -1,6 +1,6 @@
 # Let only admins change lab-config
 
-[lab-config](setups-and-devices.md#private-settings) is a folder of text files, so whoever can write there can change the settings of every setup. A lab can have it **signed**: everybody can still read it, but a computer uses only what an admin has signed.
+[lab-config](lab-config.md) is a folder of text files, so whoever can write there can change the settings of every setup. A lab can have it **signed**: everybody can still read it, but a computer uses only what an admin has signed.
 
 This is optional and off. A lab that does not switch it on notices nothing of it.
 
@@ -19,7 +19,7 @@ This is optional and off. A lab that does not switch it on notices nothing of it
 A second protection costs nothing: let [only the admins write](file-server.md#the-folders) in the folder on the file server. That already prevents most changes. The signature shows the rest, and also protects the copy on each computer.
 
 A signature protects the files. Most of their values are start values that a user can still change in Settings. List under
-[`enforce`](setups-and-devices.md#settings-that-nobody-can-change) what nobody may change.
+[`enforce`](enforced-settings.md) what nobody may change.
 
 ## Set it up
 
@@ -74,7 +74,7 @@ An agent can prepare all of this, but it cannot sign: the password has to be typ
 
 ## What it does not do
 
-- **It hides nothing.** Everybody who can read the folder can read the settings. Passwords do not belong there. To give setups to another lab, [share them as a zip file](setups-and-devices.md#sharing-setups-with-another-lab), never the folder.
+- **It hides nothing.** Everybody who can read the folder can read the settings. Passwords do not belong there. To give setups to another lab, [share them as a zip file](sharing-setups.md), never the folder.
 - **It does not protect pyRIS itself.** Whoever can change the program or the files in its folder `rigs/`, or is an administrator of the computer, can get around it.
 - **It does not say whether a setting is right.** Look at the changes before you sign.
 

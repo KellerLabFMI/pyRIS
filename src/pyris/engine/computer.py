@@ -1,7 +1,7 @@
 """Which computer a new setup should have: processor, memory and disk, from the devices chosen for it, and what this computer has.
 
 A recommendation only: nothing is refused because of it. Data rates and the images that wait in memory follow from the devices and the settings
-of pyRIS. CORES, LEAST_GB, ROOM and SPARE are estimates; docs/setups-and-devices.md says what they rest on.
+of pyRIS. CORES, LEAST_GB, ROOM and SPARE are estimates; docs/new-setup.md says what they rest on.
 """
 
 from __future__ import annotations

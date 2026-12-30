@@ -7,7 +7,7 @@ you press *I have looked*. A recording goes on.
 
 | What | Warning when | What pyRIS does |
 |---|---|---|
-| Stage of a two-photon microscope | the position does not change for 1.5 s, stops before the target, or is not given any more ([more](two-photon.md)) | stops all axes and leaves the stage to its control box |
+| Stage of a two-photon microscope | the position does not change for 1.5 s, stops before the target, or is not given any more ([more](stage.md#when-pyris-stops-the-stage)) | stops all axes and leaves the stage to its control box |
 | Micromanipulator | the tip does not move for about 1.5 s, does not arrive within 3 s, or gives no position on its way | stops all axes and leaves it to the hand control |
 | Laser power: half-wave plate or attenuator with a motor | not there 15 s after the last order | stops the motor, except for the Elliptec mount and the CRONUS-3P. **The light is then not what is shown.** pyRIS does not close the shutter: you decide |
 | Shutter of an imaging laser | the laser says after 5 s that it is not as ordered | nothing more. Block the beam if it stays open |
@@ -45,6 +45,6 @@ micromanipulator and commutator (*An obstruction may go unnoticed*).
 | **Not known which of the two** | Luigs & Neumann SM-5 and SM-10, disk units, Thorlabs pinhole wheel, attenuator of the CRONUS-3P, other rotation mounts at a KDC101 |
 | **No position at all** | piezo, focus lenses, focus of a widefield setup, commutators, servo motors at a Harp board, shutters at a digital line |
 
-For counted steps pyRIS still notices a controller that does not answer or does not take the order. With a two-photon microscope the [images before and after a move](two-photon.md) are compared as well.
+For counted steps pyRIS still notices a controller that does not answer or does not take the order. With a two-photon microscope the [images before and after a move](stage.md#when-pyris-stops-the-stage) are compared as well.
 
 The scan mirrors are not part of this. Nothing in pyRIS moves a tetrode: its screws are turned by hand.

@@ -11,7 +11,7 @@ window and open with simulated devices, so that you can look at every page and s
 | `brain-map/` | our usual imaging places, "14 regions" |
 
 **For another lab.** Nothing in pyRIS depends on this folder: delete it, and only your own setups are offered. Make them with "New setup" in the start window, which writes them to `rigs/`.
-Signals, rooms and regions of your own go into your lab-config, in folders with the same names ([private settings](../docs/setups-and-devices.md#private-settings)).
+Signals, rooms and regions of your own go into your lab-config, in folders with the same names ([private settings](../docs/lab-config.md)).
 
 **How pyRIS reads it.** As if the files were in `rigs/`: a setup is called `rigs/<setup>/rig.yaml` in the lab-config, in profiles and in messages. What a computer saves (last values, settings,
 calibrations, profiles) is written to `rigs/<setup>/`, never here. A file that is in `rigs/` itself comes in place of the one here,

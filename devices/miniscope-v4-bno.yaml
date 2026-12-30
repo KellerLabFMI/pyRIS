@@ -1,5 +1,6 @@
 # UCLA Miniscope V4 with head orientation, on a Miniscope DAQ. The numbers are those of the makers' settings (deviceConfigs/videoDevices.json of
 # github.com/Aharoni-Lab/Miniscope-DAQ-QT-Software, Miniscope_V4_BNO). Nobody has tried it with pyRIS yet.
+# The settings are under the GPL-3.0, as pyRIS. Copyright: the authors of the UCLA Miniscope (Aharoni Lab).
 name: UCLA Miniscope V4 with head orientation
 what: "One-photon miniscope, 608 x 608, 8 bits, up to 30 Hz, with a sensor for the orientation of the head"
 kind: camera

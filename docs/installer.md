@@ -1,9 +1,9 @@
 # Installing with the installer
 
 The installer brings pyRIS with its own Python and all packages: no uv, no git, no command line. It is made for Windows 10 and 11 and Windows Server 2016 or
-newer, 64 bit. It runs as fast as a pyRIS that was [installed with uv](setups-and-devices.md#installing-and-starting); only its first start takes some seconds longer.
+newer, 64 bit. It runs as fast as a pyRIS that was [installed with uv](installing.md#install-pyris); only its first start takes some seconds longer.
 
-1. Install the drivers of your devices: the last column of [this table](setups-and-devices.md#installing-and-starting). The installer brings no drivers.
+1. Install the drivers of your devices: the last column of [these tables](installing.md#what-each-device-needs). The installer brings no drivers.
 2. Download `pyRIS-<version>-setup.exe` from the [releases](https://github.com/KellerLabFMI/pyRIS/releases).
 3. Open it. [Windows warns](#windows-warns); see below.
 4. Choose for whom it is, and the folder. `C:\pyRIS` is a good place: everybody who works at the setup must be able to write there, so do not take `Program Files`.
@@ -19,7 +19,7 @@ The installer has no digital signature yet. So Windows does not know who made it
 | Edge or Chrome: the file "isn't commonly downloaded" or was blocked | in the list of downloads: the three dots or the arrow beside the file, **Keep**, and if it asks again **Keep anyway** |
 | a blue window, **Windows protected your PC**, with only the button *Don't run* | click **More info**. It says *Unknown publisher*. Then **Run anyway** |
 | *Do you want to allow this app from an unknown publisher to make changes to your device?* | comes only if you install for all users. **Yes** |
-| *Smart App Control blocked an app* (some computers with Windows 11), or your IT department blocks it | it cannot be allowed for one program. [Install pyRIS with uv](setups-and-devices.md#installing-and-starting), or ask your IT department |
+| *Smart App Control blocked an app* (some computers with Windows 11), or your IT department blocks it | it cannot be allowed for one program. [Install pyRIS with uv](installing.md#install-pyris), or ask your IT department |
 
 Do this only with a file from the releases of `KellerLabFMI/pyRIS`. To be sure that it is the right one, compare its checksum with the one that stands in the
 release. In PowerShell:
@@ -38,7 +38,7 @@ them, and checks that they are the files that this pyRIS was made with.
 | Cameras of pco | pco.edge, pco.panda |
 | GenICam cameras | cameras of Basler, FLIR and Allied Vision, for imaging and as behaviour camera |
 | XDAQ of KonteX | electrodes and Neuropixels 2.0 at an XDAQ |
-| EEG amplifiers for people | OpenBCI, g.tec, Muse and others, through BrainFlow |
+| Human EEG amplifiers | OpenBCI, g.tec, Muse and others, through BrainFlow |
 | Micromanipulators of Sensapex | uMp-3, uMp-4 |
 | Spike2 files of CED | opening `.smrx` files in the Data viewer |
 

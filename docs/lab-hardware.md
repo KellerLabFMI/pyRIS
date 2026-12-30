@@ -8,13 +8,14 @@ methods of its papers, read on 24 December 2026. LabVIEW sources can be old or w
 
 ## In pyRIS
 
-Each device is a file in `devices/`, which a setup names in its `rig.yaml` ([Setups and devices](setups-and-devices.md)). None of the new ones has been used
+Each device is a file in `devices/`, which a setup names in its `rig.yaml` ([Devices](devices.md)). None of the new ones has been used
 with the real device yet.
 
 | Device | File | Found at | Notes |
 |---|---|---|---|
-| Optical mouse at the ball | `usb-mouse` | rig4-2p, rig2-2p, rig1-wf-2c | [calibrated](auxiliary-and-vr.md#calibrating-the-ball) by turning the ball |
-| Rotary encoder at the ball | `rotary-encoder` | rig1-wf-optostim, rig1-wf-1c-4x, rig2-wf-1c | speed as a voltage; calibrated in the same way |
+| Optical USB mouse as a running sensor | `usb-mouse` | rig4-2p, rig2-2p, rig1-wf-2c | [calibrated](vr-controller.md#calibrate-the-ball) by turning the ball |
+| Rotary encoder with a voltage output | `rotary-encoder` | rig1-wf-optostim, rig1-wf-1c-4x, rig2-wf-1c | speed as a voltage; calibrated in the same way |
+| Loudspeaker Tucker-Davis MF1 with amplifier SA1, NI PCI-6738 | `ni-pci-6738` | none yet | [sounds](sensory-stimuli.md#sound), volts to be calibrated with a microphone |
 | Cobolt 561 nm laser | `cobolt-561` | rig1-wf-2c and rig2-wf-1c, earlier | power over a COM port; its TTL line moves a physical shutter, whose opening and closing time has to be entered |
 | Coherent OBIS 405 and 561 nm | `obis-405`, `obis-561` | rig1-wf-optostim, fibre photometry | 405 nm also for photoconversion |
 | Detector Newport 2151 | `signal-photometry-detector` | rig1-wf-optostim, fibre photometry | with the two lasers in turn: [Fibre photometry with a detector](photometry.md) |
@@ -40,11 +41,8 @@ Cameras, boards, scanners, PMTs, stage, power control and the other lasers and L
 
 | Hardware | Why not |
 |---|---|
-| Reward valve, air puffer, sham light | a digital line each, given at set times: a module of one's own on the planned Stim page (#124). Their signals are in `devices/` |
 | Lick detector, photodiode, Hall sensor | only recorded: signals of the auxiliary recorder |
-| Patch clamp amplifier, manipulator, Open Ephys, XDAQ | in work (#117, #120) |
 | Arduino that switches the LEDs | its lines move to the NI board (`TODO.md` of rig1-wf-2c) |
-| Loudspeaker (Tucker-Davis SA1 and MF1, NI PCI-6738) | pyRIS plays no sounds |
 | Open field and maze: miniscope, commutator, cameras | no setup here has them. A new one can: [Miniscope](miniscope.md) |
 | Open field and maze: rotation stage, pellet feeder, beam breaks, doors | they are no setups in pyRIS |
 | Older devices of Iris (piezo on a serial port, Newport stage) | not in the settings files of today's setups |

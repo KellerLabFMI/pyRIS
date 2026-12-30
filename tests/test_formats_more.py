@@ -1,4 +1,4 @@
-"""Olympus .oir, DICOM, .xdf and .snirf in the Data viewer (engine/formats), with files made here. Real ones were tried too: docs/window.md."""
+"""Olympus .oir, DICOM, .xdf and .snirf in the Data viewer (engine/formats), with files made here. Real ones were tried too: docs/data-viewer.md."""
 
 import inspect
 import struct

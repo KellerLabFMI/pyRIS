@@ -34,7 +34,7 @@ ai16 and ai19 as told on 24 December 2026)
 - [ ] `terminal: RSE` for all inputs? The file does not say it. ai8, ai9 and ai13 have signals of their own, so ai0, ai1 and ai5 cannot be differential.
       hallEffect_sensor (ai19): with RSE its second wire must not be on ai27, but on the ground of the board
 - [ ] StimulusID: the key begins with 0 V for the direction 0, which cannot be told from no grating. Which volts does the present program send?
-- [ ] Share the folder of the Main (rig1-wf-2c) once in Windows and look at *Settings, Main and Aux* on this computer: [how](../../../docs/setups-and-devices.md#main-and-aux-on-several-computers)
+- [ ] Share the folder of the Main (rig1-wf-2c) once in Windows and look at *Settings, Main and Aux* on this computer: [how](../../../docs/several-computers.md#connect-them)
 
 **Lines that the LabVIEW settings of this computer name twice, or that clash with the plan of rig1-wf-2c**
 

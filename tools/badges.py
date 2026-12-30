@@ -43,7 +43,14 @@ def fixed() -> dict[str, str]:
             "python.svg": badge("python", python),
             "platform.svg": badge("platform", "Windows | Linux (simulated devices)"),
             "nwb.svg": badge("NWB", "reads and writes"),
-            "documentation.svg": badge("documentation", "read")}
+            "documentation.svg": badge("documentation", "read"),
+            "bonsai.svg": badge("Bonsai", "live exchange"),
+            # only formats that were tried with real files
+            "ephys.svg": badge("ephys", "Open Ephys format"),
+            "images.svg": badge("opens images", "Bruker | CZI | ND2 | OIF | TIFF"),
+            "opens_ephys.svg": badge("opens ephys", "SpikeGLX | Open Ephys | Intan | Axon"),
+            "flim.svg": badge("opens FLIM", "PTU | SDT | FLIM"),
+            "human.svg": badge("opens human recordings", "NIfTI | EDF | BrainVision")}
 
 
 def main() -> None:
