@@ -168,5 +168,6 @@ def test_the_panel_offers_layers_only_with_it(cfg, there):
     cfg["acquisition"]["layers"] = 2
     import types
     panel = PiezoPanel(types.SimpleNamespace(cfg=cfg, state="idle", busy_with=""))
-    assert panel.layers.isVisibleTo(panel) is there and panel.offset.isVisibleTo(panel) is there and panel.steps.isVisibleTo(panel) is there
+    cell = panel.layers_cell  # stands on the viewer, not in the panel
+    assert panel.layers.isVisibleTo(cell.parentWidget()) is there and panel.offset.isVisibleTo(panel) is there and panel.steps.isVisibleTo(panel) is there
     assert cfg["acquisition"]["layers"] == (2 if there else 1)
