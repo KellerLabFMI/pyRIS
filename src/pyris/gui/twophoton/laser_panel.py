@@ -117,8 +117,8 @@ class LaserPanel(theme.Panel):
             self.second.setToolTip("Power of the second laser. More than its limit in Settings is refused")
             self.second.value_changed.connect(self._second)
             field = theme.form_field(self.second_words, self.second)
-            self.turns.setFixedWidth(150)
-            v.addLayout(theme.side_by_side((self.turns, 0), (field, 1)))
+            v.addWidget(self.turns)
+            v.addWidget(field)
 
         # ---- its dispersion compensation
         self.dispersion = None

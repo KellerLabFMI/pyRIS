@@ -152,3 +152,5 @@ def test_top_bar_says_how_far_and_whether_data_was_lost(window):
     assert w.lost.isVisible() and w.lost._said[1] == "No data lost"
     w._show_lost(3)
     assert w.lost._said[1] == "3 frames lost"
+    w._live()  # nothing is saved, so nothing is said about it
+    assert not w.lost.isVisible()

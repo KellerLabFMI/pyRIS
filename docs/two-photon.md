@@ -47,6 +47,8 @@ The first page has two parts. The two buttons at its upper right change between 
 | Monitor flicker | [see below](#monitor-flicker) |
 | PSF | [see below](#psf) |
 
+![Settings, section Scan](screenshots/twophoton_system_scan.png)
+
 What belongs to the whole program or its wiring is under **Program settings**, the gear at the lower left.
 
 ## Recording
@@ -885,9 +887,9 @@ Anything else with a control voltage is *Pockels cell or AOM on an NI board*. Be
 ### Two lasers in turn
 
 For two wavelengths in one recording. Both lasers go through one scan path, each behind its own modulator on the same board. In Program settings, **Laser power**: *A second imaging laser on the same
-path*. The panel Laser then has *Two lasers in turn* and the power of the second one.
+path*. The panel Light then has *Two lasers in turn* and the power of the second one.
 
-![Panel Laser with the second laser](screenshots/twophoton_two_lasers.png)
+![Panel Light with the second laser](screenshots/twophoton_two_lasers.png)
 
 - One frame with the first laser, the next with the second: each has half of the frames per second. With a piezo both lasers image a depth before it moves on.
 - They are saved as layers in the same file. The layer list, live and in the Data viewer, has the wavelengths.

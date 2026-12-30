@@ -996,6 +996,7 @@ class TwoPhotonWindow(BaseWindow):
 
     def _live(self):
         self._clear_name()
+        self.lost.hide()  # it was said of the recording before
         self._final = None
         try:
             self._params()
