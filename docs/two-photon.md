@@ -97,7 +97,7 @@ These fields are on the Imaging page, under *Acquisition*. They hold for the liv
 - **The files hold the averaged frames. The single scans are not kept.** The `.ini` then has `pyris.scan.line_average` and `pyris.scan.frame_average`.
 - *Frames per depth* counts averaged frames. *Frames left out after each move* counts them as the scanner makes them.
 - With line averaging the image is the mean of both scan directions, so the phase offset cannot be measured meanwhile; pyRIS says so.
-- *Average* above the images is something else: only the images on the screen, the files keep every frame.
+- *Average* above the images (1 at the start) is something else: only the images on the screen, the files keep every frame.
 - **Settings, *Averaging*,** has a tick box for line and one for frame averaging. Without it the field is not shown and nothing is averaged. On
   rig2-2p and rig4-2p both are off at first.
 
@@ -246,8 +246,8 @@ has to be measured anew, and pyRIS says so.
 
 ### Moving the stage
 
-> **Moving the stage with pyRIS is locked at first** (padlock). Use only the physical controller: it and pyRIS send on the same RS232
-> line and could garble each other's commands.
+> **Moving the stage with pyRIS is locked at first** (padlock). Use only the physical controller: both can move the stage, and
+> what it does if both send at once is not known. At the MCM5000 of the lab the PC is connected with a USB cable, and the control box does not share that line.
 
 While it is locked:
 

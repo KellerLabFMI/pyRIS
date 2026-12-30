@@ -105,6 +105,8 @@ def _main(argv) -> int:
         journal.write("WARN", lab_shared.state()[1].replace("\n", " "))
     from .gui import iris, theme
     from .loader import Loader
+    if theme.default_problem():
+        journal.write("WARN", theme.default_problem())
     users.start(journal.write)  # looks for newer profiles on the NAS while the logo is shown
     name, path = a.profile, a.config or (known[rig].path if rig else None)
     root = users.folder(path)

@@ -7,6 +7,7 @@ saved locations on the right. Then data viewer, stimulation, Optics, PSF, Record
 from __future__ import annotations
 
 import time
+from collections import deque
 
 import numpy as np
 import pyqtgraph as pg
@@ -142,6 +143,8 @@ class TwoPhotonWindow(BaseWindow):
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
     LOST_TEXT = ("A blank frame is in the place of each, so all others keep their time. The _frames.csv files in {folder} "
                  "say which ones.")
+    # a pause between two updates (usually 0.03 s) that counts as late; LATE of them within WITHIN_S mean that the window cannot keep up; see _traces_may
+    BEHIND_S, LATE, WITHIN_S, TRACES_AT_LEAST_S = 0.15, 3, 1.0, 2.0
     LIVE_TIP = "Live view: the scanner runs and the shutter opens; nothing is saved"
 
     def __init__(self, engine):
@@ -154,6 +157,8 @@ class TwoPhotonWindow(BaseWindow):
         self._scan = self._plan = None
         self._rec_t0 = None
         self._rec_base = "Recording"
+        self._ticked = self._traces_t = 0.0  # the last update of the window, and the last drawing of the traces
+        self._late = deque([0.0] * self.LATE, self.LATE)  # the last updates that came late
         self._files_done = 0
         self._slow_t = self._trace_t = 0.0
 
@@ -771,11 +776,11 @@ class TwoPhotonWindow(BaseWindow):
         if locked(new) or not locked(old):
             return True
         box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "Move the stage with pyRIS?", "The physical controller and pyRIS "
-                                    "share one RS232 line to the stage. If both send at the same time, a command can be garbled.", parent=self)
+                                    "can both move the stage. What it does if both send at the same time is not known.", parent=self)
         box.setInformativeText(
-            "The commands have no checksum: a garbled one can be another valid command and drive the objective into the animal. pyRIS stops a "
-            "stage that moves without its order, but it cannot prevent the movement.\n\nAllow this only if one of the two is "
-            "unplugged, or a switch lets only one of them send. It also lets pyRIS ask for the position all the time, which is sending "
+            "A wrong move can drive the objective into the animal. pyRIS stops a "
+            "stage that moves without its order, but it cannot prevent the movement.\n\nAllow this only if just one of the two can send, for "
+            "example because the other one is unplugged. It also lets pyRIS ask for the position all the time, which is sending "
             "too.\n\nIt holds from the next start of the program, for all that moves the stage: arrows, Go to, Move there, Calibrate, z series and "
             "recordings at several locations.")
         yes = box.addButton("Only one can send: allow", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
@@ -946,10 +951,17 @@ class TwoPhotonWindow(BaseWindow):
         self.acq.duration.setValue(seconds)
         self.acq.types["time"].click()
 
+    def _traces_may(self, now: float) -> bool:
+        """The traces are drawn after the images. While the window cannot keep up, only now and then. A single late update, as at the start of a scan, is no reason."""
+        return now - self._late[0] > self.WITHIN_S or now - self._traces_t > self.TRACES_AT_LEAST_S
+
     def _tick(self):
         before = self.engine.state
         self.engine.poll()
         state, now = self.engine.state, time.time()
+        if now - self._ticked > self.BEHIND_S:
+            self._late.append(now)
+        self._ticked = now
         running = (self.engine.job or {}).get("scan")
         self.live_view.limit_images()
         self.finished.look()
@@ -978,7 +990,8 @@ class TwoPhotonWindow(BaseWindow):
         self.locations.image_taken()
         if now - self._trace_t > 0.2:
             self._trace_t = now
-            if state != "recording" or self.live_view.due("traces"):
+            if self._traces_may(now) and (state != "recording" or self.live_view.due("traces")):
+                self._traces_t = now
                 self.traces.draw(self.rois.kind.currentData(), [p.live is not None for p in self.panels])
             self.live_view.instead(state == "recording", self.done_share(), self.counter.text())
             for w in (self.laser, self.scan_box, self.phase, self.flicker, self.acq, self.stage, self.locations, self.tour):
@@ -1063,13 +1076,13 @@ class TwoPhotonWindow(BaseWindow):
     def _recording_ended(self):
         r = self.engine.last_result or {}
         files, problems, lost = r.get("files") or [self._rec_base], r.get("problems") or [], int(r.get("lost", 0))
-        self._rec_base = files[0] + (f" to {files[-1]}" if len(files) > 1 else "")
+        self._rec_base = files[-1]
         frames, planned = int(r.get("frames", 0)), int(r.get("frames_planned", 0))
         self.progress.setValue(min(frames, self.progress.maximum()))
         self.f_frames.setText(f"{frames:,} / {planned:,}")
         self.f_queue.setText("0 frames")
         self.f_dropped.setText(f"{lost:,} frames")
-        self._show_name(self._rec_base, files)
+        self._show_name(self._rec_base, files[-1:])
         images = any(d["channels"] for d in self.engine.recordings[-1:])
         self.counter.setText(f"{frames:,} of {planned:,} frames {'saved' if images else 'scanned, no images'}")
         self.session.refresh()

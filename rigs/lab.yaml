@@ -3,9 +3,14 @@
 
 # How the names of all recordings of the lab begin (file_prefix) is entered only there. Without it each program has its own in Settings, S1-T at first.
 
+# The theme of whoever has not chosen one (default_theme: graphite, carbon or chalk) is entered there too. Without it: carbon.
+
 # The users with their profiles and themes, on the NAS: see src/pyris/engine/users.py. Empty: they stay on this computer.
 # TODO: this is a DUMMY, a folder of pyRIS on this computer. Enter the real folder in lab-config; it must exist and be writable.
 user_folder: data/users_dummy_server
+
+# What to do when a folder on the file server cannot be reached. It is said behind each such message. Entered in lab-config.
+# server_help: Please log in to the drive with the data.
 
 # How the name of a new user has to look, for example the user name of the institute. Without it every name is allowed. Users that exist keep theirs.
 #   called: what the field is called; example: shown in the empty field; pattern: a regular expression for the whole name; help: said if a name does not fit it.

@@ -25,6 +25,7 @@ from pathlib import Path
 
 from .config import resolve_path
 from .savefile import write_text
+from .server import help_for
 
 PER_FOLDER = 1000
 ANSWER_S = 15  # a file server that is gone can otherwise hold a program for minutes
@@ -40,7 +41,7 @@ def take(folder, first: int, info: dict | None = None) -> int:
     """The next free number, from now on taken. first: where an empty folder starts."""
     folder = Path(folder)
     if not folder.is_dir():  # never made here: it would start again at the first number
-        raise RuntimeError(f"The folder with the stack IDs cannot be reached: {folder}")
+        raise RuntimeError(f"The folder with the stack IDs cannot be reached: {folder}{help_for(folder)}")
     number, block = int(first), _highest(folder)
     if block is not None:
         last = _highest(folder / str(block), ".json")
@@ -181,7 +182,7 @@ def read_current(file) -> dict | None:
         text = file.read_text(encoding="utf-8-sig").strip()
     except FileNotFoundError:
         if not file.parent.is_dir():
-            raise RuntimeError(f"The folder {file.parent} cannot be reached") from None
+            raise RuntimeError(f"The folder {file.parent} cannot be reached{help_for(file.parent)}") from None
         return None
     if text.isdecimal():
         return {"stack_ids": [int(text)], "recording": text}

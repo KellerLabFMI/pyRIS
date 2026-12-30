@@ -341,7 +341,8 @@ Several programs record under one stack ID, each on its own computer and into it
 
 ## NWB files
 
-A setup [made in pyRIS](setups-and-devices.md#adding-a-setup) works with [NWB](https://nwb.org) from the start. The setups in `rigs/` keep their files as they are.
+A setup [made in pyRIS](setups-and-devices.md#adding-a-setup) works with [NWB](https://nwb.org) from the start. The setups in `rigs/` keep their files as they are,
+and the two settings below are not shown there; `nwb: true` in the `rig.yaml` of a setup switches both on.
 
 ### Images straight into NWB
 

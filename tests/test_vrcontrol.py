@@ -7,6 +7,7 @@ import json
 import sys
 import time
 import types
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -262,6 +263,22 @@ def test_the_recorder_gets_the_settings(make, tmp_path):
     with pytest.raises(RuntimeError, match="not a name of the VR controller"):
         status.read(file)
     assert status.file_for(file, False) == file  # a real recorder does not see the file of a simulated controller
+
+
+def test_the_settings_are_read_while_their_file_is_replaced(tmp_path, monkeypatch):
+    """Windows then says for a moment that there is no such file. The recorder must not take that for a controller that is not running."""
+    file, read_text, missing = tmp_path / "vr.json", Path.read_text, [2]
+    status.write(file, True, {"VR_controller.PSon": True})
+
+    def read(self, *args, **kwargs):
+        if self == file and missing[0]:
+            missing[0] -= 1
+            raise FileNotFoundError(self)
+        return read_text(self, *args, **kwargs)
+    monkeypatch.setattr(Path, "read_text", read)
+    assert status.read(file) == {"VR_controller.PSon": "True"}
+    missing[0] = 1
+    assert status.read(file, patient=False) == {}  # at once, for a window that asks often
 
 
 # ------------------------------------------------------------------ calibration of the ball

@@ -248,7 +248,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.timer.start(33)
         for page in page_switch.PAGES:
             if page in self.PAGES and self.host is None and not page_switch.is_on(self.cfg, page):
-                self.page_list.hide_page(page, True)
+                self.page_list.hide_page(page, True, "switch")
         self._params()
         self._kept = profiles.comparable(profiles.snapshot(self.cfg))  # to see what was changed since
         self._show_profile()
@@ -291,7 +291,7 @@ class BaseWindow(QtWidgets.QMainWindow):
             if self.linked is not None:
                 self._say_where()
             for part in self.added_pages.values():
-                if hasattr(part, "refresh") and part.isVisible():
+                if hasattr(part, "refresh") and part.isVisible() and getattr(part, "by_time", True):
                     part.refresh()
 
     def _say_leds(self, text: str, level: str) -> None:
@@ -368,6 +368,7 @@ class BaseWindow(QtWidgets.QMainWindow):
             if page not in self.PAGES:  # a module that this program has no page for
                 continue
             self.page_list.lock(page, why or self._not_found(page))
+            self.page_list.hide_page(page, bool(why), "elsewhere")
         if self.page_list.page_of(self.nav.currentItem()) in self.page_list.locked:
             free = [p for p in (self.FIRST_PAGE, "Devices", *self.PAGES) if p in self.PAGES and p not in self.page_list.locked]
             self.show_page(free[0])
@@ -514,13 +515,13 @@ class BaseWindow(QtWidgets.QMainWindow):
         return h
 
     def _show_name(self, text: str, bases) -> None:
-        """The recording in the top bar. bases: the names of its files so far, for their stack IDs."""
+        """The recording in the top bar. bases: the names whose stack IDs it shows."""
         self.rec_name.set(text, [n for n in map(stack_id_of, bases) if n is not None])
 
     def _show_running(self, part: str) -> None:
-        """Files that have not begun yet have an ID already, but it may stay unused."""
-        bases = [p["names"]["base"] for p in self.engine.job["parts"] if p["started"]] or [self._rec_base]
-        self._show_name(f"{self._rec_base}{part}", bases)
+        """Only the file that is written now. Those that have not begun yet have an ID already, but it may stay unused."""
+        now = ([self._rec_base] + [p["names"]["base"] for p in self.engine.job["parts"] if p["started"]])[-1]
+        self._show_name(f"{now}{part}", [now])
 
     def _clear_name(self) -> None:
         self.rec_name.clear()
@@ -822,7 +823,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         profile, (user, root) = self.cfg["_profile"], self._user()
         self._show_profile()  # the tick stays at the theme that is seen
         try:
-            if own is not None or name != theme.of_user(user, root)[0]:
+            if own is not None or name != users.theme(user, root):
                 users.save(user, name, root, themes=own)
         except OSError as error:
             self._problem(f"The theme could not be saved: {error}")

@@ -197,7 +197,7 @@ class AuxStim(StimControl):
             return
         self._ball_asked = now
         try:
-            self.ball_cm_per_v = float(status.read(file).get("VR_controller.pyris_running_cm_per_V") or 0)
+            self.ball_cm_per_v = float(status.read(file, patient=at_once).get("VR_controller.pyris_running_cm_per_V") or 0)
         except (RuntimeError, ValueError):
             self.ball_cm_per_v = 0.0
 

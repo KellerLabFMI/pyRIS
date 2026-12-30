@@ -2,7 +2,7 @@
 (stim_page.py), and the air puff that a trigger gives (auxrec/events_view.py), which is also on the page Training. What acts directly on the brain is on the page Stimulation.
 
 Its name in the code and in the settings is VR, as before it had the sound. Each view belongs to a module of the setup (engine/machines.py): the VR controller to
-vr, the sound to stim, because its card follows the same start trigger as the other stimulation, the air puff to training. A view whose module is on another machine is locked, and the page
+vr, the sound to stim, because its card follows the same start trigger as the other stimulation, the air puff to training. A view whose module is on another machine is not shown, and the page
 is open while one of them is here."""
 
 from __future__ import annotations
@@ -11,6 +11,8 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE
 
+from .. import drivers
+from ..engine.stim.own import PREFIX
 from . import theme
 from .later import Later
 from .pages import Views
@@ -19,12 +21,20 @@ from .vr.page import VRPlace
 
 VIEWS = ("VR controller", "Sound and own modules", "Air puff")
 VR, SOUND, PUFF = range(3)
+NO_CARD = "No sound card is entered (Settings, Stimulation)."
 
 
 def why_locked(elsewhere: dict) -> tuple[dict, str]:
     """elsewhere: page -> why its device is not on this computer (base_window.py). Returns why each view is locked, and why the whole page is."""
     views = {VR: elsewhere.get("VR", ""), SOUND: elsewhere.get("Stim", ""), PUFF: elsewhere.get("Training", "")}
     return views, views[VR] if all(views.values()) else ""
+
+
+def no_sound(cfg: dict, stim) -> bool:
+    """Nothing for the view of the sound: this setup has no sound card, and nobody has made a module there. A program that is only tried out has a simulated card."""
+    card = cfg["hardware"].get("sound_out", drivers.NONE)
+    none = card == drivers.NONE or card == drivers.SIMULATED and not cfg.get("_simulate") and bool((cfg.get("rig") or {}).get("ready"))
+    return none and not any(m.sensory and key.startswith(PREFIX) for key, m in stim.modules.items())
 
 
 def _puff(engine) -> QtWidgets.QWidget:
@@ -47,6 +57,8 @@ class SensoryPage(QtWidgets.QWidget):
             self.sound = StimPage(recorder.engine, sensory=True, beside=recorder.stim.own)
         self.sound.parts_made.connect(win.detach.restore)
         engine = win.engine if recorder is None else recorder.engine
+        if not self.locked[SOUND] and no_sound(engine.cfg, self.sound.stim):
+            self.locked[SOUND] = NO_CARD
         if hasattr(engine, "events"):
             self.puff = Later(lambda: _puff(engine))
             self.puff.built.connect(win.detach.restore)
@@ -62,6 +74,7 @@ class SensoryPage(QtWidgets.QWidget):
             if self.locked[i]:
                 self.tabs.setTabEnabled(i, False)
                 self.tabs.setTabToolTip(i, self.locked[i])
+                self.tabs.setTabVisible(i, False)
         self.tabs.setCurrentIndex(next((i for i in range(len(VIEWS)) if not self.locked[i]), 0))
         self.tabs.currentChanged.connect(self._show)
         lay = QtWidgets.QVBoxLayout(self)

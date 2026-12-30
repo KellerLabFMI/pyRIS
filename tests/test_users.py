@@ -182,7 +182,7 @@ def contrast(a, b):
 def test_every_theme_can_be_read_and_keeps_the_meaning_of_colours():
     from pyris.gui import theme
     assert set(theme.THEMES) == {"graphite", "carbon", "chalk"} and theme.known("no such theme") == theme.DEFAULT
-    assert theme.colors(theme.DEFAULT) == theme._LAB_COLORS  # the look of the lab
+    assert theme.colors(theme.LABSTYLE) == theme._LAB_COLORS  # the look of the lab
     for name, t in theme.THEMES.items():
         assert set(t["colors"]) <= set(theme._LAB_COLORS), name
         c = theme.colors(name)
@@ -201,6 +201,41 @@ def app(monkeypatch):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     from PySide6 import QtWidgets
     return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+
+def test_default_theme_of_pyris_and_of_a_lab(app, own_users, private_settings, monkeypatch):
+    from labstyle import COLOR
+    from pyris import rigs
+    from pyris.engine import config
+    from pyris.gui import profile_dialog as pd
+    from pyris.gui import theme
+    file = private_settings / "pyris" / "rigs" / "lab.yaml"
+    file.parent.mkdir(parents=True)
+    monkeypatch.setattr(users, "LAB_FILE", config.REPO_ROOT / "rigs" / "lab.yaml")
+
+    def of_lab(text):
+        file.write_text(text, encoding="utf-8")
+    users.save("Anna", "chalk", own_users)
+    assert theme.default() == "carbon" and not theme.default_problem()
+    known = rigs.rigs()
+    d = pd.ProfileDialog(known["rig1-wf-2c"].path, rigs=known.values(), simulate=True)
+    theme.wear(app, users.theme("", own_users))
+    assert COLOR["window"] == theme.colors("carbon")["window"]
+
+    of_lab("default_theme: Graphite\n")
+    d._lab_is_new()  # another lab-config was chosen in the start window
+    assert theme.worn() == theme.default() == "graphite" and not theme.default_problem()
+    new = pd.NewUser(d, d.cfg_path)
+    assert new.theme == "graphite" and new.choices["graphite"].isChecked()
+    assert [n for n, b in new.choices.items() if "(default)" in b.text()] == ["graphite"]
+    assert theme.known(users.theme("Anna", own_users)) == "chalk"  # chosen, so it stays
+
+    of_lab("default_theme: pink\n")
+    assert theme.default() == "carbon" and "pink" in theme.default_problem()
+    of_lab("default_theme: [\n")  # damaged: the start window names the file
+    assert theme.default() == "carbon"
+    new.deleteLater()
+    d.deleteLater()
 
 
 def test_start_window_user_first_then_setup(app, own_users, monkeypatch):

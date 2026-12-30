@@ -17,8 +17,8 @@ refuses to guess: the device then stays "not found", with the missing setting in
       images or a few more at the end, and the galvo at rest in the second before the shutter opens
 - [ ] The first image of a file belongs to the first movement of the galvo in the auxiliary file: a flash of light that the images and the auxiliary recorder both see
 - [x] Resonant scanner: 12 kHz. The card test counted 12018 periods and 24038 lines per second (2026-12-23)
-- [ ] Imaging laser: a Mai Tai eHP DS (lab wiki). It is controlled by a laptop of its own, over remote desktop, so it is most likely on no COM port
-      of this PC. Then pyRIS cannot set it here (`imaging_laser.com_port`); to be decided
+- [x] Imaging laser: a Mai Tai eHP DS (lab wiki), controlled by a laptop of its own. Decided (2026-12-29): pyRIS does not control it. Its wavelength is
+      entered on the page Imaging (`hardware.imaging_laser: laser-by-hand`), and the panel shows the shutter of the microscope
 - [ ] Laser power: rotation stage with half-wave plate (`hardware.power: waveplate`) or Pockels cell (`pockels-cell`)
 - [ ] Opto laser: its answer to `*IDN?` has to contain 637 (`devices/obis-637.yaml`), and its TTL input has to be in use
 - [x] Opto laser: no scan head, it lights the whole field (2026-12-24)
@@ -69,10 +69,11 @@ refuses to guess: the device then stays "not found", with the missing setting in
       auxiliary program gives its opto signal on Dev2/ao3
 - [ ] Piezo: compare the steady movement with *Stand still at each layer* (`acquisition.piezo_movement: steps`) on the setup: vibration and distortion of
       the image, and the last 150 lines of the last layer. Then decide whether the steps stay in pyRIS
-- [ ] **MCM5000: the control box sends on the same serial line as this PC** (confirmed 2026-12-24). Two that send at once garble each other's
-      commands, which have no checksum. pyRIS therefore does not open the stage (`stage.shared_line: true`), and the lab's present program
-      must not be used together with the box either. Needed: a switch or a small filter device that lets only one of them send, first measured
-      which pins the box uses and whether it needs the controller's answers. Then `shared_line: false`
+- [ ] **MCM5000: the control box and this PC can both move the stage.** They do not share one RS232 line, as was written here before: the PC is
+      connected with a USB cable (2026-12-29). What the controller does if both send at once is not known, and the commands have no checksum. pyRIS
+      therefore does not open the stage (`stage.shared_line: true`), and the lab's present program must not be used together with the box either. To be
+      found out before `shared_line: false`: what happens if both send, and where the cable in the socket *Control Box* of the
+      MCM5000 leads. This was seen on photos of one MCM5000, and which rig it belongs to is not noted: look whether the one here is connected in the same way
 - [ ] MCM5000: motors 1, 2, 3 are x, y and z (counts and steps from Iris, entered in `stage.axes`). To be measured: direction and
       allowed travel (`min`, `max`; without them the stage is not opened), with Settings, *Stage x, y, rotation* and *Stage z*, *Measure by moving it by hand*. Iris has `stage.z.invert` True. Try the direction of z first,
       with small steps and nothing under the objective. Iris also knows motor 4 (rotation) and 5 (coarse z): are they on this rig?

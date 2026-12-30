@@ -621,7 +621,7 @@ def test_window(tmp_path, rig):
         w.show_page("Optics")
         nm = e.wavelength_nm
         until(lambda: w.optics.wavelength() == nm)
-        assert w.optics.nm.value() == nm and not w.optics.nm.isEnabled()
+        assert (w.optics.nm.value() == nm if nm else w.optics.nm.text() == "Not known") and not w.optics.nm.isEnabled()
         for view in range(4):
             w.optics.show_view(view)
             app.processEvents()
@@ -637,15 +637,18 @@ def test_window(tmp_path, rig):
         (on, _), (off, _) = w.laser.pmts
         until(lambda: on.lit)
         assert fill(on) == COLOR["ok"] and fill(off) == COLOR["control"] and off.text() == "PMT 2 (ch610) off"
-        assert w.laser.shutter.lit and fill(w.laser.shutter) == COLOR["ok"] and not w.laser.opto.lit
+        own = not w.laser.typed  # a laser that is run by hand has no button for its shutter
+        assert w.laser.shutter.isVisibleTo(w.laser) == own and not w.laser.opto.lit
+        assert not own or w.laser.shutter.lit and fill(w.laser.shutter) == COLOR["ok"]
         w.laser.opto.click()
         until(lambda: w.laser.opto.lit)
         assert fill(w.laser.opto) == COLOR["ok"]
         w.laser.opto.click()
         until(lambda: not w.laser.opto.lit)
-        w.laser.shutter.click()
-        until(lambda: not w.laser.shutter.lit)
-        assert fill(w.laser.shutter) == COLOR["control"]
+        if own:
+            w.laser.shutter.click()
+            until(lambda: not w.laser.shutter.lit)
+            assert fill(w.laser.shutter) == COLOR["control"]
 
         class Unplugged:  # the engine as the panel sees it without the PMTs; the real one keeps its device
             links = {**e.links, "detector": SimpleNamespace(connected=False, state={})}

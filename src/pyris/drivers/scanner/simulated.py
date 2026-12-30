@@ -18,6 +18,7 @@ class SimulatedScanner(Scanner):
         self._sim_open("scanner")
         self.label = {RESONANT: "simulated resonant scanner", GALVOS: "simulated galvos", MEMS: "simulated MEMS mirror"}[self.cfg["scan"]["mirrors"]]
         self._tell(shutter=0)
+        self.is_open = False
 
     def start(self, plan, pulses=None):
         waveforms_of(self.cfg, plan)
@@ -39,9 +40,11 @@ class SimulatedScanner(Scanner):
 
     def set_shutter(self, is_open):
         self._tell(shutter=is_open)
+        self.is_open = bool(is_open)
 
     def stop(self):
         self._tell(shutter=0)
+        self.is_open = False
 
     def resonance(self, is_on):
         self.swings = bool(is_on) and self.cfg["scan"]["mirrors"] == RESONANT

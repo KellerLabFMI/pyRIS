@@ -85,10 +85,11 @@ them. The settings of Iris on this computer name no opto output, only a second f
 - [ ] Opto pulses: a hardware timed digital line of the scanner's board to the TTL input of the OBIS (`scanner.opto_line`), and two
       free counters (`scanner.opto_counters`) for light in the turn-round only. Present flicker unit: Dev2,
       counter 2, lines 10 to 12; the present auxiliary program gives its opto signal on Dev2/ao0
-- [ ] **MCM5000: the control box sends on the same serial line as this PC** (confirmed 2026-12-24). Two that send at once garble each other's
-      commands, which have no checksum. pyRIS therefore does not open the stage (`stage.shared_line: true`), and the lab's present program
-      must not be used together with the box either. Needed: a switch or a small filter device that lets only one of them send, first measured
-      which pins the box uses and whether it needs the controller's answers. Then `shared_line: false`
+- [ ] **MCM5000: the control box and this PC can both move the stage.** They do not share one RS232 line, as was written here before: the PC is
+      connected with a USB cable (2026-12-29). What the controller does if both send at once is not known, and the commands have no checksum. pyRIS
+      therefore does not open the stage (`stage.shared_line: true`), and the lab's present program must not be used together with the box either. To be
+      found out before `shared_line: false`: what happens if both send, and where the cable in the socket *Control Box* of the
+      MCM5000 leads. This was seen on photos of one MCM5000, and which rig it belongs to is not noted: look whether the one here is connected in the same way
 - [ ] MCM5000: for each axis the motor number, counts and steps per µm (rotation: per degree), direction and allowed travel
       (`stage.axes`), with Settings, *Stage x, y, rotation* and *Stage z*, *Measure by moving it by hand*. Try the direction of z first, with small steps and nothing under the objective
       Motors, from their labels (2026-12-26): three Lin Engineering 4418S-51D-02RO, 1 A (likely x, y, fine z), one 5718L-01P-RO, 2.8 A (likely coarse z), one Lin

@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .savefile import replace, write_text
+from .server import help_for
 from .stackid import in_time
 
 SUB = "pyRIS"  # what is beside it in the folder of the mouse is of other programs and never touched
@@ -114,7 +115,7 @@ class MouseFolders:
 
     def _root(self) -> Path:
         if not self.server.is_dir():  # never made here: a wrong path would become a new empty folder
-            raise RuntimeError(f"The folder of the subjects cannot be reached: {self.server}")
+            raise RuntimeError(f"The folder of the subjects cannot be reached: {self.server}{help_for(self.server)}")
         return self.server
 
     def look(self, text: str) -> Found:

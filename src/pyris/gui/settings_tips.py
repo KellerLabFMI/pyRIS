@@ -352,7 +352,7 @@ TIPS = {
     "screen.flat.angle_deg": "Between the two displays, in front of the animal",
     "stage.axes.*.counts": "What the encoder counts for one µm, or for one degree. Too few or too many: every distance is wrong",
     "stage.axes.*.steps": "The steps of the motor for one µm, or for one degree. Wrong numbers move the stage too far",
-    "stage.shared_line": "pyRIS does not open the stage while the control box sends on the same line, because commands could be garbled",
+    "stage.shared_line": "pyRIS does not open the stage while the control box can send too, because it is not known what the stage does if both send at once",
 }
 
 

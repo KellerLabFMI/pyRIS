@@ -119,15 +119,15 @@ settings. On any other PC it offers all setups, with simulated devices.
 Setups are grouped by room. A setup has one **Main** machine, which starts the recordings, and any number of **Aux computers** with a number, which follow its start signal. The
 start window asks for the room, the setup and which of its machines this is.
 
-The modules of a setup are *Imaging*, *Electrophysiology*, *Stimulation*, *VR controller*, *Behaviour*, *Training* and *Auxiliary recorder*. *VR controller* is a view of the page *Sensory stimuli*, beside the sound, which goes with *Stimulation*, and the air puff, which goes with *Training*. Each is on one machine only. All
-machines show all modules: those of another machine are locked and stand below the others, and the mouse shows on which machine they are. *Data viewer*, *Recordings*,
+The modules of a setup are *Imaging*, *Electrophysiology*, *Stimulation*, *VR controller*, *Behaviour*, *Training* and *Auxiliary recorder*. *VR controller* is a view of the page *Sensory stimuli*, beside the sound, which goes with *Stimulation*, and the air puff, which goes with *Training*. Each is on one machine only,
+and only that machine has its page; *Settings, Computers* says which machine has what. A setup without a device for a page does not show it either, for example the sound without a
+sound card. *Data viewer*, *Recordings*,
 *Channels*, *Devices* and *Settings* can be opened on every machine. *Quests* and *Optics* need no device, so every machine of a setup can have them: they are switched on or
 off for each machine in *Settings, Pages*. On an Aux computer, *Optics* has the filters and dyes of the setup from the files on that computer (not those in a user profile of the Main),
 and does not show what is lit at the moment. `rig.room`, `rig.setup` and `rig.machines` in the `rig.yaml` of the Main say which machine has which
 modules (`engine/machines.py`).
 
-**A name for a machine:** *Name machine* in the start window gives a machine a name of your own instead of *Main* or *Aux*. It is then used in the start window, in the top bar
-and where a locked page says on which machine it is; resting the mouse on it shows the role and the name of the computer. The name is kept on that computer in `rigs/aliases.yaml`, which
+**A name for a machine:** *Name machine* in the start window gives a machine a name of your own instead of *Main* or *Aux*. It is then used in the start window and in the top bar; resting the mouse on it shows the role and the name of the computer. The name is kept on that computer in `rigs/aliases.yaml`, which
 git ignores. For all computers it can be entered in the private settings of the Main: `rig: {aliases: {main: ..., 1: ...}}`.
 
 - **The auxiliary computer of a setup** is one setup, named after it with `-aux`: rig4-2p and rig4-2p-aux. Its `rig.yaml` is the auxiliary recorder. The VR controller and
@@ -138,7 +138,7 @@ git ignores. For all computers it can be entered in the private settings of the 
   fibre photometry (`photometry`), rig1-wf-1c-4x the VR controllers (`vrcontrol`) and the displays (`vr`) of its four setups.
 - **A user can take a module out**, or put it back, in *Settings, Computers*. The choice is kept in the user's profile; no file has to be edited.
 - **Which setups belong together** is in the `rig.yaml` of the imaging setup, or chosen in *Settings, Computers*: `auxrec: {rig4-2p-aux: aux}`,
-  `ephys: {rig4-ephys: aux}`, `behaviour: {behaviour-camera: aux}`, `vr: {rig4-2p-aux: aux}`. `aux` and `imaging` say which computer has the device. The auxiliary recorder
+  `ephys: {xdaq-lfp: aux}`, `behaviour: {behaviour-camera: aux}`, `vr: {rig4-2p-aux: aux}`. `aux` and `imaging` say which computer has the device. The auxiliary recorder
   finds its images from there.
 - **If the private settings name the computers** of a setup (`rig.computers`), these names decide.
 - **A board on the imaging computer** makes the auxiliary recorder a page of the imaging program. It has its own settings and save folder, and takes the
@@ -218,7 +218,7 @@ parts:
 | Windows names of the PCs (`rig.computers`) | wiring and ports |
 | save folders, other folders and files on a PC (`digitizer.bitfile`) | limits, `ready` |
 
-- **For all setups together** there is `pyris/rigs/lab.yaml`, also for the [prefix of the file names](files.md#where-they-are) (`file_prefix`). To do: enter `user_folder` there, the folder on the NAS for the users with their
+- **For all setups together** there is `pyris/rigs/lab.yaml`, also for the [prefix of the file names](files.md#where-they-are) (`file_prefix`) and the [default theme](window.md#users-profiles-and-themes) (`default_theme`). To do: enter `user_folder` there, the folder on the NAS for the users with their
   profiles. It must exist and be writable from the PCs of the setups. Until then `rigs/lab.yaml` here names a dummy on the same PC
   (`data/users_dummy_server`), and the start window warns of it. At the first start with the real folder everything is copied to it.
   Which rights the folders need: [a page for your IT team](file-server.md).
@@ -274,6 +274,7 @@ Advice for admins. pyRIS enforces nothing by itself. Ask of each setting: could 
 | LEDs | `led_limits: {max_rate_hz: 1000, min_on_us: 100}` | yes, as a limit |
 | Mirrors and piezo | `galvo: {limit_v: 5, max_step_v: 10}`, `piezo: {limit_v: [0, 10]}` | yes, as a limit |
 | Travel of the stage | `stage: {axes: {z_fine: {min: -500, max: 500}}}` | yes, for each setup in its own file |
+| What to do when a folder on a file server cannot be reached | `server_help: 'Log in to the server first.'` | yes, in `lab.yaml`: pyRIS adds this sentence to its message |
 | Wiring and devices | `board: {laser_line: port0/line3}`, `hardware: {board: ni-pcie-6363}` | once a setup has passed its checklist |
 | Calibrations: µm per volt, power curve | | leave them open: they are measured again |
 | Exposure, frame rate, regions, stimulation | not possible | the choice of the user |
@@ -363,7 +364,8 @@ other programs that run the same device, and tried with imitations only. They ar
 - **Two-photon lasers of one wavelength, and any other without a driver** (Coherent Axon, Spark ALCOR, Toptica FemtoFiber ultra, Fidelity, Monaco): choose *Laser of
   one wavelength, or run by hand*. The laser is switched on at the laser; pyRIS needs its wavelength. With a shutter in its beam on a digital output (`imaging_laser.shutter_line`)
   pyRIS opens and closes that one. Without it the shutter is moved by hand, pyRIS says everywhere that it cannot see it, and the microscope should have a shutter of its own
-  (`scanner.shutter_line`). A modulator inside the laser is the device *Acousto-optic modulator*: enter its voltage with the least and the
+  (`scanner.shutter_line`). If the wavelength is changed at the laser, choose *Laser run by hand*: it is then entered on the page Imaging before the
+  recording, and until then the files say that it is not known. The panel *Laser and detectors* shows whether the shutter of the microscope is open. A modulator inside the laser is the device *Acousto-optic modulator*: enter its voltage with the least and the
   most light, for Axon TPC and ALCOR XSight between 0 and 5 V.
 - **Lasers for three photons**: see [Three-photon imaging](three-photon.md). pyRIS tunes the CRONUS-3P; Opera-F, ORPHEUS-F, Spirit-NOPA and White Dwarf are run by hand.
 - **Fine z on a controller of its own**: enter it and its port in *Settings*, *Stage*. Both controllers then work as one stage, and *Stop* goes to both. It is offered with the stages on a COM port, not with the MCM5000.

@@ -1435,12 +1435,21 @@ def joined(parts: list[dict]) -> dict:
     return parts[0] | {k: {name: v for p in parts for name, v in p[k].items()} for k in ("values", "failed")}
 
 
+SLOW = {"tracking_while_recording": 750, "live_while_recording": 640, "auxiliary": 110, "neuropixels": 110, "lines": 100}  # seconds of all rounds on GitHub's computer
+OTHERS_S = 33  # of each other one
+
+
 def part(text: str) -> list[str]:
-    """2/3: the second of three parts of all measurements. Neighbours take about as long as each other, so they go to different parts."""
+    """2/3: the second of three parts of all measurements. The slowest first, each to the part that has least to do."""
     k, n = map(int, text.split("/"))
     if not 1 <= k <= n:
         raise argparse.ArgumentTypeError(f"there is no part {text}")
-    return list(MEASURE)[k - 1::n]
+    parts, load = [[] for _ in range(n)], [0] * n
+    for name in sorted(MEASURE, key=lambda m: -SLOW.get(m, OTHERS_S)):
+        i = load.index(min(load))
+        parts[i].append(name)
+        load[i] += SLOW.get(name, OTHERS_S)
+    return [m for m in MEASURE if m in parts[k - 1]]
 
 
 def _git(*args) -> str:

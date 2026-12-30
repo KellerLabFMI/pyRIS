@@ -268,9 +268,9 @@ TWOPHOTON: dict = {
         "name": "Stage",
         "com_port": "",
         "baud": 9600,
-        # Does something else (the control box) send to the controller on the serial line of this PC? While this is true, or nobody has said
-        # it, pyRIS moves nothing and does not even open a real stage: two senders garble each other's commands. false: only one can
-        # ever send. Settings, Stage: "Move the stage with pyRIS"
+        # Can something else (the control box) send to the controller too? While this is true, or nobody has said it, pyRIS moves nothing and
+        # does not even open a real stage: what a stage does if both send at once is not known. false: only one can ever send. Settings,
+        # Stage: "Move the stage with pyRIS". The name is from when box and PC were thought to share one serial line at the MCM5000: they do not
         "shared_line": None,
         # counts of the encoder and steps of the motor per µm (rotation: per degree): the position is read in counts and moves are ordered in steps, which
         # are not alike (Iris: x 2 and 25.6). And the travel that is allowed. z is depth: larger is deeper.
@@ -375,7 +375,7 @@ TWOPHOTON: dict = {
         "piezo_offset_v": 0.0,  # where the movement begins; without layers the piezo stands there
         "plane_um": 20.0,  # focus lens: distance of the planes; the first one is at the focus
         "line_offset": 0,  # samples added to digitizer.start_delay: brings the two scan directions in line
-        "average": 4,  # frames averaged for the display
+        "average": 1,  # frames averaged for the display
         "pixel_us": None,  # two galvos: dwell time of a pixel; None: scan.pixel_us
         "line_average": 1,  # resonant mirror: each line is scanned so many times, and the mean is shown and saved
         "frame_average": 1,  # each frame that is shown and saved is the mean of so many of its layer

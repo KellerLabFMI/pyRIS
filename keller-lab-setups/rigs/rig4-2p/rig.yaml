@@ -9,7 +9,7 @@ rig:
   setup: 2p_optostim
   machines:  # which modules are on which: src/pyris/engine/machines.py
     main: [imaging]
-    1: {opens: rig4-2p-aux, modules: [ephys, stim, vr, behaviour, training, auxrec]}
+    1: {opens: rig4-2p-aux, modules: [stim, vr, behaviour, training, auxrec]}
   computers: []  # Windows name of the setup's PC: in the lab's private settings
   ready: false  # true once everything is checked; until then only simulated devices
 
@@ -19,7 +19,7 @@ hardware:  # names of files in devices/, or auto, simulated
   scanner: ni_resonant
   digitizer: ni5772-7975r
   detector: pmt-h7422
-  imaging_laser: auto  # Mai Tai or InSight, whichever answers
+  imaging_laser: laser-by-hand  # a Mai Tai with a computer of its own: pyRIS neither asks nor sets it
   power: waveplate  # or pockels-cell
   stage: mcm5000
   power_meter: thorlabs-power-meter  # connected only on the Laser power page
@@ -89,7 +89,7 @@ power_meter:  # Thorlabs PM100D
 
 stage:
   com_port: COM3
-  shared_line: true  # with the control box; pyRIS does not open the stage. false (Settings, Stage) only once the wiring lets one sender through at a time
+  shared_line: true  # the control box can move the stage too (see TODO.md); pyRIS does not open the stage. false (Settings, Stage) only once just one can send
   # Motors, and counts and steps per µm, as in the lab's LabVIEW program (getPosMCM5000.vi, moveAbsMCM5000.vi; its settings of this rig name the same driver)
   # and in Thorlabs' own program. Rotation, per degree: as at Thorlabs; the lab's program has 23571 steps. Travel and directions: not measured yet, and without a travel pyRIS does not open the stage to move it
   axes:
@@ -109,8 +109,6 @@ stim_lines:
   photoconversion: {from: aux, trigger: Dev2/port0/line7}  # of the auxiliary computer (rig4-2p-aux): ccls.trigger_line in its LabVIEW settings
   opto: {trigger: Dev2/ao3}  # of the auxiliary computer (rig4-2p-aux): rms.AO_opto in its LabVIEW settings. Where it is: hardware.opto_from
 
-# Setups for electrophysiology that record together with this one: on which computer the board is (imaging or aux). Page ephys, Boards
-ephys: {rig4-ephys: aux}
 
 # The auxiliary recorder that records along, and on which computer its board is (imaging or aux). Settings, Computers
 auxrec: {rig4-2p-aux: aux}

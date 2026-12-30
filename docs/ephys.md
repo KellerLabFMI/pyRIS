@@ -20,12 +20,12 @@ The page *Electrophysiology* of the widefield program, the two-photon program an
 with the same settings and files.
 
 - **What is recorded:** a button for each board of the setup, *EEG*, *Patch clamp*, *LFP* or *Tetrodes*. **All of them listen and record at the same time**; a button only
-  chooses which one you see. One press of *Record* records them all with the images. A board on the other computer has its button too, locked, and it says where it is controlled.
+  chooses which one you see. One press of *Record* records them all with the images. A board on the other computer is on the page of that computer.
 - **EEG, LFP or tetrodes?** A board for electrodes can record each of them: *What is recorded*, at the left below the tabs, between two recordings. It is for the names of
   the files (`_EEG`, `_LFP`, `_tetrode`) and their save folder. The samples are the same for all three, the whole band of the headstage, so a recording of tetrodes has
   the LFP too. Two boards of one page cannot have the same kind, because their files would have the same names. Patch clamp needs an NI board of its own.
 - **On either computer.** *Boards* on that page lists the ephys setups. Choose for each if its board is on the imaging or on the auxiliary computer, or not used with
-  this setup. The program of that computer controls it; the other one says where that is. In `rig.yaml`: `ephys: {rig4-ephys: aux}`. A change needs a new start of pyRIS.
+  this setup. The program of that computer controls it; the other one says where that is. In `rig.yaml`: `ephys: {xdaq-lfp: aux}`. A change needs a new start of pyRIS.
 - **One Record.** The board waits for the start trigger of the imaging, on a wire also when both are on one computer, and takes the stack ID of that
   recording. The top bar shows on every page what it does. If the images record and the board does not, a message says so within about 2 s.
 - **Main and listener:** one program is *main* and starts every recording, the others are *listeners*, which wait for it and record along. The choice is beside *Record*, also

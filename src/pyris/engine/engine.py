@@ -52,6 +52,7 @@ from .timing import (AcqParams, Roi, SensorModel, Schedule, build_schedule, chan
                      snap_roi, solve)
 from .waveforms import ExposureClocked, Generator, OutputLines, calibration_generator, line_bit, pulse_generator, steps_time
 from .triggers.quick import Quick
+from .server import help_for
 from .widfile import WidReader
 from .workers import Preview, board_worker, camera_worker
 
@@ -997,7 +998,7 @@ class Engine(StartsUp):
         if not self.test_numbers:
             folder = resolve_path(self.cfg, self.cfg["stack_id_folder"])
             if not stackid.in_time(folder.is_dir, meanwhile=self.meanwhile):
-                raise RuntimeError(f"The folder with the stack IDs cannot be reached: {folder}")
+                raise RuntimeError(f"The folder with the stack IDs cannot be reached: {folder}{help_for(folder)}")
 
     def _follower_file(self, cfg) -> Path:
         """Where those who record along read the stack ID."""

@@ -98,8 +98,10 @@ class OpticsPage(OpticsTab):
         planned = self.scope.get("imaging_nm")
         self.follow.setChecked(planned is None)
         self.nm.setEnabled(planned is not None)
-        if self.wavelength():
-            self.nm.setValue(round(self.wavelength()))
+        nm, least = round(self.wavelength()), LASER_NM[photons(self.cfg)][0]
+        theme.word_at_lowest(self.nm, "" if nm else "Not known")  # shown for the smallest value, which is then one below the range
+        self.nm.setMinimum(least if nm else least - 1)
+        self.nm.setValue(nm)
         self._busy = busy
 
     # ---- light path
@@ -212,7 +214,7 @@ class OpticsPage(OpticsTab):
         if state["nm"]:
             words = f"laser at {state['nm']:.0f} nm, shutter {state['laser_shutter_words']}, {state['percent']:g} %"
         else:
-            words = "imaging laser not connected"
+            words = "wavelength of the imaging laser not known"
         on = [c["name"] for c, x in zip(self.channels(), state["pmts"]) if x]
         words += "; " + (", ".join(on) + " on" if on else "detectors switched by hand" if None in state["pmts"] else "PMTs off")
         if state["opto"]:

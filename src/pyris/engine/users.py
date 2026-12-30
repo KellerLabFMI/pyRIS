@@ -31,6 +31,7 @@ from . import rights
 from .config import DEFAULT_CONFIG_PATH, REPO_ROOT, private_file, read_yaml, setup_id, whole_setup
 from .rights import USER_FILE
 from .savefile import replace, write_bytes, write_text
+from .server import help_for
 
 LOCAL = REPO_ROOT / "users"
 LAB_FILE = REPO_ROOT / "rigs" / "lab.yaml"
@@ -125,6 +126,14 @@ def _of_user(user: str, root: Path, what: str) -> str:
 def theme(user: str, root: Path) -> str:
     """The theme of a user; empty: none chosen, or the file cannot be read."""
     return _of_user(user, root, "theme")
+
+
+def theme_of_lab() -> str:
+    """The theme that the lab has entered for whoever has chosen none; empty: none entered, or the file cannot be read (the start window says so)."""
+    try:
+        return str(_of_lab().get("default_theme") or "").strip().lower()
+    except (OSError, ValueError):
+        return ""
 
 
 def checksum(user: str, root: Path) -> str:
@@ -227,10 +236,15 @@ def remember(root: Path, data: dict) -> None:
 
 
 # ------------------------------------------------------------------ the NAS
+def _of_lab() -> dict:
+    """What holds for all setups: rigs/lab.yaml, and over it the lab's private settings."""
+    return {**read_yaml(LAB_FILE), **read_yaml(private_file(LAB_FILE))}
+
+
 def server() -> tuple[Path | None, bool]:
     """(folder on the NAS, whether it is only a dummy). A relative path is a folder of pyRIS on this computer: a dummy until the real
     one is known. None: the files stay on this computer."""
-    text = str({**read_yaml(LAB_FILE), **read_yaml(private_file(LAB_FILE))}.get("user_folder") or "").strip()
+    text = str(_of_lab().get("user_folder") or "").strip()
     if not text:
         return None, False
     path = Path(text)
@@ -354,7 +368,7 @@ class Sync:
                 if self.dummy:
                     self.server.mkdir(parents=True, exist_ok=True)
                 elif not self.server.is_dir():  # never made: a wrong path would look like a lab without users
-                    raise RuntimeError(f"The folder {self.server} cannot be reached")
+                    raise RuntimeError(f"The folder {self.server} cannot be reached{help_for(self.server)}")
                 hidden: set[str] = set()
                 here, there = self._files(self.local), self._files(self.server, hidden)
                 self._ask(there)

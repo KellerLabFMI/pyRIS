@@ -17,9 +17,10 @@ The panel of the controller can do more than turn a motor: set the zero, change 
 axes at once. After a new zero, min and max of that axis are no longer true. Stage in engine/twophoton/devices.py says what is done about it; here
 take() asks for a travel that is away from 0, so that a new zero shows at the next reading.
 
-The commands have no checksum. The control box beside the microscope moves the same motors: Stage in
-engine/twophoton/devices.py watches for movement that was not ordered. If the box shares the serial line of this PC, no
-program can keep the two from garbling each other, so the driver refuses to open (stage.shared_line).
+The PC is connected with a USB cable, which Windows shows as a COM port. The control box beside the microscope moves the same motors. It does not
+share the line of the PC (the lab, 2026-12-29; before, one shared RS232 line was assumed). What the controller does if both send at once is not known,
+and the commands have no checksum. So the driver refuses to open until somebody has said that only one can send (stage.shared_line; the name is from
+before), and Stage in engine/twophoton/devices.py watches for movement that was not ordered.
 
 Not yet run on a rig. CHECK there with small moves, first of all the direction of z.
 """
@@ -63,7 +64,7 @@ class Mcm5000(Stage):
     position_is = MEASURED
     wiring = (
         Wire("stage.com_port", "COM port of the stage", "com"),
-        Wire("stage.shared_line", "Does the control box send on the same serial line?", "choice",
+        Wire("stage.shared_line", "Can the control box move the stage too, while this PC is connected?", "choice",
              options=((True, "yes: pyRIS leaves the stage alone"), (False, "no: only one can send at a time"))),
         Wire("stage.axes.*.motor", "Motor number", "number", needed=False, hint="An axis without it is not used"),
         Wire("stage.axes.*.counts", "Encoder counts per µm, or per degree", "number", needed=False),
@@ -77,8 +78,8 @@ class Mcm5000(Stage):
         import serial
         self.need(self.d, "stage", "com_port", "shared_line")
         if self.d["shared_line"] is not False:
-            raise RuntimeError("not used: the control box sends on the same serial line as this PC, so commands can be garbled and move the "
-                               "stage anywhere. Change the wiring first, see TODO.md of the setup, then allow it in Settings, Stage "
+            raise RuntimeError("not used: the control box can move the stage too, and it is not known what the MCM5000 does if the box and "
+                               "this PC send at once. First let only one of them send, see TODO.md of the setup, then allow it in Settings, Stage "
                                "(stage.shared_line)")
         entered = {a: x for a, x in self.d["axes"].items() if x.get("motor") is not None}
         for a, x in entered.items():

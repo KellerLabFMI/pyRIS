@@ -36,6 +36,7 @@ from .config import REPO_ROOT, private_file, read_yaml, resolve_path
 from .data_paths import own_folders
 from .files import subject_of
 from .savefile import replace, write_bytes
+from .server import help_for
 from .stackid import PER_FOLDER, in_time
 
 OWN_STORAGE = REPO_ROOT / "data" / "backup_storage.json"  # {storage_path}: chosen when a backup was started
@@ -178,7 +179,7 @@ def _mice(roots) -> dict[str, dict[str, Path]]:
 
 def _reachable(folder: Path) -> Path:
     if not folder.is_dir():
-        raise RuntimeError(f"The folder with the stack IDs cannot be reached, which says of which user and subject a recording is: {folder}")
+        raise RuntimeError(f"The folder with the stack IDs cannot be reached, which says of which user and subject a recording is: {folder}{help_for(folder)}")
     return folder
 
 
@@ -356,7 +357,7 @@ class Job:
             raise RuntimeError(f"{NO_STORAGE}. Nothing was {'copied' if self.what == 'backup' else 'checked'}.")
         for root in roots:
             if not in_time(root.is_dir, what=f"The backup folder {root}"):  # never made here: the server may be away
-                raise RuntimeError(f"The backup folder cannot be reached: {root}")
+                raise RuntimeError(f"The backup folder cannot be reached: {root}{help_for(root)}")
             self._say(f"Backup folder: {root}")
         found = find(self.cfgs, self.choice, self._wait)
         self._newest = {r.base: r.newest for r in found}
@@ -459,7 +460,7 @@ class Job:
                         done = self._bring(file, stat, root / r.place / file.name, combined)
                     except OSError as error:
                         if not in_time(root.is_dir, what=f"The backup folder {root}"):
-                            raise RuntimeError(f"The backup folder cannot be reached any more: {root}") from error
+                            raise RuntimeError(f"The backup folder cannot be reached any more: {root}{help_for(root)}") from error
                         self._problem(f"{file.name}: not copied. {error}")
                         done = 2
                     counts[done] += 1

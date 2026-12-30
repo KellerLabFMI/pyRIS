@@ -422,6 +422,9 @@ def modes(p: Program) -> None:
     w.request_btn.click()
     until(lambda: w.request_btn.window_.report is not None, "the request")
     p.shot("request", w.request_btn.window_)
+    w.request_btn.window_.choice[1].click()
+    until(lambda: w.request_btn.window_.report is not None, "the issue")
+    p.shot("request_issue", w.request_btn.window_)
     w.request_btn.window_.close()
 
     # a folder of its own for each camera
@@ -1598,6 +1601,7 @@ def stim(shots: Path) -> None:
     from pyris.gui.auxrec.window import AuxRecWindow
     cfg = load_config(ROOT / "rigs" / "rig4-2p-aux" / "rig.yaml")
     cfg.update(_simulate=True, _path=str(WORK / "stim.yaml"), save_folder=str(WORK / "stim"), test_stack_id_folder=str(WORK / "stim_ids"))
+    cfg["hardware"]["sound_out"] = "simulated"  # the setup itself has no sound card
     cfg["simulation"].update(first_s=60)
     w = AuxRecWindow(AuxRecEngine(cfg))
     w.show()
