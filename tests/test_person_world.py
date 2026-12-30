@@ -353,7 +353,8 @@ def test_a_recording_has_the_mismatches_and_the_way(tmp_path):
         e.settle()
         assert e.recordings[0]["status"] == "Saved", e.recordings[0]["problems"]
         with open(next(tmp_path.rglob("*_events.csv"))) as f:
-            events = [(float(r["time_s"]), r["name"]) for r in csv.DictReader(f) if r["kind"] == "marker"]
+            events = [(float(r["time_s"]), r["name"]) for r in csv.DictReader(f)
+                      if r["kind"] == "marker" and not r["name"].startswith("S  ")]  # those are of the simulated amplifier, one each second
         halts = [t for t, name in events if name == "mismatch"]
         assert events[0][1] == "Tunnel begins" and halts
         file = next(tmp_path.rglob("*_walk.csv"))

@@ -120,7 +120,7 @@ class NewUser(QtWidgets.QDialog):
     def __init__(self, parent, cfg_path, preview: bool = True):
         super().__init__(parent)
         self.root, self.preview, self.before = users.folder(cfg_path), preview, theme.wearing()
-        self.theme, self.own = theme.DEFAULT, {}  # own: the themes made here, as users.save takes them
+        self.theme, self.own = theme.default(), {}  # own: the themes made here, as users.save takes them
         self.setWindowTitle("New user")
         lay = QtWidgets.QVBoxLayout(self)
         lay.setSpacing(SIZE["gap"])
@@ -639,6 +639,8 @@ class ProfileDialog(QtWidgets.QDialog):
             return self.lab.set("error", str(error))
         self.rigs = {name: known.get(name, rig) for name, rig in self.rigs.items()}
         self._fill_users(self._value(self.user_list))
+        if self.steps.currentIndex() == 0:  # the lab may have another default theme
+            theme.wear(QtWidgets.QApplication.instance(), *theme.of_user(self._value(self.user_list), self.root))
         if self.rigs:
             self._fill_rooms(self.rig.path.parent.name)
 

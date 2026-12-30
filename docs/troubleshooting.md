@@ -62,11 +62,18 @@ pyRIS sends nothing by itself. It is you who sends it, with your own GitHub acco
 - **No browser or GitHub account here?** *Copy* takes the text along, with the end of the log.
 - **A security problem** does not belong in a public issue. Report it [privately](../SECURITY.md).
 
-## Ask for a feature or a device
+## Ask for a feature or a device, or report an issue
 
-Press the light bulb at the top of the window. It is also in the start window and the data viewer, and as *Not listed? Request it* while you define a new setup. The request goes the same way as the report of an error.
+Is something missing? Or does something not work as it should, though pyRIS shows no error? Press the light bulb at the top of the window. It is also in the start window and the data viewer, and as *Not listed? Request it* while you define a new setup.
 
-![A request for a feature](screenshots/request.png)
+1. Choose at the top what it is:
+   - **Feature request:** say what is missing and what it is for.
+   - **Issue:** say what does not work and when it happens. The last steps, the end of the log, the setup and the versions are there already.
+2. Give it a title of a few words, and press *Open on GitHub*. It goes the same way as the report of an error: with your own account, and without what is private.
+
+If you change the choice, what you have written for the other one is kept until you close the window.
+
+![An issue in your own words](screenshots/request_issue.png)
 
 ## The disk is filling up
 

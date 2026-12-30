@@ -1,6 +1,7 @@
 """The newest values of everything that is recorded, beside the traces of the auxiliary recorder: for triggers and scripts (engine/triggers/live.py, sources.py)."""
 
 import copy
+import socket
 import threading
 import time
 import types
@@ -224,8 +225,24 @@ def test_two_programs_of_a_computer_and_its_own(fake):
         g.close()
 
 
+def free_ports():
+    """The first of PORTS free ports in a row. Below those that the system gives out itself: Windows gives them one after the other, so the next ones are often taken."""
+    for port in range(21000, 30000, PORTS):
+        held = []
+        try:
+            for k in range(PORTS):
+                held.append(socket.create_server(("", port + k)))
+            return port
+        except OSError:
+            continue
+        finally:
+            for s in held:
+                s.close()
+    raise AssertionError("no free ports")
+
+
 def test_a_port_is_free_again_after_closing():
-    first = Giver(0, hub=Hub())
+    first = Giver(free_ports(), hub=Hub())
     first.close()
     until(lambda: "traces for others" not in [t.name for t in threading.enumerate()])
     second = Giver(first.port, hub=Hub())

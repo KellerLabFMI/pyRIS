@@ -89,7 +89,7 @@ power_meter:  # Thorlabs PM100D
 
 stage:
   com_port: COM9
-  shared_line: true  # with the control box; pyRIS does not open the stage. false (Settings, Stage) only once the wiring lets one sender through at a time
+  shared_line: true  # the control box can move the stage too (see TODO.md); pyRIS does not open the stage. false (Settings, Stage) only once just one can send
   # Motors, and counts and steps per µm, as in the lab's LabVIEW program (getPosMCM5000.vi, moveAbsMCM5000.vi; its settings of this rig name the same driver)
   # and in Thorlabs' own program. Rotation, per degree: as at Thorlabs; the lab's program has 23571 steps. Travel and directions: not measured yet, and without a travel pyRIS does not open the stage to move it
   axes:

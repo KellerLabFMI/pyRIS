@@ -73,6 +73,7 @@ If the file is missing, or still a template, the hardware of the setup is not us
 | `user_names` | how the name of a new user has to look, or a list of the names that are allowed. Users that exist keep theirs | [Users](users.md) |
 | `update_at_start` | whether `pyRIS.bat` updates pyRIS: `always`, `ask` or `never` | [Installing](installing.md#start-with-a-double-click) |
 | `file_prefix` | the start of all file names | [Files](files.md#names) |
+| `default_theme` | the theme of everybody who has not chosen one: `carbon`, `graphite` or `chalk`. Without it: Carbon | [Themes](users.md#themes) |
 | `formats` | the [file formats](files.md#formats) for all setups | |
 | `devices` | what the lab has, see [below](#show-only-the-hardware-of-your-lab) | |
 | `rooms` | the names of the rooms, see [below](#devices-rooms-and-brain-regions-of-your-own) | |

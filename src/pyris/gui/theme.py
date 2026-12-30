@@ -32,11 +32,12 @@ PSEUDOCOLORS = {"green": ("Green", (0, 255, 0)), "red": ("Red", (255, 0, 0)), "b
 STATUS_KINDS = ("ok", "warning", "error", "idle", "active")
 
 
-DEFAULT = "graphite"  # for whoever has not chosen another one
+DEFAULT = "carbon"  # for whoever has not chosen another one, if the lab has not entered its own (default_theme in lab-config)
+LABSTYLE = "graphite"  # the colours of labstyle as they are, before use() is called for the first time
 LOGO = "carbon"  # the logo has the colours of this theme: gui/logo, docs/logo, and the opening film while the user is not known
 _LAB_COLORS = dict(COLOR)
 THEMES = yaml.safe_load((Path(__file__).parent / "themes.yaml").read_text(encoding="utf-8"))
-_worn = DEFAULT, THEMES
+_worn = LABSTYLE, THEMES
 # The colours that a user can change, in the order of the editor (own_theme.py). The others follow from them.
 EDITABLE = ("window", "panel", "control", "border", "text", "text_secondary", "accent", "ok", "warning", "error")
 
@@ -64,7 +65,7 @@ def own(themes: dict) -> dict[str, dict]:
         begun = known(str(t.get("from")))
         chosen = t.get("colors") if isinstance(t.get("colors"), dict) else {}
         chosen = {r: c for r, c in chosen.items() if r in EDITABLE and is_code(c)}
-        out[name] = {"title": name, "about": f"Your own, made from {title(begun)}", "from": begun, "chosen": chosen,
+        out[name] = {"title": name, "about": f"Your own, made from {THEMES[begun]['title']}", "from": begun, "chosen": chosen,
                      "colors": {**THEMES[begun]["colors"], **chosen, **_following(colors(begun), chosen)}}
     return dict(sorted(out.items(), key=lambda item: item[0].lower()))
 
@@ -101,13 +102,27 @@ def colors(name: str, among: dict = THEMES) -> dict:
     return {**_LAB_COLORS, **among[name]["colors"]}
 
 
+def default() -> str:
+    """The theme of whoever has not chosen one: that of the lab, or else that of pyRIS."""
+    name = users.theme_of_lab()
+    return name if name in THEMES else DEFAULT
+
+
+def default_problem() -> str:
+    """Why the theme that the lab has entered cannot be used, or an empty text."""
+    name = users.theme_of_lab()
+    return "" if not name or name in THEMES else (
+        f"There is no theme {name} (default_theme in lab.yaml of the lab-config), only {', '.join(THEMES)}. {THEMES[DEFAULT]['title']} is used.")
+
+
 def title(name: str, among: dict = THEMES) -> str:
-    return among[name]["title"]
+    """The name of a theme as it is shown."""
+    return among[name]["title"] + (" (default)" if name == default() else "")
 
 
 def known(name: str, among: dict = THEMES) -> str:
     """This theme, or the default if there is none of this name."""
-    return name if name in among else DEFAULT
+    return name if name in among else default()
 
 
 def worn() -> str:

@@ -39,7 +39,9 @@ Profiles are saved on this computer and copied to a folder on the file server, i
 
 ## Themes
 
-There are three: Graphite (the first one), Carbon and Chalk. Change the theme with the profile button. The window is then opened again, and the devices with it.
+There are three: Carbon, Graphite and Chalk. Who has chosen none sees the default theme: Carbon, or the one that your lab enters as [`default_theme`](lab-config.md#what-goes-into-labyaml). The pictures in these pages show Graphite.
+
+Change the theme with the profile button. The window is then opened again, and the devices with it.
 
 **A theme of your own:** press the profile button, *Theme*, *Make your own theme…*. The window for a new user has it too.
 

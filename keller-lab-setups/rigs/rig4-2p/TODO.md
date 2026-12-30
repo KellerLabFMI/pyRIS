@@ -69,10 +69,11 @@ refuses to guess: the device then stays "not found", with the missing setting in
       auxiliary program gives its opto signal on Dev2/ao3
 - [ ] Piezo: compare the steady movement with *Stand still at each layer* (`acquisition.piezo_movement: steps`) on the setup: vibration and distortion of
       the image, and the last 150 lines of the last layer. Then decide whether the steps stay in pyRIS
-- [ ] **MCM5000: the control box sends on the same serial line as this PC** (confirmed 2026-12-24). Two that send at once garble each other's
-      commands, which have no checksum. pyRIS therefore does not open the stage (`stage.shared_line: true`), and the lab's present program
-      must not be used together with the box either. Needed: a switch or a small filter device that lets only one of them send, first measured
-      which pins the box uses and whether it needs the controller's answers. Then `shared_line: false`
+- [ ] **MCM5000: the control box and this PC can both move the stage.** They do not share one RS232 line, as was written here before: the PC is
+      connected with a USB cable (2026-12-29). What the controller does if both send at once is not known, and the commands have no checksum. pyRIS
+      therefore does not open the stage (`stage.shared_line: true`), and the lab's present program must not be used together with the box either. To be
+      found out before `shared_line: false`: what happens if both send, and where the cable in the socket *Control Box* of the
+      MCM5000 leads. This was seen on photos of one MCM5000, and which rig it belongs to is not noted: look whether the one here is connected in the same way
 - [ ] MCM5000: motors 1, 2, 3 are x, y and z (counts and steps from Iris, entered in `stage.axes`). To be measured: direction and
       allowed travel (`min`, `max`; without them the stage is not opened), with Settings, *Stage x, y, rotation* and *Stage z*, *Measure by moving it by hand*. Iris has `stage.z.invert` True. Try the direction of z first,
       with small steps and nothing under the objective. Iris also knows motor 4 (rotation) and 5 (coarse z): are they on this rig?

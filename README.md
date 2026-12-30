@@ -133,7 +133,7 @@ pyRIS has drivers for these devices. **None of them has been tried on a real set
 | **Ephys** | MultiClamp, Open Ephys acquisition board, XDAQ, Neuropixels (PXIe, OneBox, XDAQ), Intan controllers through RHX, Blackrock Cerebus, NeuroPort and Gemini, ONIX with headstage-64, for human EEG OpenBCI, g.tec Unicorn, Muse, BrainVision Recorder and amplifiers with the Lab Streaming Layer, micromanipulators Luigs & Neumann, Sensapex, Scientifica |
 | **Signals** | NI boards for triggers, analog signals, valves and sound |
 
-Something is missing? [Request it](docs/troubleshooting.md#ask-for-a-feature-or-a-device) from inside pyRIS, or [add it](docs/developing.md#a-new-device). The setups that come with pyRIS are those of the [Keller lab](docs/setups-and-devices.md).
+Something is missing? [Request it](docs/troubleshooting.md#ask-for-a-feature-or-a-device-or-report-an-issue) from inside pyRIS, or [add it](docs/developing.md#a-new-device). The setups that come with pyRIS are those of the [Keller lab](docs/setups-and-devices.md).
 
 ## Read more
 

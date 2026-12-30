@@ -288,7 +288,7 @@ static void send(uint8_t type, uint8_t address, uint8_t kind, const void *payloa
   memcpy(f + 9, &part, 2);
   if (n) memcpy(f + 11, payload, n);
   uint8_t sum = 0;
-  for (uint8_t i = 0; i < n + 11; i++) sum += f[i];
+  for (uint16_t i = 0; i < n + 11; i++) sum += f[i];
   f[n + 11] = sum;
   hal_put(f, n + 12);
 }

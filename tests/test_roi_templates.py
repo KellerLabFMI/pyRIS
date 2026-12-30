@@ -287,3 +287,20 @@ def test_reference(maker, tmp_path):
         QtWidgets.QApplication.processEvents()
         time.sleep(0.01)
     assert "no.png cannot be read" in m.state._label.text()
+
+
+def test_a_warning_is_not_replaced_by_what_still_waits(maker, tmp_path, monkeypatch):
+    from pyris.gui.quests import template_maker as tm
+    m = maker
+
+    class AtOnce:  # a thread that is done before the window looks at it, which happens now and then
+        def __init__(self, target, **_):
+            self.start = target
+    monkeypatch.setattr(tm.threading, "Thread", AtOnce)
+    (tmp_path / "no.png").write_text("x")
+    m.with_grid.setChecked(False)
+    assert m.timer.isActive()
+    m.read(tmp_path / "no.png", tm._of_reference, m.show_reference)
+    from PySide6.QtTest import QTest
+    QTest.qWait(2 * tm.WAIT_MS)
+    assert "no.png cannot be read" in m.state._label.text() and not m.save_btn.isEnabled()
