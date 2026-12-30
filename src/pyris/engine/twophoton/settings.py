@@ -268,9 +268,9 @@ TWOPHOTON: dict = {
         "name": "Stage",
         "com_port": "",
         "baud": 9600,
-        # Does something else (the control box) send to the controller on the serial line of this PC? While this is true, or nobody has said
-        # it, pyRIS moves nothing and does not even open a real stage: two senders garble each other's commands. false: only one can
-        # ever send. Settings, Stage: "Move the stage with pyRIS"
+        # Can something else (the control box) send to the controller too? While this is true, or nobody has said it, pyRIS moves nothing and
+        # does not even open a real stage: what a stage does if both send at once is not known. false: only one can ever send. Settings,
+        # Stage: "Move the stage with pyRIS". The name is from when box and PC were thought to share one serial line at the MCM5000: they do not
         "shared_line": None,
         # counts of the encoder and steps of the motor per µm (rotation: per degree): the position is read in counts and moves are ordered in steps, which
         # are not alike (Iris: x 2 and 25.6). And the travel that is allowed. z is depth: larger is deeper.

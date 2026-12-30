@@ -216,7 +216,7 @@ parts:
 | Windows names of the PCs (`rig.computers`) | wiring and ports |
 | save folders, other folders and files on a PC (`digitizer.bitfile`) | limits, `ready` |
 
-- **For all setups together** there is `pyris/rigs/lab.yaml`, also for the [prefix of the file names](files.md#where-they-are) (`file_prefix`). To do: enter `user_folder` there, the folder on the NAS for the users with their
+- **For all setups together** there is `pyris/rigs/lab.yaml`, also for the [prefix of the file names](files.md#where-they-are) (`file_prefix`) and the [default theme](window.md#users-profiles-and-themes) (`default_theme`). To do: enter `user_folder` there, the folder on the NAS for the users with their
   profiles. It must exist and be writable from the PCs of the setups. Until then `rigs/lab.yaml` here names a dummy on the same PC
   (`data/users_dummy_server`), and the start window warns of it. At the first start with the real folder everything is copied to it.
   Which rights the folders need: [a page for your IT team](file-server.md).

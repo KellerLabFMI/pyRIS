@@ -128,6 +128,14 @@ def theme(user: str, root: Path) -> str:
     return _of_user(user, root, "theme")
 
 
+def theme_of_lab() -> str:
+    """The theme that the lab has entered for whoever has chosen none; empty: none entered, or the file cannot be read (the start window says so)."""
+    try:
+        return str(_of_lab().get("default_theme") or "").strip().lower()
+    except (OSError, ValueError):
+        return ""
+
+
 def checksum(user: str, root: Path) -> str:
     """The kind of checksum that a user has chosen; empty: none."""
     return _of_user(user, root, "checksum")
@@ -228,10 +236,15 @@ def remember(root: Path, data: dict) -> None:
 
 
 # ------------------------------------------------------------------ the NAS
+def _of_lab() -> dict:
+    """What holds for all setups: rigs/lab.yaml, and over it the lab's private settings."""
+    return {**read_yaml(LAB_FILE), **read_yaml(private_file(LAB_FILE))}
+
+
 def server() -> tuple[Path | None, bool]:
     """(folder on the NAS, whether it is only a dummy). A relative path is a folder of pyRIS on this computer: a dummy until the real
     one is known. None: the files stay on this computer."""
-    text = str({**read_yaml(LAB_FILE), **read_yaml(private_file(LAB_FILE))}.get("user_folder") or "").strip()
+    text = str(_of_lab().get("user_folder") or "").strip()
     if not text:
         return None, False
     path = Path(text)

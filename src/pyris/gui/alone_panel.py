@@ -88,6 +88,7 @@ def main(program) -> int:
     _set_low_priority()
     app = QtWidgets.QApplication(sys.argv[:1])
     theme.set_program_icon(app)
+    theme.use(theme.default())
     apply_style(app)
     panel = AlonePanel(int(program))
     panel.show()

@@ -776,11 +776,11 @@ class TwoPhotonWindow(BaseWindow):
         if locked(new) or not locked(old):
             return True
         box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "Move the stage with pyRIS?", "The physical controller and pyRIS "
-                                    "share one RS232 line to the stage. If both send at the same time, a command can be garbled.", parent=self)
+                                    "can both move the stage. What it does if both send at the same time is not known.", parent=self)
         box.setInformativeText(
-            "The commands have no checksum: a garbled one can be another valid command and drive the objective into the animal. pyRIS stops a "
-            "stage that moves without its order, but it cannot prevent the movement.\n\nAllow this only if one of the two is "
-            "unplugged, or a switch lets only one of them send. It also lets pyRIS ask for the position all the time, which is sending "
+            "A wrong move can drive the objective into the animal. pyRIS stops a "
+            "stage that moves without its order, but it cannot prevent the movement.\n\nAllow this only if just one of the two can send, for "
+            "example because the other one is unplugged. It also lets pyRIS ask for the position all the time, which is sending "
             "too.\n\nIt holds from the next start of the program, for all that moves the stage: arrows, Go to, Move there, Calibrate, z series and "
             "recordings at several locations.")
         yes = box.addButton("Only one can send: allow", QtWidgets.QMessageBox.ButtonRole.AcceptRole)

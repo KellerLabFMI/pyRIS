@@ -1,9 +1,9 @@
 # The themes a user can choose. From "Lab GUI style options", styles A to C.
 # A theme gives other values to the colour roles of labstyle and nothing else: sizes, fonts, plot lines, image colours and what a
 # colour means (guidelines, 04-colour-meaning) are the same in all of them. A role that is not here keeps the value of the lab.
-graphite:  # the look of the lab as it is in labstyle/tokens.py, also for whoever has not chosen a theme
-  title: Graphite (default)
-  about: The look of the other programs of the lab, neutral grey with a sky-blue accent
+graphite:  # the look of the lab as it is in labstyle/tokens.py
+  title: Graphite
+  about: Neutral grey with a sky-blue accent
   colors: {}
 carbon:
   title: Carbon
