@@ -111,6 +111,14 @@ class Scanner(Device):
     def set_shutter(self, is_open: bool) -> None:
         raise NotImplementedError
 
+    def blink(self, seconds: float) -> None:
+        """The shutter line low for a moment while the scan goes on: a signal for those who record along. It is high afterwards, or this raises."""
+        try:
+            self.set_shutter(False)
+            time.sleep(seconds)
+        finally:
+            self.set_shutter(True)
+
     @property
     def swings(self) -> bool:
         """Is the resonant scanner on?"""

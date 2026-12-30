@@ -96,6 +96,10 @@ TWOPHOTON: dict = {
         # A time series in several files: the scan stops after each file and starts again, so there are no images for about 2 s, and the auxiliary recorder,
         # which starts with the shutter, makes a file for each. false: no gap, and one auxiliary file for all of them
         "restart_for_each_file": False,
+        # With restart_for_each_file. 0: as said there. More: the scan does not stop. Instead the shutter line is low for so many ms once a file has changed, which
+        # is the signal for the auxiliary recorder, so a few images of the next file are dark. Only for an auxiliary recorder of pyRIS that records the frame
+        # galvo: it counts the images. A shutter that must not blink so briefly: 0. For example 10; at least 3 samples of the recorder, less than 1 s
+        "file_gap_ms": 0,
         "no_frames_s": 3.0,  # without a frame for so long the scan is ended and the shutter closed
         "pixel_clock_out": "",  # two galvos: terminal that gives a pulse for each pixel to the board of the opto laser's scan head
         "opto_line": "",  # digital line to the TTL input of the opto laser; hardware timed, for example port0/line1

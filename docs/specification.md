@@ -1431,6 +1431,16 @@ rests for `Run.REST_S` (1.2 s) at least, because the auxiliary file begins 1 s b
 stack ID names the next file as a recording of its own. If the next stack ID is not known when a file ends, the scan goes on in the same file; one that comes later is not used. A start that fails is tried once more.
 Without a pause stay z series, recordings with opto pulses of this computer or with lifetimes (their times count from the start of the scan), and those that another program divides into files. Never run on hardware.
 
+**The same without a pause** (`scanner.file_gap_ms`, 0 on all setups; for the recordings that would have the pause, with a resonant mirror). The scan goes on. When the writer has begun the next file, the shutter line is low for so many ms
+(`Scanner.blink`), the same signal as between two files of a widefield recording, so the auxiliary recorder, which reads its board all the time, cuts there. The images during the blink are dark, a few of the
+first ones of the file: `recording.dark_images` in `_acq.json`, and the log. The signal comes some images after the change, and later if the disk is slow, and the galvo does not rest before it. But the lab's analysis takes the first movement
+of the galvo in an auxiliary file as image 1. So the Main writes `movements` into the file with the running stack ID, the number of galvo movements before each planned file, and the recorder counts them in its channel `FrameGalvo`
+(`auxrec/movements.py`): its next file begins with the sample at which image 1 began, up to 5 s before the signal, instead of 1 s before it. The file before goes on until 1 s after the signal, so no sample is missing. What
+cannot be counted for certain (no rest before the first image, uneven movements, a signal that comes too late) is not guessed: that file begins 1 s before the signal, and its problem says that image 1 is not the first movement.
+For the other modules of the Listeners the recording goes on, as between two files of a widefield recording: the drop is far shorter than the 1 s after which a rise counts as a new recording, so stimulation is not armed anew, and
+ephys and behaviour camera only begin their next file. Triggers, behaviour events and other programs (Bonsai, Harp) do not see drops up to `DROP_S` (50 ms, `auxrec/stim.py`), wherever the blocks of samples end.
+AuxRec, the LabVIEW program, does not count, so with it `file_gap_ms` has to stay 0. Never run on hardware: whether the shutter bears the blink and how many images it costs is to be seen on the setup.
+
 **Full field only.** With `scan.regions: false` (rig2-2p and rig4-2p) `make_plan` gives the full field whatever `acquisition.roi` says, so an old
 region in a user profile has no effect, and the Imaging page has no Region panel. Everything below about regions holds for
 `scan.regions: true`. ROIs drawn for the traces, and older recordings of a region in the data viewer, do not depend on it.
@@ -2039,7 +2049,7 @@ main program; files as before (`.lvd`). Song detection, playback, error handling
   V, channels side by side. **`.ach`**: the `auxrec.` lines as in a file of AuxRec from 2023; its `mfb.` and `VR_controller.` lines
   come from the VR controller (next section). `pyris.` lines are new: samples before the trigger, problems.
 - **Two-photon**: the shutter also opens in Live, and then a recording without a stack ID is made. A time series in several files closes
-  the shutter between them, so each has its auxiliary file (*A scan for each file*). Any other recording in several files
+  the shutter between them, so each has its auxiliary file (*A scan for each file*, *The same without a pause*). Any other recording in several files
   keeps the shutter open, so it has one auxiliary file, under the number of its first file.
 - Not run on a real board: `keller-lab-setups/rigs/rig4-2p-aux/TODO.md`.
 

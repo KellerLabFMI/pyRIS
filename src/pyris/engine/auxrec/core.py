@@ -35,6 +35,7 @@ from ..config import resolve_path
 from ..endings import raw_ending
 from ..growing import Insist
 from ..hangs import tell_alive
+from ..lineup import GALVO
 from ..resources import share_of_memory
 from . import lvdfile
 from .edges import TRIGGER, EdgeTeller, place
@@ -127,6 +128,7 @@ class Core:
         self._pre, self._post = 0.0, 0.0
         self._follower: Follower | None = None
         self._rises: dict | None = None
+        self._images: tuple[int, list[int]] | None = None  # see images()
 
     def _log(self, text: str, level: str = "INFO") -> None:
         self.tell("log", text, level)
@@ -240,6 +242,11 @@ class Core:
         """name: the temporary one of the recording."""
         if f := self._known(name):
             f.number = number
+
+    def images(self, name: str, plan: list[int]) -> None:
+        """With how many movements of the frame galvo each file of the main program begins (movements.py), as it has told for this recording."""
+        if f := self._known(name):
+            self._images = f.part.rise, plan
 
     def rises(self, name: str, state: dict) -> None:
         """What the window's program knows about the stack IDs, with the start signal of this recording as the last one."""
@@ -362,10 +369,15 @@ class Core:
                     raise
             return insist(once, self._folder)
         self._again, files, why = again, self._files, ""
-        cut = Splitter([c["name"] for c in self.cfg["channels"]].index(trigger["channel"]), float(trigger["threshold_v"]), 0, 0, round(FOLLOWS_S * rate))
+        names = [c["name"] for c in self.cfg["channels"]]
+        galvo = next((k for k, name in enumerate(names) if name.strip().lower() == GALVO), None)
+        cut = Splitter(names.index(trigger["channel"]), float(trigger["threshold_v"]), 0, 0, round(FOLLOWS_S * rate), galvo, rate)
         try:
             while not isinstance(block := blocks.get(), str):
                 cut.pre, cut.post = round(self._pre * rate), round(self._post * rate)
+                if self._images is not None:
+                    told, self._images = self._images, None
+                    cut.images(*told)
                 for what, part, *data in cut.feed(block):
                     if what == "start":
                         self._begin(part, rate)
@@ -399,7 +411,9 @@ class Core:
         f.lit, f.photometry = self.lit, self.lit_with
         if not part.whole:
             f.problems.append("the signal was high already when listening started")
-        elif (short := round(self._pre * rate) - (part.rise - part.first)) > 0:
+        elif part.why:
+            f.problems.append(f"image 1 is not the first movement of the frame galvo in this file: {part.why}")
+        elif not part.counted and (short := round(self._pre * rate) - (part.rise - part.first)) > 0:
             f.problems.append(f"{short} samples fewer before the signal than set: listening had only just started")
         name, n = f"aux_{f.started:%Y%m%d_%H%M%S}", 1
         while f.writer is None and not f.failed:
