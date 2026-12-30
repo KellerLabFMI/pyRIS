@@ -1,12 +1,30 @@
 # Stimulation
 
-All stimulation that acts directly on the brain is on one page, **Stimulation**. What the mouse sees, hears and feels is on the page below it, [**Sensory stimuli**](#the-page-sensory-stimuli). Both are made of modules. Use one, or several together, for your experiment.
+All stimulation that acts directly on the brain is on one page, **Stimulation**. What the mouse sees, hears and feels is on the page above it, [**Sensory stimuli**](#the-page-sensory-stimuli). Both are made of modules. Use one, or several together, for your experiment.
 Like every page it can be [detached](window.md) into a window of its own.
 
-Each setup begins with the modules that belong to it. *Add module* opens the list of all others, and *Make my own…* for [a new one](#your-own-module). The cross beside a module takes it off the page; its
-settings and lines stay.
+Each setup begins with the modules that belong to it. On the imaging computer *Add module* opens the list of all others, and *Make my own…* is for [a new one](#your-own-module). The cross beside a module takes it off the page; its
+settings and lines stay. On the auxiliary computer you tick them on the page *Devices*.
 
-![The list of Add module](screenshots/stim_add_module.png)
+## On the auxiliary computer
+
+![Stimulation: the viewer](screenshots/stim_viewer.png)
+
+*Viewer* has what you need during an experiment:
+
+- **The list** shows the devices of the setup, each with its settings in short.
+- **Pulses on / Pulses off** switches the chosen device. On: each recording gets its pulses. During a recording the same button stops the pulses of all devices at once; the recording goes on.
+- **Leave them off** is there after a new start if the pulses were on in the last session: pulses are never switched on by themselves, and until you decide, each recording says that they are missing.
+- **Give one train** gives one train now, for example to look at the light. It is in no recording: if one begins meanwhile, the train ends. ECT, and a train that is longer than 60 s, are not given by hand.
+- **Given** counts the trains since pyRIS was started.
+- At the right: one train as it is given, and the copy of the pulses with the running of the mouse.
+
+*Settings* is the page with the pulses, the lines and the triggers of each device, as described below.
+
+**Devices of this setup:** on the page *Devices*, *Stimulation*. A tick puts a device on the page; with none, the page is not in the list at the left. For each you can enter the line, the recorder channel with the copy of its
+pulses, the wavelength of the laser or LED, and the power that you set by hand. The choice is kept in your profile.
+
+## The page
 
 ![The Stimulation page](screenshots/stim.png)
 
@@ -162,7 +180,7 @@ times; another signal is [your own module](#your-own-module).
 
 ## The page Sensory stimuli
 
-What the mouse sees, hears and feels, directly below *Stimulation*. It has three views:
+What the mouse sees, hears and feels, directly above *Stimulation*. On the auxiliary computer it has [a viewer and settings](auxiliary-and-vr.md#the-page-sensory-stimuli-on-the-auxiliary-computer), with sound and air puff in the settings. On the imaging computer it has three views:
 
 - **VR controller:** the virtual reality and the ball, see [The view VR controller](auxiliary-and-vr.md#the-view-vr-controller).
 - **Sound and own modules:** [Sound](#sound), and [modules of your own](#your-own-module) that you make here, for example a masking light.
@@ -201,7 +219,7 @@ Sound that follows the running of the mouse is not part of this.
 
 ## Air puff
 
-An air puff that comes when its trigger comes, for example at fixed times, or when the mouse begins to run. It is on the page *Sensory stimuli*, view *Air puff*, on the computer with the
+An air puff that comes when its trigger comes, for example at fixed times, or when the mouse begins to run. It is on the page *Sensory stimuli*, view *Air puff* (on the auxiliary computer: *Settings*, *Air puff*), on the computer with the
 auxiliary recorder.
 
 1. Enter the line of the valve and how long it is open.

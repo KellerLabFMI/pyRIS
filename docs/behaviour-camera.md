@@ -32,7 +32,10 @@ To play one of your own recordings instead of the simulated camera, enter it in 
 
 ## Beside other recordings
 
-The behaviour camera is a page of the auxiliary recorder and of the imaging programs too, below *Auxiliary recorder*. Say which computer has the camera in *Settings*,
+![The camera on the auxiliary computer](screenshots/aux_cameras.png)
+
+The behaviour camera is a page of the auxiliary recorder and of the imaging programs too. On the auxiliary computer, *Viewer* has the image and what is tracked, *Settings* the recording and the tracking, and the page
+*Devices* says which cameras the setup has (eye, face, full body), with the connection of each. Where no save folder was chosen for the camera, it saves beside the files of the recorder. Say which computer has the camera in *Settings*,
 *Computers*: that of the auxiliary recorder, or that of the imaging. Only that computer has the page
 ([how pages and computers belong together](setups-and-devices.md#pages-and-computers)).
 
