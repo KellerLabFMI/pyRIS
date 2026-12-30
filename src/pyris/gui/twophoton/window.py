@@ -1197,8 +1197,8 @@ class TwoPhotonWindow(BaseWindow):
             depth += f", stack {s.stack + 1} of {plan.segments[-1].stack + 1}"
         if depth:
             depth += "   "
-        self._show_running("")
-        self.counter.setText(f"{depth}{clock(time.time() - (self._rec_t0 or time.time()))} of {clock(plan.seconds)}{part}" + ("" if job["channels"] else ", no images"))
+        self._show_running("")  # the time is that of the saved frames: it stands still if saving does
+        self.counter.setText(f"{depth}{clock(plan.seconds * min(saved / max(n, 1), 1))} of {clock(plan.seconds)}{part}" + ("" if job["channels"] else ", no images"))
         self._show_lost(int(self.engine.progress.get("lost", 0)))
         done = sum(bool(p["saved"]) for p in job["parts"])
         if done != self._files_done:

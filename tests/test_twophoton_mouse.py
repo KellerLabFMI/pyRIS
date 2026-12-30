@@ -499,7 +499,7 @@ def test_places_saved_before_the_mouse_and_lists_of_iris(start, tmp_path):
     opened = e.mouse.read(e.mouse.look("TS_261020_007"), "tomasnow")
     assert opened.data is None and [p.name for p in opened.iris] == [path.name]
     e.mouse.use(opened)
-    with pytest.raises(RuntimeError, match="Settings"):
+    with pytest.raises(RuntimeError, match="Program settings"):
         e.mouse.read_iris(path)
     e.cfg["iris"].update(x="same", y="same", z="same")
     before = {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()}

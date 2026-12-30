@@ -473,7 +473,7 @@ class Power(Device):
 
 
 LOCKED = ("Moving the stage with pyRIS is locked: use only the physical controller. What happens if both send at once is not "
-          "known. To allow it: Program settings, Stage.")
+          "known. Allow it: Program settings, Stage.")
 
 
 NOT_TAKEN = "Nobody has pressed Take control yet."  # at the start
