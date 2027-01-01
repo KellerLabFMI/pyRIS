@@ -42,6 +42,7 @@ The first page has two parts. The two buttons at its upper right change between 
 | Piezo layers | amplitude, offset, *Stand still at each layer* |
 | Z series | order, pauses, what follows the depth |
 | Averaging | of lines and frames in the files, and of the images on the screen only |
+| Filters | emission filter of each channel, and that you have [confirmed](window.md#filters-and-illumination) them |
 | Detectors | each PMT alone, colours of the images |
 | Stage | how the image moves with the stage, size of a pixel |
 | Monitor flicker | [see below](#monitor-flicker) |
@@ -241,6 +242,7 @@ has to be measured anew, and pyRIS says so.
   they apply after a restart.
 - **Imaging laser:** the viewer shows whether the shutter of the microscope is open, and sets the power, with a half-wave plate on a rotation stage or a Pockels cell. The wavelength
   is in Settings, *Recording*. pyRIS shows a button for the shutter of the laser only if it is connected to the laser.
+- **Emission filters:** Settings, [*Filters*](window.md#filters-and-illumination). Each user confirms them once.
 - **PMTs:** gain for each. One press switches all PMTs on or off whose channels are recorded. In Settings, *Detectors*, each one is switched alone.
 - **Opto laser:** its power.
 - A button is green while its PMT, laser shutter or opto laser is on.

@@ -327,6 +327,23 @@ You are asked again after you have left the page.
 
 ![Settings](screenshots/settings_2_cameras.png)
 
+### Filters and illumination
+
+Settings, *Filters* (widefield and two-photon): the emission filter of each channel, its width, and the light. They are written into
+[every recording](files.md#filters-and-illumination).
+
+- **Each user confirms them once** with *Confirm filters*, after a look at the microscope. Until then *Filters not confirmed* stands beside the main buttons,
+  and *Check filters* opens the section. Recording is possible all the same.
+- The values belong to the setup, because the filters are in the microscope: they are the same for all users and profiles. If somebody changes one, or the LED of a
+  channel is another one, or a channel is new, every user is asked again.
+- **What stands there at first:** the number in the name of the channel is its filter (`ch525`: 525 nm), and the light is that of its LED. A channel that is named after its LED
+  (`ch405` with a 405 nm LED) says *Not entered*: enter its filter.
+- *No filter*: there is none in front of this camera or detector. The width may stay open.
+- Two-photon: the light is the imaging laser. Its wavelength is written into each file as it is at the recording, so it is not entered here.
+- They are kept in `filters.yaml` in the setup's folder, with simulated devices in `filters_simulated.yaml`. The page *Optics* is a calculation of its own and changes nothing here.
+
+![Filters and illumination that were not confirmed yet](screenshots/settings_filters.png)
+
 ## Data viewer for any folder
 
 Start pyRIS, choose who you are, and press **Data viewer** in place of *Next*. No setup is needed, and no device is used, so it also works on a computer

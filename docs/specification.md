@@ -472,6 +472,18 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
   same emission filter: it must pass both emissions, and each channel also collects what its LED
   excites in the other fluorophore; the Optics tab quantifies this.
 
+### Emission filter and illumination (engine/channel_light.py, gui/filters_part.py)
+
+- `channels(cfg)` has the filter, its width and the light of each channel that is recorded now. Before anything is entered: the number in the suffix is the filter, unless it
+  is not longer than the light (+ 10 nm), as `ch405` of an LED with 405 nm; the light is `center_nm` of the LED. Nothing is guessed beyond that: `not entered`.
+- **Values per setup, confirmation per user.** Filters are in the microscope and not in a profile. `filters.yaml` beside `settings.yaml` has `channels` and `confirmed`, for each user
+  (the part of the profile name before `/`, empty without a profile) a copy of what that user saw. Confirmed means that this copy is what holds now, so each change asks everybody again
+  without any further bookkeeping. `source` (name and wavelength of the LED) is part of it. Simulated devices have a file of their own, so that a try does not count for the microscope.
+- **It never holds up a recording.** No dialog, no refusal: a yellow line beside the main buttons, and `Filters_confirmed = no` in the files. A file that cannot be read counts as not confirmed.
+- What is entered is in `cfg["_filters"]`, replaced as a whole and never changed, so a recording that runs keeps what it began with.
+- Two-photon: no light to enter, `pyris.wavelength_nm` has it at the recording. Fibers and the miniscope do not have this section.
+- Apart from the optics (6b): those are for calculations, and can be tried out without an effect on what the files say.
+
 ## 6c. Rigs without opto stimulation or a second camera
 
 - `hardware.opto: false`: no laser is opened (`NoLaser`), the stimulation plan is ignored, the module Opto of the Stimulation page

@@ -17,7 +17,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
 from ..drivers import fixed_settings
-from ..engine import accounts, checksums, data_paths, helpers, journal, page_switch, profiles, report, rights, shared, users, viewing
+from ..engine import accounts, channel_light, checksums, data_paths, helpers, journal, page_switch, profiles, report, rights, shared, users, viewing
 from ..engine.config import rig_name
 from ..engine.files import SOURCES, raw_folder, recording_folders, records_folder, stack_id_of
 from ..engine.ledswitch import LedSwitchHost, switches
@@ -29,8 +29,9 @@ from ..engine.stim.control import PLACES
 from ..engine.triggers import link
 from ..engine.triggers.live import hub
 from ..engine.triggers.sources import place_of
-from . import all_pages
+from . import all_pages, filters_part
 from .detach import Detacher
+from .filters_part import FiltersNotice
 from .devices_page import StopDialog
 from .live_view import LiveView
 from .page_list import PageList
@@ -251,6 +252,10 @@ class BaseWindow(QtWidgets.QMainWindow):
             if page in self.PAGES and self.host is None and not page_switch.is_on(self.cfg, page):
                 self.page_list.hide_page(page, True, "switch")
         self._params()
+        self.filters_notice = None
+        if channel_light.applies(self.cfg):
+            self.filters_notice = FiltersNotice(self.cfg, self.show_filters)
+            self.toolbar.layout().insertWidget(self.toolbar.layout().indexOf(self.show_row), self.filters_notice)
         self._kept = profiles.comparable(profiles.snapshot(self.cfg))  # to see what was changed since
         self._show_profile()
         self._lock_pages()
@@ -287,6 +292,8 @@ class BaseWindow(QtWidgets.QMainWindow):
         if time.monotonic() - self._locks_t > 0.5:
             self._locks_t = time.monotonic()
             self._lock_pages()
+            if self.filters_notice is not None:
+                self.filters_notice.refresh()
             if not self.cfg.get("_simulate") and not self.ending:
                 accounts.say_open(rig_name(self.cfg))
             if self.linked is not None:
@@ -401,6 +408,11 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.pages.setCurrentIndex(i)
         self.page_opened(i)
         self.detach.page_chosen(i)
+
+    def show_filters(self) -> None:
+        """Opens the filters and the illumination in the settings."""
+        self.show_page("Settings")
+        self.settings.show_section(filters_part.NAME)
 
     def page_opened(self, i):
         """A page came on the screen, here or in its own window: bring it up to date."""

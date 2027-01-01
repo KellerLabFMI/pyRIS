@@ -22,6 +22,8 @@ rigs/**/galvo_calibration.yaml
 rigs/*/opto_calibration*
 rigs/**/session.yaml
 rigs/**/settings.yaml
+rigs/**/filters.yaml
+rigs/**/filters_simulated.yaml
 rigs/**/pages.yaml
 rigs/**/profiles/
 rigs/*/stage*.yaml

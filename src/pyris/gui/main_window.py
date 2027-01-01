@@ -17,7 +17,7 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..engine import focus
+from ..engine import channel_light, focus
 from ..engine.config import resolve_path, top_count, unusual_modes
 from ..engine.ephys.drawing import FULL
 from ..engine.endings import raw_ending
@@ -25,7 +25,7 @@ from ..engine.files import drive_use, file_minutes, recording_folders
 from ..engine.optics import load_optics, wavelength_color
 from ..engine.stim.rows import rows_of_run
 from ..engine.timing import MODES, Roi, diagram, full_roi
-from . import computers
+from . import computers, filters_part
 from .auxrec.page import AuxRecPage
 from .behaviour.page import BehaviourPage
 from .base_window import BaseWindow
@@ -33,6 +33,7 @@ from .borders import SIDE, UP, Borders
 from .detach import mark, seen
 from .devices_page import DevicesPage, StopDialog  # noqa: F401
 from ..engine.files import SPACE, FolderWatch
+from .filters_part import FiltersPart
 from .image_panel import ImagePanel, RoiThumbnail
 from .later import Later
 from .live_view import NoView, RegisterButton
@@ -262,10 +263,16 @@ class MainWindow(BaseWindow):
         """For pages that a subclass has between Acquire and ephys in its PAGES."""
 
     def _settings_page(self, sections=None, **more) -> SettingsPage:
+        below = {}
+        if channel_light.applies(self.cfg):
+            sections, below[filters_part.NAME] = sections or default_sections(self.cfg), FiltersPart(self.engine)
+            at = next(i for i, s in enumerate(sections) if s[0] == "LEDs") + 1
+            sections = [*sections[:at], filters_part.SECTION, *sections[at:]]
+            below[filters_part.NAME].confirmed.connect(self.filters_notice.refresh)
         return SettingsPage(self.engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
                             sections=[*(sections or default_sections(self.cfg)), shared_part.SECTION, computers.SECTION, share.section(), pages_part.SECTION],
                             parts={shared_part.NAME: shared_part.SharedPart(self.cfg), "Computers": computers.ComputersPart(self.cfg, self.HERE),
-                                   "Pages": pages_part.PagesPart(self), "Triggers": share.State(self.link_state)}, **more)
+                                   "Pages": pages_part.PagesPart(self), "Triggers": share.State(self.link_state), **below}, **more)
 
     @property
     def optics(self) -> OpticsTab:

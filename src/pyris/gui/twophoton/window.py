@@ -24,12 +24,13 @@ from ...engine.optics import load_optics
 from ...engine.twophoton.devices import locked
 from ...engine.twophoton.scan import layer_names
 from ...engine.twophoton.settings import check_channels, pmt_name
-from .. import computers, lab_lock, pages_part, shared_part, theme
+from .. import computers, filters_part, lab_lock, pages_part, shared_part, theme
 from ..auxrec.page import AuxRecPage
 from ..behaviour.page import BehaviourPage
 from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
 from ..detach import mark, seen
+from ..filters_part import FiltersPart
 from ..image_panel import ImagePanel, RoiThumbnail, view_flip
 from ..later import Later
 from ..live_view import NoView, RegisterTick
@@ -457,6 +458,9 @@ class TwoPhotonWindow(BaseWindow):
         self.view_btns["Settings"].setChecked(True)
         self.system.show_section(section)
 
+    def show_filters(self) -> None:
+        self.show_settings(filters_part.NAME)
+
     def show_page(self, page: str) -> None:
         self.show_settings(page) if page == "PSF" else super().show_page(page)
 
@@ -481,6 +485,9 @@ class TwoPhotonWindow(BaseWindow):
         add("Z series", group("Z series", self.acq.z_more, live["Z series"]))
         shown = theme.side_by_side((theme.form_field("Images on the screen: mean of", self.rois.average), 1), (theme.form_field("Traces show", self.rois.kind), 1))
         add("Averaging", group("Averaging", self.acq.average_box, live["Averaging"]), group("On the screen only", shown))
+        self.filters = FiltersPart(self.engine)
+        self.filters.confirmed.connect(lambda: self.filters_notice.refresh())
+        add(filters_part.NAME, group("Filters and illumination", theme.label(filters_part.SECTION[2], wrap=True), self.filters))
         colors = theme.side_by_side(*(theme.form_field(pmt_name(self.cfg, k), p.color_btn) for k, p in enumerate(self.panels)))
         colors.addStretch(1)
         for p in self.panels:

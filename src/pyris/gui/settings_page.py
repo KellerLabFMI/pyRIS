@@ -808,6 +808,9 @@ class SettingsPage(QtWidgets.QWidget):
                     return
         raise KeyError(path)
 
+    def show_section(self, name: str) -> None:
+        self.nav.setCurrentRow([s[0] for s in self.sections].index(name))
+
     def _wanted(self) -> dict:
         """The settings with the device settings that were applied but wait for a restart."""
         return {**self.cfg, **(self.cfg.get("_pending") or {})}
