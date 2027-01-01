@@ -254,33 +254,55 @@ environment that was made by hand with the name `quests` is found by itself; any
 
 ## Train on another computer
 
-For a lab without a graphics card. The answers go to another computer as one zip, for example to a rented one, and the networks come back as another. No particular cloud service is needed,
-only Linux or Windows with an NVIDIA graphics card, about 20 GB on the disk, and the internet. A computer that reaches the shared folder needs no zip: start [the program](#the-networks-learn) there.
+For a lab without a graphics card. The answers go to another computer as one zip, and the networks come back as another. It works for every quest: those that come with pyRIS and
+[your own](#quests-of-your-own). The zip has all that a training needs, also the programs.
 
-1. **At the lab:** *Training*, **Export answers**. The zip has all answered images with their answers, and the networks in use, from which the training goes on.
+### In Google Colab
+
+[Google Colab](https://colab.research.google.com) lends a computer with a graphics card for some hours, in your browser. You need a Google account.
+
+1. **In pyRIS:** *Training*, **Export answers**. The zip has all answered images with their answers, and the networks in use, from which the training goes on.
+2. **Open Colab** on the same page opens the notebook. Press *Runtime*, *Run all*, and choose the zip when it asks for it.
+3. It installs the programs (some minutes, about 4 GB), trains each quest once, and downloads `quests_answers_networks.zip`. Keep the page open until then.
+4. **In pyRIS:** **Import zip**. pyRIS shows how good the networks are, and asks. Then all setups use them.
+
+- **The images then lie with Google.** Ask your lab first if that is allowed. What the zip leaves out: see below. At the end, *Runtime*, *Disconnect and delete runtime* takes them away there.
+- **Large zip, or many quests:** put the zip into your Google Drive and choose *Google Drive* in step 1 of the notebook. Write into *IN_DRIVE* where it is: the zip, under any name, or its folder. Then each network is kept there as soon as it is trained, also if Google ends the
+  session. A training that was cut off begins anew.
+- **Not all quests:** write the names of the folders of those you want into *ONLY* in step 3, for example `pose choice-posture`.
+- **Cells and other outlines without a network yet:** tick *CYTO3* in step 3. The training then begins with the one of Cellpose, which was trained with images under CC-BY-NC, so the new network is not
+  for commercial use either. For spines, put a network of DeepD3 (`.h5`) into the files of the session, and write its name into *SPINES*.
+- **Your own `train()`:** tick *ALLOW_CODE*. Packages that it needs besides go into *MORE* in step 2, by their names in conda-forge.
+- If the button opens nothing, open `tools/quests/train_on_colab.ipynb` of pyRIS in Colab: *File*, *Upload notebook*.
+
+### On any other computer
+
+It needs Linux or Windows with an NVIDIA graphics card, about 20 GB on the disk, and the internet. A computer that reaches the shared folder needs no zip: start [the program](#the-networks-learn) there.
+
+1. **At the lab:** *Training*, **Export answers**.
 2. **Upload** the zip to the other computer.
 3. **Train there.** In its terminal, with [micromamba](https://mamba.readthedocs.io/en/latest/installation/micromamba-installation.html) installed:
 
    ```
-   git clone https://github.com/KellerLabFMI/pyRIS
-   micromamba create -n quests -c conda-forge --override-channels python=3.11 "deeplabcut>=3.0" cellpose=3.1 "pytorch=2.5.*=cuda126*" onnx onnxruntime h5py timm
-   micromamba run -n quests python pyRIS/tools/quests/trainer.py quests_answers.zip
+   unzip quests_answers.zip "programs/*"
+   micromamba create -n quests -c conda-forge --override-channels python=3.11 deeplabcut=3.0.3 cellpose=3.1.1.3 "pytorch=2.5.1=cuda126*" onnx=1.18 onnxruntime h5py timm opencv=4.12.0 jasper=4.2.8
+   micromamba run -n quests python programs/pyRIS/tools/quests/trainer.py quests_answers.zip
    ```
 
-   It trains each quest once, and writes the networks that became clearly better into `quests_answers_networks.zip`. `--games spines` trains only this one. No screen, no setup and no installed pyRIS is needed.
+   It trains each quest once, and writes the networks that became clearly better into `quests_answers_networks.zip`. `--games spines` trains only this one, and `--begin cells cyto3` names a first network. No screen, no setup and no installed pyRIS is needed.
 4. **Download** that zip.
-5. **At the lab:** **Import zip**. pyRIS shows how good the networks are, and asks. Then all setups use them.
+5. **At the lab:** **Import zip**.
 
 With a pyRIS and a screen on the other computer, the page *Training* does it too: *Import zip*, *Train now*, *Export networks*. Use the same version of pyRIS at both places.
 
 - **What leaves the lab:** images, answers, and the names and questions of [your own quests](#quests-of-your-own). Names of people, setups, recordings, folders and computers are replaced by numbers or left out. The views
   from the side and the traces are left out as well, because no network learns from them. What is seen in an image itself stays. If a quest has its own `train()`, `quest.py` goes along as it is.
-- **What comes back is checked:** the zip may only have files with the names that pyRIS gives. Nothing in it is run as code. Each network is tried with an empty image, and pyRIS says if it was not compared
+- **What comes back is checked:** the zip may only have files with the names that pyRIS gives. Nothing in it is run as code, and pyRIS never runs the programs in a zip. Each network is tried with an empty image, and pyRIS says if it was not compared
   with the network that is in use now, or is not clearly better. The networks before stay in the shared folder.
 - **Code of your lab** is trained there only with `--allow-code`. A network of such code is known to nobody but that code, so pyRIS cannot try it.
 - The recordings that are kept apart are the same at both places. So a network is never tested with what it has learned from.
 - While this computer records, no zip is written or opened. It begins anew afterwards.
-- Spines, cells and outlines need [a first network](#the-networks-learn) at the lab before the answers are exported: the training goes on from it.
+- Spines, cells and outlines need [a first network](#the-networks-learn): the one in use at the lab goes along, or it is named there.
 - 1 GB stays free on the disk: before that, writing the zip is ended with an error.
 
 ## The networks learn
@@ -324,7 +346,7 @@ are trained further from them are in this repository.
 no license. With [micromamba](https://mamba.readthedocs.io/en/latest/installation/micromamba-installation.html), about 3 GB on Windows:
 
 ```
-micromamba create -n quests -c conda-forge --override-channels python=3.11 "deeplabcut>=3.0" cellpose=3.1 "pytorch=2.5.*=cuda126*" onnx onnxruntime h5py timm
+micromamba create -n quests -c conda-forge --override-channels python=3.11 deeplabcut=3.0.3 cellpose=3.1.1.3 "pytorch=2.5.1=cuda126*" onnx=1.18 onnxruntime h5py timm opencv=4.12.0 jasper=4.2.8
 micromamba run -n quests python tools/quests/trainer.py <shared folder>
 ```
 

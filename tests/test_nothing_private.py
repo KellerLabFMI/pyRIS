@@ -22,7 +22,7 @@ FOLDER = re.compile(rf"(?<![A-Za-z])[A-Za-z]:{SEP}({PART}){SEP}{PART}")  # two l
 OF_USER = re.compile(rf"(?i)(?:\bRawData|(?<=[\\/])Users|(?<!\w)/home){SEP}\w")  # a home folder begins the path: .../upload/home/... is part of a web address
 SERVER = re.compile(r"(?:(?<![\w\\:>)])(?:\\{4}|\\{2})|(?<=[\"'\s=])//)([A-Za-z][\w.-]+)(?:\\{1,2}|/)\w")
 COMPUTER = re.compile(r"(?i)\b(?:[a-z]{3,}-rig\d+-\w+|[a-z]{2}_rig\d+\w*)")  # our setups are called rig<n>-..., computers and their LabVIEW files have something before it
-ADDRESS = re.compile(r"(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.]*\d)")
+ADDRESS = re.compile(r"(?<!cellpose=)(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.]*\d)")  # Cellpose has versions with four numbers
 SECRET = re.compile(r"(?i)\b(?:gh[pousr]_|github_pat_)\w{20}|^[\s\-{]*[\w-]*(?:password|passwd|token|secret|api_?key)\w*\s*:\s*[\"']?[^\s\"'#{\[<$]")  # a value in a YAML file
 # this computer itself, a mask, what devices without a network give themselves, nobody (for documentation); then as SpikeGadgets delivers its unit, and an example
 KNOWN_ADDRESS = re.compile(r"127\.|255\.|0\.0\.0\.0$|169\.254\.|192\.0\.2\.|192\.168\.0\.(?:254|2)$|192\.168\.1\.20$")

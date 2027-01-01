@@ -2,7 +2,7 @@
 
     python trainer.py [FOLDER] [--once] [--games spines cells pose choice-...] [--work FOLDER]
     python trainer.py [FOLDER] --begin GAME NETWORK
-    python trainer.py ANSWERS.zip [--games ...] [--allow-code]
+    python trainer.py ANSWERS.zip [--games ...] [--allow-code] [--begin GAME NETWORK ...]
 
 The page Training in pyRIS (start window, Train models) starts this program with --once --now --with-window, so nothing has to be typed.
 
@@ -17,10 +17,13 @@ Quests that the lab has described itself (engine/quests/own.py) are trained as w
 train_choice.py, or all of it with the lab's own code, if somebody has allowed it on this computer.
 
 ANSWERS.zip: what "Export answers" on the page Training has written (engine/quests/parcel.py), on a computer that cannot reach the shared folder, for example a rented one.
-Each quest in it is trained once. The new networks are in ANSWERS_networks.zip beside it, for "Import zip" on the same page. Code of the lab in it is run only with --allow-code.
+Each quest in it is trained once. The new networks are in ANSWERS_networks.zip beside it, for "Import zip" on the same page. It is written anew after each quest, so
+what is trained is not lost if the computer is taken away. Code of the lab in it is run only with --allow-code. --begin is for a zip in which spines or
+cells have no network yet. train_on_colab.ipynb does all this in Google Colab.
 
 Spines and cells are trained further from a network that is there already. --begin puts the first one into the folder: for spines a network of DeepD3 (.h5),
-for cells one of Cellpose 3 as tools/cellpose/export_model.py makes it (.onnx, with its .pth beside it). Body parts need none.
+for cells one of Cellpose 3: as tools/cellpose/export_model.py makes it (.onnx, with its .pth beside it), its own file, or the name of one that comes with
+Cellpose (cyto3). Body parts need none.
 
 While this computer records with pyRIS, nothing is trained on it: a training is ended at once, and begins anew afterwards. Several computers can look at
 the same folder: each one takes what no other one is at.
@@ -315,12 +318,13 @@ def in_words(game: str, result: dict) -> str:
     return f"{called} finds {one(result['new'])}, in recordings that it never saw. The one before: {one(result['old'])}. {end}"
 
 
-def begin(folder: Path, game: str, file: Path) -> None:
-    """The first network of a game."""
+def begin(folder: Path, game: str, file: Path, **about) -> None:
+    """The first network of a game. about: more that is kept about it."""
     kind = files.like(game)
     if kind in ("pose", "choice", "place"):
         raise SystemExit("Points, answers and templates need no network to begin with.")
-    if not file.is_file():
+    comes_with_it = kind == "cells" and not file.suffix and file.name == str(file) and not file.is_file()
+    if not file.is_file() and not comes_with_it:
         raise SystemExit(f"There is no file {file}.")
     with tempfile.TemporaryDirectory() as place:
         if kind == "spines" and file.suffix != ".onnx":  # from DeepD3
@@ -328,12 +332,17 @@ def begin(folder: Path, game: str, file: Path) -> None:
             import network
             made = Path(place) / "network.onnx"
             network.save(network.load(file), made, {"made_by": "pyRIS tools/quests", "um_per_px": network.PX, "trained_as": file.stem})
+        elif kind == "cells" and file.suffix != ".onnx":  # from Cellpose
+            made = Path(place) / "network.onnx"
+            command = [sys.executable, str(ROOT / "tools" / "cellpose" / "export_model.py"), str(file), "--out", str(made)]
+            if subprocess.run(command, stdin=subprocess.DEVNULL).returncode or not made.is_file():
+                raise SystemExit(f"{file.name} cannot be used as the first network: see above.")
         else:
             made = file
         end = networks.WEIGHTS[kind == "cells"]
         if not made.with_suffix(end).is_file():
             raise SystemExit(f"{file.with_suffix(end).name} is missing beside {file.name}: without it the network cannot be trained further.")
-        tell(f"{networks.put(folder, game, made, {'trained_as': file.stem, 'images': 0})} is the first network for {what(game)}.")
+        tell(f"{networks.put(folder, game, made, {'trained_as': file.stem, 'images': 0, **about})} is the first network for {what(game)}.")
 
 
 def card() -> tuple[str, str]:
@@ -375,8 +384,9 @@ def until_the_window_closes():
     return rests
 
 
-def train_zip(file: Path, work: Path, games=None, allow_code: bool = False) -> int:
-    """Trains each quest in a zip with answers once, and writes the networks that became better into a zip beside it."""
+def train_zip(file: Path, work: Path, games=None, allow_code: bool = False, first=()) -> int:
+    """Trains each quest in a zip with answers once, and writes the networks that became better into a zip beside it. first: [(game, its first network)], used
+    where the zip has none."""
     out = file.with_name(f"{file.stem}_networks.zip")
     work.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="zip_", dir=work, ignore_cleanup_errors=True) as place:
@@ -390,7 +400,22 @@ def train_zip(file: Path, work: Path, games=None, allow_code: bool = False) -> i
         except (OSError, ValueError) as error:
             tell(str(error))
             return 1
-        wanted, failed = [], False
+        for game, network in first:
+            if networks.newest(folder, game) is None and any(files.like(g) == files.like(game) for g in games or about["games"]):
+                begin(folder, game, Path(network), came=True)  # nobody has trained it here, so it is not taken back
+        wanted, failed, written = [], False, False
+
+        def write() -> None:
+            nonlocal failed, written
+            try:
+                words = parcel.in_words(parcel.pack_networks(folder, out), out)
+                written = True
+                tell(f"{words}: {out}. Import it in pyRIS, on the page Training")
+            except parcel.Nothing:
+                pass
+            except OSError as error:
+                tell(f"The networks could not be written: {error}")
+                failed = True
         for game in games or about["games"]:
             if game not in about["games"]:
                 tell(f"{file.name} has no {game}")
@@ -409,8 +434,8 @@ def train_zip(file: Path, work: Path, games=None, allow_code: bool = False) -> i
                 failed = True
                 continue
             if files.like(game) in ("spines", "cells") and not by_code and not any(networks.newest(folder, g) for g in {game, files.like(game)}):
-                tell(f"{what(game, quest)} cannot be trained: the zip has no network to begin with. Choose the first network in pyRIS at the lab, on the page Training, "
-                     "then export the answers once more")
+                tell(f"{what(game, quest)} cannot be trained: the zip has no network to begin with. Name one with --begin {files.like(game)} FILE (in Google Colab: "
+                     "step 3), or choose the first network in pyRIS at the lab, on the page Training, and export the answers once more")
                 failed = True
                 continue
             wanted.append(game)
@@ -431,17 +456,12 @@ def train_zip(file: Path, work: Path, games=None, allow_code: bool = False) -> i
                     trainer._now.add(game)
                 else:
                     failed = True  # it has said why
+                write()
         except KeyboardInterrupt:
             tell("Ended.")
             failed = True
-        try:
-            tell(f"{parcel.in_words(parcel.pack_networks(folder, out), out)}: {out}. Import it in pyRIS, on the page Training")
-        except parcel.Nothing:
-            if not failed:
-                tell("No network has become better, so there is nothing to take back. More answers help")
-        except OSError as error:
-            tell(f"The networks could not be written: {error}")
-            failed = True
+        if not written and not failed:
+            tell("No network has become better, so there is nothing to take back. More answers help")
     return int(failed)
 
 
@@ -451,7 +471,7 @@ def main():
     p.add_argument("--once", action="store_true")
     p.add_argument("--games", nargs="+", metavar="GAME", help=f"{', '.join(files.GAMES)}, or the folder of a quest of the lab itself. Without it: all")
     p.add_argument("--work", type=Path, default=Path.home() / "pyris_training" / "quests", help="here a training has its files; those of a failed one stay")
-    p.add_argument("--begin", nargs=2, metavar=("GAME", "NETWORK"))
+    p.add_argument("--begin", nargs=2, action="append", metavar=("GAME", "NETWORK"))
     p.add_argument("--now", action="store_true", help="train once with the answers that there are, however few are new")
     p.add_argument("--allow-code", action="store_true", help="for a zip: the lab's own code in it may run on this computer. Read it first: it has your rights")
     p.add_argument("--with-window", action="store_true", help=argparse.SUPPRESS)  # started by pyRIS: ends when its input is closed
@@ -464,19 +484,22 @@ def main():
         name, why = card()
         print(json.dumps({"missing": {game: missing(game) for game in (*files.GAMES, "choice", "place")}, "card": name, "no_card": why}))
         return None
+    for game, _ in a.begin or ():
+        try:
+            files.like(game)
+        except ValueError as error:
+            p.error(f"--begin: {error}")
     if a.folder is None:
         from pyris.engine.quests import sources
         a.folder = sources.shared_folder()[0]
     if a.folder is not None and a.folder.is_file():
-        raise SystemExit(train_zip(a.folder, a.work.resolve(), a.games, a.allow_code))
+        raise SystemExit(train_zip(a.folder, a.work.resolve(), a.games, a.allow_code, a.begin or ()))
     if a.folder is None or not a.folder.is_dir():
         raise SystemExit(f"The folder {a.folder or 'for Quests'} cannot be reached.")
     if a.begin:
-        try:
-            files.like(a.begin[0])
-        except ValueError as error:
-            p.error(f"--begin: {error}")
-        return begin(a.folder, a.begin[0], Path(a.begin[1]))
+        for game, network in a.begin:
+            begin(a.folder, game, Path(network))
+        return None
     cannot: dict[str, list[str]] = {}
 
     def possible(wanted) -> list[str]:
