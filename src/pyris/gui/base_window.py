@@ -17,7 +17,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
 from ..drivers import fixed_settings
-from ..engine import accounts, channel_light, checksums, data_paths, helpers, journal, page_switch, profiles, report, rights, shared, users, viewing
+from ..engine import accounts, checksums, data_paths, helpers, journal, page_switch, profiles, report, rights, shared, users, viewing
 from ..engine.config import rig_name
 from ..engine.files import SOURCES, raw_folder, recording_folders, records_folder, stack_id_of
 from ..engine.ledswitch import LedSwitchHost, switches
@@ -129,6 +129,7 @@ class BaseWindow(QtWidgets.QMainWindow):
 
     HERE = ""  # imaging | aux: the program of that computer, which has the page ephys (ephys/page.py)
     PAGES: tuple = ()
+    FILTERS = False  # the settings have the emission filter and the light of each channel, and each user confirms them (filters_part.py)
     PAGE_ICONS: tuple = ()
     TITLES: dict = {}  # of pages that this window calls by another name than page_list.py
     FIRST_PAGE = ""  # that is open at the start, if it is not the first of PAGES
@@ -253,7 +254,7 @@ class BaseWindow(QtWidgets.QMainWindow):
                 self.page_list.hide_page(page, True, "switch")
         self._params()
         self.filters_notice = None
-        if channel_light.applies(self.cfg):
+        if self.FILTERS:
             self.filters_notice = FiltersNotice(self.cfg, self.show_filters)
             self.toolbar.layout().insertWidget(self.toolbar.layout().indexOf(self.show_row), self.filters_notice)
         self._kept = profiles.comparable(profiles.snapshot(self.cfg))  # to see what was changed since

@@ -17,7 +17,7 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..engine import channel_light, focus
+from ..engine import focus
 from ..engine.config import resolve_path, top_count, unusual_modes
 from ..engine.ephys.drawing import FULL
 from ..engine.endings import raw_ending
@@ -117,6 +117,7 @@ class MainWindow(BaseWindow):
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
     LOST_TEXT = "The _frames.csv files in {folder} show where: a blank frame, or a gap in the numbers of the camera counter."
     LIVE_TIP = "Live view with the real timing (board triggers, LEDs); nothing is saved"
+    FILTERS = True
     BRAIN = True  # the window Brain areas
     REGISTER = True  # the button that takes the movement of the animal out of the images on screen
     CHOOSE_SAVED = True  # ticks for the channels that a recording saves
@@ -264,7 +265,7 @@ class MainWindow(BaseWindow):
 
     def _settings_page(self, sections=None, **more) -> SettingsPage:
         below = {}
-        if channel_light.applies(self.cfg):
+        if self.FILTERS:
             sections, below[filters_part.NAME] = sections or default_sections(self.cfg), FiltersPart(self.engine)
             at = next(i for i, s in enumerate(sections) if s[0] == "LEDs") + 1
             sections = [*sections[:at], filters_part.SECTION, *sections[at:]]

@@ -152,6 +152,7 @@ class ScanPanel(ImagePanel):
 
 class TwoPhotonWindow(BaseWindow):
     HERE = "imaging"
+    FILTERS = True
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
     TITLES = {"Settings": "Program settings"}
     LOST_TEXT = ("A blank frame is in the place of each, so all others keep their time. The _frames.csv files in {folder} "

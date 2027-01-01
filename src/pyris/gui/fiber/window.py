@@ -83,6 +83,7 @@ class FiberWindow(MainWindow):
     REGISTER = False
     CHOOSE_SAVED = False
     BRAIN = False
+    FILTERS = False
 
     def __init__(self, engine):
         self._after_live = None  # what was pressed during Live and waits until it has stopped
