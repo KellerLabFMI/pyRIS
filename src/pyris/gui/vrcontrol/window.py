@@ -10,7 +10,6 @@ import threading
 import time
 
 import numpy as np
-import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, icon, plot_pen
@@ -24,6 +23,7 @@ from ..base_window import BaseWindow
 from ..borders import SIDE, Borders
 from ..detach import mark
 from ..devices_page import CardsPage
+from ..plots import TimedGraphs, name_beside
 from ..settings_page import SettingsPage
 from ..vr.page import problem_to_host, tell_host
 from ..triggers import share
@@ -88,17 +88,20 @@ class Signals(QtWidgets.QWidget):
         self.engine, self.rows = engine, [SHOWN.index(n) for n in names]
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(SIZE["gap"])
+        graphs = TimedGraphs()
+        graphs.ci.layout.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(graphs)
         self.plots, self.lines = [], []
-        for k, name in zip(self.rows, names):
-            p = pg.PlotWidget()
-            p.setLabel("left", f"{NAMES[name]} (V)")
-            p.getPlotItem().getAxis("left").setWidth(62)
+        for row, (k, name) in enumerate(zip(self.rows, names)):
+            name_beside(graphs, row, NAMES[name], f"{NAMES[name]}, in V")
+            p = graphs.addPlot(row=row, col=1)
+            p.getAxis("left").setWidth(40)
             p.setYRange(-LIMIT_V, LIMIT_V)
             p.setMouseEnabled(x=False, y=False)
             p.setMenuEnabled(False)
             p.hideButtons()
-            lay.addWidget(p, 1)
+            if row < len(names) - 1:
+                p.hideAxis("bottom")
             self.plots.append(p)
             self.lines.append(theme.add_trace(p, plot_pen(k)))
         self.plots[-1].setLabel("bottom", "Time (s), 0 is now")
@@ -174,7 +177,8 @@ class VRControlWindow(BaseWindow):
 
     # ------------------------------------------------------------------ the panels. Changes count at once
     def _build_feedback(self):
-        b, v = self.cfg["feedback"], self._group("Feedback").body
+        self.feedback_panel = self._group("Feedback")
+        b, v = self.cfg["feedback"], self.feedback_panel.body
         self.speed = _spin(0, 40, float(b["speed_gain"]), " V", 0.1, 2,
                            "Volts per 256 counts of the sensor, for running and visual flow")
         self.turn = _spin(0, 40, float(b["rotation_gain"]), " V", 0.1, 2, "Volts per 256 counts of the sensor, for rotation")
@@ -218,7 +222,8 @@ class VRControlWindow(BaseWindow):
         BallDialog(self.engine, self).exec()
 
     def _build_perturbation(self):
-        p, v = self.cfg["perturbation"], self._group("Perturbations").body
+        self.perturbation_panel = self._group("Perturbations")
+        p, v = self.cfg["perturbation"], self.perturbation_panel.body
         self.pert_on = theme.LitButton()
         self.pert_on.setCheckable(True)
         self.pert_on.setIcon(theme.own_icon("power"))
@@ -277,7 +282,8 @@ class VRControlWindow(BaseWindow):
         self.pert_on.setText("Perturbations on" if on else "Perturbations off")
 
     def _build_flow_gain(self):
-        g, v = self.cfg["flow_gain"], self._group("Gain of the visual flow").body
+        self.gain_panel = self._group("Gain of the visual flow")
+        g, v = self.cfg["flow_gain"], self.gain_panel.body
         self.gain_on = QtWidgets.QCheckBox("Change it during feedback")
         self.gain_on.setToolTip("Visual flow follows running with a factor that changes at random intervals. Running and rotation keep their gain.")
         self.gain_on.setChecked(bool(g["on"]))
@@ -299,7 +305,8 @@ class VRControlWindow(BaseWindow):
         self._enable()
 
     def _build_playback(self):
-        v = self._group("Playback").body
+        self.playback_panel = self._group("Playback")
+        v = self.playback_panel.body
         self.file = theme.PathEdit(str(self.cfg["playback"]["file"]))
         self.file.explain("The recording whose visual flow is played back")
         self.file.setPlaceholderText("Recording of the auxiliary recorder (.lvd)")
@@ -438,7 +445,7 @@ class VRControlWindow(BaseWindow):
         self._new_log_entries()
         self._t0 = (self._t0 or time.monotonic()) if mode else None
         self._show_clock(time.monotonic() - self._t0 if mode else 0)
-        if self.pages.currentIndex() == 0:
+        if self.signals.isVisible():
             self.signals.draw()
         self.devices.update_status()
 

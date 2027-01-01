@@ -127,7 +127,8 @@ AUXREC: dict = {
         "post_s": 1.0,  # recorded after it has fallen
     },
     "session_info": {},
-    "display": {"page_names": False, "page_order": [], "seconds": 10.0, "windows": [], "borders": []},
+    # live_traces: draw the signals while they come in. limits of the plots, only of the channels where somebody has chosen some: {name: {auto, low, high}}
+    "display": {"page_names": False, "page_order": [], "seconds": 10.0, "live_traces": True, "limits": {}, "windows": [], "borders": []},
     "simulation": {"first_s": 3.0, "high_s": 6.0, "period_s": 14.0, "speed": 1.0},
 }
 

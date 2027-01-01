@@ -33,6 +33,15 @@ def shown(w, page="VR"):
     QtWidgets.QApplication.processEvents()
 
 
+def section(w, name):
+    """A section of the settings of the page VR on an auxiliary computer."""
+    from PySide6 import QtWidgets
+    w.show_page("VR")
+    w.sensory.show_view("Settings")
+    w.sensory.settings_list.show_section(name)
+    QtWidgets.QApplication.processEvents()
+
+
 def test_only_sound_is_sensory():
     assert [k for k, m in MODULES.items() if m.sensory] == ["sound"]
     assert MODULES["sound"].page == "Sensory stimuli" and MODULES["opto"].page == "Stimulation"
@@ -46,12 +55,14 @@ def test_each_module_is_on_one_page(opened, monkeypatch, tmp_path):  # noqa: F81
     w = opened("rig1-wf-2c-aux")
     brain, sensory = w.stim, w.sensory.sound
     shown(w, "Stim")
+    w.stim_page.show_view("Settings")
+    QtWidgets.QApplication.processEvents()
     assert "sound" not in brain.keys and not any(t.startswith("Sound") for t in menu(brain))
     assert w.vr is w.sensory.vr and not sensory.made  # nothing is made before it is looked at
     shown(w)
-    assert w.vr.isVisible() and not sensory.isVisible()
-    w.sensory.show_view(1)
-    assert sensory.isVisible() and not w.vr.isVisible()
+    assert w.sensory.viewer.isVisible() and not sensory.isVisible()
+    section(w, "Sound")
+    assert sensory.isVisible() and not w.sensory.viewer.isVisible()
     assert sensory.keys == ["sound"] and sensory.shown == "sound" and sensory.off_btns["sound"].isHidden()
     assert menu(sensory) == ["Make my own\u2026"]
     sensory.new_module()
@@ -78,9 +89,9 @@ def test_the_pulses_of_the_other_page_are_drawn_too(opened):  # noqa: F811
     def rows(page):
         return {text.split()[0] for _, text in page.plot.getAxis("left")._tickLevels[0]}
     shown(w, "Stim")
+    w.stim_page.show_view("Settings")
     assert {"TMS", "Sound"} <= rows(w.stim)
-    shown(w)
-    w.sensory.show_view(1)
+    section(w, "Sound")
     assert {"TMS", "Sound"} <= rows(w.sensory.sound)
 
 
@@ -89,11 +100,17 @@ def test_the_pulses_of_the_other_page_are_drawn_too(opened):  # noqa: F811
 def test_it_is_open_where_one_of_its_views_is(opened, name, page_locked, views):  # noqa: F811
     w = opened(name)
     assert ("VR" in w.page_list.locked) == page_locked
-    assert tuple(bool(w.sensory.locked[i]) for i in range(3)) == views == tuple(not w.sensory.tabs.isTabVisible(i) for i in range(3))
+    assert tuple(bool(w.sensory.locked[i]) for i in range(3)) == views
+    if name.endswith("-aux"):
+        s = w.sensory.settings_list
+        hidden = [s.nav.item(s.names.index(n)).isHidden() for n in ("Sound", "Air puff")]
+    else:
+        hidden = [not w.sensory.tabs.isTabVisible(i) for i in (1, 2)]
+    assert hidden == list(views[1:])
     assert w.page_list.item("VR").isHidden() == page_locked
     if not page_locked:
         shown(w)
-        assert w.sensory.stack.currentWidget() is (w.sensory.sound if views[0] else w.sensory.vr)
+        assert w.sensory.viewer.isVisible()
 
 
 def test_sound_is_shown_where_there_is_a_card_or_a_module_of_the_user():
@@ -113,10 +130,9 @@ def test_the_air_puff_is_the_one_of_the_page_training(opened):  # noqa: F811
     w.show_page("Training")
     w.training.views.setCurrentIndex(1)
     there = w.training.events
-    assert not page.puff.made and not there.buttons
-    shown(w)
-    page.show_view(2)
-    here = page.puff.page
+    assert not page.event_views["puff"].made and not there.buttons
+    section(w, "Air puff")
+    here = page.event_views["puff"].page
     assert here.panel.isVisible() and here.shown == "puff" and here.nothing.isHidden() and not v.added()
     here.line.setText("Dev1/ctr0")
     here.line.editingFinished.emit()
@@ -133,7 +149,7 @@ def test_the_air_puff_is_the_one_of_the_page_training(opened):  # noqa: F811
     assert w.training.lines["puff"].text() == "Dev1/ctr0"  # not an old one, which leaving the field would write back
     there.disarm_btn.click()
     there.ms.setValue(40)
-    shown(w)
+    section(w, "Air puff")
     here.update_state()
     assert here.ms.value() == 40 and here.arm_btn.isVisible() and not v.armed
     there.off_btns["puff"].click()

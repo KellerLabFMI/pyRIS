@@ -122,7 +122,7 @@ start window asks for the room, the setup and which of its machines this is.
 The modules of a setup are *Imaging*, *Electrophysiology*, *Stimulation*, *VR controller*, *Behaviour*, *Training* and *Auxiliary recorder*. *VR controller* is a view of the page *Sensory stimuli*, beside the sound, which goes with *Stimulation*, and the air puff, which goes with *Training*. Each is on one machine only,
 and only that machine has its page; *Settings, Computers* says which machine has what. A setup without a device for a page does not show it either, for example the sound without a
 sound card. *Data viewer*, *Recordings*,
-*Channels*, *Devices* and *Settings* can be opened on every machine. *Quests* and *Optics* need no device, so every machine of a setup can have them: they are switched on or
+*Channels*, *Devices* and *Settings* can be opened on every machine. *Quests* and *Optics* need no device, so every machine of a setup can have them: they and *Training* are switched on or
 off for each machine in *Settings, Pages*. On an Aux computer, *Optics* has the filters and dyes of the setup from the files on that computer (not those in a user profile of the Main),
 and does not show what is lit at the moment. `rig.room`, `rig.setup` and `rig.machines` in the `rig.yaml` of the Main say which machine has which
 modules (`engine/machines.py`).
@@ -132,7 +132,7 @@ git ignores. For all computers it can be entered in the private settings of the 
 
 - **The auxiliary computer of a setup** is one setup, named after it with `-aux`: rig4-2p and rig4-2p-aux. Its `rig.yaml` is the auxiliary recorder. The VR controller and
   the virtual reality on the same computer are its parts, in the folders `vrcontrol` and `vr`, and a page of the recorder. So is the behaviour camera (folder `behaviour`)
-  of [rig1-wf-2c-aux](../keller-lab-setups/rigs/rig1-wf-2c-aux/behaviour/TODO.md) and [rig2-wf-1c-aux](../keller-lab-setups/rigs/rig2-wf-1c-aux/behaviour/TODO.md). Where the inputs of the recorder are not known yet,
+  of [rig1-wf-2c-aux](../keller-lab-setups/rigs/rig1-wf-2c-aux/behaviour/TODO.md) , [rig2-wf-1c-aux](../keller-lab-setups/rigs/rig2-wf-1c-aux/behaviour/TODO.md) and [rig4-2p-aux](../keller-lab-setups/rigs/rig4-2p-aux/behaviour/TODO.md). Where the inputs of the recorder are not known yet,
   the `rig.yaml` is that of the VR controller. A part can be opened alone: `--rig "rig4-2p-aux vrcontrol"`.
 - **A setup on a single computer** has no `-aux`: what else runs there are parts of it, in folders of its own. rig1-wf-optostim has the VR controller (`vrcontrol`) and the
   fibre photometry (`photometry`), rig1-wf-1c-4x the VR controllers (`vrcontrol`) and the displays (`vr`) of its four setups.

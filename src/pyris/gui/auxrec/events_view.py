@@ -3,7 +3,8 @@
 On the left the events that were added; the button with the name shows one, and is lit while it is armed. On the right the shown one: its line, how long it is
 open, arming, and what starts it.
 
-With only="puff" it is the view Air puff of the page Sensory stimuli (gui/sensory_page.py): the same event with the same settings, without the list.
+With only="puff" it is the view Air puff of the page Sensory stimuli (gui/sensory_page.py), and in the settings of the VR page (gui/vr/system.py) the air puff or a
+reward: the same event with the same settings, without the list.
 """
 
 from __future__ import annotations
@@ -24,9 +25,9 @@ from ..triggers.fields import TriggerFields
 INFO = "Each event has a line and a trigger of its own. Armed, it is given in every recording whenever its trigger comes, until it is disarmed.\n" \
        "The board times how long the line is open. What was given, and when, is in a file beside the recording.\n" \
        "Trials with rewards for licks are in the other view, Training with licks."
-PUFF_INFO = "Armed, the air puff is given in every recording whenever its trigger comes, until it is disarmed.\n" \
-            "It is the same one as on the page Training, view Behaviour events: what is set or armed here is so there too.\n" \
-            "Air puffs for licks are on the page Training."
+ONE_INFO = "Armed, it is given in every recording whenever its trigger comes, until it is disarmed.\n" \
+           "It is the same one as on the page Training, view Behaviour events: what is set or armed here is so there too.\n" \
+           "What is given for licks is on the page Training."
 MS = Field("", "", " ms", hi=60000, decimals=1, empty="Not entered", tip="How long the line is high each time")
 LONGEST = Field("", "", " ms", lo=0.1, hi=60000, decimals=1, tip="A longer opening is refused")
 
@@ -81,7 +82,7 @@ class EventsView(QtWidgets.QWidget):
         self.panel = theme.Panel("Event")
         self.title = self.panel.layout().itemAt(0).widget()
         if self.only:
-            self.panel.body.addLayout(theme.side_by_side((theme.label("The same air puff as on the page Training, view Behaviour events", wrap=True), 1), (theme.info_sign(PUFF_INFO), 0)))
+            self.panel.body.addLayout(theme.side_by_side((theme.label("Given by hand, and by its trigger while it is armed", wrap=True), 1), (theme.info_sign(ONE_INFO), 0)))
         self.name, self.line = QtWidgets.QLineEdit(), QtWidgets.QLineEdit()
         self.name.setMaxLength(30)
         self.name.setToolTip("What this event is called, here and in the files")

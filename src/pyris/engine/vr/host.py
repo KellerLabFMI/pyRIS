@@ -37,6 +37,11 @@ def _here(cfg: dict, here: str, engine: str) -> list[str]:
     return [n for n, place in streams.places(cfg, "vr").items() if n in known and streams.is_here(known[n], place, here, simulate)]
 
 
+def has(cfg: dict, here: str, engine: str) -> bool:
+    """engine: vr (the screen) or vrcontrol. Does one belong to this setup, on this computer? With simulated devices any can be tried."""
+    return bool(cfg.get("_simulate")) or bool(_here(cfg, here, engine))
+
+
 def usual_screen(cfg: dict, here: str) -> str:
     """The setup of the screen that the page opens with: the one chosen last, otherwise the one that belongs to this setup."""
     known, own = screens(), _here(cfg, here, "vr")

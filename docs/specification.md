@@ -1462,7 +1462,7 @@ without the tick is shown with words above its image (`ImagePanel.set_mark`), si
 scan runs all the same, since the shutter line of the FPGA is the start trigger.
 
 **Viewer and Settings (issue #850).** The first page of the two-photon window (`gui/twophoton/window.py`) has two views on top of each other: the viewer with what is used while
-the animal waits, and `SystemSettings` (`system_settings.py`), one list of nine sections with nothing below them. What applies at once and is chosen before an experiment is there;
+the animal waits, and `SystemSettings` (`gui/system.py`, with `System` and `ViewSwitch`), one list of nine sections with nothing below them. What applies at once and is chosen before an experiment is there;
 wiring, limits and what needs a restart stay under Program settings (the gear). The sections Averaging, Z series and Image view of the gear page moved there as `LiveFields`, with the
 same keys of the configuration, so profiles did not change. The panels Stage and Saved locations are beside the images only while *Stage and locations* is pressed
 (`display.places`), and the traces only until *Hide traces* (`display.traces`). The PSF page became a section; it is built when it is first opened.
@@ -2053,6 +2053,21 @@ main program; files as before (`.lvd`). Song detection, playback, error handling
   the shutter between them, so each has its auxiliary file (*A scan for each file*). Any other recording in several files
   keeps the shutter open, so it has one auxiliary file, under the number of its first file.
 - Not run on a real board: `keller-lab-setups/rigs/rig4-2p-aux/TODO.md`.
+
+### The systems of the auxiliary computer (gui/system.py)
+
+Decided with Georg, 2026-12-30: one entry of the list for each system, with a viewer (what is needed while the animal waits) and settings, and nothing below them. The order is that of `MODULES` (`gui/page_list.py`).
+
+- **Only the window of the auxiliary recorder** (`HERE == "aux"`) is built like this. Where the recorder is a page of an imaging program, its pages are the ones described elsewhere here.
+- **Sensory stimuli** (`gui/vr/system.py`): `VRSystem` opens the windows of the two programs without showing them and puts their panels into its viewer and its sections (`Slot`). `_Engines` is the `VRPage` that opens and closes them; only
+  screens with one window can be chosen.
+- **Stimulation** (`gui/stim_system.py`): the viewer; its settings are the `StimPage`, whose buttons to add, use and arm are hidden (`chosen_elsewhere`). *Pulses on* uses and arms a module, *off* disarms it and leaves it out.
+  A session begins with nothing armed, as before.
+- **One train by hand** (`StimControl.by_hand`, `AuxStim`): `Module.one_train(settings)` is the same train without the pause before it, and once; a shock refuses. The board is loaded as for a test of a line, and times the train. When the start signal
+  rises, the train is ended before the pulses of the recording are loaded. It is in no `_stim.csv`, only as a trace of the recorder.
+- **Which devices a setup has** (`gui/setup_devices.py`, page *Devices*): stimulation in `stim.added` and `stim.devices` (channel with the copy, light, power by hand), which are in the user's profile; cameras in `behaviour`, saved for this computer.
+- **Behaviour cameras** (`gui/behaviour/window.py`, `split`): the viewer has image, traces and what is tracked; the wiring of a camera is on the page *Devices*.
+- **Data viewer** (`all_pages.DataViewer`): the viewer and the backup. There is no page *Recordings*; the list of the last recordings is on the page of the recorder.
 
 ### Training with licks (engine/licks/, gui/auxrec/training_page.py, drivers/valves/)
 

@@ -69,7 +69,7 @@ def recorder(tmp_path):
 
 def test_the_page_says_where_the_camera_is(monkeypatch):
     monkeypatch.setattr(streams, "this_computer", lambda: "bench")
-    assert "No setup for the behaviour camera belongs to rig4-2p-aux yet. Choose it in Settings, Computers." in reasons("rig4-2p-aux", "aux")["Behaviour"]
+    assert "No setup for the behaviour camera belongs to rig4-2p-aux yet. Choose it in Settings, Computers." in reasons("rig4-2p-aux", "aux", behaviour={})["Behaviour"]
     for rig, words in (("rig1-wf-2c", "It is on Aux of Widefield dual camera. You are on Main."), ("rig4-2p", "It is on Aux of 2p_optostim. You are on Main."),
                        ("rig8-fiber", "No machine of Fiberphotometry has")):
         assert words in reasons(rig, "imaging")["Behaviour"]
@@ -91,7 +91,7 @@ def test_every_window_with_pages_has_it_beside_the_recorder():
 
 def test_the_computer_with_the_camera_is_chosen_in_the_settings(recorder):
     from pyris.gui.computers import ComputersPart
-    w = recorder()
+    w = recorder(behaviour={})
     assert "Behaviour" in w.page_list.locked and not w.guests
     box = w.settings.findChild(ComputersPart).boxes["behaviour", "behaviour-camera"]
     box.setCurrentIndex(box.findData("aux"))

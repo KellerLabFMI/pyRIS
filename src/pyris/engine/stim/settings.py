@@ -19,10 +19,16 @@ STIM_LINES = {
 }
 
 
+# channel: of the auxiliary recorder, which records its pulses. light: of a laser or an LED, such as 637 nm. mw: its power at the animal, 0: not entered.
+# They are only told, on the page and in the files: pyRIS sets none of it.
+DEVICE = {"channel": "", "light": "", "mw": 0.0}
+
+
 def stim_defaults() -> dict:
     return copy.deepcopy({"stim_modules": {},  # made by a user (own.py): key -> name, output, lowest_v, highest_v, and sensory: true if made on the page Sensory stimuli
                           "stim_lines": STIM_LINES,
                           "stim": {"added": [],  # the modules that the page shows, in this order; a setup names those that belong to it
                                    "use": ["opto"],  # chosen for the experiment; they are shown in any case
+                                   "devices": {},  # module -> DEVICE, what is known about the device at its lines
                                    "triggers": {},  # module -> what starts it, if not the recording: engine/triggers/settings.py, TRIGGER
                                    **{k: m.defaults() for k, m in MODULES.items() if m.fields}}})

@@ -1,4 +1,4 @@
-"""What is recorded next: a time series, a z series, or both. What is chosen before an experiment stands in the settings (system_settings.py): file_box,
+"""What is recorded next: a time series, a z series, or both. What is chosen before an experiment stands in the settings (../system.py): file_box,
 average_box and z_more. The positions of a z series are fine + coarse z, shown from the
 origin of the stage; each of start, middle and stop can be set to where the stage is now, and gone to."""
 

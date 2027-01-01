@@ -27,7 +27,11 @@ class Row(NamedTuple):
 
 
 def source_nm(cfg: dict, key: str, name: str = "", signal: str = "trigger") -> float | None:
-    """The wavelength of the light that a module gives: of opto that of the laser on the Optics page, of an own module the one in its name (LED 595)."""
+    """The wavelength of the light that a module gives: of opto that of the laser on the Optics page, of an own module the one in its name (LED 595).
+    What was entered about the device under Devices counts first."""
+    entered = re.search(r"\b([3-9]\d\d) ?nm\b", str((((cfg.get("stim") or {}).get("devices") or {}).get(key) or {}).get("light", "")))
+    if entered and signal == "trigger":
+        return float(entered[1])
     if key == "opto":
         if signal != "trigger":  # the control light, whose wavelength is not known, and the signal to the VR controller
             return None

@@ -1,0 +1,23 @@
+# rig4-2p-aux: the behaviour camera of rig4-2p, on its auxiliary computer: a DMK 22BUC03, at the eye.
+# It runs with a simulated camera until TODO.md beside this file is worked through.
+# Every setting with its explanation: src/pyris/engine/behaviour/settings.py; what is not said here has its value there.
+rig:
+  title: Behaviour camera of rig 4, two-photon
+  engine: behaviour
+  camera: DMK 22BUC03  # its model, for the page Devices
+  computers: []  # Windows name of the PC: in the lab's private settings
+  ready: false  # true once everything is checked; until then only simulated devices
+
+hardware:
+  behaviour_camera: camera-ni-max
+  trigger_in: recorder-start-signal  # channel shutter of the auxiliary recorder on this computer, input ai0
+  pulse_in: ni-stimulation-copy  # its lines: Settings, Stimulation
+
+# camera.name: its name in NI MAX: in the lab's private settings, not here. The file with the running stack ID is found through the Main's shared folder.
+
+trigger:  # only for a wire of its own (trigger_in: ni-start-signal)
+  device: Dev1
+  line: ""
+
+tracking:
+  model: example  # finds the brightest spot. Replace it with a network for your body parts: docs/behaviour-camera.md

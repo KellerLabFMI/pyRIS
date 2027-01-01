@@ -1,4 +1,4 @@
-"""The window of the auxiliary recorder: the signals of all channels, and whether they are being saved.
+"""The window of the auxiliary recorder: the signals of all channels, and whether they are being saved. Its pages are systems (../system.py).
 
 It listens as soon as the board is there. A recording starts and ends with the start trigger, never with a button.
 """
@@ -27,11 +27,14 @@ from ..limit_tip import LimitTip
 from ..listening import ListeningWindow
 from ..log_panel import LogPanel
 from ..plots import TimedGraphs, name_beside
-from ..sensory_page import SensoryPage
 from ..settings_page import RESTART, SettingsPage, _Field as F, nwb_file, own_ending
 from ..stim_page import StimPage
+from ..stim_system import StimSystem
+from ..system import System, SystemSettings, ViewSwitch, group
 from ..triggers import share
+from ..vr.system import VRSystem
 from .channels_page import ChannelsPage
+from .display import Limits, LiveBox, fixed
 from .page import as_page
 from .training_page import TrainingPage
 
@@ -207,6 +210,7 @@ def sections(cfg: dict) -> list[tuple]:
 class AuxRecWindow(ListeningWindow):
     HERE = "aux"
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
+    TITLES = {"Record": "AuxRec", "VR": "VR", "Behaviour": "Behaviour cameras", "Settings": "Program settings"}
     FIRST_PAGE = "Record"
     DRAWN_S = 0.1
     DRAWING = 0.25  # of the time at most: on a slow computer the signals are drawn less often, and the window stays quick
@@ -219,7 +223,8 @@ class AuxRecWindow(ListeningWindow):
         self.resize(1400, 900)
         self._auto = True  # listen as soon as the board is connected
         self._drawn = self._next_signals = 0.0
-        self.record_page = page = Borders(SIDE, "columns")
+        page, self.system = Borders(SIDE, "columns"), SystemSettings("AuxRec")
+        self.record_page = System(page, self.system)
         side = QtWidgets.QWidget()
         self.left = QtWidgets.QVBoxLayout(side)
         self.left.setContentsMargins(0, 0, 0, 0)
@@ -231,6 +236,7 @@ class AuxRecWindow(ListeningWindow):
         self.log = LogPanel(engine)
         self.stim = self.ephys.stim_page() if host is None else StimPage(engine)
         self.stim.parts_made.connect(self.detach.restore)
+        self.stim_page = StimSystem(self, self.stim) if host is None else self.stim  # self.stim: its settings
         self.training = TrainingPage(engine)
         parts = self._sections()
         self.rate_tip = RateTip(engine, next(f for _, _, _, fields in parts for f in fields if f.path == RATE))
@@ -250,15 +256,21 @@ class AuxRecWindow(ListeningWindow):
             changed.connect(self.rate_tip.work_out)
             changed.connect(self.traces_tip.look)
         before = (QtWidgets.QWidget(), self.ephys) if host is None else ()  # images: never on this computer, so the page is empty and locked
-        self.behaviour, self.sensory = (BehaviourPage(self), SensoryPage(self, self.stim)) if host is None else (None, None)
+        self.behaviour, self.sensory = (BehaviourPage(self), VRSystem(self, self.stim)) if host is None else (None, None)
         self.vr = self.sensory and self.sensory.vr
         self.channels = ChannelsPage(engine, self._channels_changed, own_page=host is None)
-        own = (self.behaviour, self.stim, self.sensory, self.training, self.channels) if host is None else (self.stim, self.log)
-        for w in (*before, page, *own, self.settings):
+        own = (self.behaviour, self.stim_page, self.sensory, self.training, self.channels) if host is None else (self.stim, self.log)
+        for w in (*before, self.record_page, *own, self.settings):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
+        if host is None:
+            self.show_what_there_is()
         self._start()
+
+    def show_what_there_is(self) -> None:
+        """Without a device its page is not in the list; which ones there are is chosen on the page Devices."""
+        self.page_list.hide_page("Stim", not self.stim._listed(), "devices")
 
     def done_share(self) -> None:
         """Nobody knows: a recording lasts as long as the start trigger."""
@@ -293,15 +305,18 @@ class AuxRecWindow(ListeningWindow):
         lay.addWidget(self.stop_btn)
         self.state_label = theme.label("")
         lay.addWidget(self.state_label, 1)
+        self.view_switch = ViewSwitch(self)
+        lay.addWidget(self.view_switch)
         return w
 
     def _build_recording(self):
-        g = self._group("Recording")
-        r = self.cfg["recorder"]
+        g, r = self._group("This recording"), self.cfg["recorder"]
         self.trigger_state = theme.Status("idle", "")
         self.leader_state = theme.Status("idle", "")
         g.body.addWidget(self.trigger_state)
         g.body.addWidget(self.leader_state)
+        self.signals_label = theme.label("", wrap=True)
+        g.body.addWidget(self.signals_label)
         cells = []
         for key, words, tip in (("pre_s", "Before the signal", "So much from before the start trigger is saved too"),
                                 ("post_s", "After the signal", "So long the recording goes on after the trigger has ended")):
@@ -314,38 +329,72 @@ class AuxRecWindow(ListeningWindow):
             box.valueChanged.connect(lambda v, key=key: r.update({key: v}))
             setattr(self, key, box)
             cells.append(theme.form_field(words, box))
-        g.body.addLayout(theme.side_by_side(*cells))
-        self._add_folder(g.body, str(self.cfg["save_folder"]))
+        before = group("Recording", theme.side_by_side(*cells))
+        self._add_folder(before.body, str(self.cfg["save_folder"]), g.body)
+        self.system.add("Recording", before)
+        self._build_display()
 
-    def _build_signals(self):
-        g = theme.Panel("Signals")
-        top = QtWidgets.QHBoxLayout()
-        top.addWidget(theme.label("Volts, newest at the right"))
-        top.addStretch(1)
-        top.addWidget(theme.label("Show the last"))
+    def _build_display(self):
+        shown = self.cfg["display"]
         self.seconds = QtWidgets.QDoubleSpinBox()
         self.seconds.setToolTip(theme.LIVE_SECONDS)
         self.seconds.setRange(1, 60)
         self.seconds.setDecimals(0)
         self.seconds.setSuffix(" s")
-        self.seconds.setValue(float(self.cfg["display"]["seconds"]))
-        self.seconds.valueChanged.connect(lambda v: self.cfg["display"].update(seconds=v))
-        top.addWidget(self.seconds)
+        self.seconds.setValue(float(shown["seconds"]))
+        self.seconds.valueChanged.connect(self._seconds_changed)
+        self.live_boxes = [LiveBox(self.cfg, self._live_changed) for _ in range(2)]  # in the settings, and above the signals
+        self.limits = Limits(self.cfg)
+        self.system.add("Display", group("Display", theme.side_by_side(theme.form_field("Duration to show", self.seconds), self.live_boxes[0])),
+                        group("Limits of each signal", self.limits))
+
+    def _build_signals(self):
+        g = theme.Panel("Signals")
+        top = QtWidgets.QHBoxLayout()
+        self.shown_label = theme.label("")
+        top.addWidget(self.live_boxes[1])
+        top.addStretch(1)
+        top.addWidget(self.shown_label)
         g.body.addLayout(top)
         self.graphs = TimedGraphs()
         self.none_shown = theme.label("No channel is ticked to be shown. Tick Show on the Channels page.")
+        self.not_live = theme.label("Live traces are off. The signals are recorded all the same.")
         g.body.addWidget(self.none_shown)
+        g.body.addWidget(self.not_live)
         g.body.addWidget(self.graphs, 1)
+        g.body.addStretch(0)
         self._make_plots()
         return g
+
+    @property
+    def live(self) -> bool:
+        return bool(self.cfg["display"].get("live_traces", True))
+
+    def _live_changed(self, on: bool) -> None:
+        self.cfg["display"]["live_traces"] = on
+        for box in self.live_boxes:
+            box.setChecked(on)
+        self._next_signals = 0.0
+        self._show_graphs()
+
+    def _seconds_changed(self, seconds: float) -> None:
+        self.cfg["display"]["seconds"] = seconds
+        self._show_graphs()
+
+    def _show_graphs(self) -> None:
+        """The plots, or why there are none."""
+        self.none_shown.setVisible(not self.shown)
+        self.not_live.setVisible(bool(self.shown) and not self.live)
+        self.graphs.setVisible(bool(self.shown) and self.live)
+        self.shown_label.setText(f"Last {self.seconds.value():g} s, volts")
 
     def _make_plots(self):
         """One for each channel that is ticked to be shown."""
         self.graphs.clear()
         self.lines = []
         self.shown = [k for k, c in enumerate(self.cfg["channels"]) if c.get("show", True)]  # the channel of each plot
-        self.none_shown.setVisible(not self.shown)
-        self.graphs.setVisible(bool(self.shown))
+        self.limits.show_channels([self.cfg["channels"][k] for k in self.shown])
+        self._show_graphs()
         for row, k in enumerate(self.shown):
             c = self.cfg["channels"][k]
             p = self.graphs.addPlot(row=row, col=1)
@@ -406,6 +455,12 @@ class AuxRecWindow(ListeningWindow):
         self.f_board, self.f_rate, self.f_disk = (theme.label("–", "numbers") for _ in range(3))
         return self._numbers_bar({"Board": self.f_board, "Rate per channel": self.f_rate, "Disk free": self.f_disk})[0]
 
+    def _system(self):
+        """The open page, if it has a viewer and settings."""
+        i = self.pages.currentIndex()
+        page = self.detach.page_parts[i] if i < len(self.detach.page_parts) else self.pages.widget(i)
+        return page if isinstance(page, System) else getattr(page, "system_shown", None)
+
     # ------------------------------------------------------------------ what the user does
     def _params(self):
         """Every input writes its setting at once."""
@@ -437,6 +492,7 @@ class AuxRecWindow(ListeningWindow):
         if self._new_log_entries():
             self.log.refresh()
         self._show_list()
+        self.view_switch.follow(self._system())
         words = {"starting": ("busy", "Connecting"), "live": ("idle", "Listening, not saving"),
                  "recording": ("active", "Recording")}
         self._show_state(*words.get(state, ("error", "Board not connected") if e.device is None else ("idle", "Not listening")))
@@ -453,7 +509,7 @@ class AuxRecWindow(ListeningWindow):
         if now - self._drawn > self.DRAWN_S:
             self._drawn = now
             self._draw(busy)
-            self.stim.update_state()
+            self.stim_page.update_state()
             if self.sensory is not None:
                 self.sensory.update_state()
             self.training.update_state()
@@ -465,7 +521,8 @@ class AuxRecWindow(ListeningWindow):
 
     def _draw(self, busy):
         name, limit = self.cfg["trigger"]["channel"], float(self.cfg["trigger"]["threshold_v"])
-        t, v = self.engine.latest(self.seconds.value()) if busy else ((), ())
+        draws = self.live and seen(self.record_page) and (self.record_page.viewer.isVisible() or getattr(self.record_page, "parts_out", 0) > 0)
+        t, v = self.engine.latest(self.seconds.value() if draws else 1.0) if busy else ((), ())
         if not len(t):
             self.trigger_state.set("idle", f"{START_IN}: not watched")
             return
@@ -473,11 +530,15 @@ class AuxRecWindow(ListeningWindow):
         high = v[-1, k] > limit
         self.trigger_state.set("active" if high else "idle", f"{START_IN}: {'high' if high else 'low'}")
         began = time.perf_counter()
-        if not seen(self.record_page) or began < self._next_signals:
+        if not draws or began < self._next_signals:
             return
         for c, (plot, line) in zip(self.shown, self.lines):
             line.setData(t, v[:, c])
-            self._fit(plot, float(v[:, c].min()), float(v[:, c].max()))
+            if (held := fixed(self.cfg, self.cfg["channels"][c])) is None:
+                self._fit(plot, float(v[:, c].min()), float(v[:, c].max()))
+            else:
+                plot.setXRange(-self.seconds.value(), 0, padding=0)
+                plot.setYRange(*held, padding=0)
         done = time.perf_counter()
         self._next_signals = done + (done - began + self.graphs.took) * (1 / self.DRAWING - 1)
 
@@ -490,6 +551,8 @@ class AuxRecWindow(ListeningWindow):
     def _show_slow(self):
         e = self.engine
         self.leader_state.set(*e.leader_state())
+        n = sum(saves(self.cfg, c) for c in self.cfg["channels"])
+        self.signals_label.setText(f"{n_channels(n)} saved at {e.rate:,.0f} Hz")
         self.f_board.setText(e.label or "–")
         self.f_rate.setText(f"{e.rate:,.0f} Hz")
         self._show_room(bool(self.cfg["save_folder"]))

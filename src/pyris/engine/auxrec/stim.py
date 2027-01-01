@@ -68,6 +68,7 @@ class AuxStim(StimControl):
         self.follows_s = follows_s  # low for longer: the recording is over
         self.board = None
         self.sound = None  # the sound card
+        self.hand_until = 0.0  # time.monotonic() at which the train that was given by hand is over
         self.limits: BoardLimits | None = None  # of the board of the pulses, once it was asked
         self.run: Run | None = None
         self.runs: list[Run] = []  # until their files are written
@@ -311,6 +312,8 @@ class AuxStim(StimControl):
         with self._lock:
             if not self.e.listening:
                 raise RuntimeError("Listen first: the pulses follow the start trigger, which is not watched now.")
+            if self.hand_until > time.monotonic():
+                raise RuntimeError("A train that was given by hand still runs.")
             if self.high is not False:
                 raise RuntimeError("The start trigger is not low. Arm between two recordings.")
             self.ask_board(key)
@@ -405,7 +408,7 @@ class AuxStim(StimControl):
     def _in_words(self, key) -> str:
         m, own = self.modules[key], key not in MODULES
         starts = trigger_words(self.trigger(key))
-        return (f"{m.name}: " if own else "") + m.words(self.settings(key)) + (f"; {starts}" if starts else "")
+        return "; ".join(x for x in ((f"{m.name}: " if own else "") + m.words(self.settings(key)), starts, self.light(key)) if x)
 
     def abort(self) -> None:
         """No more pulses, at once: all lines low, nothing armed. The recording goes on."""
@@ -413,6 +416,7 @@ class AuxStim(StimControl):
             armed, self.armed = bool(self.armed), set()
             self._watch(())
             self._loaded = ([], {}, {})
+            self.hand_until = 0.0
             if not self._boards():
                 return
             if self.run is not None and self.run.played is None:
@@ -438,6 +442,50 @@ class AuxStim(StimControl):
             except Exception:
                 board.end()
                 raise
+
+    def not_by_hand(self, key):
+        if key in self.armed:
+            return "The pulses are on: switch them off to give one train by hand."
+        if self.armed:
+            return "Not while the pulses of another device are on."
+        if self.busy():
+            return "Not while a recording runs."
+        if self.hand_until > time.monotonic():
+            return "A train runs."
+        if problems := StimControl.problems(self, key):
+            return problems[0]
+        try:
+            seconds = self._seconds(self.train(key))
+        except ValueError as error:
+            return str(error)
+        return f"By hand {LONGEST_ON_CALL_S:g} s at most, this train lasts {seconds:.0f} s." if seconds > LONGEST_ON_CALL_S else ""
+
+    def _seconds(self, plays) -> float:
+        return max(int(p.off.max()) for p in plays) / self.rate()
+
+    def by_hand(self, key):
+        """One train now. It is in no file but as a trace: when a recording begins meanwhile, it ends."""
+        with self._lock:
+            if why := self.not_by_hand(key):
+                raise RuntimeError(why)
+            plays = [p for p in self.train(key) if p.line]
+            board = self._connect(next(name for name, kind in self._KINDS.items() if kind == self.modules[key].board))
+            try:
+                board.load([], on_call={TEST: plays})
+                board.fire(TEST)
+            except Exception:
+                board.end()
+                raise
+            self.hand_until = time.monotonic() + self._seconds(plays)
+            self.trains_given[key] = self.times_given(key) + 1
+            self.e._msg(f"{self.modules[key].name}: one train, given by hand.")
+
+    def _end_hand(self) -> None:
+        """A recording has only the pulses that its file tells of."""
+        if self.hand_until > time.monotonic():
+            self.hand_until = 0.0
+            self._end()
+            self.e._msg("The train that was given by hand was stopped, because a recording began.", "WARN")
 
     def end_test(self) -> None:
         with self._lock:
@@ -583,6 +631,7 @@ class AuxStim(StimControl):
             return False
         run.free.update(dict.fromkeys(parts, now + max(int(p.off[-1]) for p in plays) + 1))
         run.fired[key].append((now, seconds))
+        self.trains_given[key] = self.times_given(key) + 1
         self.e.outside.given(self.modules[key].name, now / self.rate())
         self.delays_ms[key].append(1000 * (self.e.link.since(sample) if self._source(t) == LINK else now / self.rate() - seconds))
         if len(run.fired[key]) == int(t["most"]):
@@ -620,7 +669,10 @@ class AuxStim(StimControl):
                 seen[-1][1] = at
 
     def _begin(self, rise, late, whole):
+        self._end_hand()
         plays, on_call, settings = ([], {}, {}) if late else self._loaded
+        for key in {p.module for p in plays}:
+            self.trains_given[key] = self.times_given(key) + 1
         self.run = Run(rise, plays, on_call, settings)
         self.run.scripts = {k: t["script"] for k in on_call if (t := self.trigger(k))["starts"] == SCRIPT}
         self.runs.append(self.run)

@@ -1,7 +1,7 @@
 """The window of a two-photon setup, laid out like the one of the widefield setups (base_window.py).
 
 Acquire has two views. Viewer: light, next recording and place on the left, then the images with their colour scales, and the traces below; the stage with its
-saved locations opens on the right. Settings: what is chosen before an experiment, in one list (system_settings.py). Then data viewer, stimulation, Optics,
+saved locations opens on the right. Settings: what is chosen before an experiment, in one list (../system.py). Then data viewer, stimulation, Optics,
 Laser power, Recordings, Devices and Program settings.
 """
 
@@ -33,12 +33,12 @@ from ..detach import mark, seen
 from ..image_panel import ImagePanel, RoiThumbnail, view_flip
 from ..later import Later
 from ..live_view import NoView, RegisterTick
-from ..pages import Views
 from ..playback_page import PlaybackPage
 from ..quests.place import Finished, QuestsPlace
 from ..sensory_page import SensoryPage
 from ..session_page import SessionPage, details_on
 from ..settings_page import LiveFields, SettingsPage
+from ..system import System, SystemSettings, ViewSwitch, group
 from ..triggers import share
 from .acquisition_panel import AcquisitionPanel
 from .devices_page import DevicesPage
@@ -59,7 +59,6 @@ from .roi_bar import LiveTraces, RoiBar
 from .settings import sections
 from .stage_panel import StagePanel
 from .stage_values import StageValuesPart
-from .system_settings import SystemSettings, group
 from .tour_panel import TourPanel
 
 HERE = {"Averaging": "averaging", "Z series": "zseries", "Image view": "display"}  # sections of settings.py that stand on the settings of this system
@@ -175,15 +174,9 @@ class TwoPhotonWindow(BaseWindow):
         self._slow_t = self._trace_t = 0.0
 
         # ---- the two views of the first page
-        self.viewer, self.system = QtWidgets.QWidget(), SystemSettings()
-        self.views = Views()
-        self.views.addWidget(self.viewer)
-        self.views.addWidget(self.system)
-        page = QtWidgets.QWidget()
-        outer = QtWidgets.QVBoxLayout(page)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.addWidget(self.views)
-        self.pages.addWidget(page)
+        self.viewer, self.system = QtWidgets.QWidget(), SystemSettings("two-photon system")
+        self.first = System(self.viewer, self.system)
+        self.pages.addWidget(self.first)
         outer = QtWidgets.QVBoxLayout(self.viewer)
         outer.setContentsMargins(0, 0, 0, 0)
         columns = Borders(SIDE, "columns")
@@ -428,33 +421,19 @@ class TwoPhotonWindow(BaseWindow):
     # ------------------------------------------------------------------ the two views of the first page
     def _build_view_switch(self) -> None:
         """Above the first page: Viewer or Settings."""
-        self.view_switch = QtWidgets.QWidget()
-        row = QtWidgets.QHBoxLayout(self.view_switch)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(0)
-        group_, self.view_btns = QtWidgets.QButtonGroup(self), {}
-        for name, view, tip in (("Viewer", self.viewer, "The running experiment: light, images, traces"),
-                                ("Settings", self.system, "What is chosen before an experiment")):
-            b = self.view_btns[name] = QtWidgets.QPushButton(name)
-            b.setCheckable(True)
-            b.setToolTip(tip)
-            group_.addButton(b)
-            b.toggled.connect(lambda on, b=b, view=view: self._view_chosen(b, view, on))
-            set_kind(b, "quiet")
-            row.addWidget(b)
-        self.view_btns["Viewer"].setChecked(True)
+        self.view_switch = ViewSwitch(self)
+        self.view_switch.follow(self.first)
+        self.view_btns = self.view_switch.buttons
+        self.first.changed.connect(self._view_changed)
         self.show_row.addWidget(self.view_switch)
 
-    def _view_chosen(self, button, view, on: bool) -> None:
-        set_kind(button, "" if on else "quiet")  # only the chosen one has a frame
-        if on:
-            self.views.setCurrentWidget(view)
-            self._section_opened(self.system.section if view is self.system and self.system.names else "")
+    def _view_changed(self) -> None:
+        self._section_opened(self.system.section if self.first.view == "Settings" and self.system.names else "")
 
     def show_settings(self, section: str) -> None:
         """Opens this section of the settings of the two-photon system."""
         self.show_page("Acquire")
-        self.view_btns["Settings"].setChecked(True)
+        self.first.show_view("Settings")
         self.system.show_section(section)
 
     def show_page(self, page: str) -> None:
@@ -692,7 +671,7 @@ class TwoPhotonWindow(BaseWindow):
         p = next((x for x in self.panels if not x.isHidden()), self.panels[0]) if on else self._roi_panel
         if on:
             self._roi_panel = p
-            self.view_btns["Viewer"].setChecked(True)
+            self.first.show_view("Viewer")
             self.region_bar.show()
             self.rois.draw(None)
             p.start_roi_drawing(self._scan.shown if self._scan and self.cfg["acquisition"]["roi"] else None)
@@ -976,7 +955,7 @@ class TwoPhotonWindow(BaseWindow):
     def page_opened(self, i):
         self.view_switch.setVisible(self.PAGES[i] == "Acquire")
         if self.PAGES[i] == "Acquire":
-            self._section_opened(self.system.section if self.view_btns["Settings"].isChecked() else "")
+            self._view_changed()
         elif self.PAGES[i] == "Devices":
             self.devices.update_status()
             self.devices.log.refresh()

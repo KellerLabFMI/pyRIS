@@ -6,7 +6,7 @@ from pyris import rigs
 from pyris.engine import config, streams
 from pyris.engine.config import load_config
 
-SETUPS = {"rig1-wf-2c": "rig1-wf-2c-aux", "rig2-wf-1c": "rig2-wf-1c-aux"}
+SETUPS = {"rig1-wf-2c": "rig1-wf-2c-aux", "rig2-wf-1c": "rig2-wf-1c-aux", "rig4-2p": "rig4-2p-aux"}
 
 
 @pytest.mark.parametrize("main, aux", SETUPS.items())
@@ -37,7 +37,7 @@ def test_a_camera_in_the_folder_of_a_setup_is_offered_only_there():
 
     def offered(name, **more):
         return list(streams.offered("behaviour", {**load_config(known[name].path), **more}))
-    assert offered("rig4-2p") == ["behaviour-camera"]
+    assert offered("rig4-2p") == ["rig4-2p-aux"]
     assert offered("rig1-wf-2c") == ["rig1-wf-2c-aux"]
     assert set(offered("rig1-wf-2c", behaviour={"rig1-wf-2c-aux": None})) == {"rig1-wf-2c-aux", "behaviour-camera"}  # taken out: another can be chosen
     assert set(streams.offered("vr", load_config(known["rig4-2p"].path))) == set(streams.choices("vr"))

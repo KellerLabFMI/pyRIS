@@ -31,8 +31,8 @@ from . import config
 from .config import private_folder, read_yaml
 
 # module: (its page in the windows, its name on the screen)
-DEVICES = {"imaging": ("Acquire", "Imaging"), "ephys": ("Ephys", "Electrophysiology"), "stim": ("Stim", "Stimulation"), "vr": ("VR", "VR controller"),
-           "behaviour": ("Behaviour", "Behaviour"), "training": ("Training", "Training"), "auxrec": ("Record", "Auxiliary recorder")}
+DEVICES = {"imaging": ("Acquire", "Imaging"), "ephys": ("Ephys", "Electrophysiology"), "auxrec": ("Record", "Auxiliary recorder"), "vr": ("VR", "VR controller"),
+           "stim": ("Stim", "Stimulation"), "behaviour": ("Behaviour", "Behaviour"), "training": ("Training", "Training")}
 EVERYWHERE = ("Playback", "Recordings", "Channels", "Devices", "Settings")  # pages
 MAIN = 0  # its number
 

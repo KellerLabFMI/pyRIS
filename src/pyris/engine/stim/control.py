@@ -26,6 +26,7 @@ from .modules import MODULES
 from .own import PREFIX, check_module, own_modules
 from .places import AUX, Places, valid
 from .precision import STIMULATOR, Need, Precision
+from .settings import DEVICE
 
 EVENTS_ELSEWHERE = "Triggers are found by the auxiliary recorder: put the line on {there}."
 SOUND_ELSEWHERE = "Sound comes from a card of its own: put the line on {there}."
@@ -53,7 +54,8 @@ def place_of(cfg: dict, key: str) -> str | int:
 
 
 @commands(but=("keys", "chosen", "uses", "place", "is_here", "lines", "settings", "rate", "places", "where", "cannot", "own_page", "line_problem", "problems", "edges",
-               "state", "plays", "busy", "own_refused", "precision", "look_around", "connected", "added", "trigger", "waits", "one", "traces", "only_recording", "shapes"), name="stim")
+               "state", "plays", "busy", "own_refused", "precision", "look_around", "connected", "added", "trigger", "waits", "one", "traces", "only_recording", "shapes",
+               "device", "light", "times_given", "train", "not_by_hand"), name="stim")
 class StimControl:
     here = "imaging"
     finds_triggers = False  # True: this program sees the traces, so its modules can wait for a trigger
@@ -62,6 +64,7 @@ class StimControl:
         self.e = engine
         self.cfg = engine.cfg
         self.armed: set[str] = set()
+        self.trains_given: dict[str, int] = {}  # module -> how often
         self._places: Places | None = None  # read when somebody asks
         self._find_modules()
 
@@ -115,6 +118,44 @@ class StimControl:
 
     def settings(self, key: str) -> dict:
         return {**self.modules[key].defaults(), **(self.cfg["stim"].get(key) or {}), **self.connected(key)}
+
+    def device(self, key: str) -> dict:
+        """What was entered about the device of this module: DEVICE in settings.py. A channel with the name of the module is taken for its own."""
+        known = {**DEVICE, **((self.cfg["stim"].get("devices") or {}).get(key) or {})}
+        if not known["channel"]:
+            name = self.modules[key].name.lower()
+            known["channel"] = next((c["name"] for c in self.cfg.get("channels") or () if c["name"].lower() == name), "")
+        return known
+
+    def set_device(self, key: str, **values) -> None:
+        self._free(key)
+        devices = self.cfg["stim"].get("devices") or {}
+        self.cfg["stim"]["devices"] = {**devices, key: {**(devices.get(key) or {}), **{k: values[k] for k in values if k in DEVICE}}}
+
+    def light(self, key: str) -> str:
+        """Its light in words, empty: not known."""
+        d = self.device(key)
+        return ", ".join(x for x in (str(d["light"]).strip(), f"{float(d['mw']):g} mW" if float(d["mw"]) else "") if x)
+
+    def times_given(self, key: str) -> int:
+        """How often its pulses began since the program was started, in recordings and by hand."""
+        return self.trains_given.get(key, 0)
+
+    def train(self, key: str) -> list[Play]:
+        """What is given by hand: one train, without the pause before it. ValueError: why there is none."""
+        module, lines = self.modules[key], self.lines(key)
+        s = module.one_train(self.settings(key))
+        if problems := module.problems(s, lines, self.rate()):
+            raise ValueError(" ".join(problems))
+        edges, forms = module.edges(s, self.rate()), module.forms(s, self.rate())
+        return [Play(key, signal, lines.get(signal, ""), on, off, forms.get(signal, ())) for signal, (on, off) in edges.items()]
+
+    def not_by_hand(self, key: str) -> str:
+        """Why no train can be given by hand now, or an empty text."""
+        return f"Only pyRIS on {self.places().said(AUX)} gives a train by hand."
+
+    def by_hand(self, key: str) -> None:
+        raise RuntimeError(self.not_by_hand(key))
 
     def look_around(self, at_once: bool = False) -> None:
         """Asked now and then while the page is seen: what other programs say that counts for the settings here."""

@@ -101,6 +101,14 @@ class Opto(Module):
     def not_with_triggers(self, s):
         return "Trials by chance are planned for a whole recording: start them with the recording, or choose Trains." if s["when"] == TRIALS else ""
 
+    def short(self, s):
+        return f"{int(s['trials'])} trials by chance" if s["when"] == TRIALS else super().short(s)
+
+    def one_train(self, s):
+        if s["when"] == TRIALS:
+            raise ValueError("Trials by chance are planned for a whole recording. Choose Trains to give one by hand.")
+        return super().one_train(s)
+
     def needs(self, s, lines):
         if s["when"] != TRIALS:
             return self._trains

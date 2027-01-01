@@ -36,7 +36,7 @@ class BehaviourPage(AuxRecPage):
             closed[name] = host.why_not(known[name], simulate)
             if not closed[name]:
                 try:
-                    cfgs[name] = host.own_settings(known[name], simulate, win.cfg.get("_profile", ""))
+                    cfgs[name] = host.with_folder(host.own_settings(known[name], simulate, win.cfg.get("_profile", "")), win.cfg)
                 except (ValueError, OSError) as error:
                     closed[name] = str(error)
                     win._problem(f"{self.WORDS} {name}: {error}")
@@ -66,3 +66,9 @@ class BehaviourPage(AuxRecPage):
 
     def content(self):
         return self.together or self.guest
+
+    @property
+    def system_shown(self):
+        """The camera that is seen has a viewer and settings; all of them beside each other have none."""
+        shown = self.together.shown if self.together else self.guest
+        return shown.record_page if shown is not None and shown.split else None

@@ -31,9 +31,17 @@ AXIS, LINE = 36, 18  # height of the time axis of the plot, and of one line in i
 INFO = "Add module: the list has every module that this setup can have, and Make my own for an output with a function generator.\n" \
        "Press a name to look at a module. Lit: this experiment uses it. Leave out keeps it in the list, the cross takes it off; its settings stay in both cases.\n" \
        "Several modules can be used together, each with a start of its own."
+LONGER = {"opto": "Optogenetics", "tms": "rTMS", "ttis": "Temporal interference"}  # on the auxiliary computer
+ELSEWHERE = "The pulses are switched on in the viewer"
+ELSEWHERE_INFO = "Which devices this list has is chosen on the page Devices.\nPress a name to look at its settings."
 SENSORY_INFO = "Sound is always in the list. Add module, Make my own is for an output with a function generator, such as a masking light.\n" \
                "Press a name to look at a module. Lit: this experiment uses it. The cross takes a module of your own off the list; its settings stay.\n" \
                "The modules of the page Stimulation can be used together with these, and their pulses are drawn here too."
+
+
+def title(module) -> str:
+    """What the auxiliary computer calls it."""
+    return LONGER.get(module.key, module.name)
 
 
 class ModuleView(QtWidgets.QWidget):
@@ -49,7 +57,7 @@ class ModuleView(QtWidgets.QWidget):
         lay.setSpacing(SIZE["gap"])
 
         # ---- what it gives, or where it is controlled
-        panel = theme.Panel(m.name)
+        panel = self.panel = theme.Panel(m.name)
         lay.addWidget(panel, 3)
         self.elsewhere = theme.Status()
         panel.body.addWidget(self.elsewhere)
@@ -264,6 +272,7 @@ class _Shown(QtWidgets.QWidget):
 class StimPage(QtWidgets.QWidget):
     """Its contents are made when it is opened for the first time: most windows have this page, and it would make each of them open later."""
     parts_made = QtCore.Signal()
+    chosen_elsewhere = False  # True: what is in the list, and what is on, is decided elsewhere (stim_system.py); here are only the settings
     has_all_own = False  # True: also the modules that a user has made as sensory stimuli, because the other page has those of another board
 
     def __init__(self, engine, views: dict | None = None, panels=(), stim=None, sensory: bool = False, beside: dict | None = None):
@@ -319,9 +328,9 @@ class StimPage(QtWidgets.QWidget):
         if self.made:
             return
         self.made = True
-        self.list_panel = theme.Panel("Modules")
-        self.about = theme.label("Lit modules are used in this experiment", wrap=True)
-        self.list_panel.body.addLayout(theme.side_by_side((self.about, 1), (theme.info_sign(SENSORY_INFO if self.sensory else INFO), 0)))
+        self.list_panel = theme.Panel("Devices" if self.chosen_elsewhere else "Modules")
+        self.about = theme.label("Lit modules are used in this experiment" if not self.chosen_elsewhere else ELSEWHERE, wrap=True)
+        self.list_panel.body.addLayout(theme.side_by_side((self.about, 1), (theme.info_sign(SENSORY_INFO if self.sensory else ELSEWHERE_INFO if self.chosen_elsewhere else INFO), 0)))
         grid = self.grid = QtWidgets.QGridLayout()
         grid.setVerticalSpacing(4)
         self._list_modules()
@@ -336,6 +345,7 @@ class StimPage(QtWidgets.QWidget):
         self.no_new = theme.label("", wrap=True)
         self.list_panel.body.addWidget(self.add_btn)
         self.list_panel.body.addWidget(self.no_new)
+        self.add_btn.setVisible(not self.chosen_elsewhere)
         self.list_panel.body.addStretch(1)
         self.columns.add(self.list_panel, 300, at=0)
 
@@ -346,6 +356,7 @@ class StimPage(QtWidgets.QWidget):
         self.views: dict[str, ModuleView] = {}  # made when they are shown for the first time
         self.common = _Shown()
         self.generator = GeneratorView(self.stim)  # of all modules that were made here
+        self.generator.arm.with_buttons = not self.chosen_elsewhere
         self.generator.changed.connect(self.refresh)
         self.generator.removed.connect(lambda _: self._modules_changed())
         self.common.add(self.generator)
@@ -384,6 +395,9 @@ class StimPage(QtWidgets.QWidget):
             return self.generator
         if key not in self.views:
             v = self.views[key] = ModuleView(self.stim, key)
+            v.arm.with_buttons = not self.chosen_elsewhere
+            if self.chosen_elsewhere:
+                v.panel.findChild(QtWidgets.QLabel).setText(title(v.module))
             v.changed.connect(self.refresh)
             self.common.add(v)
             v.refresh()
@@ -409,7 +423,7 @@ class StimPage(QtWidgets.QWidget):
             off = self.off_btns[key] = theme.icon_button("x", f"Take {self.stim.modules[key].name} off the list. Its settings and lines stay", lambda k=key: self._take_off(k), own=False)
             self.grid.addWidget(use, 3 * r, 1)
             self.grid.addWidget(off, 3 * r, 2)
-            if self._fixed(key):
+            if self._fixed(key) or self.chosen_elsewhere:
                 off.hide()
             self.grid.addWidget(self.states[key], 3 * r + 1, 0, 1, 3)
             self.grid.setRowMinimumHeight(3 * r + 2, SIZE["gap"])
@@ -516,13 +530,13 @@ class StimPage(QtWidgets.QWidget):
         """Lit: used. The arrow points to the module that is shown."""
         s = self.stim
         for key, b in self.buttons.items():
-            name, used, use = s.modules[key].name, s.uses(key), self.use_btns[key]
-            set_kind(b, "primary" if used else "")
+            name, used, use = title(s.modules[key]) if self.chosen_elsewhere else s.modules[key].name, s.uses(key), self.use_btns[key]
+            set_kind(b, "primary" if (key == self.shown if self.chosen_elsewhere else used) else "")
             b.setText(f"{name}  \u203a" if key == self.shown else name)
             b.setToolTip(f"Show {name}. This does not change whether the experiment uses it")
             use.setText("Leave out" if used else "Use")
             use.setToolTip(f"Leave {name} out of this experiment" if used else f"Use {name} in this experiment")
-            use.setVisible(s.is_here(key))
+            use.setVisible(s.is_here(key) and not self.chosen_elsewhere)
             use.setEnabled(not s.busy())
             self.off_btns[key].setEnabled(not s.busy())
 

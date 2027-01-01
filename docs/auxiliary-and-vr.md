@@ -15,6 +15,27 @@ It is a page beside *Imaging* and *Electrophysiology*, and can be opened only on
 
 ![Auxiliary recorder](screenshots/auxrec_record.png)
 
+### The pages of the auxiliary computer
+
+Each entry of the list at the left is one system. *Viewer*, at the top right, has what you need while an animal is in the setup, and *Settings* what you choose before.
+A system that the setup does not have is not in the list.
+
+| Page | Viewer | Settings |
+|---|---|---|
+| **Auxiliary recorder** | the signals, the start trigger, the last recordings | save folder, times before and after, what is drawn and with which limits |
+| **Sensory stimuli** | [what the mouse sees and what comes from the ball](#the-page-sensory-stimuli-on-the-auxiliary-computer), perturbations, air puff and reward by hand | stimulus, screen, ball, air puff, reward, sound |
+| **Stimulation** | [pulses on and off, one train by hand](stimulation.md#on-the-auxiliary-computer) | the pulses, lines and triggers of each device |
+| **Behaviour** | [the image of each camera and what is tracked](behaviour-camera.md#beside-other-recordings) | recording and tracking |
+| **Data viewer** | [any finished recording](window.md#data-viewer-for-any-folder) | instead of settings: the [backup](files.md#backup) of all computers of the setup |
+
+- **What a setup has** is ticked on the page *Devices*: the stimulation devices and the behaviour cameras, with what is known about each. The stimulation devices are kept in your profile, the cameras for this computer.
+- **Live traces** can be switched off on the page of the recorder, if the computer is slow. What is recorded stays the same.
+- *Training*, *Quests* and *Optics* are switched on or off for each machine in *Settings, Pages*.
+
+![Stimulation devices of the setup on the page Devices](screenshots/aux_devices.png)
+
+### How it records
+
 It is always a **listener**: it waits for the **main** program, the one that starts the recordings, and records along. That can be two-photon or widefield
 imaging, an EEG or an ephys recorder, on the same computer or on another one.
 
@@ -26,7 +47,6 @@ imaging, an EEG or an ephys recorder, on the same computer or on another one.
 - **Stack ID:** the one of the main program, read from the
   [shared folder of the Main](setups-and-devices.md#main-and-aux-on-several-computers) (its form: [Files](files.md#for-an-auxiliary-program)). If there is no new number, the recording is kept as `aux_<date>_<time>`, with a message that
   stays until it is acknowledged.
-- **Recordings page:** its recordings, and the [backup](files.md#backup) of all computers of the setup, which can be started here too.
 - **Channels** are in the table of the Channels page, tab *Inputs*. They count as soon as you press Apply, without a restart; listening is interrupted for
   a moment. During a recording only *Show* can be changed.
   - The pencil at the right end of input, values, key and description, seen while the mouse is on that cell, opens a field to type in. An input that the connected board does not have, with the
@@ -34,7 +54,7 @@ imaging, an EEG or an ephys recorder, on the same computer or on another one.
   - *Device* is the board of the inputs, set in Settings, *Board*. The recorder reads the inputs of one board.
   - *Values* are the limits and steps of the signal, for example `[0 5]` or `[-10:0.1:10]`.
   - Ticking *Save* also ticks *Show*; you can take *Show* off again.
-  - *Show*: the channel is drawn on the Record page. *Save*: it is in the `.lvd` and `.ach` files. A channel that is shown but not saved
+  - *Show*: the channel is drawn on the page *Auxiliary recorder*. *Save*: it is in the `.lvd` and `.ach` files. A channel that is shown but not saved
     says so above its trace, and the `.ach` file names the channels that were left out (`pyris.channels_not_saved`).
   - *Name*: choose one of the lab's known signals (`keller-lab-setups/devices/signal-*.yaml`), which also fills in values, key and description, or type a
     new name. A new name stays in your list.
@@ -55,9 +75,21 @@ imaging, an EEG or an ephys recorder, on the same computer or on another one.
 - **Triggers:** every trace, and what the other programs record (ROIs, electrophysiology, behaviour camera and so on), can start a stimulation, an air puff, water or an event of your own, also from another
   computer: see [Triggers](triggers.md).
 
+## The page Sensory stimuli on the auxiliary computer
+
+Everything that the mouse sees, hears and feels. The virtual reality and the VR controller are opened together when you open the page for the first time.
+
+![Sensory stimuli](screenshots/aux_vr.png)
+
+- **Feedback** shows the chosen stimulus, and what the mouse runs moves it. *Playback* shows the visual flow of an earlier recording again, from the trigger of the next recording on. *Stop, grey screen* ends both.
+- **Perturbations** are switched on and off with one button. Below it you see how many were given.
+- **Air puff** and **Reward** are given once by hand here. When they come by themselves is chosen in *Settings*. A reward is shown once its valve has a line.
+- **What the mouse sees**, and below it running, visual flow, rotation and perturbations of the last 10 s.
+- **Recordings come first:** nothing is opened while something is recorded; it follows when the recording has ended.
+
 ## The view VR controller
 
-The virtual reality and the VR controller, which are described below, are also in the auxiliary recorder and the imaging programs: on the page *Sensory stimuli*, directly below
+The virtual reality and the VR controller, which are described below, are also in the imaging programs, for setups that have them on that computer: on the page *Sensory stimuli*, directly above
 *Stimulation*, as the view *VR controller*. The other views have [sound and the air puff](stimulation.md#the-page-sensory-stimuli). It can be opened on the computer that has the projector or displays, or the board of the controller.
 
 - **Screen of the mouse** is the list at the top: *Dome: projector and mirror* (rig4-2p-aux) or *Two flat displays in a V*, setups A to D (rig1-wf-1c-4x). A change

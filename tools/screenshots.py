@@ -1210,6 +1210,7 @@ def auxrec(shots: Path) -> None:
     from pyris.engine.config import load_config
     from pyris.gui.auxrec.window import AuxRecWindow
     cfg = load_config(ROOT / "rigs" / "rig4-2p-aux" / "rig.yaml")
+    cfg["rig"]["training"] = True  # rig 4 itself does not show this page
     # not "aux": Windows reserves that name
     cfg.update(_simulate=True, save_folder=str(WORK / "auxrec"), test_stack_id_folder=str(WORK / "aux_ids"))
     cfg["simulation"].update(first_s=2, high_s=5, period_s=8)
@@ -1226,6 +1227,15 @@ def auxrec(shots: Path) -> None:
         w.show_page("Channels")
         pump(0.5)
         w.grab().save(str(shots / "auxrec_channels.png"))
+        w.show_page("Behaviour")
+        pump(3)
+        w.grab().save(str(shots / "aux_cameras.png"))
+        w.show_page("VR")
+        until(lambda: w.vr.display is not None and w.vr.ball is not None and w.vr.ball.rec_btn.isEnabled() and w.vr.display.rec_btn.isEnabled() and w.vr.feedback_btn.isEnabled(), "the virtual reality", 60)
+        w.vr.feedback_btn.click()
+        pump(6)
+        w.grab().save(str(shots / "aux_vr.png"))
+        w.vr.stop_btn.click()
         _training(w, shots)
     finally:
         w._may_close = True
@@ -1625,9 +1635,14 @@ def stim(shots: Path) -> None:
         s.change("tms", start_delay_s=4.0, pulses_per_burst=3, inter_hz=5.0, train_on_s=2.0, train_off_s=1.0, trains=2)
         s.arm("ect")
         s.arm("tms")
+        s.set_device("tms", channel="")
         w.show_page("Stim")
-        w.stim.select("tms")
+        w.stim_page.select("tms")
         pump(6)  # the top bar has its first numbers after a few seconds
+        w.grab().save(str(shots / "stim_viewer.png"))
+        w.stim_page.show_view("Settings")
+        w.stim.select("tms")
+        pump(1)
         w.grab().save(str(shots / "stim.png"))
         from pyris.gui.stim_timing import Requirements
         box = Requirements(s, "tms", 10.0, True, w)
@@ -1635,6 +1650,12 @@ def stim(shots: Path) -> None:
         pump(0.5)
         box.grab().save(str(shots / "stim_timing.png"))
         box.close()
+        w.show_page("Devices")
+        pump(1)
+        w.added_pages["Devices"].page.choices["stimulation"].select("opto")
+        pump(0.5)
+        w.grab().save(str(shots / "aux_devices.png"))
+        w.show_page("Stim")
         for key in ("ect", "tms"):
             s.take_off(key)
         s.add("opto")
@@ -1659,7 +1680,8 @@ def stim(shots: Path) -> None:
         s.change("sound", volts="0.17, 0.45, 0.23, 0.18", level_db=70.0, repeats=3, shuffle=1)  # the level is an example
         s.use("sound", True)
         s.arm("sound")
-        w.sensory.show_view(1)
+        w.sensory.show_view("Settings")
+        w.sensory.settings_list.show_section("Sound")
         w.show_page("VR")
         w.sensory.sound.select("sound")
         w.sensory.sound.refresh()
@@ -1733,7 +1755,7 @@ def _imaging_of_main():
 
 
 def triggers(shots: Path) -> None:
-    """The Stim page with TMS that waits for a lick, the list of modules to add, the window for a script, and the behaviour events. The lines are examples."""
+    """The Stim page with TMS that waits for a lick, the window for a script, and the behaviour events. The lines are examples."""
     from pyris.engine.behaviour.engine import BehaviourEngine
     from pyris.engine.triggers.live import hub
     from pyris.engine.auxrec.engine import AuxRecEngine
@@ -1747,6 +1769,8 @@ def triggers(shots: Path) -> None:
     polls.timeout.connect(main.poll)
     polls.start()
     cfg.update(_simulate=True, _path=str(WORK / "rig4-2p-aux" / "rig.yaml"), save_folder=str(WORK / "triggers"), test_stack_id_folder=str(WORK / "triggers_ids"))
+    cfg["rig"]["training"] = True  # rig 4 itself does not show this page
+    cfg["behaviour"] = {}  # the camera of this picture is the one above
     cfg["traces"]["from"] = f"127.0.0.1:{giver.port}"
     cfg["channels"].append({"name": "Lick", "input": "ai15", "values": "[0 5]", "key": "[off, on]", "description": "Lick detector at the spout"})
     cfg["simulation"].update(first_s=75, high_s=60)
@@ -1770,17 +1794,10 @@ def triggers(shots: Path) -> None:
         s.set_trigger("tms", starts="trace", channel="Lick", level_v=2.0, gap_s=10.0, after_s=30.0, most=20)
         s.arm("tms")
         w.show_page("Stim")
+        w.stim_page.show_view("Settings")
         w.stim.select("tms")
         pump(6)
         w.grab().save(str(shots / "stim_trigger.png"))
-        w.stim._fill_menu()
-        w.stim.add_menu.popup(w.stim.add_btn.mapToGlobal(w.stim.add_btn.rect().bottomLeft()))
-        pump(0.5)
-        page = w.grab()  # the list is a window of its own: drawn where it opens
-        with QtGui.QPainter(page) as paint:
-            paint.drawPixmap(w.stim.add_btn.mapTo(w, w.stim.add_btn.rect().bottomLeft()), w.stim.add_menu.grab())
-        page.save(str(shots / "stim_add_module.png"))
-        w.stim.add_menu.close()
         w.show_page("Settings")
         w.settings.nav.setCurrentRow(next(i for i in range(w.settings.nav.count()) if w.settings.nav.item(i).text() == "Triggers"))
         pump(0.5)

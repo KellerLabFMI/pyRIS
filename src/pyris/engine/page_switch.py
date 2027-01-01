@@ -1,5 +1,5 @@
-"""Whether this machine of a setup shows the pages Quests and Optics, which can be on several machines. It is a choice for the machine and not for a user: it is
-kept beside its rig file, on this computer only, and not in the user profiles. `rig: {quests: false, optics: false}` in the rig file is the same for all
+"""Whether this machine of a setup shows the pages Quests and Optics, which can be on several machines, and Training, which not every lab uses. It is a choice for the machine and not for a user: it is
+kept beside its rig file, on this computer only, and not in the user profiles. `rig: {training: false, quests: false, optics: false}` in the rig file is the same for all
 computers."""
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from .config import DEFAULT_CONFIG_PATH, read_yaml
 from .savefile import write_text
 
 
-PAGES = ("Quests", "Optics")
+PAGES = ("Training", "Quests", "Optics")
 
 
 def _file(cfg: dict) -> Path:

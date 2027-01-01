@@ -8,7 +8,7 @@ from __future__ import annotations
 
 OF_ONE = ("place", "where", "is_here", "own_page", "lines", "settings", "cannot", "line_problem", "uses", "use", "change", "set_lines", "problems", "edges", "state",
           "arm", "disarm", "edit", "remove", "precision", "set_step", "ask_board", "connected", "add", "take_off", "trigger", "waits", "set_trigger", "one",
-          "only_recording", "shapes")  # methods whose first argument is the module
+          "only_recording", "shapes", "device", "set_device", "light", "times_given", "train", "by_hand", "not_by_hand")  # methods whose first argument is the module
 
 
 class JoinedStim:

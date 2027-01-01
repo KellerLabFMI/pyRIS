@@ -71,6 +71,17 @@ class OwnModule(Module):
         first, *rest = self.steps(s) or [STEP]
         return {"steps": [{**first, "start_delay_s": 0.0}, *rest]} if first["start_delay_s"] == STEP["start_delay_s"] else {}
 
+    def one_train(self, s):
+        first, *rest = self.steps(s) or [STEP]
+        return {**s, "steps": [{**first, "start_delay_s": 0.0}, *rest]}
+
+    def short(self, s):
+        steps = self.steps(s)
+        if len(steps) != 1:
+            return f"{len(steps)} steps"
+        t = self.step_timing(steps[0])
+        return f"{t.inter_hz:g} Hz, {t.pulse_ms:g} ms, {t.train_on_s:g} s"
+
     def steps(self, s: dict) -> list[dict]:
         return [{**STEP, **step} for step in s["steps"]]
 

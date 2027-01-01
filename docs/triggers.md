@@ -94,7 +94,7 @@ The script runs in a process of its own. An error, or an answer that takes more 
 
 - The board times how long the line is open. *Stop all events* closes all of them; the recording goes on.
 - A line belongs to one part of the program. While events are armed, the training cannot use the same line, and the other way round.
-- The air puff is also on the page *Sensory stimuli*, view [*Air puff*](stimulation.md#air-puff): the same one, with the same settings.
+- The air puff is also on the page *Sensory stimuli*, [*Air puff*](stimulation.md#air-puff): the same one, with the same settings. On the auxiliary computer the rewards are there too.
 - Rewards that depend on trials and on what the mouse does are in the view *Training with licks*.
 
 ## How late

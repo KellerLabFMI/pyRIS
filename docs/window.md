@@ -200,7 +200,8 @@ Each channel has a tick at the top right, such as "Record ch525" (two-photon: in
   the time.
 - **Copy button** beside every stack ID (top bar, overview of several setups, lists of recordings, open recording in the data viewer): copies the
   number alone, for your notes. For a recording in several files the top bar copies all of them, "350012, 350013".
-- **Recordings page:** today's recordings with their status, and below them *Primary backup* and *Check backup* with their log: the [backup](files.md#backup) by Calliopy or by pyRIS.
+- **Recordings page:** today's recordings with their status, and below them *Primary backup* and *Check backup* with their log: the [backup](files.md#backup) by Calliopy or by pyRIS. On the auxiliary computer
+  the last recordings are on the page of the recorder, and the backup is beside the data viewer (*Viewer*, *Backup*).
 - **Data viewer:** plays a finished recording and plots the mean of the ROIs you draw (rectangle, circle, polygon). *Images*, "ΔF/F" shows
   every pixel divided by its median over the recording (baseline 1). Settings, Display can open it whenever a recording has ended (off by
   default). Everything else that was recorded with the same stack ID is shown in line with the images: EEG, LFP, patch clamp, the traces of fibers and of

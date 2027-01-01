@@ -10,7 +10,7 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
 
-from labstyle import SIZE, icon
+from labstyle import SIZE, icon, set_kind
 
 from .. import rigs
 from ..drivers import NONE, catalogue, is_simulated, title
@@ -25,16 +25,19 @@ from .in_out import InOut
 from .later import Later
 from .log_panel import LogPanel
 from .page_list import MODULES, module_of
+from .pages import Views
 from .recording_list import RecordingsPanel
+from .system import System
 
 ICONS = {"Acquire": "camera", "Ephys": "ephys", "Stim": "lightning", "VR": "virtual-reality", "Behaviour": "mouse", "Training": "drop", "Record": "channels",
          "Playback": "film-strip", "Recordings": "clipboard", "Channels": "bnc", "Devices": "plug", "Settings": "gear",
          "Optics": "prism", "Quests": "quests"}
 
 
-def missing(own, cfg: dict) -> tuple:
-    """Of the pages that every window has, those that this one does not make itself."""
-    have = {module_of(p) for p in own}
+def missing(own, cfg: dict, here: str = "") -> tuple:
+    """Of the pages that every window has, those that this one does not make itself. here: BaseWindow.HERE. The auxiliary recorder shows its last recordings on
+    the page AuxRec, and the backup is beside the data viewer: no page Recordings."""
+    have = {module_of(p) for p in own} | ({"Recordings"} if here == "aux" else set())
     more = ("Optics", "Quests") if _microscope(cfg) else ("Quests",)
     return tuple(p for p in (*MODULES, *more) if p in ICONS and p not in have)
 
@@ -73,7 +76,7 @@ def make(window, page: str) -> QtWidgets.QWidget:
         window.elsewhere[page] = window.elsewhere.get(page) or reasons(window).get(page) or "No device for it is entered on this machine."
         return QtWidgets.QWidget()
     if page == "Playback":
-        return Later(lambda: _viewer(window))
+        return DataViewer(window) if window.HERE == "aux" else Later(lambda: _viewer(window))
     if page == "Devices":
         return Later(lambda: Devices(window))
     if page == "Optics":
@@ -122,6 +125,41 @@ def _viewer(window) -> QtWidgets.QWidget:
     view.playback.ephys.linked = window.linked
     window.closed.connect(view.close)
     return view
+
+
+class _WhenSeen(Later):
+    """A view of a page is called visible as soon as it has its place. Built only when it is on the screen."""
+
+    def setVisible(self, on: bool) -> None:
+        QtWidgets.QWidget.setVisible(self, on)
+
+    def showEvent(self, ev) -> None:
+        if not self.made:
+            self.page.show()
+        super().showEvent(ev)
+
+
+class DataViewer(System):
+    """The page Data viewer of the auxiliary computer: the viewer, which is built when it is opened, and the backup. The switch above the pages changes between them."""
+
+    NAMES = (("Viewer", "Look at a finished recording"), ("Backup", "Copy the recordings to the backup folders, and check the copies"))
+
+    def __init__(self, window):
+        self.later = _WhenSeen(lambda: _viewer(window))
+        self.built = self.later.built
+        self.rows = Borders(UP, "backup")  # the window puts the backup here
+        super().__init__(self.later, self.rows, self.NAMES)
+
+    @property
+    def page(self) -> QtWidgets.QWidget:
+        return self.later.page
+
+    def make(self) -> None:
+        """Also called by the Detacher (detach.py)."""
+        self.later.make()
+
+    def refresh(self) -> None:
+        self.later.refresh()
 
 
 class Recordings(QtWidgets.QWidget):
@@ -212,11 +250,37 @@ class Devices(QtWidgets.QWidget):
             panel.body.addWidget(self.connect_btn, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
         self.try_btn = TryButton(self.engine)
         panel.body.addWidget(self.try_btn, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
-        panel.body.addStretch(1)
-        columns.add(panel, 440)
         self.log = getattr(window, "log", None) or LogPanel(self.engine)
-        columns.add(self.log, share=1)
+        self.choices, self.entries = {}, {}
+        if getattr(window, "stim_page", None) is not None and window.HERE == "aux" and window.host is None:
+            columns.add(self._add_choices(window, panel), share=1)
+        else:
+            columns.add(self.log, share=1)
+        panel.body.addStretch(1)
+        columns.add(panel, 440, at=0)
         self.refresh()
+
+    def _add_choices(self, window, panel) -> QtWidgets.QWidget:
+        """The auxiliary computer: which stimulation and which cameras the setup has, each beside the list like the log."""
+        from .setup_devices import CameraChoice, StimChoice
+        from .stim_system import Entry
+        self.choices = {"stimulation": StimChoice(window.stim_page.stim, lambda: window.cfg["channels"]), "cameras": CameraChoice(window, window.behaviour)}
+        self.choices["stimulation"].changed.connect(window.show_what_there_is)
+        self.stack = Views()
+        for key, words, w in (("stimulation", "Stimulation", self.choices["stimulation"]), ("cameras", "Behaviour cameras", self.choices["cameras"]), ("log", "Log", self.log)):
+            self.stack.addWidget(w)
+            self.entries[key] = e = Entry(key, words)
+            e.button.setToolTip("Shows it at the right")
+            e.chosen.connect(self.open_entry)
+            panel.body.addWidget(e)
+        self.entries["log"].state.hide()
+        self.open_entry("stimulation")
+        return self.stack
+
+    def open_entry(self, key: str) -> None:
+        self.stack.setCurrentIndex(list(self.entries).index(key))
+        for k, e in self.entries.items():
+            set_kind(e.button, "primary" if k == key else "")
 
     @staticmethod
     def _connect(window, connect) -> None:
@@ -234,6 +298,10 @@ class Devices(QtWidgets.QWidget):
         else:
             now = "ok", "All devices answer"
         self.state.set(*now)
+        for key, choice in self.choices.items():
+            choice.refresh()
+            self.entries[key].state.set(*choice.state())
+            self.entries[key].short.setText(choice.words())
         self.log.refresh()
 
 

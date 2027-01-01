@@ -95,7 +95,7 @@ class VRPage(QtWidgets.QWidget):
         lay.setSpacing(SIZE["gap"])
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
-        self.known = host.screens()
+        self.known = self._screens()
         self.screen = QtWidgets.QComboBox()
         self.screen.setAccessibleName("Screen of the animal")
         self.screen.setToolTip("What the animal looks at. A change ends what is shown now and opens the other setup.")
@@ -122,6 +122,10 @@ class VRPage(QtWidgets.QWidget):
         self.waiting = QtCore.QTimer(self)
         self.waiting.timeout.connect(self._wait)
         self.waiting.start(300)
+
+    def _screens(self) -> dict:
+        """name of the setup -> what its screen is, in words."""
+        return host.screens()
 
     # ------------------------------------------------------------------ opening and closing
     def _recording(self) -> bool:
@@ -174,16 +178,24 @@ class VRPage(QtWidgets.QWidget):
             part.say(f"{name} could not be opened.")
             self.win._problem(f"VR controller, {name}: {error}")
             return
+        self._place(part, name, whole, windows)
+        self.win.detach.restore()  # its panels may have been in windows of their own
+        self.win.guests.extend(windows)
+        start_up(windows, self.window())
+
+    def _place(self, part: _Part, name: str, whole, windows: list) -> None:
+        """Onto this page."""
         for w in windows:
             _as_page(w)
-        if hasattr(self.win, "guest_states") and not rig.units:
+        if hasattr(self.win, "guest_states") and len(windows) == 1:
             whole.host_state = theme.StateDot("idle", "")
             self.win.guest_states.addWidget(whole.host_state)
         part.show_setup(name, whole, windows)
         whole.part_scope = name
-        self.win.detach.restore()  # its panels may have been in windows of their own
-        self.win.guests.extend(windows)
-        start_up(windows, self.window())
+
+    def _leave(self, part: _Part) -> None:
+        """Its engines have ended."""
+        self.win.detach.leave(part.whole)
 
     def _changed(self, _=0) -> None:
         name = self.screen.currentData()
@@ -201,7 +213,7 @@ class VRPage(QtWidgets.QWidget):
         if ending:
             shut_down([w for p in ending for w in p.windows], self)
         for p in ending:
-            self.win.detach.leave(p.whole)
+            self._leave(p)
             for w in p.windows:
                 self.win.guests.remove(w)
                 w.open_windows.discard(w)

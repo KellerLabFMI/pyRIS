@@ -8,7 +8,7 @@ from ..engine import page_switch
 from . import theme
 
 # as a section of the Settings page. It has no fields: a choice counts at once
-SECTION = ("Pages", (), "These pages need no device, so every machine of a setup can have them. The choice is for all users of this machine and counts at once. "
+SECTION = ("Pages", (), "Pages that a setup may not use. The choice is for all users of this machine and counts at once. "
            "Quests waits while this computer records.", [])
 
 
