@@ -30,6 +30,10 @@ class Behind(RuntimeError):
     """The window's program stood still for so long that samples were written over. The files have them."""
 
 
+class Stopped(RuntimeError):
+    """No more samples come, and nothing is wrong."""
+
+
 def apart(cfg: dict) -> bool:
     """Can the board be read by a process of its own? Not if the valves are at the same one and it can be opened only once."""
     if drivers.is_simulated(cfg, "analog_in"):
@@ -233,7 +237,7 @@ class Board:
         while not (n := head[core.WRITTEN] - self._at):
             if head[core.ENDED]:
                 wait_for(lambda: self._why is not None, 2)  # its message comes a moment later
-                raise RuntimeError(self._why or "listening was stopped")
+                raise RuntimeError(self._why) if self._why else Stopped("listening was stopped")
             if not self._bell.acquire(timeout=1.0) and self.gone:
                 raise RuntimeError(GONE)
         n, size, i = min(n, self.block), len(ring), self._at % len(ring)
@@ -242,6 +246,10 @@ class Board:
             raise Behind("pyRIS stood still for too long")
         self._at += n
         return out
+
+    def rest(self) -> bool:
+        """Stop, but only between two recordings. False: one runs, and it goes on."""
+        return self.ask("rest")
 
     def stop(self) -> None:
         if not self.gone:

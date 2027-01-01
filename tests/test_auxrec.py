@@ -625,8 +625,35 @@ def test_other_channels_without_a_restart(run, tmp_path):
     assert e.listening
     until(lambda: any(len(r["problems"]) or read_lvd(tmp_path / "data" / f"{r['base']}.lvd")[1].shape[1] == 4 for r in list(e.recordings)))
     shapes = [read_lvd(tmp_path / "data" / f"{r['base']}.lvd")[1].shape for r in list(e.recordings)]
-    assert not any(r["problems"] for r in e.recordings) and shapes == sorted(shapes) and shapes[0] == (5000, 2) and shapes[-1] == (5000, 4)
+    assert [r["problems"] for r in e.recordings] == [[] for _ in shapes] and shapes == sorted(shapes) and shapes[0] == (5000, 2) and shapes[-1] == (5000, 4)
     assert e.latest(1)[1].shape[1] == 4
+
+
+def test_a_recording_that_begins_while_the_channels_are_changed_is_not_cut_off(run, tmp_path):
+    """The change has looked already, and then the start signal comes."""
+    e = run(config(tmp_path, period_s=26.0))
+    until(lambda: e.recordings)
+    before, rest = copy.deepcopy(e.cfg["channels"]), e.board.rest
+
+    def late():
+        until(lambda: e._recording)
+        return rest()
+    e.board.rest = late
+    with pytest.raises(RuntimeError, match="Not during a recording"):
+        e.use_channels(four({"channels": copy.deepcopy(before)})["channels"], dict(e.cfg["trigger"]))
+    assert e.listening and e.cfg["channels"] == before
+    until(lambda: len(e.recordings) > 1)
+    assert [r["problems"] for r in e.recordings] == [[], []]
+
+
+def test_between_two_recordings_it_stops_without_a_fault(run, tmp_path):
+    e = run(config(tmp_path, period_s=26.0))
+    until(lambda: e.recordings)
+    until(lambda: e.board.rest())
+    until(lambda: not e.listening)
+    assert e._reason == "" and not e._recording
+    e.listen()
+    assert e.listening
 
 
 def test_a_file_that_is_not_complete_yet_keeps_the_channels_it_was_made_with(run, tmp_path):
