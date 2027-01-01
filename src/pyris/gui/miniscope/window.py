@@ -23,6 +23,7 @@ class MiniscopeWindow(MainWindow):
     LIVE_TIP = "Live view with the light on; nothing is saved"
     CHOOSE_SAVED = False
     BRAIN = False
+    FILTERS = False
 
     def __init__(self, engine):
         super().__init__(engine)

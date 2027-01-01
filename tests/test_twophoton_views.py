@@ -41,7 +41,7 @@ def window(tmp_path):
 def test_one_list_of_settings_and_the_same_page_on_the_left(window):
     w = window
     assert w.viewer.isVisible() and not w.system.isVisible()
-    assert w.system.names == ["Recording", "Scan", "Piezo layers", "Z series", "Averaging", "Detectors", "Stage", "Monitor flicker", "PSF"]
+    assert w.system.names == ["Recording", "Scan", "Piezo layers", "Z series", "Averaging", "Filters", "Detectors", "Stage", "Monitor flicker", "PSF"]
     assert not w.psf_place.made
     for name in w.system.names:
         w.show_settings(name)

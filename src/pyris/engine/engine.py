@@ -25,7 +25,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import focus, journal, ledswitch, lightpath, opto as opto_mod, splitter, stackid
+from . import channel_light, focus, journal, ledswitch, lightpath, opto as opto_mod, splitter, stackid
 from .board import exposure_inputs, hand_outputs
 from .calibration import GalvoCalibration, calibrate, grid_points
 from .. import drivers
@@ -1074,6 +1074,8 @@ class Engine(StartsUp):
                     extra.update(Focus_planes=steps.planes, Focus_um=";".join(f"{u:g}" for u in steps.um), Focus_V=";".join(f"{v:.4f}" for v in steps.volts),
                                  Focus_settle_ms=f"{steps.settle_s * 1e3:g}")
                 extra.update(splitter.for_wii(job["cfg"]))
+                if channel_light.applies(job["cfg"]):
+                    extra.update({k.capitalize(): v for k, v in channel_light.for_file(job["cfg"], e["suffix"]).items()})
                 if job["n_files"] > 1:
                     extra.update(File_of_recording=f"{part['index'] + 1} of {job['n_files']}",
                                  First_StackID=job["parts"][0]["stack"], First_frame_in_recording=part["first"])

@@ -120,7 +120,7 @@ the details of the recordings (events, ROIs, frame lists) share the folder for t
 | File | Content |
 |---|---|
 | `_ch525.wid`, `_ch610.wid` | the movies, byte for byte the existing lab format (`load_wid_data` reads them). With pco cameras the first 14 pixels hold the BCD time stamp; a Prime 95B has none |
-| `_ch525.wii`, `_ch610.wii` | settings: existing keys first, then mode, binning, LED, readout, trigger offset, frames saved. `Bits_per_pixel` only if the camera read with fewer than 16 |
+| `_ch525.wii`, `_ch610.wii` | settings: existing keys first, then mode, binning, LED, readout, trigger offset, frames saved, [filter and illumination](#filters-and-illumination). `Bits_per_pixel` only if the camera read with fewer than 16 |
 | `_acq.json` | optional, off by default. Everything: schedule, ROI, board clock, devices, result of the frame checks |
 | `.h5` | optional: a lossless compressed copy beside the `.wid`, verified against it. The Imaging page says when it is on |
 | `_chXXX_frames.csv` | only when frames were lost. Per frame: camera counter (gaps are lost frames), arrival time, and whether it is a blank one in the place of a lost frame |
@@ -157,6 +157,7 @@ One pair of `.bin` and `.ini` per channel, in the format of the present program.
 
 - the stage position, and the location if it was one of several
 - whether the view was flipped (the pixels in the file never are)
+- the emission filter of the channel, see [Filters and illumination](#filters-and-illumination)
 - at the end `pyris.scan.*`, all settings of the scan: region, rates, layers, gains, laser power, and for a z series its depths with the power
   and gain at each
 - for a laser whose pulses per second are entered: `pyris.laser_pulse_nj` at the surface and `laser_pulse_mhz`; with an attenuation length also `laser_pulse_nj_at_focus` (an estimate),
@@ -171,6 +172,20 @@ In MATLAB: `ini = readini(file); ini.pyris.scan`
 `FPGA.framesperlayer` frames. With piezo layers that number includes the frames of all layers, because calliope then reads the file as if it
 had one layer: its mean images mix the layers. It needs at least 5 depths. Files of pyRIS from before this key was added need the line `FPGA.framesperlayer="..."` with the
 number of `FPGA.framesperzstep` (times `piezo.nbrlayers`) in a copy of their `.ini`.
+
+## Filters and illumination
+
+Every channel of a widefield and of a two-photon recording says with which filter and light it was made, as entered in
+[Settings, *Filters*](window.md#filters-and-illumination):
+
+| `.wii`, and images straight in NWB | `.ini` | Value |
+|---|---|---|
+| `Emission_filter_nm` | `pyris.emission_filter_nm` | middle of the band in nm, `none` without a filter, `not entered` |
+| `Emission_filter_width_nm` | `pyris.emission_filter_width_nm` | width of the band in nm, `none` without a filter, `not entered` |
+| `Illumination_nm` | `pyris.wavelength_nm`, the imaging laser | light in nm, `not entered` |
+| `Filters_confirmed` | `pyris.filters_confirmed` | `yes` if the user of this recording had confirmed the values, otherwise `no`: then they are those that pyRIS took from the name of the channel and from the LED, or what somebody else entered |
+
+`Illumination` in the `.wii` is an older key with another meaning: how the LEDs are timed.
 
 ## Lost frames
 

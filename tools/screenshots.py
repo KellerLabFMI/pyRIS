@@ -103,6 +103,12 @@ class Mouse:
         pump(0.2)
 
 
+def confirm_filters(cfg: dict) -> None:
+    """As after the first day on a setup: without the line that asks for it."""
+    from pyris.engine import channel_light
+    channel_light.confirm(cfg, {s: {**of, "filter_nm": of["filter_nm"] or 525.0, "width_nm": of["width_nm"] or 50.0} for s, of in channel_light.channels(cfg).items()})
+
+
 class Program:
     """One start of the program, with its own folder and simulated devices."""
 
@@ -123,6 +129,7 @@ class Program:
         copy_ephys_setups()
         cfg = load_config(work / "rig.yaml")
         cfg["_simulate"] = True  # as with the box in the start dialog: no hardware is used
+        confirm_filters(cfg)
         self.cfg, self.engine = cfg, Engine(cfg)
         self.w = MainWindow(self.engine)
         self.w.resize(*SIZE)
@@ -374,6 +381,12 @@ def other_pages(p: Program) -> None:
     for i in range(nav.count()):
         nav.setCurrentRow(i)
         p.shot(f"settings_{i}_" + nav.item(i).text().lower().replace(",", "").replace(" ", "_"))
+    p.cfg["_profile"] = "Bruno"  # somebody who has not confirmed the filters yet
+    w.filters_notice.refresh()
+    w.filters_notice.button.click()
+    p.shot("settings_filters")
+    p.cfg.pop("_profile")
+    w.filters_notice.refresh()
     nav.setCurrentRow(0)
 
 
@@ -637,6 +650,7 @@ class TwoPhoton:
         (work / "rig.yaml").write_text(yaml.safe_dump(rig), encoding="utf-8")
         cfg = load_config(work / "rig.yaml")
         cfg["_simulate"] = True
+        confirm_filters(cfg)
         self.engine = TwoPhotonEngine(cfg)
         self.w = w = TwoPhotonWindow(self.engine)
         w.resize(1920, 1080)

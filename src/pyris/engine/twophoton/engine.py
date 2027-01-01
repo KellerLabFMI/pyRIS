@@ -23,7 +23,7 @@ from dataclasses import replace
 from pathlib import Path, PureWindowsPath
 from types import SimpleNamespace
 
-from .. import enforced, journal, lightpath, stackid
+from .. import channel_light, enforced, journal, lightpath, stackid
 from ... import drivers
 from ..confocal.pinhole import OUT
 from ..config import check_save_folder, on_aux, plays_opto, resolve_path, rig_name, save_overrides, save_session
@@ -1630,7 +1630,8 @@ class TwoPhotonEngine(StartsUp):
         numbers = [self.channels.index(s) for s in job["channels"]]
         for k, path, suffix in zip(numbers, names["ini"], job["channels"]):
             gains = now["detector"].get("gain") or []
-            values = ini_values(cfg, scan, suffix, started, {**extra, "pmt_gain_percent": gains[k] if k < len(gains) else 0})
+            values = ini_values(cfg, scan, suffix, started, {**extra, **(channel_light.for_file(cfg, suffix) if channel_light.applies(cfg) else {}),
+                                                            "pmt_gain_percent": gains[k] if k < len(gains) else 0})
             if job["plan"].uses_z:
                 rounds = job["plan"].segments[0].rounds
                 values.update({"FPGA.framesperzstep": rounds, "FPGA.framesperlayer": rounds * scan.layers})
