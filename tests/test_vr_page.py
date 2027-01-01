@@ -118,6 +118,7 @@ def test_dome_and_flat_displays_are_chosen_from_the_list(app, aux, monkeypatch):
     monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a: asked.append(a[1]) or QtWidgets.QMessageBox.StandardButton.No)
     from pyris.gui.vr.page import VRPage
     page = VRPage(aux, aux.cfg, "aux")  # the page of an imaging window; the auxiliary computer has one of its own (gui/vr/system.py)
+    page.setParent(aux)  # as in an imaging window: the page and what it opens live as long as the window
     page.show()
     page.look()
     app.until(lambda: page.parts[0].name)

@@ -246,7 +246,7 @@ def test_a_listener_is_offered_only_the_modules_that_are_free(folder, app, tmp_p
     assert "cannot be reached" in m.found.text() and not d.next_btn.isEnabled()
     look(tmp_path / "other")
     assert m.of.currentData() == "rig9-wf" and m.number.value() == 2  # 1 is taken
-    assert [k for k, box in m.boxes.items() if not box.isEnabled()] == ["imaging", "stim", "vr"] and m.boxes["vr"].text() == "VR controller (on Aux)"
+    assert [k for k, box in m.boxes.items() if not box.isEnabled()] == ["imaging", "vr", "stim"] and m.boxes["vr"].text() == "VR controller (on Aux)"
     m.number.setValue(1)
     assert not d.next_btn.isEnabled() and "already" in d.msg.text()
     m.number.setValue(2)
