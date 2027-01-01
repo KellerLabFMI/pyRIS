@@ -1,6 +1,7 @@
 """The auxiliary recorder: which samples are saved, under which number, and that nothing is lost or written over."""
 
 import copy
+import datetime
 import json
 import threading
 import time
@@ -12,6 +13,7 @@ from test_notes import noted
 from test_recorded import found_of
 
 from pyris.engine import stackid
+from pyris.engine.auxrec import lvdfile
 from pyris.engine.auxrec.engine import AuxRecEngine
 from pyris.engine.auxrec.follower import Follower
 from pyris.engine.auxrec.settings import AUXREC, check
@@ -321,6 +323,17 @@ def test_recordings_are_the_samples_of_the_board_in_the_lab_format(run, tmp_path
         assert a["auxrec.scanrate"] == '"1000"' and a["auxrec.dynamicRange"] == '"10"'
         assert a["auxrec.expid"] == f'"{k + 1}"' and a["pyris.samples_before_trigger"] == '"1000"'
     until(lambda: not list((tmp_path / "data").glob("aux_*")))  # if the stop came late, a third one gets its number now
+
+
+@pytest.mark.parametrize("rate, text", [(1e8 / 30001, None), (1e8 / 49998, None), (2000.1, "2000.1"), (np.float64(1000), "1000"), (10000, "10000")])
+def test_both_files_say_exactly_the_same_rate(tmp_path, rate, text):
+    """A board divides its clock by a whole number, so the rate it really uses is often not a round number."""
+    cfg = {"analog_in": {"device": "Dev1", "range_v": 10}, "channels": [{"name": "shutter", "input": "ai0"}]}
+    lvdfile.LvdWriter(tmp_path / "a.lvd", rate, 1, datetime.datetime(2027, 1, 1), 10).close()
+    lvdfile.write_ach(tmp_path / "a.ach", cfg, rate, 1, "pc", {})
+    said = ach(tmp_path / "a.ach")["auxrec.scanrate"].strip('"')
+    assert float(said) == read_lvd(tmp_path / "a.lvd")[0][0] == rate
+    assert text in (None, said)  # round numbers as they always were
 
 
 def test_times_before_and_after_can_be_changed_while_listening(run):

@@ -80,7 +80,7 @@ def write_ach(path, cfg: dict, rate: float, stack_id: int | None, computer: str,
             put(f"auxrec.channel{n}.{key}", c.get(key) or "")
         put(f"auxrec.channel{n}.physical_channel", f"{a['device']}/{c['input']}")
     put("auxrec.dynamicRange", f"{float(a['range_v']):g}")
-    put("auxrec.scanrate", f"{rate:.10g}")
+    put("auxrec.scanrate", repr(float(rate)).removesuffix(".0"))  # all digits: exactly the number at the beginning of the .lvd file
     put("auxrec.pcname", computer)
     put("auxrec.expid", "" if stack_id is None else stack_id)
     for name, value in (vr or {}).items():
