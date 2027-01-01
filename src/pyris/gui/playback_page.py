@@ -188,6 +188,9 @@ class PlaybackPage(QtWidgets.QWidget):
         self.far_status = theme.Status(short=True)  # beside the box, so that the list stays where it is
         self._far_words = ("", "", "")
         row.addWidget(self.far_status, 1)
+        self.others_btn = theme.icon_button("folder-open", "Folders of the other computers. Shows where Main and Aux save, and lets you enter it", self._others_folders,
+                                            own=False)
+        row.addWidget(self.others_btn)
         body.addLayout(row)
         ll.addWidget(p, 3)
         self.files = FilesPanel()
@@ -815,6 +818,10 @@ class PlaybackPage(QtWidgets.QWidget):
             return far(Path(source).parent)
         return rec is not None and any(far(m.path.parent) for m in rec.movies)
 
+    def _others_folders(self):
+        from .others_folders import OthersDialog
+        OthersDialog(self.engine.cfg, self).exec()
+
     def _include_linked(self, on: bool):
         """The box: the list and the recording on screen with or without what is on the linked computers."""
         self.engine.cfg["display"]["linked_computers"] = bool(on)
@@ -838,7 +845,8 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def _linked_answered(self):
         """Folders of the linked computers can be read since a moment ago, or a recording there has ended: also the recording on screen may have more there."""
-        self.linked_box.setVisible(self.ephys.linked is not None)
+        for w in (self.linked_box, self.others_btn):
+            w.setVisible(self.ephys.linked is not None)
         if self.ephys.linked is None:
             return
         records, before = self.ephys.others_record(), self._others_recorded

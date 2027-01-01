@@ -926,6 +926,7 @@ after a restart because devices are opened at start.
   have answered, each tried in a thread of its own. The same file says that the computer records, at once when Record is pressed (`helpers.when_one_begins`)
   and then every 2 s: `EphysTraces.waits` and `Player.hold` are true then, and nothing is read from any linked computer. No news for 10 s counts as recording.
   Only a recording that was clicked is read (`PlaybackPage._open_newest`, `_by_itself`).
+  What was entered for a machine (`gui/others_folders.py`; `saves` in `rigs/shared_folders.yaml`) comes before the path that it has told (`linked.as_entered`), without a restart.
   The viewer looks every 0.2 s, so a read that is under way ends within a few tenths of a second. Programs with simulated devices take no part.
 - **Without a setup** (`engine/viewer.py`, `gui/viewer_window.py`; issue #386): `ViewerWindow` has one page, `FolderPage`, a `PlaybackPage` that keeps its folder and has no folders of a setup. What
   the page asks of an engine (`cfg`, `player`, `state`, `sensor`, `stim`, `recordings`, `finished_files`) `Viewer` gives, without devices: what is added to the page

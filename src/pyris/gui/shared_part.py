@@ -1,5 +1,5 @@
 """Settings, Main and Aux: the folder of the Main that the Listeners share (engine/shared.py). The Main shows what to share in Windows, a Listener
-where it looks for it and whether that works."""
+where it looks for it and whether that works. Below, on both: where the other machines save (others_folders.py)."""
 
 from __future__ import annotations
 
@@ -11,13 +11,14 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE
 
 from .. import rigs
-from ..engine import shared
+from ..engine import linked, shared
 from . import theme
+from .others_folders import OthersFolders
 
 NAME = "Main and Aux"
 # as a section of the Settings page. It has no fields: what is entered is saved at once
 SECTION = (NAME, (), "The Main has one shared folder with all that its Aux computers need: the running stack ID, where each machine saves, and which modules it has. "
-           "A change counts when pyRIS is started again.", [])
+           "A change of that folder counts when pyRIS is started again, one of the save folders below at once.", [])
 
 
 class SharedPart(QtWidgets.QWidget):
@@ -59,6 +60,9 @@ class SharedPart(QtWidgets.QWidget):
         lay.addWidget(self.note)
         self.known = theme.StatusList()
         lay.addWidget(self.known)
+        self.others = OthersFolders(cfg)
+        self.others.setVisible(self.where is not None)
+        lay.addWidget(self.others)
         self.listed.connect(self.known.set_rows)
         self.checked.connect(self._answer)
         self.load()
@@ -87,7 +91,7 @@ class SharedPart(QtWidgets.QWidget):
         if self.where is None:
             return
         self._asked += 1
-        self._ask(self._asked, lambda where=self.where: shared.state(where))
+        self._ask(self._asked, lambda where=self.where: shared.state(where, shared.elsewhere(self.cfg, where)))
 
     def _ask(self, number: int, do) -> None:
         self.note.set("busy", "Checking")
@@ -96,7 +100,7 @@ class SharedPart(QtWidgets.QWidget):
             try:
                 answer = do()
                 if self.where.own:
-                    self.listed.emit([("", "Aux computers of this Main:"), *rows] if (rows := shared.listeners(self.where.main)) else [])
+                    self.listed.emit([("", "Aux computers of this Main:"), *rows] if (rows := shared.listeners(self.where.main, self._beside())) else [])
             except (OSError, ValueError) as error:
                 answer = "error", str(error)
             except RuntimeError:  # the window is closed
@@ -106,6 +110,9 @@ class SharedPart(QtWidgets.QWidget):
             except RuntimeError:  # the window is closed
                 pass
         threading.Thread(target=run, name="shared folder of the Main", daemon=True).start()
+
+    def _beside(self) -> Path | None:
+        return linked.common_folder(self.cfg) if shared.elsewhere(self.cfg, self.where) else None
 
     def _answer(self, number: int, kind: str, words: str) -> None:
         if number == self._asked:

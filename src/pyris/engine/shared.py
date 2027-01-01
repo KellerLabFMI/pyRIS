@@ -43,12 +43,12 @@ def _file() -> Path:
 
 
 def _read() -> dict:
-    """{folders: {Main: folder}, mains: {setup: Main}}"""
+    """{folders: {Main: folder}, mains: {setup: Main}, saves: {setup: its save folder, as this computer reaches it}}"""
     try:
         data = config.read_yaml(_file())
     except (OSError, ValueError):  # spoiled by hand
         data = {}
-    return {k: dict(data[k]) if isinstance(data.get(k), dict) else {} for k in ("folders", "mains")}
+    return {k: dict(data[k]) if isinstance(data.get(k), dict) else {} for k in ("folders", "mains", "saves")}
 
 
 def enter(main: str, folder: str, setup: str = "") -> None:
@@ -59,6 +59,31 @@ def enter(main: str, folder: str, setup: str = "") -> None:
         data["folders"][main] = folder.strip()
     if setup:
         data["mains"][setup] = main
+    write_text(_file(), yaml.safe_dump(data, allow_unicode=True))
+
+
+_saves: tuple = (None, {})  # (the state of the file, the answer of saves())
+
+
+def saves() -> dict:
+    """setup -> where it saves, as it was entered on this computer for linked.py, which asks several times a second."""
+    global _saves
+    try:
+        st = _file().stat()
+    except OSError:
+        return {}
+    state = _file(), st.st_mtime_ns, st.st_size
+    if _saves[0] != state:
+        _saves = state, {str(k): str(v) for k, v in _read()["saves"].items() if v}
+    return dict(_saves[1])
+
+
+def enter_saves(setup: str, folder: str) -> None:
+    """Empty: what that computer says itself counts again."""
+    data = _read()
+    data["saves"].pop(setup, None)
+    if folder:
+        data["saves"][setup] = folder
     write_text(_file(), yaml.safe_dump(data, allow_unicode=True))
 
 
@@ -252,11 +277,12 @@ def joined_here() -> dict:
     return dict(_joined[here()][1])
 
 
-def listeners(main: str) -> list[tuple[str, str]]:
-    """(status kind, words) for each Listener of the Main on this computer: its computer, modules, and where it saves."""
+def listeners(main: str, beside: Path | None = None) -> list[tuple[str, str]]:
+    """(status kind, words) for each Listener of the Main on this computer: its computer, modules, and where it saves.
+    beside: where they tell it, if that is not in the shared folder (elsewhere)."""
     from .. import rigs
     folder, saves = here() / main, {}
-    for file in folder.glob("**/current_stackid_computers/*.json"):  # linked.py
+    for file in (*folder.glob("**/current_stackid_computers/*.json"), *(beside.glob("*.json") if beside else ())):  # linked.py
         try:
             told = json.loads(read_bytes(file).decode("utf-8"))
             saves.setdefault((str(told["computer"]).lower(), str(told["setup"])), []).extend(f for f in told["folders"] if not f["records"])
@@ -269,10 +295,11 @@ def listeners(main: str) -> list[tuple[str, str]]:
     for name in dict.fromkeys((*of_setup, *sorted(told))):
         m = of_setup.get(name)
         what = f"{m.words}, {name}" if m else name
-        if name not in told:
+        by_name = [c for c, setup in saves if setup == name]
+        if name not in told and not by_name:
             rows.append(("idle", f"{what}: has not connected yet"))
             continue
-        computer = told[name]["computer"]
+        computer = told[name]["computer"] if name in told else by_name[0].upper()
         modules = ", ".join(machines.DEVICES[x][1] for x in m.modules) if m else ""
         places = dict.fromkeys(f["network"] or f"{f['local']} (not shared there)" for f in saves.get((computer.lower(), name), ()))
         rows.append(("ok", f"{what}: on {computer}." + (f" {modules}." if modules else "") + (f" Saves to {', '.join(places)}" if places else
@@ -316,8 +343,26 @@ def tell_in_thread(cfg_path: Path) -> threading.Thread:
     return thread
 
 
-def state(where: Place) -> tuple[str, str]:
-    """(status kind, words) for the window."""
+def elsewhere(cfg: dict, where: Place | None) -> Path | None:
+    """The file with the running stack ID, if the settings name one that is not in the shared folder of the Main."""
+    name = str(cfg.get("current_stack_id_file") or "").strip()
+    if not name:
+        return None
+    file = config.resolve_path(cfg, name)
+    return None if where is not None and where.folder is not None and file.is_relative_to(where.folder) else file
+
+
+def state(where: Place, file: Path | None = None) -> tuple[str, str]:
+    """(status kind, words) for the window. file: that of elsewhere()."""
+    kind, words = _state(where)
+    if kind != "ok" and file is not None:
+        if file.parent.is_dir():
+            return "idle", f"The running stack ID and the save folders go through {file.parent}, as the settings say. The shared folder is not needed for them."
+        return "error", f"{file.parent} cannot be reached. The settings say that the running stack ID is there."
+    return kind, words
+
+
+def _state(where: Place) -> tuple[str, str]:
     from .linked import from_outside
     if where.own:
         os.makedirs(where.root, exist_ok=True)
