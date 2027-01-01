@@ -257,6 +257,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         if self.FILTERS:
             self.filters_notice = FiltersNotice(self.cfg, self.show_filters)
             self.toolbar.layout().insertWidget(self.toolbar.layout().indexOf(self.show_row), self.filters_notice)
+            self.filters_notice.refresh()
         self._kept = profiles.comparable(profiles.snapshot(self.cfg))  # to see what was changed since
         self._show_profile()
         self._lock_pages()

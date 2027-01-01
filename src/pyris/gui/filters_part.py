@@ -74,8 +74,8 @@ class FiltersPart(QtWidgets.QWidget):
         self.table = QtWidgets.QWidget()
         lay.addWidget(self.table)
         self.laser = theme.label("", wrap=True)
-        self.laser.setVisible(channel_light.by_laser(self.cfg))
         lay.addWidget(self.laser)
+        self.laser.setHidden(not channel_light.by_laser(self.cfg))
         self.state = theme.Status()
         self.button = QtWidgets.QPushButton("Confirm filters")
         self.button.setToolTip("Saves these values for this setup, and that you have confirmed them")
@@ -149,7 +149,8 @@ class FiltersPart(QtWidgets.QWidget):
 
 
 class FiltersNotice(QtWidgets.QWidget):
-    """Beside the main buttons, as long as this user has not confirmed the filters of the channels that are recorded now."""
+    """Beside the main buttons, as long as this user has not confirmed the filters of the channels that are recorded now. refresh() once it is in the
+    window: before, it would flash as a window of its own."""
 
     def __init__(self, cfg: dict, show_settings):
         super().__init__()
@@ -163,7 +164,6 @@ class FiltersNotice(QtWidgets.QWidget):
         self.button.clicked.connect(show_settings)
         row.addWidget(self.dot)
         row.addWidget(self.button)
-        self.refresh()
 
     def refresh(self) -> None:
         try:

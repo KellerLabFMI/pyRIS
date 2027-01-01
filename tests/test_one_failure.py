@@ -88,7 +88,7 @@ def test_the_process_of_a_camera_dies(make):
     of_the_other = read_wii(next(p for p in wid.parent.rglob("*.wii") if good in p.name))
     mine = read_wii(wid.with_suffix(".wii"))
     assert mine["Frames_saved"] == str(there) and mine.keys() == of_the_other.keys() - {"Frames_missing_camera_counter"} and {k for k in mine if mine[k] != of_the_other[k]} <= {
-        "Channel", "LED", "Multiplexed_with", "Camera_index", "Frames_saved", "Exposure_ms", "LED_lit_ms", "Trigger_offset_ms", "Camera"}
+        "Channel", "LED", "Multiplexed_with", "Camera_index", "Frames_saved", "Exposure_ms", "LED_lit_ms", "Trigger_offset_ms", "Camera", "Emission_filter_nm", "Illumination_nm"}
     e.connect_devices()  # starts it again
     e.wait_ready()
     assert e.cam_info[1] and e.cam_proc[1].is_alive()

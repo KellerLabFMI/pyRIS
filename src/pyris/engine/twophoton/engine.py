@@ -1630,8 +1630,8 @@ class TwoPhotonEngine(StartsUp):
         numbers = [self.channels.index(s) for s in job["channels"]]
         for k, path, suffix in zip(numbers, names["ini"], job["channels"]):
             gains = now["detector"].get("gain") or []
-            values = ini_values(cfg, scan, suffix, started, {**extra, "pmt_gain_percent": gains[k] if k < len(gains) else 0,
-                                                            **(channel_light.for_file(cfg, suffix) if channel_light.applies(cfg) else {})})
+            values = ini_values(cfg, scan, suffix, started, {**extra, **(channel_light.for_file(cfg, suffix) if channel_light.applies(cfg) else {}),
+                                                            "pmt_gain_percent": gains[k] if k < len(gains) else 0})
             if job["plan"].uses_z:
                 rounds = job["plan"].segments[0].rounds
                 values.update({"FPGA.framesperzstep": rounds, "FPGA.framesperlayer": rounds * scan.layers})
