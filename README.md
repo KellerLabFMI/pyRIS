@@ -1,6 +1,6 @@
 # Test coverage of pyRIS
 
-**The tests run 93.8 % of the code** (135,155 of 144,035 lines), measured on 2026-12-31 for the merged version 73d5378, on Windows and Linux together, with simulated devices.
+**The tests run 93.8 % of the code** (135,178 of 144,066 lines), measured on 2027-01-02 for the merged version 5e9c1a9, on Windows and Linux together, with simulated devices.
 
 A covered line was run by a test. That does not mean that its result was checked. The drivers of real devices cannot be tested without
 the devices. Processes that a test kills cannot write down what they ran.
@@ -9,10 +9,10 @@ the devices. Processes that a test kills cannot write down what they ran.
 |---|---:|---:|
 | drivers | 19,030 | 91.8 % |
 | engine | 22,096 | 93.9 % |
-| engine/auxrec | 3,294 | 92.1 % |
+| engine/auxrec | 3,325 | 92.0 % |
 | engine/behaviour | 3,920 | 94.3 % |
 | engine/confocal | 427 | 90.6 % |
-| engine/ephys | 5,979 | 94.8 % |
+| engine/ephys | 5,979 | 94.7 % |
 | engine/events | 439 | 91.3 % |
 | engine/fiber | 1,447 | 95.2 % |
 | engine/formats | 4,103 | 90.9 % |
@@ -40,7 +40,7 @@ the devices. Processes that a test kills cannot write down what they ran.
 | gui/triggers | 530 | 93.2 % |
 | gui/twophoton | 9,986 | 93.9 % |
 | gui/vr | 899 | 94.6 % |
-| gui/vrcontrol | 557 | 95.5 % |
+| gui/vrcontrol | 557 | 96.0 % |
 | pyris | 543 | 86.1 % |
 
 ## Files with most lines that no test runs
@@ -50,10 +50,10 @@ the devices. Processes that a test kills cannot write down what they ran.
 | engine/twophoton/engine.py | 141 | 92.3 % |
 | gui/optics_tab.py | 122 | 81.5 % |
 | gui/profile_dialog.py | 121 | 82.6 % |
-| engine/engine.py | 115 | 93.5 % |
+| engine/engine.py | 114 | 93.6 % |
 | engine/ephys/engine.py | 106 | 91.8 % |
 | gui/base_window.py | 95 | 87.7 % |
-| engine/ephys/core.py | 88 | 93.4 % |
+| engine/ephys/core.py | 89 | 93.4 % |
 | gui/quests/template_maker.py | 88 | 88.2 % |
 | engine/behaviour/engine.py | 87 | 91.4 % |
 | gui/opto_tab.py | 80 | 84.1 % |
@@ -66,12 +66,13 @@ the devices. Processes that a test kills cannot write down what they ran.
 | engine/results.py | 65 | 85.3 % |
 | engine/triggers/script.py | 65 | 73.2 % |
 | drivers/slm/monitor.py | 63 | 53.6 % |
-| gui/units_window.py | 61 | 89.7 % |
+| engine/playback.py | 62 | 94.5 % |
 
 ## Night by night
 
 | Date | Commit | Covered | Tests |
 |---|---|---:|---|
+| 2027-01-02 | 5e9c1a9 | 93.8 % | passed |
 | 2026-12-31 | 73d5378 | 93.8 % | passed |
 | 2026-12-30 | 4ec5f7f | 93.8 % | passed |
 | 2026-12-29 | 1e50c0d | 93.7 % | passed |
